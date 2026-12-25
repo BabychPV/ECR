@@ -861,7 +861,7 @@ public sealed partial class RecalculationJob
     /// next time (safe) rather than a skip.
     /// </remarks>
     private async Task<SeenSourceStates?> SourceWatermarksAsync(
-        long documentId, int year, IReadOnlyList<(int Month, DateTime Since)> months, CancellationToken ct)
+        int projectId, long documentId, int year, IReadOnlyList<(int Month, DateTime Since)> months, CancellationToken ct)
     {
         if (dependencyGraph is null)
         {
@@ -870,7 +870,8 @@ public sealed partial class RecalculationJob
 
         int[] periods = [.. months.Select(m => m.Month).Distinct()];
         var recorded = (await db.CalculationRuns.AsNoTracking()
-                .Where(r => r.DocumentId == documentId && r.PeriodKey != null && periods.Contains(r.PeriodKey.Value)
+                .Where(r => r.ProjectId == projectId && r.DocumentId == documentId
+                            && r.PeriodKey != null && periods.Contains(r.PeriodKey.Value)
                             && r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus)
                 .Select(r => new { r.Id, Period = r.PeriodKey!.Value, r.SourceStateJson })
                 .ToListAsync(ct)
@@ -956,7 +957,7 @@ public sealed partial class RecalculationJob
             .ToDictionary(g => g.Key, g => g.ToList());
 
         var rows = new HashSet<(int P, DateTime Since, long Document, int? Covering, int? Anchor)>();
-        var seen = await SourceWatermarksAsync(documentId, year, months, ct).ConfigureAwait(false);
+        var seen = await SourceWatermarksAsync(projectId, documentId, year, months, ct).ConfigureAwait(false);
         foreach (var (consumerTemplateId, source) in sources)
         {
             var edges = snapshot?.TemplateDependencies

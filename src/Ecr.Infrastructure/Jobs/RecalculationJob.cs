@@ -874,8 +874,9 @@ public sealed partial class RecalculationJob(
             {
                 if (request.DocumentId > 0)
                 {
+                    // With the project: the index of current runs begins with it, and a run has the project of its document.
                     var previous = await db.CalculationRuns.AsNoTracking()
-                        .Where(r => r.DocumentId == request.DocumentId && r.PeriodKey == periodKey
+                        .Where(r => r.ProjectId == projectId && r.DocumentId == request.DocumentId && r.PeriodKey == periodKey
                                     && r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus)
                         .Select(r => new { r.Id, r.InputsCellChangeWatermark, r.SourceStateJson, r.StartedAt, r.ModulesProfileJson })
                         .FirstOrDefaultAsync(ct)

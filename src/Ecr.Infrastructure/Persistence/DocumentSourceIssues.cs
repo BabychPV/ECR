@@ -103,10 +103,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
         }
 
         var keys = periodKeys.Distinct().Order().ToList();
-        var states = await db.ApprovalStates.AsNoTracking()
-            .Where(s => s.DocumentId == documentId && s.SheetCopyId == null && keys.Contains(s.PeriodKey))
-            .Select(s => new { s.Id, s.PeriodKey, s.Status, s.ApprovedAt })
-            .ToListAsync(ct).ConfigureAwait(false);
+        var states = await ApprovalsAsync(documentId, keys, ct).ConfigureAwait(false);
 
         bool Approved(int periodKey)
         {
@@ -138,14 +135,21 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
         }
 
         // ✎ F5-R: лише Any — потрібен хоч один затверджений період, інакше проблем Any бути не може.
-        else if (!kinds.ApprovedOnly && !keys.Exists(Approved))
+        // One approved SHEET is enough: it keeps its numbers whatever the others do.
+        else if (!kinds.ApprovedOnly && !states.Exists(s => s.Approved))
         {
             return [];
         }
 
         // ✎ B80 N5 (F13): зв'язки споживача для ВСІХ періодів — один прохід поза циклом (раніше 2 запити на період).
-        var bindingsByPeriod = await DocumentSourceMonthGate
+        var bindingsByPeriod = preparedBindings?.GetValueOrDefault(documentId) ?? await DocumentSourceMonthGate
             .ConsumerBindingsByPeriodAsync(db, graph, documentId, keys, ct, includeAny: kinds.Any, owners).ConfigureAwait(false);
+        if (!drafts && preparedBindings?.ContainsKey(documentId) != true)
+        {
+            await ReadTogetherAsync(
+                [.. bindingsByPeriod.Select(p => (documentId, p.Key, EarliestApproval(states.Where(s => s.PeriodKey == p.Key)), p.Value))], ct)
+                .ConfigureAwait(false);
+        }
 
         var findings = new List<SourceIssueFinding>();
         foreach (var periodKey in keys)
@@ -157,12 +161,14 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
 
             var own = states.Where(s => s.PeriodKey == periodKey).ToList();
             var approved = Approved(periodKey);
-            var approvedAt = approved && !drafts ? own.Min(s => s.ApprovedAt) : null;
+            var monthApprovedAt = approved && !drafts ? own.Min(s => s.ApprovedAt) : null;
+            var sheetsApprovedAt = drafts ? null : EarliestApproval(own);
             var stateId = own.Count == 0 ? (long?)null : own.Min(s => s.Id);
             var year = periodKey / 100;
 
             foreach (var binding in bindings)
             {
+                var approvedAt = binding.State == DocumentSourceState.Any ? sheetsApprovedAt : monthApprovedAt;
                 if (binding.State == DocumentSourceState.Any ? !drafts && approvedAt is null : drafts)
                 {
                     continue;
@@ -176,14 +182,16 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
                 if (source is null)
                 {
                     if (!drafts && binding.State == DocumentSourceState.Any
-                        && await VanishedSourceAsync(binding.Link.StatePrefix, year, documentId, periodKey, ct).ConfigureAwait(false) is { } vanished)
+                        && await VanishedSourceAsync(binding.Link.StatePrefix, year, documentId, periodKey, ct).ConfigureAwait(false) is { } vanished
+                        && (approved ? approvedAt : EarliestApproval(await ReadingSheetsAsync(documentId, periodKey, own, ct).ConfigureAwait(false)))
+                            is { } vanishedApprovedAt)
                     {
                         var gone = vanished > 0 ? await SourceFactsAsync(vanished, ct).ConfigureAwait(false) : (ProjectCode: string.Empty, DocumentKey: string.Empty);
                         findings.AddRange(DocumentSourceGate.OwnedMonths(binding.PeriodKind, periodKey % 100).Select(month =>
                             new SourceIssueFinding(
                                 new SourceIssueRow(
                                     ISourceIssueReader.SourceChangedAfterApproval, periodKey, month, (year * 100) + month, vanished,
-                                    gone.ProjectCode, gone.DocumentKey, null, approvedAt, null),
+                                    gone.ProjectCode, gone.DocumentKey, null, vanishedApprovedAt, null) { DataChanged = true },
                                 ReasonChanged,
                                 stateId)));
                     }
@@ -197,6 +205,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
                     string? reason;
                     DateTime? sourceApprovedAt = null;
                     DateTime? changedAt = null;
+                    var rowApprovedAt = approvedAt;
                     if (drafts)
                     {
                         (kind, reason) = await DraftOutdatedAsync(
@@ -221,7 +230,11 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
                         var changed = changedAt is not null
                                       || await SourceStateChangedAsync(binding.Link.StatePrefix, source, year, month, documentId, periodKey, ct).ConfigureAwait(false);
 
-                        (kind, reason) = !changed
+                        rowApprovedAt = changed
+                            ? await StaleSheetsApprovedAtAsync(
+                                binding.Link.StatePrefix, source, year, month, documentId, periodKey, own, changedAt, ct).ConfigureAwait(false)
+                            : null;
+                        (kind, reason) = rowApprovedAt is null
                             ? (null, null)
                             : (ISourceIssueReader.SourceChangedAfterApproval, ReasonChanged);
                     }
@@ -241,7 +254,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
                     findings.Add(new SourceIssueFinding(
                         new SourceIssueRow(
                             kind, periodKey, month, (year * 100) + month, source.DocumentId, facts.ProjectCode,
-                            facts.DocumentKey, sourceApprovedAt, approvedAt, changedAt),
+                            facts.DocumentKey, sourceApprovedAt, rowApprovedAt, changedAt) { DataChanged = reason == ReasonChanged },
                         reason,
                         stateId));
                 }
@@ -493,22 +506,30 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
     /// The sheets of consumer months (of one document or of many) that are not approved - originals and copies, each by its own state -
     /// and whose numbers can
     /// come from a source: a sheet with calculation results or with a formula that reads a source document; none of the two (nothing
-    /// tells) - all of them. The same three queries for any number of months.
+    /// tells) - all of them. The same three queries for any number of months. Beside them, by the same rule: the approved originals
+    /// that read no source (<see cref="silent"/>).
     /// </summary>
     private async Task LoadJudgedSheetsAsync(IReadOnlyCollection<(long DocumentId, int PeriodKey)> months, CancellationToken ct)
     {
         var documentIds = months.Select(m => m.DocumentId).Distinct().ToList();
         var periods = months.Select(m => m.PeriodKey).Distinct().ToList();
-        var open = await (
+        var all = await (
                 from i in db.TableInstances.AsNoTracking()
                 where documentIds.Contains(i.DocumentId) && periods.Contains(i.PeriodKeyValue)
                 join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
-                where !db.ApprovalStates.Any(a => a.DocumentId == i.DocumentId && a.PeriodKey == i.PeriodKeyValue
-                                                  && a.SheetDefId == t.SheetDefId && a.SheetCopyId == i.SheetCopyId
-                                                  && a.Status == DocumentStatus.Approved)
-                select new { i.DocumentId, Period = i.PeriodKeyValue, t.SheetDefId, i.SheetCopyId })
+                select new
+                {
+                    i.DocumentId,
+                    Period = i.PeriodKeyValue,
+                    t.SheetDefId,
+                    i.SheetCopyId,
+                    Approved = db.ApprovalStates.Any(a => a.DocumentId == i.DocumentId && a.PeriodKey == i.PeriodKeyValue
+                                                          && a.SheetDefId == t.SheetDefId && a.SheetCopyId == i.SheetCopyId
+                                                          && a.Status == DocumentStatus.Approved),
+                })
             .Distinct()
             .ToListAsync(ct).ConfigureAwait(false);
+        var open = all.Where(o => !o.Approved).ToList();
         var withResults = await (
                 from c in db.CalculationRuns.AsNoTracking()
                 where c.DocumentId != null && documentIds.Contains(c.DocumentId.Value) && c.PeriodKey != null && periods.Contains(c.PeriodKey.Value)
@@ -521,7 +542,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
                 select new { i.DocumentId, Period = r.PeriodKey, t.SheetDefId })
             .Distinct()
             .ToListAsync(ct).ConfigureAwait(false);
-        var sheetIds = open.Select(o => o.SheetDefId).Distinct().ToList();
+        var sheetIds = all.Select(o => o.SheetDefId).Distinct().ToList();
         var withFormulas = await (
                 from t in db.TableDefs.AsNoTracking()
                 where sheetIds.Contains(t.SheetDefId)
@@ -538,6 +559,12 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
             var reading = withResults.Where(r => r.DocumentId == month.DocumentId && r.Period == month.PeriodKey).Select(r => r.SheetDefId)
                 .Concat(withFormulas.Where(f => sheets.Exists(x => x.SheetDefId == f))).ToHashSet(); // only this month's own sheets
             judged[month] = reading.Count > 0 ? [.. sheets.Where(s => reading.Contains(s.SheetDefId))] : sheets;
+
+            var originals = all.Where(o => o.DocumentId == month.DocumentId && o.Period == month.PeriodKey && o.SheetCopyId == null).ToList();
+            reading.UnionWith(withFormulas.Where(f => originals.Exists(o => o.SheetDefId == f)));
+            silent[month] = reading.Count > 0
+                ? originals.Where(o => o.Approved && !reading.Contains(o.SheetDefId)).Select(o => o.SheetDefId).ToHashSet()
+                : new HashSet<int>();
         }
     }
 

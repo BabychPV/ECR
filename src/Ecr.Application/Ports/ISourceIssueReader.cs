@@ -30,7 +30,14 @@ public sealed record SourceIssueRow(
     string SourceDocumentKey,
     DateTime? SourceApprovedAt,
     DateTime? ApprovedAt,
-    DateTime? SourceChangedAt = null);
+    DateTime? SourceChangedAt = null)
+{
+    /// <summary>
+    /// The numbers of the source are not those an approved sheet was calculated from (a link in the state <c>Any</c>);
+    /// <see cref="SourceChangedAt"/> may be unknown. Such a row says nothing about the approval of the source and blocks nothing.
+    /// </summary>
+    public bool DataChanged { get; init; }
+}
 
 /// <summary>✎ land-gas-silent-zero: місяць документа-споживача, порахований на місяці джерела без складу.</summary>
 /// <param name="PeriodKey">Період документа-споживача.</param>
@@ -160,7 +167,7 @@ public interface ISourceIssueReader
     /// рядки <see cref="SourceChangedAfterApproval"/> будь-якого стану зв'язки, ті самі, що в
     /// <see cref="ListSourceIssuesAsync"/>.
     /// </summary>
-    /// <param name="approved">Документ → періоди, де документ затверджено (решту не перевіряти).</param>
+    /// <param name="approved">Document - its periods where at least one sheet may be approved (the others need not be asked about).</param>
     /// <param name="ct">Токен скасування.</param>
     /// <returns>Документ → такі періоди за зростанням; документа без них у словнику немає.</returns>
     public Task<IReadOnlyDictionary<long, IReadOnlyList<int>>> ListSourceChangedPeriodsAsync(

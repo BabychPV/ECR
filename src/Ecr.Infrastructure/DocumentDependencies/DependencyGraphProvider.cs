@@ -35,7 +35,7 @@ namespace Ecr.Infrastructure.DocumentDependencies;
 /// ⚠ Invalidation is by key: the revision covers publishing/deprecating template versions, documents and unclosed periods,
 /// source links, registry definitions and rules, publishing methodology versions, and bindings (adapter). It is read
 /// no more often than the revision window (<see cref="CacheLifetimes.Revision"/>). The entry lifetime ceiling is <see cref="GraphLifetime"/>
-/// (a change of the project version scale does not affect the revision).
+/// (a change of the project version scale does not affect the revision). How many graphs stay in memory - <see cref="KeptDependencyGraphs"/>.
 /// </para>
 /// </remarks>
 public sealed partial class DependencyGraphProvider(
@@ -51,8 +51,6 @@ public sealed partial class DependencyGraphProvider(
     /// <summary>Lifetime ceiling of the built graph.</summary>
     public static readonly TimeSpan GraphLifetime = TimeSpan.FromMinutes(30);
 
-    private const string RevisionKey = "dependency-graph:rev";
-
     /// <summary>How many formula parses to keep in process memory; beyond that the cache is reset entirely.</summary>
     internal const int MaxParsedScopes = 50_000;
 
@@ -66,6 +64,9 @@ public sealed partial class DependencyGraphProvider(
         ParsedScopes = new(MaxParsedScopes);
 
     private static readonly SingleFlight<DependencyGraphSnapshot> Flight = new();
+
+    /// <summary>Which graphs the memory cache of this provider keeps.</summary>
+    private KeptDependencyGraphs Kept => KeptDependencyGraphs.Of(memory);
 
     /// <inheritdoc />
     public Task<DependencyGraphSnapshot> GetAsync(CancellationToken ct) => GetCoreAsync(fresh: false, ct);
@@ -83,8 +84,8 @@ public sealed partial class DependencyGraphProvider(
 
     private async Task<DependencyGraphSnapshot> GetCoreAsync(bool fresh, CancellationToken ct)
     {
-        var (revision, structure) = await RevisionAsync(fresh, ct).ConfigureAwait(false);
-        var key = "dependency-graph:" + revision;
+        var revision = await RevisionAsync(fresh, ct).ConfigureAwait(false);
+        var key = KeptDependencyGraphs.KeyOf(revision.Full);
         if (memory.TryGetValue(key, out DependencyGraphSnapshot? cached) && cached is not null)
         {
             return cached;
@@ -94,32 +95,29 @@ public sealed partial class DependencyGraphProvider(
         // we return it immediately, and a background task (one per revision) rebuilds it. A new revision (publishing, methodology
         // revision, documents) will not find the key — the build is synchronous, as before. `GetFreshAsync` (loops in a transaction) —
         // always without the "old" graph.
-        if (!fresh && scopes is not null && memory.TryGetValue(StaleKey(key), out DependencyGraphSnapshot? stale) && stale is not null)
+        if (!fresh && scopes is not null && memory.TryGetValue(KeptDependencyGraphs.StaleKey(key), out DependencyGraphSnapshot? stale) && stale is not null)
         {
-            StartRefresh(key, revision, structure);
+            StartRefresh(key, revision);
             return stale;
         }
 
-        return await BuildAsync(key, revision, structure, ct).ConfigureAwait(false);
+        return await BuildAsync(key, revision, fresh, ct).ConfigureAwait(false);
     }
 
-    private static string StaleKey(string key) => key + "|last";
-
-    private Task<DependencyGraphSnapshot> BuildAsync(string key, string revision, string structure, CancellationToken ct)
+    private Task<DependencyGraphSnapshot> BuildAsync(string key, GraphRevision revision, bool fresh, CancellationToken ct)
         => Flight.RunAsync(
             key,
             async token =>
             {
-                var (inputs, until) = await ReadAsync(revision, structure, token).ConfigureAwait(false);
+                var (inputs, until, inputsKey) = await ReadAsync(revision.Full, revision.Structure, token).ConfigureAwait(false);
                 var graph = DependencyGraphAssembler.Assemble(inputs);
-                memory.Set(key, graph, new MemoryCacheEntryOptions { AbsoluteExpiration = until });
-                memory.Set(StaleKey(key), graph, new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = StaleLifetime });
+                Kept.Keep(revision, fresh, graph, inputsKey, inputs, until, StaleLifetime);
                 return graph;
             },
             ct);
 
     /// <summary>Background rebuild: its own scope (its own <c>DbContext</c>), one per key; a failure goes to the log, the next call tries again.</summary>
-    private void StartRefresh(string key, string revision, string structure)
+    private void StartRefresh(string key, GraphRevision revision)
     {
         if (!Refreshing.TryAdd(key, 0))
         {
@@ -141,7 +139,7 @@ public sealed partial class DependencyGraphProvider(
                 {
                     var provider = scope.ServiceProvider.GetRequiredService<IDependencyGraphProvider>() as DependencyGraphProvider
                                    ?? throw new InvalidOperationException("IDependencyGraphProvider не є DependencyGraphProvider.");
-                    _ = await provider.BuildAsync(key, revision, structure, CancellationToken.None).ConfigureAwait(false);
+                    _ = await provider.BuildAsync(key, revision, fresh: false, CancellationToken.None).ConfigureAwait(false);
                 }
             }
             catch (Exception ex)
@@ -160,17 +158,16 @@ public sealed partial class DependencyGraphProvider(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Background dependency graph rebuild failed ({ExceptionType}); the previous graph is served, the next call retries.")]
     private static partial void LogRefreshFailed(ILogger logger, string exceptionType);
-    /// <summary>Graph revision: full (the graph key) and structural — without documents and periods (<see cref="ReadAsync"/>).</summary>
-    private sealed record GraphRevision(string Full, string Structure);
 
     private async Task<GraphRevision> RevisionAsync(bool fresh, CancellationToken ct)
     {
         var window = (lifetimes ?? CacheLifetimes.Default).Revision;
-        if (!fresh && window > TimeSpan.Zero && memory.TryGetValue(RevisionKey, out GraphRevision? memoized) && memoized is not null)
+        if (!fresh && window > TimeSpan.Zero && memory.TryGetValue(KeptDependencyGraphs.RevisionKey, out GraphRevision? memoized) && memoized is not null)
         {
             return memoized;
         }
 
+        var number = Kept.Ask();
         var versions = await db.TemplateVersions.AsNoTracking()
             .Where(v => v.Status != TemplateVersionStatus.Draft)
             .GroupBy(_ => 1)
@@ -197,24 +194,25 @@ public sealed partial class DependencyGraphProvider(
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
         var methodology = await methodologies.RevisionAsync(ct).ConfigureAwait(false);
 
+        var draftState = string.Create(CultureInfo.InvariantCulture, $"dv{drafts?.Count}:{drafts?.Updated?.Ticks}");
         var structure = string.Create(
             CultureInfo.InvariantCulture,
             $"tv{versions?.Count}:{versions?.Published?.Ticks}:{versions?.Deprecated?.Ticks}"
-            + $"|dv{drafts?.Count}:{drafts?.Updated?.Ticks}"
+            + $"|{draftState}"
             + $"|r{registries?.Count}:{registries?.Definition}:{registries?.Updated?.Ticks}"
             + $"|rr{rules?.Count}:{rules?.Max}|{methodology}");
         var revision = new GraphRevision(
-            string.Create(CultureInfo.InvariantCulture, $"{structure}|d{documents?.Count}:{documents?.Max}:{openPeriods}"), structure);
+            string.Create(CultureInfo.InvariantCulture, $"{structure}|d{documents?.Count}:{documents?.Max}:{openPeriods}"), structure, draftState);
 
         if (fresh)
         {
             // ⚠ A fresh revision is often read INSIDE the caller's transaction (a loop failure rolls it back): we do not memoize it,
             // and we reset the old memoization — the next `GetAsync` recomputes the revision from the committed state.
-            memory.Remove(RevisionKey);
+            Kept.ForgetRevision(number);
         }
-        else if (window > TimeSpan.Zero)
+        else
         {
-            memory.Set(RevisionKey, revision, new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = window });
+            Kept.Present(number, revision, window);
         }
 
         return revision;
@@ -224,9 +222,9 @@ public sealed partial class DependencyGraphProvider(
     /// <remarks>
     /// ⚠ b25: a new document or an open period changes the revision, but the inputs only when the set of versions changed: the same versions of the same
     /// structure are taken from memory (the next edit or recalculation does not wait for a new build). A draft version is not
-    /// immutable — its inputs are read every time, as before.
+    /// immutable — its inputs are read every time, as before. The inputs are put into memory together with the graph, under the returned key.
     /// </remarks>
-    private async Task<(DependencyGraphInputs Inputs, DateTimeOffset Until)> ReadAsync(
+    private async Task<(DependencyGraphInputs Inputs, DateTimeOffset Until, string? InputsKey)> ReadAsync(
         string revision, string structure, CancellationToken ct)
     {
         var inUse = await InUseVersionsAsync(db, ct).ConfigureAwait(false);
@@ -238,20 +236,17 @@ public sealed partial class DependencyGraphProvider(
         var until = DateTimeOffset.UtcNow + GraphLifetime;
         if (found.Exists(v => v.Status == TemplateVersionStatus.Draft))
         {
-            return (await ReadInputsAsync(revision, versions, ct).ConfigureAwait(false), until);
+            return (await ReadInputsAsync(revision, versions, ct).ConfigureAwait(false), until, null);
         }
 
         var key = string.Create(
             CultureInfo.InvariantCulture, $"dependency-graph:inputs:{structure}|{string.Join(',', versions.Keys.Order())}");
         if (memory.TryGetValue(key, out (DependencyGraphInputs Inputs, DateTimeOffset Until)? known) && known is { } cached)
         {
-            return (cached.Inputs with { Revision = revision }, cached.Until);
+            return (cached.Inputs with { Revision = revision }, cached.Until, key);
         }
 
-        var inputs = await ReadInputsAsync(revision, versions, ct).ConfigureAwait(false);
-        (DependencyGraphInputs Inputs, DateTimeOffset Until)? entry = (inputs, until);
-        memory.Set(key, entry, new MemoryCacheEntryOptions { AbsoluteExpiration = until });
-        return (inputs, until);
+        return (await ReadInputsAsync(revision, versions, ct).ConfigureAwait(false), until, key);
     }
 
     private async Task<DependencyGraphInputs> ReadInputsAsync(string revision, Dictionary<int, int> versions, CancellationToken ct)

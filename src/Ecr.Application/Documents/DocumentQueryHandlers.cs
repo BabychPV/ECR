@@ -311,7 +311,9 @@ public sealed class ListDocumentsHandler(
     /// <summary>
     /// ✎ F5-R (D-570, рішення людини P-1122-4: «так познач щоб користувач бачив це»): затверджені періоди рядків сторінки,
     /// чиє джерело змінилося після затвердження (<see cref="DocumentSummary.SourceChangedPeriods"/>). Кандидати — без
-    /// запитів: з періодом — документ, усі аркуші якого за період затверджені; з роком — клітинки смуги «Approved».
+    /// запитів.
+    /// With a period: a document with an approved sheet; with a year: every cell of the strip that can have one. The reader judges per
+    /// approved sheet, as the panel does, so a month with other sheets still open is asked about too.
     /// </summary>
     private async Task<List<DocumentSummary>> MarkSourceChangedAsync(
         List<DocumentSummary> page, int? periodKey, CancellationToken ct)
@@ -327,13 +329,13 @@ public sealed class ListDocumentsHandler(
             var periods = new List<int>();
             if (periodKey is { } period
                 && d.Sheets is { Count: > 0 } sheets
-                && sheets.All(s => string.Equals(s.State, nameof(DocumentStatus.Approved), StringComparison.Ordinal)))
+                && sheets.Any(s => string.Equals(s.State, nameof(DocumentStatus.Approved), StringComparison.Ordinal)))
             {
                 periods.Add(period);
             }
 
             periods.AddRange((d.PeriodStates ?? [])
-                .Where(s => string.Equals(s.State, nameof(DocumentStatus.Approved), StringComparison.Ordinal))
+                .Where(s => s.State is not (nameof(DocumentStatus.Draft) or StateNoApproval))
                 .Select(s => s.PeriodKey));
             if (periods.Count > 0)
             {
