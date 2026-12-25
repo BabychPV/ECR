@@ -87,7 +87,8 @@ public sealed partial class RestoreYearTests
     [Trait("Finding", "H10")]
     public async Task The_undo_of_a_failed_return_keeps_what_a_calculation_has_saved_meanwhile()
     {
-        const int period = 202706;
+        const int period = 208102;
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, period, period);
         var doc = await DocumentAsync(period);
         await CellAsync(doc, 0, 1, 77m);
         await CellAsync(doc, 1, 2, 88m);
