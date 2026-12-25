@@ -142,7 +142,8 @@ public sealed partial class RecalculationJob
                 _otherSheets ??= new ApprovedReadsMark.OtherSheets(db, monthCodes ?? Domain.Services.MonthColumnCodes.Default);
                 foreach (var sheet in ofDocument)
                 {
-                    if (await _otherSheets.ReadsAsync(sheet.TemplateVersionId, sheet.SheetDefId, column.TableDefId, column.ColumnDefId, ct)
+                    if (await _otherSheets.ReadsAsync(
+                                sheet.TemplateVersionId, sheet.SheetDefId, period, column.TableDefId, column.ColumnDefId, ct)
                             .ConfigureAwait(false))
                     {
                         read.Add(column);

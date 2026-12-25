@@ -73,7 +73,7 @@ internal static partial class ApprovedReadsMark
         var sheetTables = version.Tables.Where(t => t.SheetDefId == sheetDefId).Select(t => t.Id).ToHashSet();
         return version.Bound
             .Where(b => sheetTables.Contains(b.TableDefId))
-            .Any(b => WorksIn(version, b, month)
+            .Any(b => WorksIn(b, month)
                       && reach.Columns.Exists(c => c.IsMonthColumn && c.MonthNumber > month
                                                 && (reach.Readers.Contains(b.MethodologyId)
                                                     || (c.TableDefId == b.TableDefId && version.Fields.TryGetValue(b.MethodologyId, out var fields)
@@ -81,9 +81,9 @@ internal static partial class ApprovedReadsMark
                                                 && MayRead(version, b.MethodologyId, c, month)));
     }
 
-    /// <summary>A methodology that fills a column of one month is calculated in that month only.</summary>
-    private static bool WorksIn(VersionReads version, RecalculationJob.OwnerReaderBinding binding, int month)
-        => version.FilledBy(binding) is not { } filled || MonthColumnReads.MonthOf(filled) is not { } works || works == month;
+    /// <summary>Whether the number of the binding counts in the month: the month shows it, or somebody takes it there.</summary>
+    private static bool WorksIn(RecalculationJob.OwnerReaderBinding binding, int month)
+        => binding.OnlyMonth is not { } works || works == month;
 
     private static bool MayRead(VersionReads version, int methodologyId, ColumnDef column, int month)
     {

@@ -174,7 +174,7 @@ internal static partial class ApprovedReadsMark
     private static async Task<DateTime?> RowsReadAsync(
         EcrDbContext db, ScriptRuntimeStore runtime, IReadOnlyList<MethodologyEdge> edges, VersionReads version, Target target,
         List<RowsChanged> rows, Dictionary<(int SheetDefId, int PeriodKey), SheetMonthApproval> approvals,
-        Dictionary<(int Version, int Sheet, int Table), bool> known, CancellationToken ct)
+        Dictionary<(int Version, int Sheet, int Month, int Table), bool> known, CancellationToken ct)
     {
         DateTime? first = null;
         var year = target.PeriodKey / 100;
@@ -188,11 +188,12 @@ internal static partial class ApprovedReadsMark
                 continue;
             }
 
-            var key = (target.TemplateVersionId, target.SheetDefId, table.Id);
+            var month = version.MonthThatCounts(target.SheetDefId, target.PeriodKey);
+            var key = (target.TemplateVersionId, target.SheetDefId, month, table.Id);
             if (!known.TryGetValue(key, out var reads))
             {
                 known[key] = reads = await ReadsChangedAsync(
-                        runtime, edges, version, target.SheetDefId, [.. version.Columns.Where(c => c.TableDefId == table.Id).Select(c => c.Id)], ct)
+                        runtime, edges, version, target.SheetDefId, month, [.. version.Columns.Where(c => c.TableDefId == table.Id).Select(c => c.Id)], ct)
                     .ConfigureAwait(false);
             }
 

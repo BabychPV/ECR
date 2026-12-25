@@ -626,12 +626,7 @@ public sealed partial class RecalculationJob
         }
 
         var methodologyIds = named.Select(p => p.MethodologyId).Distinct().ToList();
-        var filled = (await (
-                    from b in db.CalculationBindings.AsNoTracking()
-                    where b.IsActive && tableDefIds.Contains(b.TableDefId) && methodologyIds.Contains(b.MethodologyId)
-                    join c in db.ColumnDefs.AsNoTracking() on b.ColumnDefId equals c.Id
-                    select new { b.MethodologyId, Month = c.IsMonthColumn ? c.MonthNumber : null })
-                .Distinct()
+        var filled = (await MonthColumnReads.OnlyMonthsQuery(db, tableDefIds, methodologyIds)
                 .ToListAsync(ct)
                 .ConfigureAwait(false))
             .ToLookup(b => b.MethodologyId, b => b.Month);

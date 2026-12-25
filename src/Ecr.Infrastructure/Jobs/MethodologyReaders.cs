@@ -29,11 +29,18 @@ internal sealed class ChangedNames
     /// <param name="Month">Its month.</param>
     internal readonly record struct MonthColumn(TemplateVersionSnapshot? Version, byte Month)
     {
-        /// <summary>Whether a methodology that fills the column is calculated in another month than this one.</summary>
+        /// <summary>Whether the number of a methodology that fills the column counts in another month than this one.</summary>
         /// <param name="filledColumnDefId">Column the methodology fills.</param>
-        public bool IsTakenBy(int filledColumnDefId)
-            => Version?.ColumnsById.TryGetValue(filledColumnDefId, out var filled) != true
-               || MonthColumnReads.TakesInOtherMonth(Month, MonthColumnReads.MonthOf(filled!));
+        /// <param name="outputs">Codes of its outputs.</param>
+        /// <param name="takenByAnother">Another methodology depends on it.</param>
+        public bool IsTakenBy(int filledColumnDefId, IReadOnlySet<string> outputs, bool takenByAnother)
+            => Version is not { } version
+               || !version.ColumnsById.TryGetValue(filledColumnDefId, out var filled)
+               || MonthColumnReads.MonthOf(filled) != Month
+               || MonthColumnReads.TakesInOtherMonth(
+                   Month,
+                   MonthColumnReads.OnlyMonthOf(
+                       filled, version.ColumnsById.Values.Where(c => c.TableDefId == filled.TableDefId), outputs, takenByAnother));
     }
 
     /// <summary>Codes of the tables of <see cref="Codes"/>: a script may read them from another table (<c>calc.MethodologyReadTable</c>).</summary>
@@ -125,22 +132,41 @@ internal sealed class MethodologyReaders
     /// <summary>Stands for a library without a published version: nothing is recorded for it, so it may read anything.</summary>
     private const int UnknownLibrary = 0;
 
-    /// <summary>A table a version reads by its code, or (<see cref="Library"/> is not 0) a methodology it imports.</summary>
-    private sealed record TableOrLibrary(int VersionId, string Code, int Library);
+    /// <summary>The outputs, by methodology.</summary>
+    private readonly Dictionary<int, HashSet<string>> _outputs;
+
+    /// <summary>Methodologies another one depends on.</summary>
+    private readonly HashSet<int> _taken;
+
+    private const byte ReadTable = 0;
+    private const byte Import = 1;
+    private const byte Output = 2;
+    private const byte Taken = 3;
+
+    /// <summary>
+    /// What is recorded of a version: a table it reads by its code, a methodology it imports, the code of an output, or that another methodology
+    /// depends on it.
+    /// </summary>
+    private sealed record Recorded(byte Kind, int VersionId, string Code, int Library);
 
     private MethodologyReaders(
-        List<Binding> bindings, List<Version> versions, List<Field> fields, List<TableOrLibrary> tables, List<Version> libraries)
+        List<Binding> bindings, List<Version> versions, List<Field> fields, List<Recorded> recorded, List<Version> libraries)
     {
         _bindings = bindings;
         _filled = bindings.ToLookup(b => b.MethodologyId, b => b.ColumnDefId);
         _versions = versions;
         _fields = fields.ToLookup(f => f.VersionId);
-        _tables = tables.Where(t => t.Library == 0).ToLookup(t => t.VersionId, t => t.Code);
+        _tables = recorded.Where(t => t.Kind == ReadTable).ToLookup(t => t.VersionId, t => t.Code);
         var versionsOf = libraries.ToLookup(v => v.MethodologyId, v => v.Id);
-        _imports = tables
-            .Where(t => t.Library != 0)
+        _imports = recorded
+            .Where(t => t.Kind == Import)
             .SelectMany(t => versionsOf[t.Library].DefaultIfEmpty(UnknownLibrary), (t, library) => (t.VersionId, library))
             .ToLookup(t => t.VersionId, t => t.library);
+        var ofVersion = recorded.ToLookup(r => (r.Kind, r.VersionId), r => r.Code);
+        _outputs = versions
+            .GroupBy(v => v.MethodologyId)
+            .ToDictionary(g => g.Key, g => g.SelectMany(v => ofVersion[(Output, v.Id)]).ToHashSet(StringComparer.OrdinalIgnoreCase));
+        _taken = [.. versions.Where(v => ofVersion.Contains((Taken, v.Id))).Select(v => v.MethodologyId)];
     }
 
     /// <summary>Reads what the published methodologies bound to the tables of the document in the year read.</summary>
@@ -186,7 +212,7 @@ internal sealed class MethodologyReaders
         }
 
         var fields = new List<Field>();
-        var tables = new List<TableOrLibrary>();
+        var recorded = new List<Recorded>();
         var libraries = new List<Version>();
         var known = new HashSet<int>();
         while (scripts.Count > 0)
@@ -201,17 +227,17 @@ internal sealed class MethodologyReaders
                     ct)
                 .ConfigureAwait(false)).Select(f => new Field(f.MethodologyVersionId, f.FieldCode, f.OtherMonths)));
 
-            // The imports come with the tables: a script without a library, that is every one so far, costs no command more.
-            var read = await IdPortions.ReadAsync(ids, portion => TablesAndLibraries(db, portion), ct).ConfigureAwait(false);
-            tables.AddRange(read);
+            // All in one command: a script without a library, that is every one so far, costs no command more.
+            var read = await IdPortions.ReadAsync(ids, portion => RecordedOf(db, portion), ct).ConfigureAwait(false);
+            recorded.AddRange(read);
 
-            var imported = read.Select(t => t.Library).Where(l => l != 0 && known.Add(l)).ToList();
+            var imported = read.Where(t => t.Kind == Import).Select(t => t.Library).Where(known.Add).ToList();
             var next = imported.Count == 0 ? [] : await PublishedAsync(db, imported, ct).ConfigureAwait(false);
             libraries.AddRange(next);
             scripts = [.. next.Select(v => v.Id).Except(ids)];
         }
 
-        return new MethodologyReaders(bindings, versions, fields, tables, libraries);
+        return new MethodologyReaders(bindings, versions, fields, recorded, libraries);
     }
 
     private static async Task<List<Version>> PublishedAsync(EcrDbContext db, List<int> methodologyIds, CancellationToken ct)
@@ -224,19 +250,28 @@ internal sealed class MethodologyReaders
                 ct)
             .ConfigureAwait(false)).ConvertAll(v => new Version(v.Id, v.MethodologyId, v.Engine));
 
-    private static IQueryable<TableOrLibrary> TablesAndLibraries(EcrDbContext db, List<int> versionIds)
+    private static IQueryable<Recorded> RecordedOf(EcrDbContext db, List<int> versionIds)
     {
         var ids = string.Join(',', versionIds.Select(id => id.ToString(CultureInfo.InvariantCulture)));
         var sql = $"""
-            SELECT t.MethodologyVersionId AS VersionId, t.TableCode AS Code, 0 AS Library
+            SELECT CAST({ReadTable} AS tinyint) AS Kind, t.MethodologyVersionId AS VersionId, t.TableCode AS Code, 0 AS Library
               FROM calc.MethodologyReadTable AS t
              WHERE t.MethodologyVersionId IN ({ids})
             UNION ALL
-            SELECT i.MethodologyVersionId, N'', i.ImportedMethodologyId
+            SELECT CAST({Import} AS tinyint), i.MethodologyVersionId, N'', i.ImportedMethodologyId
               FROM calc.MethodologyImport AS i
              WHERE i.MethodologyVersionId IN ({ids})
+            UNION ALL
+            SELECT CAST({Output} AS tinyint), o.MethodologyVersionId, o.Code, 0
+              FROM calc.MethodologyOutput AS o
+             WHERE o.MethodologyVersionId IN ({ids})
+            UNION ALL
+            SELECT CAST({Taken} AS tinyint), v.Id, N'', 0
+              FROM calc.MethodologyVersion AS v
+             WHERE v.Id IN ({ids})
+               AND EXISTS (SELECT 1 FROM calc.MethodologyDependency AS d WHERE d.ToMethodologyId = v.MethodologyId)
             """;
-        return db.Database.SqlQueryRaw<TableOrLibrary>(sql);
+        return db.Database.SqlQueryRaw<Recorded>(sql);
     }
 
     /// <summary>No methodology is bound to a table of the document.</summary>
@@ -293,6 +328,8 @@ internal sealed class MethodologyReaders
                || fields.Any(f => f.Code == MethodologyReadField.AllFields
                                   || changed.Codes.Contains(f.Code)
                                   || (f.OtherMonths && changed.MonthBases.Contains(f.Code))
-                                  || (changed.MonthCodes.TryGetValue(f.Code, out var column) && _filled[methodologyId].Any(column.IsTakenBy)));
+                                  || (changed.MonthCodes.TryGetValue(f.Code, out var column)
+                                      && _filled[methodologyId].Any(c => column.IsTakenBy(
+                                          c, _outputs[methodologyId], _taken.Contains(methodologyId)))));
     }
 }

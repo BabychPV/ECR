@@ -515,10 +515,10 @@ internal static partial class ApprovedReadsMark
         var runtime = new ScriptRuntimeStore(db);
         var edges = await runtime.GetDependencyEdgesAsync(ct).ConfigureAwait(false);
         var versions = new Dictionary<int, VersionReads>();
-        var sheets = new Dictionary<(int, int), List<(int Column, bool SameMonth, bool OtherRows)>>();
+        var sheets = new Dictionary<(int, int, int), List<(int Column, bool SameMonth, bool OtherRows)>>();
         var pairs = new List<object>();
         var marks = new List<Live>();
-        var rowReads = new Dictionary<(int Version, int Sheet, int Table), bool>();
+        var rowReads = new Dictionary<(int Version, int Sheet, int Month, int Table), bool>();
         var approvals = written.Count == 0 && rows.Count == 0
             ? []
             : await YearApprovalsAsync(db, documentId, targets, ct).ConfigureAwait(false);
@@ -527,7 +527,7 @@ internal static partial class ApprovedReadsMark
         var readsLater = 0;
         foreach (var id in targets.Select(t => t.TemplateVersionId).Distinct())
         {
-            versions[id] = await VersionAsync(db, id, monthCodes, ct).ConfigureAwait(false);
+            versions[id] = await VersionAsync(db, id, monthCodes, edges, ct).ConfigureAwait(false);
         }
 
         var newVersions = since.Versions is null
@@ -548,10 +548,11 @@ internal static partial class ApprovedReadsMark
                 marks.Add(new Live(target.PeriodKey, rowsSince));
             }
 
-            if (!sheets.TryGetValue((target.TemplateVersionId, target.SheetDefId), out var read))
+            var month = version.MonthThatCounts(target.SheetDefId, target.PeriodKey);
+            if (!sheets.TryGetValue((target.TemplateVersionId, target.SheetDefId, month), out var read))
             {
-                sheets[(target.TemplateVersionId, target.SheetDefId)] = read = [];
-                if (await ReadsChangedAsync(runtime, edges, version, target.SheetDefId, [.. version.Columns.Select(c => c.Id)], ct)
+                sheets[(target.TemplateVersionId, target.SheetDefId, month)] = read = [];
+                if (await ReadsChangedAsync(runtime, edges, version, target.SheetDefId, month, [.. version.Columns.Select(c => c.Id)], ct)
                         .ConfigureAwait(false))
                 {
                     var ownTables = version.Tables.Where(t => t.SheetDefId == target.SheetDefId).Select(t => t.Id).ToHashSet();
@@ -560,11 +561,11 @@ internal static partial class ApprovedReadsMark
                         .Select(c => c.Id)
                         .ToHashSet();
                     read.Add((
-                        0, await ReadsChangedAsync(runtime, edges, version, target.SheetDefId, elsewhere, ct).ConfigureAwait(false),
+                        0, await ReadsChangedAsync(runtime, edges, version, target.SheetDefId, month, elsewhere, ct).ConfigureAwait(false),
                         await ReadsRowsAsync(runtime, edges, version, target.SheetDefId, inRows, ct).ConfigureAwait(false)));
                     foreach (var column in written.Union(numbers.Select(c => c.ColumnDefId)).Where(c => c != 0))
                     {
-                        if (await ReadsChangedAsync(runtime, edges, version, target.SheetDefId, [column], ct).ConfigureAwait(false))
+                        if (await ReadsChangedAsync(runtime, edges, version, target.SheetDefId, month, [column], ct).ConfigureAwait(false))
                         {
                             read.Add((
                                 column, elsewhere.Contains(column),
@@ -636,11 +637,14 @@ internal static partial class ApprovedReadsMark
         /// <summary>The tables of <see cref="RowMonths"/>.</summary>
         public HashSet<int> TablesWithRowMonths { get; init; } = [];
 
-        private readonly Dictionary<int, ColumnDef> _columnsById = Columns.ToDictionary(c => c.Id);
+        private readonly HashSet<int> _sheetsWithNumbersOfOneMonth =
+            [.. Tables.Where(t => Bound.Exists(b => b.TableDefId == t.Id && b.OnlyMonth is not null)).Select(t => t.SheetDefId)];
 
-        /// <summary>The column a binding fills; <c>null</c> - the version has none.</summary>
-        /// <param name="binding">Binding.</param>
-        public ColumnDef? FilledBy(RecalculationJob.OwnerReaderBinding binding) => _columnsById.GetValueOrDefault(binding.ColumnDefId);
+        /// <summary>The month to ask <see cref="ReadsChangedAsync"/> for; 0 - every month of the sheet has the same answer.</summary>
+        /// <param name="sheetDefId">Sheet.</param>
+        /// <param name="periodKey">Its month.</param>
+        public int MonthThatCounts(int sheetDefId, int periodKey)
+            => _sheetsWithNumbersOfOneMonth.Contains(sheetDefId) ? new PeriodKey(periodKey).Sequence : 0;
 
         /// <summary>Methodologies that read a table by name, per set of tables.</summary>
         public Dictionary<string, HashSet<int>> Readers { get; } = new(StringComparer.Ordinal);
@@ -650,7 +654,7 @@ internal static partial class ApprovedReadsMark
     }
 
     private static async Task<VersionReads> VersionAsync(
-        EcrDbContext db, int templateVersionId, MonthColumnCodes monthCodes, CancellationToken ct)
+        EcrDbContext db, int templateVersionId, MonthColumnCodes monthCodes, IReadOnlyList<MethodologyEdge> edges, CancellationToken ct)
     {
         var tables = await db.TableDefs
             .AsNoTracking()
@@ -659,18 +663,18 @@ internal static partial class ApprovedReadsMark
             .ToListAsync(ct)
             .ConfigureAwait(false);
         var tableIds = tables.Select(t => t.Id).ToList();
-        var bound = (await db.CalculationBindings
+        var bindings = (await db.CalculationBindings
                 .AsNoTracking()
                 .Where(b => b.IsActive && tableIds.Contains(b.TableDefId))
                 .Select(b => new { b.TableDefId, b.ColumnDefId, b.MethodologyId })
                 .ToListAsync(ct)
                 .ConfigureAwait(false))
-            .Select(b => new RecalculationJob.OwnerReaderBinding(b.TableDefId, b.ColumnDefId, b.MethodologyId))
-            .ToList();
+            .ConvertAll(b => (b.TableDefId, b.ColumnDefId, b.MethodologyId));
         var fields = await RecalculationJob
             .ScriptFieldReadsAsync(
-                db, RecalculationJob.DefaultReadFieldsCap, [.. bound.Select(b => b.MethodologyId).Distinct()], ct)
+                db, RecalculationJob.DefaultReadFieldsCap, [.. bindings.Select(b => b.MethodologyId).Distinct()], ct)
             .ConfigureAwait(false);
+        var bound = MonthColumnReads.Bound(bindings, tables, fields, edges);
         var links = (await db.MonthInputAliases
                 .AsNoTracking()
                 .Where(a => tableIds.Contains(a.TableDefId))
@@ -689,15 +693,16 @@ internal static partial class ApprovedReadsMark
     /// reads by name, a source methodology, or a field of its own table. A script whose reads are not known counts as reading it.
     /// </summary>
     /// <remarks>
+    /// <c>month</c>: the month the sheet was approved for, 0 - any (<see cref="VersionReads.MonthThatCounts"/>). What it doesn't show is not its number.
     /// Numbers of methodologies are not compared. A methodology that reads a changed column, of any month, makes its own columns changed too, so
     /// that a month which reads only its numbers is still named.
     /// </remarks>
     private static async Task<bool> ReadsChangedAsync(
-        ScriptRuntimeStore runtime, IReadOnlyList<MethodologyEdge> edges, VersionReads version, int sheetDefId, HashSet<int> changed,
+        ScriptRuntimeStore runtime, IReadOnlyList<MethodologyEdge> edges, VersionReads version, int sheetDefId, int month, HashSet<int> changed,
         CancellationToken ct)
     {
         var sheetTables = version.Tables.Where(t => t.SheetDefId == sheetDefId).Select(t => t.Id).ToHashSet();
-        var onSheet = version.Bound.Where(b => sheetTables.Contains(b.TableDefId)).ToList();
+        var onSheet = version.Bound.Where(b => sheetTables.Contains(b.TableDefId) && (month == 0 || WorksIn(b, month))).ToList();
         if (onSheet.Count == 0)
         {
             return false;
@@ -707,9 +712,7 @@ internal static partial class ApprovedReadsMark
                && onSheet.Any(b => reach.Readers.Contains(b.MethodologyId) || reach.Consumers.Contains(b.MethodologyId)
                                    || reach.Columns.Exists(c => c.TableDefId == b.TableDefId
                                                                 && (version.Fields.TryGetValue(b.MethodologyId, out var reads)
-                                                                    ? version.FilledBy(b) is { } filled
-                                                                        ? reads.ReadsForeign(c, version.Names[c.Id], filled)
-                                                                        : reads.ReadsForeign(c, version.Names[c.Id])
+                                                                    ? reads.ReadsForeign(c, version.Names[c.Id], b.OnlyMonth)
                                                                     : !c.IsMonthColumn)));
     }
 
@@ -731,8 +734,7 @@ internal static partial class ApprovedReadsMark
 
         bool IsMadeOf(RecalculationJob.OwnerReaderBinding binding, ColumnDef column)
             => !version.Fields.TryGetValue(binding.MethodologyId, out var reads)
-               || version.FilledBy(binding) is not { } filled
-               || reads.Reads(column, version.Names[column.Id], filled);
+               || reads.Reads(column, version.Names[column.Id], binding.OnlyMonth);
 
         while (true)
         {
