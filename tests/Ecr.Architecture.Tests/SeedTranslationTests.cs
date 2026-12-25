@@ -300,7 +300,7 @@ public sealed partial class SeedTranslationTests
         var text = SeedText();
 
         Assert.True(CatalogRows(text).ContainsKey(key), $"{key} en: not in {SeedFile}.");
-        Assert.Empty(TranslationLanguages.Where(lang => !TranslationRows(text).Any(t => t.Key == key && t.Lang == lang)));
+        Assert.DoesNotContain(TranslationLanguages, lang => !TranslationRows(text).Any(t => t.Key == key && t.Lang == lang));
     }
 
     private static string SeedText()
