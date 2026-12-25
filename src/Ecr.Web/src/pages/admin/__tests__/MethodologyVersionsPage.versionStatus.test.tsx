@@ -112,6 +112,15 @@ function respond(): void {
         });
       }
 
+      // The publication journal is an object too. With `[]` its panel threw on `items.length` whenever it loaded before the
+      // assertions (it is behind `import()`), the whole page went to the error boundary and the test waited out its limit.
+      if (/\/methodologies\/\d+\/publications$/.test(path)) {
+        return new Response(JSON.stringify({ items: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
       // ⚠ The remaining page requests (formulas, units) are irrelevant for this assertion
       // — but the response shape must be an array, otherwise the page would crash
       // not for the reason the test checks.
