@@ -1214,7 +1214,7 @@ public sealed partial class JobWorker(
         catch (Exception ex)
 #pragma warning restore CA1031
         {
-            LogReturnCoveredFailed(logger, string.Join(", ", jobIds), ex);
+            LogMarkReadersFailed(logger, string.Join(", ", jobIds), ex);
         }
     }
 
@@ -1363,4 +1363,9 @@ public sealed partial class JobWorker(
         Level = LogLevel.Error,
         Message = "B80 N5: не вдалося повернути роботу, покриту задачами «залежні з затвердженими» {JobIds}.")]
     private static partial void LogReturnCoveredFailed(ILogger logger, string jobIds, Exception exception);
+
+    [LoggerMessage(
+        Level = LogLevel.Error,
+        Message = "The months that read what the jobs {JobIds} had to work out could not be marked as out of date.")]
+    private static partial void LogMarkReadersFailed(ILogger logger, string jobIds, Exception exception);
 }
