@@ -162,6 +162,17 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     {
         await using var db = world.Builder.CreateContext();
         var head = MonthNumbers.Head(world.Doc.DocumentId);
+
+        // The text is compared and read as JSON by the reading side: not one character may differ from what older versions wrote.
+        const string shape = "{\"numbers\":\"%\"}";
+        Assert.Equal(0, await db.Database
+            .SqlQuery<int>(
+                $"""
+                 SELECT COUNT(*) AS Value FROM aud.StructureChange
+                  WHERE Operation = {MonthNumbers.Operation} AND CorrelationId LIKE {head} + N'%'
+                    AND (OldJson NOT LIKE {shape} OR LEN(OldJson) <> 78 OR NewJson NOT LIKE {shape} OR LEN(NewJson) <> 78)
+                 """)
+            .SingleAsync());
         return await db.Database
             .SqlQuery<int>($"SELECT COUNT(*) AS Value FROM aud.StructureChange WHERE Operation = {MonthNumbers.Operation} AND CorrelationId LIKE {head} + N'%'")
             .SingleAsync();
