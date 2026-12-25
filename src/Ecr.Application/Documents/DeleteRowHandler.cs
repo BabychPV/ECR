@@ -353,7 +353,11 @@ public sealed class DeleteRowHandler(
                     ? new Dictionary<string, object?> { ["messageKey"] = "err.ECR-ROW-0409.sharedValueOfApprovedMonthsHidden" }
                     : new Dictionary<string, object?>
                     {
-                        ["messageKey"] = "err.ECR-ROW-0409.sharedValueOfApprovedMonths",
+                        // ✎ fx-delete-row-hidden-and-visible: months of a hidden sheet are said in the same refusal, or returning
+                        // the named ones earns a second one.
+                        ["messageKey"] = visible.Count == months.Count
+                            ? "err.ECR-ROW-0409.sharedValueOfApprovedMonths"
+                            : "err.ECR-ROW-0409.sharedValueOfApprovedMonthsAndHidden",
                         ["months"] = DependentMonthsRule.Describe(visible),
                         ["sheetMonths"] = DependentMonthsRule.Describe(visible, sheetNames),
                     });

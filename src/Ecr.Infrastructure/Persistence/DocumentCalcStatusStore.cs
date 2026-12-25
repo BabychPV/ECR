@@ -131,7 +131,8 @@ public sealed class DocumentCalcStatusStore(
         var row = (await db.Database
                 .SqlQueryRaw<FailedRow>(
                     LastFailureSql, new SqlParameter("@doc", documentId),
-                    new SqlParameter("@since", System.Data.SqlDbType.DateTime2) { Value = sinceUtc }, new SqlParameter("@code", code))
+                    new SqlParameter("@since", System.Data.SqlDbType.DateTime2) { Value = sinceUtc }, new SqlParameter("@code", code),
+                    new SqlParameter("@formulas", typeof(IFormulaRecalculationJob).FullName!))
                 .ToListAsync(ct)
                 .ConfigureAwait(false))
             .MaxBy(p => p.UpdatedAt);
@@ -152,7 +153,7 @@ public sealed class DocumentCalcStatusStore(
           FROM (SELECT TOP (1) p.JobId, p.UpdatedAt, p.ErrorCode, p.CorrelationId, p.TargetKey, p.CreatedByUserId, p.Payload,
                        CAST(NULL AS int) AS PeriodKey
                   FROM itg.JobProgress AS p
-                 WHERE p.[State] = '{Failed}' AND p.UpdatedAt > @since AND p.DocumentId = @doc AND p.JobCode = @code
+                 WHERE p.[State] = '{Failed}' AND p.UpdatedAt > @since AND p.DocumentId = @doc AND p.JobCode IN (@code, @formulas)
                  ORDER BY p.UpdatedAt DESC) AS own
         UNION ALL
         SELECT project.JobId, project.UpdatedAt, project.ErrorCode, project.CorrelationId, project.TargetKey, project.CreatedByUserId,

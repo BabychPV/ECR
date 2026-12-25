@@ -348,6 +348,12 @@ public sealed class DbBackgroundJobScheduler(
             return;
         }
 
+        if (outcome == CancelOutcome.Cancelled && services?.GetService(typeof(FailedFormulaJobMarks)) is FailedFormulaJobMarks marks)
+        {
+            // The job is cancelled already: the request that goes away now must not take the marks with it.
+            await marks.OnEndedAsync([jobId], CancellationToken.None).ConfigureAwait(false);
+        }
+
         if (outcome == CancelOutcome.Cancelled
             && services?.GetService(typeof(ApprovedDependentsFallback)) is ApprovedDependentsFallback fallback)
         {

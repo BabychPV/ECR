@@ -64,10 +64,23 @@ public static class CellChangeOrigins
     public const string MethodologyPublished = "MethodologyPublished";
 
     /// <summary>
+    /// A registry that the template formulas of the month read changed while the month had no run: one entry of <c>aud.RowChange</c> without a row,
+    /// written by the job of <c>RecalcIntents.RegistryMonthMark</c>, with the code of the registry in <c>CorrelationId</c>. The next run takes it away.
+    /// </summary>
+    /// <remarks>An input origin (not in <see cref="NotInputOriginsSql"/>), as <see cref="SheetReturned"/>.</remarks>
+    public const string RegistryChanged = "RegistryChanged";
+
+    /// <summary>
     /// A calculation binding or the row filter of a published methodology changed: the results of the sheets with its tables are out of date
     /// until the next calculation. Written in the transaction of the change, like <see cref="SheetReturned"/>.
     /// </summary>
     public const string CalculationSettings = "CalculationSettings";
+
+    /// <summary>
+    /// A value kept under another month (a common column of the year, a month column a script reads for other months) changed: the results
+    /// of this month are out of date until its next calculation. Written with the edit, like <see cref="CalculationSettings"/>.
+    /// </summary>
+    public const string ReadByOtherMonth = "ReadByOtherMonth";
 
     /// <summary>Перерахунок: міняє похідне, а не вхід; для визначення «хто ввів значення» пропускається.</summary>
     public const string Recalculation = "Recalculation";

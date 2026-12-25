@@ -1,0 +1,386 @@
+// src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.cs
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using Ecr.Application.Documents;
+using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.Enums;
+using Ecr.Domain.Services;
+using Ecr.Infrastructure.Caching;
+using Ecr.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+
+namespace Ecr.Infrastructure.Jobs;
+
+/// <summary>
+/// fx-common-column-freshness: a value of one month that other months read got a new value, so the results of those months are out of date.
+/// </summary>
+/// <remarks>
+/// <para>
+/// In a year layout a common column is kept, and journalled, under the first month of the year. "The results are out of date" compares a
+/// month with its OWN journal, so November was submitted with the number of a methodology calculated from the old value whenever no
+/// automatic recalculation followed (the setting is off, the document is over the row limit, the job failed).
+/// </para>
+/// <para>
+/// The fact is written once, at the edit, as a mark of <see cref="OutOfDateMarks"/>. The list, the card, "Check" and the submission read
+/// the marks already, so none of them has a rule of its own and none of them reads more. Which months read the value is decided by
+/// <see cref="MethodologyReaders"/>, the rule of the automatic recalculation.
+/// </para>
+/// <para>
+/// <see cref="AuditWriter"/> calls it in the transaction of the write: a common column written by a person or an import, and what the
+/// formulas of the edit write (<see cref="FollowFormulas"/>). A mark that cannot be written takes the value back with it. Month columns that
+/// a script reads for another month are looked for by the job of the edit (<see cref="OnMonthInputsAsync"/>), not in every edit of a month;
+/// there a failure fails the job, and its next attempt has the same columns. A job that ends without its result leaves the marks of what it
+/// did not work out (<see cref="FailedFormulaJobMarks"/>).
+/// </para>
+/// </remarks>
+public sealed partial class ReaderMonthMarks(
+    EcrDbContext db, IClock clock, ITemplateLayoutRegistry? layouts = null, IScriptRuntimeStore? scripts = null,
+    // Remembers the columns that no other month reads: an edit of a month then asks nothing. Without it every edit asks.
+    IMemoryCache? memory = null, CacheLifetimes? lifetimes = null,
+    // The names under which scripts read a column; without it only common columns written by people are marked.
+    IMetadataCache? metadata = null)
+{
+    private sealed record WrittenColumn(int Id, string Code, string TableCode, bool IsCommon, bool Frozen);
+
+    private sealed record ColumnOfVersion(int Id, int TemplateVersionId);
+
+    private sealed record UnmarkedSheet(int ProjectId, int PeriodKey, int SheetDefId);
+
+    private EditPass? _pass;
+
+    /// <summary>Marks the months that read the common columns just written; call it in the transaction of the edit.</summary>
+    /// <param name="edited">Written cells: document, month they are kept under, column.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task OnInputsWrittenAsync(
+        IEnumerable<(long DocumentId, int PeriodKey, int ColumnDefId)> edited, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(edited);
+        if (layouts is not { HasAny: true })
+        {
+            return;
+        }
+
+        foreach (var page in edited.Distinct().ToLookup(e => (e.DocumentId, e.PeriodKey), e => e.ColumnDefId))
+        {
+            var common = await CommonColumnsAsync(page, ct).ConfigureAwait(false);
+            if (common.Count == 0)
+            {
+                continue;
+            }
+
+            var changed = new ChangedNames();
+            changed.Codes.UnionWith(common.Select(c => c.Code));
+            changed.Tables.UnionWith(common.Select(c => c.TableCode));
+            var year = page.Key.PeriodKey / 100;
+            var readers = await ReadersAsync(page.Key.DocumentId, year, ct).ConfigureAwait(false);
+            await MarkAsync(
+                    page.Key.DocumentId, (year * 100) + 1, (year * 100) + 99, readers, changed, new HashSet<int> { page.Key.PeriodKey }, ct)
+                .ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>The common columns of year versions among the written ones; the others are remembered and not asked for again.</summary>
+    /// <remarks>
+    /// The structure of a published version doesn't change. A draft is remembered no longer than its snapshot
+    /// (<see cref="MetadataCache"/>).
+    /// </remarks>
+    private async Task<List<WrittenColumn>> CommonColumnsAsync(IEnumerable<int> columnIds, CancellationToken ct)
+    {
+        var ask = columnIds.Where(id => memory?.TryGetValue(NotCommonKey(id), out _) != true).ToList();
+        if (ask.Count == 0)
+        {
+            return [];
+        }
+
+        var written = await db.Database
+            .SqlQuery<WrittenColumn>(
+                $"""
+                SELECT c.Id AS Id, c.Code AS Code, t.Code AS TableCode,
+                       CAST(IIF(c.IsMonthColumn = 0 AND v.Layout = {(byte)TemplateLayout.YearWithMonthColumns}, 1, 0) AS bit) AS IsCommon,
+                       CAST(IIF(v.Status = {(byte)TemplateVersionStatus.Draft}, 0, 1) AS bit) AS Frozen
+                  FROM OPENJSON({JsonSerializer.Serialize(ask)}) AS j
+                  JOIN cfg.ColumnDef AS c ON c.Id = CAST(j.[value] AS int)
+                  JOIN cfg.TableDef AS t ON t.Id = c.TableDefId
+                  JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+                  JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var kept = lifetimes ?? CacheLifetimes.Default;
+        foreach (var column in written.Where(c => !c.IsCommon))
+        {
+            var lifetime = column.Frozen ? kept.Metadata : kept.Revision;
+            if (lifetime > TimeSpan.Zero)
+            {
+                memory?.Set(NotCommonKey(column.Id), true, lifetime);
+            }
+        }
+
+        return written.FindAll(c => c.IsCommon);
+    }
+
+    private static string NotCommonKey(int columnId) => $"reader-months:not-common:{columnId}";
+
+    /// <summary>
+    /// From now until the answer is disposed, what formulas write belongs to an edit of <paramref name="editedMonths"/>, and the months that read
+    /// it are marked with it. The formulas of a calculation are not followed: its run would find its own months out of date.
+    /// </summary>
+    /// <param name="editedMonths">Months whose own journal holds the edit.</param>
+    /// <param name="templateVersions">Template versions of the document, if they are already read; <c>null</c> - not known.</param>
+    public IDisposable FollowFormulas(IEnumerable<int> editedMonths, Func<IReadOnlySet<int>?>? templateVersions = null)
+    {
+        _pass = new EditPass([.. editedMonths], templateVersions);
+        return new Following(this);
+    }
+
+    /// <summary>Marks the months that read what a formula of the edit wrote; call it in the transaction of the write.</summary>
+    /// <param name="written">Written cells: document, month they are kept under, column.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task OnFormulasWrittenAsync(
+        IEnumerable<(long DocumentId, int PeriodKey, int ColumnDefId)> written, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(written);
+        return _pass is { } pass ? MarkReadersAsync(pass, written, inputs: false, ct) : Task.CompletedTask;
+    }
+
+    /// <summary>Marks the months whose scripts read, for another month, a month column that was typed or imported.</summary>
+    /// <param name="edited">Edited cells: document, month they are kept under, column.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task OnMonthInputsAsync(
+        IEnumerable<(long DocumentId, int PeriodKey, int ColumnDefId)> edited, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(edited);
+        return _pass is { } pass && layouts is { HasAny: true } ? MarkReadersAsync(pass, edited, inputs: true, ct) : Task.CompletedTask;
+    }
+
+    /// <summary>What the methodologies of the document read: read once per edit.</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="year">Year.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal async Task<MethodologyReaders> ReadersAsync(long documentId, int year, CancellationToken ct)
+    {
+        if (_pass is not { } pass)
+        {
+            return await MethodologyReaders.LoadAsync(db, documentId, year, ct).ConfigureAwait(false);
+        }
+
+        if (!pass.Readers.TryGetValue((documentId, year), out var readers))
+        {
+            pass.Readers[(documentId, year)] = readers = await MethodologyReaders.LoadAsync(db, documentId, year, ct).ConfigureAwait(false);
+        }
+
+        return readers;
+    }
+
+    private async Task MarkReadersAsync(
+        EditPass pass, IEnumerable<(long DocumentId, int PeriodKey, int ColumnDefId)> cells, bool inputs, CancellationToken ct)
+    {
+        var asked = cells.Distinct().ToList();
+        if (metadata is null || StaysInItsMonths(pass, asked))
+        {
+            return;
+        }
+
+        foreach (var ofYear in asked.GroupBy(c => (c.DocumentId, Year: c.PeriodKey / 100)).ToList())
+        {
+            var (documentId, year) = ofYear.Key;
+            var readers = await ReadersAsync(documentId, year, ct).ConfigureAwait(false);
+            if (readers.IsEmpty)
+            {
+                continue;
+            }
+
+            var versions = await VersionsOfAsync(pass, ofYear.Select(c => c.ColumnDefId), ct).ConfigureAwait(false);
+            var elsewhere = new ChangedNames();
+            var months = new SortedDictionary<int, ChangedNames>();
+            foreach (var (_, period, columnId) in ofYear)
+            {
+                if (!versions.TryGetValue(columnId, out var versionId))
+                {
+                    continue;
+                }
+
+                var snapshot = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
+                if (!snapshot.ColumnsById.TryGetValue(columnId, out var column))
+                {
+                    continue;
+                }
+
+                var ofYearVersion = layouts?.IsYearVersion(versionId) == true;
+                if (ofYearVersion && !column.IsMonthColumn)
+                {
+                    if (!inputs)
+                    {
+                        elsewhere.AddCode(snapshot, column); // Written by a person: marked with the edit.
+                    }
+
+                    continue;
+                }
+
+                var names = MonthColumnNames.Of(snapshot, column.TableDefId).NamesOf(column);
+                if (ofYearVersion)
+                {
+                    elsewhere.MonthBases.UnionWith(names);
+                }
+
+                if (!inputs && !pass.Months.Contains(period))
+                {
+                    if (!months.TryGetValue(period, out var own))
+                    {
+                        months[period] = own = new ChangedNames();
+                    }
+
+                    own.AddCode(snapshot, column);
+                    own.Codes.UnionWith(names);
+                }
+            }
+
+            await MarkAsync(documentId, (year * 100) + 1, (year * 100) + 99, readers, elsewhere, pass.Months, ct).ConfigureAwait(false);
+            foreach (var (period, names) in months)
+            {
+                await MarkAsync(documentId, period, period, readers, names, pass.Months, ct).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Written in the edited months only, and with a page per month: the edited months have it in their own journal, there is nothing to mark
+    /// and nothing to ask the database. "The document has no methodology" is not used to save the reads: that answer is remembered for a
+    /// minute (<see cref="BoundTablesCache"/>), and nothing repairs the mark missed for a methodology bound meanwhile.
+    /// </summary>
+    private bool StaysInItsMonths(EditPass pass, List<(long DocumentId, int PeriodKey, int ColumnDefId)> cells)
+        => pass.TemplateVersions?.Invoke() is { Count: > 0 } versions
+           && !versions.Any(v => layouts?.IsYearVersion(v) == true)
+           && cells.TrueForAll(c => pass.Months.Contains(c.PeriodKey));
+
+    private async Task<Dictionary<int, int>> VersionsOfAsync(EditPass pass, IEnumerable<int> columnIds, CancellationToken ct)
+    {
+        var ask = columnIds.Where(id => !pass.Versions.ContainsKey(id)).Distinct().ToList();
+        if (ask.Count > 0)
+        {
+            var found = await db.Database
+                .SqlQuery<ColumnOfVersion>(
+                    $"""
+                    SELECT c.Id AS Id, s.TemplateVersionId AS TemplateVersionId
+                      FROM OPENJSON({JsonSerializer.Serialize(ask)}) AS j
+                      JOIN cfg.ColumnDef AS c ON c.Id = CAST(j.[value] AS int)
+                      JOIN cfg.TableDef AS t ON t.Id = c.TableDefId
+                      JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+                    """)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+            found.ForEach(c => pass.Versions[c.Id] = c.TemplateVersionId);
+        }
+
+        return pass.Versions;
+    }
+
+    /// <summary>
+    /// Marks the calculated months, except <paramref name="except"/>, on the sheets whose methodologies read the change; not those in
+    /// <paramref name="marked"/>, and adds them there.
+    /// </summary>
+    private async Task MarkAsync(
+        long documentId, int from, int to, MethodologyReaders readers, ChangedNames changed, IReadOnlySet<int> except, CancellationToken ct,
+        HashSet<(int, int)>? marked = null)
+    {
+        HashSet<int> methodologies = readers.Of(changed);
+        if (methodologies.Count == 0)
+        {
+            return;
+        }
+
+        // A methodology that reads the RESULTS of one of these is calculated from the old value too, maybe on another sheet.
+        if (scripts is not null)
+        {
+            methodologies = (await scripts.GetReaderClosureAsync([.. methodologies], ct).ConfigureAwait(false)).ToHashSet();
+        }
+
+        var missing = await UnmarkedAsync(documentId, from, to, except, readers.TablesOf(methodologies), ct).ConfigureAwait(false);
+        missing.RemoveAll(m => marked?.Add((m.PeriodKey, m.SheetDefId)) == false);
+        if (missing.Count > 0)
+        {
+            await OutOfDateMarks
+                .MarkAsync(
+                    db, clock, missing[0].ProjectId,
+                    missing.ConvertAll(m => new OutOfDateMarks.SheetMonth(documentId, m.PeriodKey, m.SheetDefId)),
+                    CellChangeOrigins.ReadByOtherMonth, ct)
+                .ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// The sheets of the tables in the months that have a current run (a month never calculated has nothing to be out of date) and no such
+    /// mark since it: one mark says it all, a hundred edits of a column don't write a hundred.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ A mark counts only while no calculation waits or runs. A run counts from its start, but its row appears later: a mark older than a run
+    /// that has started and is not seen yet would be taken for a valid one, and the edit after the start of that run would be lost. For the same
+    /// reason this is ONE statement: runs, marks and jobs are seen as of one moment, so a run that ends meanwhile is seen either as waiting or
+    /// as the current one, never as neither.
+    /// <para>
+    /// Only a recalculation that may write a run of THIS document counts, in whatever lane: its own, or one without a document unless its
+    /// target or its payload names another project. Every other waiting job once made each edit write all its marks again.
+    /// </para>
+    /// </remarks>
+    private async Task<List<UnmarkedSheet>> UnmarkedAsync(
+        long documentId, int from, int to, IReadOnlySet<int> except, IReadOnlySet<int> tableDefIds, CancellationToken ct)
+        => await db.Database
+            .SqlQuery<UnmarkedSheet>(FormattableStringFactory.Create(
+                """
+                WITH Months AS (
+                    SELECT d.ProjectId, r.PeriodKey, MAX(r.StartedAt) AS StartedAt
+                      FROM doc.Document AS d
+                      JOIN calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey)))
+                        ON r.ProjectId = d.ProjectId AND r.PeriodKey BETWEEN {0} AND {1} AND r.Status = N'Current'
+                       AND (r.DocumentId = d.Id OR r.DocumentId IS NULL)
+                     WHERE d.Id = {2} AND r.PeriodKey NOT IN (SELECT CAST(e.[value] AS int) FROM OPENJSON({3}) AS e)
+                     GROUP BY d.ProjectId, r.PeriodKey)
+                SELECT m.ProjectId AS ProjectId, m.PeriodKey AS PeriodKey, s.SheetDefId AS SheetDefId
+                  FROM (SELECT COUNT(*) AS Waiting
+                          FROM itg.JobProgress AS w
+                         WHERE w.State IN ('Queued', 'Running') AND w.JobCode = {6}
+                           AND (w.DocumentId = {2}
+                                OR (w.DocumentId IS NULL
+                                    AND EXISTS (SELECT 1 FROM doc.Document AS own
+                                                 WHERE own.Id = {2}
+                                                   AND (COALESCE(w.TargetKey, w.JobId) NOT LIKE {7}
+                                                        OR COALESCE(w.TargetKey, w.JobId) LIKE CONCAT({8}, own.ProjectId, N'-%'))
+                                                   AND COALESCE(NULLIF(TRY_CAST(CASE WHEN ISJSON(w.Payload) = 1 THEN JSON_VALUE(w.Payload, '$.projectId') END AS int), 0),
+                                                                own.ProjectId) = own.ProjectId)))) AS jobs
+                 CROSS JOIN Months AS m
+                 CROSS APPLY (SELECT t.SheetDefId
+                                FROM OPENJSON({4}) AS j
+                                JOIN cfg.TableDef AS t ON t.Id = CAST(j.[value] AS int)
+                              EXCEPT
+                              SELECT t.SheetDefId
+                                FROM aud.RowChange AS rc
+                                JOIN cfg.TableDef AS t ON t.Id = rc.TableDefId
+                               WHERE jobs.Waiting = 0 AND rc.DocumentId = {2} AND rc.PeriodKey = m.PeriodKey AND rc.ChangedAt > m.StartedAt
+                                 AND rc.Origin = {5}) AS s
+                """,
+                from, to, documentId, JsonSerializer.Serialize(except), JsonSerializer.Serialize(tableDefIds),
+                CellChangeOrigins.ReadByOtherMonth, JobListKinds.RecalculationJobCode,
+                ProjectMonthsJobs.ProjectPrefix + "[0-9]%", ProjectMonthsJobs.ProjectPrefix))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    private sealed class EditPass(HashSet<int> months, Func<IReadOnlySet<int>?>? templateVersions = null)
+    {
+        public Func<IReadOnlySet<int>?>? TemplateVersions { get; } = templateVersions;
+
+        /// <summary>Months whose own journal holds the edit.</summary>
+        public HashSet<int> Months { get; } = months;
+
+        public Dictionary<(long DocumentId, int Year), MethodologyReaders> Readers { get; } = [];
+
+        /// <summary>Template version by column.</summary>
+        public Dictionary<int, int> Versions { get; } = [];
+    }
+
+    private sealed class Following(ReaderMonthMarks owner) : IDisposable
+    {
+        public void Dispose() => owner._pass = null;
+    }
+}

@@ -1172,12 +1172,13 @@ internal static class NightlyJobParts
 {
     public static RecalculationJob Job(
         EcrDbContext db, ICalculationRunner runner, IBackgroundJobScheduler jobs, DateTime at,
-        Func<RecalculationRequest, Task>? probe = null, bool withGraph = true)
+        Func<RecalculationRequest, Task>? probe = null, bool withGraph = true,
+        IDependencyGraphProvider? graph = null, Microsoft.Extensions.Logging.ILogger<RecalculationJob>? logger = null)
     {
         var clock = new TestClock(at);
         return new RecalculationJob(
             db, runner, RunHandler(db, clock), FormulaService(), clock, jobs,
-            dependencyGraph: withGraph ? DependencyGraphTestKit.Provider(db) : null)
+            dependencyGraph: withGraph ? graph ?? DependencyGraphTestKit.Provider(db) : null, logger: logger)
         {
             NightlyDecisionProbe = probe,
         };

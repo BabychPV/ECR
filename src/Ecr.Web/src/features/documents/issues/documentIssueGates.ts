@@ -47,6 +47,11 @@ export const GateKeys = {
   orphans: 'err.ECR-SUB-4221.orphanedRows',
   hidden: 'err.ECR-SUB-4221.hiddenIssues',
   staleResults: 'err.ECR-SUB-4221.staleMethodologyResults',
+  neverCalculated: 'err.ECR-SUB-4221.neverCalculated',
+  neverCalculatedNoRight: 'err.ECR-SUB-4221.neverCalculatedNoRight',
+  staleSourceSheet: 'err.ECR-SUB-4221.staleSourceSheet',
+  staleSources: 'err.ECR-SUB-4221.staleSources',
+  staleSourcesNoRight: 'err.ECR-SUB-4221.staleSourcesNoRight',
 } as const;
 
 /** Document gate kind; `null` — it is not a gate (a table finding, the header). A response without a key — the old «hidden». */
@@ -80,13 +85,27 @@ export function gateOf(finding: ValidationFindingDto): GateKind | null {
   }
 }
 
+/** The month of the sheet was never calculated: cured by a recalculation, like results that are out of date, but not changed since one. */
+export function isNeverCalculated(finding: ValidationFindingDto): boolean {
+  return finding.messageKey === GateKeys.neverCalculated || finding.messageKey === GateKeys.neverCalculatedNoRight;
+}
+
+/** The sheet uses results of another sheet that are out of date: recalculating this one doesn't help, the text says what does. */
+export function isStaleSource(finding: ValidationFindingDto): boolean {
+  return (
+    finding.messageKey === GateKeys.staleSourceSheet ||
+    finding.messageKey === GateKeys.staleSources ||
+    finding.messageKey === GateKeys.staleSourcesNoRight
+  );
+}
+
 /**
  * The refusal «methodology results are out of date» (sheet level: `tableDefId ≠ 0`, no row, no column): by the key; a response
  * without a key (a result saved before the fix) — by the refusal's shape, as before.
  */
 export function isStaleResults(finding: ValidationFindingDto): boolean {
   if (finding.tableDefId === 0 || finding.ruleCode !== SubmitBlockedRule) return false;
-  if (finding.messageKey != null) return finding.messageKey === GateKeys.staleResults;
+  if (finding.messageKey != null) return finding.messageKey === GateKeys.staleResults || isNeverCalculated(finding);
 
   return finding.rowKey === null && finding.columnCode === null;
 }

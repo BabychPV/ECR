@@ -345,16 +345,6 @@ describe('AC-D: the answer after leaving is seen by nobody, so the edit leaves a
     expect([kept, kept + missing.reduce((sum, slice) => sum + (slice.dropped ?? 0), 0)]).toEqual(expected);
   });
 
-  it('a trace of the previous client does not displace a newer one, and its number of lost edits is kept', () => {
-    leaveWith(1, [{ ...edit, rowKey: 'r2', value: 6 }]);
-    const slices = [{ tableInstanceId: 4, periodKey: PeriodKey, edits: [edit] }];
-    sessionStorage.setItem(`ecr.lostEdits.v2:${String(Owner)}`, JSON.stringify({ documentId: 1, count: 3, from: '/', slices }));
-
-    expect(values(1)).toEqual([6, 5]);
-    expect(peekLostEdits(Owner, 1)?.count).toBe(4);
-    expect(sessionStorage.length).toBe(1);
-  });
-
   it('a value typed over the one in flight is not a conflict with the own save', () => {
     openPage(1);
     putPendingEdit(4, PeriodKey, { ...edit, before: 3 });

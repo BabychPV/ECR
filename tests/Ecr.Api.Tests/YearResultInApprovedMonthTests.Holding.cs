@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Calculations;
@@ -180,22 +181,9 @@ public sealed partial class YearResultInApprovedMonthTests
         await AssertSucceededAsync(app, w, job);
     }
 
-    /// <summary>"Approved too", confirmed by an administrator, writes the number; a month approved after the confirmation still keeps it.</summary>
-    [Theory]
-    [InlineData(false, 60)]
-    [InlineData(true, 20)]
-    public async Task An_administrator_writes_the_months_that_were_approved_when_it_was_confirmed(bool approvedLater, int expected)
+    /// <summary>The calculation of the first month as an administrator confirms it for approved months, one hour before or after now.</summary>
+    private static async Task RunApprovedTooAsync(EcrApiFactory app, World w, bool approvedLater)
     {
-        var w = await ArrangeAsync(SharedColumn.BesideMonthColumns);
-        using var app = Boot();
-        using var writer = await SignInAsync(app, w.Writer);
-        using var approver = await SignInAsync(app, w.Approver);
-        await PatchMayAsync(app, writer, w, 10m);
-        await RecalculateAsync(app, writer, w);
-        await SubmitMarchAsync(app, writer, w);
-        await ApproveMarchAsync(app, approver, w);
-        await PatchMayAsync(app, writer, w, 30m);
-
         await using (var scope = app.Services.CreateAsyncScope())
         {
             _ = await scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>().EnqueueCoalescedAsync<IRecalculationJob>(
@@ -216,6 +204,25 @@ public sealed partial class YearResultInApprovedMonthTests
         }
 
         await DrainAsync(app, w);
+    }
+
+    /// <summary>"Approved too", confirmed by an administrator, writes the number; a month approved after the confirmation still keeps it.</summary>
+    [Theory]
+    [InlineData(false, 60)]
+    [InlineData(true, 20)]
+    public async Task An_administrator_writes_the_months_that_were_approved_when_it_was_confirmed(bool approvedLater, int expected)
+    {
+        var w = await ArrangeAsync(SharedColumn.BesideMonthColumns);
+        using var app = Boot();
+        using var writer = await SignInAsync(app, w.Writer);
+        using var approver = await SignInAsync(app, w.Approver);
+        await PatchMayAsync(app, writer, w, 10m);
+        await RecalculateAsync(app, writer, w);
+        await SubmitMarchAsync(app, writer, w);
+        await ApproveMarchAsync(app, approver, w);
+        await PatchMayAsync(app, writer, w, 30m);
+
+        await RunApprovedTooAsync(app, w, approvedLater);
         Assert.Equal(expected, await ShownAsync(writer, w, 3));
         Assert.Equal(approvedLater ? 0 : 1, await JournalOfMarchAsync(w, RecalculationSkips.AuditRecalculatedApproved));
     }
@@ -233,26 +240,113 @@ public sealed partial class YearResultInApprovedMonthTests
         await SubmitMarchAsync(app, writer, w);
         await ApproveMarchAsync(app, approver, w);
 
-        using (var added = await writer.PatchAsJsonAsync(Uri(w, "cells"), new
-        {
-            tableInstanceId = w.Inputs[5],
-            periodKey = Period(5),
-            origin = "UserEdit",
-            rows = new[]
-            {
-                new { rowKey = "ADDED", baseVersion = (string?)null, cells = new[] { new { columnCode = "IN_M05", value = (object)"7" } } },
-            },
-        }))
-        {
-            await AssertOkAsync(app, "new row", added);
-        }
-
+        await AddRowAsync(app, writer, w);
         await PatchMayAsync(app, writer, w, 30m);
         await RecalculateAsync(app, writer, w);
 
         Assert.Equal(
             (20m, 14m),
             (Value(await RowAsync(writer, w, w.Results[5], w.RowKey), "ZRES"), Value(await RowAsync(writer, w, w.Results[5], "ADDED"), "ZRES")));
+    }
+
+    /// <summary>
+    /// The first month is approved: its sheet is left out of every run, so the results of the year of a row added later wait until the month
+    /// is reopened. The number does not come by itself; the empty cell is named with its column and the month to reopen.
+    /// </summary>
+    [Fact]
+    public async Task A_row_added_after_the_first_month_was_approved_says_why_it_has_no_result()
+    {
+        var w = await ArrangeAsync(SharedColumn.BesideMonthColumns, rowMode: TableRowMode.Mixed);
+        using var app = Boot();
+        using var writer = await SignInAsync(app, w.Writer);
+        using var approver = await SignInAsync(app, w.Approver);
+        await PatchMayAsync(app, writer, w, 10m);
+        await RecalculateAsync(app, writer, w);
+        await WorkflowAsync(app, writer, w, "submit", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(1), acknowledgeWarnings = true });
+        await WorkflowAsync(app, approver, w, "approve", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(1), approved = true });
+        Assert.Empty(await HeldAsync(writer, w));
+
+        await AddMayRowAsync(app, writer, w, "ADDED", 7m);
+        await RecalculateAsync(app, writer, w);
+
+        Assert.Null(Value(await RowAsync(writer, w, w.Results[5], "ADDED"), "ZRES"));
+        var held = Assert.Single(await HeldAsync(writer, w));
+        Assert.Equal(
+            ("ADDED", "100000000000", "ZRES"),
+            (held.GetProperty("rowKey").GetString(), held.GetProperty("errorCode").GetString(), held.GetProperty("stepCode").GetString()));
+
+        await WorkflowAsync(app, approver, w, "reopen", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(1), reason = "correction" });
+        Assert.Equal(14m, Value(await RowAsync(writer, w, w.Results[5], "ADDED"), "ZRES"));
+        Assert.Empty(await HeldAsync(writer, w));
+    }
+
+    /// <summary>
+    /// The methodology leaves an inactive row out, so reopening the first month would give it nothing: the list and the number in the list of
+    /// documents speak only of the rows it counts.
+    /// </summary>
+    [Fact]
+    public async Task An_inactive_row_added_after_the_first_month_was_approved_asks_nobody_to_reopen_it()
+    {
+        var w = await ArrangeAsync(SharedColumn.BesideMonthColumns, rowMode: TableRowMode.Mixed, withStatus: true);
+        using var app = Boot();
+        using var writer = await SignInAsync(app, w.Writer);
+        using var approver = await SignInAsync(app, w.Approver);
+        await PatchMayAsync(app, writer, w, 10m);
+        await RecalculateAsync(app, writer, w);
+        await WorkflowAsync(app, writer, w, "submit", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(1), acknowledgeWarnings = true });
+        await WorkflowAsync(app, approver, w, "approve", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(1), approved = true });
+        var before = await IssuesInListAsync(writer, w);
+
+        await AddMayRowAsync(app, writer, w, "A_OFF", 7m, "OFF");
+        await AddMayRowAsync(app, writer, w, "B_EMPTY", 7m);
+        await RecalculateAsync(app, writer, w);
+        Assert.Equal((0, 0), ((await HeldAsync(writer, w)).Count, await IssuesInListAsync(writer, w) - before));
+
+        await AddMayRowAsync(app, writer, w, "C_ON", 7m, "ON");
+        await RecalculateAsync(app, writer, w);
+        var held = Assert.Single(await HeldAsync(writer, w));
+        Assert.Equal(
+            ("C_ON", 1, 1),
+            (held.GetProperty("rowKey").GetString(), held.GetProperty("affectedCount").GetInt32(), await IssuesInListAsync(writer, w) - before));
+
+        await WorkflowAsync(app, approver, w, "reopen", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(1), reason = "correction" });
+        Assert.Equal(
+            (null, null, 14m),
+            (Value(await RowAsync(writer, w, w.Results[5], "A_OFF"), "ZRES"), Value(await RowAsync(writer, w, w.Results[5], "B_EMPTY"), "ZRES"),
+             Value(await RowAsync(writer, w, w.Results[5], "C_ON"), "ZRES")));
+    }
+
+    /// <summary>The warnings of the document in the list of the year.</summary>
+    private static async Task<int> IssuesInListAsync(HttpClient client, World w)
+    {
+        var page = await client.GetFromJsonAsync<JsonElement>(new Uri(
+            $"/api/v1/documents?projectId={w.Doc.ProjectId}&year={Year}", UriKind.Relative));
+        var row = page.GetProperty("items").EnumerateArray().Single(d => d.GetProperty("id").GetInt64() == w.Doc.DocumentId);
+        return row.GetProperty("warningCount") is { ValueKind: JsonValueKind.Number } count ? count.GetInt32() : 0;
+    }
+
+    private static async Task AddMayRowAsync(EcrApiFactory app, HttpClient writer, World w, string rowKey, decimal value, string? status = null)
+    {
+        using var added = await writer.PatchAsJsonAsync(Uri(w, "cells"), new
+        {
+            tableInstanceId = w.Inputs[5],
+            periodKey = Period(5),
+            origin = "UserEdit",
+            rows = new[]
+            {
+                new
+                {
+                    rowKey, baseVersion = (string?)null,
+                    cells = new[]
+                    {
+                        new { columnCode = "IN_M05", value = (object)value.ToString(CultureInfo.InvariantCulture) },
+                        new { columnCode = "STATUS", value = (object)(status ?? string.Empty) },
+                    }.Take(status is null ? 1 : 2),
+                },
+            },
+        });
+        await AssertOkAsync(app, "new row", added);
+        await DrainAsync(app, w);
     }
 
     private static async Task<(decimal? Shared, decimal? January, decimal? May)> WithReadersAsync(HttpClient client, World w)

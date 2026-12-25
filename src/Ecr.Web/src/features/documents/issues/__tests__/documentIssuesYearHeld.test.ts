@@ -79,6 +79,35 @@ describe('a value of the whole year kept by an approved month', () => {
     expect(readSeedEnCatalog()).toMatch(/yearHeld\.whyReleased', N'en', N'[^']*first month/);
   });
 
+  it('says that the kept value comes from the earlier methodology when the column has another one now', () => {
+    const { items } = buildDocumentIssues(sources([held('Z1', '001000000000M'), held('Z2', '001000000000')]));
+
+    expect(items).toHaveLength(2);
+    const changed = items.find((item) => item.causeKind === 'yearHeldMethodology');
+    expect(changed).toMatchObject({ severity: 'warning', count: 1, periods: [] });
+    expect(changed?.problem).toContain('Name of Z1');
+    expect(changed?.problem).not.toContain('Name of Z2');
+    expect(changed?.why).toContain('yearHeld.whyMethodology');
+    expect(changed?.why).toContain('March');
+    expect(readSeedEnCatalog()).toMatch(/yearHeld\.whyMethodology', N'en', N'[^']*rows added after the approval/);
+    expect(items.find((item) => item.causeKind === 'yearHeld')?.why).not.toContain('whyMethodology');
+  });
+
+  it('says why rows added after the approval of the first month have no value, apart from the kept ones', () => {
+    const missing = { ...held('Z1', '100000000000'), kind: 'YearResultMissing' } as CalculationIssue;
+    const issues = buildDocumentIssues(sources([missing, held('Z2', '001000000000')])).items;
+
+    expect(issues.map((item) => item.causeKind).sort()).toEqual(['yearHeld', 'yearMissing']);
+    const item = issues.find((one) => one.causeKind === 'yearMissing');
+    expect(item).toMatchObject({ severity: 'warning', count: 1, periods: [] });
+    expect(item?.problem).toContain('yearMissing.problem');
+    expect(item?.problem).toContain('Name of Z1');
+    expect(item?.why).toContain('January');
+    expect(item?.target).toMatchObject({ type: 'cell', tableInstanceId: 11, rowKey: 'R1', columnCode: 'Z1' });
+    expect(countByTable([missing, held('Z2', '001000000000')]).get('T1')).toBe(2);
+    expect(readSeedEnCatalog()).toMatch(/yearMissing\.why', N'en', N'[^']*return the sheet to draft/);
+  });
+
   it('is not counted as a row without a rule at the table', () => {
     const rule = { ...held('Z1', ''), kind: 'NoMatchingRule' } as CalculationIssue;
 

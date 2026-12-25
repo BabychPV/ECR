@@ -213,6 +213,7 @@ public sealed partial class QuartzJobAdapter(
                 is { State: CancelledState })
         {
             LogJobSkippedCancelled(logger, jobId, typeName ?? "—");
+            await MarkReadersOfNotDoneAsync(jobId, typeName, payload).ConfigureAwait(false);
             await context.Scheduler.DeleteJob(context.JobDetail.Key, CancellationToken.None).ConfigureAwait(false);
             QuartzPayloadMerges.Forget(jobId);
             QuartzDocumentFifo.Forget(context.Scheduler.SchedulerName, jobId);
@@ -276,6 +277,7 @@ public sealed partial class QuartzJobAdapter(
             // Скасування — не провал: його попросили. Але й не успіх, і стан
             // мусить це розрізняти.
             await QuartzJobScheduler.RequeueDirtyBeforeFinishAsync(context.Scheduler, jobId).ConfigureAwait(false);
+            await MarkReadersOfNotDoneAsync(jobId, typeName, payload).ConfigureAwait(false);
             await FinishAsync(progress, jobId, CancelledState, null, clock, CancellationToken.None)
                 .ConfigureAwait(false);
 
@@ -312,6 +314,7 @@ public sealed partial class QuartzJobAdapter(
                 // Failed: інакше між Failed і перепостановкою ворота F5 не бачили б живої задачі документа.
                 await QuartzJobScheduler.RequeueDirtyBeforeFinishAsync(context.Scheduler, jobId).ConfigureAwait(false);
                 await RequeueExhaustedAsync(context, jobId, typeName, payload, progress, clock).ConfigureAwait(false);
+                await MarkReadersOfNotDoneAsync(jobId, typeName, payload).ConfigureAwait(false);
 
                 if (progress is not null)
                 {
@@ -390,6 +393,7 @@ public sealed partial class QuartzJobAdapter(
             }
 
             await QuartzJobScheduler.RequeueDirtyBeforeFinishAsync(context.Scheduler, jobId).ConfigureAwait(false);
+            await MarkReadersOfNotDoneAsync(jobId, typeName, payload).ConfigureAwait(false);
 
             // ⚠ Текст помилки в прогрес — БЕЗ стека (ФВ-6.11, D-11): стек
             // виносить назовні шляхи, імена і подекуди значення.
@@ -432,6 +436,24 @@ public sealed partial class QuartzJobAdapter(
             // (`HeartbeatAsync` фільтрує за станом), але вічний таймер на
             // кожен прогін — це витік.
             await StopHeartbeatAsync(heartbeatStop, heartbeat).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// The job ends without its result: the months that read what it had to work out are marked before its row says so, that is while the
+    /// submission still waits for it.
+    /// </summary>
+    private async Task MarkReadersOfNotDoneAsync(string jobId, string? typeName, string? payload)
+    {
+        if (!FailedFormulaJobMarks.IsCandidate(typeName))
+        {
+            return;
+        }
+
+        await using var scope = services.CreateAsyncScope();
+        if (scope.ServiceProvider.GetService<FailedFormulaJobMarks>() is { } marks)
+        {
+            await marks.OnNotDoneAsync(jobId, payload, CancellationToken.None).ConfigureAwait(false);
         }
     }
 

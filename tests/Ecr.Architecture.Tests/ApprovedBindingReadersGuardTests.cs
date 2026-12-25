@@ -39,33 +39,36 @@ public sealed partial class ApprovedBindingReadersGuardTests
         ["src/Ecr.Application/Documents/ShownTableBindings.cs"] = (Use.Result, 2, "Header of a table: ReadWithoutVersionsAsync first; the two are for a store without approvals."),
         ["src/Ecr.Application/Documents/PatchCellsHandler.Workbook.cs"] = (Use.Planning, 1, "Required inputs of the rows an edit touches; an approved month is not edited."),
         ["src/Ecr.Application/Ports/IApprovedResultBindings.cs"] = (Use.Result, 2, "The way of every result reader: the approval first, then the present bindings or the archive's copy."),
+        ["src/Ecr.Application/Workflow/SubmitBlockChecks.cs"] = (Use.Planning, 1, "Which inputs a sheet reads whose results the submitted one uses; an approved sheet is left out before."),
         ["src/Ecr.Application/Workflow/SubmitSheetHandler.cs"] = (Use.Planning, 1, "The sheet that is being submitted; it is not approved yet."),
         ["src/Ecr.Calculations/ScriptCalculationModule.cs"] = (Use.Planning, 1, "Order of the methodologies in one run; an approved sheet is not calculated."),
         ["src/Ecr.Domain/Entities/Workflow/ApprovalState.cs"] = (Use.Approval, 3, "The row mark of the approval."),
         ["src/Ecr.Infrastructure/DocumentDependencies/MethodologyRegistryEdges.cs"] = (Use.Definition, 2, "Dependency graph of a version."),
         ["src/Ecr.Infrastructure/Jobs/CalculationConsistencyChecks.cs"] = (Use.Result, 4, "Results against bindings: an approved month against those of its approval; the others look at the template."),
         ["src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs"] = (Use.Definition, 2, "Formula columns of a version without any source."),
-        ["src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs"] = (Use.Planning, 3, "What an edit has to recalculate; an approved month is not edited."),
+        ["src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs"] = (Use.Planning, 2, "What an edit has to recalculate; an approved month is not edited."),
+        ["src/Ecr.Infrastructure/Jobs/MethodologyReaders.cs"] = (Use.Planning, 1, "Which months an edit makes out of date or recalculates; an approved number stays, no binding is shown."),
         ["src/Ecr.Infrastructure/Jobs/FirstEditWarmer.cs"] = (Use.Definition, 1, "Warms the query plan; the answer is dropped."),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs"] = (Use.Planning, 2, "Methodologies of a run of some tables."),
-        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.YearResults.cs"] = (Use.Result, 1, "Results of the whole year a run works out: an approved month keeps the present number."),
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.ShownResults.cs"] = (Use.Planning, 1, "Which changed results a submitted or open month shows itself; only for the mark, no number is shown or changed."),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.cs"] = (Use.Result, 2, "Pairs table and methodology of a run; approved sheets take theirs from ApprovedBindingReads."),
         ["src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.Publish.cs"] = (Use.Planning, 1, "Whether a publish will recalculate a document that is being submitted; approved sheets are not recalculated."),
         ["src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.Bindings.cs"] = (Use.Planning, 2, "Which sheets of a month that opened again are older than a changed binding; approved sheets get no mark."),
-        ["src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.cs"] = (Use.Planning, 2, "Which sheets of a month that opened again are recalculated, and whether the first month goes along; approved sheets are not calculated."),
-        ["src/Ecr.Infrastructure/Persistence/ApprovedBindingReads.cs"] = (Use.Result, 2, "Reads present bindings and approvals in one command."),
-        ["src/Ecr.Infrastructure/Persistence/ApprovedBindingSetSql.cs"] = (Use.Approval, 11, "The only text that writes the sets; the counts for the health card."),
+        ["src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.cs"] = (Use.Planning, 1, "Which sheets of a month that opened again are recalculated, and approved sheets are not calculated."),
+        ["src/Ecr.Infrastructure/Persistence/ApprovedBindingReads.cs"] = (Use.Result, 7, "Reads present bindings and approvals in one command, and what the calculation of the first month has to keep."),
+        ["src/Ecr.Infrastructure/Persistence/ApprovedBindingSetSql.cs"] = (Use.Approval, 13, "The only text that writes the sets; the counts for the health card."),
         ["src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.cs"] = (Use.Planning, 2, "Which approved sheets have a methodology and which of them read a changed value; no result is shown or changed, a wider answer is only a mark too many."),
         ["src/Ecr.Infrastructure/Persistence/ArchivedCalculationSnapshotStore.cs"] = (Use.Result, 1, "Bindings of an archived month, from the archive's copy."),
         ["src/Ecr.Infrastructure/Persistence/AuditReader.ChangedCellMarks.cs"] = (Use.Result, 4, "Cells changed since a submission: the sheet waits for a decision, no approval holds bindings for it, so the present ones are right."),
         ["src/Ecr.Infrastructure/Persistence/BindingMonthStore.cs"] = (Use.Approval, 1, "Which numbers a changed binding alters: an approval that holds its bindings is left out."),
         ["src/Ecr.Infrastructure/Persistence/CalculationBindingStore.cs"] = (Use.Definition, 14, "Editor of the bindings, the overview of a methodology and what a methodology change touches."),
-        ["src/Ecr.Infrastructure/Persistence/CalculationIssueStore.cs"] = (Use.Result, 2, "Issues of tables nobody binds; an approved month keeps its own."),
+        ["src/Ecr.Infrastructure/Persistence/CalculationIssueStore.cs"] = (Use.Result, 3, "Issues of tables nobody binds; an approved month keeps its own."),
         ["src/Ecr.Infrastructure/Persistence/CalculationRowStatusStore.cs"] = (Use.Result, 4, "Row statuses of bound methodologies; an approved month keeps its own."),
         ["src/Ecr.Infrastructure/Persistence/Configurations/SecurityWorkflowConfiguration.cs"] = (Use.Approval, 1, "The constraint: only an approved sheet holds content."),
         ["src/Ecr.Infrastructure/Persistence/DataLineageReader.cs"] = (Use.Definition, 2, "Where the data of a methodology comes from."),
         ["src/Ecr.Infrastructure/Persistence/DirectSourceProjectCheck.cs"] = (Use.Result, 6, "Which sources the results of a document use: present bindings, and those of the approvals that are not present any more."),
         ["src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.cs"] = (Use.Result, 6, "Compares the bindings of two versions; the check whether an approved month shows a result in a column (ListHiddenValuesAsync) asks what the approval holds, then the present ones."),
+        ["src/Ecr.Infrastructure/Persistence/LateRowYearResults.cs"] = (Use.Definition, 8, "Which columns a row added after the approval has no result in: the approval does not cover the row, so the binding of today is the one it would be calculated by. It shows no result."),
         ["src/Ecr.Infrastructure/Persistence/LateRowReader.cs"] = (Use.Approval, 3, "The row mark of the approval, found first (live or archived year) and then compared; it reads no bindings."),
         ["src/Ecr.Infrastructure/Persistence/MappingPreviewStore.cs"] = (Use.Definition, 1, "Which columns a mapping may not target."),
         ["src/Ecr.Infrastructure/Persistence/MethodologyStore.cs"] = (Use.Definition, 6, "Lists for a template, a methodology or a run; results go through GetResultBindingsAsync."),
@@ -76,7 +79,7 @@ public sealed partial class ApprovedBindingReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/ScriptRuntimeStore.cs"] = (Use.Planning, 1, "Tables of the methodologies a script reads."),
         ["src/Ecr.Infrastructure/Persistence/Sql/03-archive-proc.sql"] = (Use.Result, 13, "The archive of a month copies its bindings; the restore writes the sets of approved sheets."),
         ["src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql"] = (Use.Result, 28, "Report views: 14 are the row mark of the approval (late rows, no bindings), 12 ask whether a binding has a condition, the last two are the lists of methodologies and outputs; the numbers go through v_ResultBinding with the set of the approval."),
-        ["src/Ecr.Infrastructure/Persistence/Sql/12-archive-tables.sql"] = (Use.Result, 7, "Bindings in effect per month."),
+        ["src/Ecr.Infrastructure/Persistence/Sql/12-archive-tables.sql"] = (Use.Result, 9, "Bindings in effect per month, and what an approved month shows in a column of the whole year."),
         ["src/Ecr.Infrastructure/Persistence/SheetMonthApprovals.cs"] = (Use.Approval, 1, "Reads the row mark for the rule of late rows; no bindings."),
         ["src/Ecr.Infrastructure/Persistence/TemplateConnectionStore.cs"] = (Use.Definition, 5, "Which result columns of a version nobody fills and what earlier versions had: decides about new bindings of the version, never about a number; an approved month keeps its own."),
         ["src/Ecr.Infrastructure/Persistence/TemplatePackageDraftWriter.cs"] = (Use.Definition, 1, "Import of a template."),
@@ -116,6 +119,7 @@ public sealed partial class ApprovedBindingReadersGuardTests
     [InlineData("  JOIN cfg.CalculationBinding AS b ON b.Id = i.BindingId", 1)]
     [InlineData("  -- FROM cfg.CalculationBinding", 0)]
     [InlineData("  JOIN cfg.ApprovedBindingSetItem i ON i.SetId = s.Id", 1)]
+    [InlineData("  JOIN cfg.v_YearResultBinding AS h ON h.DocumentId = d.Id", 1)]
     [InlineData("  var ids = await methodologies.GetMethodologyIdsBoundToTablesAsync(tables, ct);", 1)]
     [InlineData("  : methodologies.GetColumnBindingsOfTableAsync(tableDefId, ct);", 1)]
     [InlineData("EntityType: \"cfg.CalculationBinding\",", 0)]
@@ -163,7 +167,7 @@ public sealed partial class ApprovedBindingReadersGuardTests
     }
 
     [GeneratedRegex(
-        @"\bdb\.(?:CalculationBindings|ApprovedBindingSets|ApprovedBindingSetItems)\b|\.GetColumnResultBindingsAsync\(|\.GetMethodologyIdsBound\w*Async\(|\.GetColumnBindingsOfTableAsync\(|\b(?:FROM|JOIN|INTO|UPDATE)\s+(?:cfg\.(?:CalculationBinding|ApprovedBindingSet(?:Item)?)|arc\.(?:v_CalcBindingEff|CalcSnapshotBinding))\b|N'cfg\.CalculationBinding'\)|\bApprovedRowMark\b",
+        @"\bdb\.(?:CalculationBindings|ApprovedBindingSets|ApprovedBindingSetItems)\b|\.GetColumnResultBindingsAsync\(|\.GetMethodologyIdsBound\w*Async\(|\.GetColumnBindingsOfTableAsync\(|\b(?:FROM|JOIN|INTO|UPDATE)\s+(?:cfg\.(?:CalculationBinding|ApprovedBindingSet(?:Item)?|v_YearResultBinding)|arc\.(?:v_CalcBindingEff|CalcSnapshotBinding))\b|N'cfg\.CalculationBinding'\)|\bApprovedRowMark\b",
         RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Read();
 

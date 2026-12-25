@@ -617,7 +617,26 @@ public sealed class RecalculationService(
         ArgumentNullException.ThrowIfNull(outputs);
 
         var written = 0;
-        foreach (var pending in deferral.Pending(periodKey))
+        var passes = deferral.Pending(periodKey);
+        SwitchMarks? marks = null;
+        if (passes.Count > 1)
+        {
+            // One transaction (the switch), several writes: the override marks of every pass, then the rows of every pass, then the
+            // first cell of the first one. The rows alone would close a cycle: an edit that sets a manual value in a table of a
+            // later pass holds its mark and asks for the row, the switch holds the row and asks for the mark.
+            cellStore.PlanRows(passes.SelectMany(RowsOfNewCells), forEdit: false);
+            if (formulaOverrides is not null && passes.Any(p => p.OverridesActive))
+            {
+                marks = new SwitchMarks(
+                    formulaOverrides,
+                    [
+                        .. passes.Where(p => p.OverridesActive).SelectMany(p => p.ByInstance.Values.SelectMany(cells => cells.Keys)).Distinct()
+                            .OrderBy(a => a.PeriodKey.Value).ThenBy(a => a.TableRowId).ThenBy(a => a.ColumnDefId),
+                    ]);
+            }
+        }
+
+        foreach (var pending in passes)
         {
             written += await ApplyAsync(
                     pending with
@@ -629,13 +648,34 @@ public sealed class RecalculationService(
                     ct,
                     sheetsHeld,
                     holdMonth is not null ? sheet => deferral.Overlaid(periodKey, sheet) : null,
-                    holdMonth)
+                    holdMonth,
+                    marks)
                 .ConfigureAwait(false);
             sheetsHeld |= holdMonth is not null;
         }
 
         return written;
     }
+
+    /// <summary>
+    /// The manual-value marks of all passes of a switch, locked by ONE command in front of the first write (after the sheets and the
+    /// month, as in a single pass) and kept for the later passes. One object per attempt of the transaction.
+    /// </summary>
+    private sealed class SwitchMarks(IFormulaOverrideStore store, IReadOnlyCollection<CellAddress> addresses)
+    {
+        private IReadOnlySet<CellAddress>? _locked;
+
+        public async Task<IReadOnlySet<CellAddress>> LockAsync(CancellationToken ct)
+            => _locked ??= await store.LockKeysAsync(addresses, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Rows of the computed cells that had no stored cell when the pass was computed.</summary>
+    private static IEnumerable<(int Period, long RowId)> RowsOfNewCells(PendingFormulaWrite pending)
+        => pending.ByInstance.SelectMany(item => item.Value.Values
+            .Where(cell => !pending.RowKeyByRowIdByInstance.TryGetValue(item.Key, out var keys)
+                || !keys.TryGetValue(cell.Address.TableRowId, out var rowKey)
+                || !pending.Stored.ContainsKey(new CellKey(0, cell.TableDefId, rowKey, cell.Address.ColumnDefId)))
+            .Select(cell => (cell.Address.PeriodKey.Value, cell.Address.TableRowId)));
 
     /// <summary>
     /// integ-recalc-atomic-visibility: computes the formulas of the pass without writing anything. Parameters as in
@@ -1356,10 +1396,11 @@ public sealed class RecalculationService(
     /// <param name="sheetsHeld">The caller holds sheet locks already: no sheet lock is waited for (X6-02).</param>
     /// <param name="refuseIfApproved">Sheets whose approval refuses the write instead of skipping it (review MED-3).</param>
     /// <param name="holdMonth">The switch's own check and hold of the month; <c>null</c> - this write checks and holds it.</param>
+    /// <param name="switchMarks">The marks of all passes of the switch; <c>null</c> - the only pass, it locks its own.</param>
     /// <returns>Number of cells written.</returns>
     private async Task<int> ApplyAsync(
         PendingFormulaWrite pending, CancellationToken ct, bool sheetsHeld = false, Func<int, bool>? refuseIfApproved = null,
-        Func<CancellationToken, Task>? holdMonth = null)
+        Func<CancellationToken, Task>? holdMonth = null, SwitchMarks? switchMarks = null)
     {
         var (instance, periodKey, instances, tables, byInstance, errorDelta, stored, rowKeyByRowIdByInstance,
             evaluationState, openAnchorYear, crossPeriodPass, overridesActive, heldSheet, approverEditSheets,
@@ -1657,7 +1698,7 @@ public sealed class RecalculationService(
             {
                 await WriteBatchAsync(
                     instance.DocumentId, batch, rowKeyByRowIdByInstance, RecordIsLate, now, token, overridesActive,
-                    SubmitCorrelationOf(heldSheet))
+                    SubmitCorrelationOf(heldSheet), switchMarks)
                     .ConfigureAwait(false);
             }
 
@@ -1871,6 +1912,7 @@ public sealed class RecalculationService(
     /// <param name="now">Мить зміни для аудиту.</param>
     /// <param name="lockOverrides">✎ D-461: блокувати й перечитати позначки ручних значень перед записом (лише коли вони можливі).</param>
     /// <param name="correlationId">✎ PERF-01 (L-a): позначка записів перерахунку подання (<see cref="SubmitCorrelationOf"/>); <c>null</c> — інший прогін.</param>
+    /// <param name="marks">Marks of the manual values of all batches of the switch, taken in one order; <c>null</c> - every batch takes its own.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⚠ Виконується ВСЕРЕДИНІ транзакції запису, під спільними блокуваннями
@@ -1892,7 +1934,8 @@ public sealed class RecalculationService(
         DateTime now,
         CancellationToken ct,
         bool lockOverrides = false,
-        string? correlationId = null)
+        string? correlationId = null,
+        SwitchMarks? marks = null)
     {
         // ⚠ Старі значення читаються ДО запису — після `ApplyBatchAsync` їх уже
         // немає ніде, а саме вони й становлять половину запису аудиту
@@ -1900,11 +1943,13 @@ public sealed class RecalculationService(
         // ✎ D-461: ручне значення, поставлене ПАРАЛЕЛЬНО з цим прогоном (після читання позначок на старті), не
         // перезаписується: позначки адрес запису блокуються до коміту й перечитуються — та, що вже є, знімає адресу з
         // пакета; правка, що ставить нову, чекає на цей коміт і пише ручне значення після. Одна команда на пакет.
-        if (lockOverrides && formulaOverrides is not null)
+        if (marks is not null || (lockOverrides && formulaOverrides is not null))
         {
-            var locked = await formulaOverrides
-                .LockKeysAsync([.. batch.SelectMany(item => item.Records.Select(r => r.Address))], ct)
-                .ConfigureAwait(false);
+            var locked = marks is not null
+                ? await marks.LockAsync(ct).ConfigureAwait(false)
+                : await formulaOverrides!
+                    .LockKeysAsync([.. batch.SelectMany(item => item.Records.Select(r => r.Address))], ct)
+                    .ConfigureAwait(false);
             if (locked.Count > 0)
             {
                 var unlocked = batch
@@ -1923,6 +1968,35 @@ public sealed class RecalculationService(
         var previous = await cellStore
             .ReadCellsAsync([.. batch.SelectMany(item => item.Records.Select(r => r.Address))], ct)
             .ConfigureAwait(false);
+
+        // The journal goes first: it needs only the old values, already read, and locks nothing an edit asks for. The rows and the
+        // cells are held from the write below to the commit, so an edit of them no longer waits for the journal too. One transaction:
+        // the values and the journal are committed or rolled back together, whatever their order.
+        await cellStore.LimitLockWaitAsync(ct).ConfigureAwait(false);
+
+        // ⛔ `DAT-02` п. 2: аудит пишеться рівно по `Records`, тобто по тому,
+        // що ПІШЛО в `upserts`. Фільтр незміненого стоїть в `Evaluate` — до
+        // того, як комірка потрапить у цей список, — саме тому, щоб журнал і
+        // сховище не могли розійтися: другого переліку, який довелося б
+        // тримати в тому самому стані, тут немає.
+        await audit.WriteCellChangesAsync(
+            [.. batch.SelectMany(item =>
+            {
+                var rowKeyByRowId = rowKeyByRowIdByInstance.TryGetValue(item.Target, out var found)
+                    ? found
+                    : new Dictionary<long, string>();
+
+                return item.Records.Select(r => new CellChangeRecord(
+                    now, r.Address, documentId,
+                    RowKey: rowKeyByRowId.GetValueOrDefault(r.Address.TableRowId, string.Empty),
+                    OldValue: Was(previous, r.Address),
+                    NewValue: Describe(r.Value),
+                    SystemUserId,
+                    Origin: "Recalculation",
+                    isLateEdit(item.Target, r),
+                    CorrelationId: correlationId));
+            })],
+            ct).ConfigureAwait(false);
 
         await cellStore.ApplyBatchAsync(
             [.. batch.Select(item => new CellChangeSet(
@@ -1961,31 +2035,13 @@ public sealed class RecalculationService(
                         // The rows keep their versions (above), so the documents that read this one learn about the new numbers
                         // from the version of the instance. Only changed numbers get here.
                         TouchesInstance = true,
+
+                        // The insert of a new cell needs its row; known from the old values, no read of its own.
+                        RowsOfNewCells =
+                        [
+                            .. item.Records.Where(r => !previous.ContainsKey(r.Address)).Select(r => r.Address.TableRowId).Distinct(),
+                        ],
                     })],
-            ct).ConfigureAwait(false);
-
-        // ⛔ `DAT-02` п. 2: аудит пишеться рівно по `Records`, тобто по тому,
-        // що ПІШЛО в `upserts`. Фільтр незміненого стоїть в `Evaluate` — до
-        // того, як комірка потрапить у цей список, — саме тому, щоб журнал і
-        // сховище не могли розійтися: другого переліку, який довелося б
-        // тримати в тому самому стані, тут немає.
-        await audit.WriteCellChangesAsync(
-            [.. batch.SelectMany(item =>
-            {
-                var rowKeyByRowId = rowKeyByRowIdByInstance.TryGetValue(item.Target, out var found)
-                    ? found
-                    : new Dictionary<long, string>();
-
-                return item.Records.Select(r => new CellChangeRecord(
-                    now, r.Address, documentId,
-                    RowKey: rowKeyByRowId.GetValueOrDefault(r.Address.TableRowId, string.Empty),
-                    OldValue: Was(previous, r.Address),
-                    NewValue: Describe(r.Value),
-                    SystemUserId,
-                    Origin: "Recalculation",
-                    isLateEdit(item.Target, r),
-                    CorrelationId: correlationId));
-            })],
             ct).ConfigureAwait(false);
     }
 
