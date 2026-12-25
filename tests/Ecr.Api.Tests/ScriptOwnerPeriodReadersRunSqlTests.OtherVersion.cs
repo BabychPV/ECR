@@ -1,5 +1,6 @@
 // tests/Ecr.Api.Tests/ScriptOwnerPeriodReadersRunSqlTests.OtherVersion.cs
 using System.Data.Common;
+using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -122,8 +123,8 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
     private static async Task<int[]> MarkedOverVersionsAsync(World world, EcrDbContext db, MemoryCache memory)
     {
-        _ = memory;
-        var marked = await new DocumentCalcStatusStore(db).ApprovedReadsChangedAsync(world.Doc.DocumentId, default);
+        var marked = await new DocumentCalcStatusStore(db, metadata: new MetadataCache(memory, db), columnRenames: new ColumnRenameMap(db))
+            .ApprovedReadsChangedAsync(world.Doc.DocumentId, default);
         return [.. marked.Select(m => m.PeriodKey).Order()];
     }
 
