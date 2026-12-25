@@ -87,7 +87,7 @@ internal static partial class ApprovedReadsMark
     }
 
     /// <summary>The month indexes of the scripts, their libraries included; <c>null</c> - a script that cannot be read to its end.</summary>
-    private static async Task<Dictionary<int, IReadOnlyDictionary<string, MonthIndexes>?>> IndexesAsync(
+    private static async Task<Dictionary<int, Dictionary<string, MonthIndexes>?>> IndexesAsync(
         EcrDbContext db, int[] methodologyIds, CancellationToken ct)
     {
         if (methodologyIds.Length == 0)
@@ -118,7 +118,7 @@ internal static partial class ApprovedReadsMark
         return scripts.GroupBy(s => s.MethodologyId).ToDictionary(g => g.Key, g => Together(g));
     }
 
-    private static IReadOnlyDictionary<string, MonthIndexes>? Together(IEnumerable<ScriptOf> scripts)
+    private static Dictionary<string, MonthIndexes>? Together(IEnumerable<ScriptOf> scripts)
     {
         var all = new Dictionary<string, MonthIndexes>(StringComparer.OrdinalIgnoreCase);
         foreach (var script in scripts)

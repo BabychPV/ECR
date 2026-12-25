@@ -458,7 +458,7 @@ internal static partial class ApprovedReadsMark
         public Dictionary<string, HashSet<int>> Readers { get; } = new(StringComparer.Ordinal);
 
         /// <summary>For which months the scripts read a column, by methodology; asked for only if one may read a later month.</summary>
-        public Dictionary<int, IReadOnlyDictionary<string, MonthIndexes>?>? Indexes { get; set; }
+        public Dictionary<int, Dictionary<string, MonthIndexes>?>? Indexes { get; set; }
     }
 
     private static async Task<VersionReads> VersionAsync(
