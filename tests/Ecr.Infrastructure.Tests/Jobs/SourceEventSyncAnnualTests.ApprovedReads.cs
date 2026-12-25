@@ -121,7 +121,9 @@ public sealed partial class SourceEventSyncAnnualTests
             Assert.Equal(["EF-JUL"], await RowKeysAsync(stand));
             Assert.Equal([february], await ApprovedMarksAsync(stand));
 
-            source.Result = new SourceEventResult([Ev("FEB", Feb, volume), Ev("JUL", Jul, 4m)], false, null);
+            // It is over, as before, and only its volume is missing: an event without an end gets no row.
+            var back = volume is { } v ? Ev("FEB", Feb, v) : Ev("FEB", Feb, 10m) with { Attributes = [] };
+            source.Result = new SourceEventResult([back, Ev("JUL", Jul, 4m)], false, null);
             await RunAsync(stand, source, to: Now, at: approvedAt.AddMilliseconds(2), layouts: layouts);
             Assert.Equal(["EF-FEB", "EF-JUL"], await RowKeysAsync(stand));
             Assert.Equal((decimal?)volume, await VolumeAsync(stand, "EF-FEB"));
