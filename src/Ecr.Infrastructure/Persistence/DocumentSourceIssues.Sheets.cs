@@ -11,13 +11,14 @@ namespace Ecr.Infrastructure.Persistence;
 /// the same code; the list reads what all its documents need together (<see cref="PrepareAsync"/>).
 /// </summary>
 /// <remarks>
-/// Only sheets that can read a source count: with calculation results or with a formula that reads a source document. A sheet that takes
-/// such a number from another sheet of the document is not found this way. The state <c>ApprovedOnly</c> is still judged per month.
+/// Only sheets that can read the source count: with a formula that reads it or with calculation results (which source a methodology takes
+/// its numbers from, directly or through its inputs, is not asked: such a sheet counts for every source). A sheet that takes such a number
+/// from another sheet of the document by a formula is not found this way. The state <c>ApprovedOnly</c> is still judged per month.
 /// </remarks>
 internal sealed partial class DocumentSourceIssues
 {
-    /// <summary>Approved sheets of a consumer month that surely read no source.</summary>
-    private readonly Dictionary<(long DocumentId, int PeriodKey), IReadOnlySet<int>> silent = [];
+    /// <summary>What tells which sheets of a consumer month read a source.</summary>
+    private readonly Dictionary<(long DocumentId, int PeriodKey), SourceReaders> readers = [];
 
     private Dictionary<long, List<SheetApproval>>? preparedApprovals;
     private Dictionary<long, Dictionary<int, List<ConsumerBinding>>>? preparedBindings;
@@ -79,6 +80,20 @@ internal sealed partial class DocumentSourceIssues
 
     /// <summary>The earliest approval among the approved sheets; <c>null</c> - none is approved.</summary>
     private static DateTime? EarliestApproval(IEnumerable<SheetApproval> sheets) => sheets.Where(s => s.Approved).Min(s => s.ApprovedAt);
+
+    /// <summary>What tells which sheets of a month read a source.</summary>
+    /// <param name="Sheets">Original sheets of the month; about another one nothing is known.</param>
+    /// <param name="WithResults">Sheets with calculation results: they can hold numbers of any source.</param>
+    /// <param name="Formulas">Sheet - the templates of the sources its formulas read.</param>
+    private sealed record SourceReaders(IReadOnlySet<int> Sheets, IReadOnlySet<int> WithResults, ILookup<int, int> Formulas)
+    {
+        /// <summary>The sheets that do not read the source. When none is known to read it, only those that read another one.</summary>
+        public IReadOnlySet<int> Without(int sourceTemplateId)
+        {
+            var reading = Sheets.Where(s => WithResults.Contains(s) || Formulas[s].Contains(sourceTemplateId)).ToHashSet();
+            return Sheets.Where(s => reading.Count > 0 || WithResults.Count > 0 ? !reading.Contains(s) : Formulas.Contains(s)).ToHashSet();
+        }
+    }
 
     /// <summary>A month of a consumer with the approvals of its sheets and its links.</summary>
     private sealed record JudgedMonth(long DocumentId, int PeriodKey, List<SheetApproval> Sheets, List<ConsumerBinding> Bindings)
@@ -295,6 +310,18 @@ internal sealed partial class DocumentSourceIssues
         return [.. sheets];
     }
 
+    /// <summary>
+    /// Findings of one kind about one month are one row of the panel: the source of the first link, the sheets of all of them and the
+    /// earliest of their approvals.
+    /// </summary>
+    private static SourceIssueFinding OneRow(IEnumerable<SourceIssueFinding> findings)
+    {
+        var all = findings.ToList();
+        return all.Count == 1
+            ? all[0]
+            : all[0] with { Row = all[0].Row with { ApprovedAt = all.Min(f => f.Row.ApprovedAt) }, SheetDefIds = SheetsOf(all) };
+    }
+
     /// <summary>These sheets, or <c>null</c> when none of them has a moment of approval.</summary>
     private static StaleApproval? StaleOf(List<SheetApproval> sheets, bool wholeMonth)
         => EarliestApproval(sheets) is { } at
@@ -305,7 +332,7 @@ internal sealed partial class DocumentSourceIssues
     /// A month of the source is not what the month of the consumer was calculated from: the approved sheets that hold the older numbers;
     /// <c>null</c> - none does.
     /// </summary>
-    /// <param name="sourceKey">Prefix of the source.</param>
+    /// <param name="link">The source.</param>
     /// <param name="source">Chosen source document.</param>
     /// <param name="year">Year.</param>
     /// <param name="month">Month of the source.</param>
@@ -315,9 +342,10 @@ internal sealed partial class DocumentSourceIssues
     /// <param name="changedAt">The last change of the source after the earliest approval, if the journal has one.</param>
     /// <param name="ct">Cancellation token.</param>
     private async Task<StaleApproval?> StaleApprovalAsync(
-        string sourceKey, SourceYear source, int year, int month, long consumerId, int consumerPeriod, List<SheetApproval> sheets,
+        SourceLink link, SourceYear source, int year, int month, long consumerId, int consumerPeriod, List<SheetApproval> sheets,
         DateTime? changedAt, CancellationToken ct)
     {
+        var sourceKey = link.StatePrefix;
         if (await StandTogetherAsync(sourceKey, source, year, month, consumerId, consumerPeriod, sheets, ct).ConfigureAwait(false))
         {
             return StaleOf(sheets, wholeMonth: true);
@@ -326,7 +354,7 @@ internal sealed partial class DocumentSourceIssues
         var known = (await RecordedAsync(consumerId, consumerPeriod, ct).ConfigureAwait(false)).Known;
         var key = StateKey(sourceKey, source.DocumentId, OwnerPeriod(source.PeriodKind, year, month));
         var older = new List<SheetApproval>();
-        foreach (var sheet in await ReadingSheetsAsync(consumerId, consumerPeriod, sheets, ct).ConfigureAwait(false))
+        foreach (var sheet in await ReadingSheetsAsync(link.SourceTemplateId, consumerId, consumerPeriod, sheets, ct).ConfigureAwait(false))
         {
             bool stale;
             if (known is null)
@@ -354,16 +382,16 @@ internal sealed partial class DocumentSourceIssues
         return StaleOf(older, wholeMonth: false);
     }
 
-    /// <summary>The approved sheets of the month that can hold numbers of a source; a sheet about which nothing tells is among them.</summary>
+    /// <summary>The approved sheets of the month that can hold numbers of the source; a sheet about which nothing tells is among them.</summary>
     private async Task<List<SheetApproval>> ReadingSheetsAsync(
-        long consumerId, int consumerPeriod, List<SheetApproval> sheets, CancellationToken ct)
+        int sourceTemplateId, long consumerId, int consumerPeriod, List<SheetApproval> sheets, CancellationToken ct)
     {
-        if (!silent.ContainsKey((consumerId, consumerPeriod)))
+        if (!readers.ContainsKey((consumerId, consumerPeriod)))
         {
             await LoadJudgedSheetsAsync([(consumerId, consumerPeriod)], ct).ConfigureAwait(false);
         }
 
-        var without = silent[(consumerId, consumerPeriod)];
+        var without = readers[(consumerId, consumerPeriod)].Without(sourceTemplateId);
         return [.. sheets.Where(s => s.Approved && s.ApprovedAt is not null && !without.Contains(s.SheetDefId))];
     }
 }

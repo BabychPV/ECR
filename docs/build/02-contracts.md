@@ -7877,7 +7877,9 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   `DocumentSourceMonthGate`).
 - ✎ sweep-B-1 — `sourceIssues[].approvedSheets` (`LocalizedText[] | null`, an addition; only `SourceChangedAfterApproval` of an `any` link): the
   month as a whole is not approved, or its sheets were calculated apart, and these approved sheets hold the older numbers; `null` — the row is
-  about the month. A reader with restrictions is told only the sheets he sees; a row with none of them is left out.
+  about the month. A reader with restrictions is told only the sheets he sees; a row with none of them is left out. Two changed sources of
+  one month are one row with the sheets of both. `sourceChangedPeriods` of the document list follows the same rows
+  (`ISourceIssueReader.ListSourceChangedPeriodsAsync`: the month with its approved sheets).
 - ✎ fx-source-state-misses-computed-cell — `sourceIssues` має ще вид **`SourceChangedAfterCalculation`** (зв'язка `any`): період
   споживача НЕ затверджено, його числа пораховано за старішими даними джерела, і задачі перерахунку в черзі немає. Подання такого
   аркуша — 422 `ECR-SUB-4221` з `messageKey` **`err.ECR-SUB-4221.sourceDataChanged`** (`periodKey`); знімає перерахунок САМОГО

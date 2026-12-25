@@ -233,17 +233,12 @@ public sealed class GetCalculationIssuesHandler(
         }
 
         var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
-        var seen = rows.Select(r => r.PeriodKey).Distinct()
-            .Select(k => (PeriodKey: k, Month: scope.InPeriod(new PeriodKey(k))))
-            .Where(p => p.Month.TableIds().Any(p.Month.CanReadTable))
-            .ToDictionary(p => p.PeriodKey, p => p.Month);
         return
         [
-            .. rows.Where(r => seen.ContainsKey(r.PeriodKey))
+            .. rows.Where(r => DocumentSheetVisibility.SeesIssueOfMonth(scope, r.PeriodKey, r.ApprovedSheets?.Select(s => s.SheetDefId)))
                 .Select(r => r.ApprovedSheets is null
                     ? r
-                    : r with { ApprovedSheets = [.. r.ApprovedSheets.Where(s => seen[r.PeriodKey].CanReadSheet(s.SheetDefId))] })
-                .Where(r => r.ApprovedSheets is null or { Count: > 0 }),
+                    : r with { ApprovedSheets = [.. r.ApprovedSheets.Where(s => scope.InPeriod(new PeriodKey(r.PeriodKey)).CanReadSheet(s.SheetDefId))] }),
         ];
     }
 

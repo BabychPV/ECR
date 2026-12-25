@@ -184,7 +184,8 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
                     if (!drafts && binding.State == DocumentSourceState.Any
                         && await VanishedSourceAsync(binding.Link.StatePrefix, year, documentId, periodKey, ct).ConfigureAwait(false) is { } vanished
                         && StaleOf(
-                            approved ? own : await ReadingSheetsAsync(documentId, periodKey, own, ct).ConfigureAwait(false), approved) is { } older)
+                            approved ? own : await ReadingSheetsAsync(binding.Link.SourceTemplateId, documentId, periodKey, own, ct).ConfigureAwait(false),
+                            approved) is { } older)
                     {
                         var gone = vanished > 0 ? await SourceFactsAsync(vanished, ct).ConfigureAwait(false) : (ProjectCode: string.Empty, DocumentKey: string.Empty);
                         findings.AddRange(DocumentSourceGate.OwnedMonths(binding.PeriodKind, periodKey % 100).Select(month =>
@@ -229,7 +230,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
                             binding, source, year, month, approvedAt!.Value, documentId, periodKey, ct).ConfigureAwait(false);
                         stale = changed
                             ? await StaleApprovalAsync(
-                                binding.Link.StatePrefix, source, year, month, documentId, periodKey, own, changedAt, ct).ConfigureAwait(false)
+                                binding.Link, source, year, month, documentId, periodKey, own, changedAt, ct).ConfigureAwait(false)
                             : null;
                         (kind, reason) = stale is null
                             ? (null, null)
@@ -258,7 +259,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
             }
         }
 
-        return [.. findings.DistinctBy(f => (f.Row.Kind, f.Row.PeriodKey, f.Row.MonthNumber))];
+        return [.. findings.GroupBy(f => (f.Row.Kind, f.Row.PeriodKey, f.Row.MonthNumber)).Select(OneRow)];
     }
 
     /// <summary>
@@ -523,8 +524,8 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
     /// The sheets of consumer months (of one document or of many) that are not approved - originals and copies, each by its own state -
     /// and whose numbers can
     /// come from a source: a sheet with calculation results or with a formula that reads a source document; none of the two (nothing
-    /// tells) - all of them. The same three queries for any number of months. Beside them, by the same rule: the approved originals
-    /// that read no source (<see cref="silent"/>).
+    /// tells) - all of them. The same three queries for any number of months. Beside them what tells which source the approved originals
+    /// read (<see cref="readers"/>).
     /// </summary>
     /// <remarks>
     /// Whether a table has results is asked with EXISTS by the whole key of the index of results, which holds the kind before the table:
@@ -569,28 +570,29 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
                 """)
             .ToListAsync(ct).ConfigureAwait(false);
         var sheetIds = all.Select(o => o.SheetDefId).Distinct().ToList();
-        var withFormulas = await (
+        var formulas = await (
                 from t in db.TableDefs.AsNoTracking()
                 where sheetIds.Contains(t.SheetDefId)
                 join f in db.FormulaDefs.AsNoTracking() on t.Id equals f.TableDefId
-                where !f.IsDeleted && db.FormulaDependencies.Any(d => d.FormulaDefId == f.Id && d.SourceTemplateId != null)
-                select t.SheetDefId)
+                where !f.IsDeleted
+                from d in db.FormulaDependencies.AsNoTracking()
+                where d.FormulaDefId == f.Id && d.SourceTemplateId != null
+                select new { t.SheetDefId, SourceTemplateId = d.SourceTemplateId!.Value })
             .Distinct()
             .ToListAsync(ct).ConfigureAwait(false);
+        var reads = formulas.ToLookup(f => f.SheetDefId, f => f.SourceTemplateId);
 
         foreach (var month in months.Distinct())
         {
             var sheets = open.Where(o => o.DocumentId == month.DocumentId && o.Period == month.PeriodKey)
                 .Select(o => (o.SheetDefId, CopyId: o.SheetCopyId)).ToList();
-            var reading = withResults.Where(r => r.DocumentId == month.DocumentId && r.Period == month.PeriodKey).Select(r => r.SheetDefId)
-                .Concat(withFormulas.Where(f => sheets.Exists(x => x.SheetDefId == f))).ToHashSet(); // only this month's own sheets
-            judged[month] = reading.Count > 0 ? [.. sheets.Where(s => reading.Contains(s.SheetDefId))] : sheets;
+            var results = withResults.Where(r => r.DocumentId == month.DocumentId && r.Period == month.PeriodKey).Select(r => r.SheetDefId).ToHashSet();
+            var reading = sheets.FindAll(s => results.Contains(s.SheetDefId) || reads.Contains(s.SheetDefId));
+            judged[month] = results.Count > 0 || reading.Count > 0 ? reading : sheets;
 
-            var originals = all.Where(o => o.DocumentId == month.DocumentId && o.Period == month.PeriodKey && o.SheetCopyId == null).ToList();
-            reading.UnionWith(withFormulas.Where(f => originals.Exists(o => o.SheetDefId == f)));
-            silent[month] = reading.Count > 0
-                ? originals.Where(o => o.Approved && !reading.Contains(o.SheetDefId)).Select(o => o.SheetDefId).ToHashSet()
-                : new HashSet<int>();
+            readers[month] = new SourceReaders(
+                [.. all.Where(o => o.DocumentId == month.DocumentId && o.Period == month.PeriodKey && o.SheetCopyId == null).Select(o => o.SheetDefId)],
+                results, reads);
         }
     }
 
