@@ -82,6 +82,29 @@ public sealed class CalculationRun : Entity<long>
         };
     }
 
+    /// <summary>
+    /// Start of a recalculation. An edit in the millisecond of the start counts as later than the run: <see cref="StartedAt"/> is the last
+    /// moment whose edits the run has surely read, one millisecond before the start.
+    /// </summary>
+    /// <remarks>
+    /// Edits and starts are stored in whole milliseconds, so within one nobody knows which came first. Every reader of "out of date" asks
+    /// whether the edit is later than <see cref="StartedAt"/>; the rule stands here once instead of in each of them. A mark too many is
+    /// possible only for an edit of the last millisecond before the start, and the next run takes it away.
+    /// ⛔ <see cref="RegistryAsOfUtc"/> stays at the start itself: moved back too, it would not read an edit that has no mark.
+    /// </remarks>
+    /// <param name="projectId">Project.</param>
+    /// <param name="periodKey"><c>null</c> - the whole year.</param>
+    /// <param name="triggeredByUserId"><c>null</c> - nobody, by schedule or by an edit.</param>
+    /// <param name="utcNow">Moment of the start.</param>
+    /// <param name="documentId"><c>null</c> - the whole project.</param>
+    /// <returns>A run in the state <c>Running</c>.</returns>
+    public static CalculationRun OfRecalculation(
+        int projectId, int? periodKey, int? triggeredByUserId, DateTime utcNow, long? documentId)
+        => new(projectId, periodKey, triggeredByUserId, utcNow, documentId)
+        {
+            StartedAt = SnapshotMoment(utcNow).AddMilliseconds(-1),
+        };
+
     /// <summary><c>null</c> — повний рік; інакше конкретний період.</summary>
     public int? PeriodKey { get; private set; }
 
