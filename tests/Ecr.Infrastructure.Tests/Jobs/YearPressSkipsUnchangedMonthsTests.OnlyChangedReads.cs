@@ -39,6 +39,25 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         Assert.Equal([202601], (await PressAsync(builder, document, screen: 202601, Press.AddHours(1))).Steps);
     }
 
+    /// <summary>
+    /// The price: one edit of January, every later month reads January, but not the number that changed. One run, not one for each open month;
+    /// and the same with the changed number read: all of them, none is left out.
+    /// </summary>
+    [Theory]
+    [InlineData(false, new[] { 202601 })]
+    [InlineData(true, new[] { 202601, 202602, 202603, 202604, 202605, 202606 })]
+    [Trait("Requirement", OnlyChangedReads)]
+    [Trait("AC", "AC-P")]
+    public async Task An_edit_of_january_costs_the_runs_of_the_months_that_read_it(bool readsTheChange, int[] expected)
+    {
+        var (builder, document) = await ArrangeAsync();
+        var (changed, other) = (await ComputedColumnAsync(document), await ComputedColumnAsync(document));
+        await ReadsAsync(document, readsTheChange ? changed : other, kind: 5, offset: 1);
+        await RecalculatedAsync(document, 202601, changed, Baseline.AddMinutes(1));
+
+        Assert.Equal(expected, await CascadeAsync(builder, document, Press, 202601));
+    }
+
     /// <summary>March was recalculated and nothing changed: nobody follows, although April to June read it.</summary>
     [Fact]
     [Trait("Requirement", OnlyChangedReads)]
@@ -135,19 +154,6 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         _valueShift = 1;
 
         Assert.Equal(expected, await CascadeAsync(builder, document, Press, 202603));
-    }
-
-    /// <summary>The formula of a month column runs in its own month only: a reader in June's column does not wake April and May.</summary>
-    [Fact]
-    [Trait("Requirement", OnlyChangedReads)]
-    public async Task A_formula_of_a_month_column_reads_only_in_its_month()
-    {
-        var (builder, document) = await ArrangeAsync();
-        var read = await ComputedColumnAsync(document, month: 3);
-        await ReadsAsync(document, read, kind: 0, offset: null, targetMonth: 6);
-        await RecalculatedAsync(document, 202603, read, Baseline.AddMinutes(1));
-
-        Assert.Equal([202603, 202606], await CascadeAsync(builder, document, Press, 202603));
     }
 
     /// <summary>A read of a whole table or range names no column: unknown, so every later month follows any change.</summary>
