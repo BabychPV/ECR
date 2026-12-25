@@ -67,9 +67,16 @@ public sealed partial class IntegrationCellBatchTests
             await RowsMayBeAddedAsync(arranged);
             var all = new CommandTally();
             var locking = new CommandTally();
+            var journal = new CommandTally();
             using var counter = new SqlClientCommandCounter(all);
+
+            // The insert into the journal takes the lock of its document in the same command (JournalOrder): shared, without a wait and without a
+            // round trip of its own. It is counted apart.
+            const string OfJournal = "ecr:journal:";
             using var lockCounter = new SqlClientCommandCounter(
-                locking, c => c.CommandText.Contains("sp_getapplock", StringComparison.Ordinal));
+                locking, c => c.CommandText.Contains("sp_getapplock", StringComparison.Ordinal)
+                              && !c.CommandText.Contains(OfJournal, StringComparison.Ordinal));
+            using var journalCounter = new SqlClientCommandCounter(journal, c => c.CommandText.Contains(OfJournal, StringComparison.Ordinal));
             await using var provider = BuildProvider();
             await using var scope = provider.CreateAsyncScope();
             using var author = await scope.ServiceProvider.GetRequiredService<IntegrationActor>().EnterAsync(CancellationToken.None);
@@ -80,6 +87,7 @@ public sealed partial class IntegrationCellBatchTests
                 await using var transaction = await db.Database.BeginTransactionAsync();
                 all.Reset();
                 locking.Reset();
+                journal.Reset();
                 var clock = Stopwatch.StartNew();
                 var outcomes = await scope.ServiceProvider.GetRequiredService<ICellPatcher>().ApplyIntegrationBatchAsync(
                     [
@@ -88,7 +96,7 @@ public sealed partial class IntegrationCellBatchTests
                     ],
                     CancellationToken.None);
                 var elapsed = clock.ElapsedMilliseconds;
-                var (commands, lockCommands) = (all.Snapshot().Total, locking.Snapshot().Total);
+                var (commands, lockCommands, journalCommands) = (all.Snapshot().Total, locking.Snapshot().Total, journal.Snapshot().Total);
                 Assert.All(outcomes, o => Assert.True(o.Written?.Applied == 1, $"{o.Written?.Applied}; {o.Refusal?.Message}"));
 
                 // The locks are held to the end of the transaction.
@@ -101,10 +109,11 @@ public sealed partial class IntegrationCellBatchTests
                 var memory = await db.Database
                     .SqlQuery<long>($"SELECT ISNULL(SUM(pages_kb), 0) AS Value FROM sys.dm_os_memory_clerks WHERE type = 'OBJECTSTORE_LOCK_MANAGER'")
                     .SingleAsync();
-                measured = $"NEW ROWS {Documents} documents: {commands} commands, {lockCommands} of them lock, {held} application locks, "
+                measured = $"NEW ROWS {Documents} documents: {commands} commands, {lockCommands} of them lock, {journalCommands} write the journal, {held} application locks, "
                     + $"{elapsed} ms, waited for locks {waited} ms, lock memory of the server {memory} KB";
                 Console.WriteLine(measured);
                 Assert.True(lockCommands <= (2 * Documents) + 10, measured);   // the structure and the sheets of each document
+                Assert.True(journalCommands is > 0 and <= Documents, measured);
                 await transaction.RollbackAsync();
             });
         }
