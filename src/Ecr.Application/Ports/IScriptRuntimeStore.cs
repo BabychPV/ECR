@@ -5,6 +5,11 @@ namespace Ecr.Application.Ports;
 /// <param name="MethodologyId">Методологія-читач.</param>
 public sealed record ReadTableReader(string TableCode, int MethodologyId);
 
+/// <summary>A table a methodology writes to.</summary>
+/// <param name="MethodologyId">Methodology.</param>
+/// <param name="TableDefId">Table.</param>
+public sealed record MethodologyTable(int MethodologyId, int TableDefId);
+
 /// <summary>Ребро залежності «читач → джерело результатів» (<c>calc.MethodologyDependency</c>).</summary>
 /// <param name="FromMethodologyId">Методологія, що посилається.</param>
 /// <param name="ToMethodologyId">Методологія, на яку посилаються.</param>
@@ -68,5 +73,17 @@ public interface IScriptRuntimeStore
     /// <param name="methodologyIds">Методології.</param>
     /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<int>> GetBoundTableDefIdsAsync(
+        IReadOnlyCollection<int> methodologyIds, CancellationToken ct);
+
+    /// <summary><see cref="GetReadTableCodesAsync"/>, for each methodology.</summary>
+    /// <param name="methodologyIds">Methodologies.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<ReadTableReader>> GetReadTablesOfEachAsync(
+        IReadOnlyCollection<int> methodologyIds, CancellationToken ct);
+
+    /// <summary><see cref="GetBoundTableDefIdsAsync"/>, for each methodology.</summary>
+    /// <param name="methodologyIds">Methodologies.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<MethodologyTable>> GetBoundTablesOfEachAsync(
         IReadOnlyCollection<int> methodologyIds, CancellationToken ct);
 }
