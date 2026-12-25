@@ -57,7 +57,7 @@ public sealed partial class ReaderMonthMarksTests
         await LoseAsync(s, new FormulaRecalculationRequest(s.Doc.TableInstanceId, Jan, [new DirtyCell(s.Doc.RowIds[0], s.Common)]));
         Assert.Equal([Jan], await OutOfDateAsync(s));
 
-        Assert.Equal([Jan], await EditAsync(s, row));
+        Assert.Equal([Jan], await NextEditAsync(s, row));
         Assert.Equal([Jan], await OutOfDateAsync(s));
 
         await using (var db = s.Builder.CreateContext())
@@ -104,7 +104,7 @@ public sealed partial class ReaderMonthMarksTests
         var s = await FormulasOnlyAsync(kind: 0, offset: null);
         await LoseAsync(s, new FormulaRecalculationRequest(s.Doc.TableInstanceId, Jan, [new DirtyCell(s.Doc.RowIds[0], s.Common)]));
 
-        Assert.Equal(asks ? [Jan] : None, await EditAsync(s, row: 1, key, value));
+        Assert.Equal(asks ? [Jan] : None, await NextEditAsync(s, row: 1, key, value));
         Assert.Equal([Jan], await OutOfDateAsync(s));
     }
 
@@ -114,7 +114,7 @@ public sealed partial class ReaderMonthMarksTests
     public async Task An_edit_without_a_mark_costs_one_command_more()
     {
         var s = await FormulasOnlyAsync(kind: 0, offset: null);
-        Assert.Equal(None, await EditAsync(s, row: 0));
+        Assert.Equal(None, await NextEditAsync(s, row: 0));
 
         var counter = new Counter();
         await using var db = new EcrDbContext(
@@ -161,7 +161,7 @@ public sealed partial class ReaderMonthMarksTests
 
     /// <summary>The job of an edit succeeds, under one setting of the recalculation after edits or none.</summary>
     /// <returns>The months it asked a recalculation for.</returns>
-    private static async Task<List<int>> EditAsync(Scenario s, int row, string? key = null, string? value = null)
+    private static async Task<List<int>> NextEditAsync(Scenario s, int row, string? key = null, string? value = null)
     {
         var asked = new List<int>();
         var trigger = Substitute.For<ICalculationTrigger>();
