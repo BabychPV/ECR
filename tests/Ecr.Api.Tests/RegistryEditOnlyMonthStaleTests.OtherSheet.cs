@@ -53,6 +53,7 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
 
         await AddEntryAsync(s, "E2").ConfigureAwait(true);
         await ChangeRegistryAsync(s).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
         Assert.True((await FreshnessAsync(s).ConfigureAwait(true)).Stale, "precondition: the month is marked after the change of the registry");
 
         await ExpectRefusedOrRightAsync(app, submitter, s, b).ConfigureAwait(true);
@@ -86,6 +87,7 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
 
         await AddEntryAsync(s, "E2").ConfigureAwait(true);
         await ChangeRegistryAsync(s).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
 
         _ = await ExpectAsync(app, HttpStatusCode.NoContent, SubmitAsync(submitter, s, s.Document.SheetDefId)).ConfigureAwait(true);
         await ExpectFormulaAsync(app, author, s, 0, s.FormulaCode, 42m).ConfigureAwait(true);
@@ -193,6 +195,28 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         }
 
         Assert.True(seen == expected, $"precondition: OUT = {expected}, stored {ShowNumber(seen)}\n{app.ErrorsText}");
+    }
+
+    /// <summary>
+    /// Waits for the jobs of the edit and the intent of the registry: while they live, every submission is refused, whatever the numbers are.
+    /// </summary>
+    private static async Task QueueIsEmptyAsync(EcrApiFactory app, Scenario s)
+    {
+        var deadline = DateTime.UtcNow + RecalcDeadline;
+        var key = "registry" + s.RegistryId.ToString(CultureInfo.InvariantCulture);
+        int alive;
+        do
+        {
+            await Task.Delay(200).ConfigureAwait(false);
+            await using var db = s.Builder.CreateContext();
+            alive = await db.Database.SqlQuery<int>($"""
+                SELECT (SELECT COUNT(*) FROM itg.JobProgress WHERE DocumentId = {s.Document.DocumentId} AND [State] IN ('Queued', 'Running'))
+                     + (SELECT COUNT(*) FROM itg.RecalcOutbox WHERE DedupKey = {key} AND DispatchedAt IS NULL) AS Value
+                """).SingleAsync().ConfigureAwait(false);
+        }
+        while (alive > 0 && DateTime.UtcNow < deadline);
+
+        Assert.True(alive == 0, $"precondition: nothing is queued for the document, found {alive}\n{app.ErrorsText}");
     }
 
     private static async Task PublishReaderAsync(EcrApiFactory app, HttpClient client, Scenario s, Reader b)
