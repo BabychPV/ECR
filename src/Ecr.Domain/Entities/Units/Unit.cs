@@ -90,9 +90,6 @@ public sealed class Unit
     /// <summary>The greatest number this unit can carry, in the unit itself (100 for vol%); <c>null</c> - no upper limit.</summary>
     public decimal? MaxValue { get; private set; }
 
-    /// <summary>Whether the unit says anything about the numbers it can carry.</summary>
-    public bool HasLimits => MinValue is not null || MaxValue is not null;
-
     /// <summary>Sets the least and the greatest number of the unit.</summary>
     /// <param name="minValue">The least number; <c>null</c> - none.</param>
     /// <param name="maxValue">The greatest number; <c>null</c> - none.</param>

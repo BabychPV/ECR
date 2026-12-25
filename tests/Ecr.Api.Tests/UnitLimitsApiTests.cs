@@ -20,7 +20,7 @@ namespace Ecr.Api.Tests;
 [Trait(TestCategories.Stage, TestCategories.Stage3)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "F82")]
-public sealed partial class UnitLimitsApiTests(SqlServerFixture sql)
+public sealed partial class UnitLimitsApiTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private const string Password = "Unit-Limits-F82!";
     private const string RuleCode = "UNIT-LIMIT";
@@ -66,18 +66,24 @@ public sealed partial class UnitLimitsApiTests(SqlServerFixture sql)
         Assert.Equal(0, answer.RootElement.GetProperty("messages").GetArrayLength());
     }
 
-    private async Task<Session> OpenAsync(Scenario s)
+    private async Task<Session> OpenAsync(Scenario s) => await OpenAsync(s.Doc.DocumentId, s.User).ConfigureAwait(false);
+
+    private async Task<Session> OpenAsync(long documentId, string userName)
     {
         var app = new EcrApiFactory(sql, revisionWindow: RequestCommands.TemplateWindow);
         var client = app.CreateClient();
         using var login = await client.PostAsJsonAsync(
-            new Uri("/api/v1/login/local", UriKind.Relative), new { userName = s.User, password = Password }).ConfigureAwait(false);
+            new Uri("/api/v1/login/local", UriKind.Relative), new { userName, password = Password }).ConfigureAwait(false);
         Assert.True(login.IsSuccessStatusCode, $"{login.StatusCode}: {app.ErrorsText}");
-        return new Session(app, client, s.Doc.DocumentId);
+        return new Session(app, client, documentId);
     }
 
     /// <summary>One document of a new template: a text column, a share in vol% and a density in kg/m3.</summary>
-    private async Task<Scenario> ArrangeAsync(decimal share, decimal density)
+    /// <param name="share">Share in the first row.</param>
+    /// <param name="density">Density in the first row.</param>
+    /// <param name="units">The two columns have their units.</param>
+    /// <param name="required">The share is required, so the check reads the cells of the table anyway.</param>
+    private async Task<Scenario> ArrangeAsync(decimal share, decimal density, bool units = true, bool required = false)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(January, columnCount: 3, rowCount: 2).ConfigureAwait(false);
@@ -88,8 +94,11 @@ public sealed partial class UnitLimitsApiTests(SqlServerFixture sql)
 
         var (shareId, densityId) = (doc.ColumnDefIds[1], doc.ColumnDefIds[2]);
         var columns = await db.ColumnDefs.Where(c => c.Id == shareId || c.Id == densityId).ToDictionaryAsync(c => c.Id).ConfigureAwait(false);
-        columns[shareId].SetUnit(await UnitIdAsync(db, "pct_vol").ConfigureAwait(false));
-        columns[densityId].SetUnit(await UnitIdAsync(db, "kg_per_m3").ConfigureAwait(false));
+        if (units)
+        {
+            columns[shareId].SetUnit(await UnitIdAsync(db, "pct_vol").ConfigureAwait(false));
+            columns[densityId].SetUnit(await UnitIdAsync(db, "kg_per_m3").ConfigureAwait(false));
+        }
 
         void Cell(int columnId, decimal value)
             => db.CellValues.Add(new CellValue(
@@ -97,6 +106,10 @@ public sealed partial class UnitLimitsApiTests(SqlServerFixture sql)
         Cell(shareId, share);
         Cell(densityId, density);
         await db.SaveChangesAsync().ConfigureAwait(false);
+        if (required)
+        {
+            await db.ColumnDefs.Where(c => c.Id == shareId).ExecuteUpdateAsync(u => u.SetProperty(c => c.IsRequired, true)).ConfigureAwait(false);
+        }
 
         var rowId = doc.RowIds[0];
         var rowKey = await db.TableRows.Where(r => r.PeriodKeyValue == January && r.Id == rowId).Select(r => r.RowKeyValue)
@@ -135,7 +148,21 @@ public sealed partial class UnitLimitsApiTests(SqlServerFixture sql)
     {
         public async Task<JsonDocument> PostAsync(HttpStatusCode expected, string path, object body, string language = "en")
         {
-            using var request = new HttpRequestMessage(HttpMethod.Post, Address(path)) { Content = JsonContent.Create(body, body.GetType()) };
+            using var request = Post(path, body);
+            return await SendAsync(expected, request, language).ConfigureAwait(false);
+        }
+
+        public async Task<JsonDocument> GetAsync(string path, string language)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, Address(path));
+            return await SendAsync(HttpStatusCode.OK, request, language).ConfigureAwait(false);
+        }
+
+        public HttpRequestMessage Post(string path, object body)
+            => new(HttpMethod.Post, Address(path)) { Content = JsonContent.Create(body, body.GetType()) };
+
+        public async Task<JsonDocument> SendAsync(HttpStatusCode expected, HttpRequestMessage request, string language = "en")
+        {
             request.Headers.AcceptLanguage.ParseAdd(language);
             using var response = await client.SendAsync(request).ConfigureAwait(false);
             var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
