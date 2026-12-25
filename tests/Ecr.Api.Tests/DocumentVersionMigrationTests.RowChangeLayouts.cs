@@ -69,7 +69,7 @@ public sealed partial class DocumentVersionMigrationTests
             Assert.Equal(["R1", "R3"], await LiveKeysAsync(copyInstance).ConfigureAwait(true));
             Assert.Equal(
                 [CalculationTrigger.AutoTargetOf(s.Doc.DocumentId, s.Doc.PeriodKey)],
-                jobs.Calls.Where(c => c.JobType == typeof(IRecalculationJob)).Select(c => c.TargetKey));
+                RecalculationsOf(jobs, s).Select(c => c.TargetKey));
             Assert.Empty(await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true));
             Assert.True(await ResultsStaleAsync(db, s).ConfigureAwait(true));
         }
@@ -150,7 +150,7 @@ public sealed partial class DocumentVersionMigrationTests
             var jobs = await MigrateRecordingJobsAsync(s, new TailRecordingScheduler { MergesCascadePeriods = true }).ConfigureAwait(true);
 
             Assert.Empty(await LiveMonthsAsync().ConfigureAwait(true));
-            var job = Assert.Single(jobs.Calls, c => c.JobType == typeof(IRecalculationJob));
+            var job = Assert.Single(RecalculationsOf(jobs, s));
             Assert.Equal(CalculationTrigger.SourceCascadeTargetOf(s.Doc.DocumentId, s.Doc.PeriodKey.Year), job.TargetKey);
             var payload = System.Text.Json.JsonSerializer.SerializeToElement(job.Payload);
             Assert.Equal(
