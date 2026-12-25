@@ -15,6 +15,7 @@ import {
   TextInput,
   useComputedColorScheme,
 } from '@mantine/core';
+import type { TemplateHeaderGroupDto } from '@/api/types';
 import { useListFocus } from '@/shared/a11y/focusHooks';
 import { t } from '@/shared/i18n';
 import { themeSurface } from '@/shared/theme/theme';
@@ -41,6 +42,7 @@ import {
   type ConditionalFormatSet,
 } from './conditionalFormatApi';
 import { cellLook } from './tablePreviewModel';
+import { templateColumnTitles, titleText } from './templateColumnTitles';
 
 /**
  * The operator label. ⚠ Each key is a literal, without a template string: the guard
@@ -175,14 +177,17 @@ function canonical(rules: readonly ConditionalRule[]): string {
 export function ConditionalFormatPanel({
   templateVersionId,
   columns,
+  headerGroups,
   canEdit,
   versionColumnCodes,
 }: {
   readonly templateVersionId: number;
   /** Codes of all version columns (L9-22): rules of other codes — "orphans" — do not go back to the server. */
   readonly versionColumnCodes?: readonly string[] | undefined;
-  /** Table columns: code and label. */
-  readonly columns: readonly { readonly code: string; readonly label: string }[];
+  /** Table columns: code and label, and the group of headers they stand under. */
+  readonly columns: readonly { readonly code: string; readonly label: string; readonly headerGroupId?: number | null | undefined }[];
+  /** The groups of the table: told beside a name, or the columns of all months would read alike. */
+  readonly headerGroups?: readonly TemplateHeaderGroupDto[] | undefined;
   /** The version draft and the `Template.Edit` right; otherwise — view only. */
   readonly canEdit: boolean;
 }): JSX.Element {
@@ -292,7 +297,8 @@ export function ConditionalFormatPanel({
   const incomplete = rules.some((rule) => whyRuleIncomplete(rule) !== null);
   const readOnly = !canEdit || save.isPending;
   const matched = firstMatchingRule(rules, sampleColumn, sample);
-  const columnOptions = columns.map((column) => ({ value: column.code, label: column.label }));
+  const titles = templateColumnTitles(columns.map((column) => ({ ...column, header: column.label })), headerGroups);
+  const columnOptions = columns.map((column) => ({ value: column.code, label: titleText(titles.get(column.code)) }));
   const operatorOptions = ConditionOperators.map((operator) => ({
     value: operator,
     label: operatorLabel(operator),

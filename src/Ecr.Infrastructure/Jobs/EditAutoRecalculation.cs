@@ -166,6 +166,52 @@ public sealed partial class EditAutoRecalculation(
         }
     }
 
+    /// <summary>
+    /// fx-missed-month-looks-current: an earlier job of formulas was lost, and the one of this edit worked out only its own rows. The months it
+    /// worked through that still have the mark get ONE recalculation each, which joins the one that already waits.
+    /// </summary>
+    /// <remarks>
+    /// The mark goes with the run, in its transaction; a run that fails leaves it. An administrator who switched the recalculation after edits
+    /// off (<see cref="EnabledKey"/>) or limited it (<see cref="MaxRowsKey"/>) gets none here either: the mark stays and says what to press.
+    /// Without methodologies too: these are formulas.
+    /// </remarks>
+    /// <param name="documentId">Document.</param>
+    /// <param name="lost">Months of the document with the mark (<see cref="ReaderMonthMarks.LostFormulasOfEditAsync"/>).</param>
+    /// <param name="passed">Months the job worked through.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>How many months were asked for.</returns>
+    public async Task<int> OnLostFormulasAsync(
+        long documentId, IReadOnlySet<int> lost, IReadOnlySet<int> passed, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(lost);
+        ArgumentNullException.ThrowIfNull(passed);
+        if (documentId == 0 || !lost.Overlaps(passed) || configuration?.GetValue(EnabledKey, true) == false)
+        {
+            return 0;
+        }
+
+        try
+        {
+            var months = await WithoutHeavyAsync(documentId, [.. lost.Where(passed.Contains).Order()], ct).ConfigureAwait(false);
+            var asked = 0;
+            foreach (var month in months)
+            {
+                if (await trigger.RequestAfterEditAsync(documentId, new PeriodKey(month), ct).ConfigureAwait(false) is not null)
+                {
+                    asked++;
+                }
+            }
+
+            return asked;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The edit is worked out, and the mark still says what is missing: the next edit asks again.
+            LogEnqueueFailed(_logger, documentId, ex);
+            return 0;
+        }
+    }
+
     /// <summary>Ключ межі рядків документа за період, понад яку автоперерахунку немає (огляд H2 (c)); 0 — без межі.</summary>
     public const string MaxRowsKey = "Calculations:AutoRecalcAfterEdit:MaxRowsPerPeriod";
 

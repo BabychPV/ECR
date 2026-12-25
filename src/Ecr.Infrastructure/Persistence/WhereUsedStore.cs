@@ -129,7 +129,8 @@ public sealed class WhereUsedStore(EcrDbContext db) : IWhereUsedStore
                                                                                     && cell.TableRowId == row.Id
                                                                                     && cell.ColumnDefId == columnDefId)),
                 ct)
-            .ConfigureAwait(false);
+            .ConfigureAwait(false)
+            || await ArchivedEntryUsage.HasCellsAsync(db, tableDefId, columnDefId, ct).ConfigureAwait(false);
         if (inCells)
         {
             total++;

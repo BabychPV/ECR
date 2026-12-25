@@ -7826,6 +7826,12 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   задачу ставлять уперше або вона жива - ключі `ownRecalculationPending` / `sourceCascadePending`; коли поставити не вдалося і нічого не
   йде - **`….queueFailing`** (зміна проєкту самого документа) або **`….queueSourceFailing`** (зміна документа-джерела) з деталями
   `attempts`, `minutes`, `nextAttemptAt`, `intentId`. Перерахунок руками цієї відмови не знімає.
+- ✎ F21: `calculation-issues`, `items[].kind = YearResultOutdated`: a methodology result of the whole year stays, because its first month is approved, and what the
+  sheet reads in another month was changed after the calculation. One item per column (`columns[0]`, `stepCode`), `errorCode` - the approved months as twelve
+  digits, as in `YearResultHeld`. Nobody has compared the numbers. Read from the approval and the mark `ReadByOtherMonth`, never stored; no migration.
+- ✎ fx-submit-never-calculated: `submission-target` and `submission-targets/compact`, `periods[].neverCalculated` (bool): a methodology writes to the sheet and nobody
+  has calculated it for that month, so `POST …/submit` answers 422 `neverCalculated`. The page keeps Submit unavailable and offers the recalculation. Sheets whose
+  results the sheet reads and an out-of-date result are still told by the refusal only.
 - ✎ B80 N4 (R3.2) — `GET /documents/{id}/calculation-issues` (і `?year=true`): нове необов'язкове поле
   **`sourceIssues`** (`SourceIssueDto[] | null`, лише додаванням) у `CalculationIssuesDto`. Запис: `kind`, `monthNumber`
   (місяць споживача 1–12), `sourcePeriodKey` (`yyyyMM`), `sourceDocumentId`, `sourceProjectCode`, `sourceDocumentKey`,

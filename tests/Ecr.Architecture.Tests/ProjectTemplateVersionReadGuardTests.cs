@@ -86,6 +86,8 @@ public sealed partial class ProjectTemplateVersionReadGuardTests
         ["src/Ecr.Infrastructure/Persistence/BindingMonthStore.cs"] = (1, Kind.Current),
         // The same question about a source document without a template of its own: which template, not which version of a month.
         ["src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.cs"] = (2, Kind.Current),
+        // The same question about the documents that read a changed registry: only those of a template with such a formula are asked.
+        ["src/Ecr.Infrastructure/Jobs/RegistryMonthMarks.cs"] = (1, Kind.Current),
     };
 
     [Fact]

@@ -132,6 +132,16 @@ export type UnlistedDetails = ReadonlyMap<number, ReadonlyMap<number, RegistryEn
   readonly refused: readonly { readonly registryId: number; readonly id: number }[];
 };
 
+/** The name of one entry; `null` - the server does not give it. The same request for the page and for a copy (`paging/copyNames.ts`). */
+export function unlistedDetailQuery(code: string, id: number, accessDocumentId: number | null) {
+  return {
+    queryKey: [...queryKeys.registries.entries(code), 'unlisted', id, ...(accessDocumentId === null ? [] : [accessDocumentId])],
+    queryFn: () => nameOf(code, id, accessDocumentId),
+    staleTime: StaleTimeMs,
+    retry: false as const,
+  };
+}
+
 interface Flat {
   readonly registryId: number;
   readonly id: number;
@@ -190,12 +200,7 @@ export function useUnlistedLookupDetails(
   );
 
   const details = useQueries({
-    queries: flat.map(({ code, id }) => ({
-      queryKey: [...queryKeys.registries.entries(code), 'unlisted', id, ...(accessDocumentId === null ? [] : [accessDocumentId])],
-      queryFn: () => nameOf(code, id, accessDocumentId),
-      staleTime: StaleTimeMs,
-      retry: false,
-    })),
+    queries: flat.map(({ code, id }) => unlistedDetailQuery(code, id, accessDocumentId)),
     combine: combineLabels,
   });
 

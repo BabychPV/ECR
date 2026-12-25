@@ -64,6 +64,35 @@ public sealed partial class FailedFormulaJobMarks(
         }
     }
 
+    /// <summary>
+    /// Marks for the jobs of formulas that the queue is about to close because their workers are gone (<c>DbJobQueue.ExpireEndedAsync</c>, the
+    /// same condition): marked first, so that a process that dies in between loses nothing.
+    /// </summary>
+    /// <param name="maxReclaims">How often a job may be taken over.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The jobs; one that expires a moment later is not among them and is marked after it is closed (<see cref="OnEndedAsync"/>).</returns>
+    public async Task<IReadOnlyList<string>> OnExpiringAsync(int maxReclaims, CancellationToken ct)
+    {
+        var expiring = await db.Database
+            .SqlQuery<ExpiringJob>(
+                $"""
+                SELECT JobId, Payload
+                  FROM itg.JobProgress
+                 WHERE Lane IS NOT NULL AND [State] = 'Running' AND LeaseUntil < CAST(SYSUTCDATETIME() AS datetime2(3)) AND JobCode = {JobCode}
+                   AND (CancelRequestedAt IS NOT NULL OR ISNULL(ReclaimCount, 0) >= {maxReclaims})
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        foreach (var job in expiring)
+        {
+            await OnNotDoneAsync(job.JobId, job.Payload, ct).ConfigureAwait(false);
+        }
+
+        return [.. expiring.Select(j => j.JobId)];
+    }
+
+    private sealed record ExpiringJob(string JobId, string? Payload);
+
     /// <summary>Marks for a job of formulas that ends without a result; its payload is known only to the caller (the queue in memory).</summary>
     /// <param name="jobId">Job, for the log.</param>
     /// <param name="payload">Its payload.</param>
