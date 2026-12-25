@@ -528,7 +528,9 @@ public sealed record TemplateSummary(
 /// <summary>✎ B151: документ шаблону в проєкті, де документів цього шаблону більше одного.</summary>
 /// <param name="ProjectId">Проєкт.</param>
 /// <param name="DocumentId">Документ.</param>
-public sealed record TemplateDuplicateDocument(int ProjectId, long DocumentId);
+/// <param name="ProjectCode">Code of the project, for the sentence of the refusal.</param>
+/// <param name="DocumentName">Key of the document, as the lists of documents show it.</param>
+public sealed record TemplateDuplicateDocument(int ProjectId, long DocumentId, string ProjectCode = "", string DocumentName = "");
 
 /// <summary>Картка шаблону.</summary>
 /// <param name="Id">Ідентифікатор.</param>

@@ -102,6 +102,7 @@ told|src/Ecr.Application/Integration/RawData/RawDataHandler.cs|Take(MaxTags)|1|t
 told|src/Ecr.Application/Permits/Bindings/RefreshPermitBindingHandler.cs|Take(20)|2|the count stands beside the examples
 told|src/Ecr.Application/Permits/Import/PermitImportWorkbookHandler.cs|ReadAsync(MaxRows)|1|a longer file is refused
 told|src/Ecr.Application/Permits/PermitTypeErrors.cs|Take(shown)|1|examples in a message; the count is named and the list ends with an ellipsis
+told|src/Ecr.Application/Localization/MessageNames.cs|Take(MaxListed)|1|the number of the rest is named
 told|src/Ecr.Application/Projects/Archive/ArchiveReadinessHandlers.cs|Take(MaxListed)|2|examples in a message; the check itself reads everything
 told|src/Ecr.Application/Projects/Archive/ArchiveReadinessHandlers.cs|Take(ProjectArchiving.MaxListedSheets)|1|examples in a message; the check itself reads everything
 told|src/Ecr.Application/Projects/Archive/ArchiveReadinessMailNotifier.cs|Take(ProjectArchiving.MaxListedSheets)|1|the number of the rest is named

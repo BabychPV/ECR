@@ -164,11 +164,11 @@ public sealed partial class RefusalParameterKindsTests
         foreach (var language in RefusalSentences.Languages)
         {
             var violation = await ViolationAsync(list, RefusalSamples.Key, language);
-            Assert.Contains("{periodKeys}", violation, StringComparison.Ordinal);
+            Assert.Contains("{periods}", violation, StringComparison.Ordinal);
             Assert.Null(await ViolationAsync(text, RefusalSamples.Key, language));
         }
 
-        Assert.Equal(["periodKeys"], list.Lists);
+        Assert.Equal(["periods"], list.Lists);
         Assert.Empty(text.Lists);
         Assert.Equal(["maybe"], samples[nameof(RefusalSamples.MaybeList)].Lists);
     }
@@ -402,21 +402,21 @@ public sealed partial class RefusalParameterKindsTests
 /// <summary>Refusals the rule is proven on: read from the compiled code like those of the product.</summary>
 internal static class RefusalSamples
 {
-    /// <summary>A message of the product with <c>{projectId}</c> and <c>{periodKeys}</c>.</summary>
+    /// <summary>A message of the product with <c>{projectCode}</c> and <c>{periods}</c>.</summary>
     public const string Key = "err.ECR-PRD-0409.archivePeriodsChanged";
 
     public static Dictionary<string, object?> List(IReadOnlyList<int> months) => new()
     {
         ["messageKey"] = Key,
         ["projectId"] = "10",
-        ["periodKeys"] = months,
+        ["periods"] = months,
     };
 
     public static Dictionary<string, object?> Text(IReadOnlyList<int> months) => new()
     {
         ["messageKey"] = Key,
         ["projectId"] = "10",
-        ["periodKeys"] = string.Join(", ", months),
+        ["periods"] = string.Join(", ", months),
     };
 
     public static Dictionary<string, object?> MaybeList(IReadOnlyList<int> months) => new()

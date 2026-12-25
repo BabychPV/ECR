@@ -2,6 +2,7 @@
 using System.Text.Json;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
+using Ecr.Application.Localization;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
@@ -276,16 +277,16 @@ public sealed class SetTemplateDocumentPolicyHandler(
     /// <summary>Найбільший ліміт, який приймає налаштування.</summary>
     public const int MaxLimit = 10_000;
 
-    /// <summary>Номери лише видимих документів: перелік чужих розкривав би, що в невидимих проєктах є документи.</summary>
-    private async Task<List<long>> VisibleAsync(
+    /// <summary>Лише видимі документи: перелік чужих розкривав би, що в невидимих проєктах є документи.</summary>
+    private async Task<List<TemplateDuplicateDocument>> VisibleAsync(
         AccessProfile profile, IReadOnlyList<TemplateDuplicateDocument> documents, CancellationToken ct)
     {
-        var visible = new List<long>();
+        var visible = new List<TemplateDuplicateDocument>();
         foreach (var document in documents)
         {
             if ((await access.CanReadDocumentAsync(profile, document.DocumentId, ct).ConfigureAwait(false)).IsAllowed)
             {
-                visible.Add(document.DocumentId);
+                visible.Add(document);
             }
         }
 
@@ -306,7 +307,7 @@ public sealed class SetTemplateDocumentPolicyHandler(
                 : "err.ECR-TMPL-0409.documentLimitBelowExistingHidden",
             ["templateId"] = templateId.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["limit"] = max.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            ["documentIds"] = visible,
+            ["documentIds"] = visible.Select(d => d.DocumentId).ToList(),
         };
         if (seesAll)
         {
@@ -335,11 +336,24 @@ public sealed class SetTemplateDocumentPolicyHandler(
         AccessProfile profile, int templateId, IReadOnlyList<TemplateDuplicateDocument> duplicates, CancellationToken ct)
     {
         var visible = await VisibleAsync(profile, duplicates, ct).ConfigureAwait(false);
+        var message = $"Template {templateId}: projects already hold several documents each; 'one document per project' cannot be enabled.";
+        if (visible.Count == 0)
+        {
+            return new DomainException(
+                "ECR-TMPL-0409", message, new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-TMPL-0409.singleDocumentDuplicatesHidden",
+                    ["templateId"] = templateId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                });
+        }
+
         var details = new Dictionary<string, object?>
         {
             ["messageKey"] = "err.ECR-TMPL-0409.singleDocumentDuplicates",
             ["templateId"] = templateId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            ["documentIds"] = visible,
+            ["documentIds"] = visible.Select(d => d.DocumentId).ToList(),
+            ["visibleCount"] = visible.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["documents"] = MessageNames.Listed([.. visible.Select(d => $"{d.ProjectCode} / {d.DocumentName}")]),
         };
 
         // P-1201-LIMITS: загальна кількість — лише коли видно всі дублікати.
@@ -348,8 +362,7 @@ public sealed class SetTemplateDocumentPolicyHandler(
             details["duplicateCount"] = duplicates.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
-        return new DomainException(
-            "ECR-TMPL-0409", $"Template {templateId}: projects already hold several documents each; 'one document per project' cannot be enabled.", details);
+        return new DomainException("ECR-TMPL-0409", message, details);
     }
 }
 

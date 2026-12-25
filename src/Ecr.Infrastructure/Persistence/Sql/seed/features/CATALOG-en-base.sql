@@ -268,7 +268,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-AUTH-0401.anonymousWrite',    N'en', N'An anonymous request cannot change data: sign in again.', 1),
     (N'err.ECR-ROW-0409.fixedRowMode',       N'en', N'Table "{tableCode}" has RowMode = {rowMode}: its rows come from the template, so an arbitrary key is not accepted.', 1),
     (N'err.ECR-ROW-0409.dynamicRowLimit',    N'en', N'Creating {adding} row(s) would exceed the dynamic-row limit of table "{tableCode}": {existing} existing + {adding} new > {max}.', 1),
-    (N'err.ECR-ROW-0409.rowKeysExist',       N'en', N'Rows with these keys already exist.', 1),
+    (N'err.ECR-ROW-0409.rowKeysExist',       N'en', N'The new rows were not saved: the table already has at least one of them ({rowKeys}), for example because somebody else has just added it. Reload the table and enter only the rows that are missing.', 1),
     (N'err.ECR-CELL-0409.batchStale',        N'en', N'The batch was rejected: {rowCount} row(s) changed since you loaded them.', 1),
     (N'err.ECR-ACCS-0403.deniedCells',       N'en', N'Cells you may not edit in this batch: {deniedCount}. Reason for the first: {reason}.', 1),
     (N'err.ECR-CELL-0422.validationBlocked', N'en', N'Validation rejected the save: {cellCount} cell(s) with an error.', 1),
@@ -742,7 +742,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-DOC-0422.rekeyReasonRequired',   N'en', N'A reason is required to change the document key.', 1),
     (N'err.ECR-DOC-0422.rekeyKeyInvalid',       N'en', N'The new key must be 1 to {maxLength} characters and differ from the current key.', 1),
     (N'err.ECR-DOC-0422.recallReasonRequired',  N'en', N'A reason is required to recall the sheet.', 1),
-    (N'err.ECR-DOC-0422.unknownSheets',         N'en', N'The document includes sheets that are not in the template version.', 1),
+    (N'err.ECR-DOC-0422.unknownSheets',         N'en', N'The document was not created: the template version of the project does not have some of the chosen sheets ({count}). The template may have changed since the page was opened. Reload the page and choose the sheets again.', 1),
     (N'err.ECR-DOC-0422.sheetGroupRules',       N'en', N'The selected sheets break the sheet group rules.', 1),
     -- B-14 (Calculations + Workflow + Audit): ReplaceApprovalRouteHandler —
     -- two consecutive steps of a project's approval route share the same role.
@@ -775,7 +775,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-PRD-0422.periodPolicyRequired',  N'en', N'A project cannot be created without a period policy.', 1),
     (N'err.ECR-PRJ-0422.notDraft',              N'en', N'Only a draft can be activated; the project is in state {status}.', 1),
     (N'err.ECR-PRJ-0422.noPeriods',             N'en', N'The calendar of project {projectId} produced no period: check the period kind, the reporting year and the offset policy.', 1),
-    (N'err.ECR-PRD-0409.openPeriods',           N'en', N'Project {projectId} has periods that are not closed: archiving is not possible.', 1),
+    (N'err.ECR-PRD-0409.openPeriods',           N'en', N'Project {projectCode} was not archived: some of its periods are not locked yet ({count}): {periods}. Archive the project after all of them are locked.', 1),
     -- F-11 / F-12: архівований проєкт — кінцевий стан.
     (N'err.ECR-PRD-0409.projectAlreadyArchived', N'en', N'Project "{projectCode}" is already archived.', 1),
     (N'err.ECR-PRD-0409.archiveNotActive',      N'en', N'Only an active project can be archived; the project is {status}.', 1),
@@ -3752,7 +3752,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     -- RT-17a (ФВ-8.18, FEATURE-REGISTRY-TABLES §6, §7.2; R-5): рушій правил довідника, компіляція правил в описі.
     (N'err.ECR-REG-4221', N'en', N'Registry rule not met', 1),
     (N'err.ECR-REG-4221.ruleViolated', N'en', N'{rule}: {message}', 1),
-    (N'err.ECR-REG-0422.ruleExpressionInvalid', N'en', N'Rule {ruleCode} cannot be saved: its expression or parameters are invalid.', 1),
+    (N'err.ECR-REG-0422.ruleExpressionInvalid', N'en', N'Rule {ruleCode} was not saved: its expression or parameters have errors ({problemCount}). The first one: {reason}. Correct the rule and save again.', 1),
     (N'err.ECR-REG-0422.uniqueWithinReplacedByKeys', N'en', N'Rule {ruleCode} cannot be added: uniqueness is defined by a registry key now. Add a key instead of a UniqueWithin rule.', 1),
     (N'registries.rules.violated', N'en', N'{rule}: {message}', 1),
     (N'registries.rules.invalid', N'en', N'Rule {rule} cannot be evaluated for entry {entryCode}: its expression or parameters are invalid. Fix the rule in the registry definition.', 1),
