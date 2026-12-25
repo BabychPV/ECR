@@ -2,6 +2,7 @@ using Ecr.Api.Health;
 using Ecr.Application.Common;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
+using Ecr.Domain.Enums;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -49,6 +50,30 @@ public sealed class RecalcOutboxHealthDbTests(SqlServerFixture sql) : IAsyncLife
 
         await ExecuteAsync($"UPDATE itg.RecalcOutbox SET DispatchedAt = {Now} WHERE Attempts > 0");
         Assert.Equal(HealthStatus.Healthy, (await CheckAsync(administrator: true)).Status);
+    }
+
+    /// <summary>
+    /// The key and the error name a document only to a reader who may open it; the rest of the card stays, with the number of the intent.
+    /// One question about all documents of the key.
+    /// </summary>
+    [Theory]
+    [InlineData("doc61:202601", true)]
+    [InlineData("doc61:202601", false)]
+    [InlineData("project5:41=202601;61=202601,202602", true)]
+    [InlineData("project5:41=202601;61=202601,202602", false)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Document_of_the_intent_is_named_only_to_a_reader_who_may_open_it(string key, bool mayOpen)
+    {
+        await AddAsync(key, createdMinutesAgo: 90, availableInMinutes: 8, attempts: 7, "Lock doc61 is taken; code 1610");
+        var access = Substitute.For<IAccessDecisionService>();
+
+        var card = await CheckAsync(administrator: true, access, closed: mayOpen ? null : 61);
+
+        Assert.Equal(HealthStatus.Degraded, card.Status);
+        Assert.Contains(
+            mayOpen ? $", {key}): Lock doc61 is taken; code 1610" : ", \u2014): Lock doc\u2014 is taken; code 1610", card.Description, StringComparison.Ordinal);
+        await access.Received(1).CanReadDocumentsAsync(
+            Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>Nobody takes the due ones: the dispatcher does not run. While others are dispatched, the line moves.</summary>
@@ -111,12 +136,15 @@ public sealed class RecalcOutboxHealthDbTests(SqlServerFixture sql) : IAsyncLife
         await db.Database.ExecuteSqlAsync(text);
     }
 
-    private async Task<HealthCheckResult> CheckAsync(bool administrator)
+    private async Task<HealthCheckResult> CheckAsync(bool administrator, IAccessDecisionService? access = null, long? closed = null)
     {
         await using var db = sql.CreateContext();
         var user = Substitute.For<ICurrentUser>();
         user.UserId.Returns(5);
-        var access = Substitute.For<IAccessDecisionService>();
+        access ??= Substitute.For<IAccessDecisionService>();
+        access.CanReadDocumentsAsync(Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.ArgAt<IReadOnlyCollection<long>>(1).ToDictionary(
+                id => id, id => id == closed ? EditDecision.Deny(EditDenyReason.NoGrant) : EditDecision.Allow()));
         var profile = new AccessBuilder { UserId = 5 };
         access.BuildProfileAsync(5, Arg.Any<CancellationToken>())
             .Returns((administrator ? profile.Permission("System.ViewHealth") : profile).Build());
