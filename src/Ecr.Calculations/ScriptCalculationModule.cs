@@ -365,19 +365,19 @@ public sealed class ScriptCalculationModule(
         // fills columns of both kinds goes over the row twice, and each output is taken from the pass with its own rows.
         var ofYear = tables.Exists(t => t.Rows.HasLate)
             ? await runtime.OutputsOfYearAsync(instance.Reference, ct).ConfigureAwait(false)
-            : EmptyOutputs;
+            : OutputsOfYear.None;
         ScriptRowPass pass;
-        if (ofYear.Count == 0)
+        if (ofYear.Codes.Count == 0)
         {
             pass = Run(wholeYear: false);
         }
-        else if (script.Outputs.Count > 0 && script.Outputs.All(o => ofYear.Contains(o.Code)))
+        else if (!ofYear.FillsMonthsToo)
         {
             pass = Run(wholeYear: true);
         }
         else
         {
-            pass = Run(wholeYear: false).With(Run(wholeYear: true), ofYear);
+            pass = Run(wholeYear: false).With(Run(wholeYear: true), ofYear.Codes);
         }
 
         var (values, detail, trace, readFields) = pass;
@@ -432,8 +432,6 @@ public sealed class ScriptCalculationModule(
             return new ScriptRowPass(results, all, steps, context.ReadFields);
         }
     }
-
-    private static readonly IReadOnlySet<string> EmptyOutputs = new HashSet<string>();
 
     /// <summary>What one pass of the script over a row gave.</summary>
     /// <param name="Values">Results.</param>

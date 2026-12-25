@@ -320,7 +320,7 @@ internal sealed class ScriptRowRun(
         // звичайним шляхом нижче: значення не змінюються (паритет, рішення людини 02.12).
         if (applicability == Applicability.NotApplicable && (raw.IsError || raw.IsNull))
         {
-            trace.Step("OutputNotApplicable", statement.Code, value: null);
+            trace.Step(TraceRecorder.OutputNotApplicable, statement.Code, value: null);
             context.SetVariable(statement.Code, ExpressionValue.Null, statement.UnitCode);
             Record(statement.Code, ScriptValueKind.Output, ExpressionValue.Null);
             return;

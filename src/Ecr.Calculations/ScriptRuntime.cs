@@ -68,6 +68,14 @@ internal sealed record AliasRows(IReadOnlyList<AliasRow> All, IReadOnlyList<Alia
     public bool HasLate => !ReferenceEquals(All, OfMonth);
 }
 
+/// <summary>What of a methodology fills the columns without a month of a table.</summary>
+/// <param name="Codes">Outputs and visible values of the script.</param>
+/// <param name="FillsMonthsToo">Others of them fill columns of a month.</param>
+internal sealed record OutputsOfYear(IReadOnlySet<string> Codes, bool FillsMonthsToo)
+{
+    public static readonly OutputsOfYear None = new(new HashSet<string>(), FillsMonthsToo: false);
+}
+
 /// <summary>
 /// Вантаж рушія скрипта на одну прив'язку (методологія × період): програма, довідник одиниць, Id записів
 /// <c>entry()</c> і ліниві завантажувачі екземплярів таблиць та рядків-псевдонімів (MS, план §4.4, §13).
@@ -87,7 +95,7 @@ public sealed class ScriptRuntime
 
     private readonly ConcurrentDictionary<long, Lazy<Task<InstanceData>>> _instances = new();
     private readonly ConcurrentDictionary<(CompiledScript Script, string Alias, long? SheetCopy), Lazy<Task<AliasRows>>> _aliases = new();
-    private readonly ConcurrentDictionary<long, Lazy<Task<IReadOnlySet<string>>>> _outputsOfYear = new();
+    private readonly ConcurrentDictionary<long, Lazy<Task<OutputsOfYear>>> _outputsOfYear = new();
     private readonly ConcurrentDictionary<CompiledScript, HashSet<string>> _optionalFields = new();
     private readonly Lazy<Task<IReadOnlyList<TableInstanceRef>>> _documentInstances;
     private readonly Dictionary<string, long> _entries;
@@ -231,25 +239,24 @@ public sealed class ScriptRuntime
     /// </summary>
     /// <param name="reference">The table instance the script goes through; a sheet copy keeps its numbers in their own month.</param>
     /// <param name="ct">Cancellation token.</param>
-    internal Task<IReadOnlySet<string>> OutputsOfYearAsync(TableInstanceRef reference, CancellationToken ct)
+    internal Task<OutputsOfYear> OutputsOfYearAsync(TableInstanceRef reference, CancellationToken ct)
         => _outputsOfYear.GetOrAdd(
             reference.TableInstanceId,
-            _ => new Lazy<Task<IReadOnlySet<string>>>(() => LoadOutputsOfYearAsync(reference, ct))).Value;
+            _ => new Lazy<Task<OutputsOfYear>>(() => LoadOutputsOfYearAsync(reference, ct))).Value;
 
-    private async Task<IReadOnlySet<string>> LoadOutputsOfYearAsync(TableInstanceRef reference, CancellationToken ct)
+    private async Task<OutputsOfYear> LoadOutputsOfYearAsync(TableInstanceRef reference, CancellationToken ct)
     {
-        var outputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (reference.SheetCopyId is not null
             || _data.MonthRouter is not { Enabled: true } router
             || !router.RoutesComputedVersion(reference.TemplateVersionId))
         {
-            return outputs;
+            return OutputsOfYear.None;
         }
 
         var structure = TemplateStructureIndex.For(await _data.Metadata.GetAsync(reference.TemplateVersionId, ct).ConfigureAwait(false));
         if (structure.Table(reference.TableDefId) is not { } table || !router.AppliesToTable(table))
         {
-            return outputs;
+            return OutputsOfYear.None;
         }
 
         var columns = structure.Columns(reference.TableDefId)
@@ -258,16 +265,17 @@ public sealed class ScriptRuntime
             .ToHashSet();
         if (columns.Count == 0)
         {
-            return outputs;
+            return OutputsOfYear.None;
         }
 
         var bindings = await ResultBindings
             .ReadAsync(_data.Methodologies, reference.DocumentId, MonthsOfYear(reference.PeriodKey), [reference.TableDefId], ct)
             .ConfigureAwait(false);
-        outputs.UnionWith(bindings.Of(reference.PeriodKey, sheetCopyId: null, reference.TableDefId)
-            .Where(b => b.MethodologyId == _descriptor.MethodologyId && columns.Contains(b.ColumnDefId))
-            .Select(b => b.OutputCode));
-        return outputs;
+        var own = bindings.Of(reference.PeriodKey, sheetCopyId: null, reference.TableDefId)
+            .Where(b => b.MethodologyId == _descriptor.MethodologyId)
+            .ToList();
+        var codes = own.Where(b => columns.Contains(b.ColumnDefId)).Select(b => b.OutputCode).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return new OutputsOfYear(codes, own.Exists(b => !codes.Contains(b.OutputCode)));
     }
 
     private static int[] MonthsOfYear(int periodKey)
