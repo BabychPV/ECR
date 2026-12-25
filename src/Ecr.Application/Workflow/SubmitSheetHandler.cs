@@ -111,7 +111,10 @@ public sealed class SubmitSheetHandler(
     IUiStringCatalog? uiStrings = null,
 
     // Follow-up of opening a month nobody opened (SheetNameRecalculation.OpenMonthAsync); `null` - tests.
-    IBackgroundJobScheduler? jobs = null)
+    IBackgroundJobScheduler? jobs = null,
+
+    // Whether a registry is being saved while the submission begins; `null` - tests.
+    IRegistrySaves? registrySaves = null)
 {
     /// <summary>
     /// ✎ Огляд H4: стеля повідомлень у тілі відмови подання (як перелік при відкритті, <c>GetRequiredInputsHandler.MaxCells</c>):
@@ -248,6 +251,13 @@ public sealed class SubmitSheetHandler(
         var outdated = await SourceCascadePendingCheck
             .IsOutdatedAsync(cascadeGate, documentId, periodKey, sheetDefId, sheetCopyId, ct).ConfigureAwait(false);
 
+        // A change that comes while the submission calculates, checks and stores isn't in these numbers: the sheets that read them compare with
+        // this moment, not with the later one of the submission (OldNumbersRead). A registry that is being saved now has its moment already and can't be
+        // read yet. ⛔ Before the transaction: inside it every save of a registry would wait until the submission ends.
+        var readAt = registrySaves is null
+            ? clock.UtcNow
+            : await registrySaves.FreeAtAsync(ct).ConfigureAwait(false) ?? SubmissionReadAt.BeforeAnyChange;
+
         await uow.ExecuteInTransactionAsync(
             async innerCt =>
             {
@@ -277,7 +287,7 @@ public sealed class SubmitSheetHandler(
                 await sheetGate.EnterHeaderAsync(documentId, exclusive: false, innerCt).ConfigureAwait(false);
                 await sheetGate.EnterSubmitOfAsync(documentId, sheetDefId, key, sheetCopyId, innerCt).ConfigureAwait(false);
                 await SubmitUnderLockAsync(
-                        documentId, sheetDefId, periodKey, key, userId, profile, acknowledgeWarnings, sheetCopyId, outdated, innerCt)
+                        documentId, sheetDefId, periodKey, key, userId, profile, acknowledgeWarnings, sheetCopyId, outdated, readAt, innerCt)
                     .ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
@@ -300,7 +310,7 @@ public sealed class SubmitSheetHandler(
     /// </summary>
     private async Task SubmitUnderLockAsync(
         long documentId, int sheetDefId, int periodKey, PeriodKey key, int userId, AccessProfile profile,
-        bool acknowledgeWarnings, long? sheetCopyId, bool outdated, CancellationToken ct)
+        bool acknowledgeWarnings, long? sheetCopyId, bool outdated, DateTime readAt, CancellationToken ct)
     {
         var decision = await access.CanSubmitOfAsync(profile, documentId, sheetDefId, key, sheetCopyId, ct)
                                    .ConfigureAwait(false);
@@ -464,9 +474,6 @@ public sealed class SubmitSheetHandler(
         // під блокуванням копії писалися б комірки оригіналу без його блокування.
         // ✎ C-1 (D-475): прогін повертає комірки аркуша з помилкою формули — вони блокують подання нижче, разом із
         // валідацією (як PERMIT-SPLIT). Нуль нових звернень: це результат того самого прогону.
-        // A change that comes while the submission calculates, checks and stores isn't in these numbers: the sheets that read them compare with
-        // this moment, not with the later one of the submission (OldNumbersRead).
-        var readAt = clock.UtcNow;
         var formulaErrorCells = await recalculation
             .RecalculateSheetForSubmitAsync(documentId, sheetDefId, key, ct, sheetCopyId)
             .ConfigureAwait(false);

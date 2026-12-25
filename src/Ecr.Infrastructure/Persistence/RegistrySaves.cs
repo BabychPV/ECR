@@ -1,0 +1,77 @@
+// src/Ecr.Infrastructure/Persistence/RegistrySaves.cs
+using System.Data;
+using System.Globalization;
+using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Configuration;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+
+namespace Ecr.Infrastructure.Persistence;
+
+/// <summary>
+/// The saves of registries under way, seen by the row lock of <c>cfg.RegistryDef</c> that each of them takes with its first statement. Only registries
+/// that a formula or a methodology reads: nobody waits for any other.
+/// </summary>
+/// <param name="db">Context.</param>
+/// <param name="clock">Clock.</param>
+public sealed class RegistrySaves(EcrDbContext db, IClock clock) : IRegistrySaves
+{
+    /// <inheritdoc />
+    /// <remarks>
+    /// A registry checked by itself says nothing about the ones checked before it, so all are held together, shared, for as long as the moment is taken:
+    /// a change commits before it and is read, or begins after it and marks the month (its moment is taken under the lock of its registry).
+    /// ⛔ Without any wait: whoever holds one lock and waits for another can meet a save with two registries in a deadlock.
+    /// </remarks>
+    public async Task<DateTime?> FreeAtAsync(CancellationToken ct)
+        => !db.Database.IsSqlServer()
+            ? clock.UtcNow
+            : await db.Database.CreateExecutionStrategy()
+                .ExecuteAsync(
+                    async token =>
+                    {
+                        await using var hold = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, token).ConfigureAwait(false);
+                        DateTime? moment = await ReadAsync("REPEATABLEREAD", 0, token).ConfigureAwait(false) ? clock.UtcNow : null;
+                        await hold.CommitAsync(token).ConfigureAwait(false);
+                        return moment;
+                    },
+                    ct)
+                .ConfigureAwait(false);
+
+    /// <summary>
+    /// Waits until every registry was free once, each by itself; <c>false</c> - one was not in time. ⛔ The connection has to be open: the limit of the
+    /// wait is a setting of the session.
+    /// </summary>
+    /// <param name="waitMs">How long, milliseconds.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal Task<bool> EachWrittenAsync(int waitMs, CancellationToken ct) => ReadAsync("READCOMMITTEDLOCK", waitMs, ct);
+
+    private async Task<bool> ReadAsync(string locks, int waitMs, CancellationToken ct)
+    {
+        try
+        {
+            // LOCK_TIMEOUT takes no variable. Everything written into the text is a constant of the program or a number.
+            var text = string.Create(
+                CultureInfo.InvariantCulture,
+                $"""
+                SET LOCK_TIMEOUT {waitMs};
+                SELECT ISNULL(MAX(rd.DataRevision), 0) AS Value
+                FROM cfg.RegistryUse AS u
+                JOIN cfg.RegistryDef AS rd WITH ({locks}, FORCESEEK) ON rd.Id = u.RegistryDefId
+                WHERE u.SourceKind IN ({RegistryUse.TemplateFormulaSource},
+                                       {RegistryUse.MethodologyVersionSource});
+                SET LOCK_TIMEOUT -1;
+                """);
+            _ = await db.Database
+                .SqlQueryRaw<int>(text)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+            return true;
+        }
+        catch (SqlException ex) when (LockWaitGuard.IsLockWaitTimeout(ex))
+        {
+            await db.Database.ExecuteSqlRawAsync("SET LOCK_TIMEOUT -1;", CancellationToken.None).ConfigureAwait(false);
+            return false;
+        }
+    }
+}

@@ -671,6 +671,7 @@ public static class DependencyInjection
         // ПРД-13: вимір бюджету перерахунку — і в Api, і в Ecr.Worker (обидва беруть це складання).
         services.AddSingleton(Jobs.RecalculationBudgetOptions.Read(configuration));
         services.AddSingleton<Jobs.RecalculationBudgetMonitor>();
+        services.AddScoped<IRegistrySaves, Persistence.RegistrySaves>();
         services.AddScoped<IRecalculationJob, Jobs.RecalculationJob>();
         services.AddScoped<Jobs.IRecalculationCompletionHook, Jobs.SourceDocumentChangeHook>(); // B179 L2: зміна джерела за Any (обидві задачі перерахунку)
         services.AddScoped<IRecalculationRevalidation, Jobs.RecalculationRevalidation>(); // P-1204-ISSUES-ONE-SOURCE (C2): тиха перевірка після перерахунку
