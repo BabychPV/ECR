@@ -60,8 +60,8 @@ public sealed partial class SharedReadChangesReaderTests
         }
 
         await RunAsync(doc, Approved.AddMinutes(-30), "doc");
-        var question = new SharedReadQuestion(
-            doc.DocumentId, Period, Approved, doc.ColumnDefIds, [], formulas, [new SharedReadSheet(doc.SheetDefId, null), new SharedReadSheet(doc.SheetDefId + 1, null)]);
+        var question = Question(
+            doc.DocumentId, doc.ColumnDefIds, [], formulas, [new SharedReadSheet(doc.SheetDefId, null), new SharedReadSheet(doc.SheetDefId + 1, null)], far: false);
         var alone = await PagesAsync(question, answer => Assert.Equal((false, 0, 0), (answer.Unknown, answer.Cells.Count, answer.Formulas.Count)));
 
         await using (var db = _builder.CreateContext())
@@ -85,16 +85,48 @@ public sealed partial class SharedReadChangesReaderTests
 
         var among = await PagesAsync(question, answer => Assert.Equal((false, 0, 0), (answer.Unknown, answer.Cells.Count, answer.Formulas.Count)));
         output.WriteLine($"20 formulas with a registry and 2 sheets: pages alone/among {OtherDocuments} documents = {alone}/{among}");
-        Assert.True(Math.Max(alone, among) <= 600 && among <= alone + 60, $"{alone}/{among}");
+        Assert.True(Math.Max(alone, among) <= 2_000 && among <= alone + 60, $"{alone}/{among}");
     }
 
-    /// <summary>Two pages for the empty answer, some for the journals and the tables, then about eight for each record that is compared.</summary>
-    private static long MostPages(int records) => records > SharedReadChangesReader.MaxRecords ? 6_500 : 400 + (records * 15L);
+    /// <summary>
+    /// The number reads a calculated number, so the column of every record of the calculation is looked up; here all are of another column. Those of
+    /// one calculation stand side by side in the journal. Measured by statement for 9,000 records of 90 calculations: 1,460 for the empty question,
+    /// 290 for the index of the journal, which is read three times (about 90 records a page), and 490 for the calculations, five or six each (three
+    /// to the place, the rest their records). Too many calculations are not looked up at all, only counted.
+    /// </summary>
+    /// <param name="records">Records of the other column.</param>
+    /// <param name="atOnce">Records of one calculation.</param>
+    /// <param name="unknown">Whether there are too many calculations.</param>
+    [Theory]
+    [InlineData(9_000, 100, false)]
+    [InlineData(9_000, 10, false)]
+    [InlineData(9_000, 1, true)]
+    public async Task The_pages_of_the_records_of_other_calculated_columns_have_a_limit(int records, int atOnce, bool unknown)
+    {
+        var doc = await _builder.BuildAsync(Period);
+        await ManyCellsAsync([doc.DocumentId], doc.RowIds[0], doc.ColumnDefIds[2], records, CellChangeOrigins.Recalculation, atOnce);
+
+        var pages = await PagesAsync(
+            Question(doc.DocumentId, [], [doc.ColumnDefIds[1]], [], [new SharedReadSheet(doc.SheetDefId, null)], far: false),
+            answer => Assert.Equal((unknown, 0), (answer.Unknown, answer.Cells.Count)));
+
+        output.WriteLine($"{records} records of other calculated columns, {atOnce} at once: {pages} pages");
+        Assert.True(pages <= 1_800 + (records / 30) + (unknown ? 0 : records / atOnce * 6L), $"{pages}");
+    }
+
+    /// <summary>
+    /// 1,460 measured without a record: 1,300 to 1,400 of them create the six table variables in the catalogue of tempdb, each time. Then about six for
+    /// each record that is compared, measured by statement: 1.2 to note it, 4.4 to find it by its key in the journal and to keep it, 0.3 to compare it.
+    /// Here 200 rows have all the records; one that is the only one of its row costs four or five more, for the row and its table.
+    /// </summary>
+    /// <remarks>Mutation: join the kept records to the columns by their keys - 2,000 records cost 21,200, two pages a key, because the plan is made
+    /// when the table variables are still empty.</remarks>
+    private static long MostPages(int records) => records > SharedReadChangesReader.MaxRecords ? 6_500 : 1_800 + (records * 7L);
 
     /// <summary>Logical reads of one question, the least of three after the first; each is one trip to the server.</summary>
     private Task<long> PagesAsync(TestDocument doc, int records)
         => PagesAsync(
-            new SharedReadQuestion(doc.DocumentId, Period, Approved, doc.ColumnDefIds, [], [], []),
+            Question(doc.DocumentId, doc.ColumnDefIds, [], [], [new SharedReadSheet(doc.SheetDefId, null)], far: false),
             answer => Assert.Equal(
                 (records > SharedReadChangesReader.MaxRecords, records > SharedReadChangesReader.MaxRecords ? 0 : Math.Min(records, 200)),
                 (answer.Unknown, answer.Cells.Count)));
