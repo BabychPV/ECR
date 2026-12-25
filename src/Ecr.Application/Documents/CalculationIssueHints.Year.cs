@@ -3,7 +3,6 @@ using Ecr.Application.Calculations.Dto;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
-using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Documents;
@@ -312,21 +311,10 @@ internal sealed partial class CalculationIssueHints
         }
 
         var calculated = own is { IsCalculated: true } ? own : null;
-        return calculated is not null && Holds(calculated, column.DataType)
+        return calculated is not null && calculated.CarriesValueOf(column.DataType)
             ? calculated
             : owner is { IsCalculated: false } ? owner : calculated;
     }
-
-    /// <summary>Whether a cell holds a value of the type of its column.</summary>
-    private static bool Holds(CellValueData value, CellDataType type) => type switch
-    {
-        CellDataType.String => value.ValueString is not null,
-        CellDataType.Bool => value.ValueBool is not null,
-        CellDataType.Date => value.ValueDate is not null,
-        CellDataType.Lookup => value.ValueRegistryEntryId is not null,
-        CellDataType.Unit => value.ValueUnitId is not null,
-        _ => value.ValueNumeric is not null,
-    };
 
     /// <summary>A month that has a period and table instances.</summary>
     private sealed record OpenMonth(
