@@ -356,6 +356,59 @@ public sealed class RecalculationService(
     }
 
     /// <summary>
+    /// fx-copy-reads-edited-sheet: an edit of a sheet has changed columns of originals, and formulas of COPIES of other sheets read them in the
+    /// same month. A pass of the original writes no copy, so each copy that reads one of the columns gets a pass of its own.
+    /// </summary>
+    /// <remarks>
+    /// Only formulas that read a table outside their own sheet: inside it a copy reads itself, and that did not change. Without copies, or when
+    /// no formula of a copied sheet reads a changed column, nothing is asked of the database.
+    /// </remarks>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Month of the edit.</param>
+    /// <param name="changed">Columns of originals that the pass of the original has changed.</param>
+    /// <param name="shared">Reads of the job.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <param name="changedColumns">Gets the columns changed in the copies: other months may read them.</param>
+    /// <param name="submittedWritten">Gets the submitted copies that were written.</param>
+    /// <returns>Number of cells written.</returns>
+    public async Task<int> RecalculateCopiesReadingAsync(
+        long documentId, PeriodKey periodKey, IReadOnlyCollection<(int TableDefId, int ColumnDefId)> changed, RecalculationSharedLoad shared,
+        CancellationToken ct, HashSet<(int TableDefId, int ColumnDefId)>? changedColumns = null,
+        HashSet<(int SheetDefId, long? CopyId)>? submittedWritten = null)
+    {
+        ArgumentNullException.ThrowIfNull(changed);
+        ArgumentNullException.ThrowIfNull(shared);
+        if (changed.Count == 0)
+        {
+            return 0;
+        }
+
+        var instances = await shared.InstancesAsync(documentId, periodKey, ct).ConfigureAwait(false);
+        var written = 0;
+        foreach (var ofVersion in instances.Where(i => i.SheetCopyId is not null).GroupBy(i => i.TemplateVersionId).OrderBy(g => g.Key))
+        {
+            var index = RecalculationPlanBuilder.SnapshotIndex.For(await metadata.GetAsync(ofVersion.Key, ct).ConfigureAwait(false));
+            var readers = SheetCopyReaders.Of(await shared.DependenciesAsync(ofVersion.Key, ct).ConfigureAwait(false), changed, index);
+            if (readers.Count == 0)
+            {
+                continue;
+            }
+
+            var sheets = readers.Select(id => index.Formulas[id].Table.SheetDefId).ToHashSet();
+            foreach (var copy in ofVersion.Where(i => index.Tables.TryGetValue(i.TableDefId, out var table) && sheets.Contains(table.SheetDefId))
+                         .GroupBy(i => i.SheetCopyId).OrderBy(g => g.Key))
+            {
+                written += await RunAsync(
+                        copy.First(), dirty: null, ct, sheetDefId: null, heldSheet: null, instances, changedColumns,
+                        shared: shared, writeSubmitted: true, submittedWritten: submittedWritten, allowClosed: true, readers: readers)
+                    .ConfigureAwait(false);
+            }
+        }
+
+        return written;
+    }
+
+    /// <summary>
     /// RS: по одному представнику на (версія шаблону × «вид»): оригінал і кожна копія документа рахуються окремо,
     /// бо кожна має власні екземпляри таблиць свого аркуша.
     /// </summary>
@@ -565,6 +618,7 @@ public sealed class RecalculationService(
     /// </param>
     /// <param name="writeApproved">✎ B80 N5 (D-554): писати й ЗАТВЕРДЖЕНІ аркуші — лише явне перекриття адміністратора; інакше затверджені не пишуться ніколи.</param>
     /// <param name="allowClosed">A closed month may be written (<see cref="IPeriodStore.HoldForRecalculationAsync"/>); an archived one never.</param>
+    /// <param name="readers">Formulas of a copy that read what changed in other sheets (<see cref="RecalculateCopiesReadingAsync"/>); <c>null</c> - another pass.</param>
     /// <returns>Number of cells written (after commit).</returns>
     /// <remarks>
     /// integ-recalc-atomic-visibility (DESIGN step 1): computation (<see cref="ComputeAsync"/>) and write
@@ -581,12 +635,12 @@ public sealed class RecalculationService(
         List<FormulaErrorCell>? errorSink = null,
         HashSet<(int SheetDefId, long? CopyId)>? submittedWritten = null,
         HashSet<(int PeriodKey, int SheetDefId)>? submittedYearWritten = null,
-        bool writeApproved = false, bool allowClosed = false)
+        bool writeApproved = false, bool allowClosed = false, IReadOnlySet<int>? readers = null)
     {
         var pending = await ComputeAsync(
                 instance, dirty, ct, sheetDefId, heldSheet, knownInstances, changedColumns, crossPeriodSources,
                 approverEditSheets, inputColumns, shared, writeSubmitted, errorSink, submittedWritten,
-                submittedYearWritten, writeApproved, allowClosed)
+                submittedYearWritten, writeApproved, allowClosed, readers)
             .ConfigureAwait(false);
 
         if (pending is null)
@@ -721,7 +775,7 @@ public sealed class RecalculationService(
         List<FormulaErrorCell>? errorSink = null,
         HashSet<(int SheetDefId, long? CopyId)>? submittedWritten = null,
         HashSet<(int PeriodKey, int SheetDefId)>? submittedYearWritten = null,
-        bool writeApproved = false, bool allowClosed = false)
+        bool writeApproved = false, bool allowClosed = false, IReadOnlySet<int>? readers = null)
     {
         if (manualMarks is not null)
         {
@@ -892,6 +946,10 @@ public sealed class RecalculationService(
             // потрібен — це і є ціль coalescing/fan-out (шторм перерахунків).
             targets = [.. CrossPeriodReaders.Targets(
                 dependencies, crossPeriodSources, periodKey.Sequence, plan, formulas.Keys).Where(InScope)];
+        }
+        else if (readers is not null)
+        {
+            targets = [.. CrossPeriodReaders.WithDependents([.. readers.Where(InScope)], plan).Where(InScope)];
         }
         else if (dirty is null)
         {
@@ -1381,7 +1439,7 @@ public sealed class RecalculationService(
                 o.Address.ColumnDefId, o.Kind!, o.ErrorCode!, o.Source?.PeriodKey, o.Source?.TableDefId,
                 o.Source?.RowKey, o.Source?.ColumnDefId)));
 
-        var fullRun = dirty is null && crossPeriodSources is null;
+        var fullRun = dirty is null && crossPeriodSources is null && readers is null;
         var targetFormulas = targets.ToHashSet();
         var liveFormulas = formulas.Keys.ToHashSet();
         var errorDelta = formulaErrors is null

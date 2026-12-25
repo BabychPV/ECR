@@ -168,8 +168,12 @@ public static class CrossPeriodReaders
         ArgumentNullException.ThrowIfNull(liveFormulas);
 
         var live = liveFormulas as ISet<int> ?? new HashSet<int>(liveFormulas);
-        var affected = DirectlyAffected(dependencies, sources, readerSequence, live);
+        return WithDependents(DirectlyAffected(dependencies, sources, readerSequence, live), plan);
+    }
 
+    /// <summary>The formulas and everything that is calculated from them within the month, in the order of evaluation; no snapshots.</summary>
+    internal static List<int> WithDependents(HashSet<int> affected, RecalculationPlan plan)
+    {
         // Транзитивне розкриття — те саме, що в `RecalculationService.Plan`: формула, яка читає
         // результат брудної формули, теж брудна.
         var growing = true;
