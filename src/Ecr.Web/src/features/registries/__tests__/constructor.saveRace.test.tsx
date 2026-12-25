@@ -94,7 +94,7 @@ function stub(neighbor = false): Server {
         });
       }
 
-      if (url.includes('/history')) return json([]);
+      if (url.includes('/history')) return json({ items: [] });
       if (url.includes('/api/v1/users')) return json({ items: [], total: 0 });
       if (url.includes('/api/v1/languages')) return json([{ code: 'en', nameNative: 'English', isDefault: true }]);
       if (/\/api\/v1\/registries(\?|$)/.test(url)) return json([]);

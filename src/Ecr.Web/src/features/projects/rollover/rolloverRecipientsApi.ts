@@ -50,10 +50,14 @@ export function saveRolloverRecipients(
   });
 }
 
-/** `GET /api/v1/users/search?q=` — search a user by login, name or address (`Security.ManageUsers`). */
+/** How many people the search offers at once. */
+export const UsersShown = 20;
+
+/** `GET /api/v1/users/search?q=` — search a user by login, name or address (`Security.ManageUsers`).
+ * One more than is shown is asked for: it proves that there are others. */
 export function searchUsers(text: string): Promise<UserLookupView[]> {
   return apiFetch<UserLookupView[]>(
-    `/api/v1/users/search?q=${encodeURIComponent(text)}`,
+    `/api/v1/users/search?q=${encodeURIComponent(text)}&limit=${String(UsersShown + 1)}`,
   );
 }
 

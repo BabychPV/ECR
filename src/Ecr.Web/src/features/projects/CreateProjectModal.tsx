@@ -12,6 +12,7 @@ import type {
 } from '@/api/types';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { LocalizedInput, hasAnyText, type LocalizedValue } from '@/shared/ui/LocalizedInput';
+import { partFilter } from '@/shared/ui/listPart';
 import { showApiError } from '@/shared/ui/notify';
 import { StillNeeded } from '@/shared/ui/StillNeeded';
 import { truncatedOption } from '@/shared/ui/truncatedOption';
@@ -19,6 +20,9 @@ import { t } from '@/shared/i18n';
 
 /** Period kinds; values match the domain `PeriodKind`. */
 const PeriodKinds = ['Monthly', 'Quarterly', 'Yearly', 'Custom'];
+
+/** Fifty zones at once; the last item says how many there are. */
+const ZoneFilter = partFilter(50);
 
 // ⚠ `timeZones` lives in `./timeZones` (D-132): `PeriodsPage` takes it
 // statically, while the dialog itself is only a lazy chunk; the re-export keeps the old path.
@@ -452,7 +456,7 @@ export function CreateProjectModal({
         searchable
         // ⚠ There are about six hundred zones. Without a limit the whole list is drawn: search
         // stays over the WHOLE list, only what is shown is truncated.
-        limit={50}
+        filter={ZoneFilter}
         label={t('periods.timeZone')}
         description={t('periods.timeZoneHint')}
         data={timeZones()}

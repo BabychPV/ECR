@@ -23,9 +23,11 @@ export async function namesForCopy(
     const ids = unlistedIdsOf(rows.flatMap((row) => codes.map((column) => row.cells[column])), names.entries.get(registry));
     const read = await Promise.all(ids.map(async (id): Promise<[number, string]> => {
       try {
-        return [id, unlistedEntryLabel(await client.fetchQuery(unlistedDetailQuery(code, id, accessDocumentId)))];
+        const entry = await client.fetchQuery(unlistedDetailQuery(code, id, accessDocumentId));
+
+        return [id, entry === null ? t('grid.nameUnknown') : unlistedEntryLabel(entry)];
       } catch (error) {
-        // No such entry, or no right to it: the cell says the same. Anything else - the name could not be read, and nothing is copied.
+        // No such registry, or no right to it: the cell says the same. Anything else - the name could not be read, and nothing is copied.
         if (error instanceof EcrApiError && (error.problem.status === 404 || error.problem.status === 403)) return [id, t('grid.nameUnknown')];
         throw error;
       }

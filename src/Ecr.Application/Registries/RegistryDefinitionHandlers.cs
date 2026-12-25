@@ -239,7 +239,7 @@ public sealed class GetRegistryHistoryHandler(
     /// <param name="code">Код довідника.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <exception cref="NotFoundException">Довідника немає — <c>ECR-REG-0404</c>.</exception>
-    public async Task<IReadOnlyList<RegistryHistoryEntryDto>> HandleAsync(
+    public async Task<RegistryHistoryDto> HandleAsync(
         string code, CancellationToken ct)
     {
         var profile = await Security.PermissionCheck
@@ -256,7 +256,7 @@ public sealed class GetRegistryHistoryHandler(
         RegistryAccess.EnsureNotDenied(profile, definition.Id, code);
 
         var own = await audit
-            .ReadStructureChangesAsync(Types, definition.Id, Limit, ct)
+            .ReadStructureChangesAsync(Types, definition.Id, Limit + 1, ct)
             .ConfigureAwait(false);
 
         // ⛔ Перемикання master пишеться ОДНИМ записом на весь набір із
@@ -268,23 +268,24 @@ public sealed class GetRegistryHistoryHandler(
         // за ними набиралось сто чужих. Збіг — елемент масиву, а не підрядок:
         // код `WATER` міститься в `WATER_BODY`.
         var sets = await audit
-            .ReadRegistrySetSwitchesAsync(definition.Code, Limit, ct)
+            .ReadRegistrySetSwitchesAsync(definition.Code, Limit + 1, ct)
             .ConfigureAwait(false);
 
         // ⛔ S18: запис набору називає й СУСІДІВ по набору; довідник під забороною для
         // викликача — невидимий, тож його код із запису прибирається.
         var hidden = await HiddenCodesAsync(profile, ct).ConfigureAwait(false);
 
-        return own
-            .Concat(sets.Where(s => Mentions(s.NewJson, definition.Code)))
-            .OrderByDescending(c => c.ChangedAt)
-            .Take(Limit)
-            .Select(c => new RegistryHistoryEntryDto(
-                c.ChangedAt, c.EntityType, c.Operation,
-                c.EntityId == 0 ? Redact(c.OldJson, "registries", hidden) : c.OldJson,
-                c.EntityId == 0 ? Redact(c.NewJson, "registryCodes", hidden) : c.NewJson,
-                c.ChangeReason, c.ChangedByUserId))
-            .ToList();
+        var changes = own.Concat(sets.Where(s => Mentions(s.NewJson, definition.Code))).ToList();
+        return new RegistryHistoryDto(
+            [.. changes
+                .OrderByDescending(c => c.ChangedAt)
+                .Take(Limit)
+                .Select(c => new RegistryHistoryEntryDto(
+                    c.ChangedAt, c.EntityType, c.Operation,
+                    c.EntityId == 0 ? Redact(c.OldJson, "registries", hidden) : c.OldJson,
+                    c.EntityId == 0 ? Redact(c.NewJson, "registryCodes", hidden) : c.NewJson,
+                    c.ChangeReason, c.ChangedByUserId))],
+            ListPart.Open(Limit, changes.Count > Limit));
     }
 
     /// <summary>Коди довідників, схованих від викликача забороною.</summary>

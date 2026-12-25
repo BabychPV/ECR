@@ -1,4 +1,5 @@
 import type { DocumentTableDto } from '@/api/types';
+import type { ListPart } from '@/shared/ui/listPart';
 import type { CalculationIssue, CalculationIssueTableHint } from '@/features/calculationIssues/api';
 import { copyFieldsOf } from '@/features/documents/sheetCopies/sheetCopyTypes';
 import { t } from '@/shared/i18n';
@@ -147,6 +148,8 @@ export interface UnmatchedTableHint {
    * instead of a list of values; `null` — a list from the rules.
    */
   readonly unrecognizedCondition: string | null;
+  /** The options are a part of what the rules allow; `null` - all of them. */
+  readonly optionsPart: ListPart | null;
 }
 
 /** Rows without a rule of one document table (D14 + AN-69, UAT 08.11 b1). */
@@ -390,7 +393,7 @@ function hintTextOf(hint: CalculationIssueTableHint): UnmatchedTableHint {
 
   const methodologies = hint.methodologies.map((m) => localized(m.nameL10n ?? null) || m.code);
 
-  return { columns, options: [...new Set(options)], methodologies, unrecognizedCondition: hint.unrecognizedCondition ?? null };
+  return { columns, options: [...new Set(options)], methodologies, unrecognizedCondition: hint.unrecognizedCondition ?? null, optionsPart: hint.optionsPart ?? null };
 }
 
 function groupKey(tableCode: string, sheetCopyId: number | null): string {

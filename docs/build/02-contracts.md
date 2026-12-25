@@ -6216,6 +6216,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/notifications/deliveries` | `System.ManageNotifications` | 7 |
 | `POST` | `/api/v1/auth/change-password` | — (власний пароль) | 3 |
 | `GET` | `/api/v1/registries/{code}/entries/{id}?accessDocumentId=` | `Registry.View`; з `accessDocumentId` — і з ролі на проєкт документа, тоді без значень полів | 4 |
+| `GET` | `/api/v1/registries/{code}/entries/names?ids=&accessDocumentId=` | як `…/entries/{id}`; назви до 200 записів одним запитом, без значень полів; чого немає або не видно, того немає у відповіді | 4 |
 | `POST` | `/api/v1/registries/{code}/entries/{id}/validity` | `Registry.EditData` | 4 |
 | `DELETE` | `/api/v1/registries/{code}/entries/{id}` | `Registry.EditData` | 4 |
 | `GET` | `/api/v1/registries/by-id/{id}` | `Registry.View` або грант `Read` на довідник | 8 |
