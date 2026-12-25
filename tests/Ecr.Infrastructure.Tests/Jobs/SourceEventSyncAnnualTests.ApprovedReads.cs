@@ -68,17 +68,24 @@ public sealed partial class SourceEventSyncAnnualTests
 
     /// <summary>
     /// February is approved on a sheet that adds up the volumes of the event table; the sheet with the events is open. The event leaves the source
-    /// and comes back under its id without a volume: the sum of February would be 10 less today, and only the records of the row say so, because
+    /// and comes back under its id without a volume: the sum of February would be 4 instead of 14 today, and only the records of the row say so, because
     /// the sync deletes the row together with its cells. With the volume it had the month is marked too: nothing recorded what was deleted, and
     /// one mark too many is better than a change nobody sees.
     /// </summary>
+    /// <param name="volume">The volume the event comes back with; <c>null</c> - none.</param>
+    /// <param name="byResult">
+    /// The approved sheet takes the result of a methodology of the event table that reads the volume alone. A script that names the event table
+    /// counts as a reader of all its columns, and the start of the event is written again in any case.
+    /// </param>
     [Theory]
-    [InlineData(null)]
-    [InlineData(10)]
+    [InlineData(null, false)]
+    [InlineData(10, false)]
+    [InlineData(null, true)]
+    [InlineData(10, true)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "approved-month-late-row")]
-    public async Task An_event_that_goes_and_comes_back_marks_the_approved_month_that_adds_up_its_volume(int? volume)
+    public async Task An_event_that_goes_and_comes_back_marks_the_approved_month_that_adds_up_its_volume(int? volume, bool byResult)
     {
         const int february = 202602;
         await using var stand = await ArrangeAsync();
@@ -89,9 +96,18 @@ public sealed partial class SourceEventSyncAnnualTests
         {
             await SetLayoutAsync(version, TemplateLayout.YearWithMonthColumns);
             await layouts.RefreshAsync(CancellationToken.None);
-            var source = new FakeEventSource(Ev("FEB", Feb, 10m));
+
+            // The event of July stays all the time: an answer without any event is taken for a failure of the source and deletes nothing.
+            var source = new FakeEventSource(Ev("FEB", Feb, 10m), Ev("JUL", Jul, 4m));
             await RunAsync(stand, source, layouts: layouts);
-            var readerSheet = await AddSheetThatReadsTheEventsAsync(stand, version, february);
+            Assert.Equal(["EF-FEB", "EF-JUL"], await RowKeysAsync(stand));
+            if (byResult)
+            {
+                await AddCalculatedReaderAsync(stand, february);
+                await MoveResultToItsOwnColumnAsync(stand);
+            }
+
+            var readerSheet = await AddSheetThatReadsTheEventsAsync(stand, version, february, byResult);
             var approvedAt = (await db.Database
                     .SqlQuery<DateTime>($"SELECT MAX(ChangedAt) AS Value FROM aud.RowChange WHERE DocumentId = {stand.DocumentId}")
                     .ToListAsync())
@@ -100,21 +116,24 @@ public sealed partial class SourceEventSyncAnnualTests
             Assert.Empty(await ApprovedMarksAsync(stand));
 
             // The row is written with the time of the server and deleted with the clock of the job: the deletion comes right after the approval.
-            source.Result = new SourceEventResult([], false, null);
+            source.Result = new SourceEventResult([Ev("JUL", Jul, 4m)], false, null);
             await RunAsync(stand, source, to: Now, at: approvedAt.AddMilliseconds(1), layouts: layouts);
-            Assert.Empty(await RowKeysAsync(stand));
+            Assert.Equal(["EF-JUL"], await RowKeysAsync(stand));
             Assert.Equal([february], await ApprovedMarksAsync(stand));
 
-            source.Result = new SourceEventResult([Ev("FEB", Feb, volume)], false, null);
+            // It is over, as before, and only its volume is missing: an event without an end gets no row.
+            var back = volume is { } v ? Ev("FEB", Feb, v) : Ev("FEB", Feb, 10m) with { Attributes = [] };
+            source.Result = new SourceEventResult([back, Ev("JUL", Jul, 4m)], false, null);
             await RunAsync(stand, source, to: Now, at: approvedAt.AddMilliseconds(2), layouts: layouts);
-            Assert.Equal(["EF-FEB"], await RowKeysAsync(stand));
+            Assert.Equal(["EF-FEB", "EF-JUL"], await RowKeysAsync(stand));
             Assert.Equal((decimal?)volume, await VolumeAsync(stand, "EF-FEB"));
 
             var marked = await ApprovedMarksAsync(stand);
             Assert.True(
                 marked is [february],
                 "The event is back with the volume " + (volume?.ToString(CultureInfo.InvariantCulture) ?? "(empty)")
-                + ", February was approved with 10. Months marked as out of date: "
+                + (byResult ? ", the approved sheet takes the result made of the volumes" : ", the approved sheet reads the event table")
+                + ", February was approved with 14. Months marked as out of date: "
                 + (marked.Count == 0 ? "none, so nobody learns that the sum would be another one" : string.Join(", ", marked)));
         }
         finally
@@ -123,8 +142,11 @@ public sealed partial class SourceEventSyncAnnualTests
         }
     }
 
-    /// <summary>A second sheet of the version, with a table in the month whose script reads the table of the events.</summary>
-    private async Task<int> AddSheetThatReadsTheEventsAsync(Stand stand, int templateVersionId, int periodKey)
+    /// <summary>
+    /// A second sheet of the version, with a table in the month whose script reads the table of the events or, <paramref name="byResult"/>, takes the
+    /// result of the methodology that fills a column there.
+    /// </summary>
+    private async Task<int> AddSheetThatReadsTheEventsAsync(Stand stand, int templateVersionId, int periodKey, bool byResult)
     {
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         await using var db = sql.CreateContext();
@@ -145,7 +167,16 @@ public sealed partial class SourceEventSyncAnnualTests
         db.MethodologyVersions.Add(published);
         db.CalculationBindings.Add(new CalculationBinding(table.Id, result.Id, methodology.Id, "OUT", "{}"));
         await db.SaveChangesAsync();
-        db.MethodologyReadTables.Add(new MethodologyReadTable(published.Id, events));
+        if (byResult)
+        {
+            var source = await db.CalculationBindings.Where(b => b.TableDefId == stand.TableDefId).Select(b => b.MethodologyId).SingleAsync();
+            db.MethodologyDependencies.Add(new MethodologyDependency(methodology.Id, source));
+        }
+        else
+        {
+            db.MethodologyReadTables.Add(new MethodologyReadTable(published.Id, events));
+        }
+
         await db.SaveChangesAsync();
         await AddInstanceAsync(stand with { TableDefId = table.Id }, periodKey);
         return sheet.Id;

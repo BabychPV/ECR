@@ -500,6 +500,16 @@
   padding-inline: calc(var(--mantine-spacing-xs) / 2);
 }
 
+/* «Approve: January 2026» without its month: the short label comes from the attribute, the whole one stays for the hint and the screen reader. */
+.ecr-doc-left[data-actions='short'] + .ecr-doc-right .ecr-head-action {
+  font-size: 0;
+}
+
+.ecr-doc-left[data-actions='short'] + .ecr-doc-right .ecr-head-action::after {
+  content: attr(data-short) / '';
+  font-size: var(--button-fz, var(--mantine-font-size-sm));
+}
+
 .ecr-doc-right > div.ecr-doc-actions {
   /* На всю ширину місця: кнопки притиснуті праворуч (justify-content), блок дій не міняє x між місяцями. */
   flex: 1 1 auto;

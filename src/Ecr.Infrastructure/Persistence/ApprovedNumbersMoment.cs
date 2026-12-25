@@ -21,7 +21,8 @@ internal static class ApprovedNumbersMoment
     /// SQL expression: when the numbers were calculated that the approval was confirmed with; the creation of the document if that was not known,
     /// <c>NULL</c> - the approval was not confirmed with old numbers, or is from before that was recorded.
     /// </summary>
-    /// <param name="approval">Alias of <c>wf.ApprovalState</c>, approved. It goes into the text of the statement: a constant of the code only.</param>
+    /// <param name="approval">Alias of <c>wf.ApprovalState</c>, approved, or of a table with its <c>DocumentId</c>, <c>PeriodKey</c>, <c>SheetDefId</c>,
+    /// <c>SheetCopyId</c> and <c>ApprovedAt</c>. It goes into the text of the statement: a constant of the code only.</param>
     public static string OfOldNumbers(string approval) => $"""
         (SELECT TOP (1) CASE WHEN k.facts IS NOT NULL
                              THEN ISNULL(TRY_CONVERT(datetime2(3), JSON_VALUE(k.facts, '$.{OutOfDateRecord.CalculatedAtKey}'), 127),

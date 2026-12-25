@@ -1115,6 +1115,8 @@ describe('звичайний документ без розкладки «рік
     const approve = await screen.findByTestId('document-approve');
     expect(approve.textContent).toBe('⟦workflow.approvePeriod (period=January 2026)⟧');
     expect(approve.getAttribute('data-period-key')).toBe(String(Jan));
+    // No room in the head (`useHeadFit`): the month is not painted, the whole label is in the hint.
+    expect(approve.querySelector('[data-short="⟦workflow.approve⟧"]')?.getAttribute('title')).toBe(approve.textContent);
     expect(screen.queryByRole('button', { name: '⟦workflow.pickApprovePeriod⟧' })).toBeNull();
 
     fireEvent.click(approve);
@@ -1134,6 +1136,7 @@ describe('звичайний документ без розкладки «рік
     const reject = await screen.findByTestId('document-reject');
     expect(reject.textContent).toBe('⟦workflow.rejectPeriod (period=January 2026)⟧');
     expect(reject.getAttribute('data-period-key')).toBe(String(Jan));
+    expect(reject.querySelector('[data-short="⟦workflow.reject⟧"]')?.getAttribute('title')).toBe(reject.textContent);
 
     fireEvent.click(reject);
     const dialog = await screen.findByRole('dialog');

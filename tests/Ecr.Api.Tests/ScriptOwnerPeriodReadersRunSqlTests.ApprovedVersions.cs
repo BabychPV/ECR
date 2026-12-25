@@ -18,11 +18,11 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
     /// <summary>February is approved; version 2.0 is published some milliseconds after it and is valid from a day.</summary>
     [Theory]
-    [InlineData(1, 1, 1, true)]
+    [InlineData(1, 1, 15, true)]
     [InlineData(1, 2, 28, true)]
     [InlineData(1, 3, 1, false)]
-    [InlineData(0, 1, 1, false)]
-    [InlineData(-1, 1, 1, false)]
+    [InlineData(0, 1, 15, false)]
+    [InlineData(-1, 1, 15, false)]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", ApprovedVersions)]
@@ -84,7 +84,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             library = await PublishLibraryAsync(world, "LN" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(), text, Compile(text, null, isLibrary: true));
         }
 
-        await PublishAgainAsync(world, library, "2.0", new DateOnly(Year, 1, 1), Now.AddMinutes(1));
+        await PublishAgainAsync(world, library, "2.0", new DateOnly(Year, 1, 15), Now.AddMinutes(1));
 
         Assert.Equal(imported ? [Period(2)] : [], await MarkedAsync(world));
     }
@@ -100,7 +100,8 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         await ApproveAsync(world, 1);
         await ApproveAsync(world, 2);
 
-        await PublishAgainAsync(world, await MethodologyOfAsync(world, "M02"), "2.0", new DateOnly(Year, 1, 1), Now.AddMinutes(1));
+        // Valid for January too: only the month of the column keeps January out.
+        await PublishAgainAsync(world, await MethodologyOfAsync(world, "M02"), "2.0", new DateOnly(Year, 1, 15), Now.AddMinutes(1));
 
         Assert.Equal([Period(2)], await MarkedAsync(world));
     }
@@ -118,14 +119,14 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         using var cache = new CountingCache();
         Assert.Empty(await MarkedAsync(world, cache));
 
-        await PublishAgainAsync(world, reader, "2.0", new DateOnly(Year, 1, 1), Now.AddMinutes(1));
+        await PublishAgainAsync(world, reader, "2.0", new DateOnly(Year, 1, 15), Now.AddMinutes(1));
         Assert.Equal([Period(2)], await MarkedAsync(world, cache));
 
         await ReturnAsync(world, Now.AddMinutes(2));
         await ApproveAgainAsync(world, Now.AddMinutes(3));
         Assert.Empty(await MarkedAsync(world, cache));
 
-        await PublishAgainAsync(world, reader, "3.0", new DateOnly(Year, 1, 1), Now.AddMinutes(4));
+        await PublishAgainAsync(world, reader, "3.0", new DateOnly(Year, 1, 16), Now.AddMinutes(4));
         Assert.Equal([Period(2)], await MarkedAsync(world, cache));
     }
 
@@ -148,11 +149,14 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         await ApproveWithOldNumbersAsync(world, 2, Now.AddMinutes(10), calculatedAt: null);
         Assert.Empty(await MarkedAsync(world));
 
-        await PublishAgainAsync(world, await MethodologyOfAsync(world, "Z"), "2.0", new DateOnly(Year, 1, 1), Now.AddMinutes(5));
+        await PublishAgainAsync(world, await MethodologyOfAsync(world, "Z"), "2.0", new DateOnly(Year, 1, 15), Now.AddMinutes(5));
         Assert.Equal([Period(2)], await MarkedAsync(world));
     }
 
-    /// <summary>One more version of a methodology with the text and the imports of the first one, valid from a day.</summary>
+    /// <summary>
+    /// One more version of a methodology with the text and the imports of the first one, valid from a day. No two versions start on one day, and the
+    /// first starts on 1 January; a month is calculated with the version that is valid on its last day.
+    /// </summary>
     private static async Task PublishAgainAsync(World world, int methodologyId, string number, DateOnly from, DateTime publishedAt)
     {
         await using var db = world.Builder.CreateContext();
