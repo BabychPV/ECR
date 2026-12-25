@@ -1,5 +1,6 @@
 // tests/Ecr.Api.Tests/MonthMirrorRowsApiTests.ApprovedReads.cs
 using System.Net;
+using Ecr.Application.Calculations.Scripting;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -21,13 +22,16 @@ public sealed partial class MonthMirrorRowsApiTests
     /// today. A value typed for October into a row it was approved with does call November out of date, as November reads October.
     /// </summary>
     /// <param name="withValue">The row comes with a value of the year, as a pasted row or one of a source event does.</param>
+    /// <param name="byIndex">The script names October by the number of the month, <c>row.MV[10]</c>, and not by the code of its column.</param>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "approved-month-late-row")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task A_row_added_on_the_page_of_the_year_does_not_call_the_approved_months_out_of_date(bool withValue)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public Task A_row_added_on_the_page_of_the_year_does_not_call_the_approved_months_out_of_date(bool withValue, bool byIndex)
         => OnYearlyPageAsync(
             [1, 11],
             async (s, app, client, page) =>
@@ -41,13 +45,20 @@ public sealed partial class MonthMirrorRowsApiTests
 
                 var added = await RowOnPageAsync(client, page, "LATER").ConfigureAwait(true);
                 await ExpectAsync(app, HttpStatusCode.OK, page.PatchSeenRowAsync(client, added, ("M10", "5"))).ConfigureAwait(true);
-                Assert.Empty(await ApprovedMarksAsync(s).ConfigureAwait(true));
+                var late = await ApprovedMarksAsync(s).ConfigureAwait(true);
+                Assert.True(
+                    late.Count == 0,
+                    $"5 is typed for October into a row added after the approval of January and November; called out of date: {string.Join(", ", late)}");
 
                 var approved = await RowOnPageAsync(client, page, s.RowKey).ConfigureAwait(true);
                 await ExpectAsync(app, HttpStatusCode.OK, page.PatchSeenRowAsync(client, approved, ("M10", "5"))).ConfigureAwait(true);
-                Assert.Contains(202611, await ApprovedMarksAsync(s).ConfigureAwait(true));
+                var marked = await ApprovedMarksAsync(s).ConfigureAwait(true);
+                Assert.True(
+                    marked is [Jan, 202611],
+                    "5 is typed for October into a row that January and November were approved with, and both read it; called out of date: "
+                    + (marked.Count == 0 ? "none" : string.Join(", ", marked)));
             },
-            beforeStart: s => AddReaderAsync(s, "PLAIN", "M10"));
+            beforeStart: s => AddReaderAsync(s, "PLAIN", "M10", byIndex ? "MV" : null));
 
     private static async Task<List<int>> ApprovedMarksAsync(Scenario s)
     {
@@ -57,19 +68,29 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>A column of the year with the sum of what the script reads, and the reads as the publication records them.</summary>
-    private static async Task AddReaderAsync(Scenario s, string ofYear, string ofMonth)
+    /// <param name="s">Scenario.</param>
+    /// <param name="ofYear">Column of the year.</param>
+    /// <param name="ofMonth">Month column: <c>M10</c>.</param>
+    /// <param name="link">The name the template links the month column to; the script then reads it by the number of the month.</param>
+    private static async Task AddReaderAsync(Scenario s, string ofYear, string ofMonth, string? link)
     {
         static LocalizedText Name(string text) => new(new Dictionary<string, string> { ["en"] = text });
 
         await using var db = s.Builder.CreateContext();
         var table = await db.TableDefs.Where(t => t.Id == s.Doc.TableDefId).Select(t => t.Code).SingleAsync().ConfigureAwait(false);
-        var text = $"rows from {table};\noutput Q: kg = row.{s.ColumnCodes[ofYear]} + row.{s.ColumnCodes[ofMonth]};";
+        var month = byte.Parse(ofMonth.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture);
+        var text = $"rows from {table};\noutput Q: kg = row.{s.ColumnCodes[ofYear]} + row.{(link is null ? s.ColumnCodes[ofMonth] : $"{link}[{month}]")};";
         var compiled = ScriptCompiler.Compile(text, new ScriptCompileOptions(NumericMode.Strict, IsLibrary: false, null));
         Assert.True(compiled.IsSuccess, string.Join("; ", compiled.Diagnostics.Select(d => d.Message)));
 
         var column = new ColumnDef(s.Doc.TableDefId, EcrCode.Create("QREAD"), Name("Q"), 91, CellDataType.Calculated);
         var methodology = new Methodology(EcrCode.Create($"LR{Guid.NewGuid():N}"[..14].ToUpperInvariant()), Name("late rows"));
         db.AddRange(column, methodology);
+        if (link is not null)
+        {
+            db.MonthInputAliases.Add(new MonthInputAlias(s.Doc.TableDefId, link, month, s.ColumnIds[ofMonth]));
+        }
+
         await db.SaveChangesAsync().ConfigureAwait(false);
 
         var version = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, 1, Now, MethodologyEngine.Script);
@@ -84,10 +105,9 @@ public sealed partial class MonthMirrorRowsApiTests
         output.SetPerSubstance(false);
         db.MethodologyOutputs.Add(output);
         db.CalculationBindings.Add(new CalculationBinding(s.Doc.TableDefId, column.Id, methodology.Id, "Q", "{}"));
+        db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, MethodologyReadField.RecordedMarker, otherMonths: false));
         db.MethodologyReadFields.AddRange(
-            new MethodologyReadField(version.Id, MethodologyReadField.RecordedMarker, otherMonths: false),
-            new MethodologyReadField(version.Id, s.ColumnCodes[ofYear], otherMonths: false),
-            new MethodologyReadField(version.Id, s.ColumnCodes[ofMonth], otherMonths: true));
+            ScriptReadFields.Of(compiled.Script!).Select(f => new MethodologyReadField(version.Id, f.FieldCode, f.OtherMonths)));
         await db.SaveChangesAsync().ConfigureAwait(false);
     }
 }
