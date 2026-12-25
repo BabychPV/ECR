@@ -28,7 +28,10 @@ internal static class MonthNumbers
     /// <param name="ColumnDefId">Column.</param>
     /// <param name="MethodologyId">Methodology.</param>
     /// <param name="OutputCode">Its output.</param>
-    internal readonly record struct ResultColumn(int TableDefId, int ColumnDefId, int MethodologyId, string? OutputCode);
+    /// <param name="Shown">
+    /// The binding was switched: <c>true</c> - the column shows the result from now on, <c>false</c> - only until now; <c>null</c> - it was not.
+    /// </param>
+    internal readonly record struct ResultColumn(int TableDefId, int ColumnDefId, int MethodologyId, string? OutputCode, bool? Shown = null);
 
     /// <summary>A record: the numbers of a column in a month became other ones.</summary>
     internal sealed record Change(int PeriodKey, int ColumnDefId, DateTime At, long Id, string? Was, string? IsNow);
@@ -38,8 +41,8 @@ internal static class MonthNumbers
     /// Without TYPE, so that a character XML doesn't allow is written as its code and doesn't stop the run: the text is only hashed.
     /// </summary>
     private const string WriteSql = """
-        DECLARE @cols TABLE (C int NOT NULL, M int NOT NULL, O nvarchar(200) NULL);
-        INSERT INTO @cols (C, M, O) SELECT DISTINCT C, M, O FROM OPENJSON(@columns) WITH (C int, M int, O nvarchar(200));
+        DECLARE @cols TABLE (C int NOT NULL, M int NOT NULL, O nvarchar(200) NULL, S bit NULL);
+        INSERT INTO @cols (C, M, O, S) SELECT DISTINCT C, M, O, S FROM OPENJSON(@columns) WITH (C int, M int, O nvarchar(200), S bit);
 
         DECLARE @lines TABLE (C int NOT NULL, IsNew bit NOT NULL, Line nvarchar(max) COLLATE Latin1_General_BIN2 NOT NULL);
         IF EXISTS (SELECT 1 FROM wf.ApprovalState AS a
@@ -51,6 +54,7 @@ internal static class MonthNumbers
           FROM calc.CalculationResult AS r
           JOIN calc.MethodologyVersion AS v ON v.Id = r.MethodologyVersionId
           JOIN @cols AS c ON c.M = v.MethodologyId AND (c.O IS NULL OR c.O = r.OutputCode COLLATE DATABASE_DEFAULT)
+                            AND (c.S IS NULL OR c.S = CASE WHEN r.CalculationRunId = @run THEN 1 ELSE 0 END)
          WHERE r.PeriodKey = @periodKey AND r.DocumentId = @document
            AND r.CalculationRunId IN (SELECT CAST(j.[value] AS bigint) FROM OPENJSON(@runs) AS j)
         OPTION (RECOMPILE);
@@ -99,7 +103,8 @@ internal static class MonthNumbers
             .Where(id => id != runId);
         object[] parameters =
         [
-            new SqlParameter("@columns", JsonSerializer.Serialize(columns.Select(c => new { C = c.ColumnDefId, M = c.MethodologyId, O = c.OutputCode }))),
+            new SqlParameter(
+                "@columns", JsonSerializer.Serialize(columns.Select(c => new { C = c.ColumnDefId, M = c.MethodologyId, O = c.OutputCode, S = c.Shown }))),
             new SqlParameter("@now", System.Data.SqlDbType.DateTime2) { Value = now },
             new SqlParameter("@version", templateVersionId),
             new SqlParameter("@entityType", RecalculationSkips.AuditEntityType),
