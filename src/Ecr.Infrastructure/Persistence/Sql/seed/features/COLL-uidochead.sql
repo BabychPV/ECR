@@ -23,15 +23,15 @@ SELECT v.[Key], v.Lang, v.Val
     (N'document.sheetStateLabel', N'ru', N'Этот лист:'),
     (N'document.sheetStateLabel', N'kz', N'Осы парақ:'),
     (N'document.noIssues', N'ru', N'Замечаний нет'),
-    (N'document.noIssues', N'kz', N'Ескертпелер жоқ'),
+    (N'document.noIssues', N'kz', N'Ескертулер жоқ'),
     (N'document.issuesCount.one', N'ru', N'{count} замечание'),
-    (N'document.issuesCount.one', N'kz', N'{count} ескертпе'),
+    (N'document.issuesCount.one', N'kz', N'{count} ескерту'),
     (N'document.issuesCount.few', N'ru', N'{count} замечания'),
-    (N'document.issuesCount.few', N'kz', N'{count} ескертпе'),
+    (N'document.issuesCount.few', N'kz', N'{count} ескерту'),
     (N'document.issuesCount.many', N'ru', N'{count} замечаний'),
-    (N'document.issuesCount.many', N'kz', N'{count} ескертпе'),
+    (N'document.issuesCount.many', N'kz', N'{count} ескерту'),
     (N'document.issuesCount.other', N'ru', N'{count} замечания'),
-    (N'document.issuesCount.other', N'kz', N'{count} ескертпе')
+    (N'document.issuesCount.other', N'kz', N'{count} ескерту')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO

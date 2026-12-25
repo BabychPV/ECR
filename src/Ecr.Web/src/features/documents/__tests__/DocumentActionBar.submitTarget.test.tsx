@@ -176,7 +176,7 @@ describe('DocumentActionBar: «Подати: <період>» (D-441)', () => {
   it('відкритий аркуш поданий, а інший період ні: головна — одна «Затвердити»; подання іншого — лише в «More»', async () => {
     show('Submitted', 'Draft', 'Submitted', Feb);
 
-    const approve = await screen.findByRole('button', { name: '⟦workflow.approve⟧' });
+    const approve = await screen.findByRole('button', { name: '⟦workflow.approvePeriod (period=February 2026)⟧' });
     expect(approve.getAttribute('data-variant')).toBe('filled');
     await waitFor(() => expect(screen.getByTestId('document-more')).toBeTruthy());
     expect(screen.queryByRole('button', { name: /workflow\.submitPeriod/ })).toBeNull();
