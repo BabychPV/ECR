@@ -589,10 +589,13 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
             command.CommandTimeout = 300;
+            const string Used = "SELECT cpu_time FROM sys.dm_exec_sessions WHERE session_id = @@SPID";
+            command.CommandText = Used;
+            var before = Convert.ToInt32(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
             command.CommandText = $"EXEC rpt.usp_PreviewDataset @RevisionId = {revision}, @ProjectId = {project}, @Top = 100";
             await command.ExecuteNonQueryAsync();
-            command.CommandText = "SELECT cpu_time FROM sys.dm_exec_sessions WHERE session_id = @@SPID";
-            var used = Convert.ToInt32(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
+            command.CommandText = Used;
+            var used = Convert.ToInt32(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture) - before;
             Assert.True(used < LimitMs, $"the preview took {used} ms of processor time, the limit is {LimitMs}");
         }
 

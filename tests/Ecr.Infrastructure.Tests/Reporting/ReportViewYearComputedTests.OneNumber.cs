@@ -75,11 +75,12 @@ public sealed partial class ReportViewYearComputedTests
                 }
             }
 
-            // The long view keeps a row for every stored cell (reports may count them), each with the number of the month that owns it.
+            // area-f-owner-month-once: the long view has every number once, under the month that owns it; five copies lie in March.
             var stored = await QueryAsync(
                          "SELECT PeriodKey, RowKey, ColumnCode, COALESCE(ValueNumeric, CAST(ValueBool AS decimal(34, 16))) "
                          + $"FROM rpt.v_DocumentCells WHERE DocumentId = {doc} ORDER BY PeriodKey, RowKey, ColumnCode");
-            Assert.Equal(11, stored.Count);
+            Assert.Equal(6, stored.Count);
+            Assert.All(stored, row => Assert.Equal((string)row[2]! == "SHARED" ? 209901 : 209909, (int)row[0]!));
             foreach (var row in stored)
             {
                 Compare(shown, "v_DocumentCells", (int)row[0]!, (string)row[1]!, (string)row[2]!, (decimal?)row[3]);
@@ -158,8 +159,9 @@ public sealed partial class ReportViewYearComputedTests
                     + $"WHERE DocumentId = {doc} AND ColumnCode = N'N_M09'"))
                 .ToDictionary(r => ((short)r[0]!, (int)r[1]!, (string)r[2]!), r => ((decimal?)r[3], (bool)r[4]!));
             Assert.Equal((55m, true), cells[(2, 209903, "R1")]);
-            Assert.Equal((5m, true), cells[(1, 209903, "R1")]);
-            Assert.Equal((6m, false), cells[(1, 209903, "R2")]);
+            Assert.Equal((5m, true), cells[(1, 209909, "R1")]);
+            Assert.Equal((6m, false), cells[(1, 209909, "R2")]);
+            Assert.DoesNotContain(cells.Keys, k => k.Item1 == 1 && k.Item2 != 209909);
         }
         finally
         {

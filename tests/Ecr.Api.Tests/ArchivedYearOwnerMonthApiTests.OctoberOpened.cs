@@ -68,7 +68,7 @@ public sealed partial class ArchivedYearOwnerMonthApiTests
             }
 
             string CellsOf(string name)
-                => $"SELECT ValueNumeric FROM rpt.{name} WHERE DocumentId = @doc AND PeriodKey = @period AND ColumnCode = N'{column}'";
+                => $"SELECT SUM(ValueNumeric) FROM rpt.{name} WHERE DocumentId = @doc AND ColumnCode = N'{column}'";   // once over the whole year
 
             async Task<string> InOctoberAsync(string query)
             {

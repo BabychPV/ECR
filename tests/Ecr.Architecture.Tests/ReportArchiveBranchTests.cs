@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Ecr.TestKit;
 using Xunit;
 
@@ -30,7 +29,7 @@ public sealed class ReportArchiveBranchTests
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Finding", "R-1")]
-    [InlineData("rpt.v_DocumentCells", new[] { "doc.CellValue ", "doc.TableRow ", "doc.TableInstance " }, 2)]
+    [InlineData("rpt.v_DocumentCells", new[] { "doc.CellValue ", "doc.TableRow ", "doc.TableInstance " })]
     [InlineData(
         "rpt.v_DocumentCellsByPermit",
         new[] { "doc.CellValue ", "doc.TableRow ", "doc.TableInstance ", "doc.CellPermitPart " })]
@@ -38,7 +37,7 @@ public sealed class ReportArchiveBranchTests
     [InlineData(
         "rpt.v_CalculationRowStatus",
         new[] { "doc.TableRow ", "doc.TableInstance ", "calc.CalculationRun=>arc.v_CalcRunEff" })]
-    public void Архівна_гілка_вʼюхи_дослівно_повторює_гарячу(string view, string[] archivedTables, int parts = 1)
+    public void Архівна_гілка_вʼюхи_дослівно_повторює_гарячу(string view, string[] archivedTables)
     {
         var sql = Sql();
         var head = $"CREATE OR ALTER VIEW {view}\nAS\n";
@@ -49,21 +48,10 @@ public sealed class ReportArchiveBranchTests
         var body = sql[start..end];
 
         var branches = body.Split("\nUNION ALL\n");
-        Assert.Equal(parts * 2, branches.Length);
-        for (var part = 0; part < parts; part++)
-        {
-            var last = part == parts - 1;
-            Assert.Equal(last, branches[(part * 2) + 1].EndsWith(';'));
-            AssertRepeats(branches[part * 2], last ? branches[(part * 2) + 1][..^1] : branches[(part * 2) + 1], archivedTables);
-        }
-
-        if (parts == 2)
-        {
-            // fx-one-cell-two-numbers: a cell is in exactly one part - the condition of the copies, negated in the first part.
-            var copies = Regex.Match(branches[2], @"\nWHERE (?<c>cv\.IsCalculated = 1.*?)\n  AND cv\.IsEmpty = 0", RegexOptions.Singleline).Groups["c"].Value;
-            Assert.NotEmpty(copies);
-            Assert.Contains($"\nWHERE NOT ({copies})\n  AND cv.IsEmpty = 0", branches[0], StringComparison.Ordinal);
-        }
+        // Two parts, live and archived: a cell is in exactly one of them, so nothing is counted twice.
+        Assert.Equal(2, branches.Length);
+        Assert.EndsWith(";", branches[1], StringComparison.Ordinal);
+        AssertRepeats(branches[0], branches[1][..^1], archivedTables);
     }
 
     private static void AssertRepeats(string hot, string archived, string[] archivedTables)

@@ -131,12 +131,12 @@ public sealed partial class ReportViewYearComputedTests
 
     /// <summary>
     /// F71: something typed in another month of a year table, before the year was kept in one place. The page shows the value of the month that
-    /// owns the cell, and so does the long view: the stored cell keeps its row, with the owner's value or empty. A copy of the sheet, a project
-    /// not kept by months and an older layout keep what was typed.
+    /// owns the cell, and the long view has it once, under that month (area-f-owner-month-once). A copy of the sheet, a project not kept by
+    /// months and an older layout keep what was typed.
     /// </summary>
     [Theory]
     [Trait("Requirement", "fx-year-table-typed-leftover-in-long-view")]
-    [InlineData(1, "1 209901 R1 3; 1 209903 R1 3; 1 209903 R2 ; 2 209903 R2 8; quarter 9")]
+    [InlineData(1, "1 209901 R1 3; 2 209903 R2 8; quarter 9")]
     [InlineData(0, "1 209901 R1 3; 1 209903 R1 5; 1 209903 R2 7; 2 209903 R2 8; quarter 9")]
     public async Task The_long_view_shows_a_typed_cell_of_another_month_as_the_page_does(int layout, string expected)
     {
@@ -208,7 +208,7 @@ public sealed partial class ReportViewYearComputedTests
 
             var shown = (await QueryAsync($"SELECT PeriodKey, ValueNumeric FROM rpt.v_DocumentCells WHERE DocumentId = {doc} ORDER BY 1"))
                 .Select(r => string.Create(CultureInfo.InvariantCulture, $"{r[0]} {(decimal?)r[1]:0.#}"));
-            Assert.Equal("209903 6; 209909 6", string.Join("; ", shown));
+            Assert.Equal("209909 6", string.Join("; ", shown));
         }
         finally
         {

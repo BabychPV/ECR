@@ -278,16 +278,16 @@ public sealed class DocumentCellsByPermitViewTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// F71: in a year layout something typed in February beside the year's value of January is not on the page; the view by permit shows the
-    /// year's value in that row, also when the leftover was divided between two permits. An older layout keeps what was typed.
+    /// F71: in a year layout something typed in February beside the year's value of January is not on the page; the view by permit has the
+    /// year's value once, in January, also when the leftover was divided between two permits. An older layout keeps what was typed.
     /// </summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-year-table-typed-leftover-in-long-view")]
-    [InlineData(1, "202601 7; 202602 7")]
+    [InlineData(1, "202601 7")]
     [InlineData(0, "202601 7; 202602 1; 202602 2")]
-    public async Task A_typed_cell_of_another_month_shows_the_value_of_the_year(int layout, string expected)
+    public async Task A_value_of_the_year_is_counted_once_beside_a_leftover_of_another_month(int layout, string expected)
     {
         const int february = 202602;
         var kit = await BuildAsync(Guid.NewGuid().ToString("N")[..8].ToUpperInvariant());
