@@ -180,7 +180,10 @@ public sealed class RegistryImpactStore(
         var now = clock?.UtcNow ?? default;
         // The version function once per project, template and month: in a query over the table instances it was called for each of them,
         // with closed months counted for a whole year of tables.
-        var groups = await (
+        // perf-source-impact-consumer-versions: the template is checked before the version is asked. A version found for a template is one of
+        // that template (composite foreign keys), and without a template it is one of the main template of the project. Checked on the
+        // version found, the function ran again for every version the reading template has.
+        var found = await (
                 from pair in db.Documents.AsNoTracking().Select(d => new { d.ProjectId, d.TemplateId }).Distinct()
                 join project in db.Projects.AsNoTracking() on pair.ProjectId equals project.Id
                 join period in db.Periods.AsNoTracking() on pair.ProjectId equals period.ProjectId
@@ -189,16 +192,24 @@ public sealed class RegistryImpactStore(
                           || (knowsNow && db.DocumentPeriodReopens.Any(x => x.PeriodKeyValue == period.PeriodKeyValue && x.ClosedAt == null
                                                                             && x.OpenUntil > now
                                                                             && db.Documents.Any(o => o.Id == x.DocumentId && o.ProjectId == pair.ProjectId))))
-                let versionId = pair.TemplateId == null
-                    ? EcrDbContext.VersionOf(pair.ProjectId, period.PeriodKeyValue)
-                    : EcrDbContext.TemplateVersionOf(pair.ProjectId, pair.TemplateId.Value, period.PeriodKeyValue)
-                where db.TemplateVersions.Any(v => consumers.Contains(v.TemplateId) && v.Id == versionId)
+                where (pair.TemplateId != null && consumers.Contains(pair.TemplateId.Value))
+                      || (pair.TemplateId == null
+                          && db.TemplateVersions.Any(v => v.Id == project.TemplateVersionId && consumers.Contains(v.TemplateId)))
                 select new
                 {
-                    pair.ProjectId, pair.TemplateId, PeriodKey = period.PeriodKeyValue, period.State, project.PeriodKind, VersionId = versionId,
+                    pair.ProjectId, pair.TemplateId, PeriodKey = period.PeriodKeyValue, period.State, project.PeriodKind,
+                    VersionId = (int?)(pair.TemplateId == null
+                        ? EcrDbContext.VersionOf(pair.ProjectId, period.PeriodKeyValue)
+                        : EcrDbContext.TemplateVersionOf(pair.ProjectId, pair.TemplateId.Value, period.PeriodKeyValue)),
                 })
             .ToListAsync(ct)
             .ConfigureAwait(false);
+
+        // A month without a version is left out, as before.
+        var groups = found
+            .Where(g => g.VersionId is not null)
+            .Select(g => new { g.ProjectId, g.TemplateId, g.PeriodKey, g.State, g.PeriodKind, VersionId = g.VersionId!.Value })
+            .ToList();
         if (groups.Count == 0)
         {
             return [];
@@ -277,7 +288,7 @@ public sealed class RegistryImpactStore(
 
             foreach (var ownerKey in rows.Select(r => (r.PeriodKey / 100 * 100) + routed).Distinct().ToList())
             {
-                var found = await db.Documents.AsNoTracking()
+                var ofOwner = await db.Documents.AsNoTracking()
                     .Where(d => docs.Contains(d.Id))
                     .Select(d => new { d.ProjectId, d.TemplateId })
                     .Distinct()
@@ -291,7 +302,7 @@ public sealed class RegistryImpactStore(
                     })
                     .ToListAsync(ct)
                     .ConfigureAwait(false);
-                foreach (var f in found)
+                foreach (var f in ofOwner)
                 {
                     ownerVersion[(f.ProjectId, f.TemplateId, ownerKey)] = f.Version;
                 }
