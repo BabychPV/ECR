@@ -219,6 +219,9 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
         }
     }
 
+    /// <summary>Pages of each table in the last question of <see cref="PriceAsync"/>: a price that grows names the table.</summary>
+    private string _lastReads = string.Empty;
+
     /// <summary>Pages and commands of the question with the queue in the database.</summary>
     private async Task<(int Commands, long Pages)> PriceAsync(TestDocument document, (int Template, long Document)? chosen = null, int? template = null)
     {
@@ -240,14 +243,26 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
             ChosenSourcesProbe = chosen is not { } c ? null : (_, _) => Task.FromResult<IReadOnlyDictionary<(int Binding, int Year), long>>(
                 new Dictionary<(int Binding, int Year), long> { [(-source, document.PeriodKey.Value / 100)] = c.Document }),
         };
+        var connection = (SqlConnection)db.Database.GetDbConnection();
+        var reads = new SortedDictionary<string, long>(StringComparer.Ordinal);
+        connection.InfoMessage += (_, message) =>
+        {
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(message.Message, @"Table '([^']+)'\. Scan count \d+, logical reads (\d+)"))
+            {
+                reads[m.Groups[1].Value] = reads.GetValueOrDefault(m.Groups[1].Value) + long.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture);
+            }
+        };
+        await db.Database.ExecuteSqlRawAsync("SET STATISTICS IO ON;");
         var (pages, commands) = (long.MaxValue, 0);
         for (var i = 0; i < 3; i++)
         {
             // The least of three: a compilation that falls into one of them reads pages of its own.
             var before = await SessionAsync();
             counter.Count = 0;
+            reads.Clear();
             Assert.Equal(CascadePendingReason.None, await gate.GetPendingReasonAsync(document.DocumentId, document.PeriodKey.Value, CancellationToken.None));
             commands = counter.Count;
+            _lastReads = string.Join(", ", reads.Where(r => r.Value > 0).Select(r => $"{r.Key} {r.Value}"));
             pages = Math.Min(pages, await SessionAsync() - before);
         }
 

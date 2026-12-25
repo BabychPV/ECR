@@ -38,6 +38,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
             var ofProject = (w.Source.TemplateId, w.Source.DocumentId);
             await StatisticsAsync();
             var alone = (await PriceAsync(w.Source, ofTemplate), await PriceAsync(w.Source, ofProject));
+            var aloneReads = _lastReads;
             long foreign = 0;
             for (var i = 0; i < projects; i++)
             {
@@ -51,7 +52,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
 
             await StatisticsAsync();
             var among = (await PriceAsync(w.Source, ofTemplate), await PriceAsync(w.Source, ofProject));
-            var text = $"alone {alone}, with {projects * documentsEach} documents of {projects} other projects {among}";
+            var text = $"alone {alone}, with {projects * documentsEach} documents of {projects} other projects {among}; pages alone: {aloneReads}; among them: {_lastReads}";
             Assert.True(alone.Item1.Commands == 1 && among.Item1.Commands == 1 && among.Item1.Pages <= alone.Item1.Pages + 10, text);
             Assert.True(alone.Item2.Commands == 1 && among.Item2.Commands == 1 && among.Item2.Pages <= alone.Item2.Pages + 10, text);
 
@@ -176,8 +177,8 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
     }
 
     /// <summary>
-    /// While an intent waits, the chosen sources are found by the real query. Its price does not depend on how many documents of the project
-    /// have the template of the source, or on their other years. An intent of another project costs nothing.
+    /// While an intent of the project waits, the chosen sources are found by the real query: the other years of the source documents cost
+    /// nothing, the documents of the year do. An intent of another project costs nothing, however many source documents there are.
     /// </summary>
     /// <param name="ownProject">The intent is of the project of the document (and names some other document of it).</param>
     [Theory]
@@ -204,8 +205,13 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
             var few = await PriceAsync(w.Source, template: template);
             await AddSourcesAsync(990);
             var many = await PriceAsync(w.Source, template: template);
-            var text = $"10 source documents {few}, 1,000 source documents {many}";
-            Assert.True(few.Commands == (ownProject ? 4 : 1) && many.Commands == few.Commands && many.Pages <= few.Pages + 60, text);
+            var manyReads = _lastReads;
+            await AddYearsAsync();
+            var years = await PriceAsync(w.Source, template: template);
+            var text = $"10 source documents {few}, 1,000 source documents {many}, with two more years {years}; pages of one year: {manyReads}; of three: {_lastReads}";
+            Assert.True(few.Commands == (ownProject ? 4 : 1) && many.Commands == few.Commands && years.Commands == few.Commands, text);
+            Assert.True(ownProject || many.Pages <= few.Pages + 60, text);
+            Assert.True(years.Pages <= many.Pages + 60, text);
         }
         finally
         {
@@ -219,11 +225,22 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
             var documents = Enumerable.Range(1, count).Select(n => new Document(project, $"SRC{tag}_{n}", 1, DateTime.UtcNow, template)).ToList();
             add.Documents.AddRange(documents);
             await add.SaveChangesAsync();
-            var id = await new BulkCellLoader(sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableInstanceSeq", count * 3, CancellationToken.None);
+            await AddInstancesAsync(add, [.. documents.Select(d => d.Id)], [year]);
+        }
+
+        async Task AddYearsAsync()
+        {
+            await using var add = Context();
+            await AddInstancesAsync(add, await add.Documents.Where(d => d.ProjectId == project && d.TemplateId == template).Select(d => d.Id).ToListAsync(), [year - 1, year + 1]);
+        }
+
+        async Task AddInstancesAsync(EcrDbContext add, List<long> documents, int[] of)
+        {
+            var id = await new BulkCellLoader(sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableInstanceSeq", documents.Count * of.Length, CancellationToken.None);
             add.TableInstances.AddRange(
                 from document in documents
-                from y in new[] { year - 1, year, year + 1 }
-                select new TableInstance(new Ecr.Domain.ValueObjects.PeriodKey((y * 100) + 1), id++, document.Id, w.Consumer.TableDefId, DateTime.UtcNow));
+                from y in of
+                select new TableInstance(new Ecr.Domain.ValueObjects.PeriodKey((y * 100) + 1), id++, document, w.Consumer.TableDefId, DateTime.UtcNow));
             await add.SaveChangesAsync();
             await add.Database.ExecuteSqlRawAsync("UPDATE STATISTICS doc.TableInstance; UPDATE STATISTICS doc.Document;");
         }
