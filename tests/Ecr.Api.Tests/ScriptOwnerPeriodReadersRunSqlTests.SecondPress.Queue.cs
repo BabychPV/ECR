@@ -1,6 +1,7 @@
 // tests/Ecr.Api.Tests/ScriptOwnerPeriodReadersRunSqlTests.SecondPress.Queue.cs
 using System.Data.Common;
 using Ecr.Application;
+using Ecr.Application.Common;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
