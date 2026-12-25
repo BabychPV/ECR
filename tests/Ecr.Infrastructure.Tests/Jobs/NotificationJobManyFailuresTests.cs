@@ -133,7 +133,36 @@ public sealed class NotificationJobManyFailuresTests(SqlServerFixture sql)
         Assert.Single(jobs);
     }
 
+    /// <summary>
+    /// The same source goes on failing: ten minutes later there are seven more failures without a line of their own, and it is still the
+    /// same event. Many times more failures are another one.
+    /// </summary>
+    /// <remarks>Red before the fix with 137 failures: the exact number of the unnamed ones was a part of the event, so it was told again.</remarks>
+    [Theory]
+    [InlineData(137, 1)]
+    [InlineData(330, 2)]
+    public async Task The_same_failures_in_another_number_are_told_once_within_half_an_hour(int failedLater, int messages)
+    {
+        var (collections, _, _) = await RunAsync(
+            failedCollections: 130, runs: 2, step: TimeSpan.FromMinutes(10), later: (db, entityId, tag) => AddFailed(
+                db, entityId, tag, failedLater, first: Now.AddMinutes(8)));
+
+        Assert.True(collections.Count == messages, $"130 failures, then {failedLater}: {collections.Count} messages, expected {messages}.");
+    }
+
     private readonly List<NotificationMessage> _exports = [];
+
+    /// <summary>Failed collections of one source, a second apart, the latest one at <paramref name="first"/>.</summary>
+    private static void AddFailed(EcrDbContext db, int entityId, string tag, int count, DateTime first)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            var at = first.AddSeconds(-i);
+            var run = new CollectionRun(entityId, at.AddMinutes(-1), at, false, null, at);
+            run.Complete("Failed", 0, at, $"boom-{tag}");
+            db.CollectionRuns.Add(run);
+        }
+    }
 
     private static JobProgress FailedJob(string id, Type job, DateTime at)
     {
@@ -144,7 +173,8 @@ public sealed class NotificationJobManyFailuresTests(SqlServerFixture sql)
 
     /// <summary>The digest over the failures; the messages of the channel for collections and of the channel for jobs.</summary>
     private async Task<(IReadOnlyList<NotificationMessage> Collections, IReadOnlyList<NotificationMessage> Jobs, string Tag)> RunAsync(
-        int failedCollections, Action<EcrDbContext, int, string>? alsoFailed = null, int runs = 1)
+        int failedCollections, Action<EcrDbContext, int, string>? alsoFailed = null, int runs = 1, TimeSpan? step = null,
+        Action<EcrDbContext, int, string>? later = null)
     {
         var tag = Guid.NewGuid().ToString("N")[..8];
         var entityCode = $"MANY-{tag}";
@@ -197,8 +227,14 @@ public sealed class NotificationJobManyFailuresTests(SqlServerFixture sql)
                     new NotificationRule(NotificationEventKind.JobFailed, jobChannel.Id, NotificationSeverity.Info),
                     new NotificationRule(NotificationEventKind.ExportFailed, exportChannel.Id, NotificationSeverity.Info),
                 ]));
+
+            // What was sent is remembered, as the journal of deliveries does.
+            var delivered = new List<NotificationDelivery>();
+            store.AppendDeliveryAsync(Arg.Do<NotificationDelivery>(delivered.Add), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
             store.WasSentSinceAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
-                .Returns(false);
+                .Returns(call => delivered.Exists(d =>
+                    d.ChannelId == call.ArgAt<int>(0) && d.EventKey == call.ArgAt<string>(1) && d.At >= call.ArgAt<DateTime>(2)
+                    && d.Status == NotificationDeliveryStatus.Sent));
 
             var sent = new List<(int ChannelId, NotificationMessage Message)>();
             var channelSender = Substitute.For<INotificationChannelSender>();
@@ -215,8 +251,14 @@ public sealed class NotificationJobManyFailuresTests(SqlServerFixture sql)
 
             for (var i = 0; i < runs; i++)
             {
-                var clock = new TestClock(Now.AddHours(i));
+                var clock = new TestClock(Now.Add(i * (step ?? TimeSpan.FromHours(1))));
                 await using var db = CreateContext();
+                if (i > 0 && later is not null)
+                {
+                    later(db, entityId, tag);
+                    await db.SaveChangesAsync();
+                }
+
                 await new NotificationJob(
                         db, clock, new OutboxDispatcher(db, clock, mail),
                         new NotificationDispatcher(store, [channelSender], clock),
