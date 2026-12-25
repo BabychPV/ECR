@@ -96,7 +96,7 @@ public sealed class GetDocumentCalcStatusHandler(
         var (months, calculatedAt, failures) = await FactsAsync(documentId, projectId, key, year, hidden, bypassClosed, jobs, ct, profile).ConfigureAwait(false);
         var recalculable = months.Where(m => m.Recalculable).ToList();
 
-        var failure = failures.FirstOrDefault();
+        var failure = failures.Count > 0 ? failures[0] : null;
 
         // Jobs and the last failure are named for the months the reader sees only; one that belongs to no month - to its author only, when
         // some month is closed to the reader. The cache of the facts is shared by the readers, so this comes after it.
