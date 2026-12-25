@@ -43,7 +43,8 @@ public sealed partial class ApprovedReadsCompareTests(SqlServerFixture sql, ITes
 
     private sealed record Target(int N, int PeriodKey, DateTime Since);
 
-    private sealed record Read(int N, int C, bool S, int L);
+    /// <summary>As the mark sends it: sheet, column, same month, later months, rows of other months, newest row of the approved month.</summary>
+    private sealed record Read(int N, int C, bool S, int L, bool R = false, long? M = null);
 
     private sealed record Hit(int N, DateTime Since);
 
@@ -155,7 +156,8 @@ public sealed partial class ApprovedReadsCompareTests(SqlServerFixture sql, ITes
 
     /// <summary>
     /// The rule written once more in C#, against the statement, on invented journals: equal moments, errors of a calculation, texts, empty
-    /// values, two years, months with more records than are looked at.
+    /// values, two years, later months, rows newer than the approval, months with more records than are looked at. The rows of the journal are
+    /// gone from the document; what a row that is still there changes is proven by the marks of late rows and of rows with months.
     /// </summary>
     [Theory]
     [InlineData(1, 1_000)]
@@ -190,8 +192,9 @@ public sealed partial class ApprovedReadsCompareTests(SqlServerFixture sql, ITes
         [
             .. targets.SelectMany(t => columns
                 .Where(_ => random.Next(8) == 0)
-                .Select(c => new Read(t.N, c.Id, random.Next(2) == 0, random.Next(AnyLater + 2)))
-                .Prepend(new Read(t.N, 0, random.Next(2) == 0, random.Next(AnyLater + 2)))),
+                .Select(c => new Read(
+                    t.N, c.Id, random.Next(2) == 0, random.Next(AnyLater + 2), random.Next(3) == 0, random.Next(2) == 0 ? null : random.Next(1, 4)))
+                .Prepend(new Read(t.N, 0, random.Next(2) == 0, random.Next(AnyLater + 2), random.Next(3) == 0))),
         ];
         await using var connection = await OpenAsync();
         await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
@@ -221,13 +224,14 @@ public sealed partial class ApprovedReadsCompareTests(SqlServerFixture sql, ITes
 
             bool Seen(int period, Read by)
                 => period / 100 == target.PeriodKey / 100
-                   && (period < target.PeriodKey || (by.S && period == target.PeriodKey)
+                   && (period < target.PeriodKey || ((by.S || by.R) && period == target.PeriodKey)
                        || (period > target.PeriodKey && (by.L & (1 << (period % 100))) != 0));
 
             var first = windows
                 .SelectMany(w => w.Value)
                 .Where(e => e.Origin is not (CellChangeOrigins.CalcError or CellChangeOrigins.CalcErrorResolved) && e.At > target.Since
-                            && read.TryGetValue(e.Column, out var by) && Seen(e.PeriodKey, by))
+                            && read.TryGetValue(e.Column, out var by) && Seen(e.PeriodKey, by)
+                            && (by.M is not { } newest || e.Row <= newest))
                 .GroupBy(e => (e.PeriodKey, e.Row, e.Column))
                 .Select(g => (g.Key, Ordered: g.OrderBy(e => e.At).ThenBy(e => e.Id).ToList()))
                 .Where(c => !Same(c.Ordered[0].Was, c.Ordered[^1].IsNow, isText[c.Key.Column]))
@@ -358,6 +362,7 @@ public sealed partial class ApprovedReadsCompareTests(SqlServerFixture sql, ITes
         if (reads is not null)
         {
             command.Parameters.AddWithValue("@columns", JsonSerializer.Serialize(reads));
+            command.Parameters.AddWithValue("@rowMonths", "[]");
         }
 
         return command;
