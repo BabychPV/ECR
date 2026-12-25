@@ -88,6 +88,40 @@ public sealed class CellSourceYearLayoutApiTests(SqlServerFixture sql)
         Assert.Equal("2099-03-01T00:00", binding.GetProperty("localFrom").GetString());
     }
 
+    /// <summary>A number of the whole year is kept in January; the hint names the month it was read for.</summary>
+    [Fact]
+    public async Task July_tells_which_month_gave_the_number_of_the_year()
+    {
+        var w = await ArrangeAsync();
+        await using (var db = w.Builder.CreateContext())
+        {
+            var march = await db.CellSourceBindings.AsNoTracking().SingleAsync(b => b.Id == w.Bound[3].Binding);
+            var ofYear = CellSourceBinding.Create(
+                march.EntityFieldMapId, w.Doc.TableDefId, w.Doc.ColumnDefIds[1], w.RowKey, AggregationKind.Sum, isStep: false,
+                CellWindowSpec.CalendarMonth, allowManualOverride: true, march.CreatedByUserId, Now);
+            db.CellSourceBindings.Add(ofYear);
+            await db.SaveChangesAsync();
+            var from = new DateTime(Year, 3, 1, 0, 0, 0, DateTimeKind.Utc).AddHours(-5);
+            db.CellSourceValues.Add(new CellSourceValue(
+                ofYear.Id, w.Instances[1], Period(1), 99.5m, 100m, 31, from, from.AddDays(31), from.AddDays(31)));
+            await db.SaveChangesAsync();
+        }
+
+        using var app = Boot(w);
+        using var client = await SignInAsync(app, w.User);
+        using var response = await client.GetAsync(Uri(
+            w, $"tables/{w.Instances[7]}/cell-source?rowKey={w.RowKey}&columnDefId={w.Doc.ColumnDefIds[1]}"));
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.True(response.IsSuccessStatusCode, $"{response.StatusCode}: {text}\n{app.ErrorsText}");
+        var view = JsonDocument.Parse(text).RootElement;
+        var binding = view.GetProperty("binding");
+
+        Assert.True(binding.ValueKind == JsonValueKind.Object, $"July does not say that the cell of the year is bound to PI: {text}");
+        Assert.Equal(99.5m, Number(binding.GetProperty("piValue")));
+        Assert.Equal("2099-03-01T00:00", binding.GetProperty("localFrom").GetString());
+        Assert.Equal(Period(3), view.GetProperty("windowPeriodKey").GetInt32());
+    }
+
     private static string Cell(World w, int month) => $"{w.RowKey}:{w.Bound[month].Code}";
 
     /// <summary>Changes the cell of March while July is open.</summary>

@@ -75,11 +75,12 @@ public sealed partial class MaterializeCellBindingTests
         Assert.Equal(("754", 202603, stand.Month(3)), (waits.Value, waits.PeriodKey, waits.ColumnDefId));
     }
 
-    private async Task<CommandTallySnapshot> CommandsAsync(bool yearLayout, int documents)
+    private async Task<CommandTallySnapshot> CommandsAsync(bool yearLayout, int documents, bool ofYear = false)
     {
         var stand = await YearLayoutStandAsync(yearLayout, documents, months: 1);
         await using var cleanup = stand;
-        await stand.BindAsync(1, AggregationKind.Sum, CellWindowSpec.CalendarMonth);
+        var column = ofYear ? stand.Chain.ColumnDefIds[1] : stand.Month(1);
+        await stand.BindColumnAsync(column, AggregationKind.Sum, CellWindowSpec.CalendarMonth);
         await stand.PointsAsync(Local2026, 31 * 24, _ => 1m);
         await using var provider = BuildProvider();
         await provider.GetRequiredService<ITemplateLayoutRegistry>().RefreshAsync(CancellationToken.None);
@@ -98,7 +99,6 @@ public sealed partial class MaterializeCellBindingTests
         }
 
         counter.AssertObserved();
-        var column = stand.Month(1);
         Assert.Equal(documents, await stand.Db.CellValues.CountAsync(c => c.PeriodKeyValue == 202601 && c.ColumnDefId == column && c.ValueNumeric == 744m));
         return counter.Tally.Snapshot();
     }
@@ -130,11 +130,12 @@ public sealed partial class MaterializeCellBindingTests
     }
 
     /// <summary>A project by months with the columns M1..M12, a table instance per month and one row.</summary>
-    private async Task<Stand> YearLayoutStandAsync(bool yearLayout, int documents, int months)
+    private async Task<Stand> YearLayoutStandAsync(
+        bool yearLayout, int documents, int months, TableLayoutKind layout = TableLayoutKind.MonthsInColumns)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var chain = await builder.BuildAsync(
-            202601, columnCount: 2, rowCount: 1, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12);
+            202601, columnCount: 2, rowCount: 1, layoutKind: layout, monthColumns: 12);
         for (var month = 2; month <= months; month++)
         {
             await builder.AddPeriodInstanceAsync(chain, new PeriodKey(202600 + month));

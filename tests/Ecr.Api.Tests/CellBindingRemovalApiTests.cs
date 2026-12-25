@@ -496,6 +496,42 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
     }
 
+    /// <summary>
+    /// pi-binding-year: a table kept once a year has cells without a month column: of the month of their row, or of the whole year. They are
+    /// bound too; in an ordinary table such a column stays refused.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "pi-binding-year")]
+    public async Task A_cell_without_a_month_column_is_bound_in_a_yearly_layout_only()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var year = await builder.BuildAsync(
+            periodKey: 202601, columnCount: 2, rowCount: 1, rowMode: TableRowMode.Fixed, monthColumns: 0,
+            layoutKind: TableLayoutKind.PerPeriodInstance, ct: CancellationToken.None);
+        var ordinary = await ArrangeAsync();
+
+        using var app = new EcrApiFactory(sql) { LayoutRegistry = new PinnedYearRegistry(year.TemplateVersionId, year.SheetDefId) };
+        using var admin = await SystemHealthControllerTests.SignedInAsync(sql, app, Admin);
+
+        await using var db = Db();
+        var row = await db.RowDefs.Where(r => r.TableDefId == year.TableDefId).Select(r => r.RowKeyValue).SingleAsync();
+        using var bound = await admin.PostAsJsonAsync(
+            new Uri("/api/v1/cell-bindings", UriKind.Relative),
+            Body(ordinary with { DraftId = 0, TableDefId = year.TableDefId, Months = [year.ColumnDefIds[1]], Row = row }));
+        var made = await JsonAsync(bound);
+        Assert.True(bound.StatusCode == HttpStatusCode.Created, $"{bound.StatusCode}: {made.GetRawText()}\n{app.ErrorsText}");
+        Assert.Equal(JsonValueKind.Null, Assert.Single(made.GetProperty("bindings").EnumerateArray()).GetProperty("monthNumber").ValueKind);
+        await ExecuteAsync($"DELETE FROM ext.CellSourceBinding WHERE TableDefId = {year.TableDefId}");
+
+        foreach (var (table, expected) in new[] { (year.TableDefId, true), (ordinary.TableDefId, false) })
+        {
+            using var support = await admin.GetAsync(new Uri($"/api/v1/tables/{table}/cell-binding-support", UriKind.Relative));
+            Assert.Equal(expected, (await JsonAsync(support)).GetProperty("yearCells").GetBoolean());
+        }
+    }
+
     /// <summary>A layout registry with one yearly version (and its sheet) — for this test only.</summary>
     private sealed class PinnedYearRegistry(int versionId, int sheetId) : Ecr.Application.Ports.ITemplateLayoutRegistry
     {
