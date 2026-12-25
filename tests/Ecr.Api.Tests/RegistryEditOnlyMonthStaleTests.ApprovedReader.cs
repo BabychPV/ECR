@@ -93,6 +93,11 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         using var author = await SignInAsync(app, s.UserName).ConfigureAwait(true);
         using var submitter = await SignInAsync(app, await PersonAsync(s, GrantLevel.Submit).ConfigureAwait(true)).ConfigureAwait(true);
         await SaveFormulaOfSheetAsync(app, author, s, c, $"{await AddressOfOutAsync(s, b).ConfigureAwait(true)} * 2").ConfigureAwait(true);
+        if (!readByAnother)
+        {
+            await SaveFormulaOfSheetAsync(app, author, s, d, "2 * 21").ConfigureAwait(true); // a version with a column of formulas and no formula is not published
+        }
+
         await ChangeAfterApprovalOfAsync(app, author, s, b, readByAnother ? d : null, approve: false).ConfigureAwait(true);
 
         await RecalculateAsync(app, author, s, s.Document.SheetDefId).ConfigureAwait(true);
