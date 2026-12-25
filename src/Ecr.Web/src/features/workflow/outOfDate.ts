@@ -55,15 +55,18 @@ function line(sheet: string, month: number | null, cause: string, at: string | n
   return `${name}: ${[causeText(cause), at === null ? '' : formatDateTime(at), by ?? ''].filter((part) => part !== '').join(', ')}`;
 }
 
+/** A change of a sheet the person sees only a part of comes without its time and its person: said so, not left out. */
+function changeLine(sheet: string, month: number | null, cause: string, at: string | null, by: string | null): string {
+  const text = line(month === null ? t('workflow.outOfDate.sheetOtherMonth', { sheet }) : sheet, month, cause, at, by);
+  return at === null ? `${text} (${t('workflow.outOfDate.partly')})` : text;
+}
+
 /** One line per sheet: what changed, when and by whom; the changed reference data; then the sheets that were not calculated again. */
 export function outOfDateLines(facts: OutOfDateFacts): readonly string[] {
   return [
-    ...facts.changes.map((c) => {
-      const sheet = localized(c.sheetName) || c.sheetCode;
-      return c.periodKey == null
-        ? line(t('workflow.outOfDate.sheetOtherMonth', { sheet }), null, c.cause, c.changedAt, c.changedBy ?? null)
-        : line(sheet, c.periodKey, c.cause, c.changedAt, c.changedBy ?? null);
-    }),
+    ...facts.changes.map((c) =>
+      changeLine(localized(c.sheetName) || c.sheetCode, c.periodKey ?? null, c.cause, c.changedAt ?? null, c.changedBy ?? null),
+    ),
     ...facts.registries.map((r) => line(localized(r.name) || r.code, null, 'registry', r.changedAt, null)),
     ...facts.behind.map((b) =>
       line(localized(b.sheetName) || b.sheetCode, null, b.neverCalculated ? 'neverCalculated' : 'notCalculatedAgain', null, null),
@@ -95,10 +98,8 @@ export function approvalReasonText(reason: string | null | undefined): string {
     head,
     ...record.s.map((e) => {
       const sheet = localized(e.t == null ? null : { values: { ...e.t } }) || e.s;
-      const change = e.at != null && e.w !== 'registry';
-      return line(
-        change && e.m == null ? t('workflow.outOfDate.sheetOtherMonth', { sheet }) : sheet, e.m ?? null, e.w, e.at ?? null, e.by ?? null,
-      );
+      const change = !['registry', 'notCalculatedAgain', 'neverCalculated'].includes(e.w);
+      return (change ? changeLine : line)(sheet, e.m ?? null, e.w, e.at ?? null, e.by ?? null);
     }),
     ...(more > 0 ? [t('workflow.outOfDate.more', { count: String(more) })] : []),
     ...(record.h > 0 ? [t('workflow.outOfDate.hidden', { count: String(record.h) })] : []),

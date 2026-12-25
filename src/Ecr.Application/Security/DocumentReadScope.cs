@@ -555,6 +555,16 @@ public sealed class DocumentReadScope
                || tables.Exists(CanReadTable);
     }
 
+    /// <summary>
+    /// Whether the profile sees every table and column of the sheet. Without that, who changed the sheet and when is not told: the change
+    /// may lie in what is closed (the refusal of a submission keeps it back for the same reason).
+    /// </summary>
+    /// <param name="sheetDefId">Sheet; one the snapshot does not know is not seen as a whole.</param>
+    public bool SeesWholeSheet(int sheetDefId)
+        => _sheetCodes.ContainsKey(sheetDefId) && CanReadSheet(sheetDefId)
+           && (!_tablesOfSheet.TryGetValue(sheetDefId, out var tables)
+               || tables.TrueForAll(t => CanReadTable(t) && _columnsOfTable[t].TrueForAll(CanReadColumn)));
+
     /// <summary>Те саме за кодом аркуша (журнал погоджень знає код, а не ідентифікатор).</summary>
     /// <param name="sheetCode">Код аркуша.</param>
     /// <remarks>Код, якого знімок не знає, — невидимий (закрито за замовчуванням).</remarks>

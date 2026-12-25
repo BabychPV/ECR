@@ -124,7 +124,7 @@ public sealed class GetWorkflowHistoryHandler(
             var readable = (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(key);
             events = [.. events
                 .Where(e => readable.CanReadSheetCode(e.SheetCode))
-                .Select(e => e with { Reason = OutOfDateRecord.ForReader(e.Reason, readable.CanReadSheet) })];
+                .Select(e => e with { Reason = OutOfDateRecord.ForReader(e.Reason, readable.CanReadSheet, readable.SeesWholeSheet) })];
         }
 
         return events
@@ -193,7 +193,7 @@ public sealed class GetWorkflowHistoryHandler(
                 x.Event.Action.ToString(),
                 ActorName(x.Event),
                 x.Event.At,
-                OutOfDateRecord.ForReader(x.Event.Reason, scopes[x.Period].CanReadSheet),
+                OutOfDateRecord.ForReader(x.Event.Reason, scopes[x.Period].CanReadSheet, scopes[x.Period].SeesWholeSheet),
                 x.Event.StepOrdinal,
                 x.Event.ApprovedBySubmitter,
                 x.Event.SheetCopyId,

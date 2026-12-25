@@ -8952,6 +8952,8 @@ reopened, or a person leaves the approved one.
 - `GET …/changes-since-submission` has `outOfDate: { hash, state, calculatedAt, changes[], behind[], hiddenSheets } | null` on its first page.
   `state`: `changed`, `neverCalculated`. `changes`: per sheet the last change after the calculation (month, moment, person, cause as in the
   history of the sheet). `behind`: sheets that are read and were not calculated again. Sheets the person may not see are only counted.
+  Of a sheet the person sees only a part of (a table or column is closed), `changedAt` and `changedBy` are `null` and it stands at the end; the
+  history does the same for its reader.
 - `POST …/approve` takes `confirmedOutOfDate`, the `hash` that was shown. Without it: `409 err.ECR-DOC-0409.approvalOutOfDate`; when the facts are
   different by now: `409 err.ECR-DOC-0409.approvalOutOfDateChanged`. Both carry `count` and the present `outOfDate`. When something was
   calculated or written into the month between the check and the lock: `409 err.ECR-DOC-0409.approvalMonthMoved`, without them. This holds for every client.

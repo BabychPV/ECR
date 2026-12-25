@@ -48,12 +48,17 @@ public static class OutOfDateRecord
         }
     }
 
-    /// <summary>The same for a reader of the history, who may see fewer sheets than the approver did: those are only counted.</summary>
+    /// <summary>
+    /// The same for a reader of the history, who may see less than the approver did: hidden sheets are only counted, and of a sheet seen in
+    /// part neither the person nor the time is told.
+    /// </summary>
     /// <param name="reason">Reason of a history row; any other text comes back as it is.</param>
     /// <param name="canRead">Whether the reader sees the sheet.</param>
-    public static string? ForReader(string? reason, Func<int, bool> canRead)
+    /// <param name="seesWhole">Whether the reader sees every table and column of it.</param>
+    public static string? ForReader(string? reason, Func<int, bool> canRead, Func<int, bool> seesWhole)
     {
         ArgumentNullException.ThrowIfNull(canRead);
+        ArgumentNullException.ThrowIfNull(seesWhole);
         if (reason is null || !reason.StartsWith(Word + "={", StringComparison.Ordinal) || Read(reason) is not { } content)
         {
             return reason;
@@ -61,7 +66,15 @@ public static class OutOfDateRecord
 
         var seen = content.Sheets.Where(e => e.Cause == Registry || canRead(e.Id)).ToList();
         var hidden = content.Sheets.Count - seen.Count;
-        return hidden == 0 ? reason : Text(content with { Total = content.Total - hidden, Hidden = content.Hidden + hidden, Sheets = seen });
+        var parts = seen.Where(e => e.Cause != Registry && (e.At is not null || e.By is not null) && !seesWhole(e.Id)).ToList();
+        if (hidden == 0 && parts.Count == 0)
+        {
+            return reason;
+        }
+
+        // At the end, by sheet: the entries go by time, so their place would tell it.
+        seen = [.. seen.Except(parts), .. parts.OrderBy(e => e.Id).Select(e => e with { At = null, By = null })];
+        return Text(content with { Total = content.Total - hidden, Hidden = content.Hidden + hidden, Sheets = seen });
     }
 
     /// <summary>The facts; <c>null</c> - a person wrote a comment that only begins like them.</summary>

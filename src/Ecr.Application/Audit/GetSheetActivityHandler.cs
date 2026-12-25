@@ -139,7 +139,7 @@ public sealed class GetSheetActivityHandler(
                 {
                     YearPeriods = yearPeriods,
                     OtherPeriodKeys = otherPeriods,
-                    CanReadSheet = readable.CanReadSheet,
+                    CanReadSheet = readable.CanReadSheet, SeesWholeSheet = readable.SeesWholeSheet,
                 },
                 size, cursor, ct)
             .ConfigureAwait(false);
@@ -183,7 +183,7 @@ public sealed class GetSheetActivityHandler(
                 }
             }
 
-            periods.Add(new SheetActivityPeriod(month, readable.VisibleTableIdsOfSheet(sheetDefId) ?? []) { CanReadSheet = readable.CanReadSheet });
+            periods.Add(new SheetActivityPeriod(month, readable.VisibleTableIdsOfSheet(sheetDefId) ?? []) { CanReadSheet = readable.CanReadSheet, SeesWholeSheet = readable.SeesWholeSheet });
         }
 
         return (pairs.Count == 0 ? null : pairs, whole.Count == 0 ? null : whole, periods);

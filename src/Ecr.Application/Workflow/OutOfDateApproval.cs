@@ -16,11 +16,11 @@ namespace Ecr.Application.Workflow;
 /// <param name="SheetCode">Its code.</param>
 /// <param name="SheetName">Its name.</param>
 /// <param name="PeriodKey">Month the changed value is kept under; <c>null</c> - another month, not known which.</param>
-/// <param name="ChangedAt">Last change, UTC.</param>
-/// <param name="ChangedBy">Who made it; <c>null</c> - the system.</param>
+/// <param name="ChangedAt">Last change, UTC; <c>null</c> - kept back: the person sees only a part of the sheet, and the change may lie in the rest.</param>
+/// <param name="ChangedBy">Who made it; <c>null</c> - the system, or kept back together with the time.</param>
 /// <param name="Cause">Origin of the change, as in the history of the sheet.</param>
 public sealed record OutOfDateChange(
-    int SheetDefId, string SheetCode, LocalizedText SheetName, int? PeriodKey, DateTime ChangedAt, string? ChangedBy, string Cause);
+    int SheetDefId, string SheetCode, LocalizedText SheetName, int? PeriodKey, DateTime? ChangedAt, string? ChangedBy, string Cause);
 
 /// <summary>A sheet whose results are read and which was not calculated after its own inputs changed.</summary>
 /// <param name="SheetDefId">Sheet.</param>
@@ -39,7 +39,7 @@ public sealed record OutOfDateRegistry(string Code, LocalizedText Name, DateTime
 /// <param name="Hash">Mark of these facts; goes back with the approval as the confirmation.</param>
 /// <param name="State"><see cref="Changed"/> or <see cref="NeverCalculated"/>.</param>
 /// <param name="CalculatedAt">When the numbers were calculated; <c>null</c> - never.</param>
-/// <param name="Changes">Sheets changed since then, newest first.</param>
+/// <param name="Changes">Sheets changed since then, newest first; those the person sees only a part of at the end.</param>
 /// <param name="Behind">Sheets read by this one that were not calculated again.</param>
 /// <param name="Registries">Registries changed since then, by code.</param>
 /// <param name="HiddenSheets">How many more sheets there are that the person may not see.</param>
@@ -205,9 +205,13 @@ public sealed class OutOfDateApproval(
         var names = snapshot.Sheets.ToDictionary(s => s.Id);
         var readable = (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(key);
         bool Sees(int id) => names.ContainsKey(id) && readable.CanReadSheet(id);
+        // Newest first, those without a time at the end: their place in the order would tell it.
         var changes = changed.Where(c => Sees(c.SheetDefId))
+            .Select(c => (Change: c, Whole: readable.SeesWholeSheet(c.SheetDefId)))
+            .OrderBy(c => c.Whole ? 0 : 1).ThenBy(c => c.Whole ? 0 : c.Change.SheetDefId)
             .Select(c => new OutOfDateChange(
-                c.SheetDefId, names[c.SheetDefId].Code, names[c.SheetDefId].NameL10n, c.PeriodKey, c.ChangedAt, c.ByName, c.Cause)).ToList();
+                c.Change.SheetDefId, names[c.Change.SheetDefId].Code, names[c.Change.SheetDefId].NameL10n, c.Change.PeriodKey,
+                c.Whole ? c.Change.ChangedAt : null, c.Whole ? c.Change.ByName : null, c.Change.Cause)).ToList();
         var behind = sheet.Behind.Where(b => Sees(b.Sheet.Id))
             .Select(b => new OutOfDateSource(b.Sheet.Id, b.Sheet.Code, b.Sheet.NameL10n, b.Of.NeverCalculated)).ToList();
         var hidden = changed.Select(c => c.SheetDefId).Concat(sheet.Behind.Select(b => b.Sheet.Id)).Distinct().Count(id => !Sees(id));

@@ -53689,10 +53689,10 @@ export interface components {
             cause: string;
             /**
              * Format: date-time
-             * @description Last change, UTC.
+             * @description Last change, UTC; `null` - kept back: the person sees only a part of the sheet, and the change may lie in the rest.
              */
-            changedAt: string;
-            /** @description Who made it; `null` - the system. */
+            changedAt: null | string;
+            /** @description Who made it; `null` - the system, or kept back together with the time. */
             changedBy: null | string;
             /**
              * Format: int32
@@ -53718,7 +53718,7 @@ export interface components {
              * @description When the numbers were calculated; `null` - never.
              */
             calculatedAt: null | string;
-            /** @description Sheets changed since then, newest first. */
+            /** @description Sheets changed since then, newest first; those the person sees only a part of at the end. */
             changes: components["schemas"]["OutOfDateChange"][];
             /** @description Mark of these facts; goes back with the approval as the confirmation. */
             hash: string;

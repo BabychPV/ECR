@@ -154,6 +154,21 @@ public sealed class DocumentReadScopeTests
         Assert.Equal([Col1b, Col2a], scope.HiddenColumnIds());
     }
 
+    /// <summary>One closed table or column is enough: the sheet is seen, but not as a whole.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "fx-approve-outdated")]
+    public void A_sheet_with_something_closed_is_not_seen_as_a_whole()
+    {
+        var open = Scope(Reader());
+        var sheet = Assert.IsType<int>(open.SheetDefIdOfTableCode(open.TableCodes().Order(StringComparer.Ordinal).First()));
+
+        Assert.True(open.SeesWholeSheet(sheet));
+        Assert.False(open.SeesWholeSheet(99_999));
+        var withoutColumn = Scope(Reader().Deny(ResourceKind.Column, Col1b));
+        Assert.Equal((true, false), (withoutColumn.CanReadSheet(sheet), withoutColumn.SeesWholeSheet(sheet)));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public void Невідома_знімку_колонка_чи_таблиця_невидима()

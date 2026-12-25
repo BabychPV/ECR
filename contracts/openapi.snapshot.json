@@ -24252,12 +24252,15 @@
             "type": "string"
           },
           "changedAt": {
-            "description": "Last change, UTC.",
+            "description": "Last change, UTC; `null` - kept back: the person sees only a part of the sheet, and the change may lie in the rest.",
             "format": "date-time",
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "changedBy": {
-            "description": "Who made it; `null` - the system.",
+            "description": "Who made it; `null` - the system, or kept back together with the time.",
             "type": [
               "null",
               "string"
@@ -24315,7 +24318,7 @@
             ]
           },
           "changes": {
-            "description": "Sheets changed since then, newest first.",
+            "description": "Sheets changed since then, newest first; those the person sees only a part of at the end.",
             "items": {
               "$ref": "#/components/schemas/OutOfDateChange"
             },
