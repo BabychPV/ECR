@@ -224,6 +224,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "the tables of changed results by the id of the instance, the original or a copy alike: the marks are per sheet and month (OutOfDateMarks)",
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.YearResults.cs"] =
             "an approval holds the results of the ORIGINAL sheet (SheetCopyId == null in every query), an approved copy holds none",
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.VanishedResults.cs"] =
+            "the instances of numbers that go: each belongs to the original or to one copy, and only that one is marked",
         ["src/Ecr.Infrastructure/Jobs/SourceMonthChangeSql.cs"] =
             "moved out of RecalculationJob.Selective.cs, rule unchanged: an approval of any copy of a source sheet wakes the month",
         ["src/Ecr.Infrastructure/Jobs/NightlyInputChangeQuery.cs"] =
