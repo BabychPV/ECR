@@ -23,29 +23,7 @@ public sealed class LongJobReasonTests
     [Trait(TestCategories.Category, TestCategories.Static)]
     public void A_long_list_of_months_is_cut_at_whole_sheets_and_counted()
     {
-        var names = Enumerable.Range(1, Sheets).ToDictionary(
-            i => $"SHEET{i:00}",
-            i => new LocalizedText(new Dictionary<string, string>
-            {
-                ["en"] = $"Emissions of the plant number {i:00}",
-                ["ru"] = $"Выбросы установки номер {i:00}",
-                ["kz"] = $"{i:00} нөмірлі қондырғының шығарындылары",
-            }),
-            StringComparer.Ordinal);
-        var months = names.Keys
-            .SelectMany(code => Enumerable.Range(1, 12).Where(m => m % 2 == 1).Select(m => (code, 202600 + m)))
-            .ToList();
-        var error = new ConcurrencyConflictException(
-            ErrorCodes.DocumentSubmitted,
-            "The move would change values that approved months show.",
-            new Dictionary<string, object?>
-            {
-                ["messageKey"] = "err.ECR-DOC-0409.migrateLockedMonths",
-                ["months"] = DependentMonthsRule.Describe(months),
-                ["sheetMonths"] = DependentMonthsRule.Describe(months, names),
-            });
-
-        var stored = JobRetryPolicy.FailureText(error, "c-1");
+        var stored = JobRetryPolicy.FailureText(LockedMonths(), "c-1");
 
         Assert.True(stored.Length <= IJobProgressStore.MaxErrorLength, stored.Length.ToString(CultureInfo.InvariantCulture));
         Assert.True(JobProgressMessageCodec.TryDecode(stored, out var envelope), stored);
@@ -63,6 +41,24 @@ public sealed class LongJobReasonTests
         }
     }
 
+    /// <summary>
+    /// H13: a refusal of twenty sheets. The person has to return every one of them, so every one has to be in what the job keeps; now those
+    /// behind "(+N)" are kept nowhere.
+    /// </summary>
+    [Theory]
+    [InlineData("en")]
+    [InlineData("ru")]
+    [InlineData("kz")]
+    [Trait(TestCategories.Category, TestCategories.Static)]
+    public void Every_sheet_of_a_long_refusal_can_be_found_in_the_job(string language)
+    {
+        Assert.True(JobProgressMessageCodec.TryDecode(JobRetryPolicy.FailureText(LockedMonths(), "c-1"), out var envelope));
+        var kept = string.Join(' ', envelope.Params!.Values);
+
+        var missing = Names().Values.Select(n => n.Values[language]).Where(n => !kept.Contains(n, StringComparison.Ordinal)).ToList();
+        Assert.True(missing.Count == 0, $"{missing.Count} of {Sheets} sheets are kept nowhere: {string.Join(", ", missing)}");
+    }
+
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Static)]
     public void A_reason_that_fits_is_stored_whole()
@@ -74,5 +70,36 @@ public sealed class LongJobReasonTests
 
         Assert.True(JobProgressMessageCodec.TryDecode(JobRetryPolicy.FailureText(error, "c-1"), out var envelope));
         Assert.Equal("A: 01.2026; B: 02.2026", envelope.Params!["months"]);
+    }
+
+    private static Dictionary<string, LocalizedText> Names()
+    {
+        return Enumerable.Range(1, Sheets).ToDictionary(
+            i => $"SHEET{i:00}",
+            i => new LocalizedText(new Dictionary<string, string>
+            {
+                ["en"] = $"Emissions of the plant number {i:00}",
+                ["ru"] = $"Выбросы установки номер {i:00}",
+                ["kz"] = $"{i:00} нөмірлі қондырғының шығарындылары",
+            }),
+            StringComparer.Ordinal);
+    }
+
+    /// <summary>The refusal of a move to another version: twenty sheets with six approved months each.</summary>
+    private static ConcurrencyConflictException LockedMonths()
+    {
+        var names = Names();
+        var months = names.Keys
+            .SelectMany(code => Enumerable.Range(1, 12).Where(m => m % 2 == 1).Select(m => (code, 202600 + m)))
+            .ToList();
+        return new ConcurrencyConflictException(
+            ErrorCodes.DocumentSubmitted,
+            "The move would change values that approved months show.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-DOC-0409.migrateLockedMonths",
+                ["months"] = DependentMonthsRule.Describe(months),
+                ["sheetMonths"] = DependentMonthsRule.Describe(months, names),
+            });
     }
 }
