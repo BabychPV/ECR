@@ -128,7 +128,8 @@ public sealed partial class MonthMirrorRowsApiTests
     {
         using var issues = JsonDocument.Parse(await ReadAsync(
             client, $"/api/v1/documents/{s.Doc.DocumentId}/calculation-issues?periodKey={Jan}").ConfigureAwait(false));
-        return [.. issues.RootElement.GetProperty("formulaErrors").EnumerateArray()
+        var errors = issues.RootElement.GetProperty("formulaErrors");
+        return errors.ValueKind == JsonValueKind.Null ? [] : [.. errors.EnumerateArray()
             .Where(e => e.GetProperty("columnCode").GetString() == s.ColumnCodes.GetValueOrDefault(column, column))
             .Select(e => (e.GetProperty("rowKey").GetString(), e.GetProperty("errorCode").GetString()))];
     }
