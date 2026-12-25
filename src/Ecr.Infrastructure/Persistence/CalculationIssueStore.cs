@@ -13,7 +13,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// 28.10). The delete runs immediately (in the caller's transaction), the new rows are only added to the context - the
 /// caller saves them with the same <c>SaveChanges</c> as the switch of the run's currency.
 /// </remarks>
-public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalculationIssueStore
+public sealed class CalculationIssueStore(EcrDbContext db, IClock clock, IRowExclusion? exclusion = null) : ICalculationIssueStore
 {
     /// <inheritdoc />
     public async Task<int> ReplaceAsync(
@@ -211,7 +211,7 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
 
         // A copy of a sheet has rows and results of its own month.
         return sheetCopyId is null
-            ? [.. stored, .. (await LateRowYearResults.ListAsync(db, documentId, [periodKey], ct).ConfigureAwait(false))[periodKey]]
+            ? [.. stored, .. (await LateRowYearResults.ListAsync(db, exclusion, documentId, [periodKey], ct).ConfigureAwait(false))[periodKey]]
             : stored;
     }
 
@@ -265,7 +265,7 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
 
         if (sheetCopyId is null)
         {
-            foreach (var late in await LateRowYearResults.ListAsync(db, documentId, keys, ct).ConfigureAwait(false))
+            foreach (var late in await LateRowYearResults.ListAsync(db, exclusion, documentId, keys, ct).ConfigureAwait(false))
             {
                 result[late.Key] = [.. result[late.Key], .. late];
             }
