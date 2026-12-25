@@ -96,6 +96,10 @@ public sealed class RegistryRuleCompilerTests
         Assert.Equal("BAD", error.Details["ruleCode"]);
         var diagnostics = (IReadOnlyList<RegistryRuleDiagnosticDto>)error.Details["diagnostics"]!;
         Assert.Contains(diagnostics, d => d.MessageKey.StartsWith(diagnosticKey, StringComparison.Ordinal));
+
+        // The sentence says the first problem and how many there are; red before the fix: no such parameters.
+        Assert.Equal(diagnostics[0].MessageKey, error.Details["reasonKey"]);
+        Assert.Equal(diagnostics.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), error.Details["problemCount"]);
         Assert.Empty(_added);
         await _uow.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
@@ -116,6 +120,7 @@ public sealed class RegistryRuleCompilerTests
         Assert.Equal(RegistryRuleCompiler.ParameterInvalidKey, diagnostic.MessageKey);
         Assert.Equal("field", diagnostic.Params!["parameter"]);
         Assert.Equal("NOPE", diagnostic.Params["value"]);
+        Assert.Equal("NOPE", error.Details["value"]);
     }
 
     [Fact]
