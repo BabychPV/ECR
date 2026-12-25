@@ -59,6 +59,39 @@ public sealed partial class YearResultInApprovedMonthTests
                 await JournalAsync(w, unaffected, RecalculationSkips.AuditRecalculatedAfterSubmission)));
     }
 
+    /// <summary>The other way round: the binding of the second column is switched on after the submission, so an empty cell has a number.</summary>
+    [Fact]
+    [Trait("Requirement", "fx-vanished-number-readers")]
+    public async Task A_submitted_month_is_marked_once_when_a_second_column_is_switched_on()
+    {
+        var w = await ArrangeAsync(SharedColumn.BesideMonthColumns);
+        var (methodologyId, columnId, output, methodologist) = await BindSecondColumnAsync(w, "X_M05", firstIsActive: false);
+        using var app = Boot();
+        using var writer = await SignInAsync(app, w.Writer);
+        using var settings = await SignInAsync(app, methodologist);
+        await PatchMayAsync(app, writer, w, 10m);
+        await RecalculateAsync(app, writer, w);
+        await WorkflowAsync(
+            app, writer, w, "submit", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(5), acknowledgeWarnings = true });
+        await RecalculateAsync(app, writer, w);
+        Assert.Equal(
+            ((decimal?)null, 0),
+            (await ResultAsync(writer, w, 5, "X_M05"), await JournalAsync(w, 5, RecalculationSkips.AuditRecalculatedAfterSubmission)));
+
+        using (var saved = await settings.PutAsJsonAsync(
+                   new Uri($"/api/v1/methodologies/{methodologyId}/bindings/{columnId}/{output}", UriKind.Relative),
+                   new { matchJson = "{}", isActive = true }))
+        {
+            Assert.True(saved.IsSuccessStatusCode, $"{saved.StatusCode}: {await saved.Content.ReadAsStringAsync()}");
+        }
+
+        await RecalculateAsync(app, writer, w);
+
+        Assert.Equal(
+            ((decimal?)30m, 1),
+            (await ResultAsync(writer, w, 5, "X_M05"), await JournalAsync(w, 5, RecalculationSkips.AuditRecalculatedAfterSubmission)));
+    }
+
     /// <summary>Another methodology takes the column over: one cell has another number, so the history of the submitted month says one.</summary>
     [Theory]
     [InlineData(false)]
@@ -95,7 +128,8 @@ public sealed partial class YearResultInApprovedMonthTests
     }
 
     /// <summary>The methodology of the column fills a second one with the same output; with a person who may change the settings.</summary>
-    private static async Task<(int MethodologyId, int ColumnId, string Output, string Methodologist)> BindSecondColumnAsync(World w, string column)
+    private static async Task<(int MethodologyId, int ColumnId, string Output, string Methodologist)> BindSecondColumnAsync(
+        World w, string column, bool firstIsActive = true)
     {
         await using var db = w.Builder.CreateContext();
         var first = await db.ColumnDefs.SingleAsync(c => c.TableDefId == w.Doc.TableDefId && c.Code == column);
@@ -109,6 +143,7 @@ public sealed partial class YearResultInApprovedMonthTests
 
         db.ColumnDefs.Add(second);
         await db.SaveChangesAsync();
+        binding.Update(binding.MatchJson, firstIsActive);
         db.CalculationBindings.Add(new CalculationBinding(w.Doc.TableDefId, second.Id, binding.MethodologyId, binding.OutputCode, "{}"));
         await db.SaveChangesAsync();
         return (binding.MethodologyId, first.Id, binding.OutputCode, await AddUserAsync(db, w.Doc.ProjectId, GrantLevel.Read, "Calculation.EditRule"));
