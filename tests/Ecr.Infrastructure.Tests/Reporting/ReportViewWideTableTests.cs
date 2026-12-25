@@ -190,6 +190,42 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         }
     }
 
+    /// <summary>
+    /// Only a view whose row would not fit pays for the blocks: the last table that fits keeps its columns apart, one column more goes in blocks,
+    /// and both are read whole. Where the border is follows from the bytes a column takes in all layers of the view, not from a number of columns.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "rpt-wide-view-row-size")]
+    [InlineData(CellDataType.Decimal, 3, 0)]      // own cell, owner's cell, own computed cell
+    [InlineData(CellDataType.Calculated, 4, 2)]   // own cell, owner's cell, two results; and its text in the two cells
+    public async Task Numbers_go_in_blocks_from_the_first_column_that_does_not_fit(CellDataType type, int layers, int texts)
+    {
+        var bytes = Convert.ToInt32((await QueryAsync("SELECT max_length FROM sys.columns WHERE object_id = OBJECT_ID(N'doc.CellValue') AND name = N'ValueNumeric'"))[0][0], CultureInfo.InvariantCulture);
+        var last = (8060 - 600) / ((bytes * layers) + (2 * texts));
+        foreach (var (count, blocks) in new[] { (last, false), (last + 1, true) })
+        {
+            var columns = Enumerable.Range(0, count).Select(i => new WideColumn(YearCode((i / 12) + 1, (i % 12) + 1), type, (byte)((i % 12) + 1))).ToList();
+            var (templateId, tpl) = await NewTemplateAsync();
+            var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, columns);
+            await SetLayoutAsync(v.VersionId, 1);
+            var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
+            var methodology = await BindAsync(v, columns);
+            var expected = columns.ToDictionary(c => c.Code, c => (object?)YearNumber(c.Code), StringComparer.Ordinal);
+            for (var month = 1; month <= 12; month++)
+            {
+                await SeedPeriodAsync(doc, v, methodology, 209900 + month, columns.Where(c => c.Month == month).ToList(), expected);
+            }
+
+            await GenerateAsync(v.VersionId, routing: false);
+            var stable = Sanitize($"v_{tpl}_S_T");
+            foreach (var view in new[] { stable, stable + "_v1" })
+            {
+                Assert.True(blocks == (await DefinitionAsync(view)).Contains("(m.Slot - 1) / ", StringComparison.Ordinal), $"{view}: {count} columns of {bytes} bytes, blocks expected {blocks}");
+                Same(expected, Assert.Single(await NamedAsync($"SELECT * FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1' AND _PeriodKey = 209901")));
+            }
+        }
+    }
+
     /// <summary>The view beside goes with the columns that made it necessary, and a second run changes nothing.</summary>
     [Fact]
     [Trait("Requirement", "rpt-wide-view-row-size")]
