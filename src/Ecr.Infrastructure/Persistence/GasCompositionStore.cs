@@ -85,7 +85,7 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
             GasCompositionRules.SumCheckOf(
                 cases[0].Code,
                 composition.Code,
-                cases.Where(c => c.RuleCode != null).Select(c => (c.RuleCode!, (string?)c.ParametersJson))));
+                cases.Where(c => c.RuleCode != null).Select(c => ((string Code, string? ParametersJson))(c.RuleCode!, c.ParametersJson))));
     }
 
     /// <inheritdoc />
