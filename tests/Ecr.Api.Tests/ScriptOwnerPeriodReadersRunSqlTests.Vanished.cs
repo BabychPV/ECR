@@ -4,6 +4,7 @@ using Ecr.Application.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -129,6 +130,56 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
         Assert.Equal((0, 0), (await NumbersRecordedAsync(world), (await MarkedAsync(world)).Length));
         Assert.DoesNotContain(Period(1), await OutOfDateMonthsAsync(world));
+    }
+
+    /// <summary>
+    /// February has an approved sheet, so no run of it ever counts as full. The switch is told once: a pass for readers and a further
+    /// calculation find nothing new, and March, approved after the switch, stays as it was approved.
+    /// </summary>
+    /// <param name="recordedBefore">
+    /// The switch is written down when February is calculated; otherwise no sheet is approved then, and only the run knows about it.
+    /// </param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", VanishedNumber)]
+    public async Task A_column_switched_off_is_told_once_in_a_month_with_an_approved_sheet(bool recordedBefore)
+    {
+        var world = await ArrangeReadersAsync(Change.InputOfTheYear, Library.None);
+        await BindSecondColumnAsync(world);
+        var other = await AddSheetAsync(world);
+        await CalculateYearAsync(world);
+        if (recordedBefore)
+        {
+            await ApproveOtherAsync(world, other, 2);
+        }
+
+        await SwitchSourceAsync(world, isActive: false, Now.AddMinutes(5));
+        await using (var press = new Harness(sql.ConnectionString, Now.AddMinutes(10), running: true))
+        {
+            await press.RefreshRegistryAsync();
+            await press.RunAsync(world, periodKey: Period(2));
+            await press.RunPassesAsync(world);
+        }
+
+        Assert.Equal(recordedBefore ? 1 : 0, await NumbersRecordedAsync(world));
+        if (!recordedBefore)
+        {
+            await ApproveOtherAsync(world, other, 2);
+        }
+
+        await ApproveAsync(world, 3, Now.AddMinutes(20));
+        await using var later = new Harness(sql.ConnectionString, Now.AddMinutes(30), running: true);
+        await later.RefreshRegistryAsync();
+        later.Queue["pass"] = new RecalculationRequest(
+            world.Doc.ProjectId, world.Doc.DocumentId, Period(2), TriggeredByUserId: 7, ForeignOwnerPass: true);
+        await later.RunPassesAsync(world);
+        await later.RunAsync(world, periodKey: Period(2));
+        await later.RunAsync(world, periodKey: Period(2));
+
+        Assert.Equal((recordedBefore ? 1 : 0, 0), (await NumbersRecordedAsync(world), (await MarkedAsync(world)).Length));
     }
 
     /// <summary>The number goes once: a second calculation of February finds nothing gone and calls no month out of date again.</summary>
