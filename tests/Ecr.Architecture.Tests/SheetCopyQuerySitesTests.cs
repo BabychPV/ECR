@@ -220,10 +220,16 @@ public sealed partial class SheetCopyQuerySitesTests
             "D-581: пізніші читачі для політики впливу джерела — періоди й версії за екземплярами ОРИГІНАЛУ (SheetCopyId == null), як план каскаду",
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs"] =
             "✎ PERF-06b (D-572): покривні періоди документа-джерела — за екземплярами ОРИГІНАЛУ (SheetCopyId IS NULL), як завантажувач складу",
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.ChangedReads.cs"] =
+            "the tables of a month as a fingerprint, copies included on purpose: a copy added or removed makes what changed unknown",
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.WatchLaterMonths.cs"] =
+            "only which months the document has; a copy is in the same months as its original",
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.ReaderMarks.cs"] =
             "the tables of changed results by the id of the instance, the original or a copy alike: the marks are per sheet and month (OutOfDateMarks)",
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.YearResults.cs"] =
             "an approval holds the results of the ORIGINAL sheet (SheetCopyId == null in every query), an approved copy holds none",
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.VanishedResults.cs"] =
+            "the instances of numbers that go: each belongs to the original or to one copy, and only that one is marked",
         ["src/Ecr.Infrastructure/Jobs/SourceMonthChangeSql.cs"] =
             "moved out of RecalculationJob.Selective.cs, rule unchanged: an approval of any copy of a source sheet wakes the month",
         ["src/Ecr.Infrastructure/Jobs/NightlyInputChangeQuery.cs"] =
@@ -264,6 +270,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "SheetStates/Sheets: ключ КОД#sheetCopyId, стан СВОГО рядка складу; WhereState — те саме; Distinct id/кодів аркушів",
         ["src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.cs"] =
             "fx-approved-month-mark: the state, the instances and the journal entry of the same copy (NULL is the original)",
+        ["src/Ecr.Infrastructure/Persistence/MonthNumbers.cs"] =
+            "fx-approved-month-later-input: whether the year has ANY approved sheet, the original or a copy: then changed numbers are written down",
         ["src/Ecr.Infrastructure/Persistence/RecalculatedAfterSubmissionMark.cs"] =
             "B79: позначка «перераховано після подання» — рядок стану СВОЄЇ копії (кореляція …:{аркуш}#{копія}:{період}; NULL — оригінал)",
         ["src/Ecr.Infrastructure/Persistence/SheetChangeStore.cs"] =
