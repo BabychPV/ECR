@@ -24,6 +24,7 @@ import type {
   UnitRef,
 } from '@/api/types';
 import { useColumnWidths } from '@/features/preferences/columnWidthsSync';
+import { RecalculatedLine } from '@/features/documents/calcStatus/RecalculatedLine';
 import { useFrozenColumns } from '@/features/preferences/frozenColumnsSync';
 import { applyFrozenColumns, defaultFrozenCount, frozenProbesOf, resolveFrozenCount } from './frozenColumns';
 import { cellAppearanceClassOf, cellAppearanceOf, withExplicitTextColour } from './cellAppearance';
@@ -4229,17 +4230,14 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         )}
         {/* Never over an old number: not while it is being re-read, not when the re-read failed (the error with «Retry» stands above), not
             while new rows wait for the cell editor to close (`sourceRows`). */}
-        {recalc.outcome === 'succeeded' && recalc.finishedAt !== null && !slice.isFetching && !paged.outdated && (() => {
-          const state = slice.error !== null ? 'notRead' : sourceRows === rows ? 'succeeded' : 'held';
-          const text =
-            state === 'notRead' ? t('grid.recalculatedNotRead') : state === 'held' ? t('grid.recalculatedHeld') : t('grid.recalculated', { time: recalc.finishedAt });
-
-          return (
-            <Text size="xs" c="dimmed" role="status" aria-live="polite" data-recalc-status={state} title={text}>
-              {text}
-            </Text>
-          );
-        })()}
+        <RecalculatedLine
+          documentId={documentId}
+          periodKey={periodKey}
+          jobId={recalc.outcome === 'succeeded' ? recalculationJobId : null}
+          formulasAt={recalc.finishedAt}
+          reading={slice.isFetching || paged.outdated}
+          problem={slice.error !== null ? 'notRead' : sourceRows === rows ? null : 'held'}
+        />
         {recalc.outcome === 'failed' && (
           <Badge color="statusWarning" variant="light" role="alert" data-recalc-status="failed" title={t('grid.recalcFailed')}>
             {t('grid.recalcFailed')}

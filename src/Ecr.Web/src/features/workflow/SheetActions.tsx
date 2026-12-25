@@ -14,7 +14,9 @@ import type {
 } from '@/api/types';
 import { locksDataActions, type DocumentLock } from '@/features/documents/documentLock';
 import { recalcBlockOf, serverEligibility } from './recalcAvailability';
-import { calcStatusKey, getCalcStatus, refreshRuns } from '@/features/documents/calcStatus/useDocumentCalcStatus';
+import { calcStatusKey, calcStatusQuery, refreshRuns } from '@/features/documents/calcStatus/useDocumentCalcStatus';
+import { onlyOtherMonths } from '@/features/documents/calcStatus/calcStatusModel';
+import { useJobFollowed } from '@/features/documents/calcStatus/followedJobs';
 import { calculationIssuesKey, calculationIssuesYearKey, getCalculationIssues } from '@/features/calculationIssues/api';
 import { issueWarningCount } from './issueWarning';
 import { invalidateSlices } from '@/features/grid/sliceCache';
@@ -1629,11 +1631,7 @@ export function useSheetActions({
   const earlierPeriodKey: number | null =
     submitPeriod === null ? null : (submittable.find((key) => key < submitPeriod) ?? null);
   // A subscription without its own request: the calculation state is read by the chip (`CalcStatusChip`), here - the same cache.
-  const calcStatus = useQuery({
-    queryKey: calcStatusKey(documentId, periodKey),
-    queryFn: () => getCalcStatus(documentId, periodKey),
-    enabled: false,
-  });
+  const calcStatus = useQuery({ ...calcStatusQuery(documentId, periodKey), enabled: false });
   // ✎ fx-doc-workflow-ux AC-1: the same calculation-issues cache the "Calculated with issues" chip reads (makes no request).
   const issuesCache = useQuery({
     queryKey: yearLayout
@@ -1657,13 +1655,25 @@ export function useSheetActions({
   // The newest values of the source are on their way: the server refuses with `sourceRefreshPending` until they are written.
   const sourceRefreshing = refreshRuns(calcStatus.data?.sourceRefresh);
   const refreshReason = sourceRefreshing ? t('err.ECR-SUB-4221.sourceRefreshPending') : null;
-  const recalcWaitText = !ownRecalcPending
-    ? null
-    : ownJob !== undefined && ownJob.state === 'Queued' && ownJob.queuePosition != null
-      ? t('document.head.waitQueued', { position: ownJob.queuePosition })
-      : ownJob?.stepDone != null && ownJob.stepTotal != null
-        ? t('document.head.waitRecalculating', { done: ownJob.stepDone, total: ownJob.stepTotal })
-        : t('document.head.waitRecalculatingNoStep');
+  // F80: the month of the button is ready, and only other months are left. The server refuses all the same (its rule is the whole year), so
+  // the reason is named: without it the person waits for a month that has been calculated.
+  const ownJobs = Array.isArray(calcStatus.data?.activeJobs) ? calcStatus.data.activeJobs.filter((job) => job.kind !== 'cascade') : [];
+  // F80: the formulas of the last edit run, and `calc-status` does not know the job yet, but the server already refuses. Apart from
+  // `ownRecalcPending`: their end is not the end of a calculation, nothing is asked again because of it.
+  const formulasRun = useJobFollowed(documentId);
+  const waitsForNumbers = ownRecalcPending || formulasRun;
+  const waitsForOthers = (month: number | null): boolean =>
+    !recalcRunning && !formulasRun && month !== null && onlyOtherMonths(ownJobs, month);
+  const recalcWaitText = (month: number | null): string | null => {
+    if (!waitsForNumbers) return null;
+    if (waitsForOthers(month)) return t('document.head.waitOtherMonths');
+    if (ownJob?.state === 'Queued' && ownJob.queuePosition != null) return t('document.head.waitQueued', { position: ownJob.queuePosition });
+    return ownJob?.stepDone != null && ownJob.stepTotal != null
+      ? t('document.head.waitRecalculating', { done: ownJob.stepDone, total: ownJob.stepTotal })
+      : t('document.head.waitRecalculatingNoStep');
+  };
+  const recalcWaitReason = (month: number | null): string | null =>
+    !waitsForNumbers ? null : waitsForOthers(month) ? t('document.notices.submitWaitsOtherMonths') : t('document.notices.submitWaitsRecalc');
 
   /*
    * ✎ D-441 "skeleton flicker": `keepPreviousData` (`useSubmissionTarget`) holds the answer of the previous
@@ -1717,7 +1727,7 @@ export function useSheetActions({
       ? null
       : approveSource !== null
         ? t('workflow.approveSourceNotApproved', { period: periodLabel(approveTargetPeriod), source: periodLabel(approveSource) })
-        : (refreshReason ?? (ownRecalcPending ? t('document.notices.submitWaitsRecalc') : null));
+        : (refreshReason ?? recalcWaitReason(approveTargetPeriod));
 
   // ⛔ Stage 3 audit, lane "Documents core" (`lane3-workflow-buttons-not-grouped`,
   // a human finding with a screenshot): `DocumentPage.tsx` renders ONE
@@ -1791,8 +1801,8 @@ export function useSheetActions({
       ? null
       : unapprovedSource !== null
         ? t('workflow.submitSourceNotApproved', { period: periodLabel(submitPeriod), source: periodLabel(unapprovedSource) })
-        : (refreshReason ?? (ownRecalcPending ? t('document.notices.submitWaitsRecalc') : neverCalculatedReason));
-  const waitsForFirstCalculation = neverCalculated && unapprovedSource === null && refreshReason === null && !ownRecalcPending;
+        : (refreshReason ?? recalcWaitReason(submitPeriod) ?? neverCalculatedReason);
+  const waitsForFirstCalculation = neverCalculated && unapprovedSource === null && refreshReason === null && !waitsForNumbers;
 
   // A calculation has ended, whoever started it: every sheet that still counts as never calculated is asked again, also one of another tab
   // (its answer would be taken from the cache).
@@ -2134,7 +2144,7 @@ export function useSheetActions({
                 ? submitBlockedReason
                 : waitsForFirstCalculation
                   ? t('document.head.neverCalculated')
-                  : recalcWaitText,
+                  : recalcWaitText(submitPeriod),
           recalculateFirst: waitsForFirstCalculation && canRecalculate && recalculatesTarget && recalcBlockedReason === null,
           run: () => {
             if (confirmedPeriod === null || submitBlockedReason !== null) return;
@@ -2155,7 +2165,7 @@ export function useSheetActions({
         ? {
             loading: decideLoading || settled.settling,
             blockedReason: approveBlockedReason,
-            waitText: approveBlockedReason === null ? null : approveSource !== null ? approveBlockedReason : recalcWaitText,
+            waitText: approveBlockedReason === null ? null : approveSource !== null ? approveBlockedReason : recalcWaitText(approveTargetPeriod),
             ask: () => {
               if (approveBlockedReason === null) askFresh('approve', decideMonthKey ?? periodKey);
             },
