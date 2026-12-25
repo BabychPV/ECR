@@ -18077,9 +18077,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["MethodologyPublicationEntry"][];
-                        "text/json": components["schemas"]["MethodologyPublicationEntry"][];
-                        "text/plain": components["schemas"]["MethodologyPublicationEntry"][];
+                        "application/json": components["schemas"]["MethodologyPublicationsDto"];
+                        "text/json": components["schemas"]["MethodologyPublicationsDto"];
+                        "text/plain": components["schemas"]["MethodologyPublicationsDto"];
                     };
                 };
             };
@@ -52626,6 +52626,12 @@ export interface components {
             /** @description Номер версії. */
             version: string;
         };
+        /** @description The publications of the versions of a methodology, the newest first. */
+        MethodologyPublicationsDto: {
+            /** @description The publications. */
+            items: components["schemas"]["MethodologyPublicationEntry"][];
+            part?: null | components["schemas"]["ListPart"];
+        };
         /**
          * @description Обов'язкова вхідна колонка методології — gate перед збереженням клітинки
          *     (директива «обов'язкові вхідні колонки методології»).
@@ -56508,6 +56514,7 @@ export interface components {
         };
         /** @description Сторінка блоку «Завдання проєктів»: вид за видом, у межах виду — за проєктом. */
         ProjectTasksDto: {
+            activationPart?: null | components["schemas"]["ListPart"];
             archivePart?: null | components["schemas"]["ListPart"];
             /** @description Завдання. */
             items: components["schemas"]["ProjectTaskItemDto"][];
@@ -62380,6 +62387,8 @@ export interface components {
         SourceEventTemplate: {
             /** @description Атрибути шаблону й первинного елемента. */
             attributes: components["schemas"]["SourceEventAttributeDescriptor"][];
+            /** @description `true` - the reading of the catalogue ended at this template: it may have more attributes, and there may be more templates. */
+            catalogCut?: null | boolean;
             /** @description Ім'я шаблону. */
             templateName: string;
         };
@@ -63202,6 +63211,7 @@ export interface components {
         TableDiscussionMentionTasksDto: {
             /** @description Згадки в таблицях, які користувач досі бачить. */
             items: components["schemas"]["TableDiscussionMentionTaskDto"][];
+            part?: null | components["schemas"]["ListPart"];
         };
         /** @description Повідомлення чату таблиці. */
         TableDiscussionMessageDto: {

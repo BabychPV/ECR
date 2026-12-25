@@ -22112,6 +22112,33 @@
         ],
         "type": "object"
       },
+      "MethodologyPublicationsDto": {
+        "description": "The publications of the versions of a methodology, the newest first.",
+        "properties": {
+          "items": {
+            "description": "The publications.",
+            "items": {
+              "$ref": "#/components/schemas/MethodologyPublicationEntry"
+            },
+            "type": "array"
+          },
+          "part": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "Only the newest are here, of how many; `null` - all."
+              }
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "MethodologyRequiredInputDto": {
         "description": "Обов'язкова вхідна колонка методології — gate перед збереженням клітинки\n(директива «обов'язкові вхідні колонки методології»).",
         "properties": {
@@ -30179,6 +30206,17 @@
       "ProjectTasksDto": {
         "description": "Сторінка блоку «Завдання проєктів»: вид за видом, у межах виду — за проєктом.",
         "properties": {
+          "activationPart": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "Drafts of the next year whose recipients were checked, of all of them; `null` - every one."
+              }
+            ]
+          },
           "archivePart": {
             "oneOf": [
               {
@@ -42959,6 +42997,13 @@
             },
             "type": "array"
           },
+          "catalogCut": {
+            "description": "`true` - the reading of the catalogue ended at this template: it may have more attributes, and there may be more templates.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "templateName": {
             "description": "Ім'я шаблону.",
             "type": "string"
@@ -44823,6 +44868,17 @@
               "$ref": "#/components/schemas/TableDiscussionMentionTaskDto"
             },
             "type": "array"
+          },
+          "part": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "There are more unread mentions than listed; `null` - all are here."
+              }
+            ]
           }
         },
         "required": [
@@ -77433,26 +77489,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/MethodologyPublicationEntry"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/MethodologyPublicationsDto"
                 }
               },
               "text/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/MethodologyPublicationEntry"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/MethodologyPublicationsDto"
                 }
               },
               "text/plain": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/MethodologyPublicationEntry"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/MethodologyPublicationsDto"
                 }
               }
             },
