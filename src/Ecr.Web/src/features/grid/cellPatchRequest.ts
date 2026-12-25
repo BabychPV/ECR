@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { apiFetch, isSessionClosed, sessionUserHeaders } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
-import type { PatchCell, PatchCellsRequest, PatchCellsResponse } from '@/api/types';
+import type { PatchCell, PatchCellsRequest, PatchCellsResponse, TableSliceDto } from '@/api/types';
 import { updatePagesWithRows } from './paging/pagedRows';
 import { noteOwnEdits } from './paging/ownEdits';
 import { applyPatchToSlice } from './sliceApply';
@@ -222,13 +222,16 @@ export function applyPatchLocally(
   // rows read by key. Rows that are not loaded have nothing to update: they are read with the saved values when they come into view.
   // ✎ D-461: author of the manual value for the hint - from the already-read `/me` (no request).
   const author = queryClient.getQueryData<{ userName?: string | null }>(['me'])?.userName ?? null;
-  const noted = new Set<string>();
+  const written: [TableSliceDto, TableSliceDto][] = [];
   updatePagesWithRows(queryClient, at, new Set(request.rows.map((row) => row.rowKey)), (slice) => {
     const next = applyPatchToSlice(slice, request, response, author);
-    noteOwnEdits(queryClient, at, request, slice, next, noted);
+    written.push([slice, next]);
 
     return next;
   });
+  // After the pages hold the new row versions: the next edit of the row must not meet its own save (F58).
+  const noted = new Set<string>();
+  for (const [slice, next] of written) noteOwnEdits(queryClient, at, request, slice, next, noted);
 
   // ⚠ And the table is marked stale - WITHOUT a request (`refetchType: 'none'`). A judgment worth stating aloud: local
   // application does not know the computed columns, and the slices' `staleTime` is 5 min (`CL-02`), so without this line the
