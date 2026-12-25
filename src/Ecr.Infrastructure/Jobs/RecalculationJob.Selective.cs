@@ -1077,6 +1077,15 @@ public sealed partial class RecalculationJob
                         }
                     }
 
+                    // H04: a month the source has no instance of can still be read from another one; only the recorded state tells of a change.
+                    foreach (var absent in read.Select(m => ((month / 100) * 100) + m).Where(p => own.TrueForAll(o => o.PeriodKeyValue != p)))
+                    {
+                        if (seen?.Changed(month, prefix, absent) == true)
+                        {
+                            woken.Add(month);
+                        }
+                    }
+
                     // Рядки джерела (будь-який період) і не-місячні колонки якоря — дані року для кожного місяця.
                     if (anchor is { } a)
                     {
