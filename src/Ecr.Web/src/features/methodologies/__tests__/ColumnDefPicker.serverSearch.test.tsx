@@ -79,7 +79,7 @@ function mockApi(rows: BindingRowDto[] = []): { searches: string[] } {
 
         // The server filters itself: an empty query gives "the first by code", among which
         // there is no EMISSION — exactly as on the stand.
-        return json(q.toUpperCase().includes('EMIS') ? [Emission] : []);
+        return json({ items: q.toUpperCase().includes('EMIS') ? [Emission] : [], part: null });
       }
 
       throw new Error(`Немає мока для ${method} ${url}`);

@@ -25,11 +25,11 @@ namespace Ecr.Api.Tests;
 /// перший тест (прапорець не лишається в базі).
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class MethodologyRowActivityFilterApiTests(SqlServerFixture sql)
+public sealed partial class MethodologyRowActivityFilterApiTests(SqlServerFixture sql)
 {
     private const string Password = "Api-Meth-RowActivity-2026!";
 
-    private static readonly string[] PublisherPermissions = ["Calculation.View", "Calculation.Publish"];
+    internal static readonly string[] PublisherPermissions = ["Calculation.View", "Calculation.Publish"];
     private static readonly string[] EditorPermissions = ["Calculation.View", "Calculation.EditFormula"];
 
     [Fact]
@@ -121,7 +121,7 @@ public sealed class MethodologyRowActivityFilterApiTests(SqlServerFixture sql)
         Assert.Null(await StoredAsync(id).ConfigureAwait(true));
     }
 
-    private static Uri Url(int methodologyId)
+    internal static Uri Url(int methodologyId)
         => new($"/api/v1/methodologies/{methodologyId}/row-activity-filter", UriKind.Relative);
 
     private static async Task<JsonElement> ReadAsync(HttpResponseMessage response, HttpStatusCode expected)
@@ -156,7 +156,7 @@ public sealed class MethodologyRowActivityFilterApiTests(SqlServerFixture sql)
             .UseSqlServer(sql.ConnectionString)
             .Options;
 
-    private async Task<HttpClient> SignedInAsync(EcrApiFactory app, string[] permissions)
+    internal async Task<HttpClient> SignedInAsync(EcrApiFactory app, string[] permissions)
     {
         var name = $"mact_{Guid.NewGuid():N}"[..20];
 

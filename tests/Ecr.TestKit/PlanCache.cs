@@ -50,7 +50,7 @@ public static class PlanCache
             SELECT cp.plan_handle
             FROM sys.dm_exec_cached_plans AS cp
             CROSS APPLY sys.dm_exec_plan_attributes(cp.plan_handle) AS a
-            WHERE a.attribute = N'dbid' AND CONVERT(int, a.value) = DB_ID();
+            WHERE a.attribute = N'dbid' AND TRY_CONVERT(int, a.value) = DB_ID(); -- TRY_: the server may convert the other attributes first, and some don't fit
 
             DECLARE @stats TABLE (sql_handle varbinary(64), plan_handle varbinary(64), last_execution_time datetime);
             INSERT @stats

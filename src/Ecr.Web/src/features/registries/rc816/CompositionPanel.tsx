@@ -13,7 +13,7 @@ import {
   VisuallyHidden,
 } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
-import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import type { RegistryDefDto, RegistryDefinitionDto } from '@/api/types';
 import { t } from '@/shared/i18n';
@@ -22,6 +22,7 @@ import { Banner } from '@/shared/ui/Banner';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showDone } from '@/shared/ui/notify';
 import { DisabledReason } from '@/features/common/DisabledReason';
+import { idOf, useRegistryChoice } from '../rc812/useRegistryChoice';
 import { getRegistryRows, saveBatch, type RegistryBatchResult } from '../rows/api';
 import type { CompositionNode } from './compositionTree';
 import {
@@ -45,7 +46,6 @@ import { SumIndicator } from './SumIndicator';
 export const compositionKeys = {
   rows: (code: string, parentId: number | null, asOf: string, q: string) =>
     ['registries', 'rc816', 'rows', code, parentId, asOf, q] as const,
-  options: (code: string, asOf: string) => ['registries', 'rc816', 'options', code, asOf] as const,
   tree: (code: string) => ['registries', 'rc816', 'tree', code] as const,
 };
 
@@ -54,24 +54,6 @@ const PanelPage = 500;
 
 /** A registry field as the panel shows it. */
 type Field = RegistryDefinitionDto['fields'][number];
-
-/** Choice options for a `Lookup` field: entries of the target registry at the date. */
-function useLookupOptions(targetCode: string | null, asOf: string): { value: string; label: string }[] | null {
-  const query = useQuery({
-    queryKey: compositionKeys.options(targetCode ?? '', asOf),
-    queryFn: () => getRegistryRows(targetCode ?? '', { asOf, limit: PanelPage }),
-    enabled: targetCode !== null,
-    staleTime: 60_000,
-  });
-
-  return useMemo(
-    () =>
-      query.data === undefined
-        ? null
-        : query.data.items.map((row) => ({ value: String(row.id), label: row.display === row.code ? row.code : `${row.display} (${row.code})` })),
-    [query.data],
-  );
-}
 
 /** The editor of one cell by field type. */
 function CellEditor({
@@ -91,7 +73,7 @@ function CellEditor({
 }): JSX.Element {
   const label = localized(field.nameL10n) || field.code;
   const value = row.values[field.code] ?? '';
-  const options = useLookupOptions(field.dataType === 'Lookup' ? targetCode : null, asOf);
+  const choice = useRegistryChoice(field.dataType === 'Lookup' ? targetCode : null, asOf, value, idOf);
   const disabled = readOnly || row.deleted;
 
   if (field.dataType === 'Bool') {
@@ -108,7 +90,7 @@ function CellEditor({
   if (field.dataType === 'Lookup') {
     // ⚠ The current value stays among the options even if the target is no longer valid at the date: otherwise
     // the select would silently show "—", and saving would erase a reference the person did not touch.
-    const known = options ?? [];
+    const known = choice.options;
     const current =
       value !== '' && !known.some((option) => option.value === value)
         ? [{ value, label: row.displays[field.code] ?? value }]
@@ -118,10 +100,15 @@ function CellEditor({
         allowDeselect={false}
         size="xs"
         aria-label={label}
-        disabled={disabled || options === null}
+        disabled={disabled || choice.all.data === undefined}
         value={value}
-        data={[{ value: '', label: '—' }, ...current, ...known]}
-        onChange={(next) => { if (next !== null) onChange(next); }}
+        data={[{ value: '', label: '—' }, ...current, ...known, ...choice.part]}
+        onChange={(next) => {
+          if (next === null) return;
+          choice.keep(next);
+          onChange(next);
+        }}
+        {...choice.search}
       />
     );
   }

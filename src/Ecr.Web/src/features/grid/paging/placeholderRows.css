@@ -7,3 +7,17 @@
   background: var(--ecr-cell-read-only-bg);
   cursor: progress;
 }
+
+/* A bar where the text will stand: after a jump into the middle of a table the rows on their way are seen as rows, not as an empty grey field. */
+.ecr-cell-placeholder::after {
+  position: absolute;
+  top: 50%;
+  left: var(--mantine-spacing-md);
+  width: 55%;
+  height: 8px;
+  margin-top: -4px;
+  border-radius: 4px;
+  background: var(--mantine-color-default-border);
+  opacity: 0.35;
+  content: '';
+}

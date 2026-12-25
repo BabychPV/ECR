@@ -11,7 +11,7 @@ import '@/features/permits/table/permitDefTable.css';
 import './bindings.css';
 import { previewPermitBinding } from '../api/bindingsApi';
 import type { PermitBinding, PermitBindingPreview, PermitPreviewParams } from '../api/bindingsTypes';
-import { listPermits } from '../api/permitsApi';
+import { usePermitChoice } from './usePermitChoice';
 import { reasonKind, warningKind } from './bindingModel';
 import { reasonText, warningText } from './bindingText';
 import { bindingPreviewKey } from './bindingsKeys';
@@ -65,11 +65,7 @@ export function BindingPreview({ templateVersionId, binding }: BindingPreviewPro
   const [entry, setEntry] = useState<string | null>(null);
   const [applied, setApplied] = useState<PermitPreviewParams>({});
 
-  const permits = useQuery({
-    queryKey: ['permits', 'by-type', binding.permitTypeCode],
-    queryFn: () => listPermits({ type: binding.permitTypeCode }),
-    enabled: fromHeader,
-  });
+  const permits = usePermitChoice(fromHeader ? binding.permitTypeCode : null, entry);
 
   const preview = useQuery({
     queryKey: bindingPreviewKey(templateVersionId, binding.code, applied),
@@ -100,10 +96,7 @@ export function BindingPreview({ templateVersionId, binding }: BindingPreviewPro
           <Select
             label={t('permits.sheetBinding.preview.permit')}
             placeholder={t('permits.sheetBinding.preview.permitPlaceholder')}
-            data={(permits.data?.items ?? []).map((permit) => ({
-              value: String(permit.id),
-              label: `${permit.number}${permit.location ? ` · ${permit.location}` : ''}`,
-            }))}
+            {...permits}
             value={entry}
             onChange={setEntry}
             clearable

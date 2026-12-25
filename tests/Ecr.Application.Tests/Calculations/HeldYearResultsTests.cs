@@ -39,6 +39,50 @@ public sealed class HeldYearResultsTests
         Assert.Empty(differing);
     }
 
+    [Fact]
+    public void A_changed_column_keeps_its_number_everywhere_it_is_approved_and_is_always_named()
+    {
+        var held = Held(Kept("R1", 20m)) with
+        {
+            FreeRows = new HashSet<string> { "NEW" },
+            ChangedColumns = new HashSet<string> { "COL" },
+            Unused = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Z" },
+        };
+
+        var (written, differing) = held.Apply(1, [New("R1", ("z", 20m), ("Y", 1m)), New("NEW", ("z", 7m))]);
+
+        Assert.Equal([("R1", "Y", 1m), ("R1", "Z", 20m)], Numbers(written));
+        Assert.Equal(("COL", "001000000000M", true), Assert.Single(differing.Select(d => (d.ColumnCode, d.MonthDigits, d.GaveNumber))));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_waiting_number_is_written_only_for_another_column(bool unused)
+    {
+        var waiting = Held() with
+        {
+            Columns = new Dictionary<string, IReadOnlyList<string>>(),
+            Waiting = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase) { ["Z"] = ["COL"] },
+            ChangedColumns = new HashSet<string> { "COL" },
+            Unused = unused ? new HashSet<string> { "Z" } : new HashSet<string>(),
+        };
+
+        var (written, differing) = waiting.Apply(1, [New("R1", ("Z", 60m))]);
+
+        Assert.Equal(unused ? 0 : 1, Numbers(written).Count);
+        Assert.Equal(("COL", 1, false), Assert.Single(differing.Select(d => (d.ColumnCode, d.Rows, d.GaveNumber))));
+    }
+
+    [Fact]
+    public void One_entry_per_column_names_the_methodology_of_the_number_that_stays()
+    {
+        HeldYearColumn stays = new(Table, 3, "COL", "R2", 1, [3], BindingChanged: true);
+        HeldYearColumn waits = new(Table, 9, "col", "R1", 4, [3], BindingChanged: true, GaveNumber: false);
+
+        Assert.Equal((3, "R1", 4), Assert.Single(HeldYearColumn.PerColumn([waits, stays]).Select(c => (c.MethodologyId, c.FirstRowKey, c.Rows))));
+    }
+
     private static HeldYearResults Held(params KeptYearResult[] kept)
         => new(
             Table, 3, new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase) { ["Z"] = ["COL"] },

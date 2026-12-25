@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { JobSummary } from '@/api/types';
 import { testTheme } from '@/test/render';
+import { MyTasksLimit } from '@/features/jobs/api';
 import { MyTasksDrawer } from '@/features/jobs/MyTasksDrawer';
 
 /**
@@ -82,6 +83,31 @@ describe('шухляда «My tasks»', () => {
     fireEvent.click(link as HTMLElement);
 
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('shows twenty tasks and says that there are more', () => {
+    show(Array.from({ length: MyTasksLimit + 1 }, (_, i) => row({ jobId: `IExcelExportJob#${String(i)}` })));
+
+    expect(document.querySelectorAll('[data-my-task]')).toHaveLength(MyTasksLimit);
+    expect(screen.getByRole('note').textContent).toBe(`⟦common.shownSoFar (shown=${String(MyTasksLimit)})⟧`);
+    expect(document.querySelector('[data-section-count]')?.textContent).toBe(`${String(MyTasksLimit)}+`);
+  });
+
+  it('tasks that are not shown here take no place among the twenty', () => {
+    const hidden = Array.from({ length: MyTasksLimit }, (_, i) =>
+      row({ jobId: `h${String(i)}`, jobCode: 'Ecr.Application.Ports.IFormulaRecalculationJob', state: 'Succeeded' }));
+    show([...hidden, row({ jobId: 'seen' })]);
+
+    expect(document.querySelectorAll('[data-my-task]')).toHaveLength(1);
+    expect(screen.getByRole('note').textContent).toContain('common.shownSoFar');
+    expect(screen.queryByText('⟦jobs.recentEmpty⟧')).toBeNull();
+  });
+
+  it('exactly twenty tasks are the whole list', () => {
+    show(Array.from({ length: MyTasksLimit }, (_, i) => row({ jobId: `IExcelExportJob#${String(i)}` })));
+
+    expect(document.querySelectorAll('[data-my-task]')).toHaveLength(MyTasksLimit);
+    expect(screen.queryByRole('note')).toBeNull();
   });
 
   it('закрита шухляда не малює нічого (L2)', () => {

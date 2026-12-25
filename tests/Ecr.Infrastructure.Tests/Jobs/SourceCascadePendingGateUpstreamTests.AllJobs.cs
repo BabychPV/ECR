@@ -1,4 +1,4 @@
-using System.Globalization;
+using System.Xml.Linq;
 using Ecr.Application.Calculations;
 using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
@@ -146,6 +146,73 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
     }
 
     /// <summary>
+    /// A project of 200 documents: the job of the project holds them all; once every document has a job of its own, each is held by that one
+    /// alone and is free when it ends, however many of the others still wait.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F5")]
+    [Trait("AC", "AC-5")]
+    public async Task Two_hundred_documents_of_a_project_are_released_one_by_one()
+    {
+        const int documents = 200;
+        var w = await ArrangeAsync();
+        var (project, month) = (w.Source.ProjectId, w.Source.PeriodKey);
+        await using var db = Context();
+        db.Documents.AddRange(Enumerable.Range(1, documents - 1).Select(i => new Document(project, $"GATE{project}_{i}", 1, DateTime.UtcNow)));
+        await db.SaveChangesAsync();
+        var ids = await db.Documents.Where(d => d.ProjectId == project).Select(d => d.Id).Order().ToListAsync();
+        Assert.Equal(documents, ids.Count);
+        Assert.Equal(documents, await FreeAsync(ids));
+
+        var shared = DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>(RunCalculationHandler.ProjectTargetOf(project, null));
+        var own = ids.ToDictionary(id => id, id => DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>(CalculationTrigger.AutoTargetOf(id, month)));
+        try
+        {
+            await InsertAsync(shared, "Running", documentId: null, "{}");
+            Assert.Equal(0, await FreeAsync(ids));
+
+            foreach (var id in ids)
+            {
+                await InsertAsync(own[id], "Queued", id, $$"""{"projectId":{{project}},"documentId":{{id}},"periodKey":{{month.Value}}}""");
+            }
+
+            await SetStateAsync(shared, "Succeeded");
+            Assert.Equal(0, await FreeAsync(ids));
+
+            // The first document is free at once, and so is every next one: none waits for the last.
+            var done = 0;
+            foreach (var portion in new[] { 1, 99, 99, 1 })
+            {
+                foreach (var id in ids.Skip(done).Take(portion))
+                {
+                    await SetStateAsync(own[id], "Succeeded");
+                }
+
+                done += portion;
+                Assert.Equal(done, await FreeAsync(ids.Take(done)));
+                Assert.Equal(0, await FreeAsync(ids.Skip(done)));
+            }
+        }
+        finally
+        {
+            await db.JobProgresses.Where(j => j.TargetKey == shared).ExecuteDeleteAsync();
+            await db.JobProgresses.Where(j => j.DocumentId != null && ids.Contains(j.DocumentId.Value)).ExecuteDeleteAsync();
+        }
+
+        async Task<int> FreeAsync(IEnumerable<long> asked)
+        {
+            var free = 0;
+            foreach (var id in asked)
+            {
+                free += await ReasonAsync(w, w.Source with { DocumentId = id }) == CascadePendingReason.None ? 1 : 0;
+            }
+
+            return free;
+        }
+    }
+
+    /// <summary>
     /// The refusal says which job of many documents holds the month and how far it is; once the document has a job of its own, that one is
     /// shown on its page and not repeated here.
     /// </summary>
@@ -219,9 +286,13 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
         }
     }
 
+    /// <summary>The commands of the last <see cref="PriceAsync"/>, to be executed again by <see cref="ReadsOfLastAsync"/>.</summary>
+    private List<(string Text, SqlParameter[] Parameters)> _lastCommands = [];
+
     /// <summary>Pages and commands of the question with the queue in the database.</summary>
-    private async Task<(int Commands, long Pages)> PriceAsync(TestDocument document)
+    private async Task<(int Commands, long Pages)> PriceAsync(TestDocument document, (int Template, long Document)? chosen = null, int? template = null)
     {
+        var source = chosen?.Template ?? template ?? document.TemplateId + 7_000_000;
         var counter = new CommandCounter();
         await using var db = new EcrDbContext(
             new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(counter).Options);
@@ -229,13 +300,15 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
         var graph = Substitute.For<IDependencyGraphProvider>();
         graph.GetAsync(Arg.Any<CancellationToken>()).Returns(new Ecr.Application.DocumentDependencies.DependencyGraphSnapshot(
             "price", [], [],
-            [new Ecr.Application.DocumentDependencies.TemplateDependency(document.TemplateId + 7_000_000, document.TemplateId, new Ecr.Expressions.Binding.PeriodScope(Ecr.Expressions.Binding.PeriodScopeKind.Year, 0), true, false)],
+            [new Ecr.Application.DocumentDependencies.TemplateDependency(source, document.TemplateId, new Ecr.Expressions.Binding.PeriodScope(Ecr.Expressions.Binding.PeriodScopeKind.Year, 0), true, false)],
             [], [], []));
         var scheduler = Substitute.For<IBackgroundJobScheduler>();
         scheduler.EnlistsInCallerTransaction.Returns(true);
         var gate = new SourceCascadePendingGate(db, gateCache: null, graph, scheduler: scheduler)
         {
-            AutoBindingsProbe = _ => Task.FromResult<IReadOnlyCollection<int>>([-(document.TemplateId + 7_000_000)]),
+            AutoBindingsProbe = _ => Task.FromResult<IReadOnlyCollection<int>>([-source]),
+            ChosenSourcesProbe = chosen is not { } c ? null : (_, _) => Task.FromResult<IReadOnlyDictionary<(int Binding, int Year), long>>(
+                new Dictionary<(int Binding, int Year), long> { [(-source, document.PeriodKey.Value / 100)] = c.Document }),
         };
         var (pages, commands) = (long.MaxValue, 0);
         for (var i = 0; i < 3; i++)
@@ -243,8 +316,10 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
             // The least of three: a compilation that falls into one of them reads pages of its own.
             var before = await SessionAsync();
             counter.Count = 0;
+            counter.Commands.Clear();
             Assert.Equal(CascadePendingReason.None, await gate.GetPendingReasonAsync(document.DocumentId, document.PeriodKey.Value, CancellationToken.None));
             commands = counter.Count;
+            _lastCommands = [.. counter.Commands];
             pages = Math.Min(pages, await SessionAsync() - before);
         }
 
@@ -254,15 +329,75 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
             .SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
     }
 
+    /// <summary>
+    /// The last measured commands again, with their plans: which statement reads which index, how many pages and how many rows. Pages tell the
+    /// price, rows tell whose data was touched.
+    /// </summary>
+    /// <returns>The operators that read something, the dearest first, and the rows read of <c>doc.Document</c>.</returns>
+    private async Task<(string Text, long DocumentRows)> ReadsOfLastAsync()
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using (var on = new SqlCommand("SET STATISTICS XML ON", connection))
+        {
+            await on.ExecuteNonQueryAsync();
+        }
+
+        XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
+        var found = new List<(string Name, long Pages, long Rows, bool OfDocument)>();
+        for (var number = 0; number < _lastCommands.Count; number++)
+        {
+            await using var command = new SqlCommand(_lastCommands[number].Text, connection);
+            command.Parameters.AddRange([.. _lastCommands[number].Parameters.Select(p => (SqlParameter)((ICloneable)p).Clone())]);
+            await using var reader = await command.ExecuteReaderAsync();
+            var statement = 0;
+            do
+            {
+                while (await reader.ReadAsync())
+                {
+                    if (reader.FieldCount != 1 || reader.IsDBNull(0) || reader.GetValue(0) is not string plan || !plan.StartsWith("<ShowPlanXML", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    statement++;
+                    foreach (var step in XDocument.Parse(plan).Descendants(ns + "RelOp"))
+                    {
+                        var threads = step.Elements(ns + "RunTimeInformation").Elements(ns + "RunTimeCountersPerThread").ToList();
+                        var pages = threads.Sum(t => (long?)t.Attribute("ActualLogicalReads") ?? 0);
+                        if (pages == 0)
+                        {
+                            continue;
+                        }
+
+                        var rows = threads.Sum(t => (long?)t.Attribute("ActualRowsRead") ?? (long?)t.Attribute("ActualRows") ?? 0);
+                        var source = step.Elements().Elements(ns + "Object").FirstOrDefault();
+                        var table = (string?)source?.Attribute("Table");
+                        found.Add((
+                            $"{number + 1}.{statement} {(string?)step.Attribute("PhysicalOp")} {table}{(string?)source?.Attribute("Index")} pages {pages} rows {rows} "
+                            + $"times {threads.Sum(t => (long?)t.Attribute("ActualExecutions") ?? 0)}",
+                            pages, rows, table == "[Document]"));
+                    }
+                }
+            }
+            while (await reader.NextResultAsync());
+        }
+
+        return (string.Join("; ", found.OrderByDescending(f => f.Pages).Take(12).Select(f => f.Name)), found.Where(f => f.OfDocument).Sum(f => f.Rows));
+    }
+
     private sealed class CommandCounter : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
     {
         public int Count { get; set; }
+
+        public List<(string Text, SqlParameter[] Parameters)> Commands { get; } = [];
 
         public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
             System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
             Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result, CancellationToken cancellationToken = default)
         {
             Count++;
+            Commands.Add((command.CommandText, [.. command.Parameters.Cast<SqlParameter>().Select(p => (SqlParameter)((ICloneable)p).Clone())]));
             return ValueTask.FromResult(result);
         }
     }

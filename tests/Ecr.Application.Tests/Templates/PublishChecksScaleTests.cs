@@ -19,7 +19,7 @@ namespace Ecr.Application.Tests.Templates;
 /// </summary>
 /// <remarks>
 /// Мутації: повернути перебір <c>table.Formulas</c> × <c>FormulaOutputs.Produces</c> у <c>PublishChecks.DependsOn</c>
-/// або пошук <c>SelectMany(...).FirstOrDefault</c> на кожен id — тест часу червоний; переставити кандидатів не в
+/// або пошук <c>SelectMany(...).FirstOrDefault</c> на кожен id — тест зростання часу червоний; переставити кандидатів не в
 /// порядку <c>TableDef.Formulas</c> чи загубити самопосилання — тест порядку червоний.
 /// </remarks>
 public sealed class PublishChecksScaleTests(ITestOutputHelper output)
@@ -98,56 +98,61 @@ public sealed class PublishChecksScaleTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// 10 таблиць × 200 рядків × 10 комірочних формул (<c>[F{c-1}]</c> того ж рядка) = 20 000 формул. До P-4 —
-    /// квадратичні кроки (виробники × формули таблиці, запис порядку, Кан) під блоком версії.
+    /// Four times the formulas of one table (<c>[F{c-1}]</c> of the same row) take about four times as long; a step that goes through all
+    /// formulas for each of them takes sixteen times. The two sizes are compared with each other, so a slow machine changes nothing.
+    /// Measured on a busy one: 4.5 to 8.1 now, 14.7 and 17.4 with a quadratic step (the two mutations above).
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage2)]
     public void Публікація_20000_формул_не_квадратична()
     {
-        const int tableCount = 10;
-        const int rowCount = 200;
-        const int formulaColumns = 10;
+        const int rounds = 3;
+        const double limit = 11;
+        var (small, large) = (Chains(rowCount: 500), Chains(rowCount: 2_000));
 
-        var builder = new TemplateBuilder { TemplateVersionId = 1 };
-        var sheet = builder.Sheet("S");
-        for (var t = 0; t < tableCount; t++)
+        // The sizes take turns, so that a busy moment of the machine hits both; the best of the rounds counts. The first one is the warm-up.
+        Measure(small);
+        var (ofSmall, ofLarge) = (TimeSpan.MaxValue, TimeSpan.MaxValue);
+        for (var i = 0; i < rounds; i++)
         {
-            var table = builder.Table(sheet, $"T{t}");
-            var columns = new List<ColumnDef> { builder.Column(table, "F0") };
+            ofSmall = Min(ofSmall, Measure(small));
+            ofLarge = Min(ofLarge, Measure(large));
+            output.WriteLine($"best of {i + 1}: 5,000 formulas {ofSmall.TotalMilliseconds:F0} ms, 20,000 formulas {ofLarge.TotalMilliseconds:F0} ms");
+        }
+
+        var growth = ofLarge / ofSmall;
+        Assert.True(growth < limit, $"Four times the formulas take {growth:F1} times as long (limit {limit}): a step is quadratic.");
+
+        static TimeSpan Min(TimeSpan a, TimeSpan b) => a < b ? a : b;
+    }
+
+    private TimeSpan Measure(TemplateVersion version)
+    {
+        GC.Collect();
+        var watch = Stopwatch.StartNew();
+        var diagnostics = Run(version);
+        watch.Stop();
+        Assert.Empty(diagnostics);
+        return watch.Elapsed;
+    }
+
+    /// <summary>One table with ten formulas in a row, each of them reads the cell before it.</summary>
+    private static TemplateVersion Chains(int rowCount)
+    {
+        const int formulaColumns = 10;
+        var builder = new TemplateBuilder { TemplateVersionId = 1 };
+        var table = builder.Table(builder.Sheet("S"), "T");
+        var columns = Enumerable.Range(0, formulaColumns + 1).Select(c => builder.Column(table, $"F{c}")).ToList();
+        for (var r = 1; r <= rowCount; r++)
+        {
+            var row = builder.Row(table, $"R{r}", r);
             for (var c = 1; c <= formulaColumns; c++)
             {
-                columns.Add(builder.Column(table, $"F{c}"));
-            }
-
-            for (var r = 0; r < rowCount; r++)
-            {
-                var row = builder.Row(table, $"R{r}", r + 1);
-                for (var c = 1; c <= formulaColumns; c++)
-                {
-                    builder.Formula(table, $"[F{c - 1}] + 1", FormulaScope.Cell, columns[c], row);
-                }
+                builder.Formula(table, $"[F{c - 1}] + 1", FormulaScope.Cell, columns[c], row);
             }
         }
 
-        var version = builder.Version();
-
-        // Прогрів (JIT) входить у перший замір; найкращий із двох.
-        var best = TimeSpan.MaxValue;
-        for (var i = 0; i < 2; i++)
-        {
-            var watch = Stopwatch.StartNew();
-            var diagnostics = Run(version);
-            watch.Stop();
-            Assert.Empty(diagnostics);
-            best = watch.Elapsed < best ? watch.Elapsed : best;
-            output.WriteLine($"PublishChecks.Run, {tableCount * rowCount * formulaColumns} формул: {watch.Elapsed.TotalMilliseconds:F0} мс");
-        }
-
-        Assert.True(
-            best < TimeSpan.FromSeconds(5),
-            $"Перевірка публікації {tableCount * rowCount * formulaColumns} формул тривала {best.TotalMilliseconds:F0} мс "
-            + "(бюджет 5 с; квадратичні кроки — хвилини під блоком версії).");
+        return builder.Version();
     }
 
     /// <summary>Порядок формул (індекс у переліку оголошення) за <c>EvaluationOrder</c>, зафіксований до P-4.</summary>

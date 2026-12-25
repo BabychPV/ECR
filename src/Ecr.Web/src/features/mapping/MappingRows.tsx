@@ -11,6 +11,7 @@ import { UnitChangeAction } from './UnitChangeAction';
 import { toneFills } from '@/shared/ui/StatusBadge';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { t } from '@/shared/i18n';
+import { ListPartNote } from '@/shared/ui/ListPartNote';
 
 /**
  * Key for "the unit-change banner for this mapping was dismissed in this session".
@@ -221,6 +222,7 @@ export function MappingRows({
             ))}
           </Table.Tbody>
         </Table>
+        <ListPartNote part={preview.rowsPart} />
       </Stack>
     </Stack>
   );

@@ -118,6 +118,10 @@ public sealed class CalculationOrchestrator(
         var profile = new ModuleProfile();
         if (bindings.Count == 0)
         {
+            // Every binding of the document may be gone while an approved month still shows a number.
+            var kept = new ConcurrentBag<HeldYearColumn>();
+            await WriteHeldAsync(calculationRunId, documentId, held, kept, profile, ct).ConfigureAwait(false);
+            profile.RecordHeldYearColumns(kept);
             return profile;
         }
 
@@ -231,25 +235,14 @@ public sealed class CalculationOrchestrator(
                 .ConfigureAwait(false);
         }
 
-        // A held methodology without a published version for this month computes nothing, but the approved month still shows its numbers.
+        // A held methodology that computes nothing in this run (no published version for the month, or not bound any more): the approved month
+        // still shows its numbers.
         var heldDiffering = new ConcurrentBag<HeldYearColumn>();
-        var notComputed = held
-            .Where(h => !resolved.Exists(r => r.TableInstanceId == h.TableInstanceId && r.Descriptor.MethodologyId == h.MethodologyId))
-            .ToList();
-        if (notComputed.Count > 0)
-        {
-            var applied = notComputed.ConvertAll(h => h.Apply(documentId, []));
-            foreach (var column in applied.SelectMany(a => a.Differing))
-            {
-                heldDiffering.Add(column);
-            }
-
-            using var heldScope = scopeFactory.CreateScope();
-            HoldRecalcScope(heldScope.ServiceProvider);
-            await heldScope.ServiceProvider.GetRequiredService<CalculationOutputWriter>()
-                .WriteAsync(calculationRunId, [.. applied.SelectMany(a => a.Outputs)], Domain.Enums.TraceLevel.Off, ct)
-                .ConfigureAwait(false);
-        }
+        await WriteHeldAsync(
+                calculationRunId, documentId,
+                [.. held.Where(h => !resolved.Exists(r => r.TableInstanceId == h.TableInstanceId && r.Descriptor.MethodologyId == h.MethodologyId))],
+                heldDiffering, profile, ct)
+            .ConfigureAwait(false);
 
         foreach (var batch in batches)
         {
@@ -562,6 +555,32 @@ public sealed class CalculationOrchestrator(
         }
 
         return result;
+    }
+
+    /// <summary>Writes the held numbers of methodologies that this run does not compute.</summary>
+    /// <remarks>Their tables count as passed: the entry about the held column replaces the one of the run before.</remarks>
+    private async Task WriteHeldAsync(
+        long calculationRunId, long documentId, IReadOnlyList<HeldYearResults> held, ConcurrentBag<HeldYearColumn> differing,
+        ModuleProfile profile, CancellationToken ct)
+    {
+        if (held.Count == 0)
+        {
+            return;
+        }
+
+        var applied = held.Select(h => h.Apply(documentId, [])).ToList();
+        foreach (var column in applied.SelectMany(a => a.Differing))
+        {
+            differing.Add(column);
+        }
+
+        profile.RecordEvaluatedTables(held.Where(h => h.Told).Select(h => h.TableInstanceId).Distinct());
+
+        using var scope = scopeFactory.CreateScope();
+        HoldRecalcScope(scope.ServiceProvider);
+        await scope.ServiceProvider.GetRequiredService<CalculationOutputWriter>()
+            .WriteAsync(calculationRunId, [.. applied.SelectMany(a => a.Outputs)], Domain.Enums.TraceLevel.Off, ct)
+            .ConfigureAwait(false);
     }
 
     /// <inheritdoc />

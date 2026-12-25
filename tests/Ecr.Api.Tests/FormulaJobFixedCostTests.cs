@@ -165,7 +165,9 @@ public sealed class FormulaJobFixedCostTests(SqlServerFixture sql, ITestOutputHe
             // Теплі раунди: граф залежностей — з кешу версії (0 звернень). Було (до L2b): 21 звернення, з них 1 —
             // читання графа (33 000 рядків у цьому світі).
             Assert.Equal(0, seen["SELECT cfg.FormulaDependency"]);
-            Assert.True(seen.Total == WarmCommands, $"{seen.Total} commands, expected {WarmCommands}.\n{seen.Format()}");
+            Assert.True(seen.Total == WarmCommands, $"{seen.Total} commands, expected {WarmCommands}.\n{seen.Format()}"
+                // The texts too: a verb and a table do not say which read came on top after other test classes.
+                + "\n" + string.Join("\n", texts.Select(t => t.ReplaceLineEndings(" ")).Select(t => t[..Math.Min(t.Length, 300)])));
             Assert.Equal(1, seen["UPDATE doc.TableInstance"]);
             warm.Add(watch.Elapsed);
         }
@@ -207,6 +209,7 @@ public sealed class FormulaJobFixedCostTests(SqlServerFixture sql, ITestOutputHe
     /// Order of the locks, the same as in a person's edit up to the cells: sheet, period, <c>TableRow</c>, <c>CellValue</c> by key; the
     /// instance rows come last, by period and id. An edit never updates an instance row, and the holder of one asks for no further
     /// row of the document, so the two cannot wait for each other over it.
+    /// fx-missed-month-looks-current: still 22, the read of the document also says in which months an earlier job left lost formulas.
     /// </remarks>
     private const int WarmCommands = 22;
 

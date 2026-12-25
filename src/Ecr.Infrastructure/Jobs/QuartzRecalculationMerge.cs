@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 namespace Ecr.Infrastructure.Jobs;
 
 /// <summary>
-/// ✎ Огляд M4/M5 (D-577, live — Quartz): злиття постановки перерахунку документа в задачу цілі, що ЧЕКАЄ, — ті самі правила,
+/// ✎ Огляд M4/M5 (D-577, черга в пам'яті): злиття постановки перерахунку документа в задачу цілі, що ЧЕКАЄ, — ті самі правила,
 /// що в черзі в базі (<c>DbJobQueue.CoalescePayloadSql</c>), а не «тіло першої постановки». Requests that arrive while the job runs
 /// are merged with each other by the same rules, for the job queued after the run.
 /// </summary>

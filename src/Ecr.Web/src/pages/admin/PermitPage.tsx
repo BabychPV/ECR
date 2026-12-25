@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, type JSX } from 'react';
 import { Badge, Button, Menu, Skeleton, Stack, Tabs } from '@mantine/core';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { NotFoundPage } from '@/app/NotFoundPage';
+import { formatNumber } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { Banner } from '@/shared/ui/Banner';
@@ -179,7 +180,7 @@ function PermitScreen({ permit }: { readonly permit: Permit }): JSX.Element {
                 value={table.code}
                 rightSection={
                   <Badge size="xs" variant="default" circle={false}>
-                    {table.rowCount}
+                    {formatNumber(table.rowCount)}
                   </Badge>
                 }
               >

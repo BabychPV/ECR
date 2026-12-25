@@ -102,6 +102,62 @@ public sealed class RecalculationBatchWriteTests(SqlServerFixture sql, ITestOutp
         await AssertPeriodAsync(doc, Early);
     }
 
+    /// <summary>
+    /// The rows of new cells are taken before the first cell (an edit holding one of them finds every cell free), and a row whose
+    /// cell is only updated is not asked for at all.
+    /// </summary>
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "fx-first-calculation-deadlock-with-edit")]
+    public async Task A_calculation_asks_only_for_the_rows_of_new_cells_and_before_its_first_cell(int heldRow, bool waits)
+    {
+        var doc = await ArrangeAsync();
+        var held = doc.Tables[^1].Rows[Early][heldRow];
+        var updated = doc.Tables[0].Rows[Early][1];
+
+        await using var other = new SqlConnection(sql.ConnectionString);
+        await other.OpenAsync();
+        await RunAsync(FormattableString.Invariant($"SET LOCK_TIMEOUT 0; BEGIN TRANSACTION; UPDATE doc.TableRow SET ModifiedAt = ModifiedAt WHERE PeriodKey = {Early} AND Id = {held};"));
+
+        var recalculation = Task.Run(() => RecalculateAsync(doc, Early, legacyWrites: false));
+        var until = DateTime.UtcNow + TimeSpan.FromSeconds(12);
+        var waited = false;
+        while (!waited && !recalculation.IsCompleted && DateTime.UtcNow < until)
+        {
+            await Task.Delay(50);
+            waited = await RunAsync("SELECT COUNT(*) FROM sys.dm_exec_requests WHERE blocking_session_id = @@SPID;") > 0;
+        }
+
+        var cellIsFree = true;
+        if (waited)
+        {
+            try
+            {
+                await RunAsync(FormattableString.Invariant($"SELECT COUNT(*) FROM doc.CellValue WITH (UPDLOCK, HOLDLOCK) WHERE PeriodKey = {Early} AND TableRowId = {updated};"));
+            }
+            catch (SqlException ex) when (ex.Number == 1222)
+            {
+                cellIsFree = false;
+            }
+        }
+
+        await RunAsync("ROLLBACK;");
+        Assert.Equal(doc.Tables.Count * 2, await recalculation);
+
+        Assert.Equal(waits, waited);
+        Assert.True(cellIsFree, "The calculation holds cells while it waits for a row.");
+        await AssertPeriodAsync(doc, Early);
+
+        async Task<int> RunAsync(string text)
+        {
+            await using var command = other.CreateCommand();
+            command.CommandText = text;
+            return await command.ExecuteScalarAsync() is int count ? count : 0;
+        }
+    }
+
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     public async Task Повторний_перерахунок_нічого_не_пише_й_не_змінює()

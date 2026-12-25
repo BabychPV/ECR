@@ -24,13 +24,16 @@ public interface ICellSourceStore
     /// <summary>Межі періоду документа і пояс його проєкту; <c>null</c> — періоду немає.</summary>
     public Task<CellPeriodWindow?> PeriodAsync(long documentId, int periodKey, CancellationToken ct);
 
-    /// <summary>Події журналу покриття сутності за період (рядки зі статусом), новіші першими.</summary>
-    /// <param name="sourceEntityId">Сутність збору.</param>
+    /// <summary>
+    /// Events of the coverage journal about the data of this tag in the period, the newest first. The tag is asked for in the query: cut first and
+    /// filtered later, the events of other tags of the source would push those of this one out.
+    /// </summary>
+    /// <param name="map">The mapping: its source, its number and its tag.</param>
     /// <param name="periodKey">Період.</param>
     /// <param name="take">Стеля.</param>
     /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<CellSourceEvent>> PeriodEventsAsync(
-        int sourceEntityId, int periodKey, int take, CancellationToken ct);
+        CellSourceMap map, int periodKey, int take, CancellationToken ct);
 
     /// <summary>
     /// Значення за правилом згортки мапінгу над точками вікна — ТИМ САМИМ кодом, що пише матеріалізація

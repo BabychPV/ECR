@@ -1,6 +1,7 @@
 import type { DocumentTableDto } from '@/api/types';
 import type { TableStatus } from '@/features/documents/api';
 import { parseChatKey } from '@/features/tableChat/chatKey';
+import { formatNumber } from '@/shared/format';
 
 /**
  * Sheet table tree model (`UI-22`): the state of each table, the filter, the address key.
@@ -148,7 +149,7 @@ export function sheetProgress(items: readonly TableTreeItem[]): {
 
 /** Counter number for display: `null` (unknown) — "—", never "0". */
 export function countText(count: number | null): string {
-  return count === null ? '—' : String(count);
+  return count === null ? '—' : formatNumber(count);
 }
 
 /**

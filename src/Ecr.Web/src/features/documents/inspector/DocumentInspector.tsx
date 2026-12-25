@@ -17,6 +17,7 @@ import type { DocumentTableDto, ValidationFindingDto } from '@/api/types';
 import { useCellChanges } from '@/features/audit/api';
 import { cellAuthorHint, cellAuthorName } from '@/features/audit/authorOptions';
 import { cellChangeReasonText } from '@/features/audit/cellChangeReason';
+import { originLabel } from '@/features/audit/CellChangesTable';
 import { useTableStatus } from '@/features/documents/api';
 import { attentionForPeriod, useAttentionFocus, useTableAttention, type TableAttention } from '@/features/grid/rowAttentionStore';
 import { formatDateOnly } from '@/shared/format/dateOnly';
@@ -26,6 +27,7 @@ import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { KeyValue, type KeyValueItem } from '@/shared/ui/KeyValue';
 import { Timestamp } from '@/shared/ui/Timestamp';
+import { TruncatedListNote } from '@/shared/ui/TruncatedListNote';
 import { useUrlState } from '@/shared/ui/useUrlState';
 import { closeCellSplit, requestCellSplit, useCellSplitRequest } from '@/features/permits/history/splitRequest';
 import { clearInspectedCell, useInspectedCell, type InspectedCell } from './inspectedCell';
@@ -206,7 +208,7 @@ export function DocumentInspector({
   // ✎ issue-recalc-action: the recalculation action of the page action row (snapshot is stable — IssuesPanel is in memo).
   const recalcAction = useIssueRecalcAction();
   const reopenAction = useIssueReopenAction();
-  const waitingContext = useMemo(() => ({ documentId, tables }), [documentId, tables]);
+  const waitingContext = useMemo(() => ({ documentId, periodKey, tables }), [documentId, periodKey, tables]);
   const noticeCount = useNoticeCount();
   const [historyMode, setHistoryMode] = useState<HistoryMode>('sheet');
   const tab = asTab(panel);
@@ -899,6 +901,7 @@ function CellHistory({
           {t('inspector.history.ownerPeriodNote', { period: formatPeriodKey(ownerPeriod) || String(ownerPeriod) })}
         </Text>
       )}
+      <TruncatedListNote list={{ items, nextCursor: history.data.nextCursor }} />
       <div role="list" data-inspector-history="">
         {items.map((change) => (
           <div key={`${change.changedAt}:${String(change.changedByUserId)}:${change.newValue ?? ''}`} role="listitem" className="ecr-insp-hist">
@@ -935,7 +938,7 @@ function CellHistory({
             </div>
             <Group gap="xs">
               <Badge size="xs" variant="default" radius="sm" tt="none">
-                {`${t('audit.origin')}: ${change.origin}`}
+                {`${t('audit.origin')}: ${originLabel(change.origin)}`}
               </Badge>
               {change.isLateEdit && (
                 <Badge size="xs" variant="light" color="statusWarning" radius="sm" tt="none">

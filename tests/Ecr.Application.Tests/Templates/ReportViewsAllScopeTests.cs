@@ -40,6 +40,27 @@ public sealed class ReportViewsAllScopeTests
         Assert.Equal(["all:onlyIfChanged=True"], generator.Calls);
     }
 
+    /// <summary>
+    /// One template held or failed: the views of the others are new, so the data sets are made again all the same, and the failure still
+    /// ends the job (it is repeated).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task The_data_sets_are_made_again_when_one_template_failed()
+    {
+        var generator = Substitute.For<IReportViewGenerator>();
+        generator.GenerateAllAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("one template is held"));
+        var datasets = Substitute.For<IReportDatasetViewGenerator>();
+        await using var db = OfflineContext();
+        var job = new ReportViewsJob(db, generator, new ReportViewStatus(), datasets);
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => job.ExecuteAsync("{\"templateId\":0,\"allTemplates\":true}", Substitute.For<IJobProgress>(), CancellationToken.None));
+
+        Assert.Equal("one template is held", failure.Message);
+        await datasets.Received(1).GenerateAsync(null, Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public async Task Старт_ставить_задачу_усі_шаблони_замість_синхронної_генерації()

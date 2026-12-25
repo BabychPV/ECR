@@ -1,10 +1,12 @@
 // src/Ecr.Infrastructure/Reporting/ReportViewStatus.cs
 using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
 
 namespace Ecr.Infrastructure.Reporting;
 
 /// <summary>Реалізація в памʼяті (singleton).</summary>
-public sealed class ReportViewStatus : IReportViewStatus
+/// <param name="clock">When a wait began; <c>null</c> - the time of the system.</param>
+public sealed class ReportViewStatus(IClock? clock = null) : IReportViewStatus
 {
     private readonly object _gate = new();
     // ✎ P-4b P3: ключ — (стабільні вʼюхи?, id): (false, версія) — _vN/повна генерація версії, (false, 0) — прогін по всіх,
@@ -14,6 +16,7 @@ public sealed class ReportViewStatus : IReportViewStatus
     private readonly Dictionary<int, long> _pending = [];
     // ✎ P-4b P2: шаблон → версії, що чекають _vN (переживає злиття задач; забирає задача на старті).
     private readonly Dictionary<int, SortedSet<int>> _waiting = [];
+    private readonly SortedDictionary<string, string> _tooWide = new(StringComparer.Ordinal);
     private long _sequence;
 
     /// <inheritdoc />
@@ -93,7 +96,18 @@ public sealed class ReportViewStatus : IReportViewStatus
         ArgumentNullException.ThrowIfNull(failure);
         lock (_gate)
         {
-            _failures[failure.StableTemplateId is { } templateId ? (true, templateId) : (false, failure.TemplateVersionId ?? 0)] = failure;
+            _failures[Key(failure)] = failure;
+        }
+    }
+
+    /// <inheritdoc />
+    public void Waiting(ReportViewFailure waiting)
+    {
+        ArgumentNullException.ThrowIfNull(waiting);
+        lock (_gate)
+        {
+            var since = _failures.TryGetValue(Key(waiting), out var before) ? before.WaitingSince : null;
+            _failures[Key(waiting)] = waiting with { WaitingSince = since ?? (clock ?? new SystemClock()).UtcNow };
         }
     }
 
@@ -123,6 +137,31 @@ public sealed class ReportViewStatus : IReportViewStatus
     }
 
     /// <inheritdoc />
+    public void RowWidth(string viewName, string? tooWide)
+    {
+        lock (_gate)
+        {
+            if (tooWide is null)
+            {
+                _tooWide.Remove(viewName);
+            }
+            else
+            {
+                _tooWide[viewName] = tooWide;
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> TooWide()
+    {
+        lock (_gate)
+        {
+            return [.. _tooWide.Values];
+        }
+    }
+
+    /// <inheritdoc />
     public IReadOnlyList<ReportViewFailure> Snapshot()
     {
         lock (_gate)
@@ -130,6 +169,9 @@ public sealed class ReportViewStatus : IReportViewStatus
             return [.. _failures.Values];
         }
     }
+
+    private static (bool Stable, int Id) Key(ReportViewFailure failure)
+        => failure.StableTemplateId is { } templateId ? (true, templateId) : (false, failure.TemplateVersionId ?? 0);
 
     private void AddWaiting(int templateId, IEnumerable<int> templateVersionIds)
     {

@@ -80,6 +80,14 @@ public sealed partial class ProjectTemplateVersionReadGuardTests
         ["src/Ecr.Infrastructure/Persistence/RowMonthFill.cs"] = (1, Kind.Current),
         ["src/Ecr.Infrastructure/Persistence/RowMonthFillDoubts.cs"] = (1, Kind.Current),
         ["src/Ecr.Infrastructure/Jobs/MonthRowsCheck.cs"] = (2, Kind.Current),
+
+        // Which PROJECTS have a version of the asked tables: the main one, the current one of a pair and every line of the timeline together.
+        // It narrows the documents that are looked up; which month stands on which version is answered by the instances of its tables.
+        ["src/Ecr.Infrastructure/Persistence/BindingMonthStore.cs"] = (1, Kind.Current),
+        // The same question about a source document without a template of its own: which template, not which version of a month.
+        ["src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.cs"] = (2, Kind.Current),
+        // The same question about the documents that read a changed registry: only those of a template with such a formula are asked.
+        ["src/Ecr.Infrastructure/Jobs/RegistryMonthMarks.cs"] = (1, Kind.Current),
     };
 
     [Fact]
@@ -146,6 +154,7 @@ public sealed partial class ProjectTemplateVersionReadGuardTests
         ["src/Ecr.Application/Projects/ProjectTemplateHandlers.cs"] = (3, "адмін-екран шаблонів проєкту: пара і її чинна версія; журнал відʼєднання"),
         ["src/Ecr.Infrastructure/DocumentDependencies/DependencyGraphProvider.cs"] = (2, "версії відкритих періодів — кроки шкали; чинна лише запасна для пари без кроку"),
         ["src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs"] = (1, "живі версії: основна, чинна пари і ВСІ версії шкали (B2 L3, знахідка 11)"),
+        ["src/Ecr.Infrastructure/Persistence/BindingMonthStore.cs"] = (1, "проєкти, що мають версію цих таблиць: основна, чинна пари і ВСІ версії шкали разом; місяці — через екземпляри"),
         ["src/Ecr.Infrastructure/Persistence/CollectionStore.cs"] = (1, "проєкти, що вживають колонку: без екземплярів — за чинною версією; старі версії — через екземпляри"),
         ["src/Ecr.Infrastructure/Persistence/DocumentStore.cs"] = (8, "версія за замовчуванням картки/переліку без періоду й ознака Multi; реалізація GetTemplateVersionIdAsync; запасна чинна для шкали"),
         ["src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.cs"] = (2, "автор переносу: джерело — чинна версія пари; пари на версії"),

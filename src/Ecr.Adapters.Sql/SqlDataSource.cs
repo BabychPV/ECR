@@ -192,8 +192,18 @@ public sealed partial class SqlDataSource(
 
         var columns = Columns(reader);
 
-        while (result.Count < MaxCatalogRows && await reader.ReadRowAsync(ct).ConfigureAwait(false))
+        while (await reader.ReadRowAsync(ct).ConfigureAwait(false))
         {
+            if (result.Count >= MaxCatalogRows)
+            {
+                // The person sees a mark that the catalogue goes on.
+                result.Add(new SourceEntityDescriptor(
+                    SourceCatalogKinds.TruncatedCode,
+                    result.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    null, null, null, null, SourceCatalogKinds.Truncated));
+                break;
+            }
+
             var code = Text(reader, columns, "Code");
 
             if (string.IsNullOrWhiteSpace(code))

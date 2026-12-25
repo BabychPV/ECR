@@ -134,7 +134,7 @@ describe('UI-30: командна палітра', () => {
 
     expect(optionsIn(t('palette.screens'))).toEqual([`${t('nav.units')}${t('nav.group.configure')}`]);
     await waitFor(() => expect(optionsIn(t('nav.documents'))).toEqual(['Units reportDOC-42']));
-    expect(net.paths()).toEqual(['/api/v1/search?q=units']);
+    expect(net.paths()).toEqual(['/api/v1/search?q=units&limit=11']);
     // The cursor is on the first row, a screen.
     const [first] = screen.getAllByRole('option');
     expect(first?.textContent).toContain(t('nav.units'));
