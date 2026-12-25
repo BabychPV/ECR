@@ -2955,7 +2955,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [data, pinnedTotals],
   );
 
-  /** The block a copy takes: the selected rows and columns. With nothing chosen no copy is made (`nothingChosen`). */
+  /** The block a copy takes: the selected rows and columns, or the whole table when nothing is selected. */
   const selectedBlock = useCallback((data: TableSliceDto) => {
     // ⛔ `selection.current.range.from/toColumn` are indexes in the grid (see
     // `dataColumnIndexOf`): without the correction Ctrl+C on a table with row labels
