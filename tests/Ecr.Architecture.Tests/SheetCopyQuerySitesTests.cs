@@ -211,6 +211,10 @@ public sealed partial class SheetCopyQuerySitesTests
             "D-581: пізніші читачі для політики впливу джерела — періоди й версії за екземплярами ОРИГІНАЛУ (SheetCopyId == null), як план каскаду",
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs"] =
             "✎ PERF-06b (D-572): покривні періоди документа-джерела — за екземплярами ОРИГІНАЛУ (SheetCopyId IS NULL), як завантажувач складу",
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.ChangedReads.cs"] =
+            "the tables of a month as a fingerprint, copies included on purpose: a copy added or removed makes what changed unknown",
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.WatchLaterMonths.cs"] =
+            "only which months the document has; a copy is in the same months as its original",
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.ReaderMarks.cs"] =
             "the tables of changed results by the id of the instance, the original or a copy alike: the marks are per sheet and month (OutOfDateMarks)",
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.YearResults.cs"] =

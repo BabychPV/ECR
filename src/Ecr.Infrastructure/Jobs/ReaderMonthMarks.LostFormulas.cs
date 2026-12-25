@@ -45,9 +45,11 @@ public sealed partial class ReaderMonthMarks
             .SqlQuery<LostOfDocument>(FormattableStringFactory.Create(
                 $$"""
                 SELECT d.Id AS DocumentId,
-                       (SELECT STRING_AGG(CAST(lost.PeriodKey AS varchar(max)), ',')
+                       -- FOR XML PATH glues the months: the oldest server is 2016 (D-101).
+                       (SELECT CONCAT(N',', lost.PeriodKey)
                           FROM (SELECT DISTINCT m.PeriodKey
-                                  FROM {{LostFormulas("d.Id")}}) AS lost) AS Months
+                                  FROM {{LostFormulas("d.Id")}}) AS lost
+                           FOR XML PATH(N'')) AS Months
                   FROM (SELECT IIF({4} = 0, {0}, (SELECT i.DocumentId FROM doc.TableInstance AS i WHERE i.Id = {4} AND i.PeriodKey = {5})) AS Id) AS d
                 """,
                 documentId, first, last, CellChangeOrigins.FormulasNotWorkedOut, tableInstanceId, periodKey))
