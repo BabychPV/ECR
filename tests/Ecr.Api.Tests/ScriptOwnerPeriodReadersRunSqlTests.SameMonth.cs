@@ -1,3 +1,4 @@
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Workflow;
@@ -40,6 +41,58 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         // Changed back: what was approved is what the sheet would read today.
         await JournalOtherAsync(world, source, month, "900", "700.0", minutes: 2);
         Assert.Empty(await MarkedAsync(world));
+    }
+
+    /// <summary>
+    /// The only methodology of the approved sheet fills the column of March. With one table for the year January shows nothing of it; with a table per
+    /// month the page of January has a March column too, and the number in it was calculated in January.
+    /// </summary>
+    [Theory]
+    [InlineData(TemplateLayout.YearWithMonthColumns, false)]
+    [InlineData(TemplateLayout.PerMonthCopies, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approved-input-changed-same-document")]
+    public async Task A_number_in_the_column_of_another_month_marks_the_approved_month_only_where_it_shows_it(TemplateLayout layout, bool marked)
+    {
+        var world = await ArrangeAsync(layout: layout);
+        var source = await AddSheetAsync(world);
+        await using (var db = world.Builder.CreateContext())
+        {
+            await db.CalculationBindings.Where(b => b.TableDefId == world.Doc.TableDefId).ExecuteDeleteAsync();
+        }
+
+        await ReadOtherSheetAsync(world, source);
+        await using (var db = world.Builder.CreateContext())
+        {
+            var march = Code("X", 3);
+            var filled = await db.ColumnDefs.Where(c => c.TableDefId == world.Doc.TableDefId && c.Code == march).Select(c => c.Id).SingleAsync();
+            var binding = await db.CalculationBindings.SingleAsync(b => b.TableDefId == world.Doc.TableDefId);
+            var version = await db.MethodologyVersions.SingleAsync(v => v.MethodologyId == binding.MethodologyId);
+            var unit = await db.Units.OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
+            if (!await db.MethodologyOutputs.AnyAsync(o => o.MethodologyVersionId == version.Id))
+            {
+                db.MethodologyOutputs.Add(new MethodologyOutput(version.Id, EcrCode.Create("Q"), unit));
+            }
+
+            if (!await db.MethodologyReadFields.AnyAsync(f => f.MethodologyVersionId == version.Id))
+            {
+                db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, MethodologyReadField.RecordedMarker, otherMonths: false));
+            }
+
+            await db.SaveChangesAsync();
+            await db.CalculationBindings.Where(b => b.Id == binding.Id).ExecuteUpdateAsync(x => x.SetProperty(b => b.ColumnDefId, filled));
+        }
+
+        await ApproveAsync(world, 1);
+        await JournalOtherAsync(world, source, 1, "700", "900", minutes: 1);
+
+        int[] expected = marked ? [Period(1)] : [];
+        var months = await MarkedAsync(world);
+        Assert.True(
+            months.SequenceEqual(expected),
+            $"{layout}: January is approved, its methodology fills the column of March and reads another sheet, whose value went from 700 to 900 in January; "
+            + $"called out of date: {(months.Length == 0 ? "none" : string.Join(", ", months))}");
     }
 
     /// <summary>The number of the approved sheet reads the other sheet only through a methodology of a third one.</summary>
