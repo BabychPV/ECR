@@ -1711,7 +1711,26 @@ public sealed class RecalculationService(
                        && !(annualWritable is not null && annualSheets!.Contains(sheetKey) && annualWritable.Contains(sheetKey)
                             && NonMonthRoutedColumns(target, instances, tables).Contains(cell.Address.ColumnDefId));
 
-                var (marked, unmarked) = marks.Change(instance.DocumentId, byInstance, Kept, instances, now);
+                // A column added after the approval has no approved number that could be "another one today": the cell is empty there, and the
+                // head of the column says why. One command, only when some number of an approved month differs.
+                var late = byInstance.Any(i => i.Value.Values.Any(c => Kept(i.Key, c)))
+                           || marks.Rows?.Different.Values.Any(cells => cells.Count > 0) == true
+                    ? (await rowStore
+                        .GetLateColumnsAsync([.. instances.Select(i => i.TableInstanceId)], periodKey, Security.LateRowsOf.Page, token)
+                        .ConfigureAwait(false))
+                    .SelectMany(c => c.Months.Select(m => (c.TableInstanceId, c.ColumnDefId, Month: m)))
+                    .ToHashSet()
+                    : [];
+                bool KeptAndCovered(long target, CellRecord cell)
+                    => Kept(target, cell) && !late.Contains((target, cell.Address.ColumnDefId, periodKey.Value));
+
+                if (late.Count > 0)
+                {
+                    marks.Rows?.LeaveOut((target, cell) => late.Contains((
+                        target, cell.Address.ColumnDefId, RowPeriodOf(target, cell.TableDefId, cell.Address.TableRowId) ?? periodKey.Value)));
+                }
+
+                var (marked, unmarked) = marks.Change(instance.DocumentId, byInstance, KeptAndCovered, instances, now);
                 if (marked.Count + unmarked.Count > 0)
                 {
                     await formulaErrors!.ApplyAsync(marked, unmarked, token).ConfigureAwait(false);

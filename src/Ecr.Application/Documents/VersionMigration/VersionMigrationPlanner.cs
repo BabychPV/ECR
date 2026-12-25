@@ -50,8 +50,8 @@ public sealed record VersionMigrationItem(
 public sealed record VersionMigrationAddedColumn(int ColumnDefId, int SourceTableDefId);
 
 /// <summary>
-/// fx-common-column-added-mid-year: an entered non-month column the target version adds to a table both versions have. The approvals
-/// made before the move don't cover it (<see cref="Security.LateColumnRule"/>).
+/// fx-common-column-added-mid-year: a non-month column, typed or calculated, the target version adds to a table both versions have. The
+/// approvals made before the move don't cover it (<see cref="Security.LateColumnRule"/>).
 /// </summary>
 /// <param name="ColumnDefId">The column of the target version.</param>
 /// <param name="SheetDefId">Its sheet in the target version.</param>
@@ -100,13 +100,14 @@ public sealed partial record VersionMigrationPlan(
 
     /// <summary>
     /// Added columns the approvals made before the move don't cover: the store writes them down for every approved month, and neither
-    /// the column nor its default value changes such a month. Not a column of a month, a calculated one or one a formula writes.
+    /// the column nor its default value nor its calculated number changes such a month. Not a column of a month.
     /// </summary>
     public IReadOnlyList<VersionMigrationLateColumn> LateColumns { get; init; } = [];
 
     /// <summary>
-    /// The other sheets of the target version (<c>SheetDefId</c>) with a formula that reads a late column (<c>ColumnDefId</c>): the
-    /// approvals of these sheets don't protect the column either. Only for a year template, where a shared value is protected so.
+    /// The other sheets of the target version (<c>SheetDefId</c>) with a formula that reads a late column (<c>ColumnDefId</c>), and those that
+    /// read any shared column with their late columns alone: the approvals of these sheets don't protect the column either. Only for a year
+    /// template, where a shared value is protected so.
     /// </summary>
     public IReadOnlyList<(int ColumnDefId, int SheetDefId)> LateColumnReaders { get; init; } = [];
 
@@ -848,10 +849,8 @@ public static partial class VersionMigrationPlanner
     {
         var known = map.Select(c => c.TargetColumnDefId).ToHashSet();
         var codes = Live(from.Columns).Select(c => c.Code).ToHashSet();
-        var targetColumns = Live(to.Columns).ToDictionary(c => c.Id);
-        var written = to.Formulas.Where(f => !f.IsDeleted).SelectMany(f => TargetColumnsOf(f, targetColumns)).Select(c => c.Id).ToHashSet();
-        return targetColumns.Values
-            .Where(c => !known.Contains(c.Id) && !codes.Contains(c.Code) && !c.IsMonthColumn && !c.IsComputed && !written.Contains(c.Id))
+        return Live(to.Columns)
+            .Where(c => !known.Contains(c.Id) && !codes.Contains(c.Code) && !c.IsMonthColumn)
             .OrderBy(c => c.Ordinal)
             .Select(c => new VersionMigrationLateColumn(c.Id, sheetDefId, $"{tablePath}.{c.Code}"));
     }

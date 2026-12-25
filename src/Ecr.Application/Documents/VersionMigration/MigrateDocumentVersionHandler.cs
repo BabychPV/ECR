@@ -2405,8 +2405,12 @@ public sealed class MigrateDocumentVersionHandler(
         var changes = LockedMonthChanges.Find(
             states, plan, graph, fill.LockedChanges, yearTarget, otherBindings, hidden,
             yearSource: source.Layout == TemplateLayout.YearWithMonthColumns, periodKeys);
+        var late = plan.LateColumns.Select(c => c.ColumnDefId).ToHashSet();
         return (changes,
-            [.. plan.LateColumns.SelectMany(c => graph.ReaderSheets(c.ColumnDefId).Where(s => s != c.SheetDefId).Order().Select(s => (c.ColumnDefId, s)))]);
+        [
+            .. plan.LateColumns.SelectMany(c => graph.ReaderSheets(c.ColumnDefId).Where(s => s != c.SheetDefId).Order().Select(s => (c.ColumnDefId, s))),
+            .. graph.ReadByLateAlone(late).OrderBy(p => p.ColumnDefId).ThenBy(p => p.SheetDefId),
+        ]);
     }
 
     /// <summary>
@@ -2694,8 +2698,8 @@ public sealed class MigrateDocumentVersionHandler(
     }
 
     /// <summary>
-    /// Whether every value a month would show anew stands in a column the version adds. An entered one refuses nothing, so all of them are
-    /// calculated: the person is told what to do about that.
+    /// Whether every value a month would show anew stands in a column the version adds. A shared one refuses nothing where the approval holds
+    /// its bindings, so these are columns of a month with a result, or approvals from before the bindings were held.
     /// </summary>
     private static bool OnlyNewColumns(IReadOnlyList<VersionMigrationItem> items)
     {
@@ -2740,7 +2744,7 @@ public sealed class MigrateDocumentVersionHandler(
                     "err.ECR-DOC-0409.migrateLockedMonths" =>
                         $"The move would change values that submitted or approved months show: {DependentMonthsRule.Describe((dto.LockedSheetItems ?? []).Where(i => i.Affected).Select(i => (i.SheetCode, i.PeriodKey)))}. Return them to work first.",
                     "err.ECR-DOC-0409.migrateLockedNewCalculated" =>
-                        $"The new version adds calculated columns approved months would show with a number: {DescribeColumns(dto.Items)}. Add them as entered columns or from the next year on, or return the months to work first.",
+                        $"Approved months would show a number nobody approved in new columns: {DescribeColumns(dto.Items)}. Return the months to work first, or add the results from the next year on.",
                     _ => "Перенос зняв би ручні значення замість формул на поданих або затверджених аркушах: значень "
                          + $"{dto.LockedOverridesLost}, аркушів {dto.LockedOverrideItems?.Count ?? 0}. Спершу поверніть їх у роботу.",
                 },

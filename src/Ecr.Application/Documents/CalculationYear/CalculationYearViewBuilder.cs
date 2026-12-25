@@ -33,11 +33,15 @@ public sealed class CalculationYearViewBuilder(
     IUnitCatalog units,
     IAccessDecisionService access,
     IArchivedCalculationSnapshot? snapshot = null,
-    IMonthColumnRouter? monthRouter = null)
+    IMonthColumnRouter? monthRouter = null,
+    IRowStore? rowStore = null)
 {
     /// <summary>Розмірності, для яких сума за рік має сенс. Решта (і невідоме) — не сумується.</summary>
     public static readonly IReadOnlySet<string> AdditiveDimensions =
         new HashSet<string>(["Mass", "Energy", "Volume", "StdVolume", "Amount"], StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>State of a month that was approved before the column was added: it has no number there, and the total does without it.</summary>
+    public const char WithoutColumn = 'l';
 
     /// <summary>Будує огляд усього документа зі значеннями (експорт).</summary>
     /// <param name="profile">Профіль читача (права вже перевірено).</param>
@@ -166,11 +170,51 @@ public sealed class CalculationYearViewBuilder(
         var months = await MonthsAsync(documentId, keys, states, facts.Runs, visibleRunMonths, ct).ConfigureAwait(false);
         var catalog = await units.GetAsync(ct).ConfigureAwait(false);
 
+        var late = await LateMonthsAsync(documentId, keyValues, states.Keys, monthScopes, columns, ct).ConfigureAwait(false);
         var context = new Pivot(
             documentId, year, keys, months, instances, readableInstances, snapshots, tableDefs, columns, labels, facts,
-            hostRows ?? facts.Rows, catalog);
+            hostRows ?? facts.Rows, catalog, late);
         return context.Build(results, resultMonths, formulaCells, formulaMonths, narrowed);
     }
+
+    /// <summary>
+    /// fx-common-column-added-mid-year: the months approved before a column was added, as far as the reader sees the column there. One command,
+    /// and a second one for the bindings of the methodologies only when such a column shows their results.
+    /// </summary>
+    private async Task<LateMonths?> LateMonthsAsync(
+        long documentId, List<int> keys, IEnumerable<int> monthsOfProject, Dictionary<int, DocumentReadScope> monthScopes,
+        Dictionary<int, ColumnDef> columns, CancellationToken ct)
+    {
+        if (rowStore is null)
+        {
+            return null;
+        }
+
+        var late = (await rowStore.GetLateColumnsOfMonthsAsync(documentId, keys, ct).ConfigureAwait(false))
+            .Where(l => monthScopes[l.PeriodKey].CanReadColumn(l.ColumnDefId))
+            .ToList();
+        if (late.Count == 0)
+        {
+            return null;
+        }
+
+        var bound = late
+            .Where(l => columns.TryGetValue(l.ColumnDefId, out var c) && c.DataType == CellDataType.Calculated)
+            .Select(l => l.TableDefId)
+            .Distinct()
+            .ToList();
+        var bindings = bound.Count == 0
+            ? null
+            : await ResultBindings.ReadWithoutVersionsAsync(methodologies, documentId, keys, bound, ct).ConfigureAwait(false);
+        return new LateMonths(late.ToLookup(l => (l.TableDefId, l.SheetCopyId)), bindings, [.. monthsOfProject.Order()]);
+    }
+
+    /// <summary>Months approved before a column was added.</summary>
+    /// <param name="Columns">Such columns by table and sheet copy.</param>
+    /// <param name="Bindings">Bindings of the tables where a methodology fills such a column; <c>null</c> - there are none.</param>
+    /// <param name="MonthsOfProject">Months of the year the project has, in order.</param>
+    private sealed record LateMonths(
+        ILookup<(int TableDefId, long? SheetCopyId), LateColumnOfMonth> Columns, ResultBindings? Bindings, IReadOnlyList<int> MonthsOfProject);
 
     /// <summary>
     /// fx-one-cell-two-numbers: (month, column) pairs whose stored cells no month shows: in a year sheet a computed column belongs to one
@@ -364,7 +408,8 @@ public sealed class CalculationYearViewBuilder(
         IReadOnlyDictionary<(int TableDefId, int PeriodKey), LabelColumns> labels,
         CalculationYearFacts facts,
         IReadOnlyList<YearRow> hostRows,
-        UnitCatalogSnapshot catalog)
+        UnitCatalogSnapshot catalog,
+        LateMonths? late)
     {
         private readonly Dictionary<long, TableInstanceRef> instanceById = instances.ToDictionary(i => i.TableInstanceId);
         private Dictionary<(int PeriodKey, string RowKey), TableInstanceRef?>? legacyHosts;
@@ -500,6 +545,10 @@ public sealed class CalculationYearViewBuilder(
             }
 
             FillLabels(entries);
+            if (late is not null)
+            {
+                MarkLateMonths(late, lines);
+            }
 
             var noValue = months.Select(m => m.RunState is "noRun" or "notOpened" ? 'n' : 'a').ToArray();
             // Порядок: аркуш → копія → таблиця → рядок (порядковий номер, ключ) → методологія → колонка → вихід →
@@ -519,6 +568,72 @@ public sealed class CalculationYearViewBuilder(
             return new CalculationYearViewDto(
                 documentId, year, months, tables, equipment, methodologyList, substances, unitList, columnList, rows, narrowed);
         }
+
+        /// <summary>
+        /// Marks the months approved before the column of an output was added. The number of a formula that stands once for the year stands in
+        /// the first month; when that month is one of them, the first month that has the column shows it, so the total counts it once.
+        /// </summary>
+        private void MarkLateMonths(
+            LateMonths of, Dictionary<(int Table, string? Row, int Methodology, string Output, long? Substance, int Unit), Line> lines)
+        {
+            var known = new Dictionary<(int Table, int Methodology, string Output), (int Months, int? ShownIn)>();
+            foreach (var (key, line) in lines)
+            {
+                var source = (key.Table, key.Methodology, key.Output);
+                if (!known.TryGetValue(source, out var found))
+                {
+                    var table = tables[key.Table];
+                    var columnsOfTable = of.Columns[(table.TableDefId, table.SheetCopyId)].ToList();
+                    found = key.Methodology < 0
+                        ? OfFormula(of, columnsOfTable.FindAll(l => l.ColumnDefId == -key.Methodology))
+                        : (OfMethodology(of, columnsOfTable, table, key.Methodology, key.Output), null);
+                    known.Add(source, found);
+                }
+
+                if (found.Months != 0)
+                {
+                    line.WithoutColumnIn(found.Months, isFormula: key.Methodology < 0, found.ShownIn);
+                }
+            }
+        }
+
+        private (int Months, int? ShownIn) OfFormula(LateMonths of, List<LateColumnOfMonth> late)
+        {
+            var periods = late.Select(l => l.PeriodKey).ToHashSet();
+            var open = late.Exists(l => l.IsOncePerYear) ? of.MonthsOfProject.Where(p => !periods.Contains(p)).ToList() : [];
+            return (MaskOf(periods), open.Count > 0 ? monthOfKey[open[0]] : null);
+        }
+
+        /// <summary>
+        /// The months whose approval has no column for the output: the only one it is bound to was added later. A month where an older column
+        /// shows the output is not one of them.
+        /// </summary>
+        private int OfMethodology(LateMonths of, List<LateColumnOfMonth> late, CalculationYearTableDto table, int methodologyId, string output)
+        {
+            if (of.Bindings is null || late.Count == 0)
+            {
+                return 0;
+            }
+
+            bool Gives(ColumnResultBinding b)
+                => b.MethodologyId == methodologyId && string.Equals(b.OutputCode, output, StringComparison.OrdinalIgnoreCase);
+
+            var showing = of.Bindings.OfAnyMonth(table.TableDefId).Where(Gives).Select(b => b.ColumnDefId).ToHashSet();
+            var periods = new HashSet<int>();
+            foreach (var month in late.GroupBy(l => l.PeriodKey))
+            {
+                var added = month.Select(l => l.ColumnDefId).ToHashSet();
+                if (added.Overlaps(showing)
+                    && !of.Bindings.Of(month.Key, table.SheetCopyId, table.TableDefId).Any(b => Gives(b) && !added.Contains(b.ColumnDefId)))
+                {
+                    periods.Add(month.Key);
+                }
+            }
+
+            return MaskOf(periods);
+        }
+
+        private int MaskOf(IEnumerable<int> periods) => periods.Aggregate(0, (mask, p) => mask | (1 << monthOfKey[p]));
 
         /// <summary>
         /// Стійкий ключ таблиці в ідентифікаторі виходу (визначення + копія, а не індекс у переліку): ідентифікатор того
@@ -832,6 +947,7 @@ public sealed class CalculationYearViewBuilder(
         (string Methodology, int ColumnOrdinal, string Output, string Substance) sort)
     {
         private readonly decimal?[] values = new decimal?[12];
+        private int withoutColumn;
 
         public string Id => id;
 
@@ -843,6 +959,30 @@ public sealed class CalculationYearViewBuilder(
 
         /// <summary>Кілька чисел одного виходу в місяці (кілька екземплярів-копій не розрізнено) — сумуються, як у накладенні.</summary>
         public void Add(int month, decimal value) => values[month] = (values[month] ?? 0m) + value;
+
+        /// <summary>Names the months approved before the column was added.</summary>
+        /// <param name="late">These months, a bit each.</param>
+        /// <param name="isFormula">
+        /// The number belongs to the column alone and is no part of such a month. A result of a methodology stays: it is a number of the run.
+        /// </param>
+        /// <param name="shownIn">The month that shows the number of the year instead; <c>null</c> - none.</param>
+        public void WithoutColumnIn(int late, bool isFormula, int? shownIn)
+        {
+            withoutColumn = late;
+            for (var m = 0; isFormula && m < 12; m++)
+            {
+                if ((late & (1 << m)) == 0 || values[m] is not { } v)
+                {
+                    continue;
+                }
+
+                values[m] = null;
+                if (shownIn is { } open)
+                {
+                    Add(open, v);
+                }
+            }
+        }
 
         public CalculationYearRowDto ToDto(char[] noValue, bool additive)
         {
@@ -859,7 +999,7 @@ public sealed class CalculationYearViewBuilder(
                 }
                 else
                 {
-                    states[m] = noValue[m];
+                    states[m] = (withoutColumn & (1 << m)) != 0 ? WithoutColumn : noValue[m];
                 }
             }
 

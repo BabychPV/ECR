@@ -32,6 +32,14 @@ public sealed record LateColumnMark(
 /// <param name="Months">The approved months the column is no part of, in order.</param>
 public sealed record LateColumn(long TableInstanceId, int TableDefId, int ColumnDefId, bool IsLeftOut, IReadOnlyList<int> Months);
 
+/// <summary>A late column of one approved month of a document (<see cref="LateColumnRule"/>).</summary>
+/// <param name="PeriodKey">The approved month.</param>
+/// <param name="TableDefId">Table of the column.</param>
+/// <param name="SheetCopyId">Sheet copy; <c>null</c> - the original.</param>
+/// <param name="ColumnDefId">The column.</param>
+/// <param name="IsOncePerYear">One value serves the whole year and stands in the first month, as the open months need it too.</param>
+public sealed record LateColumnOfMonth(int PeriodKey, int TableDefId, long? SheetCopyId, int ColumnDefId, bool IsOncePerYear);
+
 /// <summary>
 /// The one rule of late columns, next to <see cref="LateRowRule"/>: a column added after a month was approved is no part of what was
 /// approved, so that month neither shows nor counts it until it is reopened, and its approval does not protect the column.

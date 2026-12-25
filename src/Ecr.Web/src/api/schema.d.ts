@@ -44373,7 +44373,8 @@ export interface components {
             outputCode: string;
             /**
              * @description 12 літер: `v` — значення є; `a` — у місяці є прогін, а цього числа немає (рядка не було, вхід
-             *     порожній або методологія не дала виходу); `n` — у місяці немає прогону або місяць не відкрито.
+             *     порожній або методологія не дала виходу); `n` — у місяці немає прогону або місяць не відкрито;
+             *     `l` - the month was approved before the column was added, so it has no number and the total does without it.
              */
             states: string;
             /**

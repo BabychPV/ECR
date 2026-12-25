@@ -1592,6 +1592,15 @@ public sealed class RowStore(
         return LateColumnReader.OfInstancesAsync(db, tableInstanceIds, periodKey, view, ct);
     }
 
+    /// <inheritdoc />
+    public Task<IReadOnlyList<LateColumnOfMonth>> GetLateColumnsOfMonthsAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(periodKeys);
+
+        return LateColumnReader.OfMonthsAsync(db, documentId, periodKeys, ct);
+    }
+
     /// <summary>A month opened for the first time has no mirrors yet.</summary>
     private static readonly IReadOnlyDictionary<int, long> NoMirrors = new Dictionary<int, long>();
 

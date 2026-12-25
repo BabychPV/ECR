@@ -76,6 +76,7 @@ internal sealed class LockedMonthChanges
                 string.Equals(s.Status, nameof(DocumentStatus.Approved), StringComparison.Ordinal), s.HoldsBindings))
             .ToList();
         var firstOfYear = periodKeys.GroupBy(p => p / 100).ToDictionary(g => g.Key, g => g.Min());
+        var late = plan.LateColumns.Select(c => c.ColumnDefId).ToHashSet();
 
         // A person can't see the number any more (owner, 23.12). In a year template a shared one stands in the first month and every
         // month of the original shows it.
@@ -95,7 +96,9 @@ internal sealed class LockedMonthChanges
             }
 
             result.Add(graph, value.ColumnDefId, approvedMonths[(value.DocumentId, value.SheetCopyId, column.SheetDefId)]
-                .Where(l => shared ? l.PeriodKey / 100 == year : l.PeriodKey == value.PeriodKey));
+                .Where(l => (shared ? l.PeriodKey / 100 == year : l.PeriodKey == value.PeriodKey)
+                            // The bindings an approval holds don't have the new column, so the month doesn't show its number.
+                            && !(late.Contains(value.ColumnDefId) && l.HoldsBindings)));
         }
 
         // The number comes from the binding of the version at once, in every layout, also in the first month and in a copy. Only for an
@@ -155,7 +158,7 @@ internal sealed class LockedMonthChanges
             // The recalculation writes the first month; a sheet approved there is not written. A submitted month is recalculated
             // anyway, with a mark (B79), so only the approved ones count.
             var notRecalculated = year.Where(l => l.PeriodKey == first && l.IsApproved).Select(l => l.TargetSheetDefId).ToHashSet();
-            foreach (var total in plan.SharedFormulaColumnIds.Where(c => graph.IsTotal(c) && !plan.UnseenColumnIds.Contains(c)))
+            foreach (var total in plan.SharedFormulaColumnIds.Where(c => graph.IsTotal(c) && !plan.UnseenColumnIds.Contains(c) && !late.Contains(c)))
             {
                 // Owner, 22.12: a total of the year may change. The person reads it before the move, not after it.
                 var column = graph.Find(total)!;
@@ -179,7 +182,8 @@ internal sealed class LockedMonthChanges
             }
 
             var approved = year.Where(l => l.IsApproved && l.PeriodKey != first).ToLookup(l => l.TargetSheetDefId);
-            foreach (var column in rewritten.Where(c => !plan.UnseenColumnIds.Contains(c)))
+            // No approved month has a new column (ColumnAfterApprovalKind). What reads it does show another number: it stays in the walk.
+            foreach (var column in rewritten.Where(c => !plan.UnseenColumnIds.Contains(c) && !late.Contains(c)))
             {
                 result.Add(graph, column, approved[graph.Find(column)!.SheetDefId]);
             }

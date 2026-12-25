@@ -471,6 +471,18 @@ public interface IRowStore
         => Task.FromResult<IReadOnlyList<Security.LateColumn>>([]);
 
     /// <summary>
+    /// The same for a whole document and several months, for who lays the months of a year side by side; one command. A month without
+    /// table instances is told as well.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKeys">Months.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>The default (test doubles that know no approvals) knows of none; the real one is <c>RowStore</c>.</remarks>
+    public Task<IReadOnlyList<Security.LateColumnOfMonth>> GetLateColumnsOfMonthsAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<Security.LateColumnOfMonth>>([]);
+
+    /// <summary>
     /// R4: gives the tables of a month the rows of the year they lack: those added while the month was approved. A row deleted in the
     /// month is not brought back. The added rows are journalled, so the results of the month count as out of date.
     /// </summary>

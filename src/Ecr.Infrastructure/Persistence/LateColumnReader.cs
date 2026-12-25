@@ -55,6 +55,45 @@ internal static class LateColumnReader
                 .ToListAsync(ct);
     }
 
+    /// <summary>The late columns of the months of a document; one command, the archive has no part in it: approvals stay where they are.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKeys">Months.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<IReadOnlyList<LateColumnOfMonth>> OfMonthsAsync(
+        EcrDbContext db, long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        var marks = await (
+                from a in db.ApprovalStates.AsNoTracking()
+                join m in db.ApprovedLateColumns.AsNoTracking() on a.Id equals m.ApprovalStateId
+                join c in db.ColumnDefs.AsNoTracking() on m.ColumnDefId equals c.Id
+                join t in db.TableDefs.AsNoTracking() on c.TableDefId equals t.Id
+                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+                join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
+                where a.DocumentId == documentId && a.SheetDefId == s.Id && periodKeys.Contains(a.PeriodKey)
+                select new
+                {
+                    a.PeriodKey,
+                    a.SheetCopyId,
+                    a.Status,
+                    v.WorkflowMode,
+                    TableDefId = t.Id,
+                    m.ColumnDefId,
+                    // The kinds of tables that keep one value for the year, as in MarksSql.
+                    IsOncePerYear = v.Layout == TemplateLayout.YearWithMonthColumns && a.SheetCopyId == null
+                                    && (t.LayoutKind == TableLayoutKind.MonthsInColumns || t.LayoutKind == TableLayoutKind.PerPeriodInstance),
+                })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return
+        [
+            .. marks
+                .Where(m => LateColumnRule.IsLate(new LateColumnMark(0, m.TableDefId, m.ColumnDefId, m.PeriodKey, m.Status, m.WorkflowMode)))
+                .Select(m => new LateColumnOfMonth(m.PeriodKey, m.TableDefId, m.SheetCopyId, m.ColumnDefId, m.IsOncePerYear)),
+        ];
+    }
+
     /// <summary>A mark as the server sends it.</summary>
     internal sealed record MarkRow(
         long TableInstanceId, int TableDefId, int ColumnDefId, int PeriodKey, byte Status, byte WorkflowMode, int MonthsOfYearPage);

@@ -189,6 +189,14 @@ public static class CalculationYearWorkbook
         }
         else
         {
+            // Months approved before the column was added: the sum is not that of the whole year, and the book says so next to it.
+            string? Without(CalculationYearRowDto r)
+            {
+                var late = Enumerable.Range(0, 12).Where(m => r.States[m] == CalculationYearViewBuilder.WithoutColumn).ToList();
+                return late.Count == 0 ? null : string.Join(", ", late.Select(m => $"{view.Year}-{m + 1:00}"));
+            }
+
+            var names = rows.Exists(r => Without(r) is not null);
             var columns = text
                 .Concat(MonthNames.Select((n, m) => new RegistryWorkbookColumn(
                     $"{n} {view.Year}" + (view.Months[m].RunState == "outOfDate" ? " (out of date)" : ""), CellDataType.Decimal)))
@@ -196,12 +204,18 @@ public static class CalculationYearWorkbook
                     new RegistryWorkbookColumn("Year total", CellDataType.Decimal),
                     new RegistryWorkbookColumn("Months included", CellDataType.Int)])
                 .ToList();
+            if (names)
+            {
+                columns.Add(new RegistryWorkbookColumn("Approved before the column was added", CellDataType.String));
+            }
+
             values = new RegistryWorkbook(
                 "Results",
                 columns,
                 [.. rows.Select(r => (IReadOnlyList<string?>)[
                     .. Describe(r), .. r.Values.Select(N), N(r.YearTotal),
-                    r.YearTotal is null ? null : r.MonthsIncluded.ToString(CultureInfo.InvariantCulture)])]);
+                    r.YearTotal is null ? null : r.MonthsIncluded.ToString(CultureInfo.InvariantCulture),
+                    .. names ? new[] { Without(r) } : []])]);
         }
 
         var months = new RegistryWorkbook(
