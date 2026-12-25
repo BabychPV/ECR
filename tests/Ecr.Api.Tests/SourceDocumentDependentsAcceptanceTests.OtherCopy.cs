@@ -115,7 +115,17 @@ public sealed partial class SourceDocumentDependentsAcceptanceTests
             .ConfigureAwait(false);
         var version = JsonDocument.Parse(table).RootElement.GetProperty("rows").EnumerateArray()
             .Single(r => r.GetProperty("rowKey").GetString() == s.SourceRowKey).GetProperty("rowVersion").GetString();
-        var cells = new object[] { new { columnCode = s.MonthColumnCode, value = value.ToString(CultureInfo.InvariantCulture) } };
+
+        // As the page does: a cell of another month of the year is saved only with the value the person saw.
+        var cells = new object[]
+        {
+            new
+            {
+                columnCode = s.MonthColumnCode,
+                value = value.ToString(CultureInfo.InvariantCulture),
+                expected = SeenCell.Of(table, s.SourceRowKey, s.MonthColumnCode),
+            },
+        };
         await ExpectAsync(
                 app, HttpStatusCode.OK,
                 client.PatchAsJsonAsync(
