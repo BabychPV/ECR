@@ -292,7 +292,7 @@ public static class SourceEventSyncPlanner
     /// <param name="filterValue">Value of the filter.</param>
     /// <returns>Identifiers, compared without case.</returns>
     public static IReadOnlySet<string> AcceptedIds(
-        IReadOnlyList<SourceEvent> events, string? filterAttribute, SourceEventAttributeScope? filterScope, string? filterValue)
+        IReadOnlyCollection<SourceEvent> events, string? filterAttribute, SourceEventAttributeScope? filterScope, string? filterValue)
         => IdsWith(events, filterAttribute, filterScope, filterValue, FilterOutcome.Pass);
 
     /// <summary>

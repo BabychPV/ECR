@@ -212,6 +212,8 @@ function render(key: string, rawParams: Record<string, string>): string | null {
     // The filters of all templates that have the event reject it: its row is not updated any more.
     case 'coverageEvents.eventNoTemplateTakes':
       return t('coverageEvents.eventNoTemplateTakes', params);
+    case 'coverageEvents.eventsNoTemplateTakes':
+      return t('coverageEvents.eventsNoTemplateTakes', params);
     case 'coverageEvents.skippedDependency':
       return t('coverageEvents.skippedDependency', params);
     // D2-02: materialization of a finished period — incomplete coverage (a number was written) and "no data".

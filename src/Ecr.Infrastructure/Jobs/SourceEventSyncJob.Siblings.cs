@@ -9,8 +9,9 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Jobs;
 
 /// <summary>
-/// F105: which of several templates leads an event of a table. A template counts only where one of its active mappings fills that table and
-/// its filter does not reject the event; one that merely has the event leads nothing.
+/// F105: which of several templates leads an event of a table: the first one that has an active mapping to that table whose filter accepts
+/// the event. One that merely has the event leads nothing, nor does one whose filter cannot be judged because its attribute was not read:
+/// it would not write the event either. When the attribute is back, it takes the row over (<see cref="TakeOverRowsAsync"/>).
 /// </summary>
 public sealed partial class SourceEventSyncJob
 {
@@ -36,12 +37,13 @@ public sealed partial class SourceEventSyncJob
     /// <param name="Code">Its name.</param>
     /// <param name="Maps">Its active mappings to this table; none: it does not fill the table.</param>
     /// <param name="Events">Its root events by identifier.</param>
+    /// <param name="Accepted">Events that the filter of one of these mappings accepts: the template writes them.</param>
     /// <param name="Rejected">Events that the filter of each of these mappings rejects.</param>
     private sealed record TableTemplate(
-        string Code, IReadOnlyList<SourceEventMap> Maps, Dictionary<string, SourceEvent> Events, IReadOnlySet<string> Rejected)
+        string Code, IReadOnlyList<SourceEventMap> Maps, Dictionary<string, SourceEvent> Events, HashSet<string> Accepted, HashSet<string> Rejected)
     {
-        /// <summary>Whether it leads the event, or may: a filter whose attribute was not read has not rejected it.</summary>
-        public bool MayTake(string eventId) => Maps.Count > 0 && Events.ContainsKey(eventId) && !Rejected.Contains(eventId);
+        /// <summary>It does not write the event: no mapping to the table, or every filter rejects it. A filter that cannot be judged has not.</summary>
+        public bool Refuses(string eventId) => Maps.Count == 0 || !Events.ContainsKey(eventId) || Rejected.Contains(eventId);
 
         /// <summary>The name, and the filters its mappings of the table have.</summary>
         public override string ToString()
@@ -60,7 +62,7 @@ public sealed partial class SourceEventSyncJob
         HashSet<string> Outranked, List<(SourceEvent Event, string Template)> Overlaps, IReadOnlyList<TableTemplate> Templates)
     {
         /// <summary>No template that has the event would write it into this table.</summary>
-        public bool NobodyTakes(string eventId) => !Templates.Any(t => t.MayTake(eventId));
+        public bool NobodyTakes(string eventId) => Templates.All(t => t.Refuses(eventId));
 
         /// <summary>The templates that have the event, with the filters that reject it.</summary>
         public string Having(string eventId) => string.Join(", ", Templates.Where(t => t.Events.ContainsKey(eventId)));
@@ -83,19 +85,19 @@ public sealed partial class SourceEventSyncJob
             own.TryAdd(ev.EventId, ev);
         }
 
-        var rejectedHere = SourceEventSyncPlanner.RejectedIds(own.Values, map.FilterAttribute, map.FilterScope, map.FilterValue);
+        var here = SourceEventSyncPlanner.AcceptedIds(own.Values, map.FilterAttribute, map.FilterScope, map.FilterValue);
         var templates = new List<TableTemplate> { ForTable(entity.Code, maps, own, map) };
         foreach (var other in sibling.Templates)
         {
             var template = ForTable(other.Code, other.Maps, other.Events, map);
             templates.Add(template);
-            foreach (var id in (other.First ? own.Keys : (IEnumerable<string>)other.Differs).Where(template.MayTake))
+            foreach (var id in (other.First ? own.Keys : (IEnumerable<string>)other.Differs).Where(template.Accepted.Contains))
             {
                 if (other.First)
                 {
                     outranked.Add(id);
                 }
-                else if (!rejectedHere.Contains(id))
+                else if (here.Contains(id))
                 {
                     overlaps.Add((own[id], other.Code));
                 }
@@ -109,28 +111,28 @@ public sealed partial class SourceEventSyncJob
         string code, IReadOnlyList<SourceEventMap> maps, Dictionary<string, SourceEvent> events, SourceEventMap table)
     {
         List<SourceEventMap> here = [.. maps.Where(m => m.DocumentId == table.DocumentId && m.TableDefId == table.TableDefId)];
-        HashSet<string>? rejected = null;
+        var accepted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var rejected = new HashSet<string>(events.Keys, StringComparer.OrdinalIgnoreCase);
         foreach (var map in here)
         {
-            var ids = SourceEventSyncPlanner.RejectedIds(events.Values, map.FilterAttribute, map.FilterScope, map.FilterValue);
-            if (rejected is null)
-            {
-                rejected = new HashSet<string>(ids, StringComparer.OrdinalIgnoreCase);
-            }
-            else
-            {
-                rejected.IntersectWith(ids);
-            }
+            accepted.UnionWith(SourceEventSyncPlanner.AcceptedIds(events.Values, map.FilterAttribute, map.FilterScope, map.FilterValue));
+            rejected.IntersectWith(SourceEventSyncPlanner.RejectedIds(events.Values, map.FilterAttribute, map.FilterScope, map.FilterValue));
         }
 
-        return new TableTemplate(code, here, events, rejected ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+        return new TableTemplate(code, here, events, accepted, rejected);
     }
+
+    /// <summary>So many rows without a leader are named one by one, more of them are one line per month with their number.</summary>
+    private const int NamedWithoutLeader = 5;
 
     /// <summary>
     /// Notes about rows whose event no mapping of the table takes any more. The row stays as it is: the event is in the source, and only a
-    /// person knows whether the filter or the event is wrong. One note, however often the templates are synchronised.
+    /// person knows whether the filter or the event is wrong. A row is reported once, and again only after it had a leader meanwhile.
     /// </summary>
-    /// <remarks>One command, and only when there is such a row: the notes of the journal are read, not asked for one by one.</remarks>
+    /// <remarks>
+    /// One command, and only when there is such a row: the notes of the journal are read, not asked for one by one. A note is older than the
+    /// last writing of the row (<see cref="SourceEventLink.LastSeenAt"/>) when the event had a leader after it: such a note counts no more.
+    /// </remarks>
     /// <param name="map">Mapping whose links lead to the rows.</param>
     /// <param name="links">The links; each has a row.</param>
     /// <param name="leaders">Templates of the table.</param>
@@ -140,33 +142,52 @@ public sealed partial class SourceEventSyncJob
     private async Task<List<CoverageEvent>> RowsWithoutLeaderAsync(
         SourceEventMap map, List<SourceEventLink> links, TableLeaders leaders, string? document, string? table, CancellationToken ct)
     {
+        var report = new List<CoverageEvent>();
         if (links.Count == 0)
         {
-            return [];
+            return report;
         }
 
         var entityId = map.SourceEntityId;
         var periods = links.Select(l => l.PeriodKey!.Value).Distinct().ToList();
-        var told = (await db.CollectionCoverages
-                .AsNoTracking()
-                .Where(c => c.SourceEntityId == entityId && c.Status != null && c.PeriodKey != null
-                            && periods.Contains(c.PeriodKey.Value)
-                            && c.Details != null && c.Details.Contains(CoverageDetails.EventNoTemplateTakesKey))
-                .Select(c => c.Details!)
-                .ToListAsync(ct)
-                .ConfigureAwait(false))
-            .ToHashSet(StringComparer.Ordinal);
+        var notes = await db.CollectionCoverages
+            .AsNoTracking()
+            .Where(c => c.SourceEntityId == entityId && c.Status != null && c.PeriodKey != null
+                        && periods.Contains(c.PeriodKey.Value)
+                        && c.Details != null
+                        && (c.Details.Contains(CoverageDetails.EventNoTemplateTakesKey) || c.Details.Contains(CoverageDetails.EventsNoTemplateTakesKey)))
+            .Select(c => new { Period = c.PeriodKey!.Value, At = c.CoveredFrom, Details = c.Details! })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var named = notes.GroupBy(n => n.Details, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Max(n => n.At), StringComparer.Ordinal);
 
-        return
-        [
-            .. links
-                .Select(l => new CoverageEvent(
-                    entityId,
-                    new PeriodKey(l.PeriodKey!.Value),
-                    CollectionCoverage.SourceDataRefused,
-                    CoverageDetails.EventNoTemplateTakes(
-                        l.EventName, l.SourceEventId, leaders.Having(l.SourceEventId), l.RowKey!, table, document)))
-                .Where(e => !told.Contains(e.Details)),
-        ];
+        foreach (var group in links.GroupBy(l => (Period: l.PeriodKey!.Value, Templates: leaders.Having(l.SourceEventId))))
+        {
+            var fresh = group
+                .Select(l => (Link: l, Details: CoverageDetails.EventNoTemplateTakes(
+                    l.EventName, l.SourceEventId, group.Key.Templates, l.RowKey!, table, document)))
+                .Where(x => !named.TryGetValue(x.Details, out var at) || at < x.Link.LastSeenAt)
+                .ToList();
+            if (fresh.Count == 0)
+            {
+                continue;
+            }
+
+            // Counted in a line of the month already: not fewer rows than now, and none of them was written after it.
+            var since = fresh.Max(x => x.Link.LastSeenAt);
+            if (notes.Any(n => n.Period == group.Key.Period && n.At >= since
+                               && CoverageDetails.CountNoTemplateTakes(n.Details, group.Key.Templates, table, document) >= fresh.Count))
+            {
+                continue;
+            }
+
+            var details = fresh.Count > NamedWithoutLeader
+                ? [CoverageDetails.EventsNoTemplateTakes(fresh.Count, group.Key.Templates, [.. fresh.Select(x => x.Link.RowKey!)], table, document)]
+                : fresh.Select(x => x.Details);
+            report.AddRange(details.Select(d => new CoverageEvent(
+                entityId, new PeriodKey(group.Key.Period), CollectionCoverage.SourceDataRefused, d)));
+        }
+
+        return report;
     }
 }
