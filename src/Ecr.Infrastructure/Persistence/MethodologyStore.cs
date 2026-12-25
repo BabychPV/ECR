@@ -1684,7 +1684,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
 
     /// <param name="Code">Code of the registry; empty - the mark of a lost job, which names no registry.</param>
     /// <param name="ChangedAt">When it changed.</param>
-    /// <param name="TableDefId">The table that has not been calculated since; <c>null</c> - the month has no run.</param>
+    /// <param name="TableDefId">The table that has not been calculated since; <c>null</c> - the month has no run, or its last one was of one sheet.</param>
     /// <param name="SheetCopyId">The copy of the sheet; <c>null</c> - the original.</param>
     /// <param name="SheetDefId">The sheet of the table.</param>
     private sealed record FormulaRegistryRow(
