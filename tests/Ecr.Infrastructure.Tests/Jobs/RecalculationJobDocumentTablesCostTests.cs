@@ -16,15 +16,16 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 [Trait(TestCategories.Category, TestCategories.Integration)]
 public sealed class RecalculationJobDocumentTablesCostTests(SqlServerFixture sql)
 {
-    /// <summary>Documents of the other project, each with a table in every month of a year.</summary>
-    private const int OtherDocuments = 300;
-
-    /// <summary>One document of one table has a few months: a seek for each, and one for its table, sheet and version.</summary>
-    private const long MostPages = 80;
+    /// <summary>
+    /// The pages of one seek, from the root of an index to its leaf. A small index has two levels, one of millions of rows four; the size of the
+    /// database adds nothing else, so the bound is a number of seeks times this. Measured with 300, 3,000 and 30,000 documents of others: 2 to 4.
+    /// </summary>
+    private const int PagesOfASeek = 4;
 
     /// <summary>
-    /// Another project comes with twenty years and hundreds of documents: the tables of the first document cost what they did, by the plan
-    /// made before.
+    /// Other projects come with twenty years and hundreds, then thousands of documents: the tables of the first document cost a seek for the
+    /// document, for the months of its project, for each of these months, and for the table, its sheet and its version. Read by a scan, 300
+    /// documents of others cost more than 100 pages, and 3,000 ten times that.
     /// </summary>
     [Fact]
     public async Task The_tables_of_a_document_cost_no_more_with_another_project()
@@ -33,25 +34,36 @@ public sealed class RecalculationJobDocumentTablesCostTests(SqlServerFixture sql
         var document = await builder.BuildAsync();
         await builder.AddPeriodInstanceAsync(document, new Ecr.Domain.ValueObjects.PeriodKey(document.PeriodKey.Value + 1));
 
-        var before = await PagesAsync(document);
-        await AddOtherProjectAsync(builder);
+        int months;
+        await using (var db = builder.CreateContext())
+        {
+            months = await db.Periods.CountAsync(p => p.ProjectId == document.ProjectId);
+        }
 
-        var after = await PagesAsync(document);
-        var numbers = $"Pages of one document: its tables with their versions {before.Versions}, its tables {before.Tables}; "
-                      + $"with another project of twenty years and {OtherDocuments} documents {after.Versions} and {after.Tables}.";
+        var alone = await PagesAsync(document);
+        await AddOtherProjectAsync(builder, documents: 300);
+        var hundreds = await PagesAsync(document);
+        await AddOtherProjectAsync(builder, documents: 2_700);
+        var thousands = await PagesAsync(document);
 
-        Assert.True(after.Versions <= before.Versions + 4 && after.Tables <= before.Tables + 4, numbers);
-        Assert.True(after.Versions <= MostPages && after.Tables <= MostPages, numbers);
+        var mostTables = (2 + months) * PagesOfASeek;
+        var mostVersions = (2 + months + 3) * PagesOfASeek;
+        (long Versions, long Tables)[] all = [alone, hundreds, thousands];
+        Assert.True(
+            all.All(p => p.Versions <= mostVersions && p.Tables <= mostTables),
+            $"Pages of one document with {months} months, its tables with their versions (at most {mostVersions}) and its tables (at most {mostTables}): "
+            + $"alone {alone.Versions} and {alone.Tables}, next to a project of twenty years and 300 documents {hundreds.Versions} and {hundreds.Tables}, "
+            + $"next to 2,700 more {thousands.Versions} and {thousands.Tables}.");
     }
 
-    private static async Task AddOtherProjectAsync(TestDocumentBuilder builder)
+    private static async Task AddOtherProjectAsync(TestDocumentBuilder builder, int documents)
     {
         var other = await builder.BuildAsync();
         await using var db = builder.CreateContext();
         await db.Database.ExecuteSqlAsync(
             $"""
             DECLARE @n TABLE (n int PRIMARY KEY);
-            INSERT INTO @n (n) SELECT TOP ({OtherDocuments}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) FROM sys.all_columns;
+            INSERT INTO @n (n) SELECT TOP ({documents}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) FROM sys.all_columns;
             INSERT INTO doc.Period (ProjectId, PeriodKey, Sequence, PeriodStart, PeriodEnd, State, ComputedOpenAt, ComputedGraceAt, ComputedCloseAt, StateChangedAt)
             SELECT p.ProjectId, y.n * 100 + m.n, m.n, DATEFROMPARTS(y.n, m.n, 1), EOMONTH(DATEFROMPARTS(y.n, m.n, 1)), p.State, p.ComputedOpenAt,
                    p.ComputedGraceAt, p.ComputedCloseAt, p.StateChangedAt

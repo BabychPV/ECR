@@ -372,6 +372,8 @@ internal static partial class ApprovedReadsMark
 
     private static async Task<(List<Target> Targets, SinceApproval Since)> TargetsAsync(EcrDbContext db, long documentId, CancellationToken ct)
     {
+        // By table and code, and named: asked without the seek, the server read the columns of all templates for one approved sheet.
+        var columnsByCode = db.ColumnDefs.FromSqlRaw("SELECT x.* FROM cfg.ColumnDef AS x WITH (FORCESEEK (UQ_ColumnDef (TableDefId, Code)))");
         var approved = await db.ApprovalStates
             .AsNoTracking()
             .ExceptWorkflowNone(db)
@@ -389,7 +391,7 @@ internal static partial class ApprovedReadsMark
                         && (!db.MethodologyReadFields.Any(f => f.MethodologyVersionId == v.Id)
                             || db.MethodologyReadFields.Any(f => f.MethodologyVersionId == v.Id && (f.OtherMonths || f.FieldCode == "*"))
                             // By the code of the column of a later month: the record of the read does not say that it is one.
-                            || db.MethodologyReadFields.Any(f => f.MethodologyVersionId == v.Id && db.ColumnDefs.Any(c =>
+                            || db.MethodologyReadFields.Any(f => f.MethodologyVersionId == v.Id && columnsByCode.Any(c =>
                                 c.TableDefId == b.TableDefId && c.Code == f.FieldCode && c.IsMonthColumn && !c.IsDeleted
                                 && c.MonthNumber > a.Approval.PeriodKey % 100))
                             || db.MethodologyReadTables.Any(r => r.MethodologyVersionId == v.Id)

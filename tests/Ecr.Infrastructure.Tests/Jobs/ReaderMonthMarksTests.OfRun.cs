@@ -38,16 +38,18 @@ public sealed partial class ReaderMonthMarksTests
     /// <summary>
     /// The run of January changed its month column, and a script reads it by the code of the column: the other months have its old number. A
     /// number that is shown in a column of January is of no other month, unless another methodology takes it in every month or a column of another
-    /// month has the code of an output.
+    /// month has the code of an output. With a table per month each month shows its own number in the column of January.
     /// </summary>
     [Theory]
-    [InlineData(false, "nobody", true)]
-    [InlineData(true, "nobody", false)]
-    [InlineData(true, "methodology", true)]
-    [InlineData(true, "column", true)]
-    public async Task A_run_marks_the_months_that_read_its_month_column_by_the_code(bool fillsJanuary, string others, bool marked)
+    [InlineData(false, "nobody", TemplateLayout.YearWithMonthColumns, true)]
+    [InlineData(true, "nobody", TemplateLayout.YearWithMonthColumns, false)]
+    [InlineData(true, "methodology", TemplateLayout.YearWithMonthColumns, true)]
+    [InlineData(true, "column", TemplateLayout.YearWithMonthColumns, true)]
+    [InlineData(true, "nobody", TemplateLayout.PerMonthCopies, true)]
+    public async Task A_run_marks_the_months_that_read_its_month_column_by_the_code(
+        bool fillsJanuary, string others, TemplateLayout layout, bool marked)
     {
-        var s = await ArrangeAsync(reads: Reads.OtherColumn);
+        var s = await ArrangeAsync(reads: Reads.OtherColumn, layout: layout);
         await using (var db = s.Builder.CreateContext())
         {
             var code = await db.ColumnDefs.Where(c => c.Id == s.MonthColumn).Select(c => c.Code).SingleAsync();
@@ -97,7 +99,7 @@ public sealed partial class ReaderMonthMarksTests
         var months = await MarkedAsync(s);
         Assert.True(
             months.SequenceEqual(marked ? LaterMonths : None),
-            $"January has a new number in its column, a script reads it by the code, its number is taken in other months by {others}; out of date: {(months.Count == 0 ? "none" : string.Join(", ", months))}");
+            $"January has a new number in its column, a script reads it by the code, its number is taken in other months by {others}, {layout}; out of date: {(months.Count == 0 ? "none" : string.Join(", ", months))}");
     }
 
     /// <summary>

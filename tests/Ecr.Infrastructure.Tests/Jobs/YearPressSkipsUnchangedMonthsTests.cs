@@ -397,22 +397,27 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
     /// <summary>
     /// A script that names the column of February by its code reads February in every month it is calculated in, so an edit of February wakes
     /// them all. The number of one that fills the column of February is shown in February only, and nothing else is woken, unless
-    /// another methodology takes it in every month or a column of another month has the code of an output.
+    /// another methodology takes it in every month or a column of another month has the code of an output. With a table per month each month
+    /// shows its own number in the column of February.
     /// </summary>
     /// <param name="fills">The month whose column the script fills; 0 - a column of the year.</param>
     /// <param name="others">Who else has its number in other months.</param>
+    /// <param name="layout">One table for the year, or a table per month.</param>
     /// <param name="yearWide">Whether every month is calculated again.</param>
     [Theory]
-    [InlineData(0, "nobody", true)]
-    [InlineData(3, "nobody", true)]
-    [InlineData(2, "nobody", false)]
-    [InlineData(2, "methodology", true)]
-    [InlineData(2, "column", true)]
-    public async Task A_script_that_reads_a_month_column_by_its_code_wakes_the_months(int fills, string others, bool yearWide)
+    [InlineData(0, "nobody", TemplateLayout.YearWithMonthColumns, true)]
+    [InlineData(3, "nobody", TemplateLayout.YearWithMonthColumns, true)]
+    [InlineData(2, "nobody", TemplateLayout.YearWithMonthColumns, false)]
+    [InlineData(2, "methodology", TemplateLayout.YearWithMonthColumns, true)]
+    [InlineData(2, "column", TemplateLayout.YearWithMonthColumns, true)]
+    [InlineData(2, "nobody", TemplateLayout.PerMonthCopies, true)]
+    public async Task A_script_that_reads_a_month_column_by_its_code_wakes_the_months(
+        int fills, string others, TemplateLayout layout, bool yearWide)
     {
         var (builder, document) = await ArrangeAsync();
         await using (var db = builder.CreateContext())
         {
+            await db.TemplateVersions.Where(v => v.Id == document.TemplateVersionId).ExecuteUpdateAsync(x => x.SetProperty(v => v.Layout, layout));
             var february = MonthColumn(document, 2);
             var code = await db.ColumnDefs.Where(c => c.Id == february).Select(c => c.Code).SingleAsync();
             var methodology = new Methodology(
@@ -456,7 +461,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
         Assert.True(
             run.Steps.SequenceEqual(expected),
             $"February is edited, a script reads it by the code of its column and fills {(fills == 0 ? "a column of the year" : $"the column of month {fills}")}, "
-            + $"taken in other months by {others}; "
+            + $"taken in other months by {others}, {layout}; "
             + $"calculated: {string.Join(", ", run.Steps)}, expected {string.Join(", ", expected)}");
     }
 

@@ -468,7 +468,7 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
         var columns = await db.ColumnDefs.AsNoTracking().Where(c => c.TableDefId == s.Doc.TableDefId).ToDictionaryAsync(c => c.Id);
         var metadata = Substitute.For<IMetadataCache>();
         metadata.GetAsync(s.Doc.TemplateVersionId, Arg.Any<CancellationToken>()).Returns(new TemplateVersionSnapshot(
-            s.Doc.TemplateVersionId, 0, [], columns, new Dictionary<(int, string), RowDef>()));
+            s.Doc.TemplateVersionId, 0, [], columns, new Dictionary<(int, string), RowDef>()) { YearLayout = s.Year });
         return metadata;
     }
 
