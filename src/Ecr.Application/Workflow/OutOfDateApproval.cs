@@ -97,7 +97,9 @@ public sealed class OutOfDateApproval(
     /// <param name="sheetDefId">Sheet.</param>
     /// <param name="key">Month.</param>
     /// <param name="ct">Cancellation token.</param>
-    public async Task<Ahead> FindAsync(AccessProfile profile, long documentId, int sheetDefId, PeriodKey key, CancellationToken ct)
+    /// <param name="sheetCopyId">The copy that is approved; <c>null</c> - the original.</param>
+    public async Task<Ahead> FindAsync(
+        AccessProfile profile, long documentId, int sheetDefId, PeriodKey key, CancellationToken ct, long? sheetCopyId = null)
     {
         // The state of the month first: what is written between the reads makes it older than the facts, and they are read again.
         var month = await MonthAsync(documentId, key, ct).ConfigureAwait(false);
@@ -107,7 +109,8 @@ public sealed class OutOfDateApproval(
         // The question the submission asks. A sheet without a methodology, and one that reads an old number of another month, has no other.
         var read = await new OldNumbersRead(
                 methodologies, versions, snapshot, versionId, documentId, key.Value, periods,
-                yearLayout: monthRouter?.RoutesComputedVersion(versionId) == true, asked: month, workflow: workflow)
+                yearLayout: monthRouter?.RoutesComputedVersion(versionId) == true, asked: month, workflow: workflow,
+                readerCopy: sheetCopyId is { } copyId ? (sheetDefId, copyId) : null)
             .CausesAsync(sheetDefId, ct).ConfigureAwait(false);
         var readsOld = read != OldNumbersRead.Causes.None;
         return new Ahead(

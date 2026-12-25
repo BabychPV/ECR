@@ -436,7 +436,8 @@ public sealed class SubmitSheetHandler(
                 tables.Keys, boundMethodologyIds, documentId, periodKey, ct,
                 new OldNumbersRead(
                     methodologies, versions, snapshot, templateVersionId, documentId, periodKey, periods,
-                    yearLayout: monthRouter?.RoutesComputedVersion(templateVersionId) == true, workflow: workflow)).ConfigureAwait(false);
+                    yearLayout: monthRouter?.RoutesComputedVersion(templateVersionId) == true, workflow: workflow,
+                    readerCopy: sheetCopyId is { } copyId ? (sheetDefId, copyId) : null)).ConfigureAwait(false);
             if (staleRefusal is not null)
             {
                 throw staleRefusal;

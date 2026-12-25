@@ -7,28 +7,29 @@ using Xunit;
 
 namespace Ecr.Application.Tests.Workflow;
 
-/// <summary>What the submissions of a document say about the age of its numbers: every part of the sheet counts, and the moment it was read.</summary>
+/// <summary>What the submissions of a document say about the age of its numbers: whose submission counts, and the moment it was read.</summary>
 public sealed partial class WorkflowTransactionTests
 {
-    /// <summary>A part that nobody has touched has no state row: the other one must not speak for it.</summary>
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    /// <summary>For the other sheets the original counts, for the copy that asks its own submission, and neither speaks for the other.</summary>
+    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-old-number-submission-moment")]
-    public async Task Moments_of_a_sheet_need_its_original_and_its_copy(bool copyFirst)
+    public async Task Moments_are_those_of_the_original_and_for_a_copy_that_asks_its_own()
     {
         var world = await ArrangeAsync().ConfigureAwait(true);
         var copyId = await AddSheetCopyAsync(world).ConfigureAwait(true);
 
-        await SubmitStateAsync(world, copyFirst ? copyId : null, Now, readAt: null).ConfigureAwait(true);
+        await SubmitStateAsync(world, copyId, Now, Now.AddSeconds(-3)).ConfigureAwait(true);
         Assert.Empty(await MomentsAsync(world).ConfigureAwait(true));
+        var own = Assert.Single(await MomentsAsync(world, copyId).ConfigureAwait(true));
+        Assert.Equal((world.SheetDefId, PeriodKeyValue), own.Key);
+        Assert.Equal(new SubmissionMoments(Now.AddSeconds(-3), Now), own.Value);
 
-        await SubmitStateAsync(world, copyFirst ? null : copyId, Now.AddMinutes(10), readAt: null).ConfigureAwait(true);
-        var found = Assert.Single(await MomentsAsync(world).ConfigureAwait(true));
-        Assert.Equal((world.SheetDefId, PeriodKeyValue), found.Key);
-        Assert.Equal(new SubmissionMoments(Now, Now.AddMinutes(10)), found.Value);
+        await SubmitStateAsync(world, sheetCopyId: null, Now.AddMinutes(10), readAt: null).ConfigureAwait(true);
+        var later = Now.AddMinutes(10);
+        Assert.Equal(new SubmissionMoments(later, later), Assert.Single(await MomentsAsync(world).ConfigureAwait(true)).Value);
+        Assert.Equal(own.Value, Assert.Single(await MomentsAsync(world, copyId).ConfigureAwait(true)).Value);
     }
 
     /// <summary>The moment before the calculation is a fact of the snapshot of this submission; an older snapshot does not lend its own.</summary>
@@ -48,11 +49,12 @@ public sealed partial class WorkflowTransactionTests
             Assert.Single(await MomentsAsync(world).ConfigureAwait(true)).Value);
     }
 
-    private async Task<IReadOnlyDictionary<(int SheetDefId, int PeriodKey), SubmissionMoments>> MomentsAsync(World world)
+    private async Task<IReadOnlyDictionary<(int SheetDefId, int PeriodKey), SubmissionMoments>> MomentsAsync(
+        World world, long? readerCopyId = null)
     {
         await using var db = CreateContext();
         return await new WorkflowStore(db)
-            .GetSubmissionMomentsAsync(world.DocumentId, [PeriodKeyValue], CancellationToken.None).ConfigureAwait(false);
+            .GetSubmissionMomentsAsync(world.DocumentId, [PeriodKeyValue], CancellationToken.None, readerCopyId).ConfigureAwait(false);
     }
 
     private async Task SubmitStateAsync(World world, long? sheetCopyId, DateTime submittedAt, DateTime? readAt)

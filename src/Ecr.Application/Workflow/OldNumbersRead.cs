@@ -37,10 +37,11 @@ namespace Ecr.Application.Workflow;
 /// <param name="yearLayout">The months of the document are columns of one table.</param>
 /// <param name="asked">The state of the month asked with the whole document, when the caller has it already.</param>
 /// <param name="workflow">When the sheets were submitted; <c>null</c> - not known, only a recalculation makes a number new (test factories).</param>
+/// <param name="readerCopy">The copy of a sheet whose numbers are asked about: the original being submitted or approved says nothing about it.</param>
 public sealed class OldNumbersRead(
     IMethodologyStore methodologies, ITemplateVersionStore versions, TemplateVersionSnapshot snapshot, int templateVersionId,
     long documentId, int periodKey, IPeriodStore? periods = null, bool yearLayout = false, CalculationFreshness? asked = null,
-    IWorkflowStore? workflow = null)
+    IWorkflowStore? workflow = null, (int SheetDefId, long SheetCopyId)? readerCopy = null)
 {
     /// <summary>A formula reads only months of its own year.</summary>
     private const int MonthsOfYear = 12;
@@ -220,7 +221,7 @@ public sealed class OldNumbersRead(
         var reading = _codes.Length == 0
             ? new Dictionary<int, DateTime>()
             : await versions.ListFormulasReadingRegistriesAsync(templateVersionId, _codes, ct).ConfigureAwait(false);
-        _submitted = workflow is null ? _submitted : await workflow.GetSubmissionMomentsAsync(documentId, _months, ct).ConfigureAwait(false);
+        _submitted = workflow is null ? _submitted : await workflow.GetSubmissionMomentsAsync(documentId, _months, ct, readerCopy?.SheetCopyId).ConfigureAwait(false);
         var sheetOfTable = snapshot.Sheets.SelectMany(s => s.Tables.Select(t => (t.Id, SheetDefId: s.Id))).ToDictionary(t => t.Id, t => t.SheetDefId);
 
         var old = new Dictionary<(int FormulaId, int Month), long>();
@@ -302,8 +303,8 @@ public sealed class OldNumbersRead(
     }
 
     /// <summary>An approved sheet keeps its numbers, and one the document does not have holds none.</summary>
-    private static bool LeftOut(CalculationFreshness? month, int sheetDefId)
-        => month is not null && (month.ApprovedSheets.Contains(sheetDefId) || month.IncludedSheets?.Contains(sheetDefId) == false);
+    private bool LeftOut(CalculationFreshness? month, int sheetDefId)
+        => month is not null && sheetDefId != readerCopy?.SheetDefId && (month.ApprovedSheets.Contains(sheetDefId) || month.IncludedSheets?.Contains(sheetDefId) == false);
 
     /// <summary>This month and those its formulas may read, step by step, whatever sheet they are of.</summary>
     private List<int> MonthsThatMayBeRead()

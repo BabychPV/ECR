@@ -63,13 +63,14 @@ public interface IWorkflowStore
 
     /// <summary>
     /// The last submission of the sheets of a document, by sheet and month; nothing is tracked, so it may be asked before a lock.
-    /// A sheet is left out while its original or one of its copies has not been submitted, also when that part has no state row yet.
+    /// A formula of another sheet reads the original, so a copy says nothing about its sheet and is left out; the one exception is the copy that asks.
     /// </summary>
     /// <param name="documentId">Document.</param>
     /// <param name="periodKeys">Months.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <param name="readerCopyId">The copy whose numbers are asked about: for its own sheet its submissions count, not those of the original.</param>
     public Task<IReadOnlyDictionary<(int SheetDefId, int PeriodKey), SubmissionMoments>> GetSubmissionMomentsAsync(
-        long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+        long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct, long? readerCopyId = null)
         => Task.FromResult<IReadOnlyDictionary<(int SheetDefId, int PeriodKey), SubmissionMoments>>(
             new Dictionary<(int SheetDefId, int PeriodKey), SubmissionMoments>());
 

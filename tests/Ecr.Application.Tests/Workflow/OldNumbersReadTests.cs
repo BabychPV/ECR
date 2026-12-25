@@ -45,7 +45,7 @@ public sealed class OldNumbersReadTests
         _versions.ListFormulaDependenciesAsync(Version, Arg.Any<CancellationToken>()).Returns(_ => [.. _reads]);
         _versions.ListFormulasReadingRegistriesAsync(Version, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<int, DateTime> { [_a.Formula] = Found });
-        _workflow.GetSubmissionMomentsAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns(_ => _submitted);
+        _workflow.GetSubmissionMomentsAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>(), Arg.Any<long?>()).Returns(_ => _submitted);
         _methodologies.GetCalculationFreshnessAsync(Document, March, null, Arg.Any<CancellationToken>())
             .Returns(_ => _months.GetValueOrDefault(March) ?? Fresh());
         _methodologies.GetCalculationFreshnessManyAsync(
@@ -155,7 +155,7 @@ public sealed class OldNumbersReadTests
             Arg.Is<IReadOnlyCollection<int>?>(t => t == null), Arg.Any<CancellationToken>());
         await _versions.DidNotReceiveWithAnyArgs().ListFormulasReadingRegistriesAsync(default, default!, default);
         await _periods.DidNotReceiveWithAnyArgs().FindPeriodStatesAsync(default, default!, default);
-        await _workflow.DidNotReceiveWithAnyArgs().GetSubmissionMomentsAsync(default, default!, default);
+        await _workflow.DidNotReceiveWithAnyArgs().GetSubmissionMomentsAsync(default, default!, default, default);
     }
 
     /// <summary>C reads B, B reads A, the registry of A changes at <see cref="Found"/>. A submission calculates only its own sheet.</summary>
@@ -215,6 +215,19 @@ public sealed class OldNumbersReadTests
         _months[March] = Changed() with { ApprovedSheets = [_b.Sheet] };
 
         Assert.Empty(await BehindAsync(_b.Sheet));
+    }
+
+    /// <summary>The original is approved, its copy is not: the copy is still asked about the numbers it reads.</summary>
+    [Fact]
+    public async Task Approved_original_does_not_speak_for_its_copy()
+    {
+        Reads(_b, _a, Cell);
+        _months[March] = Changed() with { ApprovedSheets = [_b.Sheet] };
+
+        Assert.Equal([March], await new OldNumbersRead(
+                _methodologies, _versions, _snapshot, Version, Document, March, _periods, workflow: _workflow, readerCopy: (_b.Sheet, 7))
+            .MonthsBehindAsync(_b.Sheet, CancellationToken.None));
+        await _workflow.Received(1).GetSubmissionMomentsAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>(), 7);
     }
 
     [Fact]
