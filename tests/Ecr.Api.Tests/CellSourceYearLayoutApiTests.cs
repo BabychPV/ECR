@@ -122,9 +122,14 @@ public sealed class CellSourceYearLayoutApiTests(SqlServerFixture sql)
         Assert.Equal("2099-03-01T00:00", binding.GetProperty("localFrom").GetString());
     }
 
-    /// <summary>A number of the whole year is kept in January; the hint names the month it was read for.</summary>
-    [Fact]
-    public async Task July_tells_which_month_gave_the_number_of_the_year()
+    /// <summary>
+    /// A number of the whole year is kept in January; the hint names the month it was read for, and says when a closed January is the reason
+    /// that the cell does not show it.
+    /// </summary>
+    [Theory]
+    [InlineData(PeriodState.Open)]
+    [InlineData(PeriodState.Closed)]
+    public async Task July_tells_which_month_gave_the_number_of_the_year(PeriodState january)
     {
         var w = await ArrangeAsync();
         await using (var db = w.Builder.CreateContext())
@@ -138,6 +143,8 @@ public sealed class CellSourceYearLayoutApiTests(SqlServerFixture sql)
             var from = new DateTime(Year, 3, 1, 0, 0, 0, DateTimeKind.Utc).AddHours(-5);
             db.CellSourceValues.Add(new CellSourceValue(
                 ofYear.Id, w.Instances[1], Period(1), 99.5m, 100m, 31, from, from.AddDays(31), from.AddDays(31)));
+            var (project, first) = (w.Doc.ProjectId, Period(1));
+            (await db.Periods.SingleAsync(p => p.ProjectId == project && p.PeriodKeyValue == first)).AdvanceTo(january, Now);
             await db.SaveChangesAsync();
         }
 
@@ -154,6 +161,8 @@ public sealed class CellSourceYearLayoutApiTests(SqlServerFixture sql)
         Assert.Equal(99.5m, Number(binding.GetProperty("piValue")));
         Assert.Equal("2099-03-01T00:00", binding.GetProperty("localFrom").GetString());
         Assert.Equal(Period(3), view.GetProperty("windowPeriodKey").GetInt32());
+        var closed = binding.TryGetProperty("closedMonth", out var month) && month.ValueKind == JsonValueKind.Number ? month.GetInt32() : (int?)null;
+        Assert.Equal(january == PeriodState.Closed ? Period(1) : null, closed);
     }
 
     private static string Cell(World w, int month) => $"{w.RowKey}:{w.Bound[month].Code}";

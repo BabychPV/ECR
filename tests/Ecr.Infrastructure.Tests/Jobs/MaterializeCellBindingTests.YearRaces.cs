@@ -2,7 +2,11 @@ using System.Reflection;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.External;
+using Ecr.Domain.Entities.Integration;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
+using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Tests.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -57,6 +61,121 @@ public sealed partial class MaterializeCellBindingTests
         await RunMonthAsync(provider, stand, 3);
         Assert.Equal([(202601, column, (decimal?)typed)], await NumbersAsync(stand));
         Assert.Equal(764m, (await OtherDocumentAsync(stand, column)).Value);
+    }
+
+    /// <summary>
+    /// The job of February has read its points when those of March come and the job of March runs to its end. The later month wins, whether
+    /// that happens before February stores its number of the year or between that and the write into the cell.
+    /// </summary>
+    /// <remarks>
+    /// Mutation: take <c>OfYear</c> out of the condition of the MERGE - 'store' is red; give the writer no <c>YearWindow</c> - 'cell' is red.
+    /// </remarks>
+    [Theory]
+    [InlineData("store")]
+    [InlineData("cell")]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "pi-binding-year")]
+    public async Task A_number_of_the_year_of_an_older_month_does_not_come_back(string before)
+    {
+        var stand = await YearLayoutStandAsync(yearLayout: true, documents: 1, months: 3);
+        await using var cleanup = stand;
+        var column = stand.Chain.ColumnDefIds[1];
+        var binding = await stand.BindColumnAsync(column, AggregationKind.Sum, CellWindowSpec.CalendarMonth);
+        await stand.PointsAsync(Local2026.AddMonths(1), 28 * 24, _ => 2m);
+        var meanwhile = new Meanwhile();
+        await using var provider = await YearProviderAsync(
+            s => Interrupt<ICellPatcher>(s, nameof(ICellPatcher.ApplyIntegrationBatchAsync), before == "cell" ? meanwhile : new Meanwhile()));
+        meanwhile.Next = async () =>
+        {
+            await stand.PointsAsync(Local2026.AddMonths(2), 31 * 24, _ => 3m);
+            await RunMonthAsync(provider, stand, 3);
+        };
+
+        var flag = new System.Runtime.CompilerServices.StrongBox<bool>(before == "store");
+        Measuring.Value = flag;
+        using (new SqlClientCommandCounter(new CommandTally(), command =>
+        {
+            if (Measuring.Value is { Value: true } && command.CommandText.Contains("MERGE ext.CellSourceValue", StringComparison.Ordinal))
+            {
+                meanwhile.Run();
+            }
+
+            return true;
+        }))
+        {
+            await RunMonthAsync(provider, stand, 2);
+        }
+
+        Measuring.Value = null;
+        Assert.Equal(1, meanwhile.Ran);
+        Assert.Equal(2232m, (await stand.SourceValuesAsync(stand.Chain.TableInstanceId))[binding.Id].Value);
+        Assert.Equal([(202601, column, 2232m)], await NumbersAsync(stand));
+
+        await RunMonthAsync(provider, stand, 2);
+        Assert.Equal([(202601, column, 2232m)], await NumbersAsync(stand));
+    }
+
+    /// <summary>
+    /// D-462: a closed month is not written into, and a number of the whole year is kept in the first one. The value of PI is stored all the
+    /// same, the journal says why the cell stays, and the month opened again lets the number in.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "pi-binding-year")]
+    public async Task A_number_of_the_whole_year_waits_for_a_closed_January()
+    {
+        var stand = await YearLayoutStandAsync(yearLayout: true, documents: 1, months: 3);
+        await using var cleanup = stand;
+        var column = stand.Chain.ColumnDefIds[1];
+        var binding = await stand.BindColumnAsync(column, AggregationKind.Sum, CellWindowSpec.CalendarMonth);
+        await stand.PointsAsync(Local2026, 31 * 24, _ => 1m);
+        await using var provider = await YearProviderAsync();
+        await RunMonthAsync(provider, stand, 1);
+        Assert.Equal([(202601, column, 744m)], await NumbersAsync(stand));
+
+        await stand.SetStateAsync(202601, PeriodState.Closed);
+        await stand.PointsAsync(Local2026.AddMonths(2), 31 * 24, _ => 3m);
+        await RunMonthAsync(provider, stand, 3);
+
+        Assert.Equal([(202601, column, 744m)], await NumbersAsync(stand));
+        Assert.Equal(2232m, (await stand.SourceValuesAsync(stand.Chain.TableInstanceId))[binding.Id].Value);
+        var entity = stand.EntityId;
+        var said = await stand.Db.CollectionCoverages.AsNoTracking()
+            .Where(c => c.SourceEntityId == entity && c.Status == CollectionCoverage.SkippedPeriodClosed).Select(c => c.Details).ToListAsync();
+        Assert.Contains(said, d => d!.Contains("202601", StringComparison.Ordinal));
+
+        await stand.SetStateAsync(202601, PeriodState.Open);
+        await RunMonthAsync(provider, stand, 3);
+        Assert.Equal([(202601, column, 2232m)], await NumbersAsync(stand));
+    }
+
+    /// <summary>The source takes the points of March back; the row is missing in March, but January still holds its number.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "pi-binding-year")]
+    public async Task A_number_taken_back_leaves_January_though_March_has_no_such_row()
+    {
+        var stand = await RowOfMarchAsync();
+        await using var cleanup = stand;
+        var column = stand.Chain.ColumnDefIds[1];
+        await stand.BindColumnAsync(column, AggregationKind.Sum, CellWindowSpec.CalendarMonth);
+        var march = Local2026.AddMonths(2);
+        await stand.PointsAsync(march, 31 * 24, _ => 1m);
+        await using var provider = await YearProviderAsync();
+        await RunMonthAsync(provider, stand, 3);
+        Assert.Equal([(202601, column, 744m)], await NumbersAsync(stand));
+
+        await stand.Db.TableRows.Where(r => r.PeriodKeyValue == 202603
+                && stand.Db.TableInstances.Any(i => i.PeriodKeyValue == 202603 && i.Id == r.TableInstanceId && i.DocumentId == stand.Chain.DocumentId))
+            .ExecuteDeleteAsync();
+        _ = await new CollectionStore(stand.Db, new TestClock(AfterAll)).DeleteMissingRawPointsAsync(
+            stand.EntityId, stand.Field, march, march.AddDays(31), [], CancellationToken.None);
+        await RunMonthAsync(provider, stand, 3);
+
+        Assert.All(await NumbersAsync(stand), n => Assert.Null(n.Value));
     }
 
     /// <summary>What the page of January leaves behind: the number, its mark, the journal and a new version of January's row.</summary>
