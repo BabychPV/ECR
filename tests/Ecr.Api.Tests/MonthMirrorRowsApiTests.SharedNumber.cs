@@ -2,6 +2,7 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Security;
@@ -42,7 +43,19 @@ public sealed partial class MonthMirrorRowsApiTests
     public Task A_collected_value_does_not_change_a_shared_number_of_an_approved_month(int[] approved, bool total, int expected)
         => OnSharedNumberAsync(
             approved, total, expected, registry: false,
-            (_, app, _, page) => CollectAsync(app, page, total ? "M10" : "PLAIN", total ? 2m : 7m),
+            async (_, app, _, page) =>
+            {
+                var collecting = CollectAsync(app, page, total ? "M10" : "PLAIN", 7m);
+                if (total || !approved.Contains(1))
+                {
+                    await collecting.ConfigureAwait(false);
+                    return;
+                }
+
+                // The shared value belongs to January, and that is approved: the jobs that collect catch this refusal and say so.
+                var refused = await Assert.ThrowsAsync<AccessDeniedException>(() => collecting).ConfigureAwait(false);
+                Assert.Equal("DocumentApproved", refused.Details?.GetValueOrDefault("reason")?.ToString());
+            },
             marks: false, collected: true);
 
     /// <summary>The formula reads a registry, and somebody adds an entry there: 5 * 2 becomes 5 * 3 with the next calculation.</summary>
@@ -237,15 +250,19 @@ public sealed partial class MonthMirrorRowsApiTests
             async (s, app, client, page) =>
             {
                 var row = await RowOnPageAsync(client, page, s.RowKey).ConfigureAwait(false);
-                if (collected && !total)
+                if (collected)
                 {
-                    await CollectAsync(app, page, "PLAIN", 5m).ConfigureAwait(false);
+                    if (total)
+                    {
+                        await ExpectAsync(app, HttpStatusCode.OK, page.PatchSeenRowAsync(client, row, ("M1", "5"))).ConfigureAwait(false);
+                    }
+
+                    await CollectAsync(app, page, total ? "M10" : "PLAIN", 5m).ConfigureAwait(false);
                     await CalculateAllAsync(app, client, page).ConfigureAwait(false);
                 }
                 else
                 {
-                    (string, string)[] typed = collected ? [("M1", "10")]
-                        : !total ? [("PLAIN", "5")]
+                    (string, string)[] typed = !total ? [("PLAIN", "5")]
                         : factor && !registry ? [("M1", "5"), ("M10", "5"), ("PLAIN", "1")]
                         : [("M1", "5"), ("M10", "5")];
                     await ExpectAsync(app, HttpStatusCode.OK, page.PatchSeenRowAsync(client, row, typed)).ConfigureAwait(false);
@@ -346,10 +363,13 @@ public sealed partial class MonthMirrorRowsApiTests
     private static async Task CollectAsync(EcrApiFactory app, YearlyPage page, string alias, decimal value)
     {
         var s = page.S;
+
+        // A column of October is collected through the table of October, as the jobs do it: a month outside the period is no cell of that period.
+        var (instance, period) = alias == "M10" ? (InstanceOf(s, Oct), Oct) : (page.TableInstanceId, Jan);
         await using var scope = app.Services.CreateAsyncScope();
         using var author = await scope.ServiceProvider.GetRequiredService<IntegrationActor>().EnterAsync(CancellationToken.None).ConfigureAwait(false);
         await scope.ServiceProvider.GetRequiredService<ICellPatcher>().ApplyIntegrationRowsAsync(
-            s.Doc.DocumentId, page.TableInstanceId, new PeriodKey(Jan),
+            s.Doc.DocumentId, instance, new PeriodKey(period),
             [new IntegrationRowUpsert(s.RowKey, [new IntegrationRowCell(s.ColumnIds[alias], IntegrationValue.Number(value))])],
             CancellationToken.None).ConfigureAwait(false);
     }
