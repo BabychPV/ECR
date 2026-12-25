@@ -13,7 +13,10 @@ namespace Ecr.Api.Tests;
 /// <summary>F94: what the copies that read an edited sheet add to the job of the edit.</summary>
 public sealed partial class RegistryEditOnlyMonthStaleTests
 {
-    /// <summary>A copy whose number changes may cost its own write; the READS are the same with ten copies as with one.</summary>
+    /// <summary>
+    /// What is read before the write is read once for all copies. The write of a copy is a transaction of its own: a copy that is being submitted
+    /// stops only itself.
+    /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -24,14 +27,28 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         var one = await CommandsOfEditAsync(copies: 1).ConfigureAwait(true);
         var ten = await CommandsOfEditAsync(copies: 10).ConfigureAwait(true);
 
+        var said = $"commands with 0, 1, 10 copies: {none.Total}, {one.Total}, {ten.Total}; "
+                   + $"before the write: {none.Reads.Values.Sum()}, {one.Reads.Values.Sum()}, {ten.Reads.Values.Sum()}";
+        output.WriteLine(said);
         var more = ten.Reads.Where(r => r.Value > one.Reads.GetValueOrDefault(r.Key)).Select(r => $"{one.Reads.GetValueOrDefault(r.Key)} -> {r.Value}: {r.Key}");
-        Assert.True(
-            ten.Reads.Values.Sum() <= one.Reads.Values.Sum(),
-            $"commands with 0, 1, 10 copies: {none.Total}, {one.Total}, {ten.Total}; reads: {none.Reads.Values.Sum()}, {one.Reads.Values.Sum()}, {ten.Reads.Values.Sum()}\n"
-            + string.Join('\n', more));
+        Assert.True(ten.Reads.Values.Sum() <= one.Reads.Values.Sum(), said + "\n" + string.Join('\n', more));
+
+        var write = one.Total - one.Reads.Values.Sum() - (none.Total - none.Reads.Values.Sum());
+        Assert.True(ten.Total - one.Total <= 9 * write, $"{said}; the write of one copy: {write}");
     }
 
-    private async Task<(int Total, Dictionary<string, int> Reads)> CommandsOfEditAsync(int copies)
+    /// <summary>
+    /// The original is written and the job starts again before the copy is (it is being submitted, the server stops): the numbers of the original
+    /// don't change any more, the copy still has to get its own.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-copy-reads-edited-sheet")]
+    public async Task A_job_that_starts_again_after_the_original_is_written_still_reaches_the_copy()
+        => _ = await CommandsOfEditAsync(copies: 1, again: true).ConfigureAwait(true);
+
+    private async Task<(int Total, Dictionary<string, int> Reads)> CommandsOfEditAsync(int copies, bool again = false)
     {
         var s = await ArrangeAsync(rowCount: 1, extra: ["Calculation.Recalculate"]).ConfigureAwait(false);
         var b = await AddReaderSheetAsync(s).ConfigureAwait(false);
@@ -58,7 +75,7 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
 
         var payload = JsonSerializer.Serialize(
             new FormulaRecalculationRequest(s.Document.TableInstanceId, s.PeriodKey, [new DirtyCell(row, s.Document.ColumnDefIds[1])], s.Document.DocumentId));
-        var texts = new ConcurrentQueue<string>();
+        var texts = new ConcurrentQueue<(string Text, bool Writing)>();
         var measuring = new AsyncLocal<bool>();
         using (var counter = new SqlClientCommandCounter(new CommandTally(), command =>
                {
@@ -67,7 +84,7 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
                        return false;
                    }
 
-                   texts.Enqueue(command.CommandText ?? string.Empty);
+                   texts.Enqueue((command.CommandText ?? string.Empty, command.Transaction is not null));
                    return true;
                }))
         {
@@ -78,18 +95,33 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
             measuring.Value = false;
         }
 
+        if (again)
+        {
+            await using (var db = s.Builder.CreateContext())
+            {
+                foreach (var copy in rows)
+                {
+                    _ = await Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.ExecuteSqlAsync(
+                        db.Database,
+                        $"UPDATE doc.CellValue SET ValueNumeric = {OutWithOneEntry} WHERE PeriodKey = {s.PeriodKey} AND TableRowId = {copy.RowId} AND ValueNumeric = {OutWithTwoEntries}")
+                        .ConfigureAwait(false);
+                    Assert.Equal(OutWithOneEntry, await OutAsync(s, copy).ConfigureAwait(false));
+                }
+            }
+
+            using var second = app.Services.CreateScope();
+            await second.ServiceProvider.GetRequiredService<IFormulaRecalculationJob>()
+                .ExecuteAsync(payload, Substitute.For<IJobProgress>(), CancellationToken.None).ConfigureAwait(false);
+        }
+
         foreach (var copy in rows)
         {
             Assert.Equal(OutWithTwoEntries, await OutAsync(s, copy).ConfigureAwait(false));
         }
 
         // Numbers of parameters differ with the number of tables; what is asked doesn't.
-        var reads = texts.Where(IsRead).GroupBy(Shape).ToDictionary(g => g.Key, g => g.Count());
+        var reads = texts.Where(t => !t.Writing).GroupBy(t => Shape(t.Text)).ToDictionary(g => g.Key, g => g.Count());
         return (texts.Count, reads);
-
-        static bool IsRead(string text)
-            => !text.Contains("INSERT", StringComparison.OrdinalIgnoreCase) && !text.Contains("UPDATE ", StringComparison.OrdinalIgnoreCase)
-               && !text.Contains("MERGE", StringComparison.OrdinalIgnoreCase) && !text.Contains("sp_getapplock", StringComparison.OrdinalIgnoreCase);
 
         static string Shape(string text)
         {
