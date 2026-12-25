@@ -153,7 +153,7 @@ public sealed partial class DocumentStaleResultsStoreTests
     /// <summary>The clock a program works with on a machine that shows <paramref name="machine"/>.</summary>
     /// <param name="machine">Clock of the machine.</param>
     /// <param name="database">What the database shows at the same moment.</param>
-    private static IClock ProgramClock(TestClock machine, DateTime database)
+    private static DatabaseClock ProgramClock(TestClock machine, DateTime database)
     {
         var clock = new DatabaseClock(machine);
         Assert.True(clock.Observe([new DatabaseClockSample(machine.UtcNow, database, machine.UtcNow)]));
@@ -241,7 +241,9 @@ public sealed partial class DocumentStaleResultsStoreTests
     {
         var (document, period) = (month.Chain.DocumentId, month.Chain.PeriodKey.Value);
         await using var db = month.Builder.CreateContext();
-        var marked = (await CardAsync(db, month.Chain, period)).ResultsStale;
+        var card = (await CardAsync(db, month.Chain, period)).ResultsStale;
+        Assert.NotNull(card);
+        var marked = card.Value;
         Assert.Equal(marked, await StaleResultsQuery.Documents(db, period).AnyAsync(r => r.DocumentId == document, CancellationToken.None));
         Assert.Equal(
             marked,
