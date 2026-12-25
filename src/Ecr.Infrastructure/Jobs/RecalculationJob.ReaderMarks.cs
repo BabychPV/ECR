@@ -81,8 +81,8 @@ public sealed partial class RecalculationJob
         return [.. kept.Select(c => c.ColumnDefId)];
     }
 
-    /// <summary>The table instances of a document whose results the run takes over.</summary>
-    private static HashSet<long> TakenOver(IReadOnlyList<SheetGuard> guards, long documentId, int period)
+    /// <summary>The results of a document that the run takes over.</summary>
+    private static HashSet<(long Instance, int MethodologyId)> TakenOver(IReadOnlyList<SheetGuard> guards, long documentId, int period)
         => [.. guards.Where(g => g.DocumentId == documentId).SelectMany(g => g.Plan.TakenOver(period))];
 
     /// <summary>What the approved sheets read of the others; kept for the months of one job.</summary>

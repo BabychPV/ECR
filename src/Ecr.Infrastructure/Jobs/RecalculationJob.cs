@@ -4415,11 +4415,12 @@ public sealed partial class RecalculationJob(
                || (CarryOverHeld.TryGetValue(period, out var held)
                    && held.Any(h => h.MethodologyIds.Contains(methodologyId) && h.TableInstanceIds.Contains(tableInstanceId)));
 
-        /// <summary>The table instances of approved sheets whose results the run takes over from the present one.</summary>
+        /// <summary>The results of approved sheets that the run takes over from the present one, although it may calculate their methodology.</summary>
         /// <param name="period">Month.</param>
-        public IEnumerable<long> TakenOver(int period)
-            => (CarryOverInstanceIds.GetValueOrDefault(period) ?? [])
-                .Concat((CarryOverHeld.GetValueOrDefault(period) ?? []).SelectMany(h => h.TableInstanceIds));
+        public IEnumerable<(long Instance, int MethodologyId)> TakenOver(int period)
+            => (CarryOverInstances.GetValueOrDefault(period) ?? [])
+                .SelectMany(m => (CarryOverInstanceIds.GetValueOrDefault(period) ?? []).Select(i => (i, m)))
+                .Concat((CarryOverHeld.GetValueOrDefault(period) ?? []).SelectMany(h => h.MethodologyIds.SelectMany(m => h.TableInstanceIds.Select(i => (i, m)))));
 
         /// <summary>
         /// By month: every sheet with methodologies, and whether the run calculates all of them (the sheet asked for and those that only

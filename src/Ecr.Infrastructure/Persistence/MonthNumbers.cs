@@ -62,7 +62,7 @@ internal static class MonthNumbers
          WHERE r.PeriodKey = @periodKey AND r.DocumentId = @document
            AND r.CalculationRunId IN (SELECT CAST(j.[value] AS bigint) FROM OPENJSON(@runs) AS j)
            AND (r.TableInstanceId IS NULL OR i.TableDefId = c.T)
-           AND NOT EXISTS (SELECT 1 FROM OPENJSON(@takenOver) AS x WHERE CAST(x.[value] AS bigint) = r.TableInstanceId)
+           AND NOT EXISTS (SELECT 1 FROM OPENJSON(@takenOver) WITH (I bigint, M int) AS x WHERE x.I = r.TableInstanceId AND x.M = c.M)
         OPTION (RECOMPILE);
 
         INSERT aud.StructureChange (ChangedAt, TemplateVersionId, EntityType, EntityId, ChangeClass, Operation, OldJson, NewJson, ChangeReason,
@@ -94,11 +94,11 @@ internal static class MonthNumbers
     /// <param name="runId">The run.</param>
     /// <param name="userId">Who started it; <c>null</c> - nobody.</param>
     /// <param name="columns">Columns that show changed results and are read elsewhere.</param>
-    /// <param name="takenOver">Table instances of approved sheets, whose results the run takes over from the present one.</param>
+    /// <param name="takenOver">The results that the run takes over from the present one: table instance of an approved sheet and methodology.</param>
     /// <param name="ct">Cancellation token.</param>
     public static async Task WriteAsync(
         EcrDbContext db, DateTime now, long documentId, int templateVersionId, int periodKey, long runId, int? userId,
-        IReadOnlyCollection<ResultColumn> columns, IReadOnlyCollection<long> takenOver, CancellationToken ct)
+        IReadOnlyCollection<ResultColumn> columns, IReadOnlyCollection<(long Instance, int MethodologyId)> takenOver, CancellationToken ct)
     {
         if (columns.Count == 0)
         {
@@ -116,7 +116,7 @@ internal static class MonthNumbers
                 {
                     C = c.ColumnDefId, T = c.TableDefId, M = c.MethodologyId, O = c.OutputCode, S = c.Shown,
                 }))),
-            new SqlParameter("@takenOver", JsonSerializer.Serialize(takenOver)),
+            new SqlParameter("@takenOver", JsonSerializer.Serialize(takenOver.Select(t => new { I = t.Instance, M = t.MethodologyId }))),
             new SqlParameter("@now", System.Data.SqlDbType.DateTime2) { Value = now },
             new SqlParameter("@version", templateVersionId),
             new SqlParameter("@entityType", RecalculationSkips.AuditEntityType),
