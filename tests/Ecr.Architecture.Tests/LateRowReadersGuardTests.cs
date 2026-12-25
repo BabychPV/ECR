@@ -83,6 +83,7 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Infrastructure/Jobs/FirstEditWarmer.cs"] = (Use.Whole, 4, "Runs the queries once with an id that does not exist."),
         ["src/Ecr.Infrastructure/Jobs/MaterializationScheduler.PermitRows.cs"] = (Use.Writer, 1, "Which months still need rows from the permit."),
         ["src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.CellBindings.cs"] = (Use.Writer, 1, "Rows collected values are written to."),
+        ["src/Ecr.Infrastructure/Persistence/OwnerCellsAtCommit.cs"] = (Use.Writer, 1, "The row of a number the collection has just written, in the month that keeps it."),
         ["src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.Settled.cs"] = (Use.Known, 2, "The row of a bound cell, found by the key of the binding: does the cell have the value of the source, does a person hold it."),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.YearResults.cs"] = (Use.Shown, 2, "Which rows an approved month shows: only their results of the year are held."),
         ["src/Ecr.Infrastructure/Jobs/RowWindowFetchJob.cs"] = (Use.Writer, 1, "Period of validity of the rows that data is collected for."),

@@ -5,6 +5,7 @@ using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Application.Sources.CellBindings;
 using Ecr.Domain.Entities.Integration;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Integration.RawData;
@@ -48,6 +49,7 @@ namespace Ecr.Application.Integration.RawData;
 /// <param name="events">
 /// D-465: події PI (Event Frames) — комірка рядка події (<c>EF-…</c>); <c>null</c> — лише тести без подій.
 /// </param>
+/// <param name="periods">States of the months for the document; <c>null</c> — only tests.</param>
 public sealed class CellSourceHandler(
     IRowStore rows,
     IMetadataCache metadata,
@@ -57,7 +59,8 @@ public sealed class CellSourceHandler(
     IAccessDecisionService access,
     ICurrentUser currentUser,
     IMonthColumnRouter? monthRouter = null,
-    ISourceEventViewStore? events = null)
+    ISourceEventViewStore? events = null,
+    IPeriodStore? periods = null)
 {
     /// <summary>Префікс ключа рядка події джерела (§4.7.4, крок 2) — лише такі рядки питають зв'язки подій.</summary>
     public const string EventRowKeyPrefix = "EF-";
@@ -547,9 +550,13 @@ public sealed class CellSourceHandler(
             var spec = SpecOf(binding);
             windowPeriod = keptKey;
             var tz = zone.ToTimeZoneInfo();
+            int? closedMonth = null;
             month ??= ofYear ? Domain.Entities.Configuration.RowMonths.Of(snapshot, table.Id, rowKey) : null;
             if (ofYear && await monthRouter!.GetDocumentAsync(documentId, period, ct).ConfigureAwait(false) is not null)
             {
+                closedMonth = month is null
+                    ? await ClosedMonthAsync(documentId, keptKey, binding, column.Scale, ct).ConfigureAwait(false)
+                    : null;
                 month ??= MonthOf(binding.Value, period.Year, spec, tz);
                 windowPeriod = month is { } read ? (period.Year * 100) + read : windowPeriod;
                 window = month is null ? window : WindowIn(period.Year, month.Value, spec, tz);
@@ -564,7 +571,7 @@ public sealed class CellSourceHandler(
                 maps = [.. maps, binding.Map];
             }
 
-            bindingView = BindingView(binding, spec, window, zone);
+            bindingView = BindingView(binding, spec, window, zone) with { ClosedMonth = closedMonth };
         }
 
         // 8. Що записано в комірці: останній запис журналу змін — в екземплярі й (Q-17) у періоді-власнику.
@@ -591,6 +598,21 @@ public sealed class CellSourceHandler(
             RangeIsCustom = custom,
             Binding = bindingView,
         };
+    }
+
+    /// <summary>
+    /// The closed month that keeps a number of the whole year while the cell does not show the number of PI (D-462: a closed month is not
+    /// written into); <c>null</c> - the cell is right, a person holds it, or the month is not closed. Asked only when they differ.
+    /// </summary>
+    private async Task<int?> ClosedMonthAsync(long documentId, int keptIn, CellBindingState binding, int? scale, CancellationToken ct)
+    {
+        if (periods is null || binding.Override is not null || binding.Value?.Value is not { } ofPi
+            || (binding.CellValue is { } inCell && Round(inCell, scale) == Round(ofPi, scale)))
+        {
+            return null;
+        }
+
+        return await periods.FindPeriodStateAsync(documentId, keptIn, ct).ConfigureAwait(false) == PeriodState.Closed ? keptIn : null;
     }
 
     /// <summary>Q-17: період-власник колонки, якщо таблиця маршрутизована й колонка чужа; інакше <c>null</c>.</summary>
@@ -703,7 +725,14 @@ public sealed record CellBindingView(
     int? PointCount,
     DateTime? FoldedAt,
     decimal? CellValue,
-    CellPiOverrideView? Override);
+    CellPiOverrideView? Override)
+{
+    /// <summary>
+    /// Month that keeps this number of the whole year and is closed, so the value of PI did not come into the cell; <c>null</c> — nothing
+    /// holds it back.
+    /// </summary>
+    public int? ClosedMonth { get; init; }
+}
 
 /// <summary>✎ D-603: позначка ручного значення замість PI (<c>doc.CellFormulaOverride</c>, вид PI).</summary>
 /// <param name="Value">Ручне значення (число в комірці).</param>

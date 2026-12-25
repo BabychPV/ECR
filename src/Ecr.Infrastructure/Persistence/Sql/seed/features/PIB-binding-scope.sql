@@ -43,8 +43,12 @@ SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'piBinding.bindCell', N'ru', N'Привязать «{column}» к PI…'),
     (N'piBinding.bindCell', N'kz', N'«{column}» бағанын PI-ге байланыстыру…'),
-    (N'piBinding.yearCellsHint', N'ru', N'Эта таблица ведётся один раз за год, поэтому к PI можно привязать и ячейку без месяца в столбце. Если у строки есть месяц, она получает число этого месяца; если нет — число самого нового месяца с данными. Чтобы число бралось за определённый месяц, задайте месяц строке в шаблоне.'),
-    (N'piBinding.yearCellsHint', N'kz', N'Бұл кесте жылына бір рет жүргізіледі, сондықтан бағанында айы жоқ ұяшықты да PI-ге байланыстыруға болады. Жолдың айы болса, ол сол айдың санын алады; болмаса — деректері бар ең жаңа айдың санын алады. Сан белгілі бір айдан алынуы үшін үлгіде жолға ай беріңіз.')
+    (N'piBinding.yearCellsHint', N'ru', N'Эта таблица ведётся один раз за год, поэтому к PI можно привязать и ячейку без месяца в столбце. Если у строки есть месяц, она получает число этого месяца; если нет — число самого нового месяца с данными. Такое число хранится в первом месяце года: когда этот месяц закрыт, число больше не меняется. Чтобы число бралось за определённый месяц, задайте месяц строке в шаблоне.'),
+    (N'piBinding.bindCellMenu', N'ru', N'Привязать ячейку к PI…'),
+    (N'piBinding.bindCellMenu', N'kz', N'Ұяшықты PI-ге байланыстыру…'),
+    (N'cellSource.yearMonthClosed', N'ru', N'Ячейка не обновлена: в ней одно число за весь год, оно хранится в периоде «{month}», а этот период закрыт. Попросите снова открыть его — следующий сбор данных запишет число из PI.'),
+    (N'cellSource.yearMonthClosed', N'kz', N'Ұяшық жаңартылмады: онда бүкіл жылға бір сан тұр, ол «{month}» кезеңінде сақталады, ал бұл кезең жабық. Оны қайта ашуды сұраңыз — деректердің келесі жиналуы PI санын жазады.'),
+    (N'piBinding.yearCellsHint', N'kz', N'Бұл кесте жылына бір рет жүргізіледі, сондықтан бағанында айы жоқ ұяшықты да PI-ге байланыстыруға болады. Жолдың айы болса, ол сол айдың санын алады; болмаса — деректері бар ең жаңа айдың санын алады. Мұндай сан жылдың бірінші айында сақталады: сол ай жабылған соң сан енді өзгермейді. Сан белгілі бір айдан алынуы үшін үлгіде жолға ай беріңіз.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -54,7 +58,9 @@ INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'piBinding.bindCell', N'en', N'Bind "{column}" to PI…', 1),
-    (N'piBinding.yearCellsHint', N'en', N'This table is kept once a year, so a cell whose column has no month can be bound to PI too. A row with a month takes the number of that month; a row without one takes the number of the newest month with data. To take the number of a certain month, give the row a month in the template.', 1)
+    (N'piBinding.yearCellsHint', N'en', N'This table is kept once a year, so a cell whose column has no month can be bound to PI too. A row with a month takes the number of that month; a row without one takes the number of the newest month with data. That number is kept in the first month of the year: once that month is closed, it no longer changes. To take the number of a certain month, give the row a month in the template.', 1),
+    (N'piBinding.bindCellMenu', N'en', N'Bind a cell to PI…', 1),
+    (N'cellSource.yearMonthClosed', N'en', N'The cell was not updated: it holds one number for the whole year, kept in {month}, and {month} is closed. Ask for {month} to be opened again; the next collection then writes the number of PI.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

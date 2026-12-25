@@ -6048,6 +6048,14 @@
               "string"
             ]
           },
+          "closedMonth": {
+            "description": "Month that keeps this number of the whole year and is closed, so the value of PI did not come into the cell; `null` — nothing holds it back.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "foldedAt": {
             "description": "Коли згорнуто (UTC).",
             "format": "date-time",

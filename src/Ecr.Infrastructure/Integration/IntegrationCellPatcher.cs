@@ -155,7 +155,7 @@ public sealed partial class IntegrationCellPatcher(
                 w.PeriodKey,
                 [.. w.Cells.Select(c => new PlannedCell(c.RowKey, c.ColumnDefId, c.Value)
                 {
-                    Governed = c.Governed, Waiting = c.Waiting, Source = c.Source, OwnMonth = c.OwnMonth,
+                    Governed = c.Governed, Waiting = c.Waiting, Source = c.Source, OwnMonth = c.OwnMonth, YearWindow = c.YearWindow,
                 })],
                 rowsOf: null))
             .ToList();
@@ -243,6 +243,9 @@ public sealed partial class IntegrationCellPatcher(
 
         /// <summary>Belongs to the month it is written from (<see cref="IntegrationCellValue.OwnMonth"/>).</summary>
         public bool OwnMonth { get; init; }
+
+        /// <summary>A number of the whole year (<see cref="IntegrationCellValue.YearWindow"/>).</summary>
+        public (int BindingId, DateTime WindowStartUtc)? YearWindow { get; init; }
     }
 
     /// <summary>Codes of the sources by cell; <c>null</c> — the caller named none.</summary>
@@ -289,6 +292,9 @@ public sealed partial class IntegrationCellPatcher(
 
         /// <summary>What the owners of the cells hold, read for the whole batch; <c>null</c> — read for this target alone.</summary>
         public OwnerFacts? Owners { get; set; }
+
+        /// <summary>Numbers of the whole year for which a later month has stored its number: <c>rowKey</c> and column.</summary>
+        public HashSet<(string RowKey, int ColumnDefId)> Superseded { get; } = [];
 
         /// <summary>Sheets and months that hold a cell back, by <c>rowKey:columnCode</c>, for the CURRENT attempt.</summary>
         public Dictionary<string, List<WaitingBlocker>> Blockers { get; } = new(StringComparer.Ordinal);
@@ -368,6 +374,7 @@ public sealed partial class IntegrationCellPatcher(
                 {
                     using var intents = RecalcIntentsAtCommit.Begin(
                         db, outbox, writing.Select(t => (t.ProjectId, new CalculationTarget(t.DocumentId, t.PeriodKey))), _stored);
+                    using var owners = OwnerCellsAtCommit.Begin(db, writing.SelectMany(CellsOfOwners));
                     outcomes = await patch
                         .HandleManyAsync(
                             [.. writing.Select(t => new PatchCellsRequest(
@@ -377,6 +384,10 @@ public sealed partial class IntegrationCellPatcher(
                             })],
                             ct)
                         .ConfigureAwait(false);
+                    foreach (var cell in owners?.Superseded ?? [])
+                    {
+                        writing.Find(t => t.TableInstanceId == cell.WrittenFrom)!.Superseded.Add((cell.RowKey, cell.ColumnDefId));
+                    }
                 }
             }
 
@@ -431,6 +442,31 @@ public sealed partial class IntegrationCellPatcher(
         }
 
         await ReleaseAsync(targets, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The cells of the plan that somebody may change without touching the row the write is checked by: those kept in another month, and the
+    /// numbers of the whole year, which the jobs of all months write.
+    /// </summary>
+    private static IEnumerable<OwnerCellsAtCommit.Cell> CellsOfOwners(Target target)
+    {
+        if (target.Owners is not { } owners)
+        {
+            yield break;
+        }
+
+        var written = target.Plan!.Rows.SelectMany(r => r.Cells.Select(c => (r.RowKey, c.ColumnCode))).ToHashSet();
+        foreach (var cell in target.Cells)
+        {
+            if (owners.Months.TryGetValue(cell.ColumnDefId, out var month)
+                && (month != target.PeriodKey.Value || cell.YearWindow is not null)
+                && written.Contains((cell.RowKey, target.ColumnById[cell.ColumnDefId].Code)))
+            {
+                yield return new OwnerCellsAtCommit.Cell(
+                    target.TableInstanceId, target.DocumentId, target.TableDefId, month, cell.RowKey, cell.ColumnDefId,
+                    cell.YearWindow?.BindingId, cell.YearWindow?.WindowStartUtc);
+            }
+        }
     }
 
     private static List<string>? RejectedOf(WritePlan plan) => plan.Rejected.Count == 0 ? null : plan.Rejected;
@@ -551,7 +587,13 @@ public sealed partial class IntegrationCellPatcher(
     /// <param name="Marks">Cells a person holds: <c>rowKey:columnCode</c>.</param>
     /// <param name="Values">Present values.</param>
     /// <param name="Closed">Those of the months that are closed for the document; <c>null</c> — not read.</param>
-    private sealed record OwnerFacts(HashSet<string> Marks, Dictionary<CellAddress, CellValueData> Values, HashSet<int>? Closed);
+    /// <param name="Months">Column → the month that keeps its cells.</param>
+    private sealed record OwnerFacts(
+        HashSet<string> Marks, Dictionary<CellAddress, CellValueData> Values, HashSet<int>? Closed, Dictionary<int, int> Months)
+    {
+        /// <summary>Cells with a value whose row is missing in the month it is written from: <c>rowKey:columnCode</c>.</summary>
+        public HashSet<string> ValuesWithoutRow { get; } = new(StringComparer.Ordinal);
+    }
 
     /// <summary>
     /// pi-binding-year: bound cells that a year table keeps in another month than the one they are written from: a row with a month, or a
@@ -630,7 +672,10 @@ public sealed partial class IntegrationCellPatcher(
         var cellsOf = kept.ToLookup(k => k.Target);
         foreach (var target in targets)
         {
-            var facts = new OwnerFacts(new HashSet<string>(StringComparer.Ordinal), [], closed?[target]);
+            var facts = new OwnerFacts(
+                new HashSet<string>(StringComparer.Ordinal), [], closed?[target],
+                target.Cells.Select(c => c.ColumnDefId).Distinct().Where(target.ColumnById.ContainsKey)
+                    .ToDictionary(id => id, id => ownerOf[(target, id)].Value));
             foreach (var (_, cell, address) in cellsOf[target])
             {
                 var column = target.ColumnById[cell.ColumnDefId];
@@ -639,9 +684,18 @@ public sealed partial class IntegrationCellPatcher(
                     facts.Marks.Add($"{cell.RowKey}:{column.Code}");
                 }
 
-                if (values.TryGetValue(address, out var value) && target.Existing.TryGetValue(cell.RowKey, out var row))
+                if (!values.TryGetValue(address, out var value))
+                {
+                    continue;
+                }
+
+                if (target.Existing.TryGetValue(cell.RowKey, out var row))
                 {
                     facts.Values[new CellAddress(target.PeriodKey, row.Id, cell.ColumnDefId)] = value;
+                }
+                else if (!value.IsEmpty)
+                {
+                    facts.ValuesWithoutRow.Add($"{cell.RowKey}:{column.Code}");
                 }
             }
 
@@ -818,11 +872,14 @@ public sealed partial class IntegrationCellPatcher(
                     ? current
                     : target.Owners?.Values ?? await LogicalValuesAsync(target.TableInstanceId, target.PeriodKey, ct).ConfigureAwait(false);
 
-                // ⚠ D-462: clearing (Value = null) a row that does not exist yet is not a write: a row must not be created for the sake of emptiness.
+                // ⚠ D-462: clearing (Value = null) a row that does not exist yet is not a write: a row must not be created for the sake of
+                // emptiness. A year table may hold the number in another month all the same: then it is cleared there.
                 var changed = candidates[target]
-                    .Where(c => target.Existing.TryGetValue(c.Cell.RowKey, out var row)
-                        ? !Unchanged(c.Cell, c.Column, row.Id, target.PeriodKey, values)
-                        : c.Cell.Value is not null)
+                    .Where(c => !target.Superseded.Contains((c.Cell.RowKey, c.Cell.ColumnDefId))
+                        && (target.Existing.TryGetValue(c.Cell.RowKey, out var row)
+                            ? !Unchanged(c.Cell, c.Column, row.Id, target.PeriodKey, values)
+                            : c.Cell.Value is not null
+                              || target.Owners?.ValuesWithoutRow.Contains($"{c.Cell.RowKey}:{c.Column.Code}") == true))
                     .ToList();
 
                 var (skippedClosed, skippedApproved) = target.Routing is null

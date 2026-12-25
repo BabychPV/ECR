@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState, type JSX } from 'react';
-import { Alert, Badge, Button, Group, Skeleton, Stack, Table, Text, Title } from '@mantine/core';
+import { Alert, Badge, Button, Group, Menu, Skeleton, Stack, Table, Text, Title } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TemplateTable } from '@/features/templates/ctor/ctorModel';
 import { t } from '@/shared/i18n';
@@ -178,17 +178,36 @@ export function TableBindingsPanel({ table, canManage, templateVersionId }: Tabl
                             {t('piBinding.bindRow')}
                           </Button>
                         )}
-                        {yearColumns.map((column) => (
+                        {yearColumns.length === 1 && (
                           <Button
-                            key={column.id}
                             size="xs"
                             variant="light"
-                            onClick={() => openCell(row.rowKey, row.label ?? null, column)}
+                            onClick={() => openCell(row.rowKey, row.label ?? null, yearColumns[0]!)}
                             data-testid="pi-bindings-bind-cell"
                           >
-                            {t('piBinding.bindCell', { column: column.code })}
+                            {t('piBinding.bindCell', { column: yearColumns[0]!.code })}
                           </Button>
-                        ))}
+                        )}
+                        {yearColumns.length > 1 && (
+                          <Menu position="bottom-start">
+                            <Menu.Target>
+                              <Button size="xs" variant="light" data-testid="pi-bindings-bind-cell-menu">
+                                {t('piBinding.bindCellMenu')}
+                              </Button>
+                            </Menu.Target>
+                            <Menu.Dropdown mah="60vh" style={{ overflowY: 'auto' }}>
+                              {yearColumns.map((column) => (
+                                <Menu.Item
+                                  key={column.id}
+                                  onClick={() => openCell(row.rowKey, row.label ?? null, column)}
+                                  data-testid="pi-bindings-bind-cell"
+                                >
+                                  {t('piBinding.bindCell', { column: column.code })}
+                                </Menu.Item>
+                              ))}
+                            </Menu.Dropdown>
+                          </Menu>
+                        )}
                       </Group>
                     )}
                   </Table.Td>

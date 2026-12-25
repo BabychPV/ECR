@@ -135,6 +135,9 @@ public sealed partial class MaterializeCollectedDataJob
 
         /// <summary>Позначка ручного значення: не писати; рядок повернуто лише тому, що значення PI змінилося.</summary>
         public bool Overridden { get; init; }
+
+        /// <summary>The job of a later month has stored its number of the whole year meanwhile: this one is not written.</summary>
+        public bool Superseded { get; init; }
     }
 
     /// <summary>
@@ -166,6 +169,11 @@ public sealed partial class MaterializeCollectedDataJob
     /// U-22). <c>CASE</c>, а не <c>NOT (…)</c>: невідоме (<c>NULL</c>) порівняння — «змінене», а не «незмінне».
     /// Кожне з'єднання несе <c>PeriodKey</c> (WR-05: таблиці на <c>ps_ByPeriodKey</c>).
     /// </para>
+    /// <para>
+    /// pi-binding-year: a number of the whole year (<c>OfYear</c>) is worked out by the jobs of all months. One that has read its points
+    /// before the job of a later month stored its answer (<c>@readAt</c>) does not put an older month back. An older month that answers
+    /// because the source has taken the later points back is read after that, so it is stored.
+    /// </para>
     /// </remarks>
     internal const string SyncCellsSql = """
         SET NOCOUNT ON;
@@ -174,7 +182,7 @@ public sealed partial class MaterializeCollectedDataJob
 
         MERGE ext.CellSourceValue WITH (HOLDLOCK) AS t
         USING (SELECT i.Id AS TableInstanceId, f.PeriodKey, f.BindingId, f.Value, f.PercentGood, f.PointCount,
-                      f.WindowStartUtc, f.WindowEndUtc
+                      f.WindowStartUtc, f.WindowEndUtc, f.OfYear
                  FROM OPENJSON(@folds)
                       WITH (PeriodKey int '$.k',
                             BindingId int '$.b',
@@ -182,13 +190,15 @@ public sealed partial class MaterializeCollectedDataJob
                             PercentGood decimal(5, 2) '$.g',
                             PointCount int '$.n',
                             WindowStartUtc datetime2(3) '$.s',
-                            WindowEndUtc datetime2(3) '$.e') AS f
+                            WindowEndUtc datetime2(3) '$.e',
+                            OfYear bit '$.y') AS f
                  JOIN doc.TableInstance AS i
                    ON i.PeriodKey = f.PeriodKey AND i.TableDefId = @tableDef AND i.SheetCopyId IS NULL
                  JOIN doc.Document AS d
                    ON d.Id = i.DocumentId AND d.ProjectId = @project) AS s
            ON t.TableInstanceId = s.TableInstanceId AND t.PeriodKey = s.PeriodKey AND t.BindingId = s.BindingId
-        WHEN MATCHED AND EXISTS (SELECT t.Value, t.PercentGood, t.PointCount, t.WindowStartUtc, t.WindowEndUtc
+        WHEN MATCHED AND CASE WHEN s.OfYear = 1 AND t.WindowStartUtc > s.WindowStartUtc AND t.FoldedAt > @readAt THEN 1 ELSE 0 END = 0
+                     AND EXISTS (SELECT t.Value, t.PercentGood, t.PointCount, t.WindowStartUtc, t.WindowEndUtc
                                  EXCEPT
                                  SELECT s.Value, s.PercentGood, s.PointCount, s.WindowStartUtc, s.WindowEndUtc)
             THEN UPDATE SET Value = s.Value, PercentGood = s.PercentGood, PointCount = s.PointCount,
@@ -201,13 +211,15 @@ public sealed partial class MaterializeCollectedDataJob
         OUTPUT inserted.TableInstanceId, inserted.PeriodKey, inserted.BindingId INTO @changed;
 
         SELECT i.Id AS TableInstanceId, i.PeriodKey, s.BindingId,
-               CAST(CASE WHEN o.TableRowId IS NULL THEN 0 ELSE 1 END AS bit) AS Overridden
+               CAST(CASE WHEN o.TableRowId IS NULL THEN 0 ELSE 1 END AS bit) AS Overridden,
+               CAST(CASE WHEN p.BindingId IS NULL THEN 0 ELSE 1 END AS bit) AS Superseded
           FROM OPENJSON(@cells)
                WITH (PeriodKey int '$.k',
                      BindingId int '$.b',
                      RowKey nvarchar(100) '$.r',
                      ColumnDefId int '$.c',
-                     Value decimal(34, 16) '$.v') AS s
+                     Value decimal(34, 16) '$.v',
+                     YearStartUtc datetime2(3) '$.y') AS s
           JOIN doc.TableInstance AS i
             ON i.PeriodKey = s.PeriodKey AND i.TableDefId = @tableDef AND i.SheetCopyId IS NULL
           JOIN doc.Document AS d
@@ -218,7 +230,12 @@ public sealed partial class MaterializeCollectedDataJob
             ON o.PeriodKey = i.PeriodKey AND o.TableRowId = r.Id AND o.ColumnDefId = s.ColumnDefId
           LEFT JOIN doc.CellValue AS v
             ON v.PeriodKey = i.PeriodKey AND v.TableRowId = r.Id AND v.ColumnDefId = s.ColumnDefId
-         WHERE (o.TableRowId IS NOT NULL
+         OUTER APPLY (SELECT TOP (1) l.BindingId
+                        FROM ext.CellSourceValue AS l
+                       WHERE s.YearStartUtc IS NOT NULL AND l.TableInstanceId = i.Id AND l.PeriodKey = i.PeriodKey
+                         AND l.BindingId = s.BindingId AND l.WindowStartUtc > s.YearStartUtc) AS p
+         WHERE p.BindingId IS NOT NULL
+            OR (o.TableRowId IS NOT NULL
                 AND EXISTS (SELECT 1 FROM @changed AS c
                              WHERE c.TableInstanceId = i.Id AND c.PeriodKey = i.PeriodKey AND c.BindingId = s.BindingId))
             OR (o.TableRowId IS NULL
@@ -422,7 +439,7 @@ public sealed partial class MaterializeCollectedDataJob
             closedRecorded |= closed.Key == task.PeriodKey;
         }
 
-        var (applied, _, failure) = await SyncBindingCellsAsync(task, tableDefId, folds, instances, events, waits, ct).ConfigureAwait(false);
+        var (applied, _, failure) = await SyncBindingCellsAsync(task, tableDefId, folds, instances, events, waits, startedAt, ct).ConfigureAwait(false);
         if (failure is null && startedAt is { } at)
         {
             Remember(key, at, cells, instances, unitFailures);
@@ -682,6 +699,7 @@ public sealed partial class MaterializeCollectedDataJob
         List<BoundInstance> instances,
         List<CoverageEvent> events,
         bool waits,
+        DateTime? readAt,
         CancellationToken ct)
     {
         var foldsJson = new SqlParameter("@folds", SqlDbType.NVarChar, -1)
@@ -695,6 +713,7 @@ public sealed partial class MaterializeCollectedDataJob
                 n = f.PointCount,
                 s = Iso(f.Window.Range.StartUtc),
                 e = Iso(f.Window.Range.EndUtc),
+                y = IsOfWholeYear(f.Window),
             })),
         };
 
@@ -712,16 +731,18 @@ public sealed partial class MaterializeCollectedDataJob
                 v = f.Value is { } number
                     ? IntegrationValueScale.Round(number, f.Window.Cell.DataType, f.Window.Cell.Scale)
                     : (decimal?)null,
+                y = IsOfWholeYear(f.Window) ? Iso(f.Window.Range.StartUtc) : null,
             })),
         };
 
         // Без годинника (пряме конструювання в старих тестах) — час бази (`SYSUTCDATETIME()` у MERGE), не DateTime.UtcNow.
         var foldedAt = new SqlParameter("@now", SqlDbType.DateTime2) { Value = clock is null ? DBNull.Value : clock.UtcNow };
+        var started = new SqlParameter("@readAt", SqlDbType.DateTime2) { Value = (object?)readAt ?? DBNull.Value };
         var table = new SqlParameter("@tableDef", SqlDbType.Int) { Value = tableDefId };
         var project = new SqlParameter("@project", SqlDbType.Int) { Value = task.ProjectId };
 
         var rows = await db.Database
-            .SqlQueryRaw<BindingCellToWrite>(SyncCellsSql, foldsJson, cellsJson, foldedAt, table, project)
+            .SqlQueryRaw<BindingCellToWrite>(SyncCellsSql, foldsJson, cellsJson, foldedAt, started, table, project)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -729,6 +750,7 @@ public sealed partial class MaterializeCollectedDataJob
         var instanceOf = instances.ToDictionary(i => (i.DocumentId, i.PeriodKey));
         var source = await SourceCodeAsync(task.SourceEntityId, ct).ConfigureAwait(false);
         var toWrite = new List<(BoundInstance Instance, long KeptIn, IntegrationCellValue Cell)>();
+        var ofLaterMonth = new List<(long KeptIn, string RowKey, int ColumnDefId)>();
         foreach (var row in rows)
         {
             // Екземпляр, що з'явився після кроку (3), — наступним прогоном (значення PI йому вже записано).
@@ -739,6 +761,12 @@ public sealed partial class MaterializeCollectedDataJob
             }
 
             var cell = fold.Window.Cell;
+            if (row.Superseded)
+            {
+                ofLaterMonth.Add((instance.Id, cell.Binding.RowKey.ToUpperInvariant(), cell.Binding.ColumnDefId));
+                continue;
+            }
+
             if (row.Overridden)
             {
                 // ⛔ Ручне значення замість PI (D-461/D-603): комірку не пишемо. Подія — лише коли PI справді змінився
@@ -761,13 +789,15 @@ public sealed partial class MaterializeCollectedDataJob
                 Waiting = new WaitingValueSource(WaitingValueOrigin.Collection, task.SourceEntityId, cell.Binding.EntityFieldMapId, _mark),
                 Source = source,
                 OwnMonth = cell is { OfYearTable: true, Month: not null },
+                YearWindow = IsOfWholeYear(fold.Window) ? (cell.Binding.Id, fold.Window.Range.StartUtc) : null,
             }));
         }
 
         if (waits)
         {
             await SettleBindingsAsync(
-                    task, tableDefId, folds, [.. toWrite.Select(w => (w.KeptIn, w.Cell.RowKey.ToUpperInvariant(), w.Cell.ColumnDefId))],
+                    task, tableDefId, folds,
+                    [.. toWrite.Select(w => (w.KeptIn, w.Cell.RowKey.ToUpperInvariant(), w.Cell.ColumnDefId)), .. ofLaterMonth],
                     ct)
                 .ConfigureAwait(false);
         }

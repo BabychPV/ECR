@@ -45312,6 +45312,11 @@ export interface components {
              */
             cellValue: null | string;
             /**
+             * Format: int32
+             * @description Month that keeps this number of the whole year and is closed, so the value of PI did not come into the cell; `null` — nothing holds it back.
+             */
+            closedMonth?: null | number;
+            /**
              * Format: date-time
              * @description Коли згорнуто (UTC).
              */
