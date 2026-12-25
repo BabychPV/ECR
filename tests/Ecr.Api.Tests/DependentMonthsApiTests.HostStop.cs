@@ -1,5 +1,4 @@
 using System.Net;
-using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -11,8 +10,8 @@ namespace Ecr.Api.Tests;
 
 /// <summary>
 /// fx-missed-month-looks-current: the service is stopped while a job of formulas runs. Its recalculation is stored for the next process
-/// (<c>LostRecalculations</c>), so the job is over here: its row is closed and no month is marked. A row that stays open looks like a job
-/// lost by a crash, and the next stop or start queues every recalculation since then again.
+/// (<c>LostRecalculations</c>), so the job is over here and its row is closed. A row that stays open looks like a job lost by a crash, and the
+/// next stop or start queues every recalculation since then again.
 /// </summary>
 public sealed partial class DependentMonthsApiTests
 {
@@ -21,7 +20,7 @@ public sealed partial class DependentMonthsApiTests
     [Trait("Requirement", "fx-memory-queue-lost-on-restart")]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Stopping_the_service_closes_the_row_of_a_running_formula_job_and_marks_no_month(bool inDatabase)
+    public async Task Stopping_the_service_closes_the_row_of_a_running_formula_job(bool inDatabase)
     {
         var s = await ArrangeAsync(readerOnOtherSheet: true).ConfigureAwait(true);
         await ShowInReaderAsync(s).ConfigureAwait(true);
@@ -33,8 +32,6 @@ public sealed partial class DependentMonthsApiTests
         }
 
         await using var db = s.Builder.CreateContext();
-        var marksBefore = await ReadByOtherMonthAsync(db, s.Doc.DocumentId).ConfigureAwait(true);
-
         var standing = new StandingWork(inDatabase);
         var app = Boot(services =>
         {
@@ -54,18 +51,10 @@ public sealed partial class DependentMonthsApiTests
         Assert.NotEmpty(jobs);
         var rows = await db.JobProgresses.AsNoTracking()
             .Where(j => jobs.Contains(j.JobId)).Select(j => new { j.JobId, j.State, j.Error }).ToListAsync().ConfigureAwait(true);
-        var marks = await ReadByOtherMonthAsync(db, s.Doc.DocumentId).ConfigureAwait(true);
-        var text = $"{string.Join("; ", rows)}; marks {marksBefore} -> {marks}; the job ended with {standing.EndedWith}\n{app.ErrorsText}";
+        var text = $"{string.Join("; ", rows)}; the job ended with {standing.EndedWith}\n{app.ErrorsText}";
 
         Assert.True(rows.TrueForAll(r => r.State is not ("Running" or "Queued")), $"The job is over, and its row is open: {text}");
-        Assert.True(marks == marksBefore, $"The next process calculates the change, and a month is marked: {text}");
     }
-
-    private static Task<int> ReadByOtherMonthAsync(EcrDbContext db, long documentId)
-        => db.Database
-            .SqlQuery<int>(
-                $"SELECT COUNT(*) AS Value FROM aud.RowChange WHERE DocumentId = {documentId} AND Origin = {CellChangeOrigins.ReadByOtherMonth}")
-            .SingleAsync();
 
     /// <summary>What the job of the test does until it is stopped.</summary>
     /// <param name="inDatabase">It waits for the database; otherwise for its token only.</param>

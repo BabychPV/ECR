@@ -43,30 +43,54 @@ public sealed class QuartzJobRowClosedTests(SqlServerFixture sql)
         Assert.Equal(state, await StateAsync(jobId));
     }
 
-    [Theory]
+    /// <summary>
+    /// An interrupted database command ends with an exception of its own, not with a cancellation. The interrupt of a stopping service comes
+    /// after its open jobs are stored for the next process, so such a job may be closed.
+    /// </summary>
+    [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-memory-queue-lost-on-restart")]
-    [InlineData(true, "Cancelled", 0)]
-    [InlineData(false, "Running", 1)]
-    public async Task A_failure_while_the_service_stops_is_not_repeated_in_it(bool stopping, string state, int repeats)
+    public async Task An_interrupted_job_is_closed_and_not_repeated_whatever_it_ends_with()
     {
-        var lifetime = Substitute.For<IHostApplicationLifetime>();
-        lifetime.ApplicationStopping.Returns(new CancellationToken(stopping));
-        var (jobId, provider) = Build(new TimeoutException(), services => services.AddSingleton(lifetime));
+        using var interrupt = new CancellationTokenSource();
+        var (jobId, provider) = Build(new TimeoutException(), _ => { }, interrupt.Cancel);
         await using var _ = provider;
         var scheduler = Substitute.For<IScheduler>();
 
-        var ended = await Record.ExceptionAsync(() => ExecuteAsync(provider, jobId, attempt: 0, scheduler));
+        await Assert.ThrowsAsync<TimeoutException>(() => ExecuteAsync(provider, jobId, attempt: 0, scheduler, interrupt.Token));
 
-        Assert.Equal(stopping, ended is TimeoutException);
-        Assert.Equal(state, await StateAsync(jobId));
-        await scheduler.Received(repeats).ScheduleJob(Arg.Any<ITrigger>(), Arg.Any<CancellationToken>());
+        Assert.Equal("Cancelled", await StateAsync(jobId));
+        await scheduler.DidNotReceive().ScheduleJob(Arg.Any<ITrigger>(), Arg.Any<CancellationToken>());
     }
 
-    private (string JobId, ServiceProvider Provider) Build(Exception ending, Action<IServiceCollection> more)
+    /// <summary>The service stops, and its open jobs are not stored yet: one that is closed now would be missed, and with it its recalculation.</summary>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-memory-queue-lost-on-restart")]
+    [InlineData(true, "Queued")]
+    [InlineData(false, "Running")]
+    public async Task A_job_that_ends_by_itself_while_the_service_stops_stays_open_to_be_stored(bool deferred, string state)
+    {
+        var lifetime = Substitute.For<IHostApplicationLifetime>();
+        lifetime.ApplicationStopping.Returns(new CancellationToken(canceled: true));
+        var (jobId, provider) = Build(
+            deferred ? new JobDeferredException(TimeSpan.FromSeconds(5)) : new TimeoutException(), services => services.AddSingleton(lifetime));
+        await using var _ = provider;
+
+        await ExecuteAsync(provider, jobId, attempt: 0);
+
+        Assert.Equal(state, await StateAsync(jobId));
+    }
+
+    private (string JobId, ServiceProvider Provider) Build(
+        Exception ending, Action<IServiceCollection> more, Action? whileRunning = null)
     {
         var job = Substitute.For<IFormulaRecalculationJob>();
-        job.ExecuteAsync(Arg.Any<object?>(), Arg.Any<IJobProgress>(), Arg.Any<CancellationToken>()).Returns(Task.FromException(ending));
+        job.ExecuteAsync(Arg.Any<object?>(), Arg.Any<IJobProgress>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            whileRunning?.Invoke();
+            return Task.FromException(ending);
+        });
 
         var services = new ServiceCollection();
         services.AddDbContext<EcrDbContext>(o => o.UseSqlServer(sql.ConnectionString));
@@ -77,7 +101,8 @@ public sealed class QuartzJobRowClosedTests(SqlServerFixture sql)
         return ($"rowclosed-{Guid.NewGuid():N}", services.BuildServiceProvider());
     }
 
-    private static Task ExecuteAsync(ServiceProvider provider, string jobId, int attempt, IScheduler? scheduler = null)
+    private static Task ExecuteAsync(
+        ServiceProvider provider, string jobId, int attempt, IScheduler? scheduler = null, CancellationToken interrupt = default)
     {
         var detail = Substitute.For<IJobDetail>();
         detail.Key.Returns(new JobKey(jobId));
@@ -98,7 +123,7 @@ public sealed class QuartzJobRowClosedTests(SqlServerFixture sql)
         context.JobDetail.Returns(detail);
         context.Trigger.Returns(trigger);
         context.Scheduler.Returns(scheduler ?? Substitute.For<IScheduler>());
-        context.CancellationToken.Returns(CancellationToken.None);
+        context.CancellationToken.Returns(interrupt);
         return new QuartzJobAdapter(provider, NullLogger<QuartzJobAdapter>.Instance).Execute(context);
     }
 
