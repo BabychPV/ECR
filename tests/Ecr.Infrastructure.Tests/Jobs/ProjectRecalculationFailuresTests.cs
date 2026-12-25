@@ -193,13 +193,13 @@ public sealed class ProjectRecalculationFailuresTests(SqlServerFixture sql)
             for (var warm = 0; warm < 2; warm++)
             {
                 Assert.NotNull(await new ProjectRecalculationFailures(db).LastAsync(doc.ProjectId, default));
-                Assert.NotNull(await status.LastFailureAsync(doc.DocumentId, FailedAt.AddDays(-1), default));
+                Assert.NotEmpty(await status.LastFailuresAsync(doc.DocumentId, FailedAt.AddDays(-1), default));
             }
 
             var start = await ReadAsync();
             _ = await new ProjectRecalculationFailures(db).LastAsync(doc.ProjectId, default);
             var project = await ReadAsync();
-            _ = await status.LastFailureAsync(doc.DocumentId, FailedAt.AddDays(-1), default);
+            _ = await status.LastFailuresAsync(doc.DocumentId, FailedAt.AddDays(-1), default);
             return (project - start, await ReadAsync() - project);
         }
 

@@ -37,6 +37,12 @@ public interface IBindingMonthStore
     /// <param name="ct">Cancellation.</param>
     public Task MarkAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct);
 
+    /// <summary>The same mark for another reason: a new version of a methodology is in force in these months.</summary>
+    /// <param name="tableDefIds">Tables that get results of the methodology.</param>
+    /// <param name="months">Calculated months of their documents in which the version is in force.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task MarkPublishedAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct);
+
     /// <summary>
     /// The binding was switched on or off while the methodology fills another column of the table: its results stay the same, so no calculation
     /// finds a change, but a cell of a submitted sheet is empty now or has a number. Writes the row of the history that counts them, in the

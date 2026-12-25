@@ -93,8 +93,10 @@ public sealed class GetDocumentCalcStatusHandler(
             .ToList();
         // ✎ P-1204-ISSUES-ONE-SOURCE: адміністратор усього перераховує й закритий місяць (AC-45) — для нього він «перерахується».
         var bypassClosed = !hidden && profile.AdministersAll; // показ: слід лишає сама дія (RecalculateDocumentHandler)
-        var (months, calculatedAt, failure) = await FactsAsync(documentId, projectId, key, year, hidden, bypassClosed, jobs, ct, profile).ConfigureAwait(false);
+        var (months, calculatedAt, failures) = await FactsAsync(documentId, projectId, key, year, hidden, bypassClosed, jobs, ct, profile).ConfigureAwait(false);
         var recalculable = months.Where(m => m.Recalculable).ToList();
+
+        var failure = failures.FirstOrDefault();
 
         // Jobs and the last failure are named for the months the reader sees only; one that belongs to no month - to its author only, when
         // some month is closed to the reader. The cache of the facts is shared by the readers, so this comes after it.
@@ -105,7 +107,7 @@ public sealed class GetDocumentCalcStatusHandler(
             bool Shown(int? period, int? author)
                 => period is { } p ? DocumentSheetVisibility.SeesMonth(limits, p) : !monthsClosed || (me is not null && author == me);
             jobs = [.. jobs.Where(j => Shown(j.CurrentPeriodKey, j.CreatedByUserId))];
-            failure = failure is not null && Shown(failure.PeriodKey, failure.CreatedByUserId) ? failure : null;
+            failure = failures.FirstOrDefault(f => Shown(f.PeriodKey, f.CreatedByUserId));
         }
 
         var active = new List<CalcActiveJobDto>();
@@ -166,7 +168,7 @@ public sealed class GetDocumentCalcStatusHandler(
     /// Застарілі місяці (порожньо для звуженого читача), актуальний прогін і останній провал — з короткого кешу (огляд M7),
     /// ключ якого несе склад живих задач документа.
     /// </summary>
-    private async Task<(IReadOnlyList<CalcStaleMonthDto> Months, DateTime? CalculatedAt, RecalculationFailureFact? Failure)> FactsAsync(
+    private async Task<(IReadOnlyList<CalcStaleMonthDto> Months, DateTime? CalculatedAt, IReadOnlyList<RecalculationFailureFact> Failures)> FactsAsync(
         long documentId, int projectId, PeriodKey key, int? year, bool hidden, bool bypassClosed, IReadOnlyList<ActiveRecalculationFact> jobs,
         CancellationToken ct, AccessProfile? viewer = null)
     {
@@ -182,7 +184,7 @@ public sealed class GetDocumentCalcStatusHandler(
                 System.Globalization.CultureInfo.InvariantCulture,
                 $"calc-status:{documentId}:{key.Value}:{hidden}:{bypassClosed}:{viewer?.UserId}:{calculatedAt?.Ticks}:{string.Join(',', jobs.Select(j => j.JobId + "/" + j.State))}");
         if (cacheKey is not null
-            && cache!.TryGetValue(cacheKey, out (IReadOnlyList<CalcStaleMonthDto>, DateTime?, RecalculationFailureFact?) known))
+            && cache!.TryGetValue(cacheKey, out (IReadOnlyList<CalcStaleMonthDto>, DateTime?, IReadOnlyList<RecalculationFailureFact>) known))
         {
             return known;
         }
@@ -196,11 +198,14 @@ public sealed class GetDocumentCalcStatusHandler(
                 .ConfigureAwait(false);
 
         var floor = clock.UtcNow - FailureWindow;
-        var failure = await store
-            .LastFailureAsync(documentId, calculatedAt is { } at && at > floor ? at : floor, ct)
-            .ConfigureAwait(false);
+        // F46: in a year layout a failure belongs to its month, a newer calculation of another month does not take it away.
+        var failures = year is { } ofYear
+            ? await store.LastFailuresOfYearAsync(documentId, projectId, ofYear, floor, ct).ConfigureAwait(false)
+            : await store
+                .LastFailuresAsync(documentId, calculatedAt is { } at && at > floor ? at : floor, ct)
+                .ConfigureAwait(false);
 
-        var facts = (months, calculatedAt, failure);
+        var facts = (months, calculatedAt, failures);
         if (cacheKey is not null)
         {
             cache!.Set(cacheKey, facts, CacheLifetime);
