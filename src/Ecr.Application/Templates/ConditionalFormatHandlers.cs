@@ -5,6 +5,7 @@ using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Errors;
+using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Templates;
 
@@ -202,19 +203,19 @@ public sealed class SaveConditionalFormatsHandler(
             {
                 if (!tablesByCode.TryGetValue(tableCode, out var tables))
                 {
-                    throw Invalid("err.ECR-CFG-0422.condFormatTable", ordinal, code, r.Operator);
+                    throw Invalid("err.ECR-CFG-0422.condFormatTable", ordinal, code, r.Operator, ColumnName(all, code));
                 }
 
                 if (refColumn is not null
                     && !tables.Any(t => t.Columns.Any(c => !c.IsDeleted && c.Code == refColumn)))
                 {
-                    throw Invalid("err.ECR-CFG-0422.condFormatRef", ordinal, code, r.Operator);
+                    throw Invalid("err.ECR-CFG-0422.condFormatRef", ordinal, code, r.Operator, ColumnName(all, code));
                 }
 
                 if (code != ConditionalFormatRule.AnyColumn
                     && !tables.Any(t => t.Columns.Any(c => !c.IsDeleted && c.Code == code)))
                 {
-                    throw Invalid("err.ECR-CFG-0422.condFormatColumn", ordinal, code, r.Operator);
+                    throw Invalid("err.ECR-CFG-0422.condFormatColumn", ordinal, code, r.Operator, ColumnName(all, code));
                 }
 
                 // Рядки фіксованих/змішаних таблиць мають опис у шаблоні; динамічні — ключі створює користувач.
@@ -223,18 +224,28 @@ public sealed class SaveConditionalFormatsHandler(
                         t.RowMode != Domain.Enums.TableRowMode.Dynamic
                         && !t.Rows.Any(row => !row.IsDeleted && row.RowKeyValue == k))))
                 {
-                    throw Invalid("err.ECR-CFG-0422.condFormatRowKeys", ordinal, code, r.Operator);
+                    throw Invalid("err.ECR-CFG-0422.condFormatRowKeys", ordinal, code, r.Operator, ColumnName(all, code));
                 }
             }
             else if (refColumn is not null && !columns.Contains(refColumn))
             {
-                throw Invalid("err.ECR-CFG-0422.condFormatRef", ordinal, code, r.Operator);
+                throw Invalid("err.ECR-CFG-0422.condFormatRef", ordinal, code, r.Operator, ColumnName(all, code));
             }
 
-            built.Add(new ConditionalFormatRule(
-                templateVersionId, r.ColumnCode!, ordinal, r.Operator, Blank(r.Value), Blank(r.ValueTo),
-                Blank(r.BackgroundHex), Blank(r.ForegroundHex), r.IsBold,
-                scope, tableCode, rowKeys, refColumn, Blank(r.Pattern)));
+            try
+            {
+                built.Add(new ConditionalFormatRule(
+                    templateVersionId, r.ColumnCode!, ordinal, r.Operator, Blank(r.Value), Blank(r.ValueTo),
+                    Blank(r.BackgroundHex), Blank(r.ForegroundHex), r.IsBold,
+                    scope, tableCode, rowKeys, refColumn, Blank(r.Pattern)));
+            }
+            catch (DomainException refusal) when (refusal.Details is not null)
+            {
+                // The rule knows only the code of its column; the name comes from the version.
+                throw new DomainException(
+                    refusal.ErrorCode, refusal.Message,
+                    new Dictionary<string, object?>(refusal.Details) { ["columnName"] = ColumnName(all, code) });
+            }
         }
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
@@ -268,7 +279,15 @@ public sealed class SaveConditionalFormatsHandler(
 
     private static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
-    private static DomainException Invalid(string key, int ordinal, string columnCode, string @operator)
+    /// <summary>Name of the column of the rule; none when tables name the columns with this code differently.</summary>
+    private static LocalizedText ColumnName(IEnumerable<ColumnDef> columns, string code)
+    {
+        var names = columns.Where(c => !c.IsDeleted && c.Code == code).Select(c => c.HeaderL10n).DistinctBy(n => n.ToJson()).Take(2).ToList();
+
+        return names.Count == 1 ? names[0].Labelled(code) : new LocalizedText();
+    }
+
+    private static DomainException Invalid(string key, int ordinal, string columnCode, string @operator, LocalizedText columnName)
         => new(
             "ECR-CFG-0422",
             $"Правило умовного форматування {ordinal} колонки {columnCode} невалідне ({key}).",
@@ -277,6 +296,7 @@ public sealed class SaveConditionalFormatsHandler(
                 ["messageKey"] = key,
                 ["index"] = ordinal,
                 ["columnCode"] = columnCode,
+                ["columnName"] = columnName,
                 ["operator"] = @operator,
             });
 }

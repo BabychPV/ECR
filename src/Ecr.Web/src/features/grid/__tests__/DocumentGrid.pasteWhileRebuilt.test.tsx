@@ -87,7 +87,7 @@ it('a cell, then the total row was chosen when they come: the cursor is back on 
   await waitFor(() => expect(written()).toEqual(['r2.C3=7']));
 });
 
-it('the person is elsewhere when they come: nothing stays chosen that the table does not show', async () => {
+it('the person is elsewhere when they come: the chosen cell stays chosen', async () => {
   render(
     <MantineProvider>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -104,7 +104,7 @@ it('the person is elsewhere when they come: nothing stays chosen that the table 
     await new Promise((resolve) => setTimeout(resolve, 50));
   });
 
-  expect(selectedRange(4, 202609)).toBeNull();
+  expect(selectedRange(4, 202609)).not.toBeNull();
 });
 
 const written = (): string[] => [...pendingSlice(4, 202609).values()].map((edit) => `${edit.rowKey}.${edit.columnCode}=${String(edit.value)}`);
