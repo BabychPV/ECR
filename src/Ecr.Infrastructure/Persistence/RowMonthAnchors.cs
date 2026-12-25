@@ -1,6 +1,5 @@
 // src/Ecr.Infrastructure/Persistence/RowMonthAnchors.cs
 using Ecr.Application.Ports;
-using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
