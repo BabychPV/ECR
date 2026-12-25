@@ -319,6 +319,10 @@ public sealed partial class ReaderMonthMarks(
     /// that has started and is not seen yet would be taken for a valid one, and the edit after the start of that run would be lost. For the same
     /// reason this is ONE statement: runs, marks and jobs are seen as of one moment, so a run that ends meanwhile is seen either as waiting or
     /// as the current one, never as neither.
+    /// <para>
+    /// Only a recalculation that may write a run of THIS document counts, in whatever lane: its own, or one without a document unless its
+    /// target or its payload names another project. Every other waiting job once made each edit write all its marks again.
+    /// </para>
     /// </remarks>
     private async Task<List<UnmarkedSheet>> UnmarkedAsync(
         long documentId, int from, int to, IReadOnlySet<int> except, IReadOnlySet<int> tableDefIds, CancellationToken ct)
@@ -336,8 +340,15 @@ public sealed partial class ReaderMonthMarks(
                 SELECT m.ProjectId AS ProjectId, m.PeriodKey AS PeriodKey, s.SheetDefId AS SheetDefId
                   FROM (SELECT COUNT(*) AS Waiting
                           FROM itg.JobProgress AS w
-                         WHERE w.State IN ('Queued', 'Running') AND (w.Lane = {6} OR w.Lane IS NULL)
-                           AND (w.DocumentId = {2} OR w.DocumentId IS NULL)) AS jobs
+                         WHERE w.State IN ('Queued', 'Running') AND w.JobCode = {6}
+                           AND (w.DocumentId = {2}
+                                OR (w.DocumentId IS NULL
+                                    AND EXISTS (SELECT 1 FROM doc.Document AS own
+                                                 WHERE own.Id = {2}
+                                                   AND (COALESCE(w.TargetKey, w.JobId) NOT LIKE {7}
+                                                        OR COALESCE(w.TargetKey, w.JobId) LIKE CONCAT({8}, own.ProjectId, N'-%'))
+                                                   AND COALESCE(NULLIF(TRY_CAST(CASE WHEN ISJSON(w.Payload) = 1 THEN JSON_VALUE(w.Payload, '$.projectId') END AS int), 0),
+                                                                own.ProjectId) = own.ProjectId)))) AS jobs
                  CROSS JOIN Months AS m
                  CROSS APPLY (SELECT t.SheetDefId
                                 FROM OPENJSON({4}) AS j
@@ -350,7 +361,8 @@ public sealed partial class ReaderMonthMarks(
                                  AND rc.Origin = {5}) AS s
                 """,
                 from, to, documentId, JsonSerializer.Serialize(except), JsonSerializer.Serialize(tableDefIds),
-                CellChangeOrigins.ReadByOtherMonth, JobLanes.Recalc))
+                CellChangeOrigins.ReadByOtherMonth, JobListKinds.RecalculationJobCode,
+                ProjectMonthsJobs.ProjectPrefix + "[0-9]%", ProjectMonthsJobs.ProjectPrefix))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
