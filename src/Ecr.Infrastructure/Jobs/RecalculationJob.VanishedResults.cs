@@ -133,7 +133,7 @@ public sealed partial class RecalculationJob
     /// <param name="methodologyId">Methodology.</param>
     /// <param name="output">Output.</param>
     private static List<int> ColumnsOfGone(
-        IReadOnlyCollection<BindingRow> bindings, IEnumerable<(int Id, CellDataType Type)> columns, int methodologyId, string output)
+        IReadOnlyCollection<TableBinding> bindings, IEnumerable<(int Id, CellDataType Type)> columns, int methodologyId, string output)
     {
         var known = bindings
             .Where(b => b.MethodologyId == methodologyId && string.Equals(b.OutputCode, output, StringComparison.OrdinalIgnoreCase))
@@ -148,14 +148,14 @@ public sealed partial class RecalculationJob
         ];
     }
 
-    private sealed record BindingRow(int TableDefId, int ColumnDefId, int MethodologyId, string OutputCode, bool IsActive);
+    private sealed record TableBinding(int TableDefId, int ColumnDefId, int MethodologyId, string OutputCode, bool IsActive);
 
     /// <summary>All bindings of the tables, by table.</summary>
-    private async Task<ILookup<int, BindingRow>> BindingsOfTablesAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
+    private async Task<ILookup<int, TableBinding>> BindingsOfTablesAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
         => (await db.CalculationBindings
                 .AsNoTracking()
                 .Where(b => tableDefIds.Contains(b.TableDefId))
-                .Select(b => new BindingRow(b.TableDefId, b.ColumnDefId, b.MethodologyId, b.OutputCode, b.IsActive))
+                .Select(b => new TableBinding(b.TableDefId, b.ColumnDefId, b.MethodologyId, b.OutputCode, b.IsActive))
                 .ToListAsync(ct)
                 .ConfigureAwait(false))
             .ToLookup(b => b.TableDefId);
@@ -236,7 +236,7 @@ public sealed partial class RecalculationJob
 
     /// <summary>The cells that the new run fills by an active binding.</summary>
     private async Task<HashSet<(long Instance, int ColumnDefId, string? Row)>> ReplacedCellsAsync(
-        long runId, int period, List<long> instances, ILookup<int, BindingRow> bindings, IReadOnlyDictionary<long, int> tableOf, CancellationToken ct)
+        long runId, int period, List<long> instances, ILookup<int, TableBinding> bindings, IReadOnlyDictionary<long, int> tableOf, CancellationToken ct)
     {
         var results = await (
                 from r in db.CalculationResults.AsNoTracking()
