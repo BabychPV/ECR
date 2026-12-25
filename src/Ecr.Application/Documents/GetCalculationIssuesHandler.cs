@@ -50,7 +50,7 @@ public sealed class GetCalculationIssuesHandler(
     private readonly CalculationIssueHints? hints =
         rowStore is null || cellStore is null || metadata is null || periods is null || methodologies is null
             ? null
-            : new CalculationIssueHints(rowStore, cellStore, metadata, periods, methodologies, columnMapper);
+            : new CalculationIssueHints(rowStore, cellStore, metadata, periods, methodologies, columnMapper, monthRouter);
 
     // ✎ 10.11 (doc 95): причина відхилення правилом категорії — правило й колонки, що їх треба заповнити.
     private readonly CalculationRejectionReasons? reasons =
@@ -129,8 +129,10 @@ public sealed class GetCalculationIssuesHandler(
         var errorRows = formulaErrors is null
             ? null
             : await formulaErrors.ListForPeriodsAsync(documentId, months, sheetCopyId, ct).ConfigureAwait(false);
-        var prefetched = new YearRows(issueRows, errorRows);
+        var prefetched = new YearRows(issueRows, errorRows) { Arguments = reasons?.NewArguments() };
         await PrimeYearAsync(profile, shared, documentId, sheetCopyId, months, prefetched, ct).ConfigureAwait(false);
+        prefetched.Names = await LookupNamesAsync([.. (errorRows?.Values ?? []).SelectMany(v => v)], ct).ConfigureAwait(false);
+        prefetched.Hints = await HintsOfYearAsync(profile, shared, documentId, sheetCopyId, months, prefetched, ct).ConfigureAwait(false);
 
         var parts = new List<CalculationIssuesDto>(months.Count);
         foreach (var month in months)
@@ -270,6 +272,48 @@ public sealed class GetCalculationIssuesHandler(
     {
         /// <summary>Read limits by period: a month is walked twice (collecting, then the answer), and its inputs name other months.</summary>
         public Dictionary<int, DocumentReadScope> Readable { get; } = [];
+
+        /// <summary>Arguments of the category rules: the months mostly have the same methodology versions.</summary>
+        public RuleArguments? Arguments { get; init; }
+
+        /// <summary>Names of the registry entries in the formula errors of all months.</summary>
+        public IReadOnlyDictionary<(int ColumnDefId, long EntryId), LocalizedText>? Names { get; set; }
+
+        /// <summary>Hints by month; <c>null</c> - each month asks for its own.</summary>
+        public IReadOnlyDictionary<int, CalculationIssueHintSet>? Hints { get; set; }
+    }
+
+    /// <summary>The hints for the rows without a rule of all months together; <c>null</c> - no such rows, or each month asks for its own.</summary>
+    private async Task<IReadOnlyDictionary<int, CalculationIssueHintSet>?> HintsOfYearAsync(
+        AccessProfile profile, CalculationReasonsReadCache shared, long documentId, long? sheetCopyId, IReadOnlyList<int> months,
+        YearRows prefetched, CancellationToken ct)
+    {
+        if (hints is null)
+        {
+            return null;
+        }
+
+        var asked = new List<CalculationIssueHintMonth>();
+        foreach (var month in months)
+        {
+            var key = new PeriodKey(month);
+            if (!key.IsValid || !prefetched.Issues.TryGetValue(month, out var rows) || !rows.Any(HasNoRule))
+            {
+                continue;
+            }
+
+            var anyPeriod = shared.ReadScope ??= await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+            var readable = await ReadableAsync(documentId, month, anyPeriod, prefetched.Readable, ct).ConfigureAwait(false);
+            var unmatched = VisibleOf(rows, readable).Where(HasNoRule).ToList();
+            if (unmatched.Count > 0)
+            {
+                asked.Add(new CalculationIssueHintMonth(key, unmatched, readable.CanReadColumn));
+            }
+        }
+
+        return asked.Count == 0
+            ? null
+            : await hints.BuildYearAsync(documentId, sheetCopyId, asked, shared, ct).ConfigureAwait(false);
     }
 
     /// <summary>The limits of the slice in a period: a column whose owner month is closed to the reader is closed here too.</summary>
@@ -410,11 +454,7 @@ public sealed class GetCalculationIssuesHandler(
             return scope.CanReadColumn(columnId);
         }
 
-        // An entry about a column is only for a reader of the column; a column that no longer exists holds nothing.
-        var visible = rows
-            .Where(r => readable.CanReadTable(r.TableDefId)
-                        && (r.Kind is not (ICalculationIssueStore.YearResultHeld or ICalculationIssueStore.YearResultMissing) || (r.HeldColumn is { } held && readable.CanReadColumn(held.ColumnDefId))))
-            .ToList();
+        var visible = VisibleOf(rows, readable);
 
         // ⚡ b31: перший прохід «за рік» — лише збір (адреси комірок, правила); відповіді не будує.
         if (shared is { CollectOnly: true })
@@ -422,14 +462,14 @@ public sealed class GetCalculationIssuesHandler(
             var toCollect = visible.Where(r => HasRuleReason(r.Kind)).ToList();
             if (reasons is not null && toCollect.Count > 0 && key.IsValid)
             {
-                _ = await reasons.BuildAsync(documentId, key, sheetCopyId, toCollect, readable.CanReadColumn, CanReadInOwner, ct, shared)
+                _ = await reasons.BuildAsync(documentId, key, sheetCopyId, toCollect, readable.CanReadColumn, CanReadInOwner, ct, shared, prefetched?.Arguments)
                     .ConfigureAwait(false);
             }
 
             return new CalculationIssuesDto([]);
         }
 
-        var names = await LookupNamesAsync(errorRows, ct).ConfigureAwait(false);
+        var names = prefetched?.Names ?? await LookupNamesAsync(errorRows, ct).ConfigureAwait(false);
         var (formulaErrorItems, visibleErrorCount) = await FormulaErrorsOfAsync(
                 errorRows, readable, period => ReadableAsync(documentId, period, anyPeriod, known, ct), names, currentUser.Language, monthNumber)
             .ConfigureAwait(false);
@@ -437,18 +477,18 @@ public sealed class GetCalculationIssuesHandler(
         // Підказка «що приймають правила» — лише рядкам без правила: відхиленому рядку (і рядку без входів, AN-164)
         // правило вже підійшло.
         // B66: лише справді «без правила» — StepError і RowInactive правило вже закрило (чи відсіяв фільтр активності).
-        var unmatched = visible.Where(r => r.Kind == ICalculationIssueStore.NoMatchingRule).ToList();
+        var unmatched = visible.Where(HasNoRule).ToList();
         var built = hints is null || unmatched.Count == 0 || !key.IsValid
             ? CalculationIssueHintSet.Empty
-            : await hints.BuildAsync(documentId, key, sheetCopyId, unmatched, readable.CanReadColumn, ct)
-                .ConfigureAwait(false);
+            : prefetched?.Hints?.GetValueOrDefault(periodKey)
+              ?? await hints.BuildAsync(documentId, key, sheetCopyId, unmatched, readable.CanReadColumn, ct).ConfigureAwait(false);
 
         var traceFacts = await TraceFactsAsync(visible, shared, ct).ConfigureAwait(false);
 
         var rejected = visible.Where(r => HasRuleReason(r.Kind)).ToList();
         var why = reasons is null || rejected.Count == 0 || !key.IsValid
             ? new Dictionary<(int, string, int?), CalculationRejectionReason>()
-            : await reasons.BuildAsync(documentId, key, sheetCopyId, rejected, readable.CanReadColumn, CanReadInOwner, ct, shared)
+            : await reasons.BuildAsync(documentId, key, sheetCopyId, rejected, readable.CanReadColumn, CanReadInOwner, ct, shared, prefetched?.Arguments)
                 .ConfigureAwait(false);
 
         return new CalculationIssuesDto(
@@ -659,4 +699,16 @@ public sealed class GetCalculationIssuesHandler(
     /// </summary>
     private static bool HasRuleReason(string kind)
         => kind is ICalculationIssueStore.CategoryRuleRejected or ICalculationIssueStore.MissingInputs;
+
+    /// <summary>Only a row that no rule matched: a failed step and a row left out as inactive had their rule.</summary>
+    private static bool HasNoRule(CalculationIssueRow row) => row.Kind == ICalculationIssueStore.NoMatchingRule;
+
+    /// <summary>
+    /// The rows a reader may see. An entry about a column is only for a reader of the column; a column that no longer exists holds nothing.
+    /// </summary>
+    private static List<CalculationIssueRow> VisibleOf(IReadOnlyList<CalculationIssueRow> rows, DocumentReadScope readable)
+        => rows
+            .Where(r => readable.CanReadTable(r.TableDefId)
+                        && (r.Kind is not (ICalculationIssueStore.YearResultHeld or ICalculationIssueStore.YearResultMissing) || (r.HeldColumn is { } held && readable.CanReadColumn(held.ColumnDefId))))
+            .ToList();
 }
