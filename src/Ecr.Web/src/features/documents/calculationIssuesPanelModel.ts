@@ -87,6 +87,8 @@ export interface IssueSource {
    * `null` — the cause is `ApprovedOnly` (source approval) or not `sourceChanged`.
    */
   readonly sourceChangedAt: string | null;
+  /** Names of the approved sheets that hold the older numbers; empty — the cause is about the month as a whole. */
+  readonly approvedSheets: readonly string[];
 }
 
 /**
@@ -413,7 +415,9 @@ function sourceCauses(issues: readonly SourceIssue[], index: ReadonlyMap<string,
   for (const issue of issues) {
     // ✎ F5-R: "source data changed" (Any, `sourceChangedAt`) — a cause separate from "source approval changed".
     const variant = (issue.sourceChangedAt ?? null) === null ? '' : ':data';
-    const key = `source:${sourceKindOf(issue.kind)}${variant}:${String(issue.sourceDocumentId ?? 'hidden')}`;
+    // One sheet is approved, not the month: another text, and one that names the sheets, so months with other sheets are another cause.
+    const sheets = sheetNamesOf(issue);
+    const key = `source:${sourceKindOf(issue.kind)}${sheets.length > 0 ? `:sheets:${sheets.join('|')}` : variant}:${String(issue.sourceDocumentId ?? 'hidden')}`;
     groups.set(key, [...(groups.get(key) ?? []), issue]);
   }
 
@@ -445,6 +449,7 @@ function sourceCauses(issues: readonly SourceIssue[], index: ReadonlyMap<string,
         sourceApprovedAt: visible ? first.sourceApprovedAt : null,
         approvedAt: first.approvedAt,
         sourceChangedAt: latestChange(group),
+        approvedSheets: sheetNamesOf(first),
       },
     };
   });
@@ -464,6 +469,10 @@ function sourceRowCells(
   }
 
   return [...cells.values()];
+}
+
+function sheetNamesOf(issue: SourceIssue): string[] {
+  return (issue.approvedSheets ?? []).map((name) => localized(name)).filter((name) => name.length > 0);
 }
 
 /** ✎ F5-R (D-570): the latest source data change among the group's rows (ISO UTC of the same shape — string comparison). */

@@ -203,9 +203,29 @@ public sealed class DocumentSourceMonthGate(
         return
         [
             .. DirectSourceProjectCheck.Rows(found, periodKeys),
-            .. (await new DocumentSourceIssues(db, graph).ListAsync(documentId, periodKeys, ct, owners).ConfigureAwait(false))
-                .Select(f => f.Row),
+            .. await WithSheetNamesAsync(
+                await new DocumentSourceIssues(db, graph).ListAsync(documentId, periodKeys, ct, owners).ConfigureAwait(false), ct).ConfigureAwait(false),
         ];
+    }
+
+    /// <summary>
+    /// The rows with the names of the approved sheets they are about: one command, and only when a row is about sheets. The document list
+    /// shows no names and does not come here.
+    /// </summary>
+    private async Task<IEnumerable<SourceIssueRow>> WithSheetNamesAsync(List<SourceIssueFinding> findings, CancellationToken ct)
+    {
+        var ids = findings.SelectMany(f => f.SheetDefIds ?? []).Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            return findings.Select(f => f.Row);
+        }
+
+        var names = await db.SheetDefs.AsNoTracking()
+            .Where(s => ids.Contains(s.Id))
+            .OrderBy(s => s.Ordinal).ThenBy(s => s.Id)
+            .Select(s => new SourceIssueSheet(s.Id, s.NameL10n))
+            .ToListAsync(ct).ConfigureAwait(false);
+        return findings.Select(f => f.SheetDefIds is { } own ? f.Row with { ApprovedSheets = names.FindAll(n => own.Contains(n.SheetDefId)) } : f.Row);
     }
 
     /// <inheritdoc />

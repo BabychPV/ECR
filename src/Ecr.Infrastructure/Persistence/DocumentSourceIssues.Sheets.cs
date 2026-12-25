@@ -21,7 +21,6 @@ internal sealed partial class DocumentSourceIssues
 
     private Dictionary<long, List<SheetApproval>>? preparedApprovals;
     private Dictionary<long, Dictionary<int, List<ConsumerBinding>>>? preparedBindings;
-    private IReadOnlyCollection<(long DocumentId, int PeriodKey)> preparedMonths = [];
 
     /// <summary>Approval state of the original of a sheet for a month.</summary>
     private sealed record SheetApproval(long Id, long DocumentId, int PeriodKey, int SheetDefId, DocumentStatus Status, DateTime? ApprovedAt)
@@ -59,8 +58,8 @@ internal sealed partial class DocumentSourceIssues
         (preparedApprovals, preparedBindings) = (approvals, bindings);
         await ReadTogetherAsync(
             [
-                .. bindings.SelectMany(d => d.Value.Select(p => (
-                    d.Key, p.Key, EarliestApproval(approvals[d.Key].Where(s => s.PeriodKey == p.Key)), p.Value))),
+                .. bindings.SelectMany(d => d.Value.Select(p => new JudgedMonth(
+                    d.Key, p.Key, approvals[d.Key].FindAll(s => s.PeriodKey == p.Key), p.Value))),
             ],
             ct).ConfigureAwait(false);
         return documents;
@@ -81,9 +80,15 @@ internal sealed partial class DocumentSourceIssues
     /// <summary>The earliest approval among the approved sheets; <c>null</c> - none is approved.</summary>
     private static DateTime? EarliestApproval(IEnumerable<SheetApproval> sheets) => sheets.Where(s => s.Approved).Min(s => s.ApprovedAt);
 
-    /// <summary>Recorded states and the journal of the sources for all asked months, one command each.</summary>
-    private async Task ReadTogetherAsync(
-        IReadOnlyCollection<(long DocumentId, int PeriodKey, DateTime? ApprovedAt, List<ConsumerBinding> Bindings)> months, CancellationToken ct)
+    /// <summary>A month of a consumer with the approvals of its sheets and its links.</summary>
+    private sealed record JudgedMonth(long DocumentId, int PeriodKey, List<SheetApproval> Sheets, List<ConsumerBinding> Bindings)
+    {
+        /// <summary>The earliest approval among the approved sheets.</summary>
+        public DateTime? ApprovedAt { get; } = EarliestApproval(Sheets);
+    }
+
+    /// <summary>Recorded states, the journal of the sources and the sheets that read one, for all asked months: one command each.</summary>
+    private async Task ReadTogetherAsync(IReadOnlyCollection<JudgedMonth> months, CancellationToken ct)
     {
         var judgedMonths = months
             .Where(m => m.ApprovedAt is not null && m.Bindings.Exists(b => b.State == DocumentSourceState.Any))
@@ -93,8 +98,7 @@ internal sealed partial class DocumentSourceIssues
             return;
         }
 
-        preparedMonths = [.. judgedMonths.Select(m => (m.DocumentId, m.PeriodKey))];
-        await LoadRecordedAsync(preparedMonths, ct).ConfigureAwait(false);
+        await LoadRecordedAsync([.. judgedMonths.Select(m => (m.DocumentId, m.PeriodKey))], ct).ConfigureAwait(false);
 
         var wanted = new Dictionary<(long DocumentId, int PeriodKey, DateTime Since, long ConsumerId, int ConsumerPeriod), SourceYear>();
         foreach (var m in judgedMonths)
@@ -121,7 +125,86 @@ internal sealed partial class DocumentSourceIssues
         }
 
         await LoadChangesAsync(wanted, ct).ConfigureAwait(false);
+
+        // Which sheets read a source matters only where they do not stand or fall together, and most months of a list do.
+        var bySheet = new List<(long DocumentId, int PeriodKey)>();
+        foreach (var m in judgedMonths)
+        {
+            if (await IsJudgedBySheetAsync(m, ct).ConfigureAwait(false))
+            {
+                bySheet.Add((m.DocumentId, m.PeriodKey));
+            }
+        }
+
+        if (bySheet.Count > 0)
+        {
+            await LoadJudgedSheetsAsync(bySheet, ct).ConfigureAwait(false);
+        }
     }
+
+    /// <summary>Whether <see cref="ListAsync"/> will ask which sheets of the month read a source; everything it needs is read already.</summary>
+    private async Task<bool> IsJudgedBySheetAsync(JudgedMonth m, CancellationToken ct)
+    {
+        var year = m.PeriodKey / 100;
+        foreach (var binding in m.Bindings.Where(b => b.State == DocumentSourceState.Any))
+        {
+            if (await SourceYearAsync(binding, year, ct).ConfigureAwait(false) is not { } source)
+            {
+                if (!m.Sheets.TrueForAll(s => s.Approved)
+                    && await VanishedSourceAsync(binding.Link.StatePrefix, year, m.DocumentId, m.PeriodKey, ct).ConfigureAwait(false) is not null)
+                {
+                    return true;
+                }
+
+                continue;
+            }
+
+            foreach (var month in DocumentSourceGate.OwnedMonths(binding.PeriodKind, m.PeriodKey % 100))
+            {
+                var change = await ChangeSinceApprovalAsync(
+                    binding, source, year, month, m.ApprovedAt!.Value, m.DocumentId, m.PeriodKey, ct).ConfigureAwait(false);
+                if (change.Changed
+                    && !await StandTogetherAsync(binding.Link.StatePrefix, source, year, month, m.DocumentId, m.PeriodKey, m.Sheets, ct).ConfigureAwait(false))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Whether a month of the source is not what the month of the consumer was approved with, and when it changed (<c>null</c> - the
+    /// journal does not tell).
+    /// </summary>
+    private async Task<(bool Changed, DateTime? At)> ChangeSinceApprovalAsync(
+        ConsumerBinding binding, SourceYear source, int year, int month, DateTime approvedAt, long consumerId, int consumerPeriod,
+        CancellationToken ct)
+    {
+        var at = await SourceChangedAtAsync(source, year, month, approvedAt, consumerId, consumerPeriod, ct).ConfigureAwait(false);
+        return (at is not null
+                || await SourceStateChangedAsync(binding.Link.StatePrefix, source, year, month, consumerId, consumerPeriod, ct).ConfigureAwait(false),
+            at);
+    }
+
+    /// <summary>All sheets of the month are approved and were calculated together: what is true for the month is true for each of them.</summary>
+    private async Task<bool> StandTogetherAsync(
+        string sourceKey, SourceYear source, int year, int month, long consumerId, int consumerPeriod, List<SheetApproval> sheets,
+        CancellationToken ct)
+    {
+        if (!sheets.TrueForAll(s => s.Approved))
+        {
+            return false;
+        }
+
+        var known = (await RecordedAsync(consumerId, consumerPeriod, ct).ConfigureAwait(false)).Known;
+        var key = StateKey(sourceKey, source.DocumentId, OwnerPeriod(source.PeriodKind, year, month));
+        return known is null || sheets.TrueForAll(s => !known.ContainsKey(OwnState(s) + key));
+    }
+
+    /// <summary>Prefix of the state a sheet recorded when it was calculated apart from the others.</summary>
+    private static string OwnState(SheetApproval sheet) => SheetPrefix((sheet.SheetDefId, null));
 
     /// <summary>What <see cref="SourceChangedAtAsync"/> asks for one month, for many months and documents in one command.</summary>
     private async Task LoadChangesAsync(
@@ -186,9 +269,20 @@ internal sealed partial class DocumentSourceIssues
     /// <summary>One asked month of <see cref="LoadChangesAsync"/>.</summary>
     private sealed record ChangeRow(int Number, DateTime? ChangedAt);
 
+    /// <summary>The approval a changed source is newer than.</summary>
+    /// <param name="ApprovedAt">The earliest one.</param>
+    /// <param name="SheetDefIds">The approved sheets that hold the older numbers; <c>null</c> - the month as a whole.</param>
+    private sealed record StaleApproval(DateTime ApprovedAt, IReadOnlyList<int>? SheetDefIds);
+
+    /// <summary>These sheets, or <c>null</c> when none of them has a moment of approval.</summary>
+    private static StaleApproval? StaleOf(List<SheetApproval> sheets, bool wholeMonth)
+        => EarliestApproval(sheets) is { } at
+            ? new StaleApproval(at, wholeMonth ? null : [.. sheets.Select(s => s.SheetDefId).Distinct().Order()])
+            : null;
+
     /// <summary>
-    /// A month of the source is not what the month of the consumer was calculated from: the earliest approval among the approved sheets
-    /// that hold the older numbers; <c>null</c> - none does.
+    /// A month of the source is not what the month of the consumer was calculated from: the approved sheets that hold the older numbers;
+    /// <c>null</c> - none does.
     /// </summary>
     /// <param name="sourceKey">Prefix of the source.</param>
     /// <param name="source">Chosen source document.</param>
@@ -199,20 +293,18 @@ internal sealed partial class DocumentSourceIssues
     /// <param name="sheets">Approvals of that period.</param>
     /// <param name="changedAt">The last change of the source after the earliest approval, if the journal has one.</param>
     /// <param name="ct">Cancellation token.</param>
-    private async Task<DateTime?> StaleSheetsApprovedAtAsync(
+    private async Task<StaleApproval?> StaleApprovalAsync(
         string sourceKey, SourceYear source, int year, int month, long consumerId, int consumerPeriod, List<SheetApproval> sheets,
         DateTime? changedAt, CancellationToken ct)
     {
-        var known = (await RecordedAsync(consumerId, consumerPeriod, ct).ConfigureAwait(false)).Known;
-        var key = StateKey(sourceKey, source.DocumentId, OwnerPeriod(source.PeriodKind, year, month));
-
-        // All sheets approved and calculated together: the month decides for all of them.
-        if (sheets.TrueForAll(s => s.Approved && known?.ContainsKey(OwnState(s) + key) != true))
+        if (await StandTogetherAsync(sourceKey, source, year, month, consumerId, consumerPeriod, sheets, ct).ConfigureAwait(false))
         {
-            return EarliestApproval(sheets);
+            return StaleOf(sheets, wholeMonth: true);
         }
 
-        DateTime? earliest = null;
+        var known = (await RecordedAsync(consumerId, consumerPeriod, ct).ConfigureAwait(false)).Known;
+        var key = StateKey(sourceKey, source.DocumentId, OwnerPeriod(source.PeriodKind, year, month));
+        var older = new List<SheetApproval>();
         foreach (var sheet in await ReadingSheetsAsync(consumerId, consumerPeriod, sheets, ct).ConfigureAwait(false))
         {
             bool stale;
@@ -232,15 +324,13 @@ internal sealed partial class DocumentSourceIssues
                         || changedAt > sheet.ApprovedAt - ApprovalRaceMargin;
             }
 
-            if (stale && (earliest is null || sheet.ApprovedAt < earliest))
+            if (stale)
             {
-                earliest = sheet.ApprovedAt;
+                older.Add(sheet);
             }
         }
 
-        return earliest;
-
-        static string OwnState(SheetApproval sheet) => SheetPrefix((sheet.SheetDefId, null));
+        return StaleOf(older, wholeMonth: false);
     }
 
     /// <summary>The approved sheets of the month that can hold numbers of a source; a sheet about which nothing tells is among them.</summary>
@@ -249,8 +339,7 @@ internal sealed partial class DocumentSourceIssues
     {
         if (!silent.ContainsKey((consumerId, consumerPeriod)))
         {
-            // The other months of the same answer ask next: read for all of them.
-            await LoadJudgedSheetsAsync([(consumerId, consumerPeriod), .. preparedMonths], ct).ConfigureAwait(false);
+            await LoadJudgedSheetsAsync([(consumerId, consumerPeriod)], ct).ConfigureAwait(false);
         }
 
         var without = silent[(consumerId, consumerPeriod)];

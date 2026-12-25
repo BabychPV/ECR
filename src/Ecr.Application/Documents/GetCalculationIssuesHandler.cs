@@ -197,7 +197,8 @@ public sealed class GetCalculationIssuesHandler(
                     named ? r.SourceDocumentKey : null,
                     named ? r.SourceApprovedAt : null,
                     r.ApprovedAt,
-                    r.SourceChangedAt);
+                    r.SourceChangedAt,
+                    ApprovedSheets: r.ApprovedSheets is null ? null : [.. r.ApprovedSheets.Select(s => s.NameL10n)]);
             }),
             .. empty.Select(r =>
             {
@@ -217,7 +218,10 @@ public sealed class GetCalculationIssuesHandler(
         ];
     }
 
-    /// <summary>Only months in which the reader sees at least one table of the document: other months are not named here.</summary>
+    /// <summary>
+    /// Only months in which the reader sees at least one table of the document: other months are not named here. The same for sheets: a
+    /// row about approved sheets names those the reader sees, and is left out when there is none.
+    /// </summary>
     private async Task<IReadOnlyList<SourceIssueRow>> OfSeenMonthsAsync(
         AccessProfile profile, long documentId, IReadOnlyList<SourceIssueRow> rows, CancellationToken ct)
     {
@@ -228,13 +232,17 @@ public sealed class GetCalculationIssuesHandler(
 
         var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
         var seen = rows.Select(r => r.PeriodKey).Distinct()
-            .Where(k =>
-            {
-                var month = scope.InPeriod(new PeriodKey(k));
-                return month.TableIds().Any(month.CanReadTable);
-            })
-            .ToHashSet();
-        return [.. rows.Where(r => seen.Contains(r.PeriodKey))];
+            .Select(k => (PeriodKey: k, Month: scope.InPeriod(new PeriodKey(k))))
+            .Where(p => p.Month.TableIds().Any(p.Month.CanReadTable))
+            .ToDictionary(p => p.PeriodKey, p => p.Month);
+        return
+        [
+            .. rows.Where(r => seen.ContainsKey(r.PeriodKey))
+                .Select(r => r.ApprovedSheets is null
+                    ? r
+                    : r with { ApprovedSheets = [.. r.ApprovedSheets.Where(s => seen[r.PeriodKey].CanReadSheet(s.SheetDefId))] })
+                .Where(r => r.ApprovedSheets is null or { Count: > 0 }),
+        ];
     }
 
     /// <summary>

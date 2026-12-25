@@ -99,6 +99,25 @@ public sealed partial class DocumentSourceIssuesAnyTests
             return answers;
         }
 
+        // Which sheets a row is about; null: the month as a whole.
+        await using (var db = sql.CreateContext())
+        {
+            var issues = new DocumentSourceIssues(db, DependencyGraphTestKit.Provider(db));
+            var sheets = new Dictionary<string, IReadOnlyList<int>?>();
+            foreach (var (document, name) in names)
+            {
+                foreach (var finding in await issues.ListAsync(document, [March], CancellationToken.None))
+                {
+                    sheets.Add(name, finding.SheetDefIds);
+                }
+            }
+
+            Assert.Null(sheets["whole"]);
+            Assert.Equal([sheet], sheets["in part"]);
+            Assert.Equal([other], sheets["one of two apart"]);
+            Assert.Equal([sheet], sheets["no run"]);
+        }
+
         static string Hours(DateTime? at) => at is { } moment ? $"+{(moment - Approved).TotalHours:0}" : "unknown";
     }
 }

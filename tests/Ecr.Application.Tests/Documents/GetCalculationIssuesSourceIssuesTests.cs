@@ -117,6 +117,45 @@ public sealed class GetCalculationIssuesSourceIssuesTests
         Assert.Equal(sourceVisible ? Source : null, issue.SourceDocumentId);
     }
 
+    /// <summary>
+    /// A row about approved sheets names those the reader sees; when all of them are hidden from him, there is no row. A row about the whole
+    /// month stays as it is.
+    /// </summary>
+    /// <remarks>Could not be red before the repair: a row had no sheets.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "sweep-B-1")]
+    public async Task Only_visible_approved_sheets_are_named()
+    {
+        var template = new TemplateBuilder();
+        var (seen, hidden) = (template.Sheet("SEEN"), template.Sheet("HIDDEN"));
+        template.Table(seen, "T1");
+        template.Table(hidden, "T2");
+        var profile = new AccessBuilder { UserId = 9 }
+            .Permission(GetCalculationIssuesHandler.Permission)
+            .Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read)
+            .Deny(ResourceKind.Sheet, hidden.Id)
+            .Build();
+        SourceIssueSheet Named(Ecr.Domain.Entities.Configuration.SheetDef sheet, string name)
+            => new(sheet.Id, new Ecr.Domain.ValueObjects.LocalizedText(new Dictionary<string, string> { ["en"] = name }));
+        var handler = Arrange(
+            [
+                Changed with { ApprovedSheets = [Named(seen, "Seen"), Named(hidden, "Hidden")] },
+                Changed with { MonthNumber = 4, ApprovedSheets = [Named(hidden, "Hidden")] },
+                Changed with { MonthNumber = 5 },
+            ],
+            sourceVisible: true, out _, out var access);
+        access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(profile);
+        access.ReadScopeAsync(Arg.Any<AccessProfile>(), Document, Arg.Any<CancellationToken>())
+              .Returns(DocumentReadScope.For(profile, AccessBuilder.ProjectId, template.Build()));
+
+        var issues = (await handler.HandleAsync(Document, Period, null, CancellationToken.None)).SourceIssues!;
+
+        Assert.Equal(
+            ["3: Seen", "5: the month"],
+            issues.Select(i => $"{i.MonthNumber}: {(i.ApprovedSheets is null ? "the month" : string.Join(", ", i.ApprovedSheets.Select(s => s.Values["en"])))}"));
+    }
+
     /// <summary>Several source documents, one of them closed to the reader: each issue by its own document, one command for all.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]

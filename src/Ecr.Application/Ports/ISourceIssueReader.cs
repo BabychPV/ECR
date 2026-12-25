@@ -37,7 +37,18 @@ public sealed record SourceIssueRow(
     /// <see cref="SourceChangedAt"/> may be unknown. Such a row says nothing about the approval of the source and blocks nothing.
     /// </summary>
     public bool DataChanged { get; init; }
+
+    /// <summary>
+    /// The approved sheets of the consumer that hold the older numbers, when the month as a whole is not approved or its sheets were
+    /// calculated apart; <c>null</c> - the row is about the whole month. The caller names only sheets the reader may see.
+    /// </summary>
+    public IReadOnlyList<SourceIssueSheet>? ApprovedSheets { get; init; }
 }
+
+/// <summary>An approved sheet whose source changed since.</summary>
+/// <param name="SheetDefId">Sheet (visibility).</param>
+/// <param name="NameL10n">Its name.</param>
+public sealed record SourceIssueSheet(int SheetDefId, Ecr.Domain.ValueObjects.LocalizedText NameL10n);
 
 /// <summary>✎ land-gas-silent-zero: місяць документа-споживача, порахований на місяці джерела без складу.</summary>
 /// <param name="PeriodKey">Період документа-споживача.</param>

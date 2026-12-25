@@ -708,6 +708,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       allowed: allowedCodesOf(acc.allowed),
       cause: cause.kind === 'formula' ? calcErrorCause(cause.errorCode ?? '') : '',
       changedData: (source?.sourceChangedAt ?? null) !== null,
+      sheets: (source?.approvedSheets ?? []).join(', '),
       heldMonths: [...acc.subjects].join(', '),
     });
     const tableNames = [...acc.tables];
@@ -1050,7 +1051,7 @@ function allowedCodesOf(allowed: ReadonlySet<string>): string {
 /** WHAT and WHY of a calculation cause — keys as literals (catalog guard). */
 function calcText(
   kind: IssueCauseKind,
-  params: { months: string; subjects: string; indicators: string; allowed: string; cause: string; changedData: boolean; heldMonths: string },
+  params: { months: string; subjects: string; indicators: string; allowed: string; cause: string; changedData: boolean; sheets: string; heldMonths: string },
 ): { problem: string; why: string } {
   switch (kind) {
     case 'sourceProjectMissing':
@@ -1061,6 +1062,12 @@ function calcText(
     case 'sourceNotApproved':
       return { problem: t('inspector.issues.calc.sourceNotApproved.problem', { months: params.months }), why: t('inspector.issues.calc.sourceNotApproved.why') };
     case 'sourceChanged':
+      if (params.sheets.length > 0) {
+        return {
+          problem: t('inspector.issues.calc.sourceChangedSheet.problem', { months: params.months, sheets: params.sheets }),
+          why: t('inspector.issues.calc.sourceChangedSheet.why'),
+        };
+      }
       return params.changedData
         ? { problem: t('inspector.issues.calc.sourceChangedData.problem', { months: params.months }), why: t('inspector.issues.calc.sourceChanged.why') }
         : { problem: t('inspector.issues.calc.sourceChanged.problem', { months: params.months }), why: t('inspector.issues.calc.sourceChanged.why') };
