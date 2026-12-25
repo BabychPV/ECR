@@ -406,8 +406,9 @@ public sealed class SourceRefreshJob(
                         && v.ErrorCode != RowWindowFetchJob.NeedsConfirmationCode && v.ErrorCode != ErrorCodes.AccessDenied
                         // A conflict of this refresh: an older one that is not read again (its map is switched off) holds nobody.
                         && (v.ErrorCode != RowWindowFetchJob.WriteConflictCode || v.RetrievedAt >= asked)
-                        // A source that is switched off is not asked, so its last failure would never end.
+                        // A source or a mapping that is switched off is not asked, so its last failure would never end.
                         && db.SourceEntities.Any(e => e.Id == v.SourceEntityId && e.IsActive)
+                        && db.RowWindowMaps.Any(m => m.Id == v.RowWindowMapId && m.IsActive)
                         && db.TableRows.Any(r => r.PeriodKeyValue == request.PeriodKey && r.TableInstanceId == v.TableInstanceId
                                                  && r.RowKeyValue == v.RowKey && !r.IsDeleted))
             .Select(v => new { v.SourceEntityId, Conflict = v.ErrorCode == RowWindowFetchJob.WriteConflictCode })
