@@ -8,7 +8,8 @@ namespace Ecr.Application.Workflow;
 
 /// <summary>
 /// Whether the formulas of a sheet read a stored number that is not worked out from today's data: a formula of another sheet, or of another
-/// month, whose registry changed since, which reads the header of the document that changed since, or the job of whose sheet was lost. A submission calculates the formulas of its own sheet and month and reads
+/// month, whose registry changed since, which reads the header of the document that changed since, or the job of whose sheet was lost.
+/// A submission calculates the formulas of its own sheet and month and reads
 /// everything else as it is stored, so such a number would be submitted.
 /// </summary>
 /// <remarks>

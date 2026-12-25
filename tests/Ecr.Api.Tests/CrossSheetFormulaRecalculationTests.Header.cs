@@ -4,8 +4,10 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
+using Ecr.Application.Workflow;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
 using Ecr.Domain.ValueObjects;
@@ -80,7 +82,8 @@ public sealed partial class CrossSheetFormulaRecalculationTests
             var (status, body) = await SubmitSheetBAsync(client, s).ConfigureAwait(true);
             var outOfDate = await IsOutOfDateAsync(s).ConfigureAwait(true);
             Assert.True(
-                status == HttpStatusCode.UnprocessableEntity && outOfDate,
+                status == HttpStatusCode.UnprocessableEntity && outOfDate
+                && body.Contains(SubmitBlockChecks.StaleSourcesMessageKey, StringComparison.Ordinal), // "Calculate the document", or whom to ask.
                 $"The header is 7 and sheet B still has the number of the header before. The month is out of date: {outOfDate}; "
                 + $"submitted with {(int)status} {body}\n{app.ErrorsText}");
 
@@ -96,9 +99,35 @@ public sealed partial class CrossSheetFormulaRecalculationTests
         }
 
         await ExpectSheetBAsync(app, client, s, out1: 140m, out2: 0m).ConfigureAwait(true);
+        // Without a methodology too the job of a month writes a run: that is what ends the mark.
+        Assert.True(await HasRunAsync(s).ConfigureAwait(true), "a job of a month that succeeded leaves a run");
         Assert.False(await IsOutOfDateAsync(s).ConfigureAwait(true), "a calculation that succeeded takes the mark away");
         var (after, answer) = await SubmitSheetBAsync(client, s).ConfigureAwait(true);
         Assert.True(after == HttpStatusCode.NoContent, $"After a calculation that succeeded: {(int)after} {answer}\n{app.ErrorsText}");
+
+        // The approver is asked nothing about old numbers. From then on the header is closed, so an approved month never gets such a mark.
+        using var approver = await SignInAsync(app, await ApproverAsync(s).ConfigureAwait(true)).ConfigureAwait(true);
+        var sheetB = await SheetBAsync(s).ConfigureAwait(true);
+        await ExpectAsync(
+                app, HttpStatusCode.NoContent,
+                approver.PostAsJsonAsync(
+                    new Uri($"/api/v1/documents/{s.Document.DocumentId}/approve", UriKind.Relative),
+                    new { sheetDefId = sheetB, periodKey = s.PeriodKey, approved = true }))
+            .ConfigureAwait(true);
+        var uri = new Uri($"/api/v1/documents/{s.Document.DocumentId}/header", UriKind.Relative);
+        var header = JsonDocument.Parse(await ExpectAsync(app, HttpStatusCode.OK, client.GetAsync(uri)).ConfigureAwait(true)).RootElement;
+        var refused = await ExpectAsync(
+                app, HttpStatusCode.Forbidden,
+                client.PatchAsJsonAsync(
+                    uri,
+                    new
+                    {
+                        fields = new[] { new { code = HeaderField, value = "8", isEmpty = false } },
+                        baseVersion = header.GetProperty("version").GetString(),
+                    }))
+            .ConfigureAwait(true);
+        Assert.Contains("err.ECR-ACCS-0403.headerApprovedMonths", refused, StringComparison.Ordinal);
+        Assert.False(await IsOutOfDateAsync(s).ConfigureAwait(true), "the approved month is not out of date");
     }
 
     /// <summary>
@@ -172,6 +201,10 @@ public sealed partial class CrossSheetFormulaRecalculationTests
         await db.ResourceGrants
             .Where(g => g.ResourceKind == ResourceKind.Project && g.ResourceId == s.Document.ProjectId)
             .ExecuteUpdateAsync(x => x.SetProperty(g => g.Level, GrantLevel.Submit)).ConfigureAwait(false);
+        var role = await db.RoleAssignments
+            .Where(a => db.Users.Any(u => u.Id == a.UserId && u.UserName == s.UserName)).Select(a => a.RoleId).SingleAsync().ConfigureAwait(false);
+        db.RolePermissions.Add(new RolePermission(role, "Calculation.Recalculate"));
+        await db.SaveChangesAsync().ConfigureAwait(false);
         return await AddFormulaColumnAsync(s, "OF_HEADER", 30).ConfigureAwait(false);
     }
 
@@ -231,16 +264,29 @@ public sealed partial class CrossSheetFormulaRecalculationTests
 
     private static async Task<(HttpStatusCode Status, string Body)> SubmitSheetBAsync(HttpClient client, Scenario s)
     {
-        int sheetB;
-        await using (var db = s.Builder.CreateContext())
-        {
-            sheetB = await db.TableDefs.Where(t => t.Id == s.TableBId).Select(t => t.SheetDefId).SingleAsync().ConfigureAwait(false);
-        }
-
+        var sheetB = await SheetBAsync(s).ConfigureAwait(false);
         using var response = await client.PostAsJsonAsync(
             new Uri($"/api/v1/documents/{s.Document.DocumentId}/submit", UriKind.Relative),
             new { sheetDefId = sheetB, periodKey = s.PeriodKey, acknowledgeWarnings = true }).ConfigureAwait(false);
         return (response.StatusCode, await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+    }
+
+    private static async Task<int> SheetBAsync(Scenario s)
+    {
+        await using var db = s.Builder.CreateContext();
+        return await db.TableDefs.Where(t => t.Id == s.TableBId).Select(t => t.SheetDefId).SingleAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>Another person, who may approve in the project.</summary>
+    private static async Task<string> ApproverAsync(Scenario s)
+    {
+        await using var db = s.Builder.CreateContext();
+        var name = await NewUserAsync(db, s.Document.ProjectId).ConfigureAwait(false);
+        await db.ResourceGrants
+            .Where(g => g.ResourceKind == ResourceKind.Project && g.ResourceId == s.Document.ProjectId
+                        && db.RoleAssignments.Any(a => a.RoleId == g.RoleId && db.Users.Any(u => u.Id == a.UserId && u.UserName == name)))
+            .ExecuteUpdateAsync(x => x.SetProperty(g => g.Level, GrantLevel.Approve)).ConfigureAwait(false);
+        return name;
     }
 
     /// <summary>Fails for this document in a way that the queue does not repeat; a month that cannot be calculated does the same.</summary>
