@@ -77,6 +77,10 @@ public sealed partial class LostRecalculations(
                             WHERE w.Kind = closed.Kind AND w.DedupKey = closed.DedupKey AND w.DispatchedAt IS NULL AND w.ClaimedUntil IS NULL);
         """;
 
+    /// <summary>Whether a job of this type is stored for the next process.</summary>
+    /// <param name="jobCode">Type name of the job.</param>
+    internal static bool IsRecalculation(string? jobCode) => jobCode is not null && Recalculations.Contains(jobCode);
+
     /// <summary>Stores the recalculations among these jobs; with the queue in the database nothing: its jobs outlive a process.</summary>
     /// <param name="jobs">Jobs whose process has ended or is about to end.</param>
     /// <param name="ending">This process is ending: it leaves the work to the next one.</param>
