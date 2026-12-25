@@ -1,5 +1,7 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/SourceEventSyncAnnualTests.ApprovedReads.cs
+using System.Globalization;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
@@ -62,6 +64,91 @@ public sealed partial class SourceEventSyncAnnualTests
         {
             await SetLayoutAsync(version, TemplateLayout.PerMonthCopies);
         }
+    }
+
+    /// <summary>
+    /// February is approved on a sheet that adds up the volumes of the event table; the sheet with the events is open. The event leaves the source
+    /// and comes back under its id without a volume: the sum of February would be 10 less today, and only the records of the row say so, because
+    /// the sync deletes the row together with its cells. With the volume it had the month is marked too: nothing recorded what was deleted, and
+    /// one mark too many is better than a change nobody sees.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(10)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "approved-month-late-row")]
+    public async Task An_event_that_goes_and_comes_back_marks_the_approved_month_that_adds_up_its_volume(int? volume)
+    {
+        const int february = 202602;
+        await using var stand = await ArrangeAsync();
+        await using var db = sql.CreateContext();
+        var version = await db.SheetDefs.Where(s => s.Id == stand.SheetDefId).Select(s => s.TemplateVersionId).SingleAsync();
+        var layouts = stand.Provider.GetRequiredService<ITemplateLayoutRegistry>();
+        try
+        {
+            await SetLayoutAsync(version, TemplateLayout.YearWithMonthColumns);
+            await layouts.RefreshAsync(CancellationToken.None);
+            var source = new FakeEventSource(Ev("FEB", Feb, 10m));
+            await RunAsync(stand, source, layouts: layouts);
+            var readerSheet = await AddSheetThatReadsTheEventsAsync(stand, version, february);
+            var approvedAt = (await db.Database
+                    .SqlQuery<DateTime>($"SELECT MAX(ChangedAt) AS Value FROM aud.RowChange WHERE DocumentId = {stand.DocumentId}")
+                    .ToListAsync())
+                .Single();
+            await ApproveWithRowsAsync(stand with { SheetDefId = readerSheet }, february, approvedAt);
+            Assert.Empty(await ApprovedMarksAsync(stand));
+
+            // The row is written with the time of the server and deleted with the clock of the job: the deletion comes right after the approval.
+            source.Result = new SourceEventResult([], false, null);
+            await RunAsync(stand, source, to: Now, at: approvedAt.AddMilliseconds(1), layouts: layouts);
+            Assert.Empty(await RowKeysAsync(stand));
+            Assert.Equal([february], await ApprovedMarksAsync(stand));
+
+            source.Result = new SourceEventResult([Ev("FEB", Feb, volume)], false, null);
+            await RunAsync(stand, source, to: Now, at: approvedAt.AddMilliseconds(2), layouts: layouts);
+            Assert.Equal(["EF-FEB"], await RowKeysAsync(stand));
+            Assert.Equal((decimal?)volume, await VolumeAsync(stand, "EF-FEB"));
+
+            var marked = await ApprovedMarksAsync(stand);
+            Assert.True(
+                marked is [february],
+                "The event is back with the volume " + (volume?.ToString(CultureInfo.InvariantCulture) ?? "(empty)")
+                + ", February was approved with 10. Months marked as out of date: "
+                + (marked.Count == 0 ? "none, so nobody learns that the sum would be another one" : string.Join(", ", marked)));
+        }
+        finally
+        {
+            await SetLayoutAsync(version, TemplateLayout.PerMonthCopies);
+        }
+    }
+
+    /// <summary>A second sheet of the version, with a table in the month whose script reads the table of the events.</summary>
+    private async Task<int> AddSheetThatReadsTheEventsAsync(Stand stand, int templateVersionId, int periodKey)
+    {
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        await using var db = sql.CreateContext();
+        var events = await db.TableDefs.Where(t => t.Id == stand.TableDefId).Select(t => t.Code).SingleAsync();
+        var sheet = new SheetDef(templateVersionId, EcrCode.Create("SUM" + tag), Name("Sums"), 2);
+        db.SheetDefs.Add(sheet);
+        await db.SaveChangesAsync();
+        var table = new TableDef(sheet.Id, EcrCode.Create("SUMT" + tag), Name("Sums"), 1, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+        db.TableDefs.Add(table);
+        await db.SaveChangesAsync();
+        var result = new ColumnDef(table.Id, EcrCode.Create("SUM"), Name("Sum"), 1, CellDataType.Calculated);
+        db.ColumnDefs.Add(result);
+        var methodology = new Methodology(EcrCode.Create("SUMM" + tag), Name("Sum of the events"));
+        db.Methodologies.Add(methodology);
+        await db.SaveChangesAsync();
+        var published = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, 1, Now, MethodologyEngine.Script);
+        published.Publish(2, "sum of the events", new DateOnly(2026, 1, 1), testsPassed: true, Now);
+        db.MethodologyVersions.Add(published);
+        db.CalculationBindings.Add(new CalculationBinding(table.Id, result.Id, methodology.Id, "OUT", "{}"));
+        await db.SaveChangesAsync();
+        db.MethodologyReadTables.Add(new MethodologyReadTable(published.Id, events));
+        await db.SaveChangesAsync();
+        await AddInstanceAsync(stand with { TableDefId = table.Id }, periodKey);
+        return sheet.Id;
     }
 
     /// <summary>The methodology only reads the volume: its result goes to another column, and the sync writes the volume.</summary>

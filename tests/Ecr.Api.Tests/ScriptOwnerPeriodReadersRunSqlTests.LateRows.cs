@@ -104,16 +104,17 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     }
 
     /// <summary>
-    /// An event of the source goes and comes back: its row is deleted and added again under the same key with a new id. An open sheet shows what it
-    /// showed. An approved one had the row and does not get the new one.
+    /// An event of the source goes and comes back: its row is deleted with its cells and added again under the same key with a new id. Nothing
+    /// recorded the values that were deleted, so the month stays marked where the sheet is open; an approved one had the row and does not get the
+    /// new one.
     /// </summary>
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", LateRows)]
-    public async Task A_row_that_came_back_under_its_key_is_no_change_where_it_shows(bool sourceApproved, bool marked)
+    public async Task A_row_that_came_back_under_its_key_with_a_new_id_leaves_the_month_marked(bool sourceApproved)
     {
         var world = await ArrangeAsync();
         var source = await AddSheetAsync(world);
@@ -129,7 +130,39 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         await RowJournalAsync(
             world, source, 1, RowChangeAction.Added, Now.AddMinutes(2), await NewRowIdAsync(world), CellChangeOrigins.Integration, "EVENT");
 
-        Assert.Equal(marked ? [Period(2)] : [], await MarkedAsync(world));
+        Assert.Equal([Period(2)], await MarkedAsync(world));
+    }
+
+    /// <summary>
+    /// The read sheet is approved for February too and a row was added later: February does not have it. That sheet is returned to work, so the row
+    /// shows there now. The kept answer knows it at once: it does not hold until its time is up.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", LateRows)]
+    public async Task A_returned_sheet_that_is_only_read_makes_the_kept_answer_anew()
+    {
+        var world = await ArrangeAsync();
+        var source = await AddSheetAsync(world);
+        await ReadOtherSheetAsync(world, source);
+        await ApproveWithMarkAsync(world, world.Doc.SheetDefId, 2);
+        await ApproveWithMarkAsync(world, source.SheetDefId, 2);
+        await RowJournalAsync(world, source, 1, RowChangeAction.Added, Now.AddMinutes(1), await NewRowIdAsync(world));
+        using var cache = new CountingCache();
+        Assert.Empty(await MarkedAsync(world, cache));
+        Assert.Empty(await MarkedAsync(world, cache));
+        Assert.Equal(1, cache.Kept);
+
+        await using (var db = world.Builder.CreateContext())
+        {
+            var state = await db.ApprovalStates.SingleAsync(a => a.DocumentId == world.Doc.DocumentId && a.SheetDefId == source.SheetDefId);
+            state.Reopen(6, "correction", Now.AddMinutes(2));
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal([Period(2)], await MarkedAsync(world, cache));
+        Assert.Equal(2, cache.Kept);
     }
 
     /// <summary>
