@@ -30,7 +30,7 @@ export function useHeadFit(): RefObject<HTMLDivElement | null> {
     const oneRow = (): boolean =>
       !(actions instanceof HTMLElement) || actions.offsetTop < part.offsetTop + part.offsetHeight;
 
-    const fit = (): number => {
+    const shorten = (): number => {
       for (let level = 0; level <= MaxFit; level += 1) {
         part.dataset['fit'] = String(level);
         // The sheet's name gives way (with an ellipsis) only after the author, the dates and the word of Issues, but before the other words become icons.
@@ -43,16 +43,16 @@ export function useHeadFit(): RefObject<HTMLDivElement | null> {
     };
     const measure = (): void => {
       delete part.dataset['actions'];
-      const level = fit();
+      const level = shorten();
       const together = oneRow();
       if ((together && level < WordsLostFrom) || !(actions?.querySelector('[data-short]') instanceof HTMLElement)) return;
 
       part.dataset['actions'] = 'short';
-      const shorter = fit();
+      const shorter = shorten();
       if (oneRow() && (!together || shorter < level)) return;
 
       delete part.dataset['actions'];
-      fit();
+      shorten();
     };
     measure();
     // The width of the left part does not depend on its content, so setting a level cannot start the observer again.
