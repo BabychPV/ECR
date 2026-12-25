@@ -201,6 +201,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
         var payload = $$"""{"projectId":{{project}},"documents":[{"documentId":{{missing}},"periodKeys":[{{w.Source.PeriodKey.Value}}]}]}""";
         await using var db = Context();
         await DependencyGraphTestKit.MakeSourceTableAsync(db, w.Consumer.TableDefId, CancellationToken.None);
+        await EndJobsWithoutDocumentAsync(db);
         try
         {
             await db.Database.ExecuteSqlAsync($"""
@@ -259,6 +260,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
         var (project, template, year) = (w.Source.ProjectId, w.Consumer.TemplateId, w.Source.PeriodKey.Value / 100);
         await using var db = Context();
         await DependencyGraphTestKit.MakeSourceTableAsync(db, w.Consumer.TableDefId, CancellationToken.None);
+        await EndJobsWithoutDocumentAsync(db);
         var key = $"project{(ownProject ? project : 1_500_000_000 + project)}:{w.Source.DocumentId + 1_000_000_000}={w.Source.PeriodKey.Value}";
         var payload = $$"""{"projectId":{{project}},"documents":[{"documentId":{{w.Source.DocumentId + 1_000_000_000}},"periodKeys":[{{w.Source.PeriodKey.Value}}]}]}""";
         try
@@ -315,4 +317,15 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
             await add.Database.ExecuteSqlRawAsync("UPDATE STATISTICS doc.TableInstance; UPDATE STATISTICS doc.Document;");
         }
     }
+
+    /// <summary>
+    /// Other tests leave waiting jobs of invented documents (4242). As soon as the documents added here reach such a number, the gate finds a live
+    /// job between the possible sources and reads twice, as it should; the price measured here would be that of the leftover.
+    /// </summary>
+    private static Task<int> EndJobsWithoutDocumentAsync(EcrDbContext db) => db.Database.ExecuteSqlRawAsync("""
+        UPDATE q SET q.[State] = 'Failed'
+          FROM itg.JobProgress AS q
+         WHERE q.[State] IN ('Queued', 'Running') AND q.DocumentId IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM doc.Document AS d WHERE d.Id = q.DocumentId)
+        """);
 }
