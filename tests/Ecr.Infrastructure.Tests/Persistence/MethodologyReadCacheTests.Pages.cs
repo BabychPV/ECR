@@ -99,7 +99,8 @@ public sealed partial class MethodologyReadCacheTests
             }
         }
 
-        Assert.Empty(seeks.Select(s => $"{s.Table}.{s.Column}").Where(s => !indexed.Contains(s)));
+        var withoutIndex = seeks.Select(s => $"{s.Table}.{s.Column}").Where(s => !indexed.Contains(s)).ToList();
+        Assert.Empty(withoutIndex);
     }
 
     [GeneratedRegex(@"calc\.(?<table>\w+) \w+ WITH \(FORCESEEK\)")]
