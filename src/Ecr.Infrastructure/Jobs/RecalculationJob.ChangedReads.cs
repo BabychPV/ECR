@@ -325,45 +325,39 @@ public sealed partial class RecalculationJob
         var (firstMonth, lastMonth) = (month ?? from, month ?? to);
         var row = (await db.Database
                 .SqlQuery<SetupRow>($"""
-                    SET NOCOUNT ON;
-                    -- Step by step from the months of the document's own project, each step by a seek of what the one before found: as one
-                    -- statement it read the months of all projects, and a kept plan repeated that for every version.
-                    DECLARE @instance TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, TableDefId int NOT NULL, PRIMARY KEY (PeriodKey, Id));
-                    INSERT INTO @instance (PeriodKey, Id, TableDefId)
-                    SELECT i.PeriodKey, i.Id, i.TableDefId
-                      FROM doc.Document AS d
-                     INNER LOOP JOIN doc.Period AS p WITH (FORCESEEK (UQ_Period (ProjectId, PeriodKey)))
-                        ON p.ProjectId = d.ProjectId AND p.PeriodKey BETWEEN {from} AND {to}
-                     INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
-                        ON i.PeriodKey = p.PeriodKey AND i.DocumentId = d.Id
-                     WHERE d.Id = {documentId};
-
-                    DECLARE @used TABLE (Id int NOT NULL PRIMARY KEY);
-                    INSERT INTO @used (Id) SELECT DISTINCT i.TableDefId FROM @instance AS i;
-
-                    DECLARE @methodology TABLE (Id int NOT NULL PRIMARY KEY);
-                    INSERT INTO @methodology (Id)
-                    SELECT DISTINCT b.MethodologyId
-                      FROM @used AS u
-                     INNER LOOP JOIN cfg.CalculationBinding AS b WITH (FORCESEEK (IX_CalculationBinding_Table (TableDefId))) ON b.TableDefId = u.Id;
-
+                    -- From the months of the document's own project, each step by a seek of what the one before found, and TOP (it cuts nothing) as a
+                    -- barrier: without them the server went through the months of all projects, for every version again.
+                    WITH used AS (
+                        SELECT DISTINCT TOP (2147483647) i.TableDefId AS Id
+                          FROM doc.Document AS d
+                         INNER LOOP JOIN doc.Period AS p WITH (FORCESEEK (UQ_Period (ProjectId, PeriodKey)))
+                            ON p.ProjectId = d.ProjectId AND p.PeriodKey BETWEEN {from} AND {to}
+                         INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                            ON i.PeriodKey = p.PeriodKey AND i.DocumentId = d.Id
+                         WHERE d.Id = {documentId}),
+                    bound AS (
+                        SELECT b.Id, b.ColumnDefId, b.MethodologyId, b.OutputCode, b.MatchJson, b.IsActive
+                          FROM used AS u
+                         INNER LOOP JOIN cfg.CalculationBinding AS b WITH (FORCESEEK (IX_CalculationBinding_Table (TableDefId))) ON b.TableDefId = u.Id)
                     SELECT CONVERT(varchar(64), HASHBYTES('SHA2_256', CONCAT(
-                               (SELECT CONCAT(u.Id, N',') AS [text()] FROM @used AS u ORDER BY u.Id
+                               (SELECT CONCAT(u.Id, N',') AS [text()] FROM used AS u ORDER BY u.Id
                                    FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'|',
                                (SELECT CONCAT(b.Id, N':', b.ColumnDefId, N':', b.MethodologyId, N':', b.OutputCode, N':', b.IsActive, N':', b.MatchJson, N',') AS [text()]
-                                  FROM @used AS u
-                                 INNER LOOP JOIN cfg.CalculationBinding AS b WITH (FORCESEEK (IX_CalculationBinding_Table (TableDefId))) ON b.TableDefId = u.Id
-                                 ORDER BY b.Id
+                                  FROM bound AS b ORDER BY b.Id
                                    FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'|',
                                (SELECT CONCAT(v.Id, N':', v.Status, N',') AS [text()]
-                                  FROM @methodology AS m
+                                  FROM (SELECT DISTINCT TOP (2147483647) b.MethodologyId AS Id FROM bound AS b) AS m
                                  INNER LOOP JOIN calc.MethodologyVersion AS v WITH (FORCESEEK (UQ_MethodologyVersion (MethodologyId))) ON v.MethodologyId = m.Id
                                  WHERE v.Status <> {(byte)Domain.Enums.TemplateVersionStatus.Draft}
                                  ORDER BY v.Id
                                    FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'))), 2) AS Setup,
                            (SELECT CONCAT(i.PeriodKey, N':', i.Id, N',') AS [text()]
-                              FROM @instance AS i
-                             WHERE i.PeriodKey BETWEEN {firstMonth} AND {lastMonth}
+                              FROM doc.Document AS d
+                             INNER LOOP JOIN doc.Period AS p WITH (FORCESEEK (UQ_Period (ProjectId, PeriodKey)))
+                                ON p.ProjectId = d.ProjectId AND p.PeriodKey BETWEEN {firstMonth} AND {lastMonth}
+                             INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                                ON i.PeriodKey = p.PeriodKey AND i.DocumentId = d.Id
+                             WHERE d.Id = {documentId}
                              ORDER BY i.PeriodKey, i.Id
                                FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)') AS Tables
                     """)
