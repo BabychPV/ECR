@@ -453,9 +453,9 @@ public sealed partial class RecalculationJob(
         }
 
         await EnsureNotArchivedAsync(first, ct).ConfigureAwait(false);
-        await AwaitRegistryWritersAsync(ct).ConfigureAwait(false);
+        var chainStartedAt = await AwaitRegistryWritersAsync(ct).ConfigureAwait(false);
         using var ownerYear = formulas.BeginMultiPeriodOwnerSession();
-        _inProcess = new InProcessChainScope(clock.UtcNow, supersededRuns);
+        _inProcess = new InProcessChainScope(chainStartedAt, supersededRuns);
         try
         {
             await RunInProcessStepsAsync(payload, progress, shared, jobId, queued, ct).ConfigureAwait(false);
@@ -761,12 +761,7 @@ public sealed partial class RecalculationJob(
         // nullable для прогону, якому немає чого рахувати (див. нижче).
         // Review MED-1(b): the steps of an in-process chain start where the chain started (after its one registry wait), as
         // every month of main's year job did - the runs' registry moment matches the job cache's snapshots.
-        if (chainScope is null)
-        {
-            await AwaitRegistryWritersAsync(ct).ConfigureAwait(false);
-        }
-
-        var stepStartedAt = clock.UtcNow;
+        var stepStartedAt = chainScope is null ? await AwaitRegistryWritersAsync(ct).ConfigureAwait(false) : clock.UtcNow;
         var startedAt = chainScope?.StartedAt ?? stepStartedAt;
         var periodRuns = new SortedDictionary<int, (Domain.Entities.Calculations.CalculationRun Run, ModuleProfile Profile)>();
         Domain.Entities.Calculations.CalculationRun? yearRun = null;
@@ -5468,9 +5463,6 @@ public sealed partial class RecalculationJob(
     /// <summary>Ресурс у <see cref="JobDeferredException"/> відкладення через запис довідника (Z5-01).</summary>
     internal const string RegistryWriterResource = "cfg.RegistryDef";
 
-    private static readonly string SetRegistryWriterWait =
-        string.Create(CultureInfo.InvariantCulture, $"SET LOCK_TIMEOUT {RegistryWriterWaitMs};");
-
     private const string ResetRegistryWriterWait = "SET LOCK_TIMEOUT -1;";
 
     /// <summary>Ресурс <c>sp_getapplock</c> для перерахунку документа.</summary>
@@ -5524,61 +5516,114 @@ public sealed partial class RecalculationJob(
     /// скидає сеанс; уже відкрите — <c>SET LOCK_TIMEOUT -1</c>), щоб решта операторів задачі не отримала
     /// 1222.
     /// </para>
+    /// <para>
+    /// fx-mark-order N-2: one registry can be changed while another is waited for, so the start is not "after the last wait" but the moment at
+    /// which all of them were free together (<see cref="AllRegistriesFreeAsync"/>).
+    /// </para>
     /// </remarks>
-    private async Task AwaitRegistryWritersAsync(CancellationToken ct)
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The start of the run: what is changed in a registry later than this marks the month.</returns>
+    private async Task<DateTime> AwaitRegistryWritersAsync(CancellationToken ct)
     {
         if (!db.Database.IsSqlServer())
         {
-            return;
+            return clock.UtcNow;
         }
 
-        var openedHere = db.Database.GetDbConnection().State != System.Data.ConnectionState.Open;
-        if (openedHere)
-        {
-            await db.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
-        }
-
+        // One connection for all steps: the limit of a wait is a setting of the session.
+        await db.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
         try
         {
-            await db.Database
-                .ExecuteSqlRawAsync(SetRegistryWriterWait, ct)
-                .ConfigureAwait(false);
+            // The change a registry had open when the run came: waited for one registry at a time, and nothing is held meanwhile.
+            long? began = null;
+            long passed = 0;
+            while (true)
+            {
+                if (await AllRegistriesFreeAsync(ct).ConfigureAwait(false) is { } start)
+                {
+                    return start;
+                }
 
-            _ = await db.Database
-                .SqlQuery<int>($"""
-                    SELECT ISNULL(MAX(rd.DataRevision), 0) AS Value
-                    FROM cfg.RegistryUse AS u
-                    JOIN cfg.RegistryDef AS rd WITH (READCOMMITTEDLOCK, FORCESEEK) ON rd.Id = u.RegistryDefId
-                    WHERE u.SourceKind IN ({Domain.Entities.Configuration.RegistryUse.TemplateFormulaSource},
-                                           {Domain.Entities.Configuration.RegistryUse.MethodologyVersionSource})
-                    """)
+                if (began is null)
+                {
+                    var from = Stopwatch.GetTimestamp();
+                    if (!await RegistriesWrittenAsync(RegistryWriterWaitMs, ct).ConfigureAwait(false))
+                    {
+                        throw new JobDeferredException(
+                            RecalculationDocumentLock.DeferDelay,
+                            "Registry data write is still in progress; recalculation deferred.",
+                            RegistryWriterResource);
+                    }
 
-                // `MAX` повертає рівно один рядок; `OrderBy` + `Take` — межа архітектурного правила 6 і EF 10102,
-                // як у `PartitionCheckJob`.
-                .OrderBy(v => v)
-                .Take(1)
-                .ToListAsync(ct)
-                .ConfigureAwait(false);
-        }
-        catch (Microsoft.Data.SqlClient.SqlException ex) when (LockWaitGuard.IsLockWaitTimeout(ex))
-        {
-            throw new JobDeferredException(
-                RecalculationDocumentLock.DeferDelay,
-                "Registry data write is still in progress; recalculation deferred.",
-                RegistryWriterResource);
+                    began = from;
+                    passed = Stopwatch.GetTimestamp();
+                    continue;
+                }
+
+                var left = RegistryWriterWaitMs - (int)Stopwatch.GetElapsedTime(passed).TotalMilliseconds;
+                if (left <= 0 || !await RegistriesWrittenAsync(left, ct).ConfigureAwait(false))
+                {
+                    // Every registry has been free since the wait began, so what is open now began later and gets a later moment. A run that
+                    // starts at the beginning of the wait is right about all that is before it, and what is open marks the month.
+                    return clock.UtcNow - Stopwatch.GetElapsedTime(began.Value);
+                }
+            }
         }
         finally
         {
-            if (openedHere)
-            {
-                await db.Database.CloseConnectionAsync().ConfigureAwait(false);
-            }
-            else
-            {
-                await db.Database
-                    .ExecuteSqlRawAsync(ResetRegistryWriterWait, CancellationToken.None)
-                    .ConfigureAwait(false);
-            }
+            await db.Database.CloseConnectionAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// The moment at which nobody was changing any registry the calculations read; <c>null</c> - somebody is. A registry checked by itself
+    /// says nothing about the ones checked before it, so all are held together, shared, for as long as the moment is taken: a change commits
+    /// before it and is read, or begins after it and marks the month (its moment is taken under the lock of its registry).
+    /// </summary>
+    /// <remarks>⛔ Without any wait: whoever holds one lock and waits for another can meet a save with two registries in a deadlock.</remarks>
+    private async Task<DateTime?> AllRegistriesFreeAsync(CancellationToken ct)
+        => await db.Database.CreateExecutionStrategy()
+            .ExecuteAsync(
+                async token =>
+                {
+                    await using var hold = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, token)
+                        .ConfigureAwait(false);
+                    DateTime? moment = await ReadRegistriesAsync("REPEATABLEREAD", 0, token).ConfigureAwait(false) ? clock.UtcNow : null;
+                    await hold.CommitAsync(token).ConfigureAwait(false);
+                    return moment;
+                },
+                ct)
+            .ConfigureAwait(false);
+
+    /// <summary>Waits until every registry was free once, each by itself; <c>false</c> - one was not in time.</summary>
+    private Task<bool> RegistriesWrittenAsync(int waitMs, CancellationToken ct) => ReadRegistriesAsync("READCOMMITTEDLOCK", waitMs, ct);
+
+    private async Task<bool> ReadRegistriesAsync(string locks, int waitMs, CancellationToken ct)
+    {
+        try
+        {
+            // LOCK_TIMEOUT takes no variable. Everything written into the text is a constant of the program or a number.
+            var text = string.Create(
+                CultureInfo.InvariantCulture,
+                $"""
+                SET LOCK_TIMEOUT {waitMs};
+                SELECT ISNULL(MAX(rd.DataRevision), 0) AS Value
+                FROM cfg.RegistryUse AS u
+                JOIN cfg.RegistryDef AS rd WITH ({locks}, FORCESEEK) ON rd.Id = u.RegistryDefId
+                WHERE u.SourceKind IN ({Domain.Entities.Configuration.RegistryUse.TemplateFormulaSource},
+                                       {Domain.Entities.Configuration.RegistryUse.MethodologyVersionSource});
+                SET LOCK_TIMEOUT -1;
+                """);
+            _ = await db.Database
+                .SqlQueryRaw<int>(text)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+            return true;
+        }
+        catch (Microsoft.Data.SqlClient.SqlException ex) when (LockWaitGuard.IsLockWaitTimeout(ex))
+        {
+            await db.Database.ExecuteSqlRawAsync(ResetRegistryWriterWait, CancellationToken.None).ConfigureAwait(false);
+            return false;
         }
     }
 
