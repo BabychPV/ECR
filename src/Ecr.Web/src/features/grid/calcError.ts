@@ -71,6 +71,8 @@ export function calcErrorCause(code: string): string {
       return t('grid.calcError.cause.notAvailable');
     case '#MULTI':
       return t('grid.calcError.cause.multipleMatches');
+    case '#FORMULA':
+      return t('grid.calcError.cause.unreadable');
     default:
       return t('grid.calcError.cause.other', { code });
   }

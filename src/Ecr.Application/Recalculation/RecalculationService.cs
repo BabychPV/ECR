@@ -1019,6 +1019,7 @@ public sealed class RecalculationService(
         // працює з AST, і робити другий `Parse` заради одного прапорця означало
         // б розбирати кожну формулу двічі на кожен прогін.
         var parsed = new Dictionary<int, Ecr.Expressions.Parsing.ParsedExpression>();
+        var unreadable = new HashSet<int>();
         var rowLocal = new HashSet<int>();
         var tablesWithNonLocalTarget = new HashSet<int>();
 
@@ -1038,9 +1039,10 @@ public sealed class RecalculationService(
             var result = formulaEngine.Parse(owner.Formula.Expression, owner.Formula.Dialect);
             if (result.Expression is null)
             {
-                // Непридатний вираз не проходить публікацію; якщо він тут — це
-                // розбіжність між збереженим і чинним, і мовчки писати нуль було
-                // б гірше, ніж не писати нічого.
+                // An unusable text doesn't pass the publication, but the rules of reading may have become stricter since. F132: left out without a
+                // word, the old number stood as if it were right and other formulas calculated with it. Every row: an error is of the column.
+                unreadable.Add(formulaId);
+                tablesWithNonLocalTarget.Add(owner.Table.Id);
                 continue;
             }
 
@@ -1239,7 +1241,7 @@ public sealed class RecalculationService(
                     continue;
                 }
 
-                if (!parsed.TryGetValue(formulaId, out var expression))
+                if (!parsed.TryGetValue(formulaId, out var expression) && !unreadable.Contains(formulaId))
                 {
                     continue;
                 }
@@ -1410,6 +1412,8 @@ public sealed class RecalculationService(
                         var result = formulaEngine.Parse(owner.Formula.Expression, owner.Formula.Dialect);
                         if (result.Expression is null)
                         {
+                            unreadable.Add(formulaId);
+                            cascadeTargets.Add(formulaId);
                             continue;
                         }
 
@@ -2461,7 +2465,7 @@ public sealed class RecalculationService(
     private void Evaluate(
         Domain.Entities.Configuration.TableDef table,
         Domain.Entities.Configuration.FormulaDef formula,
-        Ecr.Expressions.Parsing.ParsedExpression parsed,
+        Ecr.Expressions.Parsing.ParsedExpression? parsed,
         IReadOnlyDictionary<string, long> rowIds,
         IReadOnlySet<long>? rowFilter,
         PeriodKey periodKey,
@@ -2484,7 +2488,10 @@ public sealed class RecalculationService(
         var (writtenCells, passErrors) = (upserts, errors);
 
         // ФВ-0.2: діапазони цієї формули — за ключами, зафіксованими при публікації.
-        context.UseFormula(formula, parsed.Root);
+        if (parsed is not null)
+        {
+            context.UseFormula(formula, parsed.Root);
+        }
 
         foreach (var (rowKey, columnDefId) in Targets(table, formula, context.RowKeys.Of(table, formula), rowIds, rowFilter))
         {
@@ -2557,6 +2564,13 @@ public sealed class RecalculationService(
             // ✎ C-1: ціль рахується заново — її попередній стан (помилка чи «не оновлено») більше не діє. Порядок
             // обчислення топологічний, тож джерела цієї цілі вже переоцінені в цьому прогоні.
             errors.Blocked.Remove(targetKey);
+            if (parsed is null)
+            {
+                upserts.Remove(targetAddress);
+                errors.Fail(targetKey, targetAddress, table.Id, rowKey, formula.Id, Ecr.Expressions.ExpressionErrors.Unreadable, null);
+                continue;
+            }
+
             context.BeginCell();
 
             var result = formulaEngine.Evaluate(parsed, context);
