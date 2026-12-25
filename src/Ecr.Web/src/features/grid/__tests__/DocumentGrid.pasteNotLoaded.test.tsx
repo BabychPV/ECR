@@ -56,7 +56,8 @@ const slice = {
 beforeEach(() => {
   for (const reset of network.reset) reset();
   vi.mocked(showWarning).mockClear();
-  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(slice), { status: 200, headers: { 'Content-Type': 'application/json' } })));
+  // A save on its way: these tests look at what the paste put into the store, before the server has it.
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => init?.method === 'PATCH' ? new Promise<Response>(() => undefined) : new Response(JSON.stringify(slice), { status: 200, headers: { 'Content-Type': 'application/json' } })));
 });
 
 afterEach(() => {

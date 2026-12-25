@@ -133,14 +133,24 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         Assert.Null(await MonthOfChangeAsync(narrowApprover).ConfigureAwait(true));
         Assert.Equal(s.PeriodKey, await MonthOfChangeAsync(approver).ConfigureAwait(true));
 
+        static bool Has(JsonElement change, string name) => change.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null;
+
         async Task<int?> MonthOfChangeAsync(HttpClient client)
         {
             var refused = await ExpectAsync(app, HttpStatusCode.Conflict, ApproveAsync(client, later, laterB, confirmed: null)).ConfigureAwait(true);
             using var body = JsonDocument.Parse(refused);
-            var changes = body.RootElement.GetProperty("outOfDate").GetProperty("changes");
-            return Assert.Single(changes.EnumerateArray()).TryGetProperty("periodKey", out var told) && told.ValueKind == JsonValueKind.Number
-                ? told.GetInt32()
-                : null;
+            var changes = body.RootElement.GetProperty("outOfDate").GetProperty("changes").EnumerateArray().ToList();
+
+            // The month approved is named too: its formulas were to be worked out by the same job.
+            var own = Assert.Single(changes, c => c.GetProperty("sheetDefId").GetInt32() == laterB.SheetDefId);
+            Assert.Equal(later.PeriodKey, own.GetProperty("periodKey").GetInt32());
+            var read = Assert.Single(changes, c => c.GetProperty("sheetDefId").GetInt32() == s.Document.SheetDefId);
+            Assert.Equal(2, changes.Count);
+            var told = Has(read, "periodKey") ? read.GetProperty("periodKey").GetInt32() : (int?)null;
+
+            // Without its month the change has no time either: that would tell it.
+            Assert.Equal(told is not null, Has(read, "changedAt"));
+            return told;
         }
     }
 

@@ -190,6 +190,51 @@ public sealed class PublishChecksTests
         Assert.False(jan.IsComputed);
     }
 
+    /// <summary>
+    /// A formula of a row fills its own row only. The column has its numbers without a formula of its own only when every row of data has one, and
+    /// never in a table where people add rows.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait("Requirement", "row-formula-readers")]
+    [InlineData(TableRowMode.Fixed, 1, false)]
+    [InlineData(TableRowMode.Fixed, 21, true)]
+    [InlineData(TableRowMode.Mixed, 21, false)]
+    public void A_formula_column_beside_ordinary_rows_needs_a_formula_in_every_row(TableRowMode mode, int rowsWithFormula, bool published)
+    {
+        var builder = new TemplateBuilder { TemplateVersionId = 1 };
+        var table = builder.Table(builder.Sheet("Water"), "Main", mode);
+        builder.Column(table, "Sum", CellDataType.Formula);
+        builder.Row(table, "HEAD", 1, RowKind.Header);
+        var rows = new List<RowDef> { builder.Row(table, "TOTAL", 2) };
+        rows.AddRange(Enumerable.Range(1, 20).Select(i => builder.Row(table, $"R{i}", i + 2)));
+        foreach (var row in rows.Take(rowsWithFormula))
+        {
+            builder.Formula(table, "1", FormulaScope.Row, row: row);
+        }
+
+        var found = PublishChecks.CheckStructure(builder.Version()).Count(d => d.Code == ExpressionErrors.CalculatedWithoutSource);
+
+        Assert.Equal(published ? 0 : 1, found);
+    }
+
+    /// <summary>The only row of the table has a formula, so the column has a value in every row: the version can be published.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait("Requirement", "row-formula-readers")]
+    [InlineData(FormulaScope.Cell)]
+    [InlineData(FormulaScope.Row)]
+    public void A_formula_column_written_by_a_formula_of_a_cell_or_of_a_row_can_be_published(FormulaScope scope)
+    {
+        var builder = new TemplateBuilder { TemplateVersionId = 1 };
+        var table = builder.Table(builder.Sheet("Water"), "Main");
+        var total = builder.Column(table, "Total", CellDataType.Formula);
+        var row = builder.Row(table, "TOTAL", 1);
+        builder.Formula(table, "1", scope, scope == FormulaScope.Cell ? total : null, row);
+
+        Assert.Empty(PublishChecks.CheckStructure(builder.Version()));
+    }
+
     /// <remarks>
     /// ⛔ FP-5 (прохід «від першого обличчя» 2026-10-11): приймач Rollup мусить бути <c>Formula</c>
     /// (D-230), а публікація вимагала для <c>Formula</c> формулу шаблону — приймач не мав ні її, ні

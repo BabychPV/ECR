@@ -141,8 +141,8 @@ test('monthLink: a yearly document opened by a link to a month stands on that mo
   // A month with nothing to decide has no buttons of another month.
   await page.goto(open(6));
   await expectMonth(page, world, 6);
-  await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Return for edits', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Approve(:|$)/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Return for edits(:|$)/ })).toHaveCount(0);
 
   // Choosing a month in the strip is in the address at once and asks the server for nothing.
   const asked: string[] = [];

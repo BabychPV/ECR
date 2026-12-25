@@ -30,8 +30,10 @@ export function refreshRequiredInputsAfterSave(
   columnCodes: readonly string[] = [],
 ): void {
   const key = requiredInputsKey(documentId, tableInstanceId);
-  const cached = queryClient.getQueryData<RequiredInputs>(key);
-  if (cached === undefined) return;
+  const cached = queryClient.getQueryData<RequiredInputs | null>(key);
+  // ⛔ `null` - the document list was read before this table was there (a sheet copy just added): nothing to re-read, and a throw
+  // here would tell a saved value as refused.
+  if (cached === undefined || cached === null) return;
   const saved = new Set(rowKeys);
   // ✎ R3 row-active-condition F2 (AC-5): a status change (Running ↔ Inactive) changes WHETHER the row counts — the list
   // is re-read at once, even if the row was not in it (Inactive → Running brings back "Required" without a manual Refresh).

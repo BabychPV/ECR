@@ -28,7 +28,10 @@ internal static class MonthNumbers
     /// <param name="ColumnDefId">Column.</param>
     /// <param name="MethodologyId">Methodology.</param>
     /// <param name="OutputCode">Its output.</param>
-    internal readonly record struct ResultColumn(int TableDefId, int ColumnDefId, int MethodologyId, string? OutputCode);
+    /// <param name="Shown">
+    /// The binding was switched: <c>true</c> - the column shows the result from now on, <c>false</c> - only until now; <c>null</c> - it was not.
+    /// </param>
+    internal readonly record struct ResultColumn(int TableDefId, int ColumnDefId, int MethodologyId, string? OutputCode, bool? Shown = null);
 
     /// <summary>A record: the numbers of a column in a month became other ones.</summary>
     internal sealed record Change(int PeriodKey, int ColumnDefId, DateTime At, long Id, string? Was, string? IsNow);
@@ -36,11 +39,13 @@ internal static class MonthNumbers
     /// <summary>
     /// The results of both runs are read once into a table of lines, then glued per column with FOR XML PATH: the oldest server is 2016 (D-101).
     /// Without TYPE, so that a character XML doesn't allow is written as its code and doesn't stop the run: the text is only hashed.
+    /// Only the results of the table of the column: a methodology may fill another sheet too. What the run takes over from the present one is left
+    /// out on both sides: at this moment the new run doesn't have it yet, and it doesn't change.
     /// The braces of the JSON are NCHAR(123) and NCHAR(125): EF reads a brace in a raw statement as a place for a parameter.
     /// </summary>
     private const string WriteSql = """
-        DECLARE @cols TABLE (C int NOT NULL, M int NOT NULL, O nvarchar(200) NULL);
-        INSERT INTO @cols (C, M, O) SELECT DISTINCT C, M, O FROM OPENJSON(@columns) WITH (C int, M int, O nvarchar(200));
+        DECLARE @cols TABLE (C int NOT NULL, T int NOT NULL, M int NOT NULL, O nvarchar(200) NULL, S bit NULL);
+        INSERT INTO @cols (C, T, M, O, S) SELECT DISTINCT C, T, M, O, S FROM OPENJSON(@columns) WITH (C int, T int, M int, O nvarchar(200), S bit);
 
         DECLARE @lines TABLE (C int NOT NULL, IsNew bit NOT NULL, Line nvarchar(max) COLLATE Latin1_General_BIN2 NOT NULL);
         IF EXISTS (SELECT 1 FROM wf.ApprovalState AS a
@@ -52,8 +57,12 @@ internal static class MonthNumbers
           FROM calc.CalculationResult AS r
           JOIN calc.MethodologyVersion AS v ON v.Id = r.MethodologyVersionId
           JOIN @cols AS c ON c.M = v.MethodologyId AND (c.O IS NULL OR c.O = r.OutputCode COLLATE DATABASE_DEFAULT)
+                            AND (c.S IS NULL OR c.S = CASE WHEN r.CalculationRunId = @run THEN 1 ELSE 0 END)
+          LEFT JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
          WHERE r.PeriodKey = @periodKey AND r.DocumentId = @document
            AND r.CalculationRunId IN (SELECT CAST(j.[value] AS bigint) FROM OPENJSON(@runs) AS j)
+           AND (r.TableInstanceId IS NULL OR i.TableDefId = c.T)
+           AND NOT EXISTS (SELECT 1 FROM OPENJSON(@takenOver) WITH (I bigint, M int) AS x WHERE x.I = r.TableInstanceId AND x.M = c.M)
         OPTION (RECOMPILE);
 
         INSERT aud.StructureChange (ChangedAt, TemplateVersionId, EntityType, EntityId, ChangeClass, Operation, OldJson, NewJson, ChangeReason,
@@ -85,10 +94,11 @@ internal static class MonthNumbers
     /// <param name="runId">The run.</param>
     /// <param name="userId">Who started it; <c>null</c> - nobody.</param>
     /// <param name="columns">Columns that show changed results and are read elsewhere.</param>
+    /// <param name="takenOver">The results that the run takes over from the present one: table instance of an approved sheet and methodology.</param>
     /// <param name="ct">Cancellation token.</param>
     public static async Task WriteAsync(
         EcrDbContext db, DateTime now, long documentId, int templateVersionId, int periodKey, long runId, int? userId,
-        IReadOnlyCollection<ResultColumn> columns, CancellationToken ct)
+        IReadOnlyCollection<ResultColumn> columns, IReadOnlyCollection<(long Instance, int MethodologyId)> takenOver, CancellationToken ct)
     {
         if (columns.Count == 0)
         {
@@ -101,7 +111,12 @@ internal static class MonthNumbers
             .Where(id => id != runId);
         object[] parameters =
         [
-            new SqlParameter("@columns", JsonSerializer.Serialize(columns.Select(c => new { C = c.ColumnDefId, M = c.MethodologyId, O = c.OutputCode }))),
+            new SqlParameter(
+                "@columns", JsonSerializer.Serialize(columns.Select(c => new
+                {
+                    C = c.ColumnDefId, T = c.TableDefId, M = c.MethodologyId, O = c.OutputCode, S = c.Shown,
+                }))),
+            new SqlParameter("@takenOver", JsonSerializer.Serialize(takenOver.Select(t => new { I = t.Instance, M = t.MethodologyId }))),
             new SqlParameter("@now", System.Data.SqlDbType.DateTime2) { Value = now },
             new SqlParameter("@version", templateVersionId),
             new SqlParameter("@entityType", RecalculationSkips.AuditEntityType),
