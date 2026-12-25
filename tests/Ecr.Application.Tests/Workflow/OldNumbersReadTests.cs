@@ -126,7 +126,7 @@ public sealed class OldNumbersReadTests
     }
 
     [Fact]
-    public async Task Year_layout_is_asked_about_its_own_month_only()
+    public async Task Year_layout_follows_no_read_of_another_month()
     {
         Reads(_b, _a, CrossPeriod, -1);
         _months[202602] = Changed();

@@ -1,0 +1,199 @@
+// tests/Ecr.Application.Tests/Workflow/OldNumbersReadYearLayoutTests.cs
+using Ecr.Application.Calculations;
+using Ecr.Application.Ports;
+using Ecr.Application.Workflow;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
+using Ecr.TestKit;
+using NSubstitute;
+using Xunit;
+
+namespace Ecr.Application.Tests.Workflow;
+
+/// <summary>
+/// A document of a year: a month column is kept and calculated in its own month, every other column in the first month of the year. Sheets A and B have
+/// the numbers M01-M03 and SUM each; formulas of B read A. The sheet is submitted for March unless a test says otherwise.
+/// </summary>
+[Trait("Requirement", "fx-old-number-year-layout")]
+public sealed class OldNumbersReadYearLayoutTests
+{
+    private const int Version = 1;
+    private const long Document = 7;
+    private const int January = 202601;
+    private const int February = 202602;
+    private const int March = 202603;
+    private static readonly DateTime Found = new(2026, 3, 5, 10, 0, 0, DateTimeKind.Utc);
+
+    private readonly IMethodologyStore _methodologies = Substitute.For<IMethodologyStore>();
+    private readonly ITemplateVersionStore _versions = Substitute.For<ITemplateVersionStore>();
+    private readonly IPeriodStore _periods = Substitute.For<IPeriodStore>();
+    private readonly IWorkflowStore _workflow = Substitute.For<IWorkflowStore>();
+    private readonly Dictionary<(int SheetDefId, int PeriodKey), SubmissionMoments> _submitted = [];
+    private readonly Dictionary<int, CalculationFreshness> _months = [];
+    private readonly List<FormulaDependency> _reads = [];
+    private readonly TemplateVersionSnapshot _snapshot;
+    private readonly SheetOfYear _a;
+    private readonly SheetOfYear _b;
+    private int _firstMonth = January;
+
+    public OldNumbersReadYearLayoutTests()
+    {
+        var builder = new TemplateBuilder { TemplateVersionId = Version };
+        (_a, _b) = (Sheet("A"), Sheet("B"));
+        _snapshot = builder.Build();
+        _versions.ListFormulaDependenciesAsync(Version, Arg.Any<CancellationToken>()).Returns(_ => [.. _reads]);
+        _versions.ListFormulasReadingRegistriesAsync(Version, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<int, DateTime> { [_a.Sum.Formula] = Found });
+        _workflow.GetSubmissionMomentsAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>(), Arg.Any<long?>()).Returns(_ => _submitted);
+        _methodologies.GetCalculationFreshnessManyAsync(
+                Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Is<IReadOnlyCollection<int>?>(t => t == null), Arg.Any<CancellationToken>())
+            .Returns(call => call.ArgAt<IReadOnlyCollection<int>>(1).ToDictionary(m => m, m => _months.GetValueOrDefault(m) ?? Fresh()));
+        _periods.FindPeriodStatesAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<IReadOnlyCollection<int>>()
+                .ToDictionary(m => m, m => m >= _firstMonth ? PeriodState.Open : (PeriodState?)null));
+        _periods.FindRecalculationWindowAsync(Document, Arg.Any<CancellationToken>()).Returns(RecalculationWindowState.Open);
+
+        SheetOfYear Sheet(string code)
+        {
+            var sheet = builder.Sheet(code);
+            var table = builder.Table(sheet, "T" + code);
+            return new SheetOfYear(sheet.Id, Column("M01"), Column("M02"), Column("M03"), Column("SUM"));
+
+            Number Column(string name)
+            {
+                var column = builder.Column(table, name, CellDataType.Formula, isMonthColumn: name != "SUM");
+                return new Number(table.Id, column.Id, builder.Formula(table, "1", FormulaScope.Column, column).Id);
+            }
+        }
+    }
+
+    /// <summary>The job that works out SUM of A was lost: the mark stands in January, where SUM is kept. The March number of B reads it.</summary>
+    [Fact]
+    public async Task A_lost_number_of_the_year_is_found_from_the_month_that_reads_it()
+    {
+        Reads(_b.M03, _a.Sum);
+        _months[January] = Lost(_a);
+
+        Assert.Equal([January], await BehindAsync(_b.Sheet, March));
+        Assert.Equal((_a.Sheet, January, Found), Assert.Single((await CausesAsync(_b.Sheet, March)).Lost));
+
+        // Submitted for January afterwards, A holds a new SUM, and the submission of B calculates the March number anew.
+        _submitted[(_a.Sheet, January)] = new(Found.AddMinutes(1), Found.AddMinutes(1));
+        Assert.Empty(await BehindAsync(_b.Sheet, March));
+    }
+
+    /// <summary>Every month of the sheet shows its own SUM, and only the submission for the first month calculates it.</summary>
+    [Fact]
+    public async Task A_lost_number_of_the_year_of_the_sheet_itself_is_found_from_every_month_but_its_own()
+    {
+        Reads(_b.Sum, _b.M01);
+        _months[January] = Lost(_b);
+
+        Assert.Equal([January], await BehindAsync(_b.Sheet, March));
+        Assert.Equal((_b.Sheet, January, Found), Assert.Single((await CausesAsync(_b.Sheet, March)).Lost));
+        Assert.Empty(await BehindAsync(_b.Sheet, January));
+    }
+
+    /// <summary>A column of a month is asked about in its month, whatever month is submitted.</summary>
+    [Fact]
+    public async Task A_month_column_is_asked_about_in_its_own_month()
+    {
+        Reads(_b.M03, _a.M02);
+        _months[February] = Lost(_a);
+        Assert.Equal([February], await BehindAsync(_b.Sheet, March));
+
+        // Neither January nor March holds a number of A that the March number of B reads.
+        _months[February] = Fresh();
+        _months[January] = Lost(_a);
+        _months[March] = Lost(_a);
+        Assert.Empty(await BehindAsync(_b.Sheet, March));
+    }
+
+    /// <summary>SUM of A reads a registry. It was calculated in January since the change; that March was not calculated says nothing about it.</summary>
+    [Fact]
+    public async Task A_registry_of_a_number_of_the_year_counts_in_the_first_month_only()
+    {
+        Reads(_b.M03, _a.Sum);
+        _months[March] = Changed(_a);
+        Assert.Empty(await BehindAsync(_b.Sheet, March));
+
+        _months[January] = Changed(_a);
+        Assert.Equal([January], await BehindAsync(_b.Sheet, March));
+    }
+
+    /// <summary>The old number comes through a number of the year: A.M02 is lost, B.SUM reads it, B.M03 reads B.SUM.</summary>
+    [Fact]
+    public async Task An_old_month_is_followed_through_a_number_of_the_year()
+    {
+        Reads(_b.Sum, _a.M02);
+        Reads(_b.M03, _b.Sum);
+        _months[February] = Lost(_a);
+
+        Assert.Equal([February], await BehindAsync(_b.Sheet, March));
+        Assert.Equal([February], await BehindAsync(_b.Sheet, January)); // SUM is calculated with January and reads February.
+    }
+
+    /// <summary>Approved in January, A keeps its SUM for the whole year: nothing can make it new.</summary>
+    [Fact]
+    public async Task A_number_of_the_year_of_an_approved_first_month_holds_nobody()
+    {
+        Reads(_b.M03, _a.Sum);
+        _months[January] = Lost(_a) with { ApprovedSheets = [_a.Sheet] };
+
+        Assert.Empty(await BehindAsync(_b.Sheet, March));
+    }
+
+    /// <summary>The project begins in February: the numbers of the year are kept there.</summary>
+    [Fact]
+    public async Task The_first_month_is_the_first_one_of_the_project()
+    {
+        _firstMonth = February;
+        Reads(_b.M03, _a.Sum);
+        _months[February] = Lost(_a);
+
+        Assert.Equal([February], await BehindAsync(_b.Sheet, March));
+    }
+
+    /// <summary>The price of an up-to-date year: which months there are and their freshness, one command each, however many sheets are asked.</summary>
+    [Fact]
+    public async Task An_up_to_date_year_costs_two_commands_for_all_sheets()
+    {
+        Reads(_b.M03, _a.Sum);
+        Reads(_a.M03, _b.M02);
+        var question = Question(March);
+
+        Assert.Empty(await question.MonthsBehindAsync(_b.Sheet, CancellationToken.None));
+        Assert.Empty(await question.MonthsBehindAsync(_a.Sheet, CancellationToken.None));
+
+        Assert.Single(_methodologies.ReceivedCalls());
+        Assert.Single(_periods.ReceivedCalls());
+        Assert.Empty(_workflow.ReceivedCalls());
+        await _versions.DidNotReceiveWithAnyArgs().ListFormulasReadingRegistriesAsync(default, default!, default);
+    }
+
+    private static CalculationFreshness Fresh() => new(null, null);
+
+    private static CalculationFreshness Lost(SheetOfYear sheet)
+        => Fresh() with { LostFormulaTables = new Dictionary<int, DateTime> { [sheet.Sum.Table] = Found } };
+
+    private static CalculationFreshness Changed(SheetOfYear sheet)
+        => new(null, null, ["R1"]) { FormulaRegistries = [new ChangedFormulaRegistry("R1", sheet.Sum.Table)] };
+
+    private OldNumbersRead Question(int month)
+        => new(
+            _methodologies, _versions, _snapshot, Version, Document, month, _periods, yearLayout: true,
+            asked: _months.GetValueOrDefault(month) ?? Fresh(), workflow: _workflow);
+
+    private Task<IReadOnlyList<int>> BehindAsync(int sheet, int month) => Question(month).MonthsBehindAsync(sheet, CancellationToken.None);
+
+    private Task<OldNumbersRead.Causes> CausesAsync(int sheet, int month) => Question(month).CausesAsync(sheet, CancellationToken.None);
+
+    /// <summary>A formula reads a cell of its own month as it is written: which month keeps it, the column says.</summary>
+    private void Reads(Number reader, Number read)
+        => _reads.Add(FormulaDependency.ForFormula(
+            reader.Formula, dependsOnKind: 0, read.Table, rowKey: null, read.Column, filterJson: null, periodOffset: null, _reads.Count));
+
+    private sealed record Number(int Table, int Column, int Formula);
+
+    private sealed record SheetOfYear(int Sheet, Number M01, Number M02, Number M03, Number Sum);
+}
