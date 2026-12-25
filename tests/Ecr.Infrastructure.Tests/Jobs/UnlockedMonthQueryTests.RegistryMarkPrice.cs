@@ -23,7 +23,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 public sealed partial class UnlockedMonthQueryTests
 {
     /// <summary>Documents of a project whose template does not read the registry.</summary>
-    private const int ForeignDocuments = 4500;
+    private const int DocumentsBeside = 4500;
 
     /// <summary>
     /// The job reads the tables of the documents whose template reads the registry, whatever stands beside them: 4,500 documents of
@@ -54,13 +54,13 @@ public sealed partial class UnlockedMonthQueryTests
         var (marked, alone) = await MarkAsync(registry.Id);
         await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
         {
-            var others = await AddDocumentsAsync(db, foreign, ForeignDocuments);
+            var others = await AddDocumentsAsync(db, foreign, DocumentsBeside);
             await AddInstancesAsync(db, others.Select(id => (id, foreign.TableDefId, false)));
         }
 
         var (again, beside) = await MarkAsync(registry.Id);
 
-        Console.WriteLine($"REGISTRY MARKS {documents} documents: alone {alone}; beside {ForeignDocuments} others {beside}");
+        Console.WriteLine($"REGISTRY MARKS {documents} documents: alone {alone}; beside {DocumentsBeside} others {beside}");
         Assert.Equal(documents, marked);
         Assert.Equal(0, again);
         Assert.True(beside.InstanceRows <= 4 * (documents + 1), $"alone {alone}; beside {beside}");
