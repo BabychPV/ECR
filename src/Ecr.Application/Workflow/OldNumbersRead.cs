@@ -1,6 +1,8 @@
 // src/Ecr.Application/Workflow/OldNumbersRead.cs
+using Ecr.Application.Calculations;
 using Ecr.Application.Documents.CalcStatus;
 using Ecr.Application.Ports;
+using Ecr.Application.Recalculation;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Expressions.Binding;
 
@@ -26,6 +28,9 @@ namespace Ecr.Application.Workflow;
 /// <para>
 /// In a year layout the column says in which month a number is kept and calculated: that of a month in its own, any other in the first month of the
 /// year (<see cref="IMonthColumnRouter"/>). The other months show it and submit it, so an old one counts for each of them, its own sheet included.
+/// A number of the year that is made of months follows the open ones although the first month is approved
+/// (<see cref="SheetWriteRule.KeepsShared"/>), so it counts too. Whether the approval keeps this very one the recalculation finds out: it records that it
+/// has calculated them (<see cref="NumbersSince.OfYear"/>), and what is left then is kept.
 /// </para>
 /// <para>
 /// ⛔ Only numbers of formulas are followed. A result of a methodology that is out of date in the sheet that is read is not a cause here: it is looked for
@@ -84,6 +89,8 @@ public sealed class OldNumbersRead(
     private string[] _codes = [];
     private ILookup<int, Node>? _formulasByTable;
     private ILookup<int, Source>? _reads;
+    private IReadOnlyList<FormulaDependency> _dependencies = [];
+    private SharedNumberKinds? _kinds;
     private readonly Dictionary<(int TableDefId, int? ColumnDefId), Node[]> _formulasOfSource = [];
     private Dictionary<(int FormulaId, int Month), long>? _old;
     private CalculationFreshness? _here;
@@ -194,7 +201,12 @@ public sealed class OldNumbersRead(
             return [];
         }
 
-        _reads ??= (await versions.ListFormulaDependenciesAsync(templateVersionId, ct).ConfigureAwait(false) ?? [])
+        if (_reads is null)
+        {
+            _dependencies = await versions.ListFormulaDependenciesAsync(templateVersionId, ct).ConfigureAwait(false) ?? [];
+        }
+
+        _reads ??= _dependencies
             .Where(d => d is { FormulaDefId: not null, TableDefId: not null }
                         && (d.DependsOnKind == DependencyExtractor.KindCell
                             || (!yearLayout && d.DependsOnKind is DependencyExtractor.KindCrossPeriod or DependencyExtractor.KindCrossPeriodAbsolute)))
@@ -308,9 +320,14 @@ public sealed class OldNumbersRead(
         var next = new Queue<(Node Formula, int Month, DateTime? RenewedAt)>();
         foreach (var month in suspects)
         {
-            foreach (var (table, at) in states[month].LostFormulaTables.Where(t => sheetOfTable.ContainsKey(t.Key)))
+            // A month on another template version, after a move "from month", names tables of that version, and nothing here says which sheet they are of:
+            // it may be any, as in TablesBehind. A recalculation of the month takes the mark away.
+            foreach (var (table, at) in states[month].LostFormulaTables)
             {
-                _lost[(sheetOfTable[table], month)] = at;
+                foreach (var sheet in sheetOfTable.TryGetValue(table, out var ofTable) ? [ofTable] : snapshot.Sheets.Select(s => s.Id))
+                {
+                    _lost[(sheet, month)] = _lost.TryGetValue((sheet, month), out var foundBefore) && foundBefore > at ? foundBefore : at;
+                }
             }
 
             // Only the tables that have not been calculated since: the month stays marked for an approved sheet whatever is calculated.
@@ -321,7 +338,7 @@ public sealed class OldNumbersRead(
                 if (NotCalculatedSince(changed, formula) && reading.TryGetValue(formula.FormulaId, out var changedAt))
                 {
                     _ofRegistries[(formula.FormulaId, month)] = changedAt;
-                    Add(formula, month, bit, changedAt);
+                    Add(formula, month, bit, changedAt, ofRegistry: true);
                 }
 
                 if (_lost.TryGetValue((formula.SheetDefId, month), out var foundAt))
@@ -365,7 +382,8 @@ public sealed class OldNumbersRead(
 
         // `since`: when what the formula reads became new; `null` - it is old, so the formula is too, whenever it was calculated.
         // `ofSource`: what became new is the number of another formula, not a registry or a lost job; `ofOwnSheet`: one of the same sheet and month.
-        void Add(Node formula, int month, long months, DateTime? since, bool ofSource = false, bool ofOwnSheet = false)
+        // `ofRegistry`: a registry the formula itself reads. An approved number of the year doesn't follow it.
+        void Add(Node formula, int month, long months, DateTime? since, bool ofSource = false, bool ofOwnSheet = false, bool ofRegistry = false)
         {
             if (frozen.Contains(month))
             {
@@ -374,8 +392,15 @@ public sealed class OldNumbersRead(
 
             var renewedAt = since is not { } at ? null : ofOwnSheet ? at : NewSince((formula.SheetDefId, month), at, ofSource);
 
+            var followsOpenMonths = !ofRegistry && FollowsOpenMonths(formula, month);
+            if (followsOpenMonths && renewedAt is null && since is { } changed
+                && states.GetValueOrDefault(month)?.NumbersSince?.OfYear(formula.SheetDefId) is { } ofYear && ofYear >= changed)
+            {
+                renewedAt = ofYear;
+            }
+
             // An approved sheet keeps its number, but one calculated after the change and before the approval is new, and its readers may hold the old one.
-            if (LeftOut(states.GetValueOrDefault(month), formula.SheetDefId)
+            if (!followsOpenMonths && LeftOut(states.GetValueOrDefault(month), formula.SheetDefId)
                 && (renewedAt is null || !states[month].ApprovedSheets.Contains(formula.SheetDefId)))
             {
                 return;
@@ -481,6 +506,18 @@ public sealed class OldNumbersRead(
     /// <summary>An approved sheet keeps its numbers, and one the document does not have holds none.</summary>
     private bool LeftOut(CalculationFreshness? month, int sheetDefId)
         => month is not null && sheetDefId != readerCopy?.SheetDefId && (month.ApprovedSheets.Contains(sheetDefId) || month.IncludedSheets?.Contains(sheetDefId) == false);
+
+    /// <summary>
+    /// A number an approved first month keeps for the whole year, and a recalculation writes all the same: it is made of months, and one of them is open
+    /// for its sheet. The kinds of a version are worked out once and stay beside its dependencies.
+    /// </summary>
+    private bool FollowsOpenMonths(Node formula, int month)
+        => _yearMonths.Count > 0 && month == _yearMonths[0]
+           && _known.GetValueOrDefault(month) is { } first
+           && first.ApprovedSheets.Contains(formula.SheetDefId)
+           && first.IncludedSheets?.Contains(formula.SheetDefId) != false
+           && _yearMonths.Exists(m => _known.GetValueOrDefault(m)?.ApprovedSheets.Contains(formula.SheetDefId) != true)
+           && (_kinds ??= SharedNumberKinds.Of(snapshot, _dependencies)).Kind(formula.FormulaId) is SharedNumberKind.Total or SharedNumberKind.OfMonths;
 
     /// <summary>This month and those its formulas may read, step by step, whatever sheet they are of; in a year layout every month there is.</summary>
     private List<int> MonthsThatMayBeRead()

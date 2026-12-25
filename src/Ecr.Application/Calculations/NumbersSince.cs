@@ -32,7 +32,11 @@ public sealed class NumbersSince
     /// <summary>As exact as the start of a run in the database.</summary>
     private const string Format = "yyyy-MM-ddTHH:mm:ss.fff";
 
+    /// <summary>Prefix of <see cref="OfYear"/>: the queries look for a sheet by its bare number and don't see it.</summary>
+    private const string YearPrefix = "year:";
+
     private readonly SortedDictionary<int, DateTime?> _sheets = [];
+    private readonly SortedDictionary<int, DateTime?> _years = [];
 
     private NumbersSince(DateTime? document, DateTime? whole)
     {
@@ -53,6 +57,17 @@ public sealed class NumbersSince
     /// <param name="sheetDefId">Sheet.</param>
     public DateTime? Of(int sheetDefId) => _sheets.TryGetValue(sheetDefId, out var at) ? at : Document;
 
+    /// <summary>
+    /// Start of the last run that calculated the numbers the sheet keeps in this month for the whole year; <c>null</c> - not known. A run of the document
+    /// calculates them also where the sheet is approved, as long as a month of the year is open (<see cref="Recalculation.SheetWriteRule.WritesYear"/>).
+    /// </summary>
+    /// <remarks>
+    /// The run doesn't look whether one is open: of a year that is approved as a whole nobody asks, and a month that comes back to work is calculated
+    /// again, or its lost job is newer than this moment.
+    /// </remarks>
+    /// <param name="sheetDefId">Sheet.</param>
+    public DateTime? OfYear(int sheetDefId) => _years.TryGetValue(sheetDefId, out var at) ? at : Of(sheetDefId);
+
     /// <summary>What a run of the document leaves that passed over some sheets, and a pass over a month that reads another one.</summary>
     /// <param name="previous">Current run of the same document and month before it; <c>null</c> - none.</param>
     /// <param name="startedAt">Start of the run.</param>
@@ -65,6 +80,7 @@ public sealed class NumbersSince
         foreach (var sheet in leftOut)
         {
             result._sheets[sheet] = before.Of(sheet);
+            result._years[sheet] = startedAt;
         }
 
         return result;
@@ -82,6 +98,11 @@ public sealed class NumbersSince
         foreach (var (sheet, at) in before._sheets)
         {
             result._sheets[sheet] = at;
+        }
+
+        foreach (var (sheet, at) in before._years.Where(y => y.Key != sheetDefId))
+        {
+            result._years[sheet] = at;
         }
 
         result._sheets[sheetDefId] = startedAt;
@@ -124,6 +145,11 @@ public sealed class NumbersSince
             result[sheet.ToString(CultureInfo.InvariantCulture)] = at is { } moment ? Text(moment) : false;
         }
 
+        foreach (var (sheet, at) in _years)
+        {
+            result[YearPrefix + sheet.ToString(CultureInfo.InvariantCulture)] = at is { } moment ? Text(moment) : false;
+        }
+
         return result;
     }
 
@@ -159,6 +185,11 @@ public sealed class NumbersSince
             if (int.TryParse(entry.Name, NumberStyles.None, CultureInfo.InvariantCulture, out var sheet))
             {
                 result._sheets[sheet] = At(entry.Value);
+            }
+            else if (entry.Name.StartsWith(YearPrefix, StringComparison.Ordinal)
+                     && int.TryParse(entry.Name.AsSpan(YearPrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var ofYear))
+            {
+                result._years[ofYear] = At(entry.Value);
             }
         }
 
