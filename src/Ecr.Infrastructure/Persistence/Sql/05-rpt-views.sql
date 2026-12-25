@@ -455,6 +455,7 @@ GO
 -- not skipped. The table is KEPT by this script: it was dropped on every run, so every update built all views again (minutes, on a
 -- large database) although nothing had changed. Another generator is still seen without that: the texts of the generators are part of
 -- the fingerprint. To build everything on purpose: EXEC the generators without @OnlyIfChanged.
+-- Kind 'T' (Id = the smallest table of a stable view): done in a run of the template that is not finished yet; removed when it is. Kind 'W' (Id = template): the run that writes it now.
 IF OBJECT_ID(N'rpt.ViewFingerprint', N'U') IS NULL
 CREATE TABLE rpt.ViewFingerprint (
     Kind        char(1)     NOT NULL,
@@ -2336,8 +2337,17 @@ GO
 --   * з версією замок чекає @LockTimeoutMs, далі 50423 (повторюваний збій). Очікування і генерація ділять ОДНУ стелю команди
 --     клієнта: ReportViewGenerator передає половину своєї стелі (60 с -> 30 с, 300 с -> 150 с), друга половина - генерації;
 --     типове значення 30 с - та сама половина типової стелі 60 с (DBA через sqlcmd без стелі теж не чекає безкінечно).
---     Sch-M на змінених вʼюхах шаблону тримається до кінця генерації шаблону (одна транзакція): SSRS чекає довше, а запит,
---     що зʼєднує дві стабільні вʼюхи одного шаблону, може стати жертвою дедлоку.
+-- ⛔ F41 (D-NEW, replaces two points above): TABLE BY TABLE. The wide view, its _b, _m, _mm and its map of places change in one short transaction
+--   of their own, right after their texts are built, so a reader waits for one table and not for the template (up to 201 s before).
+--   * The lock of the template belongs to the TRANSACTION and is taken again for each table: a call cut off by anybody (time limit, cancel, lost
+--     connection, a tool with a pool) is rolled back by the server and holds nobody up. Between two tables another run may come in. It has read
+--     the state of the template later, so it goes on and this one stops: row 'W' in rpt.ViewFingerprint names the run that writes; who finds
+--     another name there, or none, ends with 50423 and changes nothing more (B126: an old state is never written over a new one). In a
+--     transaction of the caller the lock and all changes belong to that transaction, as before.
+--   * A table whose readers do not let go keeps its old views, the others are new: 50424 names it, and the row 'T' in rpt.ViewFingerprint lets
+--     the next run (@OnlyIfChanged = 1) go on with the rest. The rows go when the whole template is done.
+--   * The map project -> scope is written after the last table. If a scope still in use goes away, the new views do not know it:
+--     then, and only then, all tables and the map change in one transaction.
 -- @Nested / @ResultJson / @ErrorNumber / @ErrorMessage - лише для вкладеного виклику з цієї ж процедури.
 -- ✎ PSS-10 (аудит 20.11): CREATE OR ALTER VIEW чекає Sch-M не довше @DdlLockTimeoutMs (типово 5000 мс): інакше він стояв би в
 -- черзі за довгим читачем (SSRS), а за ним - усі нові читачі вʼюхи. Не дочекався (1222) чи дедлок (1205) - відкат транзакції
@@ -2590,14 +2600,16 @@ BEGIN
     SELECT 0, NULL
     UNION ALL
     SELECT DISTINCT ps.Scope, NULL FROM @ps AS ps;
-    -- Z2: проєкт -> скоуп шаблону (rpt.ViewProjectScope) - у транзакції шаблону (B126); пишемо лише різницю.
+    -- Z2: the map project -> scope is written after the last table (the new views know the old scopes too); @whole - one of them goes away.
+    DECLARE @scopeDiff bit = 0, @whole bit = 0;
     IF @tid IS NOT NULL
     BEGIN
-        DELETE v FROM rpt.ViewProjectScope AS v
-         WHERE v.TemplateId = @tid AND NOT EXISTS (SELECT 1 FROM @ps AS p WHERE p.ProjectId = v.ProjectId AND p.Scope = v.Scope);
-        INSERT INTO rpt.ViewProjectScope (TemplateId, ProjectId, Scope)
-        SELECT @tid, p.ProjectId, p.Scope FROM @ps AS p
-         WHERE NOT EXISTS (SELECT 1 FROM rpt.ViewProjectScope AS v WHERE v.TemplateId = @tid AND v.ProjectId = p.ProjectId);
+        IF EXISTS (SELECT v.ProjectId, v.Scope FROM rpt.ViewProjectScope AS v WHERE v.TemplateId = @tid EXCEPT SELECT p.ProjectId, p.Scope FROM @ps AS p)
+           OR EXISTS (SELECT p.ProjectId, p.Scope FROM @ps AS p EXCEPT SELECT v.ProjectId, v.Scope FROM rpt.ViewProjectScope AS v WHERE v.TemplateId = @tid)
+            SET @scopeDiff = 1;
+        IF EXISTS (SELECT 1 FROM rpt.ViewProjectScope AS v JOIN doc.Project AS pr ON pr.Id = v.ProjectId
+                    WHERE v.TemplateId = @tid AND v.Scope > 0 AND NOT EXISTS (SELECT 1 FROM @scopes AS sc WHERE sc.Scope = v.Scope))
+            SET @whole = 1;
     END
     INSERT INTO @sp (Scope, FromId, ToId)
     SELECT sc.Scope, p.FromId, p.ToId FROM @scopes AS sc CROSS JOIN @rp AS p WHERE p.IsLegacy = 1
@@ -2634,7 +2646,7 @@ BEGIN
     -- came together the second finds what the first has just made.
     -- Two IFs: conditions of one IF may all be read, and a run that must make the views anyway would wait for whoever holds one of them.
     -- The text of the view, not the list of dependencies: that one is locked while anybody changes another view.
-    IF @OnlyIfChanged = 1 AND @tid IS NOT NULL AND @clash IS NULL
+    IF @OnlyIfChanged = 1 AND @tid IS NOT NULL AND @clash IS NULL AND @scopeDiff = 0
     IF EXISTS (SELECT 1 FROM rpt.ViewFingerprint AS s
                     WHERE s.Kind = 'S' AND s.Id = @tid AND s.Fingerprint = @tfp
                       AND s.ViewsSig = rpt.fn_ViewsSig((SELECT g2.ViewName AS n FROM @groups AS g2 WHERE g2.TemplateId = @tid FOR JSON PATH)))
@@ -2642,6 +2654,9 @@ BEGIN
                         WHERE gg.TemplateId = @tid AND CHARINDEX(N'rpt.ViewSlot', OBJECT_DEFINITION(OBJECT_ID(N'rpt.' + QUOTENAME(gg.ViewName), N'V'))) > 0
                           AND NOT EXISTS (SELECT 1 FROM rpt.ViewSlot AS vs WHERE vs.ViewName = gg.ViewName))
     BEGIN
+        -- Nothing to do here, but an earlier run that still goes has read another state and must not write it.
+        IF EXISTS (SELECT 1 FROM rpt.ViewFingerprint AS w WHERE w.Kind = 'W' AND w.Id = @tid)
+            DELETE FROM rpt.ViewFingerprint WHERE Kind = 'W' AND Id = @tid;
         COMMIT TRANSACTION;
         INSERT INTO @result (ViewName, Action, Warning)
         SELECT LEFT(gg.ViewName, 128), N'Skipped', NULL FROM @groups AS gg WHERE gg.TemplateId = @tid;
@@ -2689,7 +2704,7 @@ BEGIN
             SELECT f.Id, f.Fingerprint FROM rpt.fn_ViewsFingerprintOf(@MonthRouting) AS f
               JOIN rpt.ViewFingerprint AS s ON s.Kind = 'S' AND s.Id = f.Id AND s.Fingerprint = f.Fingerprint
              WHERE f.Kind = 'S';
-        DECLARE cur_tpl CURSOR LOCAL FAST_FORWARD FOR
+        DECLARE cur_tpl CURSOR LOCAL STATIC FOR   -- as cur_views below
             SELECT TemplateId, MIN(TemplateVersionId), MIN(TemplateCode) FROM @gt GROUP BY TemplateId ORDER BY TemplateId;
         OPEN cur_tpl;
         FETCH NEXT FROM cur_tpl INTO @dTid, @dAnchor, @dCode;
@@ -2755,6 +2770,13 @@ BEGIN
         CLOSE cur_tpl;
         DEALLOCATE cur_tpl;
 
+        -- Something waits: the caller repeats the run, and the error comes up when nothing waits any more (as an error now it would end the repeats).
+        IF @dBusy + @dBlocked > 0
+        BEGIN
+            INSERT INTO @result (ViewName, Action, Warning)
+            SELECT N'v_', N'Failed', LEFT(x.Msg, 2000) FROM (VALUES (@dClash), (@dFail)) AS x (Msg) WHERE x.Msg IS NOT NULL;
+            SELECT @dClash = NULL, @dFail = NULL;
+        END
         IF @dClash IS NOT NULL
             THROW 50409, @dClash, 1;
 
@@ -2765,7 +2787,8 @@ BEGIN
         -- (новий шаблон старого Id не отримає), тож прибрати ВСІ рядки неіснуючого шаблону узгоджено; ці рядки ніхто не пише.
         DELETE FROM rpt.ViewProjectScope WHERE NOT EXISTS (SELECT 1 FROM cfg.Template AS t WHERE t.Id = TemplateId);
         DELETE FROM rpt.ViewScopeSig WHERE NOT EXISTS (SELECT 1 FROM cfg.Template AS t WHERE t.Id = TemplateId);
-        DELETE FROM rpt.ViewFingerprint WHERE Kind = 'S' AND NOT EXISTS (SELECT 1 FROM cfg.Template AS t WHERE t.Id = rpt.ViewFingerprint.Id);
+        DELETE FROM rpt.ViewFingerprint WHERE Kind IN ('S', 'W') AND NOT EXISTS (SELECT 1 FROM cfg.Template AS t WHERE t.Id = rpt.ViewFingerprint.Id);
+        DELETE FROM rpt.ViewFingerprint WHERE Kind = 'T' AND NOT EXISTS (SELECT 1 FROM cfg.TableDef AS td WHERE td.Id = rpt.ViewFingerprint.Id);
 
         IF @dFail IS NOT NULL
             THROW 50422, @dFail, 1;
@@ -2856,8 +2879,6 @@ BEGIN
     -- exposed under BOTH names, each reading the data of every id of the whole alias class (transitive closure).
     DECLARE @alias TABLE (Scope int NOT NULL, Code nvarchar(64) NOT NULL, Other nvarchar(64) NOT NULL, PRIMARY KEY (Scope, Code, Other));
 
-    -- The views of a template change together at the END: an ALTER VIEW holds Sch-M until the commit, so with the changes inside the loop
-    -- below the first changed view stayed locked for its readers until the text of the last one was built (minutes for a large template).
     -- rpt-wide-view-row-size: the row of the view is too wide - its numbers go in blocks; the texts around the lists of the layers (N'' = as before).
     DECLARE @vc nvarchar(max), @blk bit, @size int, @famHead nvarchar(max), @famTail nvarchar(300), @pcHead nvarchar(max), @pcTail nvarchar(100), @scHead nvarchar(max),
             @rvHead nvarchar(max), @rvTail nvarchar(100), @rvSlot nvarchar(500), @orvTail nvarchar(100), @orvEnd nvarchar(100);
@@ -2874,14 +2895,47 @@ BEGIN
                            MapDiff bit NOT NULL, MonthCodes nvarchar(max) NULL);
     DECLARE @changeSlot TABLE (ViewName sysname NOT NULL, ColumnDefId int NOT NULL, Slot int NOT NULL, Mo int NULL, Scope int NOT NULL,
                                PRIMARY KEY (ViewName, ColumnDefId, Slot, Scope));
-    DECLARE @changeNo int;
+    DECLARE @changeNo int, @fetched int, @cGroup int, @cView sysname, @cHeader nvarchar(400), @cSql nvarchar(max), @cMapDiff bit, @cCodes nvarchar(max);
+    DECLARE @tableKey int, @tableSig varchar(64), @ddlStart datetime2(3), @ddlSpent int = 0, @errNo int, @errView sysname, @waitNo int, @changed bit, @kept bit = 0;
+    DECLARE @waiting TABLE (No int IDENTITY(1, 1) PRIMARY KEY, ViewName sysname NOT NULL);
 
-    DECLARE cur_views CURSOR LOCAL FAST_FORWARD FOR
+    -- @each: a transaction for each table; otherwise the one that took the lock above stays open to the end (all together, or the caller's).
+    DECLARE @each bit = CASE WHEN @entryTran = 0 AND @whole = 0 THEN 1 ELSE 0 END, @taken bit = 0, @token varchar(64) = CONVERT(varchar(64), NEWID());
+    IF @each = 1
+    BEGIN
+        UPDATE rpt.ViewFingerprint SET Fingerprint = @token WHERE Kind = 'W' AND Id = @tid;
+        IF @@ROWCOUNT = 0
+            INSERT INTO rpt.ViewFingerprint (Kind, Id, Fingerprint, ViewsSig) VALUES ('W', @tid, @token, '');
+        COMMIT TRANSACTION;
+    END
+
+    DECLARE cur_views CURSOR LOCAL STATIC FOR   -- a rollback closes any other kind
         SELECT GroupId, Header, ViewName FROM @groups ORDER BY GroupId;
     OPEN cur_views;
     FETCH NEXT FROM cur_views INTO @g, @header, @view;
-    WHILE @@FETCH_STATUS = 0
+    SET @fetched = @@FETCH_STATUS;
+    WHILE @fetched = 0
     BEGIN
+        IF @each = 1
+        BEGIN
+            BEGIN TRANSACTION;
+            EXEC @lockRc = sys.sp_getapplock @Resource = @lockRes, @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = @lockWait;
+            IF @lockRc < 0 OR NOT EXISTS (SELECT 1 FROM rpt.ViewFingerprint AS w WHERE w.Kind = 'W' AND w.Id = @tid AND w.Fingerprint = @token)
+            BEGIN
+                ROLLBACK TRANSACTION;
+                SET @taken = 1;
+                BREAK;
+            END
+        END
+        -- Done by a run that could not finish the template, and nothing changed since. Two IFs, as for the template above.
+        IF @OnlyIfChanged = 1 AND @whole = 0
+        IF EXISTS (SELECT 1 FROM rpt.ViewFingerprint AS s
+                    WHERE s.Kind = 'T' AND s.Id = (SELECT MIN(x.TableDefId) FROM @gt AS x WHERE x.GroupId = @g) AND s.Fingerprint = @tfp
+                      AND s.ViewsSig = rpt.fn_ViewsSig((SELECT @view AS n FOR JSON PATH)))
+        BEGIN
+            INSERT INTO @result VALUES (@view, N'Skipped', NULL);
+            GOTO next_group;
+        END
         SELECT @select = N'', @selectText = N'', @joins = N'', @n = 0, @plainCnt = 0, @plainAgg = N'', @ownerRows = N'', @ownerCells = N'',
                @monthMask = 0, @needAnchor = 0, @famAgg = N'', @selectRv = N'', @selectTextRv = N'', @rvIds = N'', @rvApply = N'',
                @rvAgg = N'', @rvPack = N'', @rvExprs = N'', @rowApply = N'', @conflictCodes = N'', @extra = 0,
@@ -3786,69 +3840,161 @@ UNION ALL
             INSERT INTO @result VALUES (@view, N'Unchanged', @warning);
 
 next_group:
+        SELECT @cGroup = @g, @errView = @view, @changed = CASE WHEN EXISTS (SELECT 1 FROM @result AS x WHERE x.ViewName = @view) THEN 1 ELSE 0 END;
         FETCH NEXT FROM cur_views INTO @g, @header, @view;
+        SET @fetched = @@FETCH_STATUS;
+        IF @whole = 1 AND @fetched = 0
+            CONTINUE;   -- all together after the last one
+
+        -- The changes of the table just built (@whole: of all), and nothing else, under the locks of its views.
+        BEGIN TRY
+            SET @ddlStart = SYSUTCDATETIME();
+            IF @whole = 1
+            BEGIN
+                DELETE FROM rpt.ViewProjectScope WHERE TemplateId = @tid;
+                INSERT INTO rpt.ViewProjectScope (TemplateId, ProjectId, Scope) SELECT @tid, p.ProjectId, p.Scope FROM @ps AS p;
+                DELETE FROM rpt.ViewFingerprint WHERE Kind = 'T' AND Id IN (SELECT x.TableDefId FROM @gt AS x WHERE x.TemplateId = @tid);   -- made for the old scopes
+            END
+            SET @changeNo = (SELECT MIN(No) FROM @change);
+            WHILE @changeNo IS NOT NULL
+            BEGIN
+                SELECT @cView = ViewName, @cHeader = Header, @cSql = Ddl, @cMapDiff = MapDiff, @cCodes = MonthCodes FROM @change WHERE No = @changeNo;
+                IF @cMapDiff = 1
+                BEGIN
+                    DELETE FROM rpt.ViewSlot WHERE ViewName = @cView;
+                    INSERT INTO rpt.ViewSlot (ViewName, ColumnDefId, Slot, Mo, Scope)
+                    SELECT ViewName, ColumnDefId, Slot, Mo, Scope FROM @changeSlot WHERE ViewName = @cView;
+                END
+                IF @cSql IS NOT NULL
+                    EXEC sys.sp_executesql @ddlWrap, N'@d nvarchar(max)', @d = @cSql;
+                IF NOT EXISTS (SELECT 1 FROM @changeBeside WHERE No = @changeNo)
+                BEGIN
+                    EXEC rpt.usp_GenerateMonthView @View = @cView, @Header = @cHeader, @Marker = @marker, @Codes = @cCodes, @DdlWrap = @ddlWrap,
+                         @Apply = 1, @Action = @mAction OUTPUT;   -- ✎ D-573
+                    EXEC rpt.usp_GenerateMonthView @View = @cView, @Header = @cHeader, @Marker = @marker, @Codes = @cCodes, @DdlWrap = @ddlWrap,
+                         @Apply = 1, @Action = @mAction OUTPUT, @Full = 1;
+                END
+                SET @changeNo = (SELECT MIN(No) FROM @change WHERE No > @changeNo);
+            END
+            -- Done: a run after this one, if this one does not finish the template, goes on behind it.
+            IF @whole = 0 AND @changed = 1 AND @tfp IS NOT NULL
+            BEGIN
+                SELECT @tableKey = MIN(x.TableDefId) FROM @gt AS x WHERE x.GroupId = @cGroup;
+                SET @tableSig = rpt.fn_ViewsSig((SELECT @errView AS n FOR JSON PATH));
+                UPDATE rpt.ViewFingerprint SET Fingerprint = @tfp, ViewsSig = @tableSig WHERE Kind = 'T' AND Id = @tableKey;
+                IF @@ROWCOUNT = 0
+                    INSERT INTO rpt.ViewFingerprint (Kind, Id, Fingerprint, ViewsSig) VALUES ('T', @tableKey, @tfp, @tableSig);
+            END
+            IF @each = 1
+                COMMIT TRANSACTION;
+        END TRY
+        BEGIN CATCH
+            -- PSS-10: Sch-M was not granted within @DdlLockTimeoutMs (1222), or a deadlock (1205): this table (@whole: every table) keeps its old
+            -- views, all of them, and waits for the next run. Any other error is its own: it is named at the end, and the others go on.
+            SET @errNo = ERROR_NUMBER();
+            IF @entryTran > 0 OR (@whole = 1 AND @errNo NOT IN (1222, 1205))
+            BEGIN
+                IF @entryTran = 0 AND XACT_STATE() <> 0
+                    ROLLBACK TRANSACTION;
+                THROW;
+            END
+            SET @message = LEFT(ERROR_MESSAGE(), 600);
+            IF XACT_STATE() <> 0
+                ROLLBACK TRANSACTION;
+            IF @errNo IN (1222, 1205)
+            BEGIN
+                INSERT INTO @waiting (ViewName) SELECT ViewName FROM @result WHERE ViewName = @errView OR @whole = 1;
+                SET @waitNo = COALESCE(@waitNo, @errNo);
+                -- Many tables held at once: after a minute of waiting the rest is only tried.
+                SET @ddlSpent += DATEDIFF(MILLISECOND, @ddlStart, SYSUTCDATETIME());
+                IF @ddlSpent > 60000
+                    SET @ddlWrap = N'SET LOCK_TIMEOUT 100; EXEC sys.sp_executesql @d;';
+            END
+            ELSE
+            BEGIN
+                SET @kept = 1;
+                SET @failure = COALESCE(@failure, CONCAT(N'rpt.usp_GenerateStableViews: the views of rpt.', @errView, N' were not made (error ', @errNo,
+                    N') and keep the previous definitions; the other tables of the template are not touched by it. ',
+                    CASE WHEN @errNo = 208 THEN N'A table they read is missing: apply the Sql scripts of this release in order and run it again.'
+                         ELSE N'Remove the cause and run it again.' END, N' Detail: ', @message));
+                DELETE FROM @result WHERE ViewName = @errView;
+            END
+        END CATCH
+        DELETE FROM @change;
+        DELETE FROM @changeBeside;
+        DELETE FROM @changeSlot;
     END
     CLOSE cur_views;
     DEALLOCATE cur_views;
 
-    -- All texts are ready: now the changes, and nothing else, under the locks of the views.
-    SET @changeNo = (SELECT MIN(No) FROM @change);
-    WHILE @changeNo IS NOT NULL
+    DECLARE @waits int = (SELECT COUNT(*) FROM @waiting);
+    -- The fingerprint of the template only when all its views were made (no 50409, 50422, nothing waits); then the marks of its tables go.
+    IF @@TRANCOUNT = @entryTran   -- (@each, or all of them were rolled back)
+        BEGIN TRANSACTION;
+    IF @each = 1 AND @taken = 0
     BEGIN
-        SELECT @view = ViewName, @header = Header, @sql = Ddl, @mapDiff = MapDiff, @mCodes = MonthCodes FROM @change WHERE No = @changeNo;
-        BEGIN TRY
-            BEGIN TRANSACTION;
-            IF @mapDiff = 1
-            BEGIN
-                DELETE FROM rpt.ViewSlot WHERE ViewName = @view;
-                INSERT INTO rpt.ViewSlot (ViewName, ColumnDefId, Slot, Mo, Scope)
-                SELECT ViewName, ColumnDefId, Slot, Mo, Scope FROM @changeSlot WHERE ViewName = @view;
-            END
-            IF @sql IS NOT NULL
-                EXEC sys.sp_executesql @ddlWrap, N'@d nvarchar(max)', @d = @sql;
-            IF NOT EXISTS (SELECT 1 FROM @changeBeside WHERE No = @changeNo)
-            BEGIN
-                EXEC rpt.usp_GenerateMonthView @View = @view, @Header = @header, @Marker = @marker, @Codes = @mCodes, @DdlWrap = @ddlWrap,
-                     @Apply = 1, @Action = @mAction OUTPUT;   -- ✎ D-573
-                EXEC rpt.usp_GenerateMonthView @View = @view, @Header = @header, @Marker = @marker, @Codes = @mCodes, @DdlWrap = @ddlWrap,
-                     @Apply = 1, @Action = @mAction OUTPUT, @Full = 1;
-            END
-            COMMIT TRANSACTION;
-        END TRY
-        BEGIN CATCH
-            -- PSS-10: Sch-M was not granted within @DdlLockTimeoutMs (1222), or a deadlock (1205): the WHOLE template is rolled back (B126:
-            -- its views stay consistent, all old) and the caller gets 50424: the application retries later, the "all templates" run
-            -- writes a Blocked row and keeps no fingerprint. Any other error goes up as it is.
-            IF @entryTran = 0 AND XACT_STATE() <> 0
-                ROLLBACK TRANSACTION;
-            IF @entryTran > 0 OR ERROR_NUMBER() NOT IN (1222, 1205)
-                THROW;
-            SET @message = LEFT(CONCAT(N'rpt.usp_GenerateStableViews: the stable views of template ', @tid,
-                                       N' kept the previous definitions, readers held rpt.', @view, N' longer than ', @ddlWait,
-                                       N' ms (error ', ERROR_NUMBER(), N'); run it again.'), 2048);
-            IF @Nested = 1
-            BEGIN
-                SELECT @ErrorNumber = 50424, @ErrorMessage = @message, @ResultJson = N'[]';
-                RETURN;
-            END;
-            THROW 50424, @message, 1;
-        END CATCH
-        SET @changeNo = (SELECT MIN(No) FROM @change WHERE No > @changeNo);
+        EXEC @lockRc = sys.sp_getapplock @Resource = @lockRes, @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = @lockWait;
+        IF @lockRc < 0 OR NOT EXISTS (SELECT 1 FROM rpt.ViewFingerprint AS w WHERE w.Kind = 'W' AND w.Id = @tid AND w.Fingerprint = @token)
+            SET @taken = 1;
     END
-
-    -- perf-report-views-job-blocks-recalc: the template fingerprint only when all its views were generated (no 50409, 50422, Blocked); in
-    -- the same transaction as the views, under the template lock.
-    IF @tfp IS NOT NULL AND @clash IS NULL AND @failure IS NULL AND NOT EXISTS (SELECT 1 FROM @result WHERE Action = N'Blocked')
+    IF @taken = 1
+    BEGIN
+        ROLLBACK TRANSACTION;
+        SET @message = CONCAT(N'rpt.usp_GenerateStableViews: another run took over the stable views of template ', @tid, N' after ',
+            (SELECT COUNT(*) FROM @result) - @waits, N' of ', (SELECT COUNT(*) FROM @groups AS g2 WHERE g2.TemplateId = @tid),
+            N' tables were done here; it reads the newer state and goes on with the rest. Run it again only if that one does not finish.');
+        IF @Nested = 1
+        BEGIN
+            SELECT @ErrorNumber = 50423, @ErrorMessage = @message, @ResultJson = N'[]';
+            RETURN;
+        END;
+        THROW 50423, @message, 1;
+    END
+    DELETE FROM rpt.ViewFingerprint WHERE Kind = 'W' AND Id = @tid;   -- an earlier run that still goes finds none and stops
+    -- @kept: the old view of a table that could not be made does not know a new scope; the new views know the old ones too. So a project gets
+    -- its new scope only if the old map has it already; all others keep what they had until the table can be made.
+    IF @waits = 0 AND @scopeDiff = 1 AND @whole = 0
+    BEGIN
+        DECLARE @mapped TABLE (ProjectId int NOT NULL PRIMARY KEY, Scope int NOT NULL);
+        INSERT INTO @mapped (ProjectId, Scope)
+        SELECT p.ProjectId, p.Scope FROM @ps AS p
+         WHERE @kept = 0 OR EXISTS (SELECT 1 FROM rpt.ViewProjectScope AS v WHERE v.TemplateId = @tid AND v.Scope = p.Scope);
+        DELETE v FROM rpt.ViewProjectScope AS v
+         WHERE v.TemplateId = @tid AND NOT EXISTS (SELECT 1 FROM @ps AS p WHERE p.ProjectId = v.ProjectId AND p.Scope = v.Scope)
+           AND (@kept = 0 OR EXISTS (SELECT 1 FROM @mapped AS m WHERE m.ProjectId = v.ProjectId));
+        INSERT INTO rpt.ViewProjectScope (TemplateId, ProjectId, Scope)
+        SELECT @tid, p.ProjectId, p.Scope FROM @mapped AS p
+         WHERE NOT EXISTS (SELECT 1 FROM rpt.ViewProjectScope AS v WHERE v.TemplateId = @tid AND v.ProjectId = p.ProjectId);
+    END
+    IF @tfp IS NOT NULL AND @clash IS NULL AND @failure IS NULL AND @waits = 0
     BEGIN
         DECLARE @tvs varchar(64) = rpt.fn_ViewsSig((SELECT g2.ViewName AS n FROM @groups AS g2 WHERE g2.TemplateId = @tid FOR JSON PATH));
         UPDATE rpt.ViewFingerprint SET Fingerprint = @tfp, ViewsSig = @tvs WHERE Kind = 'S' AND Id = @tid;
         IF NOT EXISTS (SELECT 1 FROM rpt.ViewFingerprint WHERE Kind = 'S' AND Id = @tid)
             INSERT INTO rpt.ViewFingerprint (Kind, Id, Fingerprint, ViewsSig) VALUES ('S', @tid, @tfp, @tvs);
+        DELETE FROM rpt.ViewFingerprint WHERE Kind = 'T' AND Id IN (SELECT x.TableDefId FROM @gt AS x WHERE x.TemplateId = @tid);
     END
-
-    -- B126: вʼюхи шаблону записано - коміт (звільняє замок шаблону) ДО THROW: з XACT_ABORT ON помилка в транзакції відкотила б
-    -- і вʼюхи, згенеровані без помилки.
     COMMIT TRANSACTION;
+
+    -- Before any other error: only this one makes the caller come again, and what is broken is said then too.
+    IF @waits > 0
+    BEGIN
+        SET @message = LEFT(CONCAT(N'rpt.usp_GenerateStableViews: template ', @tid, N': ', (SELECT COUNT(*) FROM @result) - @waits, N' of ',
+            (SELECT COUNT(*) FROM @groups AS g2 WHERE g2.TemplateId = @tid), N' tables have the new views. Kept the previous definitions, readers held them longer than ', @ddlWait,
+            N' ms (error ', @waitNo, N'): ',
+            STUFF((SELECT TOP (8) N', rpt.' + w.ViewName FROM @waiting AS w ORDER BY w.No FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 2, N''),
+            CASE WHEN @waits > 8 THEN CONCAT(N' and ', @waits - 8, N' more') END, N'. The next run goes on with these; run it again.',
+            CASE WHEN @clash IS NOT NULL THEN CONCAT(N' Another name collides too: rpt.', @clash, N'.') WHEN @failure IS NOT NULL THEN N' ' + @failure END), 2048);
+        UPDATE x SET Action = N'Blocked', Warning = LEFT(@message, 2000) FROM @result AS x WHERE x.ViewName IN (SELECT w.ViewName FROM @waiting AS w);
+        IF @Nested = 1
+        BEGIN
+            SELECT @ErrorNumber = 50424, @ErrorMessage = @message,
+                   @ResultJson = COALESCE((SELECT ViewName, Action, Warning FROM @result WHERE Action <> N'Blocked' FOR JSON PATH, INCLUDE_NULL_VALUES), N'[]');
+            RETURN;
+        END;
+        SELECT ViewName, Action, Warning FROM @result ORDER BY ViewName;
+        THROW 50424, @message, 1;
+    END
 
     IF @clash IS NOT NULL
         SET @message = CONCAT(
