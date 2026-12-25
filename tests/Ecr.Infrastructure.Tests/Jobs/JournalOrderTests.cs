@@ -402,19 +402,20 @@ public sealed partial class JournalOrderTests(SqlServerFixture sql, Xunit.Abstra
         return w;
     }
 
-    private async Task RunJobAsync(World w, Gate? gate, bool year = false)
+    private async Task RunJobAsync(World w, Gate? gate, bool year = false, IClock? clock = null)
     {
+        clock ??= Clock;
         await using var db = sql.CreateContext();
         var runs = new RunCalculationHandler(
             Substitute.For<IPeriodStore>(),
             Substitute.For<IWorkflowStore>(),
-            new CalculationResultStore(db, Clock),
+            new CalculationResultStore(db, clock),
             Substitute.For<IBackgroundJobScheduler>(),
             new UnitOfWork(db),
             Substitute.For<Ecr.Application.Security.IAccessDecisionService>(),
             Substitute.For<ICurrentUser>(),
-            Clock);
-        var job = new RecalculationJob(db, new AddingRunner(sql, w, gate, year), runs, NoFormulas(), Clock);
+            clock);
+        var job = new RecalculationJob(db, new AddingRunner(sql, w, gate, year), runs, NoFormulas(), clock);
         await job.ExecuteAsync(
             new RecalculationRequest(w.Document.ProjectId, w.Document.DocumentId, year ? null : w.Month, TriggeredByUserId: 1),
             new SilentProgress(),
