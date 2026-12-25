@@ -2,6 +2,7 @@ import type { JSX } from 'react';
 import { Badge, Button, Stack } from '@mantine/core';
 import { Link } from 'react-router-dom';
 import { RegistryUsagePanel } from '@/features/registries/RegistryUsage';
+import { formatNumber } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { DetailDrawer } from '@/shared/ui/DetailDrawer';
 import { Banner } from '@/shared/ui/Banner';
@@ -86,7 +87,7 @@ export function RegistryDetailDrawer({
           {
             label: t('registries.list.entries'),
             // ⚠ `null`/a missing field — no row (`KeyValue` does not draw an empty value).
-            value: registry.entryCount === null || registry.entryCount === undefined ? null : String(registry.entryCount),
+            value: registry.entryCount === null || registry.entryCount === undefined ? null : formatNumber(registry.entryCount),
             hint: t('registries.list.entriesHint'),
           },
           {

@@ -5,7 +5,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'jobs.calcSubjectSync.starting', N'en', N'Starting: waiting for the source to answer…', 1),
     (N'jobs.calcSubjectSync.waiting', N'en', N'Waiting for source {source}: another synchronisation is reading it', 1),
     (N'jobs.calcSubjectSync.waitingAhead', N'en', N'Waiting for source {source} ({ahead} ahead)', 1),
-    (N'jobs.calcSubjectSync.step', N'en', N'Month {step} of {steps} ({period}): {rows} rows read so far', 1),
+    (N'jobs.calcSubjectSync.step', N'en', N'Month {step} of {steps} ({period}). Rows read so far: {rows}', 1),
     (N'extcalc.syncStarted', N'en', N'Synchronisation started. Progress is shown in the stream panel.', 1),
     (N'extcalc.syncProgress.title', N'en', N'Synchronisation in progress', 1),
     (N'extcalc.syncProgress.queued', N'en', N'Waiting in the job queue', 1),

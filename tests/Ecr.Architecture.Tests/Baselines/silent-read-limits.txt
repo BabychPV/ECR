@@ -161,6 +161,7 @@ told|src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.CellBindings.cs|Tak
 told|src/Ecr.Infrastructure/Jobs/PeriodStateJob.cs|Take(MaxDetailItems)|2|items kept in the details; the number is separate
 told|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(NoMatchingRuleRowsShown)|4|row numbers named in a message that carries the full count
 told|src/Ecr.Infrastructure/Persistence/ArchivedCalculationSnapshotStore.cs|TOP(CalculationResultStore.LimitOf)|1|refused, not cut (ECR-CALC-0422, resultsTooLarge, with document, period and ceiling): one row above the ceilings of n tables always means one table above its own (AnyTableOver)
+told|src/Ecr.Infrastructure/Persistence/ArchivedEntryUsage.cs|TOP(3)|1|the number of a parameter, not a limit: it is the page asked for, and the answer says that it shows a part
 told|src/Ecr.Infrastructure/Persistence/CalcSubjectStore.cs|Take(ICalcSubjectStore.MaxIssues)|1|the run keeps the number of all rejected rows
 told|src/Ecr.Infrastructure/Persistence/CalculationIssueStore.cs|Take(ICalculationIssueStore.MaxPerTable)|1|issues of one table; the number of dropped ones is returned and written to the run
 told|src/Ecr.Infrastructure/Persistence/CalculationResultStore.cs|Take(LimitOf(Ceiling, filter) + 1)|1|refused, not cut (ECR-CALC-0422, resultsTooLarge, with document, period and ceiling): one row above the ceilings of n tables always means one table above its own (AnyTableOver); the read of one run (ReadRunAsync) is refused above one ceiling

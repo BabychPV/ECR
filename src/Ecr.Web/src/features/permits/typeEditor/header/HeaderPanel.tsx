@@ -1,4 +1,6 @@
 import { useMemo, useState, type JSX } from 'react';
+import { t } from '@/shared/i18n';
+import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import type { PermitTypeColumn } from '../../api/types';
 import { addHeaderField, removeHeaderField, withHeaderFields } from '../draftModel';
 import { useTypeEditorApi } from '../editorContext';
@@ -6,7 +8,7 @@ import { AddHeaderFieldDialog } from './AddHeaderFieldDialog';
 import { HeaderEditor } from './HeaderEditor';
 import { HeaderFieldRefusal } from './HeaderFieldRefusal';
 import { headerRoleDefs, headerRoleGroups, publishedRolesOf } from './headerRoleDefs';
-import { sameCode } from './headerRoles';
+import { fieldName, roleOf, sameCode } from './headerRoles';
 import { headerTypeHint } from './headerTypeHint';
 import { useHeaderUsage } from './useHeaderUsage';
 
@@ -24,6 +26,8 @@ export function HeaderPanel({ editable, selectedCode, onSelect, adding, onAdding
   const { type, draft, apply } = useTypeEditorApi();
   const usage = useHeaderUsage(type);
   const [refused, setRefused] = useState<{ readonly kind: 'remove' | 'retype'; readonly code: string } | null>(null);
+  /** The field of the draft the person is asked about. */
+  const [leaving, setLeaving] = useState<string | null>(null);
   const fields = draft.headerFields;
   const roles = headerRoleDefs(type.headerRoles);
   const published = useMemo(() => publishedRolesOf(type.headerRoles), [type.headerRoles]);
@@ -34,6 +38,8 @@ export function HeaderPanel({ editable, selectedCode, onSelect, adding, onAdding
 
   const refusedColumn = refused === null ? undefined : fields.find((column) => sameCode(column.code, refused.code));
   const refusedUse = refused === null ? undefined : usage.publishedUse(refused.code);
+  const leavingColumn = leaving === null ? undefined : fields.find((column) => sameCode(column.code, leaving));
+  const leavingRole = leavingColumn === undefined ? undefined : roleOf(roles, leavingColumn);
   return (
     <>
       <HeaderEditor
@@ -53,8 +59,7 @@ export function HeaderPanel({ editable, selectedCode, onSelect, adding, onAdding
             setRefused({ kind: 'remove', code });
             return;
           }
-          onSelect(null);
-          apply((current) => removeHeaderField(current, code));
+          setLeaving(code);
         }}
         onRetype={(code, dataType) => {
           if (usage.publishedUse(code) !== undefined) setRefused({ kind: 'retype', code });
@@ -76,6 +81,21 @@ export function HeaderPanel({ editable, selectedCode, onSelect, adding, onAdding
             onAdding('field');
           }}
           onClose={() => setRefused(null)}
+        />
+      )}
+      {leaving !== null && leavingColumn !== undefined && (
+        <ConfirmModal
+          opened
+          title={t('permits.editor.header.refusal.removeTitle', { name: fieldName(leavingColumn) })}
+          text={t('permits.editor.header.remove.text', { code: leavingColumn.code })}
+          consequences={leavingRole === undefined ? [] : [t('permits.editor.header.remove.role', { role: leavingRole.name })]}
+          verb={t('permits.editor.header.remove.verb')}
+          onConfirm={() => {
+            setLeaving(null);
+            onSelect(null);
+            apply((current) => removeHeaderField(current, leaving));
+          }}
+          onClose={() => setLeaving(null)}
         />
       )}
       {adding !== null && editable && (

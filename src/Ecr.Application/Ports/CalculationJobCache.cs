@@ -52,6 +52,9 @@ public sealed class CalculationJobCache : IDisposable
     /// <returns><c>false</c> - only for a document other than the job's single document.</returns>
     public bool MayWrite(long documentId) => _writesDocument is not { } own || own == documentId;
 
+    /// <summary>The single document whose rows the job may change; <c>null</c> - any documents.</summary>
+    public long? WritesDocument => _writesDocument;
+
     /// <summary>
     /// ✎ integ-recalc-stamp (review L #1354): the generation of data of OTHER documents (<see cref="MayWrite"/> = <c>false</c>) cached
     /// by the job; part of the key of such a cache. Grows when the job parks a covered one (<see cref="ForgetForeignData"/>).

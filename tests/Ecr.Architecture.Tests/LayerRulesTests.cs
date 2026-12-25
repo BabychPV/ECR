@@ -185,6 +185,9 @@ public sealed class LayerRulesTests
         ("src/Ecr.Infrastructure/Security/AccessDecisionService.cs", "db.Projects", 1),
         ("src/Ecr.Infrastructure/Security/ResourceNameResolver.cs", "db.Projects", 1),
 
+        // Documents of one entry in the archive, two short rows each: a part of them is a wrong number of documents on the page of a permit.
+        ("src/Ecr.Infrastructure/Persistence/ArchivedEntryUsage.cs", "SqlQuery<DocumentPlaces>", 1),
+
         // Settings of the site and the journal of deleted connections: tens.
         ("src/Ecr.Infrastructure/Persistence/PeriodStore.cs", "db.PeriodPolicies", 1),
         ("src/Ecr.Infrastructure/Persistence/Deletion/SourceDeletionStore.cs", "db.SourceDeletions", 1),

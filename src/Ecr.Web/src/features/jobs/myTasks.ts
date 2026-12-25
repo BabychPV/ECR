@@ -92,9 +92,17 @@ export function isShownInMyTasks(job: JobSummary): boolean {
  * the file link is drawn by `JobResultLink` alongside.
  */
 export function myTaskMessage(job: JobSummary): string | null {
-  const message = job.message ?? '';
+  return jobMessage(job.message, job.jobCode);
+}
 
-  if (job.jobCode === ExportCode && ExportIdPattern.test(message)) {
+/**
+ * The same for a job known by its state only (`GET /jobs/{id}` names no kind): there an id alone in the message of a job without a known kind
+ * is a file of an export too, no other job writes one.
+ */
+export function jobMessage(raw: string | null | undefined, jobCode: string | undefined): string | null {
+  const message = raw ?? '';
+
+  if ((jobCode === undefined || jobCode === ExportCode) && ExportIdPattern.test(message)) {
     return t('jobs.exportReady');
   }
 

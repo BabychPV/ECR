@@ -13,7 +13,7 @@
  * `formatLocale()`, а не з `navigator.language`.
  */
 
-export { formatLocale } from './locale';
+export { formatLocale, numberLocale } from './locale';
 export { formatDate, formatDateTime, formatTime, type DateLike } from './datetime';
 export { formatDateOnly, parseDateOnly, todayDateOnly } from './dateOnly';
 export {
