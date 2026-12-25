@@ -73,6 +73,9 @@ public sealed partial class DenyLeakGuardTests
         ["src/Ecr.Application/Documents/RequiredInputs/GetDocumentRequiredInputsHandler.cs"] =
             "✎ perf-missing-inputs-panel: перелік документа лише тримає в пам'яті нефільтровані переліки сканера (спільний кеш з таблицею); назовні — через GetRequiredInputsHandler.ToDto (CanReadAt), таблиці — за CanReadTable; доказ — DocumentRequiredInputsEquivalenceTests (схована таблиця і колонка)",
         ["src/Ecr.Application/Validation/RequiredHeaderCheck.cs"] = "producer: empty required header fields (D-PS); codes and labels only, no values",
+        ["src/Ecr.Application/Validation/UnitLimitIssues.cs"] =
+            "producer (F82): a number outside the limits of its unit; its address is the cell, so ValidateDocumentHandler, SubmitSheetHandler and "
+            + "GetValidationResultHandler filter it with HiddenValidationIssues.ForViewer as every other finding",
         ["src/Ecr.Application/Validation/RelationCheckRunner.cs"] = "виробник: зв'язки Check (джерело — правило 1)",
         ["src/Ecr.Application/Validation/PermitCoverageIssues.cs"] =
             "виробник (rule h4): дозвіл рядка/шапки не покриває місяців з даними; адреса — таблиця/рядок/колонка дозволу, назовні лише через ValidateDocumentHandler (HiddenValidationIssues.ForViewer)",
