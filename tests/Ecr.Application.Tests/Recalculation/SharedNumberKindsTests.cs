@@ -146,7 +146,28 @@ public sealed class SharedNumberKindsTests
 
         Assert.Equal(kept, guard?.Keeps(cell, "R", isTemplateRow: false) ?? false);
         Assert.True(changes.Asked.Count <= 1, "One command for a sheet at the most.");
-        Assert.All(changes.Asked, since => Assert.Equal(January, since));   // the oldest approval decides
+    }
+
+    /// <summary>
+    /// The number an approved month shows is as old as its last calculation we know of, a submission of January, and not as the approval: an
+    /// approver may confirm a number that is out of date. What changed between the two is not in it.
+    /// </summary>
+    [Theory]
+    [InlineData(new[] { 1, 3 }, 2, true)]       // after the submission of January, before its approval
+    [InlineData(new[] { 1, 3 }, -2, false)]     // before the submission: the number has it
+    [InlineData(new[] { 3 }, -2, true)]         // January was never submitted: nobody knows
+    public async Task A_change_before_the_approval_that_the_number_does_not_have_counts(int[] approved, int changedAfterHours, bool kept)
+    {
+        var (version, dependencies) = Version("two months and a typed value");
+        var changes = new Changes(new SharedReadChanges(false, new HashSet<(string, int)> { ("R", A) }, new HashSet<int>()), January.AddHours(changedAfterHours));
+        var locks = await SharedNumberLocks.ReadAsync(
+            SharedNumberKinds.Of(version, dependencies),
+            States([.. approved.Select(m => Approved(m, January.AddDays(m), submittedAt: m == 1 ? January : null))]), [(Sheet, FormulaF)], 7, 202601,
+            changes, CancellationToken.None);
+
+        var guard = SharedNumberGuard.For(
+            locks, version.Sheets[0].Tables[0], FormulaF, _ => false, new HashSet<CellAddress>(), _ => false);
+        Assert.Equal(kept, guard!.Keeps(new CellAddress(new PeriodKey(202601), 5, F), "R", isTemplateRow: false));
     }
 
     /// <summary>Without an approved month nothing is kept and nobody is asked; a copy of the sheet has a number of its own.</summary>
@@ -220,10 +241,10 @@ public sealed class SharedNumberKindsTests
     private static Dictionary<int, IReadOnlyList<ApprovalState>> States(params ApprovalState[] states)
         => states.GroupBy(s => s.PeriodKey).ToDictionary(g => g.Key, g => (IReadOnlyList<ApprovalState>)[.. g]);
 
-    private static ApprovalState Approved(int month, DateTime at, long? sheetCopyId = null)
+    private static ApprovalState Approved(int month, DateTime at, long? sheetCopyId = null, DateTime? submittedAt = null)
     {
         var state = new ApprovalState(7, Sheet, 202600 + month, sheetCopyId);
-        state.Submit(1, at.AddHours(-1));
+        state.Submit(1, submittedAt ?? at.AddHours(-1));
         state.Approve(2, at);
         state.HoldApprovedContent(1, rowMark: 10);
         return state;
@@ -264,7 +285,9 @@ public sealed class SharedNumberKindsTests
 
     private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });
 
-    private sealed class Changes(SharedReadChanges answer) : ISharedReadChanges
+    /// <param name="answer">What changed.</param>
+    /// <param name="at">When; <c>null</c> - after every moment asked for.</param>
+    private sealed class Changes(SharedReadChanges answer, DateTime? at = null) : ISharedReadChanges
     {
         public List<DateTime> Asked { get; } = [];
 
@@ -273,7 +296,8 @@ public sealed class SharedNumberKindsTests
             CancellationToken ct)
         {
             Asked.Add(since);
-            return Task.FromResult(answer);
+            return Task.FromResult(
+                at is null || since <= at ? answer : new SharedReadChanges(false, new HashSet<(string, int)>(), new HashSet<int>()));
         }
     }
 }

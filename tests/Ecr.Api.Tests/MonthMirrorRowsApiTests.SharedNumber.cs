@@ -268,12 +268,12 @@ public sealed partial class MonthMirrorRowsApiTests
             })).ConfigureAwait(false);
     }
 
-    private static async Task ApproveNowAsync(Scenario s, int month)
+    private static async Task ApproveNowAsync(Scenario s, int month, DateTime? submittedAt = null)
     {
         await using var db = s.Builder.CreateContext();
         await using var transaction = await db.Database.BeginTransactionAsync().ConfigureAwait(false);
         var state = new ApprovalState(s.Doc.DocumentId, s.Doc.SheetDefId, 202600 + month);
-        state.Submit(userId: 1, DateTime.UtcNow);
+        state.Submit(userId: 1, submittedAt ?? DateTime.UtcNow);
         state.Approve(1, DateTime.UtcNow);
         var content = await new ApprovedContentStore(db).CaptureAsync(s.Doc.SheetDefId, CancellationToken.None).ConfigureAwait(false);
         state.HoldApprovedContent(content.BindingSetId, content.RowMark);

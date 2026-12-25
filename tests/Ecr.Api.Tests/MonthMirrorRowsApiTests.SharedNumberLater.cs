@@ -37,6 +37,39 @@ public sealed partial class MonthMirrorRowsApiTests
             factor: ofMonths);
 
     /// <summary>
+    /// The registry changes and nobody calculates; then the months are approved with the 10 that is out of date (an approver may confirm that).
+    /// October's edit after it brings the changed registry into the approved months as little as one from after the approval.
+    /// </summary>
+    /// <remarks>
+    /// January was submitted before the change: a submission calculates the sheet, so the number is of that moment. Without a submission of
+    /// January nobody knows of which moment it is.
+    /// </remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", Kept)]
+    [InlineData(new[] { 1, 2, 3 })]
+    [InlineData(new[] { 2 })]
+    public Task A_factor_that_changed_before_the_approval_is_not_the_approved_one(int[] approved)
+        => OnSharedNumberAsync(
+            [], total: true, expected: 10, registry: true,
+            async (s, app, client, page) =>
+            {
+                var submitted = DateTime.UtcNow;
+                await Task.Delay(20).ConfigureAwait(false);
+                await AddEntryAsync(s, app, client).ConfigureAwait(false);
+                await AfterTheMoveAsync(client, page).ConfigureAwait(false);
+                Assert.Equal(10m, await SharedAsync(client, page).ConfigureAwait(false));
+                foreach (var month in approved)
+                {
+                    await ApproveNowAsync(s, month, submitted).ConfigureAwait(false);
+                }
+
+                await TypeAsync(app, client, page, ("M10", "7")).ConfigureAwait(false);
+            },
+            factor: true, marks: true);
+
+    /// <summary>
     /// The factor becomes 2, and the 10 stays with its mark. Then October becomes 0: (5 + 0) * 2 is 10 again, so there is nothing to say any more.
     /// </summary>
     [Fact]
