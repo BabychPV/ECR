@@ -1324,7 +1324,10 @@ public sealed partial class RecalculationJob(
                     periodGuards.Add(new SheetGuard(
                         documentId,
                         bindingPlan.ActiveSheets.GetValueOrDefault(period) ?? [],
-                        bindingsByPeriod.GetValueOrDefault(period) ?? []));
+                        bindingsByPeriod.GetValueOrDefault(period) ?? [])
+                    {
+                        Plan = bindingPlan,
+                    });
 
                     if (bindingPlan.CarryOver.TryGetValue(period, out var carryMethodologies))
                     {
@@ -1569,13 +1572,19 @@ public sealed partial class RecalculationJob(
                                     // ✎ B79: після воріт (стан аркушів уже під блокуванням) і ДО переносу й перемикання —
                                     // поки є з чим порівнювати.
                                     var attemptChanges = new SubmittedSheetChanges();
-                                    await ResultChangesAsync(run.Id, period, guards, attemptChanges, submittedChanges, token)
+                                    var changedNumbers = new ChangedNumbers();
+                                    await ResultChangesAsync(run.Id, period, guards, attemptChanges, changedNumbers, submittedChanges, token)
                                         .ConfigureAwait(false);
                                     if (yearHolds.TryGetValue(period, out var ofYear))
                                     {
-                                        await YearResultChangesAsync(run.Id, period, ofYear, request, heldSheets, attemptChanges, token)
+                                        await YearResultChangesAsync(run.Id, period, ofYear, request, heldSheets, attemptChanges, changedNumbers, token)
                                             .ConfigureAwait(false);
                                         await CarryOverHeldStepsAsync(run.Id, period, ofYear, token).ConfigureAwait(false);
+                                    }
+
+                                    foreach (var (month, ofMonth) in changedNumbers)
+                                    {
+                                        await SubmittedSheetResultNote.WriteAsync(db, clock.UtcNow, month, ofMonth, token).ConfigureAwait(false);
                                     }
 
                                     periodResultChanges = attemptChanges;
@@ -4328,7 +4337,11 @@ public sealed partial class RecalculationJob(
     /// <param name="Sheets">Аркуші за зростанням Id — у цьому порядку беруться блокування.</param>
     /// <param name="Bindings">✎ B79: прив'язки (екземпляр × методологія), які прогін періоду перерахував для документа.</param>
     private sealed record SheetGuard(
-        long DocumentId, IReadOnlyList<int> Sheets, IReadOnlyList<CalculationBindingRef> Bindings);
+        long DocumentId, IReadOnlyList<int> Sheets, IReadOnlyList<CalculationBindingRef> Bindings)
+    {
+        /// <summary>What the run takes over from the present one for the document.</summary>
+        public BindingPlan Plan { get; init; } = BindingPlan.Empty;
+    }
 
     /// <summary>
     /// D2-03: перевірка перед перемиканням актуальності прогону періоду — у ТІЙ САМІЙ
@@ -4766,6 +4779,7 @@ public sealed partial class RecalculationJob(
     /// <param name="period">Період прогону.</param>
     /// <param name="guards">Аркуші, які прогін перерахував методологіями, за документами.</param>
     /// <param name="changes">Куди скласти змінені подані аркуші.</param>
+    /// <param name="numbers">Where the count of the changed numbers goes.</param>
     /// <param name="inputClosedFacts">✎ recalc-window: набір прогону з місяцями, закритими для вводу (<see cref="RefusedPeriodsAsync"/>).</param>
     /// <param name="ct">Токен скасування.</param>
     /// <remarks>
@@ -4788,16 +4802,19 @@ public sealed partial class RecalculationJob(
     /// </para>
     /// </remarks>
     private async Task ResultChangesAsync(
-        long runId, int period, IReadOnlyList<SheetGuard> guards, SubmittedSheetChanges changes,
+        long runId, int period, IReadOnlyList<SheetGuard> guards, SubmittedSheetChanges changes, ChangedNumbers numbers,
         SubmittedSheetChanges inputClosedFacts, CancellationToken ct)
     {
         var recalculated = guards.Where(g => g.Bindings.Count > 0).ToList();
-        if (recalculated.Count == 0)
+
+        // Also a document without a methodology: it may have lost the last one, and its numbers go with this switch.
+        var documentIds = guards.Select(g => g.DocumentId).Where(d => d > 0).Distinct().ToList();
+        if (documentIds.Count == 0)
         {
             return;
         }
 
-        var documentIds = recalculated.Select(g => g.DocumentId).Distinct().ToList();
+        var (yearFrom, yearTo) = (period / 100 * 100, (period / 100 * 100) + 99);
 
         // ✎ recalc-window (план §6 п. 4): документи, для яких місяць закритий для вводу (факт зібрав гейт прогону), —
         // зміна результатів методологій їхніх чернеток дає позначку «перераховано після закриття вводу». Той самий запит
@@ -4806,21 +4823,31 @@ public sealed partial class RecalculationJob(
         var states = await db.ApprovalStates
             .AsNoTracking()
             .ExceptWorkflowNone(db) // ✎ B138: версія без погодження «поданих» не має — як у SheetLogAsync
-            .Where(a => documentIds.Contains(a.DocumentId) && a.PeriodKey == period
+            .Where(a => documentIds.Contains(a.DocumentId) && a.PeriodKey >= yearFrom && a.PeriodKey <= yearTo
                         && (a.Status == Domain.Enums.DocumentStatus.Submitted
-                            || (inputClosedDocuments.Count > 0 && a.Status == Domain.Enums.DocumentStatus.Approved)))
-            .Select(a => new { a.DocumentId, a.SheetDefId, a.SheetCopyId, a.Status })
+                            || (inputClosedDocuments.Count > 0 && a.PeriodKey == period && a.Status == Domain.Enums.DocumentStatus.Approved)))
+            .Select(a => new { a.DocumentId, a.SheetDefId, a.PeriodKey, a.SheetCopyId, a.Status })
             .ToListAsync(ct)
             .ConfigureAwait(false);
+        await VanishedResultsAsync(
+                period,
+                guards,
+                [
+                    .. states
+                        .Where(a => a.Status == Domain.Enums.DocumentStatus.Submitted)
+                        .Select(a => new SubmittedMonth(a.DocumentId, a.SheetDefId, a.PeriodKey, a.SheetCopyId ?? 0L)),
+                ],
+                changes, numbers, ct)
+            .ConfigureAwait(false);
         var submitted = states
-            .Where(a => a.Status == Domain.Enums.DocumentStatus.Submitted)
+            .Where(a => a.PeriodKey == period && a.Status == Domain.Enums.DocumentStatus.Submitted)
             .Select(a => (a.DocumentId, a.SheetDefId, CopyKey: a.SheetCopyId ?? 0L))
             .ToHashSet();
         var approved = states
             .Where(a => a.Status == Domain.Enums.DocumentStatus.Approved)
             .Select(a => (a.DocumentId, a.SheetDefId, CopyKey: a.SheetCopyId ?? 0L))
             .ToHashSet();
-        if (submitted.Count == 0 && inputClosedDocuments.Count == 0)
+        if (recalculated.Count == 0 || (submitted.Count == 0 && inputClosedDocuments.Count == 0))
         {
             return;
         }
@@ -4853,7 +4880,6 @@ public sealed partial class RecalculationJob(
                 ct)
             .ConfigureAwait(false);
 
-        var resultNumbers = new Dictionary<(long DocumentId, int SheetDefId, long CopyKey), int>();
         foreach (var (guard, changed) in changesOf)
         {
             foreach (var change in changed)
@@ -4881,7 +4907,7 @@ public sealed partial class RecalculationJob(
                         }
 
                         changes.Add(guard.DocumentId, period, sheet.SheetDefId, sheet.SheetCopyId);
-                        resultNumbers[scopeKey] = resultNumbers.GetValueOrDefault(scopeKey) + change.Numbers;
+                        numbers.Add(period, scopeKey, change.Numbers);
                     }
                     else if (inputClosedDocuments.Contains(guard.DocumentId) && !approved.Contains(scopeKey))
                     {
@@ -4890,8 +4916,6 @@ public sealed partial class RecalculationJob(
                 }
             }
         }
-
-        await SubmittedSheetResultNote.WriteAsync(db, clock.UtcNow, period, resultNumbers, ct).ConfigureAwait(false);
     }
 
     /// <summary>Відмова D2-03: стан аркуша чи періоду змінився під час перерахунку.</summary>

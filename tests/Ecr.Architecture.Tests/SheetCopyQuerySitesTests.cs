@@ -212,6 +212,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "✎ PERF-06b (D-572): покривні періоди документа-джерела — за екземплярами ОРИГІНАЛУ (SheetCopyId IS NULL), як завантажувач складу",
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.YearResults.cs"] =
             "an approval holds the results of the ORIGINAL sheet (SheetCopyId == null in every query), an approved copy holds none",
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.VanishedResults.cs"] =
+            "the instances of numbers that go: each belongs to the original or to one copy, and only that one is marked",
         ["src/Ecr.Infrastructure/Jobs/SourceMonthChangeSql.cs"] =
             "moved out of RecalculationJob.Selective.cs, rule unchanged: an approval of any copy of a source sheet wakes the month",
         ["src/Ecr.Infrastructure/Jobs/NightlyInputChangeQuery.cs"] =
