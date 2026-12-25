@@ -2,6 +2,8 @@ using System.Globalization;
 using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Common;
 using Ecr.Application.Ports;
+using Ecr.Application.Registries.Retirement;
+using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Enums;
@@ -11,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>Реалізація <see cref="IRegistryStore"/> над <see cref="EcrDbContext"/>.</summary>
-public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
+public sealed class RegistryStore(EcrDbContext db, IClock? clock = null) : IRegistryStore
 {
     /// <summary>Скільки кодів чи ідентифікаторів іде в один пакетний запит.</summary>
     private const int LookupChunkSize = 1000;
@@ -1097,6 +1099,12 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
 
         var items = new List<UsageItemDto>();
 
+        // The same versions count as for the retirement of a field: those that a month not approved yet takes, and the newest published.
+        var readers = new RegistryFieldReaderStore(db);
+        var months = hits.Exists(h => h.SourceKind != RegistryUse.RegistryRuleSource)
+            ? await readers.ListUnapprovedMonthsAsync((clock ?? new SystemClock()).UtcNow, ct).ConfigureAwait(false)
+            : [];
+
         var ruleIds = hits.Where(h => h.SourceKind == 2).Select(h => h.SourceId).ToList();
         if (ruleIds.Count > 0)
         {
@@ -1120,10 +1128,13 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
         var formulaIds = hits.Where(h => h.SourceKind == 0).Select(h => h.SourceId).ToList();
         if (formulaIds.Count > 0)
         {
+            var current = (await readers.ListCurrentTemplateVersionsAsync(months, ct).ConfigureAwait(false)).Keys.ToList();
             var formulas = await (
                     from formula in db.FormulaDefs.AsNoTracking()
-                    where formulaIds.Contains(formula.Id)
+                    where formulaIds.Contains(formula.Id) && !formula.IsDeleted
                     join table in db.TableDefs.AsNoTracking() on formula.TableDefId equals table.Id
+                    join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
+                    where !table.IsDeleted && !sheet.IsDeleted && current.Contains(sheet.TemplateVersionId)
                     orderby table.Code, formula.Id
                     select new { formula.Id, Table = table.Code })
                 .ToListAsync(ct).ConfigureAwait(false);
@@ -1137,7 +1148,12 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
         var methodologyHits = hits.Where(h => h.SourceKind == 1).ToList();
         if (methodologyHits.Count > 0)
         {
-            var versionIds = methodologyHits.Select(h => h.SourceId).Distinct().ToList();
+            var current = CurrentMethodologyVersions
+                .Of(
+                    await readers.ListMethodologyVersionsAsync([registryDefId], ct).ConfigureAwait(false),
+                    [.. months.Select(m => m.Start)])
+                .Select(v => v.Version.Id).ToHashSet();
+            var versionIds = methodologyHits.Select(h => h.SourceId).Where(current.Contains).Distinct().ToList();
             var versions = await (
                     from version in db.MethodologyVersions.AsNoTracking()
                     where versionIds.Contains(version.Id)
