@@ -113,18 +113,23 @@ public sealed partial class CalculationResultStore(
     private WrittenRun? _writtenRun;
 
     /// <summary>
-    /// The run whose results are being written. A run writes them methodology by methodology, so its row is asked for once and not with
-    /// each of them. ⛔ Nothing else of the row is kept here: its state can change while it calculates.
+    /// The run whose results are being written. Each methodology of a run writes them through a store of its own, so the row of the run is
+    /// asked for once per job (<see cref="CalculationJobCache"/>) and not with each of them. ⛔ Nothing else of the row is kept here: its
+    /// state can change while it calculates.
     /// </summary>
-    /// <returns><c>null</c> - no such run; the next call asks again.</returns>
+    /// <returns><c>null</c> - no such run.</returns>
     private async Task<WrittenRun?> WrittenRunAsync(long calculationRunId, CancellationToken ct)
         => _writtenRun?.Id == calculationRunId
             ? _writtenRun
-            : _writtenRun = await db.CalculationRuns
-                .AsNoTracking()
-                .Where(r => r.Id == calculationRunId)
-                .Select(r => new WrittenRun(r.Id, r.PeriodKey, r.CalcSubjectId))
-                .FirstOrDefaultAsync(ct)
+            : _writtenRun = await CalculationJobCache
+                .SharedReadAsync(
+                    $"written-run:{calculationRunId}",
+                    () => db.CalculationRuns
+                        .AsNoTracking()
+                        .Where(r => r.Id == calculationRunId)
+                        .Select(r => new WrittenRun(r.Id, r.PeriodKey, r.CalcSubjectId))
+                        .FirstOrDefaultAsync(ct),
+                    ct)
                 .ConfigureAwait(false);
 
     /// <inheritdoc />
