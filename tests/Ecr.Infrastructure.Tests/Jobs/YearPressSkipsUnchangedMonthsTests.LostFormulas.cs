@@ -1,6 +1,7 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/YearPressSkipsUnchangedMonthsTests.LostFormulas.cs
 using System.Text.Json;
 using Ecr.Application.Recalculation;
+using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
