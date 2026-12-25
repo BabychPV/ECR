@@ -73,7 +73,7 @@ function show(state: 'Draft' | 'Submitted', workflowMode: string | null): void {
 }
 
 // ⚠ There is no catalogue: button names are keys in markers (`⟦workflow.approve⟧`).
-const Approve = /workflow\.approve\W?$/i;
+const Approve = /workflow\.approve(Period \(|\W?$)/i;
 const Reject = /workflow\.reject\W?$/i;
 const Recall = /workflow\.recall\W?$/i;
 const Submit = /workflow\.submit/i;

@@ -171,7 +171,7 @@ describe('DocumentPage: поданий аркуш замкнений для вс
       show(true);
 
       const row = await screen.findByTestId('document-actions', {}, { timeout: SlowEnvTimeout });
-      await within(row).findByRole('button', { name: '⟦workflow.approve⟧' }, { timeout: SlowEnvTimeout });
+      await within(row).findByRole('button', { name: '⟦workflow.approvePeriod (period=January 2024)⟧' }, { timeout: SlowEnvTimeout });
       await within(row).findByRole('button', { name: '⟦workflow.reject⟧' }, { timeout: SlowEnvTimeout });
 
       await gridHint('read-only');
@@ -193,7 +193,7 @@ describe('DocumentPage: поданий аркуш замкнений для вс
 
       // ✎ PB2-P2-2 (D-444 пп. 2–3): доти Approve/Reject показував грант `/me`, і погоджувач іншого кроку отримував
       // 403; тепер кнопки — за відповіддю сервера (`canApproverEdit = false` → їх немає), як і «Імпорт…».
-      expect(within(row).queryByRole('button', { name: '⟦workflow.approve⟧' })).toBeNull();
+      expect(within(row).queryByRole('button', { name: '⟦workflow.approvePeriod (period=January 2024)⟧' })).toBeNull();
       expect(within(row).queryByRole('button', { name: '⟦workflow.reject⟧' })).toBeNull();
 
       expect(screen.queryByRole('button', { name: 'import-stub' })).toBeNull();

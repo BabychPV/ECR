@@ -172,7 +172,7 @@ describe('RegistriesList (UI-35)', () => {
     expect(headers).toEqual(['Registry', 'Fields', 'Properties']);
 
     // ⛔ D15-06: у `RegistryDefDto` немає ні лічильника записів, ні «де використано».
-    expect(screen.queryByRole('columnheader', { name: /Entries|Used in|Updated|State/ })).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: /Entries|In templates|Updated|State/ })).toBeNull();
 
     // ⚠ Без права заведення — головної дії немає (а не неактивна).
     expect(screen.queryByRole('button', { name: 'New registry' })).toBeNull();
@@ -227,7 +227,7 @@ describe('RegistriesList (UI-35)', () => {
 
     expect(within(drawer).getByText('Synced from PI AF', { selector: 'dd *, dd' })).toBeTruthy();
     expect(within(drawer).getByText('time-bound · hierarchical')).toBeTruthy();
-    await within(drawer).findByText('3 references');
+    await within(drawer).findByText('3 references of all kinds');
 
     expect(within(drawer).getByRole('link', { name: 'Open data' }).getAttribute('href')).toBe(
       '/admin/registries/SOURCES/entries',
@@ -247,7 +247,7 @@ describe('RegistriesList (UI-35)', () => {
 
     const drawer = await screen.findByRole('dialog');
     expect(within(drawer).getByText('Kept in ECR')).toBeTruthy();
-    expect(within(drawer).queryByText('Used in')).toBeNull();
+    expect(within(drawer).queryByText('In templates')).toBeNull();
     expect(calls.some((url) => url.includes('/usage'))).toBe(false);
   });
 
@@ -285,7 +285,7 @@ describe('RegistriesList (UI-35)', () => {
     const container = show('/admin/registries?panel=SOURCES');
 
     await screen.findByRole('button', { name: 'Units of measure' });
-    await screen.findByText('3 references');
+    await screen.findByText('3 references of all kinds');
 
     const violations = await findViolations(container.ownerDocument.body);
     expect(violations, report(violations)).toEqual([]);
@@ -322,7 +322,7 @@ describe('RegistriesList (UI-35)', () => {
 
       await screen.findByRole('button', { name: 'Units of measure' });
       const headers = screen.getAllByRole('columnheader').map((cell) => cell.textContent?.trim());
-      expect(headers).toEqual(['Registry', 'Entries', 'Fields', 'Used in', 'Entries changed', 'State', 'Properties']);
+      expect(headers).toEqual(['Registry', 'Entries', 'Fields', 'In templates', 'Entries changed', 'State', 'Properties']);
 
       const strip = screen.getByRole('group', { name: 'Registry summary' });
       expect(strip.textContent).toContain('42');

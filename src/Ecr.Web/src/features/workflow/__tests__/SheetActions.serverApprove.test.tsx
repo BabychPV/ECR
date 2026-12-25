@@ -98,7 +98,7 @@ function show(options: {
 }
 
 // ⚠ There is no catalog: button names are keys in markers (`⟦workflow.approve⟧`).
-const ApproveButton = /workflow\.approve\W?$/i;
+const ApproveButton = /workflow\.approve(Period \(|\W?$)/i;
 const RejectButton = /workflow\.reject\W?$/i;
 const RecallButton = /workflow\.recall\W?$/i;
 

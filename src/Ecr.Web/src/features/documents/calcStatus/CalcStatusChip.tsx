@@ -6,6 +6,7 @@ import { t } from '@/shared/i18n';
 import { badgeLook } from '@/shared/ui/StatusBadge';
 import { DisabledReason } from '@/features/common/DisabledReason';
 import { useDrawnTables } from '@/features/grid/drawnTables';
+import { requestIssuesTab } from '../notices/useOpenStatus';
 import {
   calcStatusOf,
   NoPreviousMonths,
@@ -141,6 +142,7 @@ export function CalcStatusChip({
   const shown = previousShown(previousMonths, useDrawnTables());
   // The explanation is the chip description (`aria-describedby`), not part of the name: «Recalculate» remains the name of the action button only.
   const detailId = useId();
+  const [hintOpen, setHintOpen] = useState(false);
   const view = calcStatusOf(server, card, local);
   const { status } = view;
   const previousState = shown !== null;
@@ -233,7 +235,7 @@ export function CalcStatusChip({
         </Text>
       )}
       {label !== null && (
-        <Popover position="bottom-start" withArrow shadow="md" width={360} disabled={detail === null}>
+        <Popover position="bottom-start" withArrow shadow="md" width={360} disabled={detail === null} opened={hintOpen} onChange={setHintOpen} trapFocus={withIssues} returnFocus={withIssues}>
           <Popover.Target>
             <Badge
               component="button"
@@ -245,6 +247,7 @@ export function CalcStatusChip({
               bg={look.bg}
               styles={{ root: { textTransform: 'none', letterSpacing: 'normal', fontWeight: 500, cursor: detail === null ? 'default' : 'pointer', border: `1px solid ${look.border}`, ...(previousState ? { minWidth: 'min-content' } : {}) }, ...(previousState ? { label: KeepsLastWords } : {}) }}
               data-testid="calc-status-chip"
+              onClick={() => setHintOpen((open) => !open)}
               // The words may be hidden for lack of room (`useHeadFit`): the hint says them.
               title={label}
               aria-describedby={detail === null ? undefined : detailId}
@@ -272,6 +275,19 @@ export function CalcStatusChip({
                     {part}
                   </Text>
                 ))}
+                {/* F67: the reasons are on the Issues tab; the words that say so have the way there. */}
+                {withIssues && (
+                  <Button
+                    size="xs"
+                    variant="default"
+                    onClick={() => {
+                      setHintOpen(false);
+                      requestIssuesTab();
+                    }}
+                  >
+                    {t('document.notices.showIssues')}
+                  </Button>
+                )}
               </Stack>
             </Popover.Dropdown>
           )}

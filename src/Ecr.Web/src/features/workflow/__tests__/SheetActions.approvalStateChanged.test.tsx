@@ -104,7 +104,7 @@ function show(refuse: boolean): QueryClient {
 }
 
 async function approveViaDialog(): Promise<void> {
-  fireEvent.click(await screen.findByRole('button', { name: /workflow\.approve\W?$/i }));
+  fireEvent.click(await screen.findByRole('button', { name: /workflow\.approve(Period \(|\W?$)/i }));
   const dialog = await changesAreRead(await screen.findByRole('dialog'));
   const verbs = Array.from(dialog.querySelectorAll('button')).filter((b) => /workflow\.approve\W?$/i.test(b.textContent ?? ''));
   fireEvent.click(verbs[verbs.length - 1] as HTMLButtonElement);

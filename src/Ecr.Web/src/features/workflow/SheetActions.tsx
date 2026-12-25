@@ -403,7 +403,7 @@ export function SheetActions(props: SheetActionsProps): JSX.Element {
             {...staleProps}
             {...(approve.blockedReason !== null ? { 'data-disabled': true, 'aria-disabled': true } : {})}
           >
-            {t('workflow.approve')}
+            {decisionLabel('approve', approve.periodKey)}
           </Button>
         </Hint>
       )}
@@ -1980,7 +1980,7 @@ export function useSheetActions({
         sheetCode={sheetCode ?? ''}
         newerChanges={newerChanges}
         readAgain={readAgain}
-        title={monthly ? t('workflow.approvePeriodTitle', { period: periodLabel(askedPeriod) }) : t('workflow.approveTitle')}
+        title={monthly || !yearLayout ? t('workflow.approvePeriodTitle', { period: periodLabel(askedPeriod) }) : t('workflow.approveTitle')}
         text={t('workflow.approveHint')}
         consequences={issueConsequences}
         isPending={decide.isPending || settled.settling || impactChecking}
@@ -2148,7 +2148,8 @@ export function useSheetActions({
       : null,
     submitPending,
     decisionPending: yearLayout && !workflowOff && submissionTarget.isLoading && submissionTarget.failureCount === 0,
-    // ✎ D-6: `periodKey` - the month the button will decide (yearly layout only; `null` - the page period, the label without a month).
+    // ✎ D-6: `periodKey` - the month the button will decide. F83: an ordinary document names the page period, as "Submit" does; `null` - a yearly
+    // document whose months are not known: the page period there is only the anchor of the year.
     approve:
       !workflowOff && canApprove
         ? {
@@ -2158,7 +2159,7 @@ export function useSheetActions({
             ask: () => {
               if (approveBlockedReason === null) askFresh('approve', decideMonthKey ?? periodKey);
             },
-            periodKey: monthly ? decideMonthKey : null,
+            periodKey: monthly ? decideMonthKey : yearLayout ? null : periodKey,
             options: decideOptions,
             pick: (key: number) => pickDecisionMonth(documentId, sheetDefId, key, 'Submitted'),
           }

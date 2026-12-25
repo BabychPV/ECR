@@ -227,7 +227,7 @@ approver signs.»). Причина обов'язкова.
 
 ### 2.3. Затвердити [Е-3]
 
-**«Approve»** → діалог **«Approve this sheet?»**: «Approved figures become
+**«Approve: <місяць>»** → діалог **«Approve <місяць>?»**: «Approved figures become
 final for this period and go into regulatory reports. To change them later,
 the sheet has to be returned for edits.» Після підтвердження — «The sheet
 has been approved.»
