@@ -22,8 +22,9 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// the number of commands is the same for an empty archive and a full one.
 /// </summary>
 /// <remarks>The cells are put straight into <c>arc.CellValue</c>, into a month no other test uses: a real transfer empties a shared partition.</remarks>
-[Collection("SqlServer")]
+[Collection(SqlServerLargeCollection.Name)]
 public sealed partial class ArchivedUsageCostTests(SqlServerFixture sql, ITestOutputHelper output)
+    : IClassFixture<SqlServerFixture>
 {
     private const int Period = 209805;
     private const int TableDefId = 932;
