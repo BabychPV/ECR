@@ -427,6 +427,7 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         Same(expected, Assert.Single(await NamedAsync(mine)));
         Assert.Equal("Current", await StateAsync(dataset));
 
+        await FrozenAsync(v, false);
         await ExecuteAsync(what switch
         {
             "the map is lost" => $"DELETE FROM rpt.ViewSlot WHERE ViewName = N'{beside}'",
@@ -434,6 +435,8 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
             "a column became text" => $"UPDATE cfg.ColumnDef SET DataType = 0 WHERE Id = {v.Cols[YearCode(1, 1)]}",
             _ => $"UPDATE cfg.ColumnDef SET MonthNumber = 2 WHERE Id = {v.Cols[YearCode(1, 1)]}",
         });
+        await FrozenAsync(v, true);
+
         // The views say themselves what they were made from; a map changed by hand is seen at the next real change.
         await AddMonthColumnsAsync(v, 6, 50, 1);
         await StableOnlyAsync(v);
@@ -750,6 +753,7 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
     /// <summary>Decimal columns of one month more, each with a number of its own in R1.</summary>
     private async Task AddMonthColumnsAsync(Version v, int month, int first, int count)
     {
+        await FrozenAsync(v, false);
         await using var db = _sql.CreateContext();
         for (var g = first; g < first + count; g++)
         {
@@ -765,7 +769,12 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
                  WHERE i.TableDefId = {v.TableId} AND i.PeriodKey = {209900 + month} AND r.RowKey = N'R1';
                 """);
         }
+
+        await FrozenAsync(v, true);
     }
+
+    /// <summary>Triggers refuse another structure of a published version; the application clones it. For the places in a view both are the same.</summary>
+    private Task FrozenAsync(Version v, bool frozen) => ExecuteAsync($"UPDATE cfg.TemplateVersion SET Status = {(frozen ? 1 : 0)} WHERE Id = {v.VersionId}");
 
     private async Task<List<Dictionary<string, object?>>> NamedAsync(string query)
     {
