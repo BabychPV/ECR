@@ -129,6 +129,29 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.Equal([Period(2)], await MarkedAsync(world, cache));
     }
 
+    /// <summary>
+    /// February is approved, with the confirmation, although it was never calculated: nobody knows which version its numbers would be of, but none from
+    /// before the document. What comes after its creation counts.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", ApprovedVersions)]
+    public async Task An_approval_that_was_never_calculated_stands_for_the_creation_of_the_document()
+    {
+        var world = await ArrangeReadersAsync(Change.InputOfTheMonth, Library.None);
+        await using (var db = world.Builder.CreateContext())
+        {
+            await db.Documents.Where(d => d.Id == world.Doc.DocumentId).ExecuteUpdateAsync(x => x.SetProperty(d => d.CreatedAt, Now.AddMinutes(1)));
+        }
+
+        await ApproveWithOldNumbersAsync(world, 2, Now.AddMinutes(10), calculatedAt: null);
+        Assert.Empty(await MarkedAsync(world));
+
+        await PublishAgainAsync(world, await MethodologyOfAsync(world, "Z"), "2.0", new DateOnly(Year, 1, 1), Now.AddMinutes(5));
+        Assert.Equal([Period(2)], await MarkedAsync(world));
+    }
+
     /// <summary>One more version of a methodology with the text and the imports of the first one, valid from a day.</summary>
     private static async Task PublishAgainAsync(World world, int methodologyId, string number, DateOnly from, DateTime publishedAt)
     {
