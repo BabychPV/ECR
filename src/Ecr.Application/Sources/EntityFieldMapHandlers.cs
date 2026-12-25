@@ -108,6 +108,7 @@ public sealed class CreateEntityFieldMapHandler(
         EntityFieldMap? created = null;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
+            await EntityFieldMapLifecycle.RequireFieldNotRetiredAsync(sources, map, innerCt).ConfigureAwait(false);
             created = await sources.AddFieldMapAsync(map, innerCt).ConfigureAwait(false);
 
             await IntegrationConfigAudit.WriteAsync(

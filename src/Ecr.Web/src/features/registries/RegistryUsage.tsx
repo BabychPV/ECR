@@ -89,7 +89,8 @@ export function RegistryUsageList({
       <List listStyleType="none" spacing="xs">
         {usage.items.map((item) => (
           <List.Item key={`${item.kind}:${item.id}`}>
-            <Group gap="xs" wrap="nowrap">
+            {/* Wraps: in a narrow panel a long name goes under the kind; squeezed into one line the kind was cut to a few letters. */}
+            <Group gap="xs" wrap="wrap">
               <Badge size="xs" variant="light">
                 <UsageKindLabel kind={item.kind} />
               </Badge>
@@ -104,9 +105,11 @@ export function RegistryUsageList({
                   {dataText ?? t('registries.usageDataInDocuments')}
                 </Text>
               ) : item.route === null ? (
-                <Text size="sm">{item.name ?? item.label}</Text>
+                <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
+                  {item.name ?? item.label}
+                </Text>
               ) : (
-                <Anchor component={Link} to={item.route} size="sm">
+                <Anchor component={Link} to={item.route} size="sm" style={{ overflowWrap: 'anywhere' }}>
                   {item.name ?? item.label}
                 </Anchor>
               )}
