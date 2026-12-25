@@ -77,6 +77,31 @@ public sealed class ProjectDeletionStoreTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// A month that a document has tables in stays: the deletion of its project - the only thing that removes a month - fails at the document, and
+    /// with it the removal of the month is undone. The list of outdated results finds the documents of a month through <c>doc.Period</c>, and the
+    /// card of a document does not ask for it: they can disagree only if this does not hold.
+    /// </summary>
+    /// <remarks>Mutation: let <c>DeleteAsync</c> delete the documents of the project too, or drop <c>FK_Document_Project</c>.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_month_that_a_document_has_tables_in_cannot_be_removed()
+    {
+        var document = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: 202601);
+        await using (var db = Context())
+        {
+            Assert.True(await db.TableInstances.AnyAsync(i => i.DocumentId == document.DocumentId && i.PeriodKeyValue == 202601));
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            var refused = await Assert.ThrowsAsync<Microsoft.Data.SqlClient.SqlException>(
+                () => new ProjectStore(db).DeleteAsync(document.ProjectId, CancellationToken.None));
+            Assert.Contains("FK_Document_Project", refused.Message, StringComparison.Ordinal);
+        }
+
+        await using var check = Context();
+        Assert.True(await check.Periods.AnyAsync(p => p.ProjectId == document.ProjectId && p.PeriodKeyValue == 202601));
+    }
+
+    /// <summary>
     /// ✎ project-window (етап 5, §8.3): чернетка наступного року видаляється разом зі своїми прив'язками потоків і записом
     /// «проєкт-джерело на рік»; рядок переходу попередника стає <c>DeletedByUser</c> (завдання її не відновить); проєкт,
     /// що сам має наступника й рядок переходу, теж видаляється — наступник лишається без попередника.
