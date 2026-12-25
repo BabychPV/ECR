@@ -32,6 +32,46 @@ public sealed partial class ReaderMonthMarksTests
     }
 
     /// <summary>
+    /// The run of January changed its month column, and a script reads it by the code of the column: the other months have its old number. A
+    /// script that fills a column of January works in January only, so no other month took it.
+    /// </summary>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task A_run_marks_the_months_that_read_its_month_column_by_the_code(bool fillsJanuary, bool marked)
+    {
+        var s = await ArrangeAsync(reads: Reads.OtherColumn);
+        await using (var db = s.Builder.CreateContext())
+        {
+            var code = await db.ColumnDefs.Where(c => c.Id == s.MonthColumn).Select(c => c.Code).SingleAsync();
+            Assert.Equal(1, await db.MethodologyReadFields
+                .Where(f => f.MethodologyVersionId == s.MethodologyVersionId && f.FieldCode == "SomethingElse")
+                .ExecuteUpdateAsync(x => x.SetProperty(f => f.FieldCode, code)));
+            if (fillsJanuary)
+            {
+                var filled = new ColumnDef(
+                    s.Doc.TableDefId, EcrCode.Create("RES_M01"), new LocalizedText(new Dictionary<string, string> { ["en"] = "r" }), 41, CellDataType.Calculated);
+                filled.SetMonth(true, 1);
+                db.ColumnDefs.Add(filled);
+                await db.SaveChangesAsync();
+                await db.CalculationBindings.Where(b => b.TableDefId == s.Doc.TableDefId)
+                    .ExecuteUpdateAsync(x => x.SetProperty(b => b.ColumnDefId, filled.Id));
+            }
+        }
+
+        await using (var db = s.Builder.CreateContext())
+        {
+            await Marks(db, s, metadata: await MetadataAsync(s)).OnRunChangedAsync(
+                s.Doc.DocumentId, Jan, [s.MonthColumn], jobId: null, year: null, CancellationToken.None);
+        }
+
+        var months = await MarkedAsync(s);
+        Assert.True(
+            months.SequenceEqual(marked ? LaterMonths : None),
+            $"January has a new number in its column, a script reads it by the code; out of date: {(months.Count == 0 ? "none" : string.Join(", ", months))}");
+    }
+
+    /// <summary>
     /// A year in memory: all its runs start at one moment. The month whose turn comes later is marked before that moment, so its run takes the
     /// mark away; the month whose turn never comes stays out of date, and so does the one that was calculated before.
     /// </summary>
