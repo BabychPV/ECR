@@ -291,7 +291,7 @@ public sealed class OldNumbersRead(
             : await Documents.Issues.SheetMonthState
                 .FreshnessManyAsync(methodologies, documentId, _months, tableDefIds: null, ct).ConfigureAwait(false);
         _here = freshness.GetValueOrDefault(periodKey);
-        var states = _known = _months.Where(m => freshness.GetValueOrDefault(m) is not null).ToDictionary(m => m, m => freshness[m]);
+        var states = _known = _months.Where(m => freshness.GetValueOrDefault(m) is not null).ToDictionary(m => m, m => WithWholeApproval(freshness[m]));
         var suspects = states.Where(m => m.Value.FormulaRegistries.Count > 0 || m.Value.RegistriesBeforeSheetRun.Count > 0 || m.Value.LostFormulaTables.Count > 0)
             .Select(m => m.Key).ToHashSet();
         if (suspects.Count == 0)
@@ -506,6 +506,27 @@ public sealed class OldNumbersRead(
     /// <summary>An approved sheet keeps its numbers, and one the document does not have holds none.</summary>
     private bool LeftOut(CalculationFreshness? month, int sheetDefId)
         => month is not null && sheetDefId != readerCopy?.SheetDefId && (month.ApprovedSheets.Contains(sheetDefId) || NotInDocument(sheetDefId));
+
+    /// <summary>
+    /// A month that is approved as a whole says so of every sheet of this template version too. A month on another version names its sheets by the ids of
+    /// that version, and none of them would be found here, although nothing in the month may be calculated any more.
+    /// </summary>
+    private CalculationFreshness WithWholeApproval(CalculationFreshness month)
+    {
+        if (month.IncludedSheets is not { Count: > 0 } included || month.ApprovedSheets.Count == 0)
+        {
+            return month;
+        }
+
+        var approved = month.ApprovedSheets.ToHashSet();
+        if (!included.All(approved.Contains))
+        {
+            return month;
+        }
+
+        approved.UnionWith(snapshot.Sheets.Select(s => s.Id));
+        return month with { ApprovedSheets = approved };
+    }
 
     /// <summary>
     /// The document does not have the sheet. Asked of this month alone: a document has the same sheets in every month, and a month on another template
