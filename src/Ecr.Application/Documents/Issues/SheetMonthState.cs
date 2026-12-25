@@ -380,6 +380,8 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         Workflow.SourceCascadePendingCheck.PublishSourceFailingHiddenMessageKey,
         Workflow.SourceCascadePendingCheck.PublishNotPreparedMessageKey,
         Workflow.SourceCascadePendingCheck.QueueFailingMessageKey,
+        Workflow.SourceCascadePendingCheck.OpenedMonthFailingMessageKey,
+        Workflow.SourceCascadePendingCheck.OpenedMonthFailingNoRightMessageKey,
         Workflow.SourceCascadePendingCheck.QueueSourceFailingMessageKey,
     };
 

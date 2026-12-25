@@ -7848,6 +7848,9 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   задачу ставлять уперше або вона жива - ключі `ownRecalculationPending` / `sourceCascadePending`; коли поставити не вдалося і нічого не
   йде - **`….queueFailing`** (зміна проєкту самого документа) або **`….queueSourceFailing`** (зміна документа-джерела) з деталями
   `attempts`, `minutes`, `nextAttemptAt`, `intentId`. Перерахунок руками цієї відмови не знімає.
+  An opened month whose recalculation cannot be queued: **`….openedMonthFailing`** (the reader may recalculate) or **`….openedMonthFailingNoRight`**,
+  with `months` as well. A successful recalculation of the whole document in each of these months, started after they were opened, ends the refusal
+  for this document and for the documents that read it; the stored recalculation goes on waiting for the others.
 - ✎ F21: `calculation-issues`, `items[].kind = YearResultOutdated`: a methodology result of the whole year stays, because its first month is approved, and what the
   sheet reads in another month was changed after the calculation. One item per column (`columns[0]`, `stepCode`), `errorCode` - the approved months as twelve
   digits, as in `YearResultHeld`. Nobody has compared the numbers. Read from the approval and the mark `ReadByOtherMonth`, never stored; no migration.

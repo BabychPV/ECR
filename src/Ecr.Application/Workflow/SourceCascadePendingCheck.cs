@@ -55,6 +55,12 @@ public static class SourceCascadePendingCheck
     /// <summary>The recalculation of the document after a change of its project cannot be queued.</summary>
     public const string QueueFailingMessageKey = "err.ECR-SUB-4221.queueFailing";
 
+    /// <summary>A month was opened and its recalculation cannot be queued; the reader may recalculate the document, and that is enough.</summary>
+    public const string OpenedMonthFailingMessageKey = "err.ECR-SUB-4221.openedMonthFailing";
+
+    /// <summary>The same for a reader who may not recalculate: the text names who may.</summary>
+    public const string OpenedMonthFailingNoRightMessageKey = "err.ECR-SUB-4221.openedMonthFailingNoRight";
+
     /// <summary>The same for a recalculation after a change of a source document.</summary>
     public const string QueueSourceFailingMessageKey = "err.ECR-SUB-4221.queueSourceFailing";
 
@@ -106,7 +112,7 @@ public static class SourceCascadePendingCheck
     /// <param name="outdated">Answer of <see cref="IsOutdatedAsync"/>.</param>
     /// <param name="action">Name of the action for the log text.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <param name="mayRecalculate">Whether the reader may recalculate the whole document; asked only when a publish keeps failing.</param>
+    /// <param name="mayRecalculate">Whether the reader may recalculate the whole document; asked only when a publish or the recalculation of an opened month keeps failing.</param>
     /// <param name="maySeeSource">Whether the reader may open the source document (its id); <c>null</c> - no, it is not named.</param>
     public static async Task<BusinessRuleException?> FindForSubmissionAsync(
         ISourceCascadePendingGate? gate, long documentId, int periodKey, bool outdated, string action, CancellationToken ct,
@@ -137,7 +143,7 @@ public static class SourceCascadePendingCheck
     /// <param name="action">Назва дії для тексту в журналі («Подання», «Затвердження»).</param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="mayRecalculate">
-    /// Whether the reader may recalculate the whole document; asked only when a publish keeps failing. <c>null</c> - no.
+    /// Whether the reader may recalculate the whole document; asked only when a publish or the recalculation of an opened month keeps failing. <c>null</c> - no.
     /// </param>
     /// <param name="maySeeSource">Whether the reader may open the source document (its id); <c>null</c> - no, it is not named.</param>
     public static async Task EnsureNotPendingAsync(
@@ -210,20 +216,32 @@ public static class SourceCascadePendingCheck
         var own = reason == CascadePendingReason.OwnRecalculation;
         if (await gate.GetQueueHoldAsync(documentId, periodKey, ct).ConfigureAwait(false) is { } failing)
         {
+            var opened = own ? failing.OpenedMonths : null;
+            var key = opened is null
+                ? own ? QueueFailingMessageKey : QueueSourceFailingMessageKey
+                : mayRecalculate is not null && await mayRecalculate(ct).ConfigureAwait(false)
+                    ? OpenedMonthFailingMessageKey
+                    : OpenedMonthFailingNoRightMessageKey;
+            var details = new Dictionary<string, object?>
+            {
+                ["messageKey"] = key,
+                ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+                ["attempts"] = failing.FailedAttempts.ToString(CultureInfo.InvariantCulture),
+                ["minutes"] = failing.RetryInMinutes.ToString(CultureInfo.InvariantCulture),
+                ["nextAttemptAt"] = failing.NextAttemptAt.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
+                ["intentId"] = failing.IntentId.ToString(CultureInfo.InvariantCulture),
+            };
+            if (opened is not null)
+            {
+                details["months"] = MonthsText(opened);
+            }
+
             return new BusinessRuleException(
                 ErrorCodes.SubmitBlocked,
                 string.Create(
                     CultureInfo.InvariantCulture,
                     $"{action}: period {periodKey} of document {documentId} waits for a recalculation that could not be queued (intent {failing.IntentId}, failed attempts: {failing.FailedAttempts})."),
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = own ? QueueFailingMessageKey : QueueSourceFailingMessageKey,
-                    ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
-                    ["attempts"] = failing.FailedAttempts.ToString(CultureInfo.InvariantCulture),
-                    ["minutes"] = failing.RetryInMinutes.ToString(CultureInfo.InvariantCulture),
-                    ["nextAttemptAt"] = failing.NextAttemptAt.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
-                    ["intentId"] = failing.IntentId.ToString(CultureInfo.InvariantCulture),
-                });
+                details);
         }
 
         if (own && await gate.GetSharedJobAsync(documentId, periodKey, ct).ConfigureAwait(false) is { } shared)
@@ -295,6 +313,10 @@ public static class SourceCascadePendingCheck
             });
     }
 
+    /// <summary>Months as a text of a message names them: <c>2026-01, 2026-02</c>.</summary>
+    internal static string MonthsText(IEnumerable<int> periodKeys)
+        => string.Join(", ", periodKeys.Select(p => string.Create(CultureInfo.InvariantCulture, $"{p / 100:D4}-{p % 100:D2}")));
+
     private static async Task<BusinessRuleException> PublishRefusalAsync(
         PublishHold hold, long documentId, int periodKey, string action, Func<CancellationToken, Task<bool>>? mayRecalculate,
         Func<long, CancellationToken, Task<bool>>? maySeeSource, CancellationToken ct)
@@ -323,8 +345,7 @@ public static class SourceCascadePendingCheck
             details["minutes"] = hold.RetryInMinutes.ToString(CultureInfo.InvariantCulture);
             details["nextAttemptAt"] = hold.NextAttemptAt.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
             details["intentId"] = hold.IntentId.ToString(CultureInfo.InvariantCulture);
-            details["months"] = string.Join(
-                ", ", hold.PeriodKeys.Select(p => string.Create(CultureInfo.InvariantCulture, $"{p / 100:D4}-{p % 100:D2}")));
+            details["months"] = MonthsText(hold.PeriodKeys);
             if (named && hold.SourceDocument is { } source)
             {
                 details["sourceDocument"] = source;

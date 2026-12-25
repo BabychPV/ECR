@@ -41,7 +41,7 @@ export const GateKeys = {
   projectRecalculation: 'err.ECR-SUB-4221.projectRecalculationPending',
   registryRecalculation: 'err.ECR-SUB-4221.registryRecalculationPending',
   // A methodology was published and its recalculation starts in a moment. When it keeps failing, the server sends other keys
-  // (`publishFailing…`; `queueFailing…` after a version migration or a change of a source): those do not pass by themselves, so they are
+  // (`publishFailing…`; `openedMonthFailing…` after a month was opened, `queueFailing…` after a version migration or a change of a source): those do not pass by themselves, so they are
   // shown with the server text (`other`).
   publishWaiting: 'err.ECR-SUB-4221.publishWaiting',
   orphans: 'err.ECR-SUB-4221.orphanedRows',

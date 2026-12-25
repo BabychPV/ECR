@@ -3,6 +3,7 @@ using Ecr.Application.Ports;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
@@ -58,6 +59,51 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests
 
         async Task<(CascadePendingReason Own, CascadePendingReason Consumer, CascadePendingReason Other)> HeldAsync()
             => (await ConsumerReasonAsync(w, w.Source), await ConsumerReasonAsync(w, w.Consumer), await ConsumerReasonAsync(w, w.Other));
+    }
+
+    /// <summary>
+    /// The recalculation of opened months cannot be queued, and a person recalculates the document: when every opened month has been calculated as a
+    /// whole since then, the stored recalculation holds neither this document nor its consumer. The other documents of the project go on waiting.
+    /// </summary>
+    /// <remarks>Mutation: drop the condition on <c>calc.CalculationRun</c> from <c>ProjectRecalcIntents.Names</c> - the last answers are red.</remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-opened-period-intent-not-proven")]
+    public async Task Intent_of_opened_months_does_not_hold_a_document_recalculated_since(bool claimed)
+    {
+        var w = await ArrangeConsumerAsync();
+        var id = await InsertAsync(ProjectIntent("opened", w.Source.ProjectId, w.Source.DocumentId, March), claimed ? Intent.Claimed : Intent.Waiting);
+        DateTime stored;
+        await using (var db = Context(sql.ConnectionString))
+        {
+            stored = await db.Database.SqlQuery<DateTime>($"SELECT CAST(CreatedAt AS datetime2(3)) AS Value FROM itg.RecalcOutbox WHERE Id = {id}").SingleAsync();
+        }
+
+        var held = (CascadePendingReason.OwnRecalculation, CascadePendingReason.SourceCascade);
+        await RunAsync(March, stored.AddMinutes(-1));
+        await RunAsync(March + 1, stored.AddMinutes(1));
+        Assert.Equal(held, await HeldAsync());
+
+        // One sheet of March only: the rest of the month is still as it was.
+        await RunAsync(March, stored.AddMinutes(1), fullAsOf: stored.AddMinutes(-1));
+        Assert.Equal(held, await HeldAsync());
+
+        await RunAsync(March, stored.AddMinutes(2));
+        Assert.Equal((CascadePendingReason.None, CascadePendingReason.None), await HeldAsync());
+
+        async Task<(CascadePendingReason Own, CascadePendingReason Consumer)> HeldAsync()
+            => (await ConsumerReasonAsync(w, w.Source), await ConsumerReasonAsync(w, w.Consumer));
+
+        Task RunAsync(int month, DateTime startedAt, DateTime? fullAsOf = null)
+            => ExecuteAsync(sql.ConnectionString, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"""
+                UPDATE calc.CalculationRun SET Status = N'Superseded'
+                 WHERE ProjectId = {w.Source.ProjectId} AND PeriodKey = {month} AND DocumentId = {w.Source.DocumentId} AND Status = N'Current';
+                INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, StartedAt, FinishedAt, Status, FullAsOfUtc)
+                VALUES ({w.Source.ProjectId}, {month}, {w.Source.DocumentId}, '{startedAt:yyyy-MM-ddTHH:mm:ss.fff}', '{startedAt:yyyy-MM-ddTHH:mm:ss.fff}',
+                        N'Current', '{fullAsOf ?? startedAt:yyyy-MM-ddTHH:mm:ss.fff}');
+                """));
     }
 
     /// <summary>The document itself is held by one command; the payloads cost a second one only a document that has sources.</summary>
