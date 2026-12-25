@@ -5,11 +5,12 @@ import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { components } from '@/api/schema';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
-import { lookupLabel, useLookupOptions } from '@/features/registries/rc812/data';
+import { lookupLabel, LookupWholePage, useLookupOptions } from '@/features/registries/rc812/data';
 import { SystemRegistryRole, systemRegistryCode, useSystemRegistryCodes } from '@/features/registries/systemRegistryCodes';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showApiError, showDone } from '@/shared/ui/notify';
+import { truncatedOption } from '@/shared/ui/truncatedOption';
 import { AreaSelect } from './AreaSelect';
 import { createNaeRoot, type CreateNaeRootRequest, type NaeRootResult } from './naeManualApi';
 
@@ -45,7 +46,7 @@ export function AddRegionModal({ opened, onClose, onAdded }: AddRegionModalProps
   // ✎ no-hardcode-templates PR9: the region reference list — by role (the code is given by the server), not by a code in the code.
   const systemCodes = useSystemRegistryCodes();
   const regionRegistry = systemRegistryCode(systemCodes.data, SystemRegistryRole.AirRegion);
-  const regions = useLookupOptions(regionRegistry, '', null);
+  const regions = useLookupOptions(regionRegistry, '', null, LookupWholePage);
   const [regionCode, setRegionCode] = useState('');
   const [areaCode, setAreaCode] = useState('');
   const [nameEn, setNameEn] = useState('');
@@ -105,7 +106,7 @@ export function AddRegionModal({ opened, onClose, onAdded }: AddRegionModalProps
             allowDeselect={false}
             label={t('permits.nae.manual.region')}
             value={chosen}
-            data={options}
+            data={[...options, ...truncatedOption(regions.data)]}
             onChange={(next) => { if (next !== null) setRegionCode(next); }}
             disabled={regions.isPending}
             required

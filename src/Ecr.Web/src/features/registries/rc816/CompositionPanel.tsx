@@ -21,6 +21,7 @@ import { localized } from '@/shared/i18n/localized';
 import { Banner } from '@/shared/ui/Banner';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showDone } from '@/shared/ui/notify';
+import { truncatedOption } from '@/shared/ui/truncatedOption';
 import { DisabledReason } from '@/features/common/DisabledReason';
 import { getRegistryRows, saveBatch, type RegistryBatchResult } from '../rows/api';
 import type { CompositionNode } from './compositionTree';
@@ -68,7 +69,10 @@ function useLookupOptions(targetCode: string | null, asOf: string): { value: str
     () =>
       query.data === undefined
         ? null
-        : query.data.items.map((row) => ({ value: String(row.id), label: row.display === row.code ? row.code : `${row.display} (${row.code})` })),
+        : [
+            ...query.data.items.map((row) => ({ value: String(row.id), label: row.display === row.code ? row.code : `${row.display} (${row.code})` })),
+            ...truncatedOption(query.data),
+          ],
     [query.data],
   );
 }

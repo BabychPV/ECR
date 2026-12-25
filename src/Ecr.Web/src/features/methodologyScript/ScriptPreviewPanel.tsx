@@ -11,6 +11,7 @@ import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { PeriodPicker } from '@/shared/ui/PeriodPicker';
 import { showApiError } from '@/shared/ui/notify';
+import { truncatedOption } from '@/shared/ui/truncatedOption';
 import { previewMethodologyScript } from './api';
 import { ScriptPreviewTable } from './ScriptPreviewTable';
 import { ScriptProblemsList } from './ScriptProblemsList';
@@ -148,7 +149,7 @@ export function ScriptPreviewPanel(props: ScriptPreviewPanelProps): JSX.Element 
         <Select
           label={t('methodologyScript.preview.document')}
           placeholder={t('methodologyScript.preview.documentPlaceholder')}
-          data={documentOptions}
+          data={[...documentOptions, ...truncatedOption(documents.data)]}
           value={documentId}
           searchable
           clearable
