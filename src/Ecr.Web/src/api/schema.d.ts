@@ -45775,6 +45775,8 @@ export interface components {
         /** @description Звідки комірка отримує значення з PI. */
         CellSourceView: {
             binding?: null | components["schemas"]["CellBindingView"];
+            /** @description A cell of a row window that a person emptied: `ComesBack` - the next load writes its number, `StillAsked` - the source has not answered; else `null`. */
+            emptyWindow?: null | string;
             /** @description D-465: події PI, що ведуть рядок комірки (рядок `EF-…`); порожньо — не рядок події. */
             eventSources: components["schemas"]["CellEventSourceItem"][];
             eventSourcesPart?: null | components["schemas"]["ListPart"];

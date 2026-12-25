@@ -44,6 +44,14 @@ export function CellSourceSection({ cell }: { readonly cell: CellRef }): JSX.Ele
   return (
     <>
       {query.data.sources.length > 0 && <Sources cell={cell} view={query.data} />}
+      {query.data.emptyWindow != null && (
+        <Box mt="md" data-cell-source="">
+          <Title order={3} size="h5" mb="xs">
+            {t('cellSource.title')}
+          </Title>
+          <EmptyCellNote wait={query.data.emptyWindow === 'ComesBack' ? 'comesBack' : 'stillAsked'} />
+        </Box>
+      )}
       {query.data.eventSources.length > 0 && <EventSources items={query.data.eventSources} part={query.data.eventSourcesPart} />}
     </>
   );
@@ -150,11 +158,7 @@ function Sources({ cell, view }: { readonly cell: CellRef; readonly view: CellSo
       <Text size="xs" c="dimmed" mb="xs">
         {t('cellSource.hint')}
       </Text>
-      {waitsForItsNumber(view) && (
-        <Text size="sm" mb="xs" data-cell-source-waits="">
-          {t('cellSource.emptyComesBack')}
-        </Text>
-      )}
+      <EmptyCellNote wait={emptyCellWait(view)} />
       {/* ✎ D-603: a bound cell — the window span, the PI value against the cell, the manual value. */}
       {view.binding != null && (
         <Box mb="md">
@@ -199,17 +203,36 @@ function Sources({ cell, view }: { readonly cell: CellRef; readonly view: CellSo
   );
 }
 
-/** F145: the cell is empty and its source has a number: the next load writes it. A bound cell says so by its values, a mapped one by its journal. */
-function waitsForItsNumber(view: CellSourceView): boolean {
+/** F145: what becomes of an empty cell of a source: the next load writes its number, or the source has not given one yet. */
+type EmptyCellWait = 'comesBack' | 'stillAsked';
+
+function EmptyCellNote({ wait }: { readonly wait: EmptyCellWait | null }): JSX.Element | null {
+  if (wait === null) return null;
+
+  return (
+    <Text size="sm" mb="xs" data-cell-source-waits={wait}>
+      {wait === 'comesBack' ? t('cellSource.emptyComesBack') : t('cellSource.emptyStillAsked')}
+    </Text>
+  );
+}
+
+/** A bound cell says it by its values, a mapped one by its journal: the newest entry is of a person and empty. */
+function emptyCellWait(view: CellSourceView): EmptyCellWait | null {
   if (view.binding != null) {
     const { binding } = view;
-    return binding.piValue !== null && binding.cellValue === null && binding.override === null && binding.closedMonth == null;
+    if (binding.cellValue !== null || binding.override !== null || binding.closedMonth != null) return null;
+    return binding.piValue === null ? 'stillAsked' : 'comesBack';
   }
 
-  return view.sources.some(
+  const emptied = view.sources.filter(
     ({ isActive, fold }) =>
-      isActive && fold?.state === 'Value' && fold.comparison === 'ManualEdit' && (fold.storedValue == null || fold.storedValue === ''),
+      isActive &&
+      fold != null &&
+      (fold.storedOrigin === 'UserEdit' || fold.storedOrigin === 'Import') &&
+      (fold.storedValue == null || fold.storedValue === ''),
   );
+  if (emptied.some(({ fold }) => fold?.state === 'Value')) return 'comesBack';
+  return emptied.some(({ fold }) => fold?.state === 'NoData') ? 'stillAsked' : null;
 }
 
 function items(view: CellSourceView, source: CellSourceItem): KeyValueItem[] {

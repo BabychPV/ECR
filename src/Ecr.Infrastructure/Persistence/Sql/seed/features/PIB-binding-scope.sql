@@ -90,7 +90,9 @@ SELECT v.[Key], v.Lang, v.Val
     (N'cellSource.reasonKeptOnConversion', N'ru', N'Сохранено при замене сопоставления поля привязкой к PI'),
     (N'cellSource.reasonKeptOnConversion', N'kz', N'Өріс сәйкестігі PI байланысымен ауыстырылғанда сақталған'),
     (N'cellSource.emptyComesBack', N'ru', N'Ячейка пуста, а у её источника есть число. Следующая загрузка запишет его сюда, если месяц не утверждён и не закрыт. Чтобы здесь осталось другое число, введите его.'),
-    (N'cellSource.emptyComesBack', N'kz', N'Ұяшық бос, ал оның дереккөзінде сан бар. Ай бекітілмеген және жабылмаған болса, келесі жүктеу оны осында жазады. Мұнда басқа сан қалуы үшін оны енгізіңіз.')
+    (N'cellSource.emptyComesBack', N'kz', N'Ұяшық бос, ал оның дереккөзінде сан бар. Ай бекітілмеген және жабылмаған болса, келесі жүктеу оны осында жазады. Мұнда басқа сан қалуы үшін оны енгізіңіз.'),
+    (N'cellSource.emptyStillAsked', N'ru', N'Ячейка пуста: её источник ещё не дал числа. Система спрашивает его снова и запишет число сюда, когда оно придёт, если месяц не утверждён и не закрыт. Чтобы не ждать, введите число.'),
+    (N'cellSource.emptyStillAsked', N'kz', N'Ұяшық бос: оның дереккөзі әлі сан берген жоқ. Жүйе одан қайта сұрайды және ай бекітілмеген әрі жабылмаған болса, сан келгенде оны осында жазады. Күтпеу үшін санды енгізіңіз.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -102,7 +104,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'piBinding.manualCellsStay', N'en', N'Cells that already hold a number a person entered: {count}. These numbers stay and are marked as manual. Clear such a cell to take the number from the source.', 1),
     (N'cellSource.reasonBeforeBinding', N'en', N'Entered before the cell was bound to PI', 1),
     (N'cellSource.reasonKeptOnConversion', N'en', N'Kept when the field mapping was replaced by a PI binding', 1),
-    (N'cellSource.emptyComesBack', N'en', N'The cell is empty, and its source has a number. The next load writes it here, unless the month is approved or closed. To keep another number here, type it.', 1)
+    (N'cellSource.emptyComesBack', N'en', N'The cell is empty, and its source has a number. The next load writes it here, unless the month is approved or closed. To keep another number here, type it.', 1),
+    (N'cellSource.emptyStillAsked', N'en', N'The cell is empty: its source has not given a number yet. The system asks it again and writes the number here when it comes, unless the month is approved or closed. If you do not want to wait, type a number.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

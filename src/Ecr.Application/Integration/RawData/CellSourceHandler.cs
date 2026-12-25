@@ -173,6 +173,7 @@ public sealed class CellSourceHandler(
             RangeToUtc = cell.Range?.EndUtc,
             RangeIsCustom = cell.RangeIsCustom,
             Binding = cell.Binding,
+            EmptyWindow = cell.EmptyWindow,
             SourcesPart = ListPart.Open(MaxMaps, cell.Maps.Count > MaxMaps),
             EventSourcesPart = ListPart.Open(eventSources.Count, moreEvents),
         };
@@ -261,6 +262,27 @@ public sealed class CellSourceHandler(
 
         return new CellFoldView(
             fold.State.ToString(), fold.Value, fold.PercentGood, stored, last?.Origin, last?.ChangedAt, comparison.ToString());
+    }
+
+    /// <summary>The number of the time window comes back into a cell that a person emptied.</summary>
+    public const string WindowComesBack = "ComesBack";
+
+    /// <summary>The source has not answered since: the cell stays empty and the source is asked again.</summary>
+    public const string WindowStillAsked = "StillAsked";
+
+    /// <summary>What becomes of a cell of a time window that a person emptied; <c>null</c> - nothing is waited for.</summary>
+    /// <param name="read">The last reading of the window.</param>
+    /// <param name="last">The newest entry in the journal of the cell.</param>
+    public static string? EmptyWindowOf(CellWindowRead read, CellLastWrite? last)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        if (last is null || !Documents.CellChangeOrigins.IsHuman(last.Origin) || !string.IsNullOrEmpty(last.NewValue))
+        {
+            return null;
+        }
+
+        // The answer that came after the clearing is final, also when the source had no data.
+        return read.Failed ? WindowStillAsked : read.RetrievedAt < last.ChangedAt ? WindowComesBack : null;
     }
 
     private static decimal Round(decimal value, int? scale)
@@ -574,6 +596,19 @@ public sealed class CellSourceHandler(
             bindingView = BindingView(binding, spec, window, zone) with { ClosedMonth = closedMonth };
         }
 
+        // 7b. F145: a number of a time window of its row. Asked only for a cell that nothing else fills: one command, two when it is there.
+        string? emptyWindow = null;
+        if (maps.Count == 0 && bindingView is null && instance.SheetCopyId is null
+            && column.DataType is CellDataType.Decimal or CellDataType.Int
+            && await store.WindowReadAsync(tableInstanceId, instance.PeriodKey, columnDefId, rowKey, ct).ConfigureAwait(false) is { } windowRead)
+        {
+            var written = await store
+                .LastWriteAsync(
+                    documentId, instance.TableDefId, rowKey, columnDefId, [instance.PeriodKey, owner?.Value ?? instance.PeriodKey], ct)
+                .ConfigureAwait(false);
+            emptyWindow = EmptyWindowOf(windowRead, written);
+        }
+
         // 8. Що записано в комірці: останній запис журналу змін — в екземплярі й (Q-17) у періоді-власнику.
         var last = maps.Count == 0
             ? null
@@ -597,6 +632,7 @@ public sealed class CellSourceHandler(
             Range = range,
             RangeIsCustom = custom,
             Binding = bindingView,
+            EmptyWindow = emptyWindow,
         };
     }
 
@@ -653,6 +689,9 @@ public sealed class CellSourceHandler(
 
         /// <summary>✎ D-603: прив'язка комірки; <c>null</c> — немає.</summary>
         public CellBindingView? Binding { get; init; }
+
+        /// <summary>As <see cref="CellSourceView.EmptyWindow"/>.</summary>
+        public string? EmptyWindow { get; init; }
     }
 }
 
@@ -690,6 +729,9 @@ public sealed record CellSourceView(
 
     /// <summary>✎ D-603: прив'язка комірки до PI; <c>null</c> — комірка не прив'язана.</summary>
     public CellBindingView? Binding { get; init; }
+
+    /// <summary>A cell of a row window that a person emptied: <c>ComesBack</c> - the next load writes its number, <c>StillAsked</c> - the source has not answered; else <c>null</c>.</summary>
+    public string? EmptyWindow { get; init; }
 }
 
 /// <summary>✎ D-603: прив'язка комірки до PI у «Звідки це значення».</summary>

@@ -1,5 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/RowWindowFetchJobTests.ClearedNumber.cs
 using Ecr.Application.Documents.Dto;
+using Ecr.Application.Integration.RawData;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Documents;
@@ -125,11 +126,22 @@ public sealed partial class RowWindowFetchJobTests
         Assert.Equal(RowWindowValueStatus.SourceError, Assert.Single(await ValuesAsync(stand), v => v.IsCurrent).Status);
         Assert.Equal(2, source.Requests.Count);
         Assert.True(await IsQueuedHourlyAsync(stand));
+        Assert.True((await WindowReadAsync(stand))?.Failed);
 
         down = false;
         await RunAsync(stand, source, now: DateTime.UtcNow.AddHours(2));
         Assert.Equal(5m, await NumberAsync(stand));
         Assert.False(await IsQueuedHourlyAsync(stand));
+        Assert.False((await WindowReadAsync(stand))?.Failed);
+    }
+
+    /// <summary>What the page of the cell knows about the last reading of its window.</summary>
+    private async Task<CellWindowRead?> WindowReadAsync(Stand stand)
+    {
+        var current = Assert.Single(await ValuesAsync(stand), v => v.IsCurrent);
+        await using var db = sql.CreateContext();
+        return await new CellSourceStore(db, new UnitCatalog(db))
+            .WindowReadAsync(stand.InstanceId, current.PeriodKey, current.ColumnDefId, "R1", CancellationToken.None);
     }
 
     /// <summary>The mapping of the row windows is switched off after the clearing: no load can fill the cell, so the hourly run leaves it out.</summary>
