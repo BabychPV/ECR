@@ -289,7 +289,7 @@ internal sealed class CalculationRejectionReasons(
         // ⚡ Структура таблиці й джерела формул обчислюваних колонок — раз на таблицю, не на кожну з ~1000 проблем.
         var shapeOf = new Dictionary<int, (List<ColumnDef> Columns, Dictionary<string, ColumnDef> ByCode)>();
         var sourcesOf = new Dictionary<(int Table, int Column, int? Formula), List<ColumnDef>>();
-        var formulasOf = new Dictionary<int, ILookup<int?, FormulaDef>>();
+        var formulasOf = new Dictionary<int, TableFormulas>();
         IReadOnlyDictionary<(long TableInstanceId, string RowKey, int? MethodologyId), IReadOnlyList<string>>? runArguments = null;
 
         // AN-164b: місячна колонка іншого місяця, ніж період, людині не потрібна — прогін її не читав.
@@ -480,12 +480,12 @@ internal sealed class CalculationRejectionReasons(
                     // Обчислювана колонка: людина заповнює джерела її формули. Джерела вже заповнені — колонка
                     // порахується наступним перерахунком, називати нічого (сама вона лише для читання). Місячні джерела —
                     // лише місяця періоду: формула шаблону бере один із 12 (doc 96 @202610: «Running hours per month» ×12).
-                    if (!formulasOf.TryGetValue(table.Id, out var byColumn))
+                    if (!formulasOf.TryGetValue(table.Id, out var ofTable))
                     {
-                        formulasOf[table.Id] = byColumn = table.Formulas.Where(f => !f.IsDeleted).ToLookup(f => f.ColumnDefId);
+                        formulasOf[table.Id] = ofTable = TableFormulas.Of(table);
                     }
 
-                    var formula = FormulaOfCell(table, byColumn, issue.RowKey, column);
+                    var formula = ofTable.OfCell(issue.RowKey, column);
                     if (!sourcesOf.TryGetValue((table.Id, column.Id, formula?.Id), out var sources))
                     {
                         sources = [.. TemplateSources(formula, column, byCode)];
@@ -855,17 +855,30 @@ internal sealed class CalculationRejectionReasons(
         return found;
     }
 
-    /// <summary>The formula that writes the cell: of the cell or of the row, otherwise of the column; the publication refuses two for one cell.</summary>
-    /// <param name="table">Table.</param>
-    /// <param name="byColumn">Its live formulas by column; those of a row without a column are under <c>null</c>.</param>
-    /// <param name="rowKey">Row.</param>
-    /// <param name="column">Column.</param>
-    private static FormulaDef? FormulaOfCell(TableDef table, ILookup<int?, FormulaDef> byColumn, string rowKey, ColumnDef column)
+    /// <summary>The live formulas of a table by the cell they write: the rows are read once, not for each formula and issue.</summary>
+    /// <param name="Cells">Formulas of a cell or a row, by the key of the row; without a column - of the whole row.</param>
+    /// <param name="Columns">Formulas of a column.</param>
+    private sealed record TableFormulas(ILookup<(string RowKey, int? Column), FormulaDef> Cells, ILookup<int?, FormulaDef> Columns)
     {
-        var ofRows = column.DataType is CellDataType.Calculated or CellDataType.Lookup or CellDataType.Unit ? [] : byColumn[null];
-        return byColumn[column.Id].Concat(ofRows)
-                   .FirstOrDefault(f => f.Scope != FormulaScope.Column && Recalculation.FormulaOutputs.RowKeyOf(table, f) == rowKey)
-               ?? byColumn[column.Id].FirstOrDefault(f => f.Scope == FormulaScope.Column);
+        public static TableFormulas Of(TableDef table)
+        {
+            var live = table.Formulas.Where(f => !f.IsDeleted).ToList();
+            var keys = Recalculation.FormulaOutputs.RowKeysOf(table);
+            return new TableFormulas(
+                live.Where(f => f.Scope != FormulaScope.Column && f.RowDefId is { } row && keys.ContainsKey(row))
+                    .ToLookup(f => (keys[f.RowDefId!.Value], f.ColumnDefId)),
+                live.Where(f => f.Scope == FormulaScope.Column).ToLookup(f => f.ColumnDefId));
+        }
+
+        /// <summary>The formula that writes the cell: of the cell or of the row, otherwise of the column; the publication refuses two for one cell.</summary>
+        /// <param name="rowKey">Row.</param>
+        /// <param name="column">Column.</param>
+        public FormulaDef? OfCell(string rowKey, ColumnDef column)
+            => Cells[(rowKey, column.Id)].FirstOrDefault()
+               ?? (column.DataType is CellDataType.Calculated or CellDataType.Lookup or CellDataType.Unit
+                   ? null
+                   : Cells[(rowKey, null)].FirstOrDefault())
+               ?? Columns[column.Id].FirstOrDefault();
     }
 
     /// <summary>Колонки цього рядка, з яких рахується обчислювана колонка шаблону (посилання <c>[Code]</c> її формули).</summary>

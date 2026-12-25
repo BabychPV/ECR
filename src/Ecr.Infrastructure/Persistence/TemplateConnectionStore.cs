@@ -16,7 +16,7 @@ public sealed class TemplateConnectionStore(EcrDbContext db) : ITemplateConnecti
     /// <inheritdoc />
     public async Task<IReadOnlyList<UnconnectedColumn>> ListUnconnectedColumnsAsync(int templateVersionId, CancellationToken ct)
         => await (
-                from column in Unfilled()
+                from column in ColumnsWithoutSource.Of(db, CellDataType.Calculated)
                 join table in db.TableDefs.AsNoTracking() on column.TableDefId equals table.Id
                 join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
                 where sheet.TemplateVersionId == templateVersionId && !table.IsDeleted && !sheet.IsDeleted
@@ -87,7 +87,7 @@ public sealed class TemplateConnectionStore(EcrDbContext db) : ITemplateConnecti
     /// <inheritdoc />
     public async Task<IReadOnlyList<EarlierColumnBinding>> ListEarlierBindingsAsync(int templateVersionId, CancellationToken ct)
         => await (
-                from column in Unfilled()
+                from column in ColumnsWithoutSource.Of(db, CellDataType.Calculated)
                 join table in db.TableDefs.AsNoTracking() on column.TableDefId equals table.Id
                 join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
                 join version in db.TemplateVersions.AsNoTracking() on sheet.TemplateVersionId equals version.Id
@@ -191,13 +191,4 @@ public sealed class TemplateConnectionStore(EcrDbContext db) : ITemplateConnecti
         db.CalculationBindings.RemoveRange(bindings);
         return db.SaveChangesAsync(ct);
     }
-
-    /// <summary>The one meaning of "nothing fills the column", as in the nightly check <c>UNBOUND_CALCULATED_COLUMN</c>.</summary>
-    /// <remarks>Of every template: the caller names the version of the sheet.</remarks>
-    private IQueryable<ColumnDef> Unfilled()
-        => from column in db.ColumnDefs.AsNoTracking()
-           where column.DataType == CellDataType.Calculated && !column.IsDeleted
-                 && !db.CalculationBindings.Any(b => b.ColumnDefId == column.Id && b.IsActive)
-                 && !db.FormulaDefs.Any(f => f.TableDefId == column.TableDefId && f.ColumnDefId == column.Id && !f.IsDeleted)
-           select column;
 }
