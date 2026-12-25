@@ -23,10 +23,11 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// The months a changed binding reaches are listed while the person waits for the save: the price is the documents of the template, not
 /// every document of the database.
 /// </summary>
-[Collection("SqlServer")]
+[Collection(SqlServerLargeCollection.Name)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "fx-binding-marks-cost")]
 public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITestOutputHelper output)
+    : IClassFixture<SqlServerFixture>
 {
     /// <summary>Pages that may come on top when the other documents become ten times as many: a deeper index, not a longer reading.</summary>
     private const int DeeperIndexes = 20;

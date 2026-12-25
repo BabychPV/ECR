@@ -189,8 +189,9 @@ public sealed partial class MethodologyImplicitRegistryUseTests(SqlServerFixture
         await db.SaveChangesAsync();
 
         // The builder journals the cells it writes: the run must be the latest event of the month.
+        // The clock of the application, as in the product: the edit that follows has it too, the one of the server may be some ms away.
         await db.Database.ExecuteSqlInterpolatedAsync(
-            $"UPDATE calc.CalculationRun SET StartedAt = SYSUTCDATETIME(), InputsAsOfUtc = NULL WHERE Id = {run.Id}");
+            $"UPDATE calc.CalculationRun SET StartedAt = {DateTime.UtcNow}, InputsAsOfUtc = NULL WHERE Id = {run.Id}");
         return document;
     }
 

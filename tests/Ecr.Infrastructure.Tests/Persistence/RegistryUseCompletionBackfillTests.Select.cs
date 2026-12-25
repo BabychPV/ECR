@@ -107,8 +107,9 @@ public sealed partial class RegistryUseCompletionBackfillTests
             await db.SaveChangesAsync();
         }
 
+        // The clock of the application, as in the product: the edit that follows has it too, the one of the server may be some ms away.
         await db.Database.ExecuteSqlAsync(
-            $"UPDATE calc.CalculationRun SET StartedAt = SYSUTCDATETIME(), InputsAsOfUtc = NULL WHERE Id = {run.Id}");
+            $"UPDATE calc.CalculationRun SET StartedAt = {DateTime.UtcNow}, InputsAsOfUtc = NULL WHERE Id = {run.Id}");
     }
 
     private async Task<Dictionary<string, int[]>> SelectAsync()

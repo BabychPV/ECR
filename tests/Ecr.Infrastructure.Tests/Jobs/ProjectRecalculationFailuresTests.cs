@@ -19,8 +19,9 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// integ-recalc-self-heal: the project page says which documents a failed job of the project left without a recalculation. The number is
 /// true when it is read, and only the call that asks for it pays for it.
 /// </summary>
-[Collection("SqlServer")]
+[Collection(SqlServerLargeCollection.Name)]
 public sealed class ProjectRecalculationFailuresTests(SqlServerFixture sql)
+    : IClassFixture<SqlServerFixture>
 {
     private static readonly DateTime FailedAt = new(2031, 5, 6, 7, 0, 0, DateTimeKind.Utc);
     private static readonly int[] January = [203101];
