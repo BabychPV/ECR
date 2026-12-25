@@ -465,6 +465,10 @@ public static class DependencyInjection
         // лежить у спільному IMemoryCache під ключем із версією (ФВ-14.9c).
         services.AddScoped<IUiStringCatalog, Localization.UiStringCatalogStore>();
         services.AddScoped<Application.Ports.INotificationOutbox, Integration.NotificationOutboxStore>();
+        services.AddScoped<IWaitingValueStore, WaitingValueStore>();
+        services.AddScoped<IWaitingIssueReader, WaitingIssueReader>();
+        services.AddScoped<Jobs.WaitingValueSweep>();
+        services.AddScoped<Application.Documents.Waiting.WaitingValueRecorder>();
         services.AddScoped<Application.Ports.ICellPatcher, Integration.IntegrationCellPatcher>();
         services.AddScoped<Application.Ports.ICoverageJournal, Integration.CoverageJournal>();
         services.AddScoped<Application.Ports.IMaterializeCollectedDataJob, Jobs.MaterializeCollectedDataJob>();
@@ -472,6 +476,7 @@ public static class DependencyInjection
         // HSE301:A4 — автоперерахунок після запису без людини (V-5 → D-174).
         // Без цього рядка `MaterializeCollectedDataJob` отримав би `null` у
         // необов'язковому параметрі й мовчки не ставив би перерахунку.
+        services.AddScoped<Application.Ports.IRowMonthAnchors, Persistence.RowMonthAnchors>();
         services.AddScoped<Application.Ports.ICalculationTrigger, Application.Calculations.CalculationTrigger>();
         // HSE301:A4 — кінець
 
@@ -873,7 +878,6 @@ public static class DependencyInjection
         // стан картки `reportviews` — singleton у тому самому процесі).
         services.AddScoped<IReportViewsJob, Jobs.ReportViewsJob>();
         services.AddScoped<IRegistryUseCompletionJob, Jobs.RegistryUseCompletionJob>();
-        services.AddScoped<IRowMonthFillJob, Jobs.RowMonthFillJob>();
         services.AddSingleton<ISecretProvider, ConfigurationSecretProvider>();
         services.AddSingleton<Ecr.Application.Ports.IEndpointNetwork, Integration.EndpointNetwork>();
 

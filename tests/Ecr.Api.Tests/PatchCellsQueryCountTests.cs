@@ -160,17 +160,20 @@ public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
         }
     }
 
-    [Fact]
+    /// <param name="yearTemplateExists">The database holds a year template of another document, so the router of month columns is on.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait(TestCategories.Stage, TestCategories.Stage2)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "WR-04")]
-    public async Task PATCH_100_комірок_у_теплому_стані_не_перевищує_стелю_звернень()
+    public async Task PATCH_100_комірок_у_теплому_стані_не_перевищує_стелю_звернень(bool yearTemplateExists)
     {
         var scenario = await ArrangeAsync().ConfigureAwait(true);
 
         using var app = new EcrApiFactory(sql, stampCacheSeconds: 300, revisionWindow: TimeSpan.FromMinutes(5))
         {
-            LayoutRegistry = EmptyLayoutRegistry.Instance, // B121: річні версії інших тестів не вмикають роутер
+            LayoutRegistry = yearTemplateExists ? OtherYearTemplateRegistry.Instance : EmptyLayoutRegistry.Instance, // B121
         };
         app.Server.PreserveExecutionContext = true;
         using var client = await SignedInAsync(app, scenario.UserName).ConfigureAwait(true);
@@ -244,8 +247,7 @@ public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
             $"Теплі заміри розходяться: {string.Join(", ", rounds.Select(r => r.Total))}.\n"
             + string.Join("\n", rounds.Select(r => r.Detail)));
 
-        Assert.True(
-            worst.Total <= MaxCommands,
+        Assert.True(worst.Total == MaxCommands,
             $"PATCH {Rows * Columns} комірок: {worst.Total} звернень до БД, стеля {MaxCommands}. "
             + $"Заміри: {string.Join(", ", rounds.Select(r => r.Total))}.\n{worst.Detail}");
     }

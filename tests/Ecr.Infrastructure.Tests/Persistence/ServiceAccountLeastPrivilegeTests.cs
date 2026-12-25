@@ -113,6 +113,19 @@ public sealed class ServiceAccountLeastPrivilegeTests(ServiceAccountLeastPrivile
         }
     }
 
+    /// <summary>The names of month columns come from table functions of several statements: reading the database is enough for them.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Names_of_month_columns_are_read_by_the_service()
+    {
+        var doc = await database.ArrangeAsync();
+        await using var db = database.LowPrivContext();
+        var ids = $"[{doc.TableDefId}]";
+
+        Assert.Equal(0, Assert.Single(await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS Value FROM rpt.fn_MonthNames({ids})").ToListAsync()));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -220,6 +233,67 @@ public sealed class ServiceAccountLeastPrivilegeTests(ServiceAccountLeastPrivile
 
         Assert.Equal(ForeignKeyGuarantee.Trusted, guarantee);
         Assert.Equal("FK_TableRow_Instance", name);
+    }
+
+    /// <summary>
+    /// fx-approved-month-mark: the stamp of the kept answer lists the partitions of the journal. The service account sees the same
+    /// ones as the owner; an account whose metadata is hidden still gets the stamp, the slow way, and not an empty one.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approved-month-mark")]
+    public async Task The_newest_records_of_the_months_are_read_by_the_service_also_without_metadata()
+    {
+        const string Partitions =
+            "SELECT COUNT(*) AS Value FROM sys.partitions WHERE object_id = OBJECT_ID(N'aud.CellChange') AND index_id = 1";
+        var doc = await database.ArrangeAsync();
+        await using (var admin = database.AdminContext())
+        {
+            await admin.Database.ExecuteSqlAsync(
+                $"""
+                 INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin)
+                 VALUES ({Now}, 202601, {doc.DocumentId}, 1, N'r', 1, N'1', N'2', 1, N'Import')
+                 """);
+        }
+
+        async Task<List<string>> NewestAsync()
+        {
+            await using var db = database.LowPrivContext();
+            return await db.Database
+                .SqlQueryRaw<string>(
+                    ApprovedReadsMark.NewestSql,
+                    new SqlParameter("@document", doc.DocumentId),
+                    new SqlParameter("@year", 2026),
+                    new SqlParameter("@last", 3))
+                .ToListAsync();
+        }
+
+        var owner = await database.AdminScalarAsync<int>(Partitions);
+        await using (var db = database.LowPrivContext())
+        {
+            Assert.Equal(owner, await ScalarAsync<int>(db, Partitions));
+        }
+
+        var seen = await NewestAsync();
+        Assert.StartsWith("1=2026-02-01T09:00:01", Assert.Single(seen), StringComparison.Ordinal);
+
+        await database.AdminScalarAsync<int>(
+            $"DENY VIEW DEFINITION ON OBJECT::aud.CellChange TO [{Database.ServiceUser}]; SELECT 1");
+        try
+        {
+            await using (var db = database.LowPrivContext())
+            {
+                Assert.Equal(0, await ScalarAsync<int>(db, Partitions));
+            }
+
+            Assert.Equal(seen, await NewestAsync());
+        }
+        finally
+        {
+            await database.AdminScalarAsync<int>(
+                $"REVOKE VIEW DEFINITION ON OBJECT::aud.CellChange FROM [{Database.ServiceUser}]; SELECT 1");
+        }
     }
 
     /// <summary>

@@ -106,12 +106,15 @@ public interface IAccessDecisionService
     /// <c>CanCreateRows*</c>), уже зібрані для того самого користувача, не читаються вдруге — план патчера й рішення
     /// обробника про той самий пакет платять за них раз.
     /// </summary>
+    /// <param name="rowsStayAsTheyAre">
+    /// The caller creates and removes no rows meanwhile (it only reads), so the rows of a whole slice are read once too.
+    /// </param>
     /// <returns>Межа; <see cref="IDisposable.Dispose"/> — кінець повторного використання.</returns>
     /// <remarks>
     /// ⚠ Лише для рішень ПОЗА транзакцією запису (вони й так читають останній зафіксований стан): усе, що вирішується
     /// під блокуванням аркуша, обробник читає під ним заново. Реалізація без такого кешу — межа без дії.
     /// </remarks>
-    public IDisposable ReuseSliceContexts() => NoSliceReuse.Instance;
+    public IDisposable ReuseSliceContexts(bool rowsStayAsTheyAre = false) => NoSliceReuse.Instance;
 
     /// <summary>Межа без дії (<see cref="ReuseSliceContexts"/> за замовчуванням).</summary>
     private sealed class NoSliceReuse : IDisposable

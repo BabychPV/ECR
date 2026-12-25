@@ -387,9 +387,13 @@ public sealed class MonthScheduledPeriodRowsApiTests(SqlServerFixture sql, ITest
         Assert.Equal(OffScheduledCommands, sched.Total);
     }
 
-    /// <summary>Число команд OFF, знято на c1ea1cbf8 (до HU-16) тим самим сценарієм.</summary>
-    private const int OffOpenCommands = 32;
-    private const int OffScheduledCommands = 35;
+    /// <summary>
+    /// Число команд OFF, знято на c1ea1cbf8 (до HU-16) тим самим сценарієм: 32 і 35. ✎ 46f6a1a55: eight fewer each. The table is asked
+    /// "may be edited" and "may be coloured" from one reading; what the second one had read again is gone: the access rules, the months,
+    /// the approvals, the instance, its rows, the templates of the project (one each) and two composed ones. Each is still read once.
+    /// </summary>
+    private const int OffOpenCommands = 24;
+    private const int OffScheduledCommands = 27;
     private const int Nov = 202611;
 
     private static readonly AsyncLocal<StrongBox<bool>?> Measuring = new();

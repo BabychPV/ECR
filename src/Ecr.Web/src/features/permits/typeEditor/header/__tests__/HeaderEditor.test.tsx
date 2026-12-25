@@ -252,4 +252,14 @@ describe('HeaderEditor: the table stays where it is', () => {
     }
     fireEvent.scroll(window);
   });
+
+  it('the strip that opened by itself stays open, with the focus in it, when the last problem is solved', async () => {
+    const user = userEvent.setup();
+    renderWithMantine(<Harness initial={nineFields().map((column) => (column.code === 'Closed' ? { ...column, systemRole: null } : column))} publishedRoles={{}} />);
+    const end = screen.getByRole('combobox', { name: /Actual end date/ });
+    await user.selectOptions(end, 'Closed');
+    expect(screen.queryByText(/can’t be published without it/)).toBeNull();
+    expect(screen.getByRole('combobox', { name: /Actual end date/ })).toBe(end);
+    expect(document.activeElement).toBe(end);
+  });
 });

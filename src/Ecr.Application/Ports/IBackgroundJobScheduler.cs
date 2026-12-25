@@ -408,6 +408,7 @@ public interface IBackgroundJobScheduler
 /// Only jobs whose code ends with this text: a job has two codes, the marker interface and the class of the schedule. A
 /// question "is one running" must ask the queue, not look for it among the newest jobs of every kind.
 /// </param>
+/// <param name="Before">The next page of the list starts after this place. Counting ignores it.</param>
 public sealed record JobListFilter(
     string? State = null,
     string? JobCode = null,
@@ -417,7 +418,8 @@ public sealed record JobListFilter(
     string? ParentJobId = null,
     bool HideChildren = false,
     string? Kind = null,
-    string? JobCodeSuffix = null)
+    string? JobCodeSuffix = null,
+    JobListCursor? Before = null)
 {
     /// <summary>Empty narrowing: all jobs of all authors.</summary>
     public static readonly JobListFilter None = new();
@@ -428,8 +430,11 @@ public sealed record JobListFilter(
 /// <param name="ParentJobId">Батько розкладу; <c>null</c> — будь-який.</param>
 /// <param name="HideChildren">Без дочірніх задач розкладу.</param>
 /// <param name="Kind">Вид із <see cref="JobListKinds.All"/>; <c>null</c> — будь-який.</param>
+/// <param name="Before"><see cref="JobSummary.UpdatedAt"/> of the last job of the page before, as the list gave it.</param>
+/// <param name="BeforeId">Its <see cref="JobSummary.JobId"/>: comes together with <paramref name="Before"/>.</param>
 public sealed record JobListScope(
-    int? ProjectId = null, string? ParentJobId = null, bool HideChildren = false, string? Kind = null)
+    int? ProjectId = null, string? ParentJobId = null, bool HideChildren = false, string? Kind = null,
+    string? Before = null, string? BeforeId = null)
 {
     /// <summary>No narrowing.</summary>
     public static readonly JobListScope None = new();
@@ -581,6 +586,19 @@ public sealed record JobSummary(
 /// </param>
 public sealed record JobsSummary(
     int Running, int Queued, int Failed24h, int Succeeded24h, long? AvgStartLatencyMs);
+
+/// <summary>
+/// The place a page of the job list goes on from: the last job already given. A place, not a number of rows to skip, so
+/// that a deep page does not read and look up everything before it.
+/// </summary>
+/// <param name="UpdatedAt">When that job was updated (UTC).</param>
+/// <param name="JobId">Its identifier: orders jobs of one moment.</param>
+public sealed record JobListCursor(DateTime UpdatedAt, string JobId);
+
+/// <summary>How many jobs the list has under its filters, all pages together.</summary>
+/// <param name="Total">Number of matching jobs.</param>
+public sealed record JobListCount(int Total);
+
 /// <summary>Фонова задача.</summary>
 public interface IBackgroundJob
 {

@@ -40,6 +40,45 @@ public sealed partial class ReportViewYearComputedTests
         }
     }
 
+    /// <summary>
+    /// September was not opened yet, and the table was monthly before it became a year sheet. A formula writes into the column of September
+    /// in January too: that number is January's and never September's. A typed one is kept.
+    /// </summary>
+    [Theory]
+    [InlineData(null, true, null)]
+    [InlineData(null, false, 7)]
+    [InlineData(TableLayoutKind.MonthsInRows, false, 7)]
+    [Trait("Requirement", "rpt-shared-value-once")]
+    public async Task An_entered_month_that_a_formula_writes_has_no_number_of_another_month(TableLayoutKind? older, bool calculated, int? expected)
+    {
+        try
+        {
+            var (templateId, tpl) = await NewTemplateAsync();
+            if (older is { } layout)
+            {
+                await AddVersionAsync(templateId, number: "1", layoutKind: layout);
+            }
+
+            var v = await AddMixedVersionAsync(templateId, computed: true, number: "2");
+            await SetLayoutAsync(v.VersionId, 1);
+            var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
+            await InstanceAsync(doc, 209901, v.TableId);
+            await AddCellAsync(doc, v.TableId, 209901, v.Cols["SHARED"], 11, calculated: false);
+            await AddCellAsync(doc, v.TableId, 209901, v.Cols["N_M09"], 7, calculated);
+            await GenerateAsync(v.VersionId, routing: false);
+            var view = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, "N_M09");
+
+            var row = Assert.Single(await QueryAsync(
+                $"SELECT [Shared], [September] FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'"));
+
+            Assert.Equal((11m, (decimal?)expected), ((decimal?)row[0], (decimal?)row[1]));
+        }
+        finally
+        {
+            await CleanupAsync();
+        }
+    }
+
     /// <summary>January has no table, its value stands in March, which is a draft: the row is not approved, although September is.</summary>
     [Theory]
     [InlineData(0, 0)]

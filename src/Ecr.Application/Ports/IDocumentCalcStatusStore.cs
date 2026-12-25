@@ -18,6 +18,14 @@ public interface IDocumentCalcStatusStore
     public Task<IReadOnlyList<StaleMonthFact>> StaleMonthsAsync(
         long documentId, int projectId, int periodKey, int? year, CancellationToken ct);
 
+    /// <summary>
+    /// fx-approved-month-mark: months with an approved sheet whose methodologies read data of another month that was changed after the approval.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Every such month once, with the first change (UTC).</returns>
+    public Task<IReadOnlyList<StaleMonthFact>> ApprovedReadsChangedAsync(long documentId, CancellationToken ct);
+
     /// <summary>Перерахунки документа (<c>IRecalculationJob</c>) у станах <c>Queued</c>/<c>Running</c>.</summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="ct">Токен скасування.</param>

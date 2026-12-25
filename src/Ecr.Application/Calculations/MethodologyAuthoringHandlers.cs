@@ -699,7 +699,6 @@ public sealed class SetMethodologyRowActivityFilterHandler(
     ICalculationBindingStore bindings,
     IBindingMonthStore bindingMonths,
     ICalculationTrigger recalculation,
-    IPeriodStore periods,
     ILogger<SetMethodologyRowActivityFilterHandler>? logger = null)
 {
     /// <summary>Право на публікацію методологій (`02-contracts.md` §9).</summary>
@@ -797,8 +796,8 @@ public sealed class SetMethodologyRowActivityFilterHandler(
             .Where(m => methodology.VersionOn(m.PeriodEnd)?.Engine == MethodologyEngine.Formulas)];
 
     /// <summary>
-    /// Marks the months of a calculation that ran during the save and queues the open months. Never throws: the filter is already saved, and
-    /// a month that was not queued stays marked.
+    /// Marks the months of a calculation that ran during the save and queues the months that may be recalculated. Never throws: the
+    /// filter is already saved, and a month that was not queued stays marked.
     /// </summary>
     private async Task EnqueueAsync(Methodology methodology, DateTime changedAt, IReadOnlyList<CalculatedTableMonth> months)
     {
@@ -819,7 +818,7 @@ public sealed class SetMethodologyRowActivityFilterHandler(
             {
                 await BindingChangeRecalculation
                     .EnqueueAsync(
-                        recalculation, periods, logger, $"Row filter of methodology {methodology.Id}", working, CancellationToken.None)
+                        recalculation, logger, $"Row filter of methodology {methodology.Id}", working, CancellationToken.None)
                     .ConfigureAwait(false);
             }
         }
@@ -955,9 +954,10 @@ public sealed class SaveCalculationBindingHandler(
     ICalculationRowStatusStore? rowStatuses = null,
     IBindingMonthStore? bindingMonths = null,
     ICalculationTrigger? recalculation = null,
-    IPeriodStore? periods = null,
     ILogger<SaveCalculationBindingHandler>? logger = null,
-    IBackgroundJobScheduler? jobs = null)
+    IBackgroundJobScheduler? jobs = null,
+    IMetadataCache? metadata = null,
+    IMonthColumnRouter? monthRouter = null)
 {
     /// <summary>Право на редагування правил прив'язки (`02-contracts.md` §9).</summary>
     /// <remarks>
@@ -1053,10 +1053,10 @@ public sealed class SaveCalculationBindingHandler(
 
         // ⛔ After the commit: a job started earlier would calculate with the old binding. The change is saved, so a request that is
         // cancelled now must not leave the months without their recalculation.
-        if (recalculation is not null && periods is not null && months.Any(m => !m.Approved))
+        if (recalculation is not null && months.Any(m => !m.Approved))
         {
             await BindingChangeRecalculation
-                .EnqueueAsync(recalculation, periods, logger, $"Binding {saved.Binding.Id}", [.. months.Where(m => !m.Approved)], CancellationToken.None)
+                .EnqueueAsync(recalculation, logger, $"Binding {saved.Binding.Id}", [.. months.Where(m => !m.Approved)], CancellationToken.None)
                 .ConfigureAwait(false);
         }
 
@@ -1144,6 +1144,11 @@ public sealed class SaveCalculationBindingHandler(
         var existing = await bindings
             .FindAsync(columnDefId, methodologyId, code.Value, ct)
             .ConfigureAwait(false);
+
+        if (isActive && existing?.IsActive != true && templateVersionId is { } ofVersion)
+        {
+            await RequireNoMonthsInRowsAsync(ofVersion, column, ct).ConfigureAwait(false);
+        }
 
         // ⛔ F-09: вихід мусить бути оголошений хоч однією версією методології.
         // `NO_SUCH_OUT` приймався з `200`, і прив'язка чекала числа, якого жодна
@@ -1440,6 +1445,39 @@ public sealed class SaveCalculationBindingHandler(
             {
                 ["messageKey"] = "err.ECR-CALC-0422.bindingUnknownOutput",
                 ["outputCode"] = outputCode,
+            });
+    }
+
+    /// <summary>
+    /// ⛔ fx-month-rows-two-numbers: a year table with its months in rows is kept and calculated in the first month of the year. A result of a
+    /// methodology belongs to a month and a sheet, not to a row: an approved month could not keep the result of its rows. Publishing a version
+    /// refuses the same (<c>PublishChecks.CheckYearLayoutPeriodDependence</c>); a binding can also be added to a published one.
+    /// </summary>
+    private async Task RequireNoMonthsInRowsAsync(int templateVersionId, BoundColumnRef column, CancellationToken ct)
+    {
+        if (metadata is null || monthRouter is null)
+        {
+            return;
+        }
+
+        var snapshot = await metadata.GetAsync(templateVersionId, ct).ConfigureAwait(false);
+        if (snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == column.TableDefId) is not { } table
+            || !RowMonths.Has(table)
+            || !monthRouter.AppliesToTable(table))
+        {
+            return;
+        }
+
+        throw new BusinessRuleException(
+            Domain.Errors.ErrorCodes.TemplateInvalid,
+            $"Table {table.Code} holds its months in rows and is kept once for the year: the results of a methodology cannot be protected month by month.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-TMPL-0422.rowMonthBinding",
+                ["tableCode"] = table.Code,
+                ["tableName"] = table.NameL10n.Labelled(table.Code),
+                ["columnCode"] = column.Code,
+                ["columnName"] = (column.Header ?? new()).Labelled(column.Code),
             });
     }
 

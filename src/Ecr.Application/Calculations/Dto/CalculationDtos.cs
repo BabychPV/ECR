@@ -125,12 +125,14 @@ public sealed record CalculationRunStatusDto(long? RunId, DateTime? FinishedAt, 
 /// змінилося. <c>null</c> — проблем немає, а також ЗАВЖДИ за стану зв'язки <c>any</c>, без споживача чи без
 /// документа-джерела за рік.
 /// </param>
+/// <param name="WaitingValues">Values of sources that wait for an approved period, with what to do about them; <c>null</c> — none.</param>
 public sealed record CalculationIssuesDto(
     IReadOnlyList<CalculationIssueDto> Items,
     IReadOnlyList<CalculationIssueTableHintDto>? Tables = null,
     IReadOnlyList<FormulaErrorIssueDto>? FormulaErrors = null,
     int? FormulaErrorTotal = null,
-    IReadOnlyList<SourceIssueDto>? SourceIssues = null)
+    IReadOnlyList<SourceIssueDto>? SourceIssues = null,
+    IReadOnlyList<Documents.Waiting.WaitingIssueDto>? WaitingValues = null)
 {
     /// <summary>✎ C-1: стеля групи «Помилки формул» у відповіді (~150 КБ на найгірший рядок).</summary>
     public const int MaxFormulaErrors = 500;

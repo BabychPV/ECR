@@ -32,17 +32,24 @@ public sealed partial class UnlockedMonthRecalculation(
     {
         ArgumentNullException.ThrowIfNull(scope);
         var targets = await MarkCoreAsync(scope, only: null, addedRows: true, ct).ConfigureAwait(false);
-        if (scope is { Returned: not null, DocumentId: { } document, PeriodKeys: { } returned } && targets.Count < returned.Count)
+        if (scope is { Returned: { } sheet, DocumentId: { } document, PeriodKeys: { } returned })
         {
-            // The runs since the approval skipped the sheet, and such a run is newer than the inputs that changed meanwhile: a cell, a
-            // methodology, a registry. So a returned sheet is always calculated once more, whatever changed.
-            targets = await trigger
-                .FilterRecalculableAsync([.. returned.Select(p => new CalculationTarget(document, new PeriodKey(p)))], ct)
-                .ConfigureAwait(false);
-            await MarkOutOfDateAsync(
-                    scope.ProjectId, [.. targets.Select(t => new SheetMonth(t.DocumentId, t.PeriodKey.Value, scope.Returned.SheetDefId))],
-                    CellChangeOrigins.SheetReturned, ct)
-                .ConfigureAwait(false);
+            // A result of the whole year and the rows with a month are worked out in the first month, and the approval of this month kept them.
+            var again = (await WithFirstMonthAsync(scope.ProjectId, returned, sheet.SheetDefId, ct).ConfigureAwait(false))
+                .Select(p => new CalculationTarget(document, new PeriodKey(p)))
+                .Except(targets)
+                .ToList();
+            if (again.Count > 0)
+            {
+                // The runs since the approval skipped the sheet, and such a run is newer than the inputs that changed meanwhile: a cell, a
+                // methodology, a registry. So a returned sheet is always calculated once more, whatever changed.
+                var added = await trigger.FilterRecalculableAsync(again, ct).ConfigureAwait(false);
+                await MarkOutOfDateAsync(
+                        scope.ProjectId, [.. added.Select(t => new SheetMonth(t.DocumentId, t.PeriodKey.Value, sheet.SheetDefId))],
+                        CellChangeOrigins.SheetReturned, ct)
+                    .ConfigureAwait(false);
+                targets = [.. targets, .. added];
+            }
         }
         else if (scope.Returned is null)
         {
@@ -86,6 +93,43 @@ public sealed partial class UnlockedMonthRecalculation(
         }
 
         return await outbox.TryAddAsync(RecalcIntents.ForDocumentPeriods(scope.ProjectId, targets), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Which months write what is returned: the returned months, and the first month of their year when the sheet keeps something of them there -
+    /// a methodology result in a column without a month, or rows that have the returned month (<see cref="RowMonthAnchors"/>).
+    /// </summary>
+    /// <remarks>⛔ The one rule for a return: what is worked out in the first month for another reason is added here, not queued beside it.</remarks>
+    private async Task<IReadOnlyCollection<int>> WithFirstMonthAsync(
+        int projectId, IReadOnlyCollection<int> returned, int sheetDefId, CancellationToken ct)
+    {
+        var months = returned.Select(p => new PeriodKey(p).Sequence).Distinct().ToList();
+        var inFirstMonth = await (
+                from t in db.TableDefs.AsNoTracking()
+                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+                join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
+                where s.Id == sheetDefId && !t.IsDeleted && v.Layout == TemplateLayout.YearWithMonthColumns
+                      && (db.ColumnDefs.Any(c => c.TableDefId == t.Id && !c.IsMonthColumn && !c.IsDeleted
+                                                 && db.CalculationBindings.Any(b => b.ColumnDefId == c.Id && b.IsActive))
+                          || (t.LayoutKind == TableLayoutKind.PerPeriodInstance
+                              && db.RowDefs.Any(r => r.TableDefId == t.Id && !r.IsDeleted && r.MonthNumber != null
+                                                     && months.Contains((int)r.MonthNumber!.Value))))
+                select t.Id)
+            .AnyAsync(ct)
+            .ConfigureAwait(false);
+        if (!inFirstMonth)
+        {
+            return returned;
+        }
+
+        var years = returned.Select(p => p / 100).Distinct().ToList();
+        var first = await db.Periods.AsNoTracking()
+            .Where(p => p.ProjectId == projectId && years.Contains(p.PeriodKeyValue / 100))
+            .GroupBy(p => p.PeriodKeyValue / 100)
+            .Select(g => g.Min(p => p.PeriodKeyValue))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return [.. returned.Union(first).Order()];
     }
 
     /// <inheritdoc />

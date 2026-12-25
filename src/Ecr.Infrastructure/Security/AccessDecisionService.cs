@@ -1721,18 +1721,24 @@ public sealed class AccessDecisionService(
 
         foreach (var byPeriod in slices.GroupBy(s => s.Value.PeriodKey))
         {
-            var ids = byPeriod.Select(s => s.Key).ToList();
-
-            var rows = (await SlicesRowsQuery(db, ids, byPeriod.Key)
-                    .Select(r => new { r.TableInstanceId, r.Id, r.RowKey })
-                    .ToListAsync(ct)
-                    .ConfigureAwait(false))
-                .ToLookup(r => r.TableInstanceId);
+            var read = _reusedRows ?? [];
+            var ids = byPeriod.Select(s => s.Key).Where(id => !read.ContainsKey(id)).ToList();
+            if (ids.Count > 0)
+            {
+                var rows = (await SlicesRowsQuery(db, ids, byPeriod.Key)
+                        .Select(r => new { r.TableInstanceId, r.Id, r.RowKey })
+                        .ToListAsync(ct)
+                        .ConfigureAwait(false))
+                    .ToLookup(r => r.TableInstanceId, r => (r.Id, r.RowKey));
+                foreach (var id in ids)
+                {
+                    read[id] = [.. rows[id]];
+                }
+            }
 
             foreach (var (tableInstanceId, slice) in byPeriod)
             {
-                var own = rows[tableInstanceId];
-                result[tableInstanceId] = DecideSlice(profile, slice, [.. own.Select(r => (r.Id, r.RowKey))], ignoreColumnFlags);
+                result[tableInstanceId] = DecideSlice(profile, slice, read[tableInstanceId], ignoreColumnFlags);
             }
         }
 
@@ -2514,6 +2520,16 @@ public sealed class AccessDecisionService(
             {
                 decision = decision with { IntegrationMonths = new IntegrationMonths([(integrationYear * 100) + ownerMonth], Shared: false) };
             }
+
+            // fx-permit-rows-year-locks: every month shows the new row, also one being approved now.
+            if (newRow)
+            {
+                decision = decision with
+                {
+                    NewRowMonths = slice.IntegrationLockMonths,
+                    DependentReaderSheets = slice.OtherReaderSheets(column.Id),
+                };
+            }
         }
 
         // Прапорець «через передачу» переживає правила періоду, що замінили
@@ -2865,18 +2881,27 @@ public sealed class AccessDecisionService(
     /// ⚠ Лише рішення ПОЗА транзакцією запису: те, що перевіряється під блокуванням (стан аркуша, передачі, блокування
     /// рядків), обробник читає під ним заново, а цей словник туди не дістає.
     /// </remarks>
-    public IDisposable ReuseSliceContexts()
+    public IDisposable ReuseSliceContexts(bool rowsStayAsTheyAre = false)
     {
         if (_reuseDepth++ == 0)
         {
             _reusedSlices = [];
         }
 
-        return new ReuseScope(this);
+        var keepsRows = rowsStayAsTheyAre && _reusedRows is null;
+        if (keepsRows)
+        {
+            _reusedRows = [];
+        }
+
+        return new ReuseScope(this, keepsRows);
     }
 
+    /// <summary>Rows (id and key) of whole slices already read inside a scope whose caller only reads; <c>null</c> - no such scope.</summary>
+    private Dictionary<long, List<(long Id, RowKey Key)>>? _reusedRows;
+
     /// <summary>Межа <see cref="ReuseSliceContexts"/>: остання закрита — словник геть.</summary>
-    private sealed class ReuseScope(AccessDecisionService owner) : IDisposable
+    private sealed class ReuseScope(AccessDecisionService owner, bool keepsRows) : IDisposable
     {
         private bool _disposed;
 
@@ -2888,6 +2913,11 @@ public sealed class AccessDecisionService(
             }
 
             _disposed = true;
+            if (keepsRows)
+            {
+                owner._reusedRows = null;
+            }
+
             if (--owner._reuseDepth == 0)
             {
                 owner._reusedSlices = null;
@@ -2955,7 +2985,7 @@ public sealed class AccessDecisionService(
         // fx-integration-approved-month: approved months of the documents, one read per call, only for an integration write
         // into a year sheet.
         Dictionary<(long DocumentId, int Year, SheetKey Sheet), List<int>>? integrationApproved = null;
-        Dictionary<(long DocumentId, int Year), IntegrationCalendar>? integrationCalendars = null;
+        Dictionary<(long DocumentId, int Year), Persistence.ApprovableMonths>? integrationCalendars = null;
 
         var groups = instances.GroupBy(i => (i.DocumentId, i.PeriodKeyValue)).ToList();
 
@@ -3119,7 +3149,7 @@ public sealed class AccessDecisionService(
                 var dependents = GeneralInputDependents.None;
                 List<int> approvedMonths = [];
                 int? integrationYear = null;
-                var integrationCalendar = IntegrationCalendar.None;
+                var integrationCalendar = Persistence.ApprovableMonths.None;
                 IReadOnlyDictionary<int, (string Code, IReadOnlyList<int> Months)> otherApproved = NoOtherSheetsApproved;
                 IReadOnlyDictionary<int, IReadOnlyList<long>> readerCopies = NoReaderCopies;
                 var instanceTable = snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == instance.TableDefId);
@@ -3146,9 +3176,9 @@ public sealed class AccessDecisionService(
                         [.. instances.Select(i => i.DocumentId).Distinct()], ct).ConfigureAwait(false);
                     approvedMonths = integrationApproved.GetValueOrDefault((documentId, periodKey.Year, sheetKey)) ?? [];
                     integrationYear = periodKey.Year;
-                    integrationCalendars ??= await IntegrationCalendarsAsync(
-                        [.. instances.Select(i => i.DocumentId).Distinct()], ct).ConfigureAwait(false);
-                    integrationCalendar = integrationCalendars.GetValueOrDefault((documentId, periodKey.Year)) ?? IntegrationCalendar.None;
+                    integrationCalendars ??= await Persistence.ApprovableMonths.LoadAsync(
+                        db, clock.UtcNow, [.. instances.Select(i => i.DocumentId).Distinct()], ct).ConfigureAwait(false);
+                    integrationCalendar = integrationCalendars.GetValueOrDefault((documentId, periodKey.Year)) ?? Persistence.ApprovableMonths.None;
 
                     // Other sheets that read a shared value: their approved months show numbers made from it.
                     dependents = await DependentsAsync(dependentsByVersion, VersionOfSheet(snapshot, sheetDefId), ct)
@@ -3811,51 +3841,6 @@ public sealed class AccessDecisionService(
             project.WindowOffsetDays, systemDefault, project.TimeZoneId, instancePeriod.Year, now, project.Rule?.WindowOffsetDays);
 
         return new MonthEnvironment(instancePeriod.Year, states, yearWindow);
-    }
-
-    /// <summary>Months of a year in the calendar of a project (ascending) and those of them that could get an approval now.</summary>
-    private sealed record IntegrationCalendar(IReadOnlyList<int> Months, IReadOnlyList<int> CouldBeApproved)
-    {
-        public static readonly IntegrationCalendar None = new([], []);
-    }
-
-    /// <summary>The calendars of the documents by year. Two queries, whatever the number of documents.</summary>
-    /// <remarks>
-    /// A month can get an approval while a write runs only when it can be submitted (it isn't closed and has begun) or is
-    /// submitted already, also when closed. The stored state may lag behind the clock, so a month that has begun counts whatever
-    /// is stored, unless it is closed. The rest has nothing to protect and isn't locked.
-    /// </remarks>
-    private async Task<Dictionary<(long DocumentId, int Year), IntegrationCalendar>> IntegrationCalendarsAsync(
-        List<long> documentIds, CancellationToken ct)
-    {
-        var submitted = (await db.ApprovalStates
-                .AsNoTracking()
-                .Where(a => documentIds.Contains(a.DocumentId) && a.Status == DocumentStatus.Submitted)
-                .Select(a => new { a.DocumentId, a.PeriodKey })
-                .Distinct()
-                .ToListAsync(ct)
-                .ConfigureAwait(false))
-            .Select(a => (a.DocumentId, a.PeriodKey))
-            .ToHashSet();
-        var months = await (
-                from d in db.Documents.AsNoTracking()
-                join p in db.Periods.AsNoTracking() on d.ProjectId equals p.ProjectId
-                where documentIds.Contains(d.Id)
-                select new { d.Id, p.PeriodKeyValue, p.State, p.PeriodStart })
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-
-        // One day more: the project may be ahead of UTC.
-        var begun = DateOnly.FromDateTime(clock.UtcNow).AddDays(1);
-        return months
-            .GroupBy(m => (m.Id, new PeriodKey(m.PeriodKeyValue).Year))
-            .ToDictionary(
-                g => g.Key,
-                g => new IntegrationCalendar(
-                    [.. g.Select(m => m.PeriodKeyValue).Order()],
-                    [.. g.Where(m => submitted.Contains((m.Id, m.PeriodKeyValue))
-                                     || (m.State != PeriodState.Closed && (m.State != PeriodState.Scheduled || m.PeriodStart <= begun)))
-                        .Select(m => m.PeriodKeyValue).Order()]));
     }
 
     /// <summary>Approved months (period keys, ascending) of the sheets and sheet copies of the documents, by year. One query.</summary>

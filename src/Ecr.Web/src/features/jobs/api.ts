@@ -1,7 +1,5 @@
-import { useMutation, useQuery, type UseMutationResult, type UseQueryResult } from '@tanstack/react-query';
-import { apiEnqueue, apiFetch, type AcceptedJob } from '@/api/client';
-import type { JobSummary } from '@/api/types';
-import { UnchangedPollSteps, unchangedBackoffMs } from '@/shared/polling/pollBackoff';
+import { useMutation, type UseMutationResult } from '@tanstack/react-query';
+import { apiEnqueue, type AcceptedJob } from '@/api/client';
 import { showApiError } from '@/shared/ui/notify';
 
 /*
@@ -12,11 +10,8 @@ import { showApiError } from '@/shared/ui/notify';
  * "unreachable from the interface".
  */
 
-/** The most jobs one answer holds (`ListJobsHandler.MaxLimit`): a list this long may have left older jobs out. */
+/** The most jobs one answer holds (`ListJobsHandler.MaxLimit`): the page of the job list. */
 export const JobListCeiling = 50;
-
-/** How often to poll the list while it contains an unfinished job. */
-const ListPollMs = 3000;
 
 /**
  * URL of the job list.
@@ -30,7 +25,33 @@ const ListPollMs = 3000;
  * the server takes it from the session. A "whose jobs" parameter would turn an exemption
  * from the permission into a way to read someone else's queue.
  */
-export function recentJobsUrl(mine: boolean, scope: JobsScope = {}): string {
+export function recentJobsUrl(mine: boolean, scope: JobsScope = {}, before: JobsCursor | null = null): string {
+  const query = jobListParams(mine, scope);
+  if (before !== null) {
+    query.set('before', before.before);
+    query.set('beforeId', before.beforeId);
+  }
+
+  const text = query.toString();
+
+  return text === '' ? '/api/v1/jobs' : `/api/v1/jobs?${text}`;
+}
+
+/** Where the next page goes on from: the last job already given, as the server gave it. */
+export interface JobsCursor {
+  readonly before: string;
+  readonly beforeId: string;
+}
+
+/** URL of the number of jobs the list has under the same filters, all pages together. */
+export function jobCountUrl(mine: boolean, scope: JobsScope = {}): string {
+  const text = jobListParams(mine, scope).toString();
+
+  return text === '' ? '/api/v1/jobs/count' : `/api/v1/jobs/count?${text}`;
+}
+
+/** The filters of the list as the server takes them: one place for the list and its number. */
+function jobListParams(mine: boolean, scope: JobsScope): URLSearchParams {
   const query = new URLSearchParams();
   if (mine) query.set('mine', 'true');
     // ✎ UAT recalc-progress (a5): the project and the schedule parent are filtered by the SERVER - up to the 50-row ceiling, not after it.
@@ -38,9 +59,7 @@ export function recentJobsUrl(mine: boolean, scope: JobsScope = {}): string {
   if (scope.parentJobId !== undefined && scope.parentJobId !== null) query.set('parentJobId', scope.parentJobId);
   if (scope.state !== undefined && scope.state !== null) query.set('state', storedStateOf(scope.state));
 
-  const text = query.toString();
-
-  return text === '' ? '/api/v1/jobs' : `/api/v1/jobs?${text}`;
+  return query;
 }
 
 /** Narrowing of the job list by the server (UAT recalc-progress, 08.11). */
@@ -55,9 +74,6 @@ export interface JobsScope {
 export function storedStateOf(shown: string): string {
   return shown === 'SucceededWithErrors' || shown === 'SucceededWithIssues' || shown === 'FannedOut' ? 'Succeeded' : shown;
 }
-
-/** How often to ask again for the jobs of one state: as often as their number above the list (`useJobsSummary`). */
-const StateListPollMs = 10_000;
 
 /**
  * How many rows the header drawer requests (P2-05).
@@ -82,41 +98,6 @@ export function myTasksUrl(): string {
     // ✎ UAT recalc-progress (a4): `hideChildren=true` - a project recalculation as ONE record with counters, not 92
     // document rows that would push the remaining jobs out of the ceiling.
   return `/api/v1/jobs?mine=true&hideRoutine=true&hideChildren=true&limit=${String(MyTasksLimit)}`;
-}
-
-/**
- * List of recent jobs - own or all.
- *
- * ⚠ Polling stops as soon as the list has no `Queued`/`Running` left:
- * endless polling of finished jobs is a three-second request from every
- * open tab.
- */
-export function useRecentJobs(mine: boolean, scope: JobsScope = {}): UseQueryResult<JobSummary[]> {
-  const projectId = scope.projectId ?? null;
-  const parentJobId = scope.parentJobId ?? null;
-  const state = scope.state ?? null;
-
-  return useQuery({
-        // ⚠ `mine` is part of the key: otherwise toggling the flag would show
-        // a cached answer to a DIFFERENT question - own jobs posing as all.
-    queryKey: projectId === null && parentJobId === null && state === null
-      ? ['jobs', mine]
-      : ['jobs', mine, projectId, parentJobId, state],
-    queryFn: () => apiFetch<JobSummary[]>(recentJobsUrl(mine, { projectId, parentJobId, state })),
-    refetchInterval: (query) => {
-      const list = query.state.data ?? [];
-      const active = list.filter((j) => j.state === 'Queued' || j.state === 'Running');
-      // A list of one state does not show what is about to enter it: without this the number above would grow and the list would not.
-      if (active.length === 0) return state === null ? false : StateListPollMs;
-
-      // PERF-08: ListPollMs (3 s) while something moves; the same answer again and again (a long queue wait)
-      // stretches the beat to ~15 s, and every interval carries a +-20 % spread.
-      return unchangedBackoffMs(query, query.state.dataUpdatedAt, JSON.stringify(active), [
-        ListPollMs,
-        ...UnchangedPollSteps.slice(1),
-      ]);
-    },
-  });
 }
 
 /**

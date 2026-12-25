@@ -26,7 +26,7 @@ namespace Ecr.Api.Tests;
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "archived-year-owner-month")]
-public sealed class ArchivedYearOwnerMonthApiTests(SqlServerFixture sql)
+public sealed partial class ArchivedYearOwnerMonthApiTests(SqlServerFixture sql)
 {
     private const string Password = "Archived-Year-Owner-1!";
     private const int January = 205601;

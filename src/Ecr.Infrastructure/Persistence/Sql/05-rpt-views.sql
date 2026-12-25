@@ -73,6 +73,29 @@ SELECT ISNULL((SELECT MIN(o.PeriodKey)
               @PeriodKey) AS PeriodKey;
 GO
 
+-- R4, late rows (LateRowRule in C#): is the row later than the approval of its month? Only the first month of the year holds rows added
+-- after its approval, only in the original of the sheet and only rows that somebody added, not rows of the template. In a year layout the
+-- first month carries the values of the whole year, so there the row stays, as on the page. Without a mark nothing is late.
+-- The one place of the rule in the report views: a row comes back if the row is late. @Archived - in which table the row lies.
+-- A view asks only for a row above the mark: NOT (ISNULL(mark, the largest bigint) < id AND EXISTS (this)). Written as NOT EXISTS (this)
+-- the server kept the answers of every cell in a worktable: three times the reads for all cells of a base without one late row.
+CREATE OR ALTER FUNCTION rpt.fn_LateRow (
+    @Archived bit, @RowId bigint, @ApprovedRowMark bigint, @Layout tinyint, @WorkflowMode tinyint, @SheetCopyId bigint, @ProjectId int,
+    @PeriodKey int, @TableInstanceId bigint)
+RETURNS TABLE
+AS
+RETURN
+SELECT added.Late
+  FROM (SELECT 1 AS Late FROM doc.TableRow AS lr
+         WHERE @Archived = 0 AND lr.PeriodKey = @PeriodKey AND lr.Id = @RowId AND lr.RowDefId IS NULL
+        UNION ALL
+        SELECT 1 FROM arc.TableRow AS lr
+         WHERE @Archived = 1 AND lr.PeriodKey = @PeriodKey AND lr.TableInstanceId = @TableInstanceId AND lr.Id = @RowId AND lr.RowDefId IS NULL) AS added
+ WHERE @RowId > @ApprovedRowMark AND @Layout <> 1 AND @WorkflowMode <> 1 AND @SheetCopyId IS NULL
+   AND NOT EXISTS (SELECT 1 FROM doc.Period AS f
+                    WHERE f.ProjectId = @ProjectId AND f.PeriodKey > (@PeriodKey / 100) * 100 AND f.PeriodKey < @PeriodKey);
+GO
+
 -- ══ Шар СИРИХ даних документів для SSRS ════════════════════════════════════
 -- Рішення людини 2026-09-30: «для SSRS ми маємо просто підготувати сирі дані
 -- на основі яких він буде формувати звіти сам». Отже тут — лише дані
@@ -149,6 +172,7 @@ LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
 WHERE NOT (cv.IsCalculated = 1 AND tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL
   AND ((cd.IsMonthColumn = 1 AND ISNULL(cd.MonthNumber, cv.PeriodKey % 100) <> cv.PeriodKey % 100) OR (cd.IsMonthColumn = 0 AND cv.PeriodKey % 100 > 1)))
   AND cv.IsEmpty = 0
+  AND NOT (ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id AND EXISTS (SELECT 1 FROM rpt.fn_LateRow(0, r.Id, a.ApprovedRowMark, tv.Layout, tv.WorkflowMode, ti.SheetCopyId, p.Id, cv.PeriodKey, ti.Id) AS late))
 UNION ALL
 SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        t.Code AS TemplateCode, tv.[Version] AS TemplateVersion,
@@ -197,6 +221,7 @@ LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
 WHERE NOT (cv.IsCalculated = 1 AND tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL
   AND ((cd.IsMonthColumn = 1 AND ISNULL(cd.MonthNumber, cv.PeriodKey % 100) <> cv.PeriodKey % 100) OR (cd.IsMonthColumn = 0 AND cv.PeriodKey % 100 > 1)))
   AND cv.IsEmpty = 0
+  AND NOT (ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id AND EXISTS (SELECT 1 FROM rpt.fn_LateRow(1, r.Id, a.ApprovedRowMark, tv.Layout, tv.WorkflowMode, ti.SheetCopyId, p.Id, cv.PeriodKey, ti.Id) AS late))
   AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id)
 UNION ALL
 SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
@@ -421,8 +446,9 @@ RETURNS nvarchar(max)
 AS
 BEGIN
     IF @Archive = 1
-        RETURN REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(@Text,
+        RETURN REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(@Text,
                    N' WITH (FORCESEEK (1 (PeriodKey, TableRowId)))', N''),
+                   N'rpt.fn_LateRow(0,', N'rpt.fn_LateRow(1,'),
                    N'doc.TableInstance', N'arc.TableInstance'),
                    N'doc.TableRow', N'arc.TableRow'),
                    N'doc.CellValue', N'arc.CellValue'),
@@ -469,7 +495,7 @@ BEGIN
             -- ✎ D-573: генератор вʼюх «місяць - рядок» (_m) теж входить: зміна його тексту => перегенерація.
             N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.usp_GenerateMonthView')), N''),
             -- ✎ P5: джерела гарячої й архівної гілок.
-            N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBranchSources')), N''))), 2),
+            N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBranchSources')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthFamilies')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthNames')), N''))), 2),
         -- D-474: розкладка версії (Layout = 1 - маршрутизація місяців лише для неї) входить у відбиток: зміна => перегенерація.
         -- B138: режим погодження версії (_WorkflowMode - літерал у тексті вʼюх) теж входить у відбиток.
         N';tpl=', CAST((SELECT t.Id AS i, t.Code AS c, tv.Id AS v, tv.[Version] AS n, tv.Layout AS l, tv.WorkflowMode AS w
@@ -528,7 +554,7 @@ WITH g AS (
             COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.usp_GenerateStableViews')), N''), N'|',
             COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewsFingerprintOf')), N''), N'|',
             COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.usp_GenerateMonthView')), N''), N'|',
-            COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBranchSources')), N''))), 2),
+            COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBranchSources')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthFamilies')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthNames')), N''))), 2),
         N';rn=', CONVERT(varchar(64), HASHBYTES('SHA2_256', CAST((SELECT r.FromColumnDefId AS f, r.ToColumnDefId AS t, r.IsLegacyGlobal AS g
                                                                      FROM cfg.ColumnRename AS r ORDER BY r.FromColumnDefId, r.ToColumnDefId
                                                                       FOR XML RAW(N'r'), TYPE) AS nvarchar(max))), 2),
@@ -577,6 +603,137 @@ SELECT CAST('S' AS char(1)), t.TemplateId,
   FROM (SELECT DISTINCT TemplateId FROM v) AS t CROSS JOIN g;
 GO
 
+-- rpt-month-rows-by-field: the ONE rule which value a month column of a table belongs to and under which name "a month is a row" gives it.
+-- Asked by rpt.usp_GenerateMonthView (through @Codes), rpt.usp_DescribeDatasetSource and the coverage check of data sets
+-- (ReportDatasetStore). The month is the field of the column (cfg.ColumnDef.MonthNumber); the name (Family), the first rule that fits:
+--   0  the usual code <Code>_Mmm of its own month - <Code>, also when a link gives another name: data sets already read that name;
+--   1  the link of the template (cfg.MonthInputAlias), the first by alphabet; OtherName - the last one, if there are several;
+--   2  the columns of one header group, each month once - the code of the table;
+--   3  one column a month in the whole table - the code of the table;
+--   4  the same place in the header group of its month (one group a month, as many columns in each; one type and one unit) - the
+--      code of the column of the first month.
+-- NULL - no rule fits, the column stays as it is. Two families that would both have the code of the table take rule 4's name.
+CREATE OR ALTER FUNCTION rpt.fn_MonthFamilies (@TableDefId int)
+RETURNS @r TABLE (ColumnDefId int NOT NULL, Code nvarchar(128) NOT NULL, MonthNumber tinyint NOT NULL, RuleNo tinyint NULL,
+                  Family nvarchar(128) NULL, OtherName nvarchar(128) NULL,
+                  INDEX IX_MonthFamilies UNIQUE CLUSTERED (ColumnDefId))   -- a PRIMARY KEY here gets a new name at every run of the script
+AS
+BEGIN
+    -- Fam - what one column of a view can hold together: numbers of any kind are one, any other type stands alone.
+    DECLARE @m TABLE (Id int NOT NULL PRIMARY KEY, Code nvarchar(128) NOT NULL, Mo tinyint NOT NULL, DataType int NOT NULL, UnitId int NULL,
+                      GroupId int NULL, Ordinal int NOT NULL, Fam int NOT NULL, Place int NULL, RuleNo tinyint NULL, Family nvarchar(128) NULL, Other nvarchar(128) NULL);
+    INSERT INTO @m (Id, Code, Mo, DataType, UnitId, GroupId, Ordinal, Fam, RuleNo, Family)
+    SELECT cd.Id, cd.Code, cd.MonthNumber, cd.DataType, cd.UnitId, cd.HeaderGroupId, cd.Ordinal,
+           CASE WHEN cd.DataType IN (1, 2, 6, 8) THEN 2 ELSE cd.DataType END,
+           CASE WHEN u.Usual = 1 THEN 0 END, CASE WHEN u.Usual = 1 THEN LEFT(cd.Code, LEN(cd.Code) - 4) END
+      FROM cfg.ColumnDef AS cd
+     CROSS APPLY (SELECT CASE WHEN LEN(cd.Code) > 4 AND RIGHT(cd.Code, 4) = N'_M' + RIGHT(N'0' + CAST(cd.MonthNumber AS nvarchar(3)), 2)
+                              THEN 1 ELSE 0 END AS Usual) AS u
+     WHERE cd.TableDefId = @TableDefId AND cd.IsDeleted = 0 AND cd.IsMonthColumn = 1 AND cd.MonthNumber BETWEEN 1 AND 12;
+
+    IF EXISTS (SELECT 1 FROM @m WHERE RuleNo IS NULL)
+    BEGIN
+        -- 1: the link. Not where it would put two columns of one month, or two types, under one name.
+        DECLARE @a TABLE (Id int NOT NULL PRIMARY KEY, Name nvarchar(128) NOT NULL, Other nvarchar(128) NULL, Mo tinyint NOT NULL, Fam int NOT NULL);
+        INSERT INTO @a (Id, Name, Other, Mo, Fam)
+        SELECT m.Id, MIN(l.Alias), NULLIF(MAX(l.Alias), MIN(l.Alias)), m.Mo, m.Fam
+          FROM @m AS m JOIN cfg.MonthInputAlias AS l ON l.TableDefId = @TableDefId AND l.ColumnDefId = m.Id AND l.MonthNumber = m.Mo
+         WHERE m.RuleNo IS NULL
+         GROUP BY m.Id, m.Mo, m.Fam;
+        UPDATE m SET RuleNo = 1, Family = a.Name, Other = a.Other
+          FROM @m AS m JOIN @a AS a ON a.Id = m.Id
+         WHERE a.Name IN (SELECT x.Name FROM @a AS x GROUP BY x.Name HAVING COUNT(*) = COUNT(DISTINCT x.Mo) AND MIN(x.Fam) = MAX(x.Fam));
+
+        -- 2: one header group with each month once.
+        DECLARE @g TABLE (GroupId int NOT NULL PRIMARY KEY, FirstMo tinyint NOT NULL);
+        INSERT INTO @g (GroupId, FirstMo)
+        SELECT GroupId, MIN(Mo) FROM @m WHERE RuleNo IS NULL AND GroupId IS NOT NULL
+         GROUP BY GroupId HAVING COUNT(*) > 1 AND COUNT(*) = COUNT(DISTINCT Mo) AND MIN(Fam) = MAX(Fam);
+        UPDATE m SET RuleNo = 2, Family = z.Code
+          FROM @m AS m JOIN @g AS g ON g.GroupId = m.GroupId
+          JOIN @m AS z ON z.GroupId = g.GroupId AND z.Mo = g.FirstMo AND z.RuleNo IS NULL
+         WHERE m.RuleNo IS NULL;
+
+        -- 3: one column a month among the rest.
+        DECLARE @one tinyint = (SELECT MIN(Mo) FROM @m WHERE RuleNo IS NULL HAVING COUNT(*) > 1 AND COUNT(*) = COUNT(DISTINCT Mo) AND MIN(Fam) = MAX(Fam));
+        IF @one IS NOT NULL
+            UPDATE @m SET RuleNo = 3, Family = (SELECT z.Code FROM @m AS z WHERE z.RuleNo IS NULL AND z.Mo = @one) WHERE RuleNo IS NULL;
+
+        -- The only value of the table has the name of the table.
+        IF (SELECT COUNT(DISTINCT Family) FROM @m WHERE RuleNo IN (2, 3)) = 1
+            UPDATE @m SET Family = (SELECT td.Code FROM cfg.TableDef AS td WHERE td.Id = @TableDefId) WHERE RuleNo IN (2, 3);
+
+        -- 4: the same place in the group of its month. Columns with the usual code don't count, and only groups with a column still
+        -- without a name do: one table may keep several sets of groups.
+        UPDATE m SET Place = n.Place
+          FROM @m AS m
+          JOIN (SELECT Id, ROW_NUMBER() OVER (PARTITION BY GroupId ORDER BY Ordinal, Id) AS Place
+                  FROM @m AS q
+                 WHERE GroupId IS NOT NULL AND (RuleNo IS NULL OR RuleNo > 0)
+                   AND EXISTS (SELECT 1 FROM @m AS x WHERE x.GroupId = q.GroupId AND x.RuleNo IS NULL)) AS n ON n.Id = m.Id;
+        DECLARE @w TABLE (GroupId int NOT NULL PRIMARY KEY, Mo tinyint NOT NULL, N int NOT NULL);
+        INSERT INTO @w (GroupId, Mo, N)
+        SELECT GroupId, MIN(Mo), COUNT(*) FROM @m WHERE Place IS NOT NULL GROUP BY GroupId HAVING MIN(Mo) = MAX(Mo);
+        IF EXISTS (SELECT 1 FROM @m WHERE RuleNo IS NULL)
+           AND EXISTS (SELECT 1 FROM @w HAVING COUNT(*) > 1 AND COUNT(*) = COUNT(DISTINCT Mo) AND MIN(N) = MAX(N))
+        BEGIN
+            DECLARE @p TABLE (Place int NOT NULL PRIMARY KEY, FirstMo tinyint NOT NULL);
+            INSERT INTO @p (Place, FirstMo)
+            SELECT m.Place, MIN(m.Mo)
+              FROM @m AS m JOIN @w AS w ON w.GroupId = m.GroupId
+             WHERE m.Place IS NOT NULL
+             GROUP BY m.Place
+            HAVING MIN(m.DataType) = MAX(m.DataType) AND COUNT(m.UnitId) IN (0, COUNT(*)) AND COALESCE(MIN(m.UnitId), 0) = COALESCE(MAX(m.UnitId), 0);
+            UPDATE m SET RuleNo = 4, Family = z.Code
+              FROM @m AS m JOIN @w AS w ON w.GroupId = m.GroupId
+              JOIN @p AS p ON p.Place = m.Place
+              JOIN @w AS zw ON zw.Mo = p.FirstMo
+              JOIN @m AS z ON z.GroupId = zw.GroupId AND z.Place = p.Place
+             WHERE m.RuleNo IS NULL;
+        END;
+    END;
+
+    INSERT INTO @r (ColumnDefId, Code, MonthNumber, RuleNo, Family, OtherName)
+    SELECT Id, Code, Mo, RuleNo, Family, Other FROM @m;
+    RETURN;
+END;
+GO
+
+-- The names of month columns over the versions of a table (their ids, a JSON array): a name once published stays, a later version only adds.
+-- A report that took a name must not lose it because the next version links the columns to another name or gets a second value. Every
+-- version gives its own names (rpt.fn_MonthFamilies) to its columns, the oldest first; a name that already belongs to another column of
+-- the same month is not given again if one version has both columns: two values would be mixed. Born - the version that brought the name.
+CREATE OR ALTER FUNCTION rpt.fn_MonthNames (@TableDefIds nvarchar(max))
+RETURNS @r TABLE (Code nvarchar(128) NOT NULL, Name nvarchar(128) NOT NULL, MonthNumber tinyint NOT NULL, RuleNo tinyint NOT NULL,
+                  Born int NOT NULL, INDEX IX_MonthNames UNIQUE CLUSTERED (Code, Name))
+AS
+BEGIN
+    DECLARE @f TABLE (TableDefId int NOT NULL, Code nvarchar(128) NOT NULL, Mo tinyint NOT NULL, RuleNo tinyint NULL, Name nvarchar(128) NULL,
+                      PRIMARY KEY (TableDefId, Code));
+    INSERT INTO @f (TableDefId, Code, Mo, RuleNo, Name)
+    SELECT t.Id, f.Code, f.MonthNumber, f.RuleNo, f.Family
+      FROM (SELECT DISTINCT TRY_CAST(j.[value] AS int) AS Id FROM OPENJSON(@TableDefIds) AS j) AS t
+     CROSS APPLY rpt.fn_MonthFamilies(t.Id) AS f;
+
+    DECLARE @id int = (SELECT MIN(TableDefId) FROM @f);
+    WHILE @id IS NOT NULL
+    BEGIN
+        INSERT INTO @r (Code, Name, MonthNumber, RuleNo, Born)
+        SELECT f.Code, f.Name, n.Mo, f.RuleNo, @id
+          FROM @f AS f
+         CROSS APPLY (SELECT TOP (1) x.Mo FROM @f AS x WHERE x.Code = f.Code ORDER BY x.TableDefId DESC) AS n   -- the newest month of the code
+         WHERE f.TableDefId = @id AND f.Name IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM @r AS r WHERE r.Code = f.Code AND r.Name = f.Name)
+           AND NOT EXISTS (SELECT 1 FROM @r AS r
+                             JOIN @f AS a ON a.Code = r.Code
+                             JOIN @f AS b ON b.TableDefId = a.TableDefId AND b.Code = f.Code
+                            WHERE r.Name = f.Name AND r.Code <> f.Code AND r.MonthNumber = n.Mo AND r.RuleNo > 0 AND f.RuleNo > 0);
+        SET @id = (SELECT MIN(TableDefId) FROM @f WHERE TableDefId > @id);
+    END;
+    RETURN;
+END;
+GO
+
 -- ══ D-573 (людина 23.11, «Додати вузькі поряд»): вʼюха «місяць - рядок» rpt.<широка>_m ПОРЯД із кожною широкою ═══════════════
 -- Широкі вʼюхи (стабільні v_<Шаблон>_<Аркуш>_<Таблиця> і версійні _vN) НЕ змінюються (D-53). Для кожної згенерованої широкої
 -- вʼюхи W ця процедура будує адитивну rpt.W_m (довше 128 - те саме правило: 115 символів + '_' + 12 знаків SHA-256):
@@ -592,6 +749,10 @@ GO
 -- Значення - ті самі вирази W (W_m читає W: CROSS APPLY VALUES), тож маршрутизація власників, аліаси, rv і rpt.ViewSlot - як у
 -- W; власних рядків rpt.ViewSlot у W_m немає. Ім'я W_m, зайняте іншим обʼєктом (напр. широкою вʼюхою таблиці з кодом <X>_m), -
 -- W_m не створюється (широка має перевагу). Відбиток (rpt.fn_ViewsFingerprint) включає текст цієї процедури.
+-- rpt-month-rows-by-field: W_m never changes by itself - reports read it, and they count its rows. @Full = 1 builds a second view beside it,
+-- W_mm, only for a stable W that has month columns with any other code (rpt.fn_MonthFamilies): all columns of W_m in their order, then the
+-- new ones, and rows of their months.
+-- A data set reads W_mm only if it takes a new column (rpt.fn_DatasetMonthView).
 -- @Apply = 0 - лише відповідь, чи потрібен DDL (@Action Created/Altered/Unchanged/Skipped); 1 - ще й виконати (у транзакції
 -- викликача, після DDL широкої). Викликають лише генератори (EXECUTE AS OWNER): окремого GRANT не потрібно.
 CREATE OR ALTER PROCEDURE rpt.usp_GenerateMonthView
@@ -601,14 +762,16 @@ CREATE OR ALTER PROCEDURE rpt.usp_GenerateMonthView
     @Codes nvarchar(max),
     @DdlWrap nvarchar(200),
     @Apply bit,
-    @Action nvarchar(16) OUTPUT
+    @Action nvarchar(16) OUTPUT,
+    @Full bit = 0
 AS
 BEGIN
     SET NOCOUNT ON;
-    DECLARE @mMarker nvarchar(200) = @Marker + N', місяць - рядок (D-573)';
-    DECLARE @mView nvarchar(130) = CASE WHEN LEN(@View) + 2 > 128
-                                        THEN LEFT(@View + N'_m', 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', @View + N'_m'), 2), 12)
-                                        ELSE @View + N'_m' END;
+    DECLARE @mMarker nvarchar(200) = @Marker + CASE WHEN @Full = 1 THEN N', every month a row' ELSE N', місяць - рядок (D-573)' END,
+            @suffix nvarchar(3) = CASE WHEN @Full = 1 THEN N'_mm' ELSE N'_m' END;
+    DECLARE @mView nvarchar(130) = CASE WHEN LEN(@View + @suffix) > 128
+                                        THEN LEFT(@View + @suffix, 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', @View + @suffix), 2), 12)
+                                        ELSE @View + @suffix END;
     DECLARE @wid int = OBJECT_ID(N'rpt.' + QUOTENAME(@View), N'V');
     DECLARE @mid int = OBJECT_ID(N'rpt.' + QUOTENAME(@mView));
     DECLARE @existing nvarchar(max) = OBJECT_DEFINITION(@mid), @sql nvarchar(max), @list nvarchar(max), @rows nvarchar(max), @names nvarchar(max);
@@ -617,6 +780,8 @@ BEGIN
         RETURN;
 
     DECLARE @yearly bit = COALESCE((SELECT MAX(j.y) FROM OPENJSON(COALESCE(@Codes, N'[]')) WITH (y tinyint N'$.y') AS j), 0);
+    -- The year versions, if the table has others too (a list of literals): the layout is that of the version of the ROW, never of the newest one.
+    DECLARE @yearVersions nvarchar(max) = (SELECT MAX(j.v) FROM OPENJSON(COALESCE(@Codes, N'[]')) WITH (v nvarchar(max) N'$.v') AS j);
     DECLARE @meta TABLE (Code nvarchar(128) NOT NULL PRIMARY KEY, Mo tinyint NOT NULL);
     INSERT INTO @meta (Code, Mo)
     SELECT j.c, MAX(j.m) FROM OPENJSON(COALESCE(@Codes, N'[]')) WITH (c nvarchar(128) N'$.c', m tinyint N'$.m') AS j
@@ -660,24 +825,80 @@ BEGIN
     IF EXISTS (SELECT 1 FROM @out GROUP BY Name HAVING COUNT(*) > 1)
         RETURN;   -- Skipped: ім'я не розвести
 
+    -- Month columns with any other code (@Full = 1). They stay as they are and are given once more by
+    -- month, in a column that comes last. A name that is not free is left out.
+    -- A column stands under every name it has (rpt.fn_MonthNames), O - the version that brought the name.
+    DECLARE @new TABLE (Name nvarchar(128) NOT NULL, Fam nvarchar(140) NOT NULL, Mo tinyint NOT NULL, O int NOT NULL,
+                        ColId int NOT NULL, TypeKey nvarchar(300) NOT NULL, PRIMARY KEY (Fam, Name));
+    INSERT INTO @new (Name, Fam, Mo, O, ColId, TypeKey)
+    SELECT c.Name, x.n, x.m, x.o, c.ColId, c.TypeKey
+      FROM OPENJSON(COALESCE(@Codes, N'[]')) WITH (c nvarchar(128) N'$.c', f nvarchar(max) N'$.f' AS JSON) AS j
+     CROSS APPLY OPENJSON(j.f) WITH (n nvarchar(128) N'$.n', m tinyint N'$.m', o int N'$.o') AS x
+      JOIN @col AS c ON c.Name = j.c
+     WHERE @Full = 1 AND c.Kind = 'A';
+    INSERT INTO @new (Name, Fam, Mo, O, ColId, TypeKey)
+    SELECT c.Name, n.Fam + SUBSTRING(c.Name, LEN(n.Name) + 1, 10), n.Mo, n.O, c.ColId, c.TypeKey
+      FROM @col AS c JOIN @new AS n ON c.Name = n.Name + N'_Text' OR c.Name = n.Name + N'_Id'
+     WHERE c.Kind = 'A' AND NOT EXISTS (SELECT 1 FROM @meta AS m WHERE m.Code = c.Name);
+    -- One type under a name: that of the version that brought it.
+    DELETE n FROM @new AS n WHERE n.TypeKey <> (SELECT TOP (1) x.TypeKey FROM @new AS x WHERE x.Fam = n.Fam ORDER BY x.O, x.ColId);
+    UPDATE n SET Fam = n.Fam + N'_M'
+      FROM @new AS n
+     WHERE EXISTS (SELECT 1 FROM @out AS z WHERE z.Name = n.Fam) AND NOT EXISTS (SELECT 1 FROM @new AS x WHERE x.Fam = n.Fam + N'_M');
+    DELETE n FROM @new AS n WHERE EXISTS (SELECT 1 FROM @out AS z WHERE z.Name = n.Fam);
+    -- Not all fit into the view: the names published first stay.
+    DELETE n
+      FROM @new AS n
+      JOIN (SELECT x.Fam, ROW_NUMBER() OVER (ORDER BY MIN(x.O), MIN(x.ColId), x.Fam) AS No FROM @new AS x GROUP BY x.Fam) AS f ON f.Fam = n.Fam
+     WHERE f.No > 1000 - (SELECT COUNT(*) FROM @out);
+    IF @@ROWCOUNT > 0 AND NOT EXISTS (SELECT 1 FROM @new)
+        RETURN;   -- Skipped: no room for any; a view that is there stays, data sets read it
+    IF @Full = 1 AND NOT EXISTS (SELECT 1 FROM @new)
+    BEGIN
+        IF @existing IS NULL
+            RETURN;   -- nothing that W_m does not give
+        SET @Action = N'Altered';
+        SET @sql = N'DROP VIEW rpt.' + QUOTENAME(@mView);
+        IF @Apply = 1
+            EXEC sys.sp_executesql @DdlWrap, N'@d nvarchar(max)', @d = @sql;
+        RETURN;
+    END;
+    INSERT INTO @out (Ord, Name, Kind, Fam, Src)
+    SELECT 1000000 + ROW_NUMBER() OVER (ORDER BY MIN(n.O), MIN(n.ColId), n.Fam), n.Fam, 'N', n.Fam, (SELECT TOP (1) x.Name FROM @new AS x WHERE x.Fam = n.Fam ORDER BY x.ColId)
+      FROM @new AS n GROUP BY n.Fam;
+
     DECLARE @mo TABLE (Mo tinyint NOT NULL PRIMARY KEY);
-    INSERT INTO @mo (Mo) SELECT DISTINCT Mo FROM @col WHERE Kind = 'M';
+    INSERT INTO @mo (Mo) SELECT Mo FROM @col WHERE Kind = 'M' UNION SELECT Mo FROM @new;
     IF EXISTS (SELECT 1 FROM @col WHERE Kind = 'A') OR NOT EXISTS (SELECT 1 FROM @mo)
         INSERT INTO @mo (Mo) VALUES (0);
+
+    -- In a monthly version every sheet has the columns of all months, so a value of month k may stand on the sheet of another month. Month k
+    -- takes only its own sheet: its number is the same before and after its approval, and no other sheet moves it. A month without a period
+    -- has no sheet of its own and stays where it stands, as in a year version. s - the monthly versions (literals), '' if the table has no others.
+    DECLARE @monthly nvarchar(max) = (SELECT MAX(j.s) FROM OPENJSON(COALESCE(@Codes, N'[]')) WITH (s nvarchar(max) N'$.s') AS j);
+    DECLARE @ownSheet nvarchar(max) = CASE WHEN @monthly IS NOT NULL AND EXISTS (SELECT 1 FROM @mo WHERE Mo > 0) THEN CONCAT(CAST(N'' AS nvarchar(max)), N'
+NOT (mo.[_Month] > 0 AND mo.[_Month] <> w.[_PeriodKey] % 100', CASE WHEN @monthly <> N'' THEN N' AND w.[_TemplateVersion] IN (' + @monthly + N')' END, N'
+           AND EXISTS (SELECT 1 FROM doc.Period AS ke JOIN doc.Project AS kp ON kp.Id = ke.ProjectId AND kp.PeriodKind = 0
+                        WHERE ke.ProjectId = w.[_ProjectId] AND ke.PeriodKey = w.[_PeriodKey] / 100 * 100 + mo.[_Month]))') END;
 
     SET @list = STUFF((SELECT N',
        ' + CASE o.Kind WHEN 'S' THEN N'w.' ELSE N'mo.' END + QUOTENAME(o.Name)
                        FROM @out AS o ORDER BY o.Ord FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 1, N'');
-    SET @names = COALESCE((SELECT N', ' + QUOTENAME(o.Name) FROM @out AS o WHERE o.Kind IN ('A', 'F') ORDER BY o.Ord
+    SET @names = COALESCE((SELECT N', ' + QUOTENAME(o.Name) FROM @out AS o WHERE o.Kind IN ('A', 'F', 'N') ORDER BY o.Ord
                              FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'');
     SET @rows = STUFF((SELECT N',
              (CAST(' + CAST(k.Mo AS nvarchar(3)) + N' AS tinyint)'
                               + COALESCE((SELECT N', ' + CASE WHEN o.Kind = 'A' AND k.Mo = 0 THEN N'w.' + QUOTENAME(o.Src)
                                                               WHEN o.Kind = 'A' THEN N'CASE WHEN 1 = 0 THEN w.' + QUOTENAME(o.Src) + N' END'
+                                                              -- Columns of several versions under one name: a row has a value only in those of its own version.
+                                                              WHEN o.Kind = 'N' AND EXISTS (SELECT 1 FROM @new AS n WHERE n.Fam = o.Fam AND n.Mo = k.Mo)
+                                                              THEN N'COALESCE(' + STUFF((SELECT N', w.' + QUOTENAME(n.Name) FROM @new AS n
+                                                                                          WHERE n.Fam = o.Fam AND n.Mo = k.Mo ORDER BY n.O, n.ColId
+                                                                                            FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 2, N'') + N', NULL)'
                                                               ELSE COALESCE((SELECT N'w.' + QUOTENAME(c.Name) FROM @col AS c
                                                                               WHERE c.Kind = 'M' AND c.Fam = o.Fam AND c.Mo = k.Mo),
                                                                             N'CASE WHEN 1 = 0 THEN w.' + QUOTENAME(o.Src) + N' END') END
-                                            FROM @out AS o WHERE o.Kind IN ('A', 'F') ORDER BY o.Ord
+                                            FROM @out AS o WHERE o.Kind IN ('A', 'F', 'N') ORDER BY o.Ord
                                             FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'')
                               + N')'
                        FROM @mo AS k ORDER BY k.Mo FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 1, N'');
@@ -688,10 +909,13 @@ SELECT', @list, N'
 FROM rpt.', QUOTENAME(@View), N' AS w
 CROSS APPLY (VALUES', @rows, N') AS mo ([_Month]', @names, N')', CASE WHEN @yearly = 1 THEN N'
 -- P-1130 AC-20: річна розкладка в місячному проєкті - кожен місяць лише у СВОЄМУ періоді (немісячне й місяць без періоду - у першому періоді року)
-WHERE w.[_PeriodKey] = CASE WHEN mo.[_Month] BETWEEN 1 AND 12
+WHERE (' + COALESCE(N'w.[_TemplateVersion] NOT IN (' + @yearVersions + N') OR ', N'') + N'w.[_PeriodKey] = CASE WHEN mo.[_Month] BETWEEN 1 AND 12
            AND EXISTS (SELECT 1 FROM doc.Period AS pe WHERE pe.ProjectId = w.[_ProjectId] AND pe.PeriodKey = w.[_PeriodKey] / 100 * 100 + mo.[_Month])
       THEN w.[_PeriodKey] / 100 * 100 + mo.[_Month]
-      ELSE COALESCE((SELECT MIN(pe.PeriodKey) FROM doc.Period AS pe WHERE pe.ProjectId = w.[_ProjectId] AND pe.PeriodKey / 100 = w.[_PeriodKey] / 100), w.[_PeriodKey]) END' ELSE N'' END, N';');
+      ELSE COALESCE((SELECT MIN(pe.PeriodKey) FROM doc.Period AS pe WHERE pe.ProjectId = w.[_ProjectId] AND pe.PeriodKey / 100 = w.[_PeriodKey] / 100), w.[_PeriodKey]) END)' ELSE N'' END,
+        CASE WHEN @yearly = 1 THEN N'
+  AND ' + @ownSheet ELSE N'
+WHERE ' + @ownSheet END, N';');
 
     IF @existing IS NOT NULL
        AND SUBSTRING(@existing, CHARINDEX(@mMarker, @existing), LEN(@existing)) COLLATE Latin1_General_BIN2
@@ -1533,7 +1757,12 @@ WHERE ti.TableDefId = ', CAST(@id AS nvarchar(10)),
 -- the year anchor); the empty rows mirrored into a lazily created month instance (GET periodKey=202611) are not data.
              CASE WHEN @layout = 3 AND @rc = 1 THEN N'
   AND (ti.PeriodKey = (SELECT MIN(yp.PeriodKey) FROM doc.Period AS yp WHERE yp.ProjectId = d.ProjectId AND yp.PeriodKey / 100 = ti.PeriodKey / 100)
-       OR EXISTS (SELECT 1 FROM doc.CellValue AS yc WHERE yc.PeriodKey = r.PeriodKey AND yc.TableRowId = r.Id AND yc.IsEmpty = 0))' ELSE N'' END);
+       OR EXISTS (SELECT 1 FROM doc.CellValue AS yc WHERE yc.PeriodKey = r.PeriodKey AND yc.TableRowId = r.Id AND yc.IsEmpty = 0))' ELSE N'' END,
+-- R4: a version with a table per month and an approval: the first month without the rows added after its approval (rpt.fn_LateRow).
+             CASE WHEN @rc = 0 AND EXISTS (SELECT 1 FROM cfg.SheetDef AS lsd JOIN cfg.TemplateVersion AS ltv ON ltv.Id = lsd.TemplateVersionId
+                                            WHERE lsd.Id = @sheet AND ltv.WorkflowMode <> 1)
+                  THEN N'
+  AND NOT (ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id AND EXISTS (SELECT 1 FROM rpt.fn_LateRow(0, r.Id, a.ApprovedRowMark, 0, 0, ti.SheetCopyId, d.ProjectId, ti.PeriodKey, ti.Id) AS late))' ELSE N'' END);
 
         -- ✎ F-9: гаряча гілка завжди у формі pc, архівна - той самий текст (з архівними джерелами нижче).
         SET @hotCnt = @n + @extra;
@@ -1579,7 +1808,8 @@ UNION ALL
         -- ✎ D-573: вʼюха «місяць - рядок» rpt.<вʼюха>_m поряд (rpt.usp_GenerateMonthView): місяці колонок версії. Широка без змін -
         -- спершу питання, чи _m потрібен DDL; інакше _m перебудовується в тій самій транзакції після широкої.
         SET @mCodes = (SELECT c.Code AS c, CASE WHEN c.IsMonthColumn = 1 AND c.MonthNumber BETWEEN 1 AND 12 THEN c.MonthNumber ELSE 0 END AS m,
-                              CAST(CASE WHEN @rc = 1 AND EXISTS (SELECT 1 FROM cfg.TableDef AS mk WHERE mk.Id = @id AND mk.LayoutKind = 0) THEN 1 ELSE 0 END AS tinyint) AS y
+                              CAST(CASE WHEN @rc = 1 AND EXISTS (SELECT 1 FROM cfg.TableDef AS mk WHERE mk.Id = @id AND mk.LayoutKind = 0) THEN 1 ELSE 0 END AS tinyint) AS y,
+                              CASE WHEN @rc = 0 THEN N'' END AS s
                          FROM cfg.ColumnDef AS c WHERE c.TableDefId = @id AND c.IsDeleted = 0 FOR JSON PATH);
         SET @mNeed = 0;
         IF @ddl = 0
@@ -1855,14 +2085,14 @@ BEGIN
     DECLARE @gt TABLE (
         TableDefId int NOT NULL PRIMARY KEY, SheetDefId int NOT NULL, TemplateVersionId int NOT NULL, TemplateId int NOT NULL,
         TemplateCode nvarchar(64) NOT NULL, SheetCode nvarchar(64) NOT NULL, TableCode nvarchar(64) NOT NULL,
-        VersionText nvarchar(20) NOT NULL, LayoutKind tinyint NOT NULL, GroupId int NULL, Routed bit NOT NULL, Rc bit NOT NULL);
+        VersionText nvarchar(20) NOT NULL, LayoutKind tinyint NOT NULL, OwnLayoutKind tinyint NOT NULL, GroupId int NULL, Routed bit NOT NULL, Rc bit NOT NULL);
     -- D-474: Routed - маршрутизація місяців ВЕРСІЇ таблиці: прапор (усі версії) або розкладка версії YearWithMonthColumns (1).
     -- ✎ L5 (D-NEW): Rc - маршрутизація ОБЧИСЛЮВАНИХ колонок (Formula/Calculated) версії: лише Layout = 1, прапор її не дає.
-    INSERT INTO @gt (TableDefId, SheetDefId, TemplateVersionId, TemplateId, TemplateCode, SheetCode, TableCode, VersionText, LayoutKind, Routed, Rc)
+    INSERT INTO @gt (TableDefId, SheetDefId, TemplateVersionId, TemplateId, TemplateCode, SheetCode, TableCode, VersionText, LayoutKind, OwnLayoutKind, Routed, Rc)
     SELECT td.Id, sd.Id, tv.Id, t.Id, t.Code, sd.Code, td.Code, tv.[Version],
            CASE WHEN td.LayoutKind = 3 AND tv.Layout = 1   -- months in rows: as in the _vN procedure
                      AND EXISTS (SELECT 1 FROM cfg.RowDef AS mr WHERE mr.TableDefId = td.Id AND mr.MonthNumber IS NOT NULL AND mr.IsDeleted = 0)
-                THEN 0 ELSE td.LayoutKind END,
+                THEN 0 ELSE td.LayoutKind END, td.LayoutKind,
            CASE WHEN @MonthRouting = 1 OR tv.Layout = 1 THEN 1 ELSE 0 END,
            CASE WHEN tv.Layout = 1 THEN 1 ELSE 0 END
       FROM cfg.TableDef AS td
@@ -2227,6 +2457,7 @@ BEGIN
     -- Q-17.slotmap: як у rpt.usp_GenerateTemplateViews - агрегати за слотом і бажані рядки rpt.ViewSlot (усі Id коду й аліасів).
     DECLARE @plainAggS nvarchar(max), @scAggS nvarchar(max), @vnLit nvarchar(300), @useSlots bit, @mapDiff bit, @ddl bit, @slotAgg nvarchar(max);
     DECLARE @mCodes nvarchar(max), @mNeed bit, @mAction nvarchar(16);   -- ✎ D-573: вʼюха _m
+    DECLARE @mf TABLE (Code nvarchar(128) NOT NULL, Name nvarchar(128) NOT NULL, Mo tinyint NOT NULL, Born int NOT NULL, PRIMARY KEY (Code, Name));   -- rpt.fn_MonthNames
     DECLARE @slot TABLE (ColumnDefId int NOT NULL, Slot int NOT NULL, Mo int NULL, Scope int NOT NULL DEFAULT 0, PRIMARY KEY (ColumnDefId, Slot, Scope));
     -- B129: Id коду з аліасами по скоупах (0 - безумовно; s - надлишок понад 0, лише для проєктів скоупу s), шаблон предиката
     -- з маркером #c# (колонка Id: x./q.ColumnDefId), предикат рядків R-2 і вираз скоупу рядка для мапи слотів.
@@ -2316,6 +2547,10 @@ BEGIN
         -- b14 (D-579, review L-7): year-scoped tables of the group - PerPeriodInstance (3) in a YearWithMonthColumns version (Rc).
         DECLARE @ysTids nvarchar(max) = STUFF((SELECT N',' + CAST(TableDefId AS nvarchar(10)) FROM @gt
                            WHERE TableDefId IN (SELECT TableDefId FROM @gx) AND LayoutKind = 3 AND Rc = 1 ORDER BY TableDefId
+                           FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 1, N'');
+        DECLARE @lateTids nvarchar(max) = STUFF((SELECT N',' + CAST(x.TableDefId AS nvarchar(10))
+                            FROM @gt AS x JOIN cfg.TemplateVersion AS ltv ON ltv.Id = x.TemplateVersionId AND ltv.WorkflowMode <> 1
+                           WHERE x.TableDefId IN (SELECT TableDefId FROM @gx) AND x.Rc = 0 ORDER BY x.TableDefId
                            FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 1, N'');
         SET @sheetCase = N'CASE ti.TableDefId' + (SELECT N' WHEN ' + CAST(TableDefId AS nvarchar(10)) + N' THEN ' + CAST(SheetDefId AS nvarchar(10))
                            FROM @gt WHERE TableDefId IN (SELECT TableDefId FROM @gx) ORDER BY TableDefId FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)') + N' END';
@@ -2932,6 +3167,10 @@ WHERE ti.TableDefId IN (', @tids, N')',
   AND (ti.TableDefId NOT IN (', @ysTids, N')
        OR (ti.PeriodKey = (SELECT MIN(yp.PeriodKey) FROM doc.Period AS yp WHERE yp.ProjectId = d.ProjectId AND yp.PeriodKey / 100 = ti.PeriodKey / 100)
        OR EXISTS (SELECT 1 FROM doc.CellValue AS yc WHERE yc.PeriodKey = r.PeriodKey AND yc.TableRowId = r.Id AND yc.IsEmpty = 0)))') END,
+             -- R4: the rows added after the approval, as in the versioned view; asked only for the versions that can have them.
+             CASE WHEN @lateTids IS NULL THEN N'' ELSE CONCAT(N'
+  AND (ti.TableDefId NOT IN (', @lateTids, N')
+       OR NOT (ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id AND EXISTS (SELECT 1 FROM rpt.fn_LateRow(0, r.Id, a.ApprovedRowMark, 0, 0, ti.SheetCopyId, d.ProjectId, ti.PeriodKey, ti.Id) AS late)))') END,
              CASE WHEN COALESCE(@rowScope, N'') = N'' THEN N'' ELSE CONCAT(N' AND (ti.TableDefId IN (', @baseTids, N')', @rowScope, N')') END);
         -- R-1 (D-498): the replacement touches the tail only (FROM/JOIN/APPLY/WHERE). It holds no literals with names (view names
         -- in @vnLit are sanitised to [A-Za-z0-9_]), so REPLACE changes table names only. doc.Document, doc.Project, doc.Period,
@@ -2971,16 +3210,42 @@ UNION ALL
                             THEN 1 ELSE 0 END;
         -- ✎ D-573: вʼюха «місяць - рядок» rpt.<вʼюха>_m поряд (rpt.usp_GenerateMonthView): місяць і тип - ОСТАННЬОЇ версії коду
         -- (@cols, як колонки широкої). Широка без змін - спершу питання, чи _m потрібен DDL.
-        SET @mCodes = (SELECT Code AS c, CASE WHEN LastIsMonth = 1 AND LastMonthNo BETWEEN 1 AND 12 THEN LastMonthNo ELSE 0 END AS m,
-                              COALESCE((SELECT TOP (1) CAST(CASE WHEN g.Rc = 1 AND EXISTS (SELECT 1 FROM cfg.TableDef AS mk WHERE mk.Id = g.TableDefId AND mk.LayoutKind = 0) THEN 1 ELSE 0 END AS tinyint)
-                                          FROM @gt AS g WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) ORDER BY g.TableDefId DESC), 0) AS y
-                         FROM @cols FOR JSON PATH);
+        DELETE FROM @mf;
+        IF EXISTS (SELECT 1 FROM @ci WHERE IsMonth = 1)
+        BEGIN
+            DECLARE @groupIds nvarchar(max) = N'[' + @tids + N']';
+            INSERT INTO @mf (Code, Name, Mo, Born)
+            SELECT f.Code, f.Name, f.MonthNumber, f.Born FROM rpt.fn_MonthNames(@groupIds) AS f WHERE f.RuleNo > 0;
+        END
+        -- The year versions whose rows show every month in every period: all versions of the table, or their list for the rows of the view.
+        -- OwnLayoutKind: a table with its months in rows has no month columns, although it is read like one that has (LayoutKind).
+        DECLARE @yearVersions nvarchar(max), @yearAll bit;
+        SET @yearVersions = STUFF((SELECT N', N''' + REPLACE(g.VersionText, N'''', N'''''') + N'''' FROM @gt AS g
+                                    WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND g.Rc = 1 AND g.OwnLayoutKind = 0
+                                    ORDER BY g.TableDefId FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 2, N'');
+        SET @yearAll = CASE WHEN EXISTS (SELECT 1 FROM @gt AS g WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND NOT (g.Rc = 1 AND g.OwnLayoutKind = 0)) THEN 0 ELSE 1 END;
+        DECLARE @monthVersions nvarchar(max);
+        SET @monthVersions = STUFF((SELECT N', N''' + REPLACE(g.VersionText, N'''', N'''''') + N'''' FROM @gt AS g
+                                     WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND g.Rc = 0
+                                     ORDER BY g.TableDefId FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 2, N'');
+        IF @monthVersions IS NOT NULL AND NOT EXISTS (SELECT 1 FROM @gt AS g WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND g.Rc = 1)
+            SET @monthVersions = N'';
+        SET @mCodes = (SELECT cc.Code AS c, CASE WHEN LastIsMonth = 1 AND LastMonthNo BETWEEN 1 AND 12 THEN LastMonthNo ELSE 0 END AS m,
+                              CAST(CASE WHEN @yearVersions IS NULL THEN 0 ELSE 1 END AS tinyint) AS y, CASE WHEN @yearAll = 0 THEN @yearVersions END AS v, @monthVersions AS s,
+                              (SELECT mf.Name AS n, mf.Mo AS m, mf.Born AS o FROM @mf AS mf WHERE mf.Code = cc.Code ORDER BY mf.Born, mf.Name FOR JSON PATH) AS f
+                         FROM @cols AS cc FOR JSON PATH);
         SET @mNeed = 0;
         IF @ddl = 0
         BEGIN
             EXEC rpt.usp_GenerateMonthView @View = @view, @Header = @header, @Marker = @marker, @Codes = @mCodes, @DdlWrap = @ddlWrap,
                  @Apply = 0, @Action = @mAction OUTPUT;
             SET @mNeed = CASE WHEN @mAction IN (N'Created', N'Altered') THEN 1 ELSE 0 END;
+            IF @mNeed = 0
+            BEGIN
+                EXEC rpt.usp_GenerateMonthView @View = @view, @Header = @header, @Marker = @marker, @Codes = @mCodes, @DdlWrap = @ddlWrap,
+                     @Apply = 0, @Action = @mAction OUTPUT, @Full = 1;
+                SET @mNeed = CASE WHEN @mAction IN (N'Created', N'Altered') THEN 1 ELSE 0 END;
+            END
         END
         IF @ddl = 1 OR @mapDiff = 1 OR @mNeed = 1
         BEGIN
@@ -3021,6 +3286,8 @@ next_group:
                 EXEC sys.sp_executesql @ddlWrap, N'@d nvarchar(max)', @d = @sql;
             EXEC rpt.usp_GenerateMonthView @View = @view, @Header = @header, @Marker = @marker, @Codes = @mCodes, @DdlWrap = @ddlWrap,
                  @Apply = 1, @Action = @mAction OUTPUT;   -- ✎ D-573
+            EXEC rpt.usp_GenerateMonthView @View = @view, @Header = @header, @Marker = @marker, @Codes = @mCodes, @DdlWrap = @ddlWrap,
+                 @Apply = 1, @Action = @mAction OUTPUT, @Full = 1;
             COMMIT TRANSACTION;
         END TRY
         BEGIN CATCH
@@ -3420,6 +3687,7 @@ OUTER APPLY (SELECT q.PartNo, q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNume
 LEFT JOIN dic.RegistryEntry AS pe ON pe.Id = CASE WHEN sp.IsSplit = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END
 WHERE cv.IsEmpty = 0 AND cv.ValueNumeric IS NOT NULL
   AND (rp.ColumnDefId IS NOT NULL OR hp.HeaderFieldDefId IS NOT NULL)
+  AND NOT (ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id AND EXISTS (SELECT 1 FROM rpt.fn_LateRow(0, r.Id, a.ApprovedRowMark, tv.Layout, tv.WorkflowMode, ti.SheetCopyId, p.Id, cv.PeriodKey, ti.Id) AS late))
 UNION ALL
 SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        d.Id AS DocumentId, d.BusinessKey AS DocumentKey,
@@ -3541,6 +3809,7 @@ OUTER APPLY (SELECT q.PartNo, q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNume
 LEFT JOIN dic.RegistryEntry AS pe ON pe.Id = CASE WHEN sp.IsSplit = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END
 WHERE cv.IsEmpty = 0 AND cv.ValueNumeric IS NOT NULL
   AND (rp.ColumnDefId IS NOT NULL OR hp.HeaderFieldDefId IS NOT NULL)
+  AND NOT (ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id AND EXISTS (SELECT 1 FROM rpt.fn_LateRow(1, r.Id, a.ApprovedRowMark, tv.Layout, tv.WorkflowMode, ti.SheetCopyId, p.Id, cv.PeriodKey, ti.Id) AS late))
   AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id);
 GO
 
@@ -3773,7 +4042,7 @@ GO
 -- ✎ sync-months-outside-project (AC-D): rpt.fn_CalcSubjectMonthState() - one row per calculated month of a calc subject; the ONE place
 -- that decides whether its numbers are out of date (the views below, the screen and the approval - CalcSubjectStore.AttemptRunsAsync,
 -- the integrity rule CALC_SUBJECT_FAILED_AFTER_CURRENT).
---   CurrentRunId - the run whose numbers are shown; FailedRunId - the last FAILED run. A run REFUSED because the period was approved
+--   CurrentRunId (CurrentFinishedAt) - the run whose numbers are shown; IsApproved - the approval of the month; FailedRunId - the last FAILED run. A run REFUSED because the period was approved
 --   or a newer run is current is not a failure (the shown numbers are the right ones); refusals stored before the cause code are
 --   recognised by the approval time: a run cannot start in an approved period.
 --   IsOutside - a stream month in none of the LINKED projects (a stream without links has no "outside"); C# - StreamOwner.OutsideProjects.
@@ -3781,8 +4050,9 @@ GO
 --   month is not recalculated), LastRunFailed, ChangeNotCalculated (integ-recalc-self-heal: the month is dirty and belongs to a linked
 --   project - its window is closed or it is archived; the sync calculates the month when the window is open again), or NULL.
 --   C# names - CalcSubjectOutdated. A stream without links is not marked: the next sync queues all its dirty months.
--- ⛔ Set-based on purpose: join it on CurrentRunId AND PeriodKey with a LEFT JOIN. A CROSS APPLY per result row, or a join on the month
--- alone, reads a spool for every result row (50 000 rows: +100 000 reads); the guard - CalcSubjectMonthStateCostTests.
+-- ⛔ Read it once: START from it (or from the months) and join the rows to the month, never the state to the rows. Joined to rows it is up to
+-- the server: SQL Server 2022 took one month for one row and read the state again for every row (1 000 rows: 37 000 pages instead of
+-- 900), 2019 did not. The guard - CalcSubjectMonthStateCostTests.
 -- No GRANT of its own: rpt_reader has SELECT on the schema, the service - db_datareader.
 CREATE OR ALTER FUNCTION rpt.fn_CalcSubjectMonthState ()
 RETURNS TABLE
@@ -3794,9 +4064,11 @@ SELECT a.CalcSubjectId, a.PeriodKey, a.CurrentRunId, a.FailedRunId,
                  WHEN a.FailedRunId > a.CurrentRunId THEN N'LastRunFailed'
                  WHEN o.IsDirty = 1 AND EXISTS (SELECT 1 FROM calc.CalcSubjectProject AS l WHERE l.CalcSubjectId = a.CalcSubjectId)
                       THEN N'ChangeNotCalculated' END AS nvarchar(32)) AS OutdatedReason,
-       CAST(o.IsOutside AS bit) AS IsOutside
+       CAST(o.IsOutside AS bit) AS IsOutside, a.CurrentFinishedAt, a.IsApproved
   FROM (SELECT r.CalcSubjectId, r.PeriodKey,
                MAX(CASE WHEN r.Status = N'Current' THEN r.Id END) AS CurrentRunId,
+               MAX(CASE WHEN r.Status = N'Current' THEN r.FinishedAt END) AS CurrentFinishedAt,
+               MAX(CASE WHEN p.Status = 1 THEN 1 ELSE 0 END) AS IsApproved,
                MAX(CASE WHEN r.Status = N'Current' THEN NULL
                         WHEN p.Status = 1 AND r.FinishedAt >= p.ApprovedAt THEN NULL
                         -- No code in the text - no JSON parsing (a summary is up to 8 KB, parsed for every failed run).
@@ -3823,27 +4095,30 @@ GO
 CREATE OR ALTER VIEW rpt.v_FlaringResults
 AS
 SELECT sc.ProjectId, sc.ProjectCode,
-       cr.CalcSubjectId, s.Code AS SubjectCode, s.Name AS SubjectName, cr.PeriodKey,
-       CASE p.Status WHEN 1 THEN N'Approved' ELSE N'Open' END AS PeriodStatus,
+       ms.CalcSubjectId, s.Code AS SubjectCode, s.Name AS SubjectName, ms.PeriodKey,
+       CASE ms.IsApproved WHEN 1 THEN N'Approved' ELSE N'Open' END AS PeriodStatus,
        cr.SourceRowKey, cr.OutputCode, cr.Value, cr.UnitId, u.Code AS UnitCode,
        mv.MethodologyId, m.Code AS MethodologyCode, cr.MethodologyVersionId, mv.[Version] AS MethodologyVersion,
-       cr.CalculationRunId, run.FinishedAt AS RunFinishedAt,
+       cr.CalculationRunId, ms.CurrentFinishedAt AS RunFinishedAt,
        ms.OutdatedReason
-  FROM calc.CalculationResult  AS cr
-  JOIN calc.CalculationRun     AS run ON run.Id = cr.CalculationRunId AND run.Status = N'Current'
-                                     AND run.CalcSubjectId = cr.CalcSubjectId
-  JOIN calc.CalcSubject        AS s   ON s.Id = cr.CalcSubjectId
-  LEFT JOIN calc.CalcSubjectPeriod AS p ON p.CalcSubjectId = cr.CalcSubjectId AND p.PeriodKey = cr.PeriodKey
+  -- From the months to their results: the state, the project and the approval are asked once a month (a subject has at most one current run
+  -- of a month - UX_CalculationRun_Current).
+  FROM rpt.fn_CalcSubjectMonthState() AS ms
+ CROSS APPLY rpt.fn_CalcSubjectMonthScope(ms.CalcSubjectId, ms.PeriodKey) AS sc
+  JOIN calc.CalcSubject        AS s   ON s.Id = ms.CalcSubjectId
+  -- ✎ integ-calc-streams-live (огляд #1118 MED): тіньовий потік X_PI (поруч суб'єкт X) — лише для звірки паритету,
+  -- у звіт і експорт не йде: інакше FLERT_INT_SG і FLERT_INT_SG_PI стоять поруч і обсяги подвоюються.
+ CROSS APPLY (SELECT CASE WHEN EXISTS (SELECT 1 FROM calc.CalcSubject AS b WHERE s.Code = b.Code + N'_PI') THEN 1 ELSE 0 END AS IsShadow) AS sh
+  -- TOP keeps the order: month first, then its results by the index of the subject. As a plain join SQL Server 2022 started from the results of
+  -- one month and looked the month up again for every row. The conditions on the month stand inside: the results of a month that is not
+  -- reported (project-window 4d: no project under the new rules) are not read at all.
+ CROSS APPLY (SELECT TOP (9223372036854775807) q.CalculationRunId, q.MethodologyVersionId, q.SourceRowKey, q.OutputCode, q.Value, q.UnitId
+                FROM calc.CalculationResult AS q
+               WHERE q.PeriodKey = ms.PeriodKey AND q.CalcSubjectId = ms.CalcSubjectId AND q.CalculationRunId = ms.CurrentRunId AND q.Kind = 0
+                 AND sc.IsReported = 1 AND sh.IsShadow = 0) AS cr
   JOIN calc.MethodologyVersion AS mv  ON mv.Id = cr.MethodologyVersionId
   JOIN calc.Methodology        AS m   ON m.Id = mv.MethodologyId
-  JOIN uom.Unit                AS u   ON u.Id = cr.UnitId
- CROSS APPLY rpt.fn_CalcSubjectMonthScope(cr.CalcSubjectId, cr.PeriodKey) AS sc
-  LEFT JOIN rpt.fn_CalcSubjectMonthState() AS ms ON ms.CurrentRunId = run.Id AND ms.PeriodKey = cr.PeriodKey
- WHERE cr.CalcSubjectId IS NOT NULL AND cr.Kind = 0
-   AND sc.IsReported = 1   -- ✎ project-window 4d: місяць без проєкту під новими правилами — не у звіт
-   -- ✎ integ-calc-streams-live (огляд #1118 MED): тіньовий потік X_PI (поруч суб'єкт X) — лише для звірки паритету,
-   -- у звіт і експорт не йде: інакше FLERT_INT_SG і FLERT_INT_SG_PI стоять поруч і обсяги подвоюються.
-   AND NOT EXISTS (SELECT 1 FROM calc.CalcSubject AS b WHERE s.Code = b.Code + N'_PI');
+  JOIN uom.Unit                AS u   ON u.Id = cr.UnitId;
 GO
 CREATE OR ALTER VIEW rpt.v_CalculationIssue
 AS

@@ -86,6 +86,19 @@ public interface ICellPatcher
         => throw new NotSupportedException($"{GetType().Name} не пише рядків від інтеграції.");
 
     /// <summary>
+    /// Records which values of the rows wait for the return of an approved month (<c>ext.WaitingCellValue</c>) and writes no cell, also
+    /// when the month has been returned meanwhile: the return has queued the job that writes them.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="tableInstanceId">Table instance.</param>
+    /// <param name="periodKey">Its period, whose sheet is approved.</param>
+    /// <param name="rows">Rows as they would be written.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task HoldRowsAsync(
+        long documentId, long tableInstanceId, PeriodKey periodKey, IReadOnlyList<IntegrationRowUpsert> rows, CancellationToken ct)
+        => Task.CompletedTask;
+
+    /// <summary>
     /// ✎ D-118 / D-603 (рішення власника 18.12): пакетний режим того самого запису — багато екземплярів одним викликом.
     /// Кожен екземпляр дає рівно той наслідок, що й <see cref="ApplyIntegrationAsync"/> на ньому.
     /// </summary>
@@ -147,6 +160,9 @@ public sealed record IntegrationBatchOutcome(IntegrationWriteResult? Written, Ex
 /// </param>
 public sealed record IntegrationCellValue(string RowKey, int ColumnDefId, decimal? Value, bool Governed = false)
 {
+    /// <summary>What brings the value; with it a value held back by an approved month is recorded (<c>ext.WaitingCellValue</c>).</summary>
+    public WaitingValueSource? Waiting { get; init; }
+
     /// <summary>Code of the source the value comes from, for the journal of changes; <c>null</c> — not known.</summary>
     public string? Source { get; init; }
 }
@@ -156,6 +172,9 @@ public sealed record IntegrationCellValue(string RowKey, int ColumnDefId, decima
 /// <param name="Cells">Column values; columns not listed here are not touched.</param>
 public sealed record IntegrationRowUpsert(string RowKey, IReadOnlyList<IntegrationRowCell> Cells)
 {
+    /// <summary>What brings the values (<see cref="IntegrationCellValue.Waiting"/>).</summary>
+    public WaitingValueSource? Waiting { get; init; }
+
     /// <summary>Code of the source the row comes from, for the journal of changes; <c>null</c> — not known.</summary>
     public string? Source { get; init; }
 
