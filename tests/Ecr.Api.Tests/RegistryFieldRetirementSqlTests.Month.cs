@@ -15,7 +15,8 @@ public sealed partial class RegistryFieldRetirementSqlTests
     [Trait(TestCategories.Category, TestCategories.Integration)]
     public async Task A_month_whose_formula_reads_a_retired_field_names_the_formula_and_the_field()
     {
-        var (registry, document) = await UsedVersionAsync(TemplateVersionStatus.Published, approved: true);
+        // Deprecated: a published version that is the newest of its template counts even when its months are approved.
+        var (registry, document) = await UsedVersionAsync(TemplateVersionStatus.Deprecated, approved: true);
         await using (var db = Context())
         {
             // Allowed while the month is approved; then the month is given back.
