@@ -200,6 +200,10 @@ internal static partial class ApprovedReadsMark
     /// window only: where the window holds every record after an approval, the first one of a cell is in it; where it doesn't, the sheet is
     /// named by the second part anyway.
     /// </summary>
+    /// <remarks>
+    /// A record is the first one of its cell after every approval between the record before it and itself. So each record is compared once with
+    /// the last value of the cell, however many approvals there are, and for a sheet only the records that differ are looked through.
+    /// </remarks>
     internal const string DiffersSql =
         WindowSql
         + """
@@ -213,72 +217,80 @@ internal static partial class ApprovedReadsMark
         DECLARE @m TABLE (RowDefId int NOT NULL PRIMARY KEY, MonthNumber int NOT NULL);
         INSERT INTO @m (RowDefId, MonthNumber) SELECT R, M FROM OPENJSON(@rowMonths) WITH (R int, M int);
 
-        DECLARE @n TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, ChangedAt datetime2(3) NOT NULL,
-                          IsNow nvarchar(1000) NULL, PRIMARY KEY (PeriodKey, TableRowId, ColumnDefId));
-        INSERT INTO @n (PeriodKey, TableRowId, ColumnDefId, ChangedAt, IsNow)
-        SELECT x.PeriodKey, x.TableRowId, x.ColumnDefId, x.ChangedAt, x.IsNow
-          FROM (SELECT w.PeriodKey, w.TableRowId, w.ColumnDefId, w.ChangedAt, w.IsNow,
-                       ROW_NUMBER() OVER (PARTITION BY w.PeriodKey, w.TableRowId, w.ColumnDefId ORDER BY w.ChangedAt DESC, w.Id DESC) AS R
+        DECLARE @k TABLE (ColumnDefId int NOT NULL PRIMARY KEY, TableDefId int NOT NULL, IsText bit NOT NULL);
+        INSERT INTO @k (ColumnDefId, TableDefId, IsText)
+        SELECT d.Id, d.TableDefId, CASE WHEN d.DataType =
+        """
+        + " " + TextType + " THEN 1 ELSE 0 END\n"
+        + """
+          FROM (SELECT DISTINCT ColumnDefId FROM @c) AS c
+          JOIN cfg.ColumnDef AS d ON d.Id = c.ColumnDefId
+        OPTION (RECOMPILE, LOOP JOIN);
+
+        -- The records with another value than the last one of their cell; Before: the moment of the record before, none for the first.
+        DECLARE @d TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, ChangedAt datetime2(3) NOT NULL,
+                          Id bigint NOT NULL, Before datetime2(3) NULL, TableDefId int NOT NULL,
+                          PRIMARY KEY (PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id));
+        INSERT INTO @d (PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id, Before, TableDefId)
+        SELECT x.PeriodKey, x.TableRowId, x.ColumnDefId, x.ChangedAt, x.Id, x.Before, k.TableDefId
+          FROM @k AS k
+          JOIN (SELECT w.PeriodKey, w.TableRowId, w.ColumnDefId, w.ChangedAt, w.Id, w.Was,
+                       LEAD(w.ChangedAt) OVER (PARTITION BY w.PeriodKey, w.TableRowId, w.ColumnDefId ORDER BY w.ChangedAt DESC, w.Id DESC) AS Before,
+                       FIRST_VALUE(w.IsNow) OVER (PARTITION BY w.PeriodKey, w.TableRowId, w.ColumnDefId ORDER BY w.ChangedAt DESC, w.Id DESC
+                                                  ROWS UNBOUNDED PRECEDING) AS IsNow
                   FROM @w AS w
                  WHERE w.Origin NOT IN
         """
-        + " " + CalcOrigins + ") AS x\n"
+        + " " + CalcOrigins + ") AS x ON x.ColumnDefId = k.ColumnDefId\n"
         + """
-         WHERE x.R = 1;
+         WHERE ISNULL(x.Was, N'') COLLATE Latin1_General_BIN2 <> ISNULL(x.IsNow, N'') COLLATE Latin1_General_BIN2
+           AND NOT (k.IsText = 0 AND TRY_CONVERT(decimal(38,12), x.Was) IS NOT NULL AND TRY_CONVERT(decimal(38,12), x.IsNow) IS NOT NULL
+                    AND TRY_CONVERT(decimal(38,12), x.Was) = TRY_CONVERT(decimal(38,12), x.IsNow))
+        OPTION (RECOMPILE, HASH JOIN);
 
+        -- The months with more records than are looked at, with the oldest one that was.
+        DECLARE @o TABLE (PeriodKey int NOT NULL PRIMARY KEY, Oldest datetime2(3) NOT NULL);
+        INSERT INTO @o (PeriodKey, Oldest) SELECT PeriodKey, MIN(ChangedAt) FROM @w GROUP BY PeriodKey HAVING COUNT(*) > @rows;
+
+        -- The columns of a sheet are hashed once and the differing records go past them: a seek for each record costs the records times the sheets.
         SELECT t.N AS N, h.Since AS Since
           FROM @t AS t
          CROSS APPLY (
-               SELECT TOP (1) f.ChangedAt AS Since
-                 FROM @n AS v
-                 JOIN @c AS k ON k.N = t.N AND k.ColumnDefId = v.ColumnDefId
-                 JOIN cfg.ColumnDef AS d ON d.Id = v.ColumnDefId
-                CROSS APPLY (SELECT TOP (1) c.Was AS OldValue, c.ChangedAt
-                               FROM @w AS c
-                              WHERE c.PeriodKey = v.PeriodKey AND c.TableRowId = v.TableRowId AND c.ColumnDefId = v.ColumnDefId
-                                AND c.ChangedAt > t.Since AND c.Origin NOT IN
-        """
-        + " " + CalcOrigins + "\n"
-        + """
-                              ORDER BY c.ChangedAt, c.Id) AS f
-                WHERE (v.PeriodKey < t.PeriodKey OR (v.PeriodKey = t.PeriodKey AND k.SameMonth = 1)
+               SELECT TOP (1) v.ChangedAt AS Since
+                 FROM @c AS k
+                INNER HASH JOIN @d AS v ON v.ColumnDefId = k.ColumnDefId
+                WHERE k.N = t.N AND v.ChangedAt > t.Since AND (v.Before IS NULL OR v.Before <= t.Since)
+                  AND (v.PeriodKey < t.PeriodKey OR (v.PeriodKey = t.PeriodKey AND k.SameMonth = 1)
                        OR (v.PeriodKey = t.PeriodKey AND k.OtherRows = 1
                            -- A row that is gone counts: nothing tells its month any more. Not a late one, see below: the month never had it.
-                           AND NOT EXISTS (SELECT 1 FROM doc.TableRow AS r LEFT JOIN @m AS m ON m.RowDefId = r.RowDefId
+                           AND NOT EXISTS (SELECT 1 FROM doc.TableRow AS r WITH (FORCESEEK) LEFT JOIN @m AS m ON m.RowDefId = r.RowDefId
                                             WHERE r.PeriodKey = v.PeriodKey AND r.Id = v.TableRowId
                                               AND ISNULL(m.MonthNumber, t.PeriodKey % 100) = t.PeriodKey % 100))
                        OR (v.PeriodKey > t.PeriodKey AND k.Later & POWER(2, v.PeriodKey % 100) <> 0))
-                  AND v.PeriodKey / 100 = t.PeriodKey / 100 AND v.ChangedAt > t.Since
+                  AND v.PeriodKey / 100 = t.PeriodKey / 100
                   -- LateRowRule: a later row is no part of the approved month, but for a row of the template and for one the month still has. A row
                   -- without a month is late like any other; one of the template keeps its month, so June counts where the rows of June are read.
                   AND (k.RowMark IS NULL OR v.TableRowId <= k.RowMark
                        OR EXISTS (SELECT 1
-                                    FROM doc.TableRow AS r
+                                    FROM doc.TableRow AS r WITH (FORCESEEK)
                                    WHERE r.PeriodKey = v.PeriodKey AND r.Id = v.TableRowId
                                      AND (r.RowDefId IS NOT NULL
                                           OR EXISTS (SELECT 1
-                                                       FROM doc.TableInstance AS i
-                                                       JOIN doc.TableRow AS h ON h.PeriodKey = i.PeriodKey AND h.TableInstanceId = i.Id
-                                                      WHERE i.PeriodKey = t.PeriodKey AND i.DocumentId = @document AND i.TableDefId = d.TableDefId
+                                                       FROM doc.TableInstance AS i WITH (FORCESEEK)
+                                                       JOIN doc.TableRow AS h WITH (FORCESEEK) ON h.PeriodKey = i.PeriodKey AND h.TableInstanceId = i.Id
+                                                      WHERE i.PeriodKey = t.PeriodKey AND i.DocumentId = @document AND i.TableDefId = v.TableDefId
                                                         AND i.SheetCopyId IS NULL AND h.RowKey = r.RowKey AND h.IsDeleted = 0
                                                         AND h.Id <= k.RowMark))))
-                  AND ISNULL(f.OldValue, N'') COLLATE Latin1_General_BIN2 <> ISNULL(v.IsNow, N'') COLLATE Latin1_General_BIN2
-        """
-        + "\n           AND NOT (d.DataType <> " + TextType + " AND TRY_CONVERT(decimal(38,12), f.OldValue) IS NOT NULL"
-        + " AND TRY_CONVERT(decimal(38,12), v.IsNow) IS NOT NULL AND TRY_CONVERT(decimal(38,12), f.OldValue) = TRY_CONVERT(decimal(38,12), v.IsNow))\n"
-        + """
                ) AS h
         UNION ALL
         SELECT t.N, t.Since
           FROM @t AS t
           JOIN @c AS k ON k.N = t.N AND k.ColumnDefId = 0
-         WHERE EXISTS (SELECT 1 FROM @w AS w
-                        WHERE (w.PeriodKey < t.PeriodKey + (k.SameMonth | k.OtherRows)
-                               OR (w.PeriodKey > t.PeriodKey AND k.Later & POWER(2, w.PeriodKey % 100) <> 0))
-                          AND w.PeriodKey / 100 = t.PeriodKey / 100
-                        GROUP BY w.PeriodKey
-                       HAVING COUNT(*) > @rows AND MIN(w.ChangedAt) > t.Since)
-        OPTION (RECOMPILE, LOOP JOIN);
+         WHERE EXISTS (SELECT 1 FROM @o AS o
+                        WHERE (o.PeriodKey < t.PeriodKey + (k.SameMonth | k.OtherRows)
+                               OR (o.PeriodKey > t.PeriodKey AND k.Later & POWER(2, o.PeriodKey % 100) <> 0))
+                          AND o.PeriodKey / 100 = t.PeriodKey / 100 AND o.Oldest > t.Since)
+        OPTION (RECOMPILE);
         """;
 
     /// <summary>
