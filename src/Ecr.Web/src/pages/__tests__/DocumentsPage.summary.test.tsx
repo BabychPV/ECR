@@ -92,7 +92,11 @@ describe('DocumentsPage: зведення переліку (BE-09)', () => {
       // `BE-09b`: лічильники стану фільтрують (див. `DocumentListSummaryStrip.filter.test.tsx`);
       // «з проблемами» — не стан, фільтра за ним немає.
       expect(within(strip).queryAllByRole('button')).toHaveLength(3);
-      expect(strip.querySelector('[data-summary-counter="withIssues"]')?.tagName).toBe('DIV');
+      const withIssues = strip.querySelector('[data-summary-counter="withIssues"]');
+      expect(withIssues?.tagName).toBe('DIV');
+      // F85: the counter takes the numbers of the rows as they are shown, and says so.
+      const described = withIssues?.querySelector('[aria-describedby]')?.getAttribute('aria-describedby') ?? '';
+      expect(document.getElementById(described)?.textContent).toContain('documents.summaryWithIssuesHint');
       // ✎ Projects/Documents 08.11: перелік лише за рік — стара адреса з periodKey дає зведення за її РІК (year=2026), без periodKey.
       const summaries = requested.filter((url) => url.includes('/documents/summary')).map((url) => new URL(url, 'http://x'));
       expect(summaries.some((u) => u.searchParams.get('year') === '2026')).toBe(true);
@@ -180,7 +184,11 @@ describe('DocumentsPage: зведення переліку (BE-09)', () => {
       const cells = [...table.querySelectorAll('td[data-column="issues"]')];
       const shown = (cell: Element): string | null | undefined =>
         (cell.querySelector('[data-issue-count], [data-issues-unknown]') ?? cell).textContent;
-      expect(cells.map(shown)).toEqual(['—', '0', '49', '2', '48+', '0+', '—']);
+      expect(cells.map(shown)).toEqual(['—', '0', '49', '2', '48', '0', '—']);
+      // F85: a number that is not exact says so in words; a "+" explained itself to nobody.
+      expect(cells.map((cell) => cell.querySelector('[data-issues-inexact]')?.textContent ?? null)).toEqual(
+        [null, null, null, null, '⟦documents.issuesNeedCheck⟧', '⟦documents.issuesNeedCheck⟧', null]);
+      expect(table.textContent).not.toMatch(/\d\+/);
       expect(cells.map((cell) => cell.getAttribute('data-document-issues'))).toEqual(['none', '0', '49', '2', '48', '0', 'none']);
 
       const hintOf = (cell: Element | undefined): string => {
@@ -189,7 +197,7 @@ describe('DocumentsPage: зведення переліку (BE-09)', () => {
       };
       expect(hintOf(cells[0])).toContain('documents.issuesHidden');
       expect(hintOf(cells[2])).toContain('documents.issuesHint');
-      // A document that reads a source document: the list cannot count the notes about it, so the number is «at least».
+      // The source or the results changed after the last check: the reason and what to do are in the hint.
       expect(hintOf(cells[4])).toContain('documents.issuesWithoutSource');
       expect(hintOf(cells[5])).toContain('documents.issuesWithoutSource');
       expect(hintOf(cells[2])).not.toContain('documents.issuesWithoutSource');

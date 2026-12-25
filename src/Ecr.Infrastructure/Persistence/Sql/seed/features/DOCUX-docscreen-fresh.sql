@@ -4,9 +4,9 @@ INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'inspector.issues.calcPending', N'ru', N'Идёт пересчёт… замечания обновятся'),
-    (N'inspector.issues.calcPending', N'kz', N'Қайта есептелуде… ескертпелер жаңартылады'),
+    (N'inspector.issues.calcPending', N'kz', N'Қайта есептелуде… ескертулер жаңартылады'),
     (N'inspector.issues.calcStale', N'ru', N'Расчёт устарел — замечания могут быть неактуальны'),
-    (N'inspector.issues.calcStale', N'kz', N'Есеп ескірген — ескертпелер өзекті болмауы мүмкін'),
+    (N'inspector.issues.calcStale', N'kz', N'Есеп ескірген — ескертулер өзекті болмауы мүмкін'),
     (N'grid.noRowsYet', N'ru', N'Строк пока нет'),
     (N'grid.noRowsYet', N'kz', N'Әзірге жолдар жоқ'),
     (N'inspector.resize', N'ru', N'Ширина панели: перетащите или используйте ← →'),

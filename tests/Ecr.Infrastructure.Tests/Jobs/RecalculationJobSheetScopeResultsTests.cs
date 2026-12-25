@@ -1449,7 +1449,7 @@ public sealed partial class RecalculationJobSheetScopeResultsTests(SqlServerFixt
         var rows = await store.ReadCurrentAsync(
             arranged.Document.DocumentId, arranged.Document.PeriodKey.Value, default);
 
-        return [.. rows.Select(r => $"{r.OutputCode.Replace("tons", string.Empty, StringComparison.Ordinal)}|{r.Value:0.####}")
+        return [.. rows.Select(r => FormattableString.Invariant($"{r.OutputCode.Replace("tons", string.Empty, StringComparison.Ordinal)}|{r.Value:0.####}"))
             .Order(StringComparer.Ordinal)];
     }
 
