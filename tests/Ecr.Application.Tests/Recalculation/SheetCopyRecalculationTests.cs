@@ -187,6 +187,68 @@ public sealed class SheetCopyRecalculationTests
         Assert.Empty(approvedMarks);
     }
 
+    /// <summary>
+    /// S2 gets a copy too: it reads S1. The columns are what an edit of S1 changed, or what a removed row of it held: the seeds of a removed row
+    /// are its columns, and the row itself isn't there any more.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait("Requirement", "fx-copy-reads-edited-sheet")]
+    public async Task A_changed_column_of_an_original_is_worked_out_in_the_copies_of_other_sheets_only()
+    {
+        Arrange(includePrev: false);
+        AddCopyOfSecondSheet();
+        using var shared = Service().NewSharedLoad();
+        var changed = new HashSet<(int TableDefId, int ColumnDefId)>();
+        var removedRow = new DirtySet();
+        removedRow.Add(new CellAddress(Key(5), 999_999, _a));
+        await Service().RecalculateAsync(Orig1(5), removedRow, CancellationToken.None, changed);
+        Assert.Contains((_t1.Id, _a), changed);
+        _cells.ClearReceivedCalls();
+
+        var ofCopies = new HashSet<(int TableDefId, int ColumnDefId)>();
+        var written = await Service().RecalculateCopiesReadingAsync(
+            DocumentId, Key(5), [(_t1.Id, _a)], shared, CancellationToken.None, ofCopies);
+
+        var applied = Applied();
+        Assert.Equal(1, written);
+        Assert.Equal(5m, ValueAt(applied, Copy2(5), _y));   // Its own row, the number of the ORIGINAL of S1.
+        Assert.Equal([(_t2.Id, _y)], ofCopies);
+    }
+
+    /// <summary>A column that only the copied sheet itself reads: the copy reads its own cells, and they did not change.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait("Requirement", "fx-copy-reads-edited-sheet")]
+    public async Task Copies_that_do_not_read_the_changed_column_cost_nothing()
+    {
+        Arrange(includePrev: false);
+        using var shared = Service().NewSharedLoad();
+
+        var written = await Service().RecalculateCopiesReadingAsync(
+            DocumentId, Key(5), [(_t1.Id, _a), (_t1.Id, _tot)], shared, CancellationToken.None);
+
+        Assert.Equal(0, written);
+        await _cells.DidNotReceiveWithAnyArgs().ReadSlicesAsync(default!, default, default);
+        await _rows.DidNotReceiveWithAnyArgs().GetRowIdsBatchAsync(default!, default, default);
+    }
+
+    private static long Copy2(int seq) => (seq * 100L) + 4;
+
+    private void AddCopyOfSecondSheet()
+        => _rows.GetTableInstancesAsync(DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var seq = call.ArgAt<PeriodKey>(1).Sequence;
+                return (IReadOnlyList<TableInstanceRef>)
+                [
+                    new TableInstanceRef(Orig1(seq), DocumentId, _t1.Id, Version, Key(seq).Value),
+                    new TableInstanceRef(Orig2(seq), DocumentId, _t2.Id, Version, Key(seq).Value),
+                    new TableInstanceRef(Copy1(seq), DocumentId, _t1.Id, Version, Key(seq).Value, CopyId),
+                    new TableInstanceRef(Copy2(seq), DocumentId, _t2.Id, Version, Key(seq).Value, CopyId + 1),
+                ];
+            });
+
     private static decimal? ValueAt(IReadOnlyList<CellRecord> applied, long instance, int column)
         => applied.Single(c => c.Address.TableRowId == RowOf(instance) && c.Address.ColumnDefId == column)
             .Value.ValueNumeric;

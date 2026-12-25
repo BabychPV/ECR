@@ -223,11 +223,24 @@ public sealed partial class FormulaRecalculationJob(
                         foreach (var (instanceId, dirty) in await DirtyByScopeAsync(item, documentId, periodKey, shared, ct)
                                      .ConfigureAwait(false))
                         {
+                            var ofScope = new HashSet<(int TableDefId, int ColumnDefId)>();
                             periodWritten += await recalculation
                                 .RecalculateAsync(
-                                    instanceId, dirty, ct, changed, item.ApproverSheets, inputColumns, shared,
+                                    instanceId, dirty, ct, ofScope, item.ApproverSheets, inputColumns, shared,
                                     submittedWritten: submittedWritten, submittedYearWritten: submittedYearWritten)
                                 .ConfigureAwait(false);
+
+                            // fx-copy-reads-edited-sheet: what changed in an original is read by the copies of other sheets too.
+                            if ((await shared.InstancesAsync(documentId, periodKey, ct).ConfigureAwait(false))
+                                .Any(i => i.TableInstanceId == instanceId && i.SheetCopyId is null))
+                            {
+                                periodWritten += await recalculation
+                                    .RecalculateCopiesReadingAsync(
+                                        documentId, periodKey, ofScope, shared, ct, changed, submittedWritten)
+                                    .ConfigureAwait(false);
+                            }
+
+                            changed.UnionWith(ofScope);
                         }
                     }
 

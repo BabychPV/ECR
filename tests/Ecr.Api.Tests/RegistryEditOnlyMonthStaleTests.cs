@@ -35,7 +35,7 @@ namespace Ecr.Api.Tests;
 /// </para>
 /// </remarks>
 [Collection("SqlServer")]
-public sealed partial class RegistryEditOnlyMonthStaleTests(SqlServerFixture sql)
+public sealed partial class RegistryEditOnlyMonthStaleTests(SqlServerFixture sql, Xunit.Abstractions.ITestOutputHelper output)
 {
     private const string Password = "Registry-Edit-Only-1!";
 

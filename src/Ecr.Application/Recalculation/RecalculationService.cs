@@ -359,6 +359,61 @@ public sealed class RecalculationService(
     }
 
     /// <summary>
+    /// fx-copy-reads-edited-sheet: an edit of a sheet has changed columns of originals, and formulas of COPIES of other sheets read them in the
+    /// same month. A pass of the original writes no copy, so each copy that reads one of the columns gets a pass of its own.
+    /// </summary>
+    /// <remarks>
+    /// Only formulas that read a table outside their own sheet: inside it a copy reads itself, and that did not change. Without copies, or when
+    /// no formula of a copied sheet reads a changed column, nothing is asked of the database.
+    /// </remarks>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Month of the edit.</param>
+    /// <param name="changed">Columns of originals that the pass of the original has changed.</param>
+    /// <param name="shared">Reads of the job.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <param name="changedColumns">Gets the columns changed in the copies: other months may read them.</param>
+    /// <param name="submittedWritten">Gets the submitted copies that were written.</param>
+    /// <returns>Number of cells written.</returns>
+    public async Task<int> RecalculateCopiesReadingAsync(
+        long documentId, PeriodKey periodKey, IReadOnlyCollection<(int TableDefId, int ColumnDefId)> changed, RecalculationSharedLoad shared,
+        CancellationToken ct, HashSet<(int TableDefId, int ColumnDefId)>? changedColumns = null,
+        HashSet<(int SheetDefId, long? CopyId)>? submittedWritten = null)
+    {
+        ArgumentNullException.ThrowIfNull(changed);
+        ArgumentNullException.ThrowIfNull(shared);
+        if (changed.Count == 0)
+        {
+            return 0;
+        }
+
+        var instances = await shared.InstancesAsync(documentId, periodKey, ct).ConfigureAwait(false);
+        var written = 0;
+        foreach (var ofVersion in instances.Where(i => i.SheetCopyId is not null).GroupBy(i => i.TemplateVersionId).OrderBy(g => g.Key))
+        {
+            var index = RecalculationPlanBuilder.SnapshotIndex.For(await metadata.GetAsync(ofVersion.Key, ct).ConfigureAwait(false));
+            var readers = SheetCopyReaders.Of(await shared.DependenciesAsync(ofVersion.Key, ct).ConfigureAwait(false), changed, index);
+            if (readers.Count == 0)
+            {
+                continue;
+            }
+
+            var sheets = readers.Select(id => index.Formulas[id].Table.SheetDefId).ToHashSet();
+            var copies = ofVersion.Where(i => index.Tables.TryGetValue(i.TableDefId, out var table) && sheets.Contains(table.SheetDefId))
+                .GroupBy(i => i.SheetCopyId).OrderBy(g => g.Key).ToList();
+            var pass = new CopyPass(readers, copies.Select(g => g.Key!.Value).ToHashSet(), shared, rowStore, cellStore);
+            foreach (var copy in copies)
+            {
+                written += await RunAsync(
+                        copy.First(), dirty: null, ct, sheetDefId: null, heldSheet: null, instances, changedColumns,
+                        shared: shared, writeSubmitted: true, submittedWritten: submittedWritten, allowClosed: true, copyPass: pass)
+                    .ConfigureAwait(false);
+            }
+        }
+
+        return written;
+    }
+
+    /// <summary>
     /// RS: по одному представнику на (версія шаблону × «вид»): оригінал і кожна копія документа рахуються окремо,
     /// бо кожна має власні екземпляри таблиць свого аркуша.
     /// </summary>
@@ -568,6 +623,7 @@ public sealed class RecalculationService(
     /// </param>
     /// <param name="writeApproved">✎ B80 N5 (D-554): писати й ЗАТВЕРДЖЕНІ аркуші — лише явне перекриття адміністратора; інакше затверджені не пишуться ніколи.</param>
     /// <param name="allowClosed">A closed month may be written (<see cref="IPeriodStore.HoldForRecalculationAsync"/>); an archived one never.</param>
+    /// <param name="copyPass">A pass over the copies that read what changed in other sheets (<see cref="RecalculateCopiesReadingAsync"/>); <c>null</c> - another pass.</param>
     /// <returns>Number of cells written (after commit).</returns>
     /// <remarks>
     /// integ-recalc-atomic-visibility (DESIGN step 1): computation (<see cref="ComputeAsync"/>) and write
@@ -584,12 +640,12 @@ public sealed class RecalculationService(
         List<FormulaErrorCell>? errorSink = null,
         HashSet<(int SheetDefId, long? CopyId)>? submittedWritten = null,
         HashSet<(int PeriodKey, int SheetDefId)>? submittedYearWritten = null,
-        bool writeApproved = false, bool allowClosed = false)
+        bool writeApproved = false, bool allowClosed = false, CopyPass? copyPass = null)
     {
         var pending = await ComputeAsync(
                 instance, dirty, ct, sheetDefId, heldSheet, knownInstances, changedColumns, crossPeriodSources,
                 approverEditSheets, inputColumns, shared, writeSubmitted, errorSink, submittedWritten,
-                submittedYearWritten, writeApproved, allowClosed)
+                submittedYearWritten, writeApproved, allowClosed, copyPass)
             .ConfigureAwait(false);
 
         if (pending is null)
@@ -725,7 +781,7 @@ public sealed class RecalculationService(
         List<FormulaErrorCell>? errorSink = null,
         HashSet<(int SheetDefId, long? CopyId)>? submittedWritten = null,
         HashSet<(int PeriodKey, int SheetDefId)>? submittedYearWritten = null,
-        bool writeApproved = false, bool allowClosed = false)
+        bool writeApproved = false, bool allowClosed = false, CopyPass? copyPass = null)
     {
         if (manualMarks is not null)
         {
@@ -786,9 +842,11 @@ public sealed class RecalculationService(
         // виконується на КОЖНЕ редагування комірки (через
         // `FormulaRecalculationJob`), а не лише на повний перерахунок, тож
         // N+1 тут коштує найдорожче серед усіх знахідок цього виміру.
-        var rowIdsBatch = await rowStore
-            .GetRowIdsBatchAsync([.. instances.Select(t => t.TableInstanceId)], periodKey, ct)
-            .ConfigureAwait(false);
+        var rowIdsBatch = copyPass is null
+            ? await rowStore
+                .GetRowIdsBatchAsync([.. instances.Select(t => t.TableInstanceId)], periodKey, ct)
+                .ConfigureAwait(false)
+            : await copyPass.RowIdsAsync(instances.Select(t => t.TableInstanceId), allInstances, tableDefIds: null, periodKey, ct).ConfigureAwait(false);
 
         var rowIdsByTable = new Dictionary<int, IReadOnlyDictionary<string, long>>();
         var instanceByTable = new Dictionary<int, long>();
@@ -905,6 +963,10 @@ public sealed class RecalculationService(
             targets = [.. CrossPeriodReaders.Targets(
                 dependencies, crossPeriodSources, periodKey.Sequence, plan, formulas.Keys).Where(InScope)];
         }
+        else if (copyPass is not null)
+        {
+            targets = [.. CrossPeriodReaders.WithDependents([.. copyPass.Readers.Where(InScope)], plan).Where(InScope)];
+        }
         else if (dirty is null)
         {
             // ⛔ Повний прогін бере формули з ПЛАНУ, а не з насіння: формула,
@@ -967,8 +1029,8 @@ public sealed class RecalculationService(
         // (введені й похідні) не чіпаються. Збережені помилки формул такого періоду — застарілі (D-575 їх не допускає):
         // знімаються тут же, без подій журналу (помилки не було в місяці, який існує для людини).
         // Стан читається ОДИН раз — він же нижче йде в `IsLateEdit` (кількість звернень прогону не зростає).
-        var evaluationState = await periods
-            .FindEvaluationStateAsync(instance.DocumentId, periodKey.Value, ct)
+        var evaluationState = await OnceAsync(
+                copyPass, "evaluationState", () => periods.FindEvaluationStateAsync(instance.DocumentId, periodKey.Value, ct))
             .ConfigureAwait(false);
         if (evaluationState is { AwaitingOpen: true })
         {
@@ -1095,7 +1157,7 @@ public sealed class RecalculationService(
         };
 
         var (values, stored) = await LoadValuesAsync(
-            instance, scope, (instances, rowIdsBatch), periodReads, ct, copyScope, loadExtras).ConfigureAwait(false);
+            instance, scope, (instances, rowIdsBatch), periodReads, ct, copyScope, loadExtras, copyPass).ConfigureAwait(false);
         await SeedNeighbourErrorsAsync(errors, loadExtras, periodKey, ct).ConfigureAwait(false);
 
         // ⛔ Знімок довідника одиниць передається В КОНТЕКСТ, а не читається
@@ -1132,9 +1194,12 @@ public sealed class RecalculationService(
         // документ, а не на таблицю: шапка спільна для всіх таблиць
         // документа, і повторювати запит на кожен виклик RunAsync було б
         // зайвим походом у базу там, де достатньо одного.
-        var headerValues = await headers.GetExpressionValuesAsync(instance.DocumentId, ct).ConfigureAwait(false);
+        var headerValues = await OnceAsync(
+                copyPass, "headerValues", () => headers.GetExpressionValuesAsync(instance.DocumentId, ct))
+            .ConfigureAwait(false);
 
-        var periodContext = await PeriodOf(instance.DocumentId, periodKey, ct).ConfigureAwait(false);
+        var periodContext = await OnceAsync(copyPass, "periodContext", () => PeriodOf(instance.DocumentId, periodKey, ct))
+            .ConfigureAwait(false);
 
         // ⛔ LP-40: знімок довідників для REG*-форм формул-ЦІЛЕЙ. Коди — з літералів розібраних цілей
         // (як `GenericCalculationModule.RegistryCodes`); нуль REG*-форм — нуль звернень до БД.
@@ -1157,7 +1222,8 @@ public sealed class RecalculationService(
                          && SheetDisplayNames.MayUse(formulas.Values.Select(f => f.Formula.Expression))
             ? SheetDisplayNames.For(
                 snapshot,
-                await sheetCopies.ListGroupsAsync(instance.DocumentId, ct).ConfigureAwait(false),
+                await OnceAsync(copyPass, "sheetGroups", () => sheetCopies.ListGroupsAsync(instance.DocumentId, ct))
+                    .ConfigureAwait(false),
                 copyScope?.CopyId)
             : null;
 
@@ -1478,7 +1544,7 @@ public sealed class RecalculationService(
                 o.Address.ColumnDefId, o.Kind!, o.ErrorCode!, o.Source?.PeriodKey, o.Source?.TableDefId,
                 o.Source?.RowKey, o.Source?.ColumnDefId)));
 
-        var fullRun = dirty is null && crossPeriodSources is null;
+        var fullRun = dirty is null && crossPeriodSources is null && copyPass is null;
         var targetFormulas = targets.ToHashSet();
         var liveFormulas = formulas.Keys.ToHashSet();
         var errorDelta = formulaErrors is null
@@ -3081,6 +3147,7 @@ public sealed class RecalculationService(
     /// <param name="ct">Токен скасування.</param>
     /// <param name="copyScope">RS: вид копії для ІНШИХ періодів (та сама копія); <c>null</c> — оригінали.</param>
     /// <param name="extras">✎ C-1: куди скласти екземпляри сусідніх періодів зі станом помилок; <c>null</c> — не збирати.</param>
+    /// <param name="copyPass">The pass over copies that this read is part of; <c>null</c> - a pass of one view.</param>
     private async Task<(
         Dictionary<CellKey, Ecr.Expressions.Evaluation.ExpressionValue> Values,
         Dictionary<CellKey, CellValueData> Stored)> LoadValuesAsync(
@@ -3091,7 +3158,8 @@ public sealed class RecalculationService(
         (HashSet<int> Offsets, HashSet<int> Absolutes)? periodReads,
         CancellationToken ct,
         CopyScope? copyScope = null,
-        PeriodLoadExtras? extras = null)
+        PeriodLoadExtras? extras = null,
+        CopyPass? copyPass = null)
     {
         var values = new Dictionary<CellKey, Ecr.Expressions.Evaluation.ExpressionValue>();
 
@@ -3110,7 +3178,7 @@ public sealed class RecalculationService(
 
         await LoadPeriodAsync(
                 values, stored, instance.DocumentId, periodKey, offset: 0, scope.TableDefIds, ct, current,
-                copyScope: copyScope, extras: extras)
+                copyScope: copyScope, extras: extras, copyPass: copyPass)
             .ConfigureAwait(false);
 
         // ⛔ Попередній період завантажується, коли він існує. `[Period:-1]` у
@@ -3161,7 +3229,7 @@ public sealed class RecalculationService(
             await LoadPeriodAsync(
                     values, stored: null, instance.DocumentId, new PeriodKey(periodKey.Value + offset), offset,
                     scope.TableDefIds, ct, known: null, currentVersionId: instance.TemplateVersionId,
-                    copyScope: copyScope, extras: extras)
+                    copyScope: copyScope, extras: extras, copyPass: copyPass)
                 .ConfigureAwait(false);
         }
 
@@ -3260,6 +3328,7 @@ public sealed class RecalculationService(
     /// </param>
     /// <param name="copyScope">RS: вид копії (її таблиці — зі своїх екземплярів); <c>null</c> — лише оригінали.</param>
     /// <param name="extras">✎ C-1: куди скласти екземпляри сусідніх періодів зі станом помилок; <c>null</c> — не збирати.</param>
+    /// <param name="copyPass">The pass over copies that this read is part of; <c>null</c> - a pass of one view.</param>
     private async Task LoadPeriodAsync(
         Dictionary<CellKey, Ecr.Expressions.Evaluation.ExpressionValue> values,
         Dictionary<CellKey, CellValueData>? stored,
@@ -3272,10 +3341,13 @@ public sealed class RecalculationService(
             IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>> RowIds)? known = null,
         int? currentVersionId = null,
         CopyScope? copyScope = null,
-        PeriodLoadExtras? extras = null)
+        PeriodLoadExtras? extras = null,
+        CopyPass? copyPass = null)
     {
         var all = known?.Instances
-                  ?? await rowStore.GetTableInstancesAsync(documentId, periodKey, ct).ConfigureAwait(false);
+                  ?? (copyPass is null
+                      ? await rowStore.GetTableInstancesAsync(documentId, periodKey, ct).ConfigureAwait(false)
+                      : await copyPass.Shared.InstancesAsync(documentId, periodKey, ct).ConfigureAwait(false));
         monthRouter?.RememberUnrouted(all);
 
         // ✎ RPT-STABLE Part B: суміжний період на ІНШІЙ версії шаблону (шкала версій проєкту) - таблиця й колонки
@@ -3296,6 +3368,10 @@ public sealed class RecalculationService(
 
         // ⛔ RS: вид копії для ІНШОГО періоду — та сама копія (її Id наскрізний для документа), решта — оригінали.
         // Після перекладу версій: TableDefId уже у версії прогону, на якій побудовано `copyScope.TableDefIds`.
+        // The first copy of a pass reads for all of them, so it needs the tables of the month, not only its own.
+        var ofAllCopies = copyPass is null
+            ? all
+            : await copyPass.Shared.InstancesAsync(documentId, periodKey, ct).ConfigureAwait(false);
         all = CopyScope.Apply(all, copyScope);
 
         // ⛔ `CAL-02`. Фільтр стоїть ДО обох пакетних запитів, а не після них:
@@ -3326,10 +3402,14 @@ public sealed class RecalculationService(
         // таблиць документа за період замість запиту на кожну; викликається
         // на кожне редагування комірки (`LoadValuesAsync` читає ДВА періоди).
         var rowIdsBatch = known?.RowIds
-                          ?? await rowStore.GetRowIdsBatchAsync(instanceIds, periodKey, ct).ConfigureAwait(false);
+                          ?? (copyPass is null
+                              ? await rowStore.GetRowIdsBatchAsync(instanceIds, periodKey, ct).ConfigureAwait(false)
+                              : await copyPass.RowIdsAsync(instanceIds, ofAllCopies, tableDefIds, periodKey, ct).ConfigureAwait(false));
         // ⚠ O3b: усі екземпляри — цього періоду, тож ключ партиції відомий
         // (EcrPerfI2, 90 екземплярів: 1 984 → 181 читання doc.TableInstance).
-        var cellsBatch = await cellStore.ReadSlicesAsync(instanceIds, periodKey, ct).ConfigureAwait(false);
+        var cellsBatch = copyPass is null
+            ? await cellStore.ReadSlicesAsync(instanceIds, periodKey, ct).ConfigureAwait(false)
+            : await copyPass.CellsAsync(instanceIds, ofAllCopies, tableDefIds, periodKey, ct).ConfigureAwait(false);
 
         foreach (var table in instances)
         {
@@ -3433,6 +3513,10 @@ public sealed class RecalculationService(
             periodKey.Year,
             (byte)periodKey.Sequence);
     }
+
+    /// <summary>What is the same for every copy of a pass is read by the first of them.</summary>
+    private static Task<T> OnceAsync<T>(CopyPass? copyPass, string what, Func<Task<T>> read)
+        => copyPass is null ? read() : copyPass.OnceAsync(what, read);
 
     /// <summary>Значення комірки як значення виразу.</summary>
     private static Ecr.Expressions.Evaluation.ExpressionValue FromCellValue(CellValueData value)
