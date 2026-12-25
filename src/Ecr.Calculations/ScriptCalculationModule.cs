@@ -362,7 +362,8 @@ public sealed class ScriptCalculationModule(
         }
 
         // A row added after the approval of a sheet that is read counts in a number of the year, not in one of the month. A script that
-        // fills columns of both kinds goes over the row twice, and each output is taken from the pass with its own rows.
+        // fills columns of both kinds goes over the row twice, and each output is taken from the pass with its own rows. An output that fills
+        // no column stands in the results of the month and counts as one of the month.
         var ofYear = tables.Exists(t => t.Rows.HasLate)
             ? await runtime.OutputsOfYearAsync(instance.Reference, ct).ConfigureAwait(false)
             : OutputsOfYear.None;
@@ -371,7 +372,7 @@ public sealed class ScriptCalculationModule(
         {
             pass = Run(wholeYear: false);
         }
-        else if (!ofYear.FillsMonthsToo)
+        else if (!ofYear.FillsMonthsToo && script.Outputs.All(o => ofYear.Codes.Contains(o.Code)))
         {
             pass = Run(wholeYear: true);
         }
