@@ -201,6 +201,15 @@ public sealed class MappingPreviewStore(EcrDbContext db) : IMappingPreviewStore
             .AsNoTracking()
             .Where(f => !f.IsDeleted && f.ColumnDefId != null && ofTables.Contains(f.ColumnDefId!.Value))
             .Select(f => f.ColumnDefId!.Value)
+            .Concat(
+                // A formula of a row without a column (FormulaOutputs.TotalsOfRows).
+                from f in db.FormulaDefs
+                join c in db.ColumnDefs on f.TableDefId equals c.TableDefId
+                where tableDefIds.Contains(f.TableDefId) && !f.IsDeleted && f.ColumnDefId == null && f.Scope == Domain.Enums.FormulaScope.Row
+                      && !c.IsDeleted
+                      && (c.DataType == Domain.Enums.CellDataType.Formula || c.DataType == Domain.Enums.CellDataType.Decimal
+                          || c.DataType == Domain.Enums.CellDataType.Int)
+                select c.Id)
             .Distinct()
             .ToListAsync(ct)
             .ConfigureAwait(false);

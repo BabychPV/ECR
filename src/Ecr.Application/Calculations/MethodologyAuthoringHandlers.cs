@@ -1353,9 +1353,7 @@ public sealed class SaveCalculationBindingHandler(
         var version = await templateVersions.GetWithStructureAsync(templateVersionId, ct).ConfigureAwait(false);
         var hasFormula = version.Sheets
             .SelectMany(s => s.Tables)
-            .Where(t => t.Id == column.TableDefId)
-            .SelectMany(t => t.Formulas)
-            .Any(f => !f.IsDeleted && f.ColumnDefId == columnDefId);
+            .Any(t => t.Id == column.TableDefId && Recalculation.FormulaOutputs.ColumnsOf(t).Contains(columnDefId));
 
         if (hasFormula)
         {

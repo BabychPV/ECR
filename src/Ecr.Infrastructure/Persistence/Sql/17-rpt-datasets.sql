@@ -315,7 +315,11 @@ BEGIN
                    CASE WHEN cd.DataType IN (6, 8) THEN 1 ELSE 0 END AS Computed, CASE WHEN f.ColumnDefId IS NULL THEN 0 ELSE 1 END AS HasFormula,
                    ROW_NUMBER() OVER (PARTITION BY cd.Code ORDER BY cd.TableDefId DESC) AS N
               FROM cfg.ColumnDef AS cd
-              LEFT JOIN (SELECT DISTINCT fd.ColumnDefId FROM cfg.FormulaDef AS fd) AS f ON f.ColumnDefId = cd.Id
+              -- A formula of a row without a column writes every column of its row that takes a number (FormulaOutputs.TotalsOfRows).
+              LEFT JOIN (SELECT fd.ColumnDefId FROM cfg.FormulaDef AS fd WHERE fd.IsDeleted = 0 AND fd.ColumnDefId IS NOT NULL
+                         UNION
+                         SELECT rc.Id FROM cfg.FormulaDef AS fd INNER JOIN cfg.ColumnDef AS rc ON rc.TableDefId = fd.TableDefId
+                          WHERE fd.IsDeleted = 0 AND fd.ColumnDefId IS NULL AND fd.Scope = 1 AND rc.DataType IN (1, 2, 6)) AS f ON f.ColumnDefId = cd.Id
              WHERE cd.TableDefId IN (SELECT y.TableDefId FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y)
                AND cd.IsDeleted = 0) AS k
      GROUP BY k.Code;
