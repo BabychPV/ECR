@@ -1961,7 +1961,8 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
         DateTime? from = null, DateTime? to = null, IReadOnlyList<SourceEventRemovalConfirmation>? confirm = null,
         bool clearTrackerOnWrite = false,
         Func<Task>? afterRemovalDecision = null, ICellPatcher? patcherOverride = null,
-        Application.Permits.Groups.ILookupTargetResolver? groups = null, DateTime? changedSince = null, DateTime? now = null)
+        Application.Permits.Groups.ILookupTargetResolver? groups = null, DateTime? changedSince = null, DateTime? now = null,
+        SourceEventSyncOptions? options = null, IBackgroundJobScheduler? jobs = null)
     {
         // ⚠ Метадані таблиці кешуються в контейнері: зміна стелі рядків у базі видна лише новому контейнеру.
         await using var fresh = freshContainer ? BuildProvider() : null;
@@ -1990,7 +1991,9 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
             clock,
             trigger,
             logger,
-            groups);
+            groups,
+            options,
+            jobs: jobs);
 
         await job.ExecuteAsync(
             new SourceEventSyncRequest(entityId ?? stand.EntityId, from ?? From, to ?? Now, confirm is { Count: > 0 }, confirm, ChangedSinceUtc: changedSince),
@@ -2103,7 +2106,22 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
         public Task<CollectionResult> ReadAsync(CollectionRequest request, CancellationToken ct)
             => throw new NotSupportedException();
 
-        public Task<SourceEventResult> ReadEventsAsync(SourceEventQuery query, CancellationToken ct)
+        /// <summary>What happens once, after the template was read and before its answer is used.</summary>
+        public (string Template, Func<Task> Action)? AfterRead { get; set; }
+
+        public async Task<SourceEventResult> ReadEventsAsync(SourceEventQuery query, CancellationToken ct)
+        {
+            var answer = await AnswerAsync(query);
+            if (AfterRead is { } next && string.Equals(next.Template, query.Template, StringComparison.OrdinalIgnoreCase))
+            {
+                AfterRead = null;
+                await next.Action();
+            }
+
+            return answer;
+        }
+
+        private Task<SourceEventResult> AnswerAsync(SourceEventQuery query)
         {
             LastQuery = query;
             if (Failure is not null)

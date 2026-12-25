@@ -40,6 +40,27 @@ public interface ICellSourceCatalog
         long tableInstanceId, int periodKey, IReadOnlyCollection<int> bindingIds, CancellationToken ct);
 
     /// <summary>
+    /// The same as <see cref="ReadValuesAsync"/> for a sheet of the whole year: the value of a cell lies in the month that owns the cell.
+    /// One query, at most the twelve instances of the original sheet.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="tableDefId">Table of the template.</param>
+    /// <param name="ownerPeriods">Binding to the period that keeps its cell.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Binding to its value in that period.</returns>
+    public Task<IReadOnlyDictionary<int, CellSourceValueFact>> ReadRoutedValuesAsync(
+        long documentId, int tableDefId, IReadOnlyDictionary<int, int> ownerPeriods, CancellationToken ct);
+
+    /// <summary>The same as <see cref="LockValuesAsync"/> for values that lie in the months that own the cells; one command.</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="tableDefId">Table of the template.</param>
+    /// <param name="ownerPeriods">Binding to the period that keeps its cell.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Binding to its value; bindings without a stored value are left out.</returns>
+    public Task<IReadOnlyDictionary<int, decimal?>> LockRoutedValuesAsync(
+        long documentId, int tableDefId, IReadOnlyDictionary<int, int> ownerPeriods, CancellationToken ct);
+
+    /// <summary>
     /// Скидає кеш прив'язок версії, якій належить таблиця (разом зі знімком версії — <see cref="IMetadataCache.InvalidateAsync"/>):
     /// нова, змінена чи знята прив'язка діє на доступ і зріз одразу, а не через вікно ревізії. Викликають обробники
     /// прив'язок ПІСЛЯ коміту.

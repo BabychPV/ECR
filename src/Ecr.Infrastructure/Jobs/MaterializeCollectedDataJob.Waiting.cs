@@ -25,8 +25,8 @@ public sealed partial class MaterializeCollectedDataJob
         CancellationToken ct)
     {
         var looked = folds
-            .Where(f => f.Window.Period.Writable)
-            .Select(f => (Period: f.Window.Period.Key, RowKey: f.Window.Cell.Binding.RowKey.ToUpperInvariant(), f.Window.Cell.Binding.ColumnDefId))
+            .Where(f => f.Window.Through.Writable)
+            .Select(f => (Period: f.Window.Kept, RowKey: f.Window.Cell.Binding.RowKey.ToUpperInvariant(), f.Window.Cell.Binding.ColumnDefId))
             .ToHashSet();
         await SettleAsync(
                 await WaitingAsync(task, tableDefId, ct).ConfigureAwait(false),

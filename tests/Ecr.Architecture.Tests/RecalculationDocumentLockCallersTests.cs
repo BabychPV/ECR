@@ -33,6 +33,12 @@ public sealed class RecalculationDocumentLockCallersTests
 
     private const string HelperFile = "RecalculationDocumentLock.cs";
 
+    /// <summary>
+    /// Another waiting lock of a session, reviewed (F106): the rows of source events of a table. Only the synchronisation waits for it, at
+    /// most 10 s, outside a transaction and before it takes any other lock; no writing of a person takes it.
+    /// </summary>
+    private const string EventRowsFile = "SourceEventSyncJob.Lock.cs";
+
     [Fact]
     public void Лок_документа_беруть_лише_задачі_перерахунку()
     {
@@ -60,7 +66,7 @@ public sealed class RecalculationDocumentLockCallersTests
                 wrong.Add($"{name}: ресурс «{Resource}» поза {HelperFile}");
             }
 
-            if (name != HelperFile && code.Contains(WaitingAcquire, StringComparison.Ordinal))
+            if (name is not (HelperFile or EventRowsFile) && code.Contains(WaitingAcquire, StringComparison.Ordinal))
             {
                 wrong.Add($"{name}: очікувальний {WaitingAcquire} поза {HelperFile}");
             }

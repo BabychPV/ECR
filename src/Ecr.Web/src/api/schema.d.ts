@@ -3470,7 +3470,7 @@ export interface paths {
          * Прив'язує кілька місячних колонок одного рядка до одного тега (N прив'язок однією транзакцією); `dryRun` —
          *     лише показує, що вийшло б, і межі вікна. Право `Integration.Manage` і грант `Manage` на проєкти таблиці.
          * @description `201` (пробний запуск — `200`); `409 ECR-INT-0409` (`bindingTargetIsFormula`,
-         *     `bindingTargetHasLegacyMap`, `bindingRoutedTable`, `bindingCellTaken`); `422 ECR-INT-0422`
+         *     `bindingTargetHasLegacyMap`, `bindingCellTaken`); `422 ECR-INT-0422`
          *     (`bindingNotMonthColumn`, `bindingTargetNotNumeric`, `bindingColumnsNotOneTable`, `cellWindow.*`).
          */
         post: {
@@ -45290,10 +45290,12 @@ export interface components {
         CellBindingSupportDto: {
             /** @description Binding is possible: the "PI" tab and the dialog offer the action. */
             bindable: boolean;
-            /** @description Explanation key when it is not (`piBinding.routedTable`); `null` when it is. */
+            /** @description Explanation key when it is not; `null` when it is. */
             reasonKey: null | string;
             /** @description Table code — the `{table}` placeholder of the explanation. */
             table: string;
+            /** @description The table is kept once a year: a cell without a month column can be bound too. Its number is that of the month of the row; a row without a month takes the newest month with data. */
+            yearCells: boolean;
         };
         /** @description ✎ D-603: прив'язка комірки до PI у «Звідки це значення». */
         CellBindingView: {
@@ -45311,6 +45313,11 @@ export interface components {
              * @description Число в комірці.
              */
             cellValue: null | string;
+            /**
+             * Format: int32
+             * @description Month that keeps this number of the whole year and is closed, so the value of PI did not come into the cell; `null` — nothing holds it back.
+             */
+            closedMonth?: null | number;
             /**
              * Format: date-time
              * @description Коли згорнуто (UTC).

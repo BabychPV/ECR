@@ -40,6 +40,12 @@ public sealed record SourceEventSyncOptions(
     /// <summary>Типова стеля — 10 сторінок, тобто 20 000 подій на шаблон за читання (L3-07).</summary>
     public const int DefaultMaxEventPages = 10;
 
+    /// <summary>
+    /// How long a run waits for another one that writes the events of the same table of a document; then the mapping is left to the repeat
+    /// of the job. Not in the configuration: a longer wait only keeps a worker busy.
+    /// </summary>
+    public TimeSpan RowsLockWait { get; init; } = TimeSpan.FromSeconds(10);
+
     /// <summary>Типові значення.</summary>
     public static SourceEventSyncOptions Default { get; } = new();
 
