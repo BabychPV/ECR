@@ -275,6 +275,7 @@ batch|src/Ecr.Infrastructure/Jobs/DocumentRecalcMarkSweeper.cs|FindStaleAsync(Ba
 batch|src/Ecr.Infrastructure/Jobs/PeriodStateJob.cs|Take(MaxExpiredDocumentReopens)|1|a batch; the next pass or chunk goes on
 batch|src/Ecr.Infrastructure/Jobs/ReportRetentionJob.cs|TOP(ValidationBatchSize)|1|a batch; the next pass or chunk goes on
 batch|src/Ecr.Infrastructure/Jobs/RowWindowRefetchJob.cs|Take(MaxInstances)|1|a batch; the next pass or chunk goes on
+batch|src/Ecr.Infrastructure/Jobs/RowWindowRefetchJob.cs|TablesAsync(MaxInstances)|1|the tables with emptied cells; the rest follows in the next hour
 batch|src/Ecr.Infrastructure/Jobs/WaitingValueSweep.cs|Take(DocumentsPerQuery)|1|page of the documents; the loop goes on until none is left
 batch|src/Ecr.Infrastructure/Persistence/ArchiveRestoreQueue.cs|Take(MaxPending)|1|a batch; the next pass or chunk goes on
 batch|src/Ecr.Infrastructure/Persistence/ArchiveTransferStore.cs|Take(MaxBounds)|1|projects, boundaries and batches of the archive transfer
