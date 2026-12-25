@@ -364,6 +364,11 @@ public sealed partial class PublishTemplateVersionHandler(
             {
                 LogMonthColumnsWithoutGroup(logger, templateVersionId, bare);
             }
+
+            foreach (var sum in AmountsBesideUnits.Find(version, formulaEngine))
+            {
+                LogAmountBesideUnit(logger, templateVersionId, sum);
+            }
         }
 
         if (diagnostics.Count > 0)
@@ -506,6 +511,12 @@ public sealed partial class PublishTemplateVersionHandler(
         Message = "Версія шаблону {TemplateVersionId}: місячні колонки без групи заголовків ({Detail}) — у сітці не видно, "
             + "до якого місяця належить колонка; публікацію не заблоковано (група — презентаційне поле, tools/land/Add-LandMonthGroups.ps1).")]
     private static partial void LogMonthColumnsWithoutGroup(ILogger logger, int templateVersionId, string detail);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Template version {TemplateVersionId}: {Detail}. The numbers are added as they are, so the total is wrong when the rows have "
+            + "different units. The publication is not blocked. Convert each row in a column of its own with CONVERT and aggregate that column.")]
+    private static partial void LogAmountBesideUnit(ILogger logger, int templateVersionId, string detail);
 
     /// <summary>
     /// Виводить версію з обігу — відкат без видалення (<c>ФВ-7.8</c>).
