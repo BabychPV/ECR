@@ -5,6 +5,7 @@ using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Xunit;
 
@@ -110,17 +111,28 @@ public sealed partial class RecalcOutboxTests
         var job = await JobAsync<IRegistryImpactRecalculationJob>(db, clock.UtcNow, "src-t1", null);
         await StoreAsync(db, outbox, [], "a");
         clock.Advance(RecalcOutbox.CallerGrace);
+        var log = Substitute.For<ILogger<LostRecalculations>>();
+        log.IsEnabled(LogLevel.Error).Returns(true);
 
         for (var attempt = 1; attempt <= RecalcOutbox.AlertAttempts; attempt++)
         {
             Assert.Equal(1, await outbox.DispatchOnceAsync(CancellationToken.None));
-            await Lost(db, outbox, clock).StoreAsync(Only(db, job), ending: false, CancellationToken.None);
+            await new LostRecalculations(db, outbox, Substitute.For<IBackgroundJobScheduler>(), clock, log)
+                .StoreAsync(Only(db, job), ending: false, CancellationToken.None);
 
             clock.Advance(RecalcOutbox.BackoffAfter(attempt) - TimeSpan.FromSeconds(1));
             Assert.True(await outbox.DispatchOnceAsync(CancellationToken.None) == 0, $"Queued again too early after attempt {attempt}.");
             Assert.Equal(1, await CountAsync("DispatchedAt IS NULL"));
             clock.Advance(TimeSpan.FromSeconds(1));
+            Assert.Equal(attempt == RecalcOutbox.AlertAttempts ? 1 : 0, log.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(ILogger.Log)));
         }
+
+        // Lost too often: the service stays up, and the health check shows the calculation as failed.
+        Assert.Equal(1, await CountAsync("DispatchedAt IS NULL AND Attempts = 10 AND LastError = N'The process ended before the recalculation did.'"));
+        clock.Advance(LostRecalculations.LostTooOftenWait - RecalcOutbox.BackoffAfter(RecalcOutbox.AlertAttempts) - TimeSpan.FromSeconds(1));
+        Assert.Equal(0, await outbox.DispatchOnceAsync(CancellationToken.None));
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(1, await outbox.DispatchOnceAsync(CancellationToken.None));
     }
 
     /// <summary>What another way keeps already is not stored twice.</summary>
