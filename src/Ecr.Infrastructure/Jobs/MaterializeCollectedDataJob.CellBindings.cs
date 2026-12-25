@@ -268,20 +268,9 @@ public sealed partial class MaterializeCollectedDataJob
                 where !c.IsDeleted
                       && ((c.IsMonthColumn && c.MonthNumber != null)
                           || (yearCells && !c.IsMonthColumn && yearTables.Any(y => y.Id == t.TableDefId)))
-                select new
-                {
-                    Binding = b,
-                    m.SourceField,
-                    m.SourceUnitId,
-                    m.TargetUnitId,
-                    c.IsMonthColumn,
-                    c.MonthNumber,
-                    c.Code,
-                    c.DataType,
-                    c.Scale,
+                select new { Binding = b, m.SourceField, m.SourceUnitId, m.TargetUnitId, c.IsMonthColumn, c.MonthNumber, c.Code, c.DataType, c.Scale,
                     OfYear = !c.IsMonthColumn
-                             && db.Projects.Any(p => p.Id == task.ProjectId && p.PeriodKind == PeriodKind.Monthly),
-                })
+                             && db.Projects.Any(p => p.Id == task.ProjectId && p.PeriodKind == PeriodKind.Monthly) })
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
