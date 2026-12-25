@@ -70,6 +70,29 @@ internal static class FullCalculation
              WHERE sm.[key] = CAST({sheetDefId} AS nvarchar(12)) AND sm.[type] = 1)
            """;
 
+    /// <summary>
+    /// SQL expression: every change up to this moment is in the numbers of the open sheets of the month (<see cref="NumbersSince.Whole"/>), <c>NULL</c> - the
+    /// run has not recorded it: it was full, or from before the record. ⚠ Says nothing about an approved sheet, <see cref="Since"/> does.
+    /// </summary>
+    /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
+    public static string RecordedOfOpenSheets(string run)
+        => $"TRY_CONVERT(datetime2(3), JSON_VALUE(CASE WHEN ISJSON({run}.ModulesProfileJson) = 1 THEN {run}.ModulesProfileJson END, "
+           + $"'$.{NumbersSince.ProfileKey}.{NumbersSince.WholeKey}'), 126)";
+
+    /// <summary>
+    /// SQL expression: the start of the last run that calculated the formulas of the sheet (<see cref="NumbersSince.Of"/>), <c>NULL</c> - the run has not
+    /// recorded it. Of the original only: a copy may have been approved when the original was not.
+    /// </summary>
+    /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
+    /// <param name="sheetDefId">Sheet as it is written in the statement.</param>
+    public static string RecordedOfFormulas(string run, string sheetDefId)
+        => $"""
+           (SELECT TRY_CONVERT(datetime2(3), COALESCE(MAX(CASE WHEN ns.[key] = CAST({sheetDefId} AS nvarchar(12)) THEN ns.[value] END),
+                                                      MAX(CASE WHEN ns.[key] = N'{NumbersSince.DocumentKey}' THEN ns.[value] END)), 126)
+              FROM OPENJSON(CASE WHEN ISJSON({run}.ModulesProfileJson) = 1
+                                 THEN JSON_QUERY({run}.ModulesProfileJson, '$.{NumbersSince.ProfileKey}') END) AS ns)
+           """;
+
     /// <summary>SQL condition: the run is known to have calculated everything. ⚠ Not met by a run from before the column.</summary>
     /// <param name="run">As in <see cref="Since"/>.</param>
     public static string IsKnownFull(string run) => $"{run}.FullAsOfUtc = {run}.StartedAt";
