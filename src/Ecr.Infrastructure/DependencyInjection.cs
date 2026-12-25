@@ -224,7 +224,11 @@ public static class DependencyInjection
         services.AddScoped<ISheetEditGate, SheetEditGate>();
         services.AddSingleton(new SheetEditGatePolicy(TimeSpan.FromSeconds(Math.Clamp(
             ReadInt(configuration, "Database:SheetLockTimeoutSeconds", SheetEditGatePolicy.DefaultLockTimeoutSeconds),
-            1, 300))));
+            1, 300)))
+        {
+            OtherMonthsTimeout = TimeSpan.FromSeconds(Math.Clamp(
+                ReadInt(configuration, "Database:SheetOtherMonthsTimeoutSeconds", SheetEditGatePolicy.DefaultOtherMonthsTimeoutSeconds), 0, 300)),
+        });
         services.AddScoped<IDocumentVersionStore, DocumentVersionStore>();
         services.AddScoped<IDocumentVersionMigrationStore, DocumentVersionMigrationStore>();
         services.AddScoped<IPeriodStore, PeriodStore>();

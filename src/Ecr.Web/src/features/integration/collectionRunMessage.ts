@@ -204,6 +204,11 @@ function render(key: string, rawParams: Record<string, string>): string | null {
       return t('coverageEvents.eventOpenAtPeriodClose', params);
     case 'coverageEvents.eventPeriodChanged':
       return t('coverageEvents.eventPeriodChanged', params);
+    // Two events with the same start on the same equipment; one event with two rows.
+    case 'coverageEvents.eventsSameStart':
+      return t('coverageEvents.eventsSameStart', params);
+    case 'coverageEvents.eventTwoRows':
+      return t('coverageEvents.eventTwoRows', params);
     case 'coverageEvents.skippedDependency':
       return t('coverageEvents.skippedDependency', params);
     // D2-02: materialization of a finished period — incomplete coverage (a number was written) and "no data".

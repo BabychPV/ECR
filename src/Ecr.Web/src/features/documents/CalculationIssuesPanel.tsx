@@ -1,7 +1,7 @@
 import { useMemo, useState, type JSX } from 'react';
 import { Alert, Badge, Button, Collapse, Group, Stack, Text } from '@mantine/core';
 import type { DocumentTableDto } from '@/api/types';
-import { calcErrorCause, isApprovedNumber } from '@/features/grid/calcError';
+import { calcErrorCause, isMark } from '@/features/grid/calcError';
 import { formatDateTime } from '@/shared/format/datetime';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { formatCount } from '@/shared/format/plural';
@@ -107,6 +107,8 @@ function causeTitle(cause: IssueCause): string {
       return t('document.calcIssues.formula.title', { cause: calcErrorCause(cause.errorCode ?? '') });
     case 'approvedNumber':
       return t('document.calcIssues.approvedNumber.title');
+    case 'notCalculated':
+      return t('document.calcIssues.notCalculated.title');
     case 'blocked':
       return t('document.calcIssues.blocked.title');
     case 'missingInputs':
@@ -196,7 +198,7 @@ export function CalculationIssuesPanel({
 
   // ✎ B80 N4: an unapproved source month also blocks submission and approval (`sourceMonthNotApproved`).
   const blocking =
-    rows.formulaErrors.some((error) => !isApprovedNumber(error)) ||
+    rows.formulaErrors.some((error) => !isMark(error)) ||
     causes.some((cause) => cause.kind === 'sourceNotApproved' || cause.kind === 'sourceProjectMissing');
   const truncated = formulaErrorsTruncated(rows);
   const period = formatPeriodKey(periodKey);
@@ -272,7 +274,9 @@ export function CalculationIssuesPanel({
               <Badge
                 variant="light"
                 color={
-                  cause.unit === 'rows' || cause.unit === 'issues' || cause.kind === 'approvedNumber' ? 'brand' : 'statusError'
+                  cause.unit === 'rows' || cause.unit === 'issues' || cause.kind === 'approvedNumber' || cause.kind === 'notCalculated'
+                    ? 'brand'
+                    : 'statusError'
                 }
                 miw={88}
                 style={{ flexShrink: 0 }}

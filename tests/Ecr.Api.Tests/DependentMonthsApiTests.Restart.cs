@@ -125,9 +125,15 @@ public sealed partial class DependentMonthsApiTests
                 .Select(j => j.JobId).ToListAsync().ConfigureAwait(false);
             Assert.NotEmpty(jobs);
             var named = $"\"documentId\":{s.Doc.DocumentId},";
-            Assert.False(
-                await db.RecalcOutbox.AnyAsync(o => o.DispatchedAt == null && o.PayloadJson.Contains(named)).ConfigureAwait(false),
-                "The job is queued, so nothing else may wait: the process ends too early.");
+            var waiting = await db.RecalcOutbox.AsNoTracking()
+                .Where(o => o.DispatchedAt == null && o.PayloadJson.Contains(named)).ToListAsync().ConfigureAwait(false);
+            var all = await db.JobProgresses.AsNoTracking()
+                .Where(j => j.State == "Queued" || j.State == "Running").ToListAsync().ConfigureAwait(false);
+            Assert.True(
+                waiting.Count == 0,
+                "The job is queued, so nothing else may wait: the process ends too early. Waiting: "
+                + string.Join("; ", waiting.Select(o => $"{o.Kind} {o.DedupKey} created {o.CreatedAt:HH:mm:ss.fff} available {o.AvailableAt:HH:mm:ss.fff} attempts {o.Attempts}"))
+                + ". Open jobs: " + string.Join("; ", all.Select(j => $"{j.JobId} {j.State} {j.CreatedAt:HH:mm:ss.fff} {j.InstanceId}")));
         }
 
         await using (var db = s.Builder.CreateContext())

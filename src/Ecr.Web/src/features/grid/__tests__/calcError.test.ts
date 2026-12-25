@@ -55,4 +55,9 @@ describe('calcError (C-1)', () => {
     expect(hint).toMatch(/source=T · M10 \(R1\) · .*2026/);
     expect(calcErrorHint({ ...mark, source: null })).toContain('grid.calcError.approvedHidden');
   });
+
+  it('a cell that had no number at the approval is not called approved', () => {
+    const empty: CellCalcError = { kind: 'Blocked', errorCode: '#NOTCALCULATED', since: Since, source: null };
+    expect(calcErrorHint(empty)).toContain('grid.calcError.notCalculated (');
+  });
 });
