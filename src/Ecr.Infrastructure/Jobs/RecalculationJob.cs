@@ -660,15 +660,6 @@ public sealed partial class RecalculationJob(
             return;
         }
 
-        // A run of one sheet carries the numbers of the other sheets over and is newer than their marks "out of date": the old number would
-        // count as current. So while such a mark stands in a month of the request (a year template asks for the whole year), everything is
-        // calculated, whatever sheet was asked for.
-        if (request.SheetDefId is { } onlySheet && request.DocumentId > 0
-            && await OtherSheetIsMarkedAsync(db, projectId, request, onlySheet, ct).ConfigureAwait(false))
-        {
-            request = request with { SheetDefId = null };
-        }
-
         // ⛔ Серіалізація ЗА ДОКУМЕНТОМ (P4, борг перед I2). Річна задача
         // (`doc{id}-year`) і поперіодна (`doc{id}-p{period}`) мають різні ключі
         // цілі, тож черга пускала їх одночасно. Річна перемикає актуальність УСІХ
@@ -768,6 +759,21 @@ public sealed partial class RecalculationJob(
         // every month of main's year job did - the runs' registry moment matches the job cache's snapshots.
         var stepStartedAt = chainScope is null ? await AwaitRegistryWritersAsync(ct).ConfigureAwait(false) : clock.UtcNow;
         var startedAt = chainScope?.StartedAt ?? stepStartedAt;
+
+        // A run of one sheet carries the numbers of the other sheets over and is newer than their marks "out of date": the old number would
+        // count as current. So while such a mark stands in a month of the request (a year template asks for the whole year), everything is
+        // calculated, whatever sheet was asked for. ⛔ Asked after the start is taken: a mark written while the job waited for the document or for a
+        // registry is older than the start, so this run would end it.
+        if (request.SheetDefId is { } onlySheet && request.DocumentId > 0
+            && await OtherSheetIsMarkedAsync(db, projectId, request, onlySheet, ct).ConfigureAwait(false))
+        {
+            request = request with { SheetDefId = null };
+            if (shared is null)
+            {
+                await ReadWaitingPartsAsync(request, ct).ConfigureAwait(false);   // a run of one sheet has not read them
+            }
+        }
+
         var periodRuns = new SortedDictionary<int, (Domain.Entities.Calculations.CalculationRun Run, ModuleProfile Profile)>();
         Domain.Entities.Calculations.CalculationRun? yearRun = null;
 
