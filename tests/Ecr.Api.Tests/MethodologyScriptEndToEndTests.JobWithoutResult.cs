@@ -44,9 +44,7 @@ public sealed partial class MethodologyScriptEndToEndTests
 
         ending.Arm(end);
         await PatchHeaderAsync(app, u.Worker, s, header, "7").ConfigureAwait(true);
-        await EndJobsAsync(app, u.Worker, s, ending, end).ConfigureAwait(true);
-
-        await MonthTellsTheTruthAsync(app, u.Worker, s, end, "OUT_A 14, Stale = False").ConfigureAwait(true);
+        await EndAndCheckAsync(app, u.Worker, s, ending, end, "OUT_A 14, Stale = False").ConfigureAwait(true);
     }
 
     /// <summary>A new version of the methodology is published over a calculated month.</summary>
@@ -74,9 +72,23 @@ public sealed partial class MethodologyScriptEndToEndTests
             await u.Publisher.PostAsJsonAsync(
                 new Uri(Root(second) + "/publish", UriKind.Relative), new { changeReason = "v2", effectiveFrom = "2099-02-01" }).ConfigureAwait(true),
             HttpStatusCode.OK).ConfigureAwait(true);
-        await EndJobsAsync(app, u.Worker, s, ending, end).ConfigureAwait(true);
+        await EndAndCheckAsync(app, u.Worker, s, ending, end, "OUT_A 30, Stale = False").ConfigureAwait(true);
+    }
 
-        await MonthTellsTheTruthAsync(app, u.Worker, s, end, "OUT_A 30, Stale = False").ConfigureAwait(true);
+    /// <summary>The job ends; a lost one takes its process along, and the next process answers.</summary>
+    private async Task EndAndCheckAsync(EcrApiFactory app, HttpClient worker, Stand s, JobEnding ending, JobEnd end, string calculated)
+    {
+        if (end != JobEnd.IsLost)
+        {
+            await EndJobsAsync(app, worker, s, ending, end).ConfigureAwait(false);
+            await MonthTellsTheTruthAsync(app, worker, s, end, calculated).ConfigureAwait(false);
+            return;
+        }
+
+        await ending.LoseAsync(app, s.Builder.CreateContext).ConfigureAwait(false);
+        using var next = AppWith(ending);
+        var user = await SignInAsync(next, ["Document.View", "Calculation.View"], s, GrantLevel.Write).ConfigureAwait(false);
+        await MonthTellsTheTruthAsync(next, user, s, end, calculated).ConfigureAwait(false);
     }
 
     private EcrApiFactory AppWith(JobEnding ending)
@@ -89,7 +101,7 @@ public sealed partial class MethodologyScriptEndToEndTests
 
     /// <summary>
     /// The old number is never presented as the present one: either the month has the new number, or its results are stale and the submit is
-    /// refused with the words about stale results.
+    /// refused with the words about stale results. The next calculation that succeeds takes the mark away, and the month is submitted.
     /// </summary>
     private async Task MonthTellsTheTruthAsync(EcrApiFactory app, HttpClient worker, Stand s, JobEnd end, string calculated)
     {
@@ -108,6 +120,13 @@ public sealed partial class MethodologyScriptEndToEndTests
                 && body.Contains(SubmitBlockChecks.StaleMethodologyMessageKey, StringComparison.Ordinal)
                 && shown.Count > 0 && shown.TrueForAll(r => r.EndsWith("Stale = True", StringComparison.Ordinal)),
             $"The recalculation of the month ended with {end}, the month keeps the old number: {facts}");
+
+        await RecalculateAsync(app, worker, s).ConfigureAwait(false);
+        shown = await ShownAsync(worker, s).ConfigureAwait(false);
+        (status, body) = await SubmitAsync(submitter, s).ConfigureAwait(false);
+        Assert.True(
+            status == HttpStatusCode.NoContent && shown.Count == 1 && shown[0] == calculated,
+            $"After a calculation that succeeded, expected {calculated}: submitted with {(int)status} {body}; {string.Join("; ", shown)}");
     }
 
     /// <summary>What the results panel says about the month.</summary>

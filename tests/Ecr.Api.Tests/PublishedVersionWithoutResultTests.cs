@@ -11,13 +11,14 @@ namespace Ecr.Api.Tests;
 public sealed class PublishedVersionWithoutResultTests(SqlServerFixture sql)
 {
     /// <remarks>
-    /// <c>Succeeds</c> is the control: the same way with a job that calculates. The other two are expected to be red with
+    /// <c>Succeeds</c> is the control: the same way with a job that calculates. The others were red before the fix with
     /// "The recalculation of the month ended with ..., the month keeps the old number: submitted with 204 ; OUT_A 20, Stale = False".
     /// </remarks>
     [Theory]
     [InlineData(JobEnd.Succeeds)]
     [InlineData(JobEnd.FailsForGood)]
     [InlineData(JobEnd.IsCancelled)]
+    [InlineData(JobEnd.IsLost)]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "sweep-A-3")]

@@ -1,8 +1,12 @@
+using System.Globalization;
 using Ecr.Application.Calculations;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Errors;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
 
 namespace Ecr.Api.Tests;
 
@@ -17,6 +21,9 @@ public enum JobEnd
 
     /// <summary>The calculation is stopped by a person while it runs.</summary>
     IsCancelled,
+
+    /// <summary>The process dies while the job runs, and nothing of the job is left to be done again.</summary>
+    IsLost,
 }
 
 /// <summary>
@@ -45,12 +52,38 @@ internal sealed class JobEnding(long documentId)
         }
 
         _reached.TrySetResult();
-        if (end == JobEnd.IsCancelled)
+        if (end is JobEnd.IsCancelled or JobEnd.IsLost)
         {
             await Task.Delay(Timeout.InfiniteTimeSpan, ct).ConfigureAwait(false);
         }
 
         throw new BusinessRuleException(ErrorCodes.RequestInvalid, "injected: the calculation of the document fails");
+    }
+
+    /// <summary>
+    /// The process ends with the running job. What the orderly end of the test host stored for the next process is removed: a killed one
+    /// stores nothing, and the job itself is gone too.
+    /// </summary>
+    /// <param name="app">The process.</param>
+    /// <param name="createContext">The database.</param>
+    public async Task LoseAsync(EcrApiFactory app, Func<EcrDbContext> createContext)
+    {
+        await Reached.WaitAsync(TimeSpan.FromMinutes(2)).ConfigureAwait(false);
+        await app.DisposeAsync().ConfigureAwait(false);
+        Arm(JobEnd.Succeeds);
+        await using var db = createContext();
+        var id = documentId.ToString(CultureInfo.InvariantCulture);
+        var (named, dedup) = ($"\"documentId\":{id},", $"doc{id}:");
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE itg.RecalcOutbox SET DispatchedAt = SYSUTCDATETIME(), ClaimedUntil = NULL
+             WHERE DispatchedAt IS NULL AND (CHARINDEX({named}, PayloadJson) > 0 OR LEFT(DedupKey, LEN({dedup})) = {dedup})
+            """).ConfigureAwait(false);
+        var job = $"~doc{id}-";
+        var lost = await db.JobProgresses
+            .Where(j => j.DocumentId == documentId || j.JobId.Contains(job) || j.TargetKey!.Contains(job))
+            .ExecuteDeleteAsync().ConfigureAwait(false);
+        Assert.True(lost > 0, "Set-up: the process had no job of the document.");
     }
 }
 

@@ -46,6 +46,85 @@ public sealed partial class YearResultInApprovedMonthTests
         await FailureIsShownAsync(writer, w, order.Month);
     }
 
+    /// <summary>The header changes, and every recalculation of the document ends so. May is out of date until the next calculation of May.</summary>
+    internal async Task HeaderChangeWithoutResultAsync(JobEnd end)
+    {
+        var w = await ArrangeWithHeaderAsync();
+        var ending = new JobEnding(w.Doc.DocumentId);
+        var app = BootWith((documentId, _, ct) => ending.PassAsync(documentId, ct));
+        try
+        {
+            var writer = await SignInAsync(app, w.Writer);
+            await PatchMayAsync(app, writer, w, 10m);
+            await RecalculateAsync(app, writer, w);
+            Assert.False(await IsOutOfDateAsync(writer, w, Period(5)), "Set-up: May is calculated.");
+
+            ending.Arm(end);
+            await PatchNoteAsync(app, writer, w, "changed");
+            await ending.Reached.WaitAsync(TimeSpan.FromMinutes(2));
+            if (end == JobEnd.IsLost)
+            {
+                await ending.LoseAsync(app, w.Builder.CreateContext);
+                app = BootWith((documentId, _, ct) => ending.PassAsync(documentId, ct));
+                writer = await SignInAsync(app, w.Writer);
+            }
+            else
+            {
+                if (end == JobEnd.IsCancelled)
+                {
+                    await CancelAllAsync(app, w);
+                }
+
+                await DrainAsync(app, w);
+                ending.Arm(JobEnd.Succeeds);
+            }
+
+            Assert.True(await IsOutOfDateAsync(writer, w, Period(5)), $"The recalculation ended with {end}, May keeps the old number and looks calculated.");
+            await RecalculateAsync(app, writer, w);
+            Assert.False(await IsOutOfDateAsync(writer, w, Period(5)), "May was calculated after the change and is still out of date.");
+        }
+        finally
+        {
+            await app.DisposeAsync();
+        }
+    }
+
+    private static async Task CancelAllAsync(EcrApiFactory app, World w)
+    {
+        var job = $"~doc{w.Doc.DocumentId}-";
+        var until = DateTime.UtcNow.AddMinutes(2);
+        while (true)
+        {
+            await using var db = w.Builder.CreateContext();
+            var live = await db.JobProgresses.AsNoTracking()
+                .Where(j => (j.TargetKey!.Contains(job) || j.JobId.Contains(job)) && (j.State == "Queued" || j.State == "Running"))
+                .Select(j => j.JobId).ToListAsync();
+            if (live.Count == 0)
+            {
+                return;
+            }
+
+            await using var scope = app.Services.CreateAsyncScope();
+            foreach (var id in live)
+            {
+                await scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>().CancelAsync(id, CancellationToken.None);
+            }
+
+            Assert.True(DateTime.UtcNow < until, $"Not cancelled: {string.Join(", ", live)}");
+            await Task.Delay(300);
+        }
+    }
+
+    /// <summary>Whether the state of the calculation counts the month among those with old results.</summary>
+    private static async Task<bool> IsOutOfDateAsync(HttpClient client, World w, int periodKey)
+    {
+        using var response = await client.GetAsync(Uri(w, $"calc-status?periodKey={periodKey}"));
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.True(response.IsSuccessStatusCode, $"calc-status: {(int)response.StatusCode} {text}");
+        using var status = JsonDocument.Parse(text);
+        return status.RootElement.GetProperty("staleMonths").EnumerateArray().Any(m => m.GetProperty("periodKey").GetInt32() == periodKey);
+    }
+
     /// <summary>The same document and the same kind of failure, and nothing is calculated after it.</summary>
     internal async Task LastRecalculationFailsAsync()
     {
