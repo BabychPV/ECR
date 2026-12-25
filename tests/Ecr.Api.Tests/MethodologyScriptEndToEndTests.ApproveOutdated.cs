@@ -1,11 +1,17 @@
 // tests/Ecr.Api.Tests/MethodologyScriptEndToEndTests.ApproveOutdated.cs
 using System.Net;
 using System.Text.Json;
+using Ecr.Application.Errors;
+using Ecr.Application.Security;
+using Ecr.Application.Workflow;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -143,6 +149,100 @@ public sealed partial class MethodologyScriptEndToEndTests
         await using var db = s.Builder.CreateContext();
         Assert.Null((await db.ApprovalEvents.AsNoTracking()
             .SingleAsync(e => e.DocumentId == s.Document.DocumentId && e.Action == ApprovalAction.Approve).ConfigureAwait(true)).Reason);
+    }
+
+    /// <summary>
+    /// Under the exclusive lock of the sheet the approval reads one thing, however many sheets this one reads, also when something was
+    /// calculated or written after the facts were found.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approve-outdated")]
+    public async Task What_the_approval_reads_under_the_lock_does_not_grow_with_the_sources()
+    {
+        using var app = AppWithoutAutomaticRecalculation();
+        var one = await PriceAsync(app, 1).ConfigureAwait(true);
+        var many = await PriceAsync(app, ManySources).ConfigureAwait(true);
+        var report = $"1 source: {one}; {ManySources} sources: {many}";
+        Assert.True(one.Locked.Commands == 1 && many.Locked.Commands == 1 && many.Moved.Commands == 1, report);
+        // Measured with 1 and with 50 sources: 24 pages under the lock; 140 and 6,587 pages before it, where nobody waits.
+        Assert.True(many.Locked.Pages <= 200 && many.Moved.Pages <= 200, report);
+    }
+
+    private const int ManySources = 12;
+
+    private sealed record Price((int Commands, long Pages) Ahead, (int Commands, long Pages) Locked, (int Commands, long Pages) Moved);
+
+    private async Task<Price> PriceAsync(EcrApiFactory app, int sources)
+    {
+        var s = await ArrangeAsync(209911, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(false);
+        var all = new List<Stand>();
+        for (var i = 0; i < sources; i++)
+        {
+            all.Add(await AddSecondSheetAsync(s, value: 4m).ConfigureAwait(false));
+        }
+
+        var u = await SignInAllAsync(app, s).ConfigureAwait(false);
+        for (var i = 0; i < sources; i++)
+        {
+            var b = all[i];
+            var m = await CreateScriptVersionAsync(u.Author, $"B{i}").ConfigureAwait(false);
+            await SaveTextAsync(u.Author, m, $"rows from {b.TableCode};\noutput OUT_B : t = row.{b.ValueColumn} * 3;").ConfigureAwait(false);
+            await AddGoldenAsync(u.Author, m, b, rowIndex: 0, value: 4m, extra: [], expected: """{"OUT_B":12}""").ConfigureAwait(false);
+            await PublishAsync(u.Publisher, m).ConfigureAwait(false);
+        }
+
+        var a = await CreateScriptVersionAsync(u.Author, "A").ConfigureAwait(false);
+        await SaveTextAsync(
+            u.Author, a,
+            $"rows from {s.TableCode};\n{string.Concat(all.Select((b, i) => $"table Src{i} = {b.TableCode};\n"))}output OUT_A : t = "
+            + $"{string.Join(" + ", all.Select((_, i) => $"Sum(Src{i}.OUT_B)"))};").ConfigureAwait(false);
+        await AddGoldenAsync(u.Author, a, s, rowIndex: 0, value: 10m, extra: [], expected: """{"OUT_A":0}""").ConfigureAwait(false);
+        await PublishAsync(u.Publisher, a).ConfigureAwait(false);
+        await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(false);
+        await RecalculateAsync(app, u.Worker, s).ConfigureAwait(false);
+        await PatchCellAsync(app, u.Worker, all[0], rowIndex: 0, 6m).ConfigureAwait(false);
+        await NothingQueuedAsync(app, u, s).ConfigureAwait(false);
+
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<EcrDbContext>();
+        await db.Database.OpenConnectionAsync().ConfigureAwait(false);
+        using var counter = new SqlClientCommandCounter(new CommandTally(), c => ReferenceEquals(c.Connection, db.Database.GetDbConnection()));
+        var check = scope.ServiceProvider.GetRequiredService<OutOfDateApproval>();
+        var user = await db.Users.AsNoTracking().Where(x => x.IsActive).Select(x => x.Id).FirstAsync().ConfigureAwait(false);
+        var profile = await scope.ServiceProvider.GetRequiredService<IAccessDecisionService>().BuildProfileAsync(user, CancellationToken.None).ConfigureAwait(false);
+        var key = new PeriodKey(s.PeriodKey);
+        OutOfDateApproval.Ahead? found = null;
+        await FindAsync().ConfigureAwait(false); // Warm: the structure and the scripts are in memory.
+        var ahead = await ReadsAsync(FindAsync).ConfigureAwait(false);
+        Assert.NotNull(found!.Facts);
+        var locked = await ReadsAsync(async () => Assert.NotNull(await EnsureAsync(found).ConfigureAwait(false))).ConfigureAwait(false);
+        var older = found with { Month = found.Month with { LastInputAt = found.Month.LastInputAt?.AddMinutes(-1) } };
+        var moved = await ReadsAsync(async () =>
+        {
+            var refusal = await Assert.ThrowsAsync<ConcurrencyConflictException>(() => EnsureAsync(older)).ConfigureAwait(false);
+            Assert.Equal(OutOfDateApproval.MovedMessageKey, refusal.Details!["messageKey"]);
+        }).ConfigureAwait(false);
+        return new Price(ahead, locked, moved);
+
+        async Task FindAsync()
+            => found = await check.FindAsync(profile, s.Document.DocumentId, s.Document.SheetDefId, key, CancellationToken.None).ConfigureAwait(false);
+
+        Task<string?> EnsureAsync(OutOfDateApproval.Ahead before)
+            => check.EnsureConfirmedAsync(before, found!.Facts!.Hash, s.Document.DocumentId, key, CancellationToken.None);
+
+        async Task<(int, long)> ReadsAsync(Func<Task> act)
+        {
+            var before = await SessionReadsAsync().ConfigureAwait(false);
+            counter.Tally.Reset();
+            await act().ConfigureAwait(false);
+            var commands = counter.Tally.Snapshot().Total;
+            return (commands, await SessionReadsAsync().ConfigureAwait(false) - before);
+        }
+
+        Task<long> SessionReadsAsync() => db.Database
+            .SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
     }
 
     private static Task<(HttpStatusCode Status, string Body)> ApproveAsync(HttpClient client, Stand s, string? confirmed)
