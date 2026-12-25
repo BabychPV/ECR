@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
@@ -423,6 +424,9 @@ public sealed partial class CalculationResultStore(
     /// <summary>State of a run that is still calculating (a string, as in the DDL).</summary>
     private const string RunningStatus = "Running";
 
+    /// <summary>What the switch reads of the run under the lock.</summary>
+    private sealed record StoredRun(string Status, int? PeriodKey);
+
     /// <summary>How many displaced run keys in one switch UPDATE (the SQL Server parameter ceiling is 2100).</summary>
     private const int SupersedeChunkSize = 1_000;
 
@@ -439,11 +443,12 @@ public sealed partial class CalculationResultStore(
         // `Running`, while `AbandonedWorkSweeper` has already closed the run as `Failed` (a live long run), and the cleanup could
         // remove its rows. Such a run does not become current: a refusal, the previous one stays current. The row lock
         // also holds off the sweeper's counter `UPDATE … SET Status = 'Failed'` until our commit - the check is atomic.
-        var storedStatus = await db.Database
-            .SqlQuery<string>(
-                $"SELECT Status AS Value FROM calc.CalculationRun WITH (UPDLOCK, ROWLOCK) WHERE Id = {calculationRunId}")
+        var stored = await db.Database
+            .SqlQuery<StoredRun>(
+                $"SELECT Status, PeriodKey FROM calc.CalculationRun WITH (UPDLOCK, ROWLOCK) WHERE Id = {calculationRunId}")
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
+        var storedStatus = stored?.Status;
         // Re-switching an already current run is idempotent (nothing is brought back from non-existence); the rest is a refusal.
         if (!string.Equals(storedStatus, RunningStatus, StringComparison.Ordinal)
             && !string.Equals(storedStatus, CalculationRun.CurrentStatus, StringComparison.Ordinal))
@@ -451,6 +456,15 @@ public sealed partial class CalculationResultStore(
             throw new InvalidOperationException(
                 $"Run {calculationRunId} is no longer running (state '{storedStatus ?? "none"}'): it was closed as abandoned "
                 + "or removed. It will not become current; the previous result stays current.");
+        }
+
+        // The numbers of the run lie in the month it had when they were written (WrittenRunAsync); nothing in the product moves a run.
+        var writtenPeriod = _writtenRun?.Id == calculationRunId ? _writtenRun.PeriodKey : run.PeriodKey;
+        if (stored!.PeriodKey != writtenPeriod || stored.PeriodKey != run.PeriodKey)
+        {
+            throw new InvalidOperationException(
+                $"Run {calculationRunId} was written for month {writtenPeriod?.ToString(CultureInfo.InvariantCulture) ?? "none"} and now belongs "
+                + $"to {stored.PeriodKey?.ToString(CultureInfo.InvariantCulture) ?? "none"}. It will not become current; the previous result stays current.");
         }
 
         // A new current run changes the "staleness of results" (the counter cache is reset after the commit).
