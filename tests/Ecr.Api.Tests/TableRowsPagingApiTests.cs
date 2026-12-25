@@ -1,9 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Application.Documents.TableQuery;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
@@ -75,6 +78,59 @@ public sealed class TableRowsPagingApiTests(PagingDatabase database) : IClassFix
         var whole = Expand(full.RootElement);
         Assert.Equal(keys, whole.Select(r => r.Key));
         Assert.All(whole, r => Assert.Equal(r.Value, pages[r.Key]));
+    }
+
+    /// <summary>
+    /// The rule of the pages belongs to no template: two templates in one host, the same settings. The size of a page follows the columns
+    /// the reader sees, the pages together are the full slice in grid order, and the totals add the ordinary rows of that slice.
+    /// </summary>
+    /// <remarks>
+    /// Mutation: <c>DocumentPagingOptions.For</c> takes 50 columns for a table with fewer - the page of the second template is 20 rows
+    /// instead of 75, while every test of the first template (59 columns) stays green.
+    /// </remarks>
+    [Fact]
+    public async Task A_second_template_is_paged_by_the_same_rule()
+    {
+        var (first, firstKeys) = await SeedAsync(60, yearly: false).ConfigureAwait(true);
+        var (second, secondKeys) = await SeedSecondTemplateAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql)
+        {
+            Settings = new Dictionary<string, string> { ["Documents:Paging:CellBudget"] = "600" },
+        };
+
+        // 59 visible columns: 600 / 59 is below the smallest page (20); 8 visible columns: 600 / 8.
+        foreach (var (doc, keys, pageRows) in new[] { (first, firstKeys, 20), (second, secondKeys, 75) })
+        {
+            var (user, deniedCode) = await ReaderAsync(doc, denyColumn: true).ConfigureAwait(true);
+            using var client = await SignInAsync(app, user).ConfigureAwait(true);
+            var table = $"/api/v1/documents/{doc.DocumentId}/tables/{doc.TableInstanceId}";
+            using var frame = await GetAsync(client, $"{table}/compact?rows=0").ConfigureAwait(true);
+            var f = frame.RootElement;
+            Assert.Equal((keys.Count, pageRows), (f.GetProperty("totalRows").GetInt32(), f.GetProperty("paging").GetProperty("pageRows").GetInt32()));
+            var token = f.GetProperty("rowsetToken").GetString()!;
+
+            var paged = new List<KeyValuePair<string, string>>();
+            for (var from = 0; from < keys.Count; from += pageRows)
+            {
+                using var page = await GetAsync(client, $"{table}/rows?from={from}&count={pageRows}&rowset={token}").ConfigureAwait(true);
+                Assert.False(page.RootElement.GetProperty("rowsetChanged").GetBoolean());
+                Assert.DoesNotContain(deniedCode, page.RootElement.GetRawText(), StringComparison.Ordinal);
+                paged.AddRange(Expand(page.RootElement.GetProperty("page")));
+            }
+
+            using var full = await GetAsync(client, $"{table}/compact").ConfigureAwait(true);
+            Assert.Equal(keys, paged.Select(r => r.Key));
+            Assert.Equal(Expand(full.RootElement), paged);
+
+            var ordinary = full.RootElement.GetProperty("rows").EnumerateArray()
+                .Where(r => TableQueryEngine.IsDataRow(r.GetProperty("t").GetString()!))
+                .Select(r => r.GetProperty("k").GetString()!).ToHashSet(StringComparer.Ordinal);
+            Assert.Equal(doc == second ? keys.Count - 2 : keys.Count, ordinary.Count);
+            using var totals = await GetAsync(client, $"{table}/totals").ConfigureAwait(true);
+            Assert.Equal(
+                ExpectedTotals(full.RootElement, ordinary).OrderBy(e => e.Key, StringComparer.Ordinal),
+                TotalsOf(totals.RootElement).OrderBy(e => e.Key, StringComparer.Ordinal));
+        }
     }
 
     /// <summary>
@@ -272,7 +328,16 @@ public sealed class TableRowsPagingApiTests(PagingDatabase database) : IClassFix
                 $"UPDATE cfg.TemplateVersion SET Layout = {(int)TemplateLayout.YearWithMonthColumns} WHERE Id = {doc.TemplateVersionId}").ConfigureAwait(false);
         }
 
-        await db.Database.ExecuteSqlRawAsync(
+        await FillAsync(db, doc).ConfigureAwait(false);
+        var keys = await db.TableRows.AsNoTracking()
+            .Where(r => r.PeriodKeyValue == doc.PeriodKey.Value && r.TableInstanceId == doc.TableInstanceId)
+            .OrderBy(r => r.Ordinal).ThenBy(r => r.Id).Select(r => r.RowKeyValue).ToListAsync().ConfigureAwait(false);
+        return (doc, keys);
+    }
+
+    /// <summary>A value in every cell of the table of the document.</summary>
+    private static Task FillAsync(EcrDbContext db, TestDocument doc)
+        => db.Database.ExecuteSqlRawAsync(
             """
             INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, ValueString)
             SELECT r.PeriodKey, r.Id, c.Id, c.TableDefId,
@@ -283,11 +348,39 @@ public sealed class TableRowsPagingApiTests(PagingDatabase database) : IClassFix
             """,
             new SqlParameter("@pk", doc.PeriodKey.Value),
             new SqlParameter("@instance", doc.TableInstanceId),
-            new SqlParameter("@tableDef", doc.TableDefId)).ConfigureAwait(false);
-        var keys = await db.TableRows.AsNoTracking()
-            .Where(r => r.PeriodKeyValue == doc.PeriodKey.Value && r.TableInstanceId == doc.TableInstanceId)
-            .OrderBy(r => r.Ordinal).ThenBy(r => r.Id).Select(r => r.RowKeyValue).ToListAsync().ConfigureAwait(false);
-        return (doc, keys);
+            new SqlParameter("@tableDef", doc.TableDefId));
+
+    /// <summary>
+    /// A second template, as unlike the first one as a template can be: 9 columns, another month, rows of the template with a group and
+    /// a balance, in an order that is not the one they were made in, and 140 rows added by people after them.
+    /// </summary>
+    /// <returns>The document and its row keys in grid order.</returns>
+    private async Task<(TestDocument Doc, List<string> Keys)> SeedSecondTemplateAsync()
+    {
+        const int ofTemplate = 12, added = 140;
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(202607, columnCount: 9, rowCount: ofTemplate, rowMode: TableRowMode.Mixed).ConfigureAwait(false);
+        await using var db = builder.CreateContext();
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            UPDATE cfg.RowDef SET Ordinal = {ofTemplate + 1} - Ordinal WHERE TableDefId = {doc.TableDefId};
+            UPDATE cfg.RowDef SET RowKind = {(byte)RowKind.Group} WHERE Id = {doc.RowDefIds[ofTemplate - 1]};
+            UPDATE cfg.RowDef SET RowKind = {(byte)RowKind.Balance} WHERE Id = {doc.RowDefIds[0]};
+            """).ConfigureAwait(false);
+        var firstId = await new BulkCellLoader(sql.ConnectionString, 1000)
+            .ReserveIdsAsync("doc.TableRowSeq", added, CancellationToken.None).ConfigureAwait(false);
+        var addedKeys = Enumerable.Range(1, added).Select(i => $"P{i:000}").ToList();
+        for (var i = 0; i < added; i++)
+        {
+            db.TableRows.Add(new TableRow(
+                doc.PeriodKey, firstId + i, doc.TableInstanceId, RowKey.Create(addedKeys[i]), ofTemplate + 1 + i, DateTime.UtcNow));
+        }
+
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        await FillAsync(db, doc).ConfigureAwait(false);
+        var templateKeys = await db.RowDefs.AsNoTracking().Where(r => r.TableDefId == doc.TableDefId)
+            .OrderBy(r => r.Ordinal).Select(r => r.RowKeyValue).ToListAsync().ConfigureAwait(false);
+        return (doc, [.. templateKeys, .. addedKeys]);
     }
 
     /// <summary>A user with Document.View and Read on the project; with <paramref name="denyColumn"/>, Deny on column 3.</summary>
