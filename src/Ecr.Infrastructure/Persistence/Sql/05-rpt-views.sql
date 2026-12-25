@@ -3951,13 +3951,19 @@ next_group:
         THROW 50423, @message, 1;
     END
     DELETE FROM rpt.ViewFingerprint WHERE Kind = 'W' AND Id = @tid;   -- an earlier run that still goes finds none and stops
-    -- @kept: the old view of a table that could not be made does not know a new scope; the new views know the old ones too, so the old map stays.
-    IF @waits = 0 AND @kept = 0 AND @scopeDiff = 1 AND @whole = 0
+    -- @kept: the old view of a table that could not be made does not know a new scope; the new views know the old ones too. So a project gets
+    -- its new scope only if the old map has it already; all others keep what they had until the table can be made.
+    IF @waits = 0 AND @scopeDiff = 1 AND @whole = 0
     BEGIN
+        DECLARE @mapped TABLE (ProjectId int NOT NULL PRIMARY KEY, Scope int NOT NULL);
+        INSERT INTO @mapped (ProjectId, Scope)
+        SELECT p.ProjectId, p.Scope FROM @ps AS p
+         WHERE @kept = 0 OR EXISTS (SELECT 1 FROM rpt.ViewProjectScope AS v WHERE v.TemplateId = @tid AND v.Scope = p.Scope);
         DELETE v FROM rpt.ViewProjectScope AS v
-         WHERE v.TemplateId = @tid AND NOT EXISTS (SELECT 1 FROM @ps AS p WHERE p.ProjectId = v.ProjectId AND p.Scope = v.Scope);
+         WHERE v.TemplateId = @tid AND NOT EXISTS (SELECT 1 FROM @ps AS p WHERE p.ProjectId = v.ProjectId AND p.Scope = v.Scope)
+           AND (@kept = 0 OR EXISTS (SELECT 1 FROM @mapped AS m WHERE m.ProjectId = v.ProjectId));
         INSERT INTO rpt.ViewProjectScope (TemplateId, ProjectId, Scope)
-        SELECT @tid, p.ProjectId, p.Scope FROM @ps AS p
+        SELECT @tid, p.ProjectId, p.Scope FROM @mapped AS p
          WHERE NOT EXISTS (SELECT 1 FROM rpt.ViewProjectScope AS v WHERE v.TemplateId = @tid AND v.ProjectId = p.ProjectId);
     END
     IF @tfp IS NOT NULL AND @clash IS NULL AND @failure IS NULL AND @waits = 0
