@@ -48,6 +48,7 @@ public sealed partial class ApprovedBindingReadersGuardTests
         ["src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs"] = (Use.Planning, 2, "What an edit has to recalculate; an approved month is not edited."),
         ["src/Ecr.Infrastructure/Jobs/MethodologyReaders.cs"] = (Use.Planning, 1, "Which months an edit makes out of date or recalculates; an approved number stays, no binding is shown."),
         ["src/Ecr.Infrastructure/Jobs/FirstEditWarmer.cs"] = (Use.Definition, 1, "Warms the query plan; the answer is dropped."),
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.ChangedReads.cs"] = (Use.Planning, 2, "Which later months follow a change: the columns an output fills, and whether the bindings are those of the previous run."),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs"] = (Use.Planning, 2, "Methodologies of a run of some tables."),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.ReaderMarks.cs"] = (Use.Planning, 1, "Which columns show the changed results of a run, for the mark of the months that read them; approved sheets get none."),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.ShownResults.cs"] = (Use.Planning, 1, "Which changed results a submitted or open month shows itself; only for the mark, no number is shown or changed."),

@@ -536,6 +536,7 @@ public static class DependencyInjection
 
         // S1 review (MED): clock skew bound of the "written after the previous run" check (Jobs:Recalculation:CellChangeSkewSeconds).
         Jobs.RecalculationJob.ConfigureCellChangeSkew(configuration);
+        Jobs.RecalculationJob.ConfigureLaterMonths(configuration);
 
         // PR5: budget of a chain step that continues in place (Jobs:Recalculation:StepBudgetMs; 0 - one month per step).
         Jobs.RecalculationJob.ConfigureStepBudget(configuration);

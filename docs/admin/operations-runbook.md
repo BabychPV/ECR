@@ -485,6 +485,7 @@ IF @@ROWCOUNT = 0
 | `Jobs:Recalculation:Executor` | ні | `InProcess` | Одне з: InProcess, Worker. |
 | `Jobs:Recalculation:FanOutMaxConcurrency` | ні | — | Ціле число, не менше 1. |
 | `Jobs:Recalculation:InteractiveReserved` | ні | — | Ціле число, не менше 0. |
+| `Jobs:Recalculation:LaterMonthsWithoutReadChanges` | ні | `Watch` | Одне з: Off, Watch, Skip. later months that read no changed number: Off - recalculate; Watch - recalculate and report what skipping would do; Skip - leave out |
 | `Jobs:Recalculation:MaxConcurrent` | ні | — | Ціле число, не менше 1. |
 | `Jobs:Recalculation:MaxConcurrentFromCoresCap` | ні | — | Ціле число, не менше 2. |
 | `Jobs:Recalculation:MaxConcurrentPerSqlCores` | ні | — | Ціле число, не менше 0. |
@@ -1250,6 +1251,26 @@ GROUP BY [State];  -- ≤ документів-споживачів × рокі�
 і SQL не вичерпано (перевірте `dotnet-counters`, Query Store), або додайте вузол Api (масштабування горизонтальне:
 кожен вузол бере чергу сам). Перевірка — розподіл `CreatedAt → StartedAt` задач формул в `itg.JobProgress`, p95 < 10 с.
 За замовчуванням поведінка не змінилась.
+
+#### 4.4.1. Пізніші місяці без змінених чисел: чи можна їх пропускати (`Jobs:Recalculation:LaterMonthsWithoutReadChanges`)
+
+За замовчуванням (`Watch`) усі місяці рахуються, як і раніше, а задача записує, що дав би пропуск. Підсумок ночі (останні 12 годин; лише читання):
+
+```sql
+DECLARE @since datetime2 = DATEADD(HOUR, -12, SYSUTCDATETIME());
+SELECT COUNT(CASE WHEN m.[value] LIKE '%:right' OR m.[value] LIKE '%:unknown' OR m.[value] LIKE '%:wrong' THEN 1 END) AS WouldBeLeftOut,
+       COUNT(CASE WHEN m.[value] LIKE '%:wrong'   THEN 1 END) AS ChangedAfterAll,
+       COUNT(CASE WHEN m.[value] LIKE '%:unknown' THEN 1 END) AS NotKnown,
+       COUNT(*) AS LaterMonths
+  FROM itg.JobProgress AS j
+ CROSS APPLY OPENJSON(CASE WHEN ISJSON(j.Payload) = 1 THEN j.Payload END, '$.chainLaterMonths') AS m
+ WHERE j.[State] IN ('Succeeded', 'Failed', 'Cancelled') AND j.UpdatedAt >= @since;
+```
+
+- `WouldBeLeftOut` — скільки прогонів було б пропущено; `ChangedAfterAll` — у скількох із них число таки змінилося.
+- Вмикати `Skip` можна, лише коли `ChangedAfterAll = 0` і `NotKnown = 0`, а `WouldBeLeftOut` більше нуля. Перший каскад документа
+  після оновлення порівнювати нема з чим, тож він дає `NotKnown`: рахуйте від другого.
+- Помилковий місяць названо в журналі служби: `would be left out WRONGLY` (документ, місяць, колонки).
 
 ### 4.5. Кошик джерел: стирання зупинене блоком (картка `sourcetrash`, ✎ fx-source-delete-followups)
 
