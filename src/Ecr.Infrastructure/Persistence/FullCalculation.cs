@@ -159,6 +159,17 @@ internal static class FullCalculation
         return (sheetDefId is { } sheet ? recorded?.Of(sheet) : recorded?.Whole) ?? fullAsOf;
     }
 
+    /// <summary>
+    /// SQL expression: a profile with only the scope and the record of the numbers, <c>NULL</c> - none. A source that has it as <c>ModulesProfileJson</c> says
+    /// the same as the run in <see cref="SinceOfSheet"/>, <see cref="OpenSheetsSinceOrAssumed"/> and <see cref="RecordedOfFormulas"/>, without the whole profile.
+    /// </summary>
+    /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
+    public static string ShortProfile(string run) => $"""
+        CASE WHEN ISJSON({run}.ModulesProfileJson) = 1
+             THEN CONCAT(NCHAR(123), N'"inputsScope":"', STRING_ESCAPE(JSON_VALUE({run}.ModulesProfileJson, '$.inputsScope'), 'json'),
+                         N'","{NumbersSince.ProfileKey}":', COALESCE(JSON_QUERY({run}.ModulesProfileJson, '$.{NumbersSince.ProfileKey}'), N'null'), NCHAR(125)) END
+        """;
+
     private const string WholeDocument = $"N'{ModuleProfile.DocumentInputsScope}'";
 
     private static string Scope(string run)

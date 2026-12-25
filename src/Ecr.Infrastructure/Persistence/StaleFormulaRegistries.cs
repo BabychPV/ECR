@@ -116,9 +116,7 @@ internal static class StaleFormulaRegistries
         (SELECT DISTINCT rd.Code AS Code, rd.DataChangedAt AS ChangedAt
            FROM {ReadersOfChanged(One(document), period, $"AND {FullCalculation.LeavesOpenSheetsBehind("r")}")}
           WHERE rd.DataChangedAt <= x.StartedAt
-            AND EXISTS (SELECT 1
-                          FROM calc.CalculationRun AS sr
-                         WHERE sr.Id = x.RunId AND rd.DataChangedAt > {FullCalculation.OpenSheetsSinceOrAssumed("sr")})
+            AND rd.DataChangedAt > {FullCalculation.OpenSheetsSinceOrAssumed("held")}
             AND EXISTS (SELECT 1
                           FROM doc.TableInstance AS oi
                           JOIN cfg.TableDef AS od ON od.Id = oi.TableDefId
@@ -201,10 +199,14 @@ internal static class StaleFormulaRegistries
     /// </summary>
     private const string RegistryOfUse = "c.Id AS Id, c.Code AS Code, c.DataChangedAt AS DataChangedAt FROM cfg.RegistryDef AS c WITH (FORCESEEK)";
 
+    /// <summary>The run of <see cref="ReadersOfChanged"/> with its short profile, as a source.</summary>
+    private const string HeldRun =
+        "(SELECT held.Id AS Id, held.StartedAt AS StartedAt, held.FinishedAt AS FinishedAt, held.ModulesProfileJson AS ModulesProfileJson)";
+
     /// <summary>The lines of <see cref="ReadersOfChanged"/> whose table has not been calculated since. It ends with a condition: an <c>AND</c> may follow.</summary>
     private static string ChangedOf(string documents, string period, string registries = AllRegistries) => $"""
         {ReadersOfChanged(documents, period, registries: registries)}
-         WHERE {NotCalculatedSince("rd.DataChangedAt", "x", "reads", period)}
+         WHERE {NotCalculatedSince("rd.DataChangedAt", "x", "reads", period, HeldRun)}
         """;
 
     /// <summary>
@@ -216,6 +218,10 @@ internal static class StaleFormulaRegistries
     /// ⛔ perf-validation-of-a-year: the <c>APPLY</c> is of the month, not of the registry. With one per registry the formulas of all tables of the document
     /// were read again for each registry that changed: 60 registries and 12 months read 129,500 pages, and 1,300 this way. What is told of a registry and of a
     /// table comes out of the same <c>APPLY</c>: looked up for each pair it was 16,400 pages more. Tried on a copy of the schema with invented rows.
+    /// <para>
+    /// ⛔ <c>held</c> is the run with a short profile. The profile of a run is up to tens of KB, and what it says was read out of the whole of it again for
+    /// each registry and table. ⛔ <c>MAX</c> of one row: without it the server works the short one out again at each use.
+    /// </para>
     /// </remarks>
     /// <param name="documents">As in <see cref="BranchOfDocuments"/>.</param>
     /// <param name="period">As in <see cref="BranchOfDocuments"/>.</param>
@@ -223,6 +229,10 @@ internal static class StaleFormulaRegistries
     /// <param name="registries"><see cref="AllRegistries"/> or <see cref="RegistryOfUse"/>.</param>
     private static string ReadersOfChanged(string documents, string period, string only = "", string registries = AllRegistries) => $"""
         {Months(NewestRuns(documents, period), $"WHERE EXISTS (SELECT 1 FROM cfg.RegistryDef AS newer WHERE newer.DataChangedAt > {FullCalculation.SinceOrAssumed("r")}) {only}")} AS x
+         CROSS APPLY (SELECT MAX(p.Id) AS Id, MAX(p.StartedAt) AS StartedAt, MAX(p.FinishedAt) AS FinishedAt, MAX(p.FullAsOfUtc) AS FullAsOfUtc,
+                             MAX(p.InputsAsOfUtc) AS InputsAsOfUtc, MAX({FullCalculation.ShortProfile("p")}) AS ModulesProfileJson
+                        FROM calc.CalculationRun AS p
+                       WHERE p.Id = x.RunId) AS held
          CROSS APPLY (SELECT DISTINCT TOP (2147483647) ch.Id AS RegistryDefId, ch.Code AS Code, ch.DataChangedAt AS DataChangedAt,
                              td.SheetDefId AS SheetDefId, ti.TableDefId AS TableDefId, ti.SheetCopyId AS SheetCopyId
                         FROM (SELECT {registries}
@@ -271,16 +281,17 @@ internal static class StaleFormulaRegistries
     /// <param name="run">Source with <c>StartedAt</c> of the run; <c>x</c> has its id and the document.</param>
     /// <param name="table">Source with <c>TableDefId</c> and <c>SheetCopyId</c> of the table that reads the registry.</param>
     /// <param name="period">Period as it is written in the statement.</param>
-    private static string NotCalculatedSince(string at, string run, string table, string period) => $"""
+    /// <param name="runs">Where the run is read: the table, or <see cref="HeldRun"/> where the statement has it.</param>
+    private static string NotCalculatedSince(string at, string run, string table, string period, string runs = "calc.CalculationRun") => $"""
         CASE WHEN {at} > {run}.StartedAt THEN 1
              WHEN {table}.SheetCopyId IS NULL
                   AND EXISTS (SELECT 1
                                 FROM cfg.TableDef AS kd
-                                JOIN calc.CalculationRun AS kr ON kr.Id = x.RunId
+                                JOIN {runs} AS kr ON kr.Id = x.RunId
                                WHERE kd.Id = {table}.TableDefId AND {FullCalculation.RecordedOfFormulas("kr", "kd.SheetDefId")} >= {at}) THEN 0
              WHEN EXISTS (SELECT 1
                             FROM cfg.TableDef AS ld
-                            JOIN calc.CalculationRun AS lr ON lr.Id = x.RunId
+                            JOIN {runs} AS lr ON lr.Id = x.RunId
                             LEFT JOIN wf.ApprovalState AS st WITH (FORCESEEK, INDEX(UQ_ApprovalState))
                               ON st.DocumentId = x.DocumentId AND st.SheetDefId = ld.SheetDefId AND st.PeriodKey = {period}
                              AND (st.SheetCopyId = {table}.SheetCopyId OR (st.SheetCopyId IS NULL AND {table}.SheetCopyId IS NULL))
