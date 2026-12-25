@@ -12,7 +12,7 @@ public sealed partial class YearResultInApprovedMonthTests
 {
     /// <summary>
     /// January keeps the numbers of the year, so it is the month where the two rules meet. A later month that holds the result is named with its
-    /// column. January is not: while all its sheets are approved it is not calculated (fx-approved-input-later-month).
+    /// column. January is not: while all its sheets are approved it is not calculated (F21, card fx-held-year-number-first-month-approved).
     /// </summary>
     [Theory]
     [InlineData(1)]
