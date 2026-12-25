@@ -93,6 +93,16 @@ describe('шухляда «My tasks»', () => {
     expect(document.querySelector('[data-section-count]')?.textContent).toBe(`${String(MyTasksLimit)}+`);
   });
 
+  it('tasks that are not shown here take no place among the twenty', () => {
+    const hidden = Array.from({ length: MyTasksLimit }, (_, i) =>
+      row({ jobId: `h${String(i)}`, jobCode: 'Ecr.Application.Ports.IFormulaRecalculationJob', state: 'Succeeded' }));
+    show([...hidden, row({ jobId: 'seen' })]);
+
+    expect(document.querySelectorAll('[data-my-task]')).toHaveLength(1);
+    expect(screen.getByRole('note').textContent).toContain('common.shownSoFar');
+    expect(screen.queryByText('⟦jobs.recentEmpty⟧')).toBeNull();
+  });
+
   it('exactly twenty tasks are the whole list', () => {
     show(Array.from({ length: MyTasksLimit }, (_, i) => row({ jobId: `IExcelExportJob#${String(i)}` })));
 

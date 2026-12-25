@@ -188,7 +188,26 @@ describe('useUnlistedLookupLabels', () => {
     const { result } = renderHook(() => useUnlistedLookupLabels(requests), { wrapper });
 
     await waitFor(() => expect(result.current.get(7)?.size).toBe(450));
-    expect(apiFetch.mock.calls.map(([url]) => String(url).split('ids=').length - 1)).toEqual([200, 200, 50]);
+    expect(apiFetch.mock.calls.map(([url]) => String(url).split('ids=').length - 1)).toEqual([100, 100, 100, 100, 50]);
+    // A web server in front takes 2,048 characters of a query by default; identifiers may have ten digits.
+    const longest = Math.max(...apiFetch.mock.calls.map(([url]) => String(url).split('ids=').length - 1)) * '&ids=1234567890'.length;
+    expect(longest).toBeLessThan(2_048);
+  });
+
+  it('one answer that failed by chance is asked again; a refusal is not', async () => {
+    answerNames();
+    apiFetch.mockImplementationOnce(() => Promise.reject(Object.assign(new Error('busy'), { problem: { status: 503 } })));
+    const { result } = renderHook(() => useUnlistedLookupLabels([{ registryId: 7, code: 'COUNTRY', ids: [5, 6] }]), { wrapper });
+    await waitFor(() => expect(result.current.get(7)?.get(6)).toBe('⟦grid.lookupClosedEntry (name=Entry 6)⟧'), { timeout: 5000 });
+    expect(result.current.get(7)?.get(5)).toBe('⟦grid.lookupClosedEntry (name=Entry 5)⟧');
+    expect(apiFetch).toHaveBeenCalledTimes(2);
+
+    apiFetch.mockReset();
+    apiFetch.mockImplementation(() => Promise.reject(Object.assign(new Error('no right'), { problem: { status: 403 } })));
+    const refused = renderHook(() => useUnlistedLookupLabels([{ registryId: 8, code: 'OTHER', ids: [5] }]), { wrapper });
+    await waitFor(() => expect(refused.result.current.get(8)?.get(5)).toBe('⟦grid.nameUnknown⟧'), { timeout: 5000 });
+    await new Promise((done) => setTimeout(done, 1_500));
+    expect(apiFetch).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the names: when more rows come, only the new ones are asked', async () => {

@@ -223,7 +223,9 @@ describe('a screen with a cut list says so', () => {
           ? [{ role: 'air.area', code: 'AREAS' }]
           : url.searchParams.get('q') === 'far'
             ? { items: [{ id: 900, code: 'Z9', display: 'Far area', values: {} }], nextCursor: null, totalCount: null }
-            : page;
+            : url.searchParams.get('q') === 'Far area (Z9)'
+              ? { items: [], nextCursor: null, totalCount: null }
+              : page;
 
         return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }),
@@ -242,6 +244,9 @@ describe('a screen with a cut list says so', () => {
     await waitFor(() => expect(field.value).toBe('Far area (Z9)'));
     await new Promise((done) => setTimeout(done, 500));
     expect(field.value).toBe('Far area (Z9)');
+
+    // Opened again: the name in the field is no search, so the first page is offered and says that there is more.
+    expect((await lastOption('Area')).textContent).toContain('common.shownSoFar');
   });
 
   it('documents whose recalculation failed', async () => {
