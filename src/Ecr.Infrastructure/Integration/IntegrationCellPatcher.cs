@@ -406,11 +406,6 @@ public sealed partial class IntegrationCellPatcher(
                         && (IsRowRace(ex) || IsCreatedMeanwhile(ex) || await OwnMonthReturnedAsync(target, ex, ct).ConfigureAwait(false))))
                 {
                     anyRace = true;
-                    if (refusal is EcrException { ErrorCode: ErrorCodes.RowDuplicate } && target.RowsOf is null)
-                    {
-                        await FindDeletedAsync(target, ct).ConfigureAwait(false);
-                    }
-
                     if (attempt >= MaxAttempts)
                     {
                         target.Written = new IntegrationWriteResult(
@@ -446,19 +441,51 @@ public sealed partial class IntegrationCellPatcher(
     }
 
     /// <summary>
-    /// F109b: a row that can not be made because its key is taken, and that is not among the rows of the table, has been deleted by a person. It
-    /// stays deleted: its values are left out, and nobody is told of a conflict. One command, only after such a refusal.
+    /// F109b: rows of the plan that the table has not and that a person has deleted. They stay deleted: a new row would meet the key of the old
+    /// one. In a year table a new row goes into every month, so a row deleted in any of them counts. One command for the whole batch, and none
+    /// when no row is missing.
     /// </summary>
-    private async Task FindDeletedAsync(Target target, CancellationToken ct)
+    private async Task FindDeletedAsync(IEnumerable<Target> targets, CancellationToken ct)
     {
-        var (period, instance) = (target.PeriodKey.Value, target.TableInstanceId);
-        var made = target.Plan!.Rows.Where(r => r.BaseVersion is null).Select(r => r.RowKey).ToList();
-        target.Deleted.UnionWith(await db.TableRows
-            .AsNoTracking()
-            .Where(r => r.PeriodKeyValue == period && r.TableInstanceId == instance && r.IsDeleted && made.Contains(r.RowKeyValue))
-            .Select(r => r.RowKeyValue)
-            .ToListAsync(ct)
-            .ConfigureAwait(false));
+        const int monthsOfYear = 12;
+        var asked = targets
+            .Where(t => t.RowsOf is null)
+            .Select(t => (Target: t, Keys: t.Cells.Select(c => c.RowKey).Where(k => !t.Existing.ContainsKey(k)).ToHashSet(StringComparer.Ordinal)))
+            .Where(a => a.Keys.Count > 0)
+            .ToList();
+        if (asked.Count == 0)
+        {
+            return;
+        }
+
+        var months = asked
+            .SelectMany(a => a.Target.Routing is null
+                ? [a.Target.PeriodKey.Value]
+                : Enumerable.Range(1, monthsOfYear).Select(m => (a.Target.PeriodKey.Year * 100) + m))
+            .Distinct()
+            .ToList();
+        var documents = asked.Select(a => a.Target.DocumentId).Distinct().ToList();
+        var tables = asked.Select(a => a.Target.TableDefId).Distinct().ToList();
+        var keys = asked.SelectMany(a => a.Keys).Distinct(StringComparer.Ordinal).ToList();
+        var deleted = (await db.TableInstances
+                .AsNoTracking()
+                .Where(i => months.Contains(i.PeriodKeyValue) && documents.Contains(i.DocumentId) && tables.Contains(i.TableDefId)
+                            && i.SheetCopyId == null)
+                .Join(
+                    db.TableRows.Where(r => months.Contains(r.PeriodKeyValue) && r.IsDeleted && keys.Contains(r.RowKeyValue)),
+                    i => new { i.PeriodKeyValue, i.Id },
+                    r => new { r.PeriodKeyValue, Id = r.TableInstanceId },
+                    (i, r) => new { i.DocumentId, i.TableDefId, i.PeriodKeyValue, r.RowKeyValue })
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .ToLookup(r => (r.DocumentId, r.TableDefId));
+
+        foreach (var (target, missing) in asked)
+        {
+            target.Deleted.UnionWith(deleted[(target.DocumentId, target.TableDefId)]
+                .Where(r => (target.Routing is not null || r.PeriodKeyValue == target.PeriodKey.Value) && missing.Contains(r.RowKeyValue))
+                .Select(r => r.RowKeyValue));
+        }
     }
 
     /// <summary>
@@ -890,6 +917,8 @@ public sealed partial class IntegrationCellPatcher(
                 }
             }
         }
+
+        await FindDeletedAsync(targets.Where(t => t.Pending), ct).ConfigureAwait(false);
 
         // 2. Human edits (log) — only for instances that have cells not under a PI binding.
         // ✎ D-603: a batch of only PI-bound cells does not read the edit log at all — it is not their judge.
