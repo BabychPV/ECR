@@ -292,8 +292,9 @@ public sealed class OldNumbersRead(
             {
                 foreach (var month in _months.Where(m => MonthOf(reader.Read, m) == read.Month))
                 {
-                    // Calculated with the new number, the reader is new itself, and what read it before is old.
-                    Add(reader.Formula, month, read.RenewedAt is null ? months : 1L << _months.IndexOf(month), read.RenewedAt, ofSource: true);
+                    // Calculated with the new number, the reader is new itself, and what read it before is old. Of one sheet both are calculated at once.
+                    var ofOwnSheet = reader.Formula.SheetDefId == read.Formula.SheetDefId && month == read.Month;
+                    Add(reader.Formula, month, read.RenewedAt is null ? months : 1L << _months.IndexOf(month), read.RenewedAt, ofSource: true, ofOwnSheet);
                 }
             }
         }
@@ -301,15 +302,15 @@ public sealed class OldNumbersRead(
         return old;
 
         // `since`: when what the formula reads became new; `null` - it is old, so the formula is too, whenever it was calculated.
-        // `ofSource`: what became new is the number of another formula, not a registry or a lost job.
-        void Add(Node formula, int month, long months, DateTime? since, bool ofSource = false)
+        // `ofSource`: what became new is the number of another formula, not a registry or a lost job; `ofOwnSheet`: one of the same sheet and month.
+        void Add(Node formula, int month, long months, DateTime? since, bool ofSource = false, bool ofOwnSheet = false)
         {
             if (frozen.Contains(month))
             {
                 return;
             }
 
-            var renewedAt = since is { } at ? NewSince((formula.SheetDefId, month), at, ofSource) : null;
+            var renewedAt = since is not { } at ? null : ofOwnSheet ? at : NewSince((formula.SheetDefId, month), at, ofSource);
 
             // An approved sheet keeps its number, but one calculated after the change and before the approval is new, and its readers may hold the old one.
             if (LeftOut(known.GetValueOrDefault(month), formula.SheetDefId)
