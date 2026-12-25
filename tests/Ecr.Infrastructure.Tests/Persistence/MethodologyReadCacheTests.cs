@@ -20,7 +20,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Category, TestCategories.Integration)]
-public sealed class MethodologyReadCacheTests(SqlServerFixture sql)
+public sealed partial class MethodologyReadCacheTests(SqlServerFixture sql)
 {
     private static readonly DateTime Now = new(2026, 12, 19, 8, 0, 0, DateTimeKind.Utc);
 
