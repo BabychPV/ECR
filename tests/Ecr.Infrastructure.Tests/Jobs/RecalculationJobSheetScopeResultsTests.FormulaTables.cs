@@ -13,8 +13,8 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
 {
     /// <summary>
     /// After the change both tables are named. A run of the first sheet only does not calculate what reads its formula on other sheets, so no table is
-    /// told, only the sheet it left out: any formula that reads the registry may still stand behind an old number. A run of the document leaves out the approved second sheet,
-    /// and then only its table is named, whatever ran before. A change after a run of one sheet names both tables again: nobody has seen it.
+    /// told, only the sheet it left out: any formula that reads the registry may still stand behind an old number. A run of the document leaves
+    /// out the approved second sheet, and then only its table is named, whatever ran before. A change after a run of one sheet names both tables again: nobody has seen it.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]

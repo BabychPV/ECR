@@ -289,7 +289,8 @@ public sealed class OldNumbersRead(
     /// <summary>
     /// The tables of the month that have not been calculated since a registry changed; (<c>null</c>, <c>null</c>) - it may be any. A month before
     /// "move from month" names tables of its own template version, and nothing here says which formula of this version stands for them. One of an
-    /// approved sheet is passed over: it keeps its number, and no recalculation would ever take it off the list.
+    /// approved sheet is passed over: it keeps its number, and no recalculation would ever take it off the list. Not so a sheet of this version after
+    /// a run of one sheet, when no table is named: another sheet may hold what it read before that run, and which ones are approved is known.
     /// </summary>
     private HashSet<(int? TableDefId, long? SheetCopyId)> TablesBehind(CalculationFreshness month, Dictionary<int, int> sheetOfTable)
     {
@@ -302,7 +303,7 @@ public sealed class OldNumbersRead(
             }
             else if (left.SheetCopyId is { } copy
                 ? copy == readerCopy?.SheetCopyId
-                : left.SheetDefId is not { } sheet || !month.ApprovedSheets.Contains(sheet))
+                : left.SheetDefId is not { } sheet || !month.ApprovedSheets.Contains(sheet) || sheetOfTable.ContainsValue(sheet))
             {
                 tables.Add((null, null));
             }
