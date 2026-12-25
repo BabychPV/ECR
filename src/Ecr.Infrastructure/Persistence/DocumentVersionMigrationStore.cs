@@ -964,6 +964,11 @@ public sealed partial class DocumentVersionMigrationStore(
             ? JsonSerializer.Serialize(addedIn.Select(t => new { d = t.DocumentId, p = t.PeriodKey.Value }))
             : null;
 
+        // Columns the approvals of now don't cover, with every sheet whose approval that concerns: their own and those that read them.
+        var lateColumns = JsonSerializer.Serialize(
+            plan.LateColumns.Select(l => new { c = l.ColumnDefId, s = l.SheetDefId })
+                .Concat(plan.LateColumnReaders.Select(r => new { c = r.ColumnDefId, s = r.SheetDefId })));
+
         // Мапа Lookup шапки: порожня (`[]`) — параметр лише у спільному списку, текст `HeaderSql` не змінюється.
         var lookupRemap = JsonSerializer.Serialize(
             plan.LookupRemaps.Select(r => new { f = r.HeaderFieldDefId, o = r.OldEntryId, n = r.NewEntryId }));
@@ -995,6 +1000,7 @@ public sealed partial class DocumentVersionMigrationStore(
                 new("@headers", System.Data.SqlDbType.NVarChar, -1) { Value = headers },
                 new("@newRows", System.Data.SqlDbType.NVarChar, -1) { Value = newRows },
                 new("@lookupRemap", System.Data.SqlDbType.NVarChar, -1) { Value = lookupRemap },
+                new("@lateColumns", System.Data.SqlDbType.NVarChar, -1) { Value = lateColumns },
                 new("@addedRowMonths", System.Data.SqlDbType.NVarChar, -1) { Value = (object?)addedRowMonths ?? DBNull.Value },
             ];
             if (changedOutput is not null)
@@ -3662,6 +3668,16 @@ public sealed partial class DocumentVersionMigrationStore(
 
     /// <summary>6. Склад документа і робочий процес: аркуш той самий, змінився лише його опис.</summary>
     private const string WorkflowSql = """
+        -- Columns an older approval does not cover (wf.ApprovedLateColumn): before the approval for the same reason as the rows below, and
+        -- when the column has no counterpart.
+        DELETE l
+        FROM   wf.ApprovedLateColumn l
+        JOIN   wf.ApprovalState a ON a.Id = l.ApprovalStateId
+        JOIN   @docs d ON d.Id = a.DocumentId
+        WHERE  a.PeriodKey >= @fromPeriod
+          AND  (NOT EXISTS (SELECT 1 FROM @sheetMap m WHERE m.o = a.SheetDefId)
+                OR NOT EXISTS (SELECT 1 FROM @columnMap c WHERE c.o = l.ColumnDefId));
+
         -- R4: the hidden rows of an approval go before it (foreign key without cascade).
         DELETE h
         FROM   wf.ApprovedHiddenRow h
@@ -3682,6 +3698,24 @@ public sealed partial class DocumentVersionMigrationStore(
         JOIN   @docs d     ON d.Id = a.DocumentId
         JOIN   @sheetMap m ON m.o = a.SheetDefId
         WHERE  a.PeriodKey >= @fromPeriod;
+
+        -- The columns it does not cover follow the approval, then those this version adds. Months approved later cover them.
+        UPDATE l
+        SET    l.ColumnDefId = c.n
+        FROM   wf.ApprovedLateColumn l
+        JOIN   wf.ApprovalState a ON a.Id = l.ApprovalStateId
+        JOIN   @docs d      ON d.Id = a.DocumentId
+        JOIN   @columnMap c ON c.o = l.ColumnDefId
+        WHERE  a.PeriodKey >= @fromPeriod;
+
+        INSERT wf.ApprovedLateColumn (ApprovalStateId, ColumnDefId)
+        SELECT a.Id, late.c
+        FROM   (SELECT DISTINCT c, s FROM OPENJSON(@lateColumns) WITH (c int, s int)) late
+        JOIN   wf.ApprovalState a ON a.SheetDefId = late.s
+        JOIN   @docs d            ON d.Id = a.DocumentId
+        WHERE  a.PeriodKey >= @fromPeriod
+          AND  a.Status = 2  -- DocumentStatus.Approved
+          AND  NOT EXISTS (SELECT 1 FROM wf.ApprovedLateColumn x WHERE x.ApprovalStateId = a.Id AND x.ColumnDefId = late.c);
 
         -- R4: the bindings an approval holds follow it to the new sheet, table and columns.
         """ + "\n" + ApprovedBindingSetSql.Translate + "\n" + """

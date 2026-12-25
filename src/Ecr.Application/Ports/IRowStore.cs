@@ -458,6 +458,31 @@ public interface IRowStore
         => Task.FromResult<IReadOnlySet<long>>(new HashSet<long>());
 
     /// <summary>
+    /// The common columns of the table instances that were added to the template after an approval (<c>LateColumnRule</c>). Whoever
+    /// shows or counts the values of a month asks for them together with the late rows. One command for any number of instances.
+    /// </summary>
+    /// <param name="tableInstanceIds">Table instances of the month.</param>
+    /// <param name="periodKey">The month.</param>
+    /// <param name="view">What the values are read for.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>The default (test doubles that know no approvals) knows of none; the real one is <c>RowStore</c>.</remarks>
+    public Task<IReadOnlyList<Security.LateColumn>> GetLateColumnsAsync(
+        IReadOnlyCollection<long> tableInstanceIds, PeriodKey periodKey, Security.LateRowsOf view, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<Security.LateColumn>>([]);
+
+    /// <summary>
+    /// The same for a whole document and several months, for who lays the months of a year side by side; one command. A month without
+    /// table instances is told as well.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKeys">Months.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>The default (test doubles that know no approvals) knows of none; the real one is <c>RowStore</c>.</remarks>
+    public Task<IReadOnlyList<Security.LateColumnOfMonth>> GetLateColumnsOfMonthsAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<Security.LateColumnOfMonth>>([]);
+
+    /// <summary>
     /// R4: gives the tables of a month the rows of the year they lack: those added while the month was approved. A row deleted in the
     /// month is not brought back. The added rows are journalled, so the results of the month count as out of date. The first month holds the rows
     /// of the year, so it lacks none: those that were left out of it while it was approved are journalled as added.

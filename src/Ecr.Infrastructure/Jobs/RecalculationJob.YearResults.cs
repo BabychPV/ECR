@@ -37,13 +37,14 @@ public sealed partial class RecalculationJob
     /// <param name="Table">Its table.</param>
     /// <param name="MethodologyId">Methodology.</param>
     /// <param name="Output">Output, in capitals.</param>
-    /// <param name="ColumnCode">Column.</param>
+    /// <param name="ColumnDefId">Column.</param>
+    /// <param name="ColumnCode">Its code.</param>
     /// <param name="BindingChanged">The column is bound differently than an approved month holds it.</param>
     /// <param name="Waits">The binding is newer than the approval that decides the column.</param>
     /// <param name="Unused">No other column shows the output, so nobody would see a number that is not held.</param>
     private sealed record YearOutput(
-        long TableInstanceId, TableDef Table, int MethodologyId, string Output, string ColumnCode, bool BindingChanged, bool Waits,
-        bool Unused);
+        long TableInstanceId, TableDef Table, int MethodologyId, string Output, int ColumnDefId, string ColumnCode, bool BindingChanged,
+        bool Waits, bool Unused);
 
     /// <summary>
     /// The results of the year this run may not change; <c>null</c> - the run works out no result of the year and no approved month holds one.
@@ -155,8 +156,8 @@ public sealed partial class RecalculationJob
             outputs.AddRange(column
                 .Where(l => l.MethodologyId != 0 && ofRun(l))
                 .Select(l => new YearOutput(
-                    l.TableInstanceId, tables[l.TableDefId], l.MethodologyId, l.OutputCode.ToUpperInvariant(), columns[l.ColumnDefId],
-                    changed, Waits: held.Count > 0 && !held.Contains(Binding(l)), Unused: changed && !l.Used))
+                    l.TableInstanceId, tables[l.TableDefId], l.MethodologyId, l.OutputCode.ToUpperInvariant(), l.ColumnDefId,
+                    columns[l.ColumnDefId], changed, Waits: held.Count > 0 && !held.Contains(Binding(l)), Unused: changed && !l.Used))
                 .Distinct());
         }
 
@@ -203,8 +204,15 @@ public sealed partial class RecalculationJob
             return [];
         }
 
+        // A column added after an approval is not held by it. An output that one covered column shows is held for all: it is one number.
+        var notCovered = await ColumnsAddedAfterAsync(documentId, outputs, approvals, ct).ConfigureAwait(false);
+        bool Holds(SheetMonthApproval a, YearOutput o)
+            => a.SheetDefId == o.Table.SheetDefId && !notCovered.Contains((a.SheetDefId, a.PeriodKey, o.ColumnDefId));
+
         var held = outputs
-            .Where(o => approvals.Exists(a => a.SheetDefId == o.Table.SheetDefId))
+            .GroupBy(o => (o.TableInstanceId, o.MethodologyId, o.Output))
+            .Where(g => g.Any(o => approvals.Exists(a => Holds(a, o))))
+            .SelectMany(g => g)
             .GroupBy(o => (o.TableInstanceId, o.MethodologyId))
             .ToList();
         var tableOf = held.Select(g => g.First()).DistinctBy(o => o.TableInstanceId).ToDictionary(o => o.TableInstanceId, o => o.Table);
@@ -241,7 +249,7 @@ public sealed partial class RecalculationJob
                     .Concat(late.Keys.Where(k => k.TableInstanceId == instance).Select(k => k.RowKey))
                     .Where(r => IsFree(table, instance, r)),
             ];
-            List<int> months = [.. approvals.Where(a => a.SheetDefId == table.SheetDefId).Select(a => a.PeriodKey % 100).Distinct().Order()];
+            List<int> months = [.. approvals.Where(a => group.Any(o => Holds(a, o))).Select(a => a.PeriodKey % 100).Distinct().Order()];
             results.Add(new HeldYearResults(
                 instance, methodology, ColumnsOf(group.Where(o => !o.Waits)), free, [.. numbers[group.Key]], months,
                 group.Where(o => o.BindingChanged).Select(o => o.ColumnCode).ToHashSet(StringComparer.OrdinalIgnoreCase),
@@ -256,6 +264,27 @@ public sealed partial class RecalculationJob
             => outputs
                 .GroupBy(o => o.Output, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(o => o.Key, o => (IReadOnlyList<string>)[.. o.Select(x => x.ColumnCode).Distinct()], StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// The columns of the outputs that were added to the template after an approval (<see cref="LateColumnRule"/>), with its sheet and month;
+    /// one command.
+    /// </summary>
+    private async Task<HashSet<(int SheetDefId, int PeriodKey, int ColumnDefId)>> ColumnsAddedAfterAsync(
+        long documentId, List<YearOutput> outputs, List<SheetMonthApproval> approvals, CancellationToken ct)
+    {
+        var columns = outputs.Select(o => o.ColumnDefId).Distinct().ToList();
+        var months = approvals.Select(a => a.PeriodKey).Distinct().ToList();
+        return (await (
+                    from m in db.ApprovedLateColumns.AsNoTracking()
+                    join a in db.ApprovalStates.AsNoTracking() on m.ApprovalStateId equals a.Id
+                    where a.DocumentId == documentId && a.SheetCopyId == null && a.Status == DocumentStatus.Approved
+                          && months.Contains(a.PeriodKey) && columns.Contains(m.ColumnDefId)
+                    select new { a.SheetDefId, a.PeriodKey, m.ColumnDefId })
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .Select(m => (m.SheetDefId, m.PeriodKey, m.ColumnDefId))
+            .ToHashSet();
     }
 
     /// <summary>

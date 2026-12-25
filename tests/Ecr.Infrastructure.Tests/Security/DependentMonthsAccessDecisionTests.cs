@@ -479,6 +479,119 @@ public sealed class DependentMonthsAccessDecisionTests(SqlServerFixture sql) : I
         }
     }
 
+    /// <summary>
+    /// fx-common-column-added-mid-year: January was approved before the column came, so its approval doesn't protect the column; the other
+    /// shared column stays protected. Another approved month that covers the column still refuses, and so does a year of approved months.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-common-column-added-mid-year")]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    public async Task A_shared_column_added_after_the_approval_can_be_edited(bool read, bool laterMonthApproved, bool open)
+    {
+        var w = await ArrangeAsync();
+        var (late, other) = read ? (w.Fuel, w.Free) : (w.Free, w.Fuel);
+        await StateAsync(w, Jan, DocumentStatus.Approved);
+        await MarkLateAsync(w, late, Jan);
+        if (laterMonthApproved)
+        {
+            await StateAsync(w, Jan + 1, DocumentStatus.Approved);
+        }
+
+        await AssertAllPathsAsync(w, late, open ? null : [Jan + 1]);
+        await AssertAllPathsAsync(w, other, laterMonthApproved ? [Jan, Jan + 1] : [Jan]);
+    }
+
+    /// <summary>Every month is approved without the column: no open month could show the value, so it is not entered either.</summary>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-common-column-added-mid-year")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_late_column_of_a_year_with_only_approved_months_is_refused(bool read)
+    {
+        var w = await ArrangeAsync();
+        var late = read ? w.Fuel : w.Free;
+        for (var month = Jan; month < Jan + 12; month++)
+        {
+            await StateAsync(w, month, DocumentStatus.Approved);
+            await MarkLateAsync(w, late, month);
+        }
+
+        var decision = (await BatchAsync(w, Writer(w), w.Cell(late)))[w.Cell(late)];
+
+        Assert.False(decision.IsAllowed);
+    }
+
+    /// <summary>
+    /// The approved month of another sheet, whose formula reads the column, is older than the column too.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-common-column-added-mid-year")]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task The_approval_of_a_reading_sheet_does_not_protect_a_late_column(bool marked, bool open)
+    {
+        var w = await ArrangeAsync(readerOnOtherSheet: true);
+        int reader;
+        await using (var db = w.Builder.CreateContext())
+        {
+            reader = await db.DocumentSheets.Where(s => s.DocumentId == w.Doc.DocumentId && s.SheetDefId != w.Doc.SheetDefId)
+                .Select(s => s.SheetDefId).SingleAsync();
+            var state = new ApprovalState(w.Doc.DocumentId, reader, Jan);
+            state.Submit(w.UserId, Now.AddDays(-2));
+            state.Approve(w.UserId, Now.AddDays(-1));
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync();
+        }
+
+        if (marked)
+        {
+            await MarkLateAsync(w, w.Fuel, Jan, reader);
+        }
+
+        await AssertAllPathsAsync(w, w.Fuel, open ? null : [Jan]);
+    }
+
+    private async Task AssertAllPathsAsync(World w, int column, int[]? blocking)
+    {
+        await using var db = w.Builder.CreateContext();
+        var service = Service(db);
+        var cell = w.Cell(column);
+        var patch = await service.CanEditCellsAsync(Writer(w), w.Doc.TableInstanceId, w.Doc.PeriodKey, [cell], CancellationToken.None);
+        var slice = await service.CanEditSliceAsync(Writer(w), w.Doc.TableInstanceId, CancellationToken.None);
+        foreach (var decision in new[] { patch[cell], slice[cell] })
+        {
+            Assert.Equal(blocking is null, decision.IsAllowed);
+            if (blocking is null)
+            {
+                // The write reads the months again under their locks and must not stop at these.
+                Assert.NotNull(decision.ApprovedBeforeRow);
+            }
+            else
+            {
+                Assert.Equal(EditDenyReason.DependentMonthsLocked, decision.Reason);
+                Assert.Equal(blocking, decision.BlockingMonths);
+            }
+        }
+    }
+
+    private static async Task MarkLateAsync(World w, int column, int month, int? sheetDefId = null)
+    {
+        await using var db = w.Builder.CreateContext();
+        var sheet = sheetDefId ?? w.Doc.SheetDefId;
+        var marked = await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO wf.ApprovedLateColumn (ApprovalStateId, ColumnDefId)
+            SELECT Id, {column} FROM wf.ApprovalState
+            WHERE DocumentId = {w.Doc.DocumentId} AND SheetDefId = {sheet} AND PeriodKey = {month} AND SheetCopyId IS NULL
+            """);
+        Assert.Equal(1, marked);
+    }
+
     private async Task<(long CopyId, long Instance, long Row)> AddCopyInstanceAsync(World w)
     {
         await using var db = w.Builder.CreateContext();

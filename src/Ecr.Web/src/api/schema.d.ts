@@ -44708,7 +44708,8 @@ export interface components {
             outputCode: string;
             /**
              * @description 12 літер: `v` — значення є; `a` — у місяці є прогін, а цього числа немає (рядка не було, вхід
-             *     порожній або методологія не дала виходу); `n` — у місяці немає прогону або місяць не відкрито.
+             *     порожній або методологія не дала виходу); `n` — у місяці немає прогону або місяць не відкрито;
+             *     `l` - the month was approved before the column was added, so it has no number and the total does without it.
              */
             states: string;
             /**
@@ -46611,6 +46612,8 @@ export interface components {
         };
         /** @description Опис колонки для клієнта. */
         ColumnDto: {
+            /** @description Approved months this column is no part of: the template got it after their approval; null - none. */
+            addedAfterApprovalOf?: null | number[];
             calculatedBy?: null | components["schemas"]["ColumnMethodologyDto"][];
             code: string;
             dataType: string;
@@ -46622,6 +46625,8 @@ export interface components {
             headerGroupId?: null | number;
             /** Format: int32 */
             id: number;
+            /** @description The column is empty here for that reason; false with months named - the page of a year shows the value of the open ones. */
+            isLeftOut?: boolean;
             isReadOnly: boolean;
             isRequired: boolean;
             /** @default false */

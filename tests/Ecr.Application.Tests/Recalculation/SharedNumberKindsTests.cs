@@ -1,6 +1,7 @@
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Application.Recalculation;
+using Ecr.Application.Security;
 using Ecr.Application.Templates;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Calculations;
@@ -255,7 +256,7 @@ public sealed class SharedNumberKindsTests
         });
         var locks = await SharedNumberLocks.ReadAsync(
             kinds, States(Approved(3, January.AddDays(5)), Approved(1, January)), [(Sheet, FormulaF)], 7, 202601,
-            changed == "nobody asks" ? null : changes, CancellationToken.None);
+            changed == "nobody asks" ? null : changes, None, CancellationToken.None);
 
         var cell = new CellAddress(new PeriodKey(202601), rowId, F);
         var guard = SharedNumberGuard.For(
@@ -282,7 +283,7 @@ public sealed class SharedNumberKindsTests
 
         await SharedNumberLocks.ReadAsync(
             SharedNumberKinds.Of(version, dependencies), States(Approved(3, January.AddDays(5)), Approved(1, January)), [(Sheet, FormulaF)], 7, 202601,
-            changes, CancellationToken.None);
+            changes, None, CancellationToken.None);
 
         var asked = Assert.Single(changes.Asked);
         Assert.Equal((7L, 202601, January), (asked.DocumentId, asked.FirstPeriodKey, asked.Since));
@@ -303,7 +304,7 @@ public sealed class SharedNumberKindsTests
         var changes = new Changes(new SharedReadChanges(true, new HashSet<(string, int)>(), new HashSet<int>()));
         var locks = await SharedNumberLocks.ReadAsync(
             SharedNumberKinds.Of(version, dependencies), copy ? States(Approved(1, January, sheetCopyId: 77)) : States(), [(Sheet, FormulaF)], 7, 202601,
-            changes, CancellationToken.None);
+            changes, None, CancellationToken.None);
 
         Assert.False(locks.HasAny);
         Assert.Empty(changes.Asked);
@@ -327,6 +328,28 @@ public sealed class SharedNumberKindsTests
         Assert.Equal((cell, FormulaError.YearApprovedCode), (Assert.Single(upserts).Address, upserts[0].ErrorCode));
         Assert.Empty(deletes);
     }
+
+    /// <summary>A month that was approved without the column has no number that could stay; one that was approved with it keeps it.</summary>
+    /// <param name="withoutColumn">The approved months from before the column.</param>
+    /// <param name="kept">Whether the number stays.</param>
+    [Theory]
+    [InlineData(new[] { 202601, 202603 }, false)]
+    [InlineData(new[] { 202601 }, true)]
+    public async Task An_approval_from_before_the_column_keeps_nothing_of_it(int[] withoutColumn, bool kept)
+    {
+        var (version, dependencies) = Version("a typed value");
+        var locks = await SharedNumberLocks.ReadAsync(
+            SharedNumberKinds.Of(version, dependencies), States(Approved(3, January.AddDays(5)), Approved(1, January)), [(Sheet, FormulaF)], 7, 202601,
+            changes: null, (_, _) => Task.FromResult<IReadOnlyList<LateColumnOfMonth>>(
+                [.. withoutColumn.Select(m => new LateColumnOfMonth(m, Table, null, F, IsOncePerYear: true))]),
+            CancellationToken.None);
+        var guard = SharedNumberGuard.For(locks, version.Sheets[0].Tables[0], FormulaF, _ => false, new HashSet<CellAddress>(), _ => false);
+
+        Assert.Equal(kept, guard!.Keeps(new CellAddress(new PeriodKey(202601), 5, F), "R", isTemplateRow: false));
+    }
+
+    private static Task<IReadOnlyList<LateColumnOfMonth>> None(IReadOnlyCollection<int> months, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<LateColumnOfMonth>>([]);
 
     /// <summary>The same rule for the move: a total may get another formula, a number of months may not even when all months are approved.</summary>
     [Theory]

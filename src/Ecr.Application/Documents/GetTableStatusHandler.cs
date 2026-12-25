@@ -154,7 +154,7 @@ public sealed class GetTableStatusHandler(
                 shapes.Add(new TableShape(
                     table.Id,
                     sheet.Code,
-                    InputColumnCount: columns.Count(c => !c.IsComputed && !c.IsReadOnly && readable.CanReadColumn(c.Id)),
+                    InputColumns: [.. columns.Where(c => !c.IsComputed && !c.IsReadOnly && readable.CanReadColumn(c.Id)).Select(c => c.Id)],
                     TemplateRowCount: table.Rows.Count(r => !r.IsDeleted),
                     IsClosed: Blocks(rules, profile, sheet.Id, table.Id, RowKind.Item, key),
                     ClosedRowDefCount: table.Rows.Count(
@@ -198,7 +198,7 @@ public sealed class GetTableStatusHandler(
                 ? 0
                 : Math.Max(0, rowCount - shape.ClosedRowDefCount);
 
-            var inputCells = inputRows * shape.InputColumnCount;
+            var inputCells = inputRows * (counted is null ? shape.InputColumns.Count : shape.InputColumns.Except(counted.LeftOutColumns).Count());
 
             // ⚠ Стеля. Перевищити знаменник чисельник може рівно в одному
             // випадку: значення ввели ДО того, як колонку зробили
@@ -312,7 +312,7 @@ public sealed class GetTableStatusHandler(
     private sealed record TableShape(
         int TableDefId,
         string SheetCode,
-        int InputColumnCount,
+        IReadOnlyList<int> InputColumns,
         int TemplateRowCount,
         bool IsClosed,
         int ClosedRowDefCount);

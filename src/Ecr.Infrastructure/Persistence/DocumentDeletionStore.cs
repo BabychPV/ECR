@@ -522,6 +522,9 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
         await db.ApprovedHiddenRows
             .Where(h => db.ApprovalStates.Any(s => s.Id == h.ApprovalStateId && s.DocumentId == documentId))
             .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        await db.ApprovedLateColumns
+            .Where(c => db.ApprovalStates.Any(s => s.Id == c.ApprovalStateId && s.DocumentId == documentId))
+            .ExecuteDeleteAsync(ct).ConfigureAwait(false);
         await db.ApprovalStates.Where(s => s.DocumentId == documentId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
 
         // EA-C (аудит P2): рядок документа — під UPDLOCK ДО видалення передач. Створення/зміна передачі бере

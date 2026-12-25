@@ -643,6 +643,42 @@ public sealed class SubmitApproveTests
         Assert.Equal(DocumentStatus.Submitted, _sheets[Water].Status);
     }
 
+    /// <summary>
+    /// The approval goes in two steps and the document has moved since the submission: the first step asks for the new required column
+    /// already. Its refusal keeps nothing, so the second one is never reached with the column empty.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Requirement", "fx-common-column-added-mid-year")]
+    [InlineData(1, 2)]
+    [InlineData(2, null)]
+    public async Task Every_step_of_an_approval_asks_for_a_required_column_added_after_the_submission(int step, int? next)
+    {
+        const int older = 1;
+        _sheets[Water].Submit(userId: 999, Now);
+        _metadata.GetAsync(TemplateVersion, Arg.Any<CancellationToken>()).Returns(Snapshot(requiredColumn: true));
+        _cells.ReadSliceAsync(TableInstance, Arg.Any<CancellationToken>()).Returns(new List<CellRecord>());
+
+        var before = new TemplateBuilder { TemplateVersionId = older, NextId = 900 };
+        before.Column(before.Table(before.Sheet("WATER"), "MAIN"), "Other");
+        _metadata.GetAsync(older, Arg.Any<CancellationToken>()).Returns(before.Build());
+        _workflow.GetLatestSnapshotKeyAsync(default, default, default, default).ReturnsForAnyArgs(((long, string)?)null);
+        _workflow.FindLatestSnapshotOfSheetCodeAsync(default, default!, default, default, default).ReturnsForAnyArgs((17L, older));
+        _workflow.GetSnapshotPayloadAsync(17, Arg.Any<CancellationToken>()).Returns("[]");
+        _access.CurrentApprovalStepAsync(Document, Water, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(new ApprovalStepView(StepId: step, Ordinal: step, RoleId: 42, NextStepId: next, TotalSteps: 2));
+        var refresh = new ApprovalSnapshotRefresh(
+            Substitute.For<ISheetEditGate>(), _cells, _rows, _documents, _metadata, _headers, _workflow,
+            Substitute.For<Ecr.Application.Recalculation.ISubmitRecalculation>());
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => new ApproveSheetHandler(_workflow, _access, _uow, _user, _clock, _audit, _documents, refresh)
+                .HandleAsync(Document, Water, Period, approved: true, reason: null, CancellationToken.None));
+
+        Assert.Equal(ApproveSheetHandler.RequiredAddedMessageKey, error.Details!["messageKey"]);
+        Assert.Equal((DocumentStatus.Submitted, (int?)null), (_sheets[Water].Status, _sheets[Water].ApprovedByUserId));
+    }
+
     /// <summary>An approval ends the decisions to leave approved values that are others now; a rejection does not.</summary>
     [Theory]
     [InlineData(true, 1)]

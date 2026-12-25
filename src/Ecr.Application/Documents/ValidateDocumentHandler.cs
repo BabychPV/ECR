@@ -205,9 +205,10 @@ public sealed class ValidateDocumentHandler(
         var rowIdsByInstance = await rowStore
             .GetRowIdsBatchAsync(instanceIds, periodKey, ct).ConfigureAwait(false);
 
-        // R4: an approved month is not checked for the rows added after its approval.
-        (rowIdsByInstance, cellsByInstance) = await Security.LateRows
-            .LeaveOutAsync(rowStore, Security.LateRowsOf.Month, periodKey, rowIdsByInstance, cellsByInstance, ct).ConfigureAwait(false);
+        // R4: an approved month is not checked for the rows added after its approval, nor asked for the columns added after it.
+        var month = await Security.LateRows
+            .ContentAsync(rowStore, Security.LateRowsOf.Month, periodKey, rowIdsByInstance, cellsByInstance, ct).ConfigureAwait(false);
+        (rowIdsByInstance, cellsByInstance) = (month.RowIds, month.Cells);
 
         // ⛔ Шапка документа читається РЕАЛЬНО (раніше HDR.X у правилах
         // валідації завжди давав Null). Один запит на весь документ: шапка
@@ -243,8 +244,9 @@ public sealed class ValidateDocumentHandler(
                     .ConfigureAwait(false));
             }
 
+            var late = month.LateColumnsOf(instance.TableInstanceId);
             messages.AddRange(TableValidation.MissingRequiredColumnMessages(
-                table, [.. table.Columns.Where(c => !c.IsDeleted && c.IsRequired)], cells, rowIds, currentUser.Language));
+                table, [.. table.Columns.Where(c => !c.IsDeleted && c.IsRequired && !late.Contains(c.Id))], cells, rowIds, currentUser.Language));
         }
 
         // ✎ D-577 (L6, Q6; BUG-9): обов'язкові входи методологій по всіх рядках (з введеним значенням чи наперед заданих) —
@@ -281,8 +283,9 @@ public sealed class ValidateDocumentHandler(
             IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>> extraRows = unread.Count == 0
                 ? new Dictionary<long, IReadOnlyDictionary<string, long>>()
                 : await rowStore.GetRowIdsBatchAsync(unread, periodKey, ct).ConfigureAwait(false);
-            (extraRows, extraCells) = await Security.LateRows
-                .LeaveOutAsync(rowStore, Security.LateRowsOf.Month, periodKey, extraRows, extraCells, ct).ConfigureAwait(false);
+            var extra = await Security.LateRows
+                .ContentAsync(rowStore, Security.LateRowsOf.Month, periodKey, extraRows, extraCells, ct).ConfigureAwait(false);
+            (extraRows, extraCells) = (extra.RowIds, extra.Cells);
 
             // ✎ Огляд H4: не більше MaxRequiredInputMessages знахідок входів у результаті; решта — одним зауваженням з числом.
             var listed = 0;
@@ -296,7 +299,8 @@ public sealed class ValidateDocumentHandler(
                     : extraRows.GetValueOrDefault(id) ?? new Dictionary<string, long>(StringComparer.Ordinal);
                 var found = RequiredInputs.RequiredInputsScanner.Scan(
                     plan, table, snapshot.ColumnsById, cells, rowIds, currentUser.Language,
-                    Math.Max(0, MaxRequiredInputMessages - listed), m => m.Severity != Domain.Enums.ValidationSeverity.Info, out var tableTotal);
+                    Math.Max(0, MaxRequiredInputMessages - listed), m => m.Severity != Domain.Enums.ValidationSeverity.Info, out var tableTotal,
+                    (cellsByInstance.ContainsKey(id) ? month : extra).LateColumnsOf(id));
                 messages.AddRange(found);
                 listed += found.Count;
                 total += tableTotal;

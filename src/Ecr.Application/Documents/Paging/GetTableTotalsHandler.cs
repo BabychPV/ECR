@@ -146,7 +146,8 @@ public sealed class GetTableTotalsHandler(
         var chosen = part is null && structure.Count == 0 && page.Late.Count == 0 ? null : ids.Values.ToHashSet();
         IReadOnlyCollection<long> except = page.Late.Count == 0 ? structure : [.. structure, .. page.Late];
         var visible = table.Columns
-            .Where(c => !c.IsDeleted && !c.IsHidden && IsSummed(c.DataType) && open.Readable.CanReadColumn(c.Id))
+            .Where(c => !c.IsDeleted && !c.IsHidden && IsSummed(c.DataType) && open.Readable.CanReadColumn(c.Id)
+                        && !page.Columns.LeftOut.Contains(c.Id)) // empty in every row: neither a value nor a default to add
             .ToList();
         var rowDefaults = RowDefaults(table, ids, [.. visible.Select(c => c.Code)]);
 
@@ -158,9 +159,10 @@ public sealed class GetTableTotalsHandler(
             ? []
             : MonthRowResultOverlay.MonthColumns(table).Values.ToHashSet();
         var readable = visible.Where(c => !masked.Contains(c.Id)).ToList();
+        var emptyInRows = page.Columns.EmptyInRows.ToHashSet();
         var stored = readable
             .Where(c => c.DataType != CellDataType.Calculated && !foreign.Contains(c.Id) && !overlaidMonths.Contains(c.Id)
-                        && !rowDefaults.ContainsKey(c.Code))
+                        && !rowDefaults.ContainsKey(c.Code) && !emptyInRows.Contains(c.Id))
             .ToList();
 
         var groups = stored.Count == 0
@@ -200,7 +202,7 @@ public sealed class GetTableTotalsHandler(
             .Select(c => c.Id).ToHashSet();
         var cells = await columnReader
             .ReadAsync(documentId, instance, table, ids, projected, seen.Contains, foreign, ct).ConfigureAwait(false);
-        var values = cells
+        var values = page.Columns.Empty(cells, ids)
             .Where(c => chosen is null || chosen.Contains(c.Address.TableRowId)) // the projected read is by column, not by row
             .Select(c => (c.Address.ColumnDefId, c.Address.TableRowId, Value: CellValueMapping.ToRuleValue(c.Value)))
             .ToLookup(c => c.ColumnDefId);

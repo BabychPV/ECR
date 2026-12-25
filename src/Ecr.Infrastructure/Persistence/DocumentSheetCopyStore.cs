@@ -308,6 +308,9 @@ public sealed class DocumentSheetCopyStore(EcrDbContext db) : IDocumentSheetCopy
         await db.ApprovedHiddenRows
             .Where(h => db.ApprovalStates.Any(s => s.Id == h.ApprovalStateId && s.DocumentId == documentId && s.SheetCopyId == sheetCopyId))
             .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        await db.ApprovedLateColumns
+            .Where(c => db.ApprovalStates.Any(s => s.Id == c.ApprovalStateId && s.DocumentId == documentId && s.SheetCopyId == sheetCopyId))
+            .ExecuteDeleteAsync(ct).ConfigureAwait(false);
         await db.ApprovalStates
             .Where(s => s.DocumentId == documentId && s.SheetCopyId == sheetCopyId)
             .ExecuteDeleteAsync(ct).ConfigureAwait(false);
