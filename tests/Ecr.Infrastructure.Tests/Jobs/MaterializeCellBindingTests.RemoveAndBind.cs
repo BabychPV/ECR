@@ -1,0 +1,102 @@
+using Ecr.Application.Common;
+using Ecr.Application.Documents;
+using Ecr.Application.Documents.Dto;
+using Ecr.Application.Ports;
+using Ecr.Application.Sources;
+using Ecr.Application.Sources.CellBindings;
+using Ecr.Domain.Entities.Security;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Jobs;
+
+/// <summary>
+/// remove-mapping-and-bind: the mapping of a year table is not converted, the refusal tells to remove it and to bind the cell. A number a
+/// person typed while the mapping was there is not lost on that way.
+/// </summary>
+public sealed partial class MaterializeCellBindingTests
+{
+    /// <summary>
+    /// A person types a number, an administrator removes the mapping and binds the cell, all through the real handlers. The first number of PI
+    /// does not replace that of the person, and the cell has the mark of a manual number, so the panel of the cell can give it back.
+    /// </summary>
+    /// <remarks>Known red: 744. Only the conversion of mappings marks the cells people have typed in, and it refuses year tables.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "remove-mapping-and-bind")]
+    public async Task A_number_typed_before_the_mapping_was_replaced_by_a_binding_stays()
+    {
+        var stand = await YearLayoutStandAsync(yearLayout: true, documents: 1, months: 3);
+        await using var cleanup = stand;
+        var (db, chain, entity, column) = (stand.Db, stand.Chain, stand.EntityId, stand.Chain.ColumnDefIds[1]);
+        var field = await stand.LegacyMapAsync(column);
+        var map = await db.EntityFieldMaps.Where(m => m.SourceEntityId == entity && m.SourceField == field).Select(m => m.Id).SingleAsync();
+        db.ChangeTracker.Clear();
+        await db.SourceEntities.Where(e => e.Id == entity).ExecuteUpdateAsync(s => s.SetProperty(e => e.IsActive, true));
+        var person = await AdministratorAsync(stand);
+        var code = await db.ColumnDefs.Where(c => c.Id == column).Select(c => c.Code).SingleAsync();
+        await using var provider = await YearProviderAsync();
+
+        string rowKey = string.Empty;
+        await AsPersonAsync(provider, person, async services =>
+        {
+            var row = Assert.Single(await services.GetRequiredService<IRowStore>()
+                .GetRowsAsync(chain.TableInstanceId, chain.PeriodKey, CancellationToken.None));
+            rowKey = row.RowKey;
+            await services.GetRequiredService<PatchCellsHandler>().HandleAsync(
+                new PatchCellsRequest(
+                    chain.TableInstanceId, chain.PeriodKey.Value, CellChangeOrigins.UserEdit,
+                    [new PatchRow(row.RowKey, row.RowVersion, [new PatchCell(code, 5m, Expected: new ExpectedCellValue(null))])]),
+                CancellationToken.None);
+        });
+        Assert.Equal([(202601, column, 5m)], await NumbersAsync(stand));
+
+        await AsPersonAsync(provider, person, services => services.GetRequiredService<DeleteEntityFieldMapHandler>()
+            .HandleAsync(map, CancellationToken.None));
+        await AsPersonAsync(provider, person, services => services.GetRequiredService<CreateCellBindingsHandler>().HandleAsync(
+            new CreateCellBindingsCommand(
+                rowKey, [column], entity, field, AggregationKind.Sum, IsStep: false, Window: null, AllowManualOverride: true, DryRun: false),
+            CancellationToken.None));
+        await db.SourceEntities.Where(e => e.Id == entity).ExecuteUpdateAsync(s => s.SetProperty(e => e.IsActive, false));
+        var binding = await db.CellSourceBindings.Where(b => b.TableDefId == chain.TableDefId && b.ColumnDefId == column).Select(b => b.Id).SingleAsync();
+
+        await stand.PointsAsync(Local2026.AddMonths(2), 31 * 24, _ => 1m, field);
+        await RunMonthAsync(provider, stand, 3);
+
+        Assert.Equal(744m, (await stand.SourceValuesAsync(chain.TableInstanceId))[binding].Value);
+        Assert.Equal([(202601, column, 5m)], await NumbersAsync(stand));
+        Assert.Equal(1, await db.CellFormulaOverrides.CountAsync(o => o.BindingId == binding));
+    }
+
+    /// <summary>A person who may write into the project and manage its sources.</summary>
+    private static async Task<int> AdministratorAsync(Stand stand)
+    {
+        var db = stand.Db;
+        var role = new Role(EcrCode.Create($"RAB{Guid.NewGuid():N}"[..16]), new LocalizedText(new Dictionary<string, string> { ["en"] = "Remove and bind" }));
+        var person = new User($"rab_{Guid.NewGuid():N}"[..20], "Remove and bind", AuthProvider.Local);
+        person.SetPassword("not-a-real-hash"); // CK_User_Provider: a local user has a hash.
+        db.Roles.Add(role);
+        db.Users.Add(person);
+        await db.SaveChangesAsync();
+        db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, stand.Chain.ProjectId, GrantLevel.Manage));
+        db.RolePermissions.AddRange(
+            new RolePermission(role.Id, "Document.View"), new RolePermission(role.Id, DeleteEntityFieldMapHandler.Permission));
+        db.RoleAssignments.Add(new RoleAssignment(role.Id, person.Id, principalSid: null));
+        await db.SaveChangesAsync();
+        return person.Id;
+    }
+
+    /// <summary>One request of the person, in its own scope.</summary>
+    private static async Task AsPersonAsync(ServiceProvider provider, int person, Func<IServiceProvider, Task> request)
+    {
+        await using var scope = provider.CreateAsyncScope();
+        using var author = scope.ServiceProvider.GetRequiredService<JobActorScope>()
+            .Enter(new JobActor(person, "person", "en", [], Guid.NewGuid().ToString("N")));
+        await request(scope.ServiceProvider);
+    }
+}

@@ -968,22 +968,30 @@ public sealed class GetTableSliceHandler(
             .Order(StringComparer.Ordinal)
             .ToList();
 
-        // ✎ D-603: значення PI — один запит на екземпляр, лише коли видимі прив'язки є.
-        var values = visibleBindings.Count > 0
-            ? await cellSources!.ReadValuesAsync(tableInstanceId, periodKey, ct).ConfigureAwait(false)
+        // A cell kept in another month has its mark and its value of PI there. Whether the reader may see it is decided by the mask,
+        // wherever they lie. A copy of a sheet keeps every cell in its own month.
+        var period = new Domain.ValueObjects.PeriodKey(periodKey);
+        var owners = instance.SheetCopyId is null && (formulaOverrides is not null || visibleBindings.Count > 0)
+            ? await FormulaOverride.ComputedColumnOwners.ForAsync(
+                    monthRouter, projectId, table, period, ct, bindings?.Values.Select(b => b.ColumnDefId).ToHashSet())
+                .ConfigureAwait(false)
             : null;
+
+        // ✎ D-603: значення PI — один запит на екземпляр, лише коли видимі прив'язки є.
+        var values = visibleBindings.Count == 0
+            ? null
+            : visibleBindings.Exists(b => owners?.ContainsKey(b.ColumnDefId) == true)
+                ? await cellSources!
+                    .ReadRoutedValuesAsync(
+                        instance.DocumentId, table.Id,
+                        visibleBindings.ToDictionary(b => b.Id, b => owners!.GetValueOrDefault(b.ColumnDefId, periodKey)), ct)
+                    .ConfigureAwait(false)
+                : await cellSources!.ReadValuesAsync(tableInstanceId, periodKey, ct).ConfigureAwait(false);
 
         var manual = new Dictionary<string, FormulaManualCellDto>(StringComparer.Ordinal);
         if (formulaOverrides is not null)
         {
-            // A cell kept in another month has its mark there: read by the key of the row, in one command as before. Whether the
-            // reader may see it is decided by the mask, wherever the mark lies.
-            var period = new Domain.ValueObjects.PeriodKey(periodKey);
-            var owners = instance.SheetCopyId is null
-                ? await FormulaOverride.ComputedColumnOwners.ForAsync(
-                        monthRouter, projectId, table, period, ct)
-                    .ConfigureAwait(false)
-                : null;
+            // Marks of other months are read by the key of the row, in one command as before.
             IEnumerable<(string? RowKey, FormulaOverrideMark Mark)> marks = owners is { Count: > 0 }
                 ? (await formulaOverrides
                         .ReadRoutedInstanceAsync(tableInstanceId, instance.DocumentId, table.Id, period, owners, ct)

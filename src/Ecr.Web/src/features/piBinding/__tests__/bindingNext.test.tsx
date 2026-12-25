@@ -135,6 +135,53 @@ describe('features/piBinding — integ-pi-binding-next', () => {
     expect(screen.queryByTestId('pi-bindings-not-supported')).toBeNull();
   });
 
+  it('pi-binding-year: a table kept once a year offers its cells without a month column, an ordinary one does not', async () => {
+    fetchCellBindings.mockResolvedValue([]);
+    const noMonths = {
+      ...table,
+      columns: [
+        { id: 201, code: 'NAME', dataType: 'String', formulaExpression: null, isMonthColumn: false, monthNumber: null },
+        { id: 202, code: 'VOLUME', dataType: 'Decimal', formulaExpression: null, isMonthColumn: false, monthNumber: null },
+        { id: 203, code: 'TOTAL', dataType: 'Decimal', formulaExpression: 'VOLUME*2', isMonthColumn: false, monthNumber: null },
+      ],
+    } as unknown as TemplateTable;
+
+    fetchCellBindingSupport.mockResolvedValue({ bindable: true, reasonKey: null, table: 'Flares', yearCells: true });
+    const { unmount } = renderWithQuery(<TableBindingsPanel table={noMonths} canManage />);
+    const buttons = await screen.findAllByTestId('pi-bindings-bind-cell');
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]!.textContent).toContain('VOLUME');
+    expect(screen.getByTestId('pi-bindings-year-hint').textContent).toContain('piBinding.yearCellsHint');
+    expect(screen.queryByTestId('pi-bindings-bind-row')).toBeNull();
+    unmount();
+
+    fetchCellBindingSupport.mockResolvedValue({ bindable: true, reasonKey: null, table: 'Flares', yearCells: false });
+    renderWithQuery(<TableBindingsPanel table={noMonths} canManage />);
+    expect(await screen.findByTestId('pi-bindings-no-months')).toBeTruthy();
+    expect(screen.queryByTestId('pi-bindings-bind-cell')).toBeNull();
+  });
+
+  it('pi-binding-year: many columns without a month — one menu per row, not a button per cell', async () => {
+    fetchCellBindings.mockResolvedValue([]);
+    const wide = {
+      ...table,
+      columns: Array.from({ length: 20 }, (_, i) => ({
+        id: 300 + i, code: `V${i}`, dataType: 'Decimal', formulaExpression: null, isMonthColumn: false, monthNumber: null,
+      })),
+    } as unknown as TemplateTable;
+    fetchCellBindingSupport.mockResolvedValue({ bindable: true, reasonKey: null, table: 'Flares', yearCells: true });
+    renderWithQuery(<TableBindingsPanel table={wide} canManage />);
+
+    const menus = await screen.findAllByTestId('pi-bindings-bind-cell-menu');
+    expect(menus).toHaveLength(wide.rows.length);
+    expect(screen.queryAllByTestId('pi-bindings-bind-cell')).toHaveLength(0);
+
+    fireEvent.click(menus[0]!);
+    const items = await screen.findAllByTestId('pi-bindings-bind-cell');
+    expect(items).toHaveLength(20);
+    expect(items[7]!.textContent).toContain('V7');
+  });
+
   it('AC-2: 12 months with the same tag and window — one group "M1–M12", expands per month', async () => {
     fetchCellBindings.mockResolvedValue([
       ...Array.from({ length: 12 }, (_, i) => bindingOf(i + 1)),

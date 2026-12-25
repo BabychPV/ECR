@@ -110,6 +110,16 @@ describe('features/piBinding/BindingModal', () => {
     deactivateCellBinding.mockReset();
   });
 
+  it('says before the choice that the binding acts in all documents of the template', async () => {
+    mount();
+
+    const scope = await screen.findByTestId('binding-scope');
+    expect(scope.textContent).toBe('⟦piBinding.scopeAllDocuments⟧');
+    // Before the first field, not under the button that saves.
+    expect(scope.compareDocumentPosition(screen.getByTestId('binding-check')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(createCellBindings).not.toHaveBeenCalled();
+  });
+
   it('dryRun: ОДИН запит — формула й зайнята комірка відомі наперед, legacy-мапінг — з підсумку колонок сервера', async () => {
     createCellBindings.mockImplementationOnce(async (request) => dryRunWith(request.columnDefIds, [103, 109]));
     mount();

@@ -17,7 +17,7 @@ public sealed partial class MaterializeCollectedDataJob
             ';',
             cells.OrderBy(c => c.Binding.Id).Select(c => string.Create(
                 CultureInfo.InvariantCulture,
-                $"{c.Binding.Id}|{Convert.ToHexString(c.Binding.RowVersion)}|{c.Field}|{c.SourceUnitId}|{c.TargetUnitId}|{c.DataType}|{c.Scale}")));
+                $"{c.Binding.Id}|{Convert.ToHexString(c.Binding.RowVersion)}|{c.Field}|{c.Month}|{c.SourceUnitId}|{c.TargetUnitId}|{c.DataType}|{c.Scale}")));
 
     /// <summary>
     /// Whether the bound cells of the table instance are done with a reading that ended at <paramref name="readAt"/>: each has the value, or a
@@ -29,32 +29,22 @@ public sealed partial class MaterializeCollectedDataJob
         MaterializeTask task, IReadOnlyList<BoundCell> bound, SourceFoldMarks.Mark? mark, DateTime readAt, CancellationToken ct)
     {
         var folded = mark is not null && mark.StartedAt >= readAt && mark.Bindings == TextOf(bound) && mark.Instances.Contains(task.TableInstanceId);
-        var bindings = bound.Select(b => b.Binding.Id).ToList();
-        var cells = await (
-                from v in db.CellSourceValues.AsNoTracking()
-                where v.TableInstanceId == task.TableInstanceId && v.PeriodKey == task.PeriodKey && bindings.Contains(v.BindingId)
-                join b in db.CellSourceBindings.AsNoTracking() on v.BindingId equals b.Id
-                join c in db.ColumnDefs.AsNoTracking() on b.ColumnDefId equals c.Id
-                select new
-                {
-                    v.FoldedAt,
-                    v.Value,
-                    b.RowKey,
-                    b.ColumnDefId,
-                    c.DataType,
-                    c.Scale,
-                    Held = db.TableRows.Any(r => r.PeriodKeyValue == v.PeriodKey && r.TableInstanceId == v.TableInstanceId
-                                                 && r.RowKeyValue == b.RowKey && !r.IsDeleted
-                                                 && db.CellFormulaOverrides.Any(o => o.PeriodKeyValue == v.PeriodKey && o.TableRowId == r.Id
-                                                                                     && o.ColumnDefId == b.ColumnDefId)),
-                    Cell = (from r in db.TableRows
-                            where r.PeriodKeyValue == v.PeriodKey && r.TableInstanceId == v.TableInstanceId && r.RowKeyValue == b.RowKey && !r.IsDeleted
-                            join x in db.CellValues on new { r.PeriodKeyValue, r.Id } equals new { x.PeriodKeyValue, Id = x.TableRowId }
-                            where x.ColumnDefId == b.ColumnDefId && !x.IsEmpty && !x.IsCalculated
-                            select x.ValueNumeric).FirstOrDefault(),
-                })
-            .ToListAsync(ct)
+        var cells = await AnswersAsync(
+                task.TableInstanceId, task.PeriodKey, [.. bound.Where(b => !b.OfYearTable).Select(b => b.Binding.Id)], ct)
             .ConfigureAwait(false);
+
+        // What the table keeps in the first month of the year, the rows of the other months too: at worst the cells are folded once more.
+        var ofYear = bound.Where(b => b.OfYearTable).Select(b => b.Binding.Id).ToList();
+        if (ofYear.Count > 0)
+        {
+            if (await FirstMonthInstanceAsync(task, bound[0].Binding.TableDefId, ct).ConfigureAwait(false) is not { } first)
+            {
+                return null;
+            }
+
+            cells.AddRange(await AnswersAsync(first.Id, first.PeriodKey, ofYear, ct).ConfigureAwait(false));
+        }
+
         // Without the mark every binding must have its stored answer: one that was added since then has none.
         if (!folded && (cells.Count < bound.Count || cells.Exists(c => c.FoldedAt < readAt)))
         {
@@ -89,6 +79,54 @@ public sealed partial class MaterializeCollectedDataJob
         }
 
         return folded ? mark!.Failures : [];
+    }
+
+    /// <summary>The stored answers of bound cells of one table instance with what the cells hold now.</summary>
+    private Task<List<BoundAnswer>> AnswersAsync(long instanceId, int periodKey, List<int> bindings, CancellationToken ct)
+        => (
+                from v in db.CellSourceValues.AsNoTracking()
+                where v.TableInstanceId == instanceId && v.PeriodKey == periodKey && bindings.Contains(v.BindingId)
+                join b in db.CellSourceBindings.AsNoTracking() on v.BindingId equals b.Id
+                join c in db.ColumnDefs.AsNoTracking() on b.ColumnDefId equals c.Id
+                select new BoundAnswer
+                {
+                    FoldedAt = v.FoldedAt,
+                    Value = v.Value,
+                    RowKey = b.RowKey,
+                    ColumnDefId = b.ColumnDefId,
+                    DataType = c.DataType,
+                    Scale = c.Scale,
+                    Held = db.TableRows.Any(r => r.PeriodKeyValue == v.PeriodKey && r.TableInstanceId == v.TableInstanceId
+                                                 && r.RowKeyValue == b.RowKey && !r.IsDeleted
+                                                 && db.CellFormulaOverrides.Any(o => o.PeriodKeyValue == v.PeriodKey && o.TableRowId == r.Id
+                                                                                     && o.ColumnDefId == b.ColumnDefId)),
+                    Cell = (from r in db.TableRows
+                            where r.PeriodKeyValue == v.PeriodKey && r.TableInstanceId == v.TableInstanceId && r.RowKeyValue == b.RowKey && !r.IsDeleted
+                            join x in db.CellValues on new { r.PeriodKeyValue, r.Id } equals new { x.PeriodKeyValue, Id = x.TableRowId }
+                            where x.ColumnDefId == b.ColumnDefId && !x.IsEmpty && !x.IsCalculated
+                            select x.ValueNumeric).FirstOrDefault(),
+                })
+            .ToListAsync(ct);
+
+    /// <summary>What a bound cell was answered and what it holds.</summary>
+    private sealed class BoundAnswer
+    {
+        public DateTime FoldedAt { get; init; }
+
+        public decimal? Value { get; init; }
+
+        public string RowKey { get; init; } = null!;
+
+        public int ColumnDefId { get; init; }
+
+        public Domain.Enums.CellDataType DataType { get; init; }
+
+        public byte? Scale { get; init; }
+
+        /// <summary>A person holds the cell.</summary>
+        public bool Held { get; init; }
+
+        public decimal? Cell { get; init; }
     }
 
     /// <summary>Keeps what the fold came to, for the refreshes that use the same reading.</summary>
