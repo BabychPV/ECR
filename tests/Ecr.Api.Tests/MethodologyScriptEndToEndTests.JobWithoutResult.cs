@@ -14,7 +14,8 @@ namespace Ecr.Api.Tests;
 
 /// <summary>
 /// A recalculation that was needed ends without a result: what the month shows and whether it can be submitted. The tests are in small
-/// classes of their own (<see cref="HeaderChangeWithoutResultTests"/>), so that they can be run without the other scenarios of this class.
+/// classes of their own (<see cref="HeaderChangeWithoutResultTests"/>, <see cref="PublishedVersionWithoutResultTests"/>), so that they
+/// can be run without the other scenarios of this class.
 /// </summary>
 public sealed partial class MethodologyScriptEndToEndTests
 {
@@ -46,6 +47,36 @@ public sealed partial class MethodologyScriptEndToEndTests
         await EndJobsAsync(app, u.Worker, s, ending, end).ConfigureAwait(true);
 
         await MonthTellsTheTruthAsync(app, u.Worker, s, end, "OUT_A 14, Stale = False").ConfigureAwait(true);
+    }
+
+    /// <summary>A new version of the methodology is published over a calculated month.</summary>
+    internal async Task PublishedVersionAsync(JobEnd end)
+    {
+        var s = await ArrangeAsync(209911, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
+        await IncludeSheetAsync(s.Builder, s.Document).ConfigureAwait(true);
+
+        var ending = new JobEnding(s.Document.DocumentId);
+        using var app = AppWith(ending);
+        var u = await SignInAllAsync(app, s).ConfigureAwait(true);
+        var first = await CreateScriptVersionAsync(u.Author, "V").ConfigureAwait(true);
+        await SaveTextAsync(u.Author, first, $"rows from {s.TableCode};\noutput OUT_A : t = row.{s.ValueColumn} * 2;").ConfigureAwait(true);
+        await AddGoldenAsync(u.Author, first, s, rowIndex: 0, value: 10m, extra: [], expected: """{"OUT_A":20}""").ConfigureAwait(true);
+        await PublishAsync(u.Publisher, first).ConfigureAwait(true);
+        await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
+        await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
+        Assert.Equal(["OUT_A 20, Stale = False"], await ShownAsync(u.Worker, s).ConfigureAwait(true));
+
+        var second = await NewVersionAsync(u.Author, first).ConfigureAwait(true);
+        await SaveTextAsync(u.Author, second, $"rows from {s.TableCode};\noutput OUT_A : t = row.{s.ValueColumn} * 3;").ConfigureAwait(true);
+        await AddGoldenAsync(u.Author, second, s, rowIndex: 0, value: 10m, extra: [], expected: """{"OUT_A":30}""").ConfigureAwait(true);
+        ending.Arm(end);
+        await JsonAsync(
+            await u.Publisher.PostAsJsonAsync(
+                new Uri(Root(second) + "/publish", UriKind.Relative), new { changeReason = "v2", effectiveFrom = "2099-02-01" }).ConfigureAwait(true),
+            HttpStatusCode.OK).ConfigureAwait(true);
+        await EndJobsAsync(app, u.Worker, s, ending, end).ConfigureAwait(true);
+
+        await MonthTellsTheTruthAsync(app, u.Worker, s, end, "OUT_A 30, Stale = False").ConfigureAwait(true);
     }
 
     private EcrApiFactory AppWith(JobEnding ending)
