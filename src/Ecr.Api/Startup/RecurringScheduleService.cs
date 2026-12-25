@@ -158,12 +158,15 @@ public sealed partial class RecurringScheduleService(
     {
         CancelSweep();
 
+        var stored = false;
+
         // ⛔ Before the signal: a job that ends by it writes «Cancelled», and the next start cannot tell it from one a person has cancelled.
         try
         {
             using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             wait.CancelAfter(InterruptWait);
             await StoreRunningRecalculationsAsync(wait.Token).ConfigureAwait(false);
+            stored = true;
         }
         catch (Exception ex)
         {
@@ -175,7 +178,7 @@ public sealed partial class RecurringScheduleService(
             using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             wait.CancelAfter(InterruptWait);
 
-            var interrupted = await InterruptRunningJobsAsync(services, wait.Token).ConfigureAwait(false);
+            var interrupted = await InterruptRunningJobsAsync(services, stored, wait.Token).ConfigureAwait(false);
             if (interrupted > 0)
             {
                 LogJobsInterrupted(logger, interrupted);
@@ -198,16 +201,17 @@ public sealed partial class RecurringScheduleService(
     /// Надсилає скасування всім задачам, що виконуються в цьому процесі (U8).
     /// </summary>
     /// <param name="provider">Кореневий провайдер застосунку.</param>
+    /// <param name="recalculationsStored"><c>false</c> - the next process knows the recalculations only by their open rows.</param>
     /// <param name="ct">Скасування.</param>
     /// <returns>Скільки задач отримали сигнал.</returns>
-    public static async Task<int> InterruptRunningJobsAsync(IServiceProvider provider, CancellationToken ct)
+    public static async Task<int> InterruptRunningJobsAsync(IServiceProvider provider, bool recalculationsStored, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(provider);
 
         await using var scope = provider.CreateAsyncScope();
 
         return LocalQuartz(scope.ServiceProvider) is { } quartz
-            ? await quartz.InterruptAllAsync(ct).ConfigureAwait(false)
+            ? await quartz.InterruptAllAsync(recalculationsStored, ct).ConfigureAwait(false)
             : 0;
     }
 
@@ -365,7 +369,7 @@ public sealed partial class RecurringScheduleService(
 
     [LoggerMessage(
         Level = LogLevel.Warning,
-        Message = "Stopping: the running recalculations could not be stored ({Reason}); recalculate the documents changed just now.")]
+        Message = "Stopping: the running recalculations could not be stored ({Reason}); their rows stay open, and the next start queues them again.")]
     private static partial void LogRecalculationsNotStored(ILogger logger, string reason);
 
     [LoggerMessage(
