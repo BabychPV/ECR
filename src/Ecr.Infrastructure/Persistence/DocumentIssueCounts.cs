@@ -214,9 +214,9 @@ internal static class DocumentIssueCounts
         -- Sheets whose first month of the year is approved: what is worked out there stays as it is.
         DECLARE @lateFrom int = @issueFrom, @lateTo int = @issueTo, @calculated tinyint = {(int)CellDataType.Calculated};
         DECLARE @approved TABLE (DocumentId bigint NOT NULL, SheetDefId int NOT NULL, PeriodKey int NOT NULL, j int NOT NULL, ApprovedRowMark bigint NULL,
-                                 ApprovedAt datetime2(3) NULL, PRIMARY KEY (DocumentId, PeriodKey, SheetDefId));
-        INSERT INTO @approved (DocumentId, SheetDefId, PeriodKey, j, ApprovedRowMark, ApprovedAt)
-        SELECT a.DocumentId, a.SheetDefId, a.PeriodKey, x.j, a.ApprovedRowMark, a.ApprovedAt
+                                 ApprovedAt datetime2(3) NULL, SheetCopyId bigint NULL, PRIMARY KEY (DocumentId, PeriodKey, SheetDefId));   -- copy: NULL, asked by ApprovedNumbersMoment
+        INSERT INTO @approved (DocumentId, SheetDefId, PeriodKey, j, ApprovedRowMark, ApprovedAt, SheetCopyId)
+        SELECT a.DocumentId, a.SheetDefId, a.PeriodKey, x.j, a.ApprovedRowMark, a.ApprovedAt, a.SheetCopyId
         FROM @docs x
         {OutdatedYearResults.ApprovalsSql};
 
