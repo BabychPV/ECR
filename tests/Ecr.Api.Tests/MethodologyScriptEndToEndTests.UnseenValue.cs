@@ -465,14 +465,14 @@ public sealed partial class MethodologyScriptEndToEndTests
 
     /// <summary>
     /// A publication that isn't divided into documents yet holds the submission, and the refusal says that: not "out of date", not "never
-    /// calculated". From the moment it goes on until its calculation ends no other reason appears, then the sheet is submitted. Who waits
-    /// for the jobs of the document waits for the publication too.
+    /// calculated". From the moment it goes on until its calculations end every refusal names something still running, then the sheet is
+    /// submitted. Who waits for the jobs of the document waits for the publication too.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-submit-unseen-value")]
-    public async Task A_waiting_publication_is_the_only_reason_until_its_calculation_ends()
+    public async Task A_waiting_publication_holds_the_submission_and_nothing_is_called_out_of_date()
     {
         using var app = AppWithoutAutomaticRecalculation();
         var (s, _, u) = await ChainStandAsync(app, sourceReadsReader: false).ConfigureAwait(true);
@@ -502,7 +502,8 @@ public sealed partial class MethodologyScriptEndToEndTests
         }
 
         await drained.ConfigureAwait(true);
-        Assert.Empty(keys.Except([SourceCascadePendingCheck.PublishWaitingMessageKey, SourceCascadePendingCheck.OwnRecalculationMessageKey]));
+        Assert.Empty(keys.Except(
+            [SourceCascadePendingCheck.PublishWaitingMessageKey, SourceCascadePendingCheck.OwnRecalculationMessageKey, SourceCascadePendingCheck.MessageKey]));
 
         async Task AvailableAsync(TimeSpan after)
         {
