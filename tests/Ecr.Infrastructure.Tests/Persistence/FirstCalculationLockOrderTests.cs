@@ -19,8 +19,15 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// whether the writer already holds what comes later in the order. No timing decides the result.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class FirstCalculationLockOrderTests(SqlServerFixture sql)
+public sealed class FirstCalculationLockOrderTests(SqlServerFixture sql) : IAsyncLifetime
 {
+    /// <summary>Documents of tens of thousands of cells: their cells are removed at the end of the test.</summary>
+    private readonly List<long> _large = [];
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public Task DisposeAsync() => SharedDataCleanup.DeleteCellsAsync(sql.ConnectionString, _large);
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -168,6 +175,7 @@ public sealed class FirstCalculationLockOrderTests(SqlServerFixture sql)
         }
 
         var doc = await builder.BuildAsync(periodKey: month, columnCount: columns, rowCount: 6500, ct: CancellationToken.None);
+        _large.Add(doc.DocumentId);
         CellRecord Cell(long row, int column) => new(
             new CellAddress(doc.PeriodKey, row, doc.ColumnDefIds[column]), doc.TableDefId,
             new CellValueData { ValueNumeric = row + column, IsCalculated = column > 0 });
