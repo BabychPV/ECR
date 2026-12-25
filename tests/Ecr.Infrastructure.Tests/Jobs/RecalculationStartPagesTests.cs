@@ -29,8 +29,8 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// <remarks>
 /// Pages, not time: a loaded runner must not decide. The statements are taken from the product as it sends them (text and parameters)
 /// and run again with <c>STATISTICS IO</c>, with 10 and with 1,000 other documents (12,000 current runs) in another project of
-/// another template. Not covered here: the same run look-up of the year press (<c>RecalculationJob.Selective.cs</c>,
-/// <c>SourceWatermarksAsync</c>), which has a statement of its own.
+/// another template. The same run look-up of the year press (<c>SourceWatermarksAsync</c>) has a statement of its own; its text is checked
+/// in <c>YearPressSkipsUnchangedMonthsTests.RunLookup.cs</c>.
 /// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
