@@ -1,6 +1,10 @@
 using System.Globalization;
 using Ecr.Application.Common;
 using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
+using Ecr.Infrastructure;
+using Ecr.Infrastructure.Jobs;
+using Ecr.Infrastructure.Reporting;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace Ecr.Api.Health;
@@ -21,7 +25,9 @@ namespace Ecr.Api.Health;
 public sealed class ReportViewsHealthCheck(
     IReportViewStatus status,
     IUiStringCatalog catalog,
-    ICurrentUser currentUser) : IHealthCheck
+    ICurrentUser currentUser,
+    IClock? clock = null,
+    IConfiguration? configuration = null) : IHealthCheck
 {
     /// <summary>Скільки символів причин потрапляє в опис картки.</summary>
     private const int MaxDetailsLength = 1500;
@@ -48,6 +54,25 @@ public sealed class ReportViewsHealthCheck(
             return HealthCheckResult.Healthy(
                 updating,
                 new Dictionary<string, object>(StringComparer.Ordinal) { ["pendingTemplates"] = string.Join(", ", pending) });
+        }
+
+        // Another run has the views and the job comes back: usual after an update. The repeats end at the limit of deferrals; the job is
+        // Failed then, and here it is a failure like any other.
+        var limit = configuration is null ? JobDeferral.MaxDeferral : JobDeferral.ReadMaxDeferral(configuration);
+        var now = (clock ?? new SystemClock()).UtcNow;
+        if (failures.Count > 0 && failures.All(f => f.WaitingSince is { } since && !JobDeferral.IsExhausted(since, now, limit)))
+        {
+            var waiting = await Text(
+                "health.reportviews.waiting",
+                "Report views wait for another run that is building them now; the job repeats in {minutes} min by itself. "
+                + "If they still wait after {limit} min, this turns yellow.",
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["minutes"] = ((int)ReportViewGenerator.BlockedRetryDelay.TotalMinutes).ToString(CultureInfo.InvariantCulture),
+                    ["limit"] = ((int)limit.TotalMinutes).ToString(CultureInfo.InvariantCulture),
+                },
+                cancellationToken).ConfigureAwait(false);
+            return HealthCheckResult.Healthy(waiting, new Dictionary<string, object>(StringComparer.Ordinal) { ["waitingRuns"] = failures.Count });
         }
 
         // The views are there and work; only a report that takes all columns of such a table at once may be refused. Not Degraded.

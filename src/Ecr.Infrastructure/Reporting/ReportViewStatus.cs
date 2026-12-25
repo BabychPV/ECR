@@ -1,10 +1,12 @@
 // src/Ecr.Infrastructure/Reporting/ReportViewStatus.cs
 using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
 
 namespace Ecr.Infrastructure.Reporting;
 
 /// <summary>Реалізація в памʼяті (singleton).</summary>
-public sealed class ReportViewStatus : IReportViewStatus
+/// <param name="clock">When a wait began; <c>null</c> - the time of the system.</param>
+public sealed class ReportViewStatus(IClock? clock = null) : IReportViewStatus
 {
     private readonly object _gate = new();
     // ✎ P-4b P3: ключ — (стабільні вʼюхи?, id): (false, версія) — _vN/повна генерація версії, (false, 0) — прогін по всіх,
@@ -94,7 +96,18 @@ public sealed class ReportViewStatus : IReportViewStatus
         ArgumentNullException.ThrowIfNull(failure);
         lock (_gate)
         {
-            _failures[failure.StableTemplateId is { } templateId ? (true, templateId) : (false, failure.TemplateVersionId ?? 0)] = failure;
+            _failures[Key(failure)] = failure;
+        }
+    }
+
+    /// <inheritdoc />
+    public void Waiting(ReportViewFailure waiting)
+    {
+        ArgumentNullException.ThrowIfNull(waiting);
+        lock (_gate)
+        {
+            var since = _failures.TryGetValue(Key(waiting), out var before) ? before.WaitingSince : null;
+            _failures[Key(waiting)] = waiting with { WaitingSince = since ?? (clock ?? new SystemClock()).UtcNow };
         }
     }
 
@@ -156,6 +169,9 @@ public sealed class ReportViewStatus : IReportViewStatus
             return [.. _failures.Values];
         }
     }
+
+    private static (bool Stable, int Id) Key(ReportViewFailure failure)
+        => failure.StableTemplateId is { } templateId ? (true, templateId) : (false, failure.TemplateVersionId ?? 0);
 
     private void AddWaiting(int templateId, IEnumerable<int> templateVersionIds)
     {

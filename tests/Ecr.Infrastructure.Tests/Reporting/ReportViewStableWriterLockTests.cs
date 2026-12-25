@@ -232,7 +232,9 @@ public sealed partial class ReportViewStableWriterLockTests : IAsyncLifetime
             () => new ReportViewGenerator(db, status) { LockWaitSeconds = 2 }.GenerateStableViewsAsync(s.TemplateId, s.V1, CancellationToken.None));
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(25), $"waited {clock.Elapsed}");
         Assert.Equal(ReportViewGenerator.BlockedRetryDelay, later.Delay);
-        Assert.Equal(ReportViewGenerator.BusyError, Assert.Single(status.Snapshot()).Code);
+        var waits = Assert.Single(status.Snapshot());
+        Assert.Equal(ReportViewGenerator.BusyError, waits.Code);
+        Assert.NotNull(waits.WaitingSince);
     }
 
     [Theory]

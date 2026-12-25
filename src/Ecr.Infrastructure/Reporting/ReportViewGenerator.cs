@@ -171,7 +171,7 @@ public sealed partial class ReportViewGenerator(
             {
                 // ✎ PSS-10: прогін «усі шаблони» без помилки, але з рядком Blocked (DDL шаблону не дочекався Sch-M за
                 // читачами, шаблон лишився старим). Той самий наслідок, що й 50424 нижче: збій на картці й відкладення.
-                status?.Failed(new ReportViewFailure(templateVersionId, left.Code, left.Reason, stableTemplateId));
+                Report(new ReportViewFailure(templateVersionId, left.Code, left.Reason, stableTemplateId));
                 throw Deferred(left.Reason);
             }
         }
@@ -192,7 +192,7 @@ public sealed partial class ReportViewGenerator(
                 LogGenerationFailed(logger, templateVersionId, ex.Number, correlationId, ex);
             }
 
-            status?.Failed(new ReportViewFailure(templateVersionId, ex.Number, SafeMessage(ex, correlationId), stableTemplateId));
+            Report(new ReportViewFailure(templateVersionId, ex.Number, SafeMessage(ex, correlationId), stableTemplateId));
 
             // ✎ PSS-10: 50424 — DDL вʼюхи не дочекався Sch-M за довгими читачами (SSRS) і відступив, щоб не тримати
             // чергу нових читачів. Це не провал, а «пізніше»: задача (ReportViewsJob) відкладається й повторюється
@@ -255,6 +255,19 @@ public sealed partial class ReportViewGenerator(
 
     /// <summary>Ресурс у конверті вичерпаної стелі відкладень.</summary>
     private const string BlockedResource = "rpt.views";
+
+    /// <summary>Two runs at once are usual after an update: a template another run has is waited for, it has not failed.</summary>
+    private void Report(ReportViewFailure failure)
+    {
+        if (failure.Code == BusyError)
+        {
+            status?.Waiting(failure);
+        }
+        else
+        {
+            status?.Failed(failure);
+        }
+    }
 
     private static Infrastructure.Jobs.JobDeferredException Deferred(string reason)
         => new(BlockedRetryDelay, "Report views were not regenerated, readers or another writer held them; retrying later. " + reason, BlockedResource);

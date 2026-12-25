@@ -16,4 +16,5 @@ another layout.
 
 **Building the views.** The background job of one template has 30 minutes instead of 5, does not build again what is current, and is repeated later
 when another run has the template (before, the run over all templates ended well without it). A missing or changed view for "Rows by month" is
-built again by itself.
+built again by itself. While another run builds the views, the health check says so and stays green; it turns yellow when the repeats have ended
+(after 30 minutes, `Jobs:Recalculation:MaxDeferralMinutes`).
