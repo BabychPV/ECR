@@ -110,3 +110,40 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
 OPTION (RECOMPILE);
 GO
 -- PIB:binding-manual-stay ── кінець секції ──
+-- PIB:one-writer ── ru/kz: a second machine on a cell is refused ──
+INSERT INTO #I18N ([Key], Lang, Val)
+SELECT v.[Key], v.Lang, v.Val
+  FROM (VALUES
+    (N'err.ECR-INT-0409.cellFilledByFormula', N'ru', N'Столбец «{column}», строку «{rowKey}» уже заполняет формула, а ячейка берёт число только из одного места. Сначала уберите формулу в шаблоне или выберите другую ячейку.'),
+    (N'err.ECR-INT-0409.cellFilledByFormula', N'kz', N'«{column}» бағаны, «{rowKey}» жолын формула толтырып тұр, ал ұяшық санды тек бір жерден алады. Алдымен үлгіден формуланы алып тастаңыз немесе басқа ұяшықты таңдаңыз.'),
+    (N'err.ECR-INT-0409.columnFilledByFormula', N'ru', N'Столбец «{column}» уже заполняет формула, а ячейка берёт число только из одного места. Выберите другой столбец.'),
+    (N'err.ECR-INT-0409.columnFilledByFormula', N'kz', N'«{column}» бағанын формула толтырып тұр, ал ұяшық санды тек бір жерден алады. Басқа бағанды таңдаңыз.'),
+    (N'err.ECR-INT-0409.cellFilledByBinding', N'ru', N'Столбец «{column}», строку «{rowKey}» уже заполняет привязка к PI, а ячейка берёт число только из одного места. Сначала удалите привязку или выберите другую ячейку.'),
+    (N'err.ECR-INT-0409.cellFilledByBinding', N'kz', N'«{column}» бағаны, «{rowKey}» жолын PI-ге байланыстыру толтырып тұр, ал ұяшық санды тек бір жерден алады. Алдымен байланысты алып тастаңыз немесе басқа ұяшықты таңдаңыз.'),
+    (N'err.ECR-INT-0409.cellFilledByMapping', N'ru', N'Столбец «{column}», строку «{rowKey}» уже заполняет сопоставление поля источника, а ячейка берёт число только из одного места. Сопоставление, которое ещё не принесло данных, можно удалить; если данные есть, переведите его на привязку и удалите привязку. Или выберите другую ячейку.'),
+    (N'err.ECR-INT-0409.cellFilledByMapping', N'kz', N'«{column}» бағаны, «{rowKey}» жолын дереккөз өрісінің сәйкестендіруі толтырып тұр, ал ұяшық санды тек бір жерден алады. Әлі дерек әкелмеген сәйкестендіруді жоюға болады; дерек болса, оны байланысқа ауыстырып, байланысты жойыңыз. Немесе басқа ұяшықты таңдаңыз.'),
+    (N'err.ECR-INT-0409.cellFilledByRowWindow', N'ru', N'Столбец «{column}», строку «{rowKey}» уже заполняют временные окна строк, а ячейка берёт число только из одного места. Выберите другой столбец; временные окна можно удалить, только пока они не принесли ни одного числа.'),
+    (N'err.ECR-INT-0409.cellFilledByRowWindow', N'kz', N'«{column}» бағаны, «{rowKey}» жолын жолдардың уақыт терезелері толтырып тұр, ал ұяшық санды тек бір жерден алады. Басқа бағанды таңдаңыз; уақыт терезелерін бірде-бір сан әкелмей тұрғанда ғана жоюға болады.'),
+    (N'err.ECR-INT-0409.columnFilledByRowWindow', N'ru', N'Столбец «{column}» уже заполняют временные окна строк, а ячейка берёт число только из одного места. Выберите другой столбец; временные окна можно удалить, только пока они не принесли ни одного числа.'),
+    (N'err.ECR-INT-0409.columnFilledByRowWindow', N'kz', N'«{column}» бағанын жолдардың уақыт терезелері толтырып тұр, ал ұяшық санды тек бір жерден алады. Басқа бағанды таңдаңыз; уақыт терезелерін бірде-бір сан әкелмей тұрғанда ғана жоюға болады.'),
+    (N'err.ECR-INT-0409.columnFilledByEvents', N'ru', N'Столбец «{column}» уже заполняет сопоставление событий, а ячейка берёт число только из одного места. Сначала уберите столбец из сопоставления событий или выберите другой столбец.'),
+    (N'err.ECR-INT-0409.columnFilledByEvents', N'kz', N'«{column}» бағанын оқиғалар сәйкестендіруі толтырып тұр, ал ұяшық санды тек бір жерден алады. Алдымен бағанды оқиғалар сәйкестендіруінен алып тастаңыз немесе басқа бағанды таңдаңыз.')
+       ) AS v ([Key], Lang, Val)
+OPTION (RECOMPILE);
+GO
+-- PIB:one-writer ── кінець секції ──
+-- PIB:one-writer ── en ──
+INSERT INTO #UiEn ([Key], Lang, Val, Scope)
+SELECT v.[Key], v.Lang, v.Val, v.Scope
+  FROM (VALUES
+    (N'err.ECR-INT-0409.cellFilledByFormula', N'en', N'Column "{column}", row "{rowKey}" is already filled by a formula, and one cell takes its number from one place. Remove the formula in the template first, or choose another cell.', 1),
+    (N'err.ECR-INT-0409.columnFilledByFormula', N'en', N'Column "{column}" is already filled by a formula, and one cell takes its number from one place. Choose another column.', 1),
+    (N'err.ECR-INT-0409.cellFilledByBinding', N'en', N'Column "{column}", row "{rowKey}" is already filled by a binding to PI, and one cell takes its number from one place. Remove the binding first, or choose another cell.', 1),
+    (N'err.ECR-INT-0409.cellFilledByMapping', N'en', N'Column "{column}", row "{rowKey}" is already filled by a mapping of a source field, and one cell takes its number from one place. A mapping that has brought no data yet can be deleted; if it has, convert it to a binding and remove the binding. Or choose another cell.', 1),
+    (N'err.ECR-INT-0409.cellFilledByRowWindow', N'en', N'Column "{column}", row "{rowKey}" is already filled by the time windows of the rows, and one cell takes its number from one place. Choose another column; time windows can be deleted only while they have brought no number.', 1),
+    (N'err.ECR-INT-0409.columnFilledByRowWindow', N'en', N'Column "{column}" is already filled by the time windows of its rows, and one cell takes its number from one place. Choose another column; time windows can be deleted only while they have brought no number.', 1),
+    (N'err.ECR-INT-0409.columnFilledByEvents', N'en', N'Column "{column}" is already filled by an event mapping, and one cell takes its number from one place. Remove the column from the event mapping first, or choose another column.', 1)
+       ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+-- PIB:one-writer ── кінець секції ──

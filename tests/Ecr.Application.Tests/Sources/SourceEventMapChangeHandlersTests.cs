@@ -179,6 +179,26 @@ public sealed class SourceEventMapChangeHandlersTests : SourceEventMapTestBase
         await Assert.ThrowsAsync<NotFoundException>(() => Delete().HandleAsync(404, default));
     }
 
+    /// <summary>A pair from before the check can still be paused: only the columns that are new in the mapping are looked at.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "one-writer-of-a-cell")]
+    public async Task A_change_without_new_columns_is_not_asked_what_fills_them()
+    {
+        var map = NewMap();
+        Store.FindMapAsync(77, Arg.Any<CancellationToken>()).Returns(map);
+        var known = map.Fields.Select(f => f.TargetColumnDefId).ToHashSet();
+        var command = UpdateCommand();
+        Assert.All(command.Fields, f => Assert.Contains(f.TargetColumnDefId, known));
+        var fillers = Substitute.For<ICellFillers>();
+
+        await new UpdateSourceEventMapHandler(Store, Sources, Access, User, Uow, Audit, Clock, fillers: fillers)
+            .HandleAsync(77, command with { IsActive = false }, default);
+
+        await fillers.DidNotReceiveWithAnyArgs().FindAsync(default!, default, default);
+        Assert.False(map.IsActive);
+    }
+
     private UpdateSourceEventMapHandler Update() => new(Store, Sources, Access, User, Uow, Audit, Clock);
 
     private DeleteSourceEventMapHandler Delete() => new(Store, Access, User, Uow, Audit, Clock);

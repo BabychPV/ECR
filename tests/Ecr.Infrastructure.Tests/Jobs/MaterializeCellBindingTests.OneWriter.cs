@@ -1,6 +1,7 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/MaterializeCellBindingTests.OneWriter.cs
 using System.Globalization;
 using Ecr.Application.Errors;
+using Ecr.Application.Ports;
 using Ecr.Application.Sources;
 using Ecr.Application.Sources.CellBindings;
 using Ecr.Application.Templates;
@@ -9,10 +10,13 @@ using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Tests.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using NSubstitute;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
@@ -152,6 +156,57 @@ public sealed partial class MaterializeCellBindingTests
 
         Assert.True(refusal is BusinessRuleException { ErrorCode: "ECR-INT-0409" }, $"The new formula: {refusal?.ToString() ?? "saved"}.");
         Assert.Equal(0, await db.FormulaDefs.CountAsync(f => f.TableDefId == tableDefId));
+    }
+
+    /// <summary>Pairs from before the check go on; a run of the source names them in one line of the log.</summary>
+    /// <remarks>Known red by reading: the run writes no line.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "one-writer-of-a-cell")]
+    public async Task A_run_names_the_cells_that_two_machines_fill_in_one_line()
+    {
+        var stand = await MonthlyStandAsync(PeriodState.Open);
+        await using var cleanup = stand;
+        var (db, entity) = (stand.Db, stand.EntityId);
+        await stand.BindAsync(1, AggregationKind.Sum, CellWindowSpec.CalendarMonth);
+        await stand.LegacyMapAsync(stand.Month(2));
+        var log = new RecordingLogger<CollectionJob>();
+        await using var provider = BuildProvider(services =>
+        {
+            services.AddSingleton<ILogger<CollectionJob>>(log);
+            services.AddScoped(_ => Substitute.For<ICollectionRunner>());
+        });
+        await db.SourceEntities.Where(e => e.Id == entity).ExecuteUpdateAsync(s => s.SetProperty(e => e.IsActive, true));
+        try
+        {
+            await CollectAsync();
+            Assert.Empty(log.OfLevel(LogLevel.Warning));
+
+            await stand.LegacyMapAsync(stand.Month(1));
+            await FormulaOfRowAsync(stand, stand.Month(2));
+            await CollectAsync();
+        }
+        finally
+        {
+            await db.SourceEntities.Where(e => e.Id == entity).ExecuteUpdateAsync(s => s.SetProperty(e => e.IsActive, false));
+        }
+
+        var rowKey = await CellSourceBindingTestKit.RowKeyAsync(db, stand.Chain, 0);
+        var (first, second) = (stand.Month(1), stand.Month(2));
+        var codes = await db.ColumnDefs.AsNoTracking().Where(c => c.Id == first || c.Id == second).ToDictionaryAsync(c => c.Id, c => c.Code);
+        var line = Assert.Single(log.OfLevel(LogLevel.Warning)).Message;
+        Assert.Contains("2 cells", line, StringComparison.Ordinal);
+        Assert.Contains($"{codes[first]}/{rowKey} (Binding, Mapping)", line, StringComparison.Ordinal);
+        Assert.Contains($"{codes[second]}/{rowKey} (Formula, Mapping)", line, StringComparison.Ordinal);
+
+        async Task CollectAsync()
+        {
+            await using var scope = provider.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<ICollectionJob>().ExecuteAsync(
+                new CollectionJobRequest(entity, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc)),
+                Substitute.For<IJobProgress>(), CancellationToken.None);
+        }
     }
 
     /// <summary>A formula of the first row; without a column it fills every number of the row.</summary>

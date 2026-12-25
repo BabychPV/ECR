@@ -4860,6 +4860,16 @@ public interface ISourceEventMapStore
 значень комірок (лише оригінали, `SheetCopyId IS NULL`; походження — `CellChangeOrigins.HumanOriginsSql`). Запис
 позначок — у транзакції обробника, без змін значень.
 
+#### `ICellFillers` - one machine writes a cell
+
+`FindAsync(columnDefIds, rowKey?)`: what fills the cells already (formula or methodology, binding, field mapping, time windows of the rows,
+event mapping), one command. Asked by `POST entity-field-maps` (with `targetRowKey`), `POST row-window-maps`, `POST`/`PUT source-event-maps`,
+`POST cell-bindings` and by a new formula of a row or a cell. The second one is refused with `409 ECR-INT-0409` (`cellFilledBy*`,
+`columnFilledBy*`); pairs set up before go on. A total beside rows with time windows is no conflict.
+
+`SharedOfSourceAsync(sourceEntityId)`: the cells one source fills together with something else, one command. `CollectionJob` asks it once per
+run and writes one warning with the count and the first few cells.
+
 #### `ICellSourceBindingStore` — прив'язки комірки місячної колонки до PI (D-603, крок 3)
 
 Налаштування «тег PI → комірка (колонка місяця, рядок) шаблону з власним вікном» (`ext.CellSourceBinding`). Один
@@ -5554,6 +5564,13 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-INT-0409.bindingTargetIsFormula` | 409 | колонка-формула не прив'язується до PI (D-603) |
 | `err.ECR-INT-0409.bindingTargetHasLegacyMap` | 409 | комірку вже наповнює мапінг поля (`TargetColumnDefId` + `TargetRowKey`) |
 | `err.ECR-INT-0409.bindingCellTaken` | 409 | комірку вже займає чинна прив'язка (`UQ_CellSourceBinding_Cell`) |
+| `err.ECR-INT-0409.cellFilledByFormula` | 409 | комірку вже рахує формула (колонки, рядка чи комірки) або методологія: другий мапінг чи прив'язка відхиляються |
+| `err.ECR-INT-0409.columnFilledByFormula` | 409 | те саме для всієї колонки (вікна рядків) |
+| `err.ECR-INT-0409.cellFilledByBinding` | 409 | комірку вже наповнює чинна прив'язка: мапінг, вікна рядків чи формула рядка/комірки відхиляються |
+| `err.ECR-INT-0409.cellFilledByMapping` | 409 | комірку вже наповнює інший мапінг поля (будь-якого джерела, у будь-якому стані): мапінг, вікна рядків чи формула відхиляються |
+| `err.ECR-INT-0409.cellFilledByRowWindow` | 409 | колонку вже наповнюють вікна рядків: мапінг чи прив'язка її комірки відхиляються |
+| `err.ECR-INT-0409.columnFilledByRowWindow` | 409 | колонку вже наповнюють вікна рядків: мапінг подій у неї відхиляється (`PUT` - лише для щойно доданих колонок) |
+| `err.ECR-INT-0409.columnFilledByEvents` | 409 | колонку вже наповнює мапінг подій: вікна рядків відхиляються |
 | `err.ECR-INT-0409.cellBindingConcurrency` | 409 | прив'язку змінили після читання (`rowVersion`) |
 | `err.ECR-INT-0422.bindingNotMonthColumn` | 422 | колонка без місяця (M1..M12) у таблиці, що не ведеться раз на рік |
 | `err.ECR-INT-0422.bindingTargetNotNumeric` | 422 | колонка не числова |

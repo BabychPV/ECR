@@ -225,8 +225,31 @@ public sealed class SourceEventMapHandlersTests : SourceEventMapTestBase
         await Audit.DidNotReceiveWithAnyArgs().WriteStructureChangeAsync(default!, default);
     }
 
-    private CreateSourceEventMapHandler Create(Ecr.Application.Permits.Groups.ILookupTargetResolver? groups = null)
-        => new(Store, Sources, Access, User, Uow, Audit, Clock, groups);
+    /// <summary>The time windows fill every row of the column, those of the events too. A mapping has a row of its own: no conflict.</summary>
+    /// <param name="kind">What fills the column already.</param>
+    /// <param name="refused">Whether the event mapping is refused.</param>
+    [Theory]
+    [InlineData(CellFillerKind.RowWindow, true)]
+    [InlineData(CellFillerKind.Mapping, false)]
+    [InlineData(CellFillerKind.Events, false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "one-writer-of-a-cell")]
+    public async Task Events_are_refused_only_on_a_column_with_time_windows(CellFillerKind kind, bool refused)
+    {
+        var fillers = Substitute.For<ICellFillers>();
+        fillers.FindAsync(Arg.Any<IReadOnlyCollection<int>>(), null, Arg.Any<CancellationToken>()).Returns([new CellFiller(1, "VOLUME", null, kind)]);
+
+        var refusal = await Record.ExceptionAsync(() => Create(fillers: fillers).HandleAsync(Command(), default));
+
+        Assert.Equal(
+            refused ? "err.ECR-INT-0409.columnFilledByRowWindow" : null,
+            (refusal as BusinessRuleException)?.Details!["messageKey"]);
+        await Store.Received(refused ? 0 : 1).AddMapAsync(Arg.Any<Ecr.Domain.Entities.External.SourceEventMap>(), Arg.Any<CancellationToken>());
+    }
+
+    private CreateSourceEventMapHandler Create(
+        Ecr.Application.Permits.Groups.ILookupTargetResolver? groups = null, ICellFillers? fillers = null)
+        => new(Store, Sources, Access, User, Uow, Audit, Clock, groups, fillers: fillers);
 
     /// <summary>
     /// PRMG: ціль колонки Category - ГРУПА (RegistryId) зі складом [RegistryId + 1]: явна відповідність на запис реєстру-члена
