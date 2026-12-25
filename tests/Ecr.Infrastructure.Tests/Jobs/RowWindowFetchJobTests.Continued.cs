@@ -1,7 +1,6 @@
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.External;
-using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -44,13 +43,8 @@ public sealed partial class RowWindowFetchJobTests
 
             await using (var scope = stand.Provider.CreateAsyncScope())
             {
-                var editing = Substitute.For<ICellPatcher>();
-                editing.ApplyIntegrationAsync(
-                        Arg.Any<long>(), Arg.Any<long>(), Arg.Any<PeriodKey>(),
-                        Arg.Any<IReadOnlyList<IntegrationCellValue>>(), Arg.Any<CancellationToken>())
-                    .Returns(call => new IntegrationWriteResult(
-                        0, [], WriteConflicts: [.. ((IReadOnlyList<IntegrationCellValue>)call[3]).Select(c => $"{c.RowKey}:VOL")]));
-                var refresh = JobAt(scope.ServiceProvider, new FakeWindowSource(Result(5m)) { Fail = _ => !busy }, editing, began.AddMinutes(1));
+                var asked = new FakeWindowSource(Result(5m)) { Fail = _ => !busy };
+                var refresh = JobAt(scope.ServiceProvider, asked, RowIsBeingChanged(), began.AddMinutes(1));
                 await refresh.FetchPortionAsync(
                     new RowWindowFetchRequest(stand.InstanceId, 202601), began.AddMinutes(1), Substitute.For<IJobProgress>(), CancellationToken.None);
             }

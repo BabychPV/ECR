@@ -118,6 +118,63 @@ public sealed partial class RowWindowFetchJobTests
         Assert.Contains("\"R1\"", Assert.Single(await StaleEventsAsync(stand)).Details, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// The cell has the number of an older window, and the row is asked for again at once: either that number was written while the window was being
+    /// changed, or the number of the newer window met an edit. The coverage journal tells about the older number only when the next pass brings no
+    /// number, and once. Before, it was told at once, also when the right number was in the cell some seconds later. A number of the window the row
+    /// still has is nothing to tell.
+    /// </summary>
+    /// <remarks>Mutation: tell it at the conflict too (rows 1 and 2), or never look at the cell after a conflict (row 3), or not at its window (row 4).</remarks>
+    [Theory]
+    [InlineData("written", 7, 0)]
+    [InlineData("met an edit", 7, 0)]
+    [InlineData("met an edit", null, 1)]
+    [InlineData("met an edit, same window", null, 0)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "D43")]
+    public async Task The_number_of_an_older_window_is_told_only_when_the_next_pass_brings_none(string how, int? newer, int told)
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        var next = Result(newer, percentGood: newer is null ? 0m : 100m);
+        var asked = 0;
+        if (how == "written")
+        {
+            Assert.Null(await RunWhileAsync(stand, Changed.WindowDuringWriting, next, () => asked++));
+        }
+        else
+        {
+            // Before the end of the window, so that the same window is read again.
+            await RunAsync(stand, new FakeWindowSource(Result(5m)), now: new DateTime(2026, 1, 28, 9, 20, 0, DateTimeKind.Utc));
+            if (how == "met an edit")
+            {
+                await AddRowAsync(stand, "R1", LocalStart.AddMinutes(1), LocalStart.AddMinutes(6));
+            }
+
+            Assert.Null(await PassAsync(stand, new FakeWindowSource(Result(6m)), _ => RowIsBeingChanged(), () => asked++));
+        }
+
+        Assert.Equal(1, asked);
+        Assert.Equal(1, await RunUntilNobodyAsksAsync(stand, next, asked));
+        Assert.Null(await PassAsync(stand, new FakeWindowSource(next), null, () => asked++));
+
+        Assert.Equal(newer ?? 5m, (await CellsAsync(stand, "R1"))[stand.VolumeColumn].Numeric);
+        Assert.Equal(told, (await StaleEventsAsync(stand)).Count);
+    }
+
+    /// <summary>A patcher that finds the row being changed at every attempt.</summary>
+    private static ICellPatcher RowIsBeingChanged()
+    {
+        var patcher = Substitute.For<ICellPatcher>();
+        patcher.ApplyIntegrationAsync(
+                Arg.Any<long>(), Arg.Any<long>(), Arg.Any<PeriodKey>(),
+                Arg.Any<IReadOnlyList<IntegrationCellValue>>(), Arg.Any<CancellationToken>())
+            .Returns(call => new IntegrationWriteResult(
+                0, [], WriteConflicts: [.. ((IReadOnlyList<IntegrationCellValue>)call[3]).Select(c => $"{c.RowKey}:VOL")]));
+        return patcher;
+    }
+
     /// <summary>A run with 5 for the row as it is now; meanwhile something is changed and a whole run with <paramref name="newer"/> goes by.</summary>
     private async Task<Exception?> RunWhileAsync(Stand stand, Changed what, WindowResult newer, Action asksAgain)
     {
