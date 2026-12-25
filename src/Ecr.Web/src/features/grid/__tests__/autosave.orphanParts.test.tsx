@@ -82,6 +82,29 @@ describe('PSS-17: безхазяйний зріз понад стелю — ча
     expect(maxInFlight).toBe(1);
   }, 30_000);
 
+  /** F58, F86: the server has the value; the part of the screen that shows it fails. */
+  it('a step after the save fails: the value is no longer unsaved, and it is sent once', async () => {
+    const send = vi.fn(async () =>
+      new Response(JSON.stringify({ appliedCells: 1, rowVersions: { r0: 'v2' }, validation: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    vi.stubGlobal('fetch', send);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const client = new QueryClient();
+    vi.spyOn(client, 'getQueryState').mockImplementation(() => {
+      throw new Error('cache failed');
+    });
+    renderHook(() => useDocumentPending(9), {
+      wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+    });
+
+    putPendingEdits(Table, Period, [{ rowKey: 'r0', columnCode: 'C0', value: 5, isEmpty: false, baseVersion: 'v1' }]);
+    scheduleAutosave();
+
+    await waitFor(() => expect(pendingSlice(Table, Period).size).toBe(0), { timeout: 5000 });
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('The change is saved'), expect.any(Error));
+    expect(send.mock.calls.filter((call) => (call as unknown as [unknown, RequestInit?])[1]?.method === 'PATCH')).toHaveLength(1);
+    logged.mockRestore();
+  }, 10_000);
+
   it('L2: вихід зі сторінки, доки йде пакет частинами, ЧЕКАЄ на нього довше за звичні 3 с — і йде мовчки, коли все збережено', async () => {
     // Each part "flies" longer than the exit timeout (here 40 ms instead of 3 s).
     vi.stubGlobal(
