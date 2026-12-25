@@ -144,6 +144,7 @@ public sealed partial class SourceEventSyncJob(
         // Прогін, його автор і підтвердження масового видалення — для журналу складу видалених (Б1) і ліміту (Б3).
         _runId = Guid.NewGuid().ToString("N");
         _busy.Clear();
+        _notBegun.Clear();
         _confirmedRemovals = request.ConfirmRemoval && request.ConfirmedRemovals is { } confirmed
             ? confirmed.Where(c => c.MapId > 0 && c.Candidates > 0)
                 .GroupBy(c => c.MapId)
@@ -320,20 +321,27 @@ public sealed partial class SourceEventSyncJob(
                 .ConfigureAwait(false);
         }
 
-        await AdvanceWatermarkAsync(entity.Id, roles, read, truncatedAfterPaging, now, ct).ConfigureAwait(false);
+        // With a mapping that was not begun the next run reads everything again: a part would miss what this one has not written.
+        if (_notBegun.Count == 0)
+        {
+            await AdvanceWatermarkAsync(entity.Id, roles, read, truncatedAfterPaging, now, ct).ConfigureAwait(false);
+        }
 
         // Queued before this job ends: whoever waits for the events of these documents (a refresh) sees a live job all the time. It has the target
-        // of the ordinary run, so that two runs never write the same links, and it names the documents, so that the others do not wait for it. A
-        // repeat never removes in bulk: what a person has confirmed was for this run.
+        // of the ordinary run and names the documents, so that the others do not wait for it. A repeat never removes in bulk: what a person has
+        // confirmed was for this run. Only what was confirmed for a mapping this run could not begin goes along, with the target of such a run.
         SourceEventRepeat? left = null;
         if (_busy.Count > 0 && jobs is not null)
         {
+            List<SourceEventRemovalConfirmation> unused = request.ConfirmRemoval
+                ? [.. (request.ConfirmedRemovals ?? []).Where(c => _notBegun.Contains(c.MapId))]
+                : [];
             var again = await jobs
                 .EnqueueCoalescedDelayedAsync<ISourceEventSyncJob>(
-                    SourceEventSyncTarget.Of(entity.Id),
+                    unused.Count > 0 ? SourceEventSyncTarget.OfConfirmed(entity.Id) : SourceEventSyncTarget.Of(entity.Id),
                     request with
                     {
-                        ConfirmRemoval = false, ConfirmedRemovals = null, ChangedSinceUtc = null, Repeat = request.Repeat + 1, Busy = [.. _busy], Left = null,
+                        ConfirmRemoval = unused.Count > 0, ConfirmedRemovals = unused.Count > 0 ? unused : null, ChangedSinceUtc = null, Repeat = request.Repeat + 1, Busy = [.. _busy], Left = null,
                     },
                     MaterializeCollectedDataJob.ConflictRetryDelay(request.Repeat), ct, createdByUserId: null)
                 .ConfigureAwait(false);
@@ -936,15 +944,25 @@ public sealed partial class SourceEventSyncJob(
             : [];
         var report = new MapReport();
 
+        // F106: from here to the end of the method no other run reads or writes the links and rows of this table.
+        await using var held = await HoldRowsAsync(map, now, ct).ConfigureAwait(false);
+        if (held is null)
+        {
+            LeaveToRepeat(map, periods, instances);
+            return;
+        }
+
         // Зв'язки — відстежувані: змінюємо їх на місці у другому етапі.
         var links = await db.SourceEventLinks
             .Where(l => l.SourceEventMapId == map.Id)
             .ToListAsync(ct)
             .ConfigureAwait(false);
         var linkByEventId = links.ToDictionary(l => l.SourceEventId, StringComparer.OrdinalIgnoreCase);
-        var elsewhere = await TakeOverRowsAsync(map, read.Events, sibling.OtherIds, instances, links, linkByEventId, ct).ConfigureAwait(false);
+        held.Newer.UnionWith(links.Where(l => l.LastSyncAt > now).Select(l => l.SourceEventId));
+        List<SourceEvent> led = [.. read.Events.Where(e => !held.Newer.Contains(e.EventId))];
+        var elsewhere = await TakeOverRowsAsync(map, led, sibling.OtherIds, instances, links, linkByEventId, ct).ConfigureAwait(false);
 
-        var plan = SourceEventSyncPlanner.Plan(new SourceEventSyncInput(
+        var plan = WithoutNewer(SourceEventSyncPlanner.Plan(new SourceEventSyncInput(
             from,
             to,
             read.Events,
@@ -966,7 +984,7 @@ public sealed partial class SourceEventSyncJob(
             map.FilterAttribute,
             map.FilterScope,
             map.FilterValue,
-            sibling.OtherIds));
+            sibling.OtherIds)), held.Newer);
 
         var fields = await FieldPlansAsync(map, ct).ConfigureAwait(false);
 
