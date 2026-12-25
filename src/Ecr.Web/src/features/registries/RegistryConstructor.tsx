@@ -689,7 +689,7 @@ export function RegistryRules({
       {rules.map((rule, index) => {
         const form = sums?.forms[index];
         return (
-          <Stack key={rule.id ?? `new-${index}`} gap={4}>
+          <Stack key={rule.id ?? `new-${index}`} gap="xs">
             <Group gap="xs" align="end" wrap="nowrap" data-focus-row="">
               <TextInput
                 size="xs"
