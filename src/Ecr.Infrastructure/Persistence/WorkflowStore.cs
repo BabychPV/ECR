@@ -636,6 +636,24 @@ public sealed class WorkflowStore(
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<(int SheetDefId, int PeriodKey), DateTime>> GetSubmittedAtAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(periodKeys);
+        var keys = periodKeys.Distinct().ToList();
+        var rows = await db.ApprovalStates
+            .AsNoTracking()
+            .ExceptWorkflowNone(db)
+            .Where(s => s.DocumentId == documentId && keys.Contains(s.PeriodKey))
+            .Select(s => new { s.SheetDefId, s.PeriodKey, s.SubmittedAt })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return rows.GroupBy(s => (s.SheetDefId, s.PeriodKey))
+            .Where(g => g.All(s => s.SubmittedAt is not null))
+            .ToDictionary(g => g.Key, g => DateTime.SpecifyKind(g.Min(s => s.SubmittedAt!.Value), DateTimeKind.Utc));
+    }
+
+    /// <inheritdoc />
     /// <remarks>
     /// ✎ integ-calc-trigger-batch: той самий відбір (B138), що <c>GetSheetsAsync</c>, — одним запитом на документи пакета; без
     /// відстеження (рішення лише читає стани, а пакет на тисячі документів не має роздувати трекер контексту).

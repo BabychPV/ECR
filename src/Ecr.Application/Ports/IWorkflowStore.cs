@@ -62,6 +62,17 @@ public interface IWorkflowStore
     }
 
     /// <summary>
+    /// When the sheets of a document were submitted last, by sheet and month; one command, nothing is tracked, so it may be asked before a lock.
+    /// A sheet with a copy that was never submitted is left out; with several, the oldest moment counts.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKeys">Months.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyDictionary<(int SheetDefId, int PeriodKey), DateTime>> GetSubmittedAtAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+        => Task.FromResult<IReadOnlyDictionary<(int SheetDefId, int PeriodKey), DateTime>>(new Dictionary<(int SheetDefId, int PeriodKey), DateTime>());
+
+    /// <summary>
     /// ✎ integ-calc-trigger-batch (D-118, пакет): те саме, що <see cref="GetSheetsAsync(long, PeriodKey, CancellationToken)"/>,
     /// для багатьох документів одного періоду одним зверненням. Ключ є для кожного запитаного документа.
     /// </summary>

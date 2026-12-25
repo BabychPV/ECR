@@ -313,10 +313,10 @@ public interface ITemplateVersionStore
     /// <param name="templateVersionId">Version.</param>
     /// <param name="registryCodes">Codes of the registries.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>Ids of the formulas.</returns>
-    public Task<IReadOnlyList<int>> ListFormulasReadingRegistriesAsync(
+    /// <returns>Ids of the formulas, each with the last change of these registries it reads, UTC.</returns>
+    public Task<IReadOnlyDictionary<int, DateTime>> ListFormulasReadingRegistriesAsync(
         int templateVersionId, IReadOnlyCollection<string> registryCodes, CancellationToken ct)
-        => Task.FromResult<IReadOnlyList<int>>([]);
+        => Task.FromResult<IReadOnlyDictionary<int, DateTime>>(new Dictionary<int, DateTime>());
 
     /// <summary>
     /// Правила доступу до періоду цієї версії (<c>ФВ-2.15</c>).

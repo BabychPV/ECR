@@ -107,13 +107,8 @@ public sealed class OutOfDateApproval(
         // The question the submission asks. A sheet without a methodology, and one that reads an old number of another month, has no other.
         var read = await new OldNumbersRead(
                 methodologies, versions, snapshot, versionId, documentId, key.Value, periods,
-                yearLayout: monthRouter?.RoutesComputedVersion(versionId) == true, asked: month)
+                yearLayout: monthRouter?.RoutesComputedVersion(versionId) == true, asked: month, workflow: workflow)
             .CausesAsync(sheetDefId, ct).ConfigureAwait(false);
-        if (await OwnLostAsync(month, snapshot, documentId, sheetDefId, key, ct).ConfigureAwait(false) is { } at)
-        {
-            read = read with { Lost = [(sheetDefId, key.Value, at), .. read.Lost] };
-        }
-
         var readsOld = read != OldNumbersRead.Causes.None;
         return new Ahead(
             month,
@@ -170,25 +165,6 @@ public sealed class OutOfDateApproval(
                 ["count"] = (facts.Changes.Count + facts.Behind.Count + facts.Registries.Count + facts.HiddenSheets).ToString(CultureInfo.InvariantCulture),
                 ["outOfDate"] = facts,
             });
-    }
-
-    /// <summary>
-    /// When the formulas of the sheet itself were lost after its submission: the edit of a person who approves. What was lost before, the submission
-    /// has calculated. One command, and only when something of the sheet was lost.
-    /// </summary>
-    private async Task<DateTime?> OwnLostAsync(
-        CalculationFreshness month, TemplateVersionSnapshot snapshot, long documentId, int sheetDefId, PeriodKey key, CancellationToken ct)
-    {
-        var lost = snapshot.Sheets.Where(s => s.Id == sheetDefId).SelectMany(s => s.Tables)
-            .Where(t => month.LostFormulaTables.ContainsKey(t.Id)).Select(t => (DateTime?)month.LostFormulaTables[t.Id]).Max();
-        if (lost is null || workflow is null)
-        {
-            return null;
-        }
-
-        var submitted = (await workflow.GetSheetsAsync(documentId, key, ct).ConfigureAwait(false))
-            .Where(s => s.SheetDefId == sheetDefId).Min(s => s.SubmittedAt);
-        return lost > submitted ? lost : null;
     }
 
     private Task<CalculationFreshness> MonthAsync(long documentId, PeriodKey key, CancellationToken ct)

@@ -63,7 +63,8 @@ public sealed class GetValidationResultHandler(
     ISourceCascadePendingGate? cascadeGate = null,
 
     // States of the other months a sheet reads (`OldNumbersRead`); `null` - test factories.
-    IPeriodStore? periods = null)
+    IPeriodStore? periods = null,
+    IWorkflowStore? workflow = null)
 {
     /// <summary>
     /// ✎ P-1204-ISSUES-ONE-SOURCE (AC-2; поглинає validation-after-recalc): збережена перевірка — КЕШ. «Результати методологій
@@ -98,7 +99,7 @@ public sealed class GetValidationResultHandler(
                 var versionId = instances[0].TemplateVersionId;
                 var snapshot = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
                 live = await Issues.SheetMonthState.LiveStaleMessagesAsync(
-                        new Issues.StaleCheckDependencies(methodologies, templateVersions, scriptRuntime, access, profile, periods, monthRouter),
+                        new Issues.StaleCheckDependencies(methodologies, templateVersions, scriptRuntime, access, profile, periods, monthRouter, workflow),
                         snapshot, versionId, instances.Select(i => i.TableDefId).ToHashSet(), documentId, periodKey.Value, ct,
                         year?.Bindings)
                     .ConfigureAwait(false);

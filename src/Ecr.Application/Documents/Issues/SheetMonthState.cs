@@ -373,7 +373,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         var messages = new List<ValidationMessage>();
         var oldNumbers = new Workflow.OldNumbersRead(
             deps.Methodologies, deps.Versions, snapshot, templateVersionId, documentId, periodKey, deps.Periods,
-            yearLayout: deps.MonthRouter?.RoutesComputedVersion(templateVersionId) == true);
+            yearLayout: deps.MonthRouter?.RoutesComputedVersion(templateVersionId) == true, workflow: deps.Workflow);
         foreach (var sheet in snapshot.Sheets)
         {
             var tableIds = sheet.Tables.Where(t => !t.IsDeleted && presentTables.Contains(t.Id)).Select(t => t.Id).ToList();
@@ -529,6 +529,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
 /// <param name="Profile">Профіль читача (видимість часу зміни входів).</param>
 /// <param name="Periods">States of the other months a sheet reads; <c>null</c> - test factories.</param>
 /// <param name="MonthRouter">Whether the version has a year layout; <c>null</c> - it has not (test factories).</param>
+/// <param name="Workflow">When the sheets were submitted; <c>null</c> - test factories.</param>
 public sealed record StaleCheckDependencies(
     IMethodologyStore Methodologies,
     ITemplateVersionStore Versions,
@@ -536,4 +537,5 @@ public sealed record StaleCheckDependencies(
     Security.IAccessDecisionService Access,
     Security.AccessProfile Profile,
     IPeriodStore? Periods = null,
-    IMonthColumnRouter? MonthRouter = null);
+    IMonthColumnRouter? MonthRouter = null,
+    IWorkflowStore? Workflow = null);

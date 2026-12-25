@@ -1502,23 +1502,25 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
             .ConfigureAwait(false);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<int>> ListFormulasReadingRegistriesAsync(
+    public async Task<IReadOnlyDictionary<int, DateTime>> ListFormulasReadingRegistriesAsync(
         int templateVersionId, IReadOnlyCollection<string> registryCodes, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(registryCodes);
         var codes = registryCodes.ToList();
-        return await (
+        var reads = await (
                 from use in db.RegistryUses.AsNoTracking()
                 join registry in db.RegistryDefs.AsNoTracking() on use.RegistryDefId equals registry.Id
                 join formula in db.FormulaDefs.AsNoTracking() on use.SourceId equals formula.Id
                 where use.SourceKind == RegistryUse.TemplateFormulaSource
                       && codes.Contains(registry.Code)
+                      && registry.DataChangedAt != null
                       && !formula.IsDeleted
                       && TableIdsOfVersion(templateVersionId).Contains(formula.TableDefId)
-                select formula.Id)
-            .Distinct()
+                group registry.DataChangedAt by formula.Id into changes
+                select new { FormulaId = changes.Key, ChangedAt = changes.Max() })
             .ToListAsync(ct)
             .ConfigureAwait(false);
+        return reads.ToDictionary(r => r.FormulaId, r => DateTime.SpecifyKind(r.ChangedAt!.Value, DateTimeKind.Utc));
     }
 
     /// <inheritdoc />

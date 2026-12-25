@@ -161,7 +161,7 @@ public static class SubmitBlockChecks
         {
             return months.All(m => m == periodKey)
                 ? await StaleSourcesAsync(access, profile, source: null, documentId, new(periodKey), ct).ConfigureAwait(false)
-                : await StaleMonthsAsync(access, profile, months, documentId, new(periodKey), ct).ConfigureAwait(false);
+                : await StaleMonthsAsync(access, profile, months, documentId, ct).ConfigureAwait(false);
         }
 
         // At most two sources: from the second on only the whole document helps.
@@ -385,10 +385,15 @@ public static class SubmitBlockChecks
     }
 
     private static async Task<BusinessRuleException> StaleMonthsAsync(
-        IAccessDecisionService access, AccessProfile profile, IReadOnlyList<int> months, long documentId, PeriodKey periodKey, CancellationToken ct)
+        IAccessDecisionService access, AccessProfile profile, IReadOnlyList<int> months, long documentId, CancellationToken ct)
     {
-        var mayCalculateAll = await Documents.RecalculateDocumentHandler
-            .MayRecalculateWholeAsync(access, profile, documentId, periodKey, ct).ConfigureAwait(false);
+        var mayCalculateAll = true;
+        foreach (var month in months)
+        {
+            mayCalculateAll = mayCalculateAll && await Documents.RecalculateDocumentHandler
+                .MayRecalculateWholeAsync(access, profile, documentId, new(month), ct).ConfigureAwait(false);
+        }
+
         return new BusinessRuleException(
             ErrorCodes.SubmitBlocked,
             "The sheet cannot be submitted: it reads numbers of other months that are out of date.",

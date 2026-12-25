@@ -28,6 +28,8 @@ public sealed class OldNumbersReadTests
     private readonly IMethodologyStore _methodologies = Substitute.For<IMethodologyStore>();
     private readonly ITemplateVersionStore _versions = Substitute.For<ITemplateVersionStore>();
     private readonly IPeriodStore _periods = Substitute.For<IPeriodStore>();
+    private readonly IWorkflowStore _workflow = Substitute.For<IWorkflowStore>();
+    private readonly Dictionary<(int SheetDefId, int PeriodKey), DateTime> _submitted = [];
     private readonly Dictionary<int, CalculationFreshness> _months = [];
     private readonly List<FormulaDependency> _reads = [];
     private readonly TemplateVersionSnapshot _snapshot;
@@ -41,11 +43,14 @@ public sealed class OldNumbersReadTests
         (_a, _b, _c) = (Sheet("A"), Sheet("B"), Sheet("C"));
         _snapshot = builder.Build();
         _versions.ListFormulaDependenciesAsync(Version, Arg.Any<CancellationToken>()).Returns(_ => [.. _reads]);
-        _versions.ListFormulasReadingRegistriesAsync(Version, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns([_a.Formula]);
+        _versions.ListFormulasReadingRegistriesAsync(Version, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<int, DateTime> { [_a.Formula] = Found });
+        _workflow.GetSubmittedAtAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns(_ => _submitted);
         _methodologies.GetCalculationFreshnessAsync(Document, March, null, Arg.Any<CancellationToken>())
             .Returns(_ => _months.GetValueOrDefault(March) ?? Fresh());
-        _methodologies.GetCalculationFreshnessManyAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), null, Arg.Any<CancellationToken>())
-            .Returns(call => call.Arg<IReadOnlyCollection<int>>().ToDictionary(m => m, m => _months.GetValueOrDefault(m) ?? Fresh()));
+        _methodologies.GetCalculationFreshnessManyAsync(
+                Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Is<IReadOnlyCollection<int>?>(t => t == null), Arg.Any<CancellationToken>())
+            .Returns(call => call.ArgAt<IReadOnlyCollection<int>>(1).ToDictionary(m => m, m => _months.GetValueOrDefault(m) ?? Fresh()));
         Closed();
 
         (int, int, int, int) Sheet(string code)
@@ -146,16 +151,69 @@ public sealed class OldNumbersReadTests
 
         Assert.Single(_methodologies.ReceivedCalls());
         await _methodologies.Received(1).GetCalculationFreshnessManyAsync(
-            Document, Arg.Is<IReadOnlyCollection<int>>(m => m.SequenceEqual(new[] { 202601, 202602, March })), null, Arg.Any<CancellationToken>());
+            Document, Arg.Is<IReadOnlyCollection<int>>(m => m.SequenceEqual(new[] { 202601, 202602, March })),
+            Arg.Is<IReadOnlyCollection<int>?>(t => t == null), Arg.Any<CancellationToken>());
         await _versions.DidNotReceiveWithAnyArgs().ListFormulasReadingRegistriesAsync(default, default!, default);
         await _periods.DidNotReceiveWithAnyArgs().FindPeriodStatesAsync(default, default!, default);
+        await _workflow.DidNotReceiveWithAnyArgs().GetSubmittedAtAsync(default, default!, default);
+    }
+
+    /// <summary>C reads B, B reads A, the registry of A changes at <see cref="Found"/>. A submission calculates only its own sheet.</summary>
+    [Fact]
+    public async Task A_sheet_submitted_after_the_change_is_new_and_what_read_it_before_is_old()
+    {
+        Reads(_b, _a, Cell);
+        Reads(_c, _b, Cell);
+        _months[March] = Changed();
+
+        _submitted[(_a.Sheet, March)] = Found.AddMinutes(-1);
+        Assert.Equal([March], await BehindAsync(_b.Sheet));
+
+        _submitted[(_a.Sheet, March)] = Found.AddMinutes(5);
+        Assert.Empty(await BehindAsync(_b.Sheet));
+        Assert.Equal([March], await BehindAsync(_c.Sheet));
+
+        // B was submitted between the change and the submission of A: it holds the old number of A.
+        _submitted[(_b.Sheet, March)] = Found.AddMinutes(4);
+        Assert.Equal([March], await BehindAsync(_c.Sheet));
+        var causes = await Question().CausesAsync(_b.Sheet, CancellationToken.None);
+        Assert.Equal([_a.Formula], causes.Formulas);
+
+        _submitted[(_b.Sheet, March)] = Found.AddMinutes(6);
+        Assert.Empty(await BehindAsync(_c.Sheet));
+        Assert.Same(OldNumbersRead.Causes.None, await Question().CausesAsync(_b.Sheet, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Approved_reader_holds_no_old_number()
+    {
+        Reads(_b, _a, Cell);
+        _months[March] = Changed() with { ApprovedSheets = [_b.Sheet] };
+
+        Assert.Empty(await BehindAsync(_b.Sheet));
+    }
+
+    [Fact]
+    public async Task Job_lost_after_the_submission_of_the_sheet_itself_is_a_cause_for_the_approval_only()
+    {
+        _months[March] = Fresh() with { LostFormulaTables = new Dictionary<int, DateTime> { [_a.Table] = Found } };
+        _submitted[(_a.Sheet, March)] = Found.AddMinutes(-1);
+        Assert.Equal((_a.Sheet, March, Found), Assert.Single((await OwnCausesAsync()).Lost));
+        Assert.Empty(await BehindAsync(_a.Sheet));
+
+        _submitted[(_a.Sheet, March)] = Found.AddMinutes(1);
+        Assert.Same(OldNumbersRead.Causes.None, await OwnCausesAsync());
+
+        Task<OldNumbersRead.Causes> OwnCausesAsync()
+            => new OldNumbersRead(_methodologies, _versions, _snapshot, Version, Document, March, _periods, asked: _months[March], workflow: _workflow)
+                .CausesAsync(_a.Sheet, CancellationToken.None);
     }
 
     private static CalculationFreshness Fresh() => new(null, null);
 
     private static CalculationFreshness Changed() => new(null, null, ["R1"]);
 
-    private OldNumbersRead Question() => new(_methodologies, _versions, _snapshot, Version, Document, March, _periods);
+    private OldNumbersRead Question() => new(_methodologies, _versions, _snapshot, Version, Document, March, _periods, workflow: _workflow);
 
     private Task<IReadOnlyList<int>> BehindAsync(int sheet) => Question().MonthsBehindAsync(sheet, CancellationToken.None);
 
