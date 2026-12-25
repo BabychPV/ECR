@@ -175,7 +175,7 @@ public sealed partial class YearLayoutYearModesApiTests
     /// <param name="RowKey">Its only row.</param>
     /// <param name="EmptyColumn">The column the category rule needs.</param>
     /// <param name="Rows">The row by month.</param>
-    private sealed record ReasonTable(TestDocument Doc, string Code, string RowKey, string EmptyColumn, IReadOnlyDictionary<int, long> Rows);
+    private sealed record ReasonTable(TestDocument Doc, string Code, string RowKey, string EmptyColumn, Dictionary<int, long> Rows);
 
     private async Task<int> ReasonCommandsAsync(int months, int sheets)
     {
