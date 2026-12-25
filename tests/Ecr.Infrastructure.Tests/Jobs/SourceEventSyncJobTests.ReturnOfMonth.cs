@@ -76,6 +76,7 @@ public sealed partial class SourceEventSyncJobTests
             await ExecuteAsync($"UPDATE cfg.TemplateVersion SET Layout = {(int)default(TemplateLayout)} WHERE Id = {version}");
         }
     }
+
     /// <summary>
     /// Two events of two months are removed in one transaction: January's is done and February's waits, when the approved March is returned to work.
     /// The return wants the row of January that the removal holds, so it must not get the state of March before the removal is over.

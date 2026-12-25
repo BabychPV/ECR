@@ -40,6 +40,7 @@ public sealed partial class DocumentLockOrderDeadlockTests
         AssertNoDeadlock(outcome);
         Assert.Equal(newOwner, await ScalarAsync<int>($"SELECT CreatedByUserId FROM doc.Document WHERE Id = {doc.DocumentId}"));
     }
+
     /// <summary>
     /// The owner of a document is changed and the document is deleted with its data at the same time. The change stops after it has the states of the
     /// sheets; the deletion starts and waits for it; then the change goes on. One of the two ends, the other sees the result.
