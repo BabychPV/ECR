@@ -45,6 +45,35 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
         Assert.Equal([SecondSheet(arranged, registry, left)], await FormulaRegistriesAsync(arranged));
     }
 
+    /// <summary>
+    /// The registry changes while the month is being calculated: some of its numbers may be of before the change, so both tables stay named after a
+    /// run of the document and after a run of one sheet alike. The next run of the document has seen the change and ends it.
+    /// </summary>
+    /// <param name="oneSheet">Only the first sheet was being calculated.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-old-number-approved-other-reader")]
+    public async Task A_change_of_a_registry_during_a_run_names_every_table_until_the_next_run(bool oneSheet)
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        var registry = await AddFormulaOfSecondSheetAsync(arranged);
+        var left = await AddFormulaOfFirstSheetAsync(arranged, registry);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m);
+
+        await RunJobAsync(
+            arranged, SheetRequest(arranged, oneSheet ? arranged.Document.SheetDefId : null), label: 2_000m,
+            during: () => ChangeRegistryAsync(arranged, registry, Now.AddMinutes(2).AddSeconds(1)), at: Now.AddMinutes(2));
+        Assert.Equal(
+            new[] { FirstSheet(arranged, registry), SecondSheet(arranged, registry, left) }.OrderBy(r => r.TableDefId),
+            (await FormulaRegistriesAsync(arranged)).OrderBy(r => r.TableDefId));
+
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 3_000m, at: Now.AddMinutes(3));
+        Assert.Empty(await FormulaRegistriesAsync(arranged));
+    }
+
     private static ChangedFormulaRegistry FirstSheet(Arranged arranged, string registry)
         => new(registry, arranged.Document.TableDefId, SheetDefId: arranged.Document.SheetDefId);
 

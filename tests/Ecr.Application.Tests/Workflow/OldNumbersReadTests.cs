@@ -273,6 +273,41 @@ public sealed class OldNumbersReadTests
         Assert.Empty(await BehindAsync(_b.Sheet));
     }
 
+    /// <summary>
+    /// B reads A and C, C reads B, A reads B: every sheet waits for another one, so no order of submissions makes the numbers new. All are held until
+    /// the month is recalculated, and then none, also when an approved sheet keeps the month marked.
+    /// </summary>
+    [Fact]
+    public async Task Sheets_that_read_each_other_are_held_until_a_recalculation_and_not_longer()
+    {
+        Reads(_b, _a, Cell);
+        Reads(_b, _c, Cell);
+        Reads(_c, _b, Cell);
+        Reads(_a, _b, Cell);
+        int[] all = [_a.Sheet, _b.Sheet, _c.Sheet];
+        await ExpectAsync(March, Changed()); // A run of one sheet leaves the month like this too.
+        await ExpectAsync(March, Since(new ChangedFormulaRegistry("R1", _a.Table)));
+
+        // A and B were calculated by their submissions, one after the other: B still took the number of C, made from the old one of B.
+        _submitted[(_a.Sheet, March)] = At(Found.AddMinutes(5));
+        _submitted[(_b.Sheet, March)] = At(Found.AddMinutes(6));
+        await ExpectAsync(March, Since(new ChangedFormulaRegistry("R1", _a.Table)));
+
+        const int approvedElsewhere = 9000;
+        await ExpectAsync(null, Fresh());
+        await ExpectAsync(null, Since(new ChangedFormulaRegistry("R1", 9001, SheetDefId: approvedElsewhere)) with { ApprovedSheets = [approvedElsewhere] });
+
+        async Task ExpectAsync(int? behind, CalculationFreshness month)
+        {
+            _months[March] = month;
+            int[] expected = behind is null ? [] : [behind.Value];
+            foreach (var sheet in all)
+            {
+                Assert.Equal(expected, await BehindAsync(sheet));
+            }
+        }
+    }
+
     /// <summary>A sheet reads the original of another sheet: a copy that was left out says nothing about that number.</summary>
     [Fact]
     public async Task A_change_that_only_a_copy_of_the_source_has_not_seen_holds_nobody()
