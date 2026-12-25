@@ -192,6 +192,7 @@ interface ShowOptions extends MockOptions {
   readonly onDecideConsumed?: () => void;
   readonly recalculatedAfterSubmission?: boolean;
   readonly recalculatedAfterInputClosed?: boolean;
+  readonly inputClosedMarks?: readonly { periodKey: number; kind: string | null; causePeriodKey: number | null }[];
   readonly extra?: JSX.Element;
   readonly periods?: readonly HeadPeriod[];
 }
@@ -237,6 +238,7 @@ function show(months: Months, options: ShowOptions = {}): Shown {
           decideMonth={options.decideMonth ?? null}
           recalculatedAfterSubmission={options.recalculatedAfterSubmission ?? false}
           recalculatedAfterInputClosed={options.recalculatedAfterInputClosed ?? false}
+          inputClosedMarks={options.inputClosedMarks ?? []}
           {...(options.periods === undefined ? {} : { periods: options.periods })}
           {...(options.onDecideConsumed === undefined ? {} : { onDecideConsumed: options.onDecideConsumed })}
         />
@@ -718,6 +720,22 @@ describe('банер річної розкладки (рецензія №3)', (
 
     show({}, { yearLayout: false, recalculatedAfterInputClosed: true });
     await waitFor(() => expect(closedMark()).not.toBeNull());
+  });
+
+  it.each([
+    ['a number of the closed March itself', { periodKey: Mar, kind: 'month', causePeriodKey: null }, 'sheet.inputClosedMonth', 'March 2026'],
+    ['only the total of the year, because of May', { periodKey: Mar, kind: 'yearTotal', causePeriodKey: May }, 'sheet.inputClosedYearTotal', 'May 2026'],
+    ['only the total of the year, because of several months', { periodKey: Mar, kind: 'yearTotal', causePeriodKey: null }, 'sheet.inputClosedYearTotalOther', ''],
+    ['an old entry without the kind', { periodKey: Mar, kind: null, causePeriodKey: null }, 'sheet.recalculatedAfterInputClosed', ''],
+  ] as const)('a closed month that is not the first one has its mark over itself only: %s', async (_, mark, key, name) => {
+    show({ 4: 'Submitted' }, { inputClosedMarks: [mark] });
+    const strip = await screen.findByTestId('document-month-strip');
+    const choose = (month: number): void => void fireEvent.click(strip.querySelector(`[data-action-month="${String(month)}"]`) as HTMLElement);
+    choose(Mar);
+    await waitFor(() => expect(closedMark()?.textContent).toContain(`⟦${key}`));
+    expect(closedMark()?.textContent).toContain(name);
+    choose(Feb);
+    await waitFor(() => expect(closedMark()).toBeNull());
   });
 
   it('while the months are on their way nothing is said about the closed one', async () => {
