@@ -149,6 +149,60 @@ public sealed partial class SourceDocumentReaderTests
         }
     }
 
+    /// <summary>
+    /// Ceiling: the calculated numbers of 1 and 5 archived documents (one a year of the source) take two statements. A run of the document itself
+    /// goes before a run of the whole project; a document without one takes the project's.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "perf-recalc-source-scan")]
+    public async Task The_calculated_numbers_of_1_and_5_archived_documents_take_two_statements()
+    {
+        const int First = 209101;
+        List<decimal> expected = [20m, 21m, 22m, 23m, 14m];
+        var s = await ArrangeAsync();
+        await using var setup = sql.CreateContext();
+        var instances = new List<ArchivedSourceDocuments.Instance>();
+        for (var n = 0; n < 5; n++)
+        {
+            var document = new Document(s.ProjectA, $"ARC{Guid.NewGuid().ToString("N")[..8]}", 1, DateTime.UtcNow);
+            setup.Documents.Add(document);
+            await setup.SaveChangesAsync();
+            var period = First + (100 * n);
+            instances.Add(new ArchivedSourceDocuments.Instance(
+                900_000 + n, document.Id, 1, period, Monthly: true, DateTime.UtcNow, DateTime.UtcNow, ArchiveRunId: null, HasSnapshot: true));
+
+            // The number of the project's run is 10 + n, that of the document's own run is 20 + n; the last document has no run of its own.
+            await setup.Database.ExecuteSqlAsync($"""
+                INSERT INTO arc.CalcSnapshotRun (PeriodKey, Id, ProjectId, DocumentId, Status)
+                SELECT {period}, r.Id, {s.ProjectA}, r.DocumentId, N'Current'
+                  FROM (VALUES ({900_100 + n}, CAST(NULL AS bigint)), ({900_200 + n}, CAST({document.Id} AS bigint))) AS r (Id, DocumentId)
+                 WHERE r.DocumentId IS NULL OR {n} < 4;
+                INSERT INTO arc.CalculationResult (PeriodKey, Id, CalculationRunId, MethodologyVersionId, DocumentId, SourceRowKey, OutputCode, Value, UnitId, TableInstanceId)
+                SELECT {period}, r.Id, r.Id, 1, {document.Id}, N'F_Density', N'M10', r.Value, 1, {900_000 + n}
+                  FROM (VALUES ({900_100 + n}, {10 + n}), ({900_200 + n}, {20 + n})) AS r (Id, Value);
+                """);
+        }
+
+        try
+        {
+            foreach (var count in new[] { 1, 5 })
+            {
+                var counter = new TextCounter();
+                await using var db = sql.CreateContext(counter);
+                var results = await ArchivedSourceDocuments.ResultsAsync(db, instances[..count], CancellationToken.None);
+                Assert.Equal(expected.Take(count), results.OrderBy(r => r.TableInstanceId).Select(r => r.Value));
+                Assert.Equal(2, counter.Texts.Count);
+            }
+        }
+        finally
+        {
+            await setup.Database.ExecuteSqlAsync($"""
+                DELETE FROM arc.CalculationResult WHERE PeriodKey IN (209101, 209201, 209301, 209401, 209501);
+                DELETE FROM arc.CalcSnapshotRun WHERE PeriodKey IN (209101, 209201, 209301, 209401, 209501);
+                """);
+        }
+    }
+
     /// <summary>What the readings of one job cost.</summary>
     private sealed record Cost(int Commands, long Pages, int LiveCellReads, int ArchiveCellReads);
 

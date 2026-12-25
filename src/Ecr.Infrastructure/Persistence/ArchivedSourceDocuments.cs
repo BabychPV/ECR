@@ -100,19 +100,24 @@ internal static class ArchivedSourceDocuments
     /// The calculated numbers of the tables from the archive's copy, for months that have one (<see cref="Instance.HasSnapshot"/>): the move deletes
     /// them from the live results. The run of a month is chosen by the rule of the live ones, the order is that of the live read.
     /// </summary>
-    /// <remarks>One statement for the runs of a document, however many months it has (a year of a source is one document), and one for all numbers.</remarks>
+    /// <remarks>One statement for the runs and one for the numbers, however many documents (a year of a source is one) and months there are.</remarks>
     public static async Task<List<Result>> ResultsAsync(EcrDbContext db, IReadOnlyCollection<Instance> instances, CancellationToken ct)
     {
-        var runs = new List<long[]>();
-        foreach (var document in instances.GroupBy(i => i.DocumentId))
-        {
-            var months = document.Select(i => i.PeriodKey).Distinct().ToList();
-            var ofDocument = await ArchivedCalculationSnapshotStore.SnapshotRunsAsync(db, document.Key, months, ct).ConfigureAwait(false);
-            runs.AddRange(months.SelectMany(month => CurrentRunSelection
-                .Effective([.. ofDocument.Where(r => r.PeriodKey == month)], document.Key, month)
-                .Select(r => new[] { month, document.Key, r.Id })));
-        }
-
+        var months = instances.Select(i => new[] { i.PeriodKey, i.DocumentId }).DistinctBy(m => (m[0], m[1])).ToList();
+        var ofMonths = (await db.Database
+            .SqlQuery<MonthRun>($"""
+                SELECT k.PeriodKey, k.DocumentId, sr.Id AS RunId, sr.DocumentId AS RunDocumentId
+                  FROM OPENJSON({JsonSerializer.Serialize(months)}) WITH (PeriodKey int '$[0]', DocumentId bigint '$[1]') AS k
+                  JOIN doc.Document AS d ON d.Id = k.DocumentId
+                  JOIN arc.CalcSnapshotRun AS sr ON sr.PeriodKey = k.PeriodKey AND sr.ProjectId = d.ProjectId
+                 WHERE sr.Status = N'Current' AND (sr.DocumentId = k.DocumentId OR sr.DocumentId IS NULL)
+                """)
+            .ToListAsync(ct).ConfigureAwait(false))
+            .ToLookup(r => (r.PeriodKey, r.DocumentId));
+        var runs = ofMonths.SelectMany(month => CurrentRunSelection
+                .Effective([.. month.Select(r => new CurrentRunRow(r.RunId, r.RunDocumentId, r.PeriodKey, null))], month.Key.DocumentId, month.Key.PeriodKey)
+                .Select(r => new[] { month.Key.PeriodKey, month.Key.DocumentId, r.Id }))
+            .ToList();
         return runs.Count == 0
             ? []
             : await db.Database
@@ -127,6 +132,9 @@ internal static class ArchivedSourceDocuments
                     """)
                 .ToListAsync(ct).ConfigureAwait(false);
     }
+
+    /// <summary>A run of the snapshot that may be the current one of the month of the document: its own or one of the whole project.</summary>
+    private sealed record MonthRun(int PeriodKey, long DocumentId, long RunId, long? RunDocumentId);
 
     private static string Keys(IEnumerable<Instance> instances) => JsonSerializer.Serialize(instances.Select(i => new[] { i.PeriodKey, i.Id }));
 }
