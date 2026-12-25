@@ -44,6 +44,7 @@ test('approveOutOfDate: the dialog says what changed and what to do, fits at 136
             { sheetDefId: second, sheetCode: 'S2', sheetName: name('Fuel of the boilers'), periodKey: doc.periodKey, changedAt: '2026-01-12T09:30:00Z', changedBy: 'Reader One', cause: 'UserEdit' },
           ],
           behind: [{ sheetDefId: third, sheetCode: 'S3', sheetName: name('Composition of the gas'), neverCalculated: false }],
+          registries: [{ code: 'FUEL', name: { values: { en: 'Fuel properties', ru: 'Свойства топлива', kz: 'Отын қасиеттері' } }, changedAt: '2026-01-04T09:15:00Z' }],
           hiddenSheets: 2,
         },
       },

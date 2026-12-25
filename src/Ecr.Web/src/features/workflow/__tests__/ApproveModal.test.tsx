@@ -137,7 +137,7 @@ describe('ApproveModal: the decision belongs to the numbers the person saw', () 
   });
 
   const outOfDate = (hash: string) => ({
-    hash, state: 'changed', calculatedAt: '2026-01-05T07:00:00Z', behind: [], hiddenSheets: 2,
+    hash, state: 'changed', calculatedAt: '2026-01-05T07:00:00Z', behind: [], registries: [], hiddenSheets: 2,
     changes: [{
       sheetDefId: 7, sheetCode: 'S7', sheetName: { values: { en: 'Flows' } }, periodKey: 202601, changedAt: '2026-01-06T08:00:00Z',
       changedBy: 'Person', cause: 'UserEdit',

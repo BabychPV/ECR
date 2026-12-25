@@ -9,6 +9,7 @@ const facts: OutOfDateFacts = {
     { sheetDefId: 2, sheetCode: 'S2', sheetName: { values: {} }, periodKey: null, changedAt: At, changedBy: null, cause: 'LaterOrigin' },
   ],
   behind: [{ sheetDefId: 3, sheetCode: 'S3', sheetName: { values: { en: 'Fuel' } }, neverCalculated: true }],
+  registries: [],
 };
 
 describe('fx-approve-outdated: the words for out-of-date numbers', () => {
@@ -33,6 +34,18 @@ describe('fx-approve-outdated: the words for out-of-date numbers', () => {
     expect(text[1]).toContain('workflow.outOfDate.cause.source');
     expect(text[2]).toContain('workflow.outOfDate.more');
     expect(text[3]).toContain('workflow.outOfDate.hidden');
+  });
+
+  it('a changed registry is a line of its own, also when nothing else changed, and is no change of another month', () => {
+    const lines = outOfDateLines({ ...facts, changes: [], behind: [], registries: [{ code: 'FUEL', name: { values: { en: 'Fuels' } }, changedAt: At }] });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('Fuels');
+    expect(lines[0]).toContain('workflow.outOfDate.cause.registry');
+    const text = approvalReasonText(
+      `outOfDate=${JSON.stringify({ k: 'changed', c: At, n: 1, h: 0, s: [{ i: 0, s: 'FUEL', t: { en: 'Fuels' }, at: At, w: 'registry' }] })}`,
+    );
+    expect(text).toContain('Fuels');
+    expect(text).not.toContain('sheetOtherMonth');
   });
 
   it('the comment of a person is shown as it is', () => {

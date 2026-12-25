@@ -41,6 +41,7 @@ function causeText(cause: string): string {
     case 'Permit':
       return t('workflow.outOfDate.cause.permit');
     case 'RegistryChanged':
+    case 'registry':
       return t('workflow.outOfDate.cause.registry');
     default: {
       const label = originLabel(cause);
@@ -54,7 +55,7 @@ function line(sheet: string, month: number | null, cause: string, at: string | n
   return `${name}: ${[causeText(cause), at === null ? '' : formatDateTime(at), by ?? ''].filter((part) => part !== '').join(', ')}`;
 }
 
-/** One line per sheet: what changed, when and by whom; then the sheets that were not calculated again. */
+/** One line per sheet: what changed, when and by whom; the changed reference data; then the sheets that were not calculated again. */
 export function outOfDateLines(facts: OutOfDateFacts): readonly string[] {
   return [
     ...facts.changes.map((c) => {
@@ -63,6 +64,7 @@ export function outOfDateLines(facts: OutOfDateFacts): readonly string[] {
         ? line(t('workflow.outOfDate.sheetOtherMonth', { sheet }), null, c.cause, c.changedAt, c.changedBy ?? null)
         : line(sheet, c.periodKey, c.cause, c.changedAt, c.changedBy ?? null);
     }),
+    ...facts.registries.map((r) => line(localized(r.name) || r.code, null, 'registry', r.changedAt, null)),
     ...facts.behind.map((b) =>
       line(localized(b.sheetName) || b.sheetCode, null, b.neverCalculated ? 'neverCalculated' : 'notCalculatedAgain', null, null),
     ),
@@ -93,7 +95,7 @@ export function approvalReasonText(reason: string | null | undefined): string {
     head,
     ...record.s.map((e) => {
       const sheet = localized(e.t == null ? null : { values: { ...e.t } }) || e.s;
-      const change = e.at != null;
+      const change = e.at != null && e.w !== 'registry';
       return line(
         change && e.m == null ? t('workflow.outOfDate.sheetOtherMonth', { sheet }) : sheet, e.m ?? null, e.w, e.at ?? null, e.by ?? null,
       );

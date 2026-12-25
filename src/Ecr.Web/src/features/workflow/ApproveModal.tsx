@@ -26,6 +26,7 @@ interface ApproveModalProps
 
 /** Why the numbers are out of date, sheet by sheet, and what to do instead of approving them. */
 function OutOfDate({ facts }: { readonly facts: OutOfDateFacts }): JSX.Element {
+  const lines = outOfDateLines(facts);
   return (
     <Alert color="statusWarning" title={t('workflow.outOfDate.title')} data-approve-out-of-date="">
       <Stack gap="xs">
@@ -36,9 +37,9 @@ function OutOfDate({ facts }: { readonly facts: OutOfDateFacts }): JSX.Element {
               ? t('workflow.outOfDate.sourcesOnly')
               : t('workflow.outOfDate.changed', { date: formatDateTime(facts.calculatedAt) })}
         </Text>
-        {facts.changes.length + facts.behind.length > 0 && (
+        {lines.length > 0 && (
           <Box role="list" aria-label={t('workflow.outOfDate.list')} tabIndex={0} style={{ maxHeight: '30vh', overflowY: 'auto' }}>
-            {outOfDateLines(facts).map((line, index) => (
+            {lines.map((line, index) => (
               <Text key={index} size="sm" role="listitem" style={{ overflowWrap: 'anywhere' }}>
                 {line}
               </Text>
