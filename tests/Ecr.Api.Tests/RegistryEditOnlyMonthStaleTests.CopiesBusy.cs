@@ -3,8 +3,10 @@ using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
@@ -35,6 +37,98 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         var seen = await EditWhileACopyIsSubmittedAsync().ConfigureAwait(true);
         Assert.True(seen.MonthTwo == 2 * Input, $"month two reads {2 * Input} of month one and shows {ShowNumber(seen.MonthTwo)}; {seen}");
         Assert.Equal(OutWithTwoEntries, seen.BusyCopy);
+    }
+
+    /// <summary>
+    /// A chain of three months: FY = FX of month one, FZ = FY of month two. Month two is reached as a reader: its original is written and committed, then
+    /// its copy of sheet B, which reads month one too, is being submitted and the month is put off. By the next run FY of month two is written, so the
+    /// third month and the submitted sheet of month two have to hear of it in the first run.
+    /// </summary>
+    /// <remarks>
+    /// Mutation: <c>TellCommittedAsync</c> isn't called where the month is put off - the third month keeps 21, and sheet A of month two has no mark.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-copy-reads-edited-sheet")]
+    public async Task A_reader_month_that_is_put_off_for_its_copy_keeps_no_later_month_on_the_old_number()
+    {
+        var s = await ArrangeAsync(rowCount: 1, indirect: true).ConfigureAwait(true);
+        var b = await AddReaderSheetAsync(s).ConfigureAwait(true);
+        var (two, _) = await AddReaderMonthAsync(s, b).ConfigureAwait(true);
+        var year = s.PeriodKey / 100 * 100;
+        var third = Enumerable.Range(2, 11).Select(m => year + m).Where(m => m != s.PeriodKey && m != two.PeriodKey).MinBy(m => Math.Abs(m - s.PeriodKey));
+        var (three, _) = await AddReaderMonthAsync(s with { PeriodKey = third - 1 }, b).ConfigureAwait(true);
+        Assert.Equal(third, three.PeriodKey);
+        int last;
+        await using (var db = s.Builder.CreateContext())
+        {
+            var column = new ColumnDef(s.Document.TableDefId, EcrCode.Create("FZ"), Name("FZ"), 5, CellDataType.Formula);
+            db.ColumnDefs.Add(column);
+            _ = await db.SaveChangesAsync().ConfigureAwait(true);
+            last = column.Id;
+        }
+
+        using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
+        using var author = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+        var ofOne = MonthRead(s, two, byNumberOfMonth: true);
+        await SaveFormulaAsync(
+            app, author, s, s.IndirectColumnId!.Value, ofOne + await AddressOfAsync(s, s.FormulaCode).ConfigureAwait(true)).ConfigureAwait(true);
+        await SaveFormulaAsync(
+            app, author, s, last, MonthRead(two, three, byNumberOfMonth: true) + await AddressOfAsync(s, s.IndirectCode!).ConfigureAwait(true)).ConfigureAwait(true);
+        await PublishReaderAsync(app, author, s, b, ofOne).ConfigureAwait(true);
+        var busy = await AddCopyAsync(two, b.SheetDefId, b.TableDefId, "B1").ConfigureAwait(true);
+        await PatchAsync(app, author, s, 0, s.InputCode, Input).ConfigureAwait(true);
+        await ExpectOutAsync(app, s, b, OutWithOneEntry).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+        Assert.Equal(((decimal?)Input, (decimal?)Input), (await NumberAsync(two, s.IndirectColumnId.Value).ConfigureAwait(true), await NumberAsync(three, last).ConfigureAwait(true)));
+        await using (var db = s.Builder.CreateContext())
+        {
+            var state = new ApprovalState(s.Document.DocumentId, s.Document.SheetDefId, two.PeriodKey);
+            state.Submit(userId: 1, DateTime.UtcNow);
+            db.ApprovalStates.Add(state);
+            _ = await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        var payload = await StoredEditAsync(s).ConfigureAwait(true);
+        await using (var submission = s.Builder.CreateContext())
+        {
+            await using var held = await submission.Database.BeginTransactionAsync().ConfigureAwait(true);
+            await new SheetEditGate(submission).EnterCopySubmitAsync(
+                s.Document.DocumentId, b.SheetDefId, new PeriodKey(two.PeriodKey), busy.SheetCopyId, CancellationToken.None).ConfigureAwait(true);
+            _ = await Assert.ThrowsAsync<JobDeferredException>(() => RunEditAsync(app, payload)).ConfigureAwait(true);
+            Assert.Equal(2 * Input, await NumberAsync(two, s.IndirectColumnId.Value).ConfigureAwait(true));
+            await held.RollbackAsync().ConfigureAwait(true);
+        }
+
+        await RunEditAsync(app, payload).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+
+        Assert.Equal(OutWithTwoEntries, await OutAsync(two, b with { RowId = busy.RowId }).ConfigureAwait(true));
+        var number = await NumberAsync(three, last).ConfigureAwait(true);
+        var marks = await MarksAfterSubmissionAsync(two).ConfigureAwait(true);
+        Assert.True(
+            (number, marks) == (2 * Input, 1),
+            $"the third month reads {2 * Input} of month two and shows {ShowNumber(number)}; the submitted sheet of month two has {marks} marks, expected 1");
+
+        static async Task<decimal?> NumberAsync(Scenario month, int columnId)
+        {
+            await using var db = month.Builder.CreateContext();
+            return await db.CellValues.AsNoTracking()
+                .Where(c => c.PeriodKeyValue == month.PeriodKey && c.ColumnDefId == columnId)
+                .Select(c => c.ValueNumeric).SingleOrDefaultAsync().ConfigureAwait(false);
+        }
+
+        static async Task<int> MarksAfterSubmissionAsync(Scenario month)
+        {
+            var (sheet, ofMonth) = (month.Document.SheetDefId, $"%\"periodKey\":{month.PeriodKey}%");
+            await using var db = month.Builder.CreateContext();
+            return (await db.Database.SqlQuery<int>($"""
+                SELECT COUNT(*) AS [Value] FROM aud.StructureChange
+                 WHERE EntityType = {RecalculationSkips.AuditEntityType} AND EntityId = {sheet}
+                   AND Operation = {RecalculationSkips.AuditRecalculatedAfterSubmission} AND NewJson LIKE {ofMonth}
+                """).ToListAsync().ConfigureAwait(false)).Single();
+        }
     }
 
     /// <summary>The copy after the busy one is free, so it has the new number after the first run already.</summary>
