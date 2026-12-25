@@ -107,6 +107,50 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         }
     }
 
+    /// <summary>
+    /// The server's own usage report ran in the test database during a measurement and cost 2,235 pages. Counted is what this process sent, whatever
+    /// the name of its application (each host has its own) and however old its connection is.
+    /// Mutations: no condition on the client in the event session - red, the foreign text is there; a condition on the application name - red, one
+    /// of the own texts is missing.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-readers-documents-cost")]
+    public async Task A_statement_of_another_program_is_not_counted()
+    {
+        const string first = "SELECT COUNT_BIG(*) AS OwnFirst FROM sys.all_objects";
+        const string second = "SELECT COUNT_BIG(*) AS OwnSecond FROM sys.all_objects";
+        await using var before = new SqlConnection(sql.ConnectionString); // Open before the measurement starts, like one of the pool.
+        await before.OpenAsync();
+        await using var host = new SqlConnection(
+            new SqlConnectionStringBuilder(sql.ConnectionString) { ApplicationName = "Another host of the test" }.ConnectionString);
+        // A client on another machine: a test cannot give itself another process id.
+        await using var foreign = new SqlConnection(
+            new SqlConnectionStringBuilder(sql.ConnectionString) { WorkstationID = "NOT-THE-TEST", ApplicationName = "Usage report" }.ConnectionString);
+
+        var cost = await CostOfAsync("own statements beside a foreign one", 0, async () =>
+        {
+            await RunAsync(before, first);
+            await RunAsync(foreign, "SELECT COUNT_BIG(*) AS ForeignReport FROM sys.all_columns");
+            await RunAsync(host, second);
+        });
+
+        Assert.Equal([first, second], cost.Statements.Select(s => s.Text).Order(StringComparer.Ordinal));
+
+        static async Task RunAsync(SqlConnection connection, string text)
+        {
+            if (connection.State != System.Data.ConnectionState.Open)
+            {
+                await connection.OpenAsync();
+            }
+
+            await using var command = connection.CreateCommand();
+            command.CommandText = text;
+            await command.ExecuteScalarAsync();
+        }
+    }
+
     /// <summary>The same steps with <paramref name="documents"/> documents of one template, their February submitted.</summary>
     private async Task<List<Cost>> CostsAsync(int documents)
     {
