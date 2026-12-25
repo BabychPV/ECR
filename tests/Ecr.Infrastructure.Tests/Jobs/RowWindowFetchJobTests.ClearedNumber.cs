@@ -49,7 +49,7 @@ public sealed partial class RowWindowFetchJobTests
             Assert.Equal(42m, await NumberAsync(stand));
         }
 
-        await HumanWriteAsync(stand, "R1", new PatchCell(stand.VolumeCode, null));
+        await HumanWriteAsync(stand, "R1", Emptied(stand, seen: typedBefore ? 42m : 5m));
         Assert.Null(await NumberAsync(stand));
         await RunAsync(stand, source, now: Now.AddHours(1));
         Assert.Equal(5m, await NumberAsync(stand));
@@ -97,7 +97,7 @@ public sealed partial class RowWindowFetchJobTests
         await RunAsync(stand, source);
         Assert.False(await IsQueuedHourlyAsync(stand));
 
-        await HumanWriteAsync(stand, "R1", new PatchCell(stand.VolumeCode, null));
+        await HumanWriteAsync(stand, "R1", Emptied(stand, seen: 5m));
         Assert.True(await IsQueuedHourlyAsync(stand));
 
         await RunAsync(stand, source, now: DateTime.UtcNow.AddSeconds(1));
@@ -134,6 +134,9 @@ public sealed partial class RowWindowFetchJobTests
         Assert.False(await IsQueuedHourlyAsync(stand));
         Assert.False((await WindowReadAsync(stand))?.Failed);
     }
+
+    /// <summary>The cell emptied as the page does it: with the number seen there, which a cell kept in another month cannot do without.</summary>
+    private static PatchCell Emptied(Stand stand, decimal seen) => new(stand.VolumeCode, null, Expected: new ExpectedCellValue(seen));
 
     /// <summary>What the page of the cell knows about the last reading of its window.</summary>
     private async Task<CellWindowRead?> WindowReadAsync(Stand stand)
@@ -216,7 +219,10 @@ public sealed partial class RowWindowFetchJobTests
         }
 
         down = true;
-        foreach (var began in new[] { DateTime.UtcNow.AddSeconds(5), DateTime.UtcNow.AddHours(1) })
+        // Whole milliseconds, as the job takes its start: that is all the record of a reading keeps.
+        var now = DateTime.UtcNow;
+        now = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMillisecond));
+        foreach (var began in new[] { now.AddSeconds(5), now.AddHours(1) })
         {
             source.Requests.Clear();
             var portions = 0;
