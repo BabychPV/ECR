@@ -80,6 +80,9 @@ public sealed partial class ProjectTemplateVersionReadGuardTests
         ["src/Ecr.Infrastructure/Persistence/RowMonthFill.cs"] = (1, Kind.Current),
         ["src/Ecr.Infrastructure/Persistence/RowMonthFillDoubts.cs"] = (1, Kind.Current),
         ["src/Ecr.Infrastructure/Jobs/MonthRowsCheck.cs"] = (2, Kind.Current),
+
+        // The same question about a source document without a template of its own: which template, not which version of a month.
+        ["src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.cs"] = (2, Kind.Current),
     };
 
     [Fact]

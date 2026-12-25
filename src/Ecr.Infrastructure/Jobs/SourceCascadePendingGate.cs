@@ -240,7 +240,7 @@ public sealed partial class SourceCascadePendingGate(
     private static readonly string DocumentLinksSql = """
         SELECT N'U', e.Tk, q.[State],
                CASE WHEN q.JobCode = @formulaCode OR e.Tk LIKE N'{formula}' THEN q.Payload END,
-               @t, CAST(@kind AS int), COALESCE(sd.TemplateId, sv.TemplateId),
+               @t, CAST(@kind AS int), COALESCE(sd.TemplateId, main.TemplateId),
                CASE WHEN q.JobCode = @formulaCode OR e.Tk LIKE N'{formula}' THEN 1 ELSE 0 END,
                q.DocumentId,
                CASE WHEN q.JobCode = @formulaCode OR e.Tk LIKE N'{formula}' THEN NULL ELSE y.Yr END, NULL, NULL, NULL
@@ -254,9 +254,9 @@ public sealed partial class SourceCascadePendingGate(
                               CASE WHEN ISJSON(q.Payload) = 1 THEN TRY_CAST(JSON_VALUE(q.Payload, '$.year') AS int) END AS JsonYear,
                               CASE WHEN CHARINDEX(N'-p', e.Tk) > 0 THEN TRY_CAST(SUBSTRING(e.Tk, CHARINDEX(N'-p', e.Tk) + 2, 6) AS int) END AS TkPk,
                               CASE WHEN CHARINDEX(N'-y', e.Tk) > 0 THEN TRY_CAST(SUBSTRING(e.Tk, CHARINDEX(N'-y', e.Tk) + 2, 4) AS int) END AS TkYear) AS k
-          CROSS APPLY (SELECT COALESCE(NULLIF(k.JsonPk, 0) / 100, k.JsonYear, k.TkPk / 100, k.TkYear) AS Yr,
-                              COALESCE(NULLIF(k.JsonPk, 0), k.TkPk) AS Pk) AS y
-          LEFT JOIN cfg.TemplateVersion AS sv ON sv.Id = CASE WHEN sd.TemplateId IS NULL THEN doc.fn_VersionOf(sd.ProjectId, COALESCE(y.Pk, @period)) END
+          CROSS APPLY (SELECT COALESCE(NULLIF(k.JsonPk, 0) / 100, k.JsonYear, k.TkPk / 100, k.TkYear) AS Yr) AS y
+          LEFT JOIN doc.Project AS project ON project.Id = sd.ProjectId
+          LEFT JOIN cfg.TemplateVersion AS main ON main.Id = project.TemplateVersionId
          WHERE sd.Id <> @doc AND @t IS NOT NULL
            AND (q.JobCode IN (@recalcCode, @formulaCode) OR e.Tk LIKE N'{recalc}' OR e.Tk LIKE N'{formula}')
         """
@@ -305,16 +305,19 @@ public sealed partial class SourceCascadePendingGate(
 
     private static readonly string InMemoryExtendedSql = Extended(inMemory: true);
 
+    // The version is found before its row is sought: a function in the condition of cfg.TemplateVersion was asked for every template version
+    // of the installation, two pages each.
     private static string Extended(bool inMemory) =>
         """
         /* ecr:f5-cascade-gate */
         DECLARE @t int = NULL, @kind tinyint = NULL, @project int = NULL, @main int = NULL, @projects nvarchar(max) = NULL;
-        SELECT @t = COALESCE(d.TemplateId, v.TemplateId), @kind = p.PeriodKind, @project = d.ProjectId
+        SELECT @t = d.TemplateId, @kind = p.PeriodKind, @project = d.ProjectId
           FROM doc.Document AS d
           JOIN doc.Project AS p ON p.Id = d.ProjectId
-          LEFT JOIN cfg.TemplateVersion AS v ON v.Id = CASE WHEN d.TemplateId IS NULL THEN doc.fn_VersionOf(d.ProjectId, @period) ELSE doc.fn_TemplateVersionOf(d.ProjectId, d.TemplateId, @period) END
          WHERE d.Id = @doc;
-        SELECT @main = m.TemplateId FROM cfg.TemplateVersion AS m WHERE m.Id = doc.fn_VersionOf(@project, @period);
+        DECLARE @version int = doc.fn_VersionOf(@project, @period);
+        SELECT @main = m.TemplateId FROM cfg.TemplateVersion AS m WHERE m.Id = @version;
+        SET @t = COALESCE(@t, @main);
         SELECT @projects = CONCAT(N'[', STUFF((
             SELECT CONCAT(N',', x.ProjectId)
               FROM (SELECT @project AS ProjectId UNION SELECT d.ProjectId FROM OPENJSON(@also) AS a JOIN doc.Document AS d ON d.Id = CAST(a.[value] AS bigint)) AS x
