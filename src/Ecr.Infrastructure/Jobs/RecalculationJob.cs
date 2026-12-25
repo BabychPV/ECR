@@ -1646,7 +1646,7 @@ public sealed partial class RecalculationJob(
                                     if (carryOvers.ContainsKey(period))
                                     {
                                         await RecordForApprovedSheetsAsync(
-                                                request, period, run.Id, guards, StepResultsAsync, recorded, token)
+                                                request, period, run.Id, guards, StepResultsAsync, goneResults, recorded, token)
                                             .ConfigureAwait(false);
                                     }
 
@@ -4415,6 +4415,12 @@ public sealed partial class RecalculationJob(
                || (CarryOverHeld.TryGetValue(period, out var held)
                    && held.Any(h => h.MethodologyIds.Contains(methodologyId) && h.TableInstanceIds.Contains(tableInstanceId)));
 
+        /// <summary>The table instances of approved sheets whose results the run takes over from the present one.</summary>
+        /// <param name="period">Month.</param>
+        public IEnumerable<long> TakenOver(int period)
+            => (CarryOverInstanceIds.GetValueOrDefault(period) ?? [])
+                .Concat((CarryOverHeld.GetValueOrDefault(period) ?? []).SelectMany(h => h.TableInstanceIds));
+
         /// <summary>
         /// By month: every sheet with methodologies, and whether the run calculates all of them (the sheet asked for and those that only
         /// read it; never an approved one).
@@ -4864,7 +4870,11 @@ public sealed partial class RecalculationJob(
         foreach (var byDocument in guards.Where(g => g.Bindings.Count > 0).GroupBy(g => g.DocumentId))
         {
             var methodologies = byDocument.SelectMany(g => g.Bindings).Select(b => b.MethodologyId).Distinct().ToList();
-            changed.AddRange(await runs.ChangedResultsAsync(runId, byDocument.Key, methodologies, ct).ConfigureAwait(false));
+
+            // The numbers of an approved sheet that shares a methodology are taken over after this: missing in the new run now, but not changed.
+            var plans = byDocument.Select(g => g.Plan).ToList();
+            changed.AddRange((await runs.ChangedResultsAsync(runId, byDocument.Key, methodologies, ct).ConfigureAwait(false))
+                .Where(c => c.TableInstanceId is not { } instance || !plans.Exists(p => p.CarriesOver(period, instance, c.MethodologyId))));
         }
 
         await ReadGoneAsync(runId, period, guards, gone, ct).ConfigureAwait(false);

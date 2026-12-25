@@ -77,7 +77,8 @@ internal static partial class ApprovedReadsMark
 
     /// <summary>
     /// Whether a methodology of the sheet reads the changed columns by the name of their table: then it reads the rows of every month. A script that
-    /// goes through the rows itself reads the row it works on, and what it makes of the row of another month is a number of that month.
+    /// goes through the rows itself reads the row it works on, and what it makes of the row of another month is a number of that month. A script
+    /// whose reads are not known counts as one that reads the table.
     /// </summary>
     private static async Task<bool> ReadsRowsAsync(
         ScriptRuntimeStore runtime, IReadOnlyList<MethodologyEdge> edges, VersionReads version, int sheetDefId, HashSet<int> changed,
@@ -86,6 +87,7 @@ internal static partial class ApprovedReadsMark
         var sheetTables = version.Tables.Where(t => t.SheetDefId == sheetDefId).Select(t => t.Id).ToHashSet();
         return await ReachAsync(runtime, edges, version, changed, ct).ConfigureAwait(false) is { } reach
                && version.Bound.Exists(b => sheetTables.Contains(b.TableDefId)
-                                            && (reach.Readers.Contains(b.MethodologyId) || reach.Consumers.Contains(b.MethodologyId)));
+                                            && (reach.Readers.Contains(b.MethodologyId) || reach.Consumers.Contains(b.MethodologyId)
+                                                || (version.Fields.TryGetValue(b.MethodologyId, out var reads) && reads.All)));
     }
 }

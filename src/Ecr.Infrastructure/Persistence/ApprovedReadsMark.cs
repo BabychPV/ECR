@@ -202,8 +202,10 @@ internal static partial class ApprovedReadsMark
                               ORDER BY c.ChangedAt, c.Id) AS f
                 WHERE (v.PeriodKey < t.PeriodKey OR (v.PeriodKey = t.PeriodKey AND k.SameMonth = 1)
                        OR (v.PeriodKey = t.PeriodKey AND k.OtherRows = 1
-                           AND EXISTS (SELECT 1 FROM doc.TableRow AS r JOIN @m AS m ON m.RowDefId = r.RowDefId
-                                        WHERE r.PeriodKey = v.PeriodKey AND r.Id = v.TableRowId AND m.MonthNumber <> t.PeriodKey % 100))
+                           -- A row that is gone counts: nothing tells its month any more.
+                           AND NOT EXISTS (SELECT 1 FROM doc.TableRow AS r LEFT JOIN @m AS m ON m.RowDefId = r.RowDefId
+                                            WHERE r.PeriodKey = v.PeriodKey AND r.Id = v.TableRowId
+                                              AND ISNULL(m.MonthNumber, t.PeriodKey % 100) = t.PeriodKey % 100))
                        OR (v.PeriodKey > t.PeriodKey AND k.Later & POWER(2, v.PeriodKey % 100) <> 0))
                   AND v.PeriodKey / 100 = t.PeriodKey / 100 AND v.ChangedAt > t.Since
                   AND ISNULL(f.OldValue, N'') COLLATE Latin1_General_BIN2 <> ISNULL(v.IsNow, N'') COLLATE Latin1_General_BIN2

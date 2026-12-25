@@ -46,12 +46,7 @@ public sealed partial class RecalculationJob
         var areRead = await readerMonths.AreResultsReadAsync(request.DocumentId, period, document.TemplateVersionId, ct).ConfigureAwait(false);
         var results = areRead ? await changedResults().ConfigureAwait(false) : [];
         var switched = areRead ? await switchedColumns().ConfigureAwait(false) : [];
-        List<MonthNumbers.ResultColumn> calculated =
-        [
-            .. switched,
-            .. (await ColumnsOfAsync(period, guards, results, ct).ConfigureAwait(false))
-                .Where(c => !switched.Any(s => s.ColumnDefId == c.ColumnDefId && s.MethodologyId == c.MethodologyId)),
-        ];
+        var calculated = await ColumnsOfAsync(period, guards, results, switched, ct).ConfigureAwait(false);
         HashSet<(int TableDefId, int ColumnDefId)> changed =
             [.. formulas, .. calculated.Select(c => (c.TableDefId, c.ColumnDefId))];
         if (changed.Count == 0)
@@ -79,10 +74,16 @@ public sealed partial class RecalculationJob
         // An approved month among the readers gets no entry: it compares the numbers of its approval with those of today.
         List<MonthNumbers.ResultColumn> kept = [.. calculated.Where(c => read.Contains(c.ColumnDefId))];
         await MonthNumbers
-            .WriteAsync(db, clock.UtcNow, request.DocumentId, document.TemplateVersionId, period, runId, request.TriggeredByUserId, kept, ct)
+            .WriteAsync(
+                db, clock.UtcNow, request.DocumentId, document.TemplateVersionId, period, runId, request.TriggeredByUserId, kept,
+                TakenOver(guards, request.DocumentId, period), ct)
             .ConfigureAwait(false);
         return [.. kept.Select(c => c.ColumnDefId)];
     }
+
+    /// <summary>The table instances of a document whose results the run takes over.</summary>
+    private static HashSet<long> TakenOver(IReadOnlyList<SheetGuard> guards, long documentId, int period)
+        => [.. guards.Where(g => g.DocumentId == documentId).SelectMany(g => g.Plan.TakenOver(period))];
 
     /// <summary>What the approved sheets read of the others; kept for the months of one job.</summary>
     private ApprovedReadsMark.OtherSheets? _otherSheets;
@@ -96,6 +97,7 @@ public sealed partial class RecalculationJob
     /// <param name="runId">The run.</param>
     /// <param name="guards">What the run calculated.</param>
     /// <param name="changedResults">The changed results of the document of the request; a run of several documents compares each on its own.</param>
+    /// <param name="gone">The results that go with the switch, by document, as far as they are read.</param>
     /// <param name="written">Columns of the document that are written down already (<see cref="MarkReaderMonthsAsync"/>).</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
@@ -104,9 +106,11 @@ public sealed partial class RecalculationJob
     /// </remarks>
     private async Task RecordForApprovedSheetsAsync(
         RecalculationRequest request, int period, long runId, IReadOnlyList<SheetGuard> guards,
-        Func<Task<IReadOnlyList<ChangedResultScope>>> changedResults, HashSet<int> written, CancellationToken ct)
+        Func<Task<IReadOnlyList<ChangedResultScope>>> changedResults, Dictionary<long, List<GoneResult>> gone, HashSet<int> written,
+        CancellationToken ct)
     {
-        var documents = guards.Where(g => g.Bindings.Count > 0).Select(g => g.DocumentId).Distinct().ToList();
+        // Also a document without a calculated methodology: its numbers may be gone.
+        var documents = guards.Select(g => g.DocumentId).Where(d => d > 0).Distinct().ToList();
         if (documents.Count == 0)
         {
             return;
@@ -125,9 +129,10 @@ public sealed partial class RecalculationJob
             var own = guards.Where(g => g.DocumentId == ofDocument.Key).ToList();
             var results = ofDocument.Key == request.DocumentId
                 ? await changedResults().ConfigureAwait(false)
-                : await StepResultChangesAsync(runId, own, ct).ConfigureAwait(false);
+                : await StepResultChangesAsync(runId, period, own, gone, ct).ConfigureAwait(false);
+            var switched = await SwitchedColumnsAsync(ofDocument.Key, period, own, ct).ConfigureAwait(false);
             var read = new List<MonthNumbers.ResultColumn>();
-            foreach (var column in await ColumnsOfAsync(period, own, results, ct).ConfigureAwait(false))
+            foreach (var column in await ColumnsOfAsync(period, own, results, switched, ct).ConfigureAwait(false))
             {
                 if (ofDocument.Key == request.DocumentId && written.Contains(column.ColumnDefId))
                 {
@@ -148,7 +153,8 @@ public sealed partial class RecalculationJob
 
             await MonthNumbers
                 .WriteAsync(
-                    db, clock.UtcNow, ofDocument.Key, ofDocument.First().TemplateVersionId, period, runId, request.TriggeredByUserId, read, ct)
+                    db, clock.UtcNow, ofDocument.Key, ofDocument.First().TemplateVersionId, period, runId, request.TriggeredByUserId, read,
+                    TakenOver(own, ofDocument.Key, period), ct)
                 .ConfigureAwait(false);
         }
     }
@@ -156,6 +162,17 @@ public sealed partial class RecalculationJob
     /// <summary>A step of a year in memory: what it marks in the months that have not had their turn.</summary>
     private static ReaderMonthMarks.YearInMemory? YearInMemoryOf(InProcessChainScope? chain, RecalculationRequest request, int period)
         => chain is null ? null : new(chain.StartedAt, new HashSet<int>(request.ChainDone ?? []) { period });
+
+    /// <summary>The columns that show the changed results, and those that begin or stop to show one.</summary>
+    private async Task<List<MonthNumbers.ResultColumn>> ColumnsOfAsync(
+        int period, IReadOnlyList<SheetGuard> guards, IReadOnlyList<ChangedResultScope> changed,
+        IReadOnlyList<MonthNumbers.ResultColumn> switched, CancellationToken ct)
+        =>
+        [
+            .. switched,
+            .. (await ColumnsOfAsync(period, guards, changed, ct).ConfigureAwait(false))
+                .Where(c => !switched.Any(s => s.ColumnDefId == c.ColumnDefId && s.MethodologyId == c.MethodologyId)),
+        ];
 
     /// <summary>The columns that show the changed results.</summary>
     private async Task<List<MonthNumbers.ResultColumn>> ColumnsOfAsync(
