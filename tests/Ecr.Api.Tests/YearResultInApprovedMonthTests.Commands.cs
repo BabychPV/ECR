@@ -30,11 +30,14 @@ public sealed partial class YearResultInApprovedMonthTests
         }
 
         var hold = new HoldSwitch();
-        using var app = Boot(services =>
-        {
-            var router = services.Last(d => d.ServiceType == typeof(IMonthColumnRouter)).ImplementationFactory!;
-            services.AddScoped<IMonthColumnRouter>(p => new SwitchedRouter((IMonthColumnRouter)router(p), hold));
-        });
+        using var app = Boot(
+            services =>
+            {
+                var router = services.Last(d => d.ServiceType == typeof(IMonthColumnRouter)).ImplementationFactory!;
+                services.AddScoped<IMonthColumnRouter>(p => new SwitchedRouter((IMonthColumnRouter)router(p), hold));
+            },
+            // With the window of seconds the clock decides which of the two presses reads the revision of the dependency graph again.
+            revisionWindow: RequestCommands.TemplateWindow);
         using var writer = await SignInAsync(app, w.Writer);
         await PatchMayAsync(app, writer, w, 10m);
         await RunYearAsync(app, w);
