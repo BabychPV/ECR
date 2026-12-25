@@ -236,7 +236,7 @@ test.describe('Режим власника документа (P-1129-ACCESS)', 
 
   test('власник передає аркуш S1; виконавець бачить лише його', async ({ browser }) => {
     const owner = await signedIn(browser, world.owner);
-    const found = await ok<{ userId: number }[]>(
+    const { items: found } = await ok<{ items: { userId: number }[] }>(
       await owner.request.get(
         `/api/v1/documents/${String(world.documentId)}/edit-assignments/candidates?q=${encodeURIComponent(world.performer.name)}`), 'кандидат');
     await ok(await owner.request.post(`/api/v1/documents/${String(world.documentId)}/edit-assignments`, {
@@ -400,7 +400,7 @@ test.describe('Режим власника документа (P-1129-ACCESS)', 
     const card = await ok<{ canManageEditAccess: boolean; canReviewEditAccess: boolean; canApproveSheets: boolean }>(
       await admin.request.get(`/api/v1/documents/${String(world.documentId)}?periodKey=${String(world.periodKey)}`), 'картка адміністратора');
     expect([card.canManageEditAccess, card.canReviewEditAccess, card.canApproveSheets]).toEqual([true, true, true]);
-    const found = await ok<{ userId: number }[]>(
+    const { items: found } = await ok<{ items: { userId: number }[] }>(
       await admin.request.get(
         `/api/v1/documents/${String(world.documentId)}/edit-assignments/candidates?q=${encodeURIComponent(world.performer.name)}`), 'кандидат');
     await ok(await admin.request.post(`/api/v1/documents/${String(world.documentId)}/edit-assignments`, {
