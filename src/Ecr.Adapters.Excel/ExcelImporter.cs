@@ -1,5 +1,6 @@
 using System.Text.Json;
 using ClosedXML.Excel;
+using Ecr.Application.Calculations;
 using Ecr.Application.Common;
 using Ecr.Application.Documents;
 using Ecr.Application.Documents.Dto;
@@ -68,7 +69,10 @@ public sealed class ExcelImporter(
 
     // Results and bindings of an archived month: the file holds those numbers. `null` - none (manual constructions in tests); always
     // resolved in the container.
-    IArchivedCalculationSnapshot? archivedCalculations = null) : IExcelImporter
+    IArchivedCalculationSnapshot? archivedCalculations = null,
+
+    // What the import makes old is stored with it when the queue is in memory (`ChangeRecalculation`). `null` - manual constructions in tests.
+    IRecalcOutbox? outbox = null) : IExcelImporter
 {
     /// <summary>Empty slice - a table without any row or non-empty cell.</summary>
     private static readonly IReadOnlyDictionary<string, long> EmptyRowIds =
@@ -771,7 +775,7 @@ public sealed class ExcelImporter(
         var period = new PeriodKey(plan.PeriodKey);
         var (sheets, templateVersions, monthSheets) = await SheetsInLockOrderAsync(documentId, period, plan, ct).ConfigureAwait(false);
 
-        var enlist = jobs.EnlistsInCallerTransaction;
+        var recalculation = new ChangeRecalculation(jobs, outbox);
 
         // ⚠ One job for the WHOLE workbook, not one per table. The cascade is
         // document-wide anyway: `RecalculationService.RunAsync` resolves the document from
@@ -977,18 +981,19 @@ public sealed class ExcelImporter(
                 seedTableInstanceId = diffs.Count > 0 ? diffs[0].TableInstanceId : 0;
 
                 // ⛔ MI-02 (в): the last statement of the transaction - see remarks.
-                if (enlist)
-                {
-                    await EnqueueRecalculationAsync(innerCt).ConfigureAwait(false);
-                }
+                await recalculation
+                    .BeforeCommitAsync(
+                        [
+                            .. (seeds.Count > 0 ? new[] { plan.PeriodKey } : []).Concat(ownerRecalcs.Select(o => o.PeriodKey)).Distinct()
+                                .Select(p => new CalculationTarget(documentId, new PeriodKey(p))),
+                        ],
+                        EnqueueRecalculationAsync, innerCt)
+                    .ConfigureAwait(false);
             },
             ct)
             .ConfigureAwait(false);
 
-        if (!enlist)
-        {
-            await EnqueueRecalculationAsync(ct).ConfigureAwait(false);
-        }
+        await recalculation.AfterCommitAsync(ct).ConfigureAwait(false);
 
         // ⛔ L6-11: pulling in row windows - only AFTER the workbook commit, as in the
         // per-item PATCH: a job enqueued inside the transaction would read

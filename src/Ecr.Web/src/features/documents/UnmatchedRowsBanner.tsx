@@ -163,7 +163,7 @@ export function UnmatchedRowsBanner({
             <div role="listitem" key={group.key} data-testid="document-unmatched-rows-group">
               <Text size="sm" span fw={500}>
                 {group.held.length > 0
-                  ? `${table} · ${t('inspector.issues.calc.yearHeld.problem', { columns: group.held.map((column) => column.name).join(', ') })}`
+                  ? `${table} · ${t(group.missingYear ? 'inspector.issues.calc.yearMissing.problem' : 'inspector.issues.calc.yearHeld.problem', { columns: group.held.map((column) => column.name).join(', ') })}`
                   : groupTitle(group.inactive, group.stepError, group.missingInputs, group.rejected, table, groupRowCount(group))}
               </Text>
               {group.hint === null && group.methodologyCode !== null && (

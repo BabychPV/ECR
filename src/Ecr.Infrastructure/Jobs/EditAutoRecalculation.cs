@@ -1,5 +1,4 @@
 // src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs
-using System.Globalization;
 using Ecr.Application.Ports;
 using Ecr.Domain.Services;
 using Ecr.Domain.ValueObjects;
@@ -30,7 +29,7 @@ namespace Ecr.Infrastructure.Jobs;
 /// </para>
 /// <para>
 /// ✎ Річна розкладка (рішення координатора): правка місячної колонки — свій місяць; правка НЕ-місячної колонки якоря
-/// (загальні дані року) — ще й місяці року, що її читають (<see cref="WithReaderMonthsAsync"/>), тож нічого не лишається
+/// (загальні дані року) — ще й місяці року, що її читають (<c>WithReaderMonthsAsync</c>), тож нічого не лишається
 /// застарілим мовчки.
 /// </para>
 /// <para>
@@ -49,7 +48,9 @@ public sealed partial class EditAutoRecalculation(
     IMetadataCache? metadata = null,
     // ✎ D-577 (річна розкладка): правка загальних (не-місячних) даних якоря будить місяці-читачі. Без реєстру — лише
     // періоди правки, як доти.
-    ITemplateLayoutRegistry? layouts = null)
+    ITemplateLayoutRegistry? layouts = null,
+    // fx-common-column-freshness: what the methodologies read, already loaded for the marks of the same edit.
+    ReaderMonthMarks? readerMonths = null)
 {
     /// <summary>Ключ аварійного вимикача.</summary>
     public const string EnabledKey = "Calculations:AutoRecalcAfterEdit:Enabled";
@@ -224,56 +225,10 @@ public sealed partial class EditAutoRecalculation(
         long documentId, List<int> keys, IReadOnlySet<int>? templateVersionIds,
         IReadOnlyDictionary<int, IReadOnlySet<int>>? changedColumns, CancellationToken ct)
     {
-        if (layouts is not { HasAny: true } || metadata is null || changedColumns is null
-            || templateVersionIds is not { Count: > 0 } || !templateVersionIds.Any(layouts.IsYearVersion))
-        {
-            return keys;
-        }
-
-        // Змінені НЕ-місячні колонки (коди) і ✎ огляд M6 — імена місячних (зв'язок шаблону або звичайний код) за роком.
-        var yearly = new Dictionary<int, (HashSet<string> Codes, HashSet<string> MonthBases)>();
-        foreach (var versionId in templateVersionIds.Where(layouts.IsYearVersion))
-        {
-            var snapshot = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
-            var columns = snapshot.ColumnsById;
-            foreach (var key in keys)
-            {
-                foreach (var columnId in changedColumns.GetValueOrDefault(key) ?? new HashSet<int>())
-                {
-                    if (!columns.TryGetValue(columnId, out var column))
-                    {
-                        continue;
-                    }
-
-                    if (!yearly.TryGetValue(key / 100, out var sets))
-                    {
-                        yearly[key / 100] = sets = (
-                            new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-                            new HashSet<string>(StringComparer.OrdinalIgnoreCase));
-                    }
-
-                    if (!column.IsMonthColumn)
-                    {
-                        sets.Codes.Add(column.Code);
-                    }
-                    else
-                    {
-                        sets.MonthBases.UnionWith(MonthColumnNames.Of(snapshot, column.TableDefId).NamesOf(column));
-                    }
-                }
-            }
-        }
-
-        if (yearly.Count == 0)
-        {
-            return keys;
-        }
-
         var result = keys.ToHashSet();
-        foreach (var (year, sets) in yearly)
+        foreach (var (year, names) in await YearlyNamesAsync(keys, templateVersionIds, changedColumns, ct).ConfigureAwait(false))
         {
-            if ((sets.Codes.Count == 0 && sets.MonthBases.Count == 0)
-                || !await AnyReaderAsync(documentId, year, sets.Codes, sets.MonthBases, ct).ConfigureAwait(false))
+            if (names.IsEmpty || (await ReadersAsync(documentId, year, ct).ConfigureAwait(false)).Of(names).Count == 0)
             {
                 continue;
             }
@@ -294,81 +249,60 @@ public sealed partial class EditAutoRecalculation(
             }
         }
 
-        return [.. result.Order()];
+        return result.Count == keys.Count ? keys : [.. result.Order()];
     }
 
+    private Task<MethodologyReaders> ReadersAsync(long documentId, int year, CancellationToken ct)
+        => readerMonths?.ReadersAsync(documentId, year, ct) ?? MethodologyReaders.LoadAsync(db, documentId, year, ct);
+
     /// <summary>
-    /// Чи читає скрипт хоч однієї опублікованої версії методологій документа хоч одну з не-місячних колонок <paramref name="codes"/>
-    /// (консервативно: версія без запису, «будь-що», не-скрипт) чи — ✎ огляд M6 — місячне поле <paramref name="monthBases"/> за
-    /// ІНШИЙ місяць (<c>row.X[m]</c>, <c>OtherMonths</c>) чи «будь-що». ⚠ Для місячної правки — лише за явним записом: без нього
-    /// (версія без запису, не-скрипт) кожна правка місяця будила б увесь рік (шторм); там лишається застарілість у чипі.
+    /// What an edit changed for the OTHER months of each year (year layout only): common columns by code and ✎ огляд M6 - month columns
+    /// by the name a script reads them under (link of the template or the usual code).
     /// </summary>
-    private async Task<bool> AnyReaderAsync(
-        long documentId, int year, HashSet<string> codes, HashSet<string> monthBases, CancellationToken ct)
+    /// <param name="keys">Months written.</param>
+    /// <param name="templateVersionIds">Template versions.</param>
+    /// <param name="changedColumns">Changed columns by month.</param>
+    /// <param name="ct">Cancellation token.</param>
+    private async Task<Dictionary<int, ChangedNames>> YearlyNamesAsync(
+        List<int> keys, IReadOnlySet<int>? templateVersionIds, IReadOnlyDictionary<int, IReadOnlySet<int>>? changedColumns,
+        CancellationToken ct)
     {
-        // ⛔ None of the reads has a limit: a version or a field that is cut makes the months that read it look unaffected.
-        // Three narrow reads instead of one nested EXISTS (versions x bindings x table instances of ALL documents of the
-        // year). Nothing is cached: a binding or a version saved just before the edit counts.
-        // The seek on (PeriodKey, DocumentId) is forced: left to itself the server may read the whole year of every document
-        // and filter. 1..99 is every sequence a period key may have (PeriodKey.IsValid), as in the range used before.
-        var yearKeys = string.Join(',', Enumerable.Range(1, 99).Select(sequence =>
-            ((year * 100) + sequence).ToString(CultureInfo.InvariantCulture)));
-        var sql = $$"""
-            SELECT DISTINCT i.TableDefId AS Value
-              FROM doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
-             WHERE i.PeriodKey IN ({{yearKeys}}) AND i.DocumentId = {0}
-            """;
-        var tableDefIds = await db.Database.SqlQueryRaw<int>(sql, documentId).ToListAsync(ct).ConfigureAwait(false);
-        if (tableDefIds.Count == 0)
+        var yearly = new Dictionary<int, ChangedNames>();
+        if (layouts is not { HasAny: true } || metadata is null || changedColumns is null || templateVersionIds is null)
         {
-            return false;
+            return yearly;
         }
 
-        var methodologyIds = await db.CalculationBindings
-            .AsNoTracking()
-            .Where(b => b.IsActive && tableDefIds.Contains(b.TableDefId))
-            .Select(b => b.MethodologyId)
-            .Distinct()
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-        if (methodologyIds.Count == 0)
+        foreach (var versionId in templateVersionIds.Where(layouts.IsYearVersion))
         {
-            return false;
+            var snapshot = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
+            foreach (var key in keys)
+            {
+                foreach (var columnId in changedColumns.GetValueOrDefault(key) ?? new HashSet<int>())
+                {
+                    if (!snapshot.ColumnsById.TryGetValue(columnId, out var column))
+                    {
+                        continue;
+                    }
+
+                    if (!yearly.TryGetValue(key / 100, out var names))
+                    {
+                        yearly[key / 100] = names = new ChangedNames();
+                    }
+
+                    if (column.IsMonthColumn)
+                    {
+                        names.MonthBases.UnionWith(MonthColumnNames.Of(snapshot, column.TableDefId).NamesOf(column));
+                    }
+                    else
+                    {
+                        names.AddCode(snapshot, column);
+                    }
+                }
+            }
         }
 
-        var versions = await IdPortions.ReadAsync(
-                methodologyIds,
-                portion => db.MethodologyVersions
-                    .AsNoTracking()
-                    .Where(v => v.Status == Domain.Enums.TemplateVersionStatus.Published && portion.Contains(v.MethodologyId))
-                    .Select(v => new { v.Id, v.Engine }),
-                ct)
-            .ConfigureAwait(false);
-        if (versions.Count == 0)
-        {
-            return false;
-        }
-
-        if (codes.Count > 0 && versions.Any(v => v.Engine != Domain.Enums.MethodologyEngine.Script))
-        {
-            return true;
-        }
-
-        var ids = versions.Where(v => v.Engine == Domain.Enums.MethodologyEngine.Script).Select(v => v.Id).ToList();
-        var fields = await IdPortions.ReadAsync(
-                ids,
-                portion => db.MethodologyReadFields
-                    .AsNoTracking()
-                    .Where(f => portion.Contains(f.MethodologyVersionId))
-                    .Select(f => new { f.MethodologyVersionId, f.FieldCode, f.OtherMonths }),
-                ct)
-            .ConfigureAwait(false);
-        var byVersion = fields.ToLookup(f => f.MethodologyVersionId);
-
-        return ids.Exists(id => (codes.Count > 0 && !byVersion[id].Any())
-                                || byVersion[id].Any(f => f.FieldCode == Domain.Entities.Calculations.MethodologyReadField.AllFields
-                                                          || codes.Contains(f.FieldCode)
-                                                          || (f.OtherMonths && monthBases.Contains(f.FieldCode))));
+        return yearly;
     }
 
     private async Task<int> EnqueueAsync(

@@ -97,7 +97,8 @@ public sealed partial class UnlockedMonthRecalculation(
 
     /// <summary>
     /// Which months write what is returned: the returned months, and the first month of their year when the sheet keeps something of them there -
-    /// a methodology result in a column without a month, or rows that have the returned month (<see cref="RowMonthAnchors"/>).
+    /// a methodology result in a column without a month, or rows that have the returned month (<see cref="RowMonthAnchors"/>). Such a column
+    /// counts also when it is bound to nothing now: the approval kept its number, and what reads that number has to be calculated without it.
     /// </summary>
     /// <remarks>⛔ The one rule for a return: what is worked out in the first month for another reason is added here, not queued beside it.</remarks>
     private async Task<IReadOnlyCollection<int>> WithFirstMonthAsync(
@@ -109,8 +110,7 @@ public sealed partial class UnlockedMonthRecalculation(
                 join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
                 join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
                 where s.Id == sheetDefId && !t.IsDeleted && v.Layout == TemplateLayout.YearWithMonthColumns
-                      && (db.ColumnDefs.Any(c => c.TableDefId == t.Id && !c.IsMonthColumn && !c.IsDeleted
-                                                 && db.CalculationBindings.Any(b => b.ColumnDefId == c.Id && b.IsActive))
+                      && (db.ColumnDefs.Any(c => c.TableDefId == t.Id && c.DataType == CellDataType.Calculated && !c.IsMonthColumn && !c.IsDeleted)
                           || (t.LayoutKind == TableLayoutKind.PerPeriodInstance
                               && db.RowDefs.Any(r => r.TableDefId == t.Id && !r.IsDeleted && r.MonthNumber != null
                                                      && months.Contains((int)r.MonthNumber!.Value))))

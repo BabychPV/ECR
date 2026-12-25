@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useQuery, type QueryClient } from '@tanstack/react-query';
 import { apiFetch, EcrApiError } from '@/api/client';
 import { lastSavedAtOf } from '../issues/savedEdits';
@@ -144,6 +145,25 @@ export function useCalcStatusAnswer(
   });
 
   return { data: validCalcStatus(query.data), receivedAt: query.dataUpdatedAt };
+}
+
+const NoMonths: ReadonlySet<number> = new Set();
+
+/**
+ * Approved months whose data was changed after the approval. Reads the answer the calculation chip asks for and never asks itself, so the
+ * month strip costs no request.
+ */
+export function useApprovedChangedLater(documentId: number, periodKey: number): ReadonlySet<number> {
+  const { data } = useQuery({
+    queryKey: calcStatusKey(documentId, periodKey),
+    queryFn: () => getCalcStatus(documentId, periodKey),
+    enabled: false,
+  });
+
+  return useMemo(() => {
+    const months = (validCalcStatus(data)?.staleMonths ?? []).filter((month) => !month.recalculable && month.lockedReason === 'approved');
+    return months.length === 0 ? NoMonths : new Set(months.map((month) => month.periodKey));
+  }, [data]);
 }
 
 /** `404 Not Found` from the server: the document (or period) does not exist - polling is pointless. */

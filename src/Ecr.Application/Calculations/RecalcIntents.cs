@@ -34,6 +34,15 @@ public static class RecalcIntents
     /// </summary>
     public const string DocumentPeriods = "DocumentPeriods";
 
+    /// <summary>A registry changed: the job marks the months without a run whose formulas read it (<c>RegistryMonthMarks</c>).</summary>
+    public const string RegistryMonthMark = "RegistryMonthMark";
+
+    /// <summary>
+    /// A source is read in another state from now on: its dependents in one year (<see cref="Sources.SwitchDocumentSourceStateHandler"/>).
+    /// The key is the target of the job it turns into.
+    /// </summary>
+    public const string SourceState = "SourceState";
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>A1 intent.</summary>
@@ -51,6 +60,12 @@ public static class RecalcIntents
         int[] keys = [.. periodKeys.Distinct().Order()];
         return Create(OpenedPeriod, Invariant($"project{projectId}:{string.Join(',', keys)}"), new OpenedPeriodPayload(projectId, keys));
     }
+
+    /// <summary>The intent to mark the months without a run after a change of a registry.</summary>
+    /// <remarks>The key names the registry: changes made before the job has started are one piece of work.</remarks>
+    /// <param name="registryDefId">The registry that changed.</param>
+    public static RecalcIntent ForRegistryMonthMark(int registryDefId)
+        => Create(RegistryMonthMark, Invariant($"registry{registryDefId}"), new RegistryMonthMarkPayload(registryDefId));
 
     /// <summary>A3 intent.</summary>
     /// <param name="methodologyId">Methodology.</param>
@@ -95,8 +110,12 @@ public static class RecalcIntents
     /// </remarks>
     /// <param name="projectId">Project of the documents.</param>
     /// <param name="targets">Pairs; duplicates are merged.</param>
+    /// <param name="closedEdit">
+    /// An administrator has written into these closed months (AC-45): they are recalculated although they are closed. An intent of its
+    /// own, so that no other change of the same months takes the permission over or takes it away.
+    /// </param>
     /// <returns>The intent; <c>null</c> — no pairs, nothing to recalculate.</returns>
-    public static RecalcIntent? ForDocumentPeriods(int projectId, IEnumerable<CalculationTarget> targets)
+    public static RecalcIntent? ForDocumentPeriods(int projectId, IEnumerable<CalculationTarget> targets, bool closedEdit = false)
     {
         ArgumentNullException.ThrowIfNull(targets);
         DocumentPeriodsItem[] documents = [.. targets
@@ -107,9 +126,20 @@ public static class RecalcIntents
             ? null
             : Create(
                 DocumentPeriods,
-                ProjectKey(projectId, string.Join(';', documents.Select(d => Invariant($"{d.DocumentId}={string.Join(',', d.PeriodKeys)}")))),
-                new DocumentPeriodsPayload(projectId, documents));
+                ProjectKey(
+                    projectId,
+                    (closedEdit ? "closed;" : "")
+                    + string.Join(';', documents.Select(d => Invariant($"{d.DocumentId}={string.Join(',', d.PeriodKeys)}")))),
+                new DocumentPeriodsPayload(projectId, documents, closedEdit ? true : null));
     }
+
+    /// <summary>Intent of <see cref="SourceState"/>.</summary>
+    /// <remarks>Another switch of the same source and year is the same work: the job reads the state that is stored when it runs.</remarks>
+    /// <param name="target">Target of the job.</param>
+    /// <param name="request">What the job does.</param>
+    /// <param name="userId">Who has switched the state.</param>
+    public static RecalcIntent ForSourceState(string target, RegistryImpactRecalculationRequest request, int userId)
+        => Create(SourceState, target, new SourceStatePayload(target, request, userId));
 
     /// <summary>Reads a payload.</summary>
     /// <typeparam name="T">Payload type of the kind.</typeparam>
@@ -132,6 +162,10 @@ public static class RecalcIntents
 
     private static string Invariant(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
 
+    /// <summary>Payload of <see cref="RegistryMonthMark"/>.</summary>
+    /// <param name="RegistryDefId">The registry that changed.</param>
+    public sealed record RegistryMonthMarkPayload(int RegistryDefId);
+
     /// <summary>A1 payload.</summary>
     public sealed record MigrationPayload(int ProjectId, int FormulaTables, DateTime RequestedAt);
 
@@ -146,8 +180,14 @@ public static class RecalcIntents
         long DocumentId, int SheetDefId, int PeriodKey, SourceApprovalChange Change, int? UserId,
         ApprovedRecalculationOverride? ApprovedOverride, DateTime At);
 
+    /// <summary>Payload of <see cref="SourceState"/>.</summary>
+    public sealed record SourceStatePayload(string Target, RegistryImpactRecalculationRequest Request, int UserId);
+
     /// <summary>Payload of <see cref="DocumentPeriods"/>.</summary>
-    public sealed record DocumentPeriodsPayload(int ProjectId, IReadOnlyList<DocumentPeriodsItem> Documents);
+    public sealed record DocumentPeriodsPayload(
+        int ProjectId, IReadOnlyList<DocumentPeriodsItem> Documents,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        bool? ClosedEdit = null);
 
     /// <summary>Periods of one document.</summary>
     public sealed record DocumentPeriodsItem(long DocumentId, IReadOnlyList<int> PeriodKeys);

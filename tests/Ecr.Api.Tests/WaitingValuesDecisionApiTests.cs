@@ -31,7 +31,7 @@ namespace Ecr.Api.Tests;
 [Trait(TestCategories.Stage, TestCategories.Stage3)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "fx-held-back-values")]
-public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
+public sealed partial class WaitingValuesDecisionApiTests(SqlServerFixture sql)
 {
     private const string FlagVariable = "ECR_Collection__MonthColumnRouting";
     private const int First = 209901;

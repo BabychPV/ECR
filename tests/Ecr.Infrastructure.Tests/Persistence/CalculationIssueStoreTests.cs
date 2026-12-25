@@ -139,7 +139,7 @@ public sealed class CalculationIssueStoreTests(SqlServerFixture sql)
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task Читання_кількох_періодів_одна_команда_і_той_самий_перелік_що_по_періоду()
+    public async Task Читання_кількох_періодів_дві_команди_і_той_самий_перелік_що_по_періоду()
     {
         var f = await PurgeKit.ArrangeAsync(sql, 202705);
         await using var db = f.Builder.CreateContext();
@@ -157,8 +157,9 @@ public sealed class CalculationIssueStoreTests(SqlServerFixture sql)
         counter.Tally.Reset();
         var many = await store.ListForPeriodsAsync(f.Document.DocumentId, [empty, f.Period], null, CancellationToken.None);
 
+        // The stored entries, and the rows without a result of the year (LateRowYearResults): two for any number of periods.
         counter.AssertObserved();
-        Assert.Equal(1, counter.Tally.Snapshot().Total);
+        Assert.Equal(2, counter.Tally.Snapshot().Total);
         Assert.Empty(many[empty]);
         Assert.Equal(3, single.Count);
         Assert.Equal(
@@ -191,7 +192,7 @@ public sealed class CalculationIssueStoreTests(SqlServerFixture sql)
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task Читання_проблем_це_одна_SQL_команда()
+    public async Task Читання_проблем_це_дві_SQL_команди()
     {
         var f = await PurgeKit.ArrangeAsync(sql, 202702);
         await using var db = f.Builder.CreateContext();
@@ -210,7 +211,7 @@ public sealed class CalculationIssueStoreTests(SqlServerFixture sql)
 
         counter.AssertObserved();
         Assert.Equal(2, rows.Count);
-        Assert.Equal(1, counter.Tally.Snapshot().Total);
+        Assert.Equal(2, counter.Tally.Snapshot().Total);
     }
 
     /// <remarks>

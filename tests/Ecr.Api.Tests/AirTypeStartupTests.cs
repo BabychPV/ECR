@@ -218,6 +218,66 @@ public sealed class AirTypeStartupTests
         }
     }
 
+    /// <summary>
+    /// fx-startup-air-types-retry: the start could not take the provisioning lock. The health page says so, and the periodic
+    /// sweep of the running service deploys the types once the lock is free: no restart.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Start_that_could_not_take_the_lock_shows_in_health_and_the_sweep_deploys_the_types_later()
+    {
+        var database = SqlServerFixture.WithOwnDatabase("_airretry");
+        await database.InitializeAsync();
+        try
+        {
+            _ = await AddFlatRegistryAsync(database, AirTestSettings.SubstanceRegistry);
+            await using var connection = new Microsoft.Data.SqlClient.SqlConnection(database.ConnectionString);
+            await connection.OpenAsync();
+            await using var held = (Microsoft.Data.SqlClient.SqlTransaction)await connection.BeginTransactionAsync();
+            await using var command = connection.CreateCommand();
+            command.Transaction = held;
+            command.CommandText = "DECLARE @rc int; EXEC @rc = sp_getapplock @Resource = N'ecr.provision.AIR', "
+                                  + "@LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 0; SELECT @rc;";
+            Assert.True((int)(await command.ExecuteScalarAsync())! >= 0);
+
+            using var app = new EcrApiFactory(database);
+            using var client = app.CreateClient();
+            Assert.Equal("Degraded", await AirHealthAsync(client));
+            Assert.False(await HasSourcesRegistryAsync(database));
+
+            await held.RollbackAsync();
+            await using (var scope = app.Services.CreateAsyncScope())
+            {
+                await Ecr.Api.Startup.RecurringScheduleService.SweepOnceAsync(scope.ServiceProvider, false, CancellationToken.None);
+            }
+
+            Assert.True(await HasSourcesRegistryAsync(database), app.ErrorsText);
+            Assert.Equal("Healthy", await AirHealthAsync(client));
+        }
+        finally
+        {
+            await database.DisposeAsync();
+            await DropAsync(database);
+        }
+    }
+
+    private static async Task<string?> AirHealthAsync(HttpClient client)
+    {
+        using var response = await client.GetAsync(new Uri("/health/ready", UriKind.Relative));
+        using var report = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return report.RootElement.GetProperty("checks").EnumerateArray()
+            .Where(c => c.GetProperty("name").GetString() == "airtypes")
+            .Select(c => c.GetProperty("status").GetString())
+            .SingleOrDefault();
+    }
+
+    private static async Task<bool> HasSourcesRegistryAsync(SqlServerFixture database)
+    {
+        await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(database.ConnectionString).Options);
+        return await db.RegistryDefs.AnyAsync(d => d.Code == AirLimitsSchema.SourcesRegistry);
+    }
+
     /// <summary>AF with one NAE source under Atyrau / Offshore / Islet_X.</summary>
     private sealed class OneSourceAf : INaeAfReader
     {

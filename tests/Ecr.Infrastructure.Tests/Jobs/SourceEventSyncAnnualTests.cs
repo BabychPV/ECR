@@ -517,7 +517,8 @@ public sealed partial class SourceEventSyncAnnualTests(SqlServerFixture sql)
         IReadOnlyList<SourceEventRemovalConfirmation>? confirm = null,
         SourceEventSyncOptions? options = null,
         IJobProgress? progress = null,
-        DateTime? at = null)
+        DateTime? at = null,
+        ITemplateLayoutRegistry? layouts = null)
     {
         await using var scope = stand.Provider.CreateAsyncScope();
         var services = scope.ServiceProvider;
@@ -533,7 +534,11 @@ public sealed partial class SourceEventSyncAnnualTests(SqlServerFixture sql)
             services.GetRequiredService<IntegrationActor>(),
             clock,
             options: options,
-            waiting: services.GetRequiredService<Ecr.Application.Documents.Waiting.WaitingValueRecorder>());
+            waiting: services.GetRequiredService<Ecr.Application.Documents.Waiting.WaitingValueRecorder>(),
+            readerMonths: layouts is null
+                ? null
+                : new ReaderMonthMarks(
+                    services.GetRequiredService<EcrDbContext>(), clock, layouts, services.GetRequiredService<IScriptRuntimeStore>()));
 
         // ⚠ Без вікна — повна звірка (як розклад і негайний синк); `to` — «зараз» годинника.
         await job.ExecuteAsync(

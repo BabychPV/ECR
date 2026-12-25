@@ -16,6 +16,7 @@ using Ecr.Infrastructure;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -424,10 +425,24 @@ public sealed partial class SourceRefreshTests(SourceRefreshTests.OwnDatabase da
 
     private static async Task UntilAsync(Func<Task<bool>> done)
     {
-        for (var until = DateTime.UtcNow + Deadline; !await done();)
+        for (var until = DateTime.UtcNow + Deadline; !await OnceAsync();)
         {
             Assert.True(DateTime.UtcNow < until, "It did not happen in time.");
             await Task.Delay(200);
+        }
+
+        // Some questions move the time of a job that waits, straight in the table: such an update may meet the queue at work and be the one that
+        // gives way. Nothing was changed then, so it is asked again.
+        async Task<bool> OnceAsync()
+        {
+            try
+            {
+                return await done();
+            }
+            catch (SqlException e) when (e.Number == 1205)
+            {
+                return false;
+            }
         }
     }
 
@@ -467,7 +482,9 @@ public sealed partial class SourceRefreshTests(SourceRefreshTests.OwnDatabase da
         },
     };
 
-    private async Task<World> WorldAsync(bool monthsInColumns)
+    /// <param name="monthsInColumns">Whether the column is one of the twelve months.</param>
+    /// <param name="bound">The cell is bound to the source (only with months in columns); otherwise a mapping writes it.</param>
+    private async Task<World> WorldAsync(bool monthsInColumns, bool bound = false)
     {
         var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(
             PeriodKeyValue, columnCount: 2, rowCount: 1, layoutKind: monthsInColumns ? TableLayoutKind.MonthsInColumns : TableLayoutKind.PerPeriodInstance,
@@ -483,8 +500,21 @@ public sealed partial class SourceRefreshTests(SourceRefreshTests.OwnDatabase da
         await db.SaveChangesAsync();
         var row = await db.TableRows.Where(r => r.PeriodKeyValue == PeriodKeyValue && r.Id == doc.RowIds[0]).Select(r => r.RowKeyValue).SingleAsync();
         var map = EntityFieldMap.ToColumn(entity.Id, "Value", column);
-        map.SetMaterialization(row, AggregationKind.Sum);
+        if (!bound)
+        {
+            map.SetMaterialization(row, AggregationKind.Sum);
+        }
+
         db.EntityFieldMaps.Add(map);
+        if (bound)
+        {
+            await db.SaveChangesAsync();
+            var user = await db.Users.OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
+            db.CellSourceBindings.Add(CellSourceBinding.Create(
+                map.Id, doc.TableDefId, column, row, AggregationKind.Sum, isStep: false, CellWindowSpec.CalendarMonth, allowManualOverride: true,
+                user, DateTime.UtcNow));
+        }
+
         foreach (var period in await db.Periods.Where(p => p.ProjectId == doc.ProjectId).ToListAsync())
         {
             period.AdvanceTo(PeriodState.Open, DateTime.UtcNow);
@@ -646,8 +676,15 @@ public sealed partial class SourceRefreshTests(SourceRefreshTests.OwnDatabase da
 
         public Task<CollectionResult> ReadAsync(CollectionRequest request, CancellationToken ct) => throw new NotSupportedException();
 
-        public Task<SourceEventResult> ReadEventsAsync(SourceEventQuery query, CancellationToken ct)
-            => refuses ? throw Refusal() : Task.FromResult(new SourceEventResult([Event("E1", 9, 3m), Event("E2", 11, 4m)], false, null));
+        /// <summary>What the answer to a question for events waits for.</summary>
+        public Func<SourceEventQuery, Task>? BeforeEvents { get; init; }
+
+        public async Task<SourceEventResult> ReadEventsAsync(SourceEventQuery query, CancellationToken ct)
+        {
+            await (BeforeEvents?.Invoke(query) ?? Task.CompletedTask).WaitAsync(ct);
+            SourceEvent[] events = [Event("E1", 9, 3m), Event("E2", 11, 4m)];
+            return refuses ? throw Refusal() : new SourceEventResult([.. events.Where(e => e.StartUtc < query.ToUtc && e.StartUtc >= query.FromUtc)], false, null);
+        }
 
         /// <summary>How many times a value of a time window was asked for.</summary>
         public int Windows => Volatile.Read(ref _windows);
