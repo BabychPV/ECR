@@ -228,7 +228,7 @@ public sealed partial class DocumentVersionMigrationTests
 
         var jobs = await OpenRecordingJobsAsync(s, sheet: false, offsetDays: offsetDays).ConfigureAwait(true);
 
-        Assert.DoesNotContain(jobs.Calls, c => c.JobType == typeof(IRecalculationJob));
+        Assert.Empty(RecalculationsOf(jobs, s));
         Assert.Empty(await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true));
     }
 
