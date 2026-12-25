@@ -29,6 +29,7 @@ public sealed partial class YearLayoutTailSqlTests
         var world = await ArrangeAsync();
         try
         {
+            await IncludeSheetAsync(world);
             await SeedInputsAsync(world);
             await RunJobAsync(world, periodKey: null, year: Year, States(closed: []), audit: true);
 
@@ -176,6 +177,7 @@ public sealed partial class YearLayoutTailSqlTests
         var world = await ArrangeAsync();
         try
         {
+            await IncludeSheetAsync(world);
             await SeedInputsAsync(world);
             await RunJobAsync(world, periodKey: null, year: Year, States(closed: []), audit: true);
             await SetCellAsync(world, 3, world.CalcMonth[3], -3m, calculated: true);
@@ -210,6 +212,7 @@ public sealed partial class YearLayoutTailSqlTests
         var world = await ArrangeAsync();
         try
         {
+            await IncludeSheetAsync(world);
             await SeedInputsAsync(world);
             var (without, _) = await CardCommandsAsync(world);
 
@@ -230,6 +233,14 @@ public sealed partial class YearLayoutTailSqlTests
         {
             await CleanupAsync(world);
         }
+    }
+
+    /// <summary>The card shows the sheets the document includes; the builder writes no such line.</summary>
+    private static async Task IncludeSheetAsync(World world)
+    {
+        await using var db = world.Builder.CreateContext();
+        db.DocumentSheets.Add(new Ecr.Domain.Entities.Documents.DocumentSheet(world.Doc.DocumentId, world.Doc.SheetDefId));
+        await db.SaveChangesAsync();
     }
 
     private async Task<(int All, int Marks)> CardCommandsAsync(World world)
