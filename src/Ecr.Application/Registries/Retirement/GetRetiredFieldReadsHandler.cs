@@ -52,8 +52,8 @@ public sealed class GetRetiredFieldReadsHandler(
         await Documents.DocumentVisibility
             .RequireVisibleInPeriodAsync(access, profile, documentId, periodKey, Permission, ct).ConfigureAwait(false);
 
-        var canBringBack = profile.Has(SaveRegistryDefinitionHandler.Permission)
-                           && profile.Has(PublishRegistryDefinitionHandler.Permission);
+        var canBringBack = PermissionCheck.IsGranted(profile, SaveRegistryDefinitionHandler.Permission)
+                           && PermissionCheck.IsGranted(profile, PublishRegistryDefinitionHandler.Permission);
         var definitions = (await registries.ListDefinitionsAsync(ct).ConfigureAwait(false)).ToDictionary(d => d.Id);
         var retired = definitions.Values.Where(d => d.Fields.Any(f => f.IsRetired)).Select(d => d.Id).ToList();
 
