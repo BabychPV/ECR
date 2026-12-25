@@ -17,7 +17,8 @@
   sameProject, otherYear, templateNotInTarget, versionMismatch, singleDocument, keyClash, periodMissing,
   workflowKindMismatch, columnRenames, projectRuns; v2 (30.11): pendingDelayed, unknownReference, instanceBound,
   documentLimit (instead of singleDocument once cfg.Template.MaxDocumentsPerProject exists); AC-42: ownerAccess, directReference;
-  waitingValues (values of a source that wait to be written; the text is in the language of @MvUserId). After Q-17: q17Conflicts (51811), copyDiffers (51812),
+  waitingValues (values of a source that wait in a month column which the relocation moves to another period; the text is in the language
+  of @MvUserId; every other waiting value goes with the document, checked by 51844). After Q-17: q17Conflicts (51811), copyDiffers (51812),
   ownerMismatch (51813), projectMismatch (51814).
 
   Result sets (success): 1..5 = Q-17 (totals, per document, conflicts, noPeriodRow, lockedTargets),
@@ -199,7 +200,7 @@ INSERT @MvKnownDoc VALUES
  (N'doc.EditAssignment'),(N'doc.PermitSegment'),(N'doc.RowLock'),(N'doc.TableDiscussion'),(N'doc.TableDiscussionMention'),
  (N'doc.TableDiscussionMessage'),(N'doc.TableDiscussionRead'),(N'doc.TableInstance'),(N'doc.TableRow'),(N'doc.CellValue'),
  (N'doc.CellStyle'),(N'doc.CellFormulaOverride'),(N'doc.SheetPeriodWaiver'),
- (N'ext.SourceEventMap'),(N'ext.RowWindowValue'),(N'ext.SourceEventLink'),(N'ext.CellSourceValue'),
+ (N'ext.SourceEventMap'),(N'ext.RowWindowValue'),(N'ext.SourceEventLink'),(N'ext.CellSourceValue'),(N'ext.WaitingCellValue'),
  (N'itg.JobProgress'),(N'itg.JobRunHistory'),(N'itg.DocumentRecalcMark'),
  (N'wf.ApprovalEvent'),(N'wf.ApprovalState'),(N'wf.ApprovedHiddenRow'),(N'wf.ValidationResult');
 -- project-bound: not moved (calendar, bindings, route, grants of the source stay with it and go with the purge)
@@ -214,8 +215,7 @@ DECLARE scan CURSOR LOCAL FAST_FORWARD FOR
     FROM sys.columns c JOIN sys.tables t ON t.object_id = c.object_id JOIN sys.schemas s ON s.schema_id = t.schema_id
     WHERE t.is_ms_shipped = 0 AND t.temporal_type <> 1
       AND ((c.name IN (N'DocumentId', N'TableInstanceId', N'TableRowId', N'CalculationRunId')
-            AND s.name + N'.' + t.name NOT IN (SELECT Name FROM @MvKnownDoc)
-            AND s.name + N'.' + t.name <> N'ext.WaitingCellValue')   -- refuses in its own words below
+            AND s.name + N'.' + t.name NOT IN (SELECT Name FROM @MvKnownDoc))
         OR (c.name = N'ProjectId' AND s.name + N'.' + t.name NOT IN (SELECT Name FROM @MvKnownPrj)))
     ORDER BY 1, 2;
 OPEN scan; FETCH NEXT FROM scan INTO @MvScanTbl, @MvScanCol;
@@ -272,9 +272,15 @@ BEGIN
     WHERE x.N > 0;
 END;
 
--- Values of a source that wait to be written (ext.WaitingCellValue, mostly for an approved month). The move does not take them along:
--- refuse and tell the person which values, what holds them and what to do, in the language of @MvUserId. The message of THROW is
--- short, so both lists are cut and say so; the document shows all of them.
+-- Values of a source that wait to be written (ext.WaitingCellValue, mostly for an approved month) go with the document: they are keyed by
+-- the instance, the row and the column, which keep their ids. Held from here to the end of the transaction; not one may change on the way.
+DECLARE @MvWaitBefore int, @MvWaitSumBefore bigint, @MvWaitAfter int, @MvWaitSumAfter bigint;
+SELECT @MvWaitBefore = COUNT(*), @MvWaitSumBefore = ISNULL(SUM(CAST(CHECKSUM(PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin, CAST(RowVersion AS binary(8))) AS bigint)), 0)
+FROM ext.WaitingCellValue WITH (UPDLOCK, HOLDLOCK) WHERE DocumentId = @MvDocumentId;
+
+-- One has no place after the move: the relocation (as for AC-43 above) carries the CELLS of a month column to the period of its month and
+-- leaves the waiting value behind. Refuse and tell the person which values, what holds them and what to do, in the language of
+-- @MvUserId. The message of THROW is short, so both lists are cut and say so; the document shows all of them.
 DECLARE @MvWait TABLE (Id int IDENTITY PRIMARY KEY, PeriodKey int NOT NULL, TableDefId int NOT NULL, SheetDefId int NULL, CopyId bigint NOT NULL,
                        RowKey nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL, ColumnDefId int NOT NULL, Val nvarchar(60) COLLATE DATABASE_DEFAULT NULL,
                        BlockersJson nvarchar(max) COLLATE DATABASE_DEFAULT NOT NULL);
@@ -286,7 +292,7 @@ LEFT JOIN doc.TableInstance i ON i.PeriodKey = w.PeriodKey AND i.Id = w.TableIns
 LEFT JOIN cfg.TableDef td ON td.Id = w.TableDefId
 LEFT JOIN cfg.SheetDef sd ON sd.Id = td.SheetDefId
 LEFT JOIN cfg.ColumnDef col ON col.Id = w.ColumnDefId
-WHERE w.DocumentId = @MvDocumentId
+WHERE w.DocumentId = @MvDocumentId AND @MvTgtKind = 0 AND td.LayoutKind = 0 AND col.IsMonthColumn = 1 AND col.MonthNumber <> w.PeriodKey % 100
 ORDER BY sd.Ordinal, ISNULL(i.SheetCopyId, 0), td.Ordinal, w.PeriodKey, w.RowKey, col.Ordinal, w.Origin;
 DECLARE @MvWaitN int = @@ROWCOUNT;
 IF @MvWaitN > 0
@@ -301,6 +307,7 @@ BEGIN
     SELECT k.Name, COALESCE(u.Value, k.En)
     FROM (VALUES
         ('documentMove.waiting.refused', N'The document was not moved: values of a source wait to be written ({count}). This move cannot take them along, and left behind they would be lost.'),
+        ('documentMove.waiting.relocated', N'The target project is monthly, so these columns move to the period of their own month, and a waiting value has no place there yet.'),
         ('documentMove.waiting.reopen', N'An approved month never changes by itself. Reopen for edits: {months}. A closed period has to be opened first. When the values are written, approve again, then run PreImage and the move once more.'),
         ('documentMove.waiting.collect', N'Not held back by an approved month: {count}. Collect the source again and look at Issues of the document, then run PreImage and the move once more.'),
         ('documentMove.waiting.cells', N'Where they wait (all of them are in Issues of the document): {cells}'),
@@ -376,12 +383,13 @@ BEGIN
                                THEN CONCAT(N' (', REPLACE(REPLACE(@MvFirstText, N'{shown}', CAST(COUNT(*) AS nvarchar(10))), N'{count}', CAST(MAX(p.Total) AS nvarchar(10))), N')') END)
     FROM (SELECT Kind, Ord, Txt, Total = CASE Kind WHEN 1 THEN COUNT(*) OVER (PARTITION BY Kind) ELSE @MvWaitN END,
                  Upto = SUM(LEN(Txt) + 2) OVER (PARTITION BY Kind ORDER BY Ord ROWS UNBOUNDED PRECEDING) FROM @MvPart) p
-    WHERE p.Upto <= 550 OR p.Ord = 1
+    WHERE p.Upto <= 500 OR p.Ord = 1
     GROUP BY p.Kind;
 
     INSERT #MvBlock (Code, Detail)
     SELECT 'waitingValues', LEFT(CONCAT(
         (SELECT REPLACE(Val, N'{count}', CAST(@MvWaitN AS nvarchar(10))) FROM @MvText WHERE Name = 'documentMove.waiting.refused'),
+        (SELECT N' ' + Val FROM @MvText WHERE Name = 'documentMove.waiting.relocated'),
         (SELECT N' ' + REPLACE(t.Val, N'{months}', l.Txt) FROM @MvText t JOIN @MvList l ON l.Kind = 1 WHERE t.Name = 'documentMove.waiting.reopen'),
         (SELECT N' ' + REPLACE(Val, N'{count}', CAST(@MvFree AS nvarchar(10))) FROM @MvText WHERE Name = 'documentMove.waiting.collect' AND @MvFree > 0),
         (SELECT N' ' + REPLACE(t.Val, N'{cells}', l.Txt) FROM @MvText t JOIN @MvList l ON l.Kind = 2 WHERE t.Name = 'documentMove.waiting.cells')), 4000);
@@ -694,6 +702,14 @@ BEGIN
     THROW 51814, @MvMsg, 1;
 END;
 
+SELECT @MvWaitAfter = COUNT(*), @MvWaitSumAfter = ISNULL(SUM(CAST(CHECKSUM(PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin, CAST(RowVersion AS binary(8))) AS bigint)), 0)
+FROM ext.WaitingCellValue WHERE DocumentId = @MvDocumentId;
+IF @MvWaitAfter <> @MvWaitBefore OR @MvWaitSumAfter <> @MvWaitSumBefore
+BEGIN
+    SET @MvMsg = CONCAT(N'Move: the waiting values of the document changed during the move (', @MvWaitBefore, N' -> ', @MvWaitAfter, N'); nothing moved.');
+    THROW 51844, @MvMsg, 1;
+END;
+
 SELECT @MvCellsAfter = COUNT(*), @MvSumAfter = ISNULL(SUM(CAST(CHECKSUM(r.RowKey, cv.ColumnDefId, cv.ValueString, cv.ValueNumeric, cv.ValueDate,
                                                              cv.ValueBool, cv.ValueRegistryEntryId, cv.ValueUnitId) AS bigint)), 0)
 FROM doc.TableInstance ti
@@ -709,7 +725,7 @@ DECLARE @MvDetails nvarchar(max) = (
            fromProjectId = @MvSrc, fromProjectCode = @MvSrcCode, toProjectId = @MvTgt, toProjectCode = @MvTargetProjectCode,
            reason = @MvReason, runsRekeyed = @MvRuns, q17CopiesWritten = @MvQ17Copies, q17WrittenToLocked = @MvQ17Locked,
            q17InstancesCreated = @MvQ17Inst, q17RowsCreated = @MvQ17Rows, nonOwnerCopiesRemoved = @MvRemoved,
-           cellsBefore = @MvCellsBefore, cellsAfter = @MvCellsAfter, correlationId = @MvCorrelationId,
+           cellsBefore = @MvCellsBefore, cellsAfter = @MvCellsAfter, waitingValuesKept = @MvWaitAfter, correlationId = @MvCorrelationId,
            originalLogin = ORIGINAL_LOGIN()
     FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
 
@@ -763,7 +779,7 @@ SELECT MoveReport = @MvMode, DatabaseName = DB_NAME(), DocumentId = @MvDocumentI
        Q17WrittenToLocked = @MvQ17Locked, Q17InstancesCreated = @MvQ17Inst, Q17RowsCreated = @MvQ17Rows,
        NonOwnerCopiesRemoved = @MvRemoved, CalculatedCopiesKept = @MvCalcCopiesKept, NonOwnerCopiesLeft = @MvNonOwner,
        OwnerMismatch = @MvOwnerBad, ProjectMismatch = @MvProjectMismatch, ProjectMismatchAllDocuments = @MvProjectMismatchAll, MonthValuesBefore = (SELECT COUNT(*) FROM #MvBefore),
-       CellsBefore = @MvCellsBefore, CellsAfter = @MvCellsAfter, ChecksumBefore = @MvSumBefore, ChecksumAfter = @MvSumAfter,
+       CellsBefore = @MvCellsBefore, CellsAfter = @MvCellsAfter, ChecksumBefore = @MvSumBefore, ChecksumAfter = @MvSumAfter, WaitingValuesKept = @MvWaitAfter,
        FromAccessMode = @MvSrcMode, ToAccessMode = @MvTgtMode, OwnerUserId = @MvOwner, OwnerWarning = @MvOwnerWarning, CorrelationId = @MvCorrelationId;
 
 -- rights delta (M1, review L-4): effective project access = an allow grant and no deny grant on the project, through an
