@@ -62,7 +62,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
         TestDocument Doc,
         IReadOnlyDictionary<int, long> Instances,
         Dictionary<int, long> Rows,
-        IReadOnlyDictionary<int, int> InputColumns,
+        Dictionary<int, int> InputColumns,
         string TableCode);
 
     [Fact]
