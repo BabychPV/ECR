@@ -18,15 +18,17 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
 {
+    /// <summary>The registries are found by their system role (data), not by a code written here.</summary>
+    private static readonly string[] Roles =
+    [
+        FlertCompositionSchema.StreamRole, FlertCompositionSchema.CaseRole,
+        FlertCompositionSchema.CompositionRole, FlertCompositionSchema.ComponentRole,
+    ];
+
     /// <inheritdoc />
     public async Task<GasRegistryIds?> FindRegistriesAsync(CancellationToken ct)
     {
-        // ✎ no-hardcode-templates PR7: довідники знаходяться за системною роллю (дані), а не за кодом у коді.
-        var roles = new[]
-        {
-            FlertCompositionSchema.StreamRole, FlertCompositionSchema.CaseRole,
-            FlertCompositionSchema.CompositionRole, FlertCompositionSchema.ComponentRole,
-        };
+        var roles = Roles;
         var found = await db.RegistryDefs.AsNoTracking()
             .Where(d => d.SystemRole != null && roles.Contains(d.SystemRole))
             .Select(d => new { d.SystemRole, d.Id })
@@ -41,6 +43,49 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
                 byRole[FlertCompositionSchema.CompositionRole],
                 byRole[FlertCompositionSchema.ComponentRole])
             : null;
+    }
+
+    /// <inheritdoc />
+    public async Task<GasRegistriesWithSumCheck?> FindRegistriesWithSumCheckAsync(CancellationToken ct)
+    {
+        var roles = Roles;
+
+        // One command: a registry without a rule gives one row, one with several rules a row for each (there are a handful).
+        var found = await (
+                from d in db.RegistryDefs.AsNoTracking()
+                where d.SystemRole != null && roles.Contains(d.SystemRole)
+                join r in db.RegistryRuleDefs.AsNoTracking()
+                        .Where(r => r.IsActive && r.RuleKind == RegistryRuleKind.Expression && r.ParametersJson != null)
+                    on d.Id equals r.RegistryDefId into ruleRows
+                from rule in ruleRows.DefaultIfEmpty()
+                select new
+                {
+                    d.SystemRole,
+                    d.Id,
+                    d.Code,
+                    RuleCode = rule == null ? null : rule.Code,
+                    ParametersJson = rule == null ? null : rule.ParametersJson,
+                })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var byRole = found.ToLookup(d => d.SystemRole!, StringComparer.Ordinal);
+        if (!roles.All(byRole.Contains))
+        {
+            return null;
+        }
+
+        var cases = byRole[FlertCompositionSchema.CaseRole].ToList();
+        var composition = byRole[FlertCompositionSchema.CompositionRole].First();
+        return new GasRegistriesWithSumCheck(
+            new GasRegistryIds(
+                byRole[FlertCompositionSchema.StreamRole].First().Id,
+                cases[0].Id,
+                composition.Id,
+                byRole[FlertCompositionSchema.ComponentRole].First().Id),
+            GasCompositionRules.SumCheckOf(
+                cases[0].Code,
+                composition.Code,
+                cases.Where(c => c.RuleCode != null).Select(c => (c.RuleCode!, c.ParametersJson))));
     }
 
     /// <inheritdoc />

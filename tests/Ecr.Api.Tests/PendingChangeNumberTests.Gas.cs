@@ -207,7 +207,6 @@ public sealed partial class PendingChangeNumberTests
             mwHysys = (decimal?)null,
             z = (decimal?)null,
             components = new[] { new { code = "Methane", molPct = 100m } },
-            acceptSumDeviation = false,
         };
     }
 

@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { loadCatalog } from '@/shared/i18n';
 import { Catalog } from '@/test/__tests__/a11yFixtures';
 import { testTheme } from '@/test/render';
-import type { GasComponent, GasVersion } from '../api';
+import type { GasComponent, GasSumCheck, GasVersion } from '../api';
 import { VersionEditorModal, type VersionEditorTarget } from '../VersionEditorModal';
 
 /**
@@ -55,11 +55,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function show(target: VersionEditorTarget, onSaved = vi.fn()): ReturnType<typeof vi.fn> {
+const Check: GasSumCheck = { registryCode: 'CASES', ruleCode: 'PARTS_SUM', tolerance: '0.5' };
+
+function show(target: VersionEditorTarget, onSaved = vi.fn(), sumCheck: GasSumCheck = Check): ReturnType<typeof vi.fn> {
   render(
     <MantineProvider theme={testTheme}>
       <QueryClientProvider client={new QueryClient()}>
-        <VersionEditorModal streamId={5} target={target} components={Components} onClose={vi.fn()} onSaved={onSaved} />
+        <VersionEditorModal streamId={5} target={target} components={Components} sumCheck={sumCheck} onClose={vi.fn()} onSaved={onSaved} />
       </QueryClientProvider>
     </MantineProvider>,
   );
@@ -103,6 +105,9 @@ describe('D-NEW: редактор версії складу газу', () => {
     expect(screen.getByTestId('gas-sum').textContent).toContain('93');
     expect(saveButton().disabled).toBe(false);
     expect(screen.queryByRole('checkbox', { name: /93/ })).toBeNull();
+    expect(screen.getByTestId('gas-sum-text').textContent).toBe(
+      Catalog['gasComposition.editor.sumOff']!.replace('{diff}', '7').replace('{tolerance}', '0.5').replace('{rule}', 'PARTS_SUM'),
+    );
     fireEvent.click(saveButton());
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
@@ -118,6 +123,17 @@ describe('D-NEW: редактор версії складу газу', () => {
     show({ kind: 'new', caseName: '370 Winter', copyFrom: previous });
 
     expect(saveButton().disabled).toBe(false);
+    expect(screen.getByTestId('gas-sum-text').textContent).toBe(Catalog['gasComposition.editor.sumEmpty']);
+  });
+
+  it('the allowed deviation is the one of the rule; without a rule the text says that nothing is compared', () => {
+    const wide = version(1, '2022-01-01', null, [['Methane', '97']]);
+    show({ kind: 'new', caseName: 'A', copyFrom: wide }, vi.fn(), { ...Check, tolerance: '3' });
+    expect(screen.getByTestId('gas-sum-text').textContent).toBe(Catalog['gasComposition.editor.sumOk']!.replace('{tolerance}', '3'));
+    cleanup();
+
+    show({ kind: 'new', caseName: 'A', copyFrom: wide }, vi.fn(), { registryCode: 'CASES', ruleCode: null, tolerance: null });
+    expect(screen.getByTestId('gas-sum-text').textContent).toBe(Catalog['gasComposition.sumNotChecked']!.replace('{registry}', 'CASES'));
   });
 
   it('колонка «Попередня» і позначка зміненого компонента', () => {

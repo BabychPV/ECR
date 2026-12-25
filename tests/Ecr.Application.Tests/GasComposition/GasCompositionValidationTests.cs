@@ -6,14 +6,11 @@ using Xunit;
 namespace Ecr.Application.Tests.GasComposition;
 
 /// <summary>
-/// Перевірка значень версії складу (D-NEW): Σ = 100 ± 0.5 або явне підтвердження, діапазони, дублі, невідомі компоненти;
-/// нуль — рядка немає.
+/// Checks of the values of a version (D-NEW): ranges, duplicates, unknown components; a zero means there is no row. The sum refuses nothing.
 /// </summary>
 /// <remarks>
-/// Мутаційні докази (локально, не в коміті): (1) прибрати умову <c>!values.AcceptSumDeviation</c> (завжди відмова) →
-/// <c>Підтверджена_Σ_поза_допуском_приймається</c> червоний; (2) прибрати перевірку Σ зовсім →
-/// <c>Σ_поза_допуском_без_підтвердження_відмова</c> червоний; (3) допуск 0.5 → 1 →
-/// <c>Межа_допуску_рівно_пів_відсотка</c> червоний; (4) прибрати перевірку дубля → <c>Дубль_компонента_відмова</c> червоний.
+/// Mutations: refuse when the sum is not 100 - <c>A_sum_off_100_is_not_refused</c> is red; without the check of duplicates -
+/// <c>Дубль_компонента_відмова</c> is red.
 /// </remarks>
 public sealed class GasCompositionValidationTests
 {
@@ -31,43 +28,18 @@ public sealed class GasCompositionValidationTests
         Assert.Equal(3m, result.Components["Ethane"]); // регістр — як у довідника
     }
 
-    [Fact]
+    /// <summary>A sum that is not 100 % and a version without components are findings: nothing is refused here.</summary>
+    [Theory]
     [Trait("Requirement", "D-476")]
-    public void Межа_допуску_рівно_пів_відсотка()
+    [InlineData(90.0)]
+    [InlineData(99.4)]
+    [InlineData(0.0)]
+    public void A_sum_off_100_is_not_refused(double methane)
     {
-        Assert.Equal(99.5m, GasCompositionValidation.Validate(Values(("Methane", 99.5m)), Known).Sum);
-        Assert.Equal(100.5m, GasCompositionValidation.Validate(Values(("Methane", 100m), ("CO2", 0.5m)), Known).Sum);
-        Assert.Throws<BusinessRuleException>(() => GasCompositionValidation.Validate(Values(("Methane", 99.49m)), Known));
-    }
+        var result = GasCompositionValidation.Validate(Values(("Methane", (decimal)methane)), Known);
 
-    [Fact]
-    [Trait("Requirement", "D-476")]
-    public void Σ_поза_допуском_без_підтвердження_відмова()
-    {
-        var ex = Assert.Throws<BusinessRuleException>(() => GasCompositionValidation.Validate(Values(("Methane", 90m)), Known));
-
-        Assert.Equal("ECR-REG-0422", ex.ErrorCode);
-        Assert.Equal(GasCompositionValidation.SumDeviationKey, ex.Details!["messageKey"]);
-        Assert.Equal("90", ex.Details["sum"]);
-    }
-
-    [Fact]
-    [Trait("Requirement", "D-476")]
-    public void Підтверджена_Σ_поза_допуском_приймається()
-    {
-        var result = GasCompositionValidation.Validate(Values(true, ("Methane", 90m)), Known);
-        Assert.Equal(90m, result.Sum);
-
-        var empty = GasCompositionValidation.Validate(Values(true), Known);
-        Assert.True(empty.NoComposition);
-    }
-
-    [Fact]
-    [Trait("Requirement", "D-476")]
-    public void Порожній_склад_без_підтвердження_відмова()
-    {
-        var ex = Assert.Throws<BusinessRuleException>(() => GasCompositionValidation.Validate(Values(), Known));
-        Assert.Equal(GasCompositionValidation.SumDeviationKey, ex.Details!["messageKey"]);
+        Assert.Equal((decimal)methane, result.Sum);
+        Assert.Equal(methane == 0, result.NoComposition);
     }
 
     [Fact]
@@ -86,7 +58,7 @@ public sealed class GasCompositionValidationTests
     public void Мол_відсоток_поза_0_100_відмова(double value)
     {
         var ex = Assert.Throws<BusinessRuleException>(() =>
-            GasCompositionValidation.Validate(Values(true, ("Methane", (decimal)value)), Known));
+            GasCompositionValidation.Validate(Values(("Methane", (decimal)value)), Known));
         Assert.Equal(GasCompositionValidation.ComponentRangeKey, ex.Details!["messageKey"]);
     }
 
@@ -102,17 +74,15 @@ public sealed class GasCompositionValidationTests
     [Trait("Requirement", "D-476")]
     public void Температура_нижче_абсолютного_нуля_і_відємна_густина_відмова()
     {
-        var cold = new GasVersionValues(-273.15m, null, null, null, [new("Methane", 100m)], false);
+        var cold = new GasVersionValues(-273.15m, null, null, null, [new("Methane", 100m)]);
         Assert.Equal(GasCompositionValidation.PropertyRangeKey,
             Assert.Throws<BusinessRuleException>(() => GasCompositionValidation.Validate(cold, Known)).Details!["messageKey"]);
 
-        var dense = new GasVersionValues(20m, -1m, null, null, [new("Methane", 100m)], false);
+        var dense = new GasVersionValues(20m, -1m, null, null, [new("Methane", 100m)]);
         Assert.Equal(GasCompositionValidation.PropertyRangeKey,
             Assert.Throws<BusinessRuleException>(() => GasCompositionValidation.Validate(dense, Known)).Details!["messageKey"]);
     }
 
-    private static GasVersionValues Values(params (string Code, decimal Value)[] components) => Values(false, components);
-
-    private static GasVersionValues Values(bool accept, params (string Code, decimal Value)[] components)
-        => new(20m, null, null, null, [.. components.Select(c => new GasComponentValue(c.Code, c.Value))], accept);
+    private static GasVersionValues Values(params (string Code, decimal Value)[] components)
+        => new(20m, null, null, null, [.. components.Select(c => new GasComponentValue(c.Code, c.Value))]);
 }

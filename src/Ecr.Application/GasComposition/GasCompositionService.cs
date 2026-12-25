@@ -107,7 +107,9 @@ public sealed partial class GasCompositionService(
         var canEdit = PermissionCheck.IsGranted(profile, GasCompositionPermissions.Edit);
         var canImport = canEdit && PermissionCheck.IsGranted(profile, CollectFromSourceHandler.Permission);
 
-        var ids = await store.FindRegistriesAsync(ct).ConfigureAwait(false);
+        var found = await store.FindRegistriesWithSumCheckAsync(ct).ConfigureAwait(false);
+        var ids = found?.Ids;
+        var tolerance = found?.SumCheck.Tolerance;
         var streams = ids is null ? [] : await store.ListStreamsAsync(ids, ct).ConfigureAwait(false);
         var versions = ids is null ? [] : await store.ListVersionsAsync(ids, null, ct).ConfigureAwait(false);
         var byStream = versions.ToLookup(v => v.StreamEntryId);
@@ -128,15 +130,15 @@ public sealed partial class GasCompositionService(
                     own.Select(v => v.CaseName).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
                     own.Count,
                     own.Count == 0 ? null : own.Max(v => v.ValidFrom),
-                    own.Count(v => Deviates(Sum(v))),
-                    own.Count(v => Sum(v) is > 0m and < LowSum),
+                    own.Count(v => GasCompositionRules.Deviates(Sum(v), tolerance)),
+                    own.Count(v => Sum(v) is > 0m and < LowSum && GasCompositionRules.Deviates(Sum(v), tolerance)),
                     own.Count(v => Sum(v) == 0m));
             })
             .OrderBy(s => s.StreamId)
             .ToList();
 
         var status = await importStatus.ReadAsync(ct).ConfigureAwait(false);
-        return new GasStreamListDto(items, canEdit, canImport, new GasImportStatusDto(streams.Count == 0, status.LastRun));
+        return new GasStreamListDto(items, canEdit, canImport, new GasImportStatusDto(streams.Count == 0, status.LastRun), found?.SumCheck);
     }
 
     /// <summary>Компонент без власної назви: клієнт показує типову з каталогу рядків.</summary>
@@ -610,17 +612,15 @@ public sealed partial class GasCompositionService(
     /// <summary>Межа «явно неповного складу» для позначки в переліку (FLERT: 7 кейсів із Σ &lt; 90 %).</summary>
     private const decimal LowSum = 90m;
 
-    private static bool Deviates(decimal sum) => sum == 0m || Math.Abs(sum - 100m) > GasCompositionRules.SumTolerance;
-
     private static decimal Sum(GasVersionRecord version) => version.ActiveRows.Sum(r => r.MolPct);
 
     private static bool SameCase(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
 
     private static GasVersionValues Values(GasVersionCreateRequest r)
-        => new(r.TemperatureC, r.DensityOp, r.MwHysys, r.Z, r.Components ?? [], r.AcceptSumDeviation);
+        => new(r.TemperatureC, r.DensityOp, r.MwHysys, r.Z, r.Components ?? []);
 
     private static GasVersionValues Values(GasVersionUpdateRequest r)
-        => new(r.TemperatureC, r.DensityOp, r.MwHysys, r.Z, r.Components ?? [], r.AcceptSumDeviation);
+        => new(r.TemperatureC, r.DensityOp, r.MwHysys, r.Z, r.Components ?? []);
 
     private static LocalizedText Display(string text)
         => new(new Dictionary<string, string> { [UiStringResolver.DefaultLanguage] = text });

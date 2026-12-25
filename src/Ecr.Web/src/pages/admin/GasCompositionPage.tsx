@@ -16,6 +16,7 @@ import {
   type GasStreamDetail,
   type GasStreamListItem,
 } from '@/features/gasComposition/api';
+import { sumNotCheckedText } from '@/features/gasComposition/sumText';
 import { StreamFormModal } from '@/features/gasComposition/StreamFormModal';
 import { formatDateTime } from '@/shared/format';
 import { t } from '@/shared/i18n';
@@ -38,7 +39,7 @@ export function streamPanelId(id: number): string {
   return `stream-${String(id)}`;
 }
 
-/** Strip indicator that filters: flows with a version where Σ is outside 100 ± 0.5. */
+/** Strip indicator that filters: flows with a version whose Σ is further from 100 % than the rule allows, or without composition. */
 const DeviatingStat = 'deviating';
 
 /** Strip indicator that filters: flows with a version where 0 < Σ < 90 % (most likely an incomplete composition). */
@@ -197,6 +198,9 @@ export function GasCompositionPage(): JSX.Element {
     { id: NoCompositionStat, label: t('gasComposition.statNoComposition'), value: all.filter((s) => s.noCompositionVersions > 0).length },
   ];
 
+  const sumCheck = list.data?.sumCheck ?? null;
+  const sumCompared = sumCheck !== null && sumCheck.tolerance !== null;
+
   const columns: readonly DataTableColumn<GasStreamListItem>[] = [
     // ⛔ LUX AC-18: the technical Id (FLERT Stream_ID) is not a list column: it stays in search and the drawer subtitle.
     { key: 'number', label: t('gasComposition.col.number'), sortValue: (s) => streamNumber(s.number) ?? '', render: (s) => streamNumber(s.number) ?? '—' },
@@ -240,7 +244,7 @@ export function GasCompositionPage(): JSX.Element {
       render: (s) =>
         s.deviatingVersions === 0 ? (
           <Text span size="sm" c="dimmed">
-            {t('gasComposition.sumOk')}
+            {sumCompared ? t('gasComposition.sumOk') : '—'}
           </Text>
         ) : (
           <Group gap="xs" wrap="wrap">
@@ -336,6 +340,9 @@ export function GasCompositionPage(): JSX.Element {
               }
             />
           )}
+          {sumCheck !== null && !sumCompared && (streams?.length ?? 0) > 0 && (
+            <Banner tone="warning" testId="gas-sum-not-checked" text={sumNotCheckedText(sumCheck)} />
+          )}
           <FilterBar
             search={{ label: t('gasComposition.search'), placeholder: t('gasComposition.searchPlaceholder') }}
             filters={[
@@ -408,7 +415,7 @@ export function GasCompositionPage(): JSX.Element {
               ) : undefined,
               children: (
                 <Suspense fallback={<Text size="sm" c="dimmed">{t('common.loading')}</Text>}>
-                  <StreamDetailBody stream={open} components={components.data ?? []} onChanged={(result) => void applied(result)} />
+                  <StreamDetailBody stream={open} components={components.data ?? []} sumCheck={sumCheck} onChanged={(result) => void applied(result)} />
                   {streamModals}
                 </Suspense>
               ),

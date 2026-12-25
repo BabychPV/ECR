@@ -1634,6 +1634,14 @@ public interface IExternalConnectionCheck
 що читав склад) і років залежних документів; `IGasCompositionProvisioning` — заведення довідників складу (`Local`) і
 перехід колишнього дзеркала `External` у власність ECR.
 
+The sum of the components (F146, decision of the owner 25.12): a sum that is not 100 %, and a version without components, are findings and never a
+refusal. `POST …/versions` and `PUT …/versions/{id}` have no `acceptSumDeviation` any more, and `gasCompositionSumDeviation` is gone. The allowed
+deviation is the parameter `tolerance` of the active rule "sum of the children" (`childSum`, target 100, field `MOL_PCT`) on the registry of cases,
+found by what it adds up and not by its code; of several the strictest counts. `GET /api/v1/gas-composition/streams` returns it as
+`sumCheck: { registryCode, ruleCode, tolerance }`; `tolerance = null` - no active rule, the sum is not compared and only versions without components
+count in `deviatingVersions`. `IGasCompositionStore.FindRegistriesWithSumCheckAsync` reads the registries and the rule in one command. A changed
+tolerance changes marks only: it writes nothing and recalculates nothing, an approved month stays as it is.
+
 ```csharp
 // src/Ecr.Application/Ports/IFlertSyncStatusReader.cs
 public interface IFlertCompositionSyncJob : IBackgroundJob;
