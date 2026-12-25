@@ -336,7 +336,7 @@ public sealed class TableRowsPagingApiTests(PagingDatabase database) : IClassFix
     }
 
     /// <summary>A value in every cell of the table of the document.</summary>
-    private static Task FillAsync(EcrDbContext db, TestDocument doc)
+    private static Task<int> FillAsync(EcrDbContext db, TestDocument doc)
         => db.Database.ExecuteSqlRawAsync(
             """
             INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, ValueString)

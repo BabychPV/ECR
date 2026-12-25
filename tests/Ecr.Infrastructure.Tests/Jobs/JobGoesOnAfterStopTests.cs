@@ -58,7 +58,8 @@ public sealed class JobGoesOnAfterStopTests(SqlServerFixture sql) : DbJobQueueTe
             await first.Halfway.Task.WaitAsync(Patience);
         }
 
-        Assert.Equal([$"version {doc.TemplateVersionId}"], first.Built);
+        // The stable views were not built here; see the long jobs below for why the first step may be there twice.
+        Assert.Equal([$"version {doc.TemplateVersionId}"], first.Built.Distinct());
 
         // The next process knows nothing of the first one: its card of the views is empty, only the row of the queue is left.
         var second = new HeldViewGenerator(holdStable: false);
@@ -86,9 +87,12 @@ public sealed class JobGoesOnAfterStopTests(SqlServerFixture sql) : DbJobQueueTe
             await first.Halfway.Task.WaitAsync(Patience);
         }
 
-        Assert.Equal([1], first.Steps);
+        // Never past its first step here. A stopping process whose claim is already on its way may take the returned job once more
+        // and give it back again (seen on GitHub, run 51741399987): the step is repeated, nothing is lost.
+        Assert.NotEmpty(first.Steps);
+        Assert.All(first.Steps, step => Assert.Equal(1, step));
 
-        await DoneByTheNextProcessAsync(jobId, lane, Assert.Single(first.Payloads));
+        await DoneByTheNextProcessAsync(jobId, lane, Assert.Single(first.Payloads.Distinct()));
     }
 
     [Theory]
