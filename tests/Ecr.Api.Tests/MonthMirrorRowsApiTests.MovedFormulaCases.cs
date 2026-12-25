@@ -69,6 +69,39 @@ public sealed partial class MonthMirrorRowsApiTests
                 Assert.False(await MarkedAsync(client, s).ConfigureAwait(false));
             });
 
+    /// <summary>
+    /// The whole year was approved, the move passed, and December is returned to work. By D-494 the numbers of a year that is not approved as a
+    /// whole are written again; the test prints what the other eleven months show then.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-migration-changes-approved-month")]
+    public Task A_month_returned_to_work_after_the_move()
+        => MovedAsync(
+            [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+            _ => Task.CompletedTask,
+            async (s, app, client, page, user, target) =>
+            {
+                var (status, answer) = await MovedToAsync(app, client, page, user, target).ConfigureAwait(false);
+                Assert.True(status == HttpStatusCode.OK, $"{(int)status}: {answer} {app.ErrorsText}");
+
+                await using var db = s.Builder.CreateContext();
+                var sheet = await db.SheetDefs.Where(x => x.TemplateVersionId == target && x.Code == s.Doc.SheetCode)
+                    .Select(x => x.Id).SingleAsync().ConfigureAwait(false);
+                await ExpectAsync(app, HttpStatusCode.NoContent, ReopenAsync(client, s with { Doc = s.Doc with { SheetDefId = sheet } }, 12)).ConfigureAwait(false);
+                await AfterTheMoveAsync(client, page).ConfigureAwait(false);
+                var returned = await ShownInJanuaryAsync(client, page).ConfigureAwait(false);
+
+                var row = await RowOnPageAsync(client, page, s.RowKey).ConfigureAwait(false);
+                using var typed = await page.PatchSeenRowAsync(client, row, ("M12", "7")).ConfigureAwait(false);
+                await AfterTheMoveAsync(client, page).ConfigureAwait(false);
+                var shown = await ShownInJanuaryAsync(client, page).ConfigureAwait(false);
+                output.WriteLine(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"MOVE-FACT January to November approved with 500, December returned: {returned}; after an edit of December ({(int)typed.StatusCode}): {shown}; January is marked: {await MarkedAsync(client, s).ConfigureAwait(false)}"));
+            });
+
     /// <summary>A copy of the sheet has numbers and an approval of its own: an approved one keeps its number, an open one follows the version.</summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
@@ -166,7 +199,7 @@ public sealed partial class MonthMirrorRowsApiTests
                 var one = await CheckAsync(1).ConfigureAwait(false);
                 await AddDocumentsAsync(s, 99).ConfigureAwait(false);
                 var hundred = await CheckAsync(100).ConfigureAwait(false);
-                Console.WriteLine(string.Create(
+                output.WriteLine(string.Create(
                     CultureInfo.InvariantCulture,
                     $"MOVE-CHECK commands={one.Commands}/{hundred.Commands} pages={one.Pages}/{hundred.Pages}"));
                 Assert.True(hundred.Commands <= one.Commands, $"Commands for 1 document {one.Commands}, for 100 documents {hundred.Commands}.");

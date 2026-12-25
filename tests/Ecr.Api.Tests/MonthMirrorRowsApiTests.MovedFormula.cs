@@ -45,6 +45,8 @@ public sealed partial class MonthMirrorRowsApiTests
                 async (s, app, client, page) =>
                 {
                     Assert.Equal(500m, await ShownInJanuaryAsync(client, page).ConfigureAwait(true));
+                    using var dry = await MoveToAsync(app, user, s, target, dryRun: true).ConfigureAwait(true);
+                    var seenBefore = await dry.Content.ReadAsStringAsync().ConfigureAwait(true);
                     using var move = await MoveToAsync(app, user, s, target, dryRun: false).ConfigureAwait(true);
                     var answer = await move.Content.ReadAsStringAsync().ConfigureAwait(true);
                     if (move.StatusCode == HttpStatusCode.OK)
@@ -66,6 +68,19 @@ public sealed partial class MonthMirrorRowsApiTests
                     Assert.Equal(
                         $"{s.Doc.SheetCode}: {PermitMonthCoverage.DescribePeriods([.. approved.Select(m => 202600 + m)])}",
                         problem.GetProperty("months").GetString());
+
+                    // The dry run says the same before anything is tried.
+                    var report = JsonDocument.Parse(seenBefore).RootElement;
+                    Assert.False(report.GetProperty("canApply").GetBoolean(), seenBefore);
+                    Assert.Contains("lockedMonthsChange", report.GetProperty("refusals").EnumerateArray().Select(r => r.GetString()));
+                    Assert.Contains(
+                        report.GetProperty("items").EnumerateArray(),
+                        i => i.GetProperty("path").GetString()!.EndsWith("." + MovedColumn, StringComparison.Ordinal)
+                             && i.GetProperty("kind").GetString() == "LockedMonthValue");
+                    Assert.Equal(
+                        approved.Select(m => 202600 + m),
+                        report.GetProperty("lockedSheetItems").EnumerateArray().Where(i => i.GetProperty("affected").GetBoolean())
+                            .Select(i => i.GetProperty("periodKey").GetInt32()).Order());
                 },
                 beforeStart: async s => (target, user) = await NextVersionAsync(s, "PLAIN", "500", "600", 500m).ConfigureAwait(false)).ConfigureAwait(true);
         }
