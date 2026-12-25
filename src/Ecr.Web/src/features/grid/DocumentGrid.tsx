@@ -51,7 +51,8 @@ import { captureRange, isRangeEdit, type RangeEditDetail } from './rangeEdit';
 import { editsOverTheirs, type OpenConflict } from './conflictModel';
 import { cellStateClass, cellStateOf, gridReadOnlyFor, rowsLockedBySheet, sheetLockClass, type LocalCellFlags } from './cellState';
 import { isMissingColumns, isSliceEmpty } from './emptiness';
-import { columnWidth, fitRowLabelWidth, stepRowLabelWidth, widthsFromEvent } from './columnWidths';
+import { columnWidth, fitRowLabelWidth, stepRowLabelWidth, wholeNumberMinWidth, widthsFromEvent } from './columnWidths';
+import { CopiedEntriesType, copiedEntries, copiedTextOf, unnamedColumnOf, type ListNames } from './listClipboard';
 import { createLookupCellEditor, lookupCellDisplay, NameOnItsWay } from './LookupCellEditor';
 import { entriesOfLevel, sharedLookupLevel } from './lookupLevel';
 import { unlistedIdsOf, unlistedLabelsOf, useUnlistedLookupDetails } from './unlistedLookupEntries';
@@ -1670,6 +1671,12 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     enabled: hasUnitColumns,
     staleTime: 60 * 60 * 1000,
   });
+  /** What list cells are copied and pasted by: their names, never the internal numbers. */
+  const listNames = useMemo<ListNames>(
+    () => ({ entries: lookupEntriesByRegistryId, units: units.data, unlisted: unlistedLabelsByRegistryId }),
+    [lookupEntriesByRegistryId, units.data, unlistedLabelsByRegistryId],
+  );
+
 
   /*
    * ⛔ A registry refusal is NOT the same as "registry still in flight" nor the same as
@@ -2215,7 +2222,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
   /** Lays the buffer out over the rows of `data` from `anchor` and rejects the whole batch if any are forbidden. */
   const pasteInto = useCallback(
-    (data: TableSliceDto, text: string, anchor: { readonly rowIndex: number; readonly columnIndex: number }) => {
+    (data: TableSliceDto, text: string, anchor: { readonly rowIndex: number; readonly columnIndex: number }, copied: string) => {
       // The sheet was submitted, or the month closed, while the rows of the paste were being read.
       if (readOnly) {
         showWarning(t('grid.pasteReadOnly'));
@@ -2231,7 +2238,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       };
 
       const apply = (piece: PastePiece): void => {
-        const planned = piece.planPastedCells(data, text, dataAnchor, (cell, column) => piece.pastedIdentifier(cell, column, units.data ?? [], lookupEntriesByRegistryId));
+        const planned = piece.planPastedCells(data, text, dataAnchor, listNames, copied);
         if (planned.rejected.length > 0) {
           setRejected(planned.rejected);
           return;
@@ -2322,11 +2329,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           // The table was closed meanwhile: nothing is pasted unseen (its confirmations could not be shown).
           if (gridContainer.current === null) showWarning(t('grid.pasteNotLoaded'));
           // As the table is by now: it may have become read-only.
-          else pasteIntoRef.current(data, text, anchor);
+          else pasteIntoRef.current(data, text, anchor, copied);
         });
       }
     },
-    [readOnly, saveThroughStore, touchHistory, units.data, lookupEntriesByRegistryId, tableInstanceId, periodKey],
+    [readOnly, saveThroughStore, touchHistory, listNames, tableInstanceId, periodKey],
   );
   const pasteIntoRef = useRef(pasteInto);
   pasteIntoRef.current = pasteInto;
@@ -2342,6 +2349,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
       const text = event.clipboardData.getData('text/plain');
       if (text.length === 0) return;
+      const copied = event.clipboardData.getData(CopiedEntriesType);
 
       event.preventDefault();
 
@@ -2365,7 +2373,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       const lines = text.replace(/[\r\n]+$/, '').split(/\r\n|\r|\n/).length;
       const last = Math.min(data.rows.length, first + lines) - 1;
       if (!data.rows.slice(first, last + 1).some((row) => row.rowKey === '')) {
-        pasteInto(data, text, anchor);
+        pasteInto(data, text, anchor, copied);
         return;
       }
       setPastesLoading((count) => count + 1);
@@ -2376,7 +2384,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         .then((rows) => {
           // The grid may have been left meanwhile: nothing is written into a table nobody sees, and the person is told.
           if (gridContainer.current === null) showWarning(t('grid.pasteTableClosed'));
-          else pasteIntoRef.current(rows, text, anchor);
+          else pasteIntoRef.current(rows, text, anchor, copied);
         })
         .finally(() => setPastesLoading((count) => count - 1));
     },
@@ -2930,28 +2938,6 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     request?.apply();
   }, [batchConfirm]);
 
-  /** ⛔ Paging: rows not loaded yet would be copied as empty cells, totals not counted yet as well; `why` - what is waited for. */
-  const copyReach = useCallback((): LoadingPlace | null => {
-    if (data === undefined) return null;
-    if (totalsSelection.current !== null) return { place: 'totals', why: totalsNote === null ? null : t('grid.copyTotalsLoading') };
-    const range = selection.current?.range;
-    const rows = range === undefined ? data.rows : data.rows.slice(range.fromRow, range.toRow + 1);
-
-    return { place: 'rows', why: rows.some((row) => row.rowKey === '') ? t('grid.copyLoading') : null };
-  }, [data, totalsNote]);
-
-  /** The selected cells of the total row, as text; `null` - there is no total row. */
-  const totalsText = useCallback(
-    (chosen: { readonly from: number; readonly to: number }): string | null => {
-      const sums = pinnedTotals[0];
-      if (data === undefined || sums === undefined) return null;
-      const codes = [...(hasRowLabels(data) ? [RowLabelProp] : []), ...data.columns.map((column) => column.code)];
-
-      return toClipboard([codes.slice(chosen.from, chosen.to + 1).map((code) => cellText(sums[code]))]);
-    },
-    [data, pinnedTotals],
-  );
-
   /** The block a copy takes: the selected rows and columns, or the whole table when nothing is selected. */
   const selectedBlock = useCallback((data: TableSliceDto) => {
     // ⛔ `selection.current.range.from/toColumn` are indexes in the grid (see
@@ -2979,10 +2965,37 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       // ⛔ `cellText`, not `String(...)`: after `e470777a` a decimal arrives
       // as a string at the column scale, and `String()` would put
       // `5.0000000000` instead of `5` into the buffer — into EVERY cell of the sheet the operator
-      // then pastes into Excel. The number is the same, the sheet is unreadable.
-      textOf: (rows: readonly TableSliceDto['rows'][number][]): string => toClipboard(rows.map((row) => columns.map((column) => cellText(row.cells[column.code])))),
+      // then pastes into Excel. The number is the same, the sheet is unreadable. A list column gives the name it shows (`copiedTextOf`).
+      textOf: (rows: readonly TableSliceDto['rows'][number][], names: ListNames): string => {
+        const texts = columns.map((column) => copiedTextOf(column, names));
+
+        return toClipboard(rows.map((row) => columns.map((column, i) => texts[i]?.(row.cells[column.code]) ?? '')));
+      },
     };
   }, []);
+
+  /** ⛔ Paging: rows not loaded yet would be copied as empty cells, totals not counted yet as well; `why` - what is waited for. */
+  const copyReach = useCallback((): LoadingPlace | null => {
+    if (data === undefined) return null;
+    if (totalsSelection.current !== null) return { place: 'totals', why: totalsNote === null ? null : t('grid.copyTotalsLoading') };
+    const range = selection.current?.range;
+    const rows = range === undefined ? data.rows : data.rows.slice(range.fromRow, range.toRow + 1);
+    if (rows.some((row) => row.rowKey === '')) return { place: 'rows', why: t('grid.copyLoading') };
+
+    return { place: 'rows', why: unnamedColumnOf(selectedBlock(data).columns, rows, listNames) === null ? null : t('grid.copyNamesLoading') };
+  }, [data, totalsNote, selectedBlock, listNames]);
+
+  /** The selected cells of the total row, as text; `null` - there is no total row. */
+  const totalsText = useCallback(
+    (chosen: { readonly from: number; readonly to: number }): string | null => {
+      const sums = pinnedTotals[0];
+      if (data === undefined || sums === undefined) return null;
+      const codes = [...(hasRowLabels(data) ? [RowLabelProp] : []), ...data.columns.map((column) => column.code)];
+
+      return toClipboard([codes.slice(chosen.from, chosen.to + 1).map((code) => cellText(sums[code]))]);
+    },
+    [data, pinnedTotals],
+  );
 
   /**
    * Ctrl+C: gives the SELECTION in a format Excel accepts.
@@ -3003,27 +3016,29 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
    */
   // T4-08: the buffer text is separate from the event, because a deferred copy (after the commit window)
   // no longer has the event and writes via `navigator.clipboard`.
-  const copyText = useCallback((): string | null => {
+  const copyText = useCallback((): { readonly text: string; readonly entries: string | null } | null => {
     if (data === undefined) return null;
     // A copy that waited for the keys before it: the selection is another one than when it was pressed.
     if ((copyReach()?.why ?? null) !== null) return null;
 
     // The total row: its own numbers, not those of the cell selected in the table before.
     const onTotals = totalsSelection.current === null ? null : totalsText(totalsSelection.current);
-    if (onTotals !== null) return onTotals;
+    if (onTotals !== null) return { text: onTotals, entries: null };
 
-    const { first, last, textOf } = selectedBlock(data);
+    const { first, last, columns, textOf } = selectedBlock(data);
+    const rows = data.rows.slice(first, last + 1);
 
-    return textOf(data.rows.slice(first, last + 1));
-  }, [data, totalsText, copyReach, selectedBlock]);
+    return { text: textOf(rows, listNames), entries: copiedEntries(columns, rows) };
+  }, [data, totalsText, copyReach, selectedBlock, listNames]);
 
   const onCopy = useCallback(
-    (event: React.ClipboardEvent<HTMLDivElement>) => {
-      const text = copyText();
-      if (text === null) return;
+    (event: { readonly clipboardData: Pick<DataTransfer, 'setData'> | null; readonly preventDefault: () => void }) => {
+      const copied = copyText();
+      if (copied === null || event.clipboardData === null) return;
 
       event.preventDefault();
-      event.clipboardData.setData('text/plain', text);
+      event.clipboardData.setData('text/plain', copied.text);
+      if (copied.entries !== null) event.clipboardData.setData(CopiedEntriesType, copied.entries);
     },
     [copyText],
   );
@@ -3438,9 +3453,16 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
                   else resolve({ text, rows: 1 });
                 };
               })
-            : piece
-                .readRange(queryClient, documentId, { tableInstanceId, periodKey }, data, shownOrder, first, last, signal)
-                .then((rows) => ({ text: textOf(rows), rows: rows.length })),
+            : (data.rows.slice(first, last + 1).some((row) => row.rowKey === '')
+                ? piece.readRange(queryClient, documentId, { tableInstanceId, periodKey }, data, shownOrder, first, last, signal)
+                : Promise.resolve(data.rows.slice(first, last + 1))
+              ).then(async (rows) => {
+                const names = await piece.namesForCopy(queryClient, columns, rows, lookupRegistryCodes, listNames, accessDocumentId);
+                const unnamed = unnamedColumnOf(columns, rows, names);
+                if (unnamed !== null) throw new piece.CopyRefused(t('grid.copyNamesMissing', { column: unnamed }));
+
+                return { text: textOf(rows, names), rows: rows.length };
+              }),
       });
     const piece = copyPiece.now();
     if (piece !== null) void start(piece);
@@ -3460,8 +3482,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       startUnreadCopy();
       return;
     }
-    const text = copyTextRef.current();
-    if (text !== null) void navigator.clipboard?.writeText(text).catch(() => undefined);
+    const copied = copyTextRef.current();
+    if (copied !== null) void navigator.clipboard?.writeText(copied.text).catch(() => undefined);
   };
   const onCopyGated = useCallback(
     (event: React.ClipboardEvent<HTMLDivElement>) => {
@@ -3473,11 +3495,15 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         event.preventDefault();
         return;
       }
+      // Text chosen in a field (the search of a filter, an open cell) is its own copy, not one of the table.
+      if (isTextField(event.target)) return;
 
       onCopy(event);
     },
     [onCopy],
   );
+  const onCopyRef = useRef(onCopy);
+  onCopyRef.current = onCopy;
   const gridContainerRef = useCallback(
     (node: HTMLDivElement | null) => {
       for (const cleanup of gridListenersCleanup.current) cleanup();
@@ -3498,8 +3524,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         // ⛔ fx-paste-right-after-enter: Ctrl+V while the grid is still busy with the keys before it - after them, into the cell they lead to.
         installPasteQueue(
           node,
-          (text) =>
-            onPasteRef.current({ target: node, clipboardData: { getData: () => text }, preventDefault: () => undefined } as unknown as React.ClipboardEvent<HTMLDivElement>),
+          (_, getData) =>
+            onPasteRef.current({ target: node, clipboardData: { getData }, preventDefault: () => undefined } as unknown as React.ClipboardEvent<HTMLDivElement>),
           (why) => showWarning(t(why === 'nowhere' ? 'grid.pasteNowhere' : why === 'field' ? 'grid.pasteNotHere' : 'grid.pasteTableClosed')),
         ),
         // ⛔ T5-02: Ctrl+C in the commit window, when `copy` flies to `<body>`.
@@ -3537,6 +3563,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           };
         })(),
         blockNativePaste(node),
+        blockNativeCopy(node, (event) => { if (!isTextField(event.target)) onCopyRef.current(event); }),
         blockTypedShortcuts(node),
         // ⛔ T4-02: Ctrl+V after closing the editor, when focus is on `<body>`.
         // Only an armed grid and only with a real selection (without the (0,0) corner).
@@ -3926,7 +3953,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           <Popover.Dropdown data-grid-view-dropdown="">
             <Suspense fallback={null}>
               <GridViewMenu
-                columnNames={columns.map((column) => String(column.name ?? ''))}
+                columns={columns}
+                titlesOf={baseView}
+                months={columnMonths}
                 frozenOverride={frozenOverride}
                 onFrozenChange={setFrozenOverride}
                 manualFilter={fullSlice?.formulaOverride !== null && fullSlice?.formulaOverride !== undefined}
@@ -3974,6 +4003,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
               noMatch={noFilterMatch}
               rowsRef={filterRowsRef}
               early={earlyFilter}
+              months={columnMonths}
             />
           </Suspense>
         )}
@@ -4721,7 +4751,7 @@ export function gridColumns(
           }),
 
       // Saved width of this column for this user (FR-14.29, D-201).
-      size: columnWidth(widths[column.code], column.widthPx, column.header),
+      size: columnWidth(widths[column.code], column.widthPx, column.header, wholeNumberMinWidth(column, slice.rows.length)),
 
       // ⚠ The asterisk in the header is a SIGN, not an explanation: a screen reader and
       // mouse hover must hear/see the FULL text of the requirement, not just the
@@ -5341,6 +5371,31 @@ function blockNativePaste(node: HTMLElement): () => void {
 
   return () => node.removeEventListener('beforepasteapply', block);
 }
+
+/**
+ * Suppresses RevoGrid's NATIVE copy (`beforecopy` is cancelled).
+ *
+ * ⛔ Its `copy` listener on `document` doesn't check `defaultPrevented` either and put the row model over the text of `onCopy`: internal numbers
+ * for the names of a list column, `5.0000000000` for `5`. A cut reaches only the library (it copies, then clears the cells), and so does a copy
+ * whose event does not pass our wrapper: both get our text here.
+ *
+ * ⚠ The browser has a DOM event of the same name, without `detail`.
+ */
+function blockNativeCopy(node: HTMLElement, copy: (event: ClipboardEvent) => void): () => void {
+  const block = (event: Event): void => {
+    const original = (event as CustomEvent<{ readonly event?: unknown } | undefined>).detail?.event;
+    if (!(original instanceof Event)) return;
+    event.preventDefault();
+    if (!original.defaultPrevented) copy(original as ClipboardEvent);
+  };
+  node.addEventListener('beforecopy', block);
+
+  return () => node.removeEventListener('beforecopy', block);
+}
+
+/** A field with a text of its own. */
+const isTextField = (target: EventTarget | null): boolean =>
+  target instanceof Element && target.closest('input,textarea,select,[contenteditable="true"]') !== null;
 
 /**
  * `memo`: `SheetTables` is redrawn on every sheet state change (table selection, mounting of neighbours), and

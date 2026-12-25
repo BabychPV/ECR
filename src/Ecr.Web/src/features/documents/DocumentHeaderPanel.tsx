@@ -937,7 +937,7 @@ export function DocumentHeaderPanel({
     const saved = Number(cellText(field.value));
 
     return (
-      <Stack key={field.code} gap="xs">
+      <Stack key={field.code} gap="xs" className="ecr-header-fields-wide">
         {input}
         <HeaderPermitSection
           documentId={documentId}
@@ -1028,7 +1028,7 @@ export function DocumentHeaderPanel({
         </Stack>
       )}
 
-      {other.length > 0 && <Stack gap="xs">{other.map((field) => renderField(field, null))}</Stack>}
+      {other.length > 0 && <div className="ecr-header-fields">{other.map((field) => renderField(field, null))}</div>}
 
       {headerConflict.length > 0 && (
         <Alert color="statusWarning" title={t('document.header.conflictTitle')} data-testid="document-header-conflict">

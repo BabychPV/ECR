@@ -191,6 +191,7 @@ interface ShowOptions extends MockOptions {
   readonly decideMonth?: number | null;
   readonly onDecideConsumed?: () => void;
   readonly recalculatedAfterSubmission?: boolean;
+  readonly recalculatedAfterInputClosed?: boolean;
   readonly extra?: JSX.Element;
   readonly periods?: readonly HeadPeriod[];
 }
@@ -235,6 +236,7 @@ function show(months: Months, options: ShowOptions = {}): Shown {
           yearLayout={options.yearLayout ?? true}
           decideMonth={options.decideMonth ?? null}
           recalculatedAfterSubmission={options.recalculatedAfterSubmission ?? false}
+          recalculatedAfterInputClosed={options.recalculatedAfterInputClosed ?? false}
           {...(options.periods === undefined ? {} : { periods: options.periods })}
           {...(options.onDecideConsumed === undefined ? {} : { onDecideConsumed: options.onDecideConsumed })}
         />
@@ -689,6 +691,39 @@ describe('банер річної розкладки (рецензія №3)', (
     });
     expect(warn.getAttribute('data-tone')).toBe('check');
     expect(within(warn).getByTestId('document-head-warn-recalculatedAfterSubmit').textContent).toBe('⟦document.head.compareSubmitted⟧');
+  });
+
+  /** The card says it about the month the page stands on (January); the rest of the year has nothing to do with it. */
+  const closedMark = (): Element | null => document.querySelector('[data-recalculated-after-input-closed]');
+
+  it.each([
+    ['submitted', { 4: 'Submitted' }, Apr],
+    ['returned', { 4: 'Submitted', 5: 'Rejected' }, May],
+    ['approved', { 3: 'Approved' }, Mar],
+    ['still open for input', { 1: 'Approved' }, Feb],
+  ] as const)('"recalculated after input closed" of the closed January is not said over another month: %s', async (_, months, chosen) => {
+    show(months, { recalculatedAfterInputClosed: true });
+    const strip = await screen.findByTestId('document-month-strip');
+    fireEvent.click(strip.querySelector(`[data-action-month="${String(chosen)}"]`) as HTMLElement);
+    await waitFor(() => expect(screen.getByTestId('document-head-month').getAttribute('data-period-key')).toBe(String(chosen)));
+    expect(closedMark()).toBeNull();
+  });
+
+  it('"recalculated after input closed" is said when that closed month itself is on the screen, and in a document of one month', async () => {
+    show({ 4: 'Submitted' }, { recalculatedAfterInputClosed: true });
+    const strip = await screen.findByTestId('document-month-strip');
+    fireEvent.click(strip.querySelector(`[data-action-month="${String(Jan)}"]`) as HTMLElement);
+    await waitFor(() => expect(closedMark()).not.toBeNull());
+    cleanup();
+
+    show({}, { yearLayout: false, recalculatedAfterInputClosed: true });
+    await waitFor(() => expect(closedMark()).not.toBeNull());
+  });
+
+  it('while the months are on their way nothing is said about the closed one', async () => {
+    show({ 4: 'Submitted' }, { recalculatedAfterInputClosed: true, hold: new Promise<void>(() => undefined) });
+    await screen.findByTestId('document-head');
+    expect(closedMark()).toBeNull();
   });
 
   it('ширша причина (період закрито) важливіша за стан місяця', async () => {

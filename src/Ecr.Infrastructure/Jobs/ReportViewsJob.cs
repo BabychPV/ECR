@@ -51,9 +51,9 @@ public sealed partial class ReportViewsJob(
         // ReportViewGenerator.AllTemplatesTimeoutSeconds. Позначки «оновлюються» шаблонів не чіпає (ключ — шаблон).
         if (task.AllTemplates)
         {
-            await progress.ReportAsync(0, "all templates (only if changed)", ct).ConfigureAwait(false);
+            await progress.ReportKeyAsync(0, "jobs.reportViews.all", ct).ConfigureAwait(false);
             await generator.GenerateAllAsync(onlyIfChanged: true, ct).ConfigureAwait(false);
-            await progress.ReportAsync(90, "report datasets", ct).ConfigureAwait(false);
+            await progress.ReportKeyAsync(90, "jobs.reportViews.datasets", ct).ConfigureAwait(false);
             if (await DatasetsAsync(ct).ConfigureAwait(false) is { } datasetsFailed)
             {
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(datasetsFailed).Throw();
@@ -81,7 +81,7 @@ public sealed partial class ReportViewsJob(
             {
                 var versionId = versionIds[i];
                 await progress
-                    .ReportAsync(i * 100 / steps, $"template {task.TemplateId}, version {versionId}", ct)
+                    .ReportKeyAsync(i * 100 / steps, "jobs.reportViews.version", Step(i + 1, versionIds.Count), ct)
                     .ConfigureAwait(false);
                 var failed = await TryAsync(() => generator.GenerateVersionViewsAsync(versionId, ct)).ConfigureAwait(false);
                 first ??= failed;
@@ -90,7 +90,7 @@ public sealed partial class ReportViewsJob(
             if (versionIds.Count > 0)
             {
                 await progress
-                    .ReportAsync(versionIds.Count * 100 / steps, $"template {task.TemplateId}, stable views", ct)
+                    .ReportKeyAsync(versionIds.Count * 100 / steps, "jobs.reportViews.stable", ct)
                     .ConfigureAwait(false);
                 // Опорна версія — будь-яка версія шаблону (процедура бере її шаблон); найновіша з прогону.
                 var failed = await TryAsync(() => generator.GenerateStableViewsAsync(task.TemplateId, versionIds[^1], ct))
@@ -120,6 +120,12 @@ public sealed partial class ReportViewsJob(
             status?.Settled(task.TemplateId, generation);
         }
     }
+
+    private static Dictionary<string, string> Step(int step, int steps) => new(StringComparer.Ordinal)
+    {
+        ["step"] = step.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        ["steps"] = steps.ToString(System.Globalization.CultureInfo.InvariantCulture),
+    };
 
     /// <summary>
     /// Версії прогону: (набір, що чекав) ∪ (версія з payload), лише Published/Deprecated цього шаблону — ті самі статуси, що
