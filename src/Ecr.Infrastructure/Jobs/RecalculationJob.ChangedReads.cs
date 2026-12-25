@@ -154,7 +154,7 @@ public sealed partial class RecalculationJob
         // Rows added or deleted: which numbers that changes is not known. The mark "another month changed" is no row: it says that the month
         // is to be calculated (MarkedByOtherMonthsAsync), and numbers written with it have their own entries in the journal of the cells.
         if (await db.Database
-                .SqlQuery<int>($"SELECT TOP (1) 1 AS Value FROM aud.RowChange WHERE DocumentId = {documentId} AND PeriodKey = {period} AND ChangedAt >= {enteredSince} AND NOT (Action = 3 AND Origin = {CellChangeOrigins.ReadByOtherMonth})")
+                .SqlQuery<int>($"SELECT TOP (1) 1 AS Value FROM aud.RowChange WHERE DocumentId = {documentId} AND PeriodKey = {period} AND ChangedAt >= {enteredSince} AND NOT (Action = 4 AND Origin = {CellChangeOrigins.ReadByOtherMonth})")
                 .AnyAsync(ct).ConfigureAwait(false))
         {
             return null;
