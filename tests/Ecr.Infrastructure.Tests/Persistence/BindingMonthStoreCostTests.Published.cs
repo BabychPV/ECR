@@ -51,6 +51,7 @@ public sealed partial class BindingMonthStoreCostTests
             await NameTemplatesAsync();
             await PricesAsync(chain, methodologyId, documents: 1); // The first time the plans are made, and that reads pages too.
             var one = await PricesAsync(chain, methodologyId, documents: 1);
+            await WhoWaitsForThePublicationAsync(chain, documents: 1);
             for (var portion = 0; portion < 9; portion++)
             {
                 await OtherYearsPortionAsync(chain, 100);
@@ -59,7 +60,7 @@ public sealed partial class BindingMonthStoreCostTests
             await OtherYearsPortionAsync(chain, 99);
             await NameTemplatesAsync();
             var thousand = await PricesAsync(chain, methodologyId, documents: 1_000);
-            await NobodySavingWaitsAsync(chain, methodologyId);
+            await WhoWaitsForThePublicationAsync(chain, documents: 1_000);
 
             foreach (var (name, price) in one)
             {
@@ -138,18 +139,22 @@ public sealed partial class BindingMonthStoreCostTests
     }
 
     /// <summary>
-    /// The marks are written in the transaction of the publication, so its locks live until the commit. They are locks of the new entries only:
-    /// a person who saves the header of a document that is being marked goes on during the marks and before the commit.
+    /// The marks are written in the transaction of the publication, so its locks live until the commit: the new entries, and the lock of the
+    /// journal of every document (<see cref="JournalOrder"/>). A person who saves takes the same shared lock and goes on; a run that starts
+    /// meanwhile must not read yet, and is put off.
     /// </summary>
-    private async Task NobodySavingWaitsAsync(TestDocument chain, int methodologyId)
+    private async Task WhoWaitsForThePublicationAsync(TestDocument chain, int documents)
     {
         await using var publication = sql.CreateContext();
         publication.Database.SetCommandTimeout(SetUpSeconds);
-        var store = new BindingMonthStore(publication, new TestClock(new DateTime(2026, 2, 1, 9, 0, 0, DateTimeKind.Utc)));
+        var store = new BindingMonthStore(publication, new SystemClock());
         var months = await store.ListCalculatedAsync([chain.TableDefId], CancellationToken.None);
-        var document = months.Max(m => m.DocumentId);
+        Assert.Equal(documents * MonthsOfYear, months.Count);
+        var document = months.Min(m => m.DocumentId); // The first portion: its lock is held the longest.
         await SaveAsync(chain, document); // The model and the plans are made.
         var alone = await SaveAsync(chain, document);
+        var (runAlone, refused) = await RunMeanwhileAsync(chain, document);
+        Assert.False(refused, "nobody holds the journal of the document");
 
         await using var transaction = await publication.Database.BeginTransactionAsync();
         var watch = Stopwatch.StartNew();
@@ -162,26 +167,33 @@ public sealed partial class BindingMonthStoreCostTests
         }
 
         await marks;
-        var took = watch.Elapsed;
+        var written = watch.Elapsed;
         var beforeCommit = await SaveAsync(chain, document);
+        var (runMeanwhile, putOff) = await RunMeanwhileAsync(chain, document);
         var locks = await publication.Database.SqlQueryRaw<string>("""
-            SELECT CONCAT(COALESCE(OBJECT_NAME(p.object_id), OBJECT_NAME(IIF(l.resource_type = 'OBJECT', l.resource_associated_entity_id, NULL))),
-                          ' ', l.resource_type, ' ', l.request_mode) AS Value
+            SELECT CONCAT(IIF(l.resource_type = 'APPLICATION', 'journal of a document',
+                              COALESCE(OBJECT_NAME(p.object_id), OBJECT_NAME(IIF(l.resource_type = 'OBJECT', l.resource_associated_entity_id, NULL)))),
+                          ' ', l.resource_type, ' ', l.request_mode, ' x ', COUNT(*)) AS Value
               FROM sys.dm_tran_locks AS l
-              LEFT JOIN sys.partitions AS p ON p.hobt_id = l.resource_associated_entity_id
-             WHERE l.request_session_id = @@SPID AND l.resource_database_id = DB_ID() AND l.resource_type IN ('OBJECT', 'PAGE', 'KEY', 'RID', 'HOBT')
+              LEFT JOIN sys.partitions AS p ON p.hobt_id = l.resource_associated_entity_id AND l.resource_type IN ('PAGE', 'KEY', 'RID', 'HOBT')
+             WHERE l.request_session_id = @@SPID AND l.resource_database_id = DB_ID()
+               AND l.resource_type IN ('OBJECT', 'PAGE', 'KEY', 'RID', 'HOBT', 'APPLICATION')
              GROUP BY p.object_id, l.resource_type, l.request_mode, IIF(l.resource_type = 'OBJECT', l.resource_associated_entity_id, NULL)
             """).ToListAsync();
-        await transaction.RollbackAsync();
+        var commit = Stopwatch.StartNew();
+        await transaction.CommitAsync();
+        commit.Stop();
+        var (runAfter, stillPutOff) = await RunMeanwhileAsync(chain, document);
 
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"marks of {months.Count} months: {took.TotalMilliseconds:0} ms; a save alone {alone.TotalMilliseconds:0} ms, the longest of {saves} during the marks {longest.TotalMilliseconds:0} ms, before the commit {beforeCommit.TotalMilliseconds:0} ms; locks: {string.Join(", ", locks)}"));
-        Assert.True(saves > 0, "nobody saved during the marks");
-        Assert.Contains("RowChange KEY X", locks);
+            $"who waits, {documents} documents, {months.Count} months: marks {written.TotalMilliseconds:0} ms, commit {commit.Elapsed.TotalMilliseconds:0} ms; a save alone {alone.TotalMilliseconds:0} ms, the longest of {saves} during the marks {longest.TotalMilliseconds:0} ms, before the commit {beforeCommit.TotalMilliseconds:0} ms; a run alone {runAlone.TotalMilliseconds:0} ms, before the commit put off: {putOff} after {runMeanwhile.TotalMilliseconds:0} ms (it comes again after {RecalculationDocumentLock.DeferDelay.TotalSeconds:0} s), after it {runAfter.TotalMilliseconds:0} ms; locks: {string.Join(", ", locks)}"));
+        Assert.True(putOff, "a run read while the publication was open");
+        Assert.False(stillPutOff, "the publication is over");
+        Assert.Contains($"journal of a document APPLICATION S x {documents}", locks);
         Assert.All(
-            locks.Where(l => !l.EndsWith(" IS", StringComparison.Ordinal) && !l.EndsWith(" Sch-S", StringComparison.Ordinal)),
-            l => Assert.True(l is "RowChange OBJECT IX" or "RowChange PAGE IX" or "RowChange KEY X", l));
+            locks.Where(l => !l.Contains(" IS x ", StringComparison.Ordinal) && !l.Contains(" Sch-S x ", StringComparison.Ordinal)),
+            l => Assert.Matches("^(RowChange (OBJECT IX|PAGE IX|KEY X)|journal of a document APPLICATION S) x [0-9]+$", l));
     }
 
     /// <summary>Another connection marks the months of the document as the save of its header does; to wait for a lock 5 s is an error.</summary>
@@ -191,13 +203,27 @@ public sealed partial class BindingMonthStoreCostTests
         await using var transaction = await db.Database.BeginTransactionAsync();
         await db.Database.ExecuteSqlRawAsync("SET LOCK_TIMEOUT 5000");
         var watch = Stopwatch.StartNew();
-        await new ReaderMonthMarks(
-                db, new TestClock(new DateTime(2026, 2, 1, 9, 0, 0, DateTimeKind.Utc)), Substitute.For<ITemplateLayoutRegistry>(),
-                new ScriptRuntimeStore(db), null)
+        await new ReaderMonthMarks(db, new SystemClock(), Substitute.For<ITemplateLayoutRegistry>(), new ScriptRuntimeStore(db), null)
             .OnHeaderChangedAsync(
                 documentId, chain.ProjectId, [.. Enumerable.Range((chain.PeriodKey.Value / 100 * 100) + 1, MonthsOfYear)], CancellationToken.None);
         await transaction.CommitAsync();
         return watch.Elapsed;
+    }
+
+    /// <summary>A run of the document that starts now: how long it took, and whether it was put off.</summary>
+    private async Task<(TimeSpan Took, bool PutOff)> RunMeanwhileAsync(TestDocument chain, long documentId)
+    {
+        await using var db = sql.CreateContext();
+        var watch = Stopwatch.StartNew();
+        try
+        {
+            await EmptyRunAsync(db, chain.ProjectId, documentId, chain.PeriodKey.Value);
+            return (watch.Elapsed, false);
+        }
+        catch (JobDeferredException)
+        {
+            return (watch.Elapsed, true);
+        }
     }
 
     private static Task<long> SessionPagesAsync(EcrDbContext db)
