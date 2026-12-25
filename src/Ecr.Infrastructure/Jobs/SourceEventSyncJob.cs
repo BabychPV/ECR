@@ -1077,8 +1077,8 @@ public sealed partial class SourceEventSyncJob(
                     map, decision, foreignSheets, appliedPeriods, requestedInTransaction, links, linkByEventId, totals, events, ct)
                 .ConfigureAwait(false);
 
-            // Подія переїхала в братній шаблон (чи дублюється в ньому): зв'язок знімаємо, РЯДОК лишається —
-            // його веде братній мапінг.
+            // The event moved to a sibling template (or is in both): the ROW stays, the sibling mapping leads it. The link goes
+            // only when that mapping has a link of its own (HandOver).
             foreach (var handed in plan.HandedOff ?? [])
             {
                 var link = linkByEventId[handed.SourceEventId];

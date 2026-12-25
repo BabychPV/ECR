@@ -879,7 +879,8 @@ public sealed class RecalculationService(
                     snapshot, instances.Select(i => tables.GetValueOrDefault(i.TableDefId)).OfType<Domain.Entities.Configuration.TableDef>()
                         .Where(HoldsMonthsInRows),
                     openAnchorYear, instance.DocumentId, workflow, periods,
-                    (status, sheet) => Writable(status, sheet, writeSubmitted, writeApproved, approverEditSheets), ct)
+                    (status, sheet) => Writable(status, sheet, writeSubmitted, writeApproved, approverEditSheets),
+                    heldSheet is { CopyId: null } submitting ? (submitting.SheetDefId, periodKey.Value) : null, ct)
                 .ConfigureAwait(false);
 
         List<int> targets;
@@ -1255,6 +1256,12 @@ public sealed class RecalculationService(
                     && rowKeyByRowIdByInstance.TryGetValue(relationWrite.TargetInstanceId, out var keysOfTarget)
                     && keysOfTarget.TryGetValue(relationWrite.Record.Address.TableRowId, out var keyOfTarget)
                     && rowMonths.Kept.Contains((relationWrite.Record.TableDefId, keyOfTarget)))
+                {
+                    continue;
+                }
+
+                // As with a formula: a column of another month is written by the calculation of that month only, and read from there.
+                if (ownedElsewhere?.GetValueOrDefault(relationWrite.Record.TableDefId)?.Contains(relationWrite.Record.Address.ColumnDefId) == true)
                 {
                     continue;
                 }
