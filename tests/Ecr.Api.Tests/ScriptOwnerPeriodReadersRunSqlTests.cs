@@ -1056,6 +1056,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
     {
         private readonly ServiceProvider _provider;
         private readonly TestClock _clock;
+        private readonly Queue<object?> _formulas = [];
 
         public Harness(string connectionString, DateTime now, bool running = false)
         {
@@ -1073,6 +1074,13 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
                     var request = (RecalculationRequest)call.ArgAt<object?>(1)!;
                     Queue[target] = request;
                     return Task.FromResult("job-" + target);
+                });
+            scheduler.EnqueueCoalescedAsync<IFormulaRecalculationJob>(
+                    Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<CancellationToken>(), Arg.Any<int?>())
+                .Returns(call =>
+                {
+                    _formulas.Enqueue(call.ArgAt<object?>(1));
+                    return Task.FromResult("formulas-" + call.ArgAt<string>(0));
                 });
 
             var services = new ServiceCollection();
@@ -1156,6 +1164,18 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
                     _clock.Advance(TimeSpan.FromSeconds(1)); // One after the other, as in the queue: a run counts from its start.
                     await job.ExecuteAsync(request, new NoOpProgress(), CancellationToken.None);
                 }
+            }
+        }
+
+        /// <summary>Runs the jobs of formulas that a recalculation has put in the queue, with the real job.</summary>
+        public async Task RunFormulasAsync()
+        {
+            while (_formulas.TryDequeue(out var payload))
+            {
+                await using var scope = _provider.CreateAsyncScope();
+                _clock.Advance(TimeSpan.FromSeconds(1));
+                await scope.ServiceProvider.GetRequiredService<IFormulaRecalculationJob>()
+                    .ExecuteAsync(payload, new NoOpProgress(), CancellationToken.None);
             }
         }
 
