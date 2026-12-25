@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { h } from '@revolist/revogrid';
 import type { ColumnDto, RegistryEntryDto, TableSliceDto } from '@/api/types';
 import { gridColumns } from '../DocumentGrid';
@@ -47,10 +47,10 @@ describe('unlistedIdsOf', () => {
     expect(unlistedIdsOf([9], undefined)).toEqual([]);
   });
 
-  it('не більше 200 id на довідник', () => {
+  it('gives every value, however many: what is left out would stand as «…» for good', () => {
     const many = Array.from({ length: 500 }, (_, i) => i + 1);
 
-    expect(unlistedIdsOf(many, [])).toHaveLength(200);
+    expect(unlistedIdsOf(many, [])).toHaveLength(500);
   });
 });
 
@@ -148,6 +148,27 @@ describe('useUnlistedLookupLabels', () => {
 
     await waitFor(() => expect(result.current.get(7)?.get(5)).toBe('⟦grid.lookupClosedEntry (name=Старий)⟧'));
     expect(apiFetch).toHaveBeenCalledWith('/api/v1/registries/COUNTRY/entries/5');
+  });
+
+  it('asks 200 names of a registry at a time and goes on until all are there', async () => {
+    const waiting: (() => void)[] = [];
+    apiFetch.mockImplementation(
+      (url: string) =>
+        new Promise((resolve) => {
+          const id = Number(url.split('/').at(-1));
+          waiting.push(() => resolve(detail(id, `Entry ${String(id)}`, null)));
+        }),
+    );
+    const requests = [{ registryId: 7, code: 'COUNTRY', ids: Array.from({ length: 450 }, (_, i) => i + 1) }];
+
+    const { result } = renderHook(() => useUnlistedLookupLabels(requests), { wrapper });
+
+    for (const asked of [200, 400, 450]) {
+      await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(asked));
+      act(() => waiting.splice(0).forEach((answer) => answer()));
+    }
+    await waitFor(() => expect(result.current.get(7)?.get(450)).toBe('Entry 450'));
+    expect(apiFetch).toHaveBeenCalledTimes(450);
   });
 
   it('право з ролі на проєкт документа — запит несе accessDocumentId', async () => {
