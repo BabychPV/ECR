@@ -380,7 +380,7 @@ public sealed class RecalculateDocumentSheetScopeTests
         bool approved = false, long? copyOfSheet3 = null, bool copyApproved = false,
         ITemplateLayoutRegistry? layouts = null, Action<IPeriodStore>? configurePeriods = null,
         IProjectVersionTimeline? timeline = null, bool projectArchived = false, bool mayRecalculate = false,
-        bool administrator = false, IAuditWriter? audit = null, bool windowEnded = false)
+        bool administrator = false, IAuditWriter? audit = null, bool windowEnded = false, AccessProfile? reader = null)
     {
         var builder = new AccessBuilder { UserId = 9 }
             .Permission(RecalculateDocumentHandler.Permission)
@@ -401,7 +401,7 @@ public sealed class RecalculateDocumentSheetScopeTests
         }
 
         var journal = new AdminBypassJournal();
-        var profile = builder.Build().ForAdministrator(new HashSet<int> { AccessBuilder.ProjectId }, journal);
+        var profile = reader ?? builder.Build().ForAdministrator(new HashSet<int> { AccessBuilder.ProjectId }, journal);
 
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(profile);
@@ -722,12 +722,35 @@ public sealed class RecalculateDocumentSheetScopeTests
     }
 
     /// <summary>
+    /// A person with one role without limits (for another project) and one limited to October starts the recalculation of the whole year:
+    /// the summary of that job is theirs to read (<c>JobMessageMonthsByRightTests</c>).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "fx-hidden-months")]
+    public async Task A_reader_limited_to_months_can_start_the_recalculation_of_the_year()
+    {
+        var fixture = ArrangeYear(
+            yearLayout: true, PeriodState.Open, PeriodState.Closed, PeriodState.Open, reader: NarrowedReader.Of(Period, Period));
+
+        var jobId = await fixture.Handler.HandleAsync(Document, new PeriodKey(Period), sheetDefId: null, CancellationToken.None);
+
+        Assert.Equal("job-1", jobId);
+        var asked = fixture.Jobs.ReceivedCalls()
+            .Single(c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.EnqueueCoalescedAsync)).GetArguments();
+        var payload = System.Text.Json.JsonSerializer.SerializeToElement(asked[1]);
+        Assert.Equal(2026, payload.GetProperty("Year").GetInt32());
+        Assert.Equal(9, payload.GetProperty("TriggeredByUserId").GetInt32());
+        Assert.Equal(9, asked[3]);
+    }
+
+    /// <summary>
     /// Календар року проєкту: <see cref="Period"/> (202610) і два наступні місяці зі станами; <paramref name="earlier"/> —
     /// ще й відкритий 202609 (тоді якір — він).
     /// </summary>
     private static Fixture ArrangeYear(
         bool yearLayout, PeriodState anchor, PeriodState november, PeriodState december, bool earlier = false,
-        bool mayRecalculate = false, int? closedMonth = null, bool windowEnded = false)
+        bool mayRecalculate = false, int? closedMonth = null, bool windowEnded = false, AccessProfile? reader = null)
     {
         var layouts = Substitute.For<ITemplateLayoutRegistry>();
         layouts.HasAny.Returns(true);
@@ -738,7 +761,7 @@ public sealed class RecalculateDocumentSheetScopeTests
 
         return Arrange(
             submittedSheet: null, hiddenSheet: null, periodState: anchor, layouts: layouts, timeline: timeline,
-            mayRecalculate: mayRecalculate, windowEnded: windowEnded,
+            mayRecalculate: mayRecalculate, windowEnded: windowEnded, reader: reader,
             configurePeriods: periods =>
             {
                 var calendar = new List<PeriodStateRef>();

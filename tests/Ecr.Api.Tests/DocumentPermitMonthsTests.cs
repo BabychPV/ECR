@@ -61,6 +61,30 @@ public sealed class DocumentPermitMonthsTests(SqlServerFixture sql)
         Assert.Null(await StoredPermitAsync(s).ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// A person who cannot open a table of the document is refused as well: the permit has to cover the data whoever saves it, as it
+    /// is for a permit in a row. The answer does not tell in which month the closed table has data.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-hidden-months")]
+    public async Task Header_permit_that_misses_a_month_of_a_closed_table_is_refused_without_naming_it()
+    {
+        var s = await ArrangeAsync(closedTable: true).ConfigureAwait(true);
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+
+        var response = await PatchPermitAsync(client, app, s, s.MarchPermitId).ConfigureAwait(true);
+
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+        Assert.True(response.StatusCode == HttpStatusCode.UnprocessableEntity, $"{response.StatusCode}: {body}\n{app.ErrorsText}");
+        Assert.Equal("ECR-HDR-4223", JsonDocument.Parse(body).RootElement.GetProperty("errorCode").GetString());
+        Assert.DoesNotContain("Jan 2026", body, StringComparison.Ordinal);
+        Assert.Null(await StoredPermitAsync(s).ConfigureAwait(true));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -377,7 +401,7 @@ public sealed class DocumentPermitMonthsTests(SqlServerFixture sql)
     /// </summary>
     private async Task<Scenario> ArrangeAsync(
         bool headerPermit = false, bool rowPermit = false, bool submittable = false, bool calculatedData = false,
-        string rowEntry = "march", bool enteredToo = false)
+        string rowEntry = "march", bool enteredToo = false, bool closedTable = false)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var document = await builder.BuildAsync(columnCount: enteredToo ? 3 : 2, rowCount: 1).ConfigureAwait(false);
@@ -465,6 +489,11 @@ public sealed class DocumentPermitMonthsTests(SqlServerFixture sql)
 
         db.RoleAssignments.Add(new RoleAssignment(role.Id, user.Id, null));
         db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, document.ProjectId, GrantLevel.Write));
+        if (closedTable)
+        {
+            db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Table, document.TableDefId, GrantLevel.None, isDeny: true));
+        }
+
         await db.SaveChangesAsync().ConfigureAwait(false);
 
         var rowKey = await db.TableRows.AsNoTracking()
