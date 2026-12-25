@@ -201,12 +201,41 @@ public sealed class FirstCalculationLockOrderTests(SqlServerFixture sql) : IAsyn
             CancellationToken.None));
         var plans = await PlansOfTheCellWriteAsync();
         await ExecuteAsync(other, "ROLLBACK");
+        var left = await RemoveCellsAsync(month, doc.TableInstanceId);
         await StatisticsAsync("WITH FULLSCAN");
 
         Assert.True(error is null, $"{error?.Message}\nPlans: {plans}");
         Assert.Contains("Seek", plans, StringComparison.Ordinal);
         Assert.DoesNotContain("Scan", plans, StringComparison.Ordinal);
         Assert.DoesNotContain("Hash Match", plans, StringComparison.Ordinal);
+        Assert.Equal(0, left);
+    }
+
+    /// <summary>The database is shared by the whole pass and its size is checked at the end: a document of this size does not stay.</summary>
+    /// <returns>How many cells of the document are left.</returns>
+    private async Task<int> RemoveCellsAsync(int month, long tableInstanceId)
+    {
+        await using var connection = await OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 120;
+        command.CommandText = """
+            DECLARE @removed int = 1;
+            WHILE @removed > 0
+            BEGIN
+                DELETE TOP (4000) c
+                  FROM doc.CellValue AS c
+                 WHERE c.PeriodKey = @month
+                   AND EXISTS (SELECT 1 FROM doc.TableRow AS r
+                                WHERE r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId AND r.TableInstanceId = @instance);
+                SET @removed = @@ROWCOUNT;
+            END;
+            SELECT COUNT(*) FROM doc.CellValue AS c
+              JOIN doc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId
+             WHERE c.PeriodKey = @month AND r.TableInstanceId = @instance;
+            """;
+        command.Parameters.AddWithValue("@month", month);
+        command.Parameters.AddWithValue("@instance", tableInstanceId);
+        return (int)(await command.ExecuteScalarAsync())!;
     }
 
     /// <summary>Statistics of the rows and the cells; the plans made before are dropped.</summary>

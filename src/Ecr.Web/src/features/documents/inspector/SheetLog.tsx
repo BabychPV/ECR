@@ -159,6 +159,9 @@ function outOfDateHint(origin: string | null | undefined): string {
       return t('inspector.resultsOutOfDateSettingsHint');
     case 'ReadByOtherMonth':
       return t('inspector.resultsOutOfDateOtherMonthHint');
+    case 'RegistryChanged':
+      return t('inspector.resultsOutOfDateRegistryHint');
+    case 'VersionMigration':
     default:
       return t('inspector.resultsOutOfDateHint');
   }
