@@ -1,7 +1,10 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/ReaderMonthMarksTests.FormulasOnly.cs
 using System.Text.Json;
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -39,48 +42,67 @@ public sealed partial class ReaderMonthMarksTests
     }
 
     /// <summary>
-    /// The next edit of the month succeeds. Its job works out the rows of its own edit, so it is not enough that it covers the same month and
-    /// table: the mark may go only when the number of the lost edit is worked out as well.
+    /// The next edit of the month succeeds. Its job works out the rows of its own edit, whichever row that is, so it leaves the mark and asks for
+    /// one recalculation of the month. The run takes the mark away.
     /// </summary>
     /// <param name="row">Row of the next edit: 0 - the one of the lost edit, 1 - another.</param>
     [Theory]
     [Trait("Requirement", "fx-missed-month-looks-current")]
     [InlineData(0)]
     [InlineData(1)]
-    public async Task The_next_job_that_succeeds_works_out_what_was_lost_and_takes_the_mark_away(int row)
+    public async Task The_next_job_asks_for_one_recalculation_and_the_run_takes_the_mark_away(int row)
     {
         var s = await FormulasOnlyAsync(kind: 0, offset: null);
-        await using (var db = s.Builder.CreateContext())
-        {
-            // The output is twice the input; both numbers are of before the edits.
-            await db.Database.ExecuteSqlAsync(
-                $"""
-                 INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty)
-                 VALUES ({Jan}, {s.Doc.RowIds[0]}, {s.Common}, {s.Doc.TableDefId}, 30, 0, 0),
-                        ({Jan}, {s.Doc.RowIds[0]}, {s.Doc.ColumnDefIds[2]}, {s.Doc.TableDefId}, 20, 1, 0),
-                        ({Jan}, {s.Doc.RowIds[1]}, {s.Common}, {s.Doc.TableDefId}, 5, 0, 0),
-                        ({Jan}, {s.Doc.RowIds[1]}, {s.Doc.ColumnDefIds[2]}, {s.Doc.TableDefId}, 10, 1, 0)
-                 """);
-        }
-
         await LoseAsync(s, new FormulaRecalculationRequest(s.Doc.TableInstanceId, Jan, [new DirtyCell(s.Doc.RowIds[0], s.Common)]));
-        var marked = await OutOfDateAsync(s);
+        Assert.Equal([Jan], await OutOfDateAsync(s));
+
+        var (asked, _) = await EditAsync(s, row, asks: true);
+        Assert.Equal([Jan], asked);
+        Assert.Equal([Jan], await OutOfDateAsync(s));
 
         await using (var db = s.Builder.CreateContext())
         {
-            await new FormulaRecalculationJob(
-                    FormulaRecalculationDocumentLockTests.Formulas(db, s.Doc, beforeWrite: null), db,
-                    readerMonths: Marks(db, s, DateTime.UtcNow, metadata: await MetadataAsync(s)))
-                .ExecuteAsync(
-                    new FormulaRecalculationRequest(s.Doc.TableInstanceId, Jan, [new DirtyCell(s.Doc.RowIds[row], s.Common)]),
-                    Substitute.For<IJobProgress>(), CancellationToken.None);
+            var at = DateTime.UtcNow.AddSeconds(5);
+            var run = new CalculationRun(s.Doc.ProjectId, Jan, triggeredByUserId: null, at, s.Doc.DocumentId);
+            run.Complete("Succeeded", at.AddSeconds(1), profileJson: null, errorMessage: null);
+            run.MakeCurrent();
+            db.CalculationRuns.Add(run);
+            await db.SaveChangesAsync();
         }
 
-        // One comparison, so that a failure shows all three.
-        Assert.Equal(
-            "marked after the loss: 209601; lost number now: 60; marked at the end: ",
-            $"marked after the loss: {string.Join(',', marked)}; lost number now: {await NumberAsync(s, s.Doc.RowIds[0]):0.##}; "
-            + $"marked at the end: {string.Join(',', await OutOfDateAsync(s))}");
+        Assert.Equal(None, await OutOfDateAsync(s));
+    }
+
+    /// <summary>The same loss again and again leaves one mark: a formula that fails for good would write one with every edit.</summary>
+    [Fact]
+    [Trait("Requirement", "fx-missed-month-looks-current")]
+    public async Task A_job_that_is_lost_again_writes_no_second_mark()
+    {
+        var s = await FormulasOnlyAsync(kind: 0, offset: null);
+        for (var i = 0; i < 3; i++)
+        {
+            await LoseAsync(s, new FormulaRecalculationRequest(s.Doc.TableInstanceId, Jan, [new DirtyCell(s.Doc.RowIds[0], s.Common)]));
+        }
+
+        await using var db = s.Builder.CreateContext();
+        Assert.Equal(1, await db.Database.SqlQuery<int>(
+                $"SELECT COUNT(*) AS Value FROM aud.RowChange WHERE DocumentId = {s.Doc.DocumentId} AND Origin = {CellChangeOrigins.FormulasNotWorkedOut}")
+            .SingleAsync());
+    }
+
+    /// <summary>An edit of a month without the mark asks for nothing, and pays one seek to know it.</summary>
+    [Fact]
+    [Trait("Requirement", "fx-missed-month-looks-current")]
+    public async Task An_edit_without_a_mark_costs_one_command_more()
+    {
+        var s = await FormulasOnlyAsync(kind: 0, offset: null);
+        await EditAsync(s, row: 0, asks: true); // The first run fills what the process remembers.
+        var (_, without) = await EditAsync(s, row: 0, asks: false);
+        var (asked, with) = await EditAsync(s, row: 0, asks: true);
+
+        output.WriteLine($"Commands of the job of an edit: {without} without the question, {with} with it.");
+        Assert.Equal(None, asked);
+        Assert.InRange(with - without, 0, 1);
     }
 
     // ───────────────────────────── helpers ─────────────────────────────
@@ -117,14 +139,23 @@ public sealed partial class ReaderMonthMarksTests
         return months;
     }
 
-    private static async Task<decimal?> NumberAsync(Scenario s, long rowId)
+    /// <summary>The job of an edit succeeds.</summary>
+    /// <returns>The months it asked a recalculation for, and its commands.</returns>
+    private async Task<(List<int> Asked, int Commands)> EditAsync(Scenario s, int row, bool asks)
     {
-        await using var db = s.Builder.CreateContext();
-        return await db.Database.SqlQuery<decimal?>(
-                $"""
-                 SELECT ValueNumeric AS Value FROM doc.CellValue
-                  WHERE PeriodKey = {Jan} AND TableRowId = {rowId} AND ColumnDefId = {s.Doc.ColumnDefIds[2]}
-                 """)
-            .SingleOrDefaultAsync();
+        var asked = new List<int>();
+        var trigger = Substitute.For<ICalculationTrigger>();
+        trigger.RequestAfterEditAsync(s.Doc.DocumentId, Arg.Do<PeriodKey>(p => asked.Add(p.Value)), Arg.Any<CancellationToken>())
+            .Returns("job");
+        var counter = new Counter();
+        await using var db = new EcrDbContext(
+            new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(counter).Options);
+        await new FormulaRecalculationJob(
+                FormulaRecalculationDocumentLockTests.Formulas(db, s.Doc, beforeWrite: null), db,
+                readerMonths: Marks(db, s, DateTime.UtcNow, metadata: await MetadataAsync(s)), monthRecalculation: asks ? trigger : null)
+            .ExecuteAsync(
+                new FormulaRecalculationRequest(s.Doc.TableInstanceId, Jan, [new DirtyCell(s.Doc.RowIds[row], s.Common)]),
+                Substitute.For<IJobProgress>(), CancellationToken.None);
+        return (asked, counter.Count);
     }
 }
