@@ -57,6 +57,50 @@ public sealed partial class YearResultInApprovedMonthTests
         }
     }
 
+    /// <summary>
+    /// The same document, May submitted before the edit: whoever approves either sheet is told that the first sheet changed, in January,
+    /// and nothing is approved without a confirmation.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "fx-approve-outdated")]
+    public async Task A_common_column_edited_in_January_after_the_submission_asks_who_approves_May()
+    {
+        var w = await ArrangeAsync(SharedColumn.BesideMonthColumns);
+        var common = await AddCommonColumnAsync(w);
+        var second = await AddReaderSheetAsync(w);
+        using var app = new EcrApiFactory(sql) { Settings = new Dictionary<string, string> { [EditAutoRecalculation.EnabledKey] = "false" } };
+        using var worker = await SignInAsync(app, await RecalculatorAsync(w));
+        using var approver = await SignInAsync(app, w.Approver);
+        await PatchCommonAsync(app, worker, w, common, 1m);
+        await RecalculateSheetAsync(app, worker, w, null);
+        foreach (var sheet in new[] { w.Doc.SheetDefId, second })
+        {
+            var submitted = await SubmitMayAsync(worker, w, sheet);
+            Assert.True(submitted.Status == HttpStatusCode.NoContent, submitted.Body);
+        }
+
+        await PatchCommonAsync(app, worker, w, common, 5m);
+        foreach (var sheet in new[] { w.Doc.SheetDefId, second })
+        {
+            var refused = await ApproveMayAsync(approver, w, sheet, null);
+            Assert.True(refused.Status == HttpStatusCode.Conflict, $"{(int)refused.Status} {refused.Body}");
+            var facts = JsonDocument.Parse(refused.Body).RootElement.GetProperty("outOfDate");
+            var change = Assert.Single(facts.GetProperty("changes").EnumerateArray());
+            Assert.Equal((w.Doc.SheetDefId, Period(1)), (change.GetProperty("sheetDefId").GetInt32(), change.GetProperty("periodKey").GetInt32()));
+            var approved = await ApproveMayAsync(approver, w, sheet, facts.GetProperty("hash").GetString());
+            Assert.True(approved.Status == HttpStatusCode.NoContent, $"{(int)approved.Status} {approved.Body}");
+        }
+
+        Assert.Equal((10m, 11m), await NumbersOfMayAsync(w));
+    }
+
+    private static async Task<(HttpStatusCode Status, string Body)> ApproveMayAsync(HttpClient client, World w, int sheetDefId, string? confirmedOutOfDate)
+    {
+        using var response = await client.PostAsJsonAsync(
+            Uri(w, "approve"), new { sheetDefId, periodKey = Period(5), approved = true, confirmedOutOfDate });
+        return (response.StatusCode, await response.Content.ReadAsStringAsync());
+    }
+
     /// <summary>A typed column of the whole year in the first sheet, and a result of May that reads it.</summary>
     private static async Task<string> AddCommonColumnAsync(World w)
     {

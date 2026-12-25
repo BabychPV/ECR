@@ -203,7 +203,9 @@ public sealed partial class MethodologyScriptEndToEndTests
         {
             await using var db = s.Builder.CreateContext();
             var parts = await db.RecalcOutbox.AsNoTracking()
-                .Where(i => i.Kind == RecalcIntents.MethodologyDocument && i.DedupKey.StartsWith(partPrefix) && i.DispatchedAt == null)
+                .Where(i => i.DispatchedAt == null
+                            && (i.Kind == RecalcIntents.MethodologyPublished // Not divided into documents yet: it may hold this one.
+                                || (i.Kind == RecalcIntents.MethodologyDocument && i.DedupKey.StartsWith(partPrefix))))
                 .Select(i => "intent " + i.DedupKey)
                 .ToListAsync().ConfigureAwait(false);
             var status = await JsonAsync(
