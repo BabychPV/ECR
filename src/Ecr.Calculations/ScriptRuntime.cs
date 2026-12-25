@@ -57,6 +57,25 @@ internal sealed class InstanceData(
 /// <summary>Рядок таблиці-псевдоніма: аргументи за кодом колонки (без регістру).</summary>
 internal sealed record AliasRow(string RowKey, IReadOnlyDictionary<string, CalculationArgument> Arguments, InstanceData Instance);
 
+/// <summary>Rows of a table a script reads.</summary>
+/// <param name="All">Rows of the whole year; a number of the year counts them.</param>
+/// <param name="OfMonth">
+/// Rows of the month: without those that another, approved sheet does not have. The very same list if there are none such.
+/// </param>
+internal sealed record AliasRows(IReadOnlyList<AliasRow> All, IReadOnlyList<AliasRow> OfMonth)
+{
+    /// <summary>Whether a number of the month counts other rows than one of the year.</summary>
+    public bool HasLate => !ReferenceEquals(All, OfMonth);
+}
+
+/// <summary>What of a methodology fills the columns without a month of a table.</summary>
+/// <param name="Codes">Outputs and visible values of the script.</param>
+/// <param name="FillsMonthsToo">Others of them fill columns of a month.</param>
+internal sealed record OutputsOfYear(IReadOnlySet<string> Codes, bool FillsMonthsToo)
+{
+    public static readonly OutputsOfYear None = new(new HashSet<string>(), FillsMonthsToo: false);
+}
+
 /// <summary>
 /// Вантаж рушія скрипта на одну прив'язку (методологія × період): програма, довідник одиниць, Id записів
 /// <c>entry()</c> і ліниві завантажувачі екземплярів таблиць та рядків-псевдонімів (MS, план §4.4, §13).
@@ -75,7 +94,8 @@ public sealed class ScriptRuntime
     private readonly long _documentId;
 
     private readonly ConcurrentDictionary<long, Lazy<Task<InstanceData>>> _instances = new();
-    private readonly ConcurrentDictionary<(CompiledScript Script, string Alias, long? SheetCopy), Lazy<Task<IReadOnlyList<AliasRow>>>> _aliases = new();
+    private readonly ConcurrentDictionary<(CompiledScript Script, string Alias, long? SheetCopy), Lazy<Task<AliasRows>>> _aliases = new();
+    private readonly ConcurrentDictionary<long, Lazy<Task<OutputsOfYear>>> _outputsOfYear = new();
     private readonly ConcurrentDictionary<CompiledScript, HashSet<string>> _optionalFields = new();
     private readonly Lazy<Task<IReadOnlyList<TableInstanceRef>>> _documentInstances;
     private readonly Dictionary<string, long> _entries;
@@ -207,11 +227,59 @@ public sealed class ScriptRuntime
             id => new Lazy<Task<InstanceData>>(() => LoadInstanceAsync(id, ct))).Value;
 
     /// <summary>Рядки таблиці-псевдоніма для поточного екземпляра (правило копії аркуша, §13.1).</summary>
-    internal Task<IReadOnlyList<AliasRow>> AliasRowsAsync(
+    internal Task<AliasRows> AliasRowsAsync(
         CompiledScript script, string alias, InstanceData current, CancellationToken ct)
         => _aliases.GetOrAdd(
             (script, alias, current.Reference.SheetCopyId),
-            key => new Lazy<Task<IReadOnlyList<AliasRow>>>(() => LoadAliasAsync(key.Script, key.Alias, current, ct))).Value;
+            key => new Lazy<Task<AliasRows>>(() => LoadAliasAsync(key.Script, key.Alias, current, ct))).Value;
+
+    /// <summary>
+    /// The outputs of this methodology that fill a column without a month in a year document. The first month keeps such a number for the whole year and
+    /// only its calculation writes it. An output that fills a column of a month as well is one number: it counts as a number of the year.
+    /// </summary>
+    /// <param name="reference">The table instance the script goes through; a sheet copy keeps its numbers in their own month.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal Task<OutputsOfYear> OutputsOfYearAsync(TableInstanceRef reference, CancellationToken ct)
+        => _outputsOfYear.GetOrAdd(
+            reference.TableInstanceId,
+            _ => new Lazy<Task<OutputsOfYear>>(() => LoadOutputsOfYearAsync(reference, ct))).Value;
+
+    private async Task<OutputsOfYear> LoadOutputsOfYearAsync(TableInstanceRef reference, CancellationToken ct)
+    {
+        if (reference.SheetCopyId is not null
+            || _data.MonthRouter is not { Enabled: true } router
+            || !router.RoutesComputedVersion(reference.TemplateVersionId))
+        {
+            return OutputsOfYear.None;
+        }
+
+        var structure = TemplateStructureIndex.For(await _data.Metadata.GetAsync(reference.TemplateVersionId, ct).ConfigureAwait(false));
+        if (structure.Table(reference.TableDefId) is not { } table || !router.AppliesToTable(table))
+        {
+            return OutputsOfYear.None;
+        }
+
+        var columns = structure.Columns(reference.TableDefId)
+            .Where(c => c is { DataType: CellDataType.Calculated, IsMonthColumn: false, IsDeleted: false })
+            .Select(c => c.Id)
+            .ToHashSet();
+        if (columns.Count == 0)
+        {
+            return OutputsOfYear.None;
+        }
+
+        var bindings = await ResultBindings
+            .ReadAsync(_data.Methodologies, reference.DocumentId, MonthsOfYear(reference.PeriodKey), [reference.TableDefId], ct)
+            .ConfigureAwait(false);
+        var own = bindings.Of(reference.PeriodKey, sheetCopyId: null, reference.TableDefId)
+            .Where(b => b.MethodologyId == _descriptor.MethodologyId)
+            .ToList();
+        var codes = own.Where(b => columns.Contains(b.ColumnDefId)).Select(b => b.OutputCode).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return new OutputsOfYear(codes, own.Exists(b => !codes.Contains(b.OutputCode)));
+    }
+
+    private static int[] MonthsOfYear(int periodKey)
+        => [.. Enumerable.Range(1, 12).Select(m => (periodKey / 100 * 100) + m).Append(periodKey).Distinct()];
 
     /// <summary>Поле рядка необов'язкове в цьому скрипті: жодне звернення до нього не без «?».</summary>
     /// <param name="script">Скрипт (версія або бібліотека).</param>
@@ -310,7 +378,7 @@ public sealed class ScriptRuntime
         // R4: a script that reads an approved month gets the numbers this month was approved with. Which months own a column is known
         // only below, so all months of the year are asked for: that is the same one command.
         IReadOnlyCollection<int> months = _data.MonthRouter is { Enabled: true }
-            ? [.. Enumerable.Range(1, 12).Select(m => (reference.PeriodKey / 100 * 100) + m).Append(reference.PeriodKey).Distinct()]
+            ? MonthsOfYear(reference.PeriodKey)
             : [reference.PeriodKey];
         var read = await ResultBindings
             .ReadAsync(_data.Methodologies, reference.DocumentId, months, [reference.TableDefId], ct)
@@ -482,12 +550,12 @@ public sealed class ScriptRuntime
     private static readonly IReadOnlyDictionary<string, IReadOnlyList<CalculationArgument>> EmptyCalculated =
         new Dictionary<string, IReadOnlyList<CalculationArgument>>(StringComparer.Ordinal);
 
-    private async Task<IReadOnlyList<AliasRow>> LoadAliasAsync(
+    private async Task<AliasRows> LoadAliasAsync(
         CompiledScript script, string alias, InstanceData current, CancellationToken ct)
     {
         if (!script.Tables.TryGetValue(alias, out var tableRef))
         {
-            return [];
+            return NoAliasRows;
         }
 
         var instances = await _documentInstances.Value.ConfigureAwait(false);
@@ -530,6 +598,7 @@ public sealed class ScriptRuntime
 
         var late = await LateRowsAsync(chosen, current.Reference, instances, ct).ConfigureAwait(false);
         var result = new List<AliasRow>();
+        var ofMonth = new List<AliasRow>();
         foreach (var instance in chosen.OrderBy(i => i.TableInstanceId))
         {
             var data = await InstanceAsync(instance.TableInstanceId, ct).ConfigureAwait(false);
@@ -550,7 +619,7 @@ public sealed class ScriptRuntime
                 rowIds = await RowIdsAsync(instance.TableInstanceId, _periodKey, ct).ConfigureAwait(false);
             }
 
-            IReadOnlyList<string> keys = [.. rowIds.Where(r => !late.Contains(r.Value)).OrderBy(r => r.Value).Select(r => r.Key)];
+            IReadOnlyList<string> keys = [.. rowIds.OrderBy(r => r.Value).Select(r => r.Key)];
             var inputs = await _data.InputBuilder
                 .BuildAsync(instance.TableInstanceId, keys, _periodKey, _descriptor, ct, read)
                 .ConfigureAwait(false);
@@ -576,16 +645,26 @@ public sealed class ScriptRuntime
                 }
 
                 var rowKey = input.SourceRowKey ?? string.Empty;
-                result.Add(new AliasRow(rowKey, ArgumentsOf(input.Arguments, data.Calculated.GetValueOrDefault(rowKey)), data));
+                var row = new AliasRow(rowKey, ArgumentsOf(input.Arguments, data.Calculated.GetValueOrDefault(rowKey)), data);
+                result.Add(row);
+                if (!rowIds.TryGetValue(rowKey, out var rowId) || !late.Contains(rowId))
+                {
+                    ofMonth.Add(row);
+                }
             }
         }
 
-        return result;
+        return new AliasRows(result, ofMonth.Count == result.Count ? result : ofMonth);
     }
+
+    private static readonly IReadOnlyList<AliasRow> NoRowsOfAlias = [];
+
+    private static readonly AliasRows NoAliasRows = new(NoRowsOfAlias, NoRowsOfAlias);
 
     /// <summary>
     /// The rows that another, approved sheet of the month does not have: they were added to the year after its approval, and the sheet neither shows nor
-    /// counts them (<see cref="Ecr.Application.Security.LateRowRule"/>). The sheet that is calculated itself takes the rows of the whole year.
+    /// counts them (<see cref="Ecr.Application.Security.LateRowRule"/>). The sheet that is calculated itself takes the rows of the whole year, and so does a
+    /// number of the year (<see cref="OutputsOfYearAsync"/>).
     /// </summary>
     private async Task<IReadOnlySet<long>> LateRowsAsync(
         List<TableInstanceRef> read, TableInstanceRef current, IReadOnlyList<TableInstanceRef> instances, CancellationToken ct)

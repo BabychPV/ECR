@@ -9087,5 +9087,9 @@ reopened, or a person leaves the approved one.
 - `IRowStore.AddMissingRowsOfYearAsync` takes the row mark of the approval that ended (`approvedRowMark`). The return of the first month of the year
   records in `aud.RowChange` (`Added`) the rows it left out while it was approved; an approved month that read the sheet is marked.
 - A script that reads a table of another sheet leaves out the rows added after the approval of that sheet and month (`LateRowRule`), as that sheet does.
-  A run asks once per document and month, and only if a script reads another sheet.
+  A run asks once per document and month, and only if a script reads another sheet. This holds for a number of the month. An output that fills a column
+  without a month in a year document (`TemplateLayout.YearWithMonthColumns`, not on a sheet copy) counts the rows of the whole year, as the page of the
+  year shows them: only the calculation of the first month writes it. A `visible var` bound to a column (D-175) counts as an output here. A script that
+  fills columns of both kinds goes over such a row twice, and each output is taken from the pass with its own rows; an output bound to columns of both
+  kinds counts as a number of the year. A `reject when` that is true in either pass rejects the whole row, with the issue `CategoryRuleRejected`.
 - No new database objects, no migration.
