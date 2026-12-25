@@ -654,6 +654,7 @@ public sealed class WorkflowStore(
                 s.SheetDefId,
                 s.PeriodKey,
                 s.SubmittedAt,
+                Approved = s.Status == Domain.Enums.DocumentStatus.Approved,
                 Facts = db.SubmissionSnapshots
                     .Where(p => p.DocumentId == s.DocumentId && p.SheetDefId == s.SheetDefId && p.PeriodKey == s.PeriodKey
                                 && p.SheetCopyId == s.SheetCopyId && p.SubmittedAt == s.SubmittedAt)
@@ -667,7 +668,7 @@ public sealed class WorkflowStore(
         return rows.Where(s => s.SubmittedAt is not null)
             .ToDictionary(
                 s => (s.SheetDefId, s.PeriodKey),
-                s => new SubmissionMoments(SubmissionReadAt.Parse(s.Facts) ?? Utc(s.SubmittedAt!.Value), Utc(s.SubmittedAt!.Value)));
+                s => new SubmissionMoments(SubmissionReadAt.Parse(s.Facts) ?? Utc(s.SubmittedAt!.Value), Utc(s.SubmittedAt!.Value), s.Approved));
 
         static DateTime Utc(DateTime at) => DateTime.SpecifyKind(at, DateTimeKind.Utc);
     }
