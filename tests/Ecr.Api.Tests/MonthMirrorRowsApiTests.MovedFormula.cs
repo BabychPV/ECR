@@ -35,7 +35,49 @@ public sealed partial class MonthMirrorRowsApiTests
     [InlineData(new[] { 1 })]
     [InlineData(new[] { 1, 3 })]
     [InlineData(new[] { 2 })]
-    public async Task A_formula_changed_by_the_new_version_does_not_change_an_approved_month(int[] approved)
+    public Task A_formula_changed_by_the_new_version_does_not_change_an_approved_month(int[] approved)
+        => KeepsNumberAsync(approved, 500m, s => NextVersionAsync(s, "PLAIN", "500", "600", 500m));
+
+    /// <summary>
+    /// A formula that reads a month is no total yet: only the sum of several months, and of nothing else, may be another number in an approved
+    /// month. The others are held like a shared number: a formula of one month, a factor beside a total, a sum with a condition on a shared column.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-shared-number-of-approved-months")]
+    [InlineData("one month", new[] { 1, 2, 3 }, 10)]
+    [InlineData("one month", new[] { 2 }, 10)]
+    [InlineData("one month", new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 }, 10)]
+    [InlineData("a factor beside a total", new[] { 1, 2, 3 }, 500)]
+    [InlineData("a factor beside a total", new[] { 2 }, 500)]
+    [InlineData("a shared column by a condition", new[] { 1, 2, 3 }, 8)]
+    [InlineData("a shared column by a condition", new[] { 2 }, 8)]
+    public Task A_formula_that_is_no_sum_of_the_months_does_not_change_an_approved_month(string formula, int[] approved, int number)
+        => KeepsNumberAsync(approved, number, async s =>
+        {
+            var october = $"[{s.ColumnCodes["M10"]}]";
+            switch (formula)
+            {
+                case "one month":
+                    await PutAsync(s, Oct, s.RowKey, "M10", 5m).ConfigureAwait(false);
+                    return await NextVersionAsync(s, "M10", $"{october} * 2", $"{october} * 3", number).ConfigureAwait(false);
+                case "a factor beside a total":
+                    await PutAsync(s, Jan, s.RowKey, "M1", 5m).ConfigureAwait(false);
+                    await PutAsync(s, Oct, s.RowKey, "M10", 5m).ConfigureAwait(false);
+                    await AddTotalAsync(s, "TOTX").ConfigureAwait(false);
+                    return await NextVersionAsync(
+                        s, [new FormulaRead("TOTX")], "IF([TOTX] > 0, 500, 0)", "IF([TOTX] > 0, 600, 0)", number).ConfigureAwait(false);
+                default:
+                    await PutAsync(s, Jan, s.RowKey, "PLAIN", 4m).ConfigureAwait(false);
+                    var condition = $"[{s.ColumnCodes["PLAIN"]}] > 0";
+                    var sum = $"SUM([{await TableCodeAsync(s).ConfigureAwait(false)}].[WHERE {condition}].[{s.ColumnCodes["PLAIN"]}])";
+                    return await NextVersionAsync(
+                        s, [new FormulaRead("PLAIN", $$"""{"where":"{{condition}}"}""")], $"{sum} * 2", $"{sum} * 3", number).ConfigureAwait(false);
+            }
+        });
+
+    private async Task KeepsNumberAsync(int[] approved, decimal number, Func<Scenario, Task<(int Version, string UserName)>> next)
     {
         var (target, user) = (0, string.Empty);
         try
@@ -44,7 +86,7 @@ public sealed partial class MonthMirrorRowsApiTests
                 approved,
                 async (s, app, client, page) =>
                 {
-                    Assert.Equal(500m, await ShownInJanuaryAsync(client, page).ConfigureAwait(true));
+                    Assert.Equal(number, await ShownInJanuaryAsync(client, page).ConfigureAwait(true));
                     using var dry = await MoveToAsync(app, user, s, target, dryRun: true).ConfigureAwait(true);
                     var seenBefore = await dry.Content.ReadAsStringAsync().ConfigureAwait(true);
                     using var move = await MoveToAsync(app, user, s, target, dryRun: false).ConfigureAwait(true);
@@ -58,8 +100,8 @@ public sealed partial class MonthMirrorRowsApiTests
                     var marked = await MarkedAsync(client, s).ConfigureAwait(true);
                     var entries = await EntriesAsync(client, s, MovedColumn).ConfigureAwait(true);
                     Assert.True(
-                        shown == 500m,
-                        $"Approved months {string.Join(", ", approved)} showed 500 and show {shown} after the move; the move answered "
+                        shown == number,
+                        $"Approved months {string.Join(", ", approved)} showed {number} and show {shown} after the move; the move answered "
                         + $"{(int)move.StatusCode}, January is marked: {marked}, its issues: [{string.Join(", ", entries)}]. {await StateAsync(s).ConfigureAwait(true)}");
 
                     Assert.True(move.StatusCode == HttpStatusCode.Conflict, $"{(int)move.StatusCode}: {answer} {app.ErrorsText}");
@@ -82,7 +124,7 @@ public sealed partial class MonthMirrorRowsApiTests
                         report.GetProperty("lockedSheetItems").EnumerateArray().Where(i => i.GetProperty("affected").GetBoolean())
                             .Select(i => i.GetProperty("periodKey").GetInt32()).Order());
                 },
-                beforeStart: async s => (target, user) = await NextVersionAsync(s, "PLAIN", "500", "600", 500m).ConfigureAwait(false)).ConfigureAwait(true);
+                beforeStart: async s => (target, user) = await next(s).ConfigureAwait(false)).ConfigureAwait(true);
         }
         finally
         {
@@ -92,7 +134,7 @@ public sealed partial class MonthMirrorRowsApiTests
 
     /// <summary>
     /// The number is a total of the months: it may change (owner, 22.12), and the person reads that before the move, also when January is
-    /// one of the approved months.
+    /// one of the approved months. Afterwards an approved month says that the total is another one.
     /// </summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
@@ -102,7 +144,7 @@ public sealed partial class MonthMirrorRowsApiTests
     [InlineData(new[] { 1 })]
     [InlineData(new[] { 1, 3 })]
     [InlineData(new[] { 2 })]
-    public async Task A_total_with_another_formula_is_named_before_the_move(int[] approved)
+    public async Task A_total_with_another_formula_is_named_before_the_move_and_noted_after_it(int[] approved)
     {
         var (target, user) = (0, string.Empty);
         try
@@ -120,10 +162,25 @@ public sealed partial class MonthMirrorRowsApiTests
                         .Where(i => i.GetProperty("kind").GetString() == "YearTotalFormula")
                         .Select(i => i.GetProperty("newValue").GetString()).ToList();
                     Assert.Equal([PermitMonthCoverage.DescribePeriods([.. approved.Select(m => 202600 + m)])], months);
+
+                    var (status, answer) = await MovedToAsync(app, client, page, user, target).ConfigureAwait(true);
+                    var shown = await ShownInJanuaryAsync(client, page).ConfigureAwait(true);
+                    Assert.True(status == HttpStatusCode.OK && shown == 15m, $"{(int)status}, {shown}: {answer} {app.ErrorsText}");
+                    if (approved.Contains(1))
+                    {
+                        var marked = await MarkedAsync(client, s).ConfigureAwait(true);
+                        var entries = await EntriesAsync(client, s, MovedColumn).ConfigureAwait(true);
+                        Assert.True(marked || entries.Count > 0, "The total was 10 and is 15 now; nothing in the approved January says so.");
+                    }
                 },
                 beforeStart: async s =>
-                    (target, user) = await NextVersionAsync(s, "M10", $"[{s.ColumnCodes["M10"]}] * 2", $"[{s.ColumnCodes["M10"]}] * 3", 10m)
-                        .ConfigureAwait(false)).ConfigureAwait(true);
+                {
+                    await PutAsync(s, Jan, s.RowKey, "M1", 5m).ConfigureAwait(false);
+                    await PutAsync(s, Oct, s.RowKey, "M10", 5m).ConfigureAwait(false);
+                    var sum = $"[{s.ColumnCodes["M1"]}] + [{s.ColumnCodes["M10"]}]";
+                    (target, user) = await NextVersionAsync(s, [new FormulaRead("M1"), new FormulaRead("M10")], sum, $"{sum} + [{s.ColumnCodes["M1"]}]", 10m)
+                        .ConfigureAwait(false);
+                }).ConfigureAwait(true);
         }
         finally
         {
@@ -164,22 +221,25 @@ public sealed partial class MonthMirrorRowsApiTests
             ? decimal.Parse(text, CultureInfo.InvariantCulture)
             : null;
 
+    /// <summary>A column a formula reads; with a condition it is read in the rows that fulfil it.</summary>
+    private sealed record FormulaRead(string Column, string? Filter = null);
+
+    private static Task<(int Version, string UserName)> NextVersionAsync(Scenario s, string source, string before, string after, decimal number)
+    {
+        FormulaRead[] reads = before.Contains('[', StringComparison.Ordinal) ? [new FormulaRead(source)] : [];
+        return NextVersionAsync(s, reads, before, after, number);
+    }
+
     /// <summary>The shared column with its number in January, and the next version of the template, where only its formula is another.</summary>
     /// <returns>The next version, and a user who may move the document to it.</returns>
-    private static async Task<(int Version, string UserName)> NextVersionAsync(Scenario s, string source, string before, string after, decimal number)
+    private static async Task<(int Version, string UserName)> NextVersionAsync(Scenario s, FormulaRead[] reads, string before, string after, decimal number)
     {
-        await AddYearFormulaAsync(s, MovedColumn, readsRegistry: false, monthFormula: false, source).ConfigureAwait(false);
+        await AddYearFormulaAsync(s, MovedColumn, readsRegistry: false, monthFormula: false).ConfigureAwait(false);
         var january = (await RowAsync(s, Jan, s.RowKey).ConfigureAwait(false)).Id;
         await using var db = s.Builder.CreateContext();
         var column = await db.ColumnDefs.Where(c => c.TableDefId == s.Doc.TableDefId && c.Code == MovedColumn)
             .Select(c => c.Id).SingleAsync().ConfigureAwait(false);
-        await db.FormulaDefs.Where(f => f.ColumnDefId == column)
-            .ExecuteUpdateAsync(u => u.SetProperty(f => f.Expression, before)).ConfigureAwait(false);
-        if (!before.Contains('[', StringComparison.Ordinal))
-        {
-            await db.FormulaDependencies.Where(d => db.FormulaDefs.Any(f => f.Id == d.FormulaDefId && f.ColumnDefId == column))
-                .ExecuteDeleteAsync().ConfigureAwait(false);
-        }
+        await SetFormulaAsync(db, s, s.Doc.TemplateVersionId, MovedColumn, before, reads).ConfigureAwait(false);
 
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated)
@@ -189,28 +249,15 @@ public sealed partial class MonthMirrorRowsApiTests
         var next = await new TemplateVersionStore(db).CloneAsync(
             s.Doc.TemplateVersionId, $"7.{Guid.NewGuid().GetHashCode() & 0xFFF}.0.1", 1, Now, CancellationToken.None).ConfigureAwait(false);
         db.ChangeTracker.Clear();
-        var moved = await (
-            from c in db.ColumnDefs
-            join t in db.TableDefs on c.TableDefId equals t.Id
-            join x in db.SheetDefs on t.SheetDefId equals x.Id
-            where x.TemplateVersionId == next && c.Code == MovedColumn
-            select c.Id).SingleAsync().ConfigureAwait(false);
-        await db.FormulaDefs.Where(f => f.ColumnDefId == moved)
-            .ExecuteUpdateAsync(u => u.SetProperty(f => f.Expression, after)).ConfigureAwait(false);
+        await SetFormulaAsync(db, s, next, MovedColumn, after, reads).ConfigureAwait(false);
+        if (reads.Any(r => r.Column == "TOTX"))
+        {
+            await SetFormulaAsync(db, s, next, "TOTX", expression: null, [new("M1"), new("M10")]).ConfigureAwait(false);
+        }
+
         var version = await db.TemplateVersions.SingleAsync(v => v.Id == next).ConfigureAwait(false);
         Assert.Equal(TemplateLayout.YearWithMonthColumns, version.Layout);
         version.Publish(1, Now);
-
-        if (after.Contains('[', StringComparison.Ordinal))
-        {
-            // Publishing by the screen writes what the formula reads; here only the state of the version changes.
-            var formula = await db.FormulaDefs.Where(f => f.ColumnDefId == moved).Select(f => new { f.Id, f.TableDefId }).SingleAsync().ConfigureAwait(false);
-            var code = s.ColumnCodes[source];
-            var read = await db.ColumnDefs.Where(c => c.TableDefId == formula.TableDefId && c.Code == code)
-                .Select(c => c.Id).SingleAsync().ConfigureAwait(false);
-            db.FormulaDependencies.Add(FormulaDependency.ForFormula(
-                formula.Id, dependsOnKind: 0, formula.TableDefId, rowKey: null, read, filterJson: null, periodOffset: null, sortOrder: 0));
-        }
 
         var userName = $"mv_{Guid.NewGuid():N}"[..20];
         var user = new User(userName, userName, AuthProvider.Local);
@@ -225,6 +272,56 @@ public sealed partial class MonthMirrorRowsApiTests
         db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, s.Doc.ProjectId, GrantLevel.Manage));
         await db.SaveChangesAsync().ConfigureAwait(false);
         return (next, userName);
+    }
+
+    /// <summary>
+    /// The formula of a column and what it reads. Publishing by the screen writes what a formula reads; a test only changes the state of the version,
+    /// and a copy of a version has none of it.
+    /// </summary>
+    /// <param name="db">Database.</param>
+    /// <param name="s">Scenario; its versions have the same codes.</param>
+    /// <param name="versionId">Version.</param>
+    /// <param name="code">Column with the formula.</param>
+    /// <param name="expression">Formula; <c>null</c> - it stays.</param>
+    /// <param name="reads">Columns it reads, by alias of the scenario or by code.</param>
+    private static async Task SetFormulaAsync(
+        EcrDbContext db, Scenario s, int versionId, string code, string? expression, IReadOnlyList<FormulaRead> reads)
+    {
+        var table = await TableCodeAsync(s).ConfigureAwait(false);
+        var columns = await (
+            from c in db.ColumnDefs
+            join t in db.TableDefs on c.TableDefId equals t.Id
+            join x in db.SheetDefs on t.SheetDefId equals x.Id
+            where x.TemplateVersionId == versionId && x.Code == s.Doc.SheetCode && t.Code == table
+            select new { c.Id, c.Code, c.TableDefId }).ToDictionaryAsync(c => c.Code).ConfigureAwait(false);
+        var target = columns[code];
+        var formula = await db.FormulaDefs.Where(f => f.ColumnDefId == target.Id).Select(f => f.Id).SingleAsync().ConfigureAwait(false);
+        if (expression is not null)
+        {
+            await db.FormulaDefs.Where(f => f.Id == formula)
+                .ExecuteUpdateAsync(u => u.SetProperty(f => f.Expression, expression)).ConfigureAwait(false);
+        }
+
+        await db.FormulaDependencies.Where(d => d.FormulaDefId == formula).ExecuteDeleteAsync().ConfigureAwait(false);
+        db.FormulaDependencies.AddRange(reads.Select((read, i) => FormulaDependency.ForFormula(
+            formula, dependsOnKind: 0, target.TableDefId, rowKey: null, columns[s.ColumnCodes.GetValueOrDefault(read.Column, read.Column)].Id,
+            read.Filter, periodOffset: null, sortOrder: i)));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>A shared column that sums January and October.</summary>
+    private static async Task AddTotalAsync(Scenario s, string code)
+    {
+        await AddYearFormulaAsync(s, code, readsRegistry: false, monthFormula: false, source: "M10").ConfigureAwait(false);
+        await using var db = s.Builder.CreateContext();
+        await SetFormulaAsync(
+            db, s, s.Doc.TemplateVersionId, code, $"[{s.ColumnCodes["M1"]}] + [{s.ColumnCodes["M10"]}]", [new("M1"), new("M10")]).ConfigureAwait(false);
+    }
+
+    private static async Task<string> TableCodeAsync(Scenario s)
+    {
+        await using var db = s.Builder.CreateContext();
+        return await db.TableDefs.Where(t => t.Id == s.Doc.TableDefId).Select(t => t.Code).SingleAsync().ConfigureAwait(false);
     }
 
     /// <summary>The page forgets only its own version; a yearly version left behind would change the hosts of the next tests.</summary>

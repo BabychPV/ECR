@@ -70,14 +70,14 @@ public sealed partial class MonthMirrorRowsApiTests
             });
 
     /// <summary>
-    /// The whole year was approved, the move passed, and December is returned to work. By D-494 the numbers of a year that is not approved as a
-    /// whole are written again; the test prints what the other eleven months show then.
+    /// The whole year was approved, the move passed, and December is returned to work and edited. The other eleven months are still approved and
+    /// show the number they were approved with.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-migration-changes-approved-month")]
-    public Task A_month_returned_to_work_after_the_move()
+    public Task A_month_returned_to_work_after_the_move_does_not_change_the_others()
         => MovedAsync(
             [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
             _ => Task.CompletedTask,
@@ -98,9 +98,10 @@ public sealed partial class MonthMirrorRowsApiTests
                 await AfterTheMoveAsync(client, page).ConfigureAwait(false);
                 var shown = await ShownInJanuaryAsync(client, page).ConfigureAwait(false);
                 var marked = await MarkedAsync(client, s).ConfigureAwait(false);
-                output.WriteLine(string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"MOVE-FACT January to November approved with 500, December returned: {returned}; after an edit of December ({(int)typed.StatusCode}): {shown}; January is marked: {marked}"));
+                var seen = $"January to November approved with 500, December returned: {returned}; after an edit of December "
+                           + $"({(int)typed.StatusCode}): {shown}; January is marked: {marked}";
+                output.WriteLine("MOVE-FACT " + seen);
+                Assert.True(returned == 500m && shown == 500m, $"{seen}. {await StateAsync(s).ConfigureAwait(false)}");
             });
 
     /// <summary>A copy of the sheet has numbers and an approval of its own: an approved one keeps its number, an open one follows the version.</summary>
@@ -112,13 +113,13 @@ public sealed partial class MonthMirrorRowsApiTests
     [InlineData(false, 600)]
     public async Task A_copy_of_the_sheet_goes_by_its_own_approval(bool approved, int expected)
     {
-        var row = 0L;
         await MovedAsync(
             [],
-            async s =>
+            _ => Task.CompletedTask,
+            async (s, app, client, page, user, target) =>
             {
                 var copy = await AddCopyAsync(s, "SAMEKEY").ConfigureAwait(false);
-                row = copy.Row;
+                var row = copy.Row;
                 await using var db = s.Builder.CreateContext();
                 var column = await db.ColumnDefs.Where(c => c.TableDefId == s.Doc.TableDefId && c.Code == MovedColumn)
                     .Select(c => c.Id).SingleAsync().ConfigureAwait(false);
@@ -134,14 +135,11 @@ public sealed partial class MonthMirrorRowsApiTests
                     db.ApprovalStates.Add(state);
                     await db.SaveChangesAsync().ConfigureAwait(false);
                 }
-            },
-            async (s, app, client, page, user, target) =>
-            {
+
                 var (status, answer) = await MovedToAsync(app, client, page, user, target).ConfigureAwait(false);
                 Assert.True(status == HttpStatusCode.OK, $"{(int)status}: {answer} {app.ErrorsText}");
                 Assert.Equal(600m, await ShownInJanuaryAsync(client, page).ConfigureAwait(false));
 
-                await using var db = s.Builder.CreateContext();
                 var number = (await db.Database.SqlQuery<decimal?>($"""
                     SELECT v.ValueNumeric AS Value FROM doc.CellValue AS v JOIN cfg.ColumnDef AS c ON c.Id = v.ColumnDefId
                      WHERE v.PeriodKey = {Oct} AND v.TableRowId = {row} AND c.Code = {MovedColumn}
@@ -167,6 +165,8 @@ public sealed partial class MonthMirrorRowsApiTests
 
                 await using (var db = s.Builder.CreateContext())
                 {
+                    (await db.TemplateVersions.SingleAsync(v => v.Id == s.Doc.TemplateVersionId).ConfigureAwait(false)).Publish(1, Now);
+                    await db.SaveChangesAsync().ConfigureAwait(false);
                     var sheet = await db.SheetDefs.Where(x => x.TemplateVersionId == target && x.Code == s.Doc.SheetCode)
                         .Select(x => x.Id).SingleAsync().ConfigureAwait(false);
                     foreach (var month in new[] { 1, 2, 3 })
@@ -203,9 +203,9 @@ public sealed partial class MonthMirrorRowsApiTests
                 output.WriteLine(string.Create(
                     CultureInfo.InvariantCulture,
                     $"MOVE-CHECK commands={one.Commands}/{hundred.Commands} pages={one.Pages}/{hundred.Pages}"));
-                Assert.True(hundred.Commands <= one.Commands, $"Commands for 1 document {one.Commands}, for 100 documents {hundred.Commands}.");
+                Assert.True(hundred.Commands <= one.Commands, $"Commands for 1 document {one.Commands}, for 100 documents {hundred.Commands}.\n{one.Text}\n{hundred.Text}");
 
-                async Task<(int Commands, long Pages)> CheckAsync(int documents)
+                async Task<(int Commands, long Pages, string Text)> CheckAsync(int documents)
                 {
                     var before = await PagesAsync(s).ConfigureAwait(false);
                     var text = string.Empty;
@@ -217,7 +217,7 @@ public sealed partial class MonthMirrorRowsApiTests
                     var report = JsonDocument.Parse(text).RootElement;
                     Assert.False(report.GetProperty("canApply").GetBoolean(), text);
                     Assert.Equal(documents, report.GetProperty("documentCount").GetInt32());
-                    return (seen.Total, await PagesAsync(s).ConfigureAwait(false) - before);
+                    return (seen.Total, await PagesAsync(s).ConfigureAwait(false) - before, seen.Format());
                 }
             });
 
