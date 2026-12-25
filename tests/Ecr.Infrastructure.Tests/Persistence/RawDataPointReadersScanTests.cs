@@ -14,6 +14,7 @@ using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
 
@@ -29,7 +30,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// читання ростуть на сотні сторінок, обидва тести червоні.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class RawDataPointReadersScanTests(SqlServerFixture sql) : IAsyncLifetime
+public sealed class RawDataPointReadersScanTests(SqlServerFixture sql, ITestOutputHelper output) : IAsyncLifetime
 {
     /// <summary>Сутності тесту: їхні 40 тис. чужих точок прибираються в <see cref="DisposeAsync"/> (піку файла спільної бази не лишаємо).</summary>
     private readonly List<int> _sourceEntityIds = [];
@@ -148,6 +149,7 @@ public sealed class RawDataPointReadersScanTests(SqlServerFixture sql) : IAsyncL
         }
 
         // Лише точка незмапленого шляху — закритий період задачі не отримує.
+        // The old EXISTS without the path is red here already: it found this point.
         Assert.Equal(0, (await RunAsync()).Kept);
 
         await using (var db = builder.CreateContext())
@@ -158,6 +160,7 @@ public sealed class RawDataPointReadersScanTests(SqlServerFixture sql) : IAsyncL
 
         var before = await RunAsync();
         Assert.Equal(1, before.Kept);
+        await ReadsAsync(OldFormAsync); // The first call also pays for its plan.
         var oldFormBefore = await ReadsAsync(OldFormAsync);
 
         // Чужі рядки ТІЄЇ Ж сутності: старий EXISTS без шляху читав їх усі.
@@ -172,18 +175,20 @@ public sealed class RawDataPointReadersScanTests(SqlServerFixture sql) : IAsyncL
         // also counts the other questions of the scheduler, over tables all classes share, and an index that has grown a level: a few
         // pages more are no read of the foreign rows.
         var foreignPages = await ReadsAsync(OldFormAsync) - oldFormBefore;
+        output.WriteLine($"Filter: {before.Reads} -> {after.Reads} pages; the old form without the path: {foreignPages} pages more.");
         Assert.True(foreignPages >= 100, $"The old form reads only {foreignPages} pages more after {ForeignRows} foreign rows: the check proves nothing.");
         Assert.True(
             after.Reads - before.Reads <= foreignPages / 10,
             $"Filter: {before.Reads} -> {after.Reads} pages after {ForeignRows} rows of a foreign path; reading these rows costs {foreignPages}.");
 
-        // The filter as it was before R2a: the entity and the time without the path. The hint names the only index that knows the entity.
+        // The filter as it was before R2a: the entity and the time without the path, for a time without points. With a point it may stop at the
+        // first one, wherever that stands; to say "none" it has to read every row of the entity. The hint names the only index that knows it.
         Task OldFormAsync(EcrDbContext db)
             => db.Database.SqlQuery<int>(
                 $"""
                  SELECT CASE WHEN EXISTS (SELECT 1
                                             FROM ext.RawDataPoint AS r WITH (INDEX (UQ_RawDataPoint), FORCESEEK)
-                                           WHERE r.SourceEntityId = {entityId} AND r.[Timestamp] >= {at.AddDays(-1)} AND r.[Timestamp] < {at.AddDays(1)})
+                                           WHERE r.SourceEntityId = {entityId} AND r.[Timestamp] >= {at.AddDays(2)} AND r.[Timestamp] < {at.AddDays(3)})
                              THEN 1 ELSE 0 END AS Value
                  """).ToListAsync();
     }
