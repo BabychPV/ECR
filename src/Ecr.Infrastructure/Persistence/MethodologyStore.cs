@@ -18,6 +18,9 @@ namespace Ecr.Infrastructure.Persistence;
 /// </param>
 public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethodologyStore, IApprovedResultBindings
 {
+    /// <summary>The newest publications of a methodology that one answer carries, each with the text of its differences.</summary>
+    private const int MaxPublications = 500;
+
     private readonly ApprovedBindingSetCache? _approvedSets;
 
     /// <summary>Store with the approved sets of this process in memory.</summary>
@@ -1808,13 +1811,14 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
     /// <c>calc.MethodologyVersion</c>. Ім'я — з <c>sec.User</c> (F-16: «By user»
     /// числом не читається).
     /// </remarks>
-    public async Task<IReadOnlyList<MethodologyPublicationEntry>> ListPublicationsAsync(
+    public async Task<MethodologyPublicationsDto> ListPublicationsAsync(
         int methodologyId, CancellationToken ct)
     {
         // ⛔ L3-01: `SqlQuery<…>` віддає `datetime2` з `Kind = Unspecified`; `SpecifyKind` — до JSON, інакше без «Z».
         var entries = await db.Database
             .SqlQuery<MethodologyPublicationEntry>($"""
-                SELECT e.Id, e.ChangedAt, v.Id AS MethodologyVersionId, v.Version, e.ChangeReason,
+                SELECT TOP ({MaxPublications})
+                       e.Id, e.ChangedAt, v.Id AS MethodologyVersionId, v.Version, e.ChangeReason,
                        e.ChangedByUserId, COALESCE(NULLIF(u.DisplayName, N''), u.UserName) AS ChangedByName,
                        e.ResultDiffJson
                   FROM aud.PublicationEvent AS e
@@ -1827,7 +1831,23 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        return [.. entries.Select(e => e with { ChangedAt = DateTime.SpecifyKind(e.ChangedAt, DateTimeKind.Utc) })];
+        // Counted only when the list is full: every entry carries the text of its differences, so they are not all read.
+        var total = entries.Count < MaxPublications
+            ? entries.Count
+            : await db.Database
+                .SqlQuery<int>($"""
+                    SELECT COUNT(*) AS Value
+                      FROM aud.PublicationEvent AS e
+                      JOIN calc.MethodologyVersion AS v ON v.Id = e.EntityId
+                     WHERE e.EntityType = N'calc.MethodologyVersion'
+                       AND v.MethodologyId = {methodologyId}
+                    """)
+                .SingleAsync(ct)
+                .ConfigureAwait(false);
+
+        return new(
+            [.. entries.Select(e => e with { ChangedAt = DateTime.SpecifyKind(e.ChangedAt, DateTimeKind.Utc) })],
+            Ecr.Application.Common.ListPart.Of(entries.Count, total));
     }
 
     private static DateTime? Utc(DateTime? value)

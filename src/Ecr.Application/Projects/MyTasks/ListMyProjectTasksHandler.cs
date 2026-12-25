@@ -54,8 +54,8 @@ namespace Ecr.Application.Projects.MyTasks;
 /// ⚠ Продуктивність: проєкти — один запит; потоки без джерела — один запит на всі керовані
 /// проєкти; останні роки джерел — ще один запит. Розв'язувач
 /// отримувачів і факти готовності — на проєкт, тому лише для
-/// проєктів, що вже пройшли перевірки в пам'яті; факти готовності — не більше <see cref="MaxArchiveChecks"/> за запит,
-/// і відповідь каже, скількох із усіх (<see cref="ProjectTasksDto.ArchivePart"/>).
+/// проєктів, що вже пройшли перевірки в пам'яті, і не більше <see cref="MaxRecipientChecks"/> / <see cref="MaxArchiveChecks"/>
+/// за запит; відповідь каже, скількох із усіх (<see cref="ProjectTasksDto.ActivationPart"/>, <see cref="ProjectTasksDto.ArchivePart"/>).
 /// </para>
 /// </remarks>
 public sealed class ListMyProjectTasksHandler(
@@ -73,6 +73,9 @@ public sealed class ListMyProjectTasksHandler(
 
     /// <summary>Найбільший розмір сторінки.</summary>
     public const int MaxLimit = 200;
+
+    /// <summary>Скільки чернеток перевіряється розв'язувачем отримувачів за запит.</summary>
+    public const int MaxRecipientChecks = 20;
 
     /// <summary>Скільки проєктів із закритим вікном оцінюється на готовність до архіву за запит.</summary>
     public const int MaxArchiveChecks = 10;
@@ -115,7 +118,7 @@ public sealed class ListMyProjectTasksHandler(
         var projects = await store.ListProjectsAsync(int.MaxValue, ct).ConfigureAwait(false);
         var items = new List<ProjectTaskItemDto>();
 
-        await AddActivationsAsync(items, projects, profile, userId, ct).ConfigureAwait(false);
+        var activationPart = await AddActivationsAsync(items, projects, profile, userId, ct).ConfigureAwait(false);
         var archivePart = await AddArchiveSheetsAsync(items, projects, profile, ct).ConfigureAwait(false);
         await AddYearSourcesAsync(items, projects, profile, ct).ConfigureAwait(false);
 
@@ -128,10 +131,10 @@ public sealed class ListMyProjectTasksHandler(
         {
             var page = ordered.Take(take).ToList();
             var last = page[^1];
-            return new ProjectTasksDto(page, FormatCursor(KindOrder(last.Kind), last.ProjectId), archivePart);
+            return new ProjectTasksDto(page, FormatCursor(KindOrder(last.Kind), last.ProjectId), archivePart, activationPart);
         }
 
-        return new ProjectTasksDto(ordered, null, archivePart);
+        return new ProjectTasksDto(ordered, null, archivePart, activationPart);
     }
 
     /// <summary>Чи керує користувач проєктом: знає його за роллю, без заборони, право в проєкті й грант <c>Manage</c>.</summary>
@@ -179,15 +182,18 @@ public sealed class ListMyProjectTasksHandler(
                && !profile.DeniesProject(projectId);
     }
 
-    private async Task AddActivationsAsync(
+    private async Task<ListPart?> AddActivationsAsync(
         List<ProjectTaskItemDto> items, IReadOnlyList<MyTaskProject> projects, AccessProfile profile, int userId,
         CancellationToken ct)
     {
         var drafts = projects
             .Where(p => p.Status == ProjectStatus.Draft
                         && p.PredecessorProjectId is not null
-                        && ActsOnLifecycle(profile, p.Id));
-        foreach (var draft in drafts)
+                        && ActsOnLifecycle(profile, p.Id))
+            .ToList();
+
+        // Each draft costs several queries, and the block is read whenever My tasks opens.
+        foreach (var draft in drafts.Take(MaxRecipientChecks))
         {
             // ⚠ Отримувачі — попередника, як у листів переходу року (перелік копіюється на наступника разом із ним).
             var resolved = await recipients.ResolveAsync(draft.PredecessorProjectId!.Value, ct).ConfigureAwait(false);
@@ -197,6 +203,8 @@ public sealed class ListMyProjectTasksHandler(
                     ProjectTaskKind.ActivateProject, draft.Id, draft.Code, draft.PeriodStart.Year, 0, 0, 0, null, null));
             }
         }
+
+        return ListPart.Of(Math.Min(drafts.Count, MaxRecipientChecks), drafts.Count);
     }
 
     private async Task<ListPart?> AddArchiveSheetsAsync(
