@@ -286,7 +286,8 @@ public sealed class SharedNumberKindsTests
 
         var asked = Assert.Single(changes.Asked);
         Assert.Equal((7L, 202601, January), (asked.DocumentId, asked.FirstPeriodKey, asked.Since));
-        Assert.Equal((entered, calculated), (asked.EnteredColumns.Order().ToArray(), asked.CalculatedColumns.Order().ToArray()));
+        Assert.Equal(entered, asked.EnteredColumns.Order());
+        Assert.Equal(calculated, asked.CalculatedColumns.Order());
         Assert.Equal(registry ? [FormulaF] : [], asked.RegistryFormulas);
         Assert.Equal((Sheet, false), (asked.SheetDefId, asked.FarSheets));
         Assert.Equal([new SharedReadSheet(Sheet, January.AddHours(-1))], asked.Sheets);
