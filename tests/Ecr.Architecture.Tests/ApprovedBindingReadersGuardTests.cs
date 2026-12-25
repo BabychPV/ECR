@@ -60,7 +60,7 @@ public sealed partial class ApprovedBindingReadersGuardTests
         ["src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.cs"] = (Use.Planning, 1, "Which sheets of a month that opened again are recalculated, and approved sheets are not calculated."),
         ["src/Ecr.Infrastructure/Persistence/ApprovedBindingReads.cs"] = (Use.Result, 7, "Reads present bindings and approvals in one command, and what the calculation of the first month has to keep."),
         ["src/Ecr.Infrastructure/Persistence/ApprovedBindingSetSql.cs"] = (Use.Approval, 13, "The only text that writes the sets; the counts for the health card."),
-        ["src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.cs"] = (Use.Planning, 2, "Which approved sheets have a methodology and which of them read a changed value; no result is shown or changed, a wider answer is only a mark too many."),
+        ["src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.cs"] = (Use.Planning, 3, "Which approved sheets have a methodology, whether one may read another month, and which of them read a changed value; no result is shown or changed, a wider answer is only a mark too many."),
         ["src/Ecr.Infrastructure/Persistence/ArchivedCalculationSnapshotStore.cs"] = (Use.Result, 1, "Bindings of an archived month, from the archive's copy."),
         ["src/Ecr.Infrastructure/Persistence/AuditReader.ChangedCellMarks.cs"] = (Use.Result, 4, "Cells changed since a submission: the sheet waits for a decision, no approval holds bindings for it, so the present ones are right."),
         ["src/Ecr.Infrastructure/Persistence/BindingMonthStore.cs"] = (Use.Approval, 1, "Which numbers a changed binding alters: an approval that holds its bindings is left out."),

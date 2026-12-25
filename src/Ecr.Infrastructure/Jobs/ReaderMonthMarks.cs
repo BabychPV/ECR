@@ -171,13 +171,15 @@ public sealed partial class ReaderMonthMarks(
         return readers;
     }
 
-    private async Task MarkReadersAsync(
+    /// <returns>For the numbers of a run: the changed columns that a script reads for another month or by the name of their table.</returns>
+    private async Task<HashSet<int>> MarkReadersAsync(
         EditPass pass, IEnumerable<(long DocumentId, int PeriodKey, int ColumnDefId)> cells, bool inputs, CancellationToken ct)
     {
         var asked = cells.Distinct().ToList();
+        var read = new HashSet<int>();
         if (metadata is null || StaysInItsMonths(pass, asked))
         {
-            return;
+            return read;
         }
 
         foreach (var ofYear in asked.GroupBy(c => (c.DocumentId, Year: c.PeriodKey / 100)).ToList())
@@ -192,6 +194,16 @@ public sealed partial class ReaderMonthMarks(
             var versions = await VersionsOfAsync(pass, ofYear.Select(c => c.ColumnDefId), ct).ConfigureAwait(false);
             var elsewhere = new ChangedNames { UnknownReadsMonths = pass.Run is not null };
             var months = new SortedDictionary<int, ChangedNames>();
+
+            void Add(ChangedNames one, int columnId)
+            {
+                elsewhere.Add(one);
+                if (pass.Run is not null && readers.Of(one).Count > 0)
+                {
+                    read.Add(columnId);
+                }
+            }
+
             foreach (var (_, period, columnId) in ofYear)
             {
                 if (!versions.TryGetValue(columnId, out var versionId))
@@ -206,11 +218,13 @@ public sealed partial class ReaderMonthMarks(
                 }
 
                 var ofYearVersion = layouts?.IsYearVersion(versionId) == true;
+                var one = new ChangedNames { UnknownReadsMonths = elsewhere.UnknownReadsMonths };
                 if (ofYearVersion && !column.IsMonthColumn)
                 {
                     if (!inputs)
                     {
-                        elsewhere.AddCode(snapshot, column); // Written by a person: marked with the edit.
+                        one.AddCode(snapshot, column); // Written by a person: marked with the edit.
+                        Add(one, columnId);
                     }
 
                     continue;
@@ -219,7 +233,8 @@ public sealed partial class ReaderMonthMarks(
                 var names = MonthColumnNames.Of(snapshot, column.TableDefId).NamesOf(column);
                 if (ofYearVersion)
                 {
-                    elsewhere.AddMonth(snapshot, column, byTable: pass.Run is not null);
+                    one.AddMonth(snapshot, column, byTable: pass.Run is not null);
+                    Add(one, columnId);
                 }
 
                 if (!inputs && !pass.Months.Contains(period))
@@ -240,6 +255,8 @@ public sealed partial class ReaderMonthMarks(
                 await MarkAsync(documentId, period, period, readers, names, pass.Months, ct).ConfigureAwait(false);
             }
         }
+
+        return read;
     }
 
     /// <summary>
