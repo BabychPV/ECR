@@ -52,6 +52,7 @@ public sealed class NotificationJob(
     /// <remarks>
     /// Сто рядків у зведенні — це вже не сповіщення, а інцидент: читати їх
     /// ніхто не буде, а сам факт переповнення важливіший за перелік.
+    /// The places are shared out among the kinds of failures (<see cref="ShareOut"/>); what is left out is counted in the letter.
     /// </remarks>
     public const int MaxDigestItems = 100;
 
@@ -105,14 +106,24 @@ public sealed class NotificationJob(
 
         // Ідентифікатор перетворюється на рядок ВЖЕ після вибірки: усередині
         // запиту це був би виклик, який SQL Server форматує за своєю мовою.
-        var failed = await db.CollectionRuns
+        var failedRuns = db.CollectionRuns
             .AsNoTracking()
-            .Where(r => r.FinishedAt >= since && r.Status != "Succeeded")
-            .OrderByDescending(r => r.FinishedAt)
-            .Take(MaxDigestItems)
+            .Where(r => r.FinishedAt >= since && r.Status != "Succeeded");
+
+        // A source that refuses the sign-in needs a person, the others often recover by themselves: many of those must not hide it.
+        var refusedRuns = failedRuns.Where(r => r.ErrorMessage != null
+            && (r.ErrorMessage.Contains(CollectionFailure.AuthenticationRefusedKey)
+                || r.ErrorMessage.Contains(CollectionFailure.AuthenticationMarker)));
+        var otherRuns = failedRuns.Where(r => r.ErrorMessage == null
+            || (!r.ErrorMessage.Contains(CollectionFailure.AuthenticationRefusedKey)
+                && !r.ErrorMessage.Contains(CollectionFailure.AuthenticationMarker)));
+
+        var failed = await refusedRuns.OrderByDescending(r => r.FinishedAt).Take(MaxDigestItems)
+            .Concat(otherRuns.OrderByDescending(r => r.FinishedAt).Take(MaxDigestItems))
             .Select(r => new { r.SourceEntityId, r.Status, r.ErrorMessage, r.FinishedAt })
             .ToListAsync(ct)
             .ConfigureAwait(false);
+        failed = [.. failed.OrderByDescending(r => r.FinishedAt)];
 
         // ⛔ ІНТ-3.3, D-118: ознака здоров'я — журнал покриття, а не тиша.
         // Матеріалізація, що ПРОПУСТИЛА інтервал (період закрито, стеля точок),
@@ -132,7 +143,9 @@ public sealed class NotificationJob(
         // ⚠ Групування (сутність, період, статус) — у базі: 5 000 пропусків
         // того самого періоду — ОДИН рядок із лічильником, а не сто рядків,
         // що витіснили б із зведення решту збоїв (`MaxDigestItems`).
-        var coverage = await db.CollectionCoverages
+        //
+        // Errors before warnings: a channel that takes only errors must hear about them however many warnings there are.
+        var coverageGroups = db.CollectionCoverages
             .AsNoTracking()
             .Where(c => c.Status != null
                         && c.CoveredFrom >= since
@@ -148,8 +161,10 @@ public sealed class NotificationJob(
                 Count = g.Count(),
                 At = g.Max(c => c.CoveredFrom),
                 Details = g.Min(c => c.Details),
-            })
-            .OrderByDescending(g => g.At)
+            });
+        var coverage = await coverageGroups
+            .OrderBy(g => CoverageBelowError.Contains(g.Status!))
+            .ThenByDescending(g => g.At)
             .Take(MaxDigestItems)
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -194,14 +209,23 @@ public sealed class NotificationJob(
 
         await progress.ReportKeyAsync(60, "jobs.notificationReadingMaintenanceFailures", ct).ConfigureAwait(false);
 
-        var maintenance = await db.MaintenanceRuns
+        // The newest of each job and status: findings of one check and its failure are different events (EventKindOf).
+        var failedMaintenance = db.MaintenanceRuns
             .AsNoTracking()
-            .Where(r => r.FinishedAt >= since && r.Status != "Succeeded" && r.JobCode != Code)
+            .Where(r => r.FinishedAt >= since && r.Status != "Succeeded" && r.JobCode != Code);
+        var maintenance = (await failedMaintenance
+                .Select(r => new { r.JobCode, r.Status })
+                .Distinct()
+                .SelectMany(k => failedMaintenance
+                    .Where(r => r.JobCode == k.JobCode && r.Status == k.Status)
+                    .OrderByDescending(r => r.FinishedAt)
+                    .Take(MaxDigestItems))
+                .Select(r => new { r.JobCode, r.Status, r.DetailsJson, r.FinishedAt })
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
             .OrderByDescending(r => r.FinishedAt)
-            .Take(MaxDigestItems)
-            .Select(r => new DigestItem("maintenance", r.JobCode, r.Status, r.DetailsJson, r.FinishedAt))
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+            .Select(r => new DigestItem(MaintenanceKind, r.JobCode, r.Status, r.DetailsJson, r.FinishedAt))
+            .ToList();
 
         // ⛔ Q-235: матеріалізація (`MaterializeCollectedDataJob`) не пише НІ в
         // `itg.CollectionRun` (це не збір), НІ в `itg.MaintenanceRun` (вона не
@@ -211,31 +235,34 @@ public sealed class NotificationJob(
         // ретраїв). Без цього запиту точки зібрано, а в комірки вони не
         // потрапили — і жодне зведення про це не сказало б ні слова: рівно та
         // сама тиша, яку решта цієї задачі свідомо не дозволяє (ІНТ-3.3).
-        var materialization = await db.JobProgresses
-            .AsNoTracking()
-            .Where(p => p.UpdatedAt >= since && p.State == "Failed" && p.JobCode == MaterializeJobCode)
-            .OrderByDescending(p => p.UpdatedAt)
-            .Take(MaxDigestItems)
-            .Select(p => new DigestItem(MaterializationKind, p.JobId, p.State, p.Error, p.UpdatedAt))
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-
+        //
         // ⛔ ФВ-12.4/12.5 (Q-149, REQ-CLOSURE №36): провал перерахунку, імпорту, експорту й
         // знімка звіту — так само лише в `itg.JobProgress` зі станом `Failed` (після вичерпання
         // ретраїв). Клієнт уже отримав `202`/`200`, а без цього запиту збій бачив би лише той,
         // хто відкрив `/admin/jobs`: дані не перераховано, файл не вивантажено — і тиша.
         // ⚠ Кількість спроб («3 ретраї = 4 спроби») цей запит не змінює — лише повідомляє про
         // кінцевий `Failed`; проміжні спроби (`Requeue`) станом `Failed` не позначаються.
-        var alertedCodes = AlertedJobKinds.Keys.ToArray();
-        var jobFailures = (await db.JobProgresses
-                .AsNoTracking()
-                .Where(p => p.UpdatedAt >= since && p.State == "Failed" && alertedCodes.Contains(p.JobCode))
-                .OrderByDescending(p => p.UpdatedAt)
-                .Take(MaxDigestItems)
+        //
+        // Both in one read, the newest of each kind of job.
+        var alertedCodes = AlertedJobKinds.Keys.Append(MaterializeJobCode).ToArray();
+        var failedJobs = db.JobProgresses
+            .AsNoTracking()
+            .Where(p => p.UpdatedAt >= since && p.State == "Failed" && alertedCodes.Contains(p.JobCode));
+        var jobFailures = (await failedJobs
+                .Select(p => p.JobCode)
+                .Distinct()
+                .SelectMany(code => failedJobs
+                    .Where(p => p.JobCode == code)
+                    .OrderByDescending(p => p.UpdatedAt)
+                    .Take(MaxDigestItems))
                 .Select(p => new { p.JobId, p.JobCode, p.State, p.Error, p.UpdatedAt })
                 .ToListAsync(ct)
                 .ConfigureAwait(false))
-            .Select(p => new DigestItem(AlertedJobKinds[p.JobCode], p.JobId, p.State, p.Error, p.UpdatedAt))
+            .OrderBy(p => p.JobCode != MaterializeJobCode)
+            .ThenByDescending(p => p.UpdatedAt)
+            .Select(p => new DigestItem(
+                p.JobCode == MaterializeJobCode ? MaterializationKind : AlertedJobKinds[p.JobCode],
+                p.JobId, p.State, p.Error, p.UpdatedAt))
             .ToList();
 
         // ⛔ Y4-04: `Details` подій покриття — конверт (`CoverageDetails.Encode`,
@@ -268,13 +295,56 @@ public sealed class NotificationJob(
                 c.At))
             .ToList();
 
-        var items = collection
-            .Concat(maintenance)
-            .Concat(materialization)
-            .Concat(jobFailures)
-            .Concat(coverageItems)
-            .Take(MaxDigestItems)
-            .ToList();
+        var (items, omitted) = ShareOut([.. collection, .. maintenance, .. jobFailures, .. coverageItems]);
+
+        // How many of a kind there were in all is asked only when its list is full, at most once for each read above.
+        if (collection.Count >= MaxDigestItems)
+        {
+            var refused = failed.Count(r => MentionsRefusal(r.ErrorMessage));
+            Omit(omitted, AuthenticationKind, NotificationEventKind.CollectionFailed,
+                refused < MaxDigestItems ? 0 : await refusedRuns.CountAsync(ct).ConfigureAwait(false) - refused);
+            Omit(omitted, CollectionKind, NotificationEventKind.CollectionFailed,
+                failed.Count - refused < MaxDigestItems
+                    ? 0
+                    : await otherRuns.CountAsync(ct).ConfigureAwait(false) - (failed.Count - refused));
+        }
+
+        if (coverage.Count >= MaxDigestItems)
+        {
+            Omit(omitted, CoverageKind, NotificationEventKind.CollectionFailed,
+                await coverageGroups.CountAsync(ct).ConfigureAwait(false) - coverage.Count);
+        }
+
+        if (maintenance.Count >= MaxDigestItems)
+        {
+            var counts = await failedMaintenance
+                .GroupBy(r => new { r.JobCode, r.Status })
+                .Select(g => new { g.Key.JobCode, g.Key.Status, Count = g.Count() })
+                .Where(g => g.Count > MaxDigestItems)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+            foreach (var full in counts)
+            {
+                Omit(omitted, MaintenanceKind, EventKindOf(MaintenanceKind, full.JobCode, full.Status), full.Count - MaxDigestItems);
+            }
+        }
+
+        if (jobFailures.Count >= MaxDigestItems)
+        {
+            var counts = await failedJobs
+                .GroupBy(p => p.JobCode)
+                .Select(g => new { JobCode = g.Key, Count = g.Count() })
+                .Where(g => g.Count > MaxDigestItems)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+            foreach (var full in counts)
+            {
+                var kind = full.JobCode == MaterializeJobCode ? MaterializationKind : AlertedJobKinds[full.JobCode];
+                Omit(omitted, kind, EventKindOf(kind), full.Count - MaxDigestItems);
+            }
+        }
+
+        var omittedCount = omitted.Values.Sum();
 
         // ⛔ Нуль адресатів — не помилка, а СТАН, який має бути видно (`D-125`).
         // Мовчазна система без адресатів і мовчазна система без збоїв ззовні
@@ -302,7 +372,8 @@ public sealed class NotificationJob(
         // ззовні виглядають однаково — а це різні стани.
         run.Complete(
             items.Count == 0 ? "Succeeded" : "Degraded",
-            JsonSerializer.Serialize(new Digest(since, now, items.Count, items), Options),
+            JsonSerializer.Serialize(
+                new Digest(since, now, items.Count, items, [.. omitted.Select(o => new DigestRest(o.Key.Kind, o.Value))]), Options),
             clock.UtcNow);
 
         // ⛔ У чергу йдуть САМЕ ЗБОЇ і одним листом на прогін (`D-119`).
@@ -315,10 +386,11 @@ public sealed class NotificationJob(
         {
             db.NotificationOutbox.Add(new Domain.Entities.Integration.NotificationOutboxItem(
                 "maintenance.failures",
-                Subject(strings, failures.Count),
+                Subject(strings, failures.Count + omittedCount),
                 string.Join(
                     Environment.NewLine,
-                    failures.Select(f => $"[{f.Kind}] {f.Subject}: {f.Status}. {f.Details}")),
+                    failures.Select(f => $"[{f.Kind}] {f.Subject}: {f.Status}. {f.Details}")
+                        .Concat(omitted.OrderBy(o => o.Key).Select(o => MoreLine(strings, o.Key.Kind, o.Value)))),
                 recipients: null,
                 now));
         }
@@ -338,8 +410,12 @@ public sealed class NotificationJob(
 
         foreach (var group in failures.GroupBy(f => EventKindOf(f.Kind, f.Subject, f.Status)))
         {
+            var rest = omitted.Where(o => o.Key.Event == group.Key).OrderBy(o => o.Key).ToList();
+            var restCount = rest.Sum(o => o.Value);
+            string[] unnamed = restCount > 0 ? [string.Create(CultureInfo.InvariantCulture, $"+{restCount}")] : [];
             var lines = group
                 .Select(f => $"[{f.Kind}] {f.Subject}: {f.Status}. {f.Details}")
+                .Concat(rest.Select(o => MoreLine(strings, o.Key.Kind, o.Value)))
                 .ToList();
 
             var dispatched = await channels
@@ -347,8 +423,9 @@ public sealed class NotificationJob(
                     new NotificationEvent(
                         group.Key,
                         group.Max(f => SeverityOf(f.Kind, f.Status)),
-                        EventKeyOf(group.Key, group.Select(f => f.Subject)),
-                        Subject(strings, lines.Count),
+                        // The failures that are only counted belong to the event too: another number is another event.
+                        EventKeyOf(group.Key, group.Select(f => f.Subject).Concat(unnamed)),
+                        Subject(strings, group.Count() + restCount),
                         string.Join(Environment.NewLine, lines)),
                     ct)
                 .ConfigureAwait(false);
@@ -367,16 +444,81 @@ public sealed class NotificationJob(
                 "jobs.notificationDone",
                 new Dictionary<string, string>(StringComparer.Ordinal)
                 {
-                    ["count"] = items.Count.ToString(CultureInfo.InvariantCulture),
+                    ["count"] = (items.Count + omittedCount).ToString(CultureInfo.InvariantCulture),
                     // ⚠ CL-5: збоїв для ДОСТАВКИ, без інформаційного рядка «адресатів немає».
                     // Шаблон `jobs.notificationDone` його не показує; читає `JobCompletionWarning`.
-                    [JobCompletionWarning.FailuresParam] = failures.Count.ToString(CultureInfo.InvariantCulture),
+                    [JobCompletionWarning.FailuresParam] = (failures.Count + omittedCount).ToString(CultureInfo.InvariantCulture),
                     ["sent"] = sent.ToString(CultureInfo.InvariantCulture),
                     ["pending"] = pending.ToString(CultureInfo.InvariantCulture),
                 },
                 ct)
             .ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Divides <see cref="MaxDigestItems"/> places among the kinds of failures: first one place for each, then the second, and so on.
+    /// </summary>
+    /// <remarks>
+    /// Many failures of one kind must not take away the message about another: the kinds go to different channels, and the next run
+    /// begins after this one, so what is neither named nor counted here is never told. A kind is what a person treats separately:
+    /// the event of the matrix, the kind of the line, the seriousness and, for maintenance, the job.
+    /// </remarks>
+    /// <param name="failures">Failures; inside a kind the most important first.</param>
+    /// <returns>The lines of the digest in the given order, and how many of each kind were left out.</returns>
+    private static (List<DigestItem> Items, Dictionary<(NotificationEventKind Event, string Kind), int> Omitted) ShareOut(
+        List<DigestItem> failures)
+    {
+        var placed = failures
+            .Select((item, order) => (Item: item, Order: order))
+            .GroupBy(f => (
+                EventKindOf(f.Item.Kind, f.Item.Subject, f.Item.Status),
+                f.Item.Kind,
+                SeverityOf(f.Item.Kind, f.Item.Status),
+                f.Item.Kind == MaintenanceKind ? f.Item.Subject : string.Empty))
+            .SelectMany(kind => kind.Select((f, place) => (f.Item, f.Order, Place: place)))
+            .OrderBy(f => f.Place)
+            .ThenBy(f => f.Order)
+            .ToList();
+
+        var omitted = new Dictionary<(NotificationEventKind Event, string Kind), int>();
+        foreach (var kind in placed.Skip(MaxDigestItems).GroupBy(f => (EventKindOf(f.Item.Kind, f.Item.Subject, f.Item.Status), f.Item.Kind)))
+        {
+            omitted[kind.Key] = kind.Count();
+        }
+
+        return ([.. placed.Take(MaxDigestItems).OrderBy(f => f.Order).Select(f => f.Item)], omitted);
+    }
+
+    /// <summary>The condition of the read of refused sign-ins, for the rows that were read.</summary>
+    private static bool MentionsRefusal(string? errorMessage)
+        => errorMessage is not null
+           && (errorMessage.Contains(CollectionFailure.AuthenticationRefusedKey, StringComparison.Ordinal)
+               || errorMessage.Contains(CollectionFailure.AuthenticationMarker, StringComparison.Ordinal));
+
+    /// <summary>Adds failures that were not even read to those left out; between two reads the number may have changed, so not below zero.</summary>
+    private static void Omit(
+        Dictionary<(NotificationEventKind Event, string Kind), int> omitted, string kind, NotificationEventKind eventKind, int count)
+    {
+        if (count > 0)
+        {
+            omitted[(eventKind, kind)] = omitted.GetValueOrDefault((eventKind, kind)) + count;
+        }
+    }
+
+    /// <summary>The line about failures of a kind that have no line of their own.</summary>
+    private static string MoreLine(UiStringCatalog? strings, string kind, int count)
+        => $"[{kind}] " + Localized(
+            strings,
+            "notifications.digest.more",
+            MoreFallback,
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["count"] = count.ToString(CultureInfo.InvariantCulture) });
+
+    /// <summary>The line about the shortened part: the en text of <c>notifications.digest.more</c>.</summary>
+    internal const string MoreFallback =
+        "and {count} more of this kind. The list is shortened; see all of them in ECR: collection on the Sources page, the rest on the Jobs page.";
+
+    /// <summary>Kind of the line about a maintenance job.</summary>
+    private const string MaintenanceKind = "maintenance";
 
     /// <summary>
     /// Вид рядка зведення для відмови джерела в автентифікації (<c>H-20</c>).
@@ -546,7 +688,7 @@ public sealed class NotificationJob(
             return NotificationEventKind.ExportFailed;
         }
 
-        if (digestKind == "maintenance" && status == "Degraded")
+        if (digestKind == MaintenanceKind && status == "Degraded")
         {
             if (subject == PartitionCheckJob.Code)
             {
@@ -610,21 +752,28 @@ public sealed class NotificationJob(
     public static NotificationSeverity SeverityOf(string digestKind, string status)
         => digestKind != CoverageKind
             ? NotificationSeverity.Error
-            : status switch
-            {
-                CollectionCoverage.RegistryAutoCreated or CollectionCoverage.SkippedDependency => NotificationSeverity.Info,
-                CollectionCoverage.SkippedPeriodClosed
-                    or CollectionCoverage.SkippedWriteConflict
-                    or CollectionCoverage.SkippedNeedsConfirmation
-                    or CollectionCoverage.RegistryElementUnlinked
-                    or CollectionCoverage.RegistryDeactivated
-                    or CollectionCoverage.RegistryReactivated
-                    or CollectionCoverage.RegistryRuleViolation
-                    or CollectionCoverage.RegistryExternalKeyRelinked
-                    or CollectionCoverage.PartialCoverage
-                    or CollectionCoverage.SkippedNoData => NotificationSeverity.Warning,
-                _ => NotificationSeverity.Error,
-            };
+            : status is CollectionCoverage.RegistryAutoCreated or CollectionCoverage.SkippedDependency
+                ? NotificationSeverity.Info
+                : CoverageBelowError.Contains(status)
+                    ? NotificationSeverity.Warning
+                    : NotificationSeverity.Error;
+
+    /// <summary>Statuses of coverage that are not errors (<see cref="SeverityOf"/>); a list, because the read puts errors first.</summary>
+    private static readonly List<string> CoverageBelowError =
+    [
+        CollectionCoverage.RegistryAutoCreated,
+        CollectionCoverage.SkippedDependency,
+        CollectionCoverage.SkippedPeriodClosed,
+        CollectionCoverage.SkippedWriteConflict,
+        CollectionCoverage.SkippedNeedsConfirmation,
+        CollectionCoverage.RegistryElementUnlinked,
+        CollectionCoverage.RegistryDeactivated,
+        CollectionCoverage.RegistryReactivated,
+        CollectionCoverage.RegistryRuleViolation,
+        CollectionCoverage.RegistryExternalKeyRelinked,
+        CollectionCoverage.PartialCoverage,
+        CollectionCoverage.SkippedNoData,
+    ];
 
     /// <summary>
     /// Ключ дедуплікації: той самий НАБІР збоїв дає той самий ключ.
@@ -709,7 +858,14 @@ public sealed class NotificationJob(
     /// <param name="Until">Кінець вікна.</param>
     /// <param name="Count">Скільки збоїв увійшло.</param>
     /// <param name="Items">Самі збої.</param>
-    private sealed record Digest(DateTime Since, DateTime Until, int Count, IReadOnlyList<DigestItem> Items);
+    /// <param name="Omitted">Failures without a line of their own.</param>
+    private sealed record Digest(
+        DateTime Since, DateTime Until, int Count, IReadOnlyList<DigestItem> Items, IReadOnlyList<DigestRest> Omitted);
+
+    /// <summary>Failures of one kind that have no line of their own in the digest.</summary>
+    /// <param name="Kind">Kind of the line.</param>
+    /// <param name="Count">How many.</param>
+    private sealed record DigestRest(string Kind, int Count);
 
     /// <summary>Один збій у зведенні.</summary>
     /// <param name="Kind">Звідки: <c>collection</c> або <c>maintenance</c>.</param>

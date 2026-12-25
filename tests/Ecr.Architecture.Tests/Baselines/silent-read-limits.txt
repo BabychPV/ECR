@@ -30,7 +30,6 @@ screen|src/Ecr.Application/Registries/RegistryDefinitionHandlers.cs|ReadStructur
 screen|src/Ecr.Application/Registries/RegistryDefinitionHandlers.cs|Take(Limit)|1|list shown to a person; not proven that it says it is a part
 screen|src/Ecr.Application/Sources/MappingPreviewHandlers.cs|break at RowLimit|2|rows of a mapping preview; that it shows a part is not proven
 screen|src/Ecr.Infrastructure/Jobs/DbJobQueuePosition.cs|TOP(200)|1|jobs counted before this one
-screen|src/Ecr.Infrastructure/Jobs/NotificationJob.cs|Take(MaxDigestItems)|6|failures in a mail digest
 screen|src/Ecr.Infrastructure/Persistence/CalcSubjectSyncStore.cs|Take(ICalcSubjectStore.MaxIssues)|2|examples or names in a message; that it says there are more is not proven
 screen|src/Ecr.Infrastructure/Persistence/ColumnDefSearchStore.cs|Take(MaxScanned)|1|candidates of the column search before the filter; the copy has 145,291 columns
 screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|TOP(50)|1|registries named as changed after a run; the flag itself does not depend on the number
@@ -159,6 +158,7 @@ told|src/Ecr.Infrastructure/Jobs/FlertCompositionSyncJob.cs|ReadTableAsync(Flert
 told|src/Ecr.Infrastructure/Jobs/FlertCompositionSyncJob.cs|Take(FlertCompositionSyncJob.MaxListedIssues)|1|examples in a message with the number
 told|src/Ecr.Infrastructure/Jobs/MaterializationTargets.cs|Take(5)|1|the count stands beside the examples
 told|src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.CellBindings.cs|Take(DocumentsNotWrittenException.Named)|1|only the names in the text of the failure; the count is of all
+told|src/Ecr.Infrastructure/Jobs/NotificationJob.cs|Take(MaxDigestItems)|6|every kind of failure has its places, the rest is counted in the digest
 told|src/Ecr.Infrastructure/Jobs/PeriodStateJob.cs|Take(MaxDetailItems)|2|items kept in the details; the number is separate
 told|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(NoMatchingRuleRowsShown)|4|row numbers named in a message that carries the full count
 told|src/Ecr.Infrastructure/Persistence/ArchivedCalculationSnapshotStore.cs|TOP(CalculationResultStore.LimitOf)|1|refused, not cut (ECR-CALC-0422, resultsTooLarge, with document, period and ceiling): one row above the ceilings of n tables always means one table above its own (AnyTableOver)
