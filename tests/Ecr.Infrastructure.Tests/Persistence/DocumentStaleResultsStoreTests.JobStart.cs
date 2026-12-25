@@ -129,13 +129,35 @@ public sealed partial class DocumentStaleResultsStoreTests
         Assert.False(await IsMarkedAsync(month));
     }
 
+    /// <summary>
+    /// A change of the settings of a table asks for the runs that overlap it. The run that started at the very same moment is stored up to
+    /// two milliseconds earlier and must still be found.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-mark-order")]
+    public async Task Run_started_at_the_moment_of_a_change_of_the_settings_overlaps_it()
+    {
+        var month = await JobMonthAsync();
+        var clock = new TestClock(Now.AddTicks(9_000));
+        await RunJobAsync(month, clock);
+
+        await using var db = month.Builder.CreateContext();
+        var store = new BindingMonthStore(db);
+        Assert.True(await store.RunOverlapsAsync([month.Chain.TableDefId], clock.UtcNow, alsoRunning: false, CancellationToken.None));
+        Assert.False(
+            await store.RunOverlapsAsync([month.Chain.TableDefId], clock.UtcNow.AddMilliseconds(2), alsoRunning: false, CancellationToken.None));
+    }
+
     /// <summary>The clock a program works with on a machine that shows <paramref name="machine"/>.</summary>
     /// <param name="machine">Clock of the machine.</param>
     /// <param name="database">What the database shows at the same moment.</param>
     private static IClock ProgramClock(TestClock machine, DateTime database)
     {
-        _ = database;
-        return machine;
+        var clock = new DatabaseClock(machine);
+        Assert.True(clock.Observe([new DatabaseClockSample(machine.UtcNow, database, machine.UtcNow)]));
+        return clock;
     }
 
     /// <summary>A document with one bound methodology that reads a registry.</summary>

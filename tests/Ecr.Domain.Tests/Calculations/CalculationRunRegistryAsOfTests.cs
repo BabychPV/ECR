@@ -55,6 +55,26 @@ public sealed class CalculationRunRegistryAsOfTests
         Assert.Equal(Now, run.RegistryAsOfUtc);
     }
 
+    /// <summary>
+    /// An edit in the millisecond of the start is later than a recalculation, but registries are still read as of the start: moved back
+    /// too, the snapshot would miss an edit that has no mark.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "fx-mark-order")]
+    public void Recalculation_starts_a_millisecond_before_its_registries()
+    {
+        var run = CalculationRun.OfRecalculation(7, 202609, triggeredByUserId: 3, Now.AddTicks(9_999), documentId: 11);
+
+        Assert.Equal(Now.AddMilliseconds(-1), run.StartedAt);
+        Assert.Equal(DateTimeKind.Utc, run.StartedAt.Kind);
+        Assert.Equal(Now, run.RegistryAsOfUtc);
+        Assert.Equal(7, run.ProjectId);
+        Assert.Equal(202609, run.PeriodKey);
+        Assert.Equal(3, run.TriggeredByUserId);
+        Assert.Equal(11L, run.DocumentId);
+        Assert.Equal("Running", run.Status);
+    }
+
     [Fact]
     [Trait("Directive", "RT-05")]
     public void Місцевий_час_переводиться_в_UTC_невизначений_вважається_UTC()
