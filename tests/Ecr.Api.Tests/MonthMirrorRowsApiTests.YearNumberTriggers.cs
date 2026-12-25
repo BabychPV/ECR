@@ -157,7 +157,7 @@ public sealed partial class MonthMirrorRowsApiTests
 
     /// <summary>
     /// A formula of a row, as the template screen makes it: without a column, so it writes into every column of the row, the shared one too. October's
-    /// input is 5, the numbers of the row are still those of 4.
+    /// input is 5 and its number of the row 10; the number of the year is still that of 4.
     /// </summary>
     private static async Task OldNumbersOfTotalRowAsync(Scenario s, bool readsRegistry)
     {
@@ -197,13 +197,15 @@ public sealed partial class MonthMirrorRowsApiTests
                   JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
                  WHERE i.DocumentId = {s.Doc.DocumentId} AND r.RowKey = {s.RowKey}
                 """).ConfigureAwait(false));
-            var (shared, january) = (s.ColumnIds["PLAIN"], s.ColumnIds["M1"]);
-            Assert.Equal(2, await db.Database.ExecuteSqlAsync($"""
+            var (shared, january, october) = (s.ColumnIds["PLAIN"], s.ColumnIds["M1"], s.ColumnIds["M10"]);
+
+            // October's own number of the row is right already: a change of it would bring January's calculation by another way and hide the fault.
+            Assert.Equal(3, await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated)
-                SELECT r.PeriodKey, r.Id, c.Id, c.TableDefId, 8, 1
+                SELECT r.PeriodKey, r.Id, c.Id, c.TableDefId, IIF(r.PeriodKey = {Oct}, 10, 8), 1
                   FROM doc.TableRow AS r
-                  JOIN cfg.ColumnDef AS c ON c.Id IN ({shared}, {january})
-                 WHERE r.PeriodKey = {Jan} AND r.RowDefId = {total.Id}
+                  JOIN cfg.ColumnDef AS c ON (r.PeriodKey = {Jan} AND c.Id IN ({shared}, {january})) OR (r.PeriodKey = {Oct} AND c.Id = {october})
+                 WHERE r.RowDefId = {total.Id}
                 """).ConfigureAwait(false));
         }
 
