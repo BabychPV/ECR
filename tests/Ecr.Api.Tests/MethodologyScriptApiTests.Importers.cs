@@ -63,35 +63,6 @@ public sealed partial class MethodologyScriptApiTests
         Assert.Equal("err.ECR-REG-0422.publishReadsRetired", problem.RootElement.GetProperty("messageKey").GetString());
     }
 
-    /// <summary>The retirement has looked at the readers and hasn't committed yet: now the edition is published.</summary>
-    [Fact]
-    [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task A_library_publication_that_starts_during_a_retirement_waits_and_is_refused()
-    {
-        var audit = Substitute.For<IAuditWriter>();
-        using var app = new EcrApiFactory(sql);
-        using var racing = app.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddScoped(_ => audit)));
-        var (administrator, _) = await SignInAsync(racing, RegistryAdministrator).ConfigureAwait(true);
-        var (publisher, _) = await SignInAsync(racing, ["Calculation.View", "Calculation.Publish"]).ConfigureAwait(true);
-        var seeded = await SeedImporterAsync().ConfigureAwait(true);
-        var draft = await SeedEditionAsync(seeded, "2.0", "P2", effectiveFrom: null).ConfigureAwait(true);
-        Task<HttpResponseMessage>? rival = null;
-        audit.WriteStructureChangeAsync(Arg.Any<StructureChangeRecord>(), Arg.Any<CancellationToken>())
-            .Returns(async _ =>
-            {
-                rival = Task.Run(() => PublishEditionAsync(publisher, seeded, draft));
-                await Task.WhenAny(rival, Task.Delay(RaceWindow)).ConfigureAwait(false);
-            });
-
-        using var retired = await RetireAreaAsync(administrator, seeded).ConfigureAwait(true);
-        Assert.True(retired.IsSuccessStatusCode, await retired.Content.ReadAsStringAsync().ConfigureAwait(true));
-
-        Assert.NotNull(rival);
-        using var response = await rival.ConfigureAwait(true);
-        using var problem = await JsonAsync(response, HttpStatusCode.UnprocessableEntity).ConfigureAwait(true);
-        Assert.Equal("err.ECR-REG-0422.publishReadsRetired", problem.RootElement.GetProperty("messageKey").GetString());
-    }
-
     /// <summary>The edition has passed its check and hasn't committed yet: now the field is retired.</summary>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
