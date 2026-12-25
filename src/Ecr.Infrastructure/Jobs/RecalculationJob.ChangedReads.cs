@@ -6,6 +6,7 @@ using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.ValueObjects;
 using Ecr.Expressions.Binding;
+using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -279,7 +280,7 @@ public sealed partial class RecalculationJob
             return known.Setup;
         }
 
-        var read = await OrUnknownAsync(() => ReadSetupAsync(documentId, year, month, ct), documentId, year, ct).ConfigureAwait(false);
+        var read = await OrUnknownAsync(() => ReadSetupAsync(db, documentId, year, month, ct), documentId, year, ct).ConfigureAwait(false);
         var setup = read?.Setup;
         if (setup != _readsSetup)
         {
@@ -317,9 +318,10 @@ public sealed partial class RecalculationJob
 
     /// <param name="Setup">See <see cref="SetupAsync"/>.</param>
     /// <param name="Tables">The tables of the months that have any.</param>
-    private sealed record MonthsSetup(string Setup, Dictionary<int, List<long>> Tables);
+    internal sealed record MonthsSetup(string Setup, Dictionary<int, List<long>> Tables);
 
-    private async Task<MonthsSetup?> ReadSetupAsync(long documentId, int year, int? month, CancellationToken ct)
+    /// <summary>The setup of <see cref="SetupAsync"/>, read by one statement.</summary>
+    internal static async Task<MonthsSetup?> ReadSetupAsync(EcrDbContext db, long documentId, int year, int? month, CancellationToken ct)
     {
         var (from, to) = (year * 100, (year * 100) + 99);
         var (firstMonth, lastMonth) = (month ?? from, month ?? to);
