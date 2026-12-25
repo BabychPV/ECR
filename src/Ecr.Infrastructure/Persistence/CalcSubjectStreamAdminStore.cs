@@ -142,7 +142,7 @@ public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSync
 
         _ = await db.Database
             .SqlQuery<int>($"SELECT DefinitionVersion AS Value FROM cfg.RegistryDef WITH (UPDLOCK, HOLDLOCK) WHERE Id = {registryId}")
-            .ToListAsync(ct).ConfigureAwait(false);
+            .SingleOrDefaultAsync(ct).ConfigureAwait(false);
         var flags = config.PermitRules.Select(r => r.PermitFlagField).ToList();
         var retired = await (
                 from field in db.RegistryFieldDefs.AsNoTracking()

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.TestKit;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -36,6 +37,13 @@ public sealed partial class MethodologyScriptEndToEndTests
 
         var plan = new FailFirstEnqueue.Plan(typeof(IRecalculationJob), documentId: s.Document.DocumentId);
         using var app = new EcrApiFactory(sql) { ExtraServices = services => FailFirstEnqueue.Register(services, plan, outbox) };
+        using (var scope = app.Services.CreateScope())
+        {
+            // Without the outbox nothing else may queue the work again either, or the second case would prove nothing.
+            Assert.Equal(outbox, scope.ServiceProvider.GetService<IRecalcOutbox>() is not null);
+            Assert.Equal(outbox, scope.ServiceProvider.GetService<Ecr.Infrastructure.Jobs.LostRecalculations>() is not null);
+        }
+
         var u = await SignInAllAsync(app, s).ConfigureAwait(true);
         var a = await CreateScriptVersionAsync(u.Author, "H").ConfigureAwait(true);
         await SaveTextAsync(u.Author, a, $"rows from {s.TableCode};\noutput OUT_A : t = row.{s.ValueColumn} * 2;").ConfigureAwait(true);
