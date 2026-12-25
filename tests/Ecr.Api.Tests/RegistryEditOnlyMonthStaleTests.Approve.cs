@@ -6,6 +6,7 @@ using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Application.Workflow;
 using Ecr.Domain.Enums;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Xunit;
 
@@ -73,6 +74,51 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         _ = await ExpectAsync(
             app, HttpStatusCode.NoContent, ApproveAsync(approver, later, laterB, facts.GetProperty("hash").GetString())).ConfigureAwait(true);
         Assert.Equal(DocumentStatus.Approved, await StatusOfAsync(later, laterB).ConfigureAwait(true));
+        Assert.Equal(OutWithOneEntry, await OutAsync(later, laterB).ConfigureAwait(true));
+    }
+
+    /// <summary>
+    /// The month of the submitted sheet has a run that saw everything, so its own state says that nothing in it is behind. Only the month it reads
+    /// holds an old number: the person is asked all the same.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approve-old-number-of-other-sheet")]
+    public async Task An_old_number_of_another_month_alone_needs_a_confirmation()
+    {
+        var s = await ArrangeAsync(rowCount: 1, extra: ["Calculation.Recalculate"]).ConfigureAwait(true);
+        var b = await AddReaderSheetAsync(s).ConfigureAwait(true);
+        var (later, laterB) = await AddReaderMonthAsync(s, b).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
+        using var author = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+        using var submitter = await SignInAsync(app, await PersonAsync(s, GrantLevel.Submit).ConfigureAwait(true)).ConfigureAwait(true);
+        using var approver = await SignInAsync(app, await PersonAsync(s, GrantLevel.Approve).ConfigureAwait(true)).ConfigureAwait(true);
+        await PublishReaderAsync(app, author, s, b, MonthRead(s, later, byNumberOfMonth: false)).ConfigureAwait(true);
+        await PatchAsync(app, author, s, 0, s.InputCode, Input).ConfigureAwait(true);
+        await ExpectOutAsync(app, later, laterB, OutWithOneEntry).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+        await RecalculateAsync(app, author, later).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+        _ = await ExpectAsync(app, HttpStatusCode.NoContent, SubmitAsync(submitter, later, laterB.SheetDefId)).ConfigureAwait(true);
+        await LoseAnEditAsync(app, s, from: Input, to: 2 * Input).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+
+        await using (var db = s.Builder.CreateContext())
+        {
+            var own = await new MethodologyStore(db).GetCalculationFreshnessAsync(
+                later.Document.DocumentId, later.PeriodKey, null, CancellationToken.None).ConfigureAwait(true);
+            Assert.False(own.MayHaveSheetBehind, $"precondition: the month of the sheet itself is not behind: {own}");
+            Assert.Empty(own.LostFormulaTables);
+        }
+
+        var refused = await ExpectAsync(app, HttpStatusCode.Conflict, ApproveAsync(approver, later, laterB, confirmed: null)).ConfigureAwait(true);
+        Assert.Contains($"\"{OutOfDateApproval.RequiredMessageKey}\"", refused, StringComparison.Ordinal);
+        var facts = JsonDocument.Parse(refused).RootElement.GetProperty("outOfDate");
+        var change = Assert.Single(facts.GetProperty("changes").EnumerateArray());
+        Assert.Equal((s.Document.SheetDefId, s.PeriodKey), (change.GetProperty("sheetDefId").GetInt32(), change.GetProperty("periodKey").GetInt32()));
+        _ = await ExpectAsync(
+            app, HttpStatusCode.NoContent, ApproveAsync(approver, later, laterB, facts.GetProperty("hash").GetString())).ConfigureAwait(true);
         Assert.Equal(OutWithOneEntry, await OutAsync(later, laterB).ConfigureAwait(true));
     }
 
