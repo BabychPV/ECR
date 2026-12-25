@@ -31,7 +31,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Finding", "hse400-direct-ref")]
-public sealed partial class SourceDocumentReaderTests(SqlServerFixture sql)
+public sealed partial class SourceDocumentReaderTests(SqlServerFixture sql, Xunit.Abstractions.ITestOutputHelper output)
 {
     private const int Year = 2096;
     private const int Month = 10;

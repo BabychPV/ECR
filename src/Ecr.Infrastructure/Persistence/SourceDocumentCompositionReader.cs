@@ -49,10 +49,11 @@ public sealed class SourceDocumentCompositionReader(
     /// ✎ hse400-direct-ref P1 (P-1130-HSE400-PROJ, AC-10): лише документи ЦЬОГО проєкту — фільтр ДО вибору документа року
     /// (<see cref="SourceDocumentReader"/>); <c>null</c> — усі проєкти (знімок довідника до P4).
     /// </param>
+    /// <param name="yearRange">Only the source documents of these years, both ends included; <c>null</c> - all years.</param>
     internal async Task<(IReadOnlyList<SourceDocumentCompositionRow> Rows, IReadOnlyCollection<int> Years)> ReadDocumentsAsync(
-        bool approvedOnly, CancellationToken ct, int? projectId = null)
+        bool approvedOnly, CancellationToken ct, int? projectId = null, (int From, int To)? yearRange = null)
     {
-        var composition = await ReadCompositionAsync(approvedOnly, ct, projectId).ConfigureAwait(false);
+        var composition = await ReadCompositionAsync(approvedOnly, ct, projectId, yearRange).ConfigureAwait(false);
         return (composition.Rows, composition.Years);
     }
 
@@ -61,8 +62,8 @@ public sealed class SourceDocumentCompositionReader(
     /// <param name="ct">Скасування.</param>
     /// <param name="projectId">Проєкт документа-джерела; <c>null</c> - усі.</param>
     /// <param name="yearRange">
-    /// perf-issues-year-panel-1s: only the source documents of these years, both ends included (the Issues panel); <c>null</c> - all years
-    /// (a recalculation). Part of the cache scope: different ranges do not push each other out.
+    /// perf-issues-year-panel-1s: only the source documents of these years, both ends included (the Issues panel, a recalculation: the year of
+    /// its month); <c>null</c> - all years. Part of the cache scope: different ranges do not push each other out.
     /// </param>
     internal async Task<SourceDocumentComposition> ReadCompositionAsync(
         bool approvedOnly, CancellationToken ct, int? projectId = null, (int From, int To)? yearRange = null)
@@ -211,12 +212,25 @@ public sealed class SourceDocumentCompositionReader(
                     return InstancesAsync();
                 },
                 ct).ConfigureAwait(false);
-            foreign = instances.Count > 0 && !instances.Exists(i => job.MayWrite(i.DocumentId));
+            foreign = instances.Count > 0 && !instances.Exists(i => job.MayWrite(i.DocumentId))
+                && (yearRange is null || !await IsSourceDocumentAsync(job.WritesDocument!.Value).ConfigureAwait(false));
             if (!foreign && !readNow)
             {
                 instances = await InstancesAsync().ConfigureAwait(false);
             }
         }
+
+        // The list of some years does not show a source document of the job that has only other years so far, though the job may write it into these.
+        Task<bool> IsSourceDocumentAsync(long documentId) => PerJobAsync($"source-composition:own:{documentId}", async () =>
+        {
+            var own = await db.Documents.AsNoTracking().Where(d => d.Id == documentId).Select(d => new { d.TemplateId })
+                .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+            return own is not null
+                && (own.TemplateId is { } template
+                    ? template == allTables[0].TemplateId
+                    : await db.TableInstances.AsNoTracking()
+                        .AnyAsync(i => i.DocumentId == documentId && i.SheetCopyId == null && tableIds.Contains(i.TableDefId), ct).ConfigureAwait(false));
+        }, ct);
 
         if (instances.Count == 0)
         {
@@ -275,7 +289,9 @@ public sealed class SourceDocumentCompositionReader(
 
         // ✎ PERF-11: актуальні прогони обраних документів — звідси розрахункові F_<X>; той самий вибір, що в
         // `ICalculationResultStore.ReadCurrentAsync` (`CurrentRunSelection`). Новий актуальний прогін = інша множина Id.
-        var documentPeriods = chosen.Select(i => (i.DocumentId, i.PeriodKeyValue)).Distinct().ToList();
+        // The months whose calculated numbers the archive holds are not among them: there the live results are deleted.
+        var documentPeriods = chosen.Where(i => i.Archived is not { HasSnapshot: true })
+            .Select(i => (i.DocumentId, i.PeriodKeyValue)).Distinct().ToList();
         string? fingerprint = null;
 
         // ⛔ M2 (рев'ю PERF-11): комірки, які пишуть шляхи БЕЗ піднімання версії рядка — перерахунок формул документа
@@ -283,14 +299,13 @@ public sealed class SourceDocumentCompositionReader(
         // мають формулу чи прив'язку до дозволу, кеш НЕ вмикається зовсім (читання, як до PERF-11). На справжній HSE400
         // їх немає (вхід + розрахункові F_ з прогонів), тож кеш працює; поява формули вимикає його без ручних дій.
         // Комірковий агрегат замість застороги не взято: на Land він коштує стільки ж, скільки саме читання (0,84 с CPU).
-        // Archived rows have no version stamp, and a year can be given back, corrected and moved again: such a composition is kept for the job only.
+        // Months in the archive need no row stamp and have no such writers: the last completed move or return stands for their numbers.
         var cacheable = cache is not null
-            && archivedTables.Count == 0
-            && !await PerJobAsync($"source-composition:unstamped-writers:{tablesKey}", async () =>
+            && (instanceIds.Count == 0 || !await PerJobAsync($"source-composition:unstamped-writers:{tablesKey}", async () =>
                 await db.FormulaDefs.AsNoTracking()
                     .AnyAsync(f => chosenTableIds.Contains(f.TableDefId) && !f.IsDeleted, ct).ConfigureAwait(false)
                 || await db.PermitSheetBindings.AsNoTracking()
-                    .AnyAsync(b => chosenTableIds.Contains(b.SheetTableDefId), ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+                    .AnyAsync(b => chosenTableIds.Contains(b.SheetTableDefId), ct).ConfigureAwait(false), ct).ConfigureAwait(false));
         if (cacheable)
         {
             // Штамп рядків обраних екземплярів: кількість, найбільший RowVersion І СУМА версій. ⛔ H1 (рев'ю): версію
@@ -302,7 +317,7 @@ public sealed class SourceDocumentCompositionReader(
             var instancesJson = System.Text.Json.JsonSerializer.Serialize(instanceIds);
             async Task<(RowStamp Stamp, List<(long DocumentId, int PeriodKey, long RunId)> Runs)> StampAsync()
             {
-                var rowStampRead = await db.Database.SqlQuery<RowStamp>($"""
+                var rowStampRead = instanceIds.Count == 0 ? new RowStamp(0, null, null) : await db.Database.SqlQuery<RowStamp>($"""
                         SELECT COUNT_BIG(*) AS Cnt, MAX(r.RowVersion) AS MaxVersion,
                                SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0))) AS SumVersion
                         FROM doc.TableRow AS r
@@ -348,6 +363,7 @@ public sealed class SourceDocumentCompositionReader(
                 rowDefs.Select(r => (r.TableDefId, r.RowKeyValue, r.Ordinal, ExportOf(r.ExportName, r.ExportAliasesJson))),
                 monthColumns.Select(c => (c.Id, c.TableDefId, c.Code, (int)c.Month)),
                 currentRuns,
+                archivedTables.Select(a => (a.Id, a.ArchiveRunId, a.HasSnapshot)),
                 approved?.Select(a => (a.DocumentId, a.TableDefId, a.Year, a.Month)) ?? []);
 
             // The same fingerprint means the same composition: the job keeps it (no re-read when other jobs push it out of the process
@@ -357,12 +373,7 @@ public sealed class SourceDocumentCompositionReader(
                 : await CachedAsync().ConfigureAwait(false);
         }
 
-        return job is not null && foreign && archivedTables.Count == chosen.Count
-            ? await job.GetOrAddAsync(
-                    $"{scope}|source-composition:archived:g{job.ForeignGeneration}:{approvedOnly}|{string.Join(',', archivedTables.Select(a => a.Id).Order())}",
-                    ComposeAsync, ct)
-                .ConfigureAwait(false)
-            : await ComposeAsync().ConfigureAwait(false);
+        return await ComposeAsync().ConfigureAwait(false);
 
         async Task<SourceDocumentComposition> CachedAsync()
         {
@@ -457,24 +468,37 @@ public sealed class SourceDocumentCompositionReader(
                     .ConfigureAwait(false);
                 foreach (var result in current)
                 {
-                    if (result.SourceRowKey is not { } rowKey
-                        || result.TableInstanceId is not { } instanceId
-                        || !instanceById.TryGetValue(instanceId, out var instance)
-                        || !IsCalculated(instance.TableDefId, rowKey)
-                        || !monthByCode.TryGetValue(instance.TableDefId, out var months)
-                        || !months.TryGetValue(result.OutputCode, out var month))
-                    {
-                        continue;
-                    }
+                    AddCalculated(result.TableInstanceId, result.SourceRowKey, result.OutputCode, result.Value);
+                }
+            }
 
-                    var year = instance.PeriodKeyValue / 100;
-                    if (!Passes(instance.DocumentId, instance.TableDefId, year, month))
-                    {
-                        continue;
-                    }
+            // The same numbers of the months in the archive: the move took them out of the live results.
+            var snapshotTables = archivedTables.Where(a => a.HasSnapshot).ToList();
+            if (snapshotTables.Count > 0)
+            {
+                foreach (var result in await ArchivedSourceDocuments.ResultsAsync(db, snapshotTables, ct).ConfigureAwait(false))
+                {
+                    AddCalculated(result.TableInstanceId, result.RowKey, result.OutputCode, result.Value);
+                }
+            }
 
+            void AddCalculated(long? tableInstanceId, string? sourceRowKey, string outputCode, decimal value)
+            {
+                if (sourceRowKey is not { } rowKey
+                    || tableInstanceId is not { } instanceId
+                    || !instanceById.TryGetValue(instanceId, out var instance)
+                    || !IsCalculated(instance.TableDefId, rowKey)
+                    || !monthByCode.TryGetValue(instance.TableDefId, out var months)
+                    || !months.TryGetValue(outputCode, out var month))
+                {
+                    return;
+                }
+
+                var year = instance.PeriodKeyValue / 100;
+                if (Passes(instance.DocumentId, instance.TableDefId, year, month))
+                {
                     found.Add((year, instance.TableDefId, OrdinalOf(instance.TableDefId, rowKey), new SourceDocumentCell(
-                        year, month, streamByTable[instance.TableDefId], rowKey, result.Value, IsCalculated: true), instance.Id));
+                        year, month, streamByTable[instance.TableDefId], rowKey, value, IsCalculated: true), instance.Id));
                 }
             }
 
