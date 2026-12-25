@@ -663,18 +663,24 @@ internal static partial class ApprovedReadsMark
             .ToListAsync(ct)
             .ConfigureAwait(false);
         var tableIds = tables.Select(t => t.Id).ToList();
-        var bindings = (await db.CalculationBindings
-                .AsNoTracking()
-                .Where(b => b.IsActive && tableIds.Contains(b.TableDefId))
-                .Select(b => new { b.TableDefId, b.ColumnDefId, b.MethodologyId })
-                .ToListAsync(ct)
-                .ConfigureAwait(false))
-            .ConvertAll(b => (b.TableDefId, b.ColumnDefId, b.MethodologyId));
+        var bindings = await db.CalculationBindings
+            .AsNoTracking()
+            .Where(b => b.IsActive && tableIds.Contains(b.TableDefId))
+            .Select(b => new
+            {
+                b.TableDefId,
+                b.ColumnDefId,
+                b.MethodologyId,
+                YearLayout = db.TemplateVersions.Any(v => v.Id == templateVersionId && v.Layout == Domain.Enums.TemplateLayout.YearWithMonthColumns),
+            })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
         var fields = await RecalculationJob
             .ScriptFieldReadsAsync(
                 db, RecalculationJob.DefaultReadFieldsCap, [.. bindings.Select(b => b.MethodologyId).Distinct()], ct)
             .ConfigureAwait(false);
-        var bound = MonthColumnReads.Bound(bindings, tables, fields, edges);
+        var bound = MonthColumnReads.Bound(
+            bindings.Select(b => (b.TableDefId, b.ColumnDefId, b.MethodologyId)), tables, fields, edges, bindings.Exists(b => b.YearLayout));
         var links = (await db.MonthInputAliases
                 .AsNoTracking()
                 .Where(a => tableIds.Contains(a.TableDefId))
