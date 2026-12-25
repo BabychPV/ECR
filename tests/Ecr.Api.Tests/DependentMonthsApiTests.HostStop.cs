@@ -4,7 +4,6 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -50,7 +49,7 @@ public sealed partial class DependentMonthsApiTests
             jobs = await db.JobProgresses.AsNoTracking()
                 .Where(j => j.DocumentId == s.Doc.DocumentId && j.State == "Running").Select(j => j.JobId).ToListAsync().ConfigureAwait(true);
 
-            await StopAsTheServiceDoesAsync(app).ConfigureAwait(true);
+            app.StopHosts();
 
             // Before the host is disposed: from here on the process of the service ends, whatever still runs.
             endedWith = standing.EndedWith;
@@ -64,19 +63,6 @@ public sealed partial class DependentMonthsApiTests
 
         Assert.True(endedWith is not null, $"The service has not waited for its running job: {text}");
         Assert.True(rows.TrueForAll(r => r.State is not ("Running" or "Queued")), $"The job is over, and its row is open: {text}");
-    }
-
-    /// <summary>
-    /// Stops the host by its own signal, as the service control does, and waits until it says it has stopped. Disposing the factory is no
-    /// such stop: it stops the host a second time beside <c>app.Run()</c>, and the container may be gone while a job still ends.
-    /// </summary>
-    private static async Task StopAsTheServiceDoesAsync(EcrApiFactory app)
-    {
-        var lifetime = app.Services.GetRequiredService<IHostApplicationLifetime>();
-        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var registration = lifetime.ApplicationStopped.Register(() => stopped.TrySetResult()).ConfigureAwait(false);
-        lifetime.StopApplication();
-        await stopped.Task.WaitAsync(TimeSpan.FromMinutes(1)).ConfigureAwait(false);
     }
 
     /// <summary>What the job of the test does until it is stopped.</summary>

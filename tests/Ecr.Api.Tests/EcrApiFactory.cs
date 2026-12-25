@@ -279,6 +279,11 @@ public sealed class EcrApiFactory(
             Environment.SetEnvironmentVariable(EditionModeVariable, null);
         }
 
+        if (disposing)
+        {
+            StopHosts();
+        }
+
         base.Dispose(disposing);
 
         if (disposing)
@@ -292,6 +297,33 @@ public sealed class EcrApiFactory(
         }
     }
 
+    /// <inheritdoc />
+    public override ValueTask DisposeAsync()
+    {
+        StopHosts();
+        return base.DisposeAsync();
+    }
+
+    /// <summary>Stops the hosts by their own signal, as the service control does, and waits until they say they have stopped.</summary>
+    /// <remarks>
+    /// ⛔ Before the base class does it: that one stops the host a second time beside <c>app.Run()</c>. The second stop does not wait for the
+    /// running jobs, so the container is gone while they end, and their rows stay open. All hosts of a run are one process for the queue,
+    /// and the next host that stops takes such a row for lost work and stores every recalculation since then again.
+    /// </remarks>
+    public void StopHosts()
+    {
+        foreach (var host in _hosts)
+        {
+            host.StopApplication();
+            _ = host.ApplicationStopped.WaitHandle.WaitOne(TimeSpan.FromMinutes(2));
+        }
+
+        _hosts.Clear();
+    }
+
+    /// <summary>The started hosts of this factory and of the factories derived from it, by what stops them.</summary>
+    private readonly List<IHostApplicationLifetime> _hosts = [];
+
     /// <summary>The rate limiters of the hosts of this factory and of the factories derived from it (<see cref="PipelineTimers"/>).</summary>
     private readonly List<IDisposable> _limiters = [];
 
@@ -299,6 +331,7 @@ public sealed class EcrApiFactory(
     protected override IHost CreateHost(IHostBuilder builder)
     {
         var host = base.CreateHost(builder);
+        _hosts.Add(host.Services.GetRequiredService<IHostApplicationLifetime>());
         _limiters.AddRange(PipelineTimers.LimitersOf(host.Services.GetRequiredService<IServer>()));
         return host;
     }
