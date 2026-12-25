@@ -103,6 +103,12 @@ public sealed partial class RecalculationJob(
     private static partial void LogMarkFailedFailed(ILogger logger, long documentId, int runs, Exception exception);
 
     [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "RecalculationJob: document {DocumentId}: the state of its sources could not be read after {ElapsedMs} ms, so it is recorded as "
+                  + "unknown and the document is marked. {Reason}")]
+    private static partial void LogSourceStatesUnknown(ILogger logger, long documentId, long elapsedMs, string reason);
+
+    [LoggerMessage(
         Level = LogLevel.Information,
         Message = "RecalculationJob: документ {DocumentId}: пропущено затверджені аркуші (пар аркуш×період: {Count}).")]
     private static partial void LogSkippedSheets(ILogger logger, long documentId, int count);
@@ -845,6 +851,8 @@ public sealed partial class RecalculationJob(
 
         // fx-registry-use-complete: the run a partial run inherits from (PartialRunInheritance).
         var previousRunIds = new Dictionary<int, long?>();
+        var previousRuns = new Dictionary<int, SheetMoments.PreviousRun?>();
+        var calculatedSheets = new Dictionary<int, IReadOnlyDictionary<int, bool>>();
 
         // ✎ P-1123-20: стан джерел, які бачить прогін (знято на старті разом із межею), і стан попереднього актуального.
         string? sourceStates = null;
@@ -867,11 +875,12 @@ public sealed partial class RecalculationJob(
                     var previous = await db.CalculationRuns.AsNoTracking()
                         .Where(r => r.DocumentId == request.DocumentId && r.PeriodKey == periodKey
                                     && r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus)
-                        .Select(r => new { r.Id, r.InputsCellChangeWatermark, r.SourceStateJson })
+                        .Select(r => new { r.Id, r.InputsCellChangeWatermark, r.SourceStateJson, r.StartedAt, r.ModulesProfileJson })
                         .FirstOrDefaultAsync(ct)
                         .ConfigureAwait(false);
                     previousInputsWatermarks[periodKey] = previous?.InputsCellChangeWatermark;
                     previousRunIds[periodKey] = previous?.Id;
+                    previousRuns[periodKey] = previous is null ? null : new(previous.StartedAt, previous.ModulesProfileJson);
                     // ✎ Огляд b11 №5: попереднього документного прогону немає — числа, яких неповний прогін не чіпав, невідомо звідки.
                     previousSourceStates[periodKey] = previous is null ? DocumentSourceIssues.UnknownState : previous.SourceStateJson;
                 }
@@ -1306,6 +1315,7 @@ public sealed partial class RecalculationJob(
                             : ModuleProfile.DocumentInputsScope);
                     }
 
+                    calculatedSheets[period] = bindingPlan.CalculatedSheets.GetValueOrDefault(period) ?? ReadOnlyDictionary<int, bool>.Empty;
                     if (!completionGuards.TryGetValue(period, out var periodGuards))
                     {
                         completionGuards[period] = periodGuards = [];
@@ -1352,7 +1362,7 @@ public sealed partial class RecalculationJob(
                     // fx-year-result-approved-month: before the methodologies, so that every one of them reads the numbers that stay.
                     // The approvals the run has read count only when they are those of all months.
                     if (await HeldYearResultsAsync(
-                                documentId, period, bindingsByPeriod.GetValueOrDefault(period) ?? [], request,
+                                documentId, period, bindingsByPeriod.GetValueOrDefault(period) ?? [], bindingPlan, request,
                                 request is { PeriodKey: null, IncludeApproved: false } ? skippedSheets : null, ct)
                             .ConfigureAwait(false) is { } hold)
                     {
@@ -1437,9 +1447,15 @@ public sealed partial class RecalculationJob(
             // позначку). Не цілком перерахований період — min з межею попереднього актуального прогону; невідома — NULL.
             if (request.DocumentId > 0)
             {
-                foreach (var (period, (run, _)) in periodRuns)
+                foreach (var (period, (run, runProfile)) in periodRuns)
                 {
                     var partial = partialAll || !fullPeriods.Contains(period);
+                    if (partial)
+                    {
+                        runProfile.RecordSheets(SheetMoments.AfterPartialRun(
+                            previousRuns.GetValueOrDefault(period), calculatedSheets.GetValueOrDefault(period) ?? ReadOnlyDictionary<int, bool>.Empty, run.StartedAt));
+                    }
+
                     var watermark = EffectiveInputsWatermark(
                         inputsWatermark, partial, previousInputsWatermarks.GetValueOrDefault(period));
 
@@ -1559,6 +1575,7 @@ public sealed partial class RecalculationJob(
                                     {
                                         await YearResultChangesAsync(run.Id, period, ofYear, request, heldSheets, attemptChanges, token)
                                             .ConfigureAwait(false);
+                                        await CarryOverHeldStepsAsync(run.Id, period, ofYear, token).ConfigureAwait(false);
                                     }
 
                                     periodResultChanges = attemptChanges;
@@ -4095,6 +4112,16 @@ public sealed partial class RecalculationJob(
             CarryOverInstanceIds = carryInstances.ToDictionary(
                 pair => pair.Key, pair => (IReadOnlyCollection<long>)[.. pair.Value.Instances.Order()]),
             CarryOverHeld = heldByPeriod,
+            CalculatedSheets = instances
+                .GroupBy(i => i.PeriodKeyValue)
+                .ToDictionary(
+                    g => g.Key,
+                    g => (IReadOnlyDictionary<int, bool>)g.GroupBy(i => i.SheetDefId, methodologiesOf)
+                        .Where(sheet => sheet.Any(m => m.Count > 0))
+                        .ToDictionary(
+                            sheet => sheet.Key,
+                            sheet => !(skippedSheets.TryGetValue(g.Key, out var approved) && approved.Contains(sheet.Key))
+                                     && sheet.All(m => m.TrueForAll(id => touchedByPeriod.GetValueOrDefault(g.Key)?.Contains(id) ?? false)))),
         };
     }
 
@@ -4258,6 +4285,24 @@ public sealed partial class RecalculationJob(
         /// <summary>R4: what only the approvals hold: the methodologies and the table instances of the approved sheets.</summary>
         public IReadOnlyDictionary<int, IReadOnlyList<HeldCarryOver>> CarryOverHeld { get; init; }
             = ReadOnlyDictionary<int, IReadOnlyList<HeldCarryOver>>.Empty;
+
+        /// <summary>Whether the run takes the results of the methodology in this table over from the present run.</summary>
+        /// <param name="period">Month.</param>
+        /// <param name="tableInstanceId">Table instance.</param>
+        /// <param name="methodologyId">Methodology.</param>
+        public bool CarriesOver(int period, long tableInstanceId, int methodologyId)
+            => (CarryOver.TryGetValue(period, out var whole) && whole.Contains(methodologyId))
+               || (CarryOverInstances.TryGetValue(period, out var shared) && shared.Contains(methodologyId)
+                   && CarryOverInstanceIds.TryGetValue(period, out var instances) && instances.Contains(tableInstanceId))
+               || (CarryOverHeld.TryGetValue(period, out var held)
+                   && held.Any(h => h.MethodologyIds.Contains(methodologyId) && h.TableInstanceIds.Contains(tableInstanceId)));
+
+        /// <summary>
+        /// By month: every sheet with methodologies, and whether the run calculates all of them (the sheet asked for and those that only
+        /// read it; never an approved one).
+        /// </summary>
+        public IReadOnlyDictionary<int, IReadOnlyDictionary<int, bool>> CalculatedSheets { get; init; }
+            = ReadOnlyDictionary<int, IReadOnlyDictionary<int, bool>>.Empty;
 
         /// <summary>Порожній план: нічого не рахується й не переноситься.</summary>
         public static readonly BindingPlan Empty = new(
@@ -4775,20 +4820,37 @@ public sealed partial class RecalculationJob(
         var sheetOfInstance = (await db.TableInstances
                 .AsNoTracking()
                 .Where(i => submittedDocuments.Contains(i.DocumentId) && i.PeriodKeyValue == period)
-                .Join(db.TableDefs, i => i.TableDefId, td => td.Id, (i, td) => new { i.Id, td.SheetDefId, i.SheetCopyId })
+                .Join(db.TableDefs, i => i.TableDefId, td => td.Id, (i, td) => new { i.Id, i.TableDefId, td.SheetDefId, i.SheetCopyId })
                 .ToListAsync(ct)
                 .ConfigureAwait(false))
-            .ToDictionary(x => x.Id, x => (x.SheetDefId, x.SheetCopyId));
+            .ToDictionary(x => x.Id, x => (x.SheetDefId, x.SheetCopyId, x.TableDefId));
 
-        var resultNumbers = new Dictionary<(long DocumentId, int SheetDefId, long CopyKey), int>();
+        var changesOf = new List<(SheetGuard Guard, IReadOnlyList<ChangedResultScope> Changed)>();
         foreach (var guard in recalculated.Where(g => submittedDocuments.Contains(g.DocumentId)))
         {
-            var changed = await runs
+            changesOf.Add((guard, await runs
                 .ChangedResultsAsync(runId, guard.DocumentId, [.. guard.Bindings.Select(b => b.MethodologyId).Distinct()], ct)
-                .ConfigureAwait(false);
+                .ConfigureAwait(false)));
+        }
 
+        // fx-held-year-submitted-false-mark: a sheet copy has results of its own and shows them itself.
+        var elsewhere = await ShownByOtherMonthsAsync(
+                period,
+                changesOf
+                    .SelectMany(c => c.Changed, (c, change) => (c.Guard.DocumentId, Instance: change.TableInstanceId ?? 0L))
+                    .Where(c => sheetOfInstance.TryGetValue(c.Instance, out var of) && of.SheetCopyId is null)
+                    .Select(c => (c.DocumentId, c.Instance, sheetOfInstance[c.Instance].TableDefId))
+                    .ToHashSet(),
+                ct)
+            .ConfigureAwait(false);
+
+        var resultNumbers = new Dictionary<(long DocumentId, int SheetDefId, long CopyKey), int>();
+        foreach (var (guard, changed) in changesOf)
+        {
             foreach (var change in changed)
             {
+                var shownElsewhere = change is { TableInstanceId: { } instance, OutputCode: { } output }
+                    && elsewhere.Contains((instance, change.MethodologyId, output.ToUpperInvariant()));
                 IEnumerable<long> tables = change.TableInstanceId is { } table
                     ? new[] { table }
                     : guard.Bindings.Where(b => b.MethodologyId == change.MethodologyId).Select(b => b.TableInstanceId);
@@ -4803,6 +4865,12 @@ public sealed partial class RecalculationJob(
                     var scopeKey = (guard.DocumentId, sheet.SheetDefId, sheet.SheetCopyId ?? 0L);
                     if (submitted.Contains(scopeKey))
                     {
+                        // A number of the year is told by the run of the first month (YearResultChangesAsync).
+                        if (shownElsewhere)
+                        {
+                            continue;
+                        }
+
                         changes.Add(guard.DocumentId, period, sheet.SheetDefId, sheet.SheetCopyId);
                         resultNumbers[scopeKey] = resultNumbers.GetValueOrDefault(scopeKey) + change.Numbers;
                     }
@@ -5120,6 +5188,7 @@ public sealed partial class RecalculationJob(
             return DocumentSourceIssues.UnknownState;
         }
 
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
             IReadOnlyCollection<int> years = request.PeriodKey is { } named ? [named / 100]
@@ -5157,6 +5226,14 @@ public sealed partial class RecalculationJob(
         catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
         {
+            // A cancelled command may end in an error of the server.
+            ct.ThrowIfCancellationRequested();
+            if (logger is not null)
+            {
+                LogSourceStatesUnknown(
+                    logger, request.DocumentId, (long)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds, FailureWithoutItsText.Of(ex));
+            }
+
             return DocumentSourceIssues.UnknownState;
         }
     }
@@ -5789,7 +5866,11 @@ public sealed partial class RecalculationJob(
         var freshness = await Ecr.Application.Documents.Issues.SheetMonthState
             .FreshnessAsync(new Persistence.MethodologyStore(db), documentId, periodKey, tableDefIds: null, ct)
             .ConfigureAwait(false);
-        return Ecr.Application.Documents.Issues.SheetMonthState.Classify(freshness)
+
+        // ⛔ A run of one sheet is newer than the changes of the others: skipped for it, this run would leave them out of date, and who may
+        // not recalculate has no other.
+        return !freshness.MayHaveSheetBehind
+               && Ecr.Application.Documents.Issues.SheetMonthState.Classify(freshness)
                == Ecr.Application.Documents.Issues.SheetMonthFreshness.Fresh;
     }
 

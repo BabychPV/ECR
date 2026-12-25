@@ -242,6 +242,8 @@ for (const layout of Layouts) {
     const left = page.locator('[data-waiting-left-list]');
     await expect(numbersOf(left)).toHaveText(['3.00', '8.00']);
     await expect(left).toContainText(/Decided by/);
+    await expect(left.locator('[data-waiting-left-value]')).toHaveCount(1);
+    await expect(left.locator('[data-waiting-left-now]')).toBeVisible();
     await checkLook(page, left, `${layout.sheet}-left`);
     const history = await ok<{ action: string; reason: string | null }[]>(
       await page.request.get(`/api/v1/documents/${String(world.documentId)}/workflow/history?periodKey=${String(world.approved)}`), 'history');

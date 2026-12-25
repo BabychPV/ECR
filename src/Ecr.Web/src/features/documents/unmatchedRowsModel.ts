@@ -26,10 +26,17 @@ export const RowInactiveKind = 'RowInactive';
 
 /** A result of the whole year was not renewed, because an approved month shows it — one entry per column (fx-year-result-approved-month). */
 export const YearResultHeldKind = 'YearResultHeld';
+/** Rows added after the first month of the year was approved have no result of the year; an entry per column, like the held one. */
+export const YearResultMissingKind = 'YearResultMissing';
 
 /** The approved months of a held column: the server gives twelve digits, January first (`001000000000` — March). */
 export function heldMonthsOf(digits: string | null | undefined): readonly number[] {
   return [...(digits ?? '')].flatMap((digit, index) => (digit === '1' ? [index + 1] : []));
+}
+
+/** Follows the twelve months: the kept value comes from the methodology the column had when it was approved, not from the present one. */
+export function heldFromEarlierMethodology(digits: string | null | undefined): boolean {
+  return (digits ?? '').endsWith('M');
 }
 
 /** A column with one value for the whole year that keeps the approved value. */
@@ -39,6 +46,8 @@ export interface HeldColumnRef {
   /** The first row where the new value would differ. */
   readonly rowKey: string;
   readonly months: readonly number[];
+  /** The column has another methodology now, or none. */
+  readonly earlierMethodology: boolean;
 }
 
 /** The column that must be filled in for the row to be calculated. */
@@ -176,6 +185,8 @@ export interface UnmatchedTableGroup {
   readonly inactiveCount: number;
   /** Columns that keep the approved value (`YearResultHeld`); then `rows` is empty: the entry is about a column, not about rows. */
   readonly held: readonly HeldColumnRef[];
+  /** The columns in `held` have no result at all (`YearResultMissing`) instead of an approved one. */
+  readonly missingYear: boolean;
 }
 
 /**
@@ -212,6 +223,7 @@ export function groupUnmatchedRows(
       inactive: boolean;
       inactiveCount: number;
       held: Map<string, HeldColumnRef>;
+      missingYear: boolean;
       tableKey: string;
       rows: Map<string, UnmatchedRowRef>;
       traceOff: Map<number, TraceOffMethodology>;
@@ -226,9 +238,10 @@ export function groupUnmatchedRows(
     // B66: step errors and the inactive summary — their own groups of the same table (the cause and action differ).
     const stepError = issue.kind === StepErrorKind;
     const inactive = issue.kind === RowInactiveKind;
-    const held = issue.kind === YearResultHeldKind;
+    const missingYear = issue.kind === YearResultMissingKind;
+    const held = issue.kind === YearResultHeldKind || missingYear;
     const key = held
-      ? `${tableKey}!year`
+      ? `${tableKey}!year${missingYear ? 'Missing' : ''}`
       : inactive
       ? `${tableKey}!inactive`
       : stepError
@@ -250,6 +263,7 @@ export function groupUnmatchedRows(
         inactive,
         inactiveCount: 0,
         held: new Map(),
+        missingYear,
         tableKey,
         rows: new Map(),
         traceOff: new Map(),
@@ -278,6 +292,7 @@ export function groupUnmatchedRows(
         name: column === undefined ? code : collapseShortName(localized(column.nameL10n)) || code,
         rowKey: issue.rowKey,
         months: heldMonthsOf(issue.errorCode),
+        earlierMethodology: heldFromEarlierMethodology(issue.errorCode),
       });
       continue;
     }
@@ -334,6 +349,7 @@ export function groupUnmatchedRows(
         inactive: group.inactive,
         inactiveCount: group.inactiveCount,
         held: [...group.held.values()],
+        missingYear: group.missingYear,
       };
     });
 }

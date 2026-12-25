@@ -15,8 +15,9 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
 {
     /// <inheritdoc />
     /// <remarks>
-    /// No index of the instances starts with the table. The documents of the templates are looked up one by one while they are few;
-    /// otherwise the whole index is read once, which is then cheaper. So the price follows the documents of the templates, not the database.
+    /// No index of the instances starts with the table. The documents concerned are looked up one by one while they are few; otherwise the
+    /// whole index is read once, which is then cheaper. Concerned are the documents of the template in the projects that have, or had in some
+    /// month, a version with one of the tables: a document on another version of the template has instances of other tables only.
     /// A copy of a sheet has an approval of its own, so it is a line of its own: one open copy keeps the month open.
     /// </remarks>
     public async Task<IReadOnlyList<CalculatedTableMonth>> ListCalculatedAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
@@ -26,13 +27,18 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
 
     /// <summary>The same answer both ways.</summary>
     /// <param name="tableDefIds">Tables.</param>
-    /// <param name="byDocument">Look up the documents of the templates instead of reading the index of all instances.</param>
+    /// <param name="byDocument">Look up the documents concerned instead of reading the index of all instances.</param>
     /// <param name="ct">Cancellation.</param>
     internal async Task<IReadOnlyList<CalculatedTableMonth>> ListCalculatedAsync(
         IReadOnlyCollection<int> tableDefIds, bool byDocument, CancellationToken ct)
     {
         // Few documents: every join looks up what it needs, whatever the statistics of the other documents say.
-        var (instances, join) = byDocument ? (InstancesOfTemplates, "INNER LOOP JOIN") : ("doc.TableInstance", "JOIN");
+        var (instances, join) = byDocument ? (InstancesOfConcerned, "INNER LOOP JOIN") : ("doc.TableInstance", "JOIN");
+
+        // Neither may be left to the server there: with old statistics it read every run and every month of the database.
+        var (period, run) = byDocument
+            ? ("doc.Period AS pe WITH (FORCESEEK (UQ_Period (ProjectId, PeriodKey)))", CurrentRunSought)
+            : ("doc.Period AS pe", CurrentRun);
 
         // ⛔ The hash join reads the instances once; joined table by table it was the whole index for each of them.
         return await db.Database
@@ -44,18 +50,13 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
                           FROM {{AskedTables}}
                          INNER HASH JOIN {{instances}} AS ti ON ti.TableDefId = td.Id) AS y
                   {{join}} doc.Document AS d ON d.Id = y.DocumentId
-                  {{join}} doc.Period AS pe
+                  {{join}} {{period}}
                     ON pe.ProjectId = d.ProjectId
                    AND pe.PeriodKey BETWEEN y.Yr * 100 + 1 AND y.Yr * 100 + 99
                   LEFT {{(byDocument ? "LOOP " : string.Empty)}}JOIN wf.ApprovalState AS a
                     ON a.DocumentId = d.Id AND a.SheetDefId = y.SheetDefId AND a.PeriodKey = pe.PeriodKey
                    AND ISNULL(a.SheetCopyId, 0) = ISNULL(y.SheetCopyId, 0) AND y.WorkflowMode = 0
-                 WHERE EXISTS (SELECT 1
-                                 FROM calc.CalculationRun AS r
-                                WHERE r.ProjectId = d.ProjectId
-                                  AND r.PeriodKey = pe.PeriodKey
-                                  AND r.Status = N'Current'
-                                  AND (r.DocumentId = d.Id OR r.DocumentId IS NULL))
+                 WHERE EXISTS ({{run}})
                    AND {{NoSnapshot("pe.PeriodKey")}}
                  GROUP BY d.Id, d.ProjectId, pe.PeriodKey, pe.PeriodEnd
                 """, JsonSerializer.Serialize(tableDefIds)))
@@ -65,22 +66,38 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
     }
 
     /// <summary>
-    /// Whether looking up the documents of the templates is cheaper than reading the index of all instances. A document costs about four
-    /// pages in each of its twelve months, a page of the index holds about 180 instances; the number of instances comes from the metadata.
+    /// Whether looking up the documents concerned is cheaper than reading the index of all instances. A document costs about four pages in
+    /// each of its twelve months, a page of the index holds about 180 instances; the number of instances comes from the metadata. The count
+    /// stops at the first document that is too many.
     /// </summary>
     private async Task<bool> FewDocumentsAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
         => await db.Database
             .SqlQuery<int>(FormattableStringFactory.Create($$"""
-                SELECT CASE WHEN CAST(12 * 4 * 180 AS bigint)
-                                 * (SELECT COUNT_BIG(*)
-                                      FROM {{AskedTemplates}} AS asked
-                                     INNER LOOP JOIN doc.Document AS own WITH (FORCESEEK (IX_Document_Template (TemplateId))) ON {{OfAskedTemplate}})
-                                 < (SELECT SUM(p.rows) FROM sys.partitions AS p
-                                     WHERE p.object_id = OBJECT_ID(N'doc.TableInstance') AND p.index_id IN (0, 1))
+                SELECT CASE WHEN (SELECT COUNT_BIG(*)
+                                    FROM (SELECT TOP (few.Documents + 1) own.Id FROM {{ConcernedDocuments}}) AS counted) <= few.Documents
                             THEN 1 ELSE 0 END AS Value
+                  FROM (SELECT ISNULL(SUM(p.rows), 0) / (12 * 4 * 180) AS Documents
+                          FROM sys.partitions AS p
+                         WHERE p.object_id = OBJECT_ID(N'doc.TableInstance') AND p.index_id IN (0, 1)) AS few
                 """, JsonSerializer.Serialize(tableDefIds)))
             .SingleAsync(ct)
             .ConfigureAwait(false) == 1;
+
+    /// <summary>A current run of the document or of its project in the month.</summary>
+    private const string CurrentRun = """
+        SELECT 1 FROM calc.CalculationRun AS r
+         WHERE r.ProjectId = d.ProjectId AND r.PeriodKey = pe.PeriodKey AND r.Status = N'Current'
+           AND (r.DocumentId = d.Id OR r.DocumentId IS NULL)
+        """;
+
+    /// <summary>The same by two seeks of the whole key: by the month alone every document would read the runs of all documents of its project.</summary>
+    private const string CurrentRunSought = """
+        SELECT 1 FROM calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+         WHERE r.ProjectId = d.ProjectId AND r.PeriodKey = pe.PeriodKey AND r.Status = N'Current' AND r.DocumentId = d.Id
+         UNION ALL
+        SELECT 1 FROM calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+         WHERE r.ProjectId = d.ProjectId AND r.PeriodKey = pe.PeriodKey AND r.Status = N'Current' AND r.DocumentId IS NULL
+        """;
 
     private const string AskedTables = """
         (SELECT DISTINCT CAST(j.[value] AS int) AS Id FROM OPENJSON({0}) AS j) AS t
@@ -90,19 +107,35 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
         """;
 
     /// <summary>
-    /// The templates of the asked tables, and no template: a document that names none is of the main template of its project (the start of the
-    /// application writes it in), so it is looked up too.
+    /// The projects with a version of the asked tables, now or in earlier months, with its template. The version of a project without a line of
+    /// its template stands in the project itself.
     /// </summary>
-    private const string AskedTemplates = $"(SELECT tv.TemplateId AS TemplateId FROM {AskedTables} UNION SELECT NULL)";
+    private const string AskedProjects = $"""
+        (SELECT DISTINCT has.ProjectId AS ProjectId, v.TemplateId AS TemplateId
+           FROM (SELECT DISTINCT tv.Id AS Id, tv.TemplateId AS TemplateId FROM {AskedTables}) AS v
+          CROSS APPLY (SELECT p.Id AS ProjectId FROM doc.Project AS p WHERE p.TemplateVersionId = v.Id
+                        UNION ALL
+                       SELECT pt.ProjectId FROM doc.ProjectTemplate AS pt
+                        WHERE pt.CurrentTemplateVersionId = v.Id AND pt.TemplateId = v.TemplateId
+                        UNION ALL
+                       SELECT line.ProjectId FROM doc.ProjectTemplateVersion AS line
+                        WHERE line.TemplateVersionId = v.Id AND line.TemplateId = v.TemplateId) AS has)
+        """;
 
-    private const string OfAskedTemplate =
-        "EXISTS (SELECT own.TemplateId INTERSECT SELECT asked.TemplateId)";
+    /// <summary>
+    /// Documents of the asked templates in these projects. A document that names no template is of the main template of its project (the start of
+    /// the application writes it in), so it is looked up too.
+    /// </summary>
+    private const string ConcernedDocuments = $"""
+        {AskedProjects} AS asked
+          INNER LOOP JOIN doc.Document AS own WITH (FORCESEEK (UQ_Document (ProjectId)))
+             ON own.ProjectId = asked.ProjectId AND (own.TemplateId = asked.TemplateId OR own.TemplateId IS NULL)
+        """;
 
-    /// <summary>All instances of the documents of these templates, in the order in which they are looked up.</summary>
-    private const string InstancesOfTemplates = $"""
+    /// <summary>All instances of the documents concerned, in the order in which they are looked up.</summary>
+    private const string InstancesOfConcerned = $"""
         (SELECT i.DocumentId, i.PeriodKey, i.TableDefId, i.SheetCopyId
-           FROM {AskedTemplates} AS asked
-          INNER LOOP JOIN doc.Document AS own WITH (FORCESEEK (IX_Document_Template (TemplateId))) ON {OfAskedTemplate}
+           FROM {ConcernedDocuments}
           INNER LOOP JOIN doc.Period AS op ON op.ProjectId = own.ProjectId
           INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
              ON i.PeriodKey = op.PeriodKey AND i.DocumentId = own.Id)
@@ -140,6 +173,7 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
     /// instances were recorded): the next run calculates an approved sheet that has no results of its own, so a switched on binding would
     /// bring a new number into it.
     /// Results without an instance count for every table: it is not known whose they are.
+    /// The number of a column of the whole year lives in the first month and is shown in every month: there (a) asks that month.
     /// </remarks>
     public async Task<IReadOnlyList<ApprovedSheetNumbers>> ListApprovedWithNumbersAsync(
         BindingNumbersQuestion change, CancellationToken ct)
@@ -153,7 +187,18 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
                   JOIN wf.ApprovalState AS a ON a.SheetDefId = sd.Id AND a.Status = 2 AND a.ApprovedBindingSetId IS NULL
                  WHERE td.Id = {0}
                    AND {{NoSnapshot("a.PeriodKey")}}
-                   AND EXISTS (SELECT 1
+                   AND (EXISTS (SELECT 1
+                                 FROM (SELECT yd.Id AS DocumentId, MIN(pe.PeriodKey) AS PeriodKey
+                                         FROM doc.Document AS yd
+                                         JOIN doc.Period AS pe ON pe.ProjectId = yd.ProjectId
+                                          AND pe.PeriodKey BETWEEN a.PeriodKey / 100 * 100 + 1 AND a.PeriodKey / 100 * 100 + 99
+                                        WHERE yd.Id = a.DocumentId
+                                        GROUP BY yd.Id) AS ym
+                                CROSS JOIN {{ResultsOfFirstMonth}}
+                                WHERE tv.Layout = 1 AND a.SheetCopyId IS NULL AND td.LayoutKind IN (0, 3)
+                                  AND EXISTS (SELECT 1 FROM cfg.ColumnDef AS yc WHERE yc.Id = {1} AND yc.IsMonthColumn = 0)
+                                  AND {{OfTable("{0}")}} AND v.MethodologyId = {2} AND cr.OutputCode = {3})
+                     OR EXISTS (SELECT 1
                                  FROM {{CurrentResults}}
                                 WHERE {{OfTable("{0}")}}
                                   AND ((v.MethodologyId = {2}
@@ -172,7 +217,7 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
                                                               AND oi.TableDefId = {0}
                                                             WHERE own.CalculationRunId = r.Id
                                                               AND own.PeriodKey = a.PeriodKey
-                                                              AND own.DocumentId = a.DocumentId))))
+                                                              AND own.DocumentId = a.DocumentId)))))
                 """, change.TableDefId, change.ColumnDefId, change.MethodologyId, change.OutputCode, change.SwitchesOn))
             .OrderBy(s => s.DocumentId).ThenBy(s => s.PeriodKey).ThenBy(s => s.SheetCopyId)
             .ToListAsync(ct)
@@ -215,6 +260,8 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
         + "JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId AND tv.WorkflowMode = 0)";
 
     private static readonly string CurrentResults = CurrentResultsOf("a");
+
+    private static readonly string ResultsOfFirstMonth = CurrentResultsOf("ym");
 
     /// <summary>Results of the current runs of the month of <paramref name="month"/> (<c>DocumentId</c>, <c>PeriodKey</c>).</summary>
     private static string CurrentResultsOf(string month) => $"""

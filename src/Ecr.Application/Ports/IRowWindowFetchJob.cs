@@ -40,6 +40,13 @@ public sealed record RowWindowFetchRequest(long TableInstanceId, int PeriodKey)
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public DateTime? TriedSince { get; init; }
 
+    /// <summary>
+    /// For a caller that goes on until the values are in: a number that met a row being changed is read again although this pass has read it,
+    /// when that was before this moment.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? ConflictsSince { get; init; }
+
     /// <summary>Which repeat after a row that was changed at every attempt this is; 0 - none.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public int Repeat { get; init; }

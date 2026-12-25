@@ -42,7 +42,7 @@ namespace Ecr.Api.Tests;
 ///     <c>expr.ref.unknownTable</c> — публікація проходить (204), червоніє негативний тест.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class CrossSheetFormulaRecalculationTests(SqlServerFixture sql)
+public sealed partial class CrossSheetFormulaRecalculationTests(SqlServerFixture sql)
 {
     private const string Password = "Cross-Sheet-Recalc-1!";
 

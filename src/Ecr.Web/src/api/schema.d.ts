@@ -13912,6 +13912,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{id}/waiting-values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The next hundred values of an issue about waiting values: cell, approved value, value of the source and, when the approved ones were
+         *     left, who left it and when.
+         * @description `409` — the values that wait are others than those the person has seen.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Period on the screen; of a yearly document any of its year. */
+                    periodKey?: number;
+                    /** @description Stamp of the issue. */
+                    stamp?: string;
+                    /** @description The issue is left as approved, or still open. */
+                    left?: boolean;
+                    /** @description How many values the person has already. */
+                    skip?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WaitingValuesPageDto"];
+                        "text/json": components["schemas"]["WaitingValuesPageDto"];
+                        "text/plain": components["schemas"]["WaitingValuesPageDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{id}/waiting-values/decision": {
         parameters: {
             query?: never;
@@ -65892,6 +65968,11 @@ export interface components {
              * @description How many values.
              */
             count: number;
+            /**
+             * Format: int32
+             * @description Left as approved, in tables and columns the reader may not see: how many, nothing else.
+             */
+            hiddenCount: number;
             /** @description A person has decided to leave the approved values: not counted, only to be found again. */
             left: boolean;
             /**
@@ -65912,7 +65993,7 @@ export interface components {
             stamp: string;
             /** @description `Waiting`, `BeingWritten` or `Stuck`. */
             state: string;
-            /** @description The first of them, a hundred at most. */
+            /** @description The first of them, a hundred at most; the next ones are asked for in pages. */
             values: components["schemas"]["WaitingIssueValueDto"][];
         };
         /** @description One cell of an issue about waiting values. */
@@ -65923,6 +66004,13 @@ export interface components {
             columnCode: string;
             /** @description Type of the column: how to show the two values. */
             dataType: string;
+            /**
+             * Format: date-time
+             * @description When the approved value was left (UTC); `null` — the question is open.
+             */
+            leftAt: null | string;
+            /** @description Who left it. */
+            leftBy: null | string;
             /**
              * Format: int32
              * @description Period of the cell.
@@ -65954,6 +66042,16 @@ export interface components {
             sourceName: null | string;
             /** @description Table. */
             tableCode: string;
+        };
+        /** @description Some of the values of one issue. */
+        WaitingValuesPageDto: {
+            /** @description A hundred of them at most, in the order of the issue. */
+            items: components["schemas"]["WaitingIssueValueDto"][];
+            /**
+             * Format: int32
+             * @description How many values the issue has.
+             */
+            total: number;
         };
         /** @description Подія журналу переходів стану аркуша (`BE-11b`). */
         WorkflowEventDto: {

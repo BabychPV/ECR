@@ -40,7 +40,9 @@ public sealed partial class FormulaRecalculationJob(
     // B179 L2: зміна документа-джерела (правка комірки дає лише цю задачу) — перерахунок залежних.
     IRecalculationCompletionHook? completionHook = null,
     // ✎ D-577 (Q2): автоперерахунок методологій після правки; без нього (ручна збірка в тестах) — як доти.
-    EditAutoRecalculation? editRecalculation = null) : IFormulaRecalculationJob
+    EditAutoRecalculation? editRecalculation = null,
+    // fx-common-column-freshness: the months that read what the edit changed; without it they are not marked.
+    ReaderMonthMarks? readerMonths = null) : IFormulaRecalculationJob
 {
     /// <summary>Ключ каталогу відмови спільного блокування аркуша (<c>SheetEditGate.Busy</c>).</summary>
     private const string SheetBeingSubmittedKey = "err.ECR-DOC-4091.sheetBeingSubmitted";
@@ -166,6 +168,11 @@ public sealed partial class FormulaRecalculationJob(
 
         // L2: спільні читання проходу — екземпляри/залежності не перечитуються на кожен період і ланку.
         using var shared = recalculation.NewSharedLoad();
+        // The months that are calculated from the edit and were put off come back as a job of their own, without its cells.
+        var ofEdit = seedPeriods.Count > 0 || request.Cells.Any(c => c.OfEdit == true);
+        using var followed = ofEdit
+            ? readerMonths?.FollowFormulas(seedPeriods, () => shared.TemplateVersionsOf(documentId, seedPeriods))
+            : null;
 
         // ⛔ Прохід за зростанням періоду: беремо НАЙМЕНШИЙ зачеплений. Читач РАНІШЕ за джерело (абсолютне
         // `[Period:#k]`, k пізніше) дописується в перелік і береться наступним — як і раніше, коли це була окрема
@@ -369,7 +376,7 @@ public sealed partial class FormulaRecalculationJob(
 
             try
             {
-                await RequeueSourcesAsync(documentId, pending, ct).ConfigureAwait(false);
+                await RequeueSourcesAsync(documentId, pending, ofEdit, ct).ConfigureAwait(false);
             }
             catch (Exception requeueFailure) when (requeueFailure is not OperationCanceledException)
             {
@@ -428,7 +435,7 @@ public sealed partial class FormulaRecalculationJob(
         {
             // ⛔ D-8: повтор отримає ЛИШЕ початковий payload; джерела відкладених періодів-читачів — окремою постановкою
             // (злиттям на ту саму ціль документа, тож дублікати зливаються й з самою відкладеною задачею).
-            await RequeueSourcesAsync(documentId, postponed, ct).ConfigureAwait(false);
+            await RequeueSourcesAsync(documentId, postponed, ofEdit, ct).ConfigureAwait(false);
             await AnnounceAsync(writtenPeriods, ct).ConfigureAwait(false);
             throw deferral;
         }
@@ -455,6 +462,12 @@ public sealed partial class FormulaRecalculationJob(
             await DependentsNotQueued
                 .ReportAsync(progress, summary, await RecalculationJob.DocumentNameAsync(db, documentId, ct).ConfigureAwait(false), ct)
                 .ConfigureAwait(false);
+        }
+
+        // A failure here fails the job: the next attempt has the same cells. Swallowed, it would leave the months without the mark.
+        if (readerMonths is not null)
+        {
+            await readerMonths.OnMonthInputsAsync(seedCells.Select(c => (documentId, c.Period, c.Column)), ct).ConfigureAwait(false);
         }
 
         // ✎ D-577 (Q2): прохід із НАСІННЯМ (правка людини) — тихий автоперерахунок методологій документа за періоди правки
@@ -534,7 +547,7 @@ public sealed partial class FormulaRecalculationJob(
 
     /// <summary>D-8: ставить у чергу періоди-читачі відкладеної задачі разом із уже знайденими джерелами.</summary>
     private async Task RequeueSourcesAsync(
-        long documentId, IEnumerable<(int Slot, PeriodWork Item)> pending, CancellationToken ct)
+        long documentId, IEnumerable<(int Slot, PeriodWork Item)> pending, bool ofEdit, CancellationToken ct)
     {
         if (fanOut is null || documentId == 0)
         {
@@ -543,7 +556,7 @@ public sealed partial class FormulaRecalculationJob(
 
         foreach (var (slot, item) in pending.Where(p => p.Item.Sources.Count > 0))
         {
-            await fanOut.EnqueueSourcesAsync(documentId, new PeriodKey(slot), item.Sources, item.Hops, ct)
+            await fanOut.EnqueueSourcesAsync(documentId, new PeriodKey(slot), item.Sources, item.Hops, ofEdit, ct)
                 .ConfigureAwait(false);
         }
     }
@@ -619,7 +632,7 @@ public sealed partial class FormulaRecalculationJob(
             .Select(i => i.DocumentId)
             .FirstOrDefaultAsync(ct);
 
-    private static FormulaRecalculationRequest Parse(object? payload)
+    internal static FormulaRecalculationRequest Parse(object? payload)
     {
         if (payload is FormulaRecalculationRequest typed)
         {
@@ -681,8 +694,13 @@ public sealed record FormulaRecalculationRequest(
 /// видалення рядка — <c>ClosedPeriodEditSeeds</c>). Системний запис при ЧИТАННІ (матеріалізація рядків дозволів, SHEETNAME нового
 /// рядка) насіння дає, а цієї позначки — ні: закритий місяць, який лише відкрили, автоперерахунку не отримує.
 /// </param>
+/// <param name="OfEdit">
+/// fx-common-column-freshness: a source ("a column changed in another month") found by the job of an edit, not by a full recalculation. Only
+/// for these the months that read the result are marked: the run of a full recalculation would find its own months out of date.
+/// </param>
 public sealed record DirtyCell(
     long RowId, int ColumnDefId, int? TableDefId = null, int? SourcePeriod = null, int? Hops = null,
     int? ApproverSheetDefId = null, bool? OwnerInput = null, int? PeriodKey = null, long? TableInstanceId = null,
     bool? AdminClosed = null,
-    bool? HumanEdit = null);
+    bool? HumanEdit = null,
+    bool? OfEdit = null);

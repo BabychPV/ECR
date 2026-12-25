@@ -21,6 +21,7 @@ import { requestCompareVersions, useRequiredHeader } from './header/headSignals'
 import { headSlotRef, useHeadSlot } from './header/headSlots';
 import { requestIssuesTab } from './notices/useOpenStatus';
 import { useStaleResultsReminder, type StaleReminderState } from './useStaleResultsReminder';
+import { useApprovedChangedLater } from './calcStatus/useDocumentCalcStatus';
 import { useWaitingMonths } from '@/features/grid/waitingMarks';
 import { publishIssueReopenAction } from './issues/issueReopenAction';
 import { publishIssueRecalcAction } from './issues/issueRecalcAction';
@@ -201,6 +202,7 @@ export function DocumentActionBar({
   const staleProps = actions.stale ? { 'data-disabled': true, 'aria-disabled': true } : {};
   const queryClient = useQueryClient();
   const sourceValues = useWaitingMonths();
+  const changedLater = useApprovedChangedLater(documentId, periodKey);
   const month = useActionMonth(documentId, sheetDefId, actions, decideMonth, monthInAddress);
   // ✎ P-1204-ACTION-BAR-A: a yearly document — actions only of the SELECTED month and without its name; the rest — as before.
   const eff = month.active
@@ -543,7 +545,7 @@ export function DocumentActionBar({
   // A locked month (`Submittable` in the DTO ignores period state) — a CHECK row without an action.
   const earlierSubmittable = earlierPeriod !== null && acceptsSubmit(earlierPeriod);
   const strip = month.active ? (
-    <MonthStrip months={actions.monthStates} selected={shownMonth} onSelect={choose} periods={periods} reopened={reopenedMonths} waiting={waiting} next={nextWaiting} reasons={returnReasons} sourceValues={sourceValues} />
+    <MonthStrip months={actions.monthStates} selected={shownMonth} onSelect={choose} periods={periods} reopened={reopenedMonths} waiting={waiting} next={nextWaiting} reasons={returnReasons} sourceValues={sourceValues} changedLater={changedLater} />
   ) : null;
 
   return (

@@ -53,7 +53,11 @@ public sealed class DocumentSheetCopyHandler(
 
     // ✎ B2: шкала версій пари (проєкт, шаблон) — версія КОЖНОГО періоду для перерахунку SHEETNAME (кешоване читання,
     // один запит на документ). `null` (тести, що конструюють обробник вручну) — усі періоди на чинній версії, як до B2.
-    IProjectVersionTimeline? timeline = null)
+    IProjectVersionTimeline? timeline = null,
+
+    // fx-memory-queue-pending: with the queue in memory the change stores what it makes old (`ChangeRecalculation`). `null` - only
+    // handlers built by hand in tests.
+    IRecalcOutbox? outbox = null)
 {
     /// <summary>Право на зміну складу документа.</summary>
     public const string Permission = "Document.Create";
@@ -82,6 +86,7 @@ public sealed class DocumentSheetCopyHandler(
         var created = new SheetCopyCreated(0, 0);
         var ownSheetId = sheetDefId;   // аркуш складу документа (за кодом; див. нижче) — після транзакції теж він
 
+        var recalculation = jobs is null ? null : new Calculations.ChangeRecalculation(jobs, outbox);
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             await EnterStructureAsync(documentId, projectId, innerCt).ConfigureAwait(false);
@@ -112,12 +117,10 @@ public sealed class DocumentSheetCopyHandler(
             await documents.TouchAsync(documentId, userId, clock.UtcNow, innerCt).ConfigureAwait(false);
 
             // Перша копія робить оригінал «<Назва> 1».
-            await EnqueueSheetNameRecalculationAsync(documentId, projectId, ownSheetId, userId, inTransaction: true, innerCt)
-                .ConfigureAwait(false);
+            await RecalculateSheetNameAsync(recalculation, documentId, projectId, ownSheetId, userId, innerCt).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 
-        await EnqueueSheetNameRecalculationAsync(documentId, projectId, ownSheetId, userId, inTransaction: false, ct)
-            .ConfigureAwait(false);
+        await AfterCommitAsync(recalculation, ct).ConfigureAwait(false);
 
         return created;
     }
@@ -135,6 +138,7 @@ public sealed class DocumentSheetCopyHandler(
         var (profile, userId, projectId) = await AuthorizeAsync(documentId, ct).ConfigureAwait(false);
         var ownSheetId = sheetDefId;   // ✎ B2 L4 (знахідка 8): аркуш складу документа — за кодом, якщо Id із версії старого періоду
 
+        var recalculation = jobs is null ? null : new Calculations.ChangeRecalculation(jobs, outbox);
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             await EnterStructureAsync(documentId, projectId, innerCt).ConfigureAwait(false);
@@ -165,12 +169,10 @@ public sealed class DocumentSheetCopyHandler(
             // ✎ PSS-15 (огляд H1): назва групи — вхід SHEETNAME() формул; журналу правок комірок вона не лишає.
             await documents.TouchAsync(documentId, userId, clock.UtcNow, innerCt).ConfigureAwait(false);
 
-            await EnqueueSheetNameRecalculationAsync(documentId, projectId, ownSheetId, userId, inTransaction: true, innerCt)
-                .ConfigureAwait(false);
+            await RecalculateSheetNameAsync(recalculation, documentId, projectId, ownSheetId, userId, innerCt).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 
-        await EnqueueSheetNameRecalculationAsync(documentId, projectId, ownSheetId, userId, inTransaction: false, ct)
-            .ConfigureAwait(false);
+        await AfterCommitAsync(recalculation, ct).ConfigureAwait(false);
     }
 
     /// <summary>Видаляє копію аркуша з даними всіх періодів; решту копій групи перенумеровує.</summary>
@@ -185,8 +187,7 @@ public sealed class DocumentSheetCopyHandler(
     public async Task DeleteCopyAsync(long documentId, long sheetCopyId, CancellationToken ct)
     {
         var (profile, userId, projectId) = await AuthorizeAsync(documentId, ct).ConfigureAwait(false);
-        var sheetDefId = 0;
-
+        var recalculation = jobs is null ? null : new Calculations.ChangeRecalculation(jobs, outbox);
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             await EnterStructureAsync(documentId, projectId, innerCt).ConfigureAwait(false);
@@ -243,16 +244,10 @@ public sealed class DocumentSheetCopyHandler(
             await documents.TouchAsync(documentId, userId, clock.UtcNow, innerCt).ConfigureAwait(false);
 
             // Перенумерація (3→2) і остання видалена копія (оригінал знову без номера) міняють назви.
-            sheetDefId = copy.SheetDefId;
-            await EnqueueSheetNameRecalculationAsync(documentId, projectId, sheetDefId, userId, inTransaction: true, innerCt)
-                .ConfigureAwait(false);
+            await RecalculateSheetNameAsync(recalculation, documentId, projectId, copy.SheetDefId, userId, innerCt).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 
-        if (sheetDefId != 0)
-        {
-            await EnqueueSheetNameRecalculationAsync(documentId, projectId, sheetDefId, userId, inTransaction: false, ct)
-                .ConfigureAwait(false);
-        }
+        await AfterCommitAsync(recalculation, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -261,21 +256,45 @@ public sealed class DocumentSheetCopyHandler(
     /// <see cref="Ports.IRecalculationJob"/> на ціль «документ × період», без витіснення (<c>Coalesced</c>).
     /// </summary>
     /// <remarks>
-    /// <c>inTransaction</c> — виклик усередині транзакції запису: черга в базі (<c>EnlistsInCallerTransaction</c>) ставить
-    /// задачу разом із перейменуванням — або обидва, або нічого. Quartz у пам'яті — лише після коміту (до коміту задача
-    /// прочитала б стару назву).
+    /// Останній оператор транзакції запису: черга в базі ставить задачу разом із перейменуванням — або обидва, або нічого. Quartz у
+    /// пам'яті — лише після коміту (до коміту задача прочитала б стару назву); до того місяці тримає запис у
+    /// <c>itg.RecalcOutbox</c> (<see cref="Calculations.ChangeRecalculation"/>).
     /// <para></para>
     /// ⚠ Затверджені аркуші задача не перезаписує (<c>RecalculationService.EnterSheetsAsync</c>): назва в їхніх зрізах
     /// лишається тією, з якою затверджували. Поданий — перезаписує (B79) і ставить позначку «перераховано після подання».
     /// Нова копія отримує значення, щойно її екземпляри відкрито й перераховано.
     /// </remarks>
-    private async Task EnqueueSheetNameRecalculationAsync(
-        long documentId, int projectId, int sheetDefId, int userId, bool inTransaction, CancellationToken ct)
+    private async Task RecalculateSheetNameAsync(
+        Calculations.ChangeRecalculation? recalculation, long documentId, int projectId, int sheetDefId, int userId, CancellationToken ct)
     {
-        if (jobs is null || periods is null || jobs.EnlistsInCallerTransaction != inTransaction)
+        if (jobs is not { } queue || periods is null || recalculation is null)
         {
             return;
         }
+
+        var months = await SheetNameMonthsAsync(periods, documentId, projectId, sheetDefId, ct).ConfigureAwait(false);
+        await recalculation
+            .BeforeCommitAsync(
+                [.. months.Select(m => new CalculationTarget(documentId, m.Period)).Distinct()],
+                async token =>
+                {
+                    foreach (var (period, sheet) in months)
+                    {
+                        await SheetNameRecalculation.EnqueueAsync(queue, documentId, period, sheet, userId, token).ConfigureAwait(false);
+                    }
+                },
+                ct)
+            .ConfigureAwait(false);
+    }
+
+    private static Task AfterCommitAsync(Calculations.ChangeRecalculation? recalculation, CancellationToken ct)
+        => recalculation is null ? Task.CompletedTask : recalculation.AfterCommitAsync(ct);
+
+    /// <summary>The months whose formulas show the name of the sheet, each with the sheet of its template version.</summary>
+    private async Task<List<(PeriodKey Period, int SheetDefId)>> SheetNameMonthsAsync(
+        IPeriodStore periodStore, long documentId, int projectId, int sheetDefId, CancellationToken ct)
+    {
+        var months = new List<(PeriodKey Period, int SheetDefId)>();
 
         // `sheetDefId` — аркуш складу документа (чинна версія): за ним знаходиться код аркуша.
         var versionId = await documents.GetTemplateVersionIdAsync(documentId, ct).ConfigureAwait(false);
@@ -283,13 +302,13 @@ public sealed class DocumentSheetCopyHandler(
         var own = snapshot.Sheets.FirstOrDefault(s => s.Id == sheetDefId);
         if (own is null)
         {
-            return;
+            return months;
         }
 
-        var project = await periods.FindProjectAsync(projectId, ct).ConfigureAwait(false);
+        var project = await periodStore.FindProjectAsync(projectId, ct).ConfigureAwait(false);
         if (project is null)
         {
-            return;
+            return months;
         }
 
         // ✎ B2 (перенос «з місяця X»): період < X лежить на СТАРІЙ версії — аркуш той самий за кодом, але з іншими Id
@@ -304,7 +323,7 @@ public sealed class DocumentSheetCopyHandler(
 
         // ✎ recalc-window (рішення людини 12.12): закритий для вводу місяць у вікні проєкту перераховується; стан вікна —
         // чинний, через сховище періодів (той самий, що в кнопки й у задачі).
-        var window = await periods.FindRecalculationWindowAsync(documentId, ct).ConfigureAwait(false);
+        var window = await periodStore.FindRecalculationWindowAsync(documentId, ct).ConfigureAwait(false);
         foreach (var period in project.Periods.OrderBy(p => p.PeriodKeyValue))
         {
             if (period.State == PeriodState.Scheduled
@@ -363,10 +382,11 @@ public sealed class DocumentSheetCopyHandler(
                     continue;
                 }
 
-                await SheetNameRecalculation.EnqueueAsync(jobs, documentId, period, sheet.Id, userId, ct)
-                    .ConfigureAwait(false);
+                months.Add((period, sheet.Id));
             }
         }
+
+        return months;
     }
 
     private async Task<(AccessProfile Profile, int UserId, int ProjectId)> AuthorizeAsync(
