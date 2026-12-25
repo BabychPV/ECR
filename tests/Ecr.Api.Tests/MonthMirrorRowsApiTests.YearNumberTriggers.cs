@@ -1,0 +1,115 @@
+// tests/Ecr.Api.Tests/MonthMirrorRowsApiTests.YearNumberTriggers.cs
+using System.Net;
+using System.Net.Http.Json;
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Security;
+using Ecr.Infrastructure.Jobs;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Ecr.Api.Tests;
+
+/// <summary>
+/// The number of the year is kept in January. While another month is open it follows, whatever asks for the calculation: an edit
+/// (<c>LateRowYearNumber</c>), a button, a changed registry, the night. January being approved must not leave the old number there.
+/// </summary>
+public sealed partial class MonthMirrorRowsApiTests
+{
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-late-row-year-number-missing")]
+    [InlineData("button in October", false)]
+    [InlineData("button in October", true)]
+    [InlineData("button in January", false)]
+    [InlineData("button in January", true)]
+    [InlineData("button of the project", false)]
+    [InlineData("button of the project", true)]
+    [InlineData("registry", false)]
+    [InlineData("registry", true)]
+    [InlineData("night", false)]
+    [InlineData("night", true)]
+    public Task Every_calculation_renews_the_number_of_the_year_while_january_is_approved(string trigger, bool monthFormula)
+        => OnYearlyPageAsync(
+            [1],
+            async (s, app, client, page) =>
+            {
+                await using var scope = app.Services.CreateAsyncScope();
+                var jobs = scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>();
+                switch (trigger)
+                {
+                    case "button in October":
+                    case "button in January":
+                        await ExpectAsync(
+                            app, HttpStatusCode.Accepted,
+                            WorkflowStepAsync(
+                                client, s, "recalculate",
+                                new { periodKey = trigger.EndsWith("October", StringComparison.Ordinal) ? Oct : Jan, sheetDefId = (int?)null, full = true }))
+                            .ConfigureAwait(true);
+                        break;
+                    case "button of the project":
+                        await ExpectAsync(
+                            app, HttpStatusCode.Accepted,
+                            client.PostAsJsonAsync(
+                                new Uri($"/api/v1/projects/{s.Doc.ProjectId}/recalculate", UriKind.Relative), new { periodKey = (int?)null }))
+                            .ConfigureAwait(true);
+                        break;
+                    case "registry":
+                        await using (var db = s.Builder.CreateContext())
+                        {
+                            var registry = await db.RegistryUses.AsNoTracking()
+                                .Where(u => u.SourceKind == RegistryUse.TemplateFormulaSource
+                                            && db.FormulaDefs.Any(f => f.Id == u.SourceId && f.TableDefId == s.Doc.TableDefId))
+                                .Select(u => u.RegistryDefId).SingleAsync().ConfigureAwait(true);
+                            var now = DateTime.UtcNow;
+                            await db.RegistryDefs.Where(r => r.Id == registry)
+                                .ExecuteUpdateAsync(u => u.SetProperty(r => r.DataChangedAt, now)).ConfigureAwait(true);
+                            await jobs.EnqueueAsync<IRegistryImpactRecalculationJob>(
+                                new { RegistryDefId = registry, DocumentIds = new[] { s.Doc.DocumentId }, Reason = "changed" },
+                                CancellationToken.None).ConfigureAwait(true);
+                        }
+
+                        break;
+                    default:
+                        await jobs.EnqueueAsync<IRecalculationJob>(
+                            NightlyRecalculationStart.PayloadOf(s.Doc.ProjectId, skipUnchanged: true), CancellationToken.None).ConfigureAwait(true);
+                        break;
+                }
+
+                await ExpectNumberAsync(s, app, client, page, "YF", s.RowKey, 10m, trigger).ConfigureAwait(true);
+            },
+            beforeStart: s => OldNumberOfOctoberAsync(s, monthFormula, readsRegistry: trigger == "registry"));
+
+    /// <summary>Every month was approved with the old number of the year. October comes back to work, so the number may change again: at once.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-late-row-year-number-missing")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task The_return_of_october_renews_the_number_of_the_year_when_every_month_was_approved(bool monthFormula)
+        => OnYearlyPageAsync(
+            [.. Enumerable.Range(1, 12)],
+            async (s, app, client, page) =>
+            {
+                var answer = await ExpectAsync(app, HttpStatusCode.NoContent, ReopenAsync(client, s, 10)).ConfigureAwait(true);
+                await ExpectNumberAsync(s, app, client, page, "YF", s.RowKey, 10m, answer).ConfigureAwait(true);
+            },
+            beforeStart: s => OldNumberOfOctoberAsync(s, monthFormula, readsRegistry: false));
+
+    /// <summary>October's input is 5 and the number of the year still that of 4.</summary>
+    private static async Task OldNumberOfOctoberAsync(Scenario s, bool monthFormula, bool readsRegistry)
+    {
+        await AddYearFormulaAsync(s, "YF", readsRegistry, monthFormula, source: "M10").ConfigureAwait(false);
+        await OldNumberOfTheYearAsync(s, Oct, "M10").ConfigureAwait(false);
+        await using var db = s.Builder.CreateContext();
+        var roleId = await db.RoleAssignments
+            .Where(a => db.Users.Any(u => u.Id == a.UserId && u.UserName == s.UserName))
+            .Select(a => a.RoleId).SingleAsync().ConfigureAwait(false);
+        db.RolePermissions.Add(new RolePermission(roleId, "Calculation.Recalculate"));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+    }
+}
