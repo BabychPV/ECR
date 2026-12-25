@@ -55,17 +55,15 @@ public sealed partial class FormulaRecalculationDocumentPassSqlTests
     }
 
     /// <summary>
-    /// The job of formulas of a full recalculation writes new numbers in April and, in the same pass, in May. The results of the methodologies of
-    /// both months were calculated from the old ones, so both are out of date until a run has calculated them. The job alone, as long as it has
-    /// written nothing, marks nothing.
+    /// A job for April that a recalculation has put in the queue changes the numbers April and May were calculated from. The test once said that
+    /// nothing is marked, because the run would find its own months out of date. It does not: a run that starts after the job takes the mark
+    /// away, and a month whose run came before the job was calculated from the old number, so its mark is true. The job alone starts no run.
     /// </summary>
-    /// <remarks>
-    /// The test said "not marked", so that the run would not find its own months out of date and work twice. That it calculates them once is in
-    /// ScriptOwnerPeriodReadersRunSqlTests.A_month_that_reads_a_changed_one_is_marked_until_its_only_run.
-    /// </remarks>
-    [Fact]
-    [Trait("Requirement", "fx-common-column-freshness")]
-    public async Task A_month_put_in_the_queue_by_a_full_recalculation_is_marked_when_its_formulas_have_changed()
+    [Theory]
+    [Trait("Requirement", "fx-missed-month-looks-current")]
+    [InlineData(true)] // The run of May comes after the job.
+    [InlineData(false)] // It came before the job: May stays out of date until its next run, and only until then.
+    public async Task A_job_of_a_full_recalculation_marks_the_months_until_their_next_run(bool mayRunsAfter)
     {
         var world = await ArrangeAsync(Chain);
         await CalculatedAsync(world, 3, 4, 5);
@@ -73,15 +71,107 @@ public sealed partial class FormulaRecalculationDocumentPassSqlTests
         await SetInputAsync(world, 4, 100m); // The job for April writes another number.
         var april = JsonSerializer.Serialize(new FormulaRecalculationRequest(
             0, Period(4), [new DirtyCell(0, world.Doc.ColumnDefIds[3], world.Doc.TableDefId, 3, PeriodKey: Period(4))], world.Doc.DocumentId));
-        await FailAsync(world, april);
-        Assert.Empty(await MarkedAsync(world));
+        if (!mayRunsAfter)
+        {
+            await RunAgainAsync(world, Now.AddMinutes(-1), 5);
+        }
 
-        await using var db = world.Builder.CreateContext();
-        await Job(db, world, Substitute.For<IBackgroundJobScheduler>(), Periods(world), marks: MarksOf(db, world))
-            .ExecuteAsync(april, new CapturingJobProgress(), CancellationToken.None);
-
+        await RunAprilAsync();
         Assert.NotEqual(before, await OutputAsync(world, 4));
-        Assert.Equal([Period(4), Period(5)], await MarkedAsync(world));
+        Assert.Equal([Period(4), Period(5)], await OutOfDateAsync(world));
+
+        await RunAgainAsync(world, Now.AddMinutes(1), 4);
+        Assert.Equal([Period(5)], await OutOfDateAsync(world));
+        await RunAgainAsync(world, Now.AddMinutes(1), 5);
+        Assert.Empty(await OutOfDateAsync(world));
+
+        // The same job once more finds the numbers as they are: no mark comes back, so nothing goes round in a circle.
+        await RunAprilAsync();
+        Assert.Empty(await OutOfDateAsync(world));
+
+        async Task RunAprilAsync()
+        {
+            await using var db = world.Builder.CreateContext();
+            await Job(db, world, Substitute.For<IBackgroundJobScheduler>(), Periods(world), marks: MarksOf(db, world))
+                .ExecuteAsync(april, new CapturingJobProgress(), CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// The job for April that a recalculation has put in the queue fails for good, and April keeps the number of before. No journal of a month
+    /// says so: April and May, which is calculated from it, are out of date until their next run, as after the lost job of an edit.
+    /// </summary>
+    /// <param name="approved">
+    /// The sheet is approved in April: it keeps its number and says that the formulas were not worked out. The next run of the month takes that
+    /// away too: one of its open sheets, or the run that every sheet returned to work gets.
+    /// </param>
+    [Theory]
+    [Trait("Requirement", "fx-missed-month-looks-current")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_failed_job_of_a_full_recalculation_leaves_its_months_out_of_date(bool approved)
+    {
+        var world = await ArrangeAsync(Chain);
+        await CalculatedAsync(world, 3, 4, 5);
+        if (approved)
+        {
+            await ApproveAsync(world, 4);
+        }
+
+        var before = await OutputAsync(world, 4);
+        Assert.Empty(await OutOfDateAsync(world));
+
+        await FailAsync(world, JsonSerializer.Serialize(new FormulaRecalculationRequest(
+            0, Period(4), [new DirtyCell(0, world.Doc.ColumnDefIds[3], world.Doc.TableDefId, 3, PeriodKey: Period(4))], world.Doc.DocumentId)));
+
+        Assert.Equal(before, await OutputAsync(world, 4));
+        Assert.Equal([Period(4), Period(5)], await OutOfDateAsync(world));
+        await RunAgainAsync(world, Now.AddMinutes(1), 4);
+        Assert.Equal([Period(5)], await OutOfDateAsync(world));
+        await RunAgainAsync(world, Now.AddMinutes(1), 5);
+        Assert.Empty(await OutOfDateAsync(world));
+    }
+
+    private static async Task ApproveAsync(World world, int month)
+    {
+        await using var db = world.Builder.CreateContext();
+        await db.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedAt)
+             VALUES ({world.Doc.DocumentId}, {world.Doc.SheetDefId}, {Period(month)}, {(byte)DocumentStatus.Approved}, {Now.AddHours(-1)})
+             """);
+    }
+
+    /// <summary>A later run of the month becomes the current one.</summary>
+    private static async Task RunAgainAsync(World world, DateTime startedAt, int month)
+    {
+        await using var db = world.Builder.CreateContext();
+        var period = Period(month);
+        var last = await db.CalculationRuns.SingleAsync(
+            r => r.DocumentId == world.Doc.DocumentId && r.PeriodKey == period && r.Status == CalculationRun.CurrentStatus);
+        last.Supersede();
+        await db.SaveChangesAsync();
+        var run = new CalculationRun(world.Doc.ProjectId, period, triggeredByUserId: null, startedAt, world.Doc.DocumentId);
+        run.Complete("Succeeded", startedAt, profileJson: null, errorMessage: null);
+        run.MakeCurrent();
+        db.CalculationRuns.Add(run);
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>The months with a mark that is younger than the start of their current run: only such a mark counts.</summary>
+    private static async Task<List<int>> OutOfDateAsync(World world)
+    {
+        await using var db = world.Builder.CreateContext();
+        return await db.Database.SqlQuery<int>(
+                $"""
+                 SELECT DISTINCT rc.PeriodKey AS Value
+                   FROM aud.RowChange AS rc
+                   JOIN calc.CalculationRun AS r
+                     ON r.DocumentId = rc.DocumentId AND r.PeriodKey = rc.PeriodKey AND r.Status = {CalculationRun.CurrentStatus}
+                  WHERE rc.DocumentId = {world.Doc.DocumentId} AND rc.ChangedAt > r.StartedAt
+                    AND rc.Origin IN ({CellChangeOrigins.ReadByOtherMonth}, {CellChangeOrigins.FormulasNotWorkedOut})
+                 """)
+            .OrderBy(p => p).ToListAsync();
     }
 
     /// <summary>Runs the job of the edit of March while the sheet of April is being submitted; the answer is the body of the job for April.</summary>
