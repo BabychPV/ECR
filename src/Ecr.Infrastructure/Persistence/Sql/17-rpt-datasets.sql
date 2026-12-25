@@ -122,7 +122,7 @@ GO
 -- -----------------------------------------------------------------------------
 -- rpt-shared-value-once: the wide form over a YEAR sheet gives one row a year.
 -- -----------------------------------------------------------------------------
--- A year sheet (cfg.TemplateVersion.Layout = 1, months in columns) has an instance of its table in every month, and the wide stable view
+-- A year sheet (cfg.TemplateVersion.Layout = 1, a table with month columns) has an instance of its table in every month, and the wide stable view
 -- repeats its rows, with all their columns, in each of them: a SUM over the data set counted every value twelve times. The "month is a row"
 -- views have had their rule for this since P-1130 AC-20 (rpt.usp_GenerateMonthView); the functions below give the wide form its own, in the
 -- data set only: the stable views stay as they are (D-53), and a monthly template keeps its text.
@@ -136,7 +136,8 @@ RETURN
       FROM cfg.Template AS t
       JOIN cfg.TemplateVersion AS tv ON tv.TemplateId = t.Id AND tv.Layout = 1 AND tv.[Status] IN (1, 2)
       JOIN cfg.SheetDef AS sd ON sd.TemplateVersionId = tv.Id AND sd.Code = @SheetCode
-      JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id AND td.Code = @TableCode AND td.LayoutKind = 0
+      JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id AND td.Code = @TableCode
+      JOIN rpt.fn_YearTables() AS yt ON yt.TableDefId = td.Id AND yt.HasMonths = 1
      WHERE t.Code = @TemplateCode;
 GO
 

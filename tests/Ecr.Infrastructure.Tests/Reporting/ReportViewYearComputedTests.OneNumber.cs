@@ -199,9 +199,10 @@ public sealed partial class ReportViewYearComputedTests
     /// <param name="number">Number of the version.</param>
     /// <param name="september">Kind of K_M09.</param>
     /// <param name="sharedInR2">SHARED is computed only in R2, by a formula of this scope; <c>null</c> - in every row, by a formula of the column.</param>
+    /// <param name="layoutKind">Layout of the table T.</param>
     private async Task<Version> AddMixedVersionAsync(
         int templateId, bool computed = false, string number = "1", CellDataType september = CellDataType.Calculated,
-        FormulaScope? sharedInR2 = null)
+        FormulaScope? sharedInR2 = null, TableLayoutKind layoutKind = TableLayoutKind.MonthsInColumns)
     {
         await using var db = _sql.CreateContext();
         var version = new TemplateVersion(templateId, number, 1, Now);
@@ -211,7 +212,7 @@ public sealed partial class ReportViewYearComputedTests
         var sheet = new SheetDef(version.Id, EcrCode.Create("S"), Name("S"), 1);
         db.SheetDefs.Add(sheet);
         await db.SaveChangesAsync();
-        var table = new TableDef(sheet.Id, EcrCode.Create("T"), Name("T"), 1, TableLayoutKind.MonthsInColumns, TableRowMode.Fixed);
+        var table = new TableDef(sheet.Id, EcrCode.Create("T"), Name("T"), 1, layoutKind, TableRowMode.Fixed);
         db.TableDefs.Add(table);
         await db.SaveChangesAsync();
         var columns = MixedColumns.Select((code, i) =>

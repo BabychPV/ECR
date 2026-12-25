@@ -53,11 +53,11 @@ SELECT a.Id AS ApprovalStateId, CAST(1 AS tinyint) AS Marked
 GO
 
 -- fx-one-cell-two-numbers: the month whose instance holds the number of a cell. In a year layout (cfg.TemplateVersion.Layout = 1, table
--- "months in columns" or "one per period", monthly project, original of the sheet) a COMPUTED cell belongs to the month of its column, or to the first month of the
--- year if the column has none; the copies in the other months stay stored, but are no longer worked out. The same rule: ForeignColumn.OwnerComputes in
+-- "months in columns" or "one per period", monthly project, original of the sheet) a cell, typed or computed, belongs to the month of its column, or to the
+-- first month of the year if the column has none; what lies in the other months stays stored, but no page shows it. The same rule: MonthColumnRouter in
 -- C# and @owner in the two procedures below. Any other cell belongs to its own month.
 CREATE OR ALTER FUNCTION rpt.fn_CellOwner (
-    @IsCalculated bit, @Layout tinyint, @LayoutKind tinyint, @PeriodKind tinyint, @SheetCopyId bigint, @ProjectId int, @PeriodKey int,
+    @Layout tinyint, @LayoutKind tinyint, @PeriodKind tinyint, @SheetCopyId bigint, @ProjectId int, @PeriodKey int,
     @IsMonthColumn bit, @MonthNumber tinyint)
 RETURNS TABLE
 AS
@@ -65,12 +65,33 @@ RETURN
 -- One ISNULL, not COALESCE (that runs the subquery twice), and the conditions inside it: for most cells the server then skips doc.Period.
 SELECT ISNULL((SELECT MIN(o.PeriodKey)
                  FROM doc.Period AS o
-                WHERE @IsCalculated = 1 AND @Layout = 1 AND @LayoutKind IN (0, 3) AND @PeriodKind = 0 AND @SheetCopyId IS NULL
-                  AND (@IsMonthColumn = 0 OR @MonthNumber <> @PeriodKey % 100)
+                WHERE @Layout = 1 AND @LayoutKind IN (0, 3) AND @PeriodKind = 0 AND @SheetCopyId IS NULL
+                  AND ((@IsMonthColumn = 0 AND @PeriodKey % 100 > 1) OR (@IsMonthColumn = 1 AND @MonthNumber <> @PeriodKey % 100))
                   AND o.ProjectId = @ProjectId
                   AND o.PeriodKey >= (@PeriodKey / 100) * 100 + CASE WHEN @IsMonthColumn = 1 THEN @MonthNumber ELSE 0 END
                   AND o.PeriodKey <= CASE WHEN @IsMonthColumn = 1 THEN (@PeriodKey / 100) * 100 + @MonthNumber ELSE @PeriodKey END),
               @PeriodKey) AS PeriodKey;
+GO
+
+-- F75: the tables of year sheets (cfg.TemplateVersion.Layout = 1). The one place of the rule for the table views, their month-row views and the
+-- data sets (17-rpt-datasets.sql). HasMonths - the table repeats its rows, with the values of all its months, in every month (so a sum over the
+-- year must take it once): "months in columns" (0), or "one per period" (3) with month columns. ReadAs - the kind it is read as: 0 - each value
+-- from the month that owns it, in every month (also a table with its months in rows); 3 - one set of values, shown in the first month.
+CREATE OR ALTER FUNCTION rpt.fn_YearTables ()
+RETURNS TABLE
+AS
+RETURN
+SELECT td.Id AS TableDefId, CAST(k.HasMonths AS bit) AS HasMonths,
+       CAST(CASE WHEN k.HasMonths = 1
+                      OR EXISTS (SELECT 1 FROM cfg.RowDef AS mr WHERE mr.TableDefId = td.Id AND mr.MonthNumber IS NOT NULL AND mr.IsDeleted = 0)
+                 THEN 0 ELSE 3 END AS tinyint) AS ReadAs
+  FROM cfg.TableDef AS td
+  JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
+  JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId AND tv.Layout = 1
+ CROSS APPLY (SELECT CASE WHEN td.LayoutKind = 0
+                               OR EXISTS (SELECT 1 FROM cfg.ColumnDef AS mc WHERE mc.TableDefId = td.Id AND mc.IsMonthColumn = 1 AND mc.IsDeleted = 0)
+                          THEN 1 ELSE 0 END AS HasMonths) AS k
+ WHERE td.LayoutKind IN (0, 3);
 GO
 
 -- R4, late rows (LateRowRule in C#): is the row later than the approval of its month? Only the first month of the year holds rows added
@@ -148,8 +169,8 @@ GO
 -- він лишається 0, і звіт, що читає всі рядки такої версії, відрізняє її за _WorkflowMode, а не за «Approved».
 -- ✎ B138 / B146 (D-536, людина 16.11): _RecalculatedAfterSubmission (tinyint) - 1, якщо аркуш рядка поданий і після подання перерахований
 -- (rpt.fn_RecalculatedAfterSubmission вище), інакше 0; ОСТАННЬОЮ колонкою, після _WorkflowMode.
--- fx-one-cell-two-numbers: four parts. The first two (doc.*, arc.*) are the cells as they are stored; the last two are only the computed
--- copies of other months in a year layout, with a look-up of the owner's cell. In one part the look-up made the server join EVERY cell row by row
+-- fx-one-cell-two-numbers: four parts. The first two (doc.*, arc.*) are the cells as they are stored; the last two are only the
+-- cells of other months in a year layout, with a look-up of the owner's cell. In one part the look-up made the server join EVERY cell row by row
 -- (all documents of a month: 25 s of CPU instead of 4 s; in four parts 10 s). The conditions of the parts exclude each other: no row is lost or doubled.
 CREATE OR ALTER VIEW rpt.v_DocumentCells
 AS
@@ -198,7 +219,7 @@ LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
                   MAX(CASE WHEN g.CopyOfId IS NOT NULL THEN 1 ELSE 0 END) AS HasCopies
            FROM doc.DocumentSheet AS g GROUP BY g.DocumentId, g.SheetDefId) AS gsn
        ON gsn.DocumentId = d.Id AND gsn.SheetDefId = sd.Id
-WHERE NOT (cv.IsCalculated = 1 AND tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL
+WHERE NOT (tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL
   AND ((cd.IsMonthColumn = 1 AND ISNULL(cd.MonthNumber, cv.PeriodKey % 100) <> cv.PeriodKey % 100) OR (cd.IsMonthColumn = 0 AND cv.PeriodKey % 100 > 1)))
   AND cv.IsEmpty = 0
   AND NOT (ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id AND EXISTS (SELECT 1 FROM rpt.fn_LateRow(0, r.Id, a.ApprovedRowMark, tv.Layout, tv.WorkflowMode, ti.SheetCopyId, p.Id, cv.PeriodKey, ti.Id) AS late))
@@ -249,7 +270,7 @@ LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
                   MAX(CASE WHEN g.CopyOfId IS NOT NULL THEN 1 ELSE 0 END) AS HasCopies
            FROM doc.DocumentSheet AS g GROUP BY g.DocumentId, g.SheetDefId) AS gsn
        ON gsn.DocumentId = d.Id AND gsn.SheetDefId = sd.Id
-WHERE NOT (cv.IsCalculated = 1 AND tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL
+WHERE NOT (tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL
   AND ((cd.IsMonthColumn = 1 AND ISNULL(cd.MonthNumber, cv.PeriodKey % 100) <> cv.PeriodKey % 100) OR (cd.IsMonthColumn = 0 AND cv.PeriodKey % 100 > 1)))
   AND cv.IsEmpty = 0
   AND NOT (ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id AND EXISTS (SELECT 1 FROM rpt.fn_LateRow(1, r.Id, a.ApprovedRowMark, tv.Layout, tv.WorkflowMode, ti.SheetCopyId, p.Id, cv.PeriodKey, ti.Id) AS late))
@@ -293,8 +314,8 @@ JOIN cfg.TableDef           AS td ON td.Id = ti.TableDefId
 JOIN cfg.SheetDef           AS sd ON sd.Id = td.SheetDefId
 JOIN cfg.TemplateVersion    AS tv ON tv.Id = sd.TemplateVersionId
 JOIN cfg.Template           AS t  ON t.Id = tv.TemplateId
--- fx-one-cell-two-numbers: every stored cell keeps its row; a computed copy of another month shows the number of the month that owns it.
-CROSS APPLY rpt.fn_CellOwner(cv.IsCalculated, tv.Layout, td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own
+-- fx-one-cell-two-numbers: every stored cell keeps its row; a cell of another month shows the value of the month that owns it.
+CROSS APPLY rpt.fn_CellOwner(tv.Layout, td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own
 OUTER APPLY (SELECT x.ValueString, x.ValueNumeric, x.ValueDate, x.ValueBool, x.ValueRegistryEntryId, x.ValueUnitId, x.IsCalculated
                FROM doc.TableInstance AS oi
                JOIN doc.TableRow AS ow ON ow.PeriodKey = oi.PeriodKey AND ow.TableInstanceId = oi.Id AND ow.RowKey = r.RowKey AND ow.IsDeleted = 0
@@ -313,7 +334,7 @@ LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
                   MAX(CASE WHEN g.CopyOfId IS NOT NULL THEN 1 ELSE 0 END) AS HasCopies
            FROM doc.DocumentSheet AS g GROUP BY g.DocumentId, g.SheetDefId) AS gsn
        ON gsn.DocumentId = d.Id AND gsn.SheetDefId = sd.Id
-WHERE cv.IsCalculated = 1 AND tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL
+WHERE tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL
   AND ((cd.IsMonthColumn = 1 AND ISNULL(cd.MonthNumber, cv.PeriodKey % 100) <> cv.PeriodKey % 100) OR (cd.IsMonthColumn = 0 AND cv.PeriodKey % 100 > 1))
   AND cv.IsEmpty = 0
   AND ISNULL(am.PeriodKey, 0) <> ti.PeriodKey
@@ -356,8 +377,8 @@ JOIN cfg.TableDef           AS td ON td.Id = ti.TableDefId
 JOIN cfg.SheetDef           AS sd ON sd.Id = td.SheetDefId
 JOIN cfg.TemplateVersion    AS tv ON tv.Id = sd.TemplateVersionId
 JOIN cfg.Template           AS t  ON t.Id = tv.TemplateId
--- fx-one-cell-two-numbers: every stored cell keeps its row; a computed copy of another month shows the number of the month that owns it.
-CROSS APPLY rpt.fn_CellOwner(cv.IsCalculated, tv.Layout, td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own
+-- fx-one-cell-two-numbers: every stored cell keeps its row; a cell of another month shows the value of the month that owns it.
+CROSS APPLY rpt.fn_CellOwner(tv.Layout, td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own
 OUTER APPLY (SELECT x.ValueString, x.ValueNumeric, x.ValueDate, x.ValueBool, x.ValueRegistryEntryId, x.ValueUnitId, x.IsCalculated
                FROM arc.TableInstance AS oi
                JOIN arc.TableRow AS ow ON ow.PeriodKey = oi.PeriodKey AND ow.TableInstanceId = oi.Id AND ow.RowKey = r.RowKey AND ow.IsDeleted = 0
@@ -376,7 +397,7 @@ LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
                   MAX(CASE WHEN g.CopyOfId IS NOT NULL THEN 1 ELSE 0 END) AS HasCopies
            FROM doc.DocumentSheet AS g GROUP BY g.DocumentId, g.SheetDefId) AS gsn
        ON gsn.DocumentId = d.Id AND gsn.SheetDefId = sd.Id
-WHERE cv.IsCalculated = 1 AND tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL
+WHERE tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL
   AND ((cd.IsMonthColumn = 1 AND ISNULL(cd.MonthNumber, cv.PeriodKey % 100) <> cv.PeriodKey % 100) OR (cd.IsMonthColumn = 0 AND cv.PeriodKey % 100 > 1))
   AND cv.IsEmpty = 0
   AND am.PeriodKey = ti.PeriodKey;
@@ -1508,12 +1529,8 @@ BEGIN
         DELETE FROM @slot;
         DELETE FROM @acc;
         -- fx-month-rows-two-numbers: a year table with its months in rows is kept once, but shows its rows in every month, as before: like a table
-        -- with months in columns (0) that has none, so each month reads the year's first one.
-        SET @layout = (SELECT CASE WHEN td.LayoutKind = 3 AND ltv.Layout = 1
-                                         AND EXISTS (SELECT 1 FROM cfg.RowDef AS mr WHERE mr.TableDefId = td.Id AND mr.MonthNumber IS NOT NULL AND mr.IsDeleted = 0)
-                                   THEN 0 ELSE td.LayoutKind END
-                         FROM cfg.TableDef AS td JOIN cfg.SheetDef AS lsd ON lsd.Id = td.SheetDefId
-                         JOIN cfg.TemplateVersion AS ltv ON ltv.Id = lsd.TemplateVersionId WHERE td.Id = @id);
+        -- with months in columns (0) that has none, so each month reads the year's first one. F75: with month columns it is read like (0) too.
+        SET @layout = (SELECT COALESCE(yt.ReadAs, td.LayoutKind) FROM cfg.TableDef AS td LEFT JOIN rpt.fn_YearTables() AS yt ON yt.TableDefId = td.Id WHERE td.Id = @id);
         -- D-474: маршрутизація місяців ДЛЯ ЦІЄЇ ВЕРСІЇ - прапор (усі версії) або розкладка версії YearWithMonthColumns (1).
         -- Прапор ON або Layout = 0 - текст вʼюхи рівно той самий, що до D-474.
         SET @mr = CASE WHEN @MonthRouting = 1
@@ -2093,12 +2110,10 @@ WHERE ti.TableDefId = ', CAST(@id AS nvarchar(10)),
 -- the year anchor); the empty rows mirrored into a lazily created month instance (GET periodKey=202611) are not data.
 -- fx-year-table-stale-copy-in-wide-view: the page shows such a table with the values of the first month, whatever month it is opened for
 -- (MonthColumnRouter), so a later month is shown only where it has values of its own: a copy of the sheet, a project not kept by months.
--- A month column belongs to its month: a table that has one keeps every row that holds something.
+-- (A table with month columns or with its months in rows is not here: @layout.)
              CASE WHEN @layout = 3 AND @rc = 1 THEN N'
   AND (ti.PeriodKey = (SELECT MIN(yp.PeriodKey) FROM doc.Period AS yp WHERE yp.ProjectId = d.ProjectId AND yp.PeriodKey / 100 = ti.PeriodKey / 100)
-       OR ' + CASE WHEN EXISTS (SELECT 1 FROM cfg.ColumnDef AS mc WHERE mc.TableDefId = @id AND mc.IsDeleted = 0 AND mc.IsMonthColumn = 1) THEN N''
-                      ELSE N'(ti.SheetCopyId IS NOT NULL OR p.PeriodKind <> 0) AND ' END
-             + N'EXISTS (SELECT 1 FROM doc.CellValue AS yc WHERE yc.PeriodKey = r.PeriodKey AND yc.TableRowId = r.Id AND yc.IsEmpty = 0))' ELSE N'' END,
+       OR (ti.SheetCopyId IS NOT NULL OR p.PeriodKind <> 0) AND EXISTS (SELECT 1 FROM doc.CellValue AS yc WHERE yc.PeriodKey = r.PeriodKey AND yc.TableRowId = r.Id AND yc.IsEmpty = 0))' ELSE N'' END,
 -- R4: a version with a table per month and an approval: the first month without the rows added after its approval (rpt.fn_LateRow).
              CASE WHEN @rc = 0 AND EXISTS (SELECT 1 FROM cfg.SheetDef AS lsd JOIN cfg.TemplateVersion AS ltv ON ltv.Id = lsd.TemplateVersionId
                                             WHERE lsd.Id = @sheet AND ltv.WorkflowMode <> 1)
@@ -2150,7 +2165,7 @@ UNION ALL
         -- ✎ D-573: вʼюха «місяць - рядок» rpt.<вʼюха>_m поряд (rpt.usp_GenerateMonthView): місяці колонок версії. Широка без змін -
         -- спершу питання, чи _m потрібен DDL; інакше _m перебудовується в тій самій транзакції після широкої.
         SET @mCodes = (SELECT c.Code AS c, CASE WHEN c.IsMonthColumn = 1 AND c.MonthNumber BETWEEN 1 AND 12 THEN c.MonthNumber ELSE 0 END AS m,
-                              CAST(CASE WHEN @rc = 1 AND EXISTS (SELECT 1 FROM cfg.TableDef AS mk WHERE mk.Id = @id AND mk.LayoutKind = 0) THEN 1 ELSE 0 END AS tinyint) AS y,
+                              CAST(CASE WHEN EXISTS (SELECT 1 FROM rpt.fn_YearTables() AS yt WHERE yt.TableDefId = @id AND yt.HasMonths = 1) THEN 1 ELSE 0 END AS tinyint) AS y,
                               CASE WHEN @rc = 0 THEN N'' END AS s
                          FROM cfg.ColumnDef AS c WHERE c.TableDefId = @id AND c.IsDeleted = 0 FOR JSON PATH);
         SET @mNeed = 0;
@@ -2436,20 +2451,19 @@ BEGIN
     DECLARE @gt TABLE (
         TableDefId int NOT NULL PRIMARY KEY, SheetDefId int NOT NULL, TemplateVersionId int NOT NULL, TemplateId int NOT NULL,
         TemplateCode nvarchar(64) NOT NULL, SheetCode nvarchar(64) NOT NULL, TableCode nvarchar(64) NOT NULL,
-        VersionText nvarchar(20) NOT NULL, LayoutKind tinyint NOT NULL, OwnLayoutKind tinyint NOT NULL, GroupId int NULL, Routed bit NOT NULL, Rc bit NOT NULL);
+        VersionText nvarchar(20) NOT NULL, LayoutKind tinyint NOT NULL, HasMonths bit NOT NULL, GroupId int NULL, Routed bit NOT NULL, Rc bit NOT NULL);
     -- D-474: Routed - маршрутизація місяців ВЕРСІЇ таблиці: прапор (усі версії) або розкладка версії YearWithMonthColumns (1).
     -- ✎ L5 (D-NEW): Rc - маршрутизація ОБЧИСЛЮВАНИХ колонок (Formula/Calculated) версії: лише Layout = 1, прапор її не дає.
-    INSERT INTO @gt (TableDefId, SheetDefId, TemplateVersionId, TemplateId, TemplateCode, SheetCode, TableCode, VersionText, LayoutKind, OwnLayoutKind, Routed, Rc)
+    INSERT INTO @gt (TableDefId, SheetDefId, TemplateVersionId, TemplateId, TemplateCode, SheetCode, TableCode, VersionText, LayoutKind, HasMonths, Routed, Rc)
     SELECT td.Id, sd.Id, tv.Id, t.Id, t.Code, sd.Code, td.Code, tv.[Version],
-           CASE WHEN td.LayoutKind = 3 AND tv.Layout = 1   -- months in rows: as in the _vN procedure
-                     AND EXISTS (SELECT 1 FROM cfg.RowDef AS mr WHERE mr.TableDefId = td.Id AND mr.MonthNumber IS NOT NULL AND mr.IsDeleted = 0)
-                THEN 0 ELSE td.LayoutKind END, td.LayoutKind,
+           COALESCE(yt.ReadAs, td.LayoutKind), COALESCE(yt.HasMonths, 0),   -- as in the _vN procedure
            CASE WHEN @MonthRouting = 1 OR tv.Layout = 1 THEN 1 ELSE 0 END,
            CASE WHEN tv.Layout = 1 THEN 1 ELSE 0 END
       FROM cfg.TableDef AS td
       JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
       JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
       JOIN cfg.Template AS t ON t.Id = tv.TemplateId
+      LEFT JOIN rpt.fn_YearTables() AS yt ON yt.TableDefId = td.Id
      WHERE tv.Status IN (1, 2) AND td.IsDeleted = 0 AND sd.IsDeleted = 0;
 
     DECLARE @groups TABLE (
@@ -2974,9 +2988,6 @@ BEGIN
         DECLARE @ysTids nvarchar(max) = STUFF((SELECT N',' + CAST(TableDefId AS nvarchar(10)) FROM @gt
                            WHERE TableDefId IN (SELECT TableDefId FROM @gx) AND LayoutKind = 3 AND Rc = 1 ORDER BY TableDefId
                            FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 1, N'');
-        DECLARE @ysOwn nvarchar(200) = CASE WHEN EXISTS (SELECT 1 FROM @gt AS x JOIN cfg.ColumnDef AS mc ON mc.TableDefId = x.TableDefId AND mc.IsDeleted = 0 AND mc.IsMonthColumn = 1
-                                                          WHERE x.TableDefId IN (SELECT TableDefId FROM @gx) AND x.LayoutKind = 3 AND x.Rc = 1) THEN N''
-                                            ELSE N'(ti.SheetCopyId IS NOT NULL OR p.PeriodKind <> 0) AND ' END;
         DECLARE @lateTids nvarchar(max) = STUFF((SELECT N',' + CAST(x.TableDefId AS nvarchar(10))
                             FROM @gt AS x JOIN cfg.TemplateVersion AS ltv ON ltv.Id = x.TemplateVersionId AND ltv.WorkflowMode <> 1
                            WHERE x.TableDefId IN (SELECT TableDefId FROM @gx) AND x.Rc = 0 ORDER BY x.TableDefId
@@ -3660,7 +3671,7 @@ WHERE ti.TableDefId IN (', @tids, N')',
              CASE WHEN @ysTids IS NULL THEN N'' ELSE CONCAT(N'
   AND (ti.TableDefId NOT IN (', @ysTids, N')
        OR (ti.PeriodKey = (SELECT MIN(yp.PeriodKey) FROM doc.Period AS yp WHERE yp.ProjectId = d.ProjectId AND yp.PeriodKey / 100 = ti.PeriodKey / 100)
-       OR ', @ysOwn, N'EXISTS (SELECT 1 FROM doc.CellValue AS yc WHERE yc.PeriodKey = r.PeriodKey AND yc.TableRowId = r.Id AND yc.IsEmpty = 0)))') END,
+       OR (ti.SheetCopyId IS NOT NULL OR p.PeriodKind <> 0) AND EXISTS (SELECT 1 FROM doc.CellValue AS yc WHERE yc.PeriodKey = r.PeriodKey AND yc.TableRowId = r.Id AND yc.IsEmpty = 0)))') END,
              -- R4: the rows added after the approval, as in the versioned view; asked only for the versions that can have them.
              CASE WHEN @lateTids IS NULL THEN N'' ELSE CONCAT(N'
   AND (ti.TableDefId NOT IN (', @lateTids, N')
@@ -3802,12 +3813,12 @@ UNION ALL
             SELECT f.Code, f.Name, f.MonthNumber, f.Born FROM rpt.fn_MonthNames(@groupIds) AS f WHERE f.RuleNo > 0;
         END
         -- The year versions whose rows show every month in every period: all versions of the table, or their list for the rows of the view.
-        -- OwnLayoutKind: a table with its months in rows has no month columns, although it is read like one that has (LayoutKind).
+        -- HasMonths: a table with its months only in rows has no month columns, although it is read like one that has (LayoutKind).
         DECLARE @yearVersions nvarchar(max), @yearAll bit;
         SET @yearVersions = STUFF((SELECT N', N''' + REPLACE(g.VersionText, N'''', N'''''') + N'''' FROM @gt AS g
-                                    WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND g.Rc = 1 AND g.OwnLayoutKind = 0
+                                    WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND g.HasMonths = 1
                                     ORDER BY g.TableDefId FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 2, N'');
-        SET @yearAll = CASE WHEN EXISTS (SELECT 1 FROM @gt AS g WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND NOT (g.Rc = 1 AND g.OwnLayoutKind = 0)) THEN 0 ELSE 1 END;
+        SET @yearAll = CASE WHEN EXISTS (SELECT 1 FROM @gt AS g WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND g.HasMonths = 0) THEN 0 ELSE 1 END;
         DECLARE @monthVersions nvarchar(max);
         SET @monthVersions = STUFF((SELECT N', N''' + REPLACE(g.VersionText, N'''', N'''''') + N'''' FROM @gt AS g
                                      WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND g.Rc = 0
@@ -4269,8 +4280,8 @@ JOIN cfg.ColumnDef          AS cd ON cd.Id = cv.ColumnDefId AND cd.DataType IN (
 JOIN cfg.TableDef           AS td ON td.Id = ti.TableDefId
 JOIN cfg.SheetDef           AS sd ON sd.Id = td.SheetDefId
 JOIN cfg.TemplateVersion    AS tv ON tv.Id = sd.TemplateVersionId
--- fx-one-cell-two-numbers: every stored cell keeps its row; a computed copy of another month shows the number of the month that owns it.
-CROSS APPLY rpt.fn_CellOwner(cv.IsCalculated, tv.Layout, td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own
+-- fx-one-cell-two-numbers: every stored cell keeps its row; a cell of another month shows the value of the month that owns it.
+CROSS APPLY rpt.fn_CellOwner(tv.Layout, td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own
 OUTER APPLY (SELECT x.ValueString, x.ValueNumeric, x.ValueDate, x.ValueBool, x.ValueRegistryEntryId, x.ValueUnitId, x.IsCalculated
                FROM doc.TableInstance AS oi
                JOIN doc.TableRow AS ow ON ow.PeriodKey = oi.PeriodKey AND ow.TableInstanceId = oi.Id AND ow.RowKey = r.RowKey AND ow.IsDeleted = 0
@@ -4338,8 +4349,9 @@ OUTER APPLY (SELECT TOP (1) s.RegistryEntryId
                      OR (rp.ColumnDefId IS NULL AND s.HeaderFieldDefId = hp.HeaderFieldDefId))
               ORDER BY s.ValidFrom DESC) AS sg
 -- Поділ: дозволів у місяці = 1 + змін історії з датою всередині місяця (зміна з 1-го місяць не ділить); комірку поділено,
--- коли кожна з цих частин має значення (як `PermitHistoryReader.IsSplit`). Обчислені комірки не діляться.
-OUTER APPLY (SELECT CASE WHEN cv.IsCalculated = 0 AND mo.MonthStart IS NOT NULL AND x.Spans >= 2
+-- коли кожна з цих частин має значення (як `PermitHistoryReader.IsSplit`). Обчислені комірки не діляться; комірка чужого місяця - теж
+-- (частини колонки без місяця лежать за ключем цього місяця, а число належить першому).
+OUTER APPLY (SELECT CASE WHEN cv.IsCalculated = 0 AND (cd.MonthNumber IS NOT NULL OR own.PeriodKey = cv.PeriodKey) AND mo.MonthStart IS NOT NULL AND x.Spans >= 2
                           AND (SELECT COUNT(q.ValueNumeric)
                                  FROM doc.CellPermitPart AS q
                                 WHERE q.PeriodKey = dt.MonthKey AND q.DocumentId = d.Id AND q.TableDefId = td.Id
@@ -4393,8 +4405,8 @@ JOIN cfg.ColumnDef          AS cd ON cd.Id = cv.ColumnDefId AND cd.DataType IN (
 JOIN cfg.TableDef           AS td ON td.Id = ti.TableDefId
 JOIN cfg.SheetDef           AS sd ON sd.Id = td.SheetDefId
 JOIN cfg.TemplateVersion    AS tv ON tv.Id = sd.TemplateVersionId
--- fx-one-cell-two-numbers: every stored cell keeps its row; a computed copy of another month shows the number of the month that owns it.
-CROSS APPLY rpt.fn_CellOwner(cv.IsCalculated, tv.Layout, td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own
+-- fx-one-cell-two-numbers: every stored cell keeps its row; a cell of another month shows the value of the month that owns it.
+CROSS APPLY rpt.fn_CellOwner(tv.Layout, td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own
 OUTER APPLY (SELECT x.ValueString, x.ValueNumeric, x.ValueDate, x.ValueBool, x.ValueRegistryEntryId, x.ValueUnitId, x.IsCalculated
                FROM arc.TableInstance AS oi
                JOIN arc.TableRow AS ow ON ow.PeriodKey = oi.PeriodKey AND ow.TableInstanceId = oi.Id AND ow.RowKey = r.RowKey AND ow.IsDeleted = 0
@@ -4462,8 +4474,9 @@ OUTER APPLY (SELECT TOP (1) s.RegistryEntryId
                      OR (rp.ColumnDefId IS NULL AND s.HeaderFieldDefId = hp.HeaderFieldDefId))
               ORDER BY s.ValidFrom DESC) AS sg
 -- Поділ: дозволів у місяці = 1 + змін історії з датою всередині місяця (зміна з 1-го місяць не ділить); комірку поділено,
--- коли кожна з цих частин має значення (як `PermitHistoryReader.IsSplit`). Обчислені комірки не діляться.
-OUTER APPLY (SELECT CASE WHEN cv.IsCalculated = 0 AND mo.MonthStart IS NOT NULL AND x.Spans >= 2
+-- коли кожна з цих частин має значення (як `PermitHistoryReader.IsSplit`). Обчислені комірки не діляться; комірка чужого місяця - теж
+-- (частини колонки без місяця лежать за ключем цього місяця, а число належить першому).
+OUTER APPLY (SELECT CASE WHEN cv.IsCalculated = 0 AND (cd.MonthNumber IS NOT NULL OR own.PeriodKey = cv.PeriodKey) AND mo.MonthStart IS NOT NULL AND x.Spans >= 2
                           AND (SELECT COUNT(q.ValueNumeric)
                                  FROM arc.CellPermitPart AS q
                                 WHERE q.PeriodKey = dt.MonthKey AND q.DocumentId = d.Id AND q.TableDefId = td.Id
