@@ -51,6 +51,9 @@ public sealed partial class SheetCopyQuerySitesTests
             "rows of open months kept in an approved first month: tables and approvals of the originals (SheetCopyId == null) - a copy of the sheet keeps its months apart",
         ["src/Ecr.Infrastructure/Persistence/RowMonthFillDoubts.cs"] =
             "a copy of the sheet keeps its months apart after the change too: only originals are compared (SheetCopyId IS NULL)",
+        ["src/Ecr.Infrastructure/Persistence/RegistryFieldReaderStore.cs"] =
+            "a month is approved only when every included sheet instance has its own approval: matched by sheet and by copy "
+            + "(SheetCopyId = the row of the copy, null - the original), so an approved original does not cover an open copy",
         ["src/Ecr.Infrastructure/Persistence/SheetEditGate.cs"] = "applock :c{copy}, стан своєї копії",
         ["src/Ecr.Infrastructure/Persistence/EditAssignmentManagementStore.cs"] =
             "аудит BL-3: подані стани документа рахуються і оригіналу, і копій — передача власника блокується будь-яким поданим",

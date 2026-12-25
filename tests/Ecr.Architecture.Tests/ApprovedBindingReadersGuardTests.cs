@@ -77,6 +77,7 @@ public sealed partial class ApprovedBindingReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/MappingPreviewStore.cs"] = (Use.Definition, 1, "Which columns a mapping may not target."),
         ["src/Ecr.Infrastructure/Persistence/MethodologyStore.cs"] = (Use.Definition, 6, "Lists for a template, a methodology or a run; results go through GetResultBindingsAsync."),
         ["src/Ecr.Infrastructure/Persistence/RegistryDeletionStore.cs"] = (Use.Definition, 1, "Is a registry named in a binding."),
+        ["src/Ecr.Infrastructure/Persistence/RegistryFieldReaderStore.cs"] = (Use.Definition, 1, "Who uses a registry field: the permit columns a binding puts on a sheet; no result is read or shown."),
         ["src/Ecr.Infrastructure/Persistence/RegistryStore.cs"] = (Use.Definition, 1, "Is a registry named in a binding."),
         ["src/Ecr.Infrastructure/Persistence/RegistryUseCompletionBackfill.Bound.cs"] = (Use.Definition, 1, "Which methodologies a template version uses, to record the registries they read."),
         ["src/Ecr.Infrastructure/Persistence/RegistryUseStore.cs"] = (Use.Definition, 1, "Lookup columns the importers of a library are bound to, to record the registries they read."),
