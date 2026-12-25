@@ -1073,8 +1073,8 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
                     // Coalesced: одна задача на ціль; нова постановка заміняє ту, що чекає.
                     var target = call.ArgAt<string>(0);
                     var request = (RecalculationRequest)call.ArgAt<object?>(1)!;
-                    // The history of the passes is merged as both queues do it.
-                    Queue[target] = Queue.Remove(target, out var waiting)
+                    // The one that waits keeps its place, and the history of the passes is merged, as both queues do it.
+                    Queue[target] = Queue.TryGetValue(target, out var waiting)
                         ? request with { ReaderPasses = ReaderPassHistory.Union(waiting.ReaderPasses, request.ReaderPasses) }
                         : request;
                     return Task.FromResult("job-" + target);
@@ -1099,7 +1099,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
             _provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = false });
         }
 
-        public Dictionary<string, RecalculationRequest> Queue { get; } = [];
+        public OrderedDictionary<string, RecalculationRequest> Queue { get; } = [];
 
         /// <summary>What the jobs have reported.</summary>
         public List<string> Messages { get; } = [];
