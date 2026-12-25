@@ -41,7 +41,8 @@ public sealed partial class ErrorTitleOverrideKeysTests
     [Trait(TestCategories.Category, TestCategories.Architecture)]
     public void Ключі_err_title_у_сіді_лише_з_переліку()
     {
-        var text = SeedSql.Text;
+        // A key that the catalogue only removes from installed databases overrides nothing.
+        var text = RemovedKeys().Replace(SeedSql.Text, string.Empty);
 
         var found = TitleOverrideKey().Matches(text)
             .Select(m => m.Groups[1].Value)
@@ -62,4 +63,7 @@ public sealed partial class ErrorTitleOverrideKeysTests
 
     [GeneratedRegex(@"N'(err\.[^']+\.title)'")]
     private static partial Regex TitleOverrideKey();
+
+    [GeneratedRegex(@"^INSERT INTO #UiRemoved\b.*?^GO\b", RegexOptions.Singleline | RegexOptions.Multiline)]
+    private static partial Regex RemovedKeys();
 }

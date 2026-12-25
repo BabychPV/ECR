@@ -16,10 +16,11 @@ public sealed record OldYearNumbers(PeriodKey Reader, IReadOnlyList<CrossPeriodS
     /// The same for a queue that keeps its jobs outside the transaction, once the submission is saved. Never throws: the sheet is submitted, and
     /// a queue that does not answer must not make that an error. The numbers stay old then, and the log names them.
     /// </summary>
+    /// <remarks>No cancellation token on purpose: a person who closes the page after the commit must not lose the job of a saved submission.</remarks>
     /// <param name="jobs">Queue.</param>
     /// <param name="documentId">Document.</param>
     /// <param name="logger">Log; <c>null</c> - tests.</param>
-    public async Task EnqueueAfterCommitAsync(IBackgroundJobScheduler jobs, long documentId, ILogger? logger)
+    internal async Task EnqueueAfterCommitAsync(IBackgroundJobScheduler jobs, long documentId, ILogger? logger)
     {
         try
         {

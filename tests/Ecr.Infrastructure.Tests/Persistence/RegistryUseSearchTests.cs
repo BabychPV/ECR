@@ -193,12 +193,27 @@ public sealed partial class RegistryUseSearchTests(RegistryUseDatabase database,
             output.WriteLine($"run {run}: {await CpuAsync(db) - start} ms CPU");
         }
 
+        // Only plans of this database: the text of another one opens that database (PlanCache).
         var statements = await db.Database.SqlQueryRaw<string>("""
+            SET NOCOUNT ON;
+            DECLARE @own TABLE (plan_handle varbinary(64) PRIMARY KEY);
+            INSERT @own
+            SELECT cp.plan_handle
+              FROM sys.dm_exec_cached_plans AS cp
+             CROSS APPLY sys.dm_exec_plan_attributes(cp.plan_handle) AS a
+             WHERE a.attribute = N'dbid' AND TRY_CONVERT(int, a.value) = DB_ID();
+
+            DECLARE @stats TABLE (sql_handle varbinary(64), min_worker_time bigint, last_logical_reads bigint, last_dop bigint);
+            INSERT @stats
+            SELECT q.sql_handle, q.min_worker_time, q.last_logical_reads, q.last_dop
+              FROM sys.dm_exec_query_stats AS q
+              JOIN @own AS o ON o.plan_handle = q.plan_handle
+             WHERE q.last_execution_time > DATEADD(SECOND, -60, GETDATE()) AND q.execution_count = 4;
+
             SELECT TOP (15) CONCAT(qs.min_worker_time / 1000, N' ms, ', qs.last_logical_reads, N' pages, dop ', qs.last_dop, N': ',
                    REPLACE(REPLACE(SUBSTRING(t.text, CHARINDEX(N'SELECT', t.text), 260), NCHAR(13), N' '), NCHAR(10), N' ')) AS Value
-              FROM sys.dm_exec_query_stats AS qs
+              FROM @stats AS qs
              CROSS APPLY sys.dm_exec_sql_text(qs.sql_handle) AS t
-             WHERE qs.last_execution_time > DATEADD(SECOND, -60, GETDATE()) AND qs.execution_count = 4
              ORDER BY qs.min_worker_time DESC
             """).ToListAsync();
         statements.ForEach(output.WriteLine);
