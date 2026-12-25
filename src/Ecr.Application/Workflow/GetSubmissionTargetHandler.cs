@@ -4,6 +4,7 @@ using Ecr.Application.Documents.EditAssignments;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 
@@ -16,9 +17,13 @@ namespace Ecr.Application.Workflow;
 /// <param name="Submittable">Аркуш за цей період можна подати зараз (неподаний, проєкт не архівний).</param>
 /// <param name="UnapprovedSourcePeriodKey">✎ D-6: місяць документа-джерела HSE400, ще не затверджений, через який сервер відхилить подання (аркуш неподаний) чи затвердження (аркуш поданий) цього періоду (sourceMonthNotApproved); null — перешкоди немає.</param>
 /// <param name="NeverCalculated">The sheet has calculated results and was never calculated for this month: the submission is refused (neverCalculated) until somebody recalculates it.</param>
+/// <param name="OutOfDate">
+/// What the submission is refused with because a number of the sheet is older than what it is made of: the same finding as "Check" gives.
+/// Asked for the month the button submits and the month on screen; <c>null</c> - nothing, or another month (the submission says it).
+/// </param>
 public sealed record SubmissionPeriodDto(
     int PeriodKey, PeriodState State, DocumentStatus SheetStatus, bool Submittable, int? UnapprovedSourcePeriodKey = null,
-    bool NeverCalculated = false);
+    bool NeverCalculated = false, Validation.ValidationMessage? OutOfDate = null);
 
 /// <summary>Статус місячної колонки (D-441): стан аркуша за період місяця колонки.</summary>
 /// <param name="TableDefId">Таблиця.</param>
@@ -95,7 +100,14 @@ public sealed class GetSubmissionTargetHandler(
     // ✎ D-6: місяць джерела HSE400 не затверджено — подання періоду сервер відхилить; `null` — тестові фабрики.
     ISourceIssueReader? sourceIssues = null,
     // ✎ B2 L2: шкала версій — версії поданих місяців без запиту на місяць (D-6); `null` — тестові фабрики.
-    IProjectVersionTimeline? timeline = null)
+    IProjectVersionTimeline? timeline = null,
+    // H01: whether the numbers are older than what they are made of, by the rule of the submission; `null` - test factories.
+    IMethodologyStore? methodologies = null,
+    ITemplateVersionStore? templateVersions = null,
+    IScriptRuntimeStore? scriptRuntime = null,
+    IRowStore? rowStore = null,
+    IPeriodStore? periodStates = null,
+    IMonthColumnRouter? monthRouter = null)
 {
     /// <summary>Право — читання документа (<c>Document.View</c>).</summary>
     public const string Permission = ListDocumentsHandler.Permission;
@@ -209,6 +221,47 @@ public sealed class GetSubmissionTargetHandler(
 
         /// <summary>Видимість аркуша (<c>DocumentVisibility.SheetReadFilterAsync</c>); <c>null</c> — видно всі.</summary>
         public Func<int, bool>? CanReadSheet { get; set; }
+
+        /// <summary>Months asked for all sheets of the batch: what the submission of each would be refused with.</summary>
+        public Dictionary<int, IReadOnlyList<Validation.ValidationMessage>> OutOfDate { get; } = [];
+    }
+
+    /// <summary>
+    /// H01: the month the button submits and the month on screen say before the click that the submission will be refused because of an
+    /// old number. Only these two: every month asked costs at least one command, a batch asks each of them once.
+    /// </summary>
+    private async Task<IReadOnlyList<SubmissionPeriodDto>> WithOutOfDateAsync(
+        IReadOnlyList<SubmissionPeriodDto> periods, SheetDef? sheet, AccessProfile profile, long documentId, int? target, int onScreen,
+        SharedReads shared, CancellationToken ct)
+    {
+        if (methodologies is null || templateVersions is null || rowStore is null || sheet is null)
+        {
+            return periods;
+        }
+
+        var tables = sheet.Tables.Where(t => !t.IsDeleted).Select(t => t.Id).ToHashSet();
+        var result = new List<SubmissionPeriodDto>(periods.Count);
+        foreach (var period in periods)
+        {
+            if (!period.Submittable || period.NeverCalculated || (period.PeriodKey != target && period.PeriodKey != onScreen))
+            {
+                result.Add(period);
+                continue;
+            }
+
+            if (!shared.OutOfDate.TryGetValue(period.PeriodKey, out var found))
+            {
+                found = await Documents.Issues.SheetMonthState.LiveStaleMessagesOfMonthAsync(
+                    new(methodologies, templateVersions, scriptRuntime, access, profile, periodStates, monthRouter),
+                    metadata, rowStore, shared.IncludedSheets is null ? tables : null, documentId, PeriodKey.Parse(period.PeriodKey), ct)
+                    .ConfigureAwait(false);
+                shared.OutOfDate[period.PeriodKey] = found;
+            }
+
+            result.Add(period with { OutOfDate = found.FirstOrDefault(m => tables.Contains(m.TableDefId)) });
+        }
+
+        return result;
     }
 
     private async Task<SubmissionTargetDto> ForSheetAsync(
@@ -295,6 +348,12 @@ public sealed class GetSubmissionTargetHandler(
         var gated = await SubmissionSourceGate
             .ApplyAsync(shared.SourceIssues ?? sourceIssues, documentId, choice.Periods, months, anchorSubmitted, ct)
             .ConfigureAwait(false);
+
+        gated = gated with
+        {
+            Periods = await WithOutOfDateAsync(
+                gated.Periods, sheet, profile, documentId, choice.TargetPeriodKey, key.Value, shared, ct).ConfigureAwait(false),
+        };
 
         // ⛔ S-3 (аудит 17.12): періоди й місячні колонки поза областю ролі, звуженої місяцями, не віддаються (стан аркуша,
         // ціль подання) — роль бачить лише свої місяці. Профіль без такої ролі — без жодного звернення (усе видно).

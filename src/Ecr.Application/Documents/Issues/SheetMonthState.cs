@@ -4,6 +4,7 @@ using Ecr.Application.Documents.CalcStatus;
 using Ecr.Application.Ports;
 using Ecr.Application.Validation;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.ValueObjects;
 using Ecr.Domain.Enums;
 
 namespace Ecr.Application.Documents.Issues;
@@ -397,6 +398,45 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         }
 
         return messages;
+    }
+
+    /// <summary>
+    /// The same for one month before anything is known of it: one command when nothing is out of date, the sheets are asked only when
+    /// something may be.
+    /// </summary>
+    /// <param name="deps">Dependencies of the check.</param>
+    /// <param name="metadata">Structure of the version.</param>
+    /// <param name="rows">Tables of the month.</param>
+    /// <param name="onlyTables">Tables of the sheet that is asked; <c>null</c> - all sheets.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="key">Month.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<IReadOnlyList<ValidationMessage>> LiveStaleMessagesOfMonthAsync(
+        StaleCheckDependencies deps, IMetadataCache metadata, IRowStore rows, IReadOnlySet<int>? onlyTables, long documentId, PeriodKey key,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(deps);
+        ArgumentNullException.ThrowIfNull(metadata);
+        ArgumentNullException.ThrowIfNull(rows);
+
+        var ofMonth = await FreshnessAsync(deps.Methodologies, documentId, key.Value, tableDefIds: null, ct).ConfigureAwait(false);
+        if (!ofMonth.MayHaveSheetBehind)
+        {
+            return [];
+        }
+
+        var instances = (await rows.GetTableInstancesAsync(documentId, key, ct).ConfigureAwait(false))
+            .Where(i => i.SheetCopyId is null && onlyTables?.Contains(i.TableDefId) != false)
+            .ToList();
+        if (instances.Count == 0)
+        {
+            return [];
+        }
+
+        var versionId = instances[0].TemplateVersionId;
+        var snapshot = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
+        return await LiveStaleMessagesAsync(
+            deps, snapshot, versionId, instances.Select(i => i.TableDefId).ToHashSet(), documentId, key.Value, ct).ConfigureAwait(false);
     }
 
     /// <summary>
