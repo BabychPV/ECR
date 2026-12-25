@@ -115,6 +115,49 @@ public sealed partial class MonthMirrorRowsApiTests
             });
 
     /// <summary>
+    /// The registry the number reads changes while the whole year is approved. October goes back to work, everything is calculated, October is
+    /// approved again, and then November goes the same way. The other months have been approved with 10 all the time.
+    /// </summary>
+    /// <remarks>The later approval of October has seen the changed registry, and those of the other months have not: they decide.</remarks>
+    /// <param name="ofMonths">The number is (January + October) * factor; otherwise a shared value * factor.</param>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-shared-number-of-approved-months")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task A_kept_number_stays_when_a_returned_month_is_approved_again(bool ofMonths)
+        => OnSharedNumberAsync(
+            [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], total: ofMonths, expected: 10, registry: true,
+            async (s, app, client, page) =>
+            {
+                await AddEntryAsync(s, app, client).ConfigureAwait(false);
+                await AfterTheMoveAsync(client, page).ConfigureAwait(false);
+                var approved = await SharedAsync(client, page).ConfigureAwait(false);
+
+                await ReturnAndCalculateAsync(10).ConfigureAwait(false);
+                var returned = await SharedAsync(client, page).ConfigureAwait(false);
+                await ApproveAgainNowAsync(s, 10).ConfigureAwait(false);
+                await CalculateAllAsync(app, client, page).ConfigureAwait(false);
+                var again = await SharedAsync(client, page).ConfigureAwait(false);
+                await ReturnAndCalculateAsync(11).ConfigureAwait(false);
+                var second = await SharedAsync(client, page).ConfigureAwait(false);
+
+                var seen = $"Twelve months were approved with 10; after the change of the registry {approved}, October returned and calculated {returned}, "
+                           + $"October approved again {again}, November returned and calculated {second}.";
+                output.WriteLine("AGAIN-FACT " + seen);
+                Assert.True(approved == 10m && returned == 10m && again == 10m && second == 10m, $"{seen} {await StateAsync(s).ConfigureAwait(false)}");
+
+                async Task ReturnAndCalculateAsync(int month)
+                {
+                    await ExpectAsync(app, HttpStatusCode.NoContent, ReopenAsync(client, s, month)).ConfigureAwait(false);
+                    await AfterTheMoveAsync(client, page).ConfigureAwait(false);
+                    await CalculateAllAsync(app, client, page).ConfigureAwait(false);
+                }
+            },
+            factor: ofMonths);
+
+    /// <summary>
     /// January to March are approved with 20, and only the later months are to go to the next version. That is switched off; with the switch on a
     /// year template goes there from January on, so it is a move like any other.
     /// </summary>
@@ -218,7 +261,7 @@ public sealed partial class MonthMirrorRowsApiTests
                 await AfterTheMoveAsync(client, page).ConfigureAwait(false);
 
                 var october = 5m;
-                await CalculatedAsync().ConfigureAwait(false);   // fills the caches
+                await RunAsync().ConfigureAwait(false);   // fills the caches
                 foreach (var approve in new int[][] { [], [1], [2, 3, 4, 5, 6, 7, 8, 9, 11, 12] })
                 {
                     foreach (var month in approve)
@@ -229,13 +272,13 @@ public sealed partial class MonthMirrorRowsApiTests
                     var seen = new List<(int Commands, long Pages)>();
                     for (var i = 0; i < 3; i++)
                     {
-                        seen.Add(await CalculatedAsync().ConfigureAwait(false));
+                        seen.Add(await RunAsync().ConfigureAwait(false));
                     }
 
                     prices.Add((seen.Min(p => p.Commands), seen.Min(p => p.Pages)));
                 }
 
-                async Task<(int, long)> CalculatedAsync()
+                async Task<(int, long)> RunAsync()
                 {
                     october++;
                     var column = s.ColumnIds["M10"];
@@ -355,6 +398,21 @@ public sealed partial class MonthMirrorRowsApiTests
         var text = await answer.Content.ReadAsStringAsync().ConfigureAwait(false);
         Assert.True(answer.IsSuccessStatusCode, $"{(int)answer.StatusCode}: {text} {app.ErrorsText}");
         await AfterTheMoveAsync(client, page).ConfigureAwait(false);
+    }
+
+    /// <summary>A month that was returned to work is submitted and approved at the real time, with the numbers it shows now.</summary>
+    private static async Task ApproveAgainNowAsync(Scenario s, int month)
+    {
+        await using var db = s.Builder.CreateContext();
+        await using var transaction = await db.Database.BeginTransactionAsync().ConfigureAwait(false);
+        var state = await db.ApprovalStates
+            .SingleAsync(a => a.DocumentId == s.Doc.DocumentId && a.SheetDefId == s.Doc.SheetDefId && a.PeriodKey == 202600 + month).ConfigureAwait(false);
+        state.Submit(userId: 1, DateTime.UtcNow);
+        state.Approve(1, DateTime.UtcNow);
+        var content = await new ApprovedContentStore(db).CaptureAsync(s.Doc.SheetDefId, CancellationToken.None).ConfigureAwait(false);
+        state.HoldApprovedContent(content.BindingSetId, content.RowMark);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        await transaction.CommitAsync().ConfigureAwait(false);
     }
 
     private static async Task MayCalculateAsync(Scenario s)
