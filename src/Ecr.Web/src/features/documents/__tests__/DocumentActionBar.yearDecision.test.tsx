@@ -1127,6 +1127,18 @@ describe('звичайний документ без розкладки «рік
     // ✎ doc-head-a2: банер — чип стану без речення посібника (вада «пояснення там, де досить кнопки»).
     expect((await screen.findByTestId('document-sheet-banner')).getAttribute('data-sheet-state-chip')).toBe('Submitted');
   });
+
+  it('F83: "Return for edits" and its dialog name the month of the page, as "Approve" beside it', async () => {
+    show({ 4: 'Submitted' }, { state: 'Submitted', lock: 'sheetSubmitted', yearLayout: false });
+
+    const reject = await screen.findByTestId('document-reject');
+    expect(reject.textContent).toBe('⟦workflow.rejectPeriod (period=January 2026)⟧');
+    expect(reject.getAttribute('data-period-key')).toBe(String(Jan));
+
+    fireEvent.click(reject);
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('⟦workflow.rejectPeriodTitle (period=January 2026)⟧')).toBeTruthy();
+  });
 });
 
 // ── Заголовок місячної колонки: підсвітка цілі й позначка-кнопка ──────────────────────────────

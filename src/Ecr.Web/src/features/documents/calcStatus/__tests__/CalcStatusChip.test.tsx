@@ -257,6 +257,29 @@ describe('CalcStatusChip', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: '⟦document.notices.showIssues⟧' })).toBeNull());
   });
 
+  it('a click on a chip without a hint opens nothing later, when the issues come', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    vi.stubGlobal('fetch', vi.fn(async () => json(dto())));
+    const chip = (issues: boolean): JSX.Element => (
+      <QueryClientProvider client={queryClient}>
+        <MantineProvider theme={testTheme}>
+          <input aria-label="cell" />
+          <CalcStatusChip documentId={96} periodKey={202601} card={NoCard} local={Idle} recalculate={null} issues={issues} />
+        </MantineProvider>
+      </QueryClientProvider>
+    );
+    const view = render(chip(false));
+    await waitFor(() => expect(kind()).toBe('upToDate'));
+    fireEvent.click(screen.getByTestId('calc-status-chip'));
+    screen.getByLabelText('cell').focus();
+
+    view.rerender(chip(true));
+    await waitFor(() => expect(screen.getByTestId('calc-status').getAttribute('data-calc-issues')).toBe('true'));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(screen.queryByRole('button', { name: '⟦document.notices.showIssues⟧' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByLabelText('cell'));
+  });
+
   it('a state without issues offers no way to the Issues tab', async () => {
     show([dto({ lastFailure: null, resultsStale: true, staleMonths: [{ periodKey: 202601, since: null, recalculable: true, lockedReason: null }] })]);
     await waitFor(() => expect(kind()).toBe('stale'));
