@@ -37,11 +37,12 @@ public sealed class OldNumbersReadTests
     private readonly (int Sheet, int Table, int Column, int Formula) _a;
     private readonly (int Sheet, int Table, int Column, int Formula) _b;
     private readonly (int Sheet, int Table, int Column, int Formula) _c;
+    private readonly (int Sheet, int Table, int Column, int Formula) _d;
 
     public OldNumbersReadTests()
     {
         var builder = new TemplateBuilder { TemplateVersionId = Version };
-        (_a, _b, _c) = (Sheet("A"), Sheet("B"), Sheet("C"));
+        (_a, _b, _c, _d) = (Sheet("A"), Sheet("B"), Sheet("C"), Sheet("D"));
         _snapshot = builder.Build();
         _versions.ListFormulaDependenciesAsync(Version, Arg.Any<CancellationToken>()).Returns(_ => [.. _reads]);
         _versions.ListFormulasReadingRegistriesAsync(Version, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
@@ -436,10 +437,50 @@ public sealed class OldNumbersReadTests
 
         _months[March] = _months[March] with { RunStartedAt = Found.AddMinutes(2), NumbersSince = Runs(a: 1, b: 2) };
         Assert.Empty(await BehindAsync(_c.Sheet));
-
-        NumbersSince? Runs(int a, int b)
-            => NumbersSince.ReadEntries($$"""{"document":"{{Text(-60)}}","whole":"{{Text(-60)}}","{{_a.Sheet}}":"{{Text(a)}}","{{_b.Sheet}}":"{{Text(b)}}"}""");
     }
+
+    /// <summary>
+    /// D reads C, C reads B, B reads A. A and then B were calculated alone after the change, so C holds the number B had before: D is held, and the person who
+    /// approves C is told. A run of the document gives all of them their numbers at once.
+    /// </summary>
+    [Fact]
+    public async Task What_reads_a_sheet_calculated_anew_holds_its_number_of_before()
+    {
+        Reads(_b, _a, Cell);
+        Reads(_c, _b, Cell);
+        Reads(_d, _c, Cell);
+        _submitted[(_c.Sheet, March)] = At(Found.AddMinutes(-3));
+        _months[March] = Fresh() with { RegistriesBeforeSheetRun = ["R1"], RunStartedAt = Found.AddMinutes(2), NumbersSince = Runs(a: 1, b: 2) };
+        Assert.Equal([March], await BehindAsync(_d.Sheet));
+        Assert.Equal([_a.Formula], (await Question().CausesAsync(_c.Sheet, CancellationToken.None)).Formulas);
+
+        _months[March] = AfterRunOfAnotherSheet(at: 20, document: 10) with { RegistriesBeforeSheetRun = ["R2"] };
+        Assert.Empty(await BehindAsync(_d.Sheet));
+        Assert.Same(OldNumbersRead.Causes.None, await Question().CausesAsync(_c.Sheet, CancellationToken.None));
+    }
+
+    /// <summary>
+    /// The document was calculated after the change, and then B alone once more. B got its new number with the document, as C did: the second calculation of B
+    /// makes nobody old.
+    /// </summary>
+    [Fact]
+    public async Task A_sheet_calculated_once_more_alone_does_not_make_its_readers_old()
+    {
+        Reads(_b, _a, Cell);
+        Reads(_c, _b, Cell);
+        Reads(_d, _c, Cell);
+        _submitted[(_a.Sheet, March)] = At(Found.AddMinutes(5));
+        _months[March] = Fresh() with
+        {
+            ApprovedSheets = [_a.Sheet], RegistriesBeforeSheetRun = ["R2"], RunStartedAt = Found.AddMinutes(20),
+            NumbersSince = NumbersSince.ReadEntries($$"""{"document":"{{Text(10)}}","whole":"{{Text(10)}}","{{_b.Sheet}}":"{{Text(20)}}"}"""),
+        };
+
+        Assert.Empty(await BehindAsync(_d.Sheet));
+    }
+
+    private NumbersSince? Runs(int a, int b)
+        => NumbersSince.ReadEntries($$"""{"document":"{{Text(-60)}}","whole":"{{Text(-60)}}","{{_a.Sheet}}":"{{Text(a)}}","{{_b.Sheet}}":"{{Text(b)}}"}""");
 
     /// <summary>
     /// A and B are submitted, the registry changes, then A is calculated alone and approved. B was submitted after A, but before A got its new number: the
