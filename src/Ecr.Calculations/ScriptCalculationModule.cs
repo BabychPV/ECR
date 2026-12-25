@@ -449,8 +449,8 @@ public sealed class ScriptCalculationModule(
         public ScriptRowPass With(ScriptRowPass other, IReadOnlySet<string> outputs)
         {
             var trace = new TraceRecorder(Trace.Level);
-            trace.Take(Trace, code => !outputs.Contains(code));
-            trace.Take(other.Trace, outputs.Contains);
+            trace.TakeOver(Trace, code => !outputs.Contains(code));
+            trace.TakeOver(other.Trace, outputs.Contains);
             return new ScriptRowPass(
                 [.. Values.Where(v => !outputs.Contains(v.OutputCode)), .. other.Values.Where(v => outputs.Contains(v.OutputCode))],
                 Detail is null || other.Detail is null

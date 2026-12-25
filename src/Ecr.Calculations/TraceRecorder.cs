@@ -30,7 +30,7 @@ public sealed class TraceRecorder(TraceLevel level)
     // проблему рядка StepError. Лише коди виходів (без входів і значень) — рядок без помилок не платить нічим.
     private HashSet<string>? _failedOutputs;
 
-    // The same with the errors, for Take: which of them belong to an output is asked only when two passes over a row are joined.
+    // The same with the errors, for TakeOver: which of them belong to an output is asked only when two passes over a row are joined.
     private List<(string Output, string Error)>? _failures;
 
     /// <summary>Code of the step of an output that does not apply to the row; its expression is the code of the output.</summary>
@@ -190,7 +190,7 @@ public sealed class TraceRecorder(TraceLevel level)
     /// <summary>Takes over the steps and the failed outputs of another pass over the same row.</summary>
     /// <param name="other">The other pass.</param>
     /// <param name="belongs">Which codes, of a step or of an output. A step that says an output does not apply belongs to that output.</param>
-    internal void Take(TraceRecorder other, Func<string, bool> belongs)
+    internal void TakeOver(TraceRecorder other, Func<string, bool> belongs)
     {
         foreach (var step in other._steps.Where(s => belongs(s.Code == OutputNotApplicable ? s.Expression ?? s.Code : s.Code)))
         {
