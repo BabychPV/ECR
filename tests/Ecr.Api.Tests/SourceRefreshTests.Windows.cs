@@ -85,7 +85,9 @@ public sealed partial class SourceRefreshTests
 
             Assert.True(end is null, $"The refresh is not done: {end?.GetType().Name} {end?.Message}");
             Assert.Equal(0, source.Windows);
-            Assert.Equal(moved ? RowWindowValueStatus.NotApplicable : RowWindowValueStatus.SourceError, await StatusAsync(db, w));
+            Assert.Equal(
+                moved || code == ErrorCodes.CellConflict ? RowWindowValueStatus.NotApplicable : RowWindowValueStatus.SourceError,
+                await StatusAsync(db, w));
 
             // The source is switched on: the row is read, whatever the last record says.
             await db.SourceEntities.Where(e => e.Id == off).ExecuteUpdateAsync(e => e.SetProperty(x => x.IsActive, true));

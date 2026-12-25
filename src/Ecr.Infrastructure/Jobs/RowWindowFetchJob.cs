@@ -49,7 +49,8 @@ public sealed partial class RowWindowFetchJob(
     ICalculationTrigger? recalculation = null,
     ICoverageJournal? coverage = null,
     ILogger<RowWindowFetchJob>? logger = null,
-    Application.Documents.Waiting.WaitingValueRecorder? waiting = null) : IRowWindowFetchJob
+    Application.Documents.Waiting.WaitingValueRecorder? waiting = null,
+    IMonthColumnRouter? monthRouter = null) : IRowWindowFetchJob
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -490,11 +491,14 @@ public sealed partial class RowWindowFetchJob(
             if (entities.TryGetValue(source.SourceEntityId, out var sourceEntity) && !sourceEntity.IsActive)
             {
                 // A failure of the source the row had before ends here: nobody asks that one for the row any more, and a refresh would wait for it
-                // or name it at every press.
-                if (current is { Status: RowWindowValueStatus.SourceError } && current.SourceEntityId != source.SourceEntityId)
+                // or name it at every press. So does a number that met an edit: the pass that was to bring it does not come, and what the cell
+                // keeps is told now or never. The source is asked again as soon as it is switched on (RowWindowFetch.NeedsFetch).
+                if (current is { Status: RowWindowValueStatus.SourceError }
+                    && (current.SourceEntityId != source.SourceEntityId || IsConflict(current.Status, current.ErrorCode)))
                 {
                     var former = Item.NotApplicable(row.Key, current, span);
                     former.Previous = current;
+                    former.KeepsSource = current.SourceEntityId == source.SourceEntityId;
                     items.Add(former);
                 }
 
@@ -667,7 +671,8 @@ public sealed partial class RowWindowFetchJob(
     private async Task SettleWithoutValueAsync(MapView view, TableInstance instance, List<Item> items, CancellationToken ct)
     {
         var none = items
-            .Where(i => i.Status is RowWindowValueStatus.NoData or RowWindowValueStatus.InvalidWindow or RowWindowValueStatus.NotApplicable)
+            .Where(i => !i.KeepsSource
+                        && i.Status is RowWindowValueStatus.NoData or RowWindowValueStatus.InvalidWindow or RowWindowValueStatus.NotApplicable)
             .Select(i => new WaitingCellOutcome(new WaitingCellAddress(i.RowKey, view.Target), WaitingCellResult.Settled))
             .ToList();
         if (waiting is null || _mark is null || none.Count == 0)
@@ -869,7 +874,8 @@ public sealed partial class RowWindowFetchJob(
 
     /// <summary>
     /// Rows that were asked for again and have no number now either. What the last run left in the cell is not in its record, so the cell is
-    /// looked at: whose number it is, is said by the newest record with that number. One command, and only when there is such a row.
+    /// looked at: whose number it is, is said by the newest record with that number. One command however many rows there are (a year layout asks
+    /// first where the column is kept), and only when there is such a row.
     /// </summary>
     private async Task<List<(Item Item, int SourceId)>> KeptSinceConflictAsync(
         MapView view, TableInstance instance, List<Item> settled, CancellationToken ct)
@@ -884,17 +890,18 @@ public sealed partial class RowWindowFetchJob(
         }
 
         var (periodKey, tableInstanceId, target, mapped) = (instance.PeriodKeyValue, instance.Id, view.Target, view.Map.TargetColumnDefId);
+        var owner = await OwnerOfTargetAsync(view, instance, ct).ConfigureAwait(false);
         List<string> rowKeys = [.. rows.Select(i => i.RowKey)];
         var newest =
             from v in db.RowWindowValues.AsNoTracking()
-            join r in RowsOf(tableInstanceId, periodKey, rowKeys) on v.RowKey equals r.RowKeyValue
+            join r in RowsOf(owner.TableInstanceId, owner.PeriodKey, rowKeys) on v.RowKey equals r.RowKeyValue
             join c in db.CellValues.AsNoTracking() on new { r.PeriodKeyValue, r.Id } equals new { c.PeriodKeyValue, Id = c.TableRowId }
             where v.PeriodKey == periodKey && v.TableInstanceId == tableInstanceId && (v.ColumnDefId == target || v.ColumnDefId == mapped)
                   && c.ColumnDefId == target && v.ValueTarget != null && c.ValueNumeric == v.ValueTarget
             group v.Id by v.RowKey
-            into numbers
-            select numbers.Max();
-        var owners = (await db.RowWindowValues.AsNoTracking()
+            into records
+            select records.Max();
+        var numbers = (await db.RowWindowValues.AsNoTracking()
                 .Where(v => v.PeriodKey == periodKey && newest.Contains(v.Id))
                 .ToListAsync(ct)
                 .ConfigureAwait(false))
@@ -903,10 +910,46 @@ public sealed partial class RowWindowFetchJob(
         return
         [
             .. rows
-                .Where(i => owners.TryGetValue(i.RowKey, out var owner)
-                            && (i.Status is RowWindowValueStatus.NotApplicable || IsOfAnother(view.Map, owner, i)))
-                .Select(i => (i, owners[i.RowKey].SourceEntityId)),
+                .Where(i => numbers.TryGetValue(i.RowKey, out var number)
+                            && ((i.Status is RowWindowValueStatus.NotApplicable && !i.KeepsSource) || IsOfAnother(view.Map, number, i)))
+                .Select(i => (i, numbers[i.RowKey].SourceEntityId)),
         ];
+    }
+
+    /// <summary>
+    /// The table of the month that keeps the cells of the target column: in a year layout a month column lies in its own month, whichever month
+    /// the row is looked at in. The rows have the same keys there. The table itself when nothing is kept elsewhere, or when that month has no
+    /// table yet: then it has no number either.
+    /// </summary>
+    private async Task<(long TableInstanceId, int PeriodKey)> OwnerOfTargetAsync(MapView view, TableInstance instance, CancellationToken ct)
+    {
+        var own = (instance.Id, instance.PeriodKeyValue);
+        if (monthRouter is not { Enabled: true })
+        {
+            return own;
+        }
+
+        var month = new PeriodKey(instance.PeriodKeyValue);
+        var table = await db.TableDefs.AsNoTracking().Include(t => t.Columns)
+            .FirstOrDefaultAsync(t => t.Id == instance.TableDefId, ct).ConfigureAwait(false);
+        if (table?.Columns.FirstOrDefault(c => c.Id == view.Target) is not { } column || !monthRouter.AppliesToTable(table)
+            || await monthRouter.GetDocumentAsync(instance.DocumentId, month, ct).ConfigureAwait(false) is not { } document)
+        {
+            return own;
+        }
+
+        var owner = await monthRouter.OwnerPeriodAsync(document, table, column, month, ct).ConfigureAwait(false);
+        if (owner == month)
+        {
+            return own;
+        }
+
+        var kept = await db.TableInstances.AsNoTracking().OriginalOnly()
+            .Where(t => t.PeriodKeyValue == owner.Value && t.DocumentId == instance.DocumentId && t.TableDefId == instance.TableDefId)
+            .Select(t => (long?)t.Id)
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        return kept is { } id ? (id, owner.Value) : own;
     }
 
     private static bool IsConflict(RowWindowValueStatus status, string? code)
@@ -1140,6 +1183,9 @@ public sealed partial class RowWindowFetchJob(
 
         /// <summary>The value was written, and the row has another window or another run was there: the cell may have a number of the older one.</summary>
         public bool WroteOutdated { get; set; }
+
+        /// <summary>The row still has the source of its last record, only nobody asks that one now: a number of the same window is its own.</summary>
+        public bool KeepsSource { get; set; }
 
         /// <summary>The value was not written because an approved month shows the cell.</summary>
         public ApprovedMonthSkip? Waiting { get; set; }
