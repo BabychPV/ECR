@@ -248,6 +248,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/MonthRoutedCellStore.cs"] = "Q-17 — лише оригінали (OriginalOnly)",
         ["src/Ecr.Infrastructure/Persistence/OutdatedYearResults.cs"] = "originals only (SheetCopyId IS NULL), like LateRowYearResults",
         ["src/Ecr.Infrastructure/Persistence/LateRowYearResults.cs"] = "originals only, like LateRowReader",
+        ["src/Ecr.Infrastructure/Persistence/MatchRuleEntryUsage.cs"] =
+            "copies as well: a set of rules is held by any approval, that of a copy too, and no document is read",
         ["src/Ecr.Infrastructure/Persistence/MethodologyStore.cs"] = "originals only (SheetCopyId IS NULL): approved sheets no run calculates",
         ["src/Ecr.Infrastructure/Persistence/ChangedInputStore.cs"] = "originals only (SheetCopyId IS NULL): registries behind the results of the sheet",
         ["src/Ecr.Infrastructure/Persistence/LateRowReader.cs"] = "originals only: a sheet copy has its own rows and no first month of the year",

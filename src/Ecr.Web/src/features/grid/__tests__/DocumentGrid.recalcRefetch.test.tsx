@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { TableSliceDto } from '@/api/types';
 import { cancelAutosave } from '../autosave';
 import { resetPending } from '../pendingStore';
+import { useDocumentCalcStatus } from '@/features/documents/calcStatus/useDocumentCalcStatus';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
@@ -75,6 +76,7 @@ function stubFetch(jobState: string, failReread = false): { slices: () => number
         jobs += 1;
         return json({ state: jobState });
       }
+      if (url.includes('/calc-status')) return json({ calculatedAt: null, resultsStale: false, activeJobs: [], staleMonths: [] });
       if (!url.includes('/tables/')) return json([]);
       slices += 1;
       if (failReread && slices > 1) return new Response(JSON.stringify({ status: 500, title: 'boom' }), { status: 500, headers: { 'Content-Type': 'application/json' } });
@@ -84,11 +86,18 @@ function stubFetch(jobState: string, failReread = false): { slices: () => number
   return { slices: () => slices, jobs: () => jobs };
 }
 
+/** The header of the page asks for the calculation state; the line above the table says «Recalculated» by the same answer (F80). */
+function Header(): null {
+  useDocumentCalcStatus(1, 202601, false);
+  return null;
+}
+
 function show(): void {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <MantineProvider>
       <QueryClientProvider client={client}>
+        <Header />
         <DocumentGrid
           documentId={1} tableInstanceId={1} tableDefId={1} periodKey={202601}
           readOnly={false} allowsDynamicRows={false} maxDynamicRows={null}
