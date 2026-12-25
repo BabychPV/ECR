@@ -115,6 +115,50 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         }
     }
 
+    /// <summary>
+    /// The server's own usage report ran in the test database during a measurement and cost 2,235 pages. Counted is what this process sent, whatever
+    /// the name of its application (each host has its own) and however old its connection is.
+    /// Mutations: no condition on the client in the event session - red, the foreign text is there; a condition on the application name - red, one
+    /// of the own texts is missing.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-readers-documents-cost")]
+    public async Task A_statement_of_another_program_is_not_counted()
+    {
+        const string first = "SELECT COUNT_BIG(*) AS OwnFirst FROM sys.all_objects";
+        const string second = "SELECT COUNT_BIG(*) AS OwnSecond FROM sys.all_objects";
+        await using var before = new SqlConnection(sql.ConnectionString); // Open before the measurement starts, like one of the pool.
+        await before.OpenAsync();
+        await using var host = new SqlConnection(
+            new SqlConnectionStringBuilder(sql.ConnectionString) { ApplicationName = "Another host of the test" }.ConnectionString);
+        // A client on another machine: a test cannot give itself another process id.
+        await using var foreign = new SqlConnection(
+            new SqlConnectionStringBuilder(sql.ConnectionString) { WorkstationID = "NOT-THE-TEST", ApplicationName = "Usage report" }.ConnectionString);
+
+        var cost = await CostOfAsync("own statements beside a foreign one", 0, async () =>
+        {
+            await RunAsync(before, first);
+            await RunAsync(foreign, "SELECT COUNT_BIG(*) AS ForeignReport FROM sys.all_columns");
+            await RunAsync(host, second);
+        });
+
+        Assert.Equal([first, second], cost.Statements.Select(s => s.Text).Order(StringComparer.Ordinal));
+
+        static async Task RunAsync(SqlConnection connection, string text)
+        {
+            if (connection.State != System.Data.ConnectionState.Open)
+            {
+                await connection.OpenAsync();
+            }
+
+            await using var command = connection.CreateCommand();
+            command.CommandText = text;
+            await command.ExecuteScalarAsync();
+        }
+    }
+
     /// <summary>The same steps with <paramref name="documents"/> documents of one template, their February submitted.</summary>
     private async Task<List<Cost>> CostsAsync(int documents)
     {
@@ -258,7 +302,10 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             CultureInfo.InvariantCulture, $"{commands,8} | {statements.Sum(s => s.Pages),10} | {cpu,9:F1} | {milliseconds,9} | {name}"));
     }
 
-    /// <summary>Commands from the client, pages and processor time from an event session of the server.</summary>
+    /// <summary>
+    /// Commands from the client, pages and processor time from an event session of the server: only of statements this process sent
+    /// (<see cref="StartWatchingAsync"/>).
+    /// </summary>
     private async Task<Cost> CostOfAsync(string name, int pagesPerDocument, Func<Task> action)
     {
         var session = "ecr_cost_" + Guid.NewGuid().ToString("N");
@@ -288,13 +335,20 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         return new Cost(name, pagesPerDocument, [.. seen], await StopWatchingAsync(session), clock.ElapsedMilliseconds);
     }
 
+    /// <remarks>
+    /// The process is named the way the server sees it: by the computer and the process id of this very connection. All pools and hosts of the test
+    /// share them; the application name differs between the hosts. A child process of a worker would not be counted; no measured step starts one.
+    /// </remarks>
     private async Task StartWatchingAsync(string session)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandText = $"""
-            DECLARE @where nvarchar(100) = CONCAT(N' (WHERE sqlserver.database_id = ', DB_ID(), N')');
+            DECLARE @where nvarchar(1000) = (
+                SELECT CONCAT(N' (WHERE sqlserver.database_id = ', DB_ID(), N' AND sqlserver.client_pid = ', me.host_process_id,
+                              N' AND sqlserver.client_hostname = N', QUOTENAME(me.host_name, N''''), N')')
+                  FROM sys.dm_exec_sessions AS me WHERE me.session_id = @@SPID);
             DECLARE @create nvarchar(max) = N'CREATE EVENT SESSION [{session}] ON SERVER ADD EVENT sqlserver.rpc_completed' + @where
                 + N', ADD EVENT sqlserver.sql_batch_completed' + @where
                 + N' ADD TARGET package0.event_file (SET filename = N''{session}.xel'', max_file_size = 64)'
