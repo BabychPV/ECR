@@ -126,10 +126,12 @@ public sealed class CalculationYearInstanceReadTests(SqlServerFixture sql)
 
         // ⛔ Храповик: екземпляри року — одним запитом. Ще два ведуть від doc.TableInstance і від кількості місяців не
         // залежать: відбиток екземплярів у ключі кешу зведення (CRY03) і агрегат комірок формул.
+        // The fourth is no new command: the state of the months (MethodologyStore, one statement for all months) was read before as well and
+        // now also looks for tables that a lost calculation or one of a single sheet has left with old numbers.
         Assert.True(
-            lookups.Count == 3,
-            $"Зведення року: {lookups.Count} запитів від doc/arc.TableInstance (очікувано 3 — екземпляри року, відбиток "
-            + "кешу, агрегат формул); "
+            lookups.Count == 4,
+            $"Зведення року: {lookups.Count} запитів від doc/arc.TableInstance (очікувано 4 — екземпляри року, відбиток "
+            + "кешу, агрегат формул, стан місяців); "
             + $"усього команд {counter.Tally.Snapshot().Total}.\n{detail}");
     }
 
