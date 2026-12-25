@@ -591,7 +591,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
             judged[month] = results.Count > 0 || reading.Count > 0 ? reading : sheets;
 
             readers[month] = new SourceReaders(
-                [.. all.Where(o => o.DocumentId == month.DocumentId && o.Period == month.PeriodKey && o.SheetCopyId == null).Select(o => o.SheetDefId)],
+                all.Where(o => o.DocumentId == month.DocumentId && o.Period == month.PeriodKey && o.SheetCopyId == null).Select(o => o.SheetDefId).ToHashSet(),
                 results, reads);
         }
     }
