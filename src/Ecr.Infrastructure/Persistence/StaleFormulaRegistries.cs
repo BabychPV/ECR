@@ -96,7 +96,7 @@ internal static class StaleFormulaRegistries
     /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
     public static string Json(string document, string period) => $"""
         (SELECT DISTINCT rd.Code AS Code, rd.DataChangedAt AS ChangedAt, reads.TableDefId AS TableDefId, reads.SheetCopyId AS SheetCopyId,
-                (SELECT td.SheetDefId FROM cfg.TableDef AS td WHERE td.Id = reads.TableDefId) AS SheetDefId
+                reads.SheetDefId AS SheetDefId
            FROM {ChangedOf(One(document), period)}
           ORDER BY rd.Code, reads.TableDefId, reads.SheetCopyId
             FOR JSON PATH)
@@ -114,7 +114,7 @@ internal static class StaleFormulaRegistries
     /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
     public static string BeforeSheetRunJson(string document, string period) => $"""
         (SELECT DISTINCT rd.Code AS Code, rd.DataChangedAt AS ChangedAt
-           FROM {ReadersOfChanged(One(document), period, $"WHERE {FullCalculation.LeavesOpenSheetsBehind("r")}")}
+           FROM {ReadersOfChanged(One(document), period, $"AND {FullCalculation.LeavesOpenSheetsBehind("r")}")}
           WHERE rd.DataChangedAt <= x.StartedAt
             AND EXISTS (SELECT 1
                           FROM calc.CalculationRun AS sr
@@ -199,22 +199,31 @@ internal static class StaleFormulaRegistries
         """;
 
     /// <summary>
-    /// <c>x</c>, <c>rd</c> and <c>reads</c> of named documents. ⛔ The registries that changed come first and the tables by an <c>APPLY</c>
-    /// with <c>TOP</c>, which cuts nothing but is a barrier: usually no registry is newer than the month, and then no formula is read.
+    /// <c>x</c>, <c>rd</c> and <c>reads</c> of named documents. ⛔ A month without a registry that changed is left out first, and the tables come by an
+    /// <c>APPLY</c> with <c>TOP</c>, which cuts nothing but is a barrier: usually no registry is newer than the month, and then no formula is read.
     /// The index is named: with a registry that thousands of formulas read the server looked up each of them with its text.
     /// </summary>
+    /// <remarks>
+    /// ⛔ perf-validation-of-a-year: the <c>APPLY</c> is of the month, not of the registry. With one per registry the formulas of all tables of the document
+    /// were read again for each registry that changed: 60 registries and 12 months read 129,500 pages, and 1,300 this way. What is told of a registry and of a
+    /// table comes out of the same <c>APPLY</c>: looked up for each pair it was 16,400 pages more. Tried on a copy of the schema with invented rows.
+    /// </remarks>
     /// <param name="documents">As in <see cref="BranchOfDocuments"/>.</param>
     /// <param name="period">As in <see cref="BranchOfDocuments"/>.</param>
-    /// <param name="only">Condition on the newest run <c>r</c>: without such a run no registry is looked for.</param>
+    /// <param name="only">One more condition on the newest run <c>r</c>, with its <c>AND</c>: without such a run no registry is looked for.</param>
     private static string ReadersOfChanged(string documents, string period, string only = "") => $"""
-        {Months(NewestRuns(documents, period), only)} AS x
-          JOIN cfg.RegistryDef AS rd ON rd.DataChangedAt > x.Since
-         CROSS APPLY (SELECT DISTINCT TOP (2147483647) ti.TableDefId AS TableDefId, ti.SheetCopyId AS SheetCopyId
-                        FROM cfg.RegistryUse AS u
+        {Months(NewestRuns(documents, period), $"WHERE EXISTS (SELECT 1 FROM cfg.RegistryDef AS newer WHERE newer.DataChangedAt > {FullCalculation.SinceOrAssumed("r")}) {only}")} AS x
+         CROSS APPLY (SELECT DISTINCT TOP (2147483647) ch.Id AS RegistryDefId, ch.Code AS Code, ch.DataChangedAt AS DataChangedAt,
+                             td.SheetDefId AS SheetDefId, ti.TableDefId AS TableDefId, ti.SheetCopyId AS SheetCopyId
+                        FROM (SELECT TOP (2147483647) c.Id AS Id, c.Code AS Code, c.DataChangedAt AS DataChangedAt
+                                FROM cfg.RegistryDef AS c
+                               WHERE c.DataChangedAt > x.Since) AS ch
+                        JOIN cfg.RegistryUse AS u ON u.RegistryDefId = ch.Id AND u.SourceKind = 0
                         JOIN cfg.FormulaDef AS f WITH (INDEX(IX_FormulaDef_Table)) ON f.Id = u.SourceId AND f.IsDeleted = 0
                         JOIN doc.TableInstance AS ti
                           ON ti.TableDefId = f.TableDefId AND ti.PeriodKey = {period} AND ti.DocumentId = x.DocumentId
-                       WHERE u.SourceKind = 0 AND u.RegistryDefId = rd.Id) AS reads
+                        JOIN cfg.TableDef AS td ON td.Id = ti.TableDefId) AS reads
+         CROSS APPLY (SELECT reads.RegistryDefId AS Id, reads.Code AS Code, reads.DataChangedAt AS DataChangedAt) AS rd
         """;
 
     /// <summary>
