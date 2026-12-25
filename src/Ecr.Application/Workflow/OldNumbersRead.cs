@@ -371,8 +371,14 @@ public sealed class OldNumbersRead(
 
     private IEnumerable<Node> Formulas(FormulaDependency read) => _formulasByTable![read.TableDefId!.Value].Where(n => Reads(read, n));
 
-    private static bool Reads(FormulaDependency read, Node formula)
-        => read.ColumnDefId is not { } column || formula.ColumnDefId is not { } own || column == own;
+    private bool Reads(FormulaDependency read, Node formula)
+    {
+        Steps++;
+        return read.ColumnDefId is not { } column || formula.ColumnDefId is not { } own || column == own;
+    }
+
+    /// <summary>How often a formula was looked at for one that reads it: the cost of the question besides the commands, for its ceiling test.</summary>
+    internal long Steps { get; private set; }
 
     private sealed record Node(int FormulaId, int TableDefId, int? ColumnDefId, int SheetDefId);
 }
