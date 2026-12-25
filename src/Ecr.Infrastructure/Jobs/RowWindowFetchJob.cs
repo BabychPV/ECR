@@ -83,7 +83,7 @@ public sealed partial class RowWindowFetchJob(
         // The queue joins the requests for one table and keeps the one that waits. So a repeat for a row that was being changed may have gone into this
         // rest of a pass, and the row counts as read in the pass: a number that met an edit before this run is read again in any case.
         var run = request.TriedSince is null ? request : request with { ConflictsSince = now };
-        var left = await FetchPortionAsync(run, request.TriedSince, progress, ct).ConfigureAwait(false);
+        var left = await ReadPortionAsync(run, request.TriedSince, goesOn: true, progress, ct).ConfigureAwait(false);
 
         // ⛔ Стеля рядків не губить решту: продовження в черзі (злиття з чергою — та сама ціль).
         if (left.Count > 0 && jobs is not null)
@@ -96,8 +96,17 @@ public sealed partial class RowWindowFetchJob(
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyCollection<int>> FetchPortionAsync(
+    public Task<IReadOnlyCollection<int>> FetchPortionAsync(
         RowWindowFetchRequest request, DateTime? triedSince, IJobProgress progress, CancellationToken ct)
+        => ReadPortionAsync(request, triedSince, goesOn: false, progress, ct);
+
+    /// <param name="request">Table and month.</param>
+    /// <param name="triedSince">When the pass began.</param>
+    /// <param name="goesOn">The caller queues the rest of the pass itself, and that one reads the rows that were being changed too.</param>
+    /// <param name="progress">Progress.</param>
+    /// <param name="ct">Cancellation token.</param>
+    private async Task<IReadOnlyCollection<int>> ReadPortionAsync(
+        RowWindowFetchRequest request, DateTime? triedSince, bool goesOn, IJobProgress progress, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(progress);
@@ -203,8 +212,9 @@ public sealed partial class RowWindowFetchJob(
         }
 
         // The rows were changed at every attempt: the same windows again, whatever their age and also in a pass that has just tried them
-        // (RowWindowFetch.NeedsFetch).
-        if (_conflicts && jobs is not null)
+        // (RowWindowFetch.NeedsFetch). ⛔ Not beside the rest of a pass: the queue keeps the request that came first, without the start of the pass,
+        // and one row that somebody keeps editing would send every portion back to the first rows.
+        if (_conflicts && jobs is not null && !(goesOn && left.Count > 0))
         {
             _ = await jobs
                 .EnqueueCoalescedDelayedAsync<IRowWindowFetchJob>(
@@ -426,11 +436,14 @@ public sealed partial class RowWindowFetchJob(
         var items = new List<Item>();
         var reads = 0;
 
-        foreach (var row in context.Rows)
+        // The rows nobody has asked for yet come first, then the one asked for longest ago: rows that are asked for in every portion (they are being
+        // edited, or have no value yet) do not take the place of the others, whichever request the queue has kept.
+        foreach (var (row, current) in context.Rows
+                     .Select(r => (Row: r, Current: context.Current.GetValueOrDefault((r.Key.ToUpperInvariant(), view.Target))))
+                     .OrderBy(r => r.Current?.RetrievedAt ?? DateTime.MinValue))
         {
             row.Cells.TryGetValue(view.Start, out var startCell);
             row.Cells.TryGetValue(view.End, out var endCell);
-            context.Current.TryGetValue((row.Key.ToUpperInvariant(), view.Target), out var current);
             if (row.Cells.Count == 0 && current is null)
             {
                 // The row is here for the record of another column.
