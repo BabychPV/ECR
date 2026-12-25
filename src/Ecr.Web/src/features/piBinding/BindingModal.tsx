@@ -413,6 +413,11 @@ function CheckResult({ check, target }: { readonly check: RowCheck; readonly tar
           {t('piBinding.nothingToBind')}
         </Alert>
       )}
+      {check.result !== null && check.result.manualCells > 0 && (
+        <Alert color="statusInfo" role="status" data-testid="binding-manual-cells">
+          {t('piBinding.manualCellsStay', { count: check.result.manualCells })}
+        </Alert>
+      )}
       {fieldMap?.created === true && (
         <Text size="xs" c="dimmed">
           {t('piBinding.fieldMapCreated')}

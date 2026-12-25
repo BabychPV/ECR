@@ -43,8 +43,6 @@ export function legacyRefusalText(row: LegacyMapConversionRow): string {
       return t('err.ECR-INT-0422.bindingNotMonthColumn', params);
     case 'err.ECR-INT-0422.bindingTargetNotNumeric':
       return t('err.ECR-INT-0422.bindingTargetNotNumeric', params);
-    case 'err.ECR-INT-0409.bindingRoutedTable':
-      return t('err.ECR-INT-0409.bindingRoutedTable', params);
     case 'err.ECR-INT-0422.bindingRowNotFound':
       return t('err.ECR-INT-0422.bindingRowNotFound', params);
     case 'err.ECR-INT-0409.bindingCellTaken':

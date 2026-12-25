@@ -42,7 +42,7 @@ namespace Ecr.Application.Sources.CellBindings;
 /// <para>
 /// ⛔ Відмови — по мапінгу, з ключем каталогу (пробний запуск і застосування однаково; застосування переводить ті, що
 /// пройшли): немає гранта <c>Manage</c> на проєкти таблиці; ціль видалена; згортка невідома; колонка — формула / не
-/// місячна / не числова; таблиця Q-17; рядка немає у фіксованій таблиці; ту саму комірку адресують кілька мапінгів;
+/// місячна / не числова; рядка немає у фіксованій таблиці; ту саму комірку адресують кілька мапінгів;
 /// комірку вже займає прив'язка; екземпляри періодів «до X» на таблиці іншої версії (B2, ще не закриті).
 /// </para>
 /// </remarks>
@@ -329,21 +329,10 @@ public sealed class ConvertLegacyMapsHandler(
                 });
         }
 
-        if (CellBindingSupport.BindableColumnRefusal(column) is { } columnRefusal)
+        // The same rule as for a binding made by hand: in a table kept once a year the column needs no month.
+        if (CellBindingSupport.BindableColumnRefusal(column, CellBindingSupport.IsYearTable(monthRouter, table)) is { } columnRefusal)
         {
             return columnRefusal;
-        }
-
-        if (monthRouter is { Enabled: true } && monthRouter.AppliesToTable(table))
-        {
-            return new BusinessRuleException(
-                ErrorCodes.EntityFieldMapStateConflict,
-                $"Таблиця «{table.Code}» маршрутизує місяці (Q-17): прив'язка комірок до PI тут поки не підтримується.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-INT-0409.bindingRoutedTable",
-                    ["table"] = table.Code,
-                });
         }
 
         if (table.RowMode == TableRowMode.Fixed && !candidate.TemplateRowExists)

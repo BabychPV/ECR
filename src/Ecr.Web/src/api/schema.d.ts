@@ -47252,6 +47252,12 @@ export interface components {
             dryRun: boolean;
             /** @description Мапінг-якір збору. */
             fieldMap: components["schemas"]["CellBindingFieldMapDto"];
+            /**
+             * Format: int32
+             * @description Cells of these columns in all documents that hold a number a person entered, approved and closed months too. The numbers stay and are marked
+             *     as manual; a trial run counts them, a write marks them.
+             */
+            manualCells: number;
             /** @description Межі вікна на рік першого проєкту таблиці (поточний рік у поясі проєкту). */
             windowPreview: components["schemas"]["CellWindowPreviewDto"];
         };

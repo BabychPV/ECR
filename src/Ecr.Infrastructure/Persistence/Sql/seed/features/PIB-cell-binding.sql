@@ -31,8 +31,6 @@ SELECT v.[Key], v.Lang, v.Val
     (N'err.ECR-INT-0409.bindingTargetIsFormula', N'kz', N'«{column}» бағаны формуламен есептеледі: оның мәнін PI-ге байланыстыруға болмайды.'),
     (N'err.ECR-INT-0409.bindingTargetHasLegacyMap', N'ru', N'Ячейку «{column}» строки «{rowKey}» уже заполняет сопоставление поля источника: сначала удалите его.'),
     (N'err.ECR-INT-0409.bindingTargetHasLegacyMap', N'kz', N'«{rowKey}» жолының «{column}» ұяшығын дереккөз өрісінің сәйкестендіруі толтырып тұр: алдымен оны алып тастаңыз.'),
-    (N'err.ECR-INT-0409.bindingRoutedTable', N'ru', N'Сопоставление не переведено: таблица «{table}» хранит месяцы года в своих периодах, такие сопоставления не переводятся. Удалите сопоставление и привяжите ячейку к PI в шаблоне.'),
-    (N'err.ECR-INT-0409.bindingRoutedTable', N'kz', N'Сәйкестендіру ауыстырылмады: «{table}» кестесі жылдың айларын өз кезеңдерінде сақтайды, мұндай сәйкестендірулер ауыстырылмайды. Сәйкестендіруді жойып, ұяшықты үлгіде PI-ге байланыстырыңыз.'),
     (N'err.ECR-INT-0409.bindingCellTaken', N'ru', N'Ячейка «{column}» строки «{rowKey}» уже привязана к PI.'),
     (N'err.ECR-INT-0409.bindingCellTaken', N'kz', N'«{rowKey}» жолының «{column}» ұяшығы PI-ге байланыстырылып қойылған.'),
     (N'err.ECR-INT-0409.cellBindingConcurrency', N'ru', N'Привязку ячейки изменили после того, как вы её открыли. Обновите и повторите.'),
@@ -69,7 +67,6 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'err.ECR-INT-0409.bindingTargetIsFormula', N'en', N'The column "{column}" is calculated by a formula: its value cannot be bound to PI.', 1),
     (N'err.ECR-INT-0409.bindingTargetHasLegacyMap', N'en', N'The cell "{column}" of row "{rowKey}" is already filled by a source field mapping: remove it first.', 1),
-    (N'err.ECR-INT-0409.bindingRoutedTable', N'en', N'The mapping was not converted: the table "{table}" keeps the months of the year in their own periods, and such mappings are not converted. Remove the mapping and bind the cell to PI in the template.', 1),
     (N'err.ECR-INT-0409.bindingCellTaken', N'en', N'The cell "{column}" of row "{rowKey}" is already bound to PI.', 1),
     (N'err.ECR-INT-0409.cellBindingConcurrency', N'en', N'The cell binding was changed after you opened it. Reload and try again.', 1),
     (N'err.ECR-INT-0422.bindingNotMonthColumn', N'en', N'The column "{column}" was not bound: it has no month, and in this table a PI tag gives one number per month. Bind a month column (M1..M12) or enter the number by hand.', 1),

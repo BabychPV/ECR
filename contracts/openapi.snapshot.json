@@ -10415,6 +10415,11 @@
             "$ref": "#/components/schemas/CellBindingFieldMapDto",
             "description": "Мапінг-якір збору."
           },
+          "manualCells": {
+            "description": "Cells of these columns in all documents that hold a number a person entered, approved and closed months too. The numbers stay and are marked\nas manual; a trial run counts them, a write marks them.",
+            "format": "int32",
+            "type": "integer"
+          },
           "windowPreview": {
             "$ref": "#/components/schemas/CellWindowPreviewDto",
             "description": "Межі вікна на рік першого проєкту таблиці (поточний рік у поясі проєкту)."
@@ -10425,7 +10430,8 @@
           "fieldMap",
           "bindings",
           "windowPreview",
-          "columns"
+          "columns",
+          "manualCells"
         ],
         "type": "object"
       },

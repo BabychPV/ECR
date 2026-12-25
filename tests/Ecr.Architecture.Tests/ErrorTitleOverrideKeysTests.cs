@@ -22,9 +22,6 @@ public sealed partial class ErrorTitleOverrideKeysTests
         // R5-E1 / E1-04: загальний err.ECR-SYS-0503 — «Система виконує архівацію»; для тимчасового
         // збою БД (503 з Retry-After) потрібен власний заголовок, тож перекриття задумане.
         "err.ECR-SYS-0503.databaseBusy.title",
-        // integ-pi-binding-next AC-1: the generic err.ECR-INT-0409 title is "The mapping is not in that state"; for a binding to a
-        // Q-17 table there is no mapping yet, so that title is wrong — the override is intended.
-        "err.ECR-INT-0409.bindingRoutedTable.title",
         // The generic err.ECR-INT-0422 title is "The data source request cannot be processed"; a row that was added in one document is
         // refused before any source is asked, so that title is wrong: the override is intended.
         "err.ECR-INT-0422.bindingDocumentRow.title",

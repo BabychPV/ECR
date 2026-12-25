@@ -4,8 +4,6 @@ SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'err.ECR-INT-0409.mappingHasBindingHistory', N'ru', N'Сопоставление поля «{sourceField}» объясняет значения {bindings} снятых привязок в документах: приостановите его вместо удаления.'),
     (N'err.ECR-INT-0409.mappingHasBindingHistory', N'kz', N'«{sourceField}» өрісінің сәйкестендіруі құжаттардағы алынып тасталған {bindings} байланыстың мәндерін түсіндіреді: оны жоюдың орнына тоқтатыңыз.'),
-    (N'err.ECR-INT-0409.bindingRoutedTable.title', N'ru', N'Сопоставление этой таблицы не переводится'),
-    (N'err.ECR-INT-0409.bindingRoutedTable.title', N'kz', N'Бұл кестенің сәйкестендіруі ауыстырылмайды'),
     (N'err.ECR-INT-0422.cellWindow.daysBeforeEndOutOfRange', N'ru', N'«Дней до конца месяца» = {days}: допустимо от 1 до {max}.'),
     (N'err.ECR-INT-0422.cellWindow.daysBeforeEndOutOfRange', N'kz', N'«Ай соңына дейінгі күндер» = {days}: 1-ден {max}-ге дейін рұқсат етіледі.'),
     (N'err.ECR-TMPL-0409.discardUsedBy.projects', N'ru', N'Черновик {version} нельзя отбросить: его используют проекты.'),
@@ -47,7 +45,6 @@ INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'err.ECR-INT-0409.mappingHasBindingHistory', N'en', N'The mapping of field "{sourceField}" explains values of {bindings} removed cell bindings in documents: pause it instead of deleting.', 1),
-    (N'err.ECR-INT-0409.bindingRoutedTable.title', N'en', N'The mapping of this table is not converted', 1),
     (N'err.ECR-INT-0422.cellWindow.daysBeforeEndOutOfRange', N'en', N'"Days before month end" = {days}: allowed 1 to {max}.', 1),
     (N'err.ECR-TMPL-0409.discardUsedBy.projects', N'en', N'Draft {version} cannot be discarded: projects use it.', 1),
     (N'err.ECR-TMPL-0409.discardUsedBy.documents', N'en', N'Draft {version} cannot be discarded: documents already hold data in it.', 1),
