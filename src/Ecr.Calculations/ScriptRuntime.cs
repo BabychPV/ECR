@@ -528,6 +528,7 @@ public sealed class ScriptRuntime
             chosen = [.. matching.Where(i => i.SheetCopyId is null)];
         }
 
+        var late = await LateRowsAsync(chosen, current.Reference, instances, ct).ConfigureAwait(false);
         var result = new List<AliasRow>();
         foreach (var instance in chosen.OrderBy(i => i.TableInstanceId))
         {
@@ -549,7 +550,7 @@ public sealed class ScriptRuntime
                 rowIds = await RowIdsAsync(instance.TableInstanceId, _periodKey, ct).ConfigureAwait(false);
             }
 
-            IReadOnlyList<string> keys = [.. rowIds.OrderBy(r => r.Value).Select(r => r.Key)];
+            IReadOnlyList<string> keys = [.. rowIds.Where(r => !late.Contains(r.Value)).OrderBy(r => r.Value).Select(r => r.Key)];
             var inputs = await _data.InputBuilder
                 .BuildAsync(instance.TableInstanceId, keys, _periodKey, _descriptor, ct, read)
                 .ConfigureAwait(false);
@@ -581,6 +582,47 @@ public sealed class ScriptRuntime
 
         return result;
     }
+
+    /// <summary>
+    /// The rows that another, approved sheet of the month does not have: they were added to the year after its approval, and the sheet neither shows nor
+    /// counts them (<see cref="Ecr.Application.Security.LateRowRule"/>). The sheet that is calculated itself takes the rows of the whole year.
+    /// </summary>
+    private async Task<IReadOnlySet<long>> LateRowsAsync(
+        List<TableInstanceRef> read, TableInstanceRef current, IReadOnlyList<TableInstanceRef> instances, CancellationToken ct)
+    {
+        var own = await SheetOfAsync(current, ct).ConfigureAwait(false);
+        var others = new List<long>();
+        foreach (var instance in read.Where(i => i.SheetCopyId is null))
+        {
+            if (await SheetOfAsync(instance, ct).ConfigureAwait(false) != own)
+            {
+                others.Add(instance.TableInstanceId);
+            }
+        }
+
+        if (others.Count == 0)
+        {
+            return NoRows;
+        }
+
+        // In a run one question for all tables of the month, whichever of them its scripts read.
+        return _phaseReads is { } reads
+            ? await reads.LateRowsAsync(
+                    _documentId, _periodKey, () => AskAsync([.. instances.Where(i => i.SheetCopyId is null).Select(i => i.TableInstanceId)]))
+                .ConfigureAwait(false)
+            : await AskAsync(others).ConfigureAwait(false);
+
+        Task<IReadOnlySet<long>> AskAsync(List<long> ids)
+            => _data.Rows.GetLateRowIdsAsync(ids, _periodKey, Ecr.Application.Security.LateRowsOf.Month, ct);
+    }
+
+    private static readonly IReadOnlySet<long> NoRows = new HashSet<long>();
+
+    private async Task<int?> SheetOfAsync(TableInstanceRef instance, CancellationToken ct)
+        => instance.TableDefId == 0
+            ? null
+            : TemplateStructureIndex.For(await _data.Metadata.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false))
+                .Table(instance.TableDefId)?.SheetDefId;
 
     private Task<IReadOnlyList<CellRecord>> SliceAsync(long tableInstanceId, PeriodKey period, CancellationToken ct)
         => _phaseReads is { } reads
