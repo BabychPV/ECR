@@ -181,8 +181,8 @@ public sealed class RegistryImpactStore(
         // The version function once per project, template and month: in a query over the table instances it was called for each of them,
         // with closed months counted for a whole year of tables.
         // perf-source-impact-consumer-versions: the template is checked before the version is asked. A version found for a template is one of
-        // that template (composite foreign keys), and without a template it is one of the main template of the project. Checked on the
-        // version found, the function ran again for every version the reading template has.
+        // that template (composite foreign keys). Checked on the version found, the function ran again for every version the reading
+        // template has. A document without a template follows the main one of its project: its versions are checked by their keys below.
         var found = await (
                 from pair in db.Documents.AsNoTracking().Select(d => new { d.ProjectId, d.TemplateId }).Distinct()
                 join project in db.Projects.AsNoTracking() on pair.ProjectId equals project.Id
@@ -192,9 +192,7 @@ public sealed class RegistryImpactStore(
                           || (knowsNow && db.DocumentPeriodReopens.Any(x => x.PeriodKeyValue == period.PeriodKeyValue && x.ClosedAt == null
                                                                             && x.OpenUntil > now
                                                                             && db.Documents.Any(o => o.Id == x.DocumentId && o.ProjectId == pair.ProjectId))))
-                where (pair.TemplateId != null && consumers.Contains(pair.TemplateId.Value))
-                      || (pair.TemplateId == null
-                          && db.TemplateVersions.Any(v => v.Id == project.TemplateVersionId && consumers.Contains(v.TemplateId)))
+                where pair.TemplateId == null || consumers.Contains(pair.TemplateId.Value)
                 select new
                 {
                     pair.ProjectId, pair.TemplateId, PeriodKey = period.PeriodKeyValue, period.State, project.PeriodKind,
@@ -205,9 +203,18 @@ public sealed class RegistryImpactStore(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
+        var ofMain = found.Where(g => g.TemplateId is null).Select(g => g.VersionId).OfType<int>().Distinct().ToList();
+        HashSet<int> mainVersions = ofMain.Count == 0
+            ? []
+            : [.. await db.TemplateVersions.AsNoTracking()
+                .Where(v => ofMain.Contains(v.Id) && consumers.Contains(v.TemplateId))
+                .Select(v => v.Id)
+                .ToListAsync(ct)
+                .ConfigureAwait(false)];
+
         // A month without a version is left out, as before.
         var groups = found
-            .Where(g => g.VersionId is not null)
+            .Where(g => g.VersionId is { } version && (g.TemplateId is not null || mainVersions.Contains(version)))
             .Select(g => new { g.ProjectId, g.TemplateId, g.PeriodKey, g.State, g.PeriodKind, VersionId = g.VersionId!.Value })
             .ToList();
         if (groups.Count == 0)
