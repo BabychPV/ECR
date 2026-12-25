@@ -374,6 +374,8 @@ public sealed partial class AuditReader : IChangedCellMarkStore
                AND cd.DataType <> {(int)Domain.Enums.CellDataType.Calculated}
         OPTION (LOOP JOIN, FORCE ORDER);
         -- A methodology counts there while the table has an active binding of it; doubtful when none of them stands since the submission.
+        -- Asked first: a sheet without month columns would leave a plan for no rows, sixteen times the work for the next one.
+        IF EXISTS (SELECT 1 FROM @monthColumn)
         INSERT INTO @bound (PeriodKey, TableDefId, ColumnDefId, BindingId, MethodologyId, OutputCode, MatchJson, IsActive, Doubtful)
         SELECT n.PeriodKey, n.TableDefId, c.ColumnDefId, 0, n.MethodologyId, n.OutputCode, N'{"{}"}', o.IsActive,
                CASE WHEN o.Switched = 1 AND o.Stands = 0 THEN 1 ELSE 0 END
