@@ -24,6 +24,7 @@ public sealed class ArchivedUnitUsageTests(SqlServerFixture sql)
 {
     private const int Period = 202706;
     private const int UserId = 9;
+    private static readonly string[] UnitCodes = ["ad", "af"];
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
@@ -91,7 +92,7 @@ public sealed class ArchivedUnitUsageTests(SqlServerFixture sql)
         await using var db = sql.CreateContext();
         var dimension = await db.Dimensions.OrderBy(d => d.Id).FirstAsync();
         var tag = Guid.NewGuid().ToString("N")[..8];
-        Unit[] units = [.. new[] { "ad", "af" }.Select(c => new Unit(
+        Unit[] units = [.. UnitCodes.Select(c => new Unit(
             EcrCode.Create(c + tag), Name(c), Name($"Unit {c}"), dimension.Id, isBase: false, factorToBase: 2m, offsetToBase: 0m))];
         db.Units.AddRange(units);
         await db.SaveChangesAsync();
