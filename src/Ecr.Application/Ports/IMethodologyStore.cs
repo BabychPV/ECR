@@ -740,6 +740,12 @@ public sealed record CalculationFreshness(
     public IReadOnlyDictionary<int, DateTime> LostFormulaTables { get; init; } = new Dictionary<int, DateTime>();
 
     /// <summary>
+    /// When the header of the document changed last, if no run has calculated the month since (UTC). It does not say which
+    /// sheet reads the header: the graph of the formulas does. Known only when the whole document is asked.
+    /// </summary>
+    public DateTime? HeaderChangedAt { get; init; }
+
+    /// <summary>
     /// The registries of <see cref="ChangedRegistryCodes"/> that template formulas read, each with a table whose formulas have not been calculated since.
     /// An approved sheet stays here for ever, a sheet the last run has calculated is not here. Known only when the whole document is asked.
     /// </summary>

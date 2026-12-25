@@ -142,7 +142,15 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
         """;
 
     /// <inheritdoc />
-    public async Task MarkAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct)
+    public Task MarkAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct)
+        => MarkAsync(tableDefIds, months, CellChangeOrigins.CalculationSettings, ct);
+
+    /// <inheritdoc />
+    public Task MarkPublishedAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct)
+        => MarkAsync(tableDefIds, months, CellChangeOrigins.MethodologyPublished, ct);
+
+    private async Task MarkAsync(
+        IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, string origin, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(tableDefIds);
         ArgumentNullException.ThrowIfNull(months);
@@ -160,7 +168,7 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
                 .MarkAsync(
                     db, clock ?? new SystemClock(), project.Key,
                     [.. project.SelectMany(m => sheets.Select(s => new OutOfDateMarks.SheetMonth(m.DocumentId, m.PeriodKey, s)))],
-                    CellChangeOrigins.CalculationSettings, ct)
+                    origin, ct)
                 .ConfigureAwait(false);
         }
     }

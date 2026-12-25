@@ -130,7 +130,7 @@ public sealed partial class ReaderMonthMarksTests
         var s = await ArrangeAsync();
         await using var db = s.Builder.CreateContext();
         var status = new DocumentCalcStatusStore(db);
-        Assert.Null(await status.LastFailureAsync(s.Doc.DocumentId, DateTime.UtcNow.AddHours(-1), CancellationToken.None));
+        Assert.Empty(await status.LastFailuresAsync(s.Doc.DocumentId, DateTime.UtcNow.AddHours(-1), CancellationToken.None));
 
         var id = $"rm-failed-{s.Doc.DocumentId}";
         await db.Database.ExecuteSqlAsync(
@@ -139,7 +139,7 @@ public sealed partial class ReaderMonthMarksTests
             VALUES ({id}, {typeof(IFormulaRecalculationJob).FullName}, N'Failed', 0, N'Interactive', {s.Doc.DocumentId},
                     SYSUTCDATETIME(), SYSUTCDATETIME(), SYSUTCDATETIME())
             """);
-        var failure = await status.LastFailureAsync(s.Doc.DocumentId, DateTime.UtcNow.AddHours(-1), CancellationToken.None);
+        var failure = (await status.LastFailuresAsync(s.Doc.DocumentId, DateTime.UtcNow.AddHours(-1), CancellationToken.None)).FirstOrDefault();
         Assert.Equal(id, failure?.JobId);
     }
 

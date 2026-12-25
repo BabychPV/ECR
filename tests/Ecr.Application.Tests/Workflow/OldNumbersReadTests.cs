@@ -22,6 +22,7 @@ public sealed class OldNumbersReadTests
     private const long Document = 7;
     private const int March = 202603;
     private const byte Cell = 0;
+    private const byte Header = 1;
     private static readonly DateTime Found = new(2026, 3, 5, 10, 0, 0, DateTimeKind.Utc);
     private const byte CrossPeriod = 3;
     private const byte NumberedMonth = 5;
@@ -73,6 +74,51 @@ public sealed class OldNumbersReadTests
 
         Assert.Equal([March], await BehindAsync(_c.Sheet));
         Assert.Empty(await BehindAsync(_a.Sheet)); // Its own submission calculates it.
+    }
+
+    /// <summary>
+    /// The change of the header marks the month, not a sheet: only what reads the header is old, and what reads that, step by step. Sheet D reads
+    /// a number of C that has nothing to do with the header.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "F122")]
+    public async Task After_a_change_of_the_header_only_the_readers_of_the_header_and_what_reads_them_are_old()
+    {
+        ReadsHeader(_a);
+        Reads(_b, _a, Cell);
+        Reads(_c, _b, Cell);
+        _months[March] = Fresh() with { HeaderChangedAt = Found };
+        Assert.Equal([March], await BehindAsync(_b.Sheet));
+        Assert.Equal([March], await BehindAsync(_c.Sheet));
+        Assert.Empty(await BehindAsync(_a.Sheet)); // Its own submission calculates it.
+
+        var causes = await Question().CausesAsync(_c.Sheet, CancellationToken.None);
+        Assert.Equal((_a.Sheet, March, Found), Assert.Single(causes.Header));
+        Assert.Empty(causes.Lost);
+        Assert.Empty(causes.Formulas);
+
+        _reads.Clear();
+        ReadsHeader(_a);
+        Reads(_d, _c, Cell);
+        Assert.Empty(await BehindAsync(_d.Sheet));
+        Assert.Equal(OldNumbersRead.Causes.None, await Question().CausesAsync(_d.Sheet, CancellationToken.None));
+    }
+
+    /// <summary>Sheet A was submitted after the change of the header: its number is new. B, submitted after that, has read it; before, it has not.</summary>
+    [Fact]
+    [Trait("Requirement", "F122")]
+    public async Task A_sheet_submitted_after_the_change_of_the_header_holds_nobody()
+    {
+        ReadsHeader(_a);
+        Reads(_b, _a, Cell);
+        Reads(_c, _b, Cell);
+        _months[March] = Fresh() with { HeaderChangedAt = Found };
+        _submitted[(_a.Sheet, March)] = At(Found.AddMinutes(1));
+        Assert.Empty(await BehindAsync(_b.Sheet));
+        Assert.Equal([March], await BehindAsync(_c.Sheet)); // B still has the number of before.
+
+        _submitted[(_b.Sheet, March)] = At(Found.AddMinutes(2));
+        Assert.Empty(await BehindAsync(_c.Sheet));
     }
 
     [Fact]
@@ -860,6 +906,9 @@ public sealed class OldNumbersReadTests
     private void Reads(
         (int Sheet, int Table, int Column, int Formula) reader, (int Sheet, int Table, int Column, int Formula) read, byte kind, short? month = null)
         => _reads.Add(FormulaDependency.ForFormula(reader.Formula, kind, read.Table, rowKey: null, read.Column, filterJson: null, month, _reads.Count));
+
+    private void ReadsHeader((int Sheet, int Table, int Column, int Formula) reader)
+        => _reads.Add(FormulaDependency.ForFormula(reader.Formula, Header, null, rowKey: null, null, filterJson: null, null, _reads.Count));
 
     private void Closed(int? month = null, bool windowEnded = false)
     {

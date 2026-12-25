@@ -94,6 +94,7 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Infrastructure/Jobs/SourceRefreshJob.cs"] = (Use.Known, 1, "Whether the row of a refused time window still exists; an approved month is not refreshed."),
         ["src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.cs"] = (Use.Known, 4, "Rows of the template that a new version added: they belong to every month and are never late."),
         ["src/Ecr.Infrastructure/Jobs/WaitingValueSweep.cs"] = (Use.Whole, 2, "Is the row of a stored waiting value deleted; shows nothing."),
+        ["src/Ecr.Infrastructure/Jobs/OutOfDateMarks.cs"] = (Use.Whole, 1, "Whether a month without a run has a stored calculated value of a formula that reads the header, as StaleFormulaRegistries does for a registry: a late row has its number too, and without it nobody would be told that this number is old."),
         ["src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.cs"] = (Use.Known, 3, "Row of a value changed after the approval: the value of a late row marks no month (the rule in SQL, with the mark, the row of the template and the mirror), and the month of a row of the template that has one."),
         ["src/Ecr.Infrastructure/Persistence/ArchiveAwareCellReader.cs"] = (Use.Store, 8, "Cells, rows and names of rows, archived or not; the caller asks the rule."),
         ["src/Ecr.Infrastructure/Persistence/ArchivedOwnerCells.cs"] = (Use.Store, 3, "Rows and owner cells of an archived month for MonthRoutedCellStore; the caller asks the rule."),

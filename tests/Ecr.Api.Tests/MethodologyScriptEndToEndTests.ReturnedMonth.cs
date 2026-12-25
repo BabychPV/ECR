@@ -161,7 +161,8 @@ public sealed partial class MethodologyScriptEndToEndTests
 
     /// <summary>
     /// The month was closed by the end of the project window, or with its project in the archive, while a new version of its methodology was
-    /// published. Open again, it shows the number of today's version, or says that it is out of date.
+    /// published. Open again, it shows the number of today's version, or says that it is out of date. Until then nothing calculates it, so the
+    /// publication gives it no mark, whose text says that the system does.
     /// </summary>
     [Theory]
     [InlineData(false)]
@@ -205,6 +206,13 @@ public sealed partial class MethodologyScriptEndToEndTests
         Assert.Equal(HttpStatusCode.OK, published.StatusCode);
         await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
         Assert.Equal(20m, Assert.Single(await ResultsAsync(u.Worker, s).ConfigureAwait(true)).Value);
+        await using (var db = s.Builder.CreateContext())
+        {
+            Assert.Equal([0], await db.Database.SqlQuery<int>($"""
+                SELECT COUNT(*) AS [Value] FROM aud.RowChange
+                 WHERE DocumentId = {s.Document.DocumentId} AND Origin = {CellChangeOrigins.MethodologyPublished}
+                """).ToListAsync().ConfigureAwait(true));
+        }
 
         using var admin = await SignInAsync(app, ["Document.View", "Project.Manage", "Project.Unarchive"], s, GrantLevel.Manage).ConfigureAwait(true);
         var project = $"/api/v1/projects/{s.Document.ProjectId}/";

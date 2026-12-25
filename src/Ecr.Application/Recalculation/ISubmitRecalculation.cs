@@ -54,4 +54,17 @@ public interface ISubmitRecalculation
         await RecalculateSheetUnderSubmitLockAsync(documentId, sheetDefId, periodKey, ct, sheetCopyId).ConfigureAwait(false);
         return [];
     }
+
+    /// <summary>
+    /// Whether numbers of the year, kept in the first month, are made of the submitted month and do not match it. Nothing is written.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="sheetDefId">The submitted sheet.</param>
+    /// <param name="periodKey">The submitted month.</param>
+    /// <param name="templateVersionId">Version of the template of that month.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>What has to be calculated again; <c>null</c> - nothing.</returns>
+    public Task<OldYearNumbers?> FindOldYearNumbersAsync(
+        long documentId, int sheetDefId, PeriodKey periodKey, int templateVersionId, CancellationToken ct)
+        => Task.FromResult<OldYearNumbers?>(null);
 }

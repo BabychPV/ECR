@@ -10,7 +10,8 @@ namespace Ecr.Application.Workflow;
 
 /// <summary>
 /// Whether the formulas of a sheet read a stored number that is not worked out from today's data: a formula of another sheet, or of another
-/// month, whose registry changed since, or the job of whose sheet was lost. A submission calculates the formulas of its own sheet and month and reads
+/// month, whose registry changed since, which reads the header of the document that changed since, or the job of whose sheet was lost.
+/// A submission calculates the formulas of its own sheet and month and reads
 /// everything else as it is stored, so such a number would be submitted.
 /// </summary>
 /// <remarks>
@@ -65,11 +66,13 @@ public sealed class OldNumbersRead(
     /// <param name="Lost">Sheets whose formulas were not worked out after an edit, by month, and when that was found.</param>
     /// <param name="Formulas">Formulas that read a changed registry.</param>
     /// <param name="Codes">The registries that changed; a formula may read only some of them.</param>
+    /// <param name="Header">Sheets with formulas that read the header of the document, by month, and when it changed.</param>
     public sealed record Causes(
-        IReadOnlyList<(int SheetDefId, int Month, DateTime At)> Lost, IReadOnlyCollection<int> Formulas, IReadOnlyCollection<string> Codes)
+        IReadOnlyList<(int SheetDefId, int Month, DateTime At)> Lost, IReadOnlyCollection<int> Formulas, IReadOnlyCollection<string> Codes,
+        IReadOnlyList<(int SheetDefId, int Month, DateTime At)> Header)
     {
         /// <summary>No old number is read.</summary>
-        public static readonly Causes None = new([], [], []);
+        public static readonly Causes None = new([], [], [], []);
     }
 
     /// <summary>When the lost jobs of a sheet were found, by month.</summary>
@@ -77,6 +80,11 @@ public sealed class OldNumbersRead(
 
     /// <summary>When a registry the formula reads changed, by month.</summary>
     private readonly Dictionary<(int FormulaId, int Month), DateTime> _ofRegistries = [];
+
+    /// <summary>
+    /// The formulas that read the header of the document. The change of it marks every sheet, so the mark alone would hold sheets that read nothing of it.
+    /// </summary>
+    private HashSet<int> _readHeader = [];
 
     /// <summary>
     /// The formulas that a submission or a run has calculated anew after a change, by month, and since when the number is new. Whoever read it before that
@@ -136,7 +144,7 @@ public sealed class OldNumbersRead(
         var elsewhere = await ReadElsewhereAsync(sheetDefId, ct).ConfigureAwait(false);
         var own = OwnNumbers(sheetDefId);
         var ownLost = own.Count > 0 && asked is not null && snapshot.Sheets.First(s => s.Id == sheetDefId).Tables.Any(t => asked.LostFormulaTables.ContainsKey(t.Id));
-        if (elsewhere.Count == 0 && !ownLost)
+        if (elsewhere.Count == 0 && !ownLost && !(asked?.HeaderChangedAt is not null && own.Exists(n => _readHeader.Contains(n.Formula.FormulaId))))
         {
             return Causes.None;
         }
@@ -150,6 +158,7 @@ public sealed class OldNumbersRead(
 
         var seen = new HashSet<(int FormulaId, int Month)>();
         var lost = new HashSet<(int SheetDefId, int Month)>();
+        var header = new HashSet<(int SheetDefId, int Month)>();
         var formulas = new SortedSet<int>();
         var followed = new HashSet<(Source Read, int Month, int? SubmittedSheet)>();
         while (next.TryDequeue(out var node))
@@ -173,6 +182,11 @@ public sealed class OldNumbersRead(
                 formulas.Add(node.Formula.FormulaId);
             }
 
+            if (HeaderChangedAt(node.Formula, node.Month) is { } headerAt && !(isOld && HasSeen(sheet, headerAt)))
+            {
+                header.Add(sheet);
+            }
+
             // The formulas of the rows read the same columns. What is followed depends on the reader only by since when its sheet is calculated.
             foreach (var read in _reads![node.Formula.FormulaId]
                          .Where(s => followed.Add((s, node.Month, isOld ? (int?)node.Formula.SheetDefId : null)))
@@ -187,8 +201,14 @@ public sealed class OldNumbersRead(
             }
         }
 
-        return new Causes([.. lost.OrderBy(l => l.Month).ThenBy(l => l.SheetDefId).Select(l => (l.SheetDefId, l.Month, _lost[l]))], [.. formulas], _codes);
+        return new Causes(
+            [.. lost.OrderBy(l => l.Month).ThenBy(l => l.SheetDefId).Select(l => (l.SheetDefId, l.Month, _lost[l]))], [.. formulas], _codes,
+            [.. header.OrderBy(h => h.Month).ThenBy(h => h.SheetDefId).Select(h => (h.SheetDefId, h.Month, _known[h.Month].HeaderChangedAt!.Value))]);
     }
+
+    /// <summary>When the header that the formula reads changed, if no run has calculated the month since.</summary>
+    private DateTime? HeaderChangedAt(Node formula, int month)
+        => _readHeader.Contains(formula.FormulaId) ? _known.GetValueOrDefault(month)?.HeaderChangedAt : null;
 
     /// <summary>
     /// What the formulas of the sheet read of other sheets or months. All formulas of the sheet are calculated, so that is read directly by one of them.
@@ -207,6 +227,7 @@ public sealed class OldNumbersRead(
         if (_reads is null)
         {
             _dependencies = await versions.ListFormulaDependenciesAsync(templateVersionId, ct).ConfigureAwait(false) ?? [];
+            _readHeader = [.. _dependencies.Where(d => d.DependsOnKind == DependencyExtractor.KindHeader).Select(d => d.FormulaDefId).OfType<int>()];
         }
 
         _reads ??= _dependencies
@@ -308,7 +329,8 @@ public sealed class OldNumbersRead(
                 .FreshnessManyAsync(methodologies, documentId, _months, tableDefIds: null, ct).ConfigureAwait(false);
         _here = freshness.GetValueOrDefault(periodKey);
         var states = _known = _months.Where(m => freshness.GetValueOrDefault(m) is not null).ToDictionary(m => m, m => freshness[m]);
-        var suspects = states.Where(m => m.Value.FormulaRegistries.Count > 0 || m.Value.RegistriesBeforeSheetRun.Count > 0 || m.Value.LostFormulaTables.Count > 0)
+        var suspects = states.Where(m => m.Value.FormulaRegistries.Count > 0 || m.Value.RegistriesBeforeSheetRun.Count > 0 || m.Value.LostFormulaTables.Count > 0
+                                            || (m.Value.HeaderChangedAt is not null && _readHeader.Count > 0))
             .Select(m => m.Key).ToHashSet();
         if (suspects.Count == 0)
         {
@@ -360,6 +382,11 @@ public sealed class OldNumbersRead(
                 if (_lost.TryGetValue((formula.SheetDefId, month), out var foundAt))
                 {
                     Add(formula, month, bit, foundAt);
+                }
+
+                if (HeaderChangedAt(formula, month) is { } headerAt)
+                {
+                    Add(formula, month, bit, headerAt);
                 }
             }
         }

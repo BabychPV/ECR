@@ -4109,9 +4109,23 @@ public interface IBindingMonthStore
 
     public Task MarkAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct);
 
+    public Task MarkPublishedAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct);
+
     public Task<IReadOnlyList<SubmittedSheetNumbers>> NoteSubmittedAsync(BindingNumbersQuestion change, DateTime now, CancellationToken ct);
 
     public Task<bool> RunOverlapsAsync(IReadOnlyCollection<int> tableDefIds, DateTime since, bool alsoRunning, CancellationToken ct);
+}
+```
+
+#### `IDocumentMonthMarks`
+
+A change of the header makes the results of the open months out of date. The mark is written in the transaction of the change; only a
+calculation of the month that starts later takes it away, whatever becomes of the job of the change (failed, cancelled, lost).
+
+```csharp
+public interface IDocumentMonthMarks
+{
+    public Task OnHeaderChangedAsync(long documentId, int projectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct);
 }
 ```
 
