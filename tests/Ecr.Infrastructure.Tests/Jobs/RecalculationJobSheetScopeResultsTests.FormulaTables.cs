@@ -12,9 +12,8 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 public sealed partial class RecalculationJobSheetScopeResultsTests
 {
     /// <summary>
-    /// After the change both tables are named. A run of the first sheet only does not calculate what reads its formula on other sheets, so no table is
-    /// told, only the sheet it left out: any formula that reads the registry may still stand behind an old number. A run of the document leaves
-    /// out the approved second sheet, and then only its table is named, whatever ran before. A change after a run of one sheet names both tables again: nobody has seen it.
+    /// After the change both tables are named, after a run of the first sheet only that of the second one. A change after a run of one sheet names both
+    /// again: nobody has seen it. A run of the document leaves out the approved second sheet, and then only its table is named.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
@@ -35,14 +34,47 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
             both.OrderBy(r => r.TableDefId));
 
         await RunJobAsync(arranged, SheetRequest(arranged, arranged.Document.SheetDefId), label: 2_000m, at: Now.AddMinutes(2));
-        Assert.Equal([new ChangedFormulaRegistry(registry, SheetDefId: arranged.SecondSheetId)], await FormulaRegistriesAsync(arranged));
+        Assert.Equal([SecondSheet(arranged, registry, left)], await FormulaRegistriesAsync(arranged));
 
         await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(3));
         Assert.Equal(both, await FormulaRegistriesAsync(arranged));
+        Assert.Empty(await BeforeSheetRunAsync(arranged));
 
         await SubmitSecondSheetAsync(arranged);
         await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 3_000m, at: Now.AddMinutes(4));
         Assert.Equal([SecondSheet(arranged, registry, left)], await FormulaRegistriesAsync(arranged));
+    }
+
+    /// <summary>
+    /// Only the second sheet reads the registry, and it alone is recalculated after the change. No table is left out and no mark is shown, but what reads
+    /// that sheet elsewhere holds the numbers of before: that is told beside the marks, until the document is calculated or nothing of the month is open.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-old-number-approved-other-reader")]
+    public async Task A_change_before_a_run_of_one_sheet_is_told_until_the_document_is_calculated_or_nothing_is_open()
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        var registry = await AddFormulaOfSecondSheetAsync(arranged);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m);
+
+        await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(1));
+        Assert.Empty(await BeforeSheetRunAsync(arranged)); // The table itself is named.
+        await RunJobAsync(arranged, SheetRequest(arranged, arranged.SecondSheetId), label: 2_000m, at: Now.AddMinutes(2));
+        Assert.Empty(await ChangedRegistriesAsync(arranged));
+        Assert.Empty(await FormulaRegistriesAsync(arranged));
+        Assert.Equal([registry], await BeforeSheetRunAsync(arranged));
+
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 3_000m, at: Now.AddMinutes(3));
+        Assert.Empty(await BeforeSheetRunAsync(arranged));
+
+        await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(4));
+        await RunJobAsync(arranged, SheetRequest(arranged, arranged.SecondSheetId), label: 4_000m, at: Now.AddMinutes(5));
+        await SubmitSheetAsync(arranged, arranged.Document.SheetDefId);
+        Assert.Equal([registry], await BeforeSheetRunAsync(arranged));
+        await SubmitSecondSheetAsync(arranged);
+        Assert.Empty(await BeforeSheetRunAsync(arranged));
     }
 
     /// <summary>
@@ -69,6 +101,7 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
         Assert.Equal(
             new[] { FirstSheet(arranged, registry), SecondSheet(arranged, registry, left) }.OrderBy(r => r.TableDefId),
             (await FormulaRegistriesAsync(arranged)).OrderBy(r => r.TableDefId));
+        Assert.Empty(await BeforeSheetRunAsync(arranged));
 
         await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 3_000m, at: Now.AddMinutes(3));
         Assert.Empty(await FormulaRegistriesAsync(arranged));
@@ -94,14 +127,21 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
         return await db.TableDefs.Where(t => t.SheetDefId == arranged.SecondSheetId).Select(t => t.Id).SingleAsync();
     }
 
-    /// <summary>The answer for the month, the same as the one for several months.</summary>
     private static async Task<IReadOnlyList<ChangedFormulaRegistry>> FormulaRegistriesAsync(Arranged arranged)
+        => (await FreshnessAsync(arranged)).FormulaRegistries;
+
+    private static async Task<IReadOnlyList<string>> BeforeSheetRunAsync(Arranged arranged)
+        => (await FreshnessAsync(arranged)).RegistriesBeforeSheetRun;
+
+    /// <summary>The answer for the month, the same as the one for several months.</summary>
+    private static async Task<CalculationFreshness> FreshnessAsync(Arranged arranged)
     {
         await using var db = arranged.Builder.CreateContext();
         var (document, period) = (arranged.Document.DocumentId, arranged.Document.PeriodKey.Value);
         var one = await new MethodologyStore(db).GetCalculationFreshnessAsync(document, period, null, CancellationToken.None);
         var many = await new MethodologyStore(db).GetCalculationFreshnessManyAsync(document, [period], null, CancellationToken.None);
         Assert.Equal(one.FormulaRegistries, many[period].FormulaRegistries);
-        return one.FormulaRegistries;
+        Assert.Equal(one.RegistriesBeforeSheetRun, many[period].RegistriesBeforeSheetRun);
+        return one;
     }
 }
