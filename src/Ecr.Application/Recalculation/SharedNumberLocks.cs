@@ -121,7 +121,10 @@ internal sealed class SharedNumberLocks
                     states.GetValueOrDefault(firstPeriodKey)?.FirstOrDefault(s => s.SheetDefId == id && s.SheetCopyId is null)?.SubmittedAt))
                 .ToList();
             var found = await changes
-                .FindAsync(new SharedReadQuestion(documentId, firstPeriodKey, oldest.Min()!.Value, entered, calculated, formulas, sheets), ct)
+                .FindAsync(
+                    new SharedReadQuestion(
+                        documentId, firstPeriodKey, oldest.Min()!.Value, entered, calculated, formulas, sheet.Key, sheets, inputs.Exists(i => i.FarSheets)),
+                    ct)
                 .ConfigureAwait(false);
             if (!found.Unknown)
             {

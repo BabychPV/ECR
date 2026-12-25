@@ -27,7 +27,7 @@ public sealed class SharedNumberKindsTests
 {
     private const int Sheet = 1, Table = 10, RowTable = 20;
     private const int A = 101, B = 102, M1 = 103, M2 = 104, F = 105, G = 106, H = 107;
-    private const int V = 201;
+    private const int V = 201, X = 301, W = 401, J = 108;
     private const int FormulaF = 1001, FormulaG = 1002, FormulaH = 1003, FormulaOfMonth = 1004;
     private const string Registry = "REGCOUNT('X', 1 = 1)";
 
@@ -151,6 +151,42 @@ public sealed class SharedNumberKindsTests
         Assert.Equal((registry, unknown), (inputs.RegistryFormulas.Contains(FormulaF), inputs.Unknown));
     }
 
+    /// <summary>
+    /// F reads a number of the second sheet. That one is calculated before F only if its sheet was submitted before: nobody can follow this through
+    /// a number of the second sheet that reads the first one again, or a third.
+    /// </summary>
+    /// <param name="other">What the number of the second sheet reads.</param>
+    /// <param name="sheets">The sheets that take part.</param>
+    /// <param name="far">Whether the way is longer than one step.</param>
+    [Theory]
+    [InlineData(M1, new[] { 1, 2 }, false)]
+    [InlineData(A, new[] { 1 }, false)]         // no month, so only its number is compared
+    [InlineData(G, new[] { 1, 2 }, false)]      // a total follows the months at once
+    [InlineData(J, new[] { 1, 2 }, true)]
+    [InlineData(W, new[] { 1, 2, 3 }, true)]
+    public void A_way_through_more_than_two_sheets_is_named(int other, int[] sheets, bool far)
+    {
+        var second = SheetWith(2, 30, "T2", (X, "X"));
+        AddFormula(second.Tables[0], 1010, X, "1");
+        var third = SheetWith(3, 40, "T3", (W, "W"));
+        AddFormula(third.Tables[0], 1011, W, "1");
+        var (version, dependencies) = Version("one month");
+        var first = version.Sheets[0].Tables[0];
+        AddColumns(first, [(J, "J")]);
+        AddFormula(first, 1012, J, "[M1] * 2");
+        var table = other == W ? 40 : Table;
+
+        var inputs = SharedNumberKinds.Of(
+            version with { Sheets = [version.Sheets[0], second, third] },
+            [
+                .. dependencies, FormulaDependency.ForFormula(FormulaF, 0, 30, null, X, null, null, 9), Cell(1012, M1),
+                FormulaDependency.ForFormula(1010, 0, table, null, other, null, null, 1), FormulaDependency.ForFormula(1011, 0, Table, null, M1, null, null, 1),
+            ]).InputsOf(FormulaF);
+
+        Assert.Equal((far, false), (inputs.FarSheets, inputs.Unknown));
+        Assert.Equal(sheets, inputs.Sheets.Order().ToArray());
+    }
+
     /// <summary>A rollup goes by the list of the formulas: whatever its aggregate, it follows the months if it is made of nothing else.</summary>
     /// <param name="table">Source table.</param>
     /// <param name="column">Source column.</param>
@@ -253,6 +289,7 @@ public sealed class SharedNumberKindsTests
         Assert.Equal((7L, 202601, January), (asked.DocumentId, asked.FirstPeriodKey, asked.Since));
         Assert.Equal((entered, calculated), (asked.EnteredColumns.Order().ToArray(), asked.CalculatedColumns.Order().ToArray()));
         Assert.Equal(registry ? [FormulaF] : [], asked.RegistryFormulas);
+        Assert.Equal((Sheet, false), (asked.SheetDefId, asked.FarSheets));
         Assert.Equal([new SharedReadSheet(Sheet, January.AddHours(-1))], asked.Sheets);
     }
 
@@ -363,6 +400,17 @@ public sealed class SharedNumberKindsTests
         return (
             new TemplateVersionSnapshot(2, PresentationRevision: 0, Sheets: [sheet], ColumnsById: new Dictionary<int, ColumnDef>(), RowsByKey: rows),
             [.. dependencies, Cell(FormulaG, M1), Cell(FormulaG, M2), Cell(FormulaH, B), Cell(FormulaOfMonth, A)]);
+    }
+
+    private static SheetDef SheetWith(int id, int tableId, string code, params (int Id, string Code)[] columns)
+    {
+        var table = new TableDef(id, EcrCode.Create(code), Name(code), 1, TableLayoutKind.MonthsInColumns, TableRowMode.Dynamic);
+        SetId(table, tableId);
+        AddColumns(table, columns);
+        var sheet = new SheetDef(2, EcrCode.Create($"S{id}"), Name($"S{id}"), id);
+        SetId(sheet, id);
+        sheet.AddTable(table);
+        return sheet;
     }
 
     private static string Sum(TableDef table, FormulaDependency[] reads)

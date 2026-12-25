@@ -376,18 +376,21 @@ public sealed partial class MonthMirrorRowsApiTests
     {
         await using var db = s.Builder.CreateContext();
         var (_, id, code) = await RegistryOfAsync(db, s).ConfigureAwait(false);
-        await ExpectAsync(app, HttpStatusCode.Created, client.PostAsJsonAsync(
+        await AddEntryAsync(app, client, id, code).ConfigureAwait(false);
+    }
+
+    private static Task<string> AddEntryAsync(EcrApiFactory app, HttpClient client, int registryId, string code)
+        => ExpectAsync(app, HttpStatusCode.Created, client.PostAsJsonAsync(
             new Uri($"/api/v1/registries/{code}/entries", UriKind.Relative),
             new
             {
                 id = (long?)null,
-                registryDefId = id,
+                registryDefId = registryId,
                 code = "E1",
                 display = new { values = new { en = "E1" } },
                 parentEntryId = (long?)null,
                 values = new Dictionary<string, object?>(),
-            })).ConfigureAwait(false);
-    }
+            }));
 
     private static async Task ApproveNowAsync(Scenario s, int month, DateTime? submittedAt = null)
     {
