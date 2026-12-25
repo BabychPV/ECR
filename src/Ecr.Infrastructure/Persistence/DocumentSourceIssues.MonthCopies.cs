@@ -69,6 +69,9 @@ internal sealed partial class DocumentSourceIssues
                ON m.D = s.D AND m.Y = s.P / 100 AND m.MonthNumber = s.P % 100
         """);
 
+    /// <summary>The whole statement of the fingerprints. Stands after <see cref="MonthCopiesSql"/>: fields are set in the order of the file.</summary>
+    private static readonly string FingerprintsSql = SourceFingerprintSql + "\n" + MonthCopiesSql;
+
     /// <summary>Whether table <c>t.T</c> has a yearly layout with month columns.</summary>
     private const string YearLayoutTable =
         """
