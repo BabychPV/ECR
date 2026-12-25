@@ -1302,6 +1302,7 @@ public sealed class ExcelExporter(
         var edgesByFormula = Ecr.Application.Recalculation.PublishedRanges.EdgesByFormula(graph);
         var resolver = new Ecr.Expressions.Binding.ReferenceResolver(snapshot);
         var rangesByFormula = new Dictionary<int, IReadOnlyDictionary<int, IReadOnlyList<string>>?>();
+        var rowKeys = new Ecr.Application.Recalculation.FormulaRowKeys();
 
         IReadOnlyDictionary<int, IReadOnlyList<string>>? PublishedRangesOf(TableDef owner, FormulaDef formula)
         {
@@ -1320,7 +1321,7 @@ public sealed class ExcelExporter(
                 if (parsed.IsSuccess && parsed.Expression is not null)
                 {
                     ranges = Ecr.Application.Recalculation.PublishedRanges.Resolve(
-                        formula, parsed.Expression.Root, owner, allTables, resolver, edges);
+                        formula, parsed.Expression.Root, owner, allTables, resolver, rowKeys, edges);
                 }
             }
 
