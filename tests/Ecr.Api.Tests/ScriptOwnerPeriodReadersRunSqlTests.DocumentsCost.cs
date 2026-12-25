@@ -47,7 +47,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     [Trait("Requirement", "fx-readers-documents-cost")]
     public async Task The_commands_of_a_switch_and_of_a_return_do_not_grow_with_the_documents()
     {
-        var measured = int.TryParse(Environment.GetEnvironmentVariable("ECR_PERF_READERS"), NumberStyles.None, CultureInfo.InvariantCulture, out var many)
+        var measured = int.TryParse("1000", NumberStyles.None, CultureInfo.InvariantCulture, out var many)
                        && many > 1;
         var tests = this;
         if (measured)
