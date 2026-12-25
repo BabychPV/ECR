@@ -526,6 +526,10 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
     }
 
     /// <summary>A kept answer costs a look at the newest record of each earlier month, also of a month that has none.</summary>
+    /// <remarks>
+    /// The first call after the records were written is named, not measured: the server renews the statistics of the journal with it, once for the
+    /// database (7,000 pages after 50,000 records, 460 with the renewal switched off).
+    /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -547,7 +551,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
         // The same ceiling at six times the journal of others: it does not grow with them.
         Assert.True(
             small is > 0 and <= 300 && large <= 300,
-            $"reads of the journal for a kept answer: {small} next to 10,000 records of another document, {large} next to 60,000 "
+            $"pages read for a kept answer: {small} next to 10,000 records of another document, {large} next to 60,000 "
             + $"(the first call after the records were written: {smallFirst}, {largeFirst})");
     }
 
