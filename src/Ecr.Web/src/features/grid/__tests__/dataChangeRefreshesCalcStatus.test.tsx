@@ -19,6 +19,22 @@ import { useDeleteRow } from '../useDeleteRow';
  */
 const fetchMock = vi.hoisted(() => vi.fn<(url: string, init?: RequestInit) => Promise<unknown>>());
 vi.mock('@/api/client', async (original) => ({ ...(await original<typeof import('@/api/client')>()), apiFetch: fetchMock }));
+/**
+ * F136: the pauses between two questions are spread by ±20 %, drawn from the clock and a number of the page load. So the verdict
+ * depended on the moment the test started. Here the draw is the unluckiest one the product allows: one question lands just before
+ * the server's answer changes, and the next one comes after the longest pause.
+ */
+vi.mock('@/shared/polling/pollBackoff', async (original) => {
+  const actual = await original<typeof import('@/shared/polling/pollBackoff')>();
+  return {
+    ...actual,
+    jittered: (ms: number, askedAt: number) => {
+      const longest = ms * (1 + actual.JitterFraction);
+      const left = changedAt + ServerCacheMs - 1 - askedAt;
+      return left > 0 && Number.isFinite(left) ? Math.floor(left / Math.ceil(left / longest)) : longest;
+    },
+  };
+});
 vi.mock('@/shared/ui/notify', () => ({ showApiError: vi.fn(), showErrorText: vi.fn(), showWarning: vi.fn() }));
 
 const DocumentId = 7;
