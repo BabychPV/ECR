@@ -1,5 +1,6 @@
 import { hasText, t } from '@/shared/i18n';
 import { formatDate } from './datetime';
+import { catalogMonthName } from './monthName';
 
 /**
  * Календарний місяць мовою інтерфейсу: «September 2026», «Сентябрь 2026»,
@@ -23,8 +24,9 @@ import { formatDate } from './datetime';
 export function formatMonthYear(year: number, month: number): string {
   if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) return '';
 
-  if (hasText('periods.monthOf') && hasText(`periods.month.${String(month)}`)) {
-    return t('periods.monthOf', { month: formatMonthName(month), year: String(year) });
+  const name = catalogMonthName(month);
+  if (name !== null && hasText('periods.monthOf')) {
+    return t('periods.monthOf', { month: name, year: String(year) });
   }
 
   return formatDate(new Date(Date.UTC(year, month - 1, 1)), { year: 'numeric', month: 'long', timeZone: 'UTC' });
@@ -38,9 +40,5 @@ export function formatMonthYear(year: number, month: number): string {
 export function formatMonthName(month: number): string {
   if (!Number.isInteger(month) || month < 1 || month > 12) return '';
 
-  const monthKey = `periods.month.${String(month)}`;
-
-  return hasText(monthKey)
-    ? t(monthKey)
-    : formatDate(new Date(Date.UTC(2000, month - 1, 1)), { month: 'long', timeZone: 'UTC' });
+  return catalogMonthName(month) ?? formatDate(new Date(Date.UTC(2000, month - 1, 1)), { month: 'long', timeZone: 'UTC' });
 }

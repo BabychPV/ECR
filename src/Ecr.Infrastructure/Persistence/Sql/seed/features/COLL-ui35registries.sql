@@ -22,8 +22,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'registries.list.sourceKind.External', N'kz', N'PI AF-тан синхрондалады'),
     (N'registries.list.sourceKind.Hybrid', N'ru', N'PI AF и ECR'),
     (N'registries.list.sourceKind.Hybrid', N'kz', N'PI AF және ECR'),
-    (N'registries.list.usedIn', N'ru', N'Где используется'),
-    (N'registries.list.usedIn', N'kz', N'Қайда қолданылады'),
+    (N'registries.list.usedIn', N'ru', N'В шаблонах'),
+    (N'registries.list.usedIn', N'kz', N'Үлгілерде'),
     (N'registries.list.manage', N'ru', N'Записи и сроки действия'),
     (N'registries.list.manage', N'kz', N'Жазбалар және қолданылу мерзімі'),
     (N'registries.list.back', N'ru', N'Все справочники'),
@@ -36,6 +36,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'registries.list.entries', N'kz', N'Жазбалар'),
     (N'registries.list.entriesHint', N'ru', N'Действующие сегодня; закрытые записи хранятся для старых документов.'),
     (N'registries.list.entriesHint', N'kz', N'Бүгін қолданыстағы; жабылған жазбалар ескі құжаттар үшін сақталады.'),
+    (N'registries.list.usedInNone', N'ru', N'нет колонок и полей шапки'),
+    (N'registries.list.usedInNone', N'kz', N'бағандар да, тақырып өрістері де жоқ'),
     (N'registries.list.usedInHint', N'ru', N'Колонки шаблонов, которые берут значения из этого справочника'),
     (N'registries.list.usedInHint', N'kz', N'Осы анықтамалықтан мән алатын үлгі бағандары'),
     (N'registries.list.usedInValue', N'ru', N'колонок: {columns} · шаблонов: {templates}'),
@@ -78,13 +80,14 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'registries.list.sourceKind.Local', N'en', N'Kept in ECR', 1),
     (N'registries.list.sourceKind.External', N'en', N'Synced from PI AF', 1),
     (N'registries.list.sourceKind.Hybrid', N'en', N'PI AF and ECR', 1),
-    (N'registries.list.usedIn', N'en', N'Used in', 1),
+    (N'registries.list.usedIn', N'en', N'In templates', 1),
     (N'registries.list.manage', N'en', N'Entries and validity', 1),
     (N'registries.list.back', N'en', N'All registries', 1),
     (N'registries.list.searchPlaceholder', N'en', N'Registry name or code', 1),
     (N'registries.list.noMatches', N'en', N'No registries match these filters.', 1),
     (N'registries.list.entries', N'en', N'Entries', 1),
     (N'registries.list.entriesHint', N'en', N'Valid today; closed entries are kept for old documents.', 1),
+    (N'registries.list.usedInNone', N'en', N'no columns or header fields', 1),
     (N'registries.list.usedInHint', N'en', N'Template columns that pick values from this registry', 1),
     (N'registries.list.usedInValue', N'en', N'columns: {columns} · templates: {templates}', 1),
     (N'registries.list.updated', N'en', N'Entries changed', 1),
@@ -101,3 +104,16 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
 OPTION (RECOMPILE);
 GO
 -- COLL:ui35registries ── кінець секції ──
+-- COLL:ui35registries -- F84: the drawer and the list say what each number counts (template columns against references of every kind).
+INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
+SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
+  FROM (VALUES
+    (N'registries.list.usedIn', N'en', N'Used in', N'In templates'),
+    (N'registries.list.usedIn', N'ru', N'Где используется', N'В шаблонах'),
+    (N'registries.list.usedIn', N'kz', N'Қайда қолданылады', N'Үлгілерде'),
+    (N'registries.usageTotal', N'en', N'{total} references', N'{total} references of all kinds'),
+    (N'registries.usageTotal', N'ru', N'Ссылок: {total}', N'Ссылок всех видов: {total}'),
+    (N'registries.usageTotal', N'kz', N'Сілтемелер: {total}', N'Барлық түрдегі сілтемелер: {total}')
+       ) AS v ([Key], Lang, OldVal, NewVal)
+OPTION (RECOMPILE);
+GO

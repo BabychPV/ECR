@@ -26,6 +26,7 @@ import type { RegistryEntryDto, UnitRef } from '@/api/types';
 import { coerce } from '@/features/grid/edits';
 import { refreshAfterDataChange } from '@/features/grid/refreshAfterDataChange';
 import { followRecalculation, useRecalculationStatus } from '@/features/grid/useCellPatch';
+import { RecalculatedLine } from './calcStatus/RecalculatedLine';
 import { cellText, sameCellValue, sameDateValue } from '@/features/grid/cellValue';
 import { can, useSession } from '@/shared/session/useSession';
 import { lookupCellDisplay } from '@/features/grid/LookupCellEditor';
@@ -1100,7 +1101,11 @@ export function DocumentHeaderPanel({
               {t('grid.recalculating')}
             </Text>
           )}
-          {recalc.outcome === 'succeeded' && recalc.finishedAt !== null && (
+          {/* F80: the header of the page waits for the methodologies after this edit too. */}
+          {periodKey !== undefined && (
+            <RecalculatedLine documentId={documentId} periodKey={periodKey} jobId={recalc.outcome === 'succeeded' ? recalculationJobId : null} formulasAt={recalc.finishedAt} />
+          )}
+          {periodKey === undefined && recalc.outcome === 'succeeded' && recalc.finishedAt !== null && (
             <Text size="xs" c="dimmed" role="status" aria-live="polite" data-recalc-status="succeeded">
               {t('grid.recalculated', { time: recalc.finishedAt })}
             </Text>

@@ -2306,7 +2306,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     -- тоді, коли сервер віддав не всі посилання (D15-06).
     (N'registries.tabUsage',             N'en', N'Where used', 1),
     (N'registries.usageNone',            N'en', N'Not used anywhere', 1),
-    (N'registries.usageTotal',           N'en', N'{total} references', 1),
+    (N'registries.usageTotal',           N'en', N'{total} references of all kinds', 1),
     (N'registries.usageShown',           N'en', N'Showing {shown} of {total}', 1),
     -- Вид залежного (`UsageItemDto.Kind`) — спільний простір для обох «де
     -- використано»: довідника (`RegistryStore.GetUsageAsync`) і одиниці

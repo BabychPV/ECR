@@ -1,20 +1,25 @@
 import { useMemo } from 'react';
-import { useQuery, type QueryClient } from '@tanstack/react-query';
+import { queryOptions, useQuery, type QueryClient } from '@tanstack/react-query';
 import { apiFetch, EcrApiError } from '@/api/client';
+import { jittered } from '@/shared/polling/pollBackoff';
 import { lastSavedAtOf } from '../issues/savedEdits';
 import type { DocumentCalcStatus } from './calcStatusModel';
 
-/** Wait window for the edit job after the first fast part (`FastAwaitAfterSaveMs`) — every 3 s. */
+/** The pace after the first fast part (`FastAwaitAfterSaveMs`): waiting for the job of an edit, and any job that waits or runs - every 3 s. */
 export const CalcStatusPollMs = 3_000;
 
 /**
- * ✎ fx-calc-issues-ui-1213 AC-3 (tester b67: the problem appeared after 7.5 s, target ≤ 5 s; human decision 13.12): while a job
- * is queued or running (server state: survives reload, foreign and night jobs are visible) — every 1 s; one polling
- * iteration of 3 s gave up to 3 s of extra waiting after the run ended.
+ * ✎ fx-calc-issues-ui-1213 AC-3 (tester b67: the problem appeared after 7.5 s, target ≤ 5 s; human decision 13.12): every 1 s
+ * just after an edit (`FastAwaitAfterSaveMs`), and while somebody waits for what they have asked for: the recalculation started here, the
+ * newest values of the source.
+ *
+ * ✎ F80: before, every second as long as any job ran: about 31 requests per edit, and 1000 a second when 1000 people edit. The end of a run
+ * longer than the fast part is now seen up to one `CalcStatusPollMs` later. The same for a run that begins long after the edit (it stood
+ * in the queue, or somebody else has started it): nobody here waits for its first seconds.
  */
 export const CalcStatusActivePollMs = 1_000;
 
-/** For how long after saving the edit-job wait window polls every second (the job becomes visible after the server merge window). */
+/** For how long after an edit the state is asked every second (the job becomes visible after the server merge window; the run of a small document also ends in it). */
 export const FastAwaitAfterSaveMs = 10_000;
 
 /**
@@ -31,8 +36,68 @@ export const CalcStatusStalePollMs = 15_000;
 export const calcStatusKey = (documentId: number, periodKey: number) =>
   ['document', documentId, periodKey, 'calc-status'] as const;
 
+/**
+ * F80: which question the answer in the cache belongs to. An answer says what was true when the server read it, and answers do not come in the
+ * order of the questions: `readAt` - the server read it not before this moment; `notBefore` - the formulas of an edit ended then, so an older
+ * answer does not know yet which jobs they left behind.
+ */
+interface AnswerMoments {
+  readonly readAt: number;
+  readonly notBefore: number;
+}
+
+/** Documents and months of one tab are few; the oldest are forgotten. */
+const MomentsLimit = 256;
+const momentsByClient = new WeakMap<QueryClient, Map<string, AnswerMoments>>();
+
+function momentsOf(client: QueryClient, documentId: number, periodKey: number): AnswerMoments {
+  return momentsByClient.get(client)?.get(`${String(documentId)}:${String(periodKey)}`) ?? { readAt: 0, notBefore: 0 };
+}
+
+function noteMoments(client: QueryClient, documentId: number, periodKey: number, change: Partial<AnswerMoments>): void {
+  const known = momentsByClient.get(client) ?? new Map<string, AnswerMoments>();
+  momentsByClient.set(client, known);
+  const key = `${String(documentId)}:${String(periodKey)}`;
+  const next = { ...momentsOf(client, documentId, periodKey), ...change };
+  known.delete(key);
+  known.set(key, next);
+  for (const oldest of known.keys()) {
+    if (known.size <= MomentsLimit) break;
+    known.delete(oldest);
+  }
+}
+
+/** The formulas of an edit have ended, and no answer read after that is at hand: ask the server. */
+export function askCalcStatusAgain(client: QueryClient, documentId: number, periodKey: number): void {
+  noteMoments(client, documentId, periodKey, { notBefore: Date.now() });
+  void client.invalidateQueries({ queryKey: calcStatusKey(documentId, periodKey), exact: true });
+}
+
+/** Whether the answer in the cache was read after the formulas of the last edit had ended. */
+export function knowsJobsOfLastEdit(client: QueryClient, documentId: number, periodKey: number): boolean {
+  const { readAt, notBefore } = momentsOf(client, documentId, periodKey);
+  return readAt >= notBefore;
+}
+
+/** The one question about the calculation state, for everybody who shows it. */
+export function calcStatusQuery(documentId: number, periodKey: number) {
+  return queryOptions({
+    queryKey: calcStatusKey(documentId, periodKey),
+    queryFn: async ({ client }): Promise<DocumentCalcStatus> => {
+      const askedAt = Date.now();
+      const answer = await getCalcStatus(documentId, periodKey);
+      // The state that came with the end of an edit's job (`settle`) is newer than this question.
+      const newer = momentsOf(client, documentId, periodKey).readAt > askedAt ? client.getQueryData<DocumentCalcStatus>(calcStatusKey(documentId, periodKey)) : undefined;
+      if (newer !== undefined) return newer;
+      noteMoments(client, documentId, periodKey, { readAt: askedAt });
+
+      return answer;
+    },
+  });
+}
+
 /** `GET /documents/{id}/calc-status` — without browser cache (`no-store`, like the server). */
-export function getCalcStatus(documentId: number, periodKey: number): Promise<DocumentCalcStatus> {
+function getCalcStatus(documentId: number, periodKey: number): Promise<DocumentCalcStatus> {
   const query = new URLSearchParams({ periodKey: String(periodKey) });
 
   return apiFetch<DocumentCalcStatus>(`/api/v1/documents/${String(documentId)}/calc-status?${query.toString()}`, { cache: 'no-store' });
@@ -72,9 +137,11 @@ export function calcStatusPollMs(
   // ✎ fx-ux-b48-meds AC-1: all running jobs are followed by the long request `…/jobs/{id}/settle` (the server waits for the end and returns the state) —
   // polling `calc-status` every second for them would duplicate it (≈ 3-4 extra requests per edit). The end of a job puts the state into the cache.
   if (!localActive && data?.activeJobs.length && data.activeJobs.every((job) => followedAutoRuns.has(job.jobId))) return false;
-  if (localActive || (data?.activeJobs.length ?? 0) > 0 || refreshRuns(data?.sourceRefresh)) return CalcStatusActivePollMs;
-  const awaiting = savedAt !== null && now - savedAt < AwaitRecalcAfterSaveMs && jobSeenFor !== savedAt && data?.calculatedAt !== null;
-  if (awaiting) return now - savedAt < FastAwaitAfterSaveMs ? CalcStatusActivePollMs : CalcStatusPollMs;
+  if (localActive || refreshRuns(data?.sourceRefresh)) return CalcStatusActivePollMs;
+  const sinceSave = savedAt === null ? Number.POSITIVE_INFINITY : now - savedAt;
+  const runs = (data?.activeJobs.length ?? 0) > 0;
+  const awaiting = sinceSave < AwaitRecalcAfterSaveMs && jobSeenFor !== savedAt && data?.calculatedAt !== null;
+  if (runs || awaiting) return sinceSave < FastAwaitAfterSaveMs ? CalcStatusActivePollMs : CalcStatusPollMs;
   return data?.resultsStale === true ? CalcStatusStalePollMs : false;
 }
 
@@ -115,6 +182,21 @@ export function setCalcStatusIfNotNewer(
   const updatedAt = queryClient.getQueryState(key)?.dataUpdatedAt ?? 0;
   if (updatedAt > askedAt) return false;
   queryClient.setQueryData(key, data);
+  noteMoments(queryClient, documentId, periodKey, { readAt: askedAt });
+  return true;
+}
+
+/**
+ * F80: the calculation state from the answer of `settle` about a job that has ENDED. The server read it after the end, so it knows the jobs
+ * the edit has left behind; an answer the chip got while the server was waiting does not. Before, that one stayed («newer» by the time it
+ * came), the wait window was closed (`markRecalcSeenAfterSave`), and the header learned of the run 15 s later or not at all.
+ *
+ * @returns Whether it was put; `false` - the answer has no state (an older server).
+ */
+export function setCalcStatusOfEndedJob(queryClient: QueryClient, documentId: number, periodKey: number, data: DocumentCalcStatus): boolean {
+  if (validCalcStatus(data) === undefined) return false;
+  queryClient.setQueryData(calcStatusKey(documentId, periodKey), data);
+  noteMoments(queryClient, documentId, periodKey, { readAt: Date.now() });
   return true;
 }
 
@@ -130,8 +212,7 @@ export function useCalcStatusAnswer(
   localActive: boolean,
 ): { readonly data: DocumentCalcStatus | undefined; readonly receivedAt: number } {
   const query = useQuery({
-    queryKey: calcStatusKey(documentId, periodKey),
-    queryFn: () => getCalcStatus(documentId, periodKey),
+    ...calcStatusQuery(documentId, periodKey),
     retry: false,
     refetchInterval: (state) => {
       // ✎ ux-tester-b48-meds AC-5: the page of a deleted document (404) kept polling calc-status - the document does not exist, nothing to ask.
@@ -140,7 +221,9 @@ export function useCalcStatusAnswer(
       const savedAt = lastSavedAtOf(documentId);
       if (savedAt !== null && (data?.activeJobs.length ?? 0) > 0) jobSeenAfterSave.set(documentId, savedAt);
 
-      return calcStatusPollMs(data, localActive, savedAt, Date.now(), jobSeenAfterSaveOf(documentId));
+      const pace = calcStatusPollMs(data, localActive, savedAt, Date.now(), jobSeenAfterSaveOf(documentId));
+      // Everybody who shows the state gets the same spread (one answer - one number), so their questions still are one request.
+      return pace === false ? false : jittered(pace, state.state.dataUpdatedAt);
     },
   });
 
@@ -154,11 +237,7 @@ const NoMonths: ReadonlySet<number> = new Set();
  * month strip costs no request.
  */
 export function useApprovedChangedLater(documentId: number, periodKey: number): ReadonlySet<number> {
-  const { data } = useQuery({
-    queryKey: calcStatusKey(documentId, periodKey),
-    queryFn: () => getCalcStatus(documentId, periodKey),
-    enabled: false,
-  });
+  const { data } = useQuery({ ...calcStatusQuery(documentId, periodKey), enabled: false });
 
   return useMemo(() => {
     const months = (validCalcStatus(data)?.staleMonths ?? []).filter((month) => !month.recalculable && month.lockedReason === 'approved');
@@ -172,6 +251,6 @@ export function isGone(error: unknown): boolean {
 }
 
 /** A response without the expected shape (older server, proxy, empty body) — "we do not know": the card fallback applies. */
-function validCalcStatus(data: DocumentCalcStatus | null | undefined): DocumentCalcStatus | undefined {
+export function validCalcStatus(data: DocumentCalcStatus | null | undefined): DocumentCalcStatus | undefined {
   return data !== null && data !== undefined && Array.isArray(data.activeJobs) && Array.isArray(data.staleMonths) ? data : undefined;
 }

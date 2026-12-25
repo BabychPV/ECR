@@ -13,7 +13,7 @@ import {
 } from '@/features/calculationIssues/api';
 import { refreshCalcIssues } from '@/features/calculationIssues/refreshIssues';
 import { isLockedByWorkflow, useLockedMonths } from '@/features/calculationIssues/useLockedMonths';
-import { calcStatusKey, getCalcStatus } from '../calcStatus/useDocumentCalcStatus';
+import { calcStatusQuery } from '../calcStatus/useDocumentCalcStatus';
 import type { DocumentCalcStatus } from '../calcStatus/calcStatusModel';
 import { useNeedsInputTables } from '@/features/grid/needsInputState';
 import { invalidateSlicesForPeriods } from '@/features/grid/sliceCache';
@@ -201,11 +201,7 @@ function useRefreshAfterRecalculation(
 ): DocumentCalcStatus | undefined {
   const revalidateRef = useRef(revalidate);
   revalidateRef.current = revalidate;
-  const status = useQuery({
-    queryKey: calcStatusKey(documentId, periodKey),
-    queryFn: () => getCalcStatus(documentId, periodKey),
-    enabled: false,
-  });
+  const status = useQuery({ ...calcStatusQuery(documentId, periodKey), enabled: false });
   // A response without the expected shape (empty body, older server) — "unknown", as in the chip (`validCalcStatus`).
   const raw: unknown = status.data;
   const data = raw !== null && typeof raw === 'object' && Array.isArray((raw as { activeJobs?: unknown }).activeJobs) ? status.data : undefined;
