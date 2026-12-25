@@ -7,6 +7,7 @@ using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -38,6 +39,9 @@ public sealed partial class RecalcOutboxHealthCheck(
     /// <summary>Waiting rows looked at from each end of the index.</summary>
     public const int Window = 200;
 
+    /// <summary>Documents named on the card; the others are counted.</summary>
+    public const int DocumentsShown = 3;
+
     /// <summary>The longest error shown.</summary>
     public const int ErrorShown = 200;
 
@@ -46,7 +50,7 @@ public sealed partial class RecalcOutboxHealthCheck(
 
     private const string WaitingSql = """
         /* ecr:recalcoutbox-health */
-        SELECT s.NotTakenSince, s.Seen, f.Failed, f.FailedSince, f.IntentId, f.DedupKey, f.LastError
+        SELECT s.NotTakenSince, s.Seen, f.Failed, f.FailedSince, f.IntentId, f.DedupKey, f.LastError, f.PayloadJson, f.AvailableAt
         FROM (SELECT (SELECT TOP (1) o.CreatedAt FROM itg.RecalcOutbox AS o WITH (INDEX(IX_RecalcOutbox_Pending))
                       WHERE o.DispatchedAt IS NULL AND o.AvailableAt <= @overdue
                         AND NOT EXISTS (SELECT 1 FROM itg.RecalcOutbox AS d WITH (INDEX(IX_RecalcOutbox_Dispatched)) WHERE d.DispatchedAt > @overdue)
@@ -54,7 +58,8 @@ public sealed partial class RecalcOutboxHealthCheck(
                      (SELECT COUNT(*) FROM (SELECT TOP (@window) o.Id FROM itg.RecalcOutbox AS o WITH (INDEX(IX_RecalcOutbox_Pending))
                                             WHERE o.DispatchedAt IS NULL ORDER BY o.AvailableAt) AS w) AS Seen) AS s
         OUTER APPLY (
-            SELECT TOP (1) COUNT(*) OVER () AS Failed, MIN(o.CreatedAt) OVER () AS FailedSince, o.Id AS IntentId, o.DedupKey, o.LastError
+            SELECT TOP (1) COUNT(*) OVER () AS Failed, MIN(o.CreatedAt) OVER () AS FailedSince, o.Id AS IntentId, o.DedupKey, o.LastError,
+                   o.PayloadJson, o.AvailableAt
             FROM (SELECT l.Id FROM (SELECT TOP (@window) o.Id FROM itg.RecalcOutbox AS o WITH (INDEX(IX_RecalcOutbox_Pending))
                                     WHERE o.DispatchedAt IS NULL ORDER BY o.AvailableAt DESC, o.Id DESC) AS l
                   UNION
@@ -104,7 +109,7 @@ public sealed partial class RecalcOutboxHealthCheck(
                     "health.recalcoutbox.cause", "Last error (recalculation intent {intent}, {key}): {error}",
                     Parameters(
                         ("intent", (waiting.IntentId ?? 0).ToString(CultureInfo.InvariantCulture)), ("key", named.Key), ("error", named.Error)),
-                    cancellationToken).ConfigureAwait(false)
+                    cancellationToken).ConfigureAwait(false) + named.Which
                 : await Text(
                     "health.recalcoutbox.causeHidden", "An administrator sees the cause on this card.", null, cancellationToken)
                     .ConfigureAwait(false);
@@ -147,7 +152,7 @@ public sealed partial class RecalcOutboxHealthCheck(
     /// The key and the error for this reader, without the documents that reader may not open (<see cref="SourceDocumentNames"/>); <c>null</c> - the
     /// cause is not shown at all. The key goes as a whole, as in the findings of the nightly check; the number of the intent finds the record.
     /// </summary>
-    private async Task<(string Key, string Error)?> NamedAsync(Waiting waiting, CancellationToken ct)
+    private async Task<(string Key, string Error, string Which)?> NamedAsync(Waiting waiting, CancellationToken ct)
     {
         if (currentUser.UserId is not { } userId)
         {
@@ -162,7 +167,8 @@ public sealed partial class RecalcOutboxHealthCheck(
 
         var key = waiting.DedupKey ?? string.Empty;
         var error = waiting.LastError ?? string.Empty;
-        var documents = RecalcIntentKeys.DocumentsOf(key).ToHashSet();
+        var work = RecalcIntentKeys.WorkOf(waiting.PayloadJson);
+        var documents = RecalcIntentKeys.DocumentsOf(key).Concat(work.Select(w => w.DocumentId)).ToHashSet();
         var open = await SourceDocumentNames.OfAsync(access, profile, documents, ct).ConfigureAwait(false);
         foreach (var hidden in documents.Where(d => !open.Contains(d)))
         {
@@ -172,8 +178,61 @@ public sealed partial class RecalcOutboxHealthCheck(
                 RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
         }
 
-        return (key, Shown(error));
+        return (key, Shown(error), await WhichAsync(work, open, waiting, ct).ConfigureAwait(false));
     }
+
+    /// <summary>
+    /// Which documents and months wait, when the next attempt is and what a person can do. A document this reader may not open is counted
+    /// with those that do not fit. Empty when the recalculation names no document (a whole project or registry).
+    /// </summary>
+    private async Task<string> WhichAsync(
+        IReadOnlyList<(long DocumentId, IReadOnlyList<int> PeriodKeys)> work, IReadOnlySet<long> open, Waiting waiting, CancellationToken ct)
+    {
+        if (work.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var shown = work.Where(w => open.Contains(w.DocumentId)).Take(DocumentsShown).ToList();
+        long[] ids = [.. shown.Select(w => w.DocumentId)];
+        var names = (await (
+                    from document in db.Documents.AsNoTracking()
+                    where ids.Contains(document.Id)
+                    join project in db.Projects.AsNoTracking() on document.ProjectId equals project.Id
+                    select new { document.Id, document.BusinessKey, document.NameL10n, Project = project.NameL10n })
+                .ToListAsync(ct).ConfigureAwait(false))
+            .ToDictionary(
+                d => d.Id,
+                d => $"{d.NameL10n?.Get(currentUser.Language) ?? d.BusinessKey} ({d.Project.Get(currentUser.Language) ?? d.BusinessKey})");
+        List<string> parts =
+        [
+            .. shown.Where(w => names.ContainsKey(w.DocumentId))
+                .Select(w => $"{names[w.DocumentId]}: {string.Join(", ", w.PeriodKeys.Select(Month))}"),
+        ];
+        if (work.Count > parts.Count)
+        {
+            parts.Add("+" + Number(work.Count - parts.Count));
+        }
+
+        var which = await Text(
+            "health.recalcoutbox.which",
+            "Waiting: {documents}. The next attempt is at {next}. Until then these months cannot be submitted or approved. Remove the cause; "
+            + "the service log has the details under the number of the recalculation intent.",
+            Parameters(
+                ("documents", string.Join("; ", parts)),
+                ("next", waiting.AvailableAt?.ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture) ?? "-")),
+            ct).ConfigureAwait(false);
+        return waiting.LastError == LostRecalculations.LostError
+            ? $" {which} " + await Text(
+                "health.recalcoutbox.restart", "To try again at once, restart the ECR service after that.", null, ct).ConfigureAwait(false)
+            : " " + which;
+    }
+
+    /// <summary>A month as year and number; a year has no number.</summary>
+    private static string Month(int periodKey)
+        => periodKey % 100 == 0
+            ? Number(periodKey / 100)
+            : string.Create(CultureInfo.InvariantCulture, $"{periodKey / 100:D4}-{periodKey % 100:D2}");
 
     private static int MinutesSince(DateTime since, DateTime now) => (int)Math.Max(0, (now - since).TotalMinutes);
 
@@ -187,5 +246,6 @@ public sealed partial class RecalcOutboxHealthCheck(
         => HealthCatalogText.ResolveAsync(catalog, currentUser, key, fallback, parameters, ct);
 
     private sealed record Waiting(
-        DateTime? NotTakenSince, int Seen, int? Failed, DateTime? FailedSince, long? IntentId, string? DedupKey, string? LastError);
+        DateTime? NotTakenSince, int Seen, int? Failed, DateTime? FailedSince, long? IntentId, string? DedupKey, string? LastError,
+        string? PayloadJson, DateTime? AvailableAt);
 }

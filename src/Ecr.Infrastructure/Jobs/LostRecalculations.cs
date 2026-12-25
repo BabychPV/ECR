@@ -40,7 +40,7 @@ public sealed partial class LostRecalculations(
     public static readonly TimeSpan LostTooOftenWait = TimeSpan.FromDays(1);
 
     /// <summary>What the health check shows for a recalculation that was lost.</summary>
-    internal const string LostError = "The process ended before the recalculation did.";
+    public const string LostError = "The process ended before the recalculation did.";
 
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -56,6 +56,11 @@ public sealed partial class LostRecalculations(
         + string.Concat(Enumerable.Range(0, RecalcOutbox.AlertAttempts).Select(attempts => string.Create(
             CultureInfo.InvariantCulture, $"WHEN Attempts = {attempts} THEN {(attempts == 0 ? 0 : (int)RecalcOutbox.BackoffAfter(attempts).TotalSeconds)} ")))
         + string.Create(CultureInfo.InvariantCulture, $"ELSE {(int)LostTooOftenWait.TotalSeconds} END");
+
+    private const string RetrySoonSql = """
+        UPDATE itg.RecalcOutbox SET AvailableAt = @available
+         WHERE DispatchedAt IS NULL AND ClaimedUntil IS NULL AND AvailableAt > @available AND LastError = @error;
+        """;
 
     // @error is NULL when a person stops the service: that is no failure. Otherwise the health check `recalcoutbox` shows it.
     private static readonly string ReopenSql = $"""
@@ -82,6 +87,19 @@ public sealed partial class LostRecalculations(
         if (scheduler.EnlistsInCallerTransaction)
         {
             return;
+        }
+
+        if (ending)
+        {
+            // Whoever restarts the service has removed the cause or wants to know: what was lost too often does not wait for its day.
+            await db.Database.ExecuteSqlRawAsync(
+                    RetrySoonSql,
+                    [
+                        new SqlParameter("@available", System.Data.SqlDbType.DateTime2) { Value = clock.UtcNow + RecalcOutbox.CallerGrace },
+                        new SqlParameter("@error", System.Data.SqlDbType.NVarChar, RecalcOutboxItem.ErrorMaxLength) { Value = LostError },
+                    ],
+                    ct)
+                .ConfigureAwait(false);
         }
 
         var lost = await jobs.AsNoTracking()
