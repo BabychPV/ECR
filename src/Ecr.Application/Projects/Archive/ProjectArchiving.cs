@@ -78,7 +78,7 @@ public static class ProjectArchiving
     public const string AutomaticReasonKey = "audit.reason.projectAutoArchived";
 
     /// <summary>Скільки аркушів перелічується в тексті відмови.</summary>
-    public const int MaxListedSheets = 20;
+    public const int MaxListedSheets = MessageNames.MaxListed;
 
     /// <summary>Незакриті періоди проєкту на момент <paramref name="now"/> (переходи, що вже мали статися, фіксуються).</summary>
     /// <param name="project">Проєкт із періодами.</param>
@@ -153,7 +153,11 @@ public static class ProjectArchiving
                 {
                     ["messageKey"] = "err.ECR-PRD-0409.openPeriods",
                     ["projectId"] = projectId.ToString(CultureInfo.InvariantCulture),
+                    ["projectCode"] = project.Code,
                     ["periodKeys"] = open,
+                    ["count"] = open.Count.ToString(CultureInfo.InvariantCulture),
+                    ["periods"] = PeriodsText(open),
+                    ["periodKind"] = project.PeriodKind.ToString(),
                 });
         }
 
@@ -190,7 +194,11 @@ public static class ProjectArchiving
                     {
                         ["messageKey"] = "err.ECR-PRD-0409.archivePeriodsChanged",
                         ["projectId"] = projectId.ToString(CultureInfo.InvariantCulture),
+                        ["projectCode"] = project.Code,
                         ["periodKeys"] = changed,
+                        ["count"] = changed.Count.ToString(CultureInfo.InvariantCulture),
+                        ["periods"] = PeriodsText(changed),
+                        ["periodKind"] = project.PeriodKind.ToString(),
                     });
             }
 
@@ -233,7 +241,7 @@ public static class ProjectArchiving
                         return;
                     }
 
-                    throw DocumentReopensActive(projectId, reopens);
+                    throw DocumentReopensActive(project, reopens);
                 }
             }
 
@@ -308,8 +316,9 @@ public static class ProjectArchiving
             });
     }
 
-    private static ConcurrencyConflictException DocumentReopensActive(int projectId, IReadOnlyList<ProjectDocumentReopenItem> reopens)
+    private static ConcurrencyConflictException DocumentReopensActive(Project project, IReadOnlyList<ProjectDocumentReopenItem> reopens)
     {
+        var projectId = project.Id;
         var reopenedPeriods = reopens.Select(r => r.PeriodKey).Distinct().Order().ToList();
         return new ConcurrencyConflictException(
             "ECR-PRD-0409",
@@ -319,10 +328,15 @@ public static class ProjectArchiving
                 ["messageKey"] = "err.ECR-PRD-0409.openDocumentReopens",
                 ["projectId"] = projectId.ToString(CultureInfo.InvariantCulture),
                 ["periodKeys"] = reopenedPeriods,
-                ["periods"] = string.Join(", ", reopenedPeriods.Select(k => k.ToString(CultureInfo.InvariantCulture))),
+                ["periods"] = PeriodsText(reopenedPeriods),
+                ["periodKind"] = project.PeriodKind.ToString(),
                 ["documentCount"] = reopens.Select(r => r.DocumentId).Distinct().Count().ToString(CultureInfo.InvariantCulture),
             });
     }
+
+    /// <summary>The periods for the sentence; the error pipeline names them in the language of the reader.</summary>
+    private static string PeriodsText(List<int> periodKeys)
+        => MessageNames.Listed([.. periodKeys.Select(k => k.ToString(CultureInfo.InvariantCulture))]);
 
     /// <summary>«Документ / аркуш (РРРРММ)» — рядок переліку у відмові.</summary>
     private static string Describe(SheetPeriodStatus sheet, string called)

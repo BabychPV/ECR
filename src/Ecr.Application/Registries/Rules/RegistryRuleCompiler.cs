@@ -2,6 +2,7 @@
 using System.Globalization;
 using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Errors;
+using Ecr.Application.Localization;
 using Ecr.Application.Ports;
 using Ecr.Application.Registries.Dto;
 using Ecr.Domain.Entities.Configuration;
@@ -80,6 +81,9 @@ public sealed class RegistryRuleCompiler(Parser parser)
 
     /// <summary>Ключ відмови збереження опису: вираз або параметри правила неправильні.</summary>
     public const string ExpressionInvalidKey = "err.ECR-REG-0422.ruleExpressionInvalid";
+
+    /// <summary>The reason in the refusal when a problem of the expression has no text of its own.</summary>
+    public const string UnexplainedKey = "registries.rules.unexplained";
 
     /// <summary>Ключ відмови: нове правило <c>UniqueWithin</c> (<c>R-5</c>, <c>D-154</c>).</summary>
     public const string UniqueWithinReplacedKey = "err.ECR-REG-0422.uniqueWithinReplacedByKeys";
@@ -587,16 +591,32 @@ public sealed class RegistryRuleCompiler(Parser parser)
             -1,
             0);
 
+    /// <summary>The refusal says the first problem in words: no screen shows the list.</summary>
     private static BusinessRuleException Invalid(string ruleCode, List<RegistryRuleDiagnosticDto> diagnostics)
-        => new(
+    {
+        var first = diagnostics[0];
+        var reasonKey = first.MessageKey == ExpressionInvalidKey ? UnexplainedKey : first.MessageKey;
+        var details = new Dictionary<string, object?>
+        {
+            ["messageKey"] = ExpressionInvalidKey,
+            ["ruleCode"] = ruleCode,
+            ["diagnostics"] = diagnostics,
+            ["problemCount"] = diagnostics.Count.ToString(CultureInfo.InvariantCulture),
+            ["reason"] = reasonKey,
+            ["reasonKey"] = reasonKey,
+        };
+
+        // The values the text of the reason asks for.
+        foreach (var (name, value) in first.Params ?? new Dictionary<string, string>())
+        {
+            details.TryAdd(name, value);
+        }
+
+        return new BusinessRuleException(
             "ECR-REG-0422",
-            $"Правило «{ruleCode}» не збережено: вираз або параметри неправильні ({diagnostics[0].MessageKey}).",
-            new Dictionary<string, object?>
-            {
-                ["messageKey"] = ExpressionInvalidKey,
-                ["ruleCode"] = ruleCode,
-                ["diagnostics"] = diagnostics,
-            });
+            $"Rule {ruleCode} was not saved: its expression or parameters are invalid ({first.MessageKey}).",
+            details);
+    }
 
     /// <summary>Форми довідників для перевірки типів — з описів у пам'яті.</summary>
     private sealed class RuleShapes(Dictionary<string, RegistryDef> registries, Dictionary<int, string> codesById)

@@ -1298,7 +1298,7 @@
   "src/Ecr.Application/Registries/Rows/RegistryRowDto.cs|comment": 25,
   "src/Ecr.Application/Registries/Rules/IRegistryRuleEngine.cs|comment": 23,
   "src/Ecr.Application/Registries/Rules/RegistryRuleCompiler.cs|comment": 64,
-  "src/Ecr.Application/Registries/Rules/RegistryRuleCompiler.cs|literal": 2,
+  "src/Ecr.Application/Registries/Rules/RegistryRuleCompiler.cs|literal": 1,
   "src/Ecr.Application/Registries/Rules/RegistryRuleContext.cs|comment": 21,
   "src/Ecr.Application/Registries/Rules/RegistryRuleEngine.cs|comment": 71,
   "src/Ecr.Application/Registries/Rules/RegistryRuleTemplates.cs|comment": 41,
