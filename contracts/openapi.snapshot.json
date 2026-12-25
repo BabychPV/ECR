@@ -44089,6 +44089,11 @@
       "SubmissionPeriodDto": {
         "description": "Відкритий (`Open`/`Grace`) період у виборі подання.",
         "properties": {
+          "neverCalculated": {
+            "default": false,
+            "description": "The sheet has calculated results and was never calculated for this month: the submission is refused (neverCalculated) until somebody recalculates it.",
+            "type": "boolean"
+          },
           "periodKey": {
             "description": "Ключ періоду.",
             "format": "int32",

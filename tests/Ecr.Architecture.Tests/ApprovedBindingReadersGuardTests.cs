@@ -81,6 +81,7 @@ public sealed partial class ApprovedBindingReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql"] = (Use.Result, 28, "Report views: 14 are the row mark of the approval (late rows, no bindings), 12 ask whether a binding has a condition, the last two are the lists of methodologies and outputs; the numbers go through v_ResultBinding with the set of the approval."),
         ["src/Ecr.Infrastructure/Persistence/Sql/12-archive-tables.sql"] = (Use.Result, 7, "Bindings in effect per month."),
         ["src/Ecr.Infrastructure/Persistence/SheetMonthApprovals.cs"] = (Use.Approval, 1, "Reads the row mark for the rule of late rows; no bindings."),
+        ["src/Ecr.Infrastructure/Persistence/SubmissionMonthMarks.cs"] = (Use.Planning, 1, "Whether a methodology writes to a sheet that is not submitted yet, to say before the submission that nobody calculated it; no result is shown."),
         ["src/Ecr.Infrastructure/Persistence/TemplateConnectionStore.cs"] = (Use.Definition, 5, "Which result columns of a version nobody fills and what earlier versions had: decides about new bindings of the version, never about a number; an approved month keeps its own."),
         ["src/Ecr.Infrastructure/Persistence/TemplatePackageDraftWriter.cs"] = (Use.Definition, 1, "Import of a template."),
         ["src/Ecr.Infrastructure/Persistence/TemplatePackageReader.cs"] = (Use.Definition, 1, "Export of a template."),
