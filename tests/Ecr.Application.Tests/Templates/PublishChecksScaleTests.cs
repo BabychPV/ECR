@@ -124,8 +124,8 @@ public sealed class PublishChecksScaleTests(ITestOutputHelper output)
         {
             var version = Chains(rowCount);
             var table = version.Sheets[0].Tables[0];
-            var rows = CountedList<RowDef>.Into(table, "_rows");
-            var formulas = CountedList<FormulaDef>.Into(table, "_formulas");
+            var rows = CountedList.Into<RowDef>(table, "_rows");
+            var formulas = CountedList.Into<FormulaDef>(table, "_formulas");
             Assert.Empty(step switch
             {
                 nameof(PublishChecks.Run) => Run(version),

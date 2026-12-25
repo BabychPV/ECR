@@ -30,9 +30,13 @@ public sealed class CountedList<T>(IEnumerable<T> items) : List<T>(items), IRead
             yield return this[i];
         }
     }
+}
 
-    /// <summary>Puts a counting copy into the place of the list a table keeps.</summary>
-    public static CountedList<T> Into(TableDef table, string field)
+/// <summary>Counting lists in the place of the lists a table keeps.</summary>
+public static class CountedList
+{
+    /// <summary>Puts a counting copy into the place of the list.</summary>
+    public static CountedList<T> Into<T>(TableDef table, string field)
     {
         var place = typeof(TableDef).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!;
         var counted = new CountedList<T>((List<T>)place.GetValue(table)!);

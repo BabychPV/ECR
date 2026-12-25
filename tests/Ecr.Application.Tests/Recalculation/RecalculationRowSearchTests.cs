@@ -89,7 +89,7 @@ public sealed class RecalculationRowSearchTests(ITestOutputHelper output)
             new TestClock(new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)), uow,
             Substitute.For<ISheetEditGate>());
 
-        var read = CountedList<RowDef>.Into(table, "_rows");
+        var read = CountedList.Into<RowDef>(table, "_rows");
         Assert.Equal(rowCount, await service.RecalculateAllAsync(DocumentId, Period, CancellationToken.None));
         return read.Reads;
     }

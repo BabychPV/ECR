@@ -40,7 +40,7 @@ public sealed class ExcelRowSearchTests(ITestOutputHelper output)
             using var workbook = new XLWorkbook();
             var sheet = workbook.Worksheets.Add("S0");
             var ids = Ids(rowCount);
-            var read = CountedList<RowDef>.Into(table, "_rows");
+            var read = CountedList.Into<RowDef>(table, "_rows");
             var diff = new ImportDiffBuilder().Build(
                 sheet,
                 new ExcelTableBlock(
@@ -88,7 +88,7 @@ public sealed class ExcelRowSearchTests(ITestOutputHelper output)
             var versions = Substitute.For<ITemplateVersionStore>();
             versions.ListFormulaDependenciesAsync(TemplateVersionId, Arg.Any<CancellationToken>()).Returns(edges);
 
-            var read = CountedList<RowDef>.Into(table, "_rows");
+            var read = CountedList.Into<RowDef>(table, "_rows");
             await using var file = await new ExcelExporter(
                 store, rows, metadata, Substitute.For<IStyleCatalog>(), Substitute.For<IRegistryStore>(),
                 new StyleMapper(), new FormulaTranslator(), templateVersions: versions).ExportAsync(

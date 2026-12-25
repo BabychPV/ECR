@@ -33,7 +33,7 @@ public sealed class FormulaTargetConflictScaleTests
 
         // Its column is written by no other formula.
         builder.Formula(table, "1 + 1", FormulaScope.Column, input);
-        var rows = CountedList<RowDef>.Into(table, "_rows");
+        var rows = CountedList.Into<RowDef>(table, "_rows");
 
         var pairs = 0L;
         Assert.Empty(FormulaTargetConflicts.Check(builder.Version(), _engine, () => pairs++));

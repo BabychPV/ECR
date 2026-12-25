@@ -25,8 +25,8 @@ public sealed class TemplateVersionClonerRowSearchTests
         }
 
         var source = builder.Version();
-        var rowsRead = CountedList<RowDef>.Into(table, "_rows");
-        var columnsRead = CountedList<ColumnDef>.Into(table, "_columns");
+        var rowsRead = CountedList.Into<RowDef>(table, "_rows");
+        var columnsRead = CountedList.Into<ColumnDef>(table, "_columns");
 
         var (_, links) = TemplateVersionCloner.Prepare(source, "2.0.0.0", 7, new DateTime(2026, 12, 25, 0, 0, 0, DateTimeKind.Utc));
 
