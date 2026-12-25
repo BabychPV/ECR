@@ -23,5 +23,7 @@ Rows that ask the source for a value of their own time window:
   switched off, or the row was moved to a source that is switched off.
 - A number that met a row being edited is read again by the job of the table also when that job is in the middle of its rows, not only by a
   refresh.
+- The coverage journal says "the cell has the number of an earlier window" only when no newer number came. Before, it said so also when the
+  right number was written some seconds later.
 
 Known limit: a value that a row asks for its own time window is read again only when the window changed or was not complete yet.

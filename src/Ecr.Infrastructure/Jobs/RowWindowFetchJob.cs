@@ -528,7 +528,7 @@ public sealed partial class RowWindowFetchJob(
         await SettleWithoutValueAsync(view, instance, items, ct).ConfigureAwait(false);
         var applied = await WriteAsync(view, instance, periodKey, items, ct).ConfigureAwait(false);
         await RecordAsync(view, instance, items, context, now, ct).ConfigureAwait(false);
-        await JournalStaleAsync(map, periodKey, items, ct).ConfigureAwait(false);
+        await JournalStaleAsync(view, instance, periodKey, items, ct).ConfigureAwait(false);
         await JournalWaitingAsync(periodKey, items, ct).ConfigureAwait(false);
 
         foreach (var item in items)
@@ -800,21 +800,33 @@ public sealed partial class RowWindowFetchJob(
     /// правдоподібне 0,93 Sm3 за вікно 10:00–11:00 у рядку, де вікно вже 10:00–10:05 і PI нічого не дав. Подія —
     /// на те джерело, чиє число лишилося, раз на зміну: наступний прогін бачить чинним уже новий запис
     /// (NoData/SourceError/…), а не Fetched. Стирати комірку — окреме рішення (новий шлях запису, D-118).
+    /// <para>
+    /// A row that is asked for again at once is not told here: the next pass brings its number, or tells that there is none.
+    /// </para>
     /// </remarks>
-    private async Task JournalStaleAsync(RowWindowMap map, PeriodKey periodKey, List<Item> items, CancellationToken ct)
+    private async Task JournalStaleAsync(
+        MapView view, TableInstance instance, PeriodKey periodKey, List<Item> items, CancellationToken ct)
     {
         if (coverage is null)
         {
             return;
         }
 
-        var events = items
-            .Where(i => !i.Abandoned && (i.WroteOutdated || KeepsStaleValue(map, i)))
-            .Select(i => new CoverageEvent(
-                i.WroteOutdated ? i.SourceEntityId : i.Previous!.SourceEntityId,
+        var map = view.Map;
+        var asksAgain = _conflicts && jobs is not null;
+        var settled = items.Where(i => !i.Abandoned && !(asksAgain && IsConflict(i.Status, i.ErrorCode))).ToList();
+        var stale = settled
+            .Where(i => i.WroteOutdated || KeepsStaleValue(map, i))
+            .Select(i => (Item: i, SourceId: i.WroteOutdated ? i.SourceEntityId : i.Previous!.SourceEntityId))
+            .ToList();
+        stale.AddRange(await KeptSinceConflictAsync(view, instance, settled, ct).ConfigureAwait(false));
+
+        var events = stale
+            .Select(s => new CoverageEvent(
+                s.SourceId,
                 periodKey,
                 CollectionCoverage.SkippedNoData,
-                CoverageDetails.RowWindowStale(i.RowKey, map.Id, i.Status)))
+                CoverageDetails.RowWindowStale(s.Item.RowKey, map.Id, s.Item.Status)))
             .ToList();
 
         await coverage.RecordManyAsync(events, ct).ConfigureAwait(false);
@@ -842,12 +854,60 @@ public sealed partial class RowWindowFetchJob(
         await coverage.RecordManyAsync(events, ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Rows that were asked for again and have no number now either. What the last run left in the cell is not in its record, so the cell is
+    /// looked at: whose number it is, is said by the newest record with that number. One command, and only when there is such a row.
+    /// </summary>
+    private async Task<List<(Item Item, int SourceId)>> KeptSinceConflictAsync(
+        MapView view, TableInstance instance, List<Item> settled, CancellationToken ct)
+    {
+        var rows = settled
+            .Where(i => HasNoNumber(i.Status) && !IsConflict(i.Status, i.ErrorCode)
+                        && i.Previous is { } previous && IsConflict(previous.Status, previous.ErrorCode))
+            .ToList();
+        if (rows.Count == 0)
+        {
+            return [];
+        }
+
+        var (periodKey, tableInstanceId, target, mapped) = (instance.PeriodKeyValue, instance.Id, view.Target, view.Map.TargetColumnDefId);
+        List<string> rowKeys = [.. rows.Select(i => i.RowKey)];
+        var newest =
+            from v in db.RowWindowValues.AsNoTracking()
+            join r in RowsOf(tableInstanceId, periodKey, rowKeys) on v.RowKey equals r.RowKeyValue
+            join c in db.CellValues.AsNoTracking() on new { r.PeriodKeyValue, r.Id } equals new { c.PeriodKeyValue, Id = c.TableRowId }
+            where v.PeriodKey == periodKey && v.TableInstanceId == tableInstanceId && (v.ColumnDefId == target || v.ColumnDefId == mapped)
+                  && c.ColumnDefId == target && v.ValueTarget != null && c.ValueNumeric == v.ValueTarget
+            group v.Id by v.RowKey
+            into numbers
+            select numbers.Max();
+        var owners = (await db.RowWindowValues.AsNoTracking()
+                .Where(v => v.PeriodKey == periodKey && newest.Contains(v.Id))
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .ToDictionary(v => v.RowKey, StringComparer.OrdinalIgnoreCase);
+
+        return
+        [
+            .. rows
+                .Where(i => owners.TryGetValue(i.RowKey, out var owner)
+                            && (i.Status is RowWindowValueStatus.NotApplicable || IsOfAnother(view.Map, owner, i)))
+                .Select(i => (i, owners[i.RowKey].SourceEntityId)),
+        ];
+    }
+
+    private static bool IsConflict(RowWindowValueStatus status, string? code)
+        => status is RowWindowValueStatus.SourceError && code == WriteConflictCode;
+
+    private static bool HasNoNumber(RowWindowValueStatus status)
+        => status is RowWindowValueStatus.NoData or RowWindowValueStatus.SourceError
+            or RowWindowValueStatus.InvalidWindow or RowWindowValueStatus.NotApplicable;
+
     /// <summary>Попередній запис дав число, новий — ні, і відповідає він уже іншому вікну чи джерелу.</summary>
     private static bool KeepsStaleValue(RowWindowMap map, Item item)
     {
         if (item.Previous is not { Status: RowWindowValueStatus.Fetched or RowWindowValueStatus.Partial } previous
-            || item.Status is not (RowWindowValueStatus.NoData or RowWindowValueStatus.SourceError
-                or RowWindowValueStatus.InvalidWindow or RowWindowValueStatus.NotApplicable))
+            || !HasNoNumber(item.Status))
         {
             return false;
         }
@@ -859,14 +919,18 @@ public sealed partial class RowWindowFetchJob(
         }
 
         // Те саме вікно й джерело (повтор незакритого вікна, збій на повторі) — число все ще «своє».
-        return previous.FromUtc != item.FromUtc
+        return IsOfAnother(map, previous, item);
+    }
+
+    /// <summary>Whether the record is of another window, source or way to count than the row has now.</summary>
+    private static bool IsOfAnother(RowWindowMap map, RowWindowValue previous, Item item)
+        => previous.FromUtc != item.FromUtc
                || previous.ToUtc != item.ToUtc
                || previous.RowWindowMapId != map.Id
                || previous.SourceEntityId != item.SourceEntityId
                || !string.Equals(previous.SourceField, item.SourceField, StringComparison.OrdinalIgnoreCase)
                || previous.Summary != map.Summary
                || previous.TargetUnitId != map.TargetUnitId;
-    }
 
     /// <summary>Знімає чинні записи запитом, потім додає нові (унікальний індекс «чинний — один»).</summary>
     private async Task RecordAsync(
