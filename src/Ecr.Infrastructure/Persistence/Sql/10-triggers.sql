@@ -353,6 +353,10 @@ GO
 --   50006 table: SheetDefId, Code, IsDeleted     50007 sheet: TemplateVersionId, Code, IsDeleted
 --   50008 a dependency of a formula (cfg.FormulaDependency)
 -- Free in every state: names, order, style, visibility, MaxDynamicRows.
+--
+-- Each trigger first writes down which parents of the statement belong to a frozen version, by key from the rows of the statement. Joined
+-- with the structure directly, `inserted` was scanned once per formula (or version) of the whole database: 11 million pages for 2000 edges
+-- of a draft, inside the publication's transaction. FORCE ORDER and LOOP JOIN keep it so whatever the statistics say.
 
 CREATE OR ALTER TRIGGER cfg.TR_TableDef_Immutable
 ON cfg.TableDef
@@ -361,14 +365,16 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    -- One pass: nothing to check when no row belongs (or belonged) to a frozen version.
-    IF NOT EXISTS (
-        SELECT 1
-        FROM (SELECT SheetDefId FROM inserted UNION SELECT SheetDefId FROM deleted) x
-        JOIN cfg.SheetDef s ON s.Id = x.SheetDefId
-        JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId
-        WHERE v.Status IN (1, 2)
-    )
+    -- Nothing to check when no row belongs (or belonged) to a frozen version.
+    SELECT x.SheetDefId
+      INTO #TRTD_frozen
+      FROM (SELECT SheetDefId FROM inserted UNION SELECT SheetDefId FROM deleted) x
+      JOIN cfg.SheetDef s ON s.Id = x.SheetDefId
+      JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId
+     WHERE v.Status IN (1, 2)
+    OPTION (FORCE ORDER, LOOP JOIN);
+
+    IF NOT EXISTS (SELECT 1 FROM #TRTD_frozen)
         RETURN;
 
     SELECT * INTO #TRTD_i FROM inserted;
@@ -381,10 +387,8 @@ BEGIN
         SELECT 1
         FROM #TRTD_i i
         JOIN #TRTD_d d ON d.Id = i.Id
-        JOIN cfg.SheetDef s ON s.Id IN (d.SheetDefId, i.SheetDefId)
-        JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId
-        WHERE v.Status IN (1, 2)
-          AND (i.SheetDefId <> d.SheetDefId OR i.Code <> d.Code OR i.IsDeleted <> d.IsDeleted)
+        JOIN #TRTD_frozen z ON z.SheetDefId IN (d.SheetDefId, i.SheetDefId)
+        WHERE (i.SheetDefId <> d.SheetDefId OR i.Code <> d.Code OR i.IsDeleted <> d.IsDeleted)
     )
     BEGIN
         THROW 50006, N'A table of a published or withdrawn template version cannot be moved, renamed (Code) or removed [ECR-TMPL-0409 structurallyFrozen]. Create a draft from this version (CloneFrom), change the draft and publish it.', 1;
@@ -399,13 +403,15 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    -- One pass: nothing to check when no row belongs (or belonged) to a frozen version.
-    IF NOT EXISTS (
-        SELECT 1
-        FROM (SELECT TemplateVersionId FROM inserted UNION SELECT TemplateVersionId FROM deleted) x
-        JOIN cfg.TemplateVersion v ON v.Id = x.TemplateVersionId
-        WHERE v.Status IN (1, 2)
-    )
+    -- Nothing to check when no row belongs (or belonged) to a frozen version.
+    SELECT x.TemplateVersionId
+      INTO #TRSD_frozen
+      FROM (SELECT TemplateVersionId FROM inserted UNION SELECT TemplateVersionId FROM deleted) x
+      JOIN cfg.TemplateVersion v ON v.Id = x.TemplateVersionId
+     WHERE v.Status IN (1, 2)
+    OPTION (FORCE ORDER, LOOP JOIN);
+
+    IF NOT EXISTS (SELECT 1 FROM #TRSD_frozen)
         RETURN;
 
     SELECT * INTO #TRSD_i FROM inserted;
@@ -418,9 +424,8 @@ BEGIN
         SELECT 1
         FROM #TRSD_i i
         JOIN #TRSD_d d ON d.Id = i.Id
-        JOIN cfg.TemplateVersion v ON v.Id IN (d.TemplateVersionId, i.TemplateVersionId)
-        WHERE v.Status IN (1, 2)
-          AND (i.TemplateVersionId <> d.TemplateVersionId OR i.Code <> d.Code OR i.IsDeleted <> d.IsDeleted)
+        JOIN #TRSD_frozen z ON z.TemplateVersionId IN (d.TemplateVersionId, i.TemplateVersionId)
+        WHERE (i.TemplateVersionId <> d.TemplateVersionId OR i.Code <> d.Code OR i.IsDeleted <> d.IsDeleted)
     )
     BEGIN
         THROW 50007, N'A sheet of a published or withdrawn template version cannot be moved, renamed (Code) or removed [ECR-TMPL-0409 structurallyFrozen]. Create a draft from this version (CloneFrom), change the draft and publish it.', 1;
@@ -438,15 +443,17 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    IF NOT EXISTS (
-        SELECT 1
-        FROM (SELECT FormulaDefId FROM inserted UNION SELECT FormulaDefId FROM deleted) x
-        JOIN cfg.FormulaDef f ON f.Id = x.FormulaDefId
-        JOIN cfg.TableDef t ON t.Id = f.TableDefId
-        JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
-        JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId
-        WHERE v.Status IN (1, 2)
-    )
+    SELECT x.FormulaDefId
+      INTO #TRFX_frozen
+      FROM (SELECT FormulaDefId FROM inserted UNION SELECT FormulaDefId FROM deleted) x
+      JOIN cfg.FormulaDef f ON f.Id = x.FormulaDefId
+      JOIN cfg.TableDef t ON t.Id = f.TableDefId
+      JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
+      JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId
+     WHERE v.Status IN (1, 2)
+    OPTION (FORCE ORDER, LOOP JOIN);
+
+    IF NOT EXISTS (SELECT 1 FROM #TRFX_frozen)
         RETURN;
 
     SELECT * INTO #TRFX_i FROM inserted;
@@ -483,11 +490,7 @@ BEGIN
                                 EXCEPT
                                 SELECT d.SourceTableKind, d.SourceTableDefId, d.SourceRegistryDefId, d.SourceRegistryField))
         ) x
-        JOIN cfg.FormulaDef f ON f.Id = x.FormulaDefId
-        JOIN cfg.TableDef t ON t.Id = f.TableDefId
-        JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
-        JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId
-        WHERE v.Status IN (1, 2)
+        JOIN #TRFX_frozen z ON z.FormulaDefId = x.FormulaDefId
     )
     BEGIN
         THROW 50008, N'What a formula of a published or withdrawn template version reads (cfg.FormulaDependency) cannot be changed [ECR-TMPL-0409 structurallyFrozen]. Create a draft from this version (CloneFrom), change the draft and publish it.', 1;
