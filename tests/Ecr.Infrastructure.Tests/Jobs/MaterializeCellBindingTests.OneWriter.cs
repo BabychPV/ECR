@@ -14,6 +14,7 @@ using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Tests.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
@@ -176,6 +177,9 @@ public sealed partial class MaterializeCellBindingTests
         {
             services.AddSingleton<ILogger<CollectionJob>>(log);
             services.AddScoped(_ => Substitute.For<ICollectionRunner>());
+            // The run of a source needs what the host gives it: a configuration, here an empty one, and a sender of mail.
+            services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+            services.AddSingleton(Substitute.For<INotificationSender>());
         });
         await db.SourceEntities.Where(e => e.Id == entity).ExecuteUpdateAsync(s => s.SetProperty(e => e.IsActive, true));
         try
