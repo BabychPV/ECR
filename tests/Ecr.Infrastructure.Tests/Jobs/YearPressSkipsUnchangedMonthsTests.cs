@@ -896,12 +896,16 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
             .ToListAsync();
     }
 
+    /// <summary>What a run started at <paramref name="at"/> stores: an edit of the same millisecond counts as later.</summary>
+    private static DateTime StoredStart(DateTime at) => at.AddMilliseconds(-1);
+
     private async Task<List<int>> CurrentPeriodsStartedAtAsync(long documentId, DateTime startedAt)
     {
+        var stored = StoredStart(startedAt);
         await using var db = Sql.CreateContext();
         return await db.CalculationRuns.AsNoTracking()
             .Where(r => r.DocumentId == documentId && r.Status == CalculationRun.CurrentStatus && r.PeriodKey != null
-                        && r.StartedAt == startedAt)
+                        && r.StartedAt == stored)
             .OrderBy(r => r.PeriodKey)
             .Select(r => r.PeriodKey!.Value)
             .ToListAsync();

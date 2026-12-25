@@ -841,7 +841,7 @@ public sealed partial class RecalculationJob(
         }
 
         Domain.Entities.Calculations.CalculationRun NewRun(int? periodKey)
-            => new(
+            => Domain.Entities.Calculations.CalculationRun.OfRecalculation(
                 projectId, periodKey, request.TriggeredByUserId, startedAt,
                 documentId: request.DocumentId > 0 ? request.DocumentId : null);
 
