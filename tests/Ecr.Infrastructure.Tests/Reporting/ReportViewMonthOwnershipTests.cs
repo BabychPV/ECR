@@ -21,8 +21,9 @@ namespace Ecr.Infrastructure.Tests.Reporting;
 /// ⚠ Перевіряється РОЗГОРНУТА вʼюха на живому SQL Server (те, що бачить SSRS). Мутація: у
 /// <c>05-rpt-views.sql</c> замінити <c>COALESCE(o…, c…)</c> на лише <c>c…</c> — тести 2–3 червоніють.
 /// </remarks>
-[Collection("SqlServer")]
+[Collection(SqlServerLargeCollection.Name)]
 public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
+    : IClassFixture<SqlServerFixture>
 {
     private static readonly DateTime Now = new(2026, 2, 1, 10, 0, 0, DateTimeKind.Utc);
 
