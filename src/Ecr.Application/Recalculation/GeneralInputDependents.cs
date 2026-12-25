@@ -86,8 +86,7 @@ public sealed class GeneralInputDependents
                     break;
 
                 case CrossPeriodKind or AbsoluteKind when dependency.PeriodOffset is not null and not 0:
-                    wholeTable = dependency.ColumnDefId is null
-                                 || (dependency.RowKey is null && dependency.FilterJson is not null);
+                    wholeTable = dependency.ReadsWholeTable();
                     break;
 
                 default:

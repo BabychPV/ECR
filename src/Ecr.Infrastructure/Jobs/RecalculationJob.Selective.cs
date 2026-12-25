@@ -83,9 +83,12 @@ public sealed partial class RecalculationJob
     /// <param name="request">Завдання документа (кроку).</param>
     /// <param name="open">Відкриті періоди скоупу ланцюжка за зростанням (для плану — усі відкриті року).</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="stepwise">A cascade starts with its own months only; those that read a change join after each step.</param>
     private async Task<ChainPlanDecision> PlanChainAsync(
-        RecalculationRequest request, IReadOnlyList<int> open, CancellationToken ct)
+        RecalculationRequest request, IReadOnlyList<int> open, CancellationToken ct, bool stepwise = false)
     {
+        // The months that read them join after each step; another job calculates the seeds, so what they change is not known here.
+        stepwise = stepwise && request.CascadeSeeds is null or { Length: 0 };
         ChainPlanDecision decision;
         IReadOnlyList<int> appended = [];
         if (request.ChainAfter is null)
@@ -94,8 +97,9 @@ public sealed partial class RecalculationJob
             {
                 // ✎ PERF-06 (D-566): каскад від правки джерела — лише періоди, що читають змінені місяці джерела, і їхні
                 // пізніші читачі; решта відкритих місяців не пропускається «як незмінна» (підсумку пропуску немає).
-                var touched = await CascadeMonthsAsync(request, open, cascade, [], request.CascadeSeeds ?? [], ct)
-                    .ConfigureAwait(false);
+                var touched = stepwise
+                    ? [.. cascade]
+                    : await CascadeMonthsAsync(request, open, cascade, [], request.CascadeSeeds ?? [], ct).ConfigureAwait(false);
                 decision = new ChainPlanDecision([.. open.Where(touched.Contains)], []);
                 LogPlan(request, decision, appended);
                 return decision;
@@ -130,8 +134,9 @@ public sealed partial class RecalculationJob
                 // ✎ PERF-06 (D-566): у ланцюжок каскаду злилася нова правка джерела — її періоди дописуються ЗАВЖДИ (і вже
                 // зроблені: їхній крок читав старе джерело) разом із пізнішими читачами, без детектора й без повернення на
                 // перший місяць. Детектор тут хибив би в бік «увесь рік»: гілка джерел B179 у ньому — рівня документа.
-                var touched = await CascadeMonthsAsync(request, candidates, cascadeAppend, rest, request.CascadeSeeds ?? [], ct)
-                    .ConfigureAwait(false);
+                var touched = stepwise
+                    ? [.. cascadeAppend]
+                    : await CascadeMonthsAsync(request, candidates, cascadeAppend, rest, request.CascadeSeeds ?? [], ct).ConfigureAwait(false);
                 appended = [.. candidates.Where(touched.Contains)];
             }
             else
@@ -256,8 +261,11 @@ public sealed partial class RecalculationJob
 
     private async Task<HashSet<int>> ChangedMonthsCoreAsync(
         RecalculationRequest request, IReadOnlyList<int> candidates, IReadOnlyList<int> yearOpen, IEnumerable<int> forced,
-        Func<int, int, bool> reads, CancellationToken ct)
+        Func<int, int, bool> reads, CancellationToken ct, MonthProbe? probe = null)
     {
+        // A probe asks what the plan would be with months left out, for one month as it was before its new run.
+        var skip = LaterMonths == UnreadChanges.Skip || probe is not null;
+        var probedRun = probe?.RunId;
         var forcedSet = forced.ToHashSet();
         var flagged = candidates.Where(forcedSet.Contains).ToHashSet();
         var measured = candidates.Where(p => !flagged.Contains(p)).ToList();
@@ -274,13 +282,16 @@ public sealed partial class RecalculationJob
         var keys = yearOpen.Union(candidates).ToList();
 
         // (1) Актуальний прогін місяця (документний або всього проєкту — найбільший Id) і новіший провалений документа.
-        var runs = await db.CalculationRuns
-            .AsNoTracking()
+        var known = db.CalculationRuns.AsNoTracking();
+        var runs = await (probe is null
+                ? known.Where(r => r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus
+                                   || (r.Status == "Failed" && r.DocumentId == documentId))
+                : known.Where(r => (r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus && r.PeriodKey != probe.Period)
+                                   || r.Id == probe.RunId
+                                   || (r.Status == "Failed" && r.DocumentId == documentId)))
             .Where(r => r.ProjectId == projectId
                         && r.PeriodKey != null
                         && keys.Contains(r.PeriodKey.Value)
-                        && (r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus
-                            || (r.Status == "Failed" && r.DocumentId == documentId))
                         && (r.DocumentId == null || r.DocumentId == documentId))
             .Select(r => new
             {
@@ -300,7 +311,7 @@ public sealed partial class RecalculationJob
             .ConfigureAwait(false);
 
         var current = runs
-            .Where(r => r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus)
+            .Where(r => r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus || r.Id == probedRun)
             .GroupBy(r => r.Period)
             .ToDictionary(g => g.Key, g => g.MaxBy(r => r.Id)!);
 
@@ -346,9 +357,11 @@ public sealed partial class RecalculationJob
                 ct,
                 yearWideInputs: yearWide,
                 yearFrom: (year * 100) + 1,
-                yearTo: (year * 100) + 99)
+                yearTo: (year * 100) + 99,
+                derivedUpTo: probe?.SeenUpTo)
             .ConfigureAwait(false);
-        flagged.UnionWith(open.Where(m => codes.GetValueOrDefault(m) != 0));
+        flagged.UnionWith(open.Where(m => codes.GetValueOrDefault(m) is not 0 and var code
+                                          && (probe is not { OwnChangesOnly: true } || code == NightlyInputChangeQuery.MonthInputCode)));
         open = [.. open.Where(m => !flagged.Contains(m))];
         if (open.Count == 0)
         {
@@ -359,10 +372,21 @@ public sealed partial class RecalculationJob
         // прогін q (порядок Id — без годинників) — q рахувався зі старих чисел p: ланцюжок, що мав дописати q, скасували чи він
         // упав, або p порахував системний прогін одного періоду (авто, залежні B179). Без цього правила q не прокинувся б ніколи.
         // ✎ S1: "newer" means the owner's NUMBERS are newer (NumbersChangedRunId) — an unchanged rerun of p does not count.
-        flagged.UnionWith(open.Where(q => yearOpen.Any(p => p < q
-                                                             && current.TryGetValue(p, out var owner)
-                                                             && owner.Numbers > current[q].Id
-                                                             && reads(p, q))));
+        var behind = open.Where(q => probe is not { OwnChangesOnly: true } && yearOpen.Any(p => p < q
+                                                        && current.TryGetValue(p, out var owner)
+                                                        && owner.Numbers > current[q].Id
+                                                        && reads(p, q))).ToHashSet();
+        if (skip && behind.Count > 0)
+        {
+            // A month left out on purpose is older than its owner for ever; it is behind only if it reads what the owner changed.
+            behind = await ReallyBehindAsync(documentId, behind, yearOpen, reads, ct, probe).ConfigureAwait(false);
+            if (probe is not null && behind.Count > 0)
+            {
+                probe.ReadsAChange = true;
+            }
+        }
+
+        flagged.UnionWith(behind);
         open = [.. open.Where(m => !flagged.Contains(m))];
         if (open.Count == 0)
         {
@@ -371,7 +395,7 @@ public sealed partial class RecalculationJob
 
         // (4) Документні входи D-562: зміна в момент T будить місяці з межею ≤ T — межі за зростанням, двійковий пошук.
         var bySince = open.OrderBy(Since).ToList();
-        var (docLevel, sourceMonths) = await DocumentLevelProbeAsync(projectId, documentId, year, ct).ConfigureAwait(false);
+        var (docLevel, sourceMonths) = await DocumentLevelProbeAsync(projectId, documentId, year, ct, probe).ConfigureAwait(false);
         int lo = 0, hi = bySince.Count;
         while (lo < hi)
         {
@@ -417,7 +441,7 @@ public sealed partial class RecalculationJob
             readersOf = owner => ReaderPeriodsByYearAsync(documentId, [owner], ct);
         }
 
-        if (readersOf is not null)
+        if (readersOf is not null && probe is not { OwnChangesOnly: true })
         {
             foreach (var owner in yearOpen.Where(current.ContainsKey))
             {
@@ -429,6 +453,18 @@ public sealed partial class RecalculationJob
                 foreach (var reader in (await readersOf(owner).ConfigureAwait(false))
                              .Where(r => open.Contains(r) && current[r].Id < current[owner].Numbers))
                 {
+                    if (skip && owner < reader
+                        && (await ReallyBehindAsync(documentId, [reader], [owner], static (_, _) => true, ct, probe).ConfigureAwait(false))
+                            .Count == 0)
+                    {
+                        continue;
+                    }
+
+                    if (probe is not null)
+                    {
+                        probe.ReadsAChange = true;
+                    }
+
                     flagged.Add(reader);
                 }
             }
@@ -805,7 +841,7 @@ public sealed partial class RecalculationJob
     /// </remarks>
     private async Task<(Func<DateTime, Task<bool>> DocumentLevel,
             Func<IReadOnlyList<(int Month, DateTime Since)>, Task<HashSet<int>>>? SourceMonths)>
-        DocumentLevelProbeAsync(int projectId, long documentId, int year, CancellationToken ct)
+        DocumentLevelProbeAsync(int projectId, long documentId, int year, CancellationToken ct, MonthProbe? probe = null)
     {
         var versions = await (
                 from i in DocumentInstancesQuery(db, documentId)
@@ -846,7 +882,7 @@ public sealed partial class RecalculationJob
 
         return (documentLevel, sourceDocuments.Length == 0
             ? null
-            : months => SourceMonthsProbe(projectId, documentId, year, sources, months, ct));
+            : months => SourceMonthsProbe(projectId, documentId, year, sources, months, ct, probe));
     }
 
     /// <summary>
@@ -861,7 +897,7 @@ public sealed partial class RecalculationJob
     /// next time (safe) rather than a skip.
     /// </remarks>
     private async Task<SeenSourceStates?> SourceWatermarksAsync(
-        long documentId, int year, IReadOnlyList<(int Month, DateTime Since)> months, CancellationToken ct)
+        long documentId, int year, IReadOnlyList<(int Month, DateTime Since)> months, MonthProbe? probe, CancellationToken ct)
     {
         if (dependencyGraph is null)
         {
@@ -870,8 +906,8 @@ public sealed partial class RecalculationJob
 
         int[] periods = [.. months.Select(m => m.Month).Distinct()];
         var recorded = (await db.CalculationRuns.AsNoTracking()
-                .Where(r => r.DocumentId == documentId && r.PeriodKey != null && periods.Contains(r.PeriodKey.Value)
-                            && r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus)
+                .Where(CurrentAsOf(probe))
+                .Where(r => r.DocumentId == documentId && r.PeriodKey != null && periods.Contains(r.PeriodKey.Value))
                 .Select(r => new { r.Id, Period = r.PeriodKey!.Value, r.SourceStateJson })
                 .ToListAsync(ct)
                 .ConfigureAwait(false))
@@ -928,7 +964,7 @@ public sealed partial class RecalculationJob
     /// </remarks>
     private async Task<HashSet<int>> SourceMonthsProbe(
         int projectId, long documentId, int year, IReadOnlyList<(int ConsumerTemplateId, NightlySource Source)> sources,
-        IReadOnlyList<(int Month, DateTime Since)> months, CancellationToken ct)
+        IReadOnlyList<(int Month, DateTime Since)> months, CancellationToken ct, MonthProbe? probe = null)
     {
         var woken = new HashSet<int>();
         if (months.Count == 0)
@@ -956,7 +992,7 @@ public sealed partial class RecalculationJob
             .ToDictionary(g => g.Key, g => g.ToList());
 
         var rows = new HashSet<(int P, DateTime Since, long Document, int? Covering, int? Anchor)>();
-        var seen = await SourceWatermarksAsync(documentId, year, months, ct).ConfigureAwait(false);
+        var seen = await SourceWatermarksAsync(documentId, year, months, probe, ct).ConfigureAwait(false);
         foreach (var (consumerTemplateId, source) in sources)
         {
             var edges = snapshot?.TemplateDependencies
@@ -1042,9 +1078,9 @@ public sealed partial class RecalculationJob
     /// (<c>[Period:#k]</c>, k пізніше) — задача формул, як і в повному ланцюжку (<c>EnqueueReadersAsync</c>).
     /// </remarks>
     private async Task<IReadOnlyList<int>> ExtendWithLaterReadersAsync(
-        RecalculationRequest request, int step, IReadOnlyList<int> open, IReadOnlyList<int> remaining, CancellationToken ct)
+        long documentId, int step, IReadOnlyList<int> open, IReadOnlyList<int> remaining, CancellationToken ct)
     {
-        var reads = await CrossReadsAsync(request.DocumentId, ct).ConfigureAwait(false);
+        var reads = await CrossReadsAsync(documentId, ct).ConfigureAwait(false);
         var later = open.Where(q => q > step && !remaining.Contains(q) && reads(step, q)).ToList();
         return later.Count == 0 ? remaining : [.. remaining.Concat(later).Distinct().Order()];
     }

@@ -53999,7 +53999,7 @@ export interface components {
             cause: string;
             /**
              * Format: date-time
-             * @description Last change, UTC; `null` - kept back: the person sees only a part of the sheet, and the change may lie in the rest.
+             * @description Last change, UTC; `null` - kept back: the person sees only a part of the sheet, in the month approved or in that of the change, and the change may lie in the rest.
              */
             changedAt: null | string;
             /** @description Who made it; `null` - the system, or kept back together with the time. */
