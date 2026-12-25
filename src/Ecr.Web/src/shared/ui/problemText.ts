@@ -134,7 +134,17 @@ function catalogDetailOf(problem: EcrApiError['problem']): string | null {
   if (key === null || !hasText(key)) return null;
 
   const params: Record<string, string | number> = {};
+  const kind = problem.extensions2?.['periodKind'];
   for (const [name, value] of Object.entries(problem.extensions2 ?? {})) {
+    // The two lists a sentence names, as on the server (`WithLocalizedPeriods`, `RowKeyText.ListOf`).
+    if (name === 'periods' && typeof value === 'string' && typeof kind === 'string') {
+      params[name] = value.replace(PeriodKeyInList, (key) => formatPeriodKey(Number(key), kind) || key);
+      continue;
+    }
+    if (name === 'rowKeys' && Array.isArray(value)) {
+      params[name] = rowKeysText(value.map(String));
+      continue;
+    }
     if (name !== 'messageKey' && (typeof value === 'string' || typeof value === 'number')) {
       // Period key (`202601`) shown to a person as a month name, as on the server (`WithLocalizedPeriods`).
       params[name] = name === 'sourcePeriodKey' ? formatPeriodKey(Number(value)) || value : value;
@@ -148,6 +158,26 @@ function catalogDetailOf(problem: EcrApiError['problem']): string | null {
   }
 
   return t(key, params);
+}
+
+/** A period key (`202603`) in a list; not the number of the others (`(+202603)`). */
+const PeriodKeyInList = /(?<![\d+])\d{6}(?!\d)/g;
+
+/** The key of a row a person added: 24 or more hexadecimal digits that say nothing to anybody. */
+const OpaqueRowKey = /^[0-9a-f]{24,}$/i;
+
+/** How many items of a list a sentence names; the others are counted (`MessageNames.MaxListed`). */
+const MaxListed = 20;
+
+/** Row keys as a part of a sentence; of the keys nobody can read one is named "(added by a user)", the others are counted. */
+function rowKeysText(keys: readonly string[]): string {
+  const opaque = keys.findIndex((key) => OpaqueRowKey.test(key));
+  const named = keys
+    .filter((key, index) => index === opaque || !OpaqueRowKey.test(key))
+    .slice(0, MaxListed)
+    .map((key) => (OpaqueRowKey.test(key) ? t('row.addedByUser') : key));
+  const others = keys.length - named.length;
+  return named.join(', ') + (others > 0 ? ` … (+${String(others)})` : '');
 }
 
 const NameOf: Readonly<Record<string, string>> = {

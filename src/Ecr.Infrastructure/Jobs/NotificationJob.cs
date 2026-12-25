@@ -57,6 +57,15 @@ public sealed class NotificationJob(
     public const int MaxDigestItems = 100;
 
     /// <summary>
+    /// How precisely the failures without a line of their own belong to the event of a channel: in steps of this many, rounded up.
+    /// </summary>
+    /// <remarks>
+    /// While something fails all the time, their exact number differs in nearly every run, and "the same event was sent a moment ago" would
+    /// never hold. Many more failures than before are still another event.
+    /// </remarks>
+    public const int UnnamedStep = 100;
+
+    /// <summary>
     /// Наскільки глибоко дивитися назад, якщо задача працює вперше.
     /// </summary>
     /// <remarks>
@@ -412,7 +421,8 @@ public sealed class NotificationJob(
         {
             var rest = omitted.Where(o => o.Key.Event == group.Key).OrderBy(o => o.Key).ToList();
             var restCount = rest.Sum(o => o.Value);
-            string[] unnamed = restCount > 0 ? [string.Create(CultureInfo.InvariantCulture, $"+{restCount}")] : [];
+            var steps = (restCount + UnnamedStep - 1) / UnnamedStep;
+            string[] unnamed = steps > 0 ? [string.Create(CultureInfo.InvariantCulture, $"+{steps * UnnamedStep}")] : [];
             var lines = group
                 .Select(f => $"[{f.Kind}] {f.Subject}: {f.Status}. {f.Details}")
                 .Concat(rest.Select(o => MoreLine(strings, o.Key.Kind, o.Value)))
@@ -423,7 +433,7 @@ public sealed class NotificationJob(
                     new NotificationEvent(
                         group.Key,
                         group.Max(f => SeverityOf(f.Kind, f.Status)),
-                        // The failures that are only counted belong to the event too: another number is another event.
+                        // The failures that are only counted belong to the event too, but not their exact number.
                         EventKeyOf(group.Key, group.Select(f => f.Subject).Concat(unnamed)),
                         Subject(strings, group.Count() + restCount),
                         string.Join(Environment.NewLine, lines)),
