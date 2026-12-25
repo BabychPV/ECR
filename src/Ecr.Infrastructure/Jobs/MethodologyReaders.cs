@@ -3,6 +3,7 @@ using System.Globalization;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
+using Ecr.Domain.Services;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -45,6 +46,19 @@ internal sealed class ChangedNames
     {
         Codes.Add(column.Code);
         if (snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == column.TableDefId) is { } table)
+        {
+            Tables.Add(table.Code);
+        }
+    }
+
+    /// <summary>Adds a month column that a script reads for another month.</summary>
+    /// <param name="snapshot">Template version of the column.</param>
+    /// <param name="column">Column.</param>
+    /// <param name="byTable">A script that reads its table by name counts too: for which month is not recorded.</param>
+    public void AddMonth(TemplateVersionSnapshot snapshot, ColumnDef column, bool byTable)
+    {
+        MonthBases.UnionWith(MonthColumnNames.Of(snapshot, column.TableDefId).NamesOf(column));
+        if (byTable && snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == column.TableDefId) is { } table)
         {
             Tables.Add(table.Code);
         }

@@ -236,12 +236,7 @@ public sealed partial class ReaderMonthMarks(
                 var names = MonthColumnNames.Of(snapshot, column.TableDefId).NamesOf(column);
                 if (ofYearVersion)
                 {
-                    one.MonthBases.UnionWith(names);
-                    if (pass.Run is not null && snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == column.TableDefId) is { } table)
-                    {
-                        one.Tables.Add(table.Code); // Read by the name of the table: for which month is not recorded.
-                    }
-
+                    one.AddMonth(snapshot, column, byTable: pass.Run is not null);
                     Add(one, columnId);
                 }
 
