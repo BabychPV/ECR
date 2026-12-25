@@ -74,6 +74,9 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         var body = await ExpectAsync(app, HttpStatusCode.OK, client.GetAsync(new Uri(
             $"/api/v1/documents/{s.Document.DocumentId}/submission-target?sheetDefId={b.SheetDefId}&periodKey={s.PeriodKey}{(sheetCopyId is { } id ? $"&sheetCopyId={id}" : string.Empty)}",
             UriKind.Relative))).ConfigureAwait(false);
+
+        // The numbers of all tables of the sheet are for the server: some of them may be closed to this reader.
+        Assert.DoesNotContain(Ecr.Application.Validation.HiddenValidationIssues.SheetTablesParam, body, StringComparison.Ordinal);
         using var json = JsonDocument.Parse(body);
         var month = json.RootElement.GetProperty("periods").EnumerateArray().Single(p => p.GetProperty("periodKey").GetInt32() == s.PeriodKey);
         return month.TryGetProperty("outOfDate", out var mark) && mark.ValueKind == JsonValueKind.Object
