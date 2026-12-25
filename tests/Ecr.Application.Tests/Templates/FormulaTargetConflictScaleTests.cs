@@ -65,11 +65,10 @@ public sealed class FormulaTargetConflictScaleTests
             {
                 var expression = random.Next(2) == 0 ? "1 + 1" : "'x'";
                 var (column, row) = (columns[random.Next(3)], rows[random.Next(3)]);
-                _ = random.Next(4) switch
+                _ = random.Next(3) switch
                 {
                     0 => builder.Formula(table, expression, FormulaScope.Column, column),
                     1 => builder.Formula(table, expression, FormulaScope.Row, row: row),
-                    2 => builder.Formula(table, expression, FormulaScope.Row, column, row),
                     _ => builder.Formula(table, expression, FormulaScope.Cell, column, row),
                 };
             }

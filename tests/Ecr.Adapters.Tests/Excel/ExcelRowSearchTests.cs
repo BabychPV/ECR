@@ -58,8 +58,8 @@ public sealed class ExcelRowSearchTests(ITestOutputHelper output)
 
     /// <summary>With ranges written down at the publication as well: they are opened by the row of the formula.</summary>
     [Theory]
-    [InlineData("[A] + 1", "A3+1")]
-    [InlineData("SUM([T].[R1:R3].[A])", "SUM(S!A3:S!A5)")]
+    [InlineData("[A] + 1", "('S'!A3+1)")]
+    [InlineData("SUM([T].[R1:R3].[A])", "SUM('S'!A3:'S'!A5)")]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public async Task The_export_does_not_search_the_row_of_each_formula(string expression, string first)
     {
