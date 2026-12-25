@@ -387,15 +387,17 @@ public sealed class RegistryImpactStore(
 
         // A recalculation makes its run current even in a document without methodologies, so a recalculated month leaves the list. The moment
         // is that of the mark (FullCalculation): a run of one sheet did not calculate the others, and older results a full run took over
-        // for an approved sheet are results of methodologies, not of formulas.
+        // for an approved sheet are results of methodologies, not of formulas. The sheet such a run did calculate leaves the list, as it
+        // loses its mark (StaleFormulaRegistries.NotCalculatedSince).
         var full = FullCalculation.Moments(db);
         var byFormula = await (
                 from read in FormulaReaders(db, [registryDefId])
                 join month in months on new { Id = read.DocumentId, read.PeriodKey } equals new { month.Id, month.PeriodKey }
+                join table in db.TableDefs.AsNoTracking() on read.TableDefId equals table.Id
                 where anyRun || !full.Any(run => run.ProjectId == month.ProjectId && run.PeriodKey == month.PeriodKey
                                                  && (run.DocumentId == month.Id || run.DocumentId == null)
-                                                 && run.Since >= changedAt)
-                join table in db.TableDefs.AsNoTracking() on read.TableDefId equals table.Id
+                                                 && (run.Since >= changedAt
+                                                     || (run.StartedAt >= changedAt && run.Scope == FullCalculation.OneSheet + table.SheetDefId)))
                 join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
                 select new { month.Id, month.BusinessKey, month.ProjectId, month.PeriodKey, month.State, Sheet = sheet.Code, Table = table.Code })
             .Distinct()
