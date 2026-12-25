@@ -96,6 +96,88 @@ public sealed partial class SourceEventSyncJobTests
         Assert.Equal([Start, Start, Start.AddHours(3)], links.Select(l => l.StartUtc));
         Assert.Equal(["EF-E1", "EF-E2", "EF-E3"], (await RowsAsync(stand)).Select(r => r.RowKey).Order(StringComparer.Ordinal));
         Assert.Equal(new DateTime(2026, 1, 28, 14, 9, 20), (await CellsAsync(stand, "EF-E2"))[stand.StartColumn].Date);
+
+        // E1 was there first and keeps the equipment; a person reads once which two events clash.
+        Assert.Equal(["UNIT A", null, "UNIT A"], links.Select(l => l.PrimaryElement));
+        Assert.Equal(1L, await CoverageOfAsync(stand, "eventsSameStart", "\"eventId\":\"E2\"", "\"otherId\":\"E1\""));
+
+        // The clash is gone: the equipment comes back by itself.
+        source.Result = Read(first, second, third);
+        await RunAsync(stand, source);
+        Assert.Equal(["UNIT A", "UNIT A", "UNIT A"], (await LinksAsync(stand)).Select(l => l.PrimaryElement));
+    }
+
+    /// <summary>
+    /// Two events change places: at the end every key is unique, but each one moves onto the key the other still has in the database.
+    /// Not proven red before the repair: whether the save failed depends on the order EF finds.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-event-identifier")]
+    public async Task Two_events_that_exchange_their_starts_are_saved_and_nothing_is_reported()
+    {
+        await using var stand = await ArrangeAsync();
+        var first = Ev("E1", Start, End) with { PrimaryElementPath = "Unit A" };
+        var second = Ev("E2", Start.AddHours(1), End.AddHours(1)) with { PrimaryElementPath = "Unit A" };
+        var source = new FakeEventSource(first, second);
+        await RunAsync(stand, source);
+
+        source.Result = Read(
+            first with { StartUtc = second.StartUtc, EndUtc = second.EndUtc }, second with { StartUtc = first.StartUtc, EndUtc = first.EndUtc });
+        await RunAsync(stand, source);
+        await RunAsync(stand, source);
+
+        var links = (await LinksAsync(stand)).OrderBy(l => l.SourceEventId, StringComparer.Ordinal).ToList();
+        Assert.Equal([Start.AddHours(1), Start], links.Select(l => l.StartUtc));
+        Assert.Equal(["UNIT A", "UNIT A"], links.Select(l => l.PrimaryElement));
+        Assert.Equal(0L, await CoverageOfAsync(stand, "eventsSameStart"));
+    }
+
+    /// <summary>
+    /// Both mappings have made a row of their own before the repair: the first one lets go of its row, as always, and a person reads that
+    /// the event is counted twice, in which rows, and what to do. No row is removed by itself.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-event-identifier")]
+    public async Task Event_that_already_has_two_rows_is_reported_and_no_row_is_removed()
+    {
+        await using var stand = await ArrangeAsync();
+        var sibling = await AddSiblingAsync(stand, LowerPriority);
+        try
+        {
+            var other = Ev("E2", Start.AddHours(1), End.AddHours(1));
+            var source = new FakeEventSource();
+            source.ByTemplate[sibling.Code] = Read();
+            source.ByTemplate[stand.EntityCode] = Read(Ev("E1", Start, End), other);
+            await RunAsync(stand, source);
+
+            source.ByTemplate[stand.EntityCode] = Read(other);
+            source.ByTemplate[sibling.Code] = Read(Ev("N1", Start, End));
+            await RunAsync(stand, source, entityId: sibling.EntityId);
+            await ExecuteAsync(
+                $"UPDATE ext.SourceEventLink SET SourceEventId = N'N1' WHERE SourceEventMapId = {stand.MapId} AND SourceEventId = N'E1'");
+
+            await RunAsync(stand, source);
+            await RunAsync(stand, source);
+
+            Assert.Equal(["EF-E1", "EF-E2", "EF-N1"], (await RowsAsync(stand)).Select(r => r.RowKey).Order(StringComparer.Ordinal));
+            Assert.Equal(1L, await CoverageOfAsync(stand, "eventTwoRows", "\"rowKey\":\"EF-E1\"", "\"otherRowKey\":\"EF-N1\""));
+        }
+        finally
+        {
+            await DeactivateAsync(sibling.EntityId);
+        }
+    }
+
+    private async Task<long> CoverageOfAsync(Stand stand, string key, params string[] parts)
+    {
+        var likes = string.Concat(parts.Select(p => $" AND Details LIKE N'%{p}%'"));
+        var count = await ScalarAsync(
+            $"SELECT COUNT_BIG(*) FROM itg.CollectionCoverage WHERE SourceEntityId = {stand.EntityId} AND Details LIKE N'%coverageEvents.{key}%'{likes}");
+        return (long)count!;
     }
 
     private static SourceEventResult Read(params SourceEvent[] events) => new(events, false, null);
