@@ -68,7 +68,7 @@ public sealed partial class SourceEventSyncAnnualTests
 
     /// <summary>
     /// February is approved on a sheet that adds up the volumes of the event table; the sheet with the events is open. The event leaves the source
-    /// and comes back under its id without a volume: the sum of February would be 10 less today, and only the records of the row say so, because
+    /// and comes back under its id without a volume: the sum of February would be 4 instead of 14 today, and only the records of the row say so, because
     /// the sync deletes the row together with its cells. With the volume it had the month is marked too: nothing recorded what was deleted, and
     /// one mark too many is better than a change nobody sees.
     /// </summary>
@@ -89,8 +89,11 @@ public sealed partial class SourceEventSyncAnnualTests
         {
             await SetLayoutAsync(version, TemplateLayout.YearWithMonthColumns);
             await layouts.RefreshAsync(CancellationToken.None);
-            var source = new FakeEventSource(Ev("FEB", Feb, 10m));
+
+            // The event of July stays all the time: an answer without any event is taken for a failure of the source and deletes nothing.
+            var source = new FakeEventSource(Ev("FEB", Feb, 10m), Ev("JUL", Jul, 4m));
             await RunAsync(stand, source, layouts: layouts);
+            Assert.Equal(["EF-FEB", "EF-JUL"], await RowKeysAsync(stand));
             var readerSheet = await AddSheetThatReadsTheEventsAsync(stand, version, february);
             var approvedAt = (await db.Database
                     .SqlQuery<DateTime>($"SELECT MAX(ChangedAt) AS Value FROM aud.RowChange WHERE DocumentId = {stand.DocumentId}")
@@ -100,21 +103,21 @@ public sealed partial class SourceEventSyncAnnualTests
             Assert.Empty(await ApprovedMarksAsync(stand));
 
             // The row is written with the time of the server and deleted with the clock of the job: the deletion comes right after the approval.
-            source.Result = new SourceEventResult([], false, null);
+            source.Result = new SourceEventResult([Ev("JUL", Jul, 4m)], false, null);
             await RunAsync(stand, source, to: Now, at: approvedAt.AddMilliseconds(1), layouts: layouts);
-            Assert.Empty(await RowKeysAsync(stand));
+            Assert.Equal(["EF-JUL"], await RowKeysAsync(stand));
             Assert.Equal([february], await ApprovedMarksAsync(stand));
 
-            source.Result = new SourceEventResult([Ev("FEB", Feb, volume)], false, null);
+            source.Result = new SourceEventResult([Ev("FEB", Feb, volume), Ev("JUL", Jul, 4m)], false, null);
             await RunAsync(stand, source, to: Now, at: approvedAt.AddMilliseconds(2), layouts: layouts);
-            Assert.Equal(["EF-FEB"], await RowKeysAsync(stand));
+            Assert.Equal(["EF-FEB", "EF-JUL"], await RowKeysAsync(stand));
             Assert.Equal((decimal?)volume, await VolumeAsync(stand, "EF-FEB"));
 
             var marked = await ApprovedMarksAsync(stand);
             Assert.True(
                 marked is [february],
                 "The event is back with the volume " + (volume?.ToString(CultureInfo.InvariantCulture) ?? "(empty)")
-                + ", February was approved with 10. Months marked as out of date: "
+                + ", February was approved with 14. Months marked as out of date: "
                 + (marked.Count == 0 ? "none, so nobody learns that the sum would be another one" : string.Join(", ", marked)));
         }
         finally
