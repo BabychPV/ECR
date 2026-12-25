@@ -25,9 +25,10 @@ public sealed partial class MonthMirrorRowsApiTests
     /// The number is (January + October) * the rate of another sheet, and the rate is one more than the entries of a registry: 10. The registry gets an
     /// entry, then January of both sheets is submitted, and January of the number is approved. October becomes 7.
     /// </summary>
-    /// <param name="rateFirst">
-    /// The sheet of the rate is submitted first: the number is 20, it is approved with the rate 2, and follows October. Otherwise it is approved with
-    /// the 10 it was calculated with, though the rate was 2 by then: it stays and has its mark.
+    /// <param name="first">
+    /// What makes the rate 2 before the number is submitted: the submission of its own sheet, or a calculation of everything after the submission of the
+    /// number was refused. The number is 20, it is approved with the rate 2, and follows October. With nothing the submission is refused, as the number
+    /// is one of an old rate; but an approval from before there was such a refusal has the 10, though the rate was 2 soon: it stays and has its mark.
     /// </param>
     /// <param name="approvedWith">The number January is approved with.</param>
     /// <param name="expected">The number after the edit of October.</param>
@@ -35,9 +36,10 @@ public sealed partial class MonthMirrorRowsApiTests
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", Kept)]
-    [InlineData(false, 10, 10)]
-    [InlineData(true, 20, 24)]
-    public Task The_rate_of_another_sheet_is_the_approved_one_only_if_the_number_was_calculated_with_it(bool rateFirst, int approvedWith, int expected)
+    [InlineData("nothing", 10, 10)]
+    [InlineData("the sheet of the rate", 20, 24)]
+    [InlineData("everything", 20, 24)]
+    public Task The_rate_of_another_sheet_is_the_approved_one_only_if_the_number_was_calculated_with_it(string first, int approvedWith, int expected)
     {
         var (rateSheet, registry, registryCode) = (0, 0, string.Empty);
         return OnYearlyPageAsync(
@@ -52,18 +54,37 @@ public sealed partial class MonthMirrorRowsApiTests
                 await AddEntryAsync(app, client, registry, registryCode).ConfigureAwait(false);
                 await AfterTheMoveAsync(client, page).ConfigureAwait(false);
                 Assert.Equal(1m, await RateAsync(s).ConfigureAwait(false));
-                foreach (var sheet in rateFirst ? new[] { rateSheet, s.Doc.SheetDefId } : [s.Doc.SheetDefId, rateSheet])
+                if (first == "the sheet of the rate")
                 {
-                    await SubmitJanuaryAsync(client, s, sheet).ConfigureAwait(false);
+                    await SubmitJanuaryAsync(client, s, rateSheet).ConfigureAwait(false);
+                    await SubmitJanuaryAsync(client, s, s.Doc.SheetDefId).ConfigureAwait(false);
+                }
+                else
+                {
+                    var (status, text) = await TriedToSubmitJanuaryAsync(client, s, s.Doc.SheetDefId).ConfigureAwait(false);
+                    Assert.True(
+                        status == HttpStatusCode.UnprocessableEntity && text.Contains("err.ECR-SUB-4221.staleSources", StringComparison.Ordinal), $"{(int)status}: {text}");
+                    if (first == "everything")
+                    {
+                        await CalculateAllAsync(app, client, page).ConfigureAwait(false);
+                        await SubmitJanuaryAsync(client, s, s.Doc.SheetDefId).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await ApproveNowAsync(s, 1).ConfigureAwait(false);
+                    }
+
+                    await SubmitJanuaryAsync(client, s, rateSheet).ConfigureAwait(false);
                 }
 
                 await AfterTheMoveAsync(client, page).ConfigureAwait(false);
                 Assert.Equal(((decimal?)2m, (decimal?)approvedWith), (await RateAsync(s).ConfigureAwait(false), await SharedAsync(client, page).ConfigureAwait(false)));
-                await ExpectAsync(
-                    app, HttpStatusCode.NoContent,
-                    WorkflowStepAsync(client, s, "approve", new { sheetDefId = s.Doc.SheetDefId, periodKey = Jan, approved = true })).ConfigureAwait(false);
-                if (rateFirst)
+                if (first != "nothing")
                 {
+                    await ExpectAsync(
+                        app, HttpStatusCode.NoContent,
+                        WorkflowStepAsync(client, s, "approve", new { sheetDefId = s.Doc.SheetDefId, periodKey = Jan, approved = true })).ConfigureAwait(false);
+
                     // Nobody waits here for the minutes a calculation may have begun before the moment of its submission.
                     await using var db = s.Builder.CreateContext();
                     await db.Database.ExecuteSqlAsync($"""
@@ -134,6 +155,12 @@ public sealed partial class MonthMirrorRowsApiTests
     /// <summary>January of a sheet is submitted. A job of the registry may still set its marks; until it ends nobody can submit.</summary>
     private static async Task SubmitJanuaryAsync(HttpClient client, Scenario s, int sheetDefId)
     {
+        var (status, text) = await TriedToSubmitJanuaryAsync(client, s, sheetDefId).ConfigureAwait(false);
+        Assert.True(status == HttpStatusCode.NoContent, $"{(int)status}: {text} {await StateAsync(s).ConfigureAwait(false)}");
+    }
+
+    private static async Task<(HttpStatusCode Status, string Text)> TriedToSubmitJanuaryAsync(HttpClient client, Scenario s, int sheetDefId)
+    {
         var (status, text) = (default(HttpStatusCode), string.Empty);
         await UntilAsync(async () =>
         {
@@ -142,6 +169,6 @@ public sealed partial class MonthMirrorRowsApiTests
             (status, text) = (answer.StatusCode, await answer.Content.ReadAsStringAsync().ConfigureAwait(false));
             return !text.Contains("ownRecalculationPending", StringComparison.Ordinal);
         }).ConfigureAwait(false);
-        Assert.True(status == HttpStatusCode.NoContent, $"{(int)status}: {text} {await StateAsync(s).ConfigureAwait(false)}");
+        return (status, text);
     }
 }
