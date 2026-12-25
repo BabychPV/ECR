@@ -417,8 +417,8 @@ public sealed class DocumentSourceStateScanTests(SqlServerFixture sql)
     /// thousands of rows of another document, makes the range long (700 pages): then the rows are read one by one, and never those of the others.
     /// </summary>
     /// <remarks>
-    /// Only the pages of <c>doc.TableRow</c>: the statement also passes once over the current runs of the database, and in the shared
-    /// test database their number depends on the tests before this one.
+    /// Only the pages of <c>doc.TableRow</c>: the levels of the other indexes in the shared test database depend on the tests
+    /// before this one.
     /// MUTATIONS: look-up per row (300 pages) - the first ceiling is red; always the range - the last ceiling is red.
     /// </remarks>
     [Fact]

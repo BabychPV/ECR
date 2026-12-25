@@ -116,21 +116,33 @@ public sealed class DocumentSourceStore(EcrDbContext db, IDependencyGraphProvide
         // seek per month (UQ_TableInstance); the first document that has a table of the source in the year ends the search. A document that
         // names no template (the main one of its project) is asked too. The second branch finds a key of the year that is not
         // month 1-12 (normally none). The template version is the newest one among the document's tables of that year.
+        // The candidates come from the index by template, already in order (TOP of all rows keeps that order, so the search ends at the
+        // first document found): a document of another template is never looked at. As a condition on doc.Document its template was
+        // compared document by document, six pages for each of them.
         var tables = System.Text.Json.JsonSerializer.Serialize(tableIds.Order());
         var months = System.Text.Json.JsonSerializer.Serialize(Enumerable.Range(1, 12).Select(m => yearStart + m));
         var gaps = System.Text.Json.JsonSerializer.Serialize(new[] { new[] { yearStart, yearStart }, new[] { yearStart + 13, yearStart + 99 } });
         var found = await SourceLinks.ReadOnceAsync($"source-choice|{year}|{projectId}|{tables}", () => db.Database.SqlQuery<ChosenRow>($"""
                 WITH tables AS (SELECT j.Id FROM OPENJSON({tables}) WITH (Id int '$') AS j),
+                     named AS (SELECT TOP (9223372036854775807) c.Id
+                                 FROM (SELECT e.Id
+                                         FROM (SELECT DISTINCT v.TemplateId
+                                                 FROM tables AS t
+                                                 JOIN cfg.TableDef AS td ON td.Id = t.Id
+                                                 JOIN cfg.SheetDef AS s ON s.Id = td.SheetDefId
+                                                 JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId) AS own
+                                        INNER LOOP JOIN doc.Document AS e WITH (FORCESEEK (IX_Document_Template (TemplateId)))
+                                              ON e.TemplateId = own.TemplateId
+                                       UNION ALL
+                                       SELECT e.Id
+                                         FROM doc.Document AS e WITH (FORCESEEK (IX_Document_Template (TemplateId)))
+                                        WHERE e.TemplateId IS NULL) AS c
+                                ORDER BY c.Id DESC),
                      src AS (SELECT d.Id, p.PeriodKind
-                               FROM doc.Document AS d
-                               JOIN doc.Project AS p ON p.Id = d.ProjectId
-                              WHERE (d.TemplateId IS NULL
-                                     OR d.TemplateId IN (SELECT v.TemplateId
-                                                           FROM tables AS t
-                                                           JOIN cfg.TableDef AS td ON td.Id = t.Id
-                                                           JOIN cfg.SheetDef AS s ON s.Id = td.SheetDefId
-                                                           JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId))
-                                AND ({projectId} IS NULL OR d.ProjectId = {projectId}) AND p.ExcludeFromSources = 0)
+                               FROM named AS n
+                              INNER LOOP JOIN doc.Document AS d WITH (FORCESEEK (PK_Document (Id))) ON d.Id = n.Id
+                              INNER LOOP JOIN doc.Project AS p WITH (FORCESEEK (PK_Project (Id))) ON p.Id = d.ProjectId
+                              WHERE ({projectId} IS NULL OR d.ProjectId = {projectId}) AND p.ExcludeFromSources = 0)
                 SELECT TOP (1) src.Id AS DocumentId, src.PeriodKind, latest.WorkflowMode
                   FROM src
                  CROSS APPLY (SELECT TOP (1) v.Id, v.WorkflowMode

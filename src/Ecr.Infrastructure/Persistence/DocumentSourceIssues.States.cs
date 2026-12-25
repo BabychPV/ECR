@@ -315,6 +315,8 @@ internal sealed partial class DocumentSourceIssues
     /// are read as one range of the primary key instead of a look-up per row (19,445 -> 1,493 pages for a source with 6,000 rows). An
     /// instance whose rows are scattered (the range is eight times their number or more) is read row by row, so a row added
     /// later never makes the statement read the month of other documents. The text is the one of the plain statement; a test compares the two.
+    /// The current runs are two seeks per month, the document's own and the one of the whole project, by the whole key of their index:
+    /// asked with OR, the runs of all documents of the project are walked (82 pages more beside 1,000 documents).
     /// </remarks>
     internal const string SourceTokenSql =
         SourcesCte + "\n" +
@@ -348,9 +350,15 @@ internal sealed partial class DocumentSourceIssues
         UNION ALL
         SELECT s.D, CONCAT(N'U', cr.PeriodKey, N'=', cr.Id)
           FROM s
-          JOIN doc.Document AS d ON d.Id = s.D
-          JOIN calc.CalculationRun AS cr ON cr.Status = N'Current' AND cr.PeriodKey = s.P
-               AND (cr.DocumentId = s.D OR (cr.DocumentId IS NULL AND cr.ProjectId = d.ProjectId))
+         INNER LOOP JOIN doc.Document AS d WITH (FORCESEEK (PK_Document (Id))) ON d.Id = s.D
+         CROSS APPLY (SELECT own.PeriodKey, own.Id
+                        FROM calc.CalculationRun AS own WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                       WHERE own.Status = N'Current' AND own.ProjectId = d.ProjectId AND own.PeriodKey = s.P AND own.DocumentId = s.D
+                      UNION ALL
+                      SELECT whole.PeriodKey, whole.Id
+                        FROM calc.CalculationRun AS whole WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                       WHERE whole.Status = N'Current' AND whole.ProjectId = d.ProjectId AND whole.PeriodKey = s.P
+                         AND whole.DocumentId IS NULL) AS cr
         """;
 
     /// <summary>Statement of <see cref="FingerprintsAsync"/>; the same parameters.</summary>

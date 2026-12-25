@@ -365,6 +365,9 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
         return seen[(consumerId, consumerPeriod)];
     }
 
+    /// <summary>A current run of a consumer month: of the document, or of the whole project (<c>DocumentId = NULL</c>).</summary>
+    private sealed record RecordedRun(long Consumer, int Period, long Id, long? DocumentId, string? SourceStateJson);
+
     /// <summary>The recorded states of consumer months, of one document or of many, in one query.</summary>
     private async Task LoadRecordedAsync(IReadOnlyCollection<(long DocumentId, int PeriodKey)> months, CancellationToken ct)
     {
@@ -374,18 +377,22 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
             return;
         }
 
-        // Every asked document with every asked period; what was not asked for is left out below.
-        var documentIds = missing.Select(m => m.DocumentId).Distinct().ToList();
-        var periodKeys = missing.Select(m => m.PeriodKey).Distinct().ToList();
-
-        var rows = await (
-                from d in db.Documents.AsNoTracking()
-                where documentIds.Contains(d.Id)
-                join r in db.CalculationRuns.AsNoTracking() on d.ProjectId equals r.ProjectId
-                where r.PeriodKey != null && periodKeys.Contains(r.PeriodKey.Value)
-                      && r.Status == Ecr.Domain.Entities.Calculations.CalculationRun.CurrentStatus
-                      && (r.DocumentId == d.Id || r.DocumentId == null)
-                select new { Consumer = d.Id, Period = r.PeriodKey!.Value, r.Id, r.DocumentId, r.SourceStateJson })
+        // Two seeks per month by the whole key of the index: the run of the document and the one of the whole project. Asked with OR, the
+        // runs of all documents of the project in that month are read (106 pages more for a year beside 1,000 documents).
+        var asked = System.Text.Json.JsonSerializer.Serialize(missing.Select(m => new { d = m.DocumentId, p = m.PeriodKey }));
+        var rows = await db.Database.SqlQuery<RecordedRun>($"""
+                SELECT d.Id AS Consumer, a.P AS Period, run.Id, run.DocumentId, run.SourceStateJson
+                  FROM OPENJSON({asked}) WITH (D bigint '$.d', P int '$.p') AS a
+                 INNER LOOP JOIN doc.Document AS d WITH (FORCESEEK (PK_Document (Id))) ON d.Id = a.D
+                 CROSS APPLY (SELECT own.Id, own.DocumentId, own.SourceStateJson
+                                FROM calc.CalculationRun AS own WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                               WHERE own.Status = N'Current' AND own.ProjectId = d.ProjectId AND own.PeriodKey = a.P AND own.DocumentId = d.Id
+                              UNION ALL
+                              SELECT whole.Id, whole.DocumentId, whole.SourceStateJson
+                                FROM calc.CalculationRun AS whole WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                               WHERE whole.Status = N'Current' AND whole.ProjectId = d.ProjectId AND whole.PeriodKey = a.P
+                                 AND whole.DocumentId IS NULL) AS run
+                """)
             .ToListAsync(ct).ConfigureAwait(false);
         foreach (var month in missing)
         {
