@@ -89,18 +89,25 @@ public sealed partial class DocumentVersionMigrationTests
 
     /// <summary>
     /// Nothing extra when a window opens: no migration at all, or the last run is newer than the migration. A sheet returned from
-    /// approved is calculated once more in any case, without a mark.
+    /// approved is calculated once more in any case: the last run skipped it, so the month is out of date until the queued one has run.
     /// </summary>
     /// <param name="way">How the month opens.</param>
     /// <param name="migrated">The project was migrated before the last run.</param>
+    /// <param name="minutesAhead">
+    /// When the last run started: 0 - before the month opens, as in real life; 1 - by its clock after it. A run that is already there has not
+    /// read the return whatever its moment says (<c>JournalOrder</c>), so the answer is the same.
+    /// </param>
     [Theory]
-    [InlineData("sheet", false)]
-    [InlineData("window", false)]
-    [InlineData("window", true)]
+    [InlineData("sheet", false, 0)]
+    [InlineData("sheet", false, 1)]
+    [InlineData("window", false, 0)]
+    [InlineData("window", false, 1)]
+    [InlineData("window", true, 1)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-reopen-after-version-migration")]
-    public async Task Month_opened_without_a_migration_since_its_last_run_is_queued_only_for_a_returned_sheet(string way, bool migrated)
+    public async Task Month_opened_without_a_migration_since_its_last_run_is_queued_only_for_a_returned_sheet(
+        string way, bool migrated, int minutesAhead)
     {
         var sheet = way == "sheet";
         var s = await ArrangeLockedMonthAsync(sheet).ConfigureAwait(true);
@@ -113,13 +120,17 @@ public sealed partial class DocumentVersionMigrationTests
                 await MigrateRecordingJobsAsync(s).ConfigureAwait(true);
             }
 
-            await ResultRunAsync(db, s, version, DateTime.UtcNow.AddMinutes(1)).ConfigureAwait(true);
+            await ResultRunAsync(db, s, version, DateTime.UtcNow.AddMinutes(minutesAhead)).ConfigureAwait(true);
 
             var jobs = await OpenRecordingJobsAsync(s, sheet).ConfigureAwait(true);
 
             Assert.Equal(
                 sheet ? 1 : 0, jobs.Calls.Count(c => c.TargetKey == CalculationTrigger.AutoTargetOf(s.Doc.DocumentId, s.Doc.PeriodKey)));
             Assert.Empty(await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true));
+            Assert.Equal(sheet, await ResultsStaleAsync(db, s).ConfigureAwait(true));
+
+            // The scheduler only records. The queued job starts after the last run there is, and with its end nothing is out of date any more.
+            await ResultRunAsync(db, s, version, DateTime.UtcNow.AddMinutes(2 * minutesAhead)).ConfigureAwait(true);
             Assert.False(await ResultsStaleAsync(db, s).ConfigureAwait(true));
         }
         finally
