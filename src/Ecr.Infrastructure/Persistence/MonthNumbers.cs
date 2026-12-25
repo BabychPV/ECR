@@ -32,29 +32,40 @@ internal static class MonthNumbers
     /// <summary>A record: the numbers of a column in a month became other ones.</summary>
     internal sealed record Change(int PeriodKey, int ColumnDefId, DateTime At, long Id, string? Was, string? IsNow);
 
+    /// <summary>
+    /// The results of both runs are read once into a table of lines, then glued per column with FOR XML PATH: the oldest server is 2016 (D-101).
+    /// Without TYPE, so that a character XML doesn't allow is written as its code and doesn't stop the run: the text is only hashed.
+    /// </summary>
     private const string WriteSql = """
-        WITH cols AS (
-            SELECT DISTINCT C, M, O FROM OPENJSON(@columns) WITH (C int, M int, O nvarchar(200)))
+        DECLARE @cols TABLE (C int NOT NULL, M int NOT NULL, O nvarchar(200) NULL);
+        INSERT INTO @cols (C, M, O) SELECT DISTINCT C, M, O FROM OPENJSON(@columns) WITH (C int, M int, O nvarchar(200));
+
+        DECLARE @lines TABLE (C int NOT NULL, IsNew bit NOT NULL, Line nvarchar(max) COLLATE Latin1_General_BIN2 NOT NULL);
+        IF EXISTS (SELECT 1 FROM wf.ApprovalState AS a
+                    WHERE a.DocumentId = @document AND a.Status = @approved AND a.PeriodKey BETWEEN @year * 100 + 1 AND @year * 100 + 99)
+        INSERT INTO @lines (C, IsNew, Line)
+        SELECT c.C, CASE WHEN r.CalculationRunId = @run THEN 1 ELSE 0 END,
+               CONCAT(r.TableInstanceId, N'|', r.SourceRowKey, N'|', r.OutputCode, N'|', r.Kind, N'|', r.SubstanceEntryId, N'|', r.UnitId, N'|',
+                      r.Value, N';')
+          FROM calc.CalculationResult AS r
+          JOIN calc.MethodologyVersion AS v ON v.Id = r.MethodologyVersionId
+          JOIN @cols AS c ON c.M = v.MethodologyId AND (c.O IS NULL OR c.O = r.OutputCode COLLATE DATABASE_DEFAULT)
+         WHERE r.PeriodKey = @periodKey AND r.DocumentId = @document
+           AND r.CalculationRunId IN (SELECT CAST(j.[value] AS bigint) FROM OPENJSON(@runs) AS j)
+        OPTION (RECOMPILE);
+
         INSERT aud.StructureChange (ChangedAt, TemplateVersionId, EntityType, EntityId, ChangeClass, Operation, OldJson, NewJson, ChangeReason,
                                     ChangedByUserId, CorrelationId)
         SELECT @now, @version, @entityType, k.C, @safe, @operation,
                N'{"numbers":"' + CONVERT(nvarchar(64), f.Was, 2) + N'"}', N'{"numbers":"' + CONVERT(nvarchar(64), f.IsNow, 2) + N'"}',
                N'recalc-numbers-read-by-other-month', @user, CONCAT(@head, @periodKey, N':', k.C)
-          FROM (SELECT DISTINCT C FROM cols) AS k
+          FROM (SELECT DISTINCT C FROM @lines) AS k
          CROSS APPLY (
-               SELECT HASHBYTES('SHA2_256', STRING_AGG(CASE WHEN n.IsNew = 0 THEN n.Line END, N';') WITHIN GROUP (ORDER BY n.Line)) AS Was,
-                      HASHBYTES('SHA2_256', STRING_AGG(CASE WHEN n.IsNew = 1 THEN n.Line END, N';') WITHIN GROUP (ORDER BY n.Line)) AS IsNow
-                 FROM (SELECT CASE WHEN r.CalculationRunId = @run THEN 1 ELSE 0 END AS IsNew,
-                              CAST(CONCAT(r.TableInstanceId, N'|', r.SourceRowKey, N'|', r.OutputCode, N'|', r.Kind, N'|', r.SubstanceEntryId, N'|',
-                                          r.UnitId, N'|', r.Value) AS nvarchar(max)) COLLATE Latin1_General_BIN2 AS Line
-                         FROM calc.CalculationResult AS r
-                         JOIN calc.MethodologyVersion AS v ON v.Id = r.MethodologyVersionId
-                         JOIN cols AS c ON c.C = k.C AND c.M = v.MethodologyId AND (c.O IS NULL OR c.O = r.OutputCode)
-                        WHERE r.PeriodKey = @periodKey AND r.DocumentId = @document
-                          AND r.CalculationRunId IN (SELECT CAST(j.[value] AS bigint) FROM OPENJSON(@runs) AS j)) AS n) AS f
-         WHERE ISNULL(f.Was, 0x) <> ISNULL(f.IsNow, 0x)
-           AND EXISTS (SELECT 1 FROM wf.ApprovalState AS a
-                        WHERE a.DocumentId = @document AND a.Status = @approved AND a.PeriodKey BETWEEN @year * 100 + 1 AND @year * 100 + 99);
+               SELECT HASHBYTES('SHA2_256', (SELECT l.Line AS [text()] FROM @lines AS l WHERE l.C = k.C AND l.IsNew = 0
+                                              ORDER BY l.Line FOR XML PATH(N''))) AS Was,
+                      HASHBYTES('SHA2_256', (SELECT l.Line AS [text()] FROM @lines AS l WHERE l.C = k.C AND l.IsNew = 1
+                                              ORDER BY l.Line FOR XML PATH(N''))) AS IsNow) AS f
+         WHERE ISNULL(f.Was, 0x) <> ISNULL(f.IsNow, 0x);
         """;
 
     /// <summary>The beginning of <c>CorrelationId</c> of the records of a document.</summary>
