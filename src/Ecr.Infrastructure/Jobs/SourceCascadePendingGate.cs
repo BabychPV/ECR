@@ -60,7 +60,7 @@ namespace Ecr.Infrastructure.Jobs;
 /// у рішенні, звернень стільки ж.
 /// </para>
 /// <para>
-/// ✎ b10 (D-567 (4)): Quartz у пам'яті (<c>D-563</c> дозволяє його малим інсталяціям; live — Quartz/InProcess) пише
+/// ✎ b10 (D-567 (4)): Quartz у пам'яті (<c>D-563</c> дозволяє його розробці й малим інсталяціям; типово черга — в базі) пише
 /// дзеркало прогресу без цілі й payload, але з <c>DocumentId</c> і <c>JobId = {тип}~{ціль}~{guid}</c> — ціль береться з
 /// <c>JobId</c>, і ворота бачать ті самі задачі, що в черзі в базі. Без payload жива задача Quartz на ціль місяця чекає
 /// завжди (прохід читача від натискання не відрізнити), задача формул джерела — увесь рік.
@@ -103,7 +103,7 @@ public sealed partial class SourceCascadePendingGate(
     IBackgroundJobScheduler? scheduler = null, IConfiguration? configuration = null, SourceRefreshSettings? refresh = null)
     : ISourceCascadePendingGate
 {
-    // ✎ D-567 (4), b10: дзеркало Quartz у пам'яті (D-563, малі інсталяції; live — Quartz/InProcess) — рядок прогресу без
+    // ✎ D-567 (4), b10: дзеркало Quartz у пам'яті (D-563: розробка й малі інсталяції, типово черга — в базі) — рядок прогресу без
     // TargetKey, Lane і Payload, а JobId = `{тип}~{ціль}~{guid N}` (QuartzJobScheduler.TargetPrefixOf). Ціль такого рядка —
     // JobId без хвоста `~{guid}`: та сама форма, що TargetKey черги в базі. Рядок черги в базі — як доти (TargetKey).
     private const string EffectiveTarget = """
