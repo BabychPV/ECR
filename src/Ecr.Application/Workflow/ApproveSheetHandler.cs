@@ -471,9 +471,9 @@ public sealed class ApproveSheetHandler(
                 .ConfigureAwait(false);
 
             // On any step: every signature is given with this knowledge or not at all.
-            var knownOutOfDate = outOfDateAhead is null
+            var judged = outOfDateAhead is null
                 ? null
-                : await outOfDate!.EnsureConfirmedAsync(outOfDateAhead, confirmedOutOfDate, documentId, key, ct)
+                : await outOfDate!.EnsureConfirmedAsync(outOfDateAhead, confirmedOutOfDate, documentId, sheetDefId, key, ct)
                     .ConfigureAwait(false);
 
             // ⛔ Проміжний крок НЕ робить аркуш затвердженим (`ФВ-5.17`).
@@ -536,8 +536,16 @@ public sealed class ApproveSheetHandler(
             // `BE-11`: проміжний крок — окрема дія, стан лишається `Submitted`.
             var action = step is { NextStepId: not null } ? ApprovalAction.ApproveStep : ApprovalAction.Approve;
             await workflow.AddEventAsync(
-                ApprovalEvent.For(state, fromStatus, action, userId, now, knownOutOfDate, step?.Ordinal),
+                ApprovalEvent.For(state, fromStatus, action, userId, now, judged?.KnownOutOfDate, step?.Ordinal),
                 ct).ConfigureAwait(false);
+
+            // A change that is being saved now has taken its moment already: later than the calculation, not later than this approval.
+            if (state.Status == DocumentStatus.Approved && judged?.Since is { } since && since < now)
+            {
+                await audit
+                    .WriteStructureChangeAsync(ApprovedNumbersRecord.Of(state, outOfDateAhead!.TemplateVersionId, since, now, userId), ct)
+                    .ConfigureAwait(false);
+            }
 
             // ⛔ ПРОМІЖНИЙ крок пишеться в аудит окремо. На рядку стану є лише
             // `ApprovedByUserId` — один; після маршруту з трьох кроків там
