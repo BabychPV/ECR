@@ -276,6 +276,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "SheetStates/Sheets: ключ КОД#sheetCopyId, стан СВОГО рядка складу; WhereState — те саме; Distinct id/кодів аркушів",
         ["src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.cs"] =
             "fx-approved-month-mark: the state, the instances and the journal entry of the same copy (NULL is the original)",
+        ["src/Ecr.Infrastructure/Persistence/BindingCondition.cs"] =
+            "the row that a condition of a binding is asked about: its values are looked for in the copy the caller names (0 - the original)",
         ["src/Ecr.Infrastructure/Persistence/MonthNumbers.cs"] =
             "fx-approved-month-later-input: whether the year has ANY approved sheet, the original or a copy: then changed numbers are written down; "
             + "the instance of a result only says its table, the original or a copy alike",

@@ -2,6 +2,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
@@ -140,6 +141,23 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
                 Assert.Equal(documents, marked.Count);
             }));
         }
+
+        string key;
+        await using (var db = world.Builder.CreateContext())
+        {
+            var code = Code("IN", 2);
+            key = (await db.ColumnDefs.Where(c => c.TableDefId == world.Doc.TableDefId && c.Code == code).Select(c => c.Id).SingleAsync())
+                .ToString(CultureInfo.InvariantCulture);
+        }
+
+        var conditions = new ChangedCondition("{}", JsonSerializer.Serialize(new Dictionary<string, string> { [key] = "no such value" }));
+        costs.Add(await CostOfAsync("save of another condition, marks of submitted months", 150, async () =>
+        {
+            await using var db = world.Builder.CreateContext();
+            var marked = await new BindingMonthStore(db)
+                .NoteSubmittedAsync(question with { Conditions = conditions }, Now.AddMinutes(6), CancellationToken.None);
+            Assert.Equal(documents, marked.Count);
+        }));
 
         costs.Add(await CostOfAsync("run of February of one document, after the switch", 20, () => press.RunAsync(world, Period(2))));
         Assert.Contains(costs[^1].Commands, c => c.Contains("AS told", StringComparison.Ordinal));

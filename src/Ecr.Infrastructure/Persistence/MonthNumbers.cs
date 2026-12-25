@@ -31,7 +31,11 @@ internal static class MonthNumbers
     /// <param name="Shown">
     /// The binding was switched: <c>true</c> - the column shows the result from now on, <c>false</c> - only until now; <c>null</c> - it was not.
     /// </param>
-    internal readonly record struct ResultColumn(int TableDefId, int ColumnDefId, int MethodologyId, string? OutputCode, bool? Shown = null);
+    /// <param name="Condition">The condition of the binding: only the rows that meet it show the result; <c>null</c> - not known, all rows.</param>
+    /// <param name="ConditionBefore">The condition at the present run, if it was another one.</param>
+    internal readonly record struct ResultColumn(
+        int TableDefId, int ColumnDefId, int MethodologyId, string? OutputCode, bool? Shown = null, string? Condition = null,
+        string? ConditionBefore = null);
 
     /// <summary>
     /// A record: the numbers of a column in a month became other ones. <paramref name="StartedAt"/>: start of the run that changed them; an older
@@ -47,11 +51,14 @@ internal static class MonthNumbers
     /// Without TYPE, so that a character XML doesn't allow is written as its code and doesn't stop the run: the text is only hashed.
     /// Only the results of the table of the column: a methodology may fill another sheet too. What the run takes over from the present one is left
     /// out on both sides: at this moment the new run doesn't have it yet, and it doesn't change.
+    /// Only the rows that show the result: B is the condition of the binding at the present run, P the one of now, both by the values of today.
     /// The braces of the JSON are NCHAR(123) and NCHAR(125): EF reads a brace in a raw statement as a place for a parameter.
     /// </summary>
-    private const string WriteSql = $"""
-        DECLARE @cols TABLE (C int NOT NULL, T int NOT NULL, M int NOT NULL, O nvarchar(200) NULL, S bit NULL);
-        INSERT INTO @cols (C, T, M, O, S) SELECT DISTINCT C, T, M, O, S FROM OPENJSON(@columns) WITH (C int, T int, M int, O nvarchar(200), S bit);
+    private static readonly string WriteSql = $"""
+        DECLARE @cols TABLE (C int NOT NULL, T int NOT NULL, M int NOT NULL, O nvarchar(200) NULL, S bit NULL, B nvarchar(max) NULL, P nvarchar(max) NULL);
+        INSERT INTO @cols (C, T, M, O, S, B, P)
+        SELECT DISTINCT C, T, M, O, S, B, P
+          FROM OPENJSON(@columns) WITH (C int, T int, M int, O nvarchar(200), S bit, B nvarchar(max), P nvarchar(max));
 
         DECLARE @lines TABLE (C int NOT NULL, IsNew bit NOT NULL, Line nvarchar(max) COLLATE Latin1_General_BIN2 NOT NULL);
         IF EXISTS (SELECT 1 FROM wf.ApprovalState AS a
@@ -69,6 +76,10 @@ internal static class MonthNumbers
            AND r.CalculationRunId IN (SELECT CAST(j.[value] AS bigint) FROM OPENJSON(@runs) AS j)
            AND (r.TableInstanceId IS NULL OR i.TableDefId = c.T)
            AND NOT EXISTS (SELECT 1 FROM OPENJSON(@takenOver) WITH (I bigint, M int) AS x WHERE x.I = r.TableInstanceId AND x.M = c.M)
+           AND (CASE WHEN r.CalculationRunId = @run THEN c.P ELSE c.B END IS NULL
+                OR {BindingCondition.Holds(
+                    "CASE WHEN r.CalculationRunId = @run THEN c.P ELSE c.B END", "c.T", "r.DocumentId", "r.PeriodKey", "ISNULL(i.SheetCopyId, 0)",
+                    "r.SourceRowKey")})
         OPTION (RECOMPILE);
 
         INSERT aud.StructureChange (ChangedAt, TemplateVersionId, EntityType, EntityId, ChangeClass, Operation, OldJson, NewJson, ChangeReason,
@@ -122,6 +133,7 @@ internal static class MonthNumbers
                 "@columns", JsonSerializer.Serialize(columns.Select(c => new
                 {
                     C = c.ColumnDefId, T = c.TableDefId, M = c.MethodologyId, O = c.OutputCode, S = c.Shown,
+                    B = BindingCondition.Pairs(c.ConditionBefore ?? c.Condition), P = BindingCondition.Pairs(c.Condition),
                 }))),
             new SqlParameter("@takenOver", JsonSerializer.Serialize(takenOver.Select(t => new { I = t.Instance, M = t.MethodologyId }))),
             new SqlParameter("@now", System.Data.SqlDbType.DateTime2) { Value = now },

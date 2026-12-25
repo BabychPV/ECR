@@ -42,6 +42,7 @@ public sealed partial class LateRowReadersGuardTests
 
     private static readonly Dictionary<string, (Use Use, int Places, string Reason)> Reviewed = new(StringComparer.Ordinal)
     {
+        ["src/Ecr.Infrastructure/Persistence/BindingCondition.cs"] = (Use.Known, 1, "The row of a result, by its key: whether it meets the condition of the binding."),
         ["src/Ecr.Adapters.Excel/ExcelExporter.cs"] = (Use.Shown, 2, "Rows of the exported file."),
         ["src/Ecr.Adapters.Excel/ExcelImporter.cs"] = (Use.Shown, 2, "Rows a file is compared with; the late row is not in the month that is imported."),
         ["src/Ecr.Application/Audit/CellChangeRowPositions.cs"] = (Use.Known, 1, "Position of a row in the history of a cell."),
