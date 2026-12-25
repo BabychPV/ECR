@@ -72,6 +72,9 @@ public sealed partial class SourceEventSyncJob(
     // Values held back by an approved month: those of events the source has no longer are settled here.
     Application.Documents.Waiting.WaitingValueRecorder? waiting = null,
 
+    // The same job again after a conflict at every attempt. `null` (a direct constructor in tests) - only the journal tells.
+    IBackgroundJobScheduler? jobs = null,
+
     // fx-common-column-freshness: a removed row of a year took values that other months read; without it they are not marked.
     ReaderMonthMarks? readerMonths = null) : ISourceEventSyncJob
 {
@@ -97,6 +100,9 @@ public sealed partial class SourceEventSyncJob(
     // D-465: зв'язки, зняті цим мапінгом без рядка (передача братньому шаблону, зниклі без рядка) — їхні значення
     // атрибутів знімаються разом із записом значень мапінгу.
     private readonly List<long> _droppedLinkIds = [];
+
+    // Of ONE run: a row was changed at every attempt, and the values of its event are not written.
+    private readonly HashSet<SourceEventBusyRows> _busy = [];
 
     /// <summary>Код задачі в черзі.</summary>
     public static string Code => "source-event-sync";
@@ -131,6 +137,7 @@ public sealed partial class SourceEventSyncJob(
 
         // Прогін, його автор і підтвердження масового видалення — для журналу складу видалених (Б1) і ліміту (Б3).
         _runId = Guid.NewGuid().ToString("N");
+        _busy.Clear();
         _confirmedRemovals = request.ConfirmRemoval && request.ConfirmedRemovals is { } confirmed
             ? confirmed.Where(c => c.MapId > 0 && c.Candidates > 0)
                 .GroupBy(c => c.MapId)
@@ -302,6 +309,30 @@ public sealed partial class SourceEventSyncJob(
         }
 
         await AdvanceWatermarkAsync(entity.Id, roles, read, truncatedAfterPaging, now, ct).ConfigureAwait(false);
+
+        // Queued before this job ends: whoever waits for the events of these documents (a refresh) sees a live job all the time. It has the target
+        // of the ordinary run, so that two runs never write the same links, and it names the documents, so that the others do not wait for it. A
+        // repeat never removes in bulk: what a person has confirmed was for this run.
+        SourceEventRepeat? left = null;
+        if (_busy.Count > 0 && jobs is not null)
+        {
+            var again = await jobs
+                .EnqueueCoalescedDelayedAsync<ISourceEventSyncJob>(
+                    SourceEventSyncTarget.Of(entity.Id),
+                    request with
+                    {
+                        ConfirmRemoval = false, ConfirmedRemovals = null, ChangedSinceUtc = null, Repeat = request.Repeat + 1, Busy = [.. _busy], Left = null,
+                    },
+                    MaterializeCollectedDataJob.ConflictRetryDelay(request.Repeat), ct, createdByUserId: null)
+                .ConfigureAwait(false);
+            left = new SourceEventRepeat(again, [.. _busy]);
+        }
+
+        // The repeat may fail before a refresh looks again: this job tells whose values it still owes, else its good end would mean "done".
+        if (progress is IJobIdentity self && (left is not null || request != new SourceEventSyncRequest(request.SourceEntityId)))
+        {
+            await SourceJobLookup.LeaveAsync(db, self.JobId, request, left, ct).ConfigureAwait(false);
+        }
 
         if (totals.Removed > 0 || totals.RemovalSkipped > 0)
         {
@@ -2128,6 +2159,11 @@ public sealed partial class SourceEventSyncJob(
         // Write.
         outcome ??= new RowOutcome();
         var periodKey = new PeriodKey(item.Target!.PeriodKey);
+
+        if (outcome.WriteConflict)
+        {
+            _busy.Add(new SourceEventBusyRows(map.DocumentId, periodKey.Value));
+        }
 
         if (outcome.WriteConflict || outcome.Awaiting || outcome.Failure is not null)
         {

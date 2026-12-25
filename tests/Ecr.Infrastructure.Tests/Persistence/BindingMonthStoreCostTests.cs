@@ -5,6 +5,7 @@ using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
@@ -54,6 +55,54 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
             await RemoveOthersAsync(other);
             await SupersedeAsync(chain);
         }
+    }
+
+    /// <summary>
+    /// The save that reaches 1,000 documents of the template sends as many statements as the one that reaches 10: the months are listed and
+    /// marked together, never one document at a time. (The marks go in portions of <see cref="OutOfDateMarks.PortionSize"/>: here one.)
+    /// </summary>
+    [Fact]
+    public async Task Statements_of_the_list_and_the_marks_do_not_grow_with_the_documents()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var chain = await builder.BuildAsync(ct: CancellationToken.None);
+        await CurrentRunAsync(builder, chain, chain.PeriodKey.Value, ofAllDocuments: true);
+        await NameTemplatesAsync();
+        try
+        {
+            await OtherDocumentsAsync(chain, 9);
+            var few = await ListAndMarkAsync(chain, 10);
+            await OtherDocumentsAsync(chain, 990);
+            var many = await ListAndMarkAsync(chain, 1_000);
+
+            output.WriteLine($"10 documents: {few} statements, 1,000: {many}");
+            Assert.True(few >= 3, $"The list and the marks are not all counted: {few}");
+            Assert.Equal(few, many);
+        }
+        finally
+        {
+            await RemoveOthersAsync(chain);
+            await SupersedeAsync(chain);
+        }
+    }
+
+    private async Task<int> ListAndMarkAsync(TestDocument chain, int documents)
+    {
+        var recorder = new Recorder();
+        await using var db = new EcrDbContext(
+            new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(recorder).Options);
+        var store = new BindingMonthStore(db);
+        var months = await store.ListCalculatedAsync([chain.TableDefId], CancellationToken.None);
+        Assert.Equal(documents, months.Count);
+        await store.MarkAsync([chain.TableDefId], months, CancellationToken.None);
+        var statements = recorder.Commands.Count;
+
+        var asked = months.Select(m => m.DocumentId).ToList();
+        Assert.Equal(
+            documents,
+            await db.Database.SqlQuery<long>($"SELECT DISTINCT DocumentId AS Value FROM aud.RowChange WHERE PeriodKey = {chain.PeriodKey.Value} AND TableDefId = {chain.TableDefId} AND TableRowId = 0")
+                .CountAsync(id => asked.Contains(id)));
+        return statements;
     }
 
     /// <summary>
@@ -206,10 +255,10 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
             """);
     }
 
-    private static async Task CurrentRunAsync(TestDocumentBuilder builder, TestDocument chain, int period)
+    private static async Task CurrentRunAsync(TestDocumentBuilder builder, TestDocument chain, int period, bool ofAllDocuments = false)
     {
         var now = new DateTime(2026, 1, 10, 8, 0, 0, DateTimeKind.Utc);
-        var run = new CalculationRun(chain.ProjectId, period, triggeredByUserId: null, now, chain.DocumentId);
+        var run = new CalculationRun(chain.ProjectId, period, triggeredByUserId: null, now, ofAllDocuments ? null : chain.DocumentId);
         run.Complete("Succeeded", now.AddMinutes(1), "{}", errorMessage: null);
         run.MakeCurrent();
         await using var db = builder.CreateContext();
@@ -249,6 +298,13 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
             Commands.Add((command.CommandText, [.. command.Parameters.Cast<SqlParameter>().Select(p => (SqlParameter)((ICloneable)p).Clone())]));
+            return ValueTask.FromResult(result);
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            Commands.Add((command.CommandText, []));
             return ValueTask.FromResult(result);
         }
     }

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Ecr.Application.Ports;
 
@@ -21,6 +22,14 @@ public interface ISourceRefreshJob : IBackgroundJob;
 public sealed record SourceRefreshRequest(
     long DocumentId, int PeriodKey, DateTime RequestedAt, IReadOnlyDictionary<string, string>? Awaited = null)
 {
+    /// <summary>How many times the write has met a row that was being changed.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int Repeat { get; init; }
+
+    /// <summary>When it was met last (UTC): what met it before is tried again.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? BusyAt { get; init; }
+
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
 
     /// <summary>Reads the payload of the queue.</summary>

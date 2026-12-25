@@ -115,9 +115,10 @@ public sealed class CrossPeriodFanOut(
     /// <param name="reader">Період-читач.</param>
     /// <param name="sources">Джерела зміни, які він має врахувати.</param>
     /// <param name="hops">Номер ланки ланцюжка.</param>
+    /// <param name="ofEdit">The sources come from an edit (<see cref="DirtyCell.OfEdit"/>).</param>
     /// <param name="ct">Токен скасування.</param>
     public async Task EnqueueSourcesAsync(
-        long documentId, PeriodKey reader, IReadOnlyCollection<CrossPeriodSource> sources, int hops, CancellationToken ct)
+        long documentId, PeriodKey reader, IReadOnlyCollection<CrossPeriodSource> sources, int hops, bool ofEdit, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(sources);
         if (sources.Count == 0)
@@ -128,7 +129,7 @@ public sealed class CrossPeriodFanOut(
         var cells = sources
             .Select(s => new DirtyCell(
                 0, s.ColumnDefId, s.TableDefId, s.SourceSequence, hops,
-                OwnerInput: s.OwnerInput ? true : null, PeriodKey: reader.Value))
+                OwnerInput: s.OwnerInput ? true : null, PeriodKey: reader.Value, OfEdit: ofEdit ? true : null))
             .ToList();
 
         await jobs.EnqueueCoalescedAsync<IFormulaRecalculationJob>(

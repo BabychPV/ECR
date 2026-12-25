@@ -4,10 +4,12 @@ using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using Ecr.Application.Documents;
+using Ecr.Application.Errors;
 using Ecr.Application.Workflow;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
+using Ecr.Domain.Errors;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
@@ -120,6 +122,59 @@ public sealed partial class MethodologyScriptEndToEndTests
                 Assert.Contains(SubmitBlockChecks.StaleMethodologyMessageKey, submitted.Body, StringComparison.Ordinal);
             },
             fault).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// The job of the edit fails for good before its formula writes anything: the methodology of November keeps the number of the old formula,
+    /// November is not submitted, and the document says that the job failed.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-common-column-freshness")]
+    public async Task A_job_that_fails_for_good_stops_the_submission()
+    {
+        var fault = new JobFailsOnce();
+        await OnWorldAsync(
+            InputPlace.FormulaInACommonColumn, NoRecalculation.SwitchedOff,
+            async (app, w, u) =>
+            {
+                fault.Armed = true;
+                await PatchCellAsync(app, u.Worker, w.Edited, rowIndex: 0, 30m).ConfigureAwait(false);
+                await SettleAsync(app, w).ConfigureAwait(false);
+
+                Assert.False(fault.Armed, "The job did not fail.");
+                using var author = await SignInAsync(app, ["Document.View"], w.Month, GrantLevel.Submit).ConfigureAwait(false);
+                var submitted = await SubmitMonthAsync(author, w).ConfigureAwait(false);
+                Assert.True(
+                    submitted.Body.Contains(SubmitBlockChecks.StaleMethodologyMessageKey, StringComparison.Ordinal),
+                    $"{await SeenAsync(u, w).ConfigureAwait(false)}. Submit: {(int)submitted.Status} {submitted.Body}");
+                Assert.Equal("formula 20, methodology 60, marked out of date: True", await SeenAsync(u, w).ConfigureAwait(false));
+
+                var status = JsonDocument.Parse(await u.Worker.GetStringAsync(new Uri(
+                    $"/api/v1/documents/{Text(w.Month.Document.DocumentId)}/calc-status?periodKey={Text(w.Month.PeriodKey)}",
+                    UriKind.Relative)).ConfigureAwait(false)).RootElement;
+                Assert.Equal("auto", status.GetProperty("lastFailure").GetProperty("kind").GetString());
+            },
+            fault).ConfigureAwait(true);
+    }
+
+    /// <summary>The first question of the job "which months have no mark yet" ends with an error that is not worth another attempt.</summary>
+    private sealed class JobFailsOnce : DbCommandInterceptor
+    {
+        public bool Armed { get; set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (Armed && command.CommandText.Contains("WITH Months AS", StringComparison.Ordinal))
+            {
+                Armed = false;
+                throw new BusinessRuleException(ErrorCodes.SubmitBlocked, "The job fails.");
+            }
+
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 
     private sealed class MarkFailsOnce : DbCommandInterceptor

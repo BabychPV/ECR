@@ -229,10 +229,10 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
     /// fails and its next attempt marks, instead of leaving February and March with numbers that look valid.
     /// </summary>
     [Fact]
-    public async Task A_mark_that_fails_once_is_written_by_the_next_attempt_of_the_job()
+    public async Task A_mark_that_fails_is_written_by_the_next_attempt_of_the_job()
     {
         var s = await ArrangeAsync(reads: Reads.MonthColumn);
-        var fault = new MarkFailsOnce();
+        var fault = new MarkFails(times: 1);
         var request = new FormulaRecalculationRequest(s.Doc.TableInstanceId, Jan, [new DirtyCell(s.Doc.RowIds[0], s.MonthColumn)]);
 
         await Assert.ThrowsAsync<InvalidOperationException>(AttemptAsync);
@@ -331,14 +331,8 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
         _yearVersions.Add(doc.TemplateVersionId);
         await db.TemplateVersions.Where(v => v.Id == doc.TemplateVersionId).ExecuteUpdateAsync(x => x.SetProperty(v => v.Layout, layout));
 
-        var methodology = new Methodology(
-            EcrCode.Create($"RM_{Guid.NewGuid():N}"[..20]), new LocalizedText(new Dictionary<string, string> { ["en"] = "m" }));
-        db.Methodologies.Add(methodology);
-        await db.SaveChangesAsync();
-        var version = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, 1, RunAt, MethodologyEngine.Script);
-        version.Publish(2, "reader months", new DateOnly(2026, 1, 1), testsPassed: true, RunAt);
-        db.MethodologyVersions.Add(version);
-        db.CalculationBindings.Add(new CalculationBinding(doc.TableDefId, doc.ColumnDefIds[2], methodology.Id, "OUT", "{}"));
+        var version = await AddMethodologyAsync(db);
+        db.CalculationBindings.Add(new CalculationBinding(doc.TableDefId, doc.ColumnDefIds[2], version.MethodologyId, "OUT", "{}"));
         await db.SaveChangesAsync();
 
         var common = doc.ColumnDefIds[1];
@@ -364,6 +358,20 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
         }
 
         return s;
+    }
+
+    /// <summary>A methodology with a published script.</summary>
+    internal static async Task<MethodologyVersion> AddMethodologyAsync(EcrDbContext db)
+    {
+        var methodology = new Methodology(
+            EcrCode.Create($"RM_{Guid.NewGuid():N}"[..20]), new LocalizedText(new Dictionary<string, string> { ["en"] = "m" }));
+        db.Methodologies.Add(methodology);
+        await db.SaveChangesAsync();
+        var version = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, 1, RunAt, MethodologyEngine.Script);
+        version.Publish(2, "reader months", new DateOnly(2026, 1, 1), testsPassed: true, RunAt);
+        db.MethodologyVersions.Add(version);
+        await db.SaveChangesAsync();
+        return version;
     }
 
     private static async Task CalculateAsync(Scenario s, int period, DateTime at)
@@ -477,17 +485,17 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
             """);
     }
 
-    /// <summary>The first mark cannot be written.</summary>
-    private sealed class MarkFailsOnce : DbCommandInterceptor
+    /// <summary>The first marks cannot be written.</summary>
+    private sealed class MarkFails(int times) : DbCommandInterceptor
     {
-        private bool _failed;
+        private int _failed;
 
         public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
-            if (!_failed && command.CommandText.Contains("INSERT aud.RowChange", StringComparison.Ordinal))
+            if (_failed < times && command.CommandText.Contains("INSERT aud.RowChange", StringComparison.Ordinal))
             {
-                _failed = true;
+                _failed++;
                 throw new InvalidOperationException("The mark cannot be written.");
             }
 

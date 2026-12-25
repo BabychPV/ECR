@@ -44,6 +44,11 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'issues.waiting.goTo', N'en', N'Show in the table', 1),
     (N'issues.waiting.leftFooter', N'en', N'Left as approved: {count}', 1),
     (N'issues.waiting.leftBy', N'en', N'{sheet}. Decided by {name}, {date}', 1),
+    (N'issues.waiting.leftValue', N'en', N'{name}, {date}', 1),
+    (N'issues.waiting.leftValueOf', N'en', N'{source}. {name}, {date}', 1),
+    (N'issues.waiting.next', N'en', N'Show {count} more', 1),
+    (N'issues.waiting.leftHidden', N'en', N'In tables or columns you have no access to: {count}', 1),
+    (N'issues.waiting.leftNow', N'en', N'This is what is left as approved now. The history of the sheet has only the number of values of every decision.', 1),
     (N'issues.waiting.badge', N'en', N'Values of the source that wait: {count}', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
@@ -134,6 +139,16 @@ SELECT v.[Key], v.Lang, v.Val
     (N'issues.waiting.leftFooter', N'kz', N'Бекітілген күйінде қалдырылды: {count}'),
     (N'issues.waiting.leftBy', N'ru', N'{sheet}. Решение: {name}, {date}'),
     (N'issues.waiting.leftBy', N'kz', N'{sheet}. Шешім: {name}, {date}'),
+    (N'issues.waiting.leftValue', N'ru', N'{name}, {date}'),
+    (N'issues.waiting.leftValue', N'kz', N'{name}, {date}'),
+    (N'issues.waiting.leftValueOf', N'ru', N'{source}. {name}, {date}'),
+    (N'issues.waiting.leftValueOf', N'kz', N'{source}. {name}, {date}'),
+    (N'issues.waiting.next', N'ru', N'Показать ещё {count}'),
+    (N'issues.waiting.next', N'kz', N'Тағы {count} көрсету'),
+    (N'issues.waiting.leftHidden', N'ru', N'В таблицах и столбцах, к которым у вас нет доступа: {count}'),
+    (N'issues.waiting.leftHidden', N'kz', N'Сізге қолжетімсіз кестелер мен бағандарда: {count}'),
+    (N'issues.waiting.leftNow', N'ru', N'Здесь то, что оставлено утверждённым сейчас. В истории листа есть только количество значений каждого решения.'),
+    (N'issues.waiting.leftNow', N'kz', N'Мұнда қазір бекітілген күйінде қалдырылғандар көрсетілген. Парақ тарихында әр шешімдегі мәндердің саны ғана бар.'),
     (N'issues.waiting.badge', N'ru', N'Ждут значений источника: {count}'),
     (N'issues.waiting.badge', N'kz', N'Күтіп тұрған дереккөз мәндері: {count}')
        ) AS v ([Key], Lang, Val)
