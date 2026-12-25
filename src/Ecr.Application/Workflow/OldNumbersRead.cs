@@ -103,7 +103,8 @@ public sealed class OldNumbersRead(
     {
         var elsewhere = await ReadElsewhereAsync(sheetDefId, ct).ConfigureAwait(false);
         var own = _formulasByTable!.SelectMany(t => t).Where(n => n.SheetDefId == sheetDefId).ToList();
-        if (elsewhere.Count == 0 && !(asked is not null && snapshot.Sheets.First(s => s.Id == sheetDefId).Tables.Any(t => asked.LostFormulaTables.ContainsKey(t.Id))))
+        var ownLost = own.Count > 0 && asked is not null && snapshot.Sheets.First(s => s.Id == sheetDefId).Tables.Any(t => asked.LostFormulaTables.ContainsKey(t.Id));
+        if (elsewhere.Count == 0 && !ownLost)
         {
             return Causes.None;
         }
