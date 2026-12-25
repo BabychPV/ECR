@@ -58,11 +58,12 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
         Assert.Equal("7,12", $"{first.NewValue},{second.NewValue}");
         Assert.Empty((await store.ReadCellsAsync(scope, 1, 100, new JournalPosition(second.ChangedAt, second.Id), CancellationToken.None)).Cells);
 
-        // A column the reader doesn't see gives neither an entry nor a count.
+        // A column the reader doesn't see gives neither an entry nor a count. The one record counted here belongs to the column that is seen:
+        // it is the submission's own recalculation, which the list leaves out.
         var hidden = scope with { ColumnDefIds = [doc.ColumnDefIds[0]] };
         Assert.Empty((await store.ReadCellsAsync(hidden, 50, 100, null, CancellationToken.None)).Cells);
         Assert.Equal(0, (await store.ReadCellsAsync(hidden, 50, 100, null, CancellationToken.None)).Count);
-        Assert.Equal(0, await store.CountRecordsAsync(hidden, CancellationToken.None));
+        Assert.Equal(1, await store.CountRecordsAsync(hidden, CancellationToken.None));
 
         // Nor does the original of the sheet show in the list of its copy.
         Assert.Empty((await store.ReadCellsAsync(scope with { SheetCopyId = 1 }, 50, 100, null, CancellationToken.None)).Cells);
