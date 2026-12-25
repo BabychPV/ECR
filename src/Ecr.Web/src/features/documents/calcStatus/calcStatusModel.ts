@@ -108,6 +108,17 @@ function hasBegun(job: CalcActiveJob): boolean {
   return job.state === 'Running' || (job.stepDone ?? 0) > 0;
 }
 
+/**
+ * F80: whether every one of these jobs calculates another month than this one. A job that does not say its month, or a year run with more
+ * months to go (the answer has no list of them), may still come to this one.
+ */
+export function onlyOtherMonths(jobs: readonly CalcActiveJob[], periodKey: number): boolean {
+  return (
+    jobs.length > 0 &&
+    jobs.every((job) => job.currentPeriodKey != null && job.currentPeriodKey !== periodKey && (job.stepTotal ?? 1) - (job.stepDone ?? 0) <= 1)
+  );
+}
+
 /** Whether a run still has a month of the page ahead (`monthsAhead`). */
 export function showsPreviousState(server: DocumentCalcStatus | undefined, periodKey: number): boolean {
   return server !== undefined && monthsAhead(server, periodKey).size > 0;
@@ -233,4 +244,31 @@ export function calcStatusOf(server: DocumentCalcStatus | undefined, card: CardS
   })();
 
   return { status, lockedMonths, active: job !== undefined || local.queued || local.running };
+}
+
+/**
+ * F80: what is true above a table when the formulas of its edit are ready. The jobs of the methodologies start only then, so «Recalculated» is
+ * said by the same answer the header shows, not by the end of the formulas.
+ *
+ * - `calculating` / `otherMonths` - a job of the document waits or runs; the second - none of them is about the month on the screen;
+ * - `failed` / `stale` - nothing runs, and the header says that the last run failed or that the results are out of date;
+ * - `checking` / `unread` - the answer does not know yet what the edit has left behind: it is on its way, or could not be read;
+ * - `done` - nothing is left.
+ */
+export type AfterFormulas = 'calculating' | 'otherMonths' | 'failed' | 'stale' | 'checking' | 'unread' | 'done';
+
+export function afterFormulasOf(
+  server: DocumentCalcStatus | undefined,
+  periodKey: number,
+  /** The answer was read after the formulas had ended (`knowsJobsOfLastEdit`). */
+  known: boolean,
+  reading: boolean,
+): AfterFormulas {
+  const jobs = server?.activeJobs ?? [];
+  // A page with the whole year shows every month of it.
+  if (jobs.length > 0) return server?.year == null && onlyOtherMonths(jobs, periodKey) ? 'otherMonths' : 'calculating';
+  if (server === undefined || !known) return reading ? 'checking' : 'unread';
+  const { kind } = calcStatusOf(server, { resultsStale: null, resultsStaleSince: null }, { running: false, queued: false, failed: null }).status;
+
+  return kind === 'failed' || kind === 'stale' ? kind : 'done';
 }

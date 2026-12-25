@@ -3,7 +3,7 @@ import { Alert, Anchor, Button, Collapse, Group, Stack, Text } from '@mantine/co
 import type { DocumentTableDto } from '@/api/types';
 import type { FormulaErrorIssue } from '@/features/calculationIssues/api';
 import { copyFieldsOf } from '@/features/documents/sheetCopies/sheetCopyTypes';
-import { calcErrorCause, calcErrorSourceText, changedCellText, isApprovedNumber, isMark, isNotCalculated } from '@/features/grid/calcError';
+import { calcErrorCause, calcErrorSourceText, changedCellText, isApprovedNumber, isMark, isNotCalculated, isYearNumber } from '@/features/grid/calcError';
 import { formatDateTime } from '@/shared/format/datetime';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
@@ -102,7 +102,7 @@ export function mergeSameErrors(errors: readonly FormulaErrorIssue[]): FormulaEr
     const key =
       error.kind === 'Error'
         ? ['E', error.columnCode, error.errorCode, error.formula ?? '', inputsText(error)].join('\u0001')
-        : [isNotCalculated(error) ? 'N' : isApprovedNumber(error) ? 'A' : 'B', error.rowKey, error.columnCode, error.source?.tableCode, error.source?.rowKey, error.source?.columnCode]
+        : [isNotCalculated(error) ? 'N' : isYearNumber(error) ? 'Y' : isApprovedNumber(error) ? 'A' : 'B', error.rowKey, error.columnCode, error.source?.tableCode, error.source?.rowKey, error.source?.columnCode]
             .map((part) => part ?? '')
             .join('\u0001');
     const list = lines.get(key) ?? [];
@@ -125,6 +125,8 @@ function describe(error: FormulaErrorIssue): string {
   const parts: string[] = [];
   if (isNotCalculated(error)) {
     parts.push(t('document.formulaErrors.notCalculated'));
+  } else if (isYearNumber(error)) {
+    parts.push(t('document.formulaErrors.yearNumber'));
   } else if (isApprovedNumber(error)) {
     parts.push(
       error.source === null || error.source === undefined

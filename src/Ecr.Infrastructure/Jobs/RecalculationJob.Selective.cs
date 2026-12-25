@@ -337,7 +337,8 @@ public sealed partial class RecalculationJob
         var planningInputs = await PlanningInputsAsync(
                 request, [.. open.Select(m => (current[m].Id, current[m].StartedAt, current[m].Inputs))], ct)
             .ConfigureAwait(false);
-        DateTime Since(int month) => DateTime.SpecifyKind(planningInputs[current[month].Id], DateTimeKind.Utc) - NightlyInputsSkew;
+        DateTime InputsOf(int month) => DateTime.SpecifyKind(planningInputs[current[month].Id], DateTimeKind.Utc);
+        DateTime Since(int month) => InputsOf(month) - NightlyInputsSkew;
 
         // (2)+(3) Входи місяця і похідні, переписані після прогону.
         var year = request.Year ?? open[0] / 100;
@@ -353,7 +354,7 @@ public sealed partial class RecalculationJob
                 db, documentId, anchor,
                 [.. open.Select(m => new MonthInputProbe(
                     m, Since(m), current[m].CellChangeWatermark!.Value,
-                    DateTime.SpecifyKind(current[m].FinishedAt ?? current[m].StartedAt, DateTimeKind.Utc)))],
+                    DateTime.SpecifyKind(current[m].FinishedAt ?? current[m].StartedAt, DateTimeKind.Utc), InputsOf(m)))],
                 ct,
                 yearWideInputs: yearWide,
                 yearFrom: (year * 100) + 1,
@@ -361,7 +362,13 @@ public sealed partial class RecalculationJob
                 derivedUpTo: probe?.SeenUpTo)
             .ConfigureAwait(false);
         flagged.UnionWith(open.Where(m => codes.GetValueOrDefault(m) is not 0 and var code
-                                          && (probe is not { OwnChangesOnly: true } || code == NightlyInputChangeQuery.MonthInputCode)));
+                                          && (probe is not { OwnChangesOnly: true }
+                                              || code is NightlyInputChangeQuery.MonthInputCode or NightlyInputChangeQuery.MonthMarkedCode)));
+        if (probe is not null && codes.GetValueOrDefault(probe.Period) == NightlyInputChangeQuery.MonthMarkedCode)
+        {
+            probe.ReadsAChange = true;
+        }
+
         open = [.. open.Where(m => !flagged.Contains(m))];
         if (open.Count == 0)
         {

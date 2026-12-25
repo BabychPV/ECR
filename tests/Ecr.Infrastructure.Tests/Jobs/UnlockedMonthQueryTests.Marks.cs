@@ -39,7 +39,9 @@ public sealed partial class UnlockedMonthQueryTests
         var tables = 2 * Documents * Months.Length;
         Assert.All([small, large], c => Assert.Equal(tables, c.Entries));
         Assert.All([small, large], c => Assert.True(c.RowLookups <= tables, c.ToString()));
-        Assert.True(large.Pages <= 30 * tables, large.ToString());
+        // The order of the journal (JournalOrder.Enter, Moment) costs about 70 pages for each document once, whatever its rows: its months are
+        // looked up for the last start of a run (1115 pages before, 1465 with it, for 5 documents).
+        Assert.True(large.Pages <= (30 * tables) + (80 * Documents), large.ToString());
         Assert.True(large.Pages <= small.Pages * 5 / 4, $"{small} -> {large}");
 
         async Task<MarkCost> CostOfRowsAsync(int rows)

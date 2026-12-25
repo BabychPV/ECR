@@ -227,6 +227,7 @@ describe('CalculationIssuesPanel (B78)', () => {
   it.each([
     ['#APPROVED', 'approvedNumber'],
     ['#NOTCALCULATED', 'notCalculated'],
+    ['#YEARAPPROVED', 'yearNumber'],
   ])('fx-approved-month-mark: the mark %s of an approved month does not say that submission may be refused', (errorCode, kind) => {
     const mark: FormulaErrorIssue = {
       ...hse400(1, 'M11', 'November', ''),

@@ -144,10 +144,10 @@ public sealed record SheetActivityScope(
     public IReadOnlyList<int>? OtherPeriodKeys { get; init; }
 
     /// <summary>
-    /// Whether the reader sees a sheet in the month of <see cref="PeriodKey"/>: the approval of an out-of-date sheet names other sheets.
+    /// Whether the reader sees a sheet in the month of <see cref="PeriodKey"/>, and in the month of a change if it is given: the approval of an out-of-date sheet names other sheets.
     /// Not set - no sheet is named, only counted.
     /// </summary>
-    public Func<int, bool> CanReadSheet { get; init; } = static _ => false;
+    public Func<int, int?, bool> CanReadSheet { get; init; } = static (_, _) => false;
 
     /// <summary>Whether the reader sees every table and column of a sheet in that month and in the month of a change: else who changed it and when is not told.</summary>
     public Func<int, int?, bool> SeesWholeSheet { get; init; } = static (_, _) => false;
@@ -159,7 +159,7 @@ public sealed record SheetActivityScope(
 public sealed record SheetActivityPeriod(int PeriodKey, IReadOnlyList<int> VisibleTableIds)
 {
     /// <summary>As <see cref="SheetActivityScope.CanReadSheet"/>, in this month.</summary>
-    public Func<int, bool> CanReadSheet { get; init; } = static _ => false;
+    public Func<int, int?, bool> CanReadSheet { get; init; } = static (_, _) => false;
 
     /// <summary>As <see cref="SheetActivityScope.SeesWholeSheet"/>, in this month.</summary>
     public Func<int, int?, bool> SeesWholeSheet { get; init; } = static (_, _) => false;
@@ -289,7 +289,7 @@ public sealed class SheetActivityQuery(
     }
 
     private async Task<IReadOnlyList<Row>> ReadWorkflowOfAsync(
-        SheetActivityScope scope, int periodKey, Func<int, bool> canReadSheet, Func<int, int?, bool> seesWholeSheet, (DateTime At, int Tag, long Id)? after, CancellationToken ct)
+        SheetActivityScope scope, int periodKey, Func<int, int?, bool> canReadSheet, Func<int, int?, bool> seesWholeSheet, (DateTime At, int Tag, long Id)? after, CancellationToken ct)
     {
         var events = await workflow.GetHistoryAsync(
             scope.DocumentId, new PeriodKey(periodKey), int.MaxValue, ct).ConfigureAwait(false);

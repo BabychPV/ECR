@@ -81,7 +81,7 @@ function show(options: { refuseFirst?: boolean | 'outOfDate'; outOfDate?: (versi
 }
 
 async function openDialog(): Promise<HTMLElement> {
-  fireEvent.click(await screen.findByRole('button', { name: /workflow\.approve\W?$/i }));
+  fireEvent.click(await screen.findByRole('button', { name: /workflow\.approve(Period \(|\W?$)/i }));
   return screen.findByRole('dialog');
 }
 

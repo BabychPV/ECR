@@ -27,8 +27,10 @@ public sealed class RowMonthAnchors(EcrDbContext db, IMonthColumnRouter router) 
         var asked = approved.ToHashSet();
         var documents = asked.Select(t => t.DocumentId).Distinct().ToList();
         var keys = asked.Select(t => t.PeriodKey.Value).Distinct().ToList();
-        var ofTheYear = NumbersOfYear.TablesOf(db.FormulaDefs, db.ColumnDefs);
-        var kept = (await (
+
+        // Which tables count is asked once for the tables of all documents. Asked inside the query of the instances, the server looked through the
+        // formulas and relations again for every document: 440,000 pages for 1,000 documents.
+        var candidates = (await (
                     from i in db.TableInstances.AsNoTracking()
                     where keys.Contains(i.PeriodKeyValue) && documents.Contains(i.DocumentId) && i.SheetCopyId == null
                     join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
@@ -37,29 +39,53 @@ public sealed class RowMonthAnchors(EcrDbContext db, IMonthColumnRouter router) 
                     join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
                     join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
                     where v.Layout == TemplateLayout.YearWithMonthColumns
-                    join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
-                    where !db.Periods.Any(p => p.ProjectId == d.ProjectId && p.PeriodKeyValue < i.PeriodKeyValue
-                                               && p.PeriodKeyValue > i.PeriodKeyValue / 100 * 100)
-                    let ofYear = ofTheYear.Contains(t.Id)
-                    where ofYear || (t.LayoutKind == TableLayoutKind.PerPeriodInstance
-                                     && db.RowDefs.Any(r => r.TableDefId == t.Id && !r.IsDeleted && r.MonthNumber != null))
-                    select new { i.DocumentId, i.PeriodKeyValue, i.TableDefId, t.SheetDefId, d.ProjectId, OfYear = ofYear })
+                    select new { t.Id, t.SheetDefId, t.LayoutKind })
+                .Distinct()
                 .ToListAsync(ct)
                 .ConfigureAwait(false))
-            .FindAll(k => asked.Contains(new CalculationTarget(k.DocumentId, new PeriodKey(k.PeriodKeyValue))));
-        if (kept.Count == 0)
+            .ToDictionary(t => t.Id);
+        if (candidates.Count == 0)
         {
             return open;
         }
 
-        var tables = kept.Select(k => k.TableDefId).Distinct().ToList();
-        var months = (await db.RowDefs.AsNoTracking()
-                .Where(r => tables.Contains(r.TableDefId) && !r.IsDeleted && r.MonthNumber != null)
-                .Select(r => new { r.TableDefId, Month = (int)r.MonthNumber!.Value })
+        var ids = candidates.Keys.ToList();
+        var withRows = candidates.Values.Where(t => t.LayoutKind == TableLayoutKind.PerPeriodInstance).Select(t => t.Id).ToList();
+        const int WholeYear = 0;
+        var months = (await NumbersOfYear
+                .TablesOf(
+                    db.FormulaDefs.Where(f => ids.Contains(f.TableDefId)), db.ColumnDefs,
+                    db.TableRelations.Where(r => ids.Contains(r.TargetTableDefId)))
+                .Select(id => new { TableDefId = id, Month = WholeYear })
+                .Concat(db.RowDefs
+                    .Where(r => withRows.Contains(r.TableDefId) && !r.IsDeleted && r.MonthNumber != null)
+                    .Select(r => new { r.TableDefId, Month = (int)r.MonthNumber!.Value }))
                 .Distinct()
                 .ToListAsync(ct)
                 .ConfigureAwait(false))
             .ToLookup(r => r.TableDefId, r => r.Month);
+        if (months.Count == 0)
+        {
+            return open;
+        }
+
+        var tables = months.Select(m => m.Key).ToList();
+        var kept = (await (
+                    from i in db.TableInstances.AsNoTracking()
+                    where keys.Contains(i.PeriodKeyValue) && documents.Contains(i.DocumentId) && i.SheetCopyId == null && tables.Contains(i.TableDefId)
+                    join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
+                    where !db.Periods.Any(p => p.ProjectId == d.ProjectId && p.PeriodKeyValue < i.PeriodKeyValue
+                                               && p.PeriodKeyValue > i.PeriodKeyValue / 100 * 100)
+                    select new { i.DocumentId, i.PeriodKeyValue, i.TableDefId, d.ProjectId })
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .Where(k => asked.Contains(new CalculationTarget(k.DocumentId, new PeriodKey(k.PeriodKeyValue))))
+            .Select(k => new { k.DocumentId, k.PeriodKeyValue, k.TableDefId, candidates[k.TableDefId].SheetDefId, k.ProjectId })
+            .ToList();
+        if (kept.Count == 0)
+        {
+            return open;
+        }
 
         var projects = kept.Select(k => k.ProjectId).Distinct().ToList();
         var first = kept.Min(k => k.PeriodKeyValue) / 100 * 100;
@@ -84,7 +110,7 @@ public sealed class RowMonthAnchors(EcrDbContext db, IMonthColumnRouter router) 
             .ToHashSet();
 
         open.UnionWith(kept
-            .Where(k => (k.OfYear ? Enumerable.Range(1, PeriodCalendar.MonthsInYear) : months[k.TableDefId])
+            .Where(k => (months[k.TableDefId].Contains(WholeYear) ? Enumerable.Range(1, PeriodCalendar.MonthsInYear) : months[k.TableDefId])
                 .Select(month => (k.PeriodKeyValue / 100 * 100) + month)
                 .Any(period => calendar.Contains((k.ProjectId, period)) && !closed.Contains((k.DocumentId, k.SheetDefId, period))))
             .Select(k => new CalculationTarget(k.DocumentId, new PeriodKey(k.PeriodKeyValue))));

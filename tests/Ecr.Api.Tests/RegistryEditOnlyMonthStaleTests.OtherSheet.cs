@@ -320,7 +320,7 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
             """).ConfigureAwait(false));
     }
 
-    private static async Task<string> PersonAsync(Scenario s, GrantLevel level)
+    private static async Task<string> PersonAsync(Scenario s, GrantLevel level, int? onlyMonth = null)
     {
         var name = $"rgos_{Guid.NewGuid():N}"[..20];
         await using var db = s.Builder.CreateContext();
@@ -331,7 +331,13 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         db.Roles.Add(role);
         _ = await db.SaveChangesAsync().ConfigureAwait(false);
         db.RolePermissions.Add(new RolePermission(role.Id, "Document.View"));
-        db.RoleAssignments.Add(new RoleAssignment(role.Id, user.Id, null));
+        var assignment = new RoleAssignment(role.Id, user.Id, null);
+        if (onlyMonth is { } month)
+        {
+            assignment.SetScope(RoleAssignmentScope.Create([s.Document.ProjectId], periodFrom: new PeriodKey(month), periodTo: new PeriodKey(month)));
+        }
+
+        db.RoleAssignments.Add(assignment);
         db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, s.Document.ProjectId, level));
         _ = await db.SaveChangesAsync().ConfigureAwait(false);
         return name;

@@ -178,6 +178,12 @@ public sealed partial class AuditReader : IChangedCellMarkStore
     /// submission (<c>CellsChangedSinceSubmission</c>).
     /// </remarks>
     private static readonly string ChangedResultsOfSheetSql = $"""
+        -- The submitted months, once: at most twelve lines. @scope has a line for every column in every month, and a plan made for a sheet
+        -- without bindings, which is kept, looked through all of them again for each binding of the next sheet.
+        DECLARE @month TABLE (PeriodKey int NOT NULL PRIMARY KEY, Since datetime2(3) NOT NULL);
+        INSERT INTO @month (PeriodKey, Since)
+        SELECT DISTINCT PeriodKey, Since FROM @scope;
+
         DECLARE @table TABLE (TableDefId int NOT NULL PRIMARY KEY, OneForTheYear bit NOT NULL);
         INSERT INTO @table (TableDefId, OneForTheYear)
         SELECT td.Id, CASE WHEN td.LayoutKind = {(int)Domain.Enums.TableLayoutKind.MonthsInColumns} OR tv.Layout = {(int)Domain.Enums.TemplateLayout.YearWithMonthColumns} THEN 1 ELSE 0 END
@@ -199,7 +205,8 @@ public sealed partial class AuditReader : IChangedCellMarkStore
           JOIN cfg.ColumnDef AS cd ON cd.Id = b.ColumnDefId
         OPTION (LOOP JOIN, FORCE ORDER);
 
-        -- Bindings that aren't what they were at the submission of the month: switched on or off, new, or with another rule.
+        -- Bindings that aren't what they were at the submission of the month: switched on or off, new, or with another rule. From the records of
+        -- their changes on: without any there is nothing to compare.
         DECLARE @history TABLE (BindingId int NOT NULL, ChangedAt datetime2(3) NOT NULL, Id bigint NOT NULL, MatchJson nvarchar(max) NULL, WasActive bit NOT NULL,
                                 PRIMARY KEY (BindingId, ChangedAt, Id));
         INSERT INTO @history (BindingId, ChangedAt, Id, MatchJson, WasActive)
@@ -209,19 +216,21 @@ public sealed partial class AuditReader : IChangedCellMarkStore
             ON h.EntityType = N'cfg.CalculationBinding' AND h.EntityId = b.BindingId AND h.ChangedAt > @since;
         DECLARE @changed TABLE (PeriodKey int NOT NULL, BindingId int NOT NULL, Switched bit NOT NULL, PRIMARY KEY (PeriodKey, BindingId));
         INSERT INTO @changed (PeriodKey, BindingId, Switched)
-        SELECT m.PeriodKey, b.BindingId, CASE WHEN f.WasActive <> b.IsActive THEN 1 ELSE 0 END
-          FROM (SELECT DISTINCT PeriodKey, Since FROM @scope) AS m
-         CROSS JOIN @binding AS b
-         CROSS APPLY (SELECT TOP (1) h.MatchJson, h.WasActive FROM @history AS h
-                       WHERE h.BindingId = b.BindingId AND h.ChangedAt > m.Since ORDER BY h.ChangedAt, h.Id) AS f
-         WHERE f.WasActive <> b.IsActive
-            OR (b.IsActive = 1 AND (f.MatchJson IS NULL OR f.MatchJson COLLATE Latin1_General_BIN2 <> b.MatchJson COLLATE Latin1_General_BIN2));
+        SELECT f.PeriodKey, b.BindingId, CASE WHEN f.WasActive <> b.IsActive THEN 1 ELSE 0 END
+          FROM (SELECT m.PeriodKey, h.BindingId, h.MatchJson, h.WasActive,
+                       ROW_NUMBER() OVER (PARTITION BY m.PeriodKey, h.BindingId ORDER BY h.ChangedAt, h.Id) AS Place
+                  FROM @history AS h
+                 INNER LOOP JOIN @month AS m ON h.ChangedAt > m.Since) AS f
+         INNER LOOP JOIN @binding AS b ON b.BindingId = f.BindingId
+         WHERE f.Place = 1
+           AND (f.WasActive <> b.IsActive
+                OR (b.IsActive = 1 AND (f.MatchJson IS NULL OR f.MatchJson COLLATE Latin1_General_BIN2 <> b.MatchJson COLLATE Latin1_General_BIN2)));
 
         -- Bindings that are switched off and are known to have been so at the submission: they gave no number then.
         DECLARE @off TABLE (PeriodKey int NOT NULL, BindingId int NOT NULL, PRIMARY KEY (PeriodKey, BindingId));
         INSERT INTO @off (PeriodKey, BindingId)
         SELECT m.PeriodKey, b.BindingId
-          FROM (SELECT DISTINCT PeriodKey, Since FROM @scope) AS m
+          FROM @month AS m
          CROSS JOIN @binding AS b
          WHERE b.IsActive = 0 AND NOT EXISTS (SELECT 1 FROM @changed AS x WHERE x.PeriodKey = m.PeriodKey AND x.BindingId = b.BindingId)
            AND (EXISTS (SELECT 1 FROM @history AS h WHERE h.BindingId = b.BindingId AND h.ChangedAt > m.Since)
@@ -267,7 +276,7 @@ public sealed partial class AuditReader : IChangedCellMarkStore
                                                          ORDER BY r.ChangedAt, r.Id ROWS UNBOUNDED PRECEDING) AS Was,
                            FIRST_VALUE(r.NewValue) OVER (PARTITION BY m.PeriodKey, r.PeriodKey, r.RowKey, r.ColumnDefId
                                                          ORDER BY r.ChangedAt DESC, r.Id DESC ROWS UNBOUNDED PRECEDING) AS IsNow
-                      FROM (SELECT DISTINCT PeriodKey, Since FROM @scope) AS m
+                      FROM @month AS m
                       JOIN @ruleRecord AS r ON r.ChangedAt > m.Since
                        AND (r.PeriodKey = m.PeriodKey OR (r.OneForTheYear = 1 AND r.PeriodKey / 100 = m.PeriodKey / 100))) AS v
              WHERE ISNULL(v.Was, N'') COLLATE Latin1_General_BIN2 <> ISNULL(v.IsNow, N'') COLLATE Latin1_General_BIN2;
@@ -276,7 +285,7 @@ public sealed partial class AuditReader : IChangedCellMarkStore
         DECLARE @runs TABLE (PeriodKey int NOT NULL PRIMARY KEY, Since datetime2(3) NOT NULL, CurrentId bigint NOT NULL, FinishedAt datetime2(3) NOT NULL, SubmittedId bigint NULL);
         INSERT INTO @runs (PeriodKey, Since, CurrentId, FinishedAt)
         SELECT m.PeriodKey, m.Since, cu.Id, cu.FinishedAt
-          FROM (SELECT DISTINCT PeriodKey, Since FROM @scope) AS m
+          FROM @month AS m
           JOIN doc.Document AS d ON d.Id = @documentId
          CROSS APPLY (SELECT TOP (1) r.Id, r.FinishedAt
                         FROM calc.CalculationRun AS r
@@ -365,6 +374,8 @@ public sealed partial class AuditReader : IChangedCellMarkStore
                AND cd.DataType <> {(int)Domain.Enums.CellDataType.Calculated}
         OPTION (LOOP JOIN, FORCE ORDER);
         -- A methodology counts there while the table has an active binding of it; doubtful when none of them stands since the submission.
+        -- Asked first: a sheet without month columns would leave a plan for no rows, sixteen times the work for the next one.
+        IF EXISTS (SELECT 1 FROM @monthColumn)
         INSERT INTO @bound (PeriodKey, TableDefId, ColumnDefId, BindingId, MethodologyId, OutputCode, MatchJson, IsActive, Doubtful)
         SELECT n.PeriodKey, n.TableDefId, c.ColumnDefId, 0, n.MethodologyId, n.OutputCode, N'{"{}"}', o.IsActive,
                CASE WHEN o.Switched = 1 AND o.Stands = 0 THEN 1 ELSE 0 END

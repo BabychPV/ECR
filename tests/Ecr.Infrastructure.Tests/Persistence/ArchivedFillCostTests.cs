@@ -189,6 +189,12 @@ public sealed partial class ArchivedFillCostTests(SqlServerFixture sql, ITestOut
             }
         }
 
+        return await CostOfAsync(recorder);
+    }
+
+    /// <summary>Sends the recorded commands again and counts what they cost.</summary>
+    private async Task<Cost> CostOfAsync(Recorder recorder)
+    {
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
         var messages = new List<string>();

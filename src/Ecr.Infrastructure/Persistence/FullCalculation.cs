@@ -50,6 +50,26 @@ internal static class FullCalculation
     public static string SinceOfSheet(string run, string sheetDefId)
         => $"CASE WHEN {Scope(run)} IN ({WholeDocument}, CONCAT(N'sheet:', {sheetDefId})) THEN {run}.StartedAt END";
 
+    /// <summary>
+    /// SQL condition: the run calculated one sheet only. What reads that sheet elsewhere holds the numbers of before it. ⚠ Not met by a run that
+    /// recorded no scope.
+    /// </summary>
+    /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
+    public static string IsOfOneSheet(string run) => $"{Scope(run)} LIKE N'sheet:%'";
+
+    /// <summary>
+    /// SQL expression: the moment a partial run has recorded for this sheet (<see cref="SheetMoments"/>), <c>NULL</c> - none. Such a month may
+    /// never count as full, for instance with an approved sheet, so the moment of the whole month does not move on with its runs.
+    /// </summary>
+    /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
+    /// <param name="sheetDefId">Sheet as it is written in the statement.</param>
+    public static string RecordedOfSheet(string run, string sheetDefId)
+        => $"""
+           (SELECT TRY_CONVERT(datetime2(3), sm.[value], 126)
+              FROM OPENJSON(CASE WHEN ISJSON({run}.ModulesProfileJson) = 1 THEN JSON_QUERY({run}.ModulesProfileJson, '$.{SheetMoments.ProfileKey}') END) AS sm
+             WHERE sm.[key] = CAST({sheetDefId} AS nvarchar(12)) AND sm.[type] = 1)
+           """;
+
     /// <summary>SQL condition: the run is known to have calculated everything. ⚠ Not met by a run from before the column.</summary>
     /// <param name="run">As in <see cref="Since"/>.</param>
     public static string IsKnownFull(string run) => $"{run}.FullAsOfUtc = {run}.StartedAt";

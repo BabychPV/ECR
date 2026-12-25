@@ -255,7 +255,8 @@ test('conflictValues: every kind of value is readable whole in the conflict pane
         await save(admin.request, world, { NUM: 1100 + round, DAY: '2026-02-02', NOTE: TheirText, GONE: null, STATE: world.entries.theirs });
         await first.click();
         const refused = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes('/cells'), { timeout: 30_000 });
-        await paste(page, [String(2200 + round), '2026-03-03', MyText, '77', String(world.entries.mine)]);
+        // The entry by its name, as a person copies it: a bare number is no longer taken for the inner number of an entry.
+        await paste(page, [String(2200 + round), '2026-03-03', MyText, '77', 'In reserve']);
         expect((await refused).status(), 'the save must meet the conflict').toBe(409);
 
         await page.getByTestId('notice-conflict-review').click();

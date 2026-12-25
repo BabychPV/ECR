@@ -1,0 +1,57 @@
+using System.Runtime.CompilerServices;
+using Ecr.Application.Workflow;
+using Ecr.Domain.Entities.Workflow;
+using Microsoft.EntityFrameworkCore;
+
+namespace Ecr.Infrastructure.Persistence;
+
+/// <summary>
+/// The one place that says since when the numbers of an approved sheet hold what they read. An approval says so for the moment it was given; one
+/// confirmed with old numbers (<see cref="OutOfDateRecord"/>) says it only for the start of their calculation, and its mark stays with it.
+/// </summary>
+/// <remarks>
+/// The moment is the one the person was told, kept in the history of the approval, so a later run that replaces the last calculation of the sheet
+/// does not take it away. ⚠ It is as good as what was known at the approval: one that was not known then is not known here.
+/// </remarks>
+internal static class ApprovedNumbersMoment
+{
+    private const int ApproveAction = (int)ApprovalAction.Approve;
+
+    /// <summary>
+    /// SQL expression: when the numbers were calculated that the approval was confirmed with; the earliest moment there is if that was not known,
+    /// <c>NULL</c> - the approval was not confirmed with old numbers, or is from before that was recorded.
+    /// </summary>
+    /// <param name="approval">Alias of <c>wf.ApprovalState</c>, approved, or of a table with its <c>DocumentId</c>, <c>PeriodKey</c>, <c>SheetDefId</c>,
+    /// <c>SheetCopyId</c> and <c>ApprovedAt</c>. It goes into the text of the statement: a constant of the code only.</param>
+    public static string OfOldNumbers(string approval) => $"""
+        (SELECT TOP (1) CASE WHEN k.facts IS NOT NULL
+                             THEN ISNULL(TRY_CONVERT(datetime2(3), JSON_VALUE(k.facts, '$.{OutOfDateRecord.CalculatedAtKey}'), 127), '00010101') END
+           FROM wf.ApprovalEvent e
+           CROSS APPLY (SELECT CASE WHEN e.Reason LIKE N'{OutOfDateRecord.Word}=%' THEN SUBSTRING(e.Reason, LEN(N'{OutOfDateRecord.Word}=') + 1, 4000) END AS txt) q
+           CROSS APPLY (SELECT CASE WHEN ISJSON(q.txt) = 1 THEN q.txt END AS facts) k
+          WHERE e.DocumentId = {approval}.DocumentId AND e.PeriodKey = {approval}.PeriodKey AND e.SheetDefId = {approval}.SheetDefId
+            AND (e.SheetCopyId = {approval}.SheetCopyId OR (e.SheetCopyId IS NULL AND {approval}.SheetCopyId IS NULL))
+            AND e.Action = {ApproveAction} AND e.At = {approval}.ApprovedAt   -- one moment for both: only this event is read
+          ORDER BY e.Id DESC)
+        """;
+
+    /// <summary>The approvals of a document with that moment, to be joined into a LINQ query: the same text, so the readers cannot differ.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="documentId">Document.</param>
+    public static IQueryable<ApprovalMoment> OfDocument(EcrDbContext db, long documentId)
+        => db.Database.SqlQuery<ApprovalMoment>(FormattableStringFactory.Create(
+            $$"""
+            SELECT a.Id AS Id, ISNULL({{OfOldNumbers("a")}}, a.ApprovedAt) AS Since
+              FROM wf.ApprovalState AS a
+             WHERE a.DocumentId = {0}
+            """,
+            documentId));
+
+    /// <summary>An approval and since when its numbers hold what they read; <c>null</c> - its moment is not known.</summary>
+    internal sealed class ApprovalMoment
+    {
+        public long Id { get; init; }
+
+        public DateTime? Since { get; init; }
+    }
+}

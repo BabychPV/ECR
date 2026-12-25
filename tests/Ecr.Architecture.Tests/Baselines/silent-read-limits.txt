@@ -165,8 +165,10 @@ told|src/Ecr.Infrastructure/Persistence/FieldMapConversionStore.cs|Take(IFieldMa
 told|src/Ecr.Infrastructure/Persistence/Q222UniquePrecheck.cs|TOP(SampleSize)|1|examples in a message
 told|src/Ecr.Infrastructure/Persistence/RegistryDeletionStore.cs|TOP(CountCap.ToString)|2|the number is shown as "at least"; formulas: the refusal names the first ten and stands for any number
 told|src/Ecr.Infrastructure/Persistence/RegistryStore.cs|TOP(HardReferenceCap)|1|references of one kind; one is enough to refuse
-told|src/Ecr.Infrastructure/Persistence/RegistryStore.cs|Take(HardReferenceCap)|14|references of one kind; one is enough to refuse
+told|src/Ecr.Infrastructure/Persistence/RegistryStore.cs|Take(HardReferenceCap)|11|references of one kind; one is enough to refuse
+told|src/Ecr.Infrastructure/Persistence/RegistryStore.cs|CountAsync(HardReferenceCap)|1|rules of one kind; one is enough to refuse
 told|src/Ecr.Infrastructure/Persistence/Sql/03-archive-proc.sql|TOP(10)|1|examples in a message
+told|src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql|TOP(8)|1|names of the views that wait, in a message; it says "and N more", and the next run makes them all
 bounded|src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql|TOP(9223372036854775807)|1|the largest number there is: it cuts nothing, it only keeps the month before its results
 told|src/Ecr.Infrastructure/Persistence/Sql/17-rpt-datasets.sql|TOP(500)|1|value counts of a preview; the procedure is a preview only
 told|src/Ecr.Infrastructure/Persistence/TemplateVersionStore.cs|Take(MaxDuplicateDocuments)|2|examples in a refusal; the whole step is refused
@@ -206,6 +208,7 @@ bounded|src/Ecr.Infrastructure/Jobs/JobWorker.cs|OnExpiringAsync(JobQueueLimits.
 bounded|src/Ecr.Infrastructure/Jobs/PartitionCheckJob.cs|Take(MaxBoundaries)|1|the newest boundaries are counted; two ahead are enough
 bounded|src/Ecr.Infrastructure/Jobs/ProjectRolloverJob.cs|Take(UnownedHistoryDepth)|1|the last message is in the newest journal rows; beyond them it is sent once more
 bounded|src/Ecr.Infrastructure/Jobs/QuartzJobScheduler.cs|loop<IntervalSamples|1|timing of a loop, not a read
+bounded|src/Ecr.Infrastructure/Jobs/RecalculationJob.ChangedReads.cs|TOP(2147483647)|2|the largest int: cuts nothing, only keeps the order of the steps
 bounded|src/Ecr.Infrastructure/Jobs/RecalculationJob.Nightly.cs|Take(MaxPeriods * 4)|1|periods of one project: a year has twelve
 bounded|src/Ecr.Infrastructure/Jobs/SourceRefreshJob.cs|Take(NewestRuns)|1|a good run that is older is only read again
 bounded|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(MaxPeriods * Math.Max(1, documentIds.Count))|1|periods of one project: a year has twelve

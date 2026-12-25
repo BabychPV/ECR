@@ -15,7 +15,7 @@ namespace Ecr.Application.Workflow;
 /// <param name="SheetDefId">Sheet.</param>
 /// <param name="SheetCode">Its code.</param>
 /// <param name="SheetName">Its name.</param>
-/// <param name="PeriodKey">Month the changed value is kept under; <c>null</c> - another month, not known which.</param>
+/// <param name="PeriodKey">Month the changed value is kept under; <c>null</c> - another month, not known which, or one in which the person does not see the sheet.</param>
 /// <param name="ChangedAt">Last change, UTC; <c>null</c> - kept back: the person sees only a part of the sheet, in the month approved or in that of the change, and the change may lie in the rest.</param>
 /// <param name="ChangedBy">Who made it; <c>null</c> - the system, or kept back together with the time.</param>
 /// <param name="Cause">Origin of the change, as in the history of the sheet.</param>
@@ -243,14 +243,16 @@ public sealed class OutOfDateApproval(
         ];
 
         var names = snapshot.Sheets.ToDictionary(s => s.Id);
-        var readable = (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(key);
+        var anyMonth = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+        var readable = anyMonth.InPeriod(key);
         bool Sees(int id) => names.ContainsKey(id) && readable.CanReadSheet(id);
+        int? MonthToTell(ChangedInput c) => c.PeriodKey is { } m && (m == key.Value || anyMonth.InPeriod(new(m)).CanReadSheet(c.SheetDefId)) ? m : null;
         // Newest first, those without a time at the end: their place in the order would tell it.
         var changes = changed.Where(c => Sees(c.SheetDefId))
             .Select(c => (Change: c, Whole: readable.SeesWholeSheet(c.SheetDefId, c.PeriodKey)))
             .OrderBy(c => c.Whole ? 0 : 1).ThenBy(c => c.Whole ? 0 : c.Change.SheetDefId)
             .Select(c => new OutOfDateChange(
-                c.Change.SheetDefId, names[c.Change.SheetDefId].Code, names[c.Change.SheetDefId].NameL10n, c.Change.PeriodKey,
+                c.Change.SheetDefId, names[c.Change.SheetDefId].Code, names[c.Change.SheetDefId].NameL10n, MonthToTell(c.Change),
                 c.Whole ? c.Change.ChangedAt : null, c.Whole ? c.Change.ByName : null, c.Change.Cause)).ToList();
         var behind = sheet.Behind.Where(b => Sees(b.Sheet.Id))
             .Select(b => new OutOfDateSource(b.Sheet.Id, b.Sheet.Code, b.Sheet.NameL10n, b.Of.NeverCalculated)).ToList();

@@ -24,6 +24,12 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
     /// <summary>Межа часу генерації всіх наборів, секунд.</summary>
     public const int GenerateTimeoutSeconds = 300;
 
+    /// <summary>
+    /// How long the state of the views may take, seconds (F78). It reads the definitions of the report views; while these are built, they are
+    /// locked, and /health/ready would wait until the build ends. Usually the answer takes a few milliseconds.
+    /// </summary>
+    public const int ViewStateTimeoutSeconds = 2;
+
     /// <inheritdoc />
     public Task<IReadOnlyList<DatasetViewResult>> GenerateAsync(int? datasetId, CancellationToken ct)
         => GenerateViewsAsync("rpt.usp_GenerateDatasetViews", new SqlParameter("@DatasetId", SqlDbType.Int) { Value = (object?)datasetId ?? DBNull.Value }, ct);
@@ -33,6 +39,7 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
     {
         var result = new List<DatasetViewState>();
         await using var command = await CreateAsync("rpt.usp_DatasetViewState", ct).ConfigureAwait(false);
+        command.CommandTimeout = ViewStateTimeoutSeconds;
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
