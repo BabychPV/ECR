@@ -2366,11 +2366,14 @@ BEGIN
         SELECT 'S', GroupId FROM @groups WHERE TemplateId = @tid
         UNION ALL
         SELECT 'V', TableDefId FROM @gt WHERE TemplateId = @tid;
+        -- The lengths first, 128 at most: compared name by name, every name of the base met every name of this template.
+        DECLARE @lengths TABLE (Chars int NOT NULL PRIMARY KEY);
+        INSERT INTO @lengths (Chars)
+        SELECT DISTINCT CASE WHEN DATALENGTH(m.Name) / 2 > 128 THEN 128 ELSE DATALENGTH(m.Name) / 2 END
+          FROM @nm AS m JOIN @own AS o ON o.Kind = m.Kind AND o.Ref = m.Ref;
         DELETE n FROM @nm AS n
          WHERE NOT EXISTS (SELECT 1 FROM @own AS o WHERE o.Kind = n.Kind AND o.Ref = n.Ref)
-           AND NOT EXISTS (SELECT 1 FROM @nm AS m JOIN @own AS o ON o.Kind = m.Kind AND o.Ref = m.Ref
-                            WHERE CASE WHEN DATALENGTH(m.Name) / 2 > 128 THEN 128 ELSE DATALENGTH(m.Name) / 2 END
-                                = CASE WHEN DATALENGTH(n.Name) / 2 > 128 THEN 128 ELSE DATALENGTH(n.Name) / 2 END);
+           AND NOT EXISTS (SELECT 1 FROM @lengths AS l WHERE l.Chars = CASE WHEN DATALENGTH(n.Name) / 2 > 128 THEN 128 ELSE DATALENGTH(n.Name) / 2 END);
     END
 
     DECLARE @k char(1), @ref int, @raw nvarchar(400), @pos int;
