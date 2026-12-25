@@ -111,9 +111,8 @@ internal static class StaleFormulaRegistries
     /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
     public static string BeforeSheetRunJson(string document, string period) => $"""
         (SELECT DISTINCT rd.Code AS Code, rd.DataChangedAt AS ChangedAt
-           FROM {ReadersOfChanged(One(document), period)}
+           FROM {ReadersOfChanged(One(document), period, $"WHERE {FullCalculation.IsOfOneSheet("r")}")}
           WHERE rd.DataChangedAt <= x.StartedAt
-            AND EXISTS (SELECT 1 FROM calc.CalculationRun AS sr WHERE sr.Id = x.RunId AND {FullCalculation.IsOfOneSheet("sr")})
             AND EXISTS (SELECT 1
                           FROM doc.TableInstance AS oi
                           JOIN cfg.TableDef AS od ON od.Id = oi.TableDefId
@@ -182,8 +181,11 @@ internal static class StaleFormulaRegistries
     /// with <c>TOP</c>, which cuts nothing but is a barrier: usually no registry is newer than the month, and then no formula is read.
     /// The index is named: with a registry that thousands of formulas read the server looked up each of them with its text.
     /// </summary>
-    private static string ReadersOfChanged(string documents, string period) => $"""
-        {Months(NewestRuns(documents, period))} AS x
+    /// <param name="documents">As in <see cref="BranchOfDocuments"/>.</param>
+    /// <param name="period">As in <see cref="BranchOfDocuments"/>.</param>
+    /// <param name="only">Condition on the newest run <c>r</c>: without such a run no registry is looked for.</param>
+    private static string ReadersOfChanged(string documents, string period, string only = "") => $"""
+        {Months(NewestRuns(documents, period), only)} AS x
           JOIN cfg.RegistryDef AS rd ON rd.DataChangedAt > x.Since
          CROSS APPLY (SELECT DISTINCT TOP (2147483647) ti.TableDefId AS TableDefId, ti.SheetCopyId AS SheetCopyId
                         FROM cfg.RegistryUse AS u
@@ -198,11 +200,13 @@ internal static class StaleFormulaRegistries
     /// for the optimizer: the moment of a run is looked up once per document. Without it the run was looked up once per document and
     /// registry (a month of 202 documents: 9,900 pages of runs instead of 500).
     /// </summary>
-    private static string Months(string newestRuns) => $"""
+    /// <param name="newestRuns">Source with <c>DocumentId</c> and <c>RunId</c>.</param>
+    /// <param name="only">Condition on the run <c>r</c>, with its <c>WHERE</c>.</param>
+    private static string Months(string newestRuns, string only = "") => $"""
         (SELECT TOP (2147483647) n.DocumentId AS DocumentId, n.RunId AS RunId, r.StartedAt AS StartedAt,
                        {FullCalculation.SinceOrAssumed("r")} AS Since
                   FROM {newestRuns} AS n
-                  JOIN calc.CalculationRun AS r WITH (FORCESEEK) ON r.Id = n.RunId)
+                  JOIN calc.CalculationRun AS r WITH (FORCESEEK) ON r.Id = n.RunId {only})
         """;
 
     /// <summary>
