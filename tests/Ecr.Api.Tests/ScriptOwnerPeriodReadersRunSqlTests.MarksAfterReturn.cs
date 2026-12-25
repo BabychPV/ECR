@@ -98,6 +98,9 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
         /// <summary>Both, and the one of January by a <c>visible var</c>, which is no output of the script but may fill a column (D-175).</summary>
         OfTheYearAndAVisibleVarOfTheMonth,
+
+        /// <summary>One without a month, beside an output that fills no column: that one stands in the list of results of January.</summary>
+        OfTheYearAndAnOutputWithoutColumn,
     }
 
     /// <summary>
@@ -107,13 +110,14 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     /// </summary>
     /// <remarks>
     /// Mutations: one list of rows for all outputs - the first two cases or the others are red, whichever list it is; only the
-    /// outputs of the script are asked for their columns - the visible var counts the added row.
+    /// outputs of the script are asked for their columns - the visible var counts the added row; only the columns are asked - the output without one does.
     /// </remarks>
     [Theory]
     [InlineData(FilledColumns.OfTheMonth)]
     [InlineData(FilledColumns.OfTheYear)]
     [InlineData(FilledColumns.Both)]
     [InlineData(FilledColumns.OfTheYearAndAVisibleVarOfTheMonth)]
+    [InlineData(FilledColumns.OfTheYearAndAnOutputWithoutColumn)]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", LateRows)]
@@ -123,14 +127,20 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         var read = await AddTableAsync(world, TableLayoutKind.MonthsInColumns, ownSheet: false, [], "V");
         var (ofMonth, ofYear) = (filled != FilledColumns.OfTheYear, filled != FilledColumns.OfTheMonth);
         var visible = filled == FilledColumns.OfTheYearAndAVisibleVarOfTheMonth;
+        var withoutColumn = filled == FilledColumns.OfTheYearAndAnOutputWithoutColumn;
+        var yearFirst = visible || withoutColumn;
         var text = $"rows from {world.TableCode};\ntable Src = {read.Code};"
                    + (ofMonth ? $"\n{(visible ? "visible var" : "output")} M: kg = Sum(Src.V) * 2;" : string.Empty)
                    + (ofYear ? "\noutput Z: kg = Sum(Src.V) * 3;" : string.Empty);
         var methodologyId = await PublishOnAsync(
-            world, world.Doc.TableDefId, await ColumnIdAsync(world, ofMonth && !visible ? Code("X", 1) : "ZRES"), ofMonth && !visible ? "M" : "Z", text);
+            world, world.Doc.TableDefId, await ColumnIdAsync(world, ofMonth && !yearFirst ? Code("X", 1) : "ZRES"), ofMonth && !yearFirst ? "M" : "Z", text);
         if (filled == FilledColumns.Both)
         {
             await AddOutputAsync(world, methodologyId, "Z", await ColumnIdAsync(world, "ZRES"));
+        }
+        else if (withoutColumn)
+        {
+            await AddOutputAsync(world, methodologyId, "M", columnId: null);
         }
         else if (visible)
         {
@@ -157,8 +167,8 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             + $"sum) of the year: {found}instead of {wanted}({filled}).");
     }
 
-    /// <summary>One more output of the script, bound to a column of the table that the script goes through.</summary>
-    private static async Task AddOutputAsync(World world, int methodologyId, string output, int columnId)
+    /// <summary>One more output of the script, bound to a column of the table that the script goes through, or to none.</summary>
+    private static async Task AddOutputAsync(World world, int methodologyId, string output, int? columnId)
     {
         await using var db = world.Builder.CreateContext();
         var version = await db.MethodologyVersions.AsNoTracking().SingleAsync(v => v.MethodologyId == methodologyId);
@@ -167,7 +177,10 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         row.SetPerSubstance(false);
         db.MethodologyOutputs.Add(row);
         await db.SaveChangesAsync();
-        await BindAsync(world, methodologyId, output, columnId);
+        if (columnId is { } column)
+        {
+            await BindAsync(world, methodologyId, output, column);
+        }
     }
 
     private static async Task BindAsync(World world, int methodologyId, string output, int columnId)

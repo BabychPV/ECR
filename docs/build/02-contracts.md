@@ -9096,5 +9096,5 @@ reopened, or a person leaves the approved one.
   without a month in a year document (`TemplateLayout.YearWithMonthColumns`, not on a sheet copy) counts the rows of the whole year, as the page of the
   year shows them: only the calculation of the first month writes it. A `visible var` bound to a column (D-175) counts as an output here. A script that
   fills columns of both kinds goes over such a row twice, and each output is taken from the pass with its own rows; an output bound to columns of both
-  kinds counts as a number of the year. A `reject when` that is true in either pass rejects the whole row, with the issue `CategoryRuleRejected`.
+  kinds counts as a number of the year, and one bound to no column as a number of the month: it stands in the results of that month. A `reject when` that is true in either pass rejects the whole row, with the issue `CategoryRuleRejected`.
 - No new database objects, no migration.
