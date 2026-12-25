@@ -32,6 +32,9 @@ public sealed class RecalculationSharedLoad(
     /// <summary>Скільки разів справді читали залежності (для тесту «читається раз»).</summary>
     public int DependencyReads { get; private set; }
 
+    /// <summary>The months of a year with tables of a document, each with the template versions it stands on, by document and year.</summary>
+    public Dictionary<(long DocumentId, int Year), IReadOnlyList<(int Sequence, int TemplateVersionId)>> MonthVersions { get; } = [];
+
     /// <summary>Екземпляри таблиць документа за період.</summary>
     public async Task<IReadOnlyList<TableInstanceRef>> InstancesAsync(long documentId, PeriodKey period, CancellationToken ct)
     {
