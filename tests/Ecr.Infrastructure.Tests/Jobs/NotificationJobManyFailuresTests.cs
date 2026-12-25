@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/NotificationJobManyFailuresTests.cs
+using Ecr.Application.Integration;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Integration;
@@ -58,9 +59,92 @@ public sealed class NotificationJobManyFailuresTests(SqlServerFixture sql)
             + "failed collections took all places of the digest.");
     }
 
+    /// <summary>Red before the fix: nothing says that the list is shortened, and the subject counts only the shown ones.</summary>
+    [Fact]
+    public async Task Failures_without_a_line_of_their_own_are_counted_for_the_person()
+    {
+        var (collections, _, _) = await RunAsync(failedCollections: NotificationJob.MaxDigestItems + 1);
+
+        // One place of the digest is for the failed recalculation.
+        var message = Assert.Single(collections);
+        Assert.Contains("[collection] and 2 more of this kind.", message.Body, StringComparison.Ordinal);
+        Assert.Contains($"{NotificationJob.MaxDigestItems + 1}", message.Subject, StringComparison.Ordinal);
+    }
+
+    /// <summary>Red before the fix: 101 newer recalculations take the whole list of failed jobs, and the export has a channel of its own.</summary>
+    [Fact]
+    public async Task A_failed_export_reaches_its_channel_when_many_recalculations_failed()
+    {
+        var (_, jobs, tag) = await RunAsync(failedCollections: 0, (db, _, mark) =>
+        {
+            for (var i = 0; i < NotificationJob.MaxDigestItems; i++)
+            {
+                db.JobProgresses.Add(FailedJob($"many-{i}-{mark}", typeof(IRecalculationJob), Now.AddMinutes(-4)));
+            }
+
+            db.JobProgresses.Add(FailedJob($"export-{mark}", typeof(IExcelExportJob), Now.AddMinutes(-30)));
+        });
+
+        Assert.Contains($"export-{tag}", Assert.Single(_exports).Body, StringComparison.Ordinal);
+        Assert.Contains("[recalculation] and 2 more of this kind.", Assert.Single(jobs).Body, StringComparison.Ordinal);
+    }
+
+    /// <summary>Red before the fix: the refused sign-in is older than 101 other failures of the same channel, so it has no line.</summary>
+    [Fact]
+    public async Task A_refused_sign_in_is_named_among_many_other_failures_of_collection()
+    {
+        var (collections, _, tag) = await RunAsync(failedCollections: NotificationJob.MaxDigestItems + 1, (db, entityId, mark) =>
+        {
+            var at = Now.AddHours(-10);
+            var run = new CollectionRun(entityId, at.AddMinutes(-1), at, false, null, at);
+            run.Complete("Failed", 0, at, CollectionFailure.AuthenticationRefused($"STACK-{mark}"));
+            db.CollectionRuns.Add(run);
+        });
+
+        Assert.Contains($"[{NotificationJob.AuthenticationKind}] MANY-{tag}", Assert.Single(collections).Body, StringComparison.Ordinal);
+    }
+
+    /// <summary>Red before the fix: 101 newer warnings take the list, and a channel for errors only hears nothing.</summary>
+    [Fact]
+    public async Task An_error_of_coverage_is_named_among_many_warnings()
+    {
+        var (collections, _, _) = await RunAsync(failedCollections: 0, (db, entityId, _) =>
+        {
+            for (var i = 0; i <= NotificationJob.MaxDigestItems; i++)
+            {
+                db.CollectionCoverages.Add(CollectionCoverage.Skipped(
+                    entityId, ((1900 + i) * 100) + 1, CollectionCoverage.SkippedPeriodClosed, "closed", Now.AddMinutes(-10)));
+            }
+
+            db.CollectionCoverages.Add(CollectionCoverage.Skipped(
+                entityId, 206104, CollectionCoverage.SkippedPointCeiling, "ceiling", Now.AddMinutes(-30)));
+        });
+
+        Assert.Contains(CollectionCoverage.SkippedPointCeiling, Assert.Single(collections).Body, StringComparison.Ordinal);
+    }
+
+    /// <summary>Control, green before the fix too: the failures that were only counted do not come again an hour later.</summary>
+    [Fact]
+    public async Task The_next_run_does_not_send_the_same_failures_again()
+    {
+        var (collections, jobs, _) = await RunAsync(failedCollections: NotificationJob.MaxDigestItems + 1, runs: 2);
+
+        Assert.Single(collections);
+        Assert.Single(jobs);
+    }
+
+    private readonly List<NotificationMessage> _exports = [];
+
+    private static JobProgress FailedJob(string id, Type job, DateTime at)
+    {
+        var failed = new JobProgress(id, job.FullName!, at.AddMinutes(-1));
+        failed.Finish("Failed", "Failure.", at);
+        return failed;
+    }
+
     /// <summary>The digest over the failures; the messages of the channel for collections and of the channel for jobs.</summary>
     private async Task<(IReadOnlyList<NotificationMessage> Collections, IReadOnlyList<NotificationMessage> Jobs, string Tag)> RunAsync(
-        int failedCollections)
+        int failedCollections, Action<EcrDbContext, int, string>? alsoFailed = null, int runs = 1)
     {
         var tag = Guid.NewGuid().ToString("N")[..8];
         var entityCode = $"MANY-{tag}";
@@ -95,21 +179,23 @@ public sealed class NotificationJobManyFailuresTests(SqlServerFixture sql)
             var failed = new JobProgress($"recalc-{tag}", typeof(IRecalculationJob).FullName!, Now.AddMinutes(-10));
             failed.Finish("Failed", $"Failure {tag}.", Now.AddMinutes(-5));
             setup.JobProgresses.Add(failed);
+            alsoFailed?.Invoke(setup, entityId, tag);
             await setup.SaveChangesAsync();
         }
 
         try
         {
-            var clock = new TestClock(Now);
             var collectionChannel = Channel(1, $"collections-{tag}");
             var jobChannel = Channel(2, $"jobs-{tag}");
+            var exportChannel = Channel(3, $"exports-{tag}");
             var store = Substitute.For<INotificationDispatchStore>();
             store.GetPlanAsync(Arg.Any<CancellationToken>()).Returns(new NotificationDispatchPlan(
                 $"many-{tag}",
-                [collectionChannel, jobChannel],
+                [collectionChannel, jobChannel, exportChannel],
                 [
                     new NotificationRule(NotificationEventKind.CollectionFailed, collectionChannel.Id, NotificationSeverity.Info),
                     new NotificationRule(NotificationEventKind.JobFailed, jobChannel.Id, NotificationSeverity.Info),
+                    new NotificationRule(NotificationEventKind.ExportFailed, exportChannel.Id, NotificationSeverity.Info),
                 ]));
             store.WasSentSinceAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
                 .Returns(false);
@@ -127,13 +213,18 @@ public sealed class NotificationJobManyFailuresTests(SqlServerFixture sql)
             var mail = Substitute.For<INotificationSender>();
             mail.IsConfigured.Returns(false);
 
-            await using var db = CreateContext();
-            await new NotificationJob(
-                    db, clock, new OutboxDispatcher(db, clock, mail),
-                    new NotificationDispatcher(store, [channelSender], clock),
-                    Substitute.For<IUiStringCatalog>())
-                .ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+            for (var i = 0; i < runs; i++)
+            {
+                var clock = new TestClock(Now.AddHours(i));
+                await using var db = CreateContext();
+                await new NotificationJob(
+                        db, clock, new OutboxDispatcher(db, clock, mail),
+                        new NotificationDispatcher(store, [channelSender], clock),
+                        Substitute.For<IUiStringCatalog>())
+                    .ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+            }
 
+            _exports.AddRange(sent.Where(s => s.ChannelId == exportChannel.Id).Select(s => s.Message));
             return (
                 [.. sent.Where(s => s.ChannelId == collectionChannel.Id).Select(s => s.Message)],
                 [.. sent.Where(s => s.ChannelId == jobChannel.Id).Select(s => s.Message)],
@@ -144,7 +235,8 @@ public sealed class NotificationJobManyFailuresTests(SqlServerFixture sql)
             await using var cleanup = CreateContext();
             await cleanup.MaintenanceRuns.Where(r => r.JobCode == NotificationJob.Code).ExecuteDeleteAsync();
             await cleanup.CollectionRuns.Where(r => r.SourceEntityId == entityId).ExecuteDeleteAsync();
-            await cleanup.JobProgresses.Where(p => p.JobId == $"recalc-{tag}").ExecuteDeleteAsync();
+            await cleanup.CollectionCoverages.Where(c => c.SourceEntityId == entityId).ExecuteDeleteAsync();
+            await cleanup.JobProgresses.Where(p => p.JobId.EndsWith(tag)).ExecuteDeleteAsync();
             await cleanup.NotificationOutbox.Where(n => n.Body.Contains(tag)).ExecuteDeleteAsync();
         }
     }
