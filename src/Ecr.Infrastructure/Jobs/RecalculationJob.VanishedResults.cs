@@ -236,7 +236,7 @@ public sealed partial class RecalculationJob
 
     /// <summary>The cells that the new run fills by an active binding.</summary>
     private async Task<HashSet<(long Instance, int ColumnDefId, string? Row)>> ReplacedCellsAsync(
-        long runId, int period, List<long> instances, ILookup<int, TableBinding> bindings, IReadOnlyDictionary<long, int> tableOf, CancellationToken ct)
+        long runId, int period, List<long> instances, ILookup<int, TableBinding> bindings, Dictionary<long, int> tableOf, CancellationToken ct)
     {
         var results = await (
                 from r in db.CalculationResults.AsNoTracking()
