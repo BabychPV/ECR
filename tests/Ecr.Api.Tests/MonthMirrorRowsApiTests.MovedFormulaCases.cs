@@ -97,9 +97,10 @@ public sealed partial class MonthMirrorRowsApiTests
                 using var typed = await page.PatchSeenRowAsync(client, row, ("M12", "7")).ConfigureAwait(false);
                 await AfterTheMoveAsync(client, page).ConfigureAwait(false);
                 var shown = await ShownInJanuaryAsync(client, page).ConfigureAwait(false);
+                var marked = await MarkedAsync(client, s).ConfigureAwait(false);
                 output.WriteLine(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"MOVE-FACT January to November approved with 500, December returned: {returned}; after an edit of December ({(int)typed.StatusCode}): {shown}; January is marked: {await MarkedAsync(client, s).ConfigureAwait(false)}"));
+                    $"MOVE-FACT January to November approved with 500, December returned: {returned}; after an edit of December ({(int)typed.StatusCode}): {shown}; January is marked: {marked}"));
             });
 
     /// <summary>A copy of the sheet has numbers and an approval of its own: an approved one keeps its number, an open one follows the version.</summary>
