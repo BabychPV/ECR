@@ -4,6 +4,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -49,7 +50,9 @@ public sealed partial class DependentMonthsApiTests
             jobs = await db.JobProgresses.AsNoTracking()
                 .Where(j => j.DocumentId == s.Doc.DocumentId && j.State == "Running").Select(j => j.JobId).ToListAsync().ConfigureAwait(true);
 
-            app.StopHosts();
+            var host = app.Services.GetRequiredService<IHostApplicationLifetime>();
+            host.StopApplication();
+            Assert.True(host.ApplicationStopped.WaitHandle.WaitOne(TimeSpan.FromMinutes(1)), "The service does not stop.");
 
             // Before the host is disposed: from here on the process of the service ends, whatever still runs.
             endedWith = standing.EndedWith;
