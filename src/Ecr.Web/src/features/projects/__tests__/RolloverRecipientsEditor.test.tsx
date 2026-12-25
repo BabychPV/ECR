@@ -72,6 +72,7 @@ function serve(
   permissions: string[],
   view: unknown = ProjectView,
   searchEmail: string | null = "b.n@example.test",
+  others = 0,
 ): Sent[] {
   const sent: Sent[] = [];
   vi.stubGlobal(
@@ -114,6 +115,13 @@ function serve(
             email: searchEmail,
             isActive: true,
           },
+          ...Array.from({ length: others }, (_, n) => ({
+            id: 100 + n,
+            userName: `u${String(n)}`,
+            displayName: `Bolat ${String(n)}`,
+            email: null,
+            isActive: true,
+          })),
         ]);
       }
       if (path.endsWith("rollover/recipients")) {
@@ -227,6 +235,26 @@ describe("RolloverRecipientsEditor", () => {
         { userId: 12, email: true, myTasks: true },
       ],
     });
+  });
+
+  it("more people fit the search than are shown: the last item says so and cannot be added", async () => {
+    serve(["Project.Manage"], ProjectView, null, 20);
+    show(7);
+    await waitFor(() => expect(row("u11")).not.toBeNull());
+
+    fireEvent.change(
+      await screen.findByRole("textbox", {
+        name: /projectRollover\.recipients\.addUser/,
+      }),
+      { target: { value: "Bol" } },
+    );
+    await screen.findByRole("option", { name: "Bolat N." });
+    const options = screen.getAllByRole("option");
+    expect(options).toHaveLength(21);
+    expect(options.at(-1)?.textContent).toContain(
+      "common.shownSoFar (shown=20)",
+    );
+    expect(screen.queryByRole("option", { name: "Bolat 19" })).toBeNull();
   });
 
   it("системні типові: без «хто отримає зараз», збереження — на адресу системних", async () => {

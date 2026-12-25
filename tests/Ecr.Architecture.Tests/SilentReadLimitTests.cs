@@ -15,7 +15,8 @@ namespace Ecr.Architecture.Tests;
 /// rows), an <c>if</c> that breaks out of a loop at a constant named as a limit, and such a constant given to an
 /// <c>…Async</c> call as the whole argument: there the <c>Take</c> has a parameter and shows nothing. Accepted without a row in the list:
 /// <c>limit + 1</c>, when the same file compares something with that limit or gives it to <c>ReadLimit</c>.
-/// Not found: a limit given to a call that is not <c>…Async</c>, one computed or taken from a request, a row number of another name, <c>return</c> instead of <c>break</c>,
+/// The given constant is known by its name (Max…, Limit, Cap, Size, Scan, Budget, Batch, PerPage).
+/// Not found: a limit given to a call that is not <c>…Async</c>, one of another name, one computed or taken from a request, a row number of another name, <c>return</c> instead of <c>break</c>,
 /// and whether the comparison after <c>limit + 1</c> really tells the reader.
 /// The list and the code go together: a new limit is red, and so is a row whose limit is gone, or it could come back unseen.
 /// </remarks>
@@ -23,6 +24,7 @@ namespace Ecr.Architecture.Tests;
 public sealed partial class SilentReadLimitTests
 {
     private const string BaselineRelative = "tests/Ecr.Architecture.Tests/Baselines/silent-read-limits.txt";
+    private const string BrowserBaselineRelative = "tests/Ecr.Architecture.Tests/Baselines/browser-list-cuts.txt";
 
     private static readonly string[] Groups =
         ["calculation", "publication", "rights", "export", "check", "told", "bounded", "batch"];
@@ -76,6 +78,35 @@ public sealed partial class SilentReadLimitTests
         Assert.Empty(rows.GroupBy(r => (r.File, r.Limit)).Where(g => g.Count() > 1).Select(g => g.Key));
     }
 
+    /// <summary>
+    /// The browser cuts a list too: <c>slice(0, Name)</c> with a constant is in the list by name, with the place where the person is told.
+    /// A cut with a number or a parameter is not seen - it reads the same as a cut of a text.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void A_list_cut_in_the_browser_is_in_the_reviewed_list()
+    {
+        var web = Path.Combine(SourceTree.Root, "src", "Ecr.Web", "src");
+        var current = SourceTree.Walk(web)
+            .Where(p => (p.EndsWith(".ts", StringComparison.Ordinal) || p.EndsWith(".tsx", StringComparison.Ordinal))
+                        && !p.Contains("__tests__", StringComparison.Ordinal) && !p.Contains(".test.", StringComparison.Ordinal))
+            .SelectMany(p => BrowserCut().Matches(File.ReadAllText(p)).Select(m => (File: Path.GetRelativePath(SourceTree.Root, p).Replace('\\', '/'), Limit: m.Groups[1].Value)))
+            .GroupBy(c => c)
+            .Select(g => $"{g.Key.File}|{g.Key.Limit}|{g.Count()}")
+            .ToHashSet(StringComparer.Ordinal);
+        var rows = Rows(BrowserBaselineRelative);
+
+        Assert.NotEmpty(current);
+        Assert.All(rows, r => Assert.Contains(r.Group, Groups));
+        Assert.All(rows, r => Assert.True(r.Reason.Length > 10, $"{r.File}|{r.Limit}: no reason"));
+        Assert.True(
+            current.SetEquals(rows.Select(r => $"{r.File}|{r.Limit}|{r.Count}")),
+            $"A list cut in the browser says how many are shown (ListPartNote), and its row is in {BrowserBaselineRelative}."
+            + $" New: {string.Join("; ", current.Except(rows.Select(r => $"{r.File}|{r.Limit}|{r.Count}")).Order(StringComparer.Ordinal))}."
+            + $" Gone: {string.Join("; ", rows.Select(r => $"{r.File}|{r.Limit}|{r.Count}").Except(current).Order(StringComparer.Ordinal))}.");
+    }
+
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
     [Trait(TestCategories.Category, TestCategories.Architecture)]
@@ -95,6 +126,9 @@ public sealed partial class SilentReadLimitTests
     [InlineData("await store.ListAsync(id, MaxRows, ct);", "ListAsync(MaxRows)")]
     [InlineData("await store.ListAsync(Key(id, 1), limit: Store.PageSize, ct);", "ListAsync(Store.PageSize)")]
     [InlineData("await store.ReadAsync<Row>(\n    id, Limit, ct);", "ReadAsync(Limit)")]
+    [InlineData("await store.PeriodEventsAsync(id, period, EventScan, ct);", "PeriodEventsAsync(EventScan)")]
+    [InlineData("await store.FoldAsync(map, key, FoldMaxPoints, ct);", "FoldAsync(FoldMaxPoints)")]
+    [InlineData("await store.ListAsync(position, BatchSize, ct);", "ListAsync(BatchSize)")]
     [InlineData("WHERE Rn <= {MaxCells}", "Rn<=MaxCells")]
     [InlineData("for (var hop = 0; hop < MaxHops && next.Count > 0; hop++)\n{", "loop<MaxHops")]
     [InlineData("while (rows.Count < MaxRows && await reader.ReadAsync(ct).ConfigureAwait(false))\n{", "loop<MaxRows")]
@@ -138,8 +172,10 @@ public sealed partial class SilentReadLimitTests
         Assert.Equal(("TOP(700)", 3), found);
     }
 
-    private static List<ReviewedLimit> Reviewed()
-        => [.. File.ReadAllLines(Path.Combine(SourceTree.Root, BaselineRelative.Replace('/', Path.DirectorySeparatorChar)))
+    private static List<ReviewedLimit> Reviewed() => Rows(BaselineRelative);
+
+    private static List<ReviewedLimit> Rows(string relative)
+        => [.. File.ReadAllLines(Path.Combine(SourceTree.Root, relative.Replace('/', Path.DirectorySeparatorChar)))
             .Where(l => l.Length > 0 && l[0] != '#')
             .Select(l => l.Split('|'))
             .Select(p => new ReviewedLimit(p[0], p[1], p[2], int.Parse(p[3], CultureInfo.InvariantCulture), p[4]))];
@@ -301,8 +337,11 @@ public sealed partial class SilentReadLimitTests
     [GeneratedRegex(@"\b(\w+Async)(?:<[\w., ?]+>)?\(")]
     private static partial Regex AsyncCall();
 
+    [GeneratedRegex(@"\.slice\(\s*0,\s*(?:\w+\.)*([A-Z]\w*)\s*\)")]
+    private static partial Regex BrowserCut();
+
     /// <summary>A constant named as a limit and nothing else, with or without the name of the parameter.</summary>
-    [GeneratedRegex(@"^(?:\w+: )?((?:[A-Z]\w*\.)*(?:Max[A-Z]\w*|(?:[A-Z]\w*)?(?:Limit|Cap|PageSize)))$")]
+    [GeneratedRegex(@"^(?:\w+: )?((?:[A-Z]\w*\.)*(?:(?:[A-Z]\w*)?Max[A-Z]\w*|(?:[A-Z]\w*)?(?:Limit|Cap|Size|Scan|Budget|Batch|PerPage)|PreviewRows))$")]
     private static partial Regex LimitArgument();
 
     [GeneratedRegex(@"\bTOP\s*\(?\s*(\d+)\b")]

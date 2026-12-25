@@ -129,4 +129,5 @@ public sealed record TableDiscussionMentionTaskDto(
 
 /// <summary>Непрочитані згадки поточного користувача, найновіші першими.</summary>
 /// <param name="Items">Згадки в таблицях, які користувач досі бачить.</param>
-public sealed record TableDiscussionMentionTasksDto(IReadOnlyList<TableDiscussionMentionTaskDto> Items);
+/// <param name="Part">There are more unread mentions than listed; <c>null</c> - all are here.</param>
+public sealed record TableDiscussionMentionTasksDto(IReadOnlyList<TableDiscussionMentionTaskDto> Items, Common.ListPart? Part = null);

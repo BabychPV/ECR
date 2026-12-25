@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
@@ -10,12 +10,14 @@ import { DocumentOwnerFilter } from '@/features/documents/DocumentOwnerFilter';
 import { UnmatchedRowsBanner } from '@/features/documents/UnmatchedRowsBanner';
 import { ProjectTasksSection } from '@/features/jobs/ProjectTasksSection';
 import { MappingRows } from '@/features/mapping/MappingRows';
+import { MethodologyPublicationsPanel } from '@/features/methodologies/MethodologyPublicationsPanel';
 import { ColumnDefPicker } from '@/features/methodologies/ColumnDefPicker';
 import { AreaSelect } from '@/features/permits/nae/AreaSelect';
 import { CellSourceSection } from '@/features/piData/CellSourceSection';
 import { FailedListLimit, RecalcFailedDocuments } from '@/features/recalc/RecalcFailedDocuments';
 import { RegistryHistory } from '@/features/registries/RegistryConstructor';
 import { RegistryExternalKeysPanel } from '@/features/registries/RegistryExternalKeysPanel';
+import { MentionTasksSection } from '@/features/tableChat/MentionTasksSection';
 import { testTheme } from '@/test/render';
 
 /**
@@ -57,7 +59,9 @@ async function note(): Promise<string> {
 
 /** Opens a select and gives its last item. */
 async function lastOption(name: string): Promise<HTMLElement> {
-  fireEvent.click(await screen.findByRole('textbox', { name }));
+  const field = (await screen.findByRole('textbox', { name })) as HTMLInputElement;
+  await waitFor(() => expect(field.disabled).toBe(false), { timeout: 5000 });
+  fireEvent.click(field);
   await waitFor(() => expect(screen.getAllByRole('option').at(-1)?.textContent).toMatch(/common\.(shownSoFar|listPart)/), { timeout: 5000 });
 
   return screen.getAllByRole('option').at(-1)!;
@@ -182,6 +186,62 @@ describe('a screen with a cut list says so', () => {
     show(<AreaSelect label="Area" value="" onChange={vi.fn()} />);
 
     expect((await lastOption('Area')).textContent).toContain('common.shownSoFar');
+  });
+
+  it('draft projects of the next year', async () => {
+    serve({ '/project-tasks': { items: [], nextCursor: null, activationPart: { shown: 20, total: 23 } } });
+    show(<ProjectTasksSection opened />);
+
+    expect(await note()).toContain('myTasks.projectTasks.activationPart (shown=20, total=23)');
+  });
+
+  it('mentions of a person', async () => {
+    const mention = { messageId: 1, documentId: 1, tableCode: 'T', periodKey: 202601, authorUserId: 2, authorName: 'A', snippet: 's', createdAt: '2026-05-01T10:00:00Z' };
+    serve({ '/table-discussion-mentions': { items: [mention], part: More } });
+    show(<MentionTasksSection opened />);
+
+    expect(await note()).toContain('common.shownSoFar');
+    expect(document.querySelector('[data-section-count]')?.textContent).toBe('1+');
+  });
+
+  it('publications of a methodology', async () => {
+    const entry = { id: 1, changedAt: '2026-05-01T10:00:00Z', methodologyVersionId: 1, version: '1.0', changeReason: null, changedByUserId: 1, changedByName: 'A', resultDiffJson: null };
+    serve({ '/publications': { items: [entry], part: Part } });
+    show(<MethodologyPublicationsPanel methodologyId={1} />);
+    fireEvent.click(screen.getByTestId('methodology-section-toggle-publications'));
+
+    expect(await note()).toContain('common.listPart (shown=1, total=7)');
+  });
+
+  it('an entry behind the first page of a registry is found by typing and stays chosen', async () => {
+    const page = { items: [{ id: 1, code: 'A1', display: 'Area 1', values: {} }], nextCursor: '1', totalCount: null };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(String(input), 'http://x');
+        const body = url.pathname.endsWith('/system-codes')
+          ? [{ role: 'air.area', code: 'AREAS' }]
+          : url.searchParams.get('q') === 'far'
+            ? { items: [{ id: 900, code: 'Z9', display: 'Far area', values: {} }], nextCursor: null, totalCount: null }
+            : page;
+
+        return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }),
+    );
+    function Form() {
+      const [value, setValue] = useState('');
+
+      return <AreaSelect label="Area" value={value} onChange={setValue} />;
+    }
+    show(<Form />);
+    await lastOption('Area');
+
+    const field = screen.getByRole('textbox', { name: 'Area' }) as HTMLInputElement;
+    fireEvent.change(field, { target: { value: 'far' } });
+    fireEvent.click(await screen.findByRole('option', { name: 'Far area (Z9)' }, { timeout: 5000 }));
+    await waitFor(() => expect(field.value).toBe('Far area (Z9)'));
+    await new Promise((done) => setTimeout(done, 500));
+    expect(field.value).toBe('Far area (Z9)');
   });
 
   it('documents whose recalculation failed', async () => {

@@ -128,6 +128,29 @@ public sealed class ListMyProjectTasksHandlerTests
         Assert.Empty((await Handler().HandleAsync(null, null, default)).Items);
     }
 
+    /// <summary>The recipients of twenty drafts are read, several queries each; with one more the answer says of how many.</summary>
+    [Theory]
+    [InlineData(20, false)]
+    [InlineData(21, true)]
+    [Trait("Requirement", "project-window")]
+    public async Task The_drafts_not_checked_are_named_by_number(int count, bool cut)
+    {
+        var drafts = Enumerable.Range(0, count).Select(i => Draft() with { Id = 400 + i, Code = $"D-{i}" }).ToArray();
+        Projects(drafts);
+        Profile(b =>
+        {
+            foreach (var draft in drafts)
+            {
+                Lifecycle(b, draft.Id);
+            }
+        });
+
+        var answer = await Handler().HandleAsync(null, null, default);
+
+        Assert.Equal(20, answer.Items.Count(i => i.Kind == ProjectTaskKind.ActivateProject));
+        Assert.Equal(cut ? new Ecr.Application.Common.ListPart(20, 21) : null, answer.ActivationPart);
+    }
+
     /// <summary>The readiness of ten ended projects is read; with one more the answer says of how many.</summary>
     [Theory]
     [InlineData(ListMyProjectTasksHandler.MaxArchiveChecks, false)]
