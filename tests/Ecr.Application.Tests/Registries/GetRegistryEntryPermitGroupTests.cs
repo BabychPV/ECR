@@ -131,6 +131,41 @@ public sealed class GetRegistryEntryPermitGroupTests
         Assert.Equal(0, _groups.EnsureFreshCalls);
     }
 
+    /// <summary>Several names in one read: what is not in the group, is denied, deleted or not there is left out, all alike.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [InlineData(null, new[] { MemberEntry })]
+    [InlineData("Registry:10", new long[0])]
+    public async Task Names_of_a_group_are_only_those_this_reader_may_see(string? denied, long[] expected)
+    {
+        _access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(Profile(denied));
+        var deleted = Entry(MemberEntry + 1, MemberId, "N101");
+        deleted.SoftDelete();
+        _registries.FindEntriesByIdsAsync(Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
+            .Returns([Entry(MemberEntry, MemberId, "N100"), Entry(OutsideEntry, OutsideId, "A1"), deleted]);
+
+        var names = await Handler().NamesAsync("PRMG_WATER", [MemberEntry, OutsideEntry, MemberEntry + 1, 9999], null, CancellationToken.None);
+
+        Assert.Equal(expected, names.Select(n => n.Id));
+        await _registries.Received(1).FindEntriesByIdsAsync(Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>());
+        await _registries.DidNotReceive().FindEntryAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>More entries than one request may ask for: refused with the limit and the count, nothing is read.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    public async Task Too_many_names_in_one_request_are_refused_with_the_limit()
+    {
+        var ids = Enumerable.Range(1, GetRegistryEntryHandler.MaxNames + 1).Select(i => (long)i).ToList();
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => Handler().NamesAsync("PRM_WATER_A", ids, null, CancellationToken.None));
+
+        Assert.Equal("200", error.Details!["max"]);
+        Assert.Equal("201", error.Details["count"]);
+        await _registries.DidNotReceive().FindEntriesByIdsAsync(Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>());
+    }
+
     private GetRegistryEntryHandler Handler() => new(_registries, _access, _user, _groups);
 
     private static AccessProfile Profile(string? denied = null) => new()

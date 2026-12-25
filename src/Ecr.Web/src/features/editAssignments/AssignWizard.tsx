@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { formatMonthName } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { KeyValue } from '@/shared/ui/KeyValue';
+import { ListPartNote } from '@/shared/ui/ListPartNote';
 import { Wizard, type WizardApi, type WizardStep } from '@/shared/ui/Wizard';
 import { queryKeys } from '@/api/queryKeys';
 import { MinCandidateQuery, getCandidates, getEditorSets } from './api';
@@ -133,7 +134,7 @@ function WhoStep({
   });
 
   const picked = resolveUsers(data, sets.data ?? []);
-  const found = (search.data ?? []).filter((c) => !picked.some((p) => p.userId === c.userId));
+  const found = (search.data?.items ?? []).filter((c) => !picked.some((p) => p.userId === c.userId));
 
   return (
     <Stack gap="sm">
@@ -165,6 +166,7 @@ function WhoStep({
           ))}
         </Group>
       ) : null}
+      {debounced.length >= MinCandidateQuery ? <ListPartNote part={search.data?.part} narrow /> : null}
       {picked.length > 0 ? (
         <Pill.Group aria-label={t('editAssign.wizard.picked')}>
           {picked.map((u) => {

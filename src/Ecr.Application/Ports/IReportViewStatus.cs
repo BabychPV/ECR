@@ -9,7 +9,11 @@ namespace Ecr.Application.Ports;
 /// ✎ P-4b P2: збій саме стабільних вʼюх (без версії) шаблону з цим id — окремий ключ, бо задача шаблону кличе їх окремо від
 /// <c>_vN</c>; <c>null</c> — збій <c>_vN</c> версії, повної генерації версії чи прогону по всіх.
 /// </param>
-public sealed record ReportViewFailure(int? TemplateVersionId, int Code, string Message, int? StableTemplateId = null);
+/// <param name="WaitingSince">
+/// Not a failure yet: another run builds these views, and the job comes back. The time (UTC) this began; <c>null</c> - a failure.
+/// </param>
+public sealed record ReportViewFailure(
+    int? TemplateVersionId, int Code, string Message, int? StableTemplateId = null, DateTime? WaitingSince = null);
 
 /// <summary>
 /// Останній стан генерації вʼюх <c>rpt.v_*</c> для <c>/health/ready</c> (картка
@@ -32,6 +36,13 @@ public interface IReportViewStatus
     /// <summary>Фіксує збій; той самий ключ (версія / стабільні вʼюхи шаблону / прогін по всіх) перезаписується.</summary>
     /// <param name="failure">Збій.</param>
     public void Failed(ReportViewFailure failure);
+
+    /// <summary>
+    /// Another run has the views, this one comes back later. The first time stays while it waits (<see cref="ReportViewFailure.WaitingSince"/>);
+    /// a success removes it like a failure.
+    /// </summary>
+    /// <param name="waiting">What waits and for what.</param>
+    public void Waiting(ReportViewFailure waiting) => Failed(waiting);
 
     /// <summary>
     /// Успіх: прогін по всіх (<c>null</c>) скидає всі збої, по одній версії — лише її.
@@ -68,6 +79,20 @@ public interface IReportViewStatus
     public void RequeueWaitingVersions(int templateId, IEnumerable<int> templateVersionIds)
     {
     }
+
+    /// <summary>
+    /// A stable view was generated: <paramref name="tooWide"/> says that its row does not fit into what SQL Server can group or sort even with
+    /// the numbers in blocks (table, bytes, limit); <c>null</c> - it fits, an earlier remark is dropped.
+    /// </summary>
+    /// <param name="viewName">Name of the view.</param>
+    /// <param name="tooWide">The remark or <c>null</c>.</param>
+    public void RowWidth(string viewName, string? tooWide)
+    {
+    }
+
+    /// <summary>Remarks of <see cref="RowWidth"/>, by name of the view.</summary>
+    /// <returns>A copy.</returns>
+    public IReadOnlyList<string> TooWide() => [];
 
     /// <summary>Поточні незакриті збої.</summary>
     /// <returns>Знімок.</returns>

@@ -4,6 +4,7 @@ import { auditValueText, rowText } from '@/features/audit/auditValue';
 import { originLabel } from '@/features/audit/CellChangesTable';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { useSheetActivity, type SheetActivityItem } from '@/features/workflow/sheetActivityApi';
+import { approvalReasonText } from '@/features/workflow/outOfDate';
 import { countsSourceValues, sourceRefreshText } from '@/features/workflow/sourceRefresh';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
@@ -151,6 +152,8 @@ function MonthTag({ periodKey }: { periodKey: number }): JSX.Element {
 /** Why the results are out of date: the entry has no row, its origin says what happened. */
 function outOfDateHint(origin: string | null | undefined): string {
   switch (origin) {
+    case 'FormulasNotWorkedOut':
+      return t('inspector.resultsOutOfDateFormulasHint');
     case 'SheetReturned':
       return t('inspector.resultsOutOfDateReturnedHint');
     case 'MethodologyPublished':
@@ -335,7 +338,7 @@ function CellEditRow({
 }
 
 function WorkflowRow({ item, month }: { item: SheetActivityItem; month: JSX.Element | null }): JSX.Element {
-  const reason = countsSourceValues(item.action) ? sourceRefreshText(item.reason) : (item.reason ?? '');
+  const reason = countsSourceValues(item.action) ? sourceRefreshText(item.reason) : approvalReasonText(item.reason);
   const clipped = reason.length > SheetLogReasonMax ? `${reason.slice(0, SheetLogReasonMax)}…` : reason;
 
   return (

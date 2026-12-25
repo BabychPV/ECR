@@ -198,9 +198,16 @@ public sealed partial class MethodologyRegistryReadsTests
         var table = new LiveTable(
             w.Document.TemplateId, "T", w.TemplateVersionId, w.Document.TableDefId, w.TableCode,
             [new LiveColumn(1, "FUEL", CellDataType.Lookup, false, null, null)], []);
-        await scope.ServiceProvider.GetRequiredService<ScriptMaterializer>()
-            .WriteForSwitchAsync(w.VersionId, w.MethodologyId, compiled.Script!, new ScriptEnvironment([], [table], []), default);
-        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(default);
+        var materializer = scope.ServiceProvider.GetRequiredService<ScriptMaterializer>();
+        var uow = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+
+        // As the switch of the engine does: inside a transaction, the rows of the registries stay locked until the end of it.
+        await uow.ExecuteInTransactionAsync(async ct =>
+        {
+            await materializer.WriteForSwitchAsync(
+                w.VersionId, w.MethodologyId, compiled.Script!, new ScriptEnvironment([], [table], []), ct);
+            await uow.SaveChangesAsync(ct);
+        }, default);
         return w.VersionId;
     }
 

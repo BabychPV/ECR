@@ -30,7 +30,7 @@ namespace Ecr.Application.Consistency;
 /// Нового права не заводжу: придатне вже є, а зайве право в каталозі — це ще
 /// один рядок, який хтось мусить комусь видати, щоб робоче місце запрацювало.
 /// </remarks>
-public sealed class GetConsistencyIssuesHandler(
+public sealed partial class GetConsistencyIssuesHandler(
     IConsistencyIssueReader issues, IAccessDecisionService access, ICurrentUser currentUser, IMetadataCache metadata)
 {
     /// <summary>Право, без якого журнал не віддається.</summary>
@@ -119,6 +119,15 @@ public sealed class GetConsistencyIssuesHandler(
     /// <summary>Names of the parameters of a finding text that hold the number of a document.</summary>
     private static readonly string[] DocumentParameters = ["documentId", "sourceDocumentId"];
 
+    /// <summary>Rule whose parameter <c>key</c> is the key of a stored recalculation (<see cref="Calculations.RecalcIntents"/>).</summary>
+    private const string StoredRecalculationRule = "RECALCULATION_UNREADABLE";
+
+    /// <summary>Rule written by the seed as a plain text; its first number is the document.</summary>
+    private const string PlainTextRule = "PERMIT_HISTORY_STALE_VERSION";
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\d+", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex FirstNumber();
+
     /// <summary>What stands in the text instead of the number of a document the reader may not open.</summary>
     public const string HiddenDocument = "—";
 
@@ -127,8 +136,8 @@ public sealed class GetConsistencyIssuesHandler(
     /// </summary>
     /// <remarks>
     /// ⛔ A finding is stored once for all readers, so the text keeps the numbers and is cleaned when it is GIVEN OUT. The question
-    /// to the access service is ONE for the whole page (<see cref="Documents.SourceDocumentNames.OfAsync"/>), not one per finding. A
-    /// text that is not an envelope (an old row) names nothing and stays as it is. The mail of the nightly check carries only the
+    /// to the access service is ONE for the whole page (<see cref="Documents.SourceDocumentNames.OfAsync"/>), not one per finding. Of the
+    /// texts that are not an envelope only those of <see cref="PlainTextRule"/> name a document; the others stay as they are. The mail of the nightly check carries only the
     /// counts of the rules, never the text of a finding.
     /// </remarks>
     private async Task<ConsistencyIssuePage> WithVisibleDocumentNamesAsync(ConsistencyIssuePage result, CancellationToken ct)
@@ -139,10 +148,17 @@ public sealed class GetConsistencyIssuesHandler(
         {
             if (!JobProgressMessageCodec.TryDecode(item.Message, out var envelope) || envelope.Params is null)
             {
+                if (PlainDocument(item) is { } plain)
+                {
+                    ids.Add(plain);
+                }
+
                 continue;
             }
 
-            var found = false;
+            var inKey = KeyDocumentsOf(item, envelope);
+            ids.UnionWith(inKey);
+            var found = inKey.Count > 0;
             foreach (var name in DocumentParameters)
             {
                 if (envelope.Params.TryGetValue(name, out var raw)
@@ -172,7 +188,9 @@ public sealed class GetConsistencyIssuesHandler(
         {
             if (!decoded.TryGetValue(item.Id, out var envelope))
             {
-                items.Add(item);
+                items.Add(PlainDocument(item) is { } plain && !open.Contains(plain)
+                    ? item with { Message = FirstNumber().Replace(item.Message, HiddenDocument, 1) }
+                    : item);
                 continue;
             }
 
@@ -187,11 +205,29 @@ public sealed class GetConsistencyIssuesHandler(
                 }
             }
 
+            // The key as a whole: the record is found by its number, and a key with a gap would be no key.
+            if (KeyDocumentsOf(item, envelope).Exists(id => !open.Contains(id)))
+            {
+                values["key"] = HiddenDocument;
+            }
+
             items.Add(item with { Message = JobProgressMessageCodec.Encode(envelope with { Params = values }) });
         }
 
         return result with { Items = items };
     }
+
+    private static List<long> KeyDocumentsOf(ConsistencyIssueView item, JobProgressMessageEnvelope envelope)
+        => item.RuleCode == StoredRecalculationRule && envelope.Params!.TryGetValue("key", out var key)
+            ? [.. Calculations.RecalcIntentKeys.DocumentsOf(key)]
+            : [];
+
+    private static long? PlainDocument(ConsistencyIssueView item)
+        => item.RuleCode == PlainTextRule && FirstNumber().Match(item.Message) is { Success: true } number ? NumberOf(number.Value) : null;
+
+    /// <summary>A number that is no id of a document gives 0, which nobody may open.</summary>
+    private static long NumberOf(string digits)
+        => long.TryParse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id) ? id : 0;
 
     /// <summary>Типи сутностей, місце яких можна безпечно вивести (див. <c>ResolveLocationsAsync</c>).</summary>
     private static readonly string[] LocatableTypes = ["doc.CellValue", "cfg.ColumnDef"];

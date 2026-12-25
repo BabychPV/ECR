@@ -146,6 +146,16 @@ describe('a copy over rows that are not read yet', () => {
     expect(pages(server.client)).toBe(kept);
   });
 
+  it('nothing chosen: nothing is read and nothing is copied', async () => {
+    const server = await open();
+    const before = server.asked.length;
+    copy();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(setData).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+    expect(server.asked.length).toBe(before);
+  });
+
   it('rows that are here are copied at once, as before', async () => {
     await open();
     select(0, 1);

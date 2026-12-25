@@ -217,6 +217,9 @@ internal static class NightlyInputChangeQuery
     /// <param name="yearFrom">Найменший ключ року.</param>
     /// <param name="yearTo">Найбільший ключ року.</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="derivedUpTo">
+    /// Derived cells only up to this id of the journal; <c>null</c> - all. For a question about the state before a run that has written since.
+    /// </param>
     /// <returns>Код за місяцем (лише місяці з <paramref name="months"/>).</returns>
     /// <remarks>
     /// <para>
@@ -248,7 +251,7 @@ internal static class NightlyInputChangeQuery
     /// </remarks>
     public static async Task<IReadOnlyDictionary<int, int>> MonthCellChangesAsync(
         EcrDbContext db, long documentId, int anchor, IReadOnlyList<MonthInputProbe> months, CancellationToken ct,
-        bool yearWideInputs = false, int yearFrom = 0, int yearTo = 0)
+        bool yearWideInputs = false, int yearFrom = 0, int yearTo = 0, long? derivedUpTo = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(months);
@@ -265,6 +268,7 @@ internal static class NightlyInputChangeQuery
         {
             documentId, anchor, CellChangeOrigins.Recalculation, CellChangeOrigins.CalcError, CellChangeOrigins.CalcErrorResolved,
             yearWideInputs ? 1 : 0, yearFrom, yearTo, CellChangeOrigins.SubmitRecalculationCorrelation,
+            derivedUpTo ?? long.MaxValue,
         };
         var values = new System.Text.StringBuilder();
         foreach (var month in months)
@@ -299,11 +303,11 @@ internal static class NightlyInputChangeQuery
                                                  AND y.ChangedAt >= m.Since AND y.Origin NOT IN ({2}, {3}, {4})))
                        THEN {{MonthInputCode}}
                      WHEN EXISTS (SELECT 1 FROM aud.CellChange AS d WITH (FORCESEEK)
-                                   WHERE d.DocumentId = {0} AND d.PeriodKey = m.P AND d.Id > m.Watermark AND d.ChangedAt >= DATEADD(hour, -6, m.Finished)
+                                   WHERE d.DocumentId = {0} AND d.PeriodKey = m.P AND d.Id > m.Watermark AND d.Id <= {9} AND d.ChangedAt >= DATEADD(hour, -6, m.Finished)
                                      AND d.Origin IN ({2}, {3}, {4}))
                        OR EXISTS (SELECT 1 FROM aud.CellChange AS ad WITH (FORCESEEK)
                                     JOIN cfg.ColumnDef AS acd ON acd.Id = ad.ColumnDefId
-                                   WHERE ad.DocumentId = {0} AND ad.PeriodKey = {1} AND m.P <> {1} AND ad.Id > m.Watermark AND ad.ChangedAt >= DATEADD(hour, -6, m.Finished)
+                                   WHERE ad.DocumentId = {0} AND ad.PeriodKey = {1} AND m.P <> {1} AND ad.Id > m.Watermark AND ad.Id <= {9} AND ad.ChangedAt >= DATEADD(hour, -6, m.Finished)
                                      AND ad.Origin IN ({2}, {3}, {4}) AND acd.IsMonthColumn = 0)
                        OR EXISTS (SELECT 1 FROM aud.CellChange AS sm WITH (FORCESEEK)
                                    WHERE sm.DocumentId = {0} AND (sm.PeriodKey = m.P OR (sm.PeriodKey = {1} AND m.P <> {1}))

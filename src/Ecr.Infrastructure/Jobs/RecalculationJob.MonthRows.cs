@@ -16,7 +16,7 @@ namespace Ecr.Infrastructure.Jobs;
 /// </remarks>
 public sealed partial class RecalculationJob
 {
-    /// <summary>Those of the fully approved months that keep rows of a month that is not approved.</summary>
+    /// <summary>Those of the fully approved months that keep rows of a month that is not approved, or numbers of a year that is not.</summary>
     /// <param name="request">Request of the run.</param>
     /// <param name="approved">Months with every sheet approved.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -41,10 +41,12 @@ public sealed partial class RecalculationJob
             }
 
             var snapshot = await metadataCache.GetAsync(routing.TemplateVersionId, ct).ConfigureAwait(false);
-            if (!snapshot.Sheets
-                    .Where(s => request.SheetDefId is null || s.Id == request.SheetDefId)
-                    .SelectMany(s => s.Tables)
-                    .Any(t => RowMonths.Has(t) && monthRouter.AppliesToTable(t)))
+            var tables = snapshot.Sheets
+                .Where(s => request.SheetDefId is null || s.Id == request.SheetDefId)
+                .SelectMany(s => s.Tables)
+                .Where(monthRouter.AppliesToTable)
+                .ToList();
+            if (!tables.Any(RowMonths.Has) && !NumbersOfYear.AnyIn(tables))
             {
                 continue;
             }

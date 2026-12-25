@@ -3,6 +3,7 @@ using System.Globalization;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Domain.Entities.External;
 
@@ -108,6 +109,7 @@ public sealed class RowWindowMap : Entity<int>
     /// <param name="summary">Спосіб згортки.</param>
     /// <param name="isStep">Ряд ступінчастий (значення тримається до наступної точки).</param>
     /// <param name="targetUnitId">Одиниця, у якій значення лягає в колонку.</param>
+    /// <param name="named">Whoever asks may read templates: a refusal names the target column, not only its code.</param>
     /// <returns>Нова прив'язка з типовими порогами (§4.4).</returns>
     /// <exception cref="DomainException">
     /// <c>ECR-INT-0422</c>: колонка вікна не <c>Date</c> (<c>.windowColumnsNotDate</c>),
@@ -135,9 +137,10 @@ public sealed class RowWindowMap : Entity<int>
         ColumnDef? selector,
         RowWindowSummaryKind summary,
         bool isStep,
-        int targetUnitId)
+        int targetUnitId,
+        bool named = true)
     {
-        EnsureValid(target, start, end, selector, summary);
+        EnsureValid(target, start, end, selector, summary, named);
 
         return new RowWindowMap(
             target.TableDefId,
@@ -160,6 +163,7 @@ public sealed class RowWindowMap : Entity<int>
     /// <param name="summary">Спосіб згортки.</param>
     /// <param name="isStep">Ряд ступінчастий.</param>
     /// <param name="targetUnitId">Одиниця, у якій значення лягає в колонку.</param>
+    /// <param name="named">Whoever asks may read templates: a refusal names the target column, not only its code.</param>
     /// <param name="target">Колонка-ціль цієї прив'язки (для перевірки таблиці колонок).</param>
     /// <exception cref="DomainException">Ті самі відмови <c>ECR-INT-0422</c>, що й у <see cref="Create"/>.</exception>
     public void Reconfigure(
@@ -169,9 +173,10 @@ public sealed class RowWindowMap : Entity<int>
         ColumnDef? selector,
         RowWindowSummaryKind summary,
         bool isStep,
-        int targetUnitId)
+        int targetUnitId,
+        bool named = true)
     {
-        EnsureValid(target, start, end, selector, summary);
+        EnsureValid(target, start, end, selector, summary, named);
 
         if (target.Id != TargetColumnDefId)
         {
@@ -198,7 +203,8 @@ public sealed class RowWindowMap : Entity<int>
         ColumnDef start,
         ColumnDef end,
         ColumnDef? selector,
-        RowWindowSummaryKind summary)
+        RowWindowSummaryKind summary,
+        bool named)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(start);
@@ -232,6 +238,7 @@ public sealed class RowWindowMap : Entity<int>
                 {
                     ["messageKey"] = "err.ECR-INT-0422.targetNotDecimal",
                     ["targetColumn"] = target.Code,
+                    ["targetColumnName"] = named ? target.HeaderL10n.Labelled(target.Code) : new LocalizedText(),
                     ["dataType"] = target.DataType.ToString(),
                 });
         }
@@ -248,6 +255,7 @@ public sealed class RowWindowMap : Entity<int>
                         ["messageKey"] = "err.ECR-INT-0422.windowColumnNotInTable",
                         ["column"] = window.Code,
                         ["targetColumn"] = target.Code,
+                        ["targetColumnName"] = named ? target.HeaderL10n.Labelled(target.Code) : new LocalizedText(),
                     });
             }
         }
@@ -276,6 +284,7 @@ public sealed class RowWindowMap : Entity<int>
                     ["messageKey"] = "err.ECR-INT-0422.selectorNotInTable",
                     ["selectorColumn"] = selector.Code,
                     ["targetColumn"] = target.Code,
+                    ["targetColumnName"] = named ? target.HeaderL10n.Labelled(target.Code) : new LocalizedText(),
                 });
         }
     }

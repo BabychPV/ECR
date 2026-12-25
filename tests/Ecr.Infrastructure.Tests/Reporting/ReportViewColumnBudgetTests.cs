@@ -57,7 +57,7 @@ public sealed class ReportViewColumnBudgetTests(SqlServerFixture sql, ITestOutpu
     /// nvarchar(max) у циклі по колонках і запити до змінних-таблиць на кожну колонку - квадратично; 20.11 стелю підняли до 300 с,
     /// код не змінювали). Після фіксу - 1,5 с тепла / 2,8 с холодна без навантаження і до ~9 с під 100 % CPU інших сесій на тому
     /// самому SQL Server; стеля - ~3x навантаженого виміру (нижче продової стелі команди 60 с). Повернення квадратичного циклу
-    /// ловить тест <see cref="Generation_time_grows_linearly_with_the_column_count"/>.
+    /// ловить тест <see cref="Generation_reads_grow_linearly_with_the_column_count"/>.
     /// </remarks>
     private const int WideGenerationTimeoutSeconds = 30;
 
@@ -260,51 +260,77 @@ public sealed class ReportViewColumnBudgetTests(SqlServerFixture sql, ITestOutpu
     }
 
     /// <summary>
-    /// ✎ PERF 23.11: час генерації росте ЛІНІЙНО з кількістю колонок - стабільна вʼюха (цикл іде по всіх кодах і лише потім дає
-    /// 50422: 1100 і 2200 колонок) і версійна (до бюджету 1024: 400 і 800). Подвоєння колонок - не більше ніж утричі довше
-    /// (лінійно ~2x; квадратично ~4x; до фіксу 2072 дописування до nvarchar(max) - у 90 разів довше за 1036).
+    /// ✎ PERF 23.11: the work of the generation grows with the number of columns, not with its square: twice the columns read less than three
+    /// times as many pages. Stable view: the loop goes through all codes and only then answers 50422 (1100 and 2200 columns); version view:
+    /// up to its budget of 1024 (400 and 800).
     /// </summary>
     /// <remarks>
-    /// Мутація: у <c>rpt.usp_GenerateStableViews</c> повернути дописування в цикл (<c>SET @select = @select + …</c> замість рядка
-    /// <c>@acc</c>) - 2200 колонок перевищують стелю команди або відношення &gt; 3 - червоний. Вимір - мінімум із трьох прогонів
-    /// (перший компілює план; решта гасять шум сусідніх сесій).
+    /// Pages the session reads, not time: a ratio of times was red by chance elsewhere. The numbers of one size differ by about 1 % from run to
+    /// run (25.12: stable 234,000 and 430,000 = 1.8 times, version 296,000 and 711,000 = 2.4 times; square would be 4). Text joined to an
+    /// nvarchar(max) in a loop, the fault of 23.11, is seen once the text is long: the control below.
+    /// Mutation: in <c>rpt.usp_GenerateStableViews</c> join in the loop again (<c>SET @select = @select + ...</c> instead of the row of
+    /// <c>@acc</c>).
     /// </remarks>
     [Fact]
-    public async Task Generation_time_grows_linearly_with_the_column_count()
+    public async Task Generation_reads_grow_linearly_with_the_column_count()
     {
-        var stable1 = await BuildAsync(monthCalculated: 0, plainNonMonth: 1100);
-        var stable2 = await BuildAsync(monthCalculated: 0, plainNonMonth: 2200);
-        var version1 = await BuildAsync(monthCalculated: 0, plainNonMonth: 400);
-        var version2 = await BuildAsync(monthCalculated: 0, plainNonMonth: 800);
+        var stable1 = await StableReadsAsync(1100);
+        var stable2 = await StableReadsAsync(2200);
+        var (version1, _) = await VersionReadsAsync(400);
+        var (version2, wide) = await VersionReadsAsync(800);
 
-        var s1 = await MinTimeAsync(g => ExpectBudgetFailureAsync(g.GenerateStableViewsAsync(stable1.TemplateId, stable1.Doc.TemplateVersionId, CancellationToken.None)));
-        var s2 = await MinTimeAsync(g => ExpectBudgetFailureAsync(g.GenerateStableViewsAsync(stable2.TemplateId, stable2.Doc.TemplateVersionId, CancellationToken.None)));
-        var v1 = await MinTimeAsync(g => g.GenerateVersionViewsAsync(version1.Doc.TemplateVersionId, CancellationToken.None));
-        var v2 = await MinTimeAsync(g => g.GenerateVersionViewsAsync(version2.Doc.TemplateVersionId, CancellationToken.None));
+        output.WriteLine($"pages read: stable 1100: {stable1}, 2200: {stable2}; version 400: {version1}, 800: {version2}");
+        Assert.True(stable1 > 0 && version1 > 0, "Nothing is counted.");
+        Assert.True(stable2 < 3 * stable1, $"Stable view: {stable2} pages for 2200 columns, {stable1} for 1100 (3 times or more).");
+        Assert.True(version2 < 3 * version1, $"Version view: {version2} pages for 800 columns, {version1} for 400 (3 times or more).");
+        Assert.NotEmpty(await ColumnsAsync(wide.WideView));          // версійна вʼюха на 800 колонок створена
+        Assert.NotEmpty(await ColumnsAsync(wide.WideView + "_m"));   // ✎ D-573: і «місяць - рядок» поряд (входить у вимір)
 
-        output.WriteLine($"stable 1100: {s1.TotalMilliseconds:F0} ms, 2200: {s2.TotalMilliseconds:F0} ms; version 400: {v1.TotalMilliseconds:F0} ms, 800: {v2.TotalMilliseconds:F0} ms");
-        Assert.True(s2 < 3 * s1, $"стабільна: 2200 колонок {s2.TotalMilliseconds:F0} мс проти 1100 - {s1.TotalMilliseconds:F0} мс (> 3x)");
-        // Версійна вʼюха СТВОРЮЄТЬСЯ (CREATE VIEW на 800 колонок - компіляція сервера, не наш цикл), тож на малих часах шум
-        // більший: запас 2 с поверх 3x (23.11 під 100 % CPU інших сесій: 480 мс проти 1904 мс).
-        Assert.True(v2 < 3 * v1 + TimeSpan.FromSeconds(2), $"версійна: 800 колонок {v2.TotalMilliseconds:F0} мс проти 400 - {v1.TotalMilliseconds:F0} мс (> 3x + 2 с)");
-        Assert.NotEmpty(await ColumnsAsync(version2.WideView));          // версійна вʼюха на 800 колонок створена
-        Assert.NotEmpty(await ColumnsAsync(version2.WideView + "_m"));   // ✎ D-573: і «місяць - рядок» поряд (входить у вимір v1/v2)
+        async Task<long> StableReadsAsync(int columns)
+        {
+            var b = await BuildAsync(monthCalculated: 0, plainNonMonth: columns);
+            return await ReadsAsync(db => ExpectBudgetFailureAsync(
+                new ReportViewGenerator(db).GenerateStableViewsAsync(b.TemplateId, b.Doc.TemplateVersionId, CancellationToken.None)));
+        }
+
+        // Версійна - через GenerateAsync: крок задачі другий раз нічого не робив би.
+        async Task<(long Reads, Built Built)> VersionReadsAsync(int columns)
+        {
+            var b = await BuildAsync(monthCalculated: 0, plainNonMonth: columns);
+            return (await ReadsAsync(db => new ReportViewGenerator(db).GenerateAsync(b.Doc.TemplateVersionId, CancellationToken.None)), b);
+        }
     }
 
-    private async Task<TimeSpan> MinTimeAsync(Func<ReportViewGenerator, Task> run)
+    /// <summary>The control of the count above: text joined in a loop, as before 23.11, reads far more than three times as many pages.</summary>
+    [Fact]
+    public async Task Text_joined_in_a_loop_is_seen_by_the_pages_read()
     {
-        var best = TimeSpan.MaxValue;
-        for (var i = 0; i < 3; i++)
+        var (half, whole) = (await JoinedAsync(1100), await JoinedAsync(2200));
+
+        output.WriteLine($"joined in a loop: {half} pages for 1100 pieces, {whole} for 2200");
+        Assert.True(whole > 1_000_000 && whole > 3 * half, $"{whole} pages for 2200 pieces, {half} for 1100.");
+
+        Task<long> JoinedAsync(int pieces) => ReadsAsync(db => db.Database.ExecuteSqlAsync(
+            $"DECLARE @s nvarchar(max) = N'', @i int = 0; WHILE @i < {pieces} BEGIN SET @s = @s + REPLICATE(N'x', 200) + CAST(@i AS nvarchar(10)); SET @i += 1; END;"));
+    }
+
+    /// <summary>Pages read by one connection for the work: the smaller of two runs, the first also reads for its plans.</summary>
+    private async Task<long> ReadsAsync(Func<EcrDbContext, Task> work)
+    {
+        await using var db = GeneratorContext(LinearGuardTimeoutSeconds);
+        await db.Database.OpenConnectionAsync();
+        var best = long.MaxValue;
+        for (var i = 0; i < 2; i++)
         {
-            await using var db = GeneratorContext(LinearGuardTimeoutSeconds);
-            var generator = new ReportViewGenerator(db);
-            var watch = System.Diagnostics.Stopwatch.StartNew();
-            await run(generator);
-            watch.Stop();
-            best = watch.Elapsed < best ? watch.Elapsed : best;
+            var before = await SessionReadsAsync(db);
+            await work(db);
+            best = Math.Min(best, await SessionReadsAsync(db) - before);
         }
 
         return best;
+
+        static async Task<long> SessionReadsAsync(EcrDbContext db)
+            => await db.Database.SqlQueryRaw<long>("SELECT logical_reads AS [Value] FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
     }
 
     private static async Task ExpectBudgetFailureAsync(Task generation)

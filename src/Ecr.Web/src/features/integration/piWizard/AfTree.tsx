@@ -9,6 +9,7 @@ import {
   type SourceCatalogItem,
 } from '@/features/mapping/piafCatalogApi';
 import { t } from '@/shared/i18n';
+import { ListPartNote } from '@/shared/ui/ListPartNote';
 import { KindBadge } from './KindBadge';
 import { SourceReadError } from './SourceReadError';
 import { chainOf, focusKind, type PickedFocus, type PickedObject } from './wizardModel';
@@ -395,7 +396,10 @@ function EventTemplateNode({
   if (templates.isError) return <SourceReadError error={templates.error} onRetry={() => void templates.refetch()} />;
   if (templates.isPending) return <Loading />;
 
-  const attributes = templates.data.find((candidate) => candidate.templateName === template.code)?.attributes ?? [];
+  const found = templates.data.find((candidate) => candidate.templateName === template.code);
+  const attributes = found?.attributes ?? [];
+  // Without its template the catalogue may still have it: the reading ended before.
+  const cut = found === undefined ? templates.data.some((candidate) => candidate.catalogCut === true) : found.catalogCut === true;
 
   return (
     <Stack gap="xs" data-af-node={template.code}>
@@ -420,6 +424,7 @@ function EventTemplateNode({
           depth={2}
         />
       ))}
+      <ListPartNote part={cut ? { shown: attributes.length, total: null } : null} />
     </Stack>
   );
 }

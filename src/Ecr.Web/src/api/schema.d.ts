@@ -4362,9 +4362,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ColumnDefSearchResultDto"][];
-                        "text/json": components["schemas"]["ColumnDefSearchResultDto"][];
-                        "text/plain": components["schemas"]["ColumnDefSearchResultDto"][];
+                        "application/json": components["schemas"]["ColumnDefSearchResponse"];
+                        "text/json": components["schemas"]["ColumnDefSearchResponse"];
+                        "text/plain": components["schemas"]["ColumnDefSearchResponse"];
                     };
                 };
             };
@@ -7046,7 +7046,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Пошук кандидатів у виконавці (≥ 2 символи, ≤ 20; без email і SID). */
+        /** Пошук кандидатів у виконавці (≥ 2 символи, ≤ 20 і ознака «є ще»; без email і SID). */
         get: {
             parameters: {
                 query?: {
@@ -7066,9 +7066,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["EditAssignmentCandidateDto"][];
-                        "text/json": components["schemas"]["EditAssignmentCandidateDto"][];
-                        "text/plain": components["schemas"]["EditAssignmentCandidateDto"][];
+                        "application/json": components["schemas"]["EditAssignmentCandidatesDto"];
+                        "text/json": components["schemas"]["EditAssignmentCandidatesDto"];
+                        "text/plain": components["schemas"]["EditAssignmentCandidatesDto"];
                     };
                 };
                 /** @description Forbidden */
@@ -8770,9 +8770,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["TableDiscussionMentionCandidateDto"][];
-                        "text/json": components["schemas"]["TableDiscussionMentionCandidateDto"][];
-                        "text/plain": components["schemas"]["TableDiscussionMentionCandidateDto"][];
+                        "application/json": components["schemas"]["TableDiscussionMentionCandidatesDto"];
+                        "text/json": components["schemas"]["TableDiscussionMentionCandidatesDto"];
+                        "text/plain": components["schemas"]["TableDiscussionMentionCandidatesDto"];
                     };
                 };
                 /** @description Forbidden */
@@ -12340,6 +12340,64 @@ export interface paths {
                         "application/json": components["schemas"]["DocumentRequiredInputsDto"];
                         "text/json": components["schemas"]["DocumentRequiredInputsDto"];
                         "text/plain": components["schemas"]["DocumentRequiredInputsDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{id}/retired-field-reads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the calculations of one month read that has been retired in a registry since: the entry in Issues and the sentence
+         *     before a month is given back; with `year=true`, the months of the year that are not approved. Right
+         *     `Document.View`. Empty when nothing retired is read.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    periodKey?: number;
+                    year?: boolean;
+                };
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RetiredFieldReadsDto"];
+                        "text/json": components["schemas"]["RetiredFieldReadsDto"];
+                        "text/plain": components["schemas"]["RetiredFieldReadsDto"];
                     };
                 };
                 /** @description Not Found */
@@ -18077,9 +18135,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["MethodologyPublicationEntry"][];
-                        "text/json": components["schemas"]["MethodologyPublicationEntry"][];
-                        "text/plain": components["schemas"]["MethodologyPublicationEntry"][];
+                        "application/json": components["schemas"]["MethodologyPublicationsDto"];
+                        "text/json": components["schemas"]["MethodologyPublicationsDto"];
+                        "text/plain": components["schemas"]["MethodologyPublicationsDto"];
                     };
                 };
             };
@@ -27978,6 +28036,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/registries/{code}/entries/names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Names of several registry entries, closed ones too, without field values. Permission `Registry.View`. */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Entries, at most 200. An entry that is not there is left out of the answer. */
+                    ids?: number[];
+                    /** @description Document in which the names are shown: `Registry.View` also counts from a role on its project. A document that is not visible: 404. */
+                    accessDocumentId?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description Registry code. */
+                    code: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RegistryEntryNameDto"][];
+                        "text/json": components["schemas"]["RegistryEntryNameDto"][];
+                        "text/plain": components["schemas"]["RegistryEntryNameDto"][];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/registries/{code}/entries/{entryId}/usage": {
         parameters: {
             query?: never;
@@ -28998,6 +29113,215 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/registries/{code}/fields/{fieldCode}/bring-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Brings a retired field back; it returns as optional. Rights and `If-Match` as for retiring. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Registry code. */
+                    code: string;
+                    /** @description Field code. */
+                    fieldCode: string;
+                };
+                cookie?: never;
+            };
+            /** @description Cancellation token. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["RetireRegistryFieldRequest"];
+                    "application/json": components["schemas"]["RetireRegistryFieldRequest"];
+                    "text/json": components["schemas"]["RetireRegistryFieldRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RegistryDefinitionVersionResponse"];
+                        "text/json": components["schemas"]["RegistryDefinitionVersionResponse"];
+                        "text/plain": components["schemas"]["RegistryDefinitionVersionResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/registries/{code}/fields/{fieldCode}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retires the field: no value is changed and new entries are made without it. Rights `Registry.EditDefinition` and `Registry.Publish`; `If-Match` = `definitionVersion`. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Registry code. */
+                    code: string;
+                    /** @description Field code. */
+                    fieldCode: string;
+                };
+                cookie?: never;
+            };
+            /** @description Cancellation token. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["RetireRegistryFieldRequest"];
+                    "application/json": components["schemas"]["RetireRegistryFieldRequest"];
+                    "text/json": components["schemas"]["RetireRegistryFieldRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RegistryDefinitionVersionResponse"];
+                        "text/json": components["schemas"]["RegistryDefinitionVersionResponse"];
+                        "text/plain": components["schemas"]["RegistryDefinitionVersionResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/registries/{code}/fields/{fieldCode}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What uses the field and why it cannot be retired. Right `Registry.EditDefinition`. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Registry code. */
+                    code: string;
+                    /** @description Field code. */
+                    fieldCode: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RegistryFieldUsageDto"];
+                        "text/json": components["schemas"]["RegistryFieldUsageDto"];
+                        "text/plain": components["schemas"]["RegistryFieldUsageDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/registries/{code}/hierarchy": {
         parameters: {
             query?: never;
@@ -29151,9 +29475,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["RegistryHistoryEntryDto"][];
-                        "text/json": components["schemas"]["RegistryHistoryEntryDto"][];
-                        "text/plain": components["schemas"]["RegistryHistoryEntryDto"][];
+                        "application/json": components["schemas"]["RegistryHistoryDto"];
+                        "text/json": components["schemas"]["RegistryHistoryDto"];
+                        "text/plain": components["schemas"]["RegistryHistoryDto"];
                     };
                 };
                 /** @description Not Found */
@@ -42290,6 +42614,8 @@ export interface components {
             code: string;
             /** @description `String`, `Int`, `Decimal`, `Date`, `Bool` or `Lookup`. */
             dataType: string;
+            /** @description The field is retired: its values are shown, not edited. */
+            isRetired?: null | boolean;
             /** @description Display name by language. */
             nameL10n: {
                 [key: string]: string;
@@ -42900,6 +43226,12 @@ export interface components {
             /** @description `true` — погодити, `false` — відхилити. */
             approved: boolean;
             confirmedImpact?: null | components["schemas"]["ConfirmedImpactRequest"];
+            /**
+             * @description `outOfDate.hash` of the same answer: the person knows that the numbers are out of date and approves them as they are. Without it,
+             *     or when the facts are different by now, such a sheet is refused (`409 err.ECR-DOC-0409.approvalOutOfDate`,
+             *     `…approvalOutOfDateChanged`) with the facts in `outOfDate`.
+             */
+            confirmedOutOfDate?: null | string;
             /**
              * @description ✎ Аудит BL-1: ревізія стану погодження, яку бачив погоджувач (`statusRevision` з `GET …/changes`); інша на
              *     момент рішення — `409 err.ECR-DOC-0409.approvalStateChanged` (з поточною `statusRevision`). Необов'язкова:
@@ -44076,6 +44408,7 @@ export interface components {
              *     правило цю колонку не обмежує. Без повторів, за зростанням.
              */
             options: string[][];
+            optionsPart?: null | components["schemas"]["ListPart"];
             /**
              * Format: int64
              * @description Копія аркуша; `null` — оригінал.
@@ -45359,6 +45692,7 @@ export interface components {
             aggregation: null | string;
             /** @description Події покриття даних тега за період, новіші першими. */
             events: components["schemas"]["CellSourceEvent"][];
+            eventsPart?: null | components["schemas"]["ListPart"];
             fold: null | components["schemas"]["CellFoldView"];
             /** @description Мапінг діє. */
             isActive: boolean;
@@ -45436,6 +45770,7 @@ export interface components {
             binding?: null | components["schemas"]["CellBindingView"];
             /** @description D-465: події PI, що ведуть рядок комірки (рядок `EF-…`); порожньо — не рядок події. */
             eventSources: components["schemas"]["CellEventSourceItem"][];
+            eventSourcesPart?: null | components["schemas"]["ListPart"];
             /**
              * Format: date-time
              * @description Початок вікна згортки (UTC); `null` — колонка місяця поза періодом без власника.
@@ -45465,6 +45800,7 @@ export interface components {
             rangeToUtc?: null | string;
             /** @description Мапінги, що живлять комірку; порожньо — значення не з PI. */
             sources: components["schemas"]["CellSourceItem"][];
+            sourcesPart?: null | components["schemas"]["ListPart"];
             /**
              * Format: int32
              * @description Місяць колонки місяця (1..12): вікно — лише цей місяць періоду (D-462); `null` — увесь період.
@@ -45840,6 +46176,7 @@ export interface components {
             items: components["schemas"]["SheetActivityItem"][];
             /** @description Cursor of the next page; `null` — the end. */
             nextCursor: null | string;
+            outOfDate?: null | components["schemas"]["OutOfDateFacts"];
             /**
              * Format: date-time
              * @description Moment of the submission; `null` — the sheet is not submitted, nothing to show.
@@ -46197,6 +46534,12 @@ export interface components {
             unitId: null | number;
             /** Format: int32 */
             widthPx?: null | number;
+        };
+        /** @description Found columns. */
+        ColumnDefSearchResponse: {
+            /** @description The first of them. */
+            items: components["schemas"]["ColumnDefSearchResultDto"][];
+            part: null | components["schemas"]["ListPart"];
         };
         /** @description Одна знахідка пошуку колонки, у формі відповіді API. */
         ColumnDefSearchResultDto: {
@@ -48367,6 +48710,7 @@ export interface components {
              *     решту знаходить пошук `q` за іменем.
              */
             items: components["schemas"]["DocumentOwnerOption"][];
+            part?: null | components["schemas"]["ListPart"];
         };
         /** @description Стан «місяць відкрито для документа» для сторінки документа. */
         DocumentPeriodReopenState: {
@@ -49322,6 +49666,12 @@ export interface components {
              * @description Користувач.
              */
             userId: number;
+        };
+        /** @description People found by a part of the name. */
+        EditAssignmentCandidatesDto: {
+            /** @description The first of them by name. */
+            items: components["schemas"]["EditAssignmentCandidateDto"][];
+            part: null | components["schemas"]["ListPart"];
         };
         /** @description Передача зрізу з виконавцями. */
         EditAssignmentDto: {
@@ -51882,6 +52232,22 @@ export interface components {
             /** @description Table name. */
             tableNameL10n: components["schemas"]["LocalizedText"];
         };
+        /**
+         * @description Says that a list in an answer is a part of what there is: how many are shown and how many there are. `null` in its
+         *     place - the list is whole. One shape for every list that has a limit.
+         */
+        ListPart: {
+            /**
+             * Format: int32
+             * @description How many items the list has.
+             */
+            shown: number;
+            /**
+             * Format: int32
+             * @description How many there are; `null` - more than shown, not counted.
+             */
+            total: null | number;
+        };
         /** @description Запит локального входу. */
         LocalLoginRequest: {
             password: string;
@@ -51947,6 +52313,7 @@ export interface components {
             target: components["schemas"]["VersionMigrationLookupTarget"];
             /** @description Записи нового довідника з мапи, які не можна використати (до стелі). */
             targetNotUsable: components["schemas"]["LookupRemapNotUsable"][];
+            targetNotUsablePart?: null | components["schemas"]["ListPart"];
             /**
              * Format: int32
              * @description Скільки різних старих записів його не має.
@@ -52123,6 +52490,7 @@ export interface components {
             pointsSeen: number;
             /** @description Реальні рядки джерела з адресою призначення. */
             rows: components["schemas"]["MappingPreviewRow"][];
+            rowsPart?: null | components["schemas"]["ListPart"];
             /**
              * Format: int32
              * @description Сутність джерела.
@@ -52596,6 +52964,12 @@ export interface components {
             resultDiffJson: null | string;
             /** @description Номер версії. */
             version: string;
+        };
+        /** @description The publications of the versions of a methodology, the newest first. */
+        MethodologyPublicationsDto: {
+            /** @description The publications. */
+            items: components["schemas"]["MethodologyPublicationEntry"][];
+            part?: null | components["schemas"]["ListPart"];
         };
         /**
          * @description Обов'язкова вхідна колонка методології — gate перед збереженням клітинки
@@ -53262,6 +53636,7 @@ export interface components {
             elementsRead: number;
             /** @description Findings, at most 200 (the rest is counted in Skipped). */
             issues: components["schemas"]["NaeAfIssueDto"][];
+            issuesPart?: null | components["schemas"]["ListPart"];
             /** @description Per level: created and existing nodes (levels with no nodes are present with zeros). */
             levels: components["schemas"]["NaeAfLevelCountDto"][];
             /** @description Target registry. */
@@ -53675,6 +54050,81 @@ export interface components {
              * @description Пропущено: власник документа вимкнений.
              */
             skippedOwnerInactive: number;
+        };
+        /** @description A sheet changed after the calculation the numbers come from. */
+        OutOfDateChange: {
+            /** @description Origin of the change, as in the history of the sheet. */
+            cause: string;
+            /**
+             * Format: date-time
+             * @description Last change, UTC; `null` - kept back: the person sees only a part of the sheet, in the month approved or in that of the change, and the change may lie in the rest.
+             */
+            changedAt: null | string;
+            /** @description Who made it; `null` - the system, or kept back together with the time. */
+            changedBy: null | string;
+            /**
+             * Format: int32
+             * @description Month the changed value is kept under; `null` - another month, not known which.
+             */
+            periodKey: null | number;
+            /** @description Its code. */
+            sheetCode: string;
+            /**
+             * Format: int32
+             * @description Sheet.
+             */
+            sheetDefId: number;
+            /** @description Its name. */
+            sheetName: components["schemas"]["LocalizedText"];
+        };
+        /** @description Why the numbers of a submitted sheet are out of date; the dialog and the refusal without a confirmation show the same. */
+        OutOfDateFacts: {
+            /** @description Sheets read by this one that were not calculated again. */
+            behind: components["schemas"]["OutOfDateSource"][];
+            /**
+             * Format: date-time
+             * @description When the numbers were calculated; `null` - never.
+             */
+            calculatedAt: null | string;
+            /** @description Sheets changed since then, newest first; those the person sees only a part of at the end. */
+            changes: components["schemas"]["OutOfDateChange"][];
+            /** @description Mark of these facts; goes back with the approval as the confirmation. */
+            hash: string;
+            /**
+             * Format: int32
+             * @description How many more sheets there are that the person may not see.
+             */
+            hiddenSheets: number;
+            /** @description Registries changed since then, by code. */
+            registries: components["schemas"]["OutOfDateRegistry"][];
+            /** @description string OutOfDateFacts.Changed or string OutOfDateFacts.NeverCalculated. */
+            state: string;
+        };
+        /** @description A registry the calculation uses and which changed after it. */
+        OutOfDateRegistry: {
+            /**
+             * Format: date-time
+             * @description Last change, UTC.
+             */
+            changedAt: string;
+            /** @description Its code. */
+            code: string;
+            /** @description Its name. */
+            name: components["schemas"]["LocalizedText"];
+        };
+        /** @description A sheet whose results are read and which was not calculated after its own inputs changed. */
+        OutOfDateSource: {
+            /** @description It was never calculated in this month. */
+            neverCalculated: boolean;
+            /** @description Its code. */
+            sheetCode: string;
+            /**
+             * Format: int32
+             * @description Sheet.
+             */
+            sheetDefId: number;
+            /** @description Its name. */
+            sheetName: components["schemas"]["LocalizedText"];
         };
         /**
          * @description Поведінка поза вікном доступу до періоду (ФВ-2.16).
@@ -54688,6 +55138,8 @@ export interface components {
             code: string;
             /** @description `String`, `Int`, `Decimal`, `Date` or `Bool`. */
             dataType: string;
+            /** @description The field is retired: a new permit doesn't get it, the value of an old one is read only. */
+            isRetired?: null | boolean;
             /** @description Name in the languages of the catalogue. */
             nameL10n: {
                 [key: string]: string;
@@ -55166,6 +55618,8 @@ export interface components {
             dataType: string;
             /** @description Код групи стовпців для показу; `null` — поза групою. */
             group: null | string;
+            /** @description The field is retired: not offered for a new row, the value of an old one is read only. Ignored on input. */
+            isRetired?: null | boolean;
             /** @description Чи входить у складений первинний ключ рядка (разом із дозволом). */
             key: boolean;
             /** @description Код спільного довідника (`SharedRegistry`) або прихованого реєстру списку (`TypeOnly`, у відповіді). */
@@ -56478,6 +56932,8 @@ export interface components {
         };
         /** @description Сторінка блоку «Завдання проєктів»: вид за видом, у межах виду — за проєктом. */
         ProjectTasksDto: {
+            activationPart?: null | components["schemas"]["ListPart"];
+            archivePart?: null | components["schemas"]["ListPart"];
             /** @description Завдання. */
             items: components["schemas"]["ProjectTaskItemDto"][];
             /** @description Непрозорий курсор наступної сторінки; `null` — кінець. */
@@ -57846,6 +58302,28 @@ export interface components {
              */
             warnings?: components["schemas"]["RegistryRuleViolationDto"][];
         };
+        /** @description The name of a registry entry and the dates it is valid between, for a cell whose entry is not in the list of the date. */
+        RegistryEntryNameDto: {
+            /** @description Stable code. */
+            code: string;
+            /** @description Name in all languages of the catalogue. */
+            displayL10n: components["schemas"]["LocalizedText"];
+            /**
+             * Format: int64
+             * @description Entry id.
+             */
+            id: number;
+            /**
+             * Format: date
+             * @description First day of validity; `null`: no limit.
+             */
+            validFrom: null | string;
+            /**
+             * Format: date
+             * @description Last day of validity; `null`: no limit.
+             */
+            validTo: null | string;
+        };
         /** @description One place where a registry entry is used (the "where used" panel of the NAE tree). */
         RegistryEntryReferenceDto: {
             /** @description `permit` (the only kind today; others may follow). */
@@ -57977,6 +58455,8 @@ export interface components {
             isReadOnly?: null | boolean;
             /** @description Обов'язковість. */
             isRequired: boolean;
+            /** @description The field is retired: not offered for new values, its stored values stay. */
+            isRetired?: null | boolean;
             /**
              * @description Чи можна звужувати доступ за цим полем. Саме ці поля бере
              *     `RoleAssignment.ScopeJson`; решта для звуження недоступна.
@@ -58004,6 +58484,15 @@ export interface components {
              * @description Одиниця для числових полів; `null` — безрозмірне.
              */
             unitId: null | number;
+        };
+        /** @description One reason why a field cannot be retired. */
+        RegistryFieldRefusalDto: {
+            /** @description Key of the text: what, why and what to do next. */
+            messageKey: string;
+            /** @description Parameters of the text. */
+            params: {
+                [key: string]: string;
+            };
         };
         /** @description Поле, яке зберігає конструктор. */
         RegistryFieldSaveDto: {
@@ -58051,6 +58540,30 @@ export interface components {
              */
             unitId: null | number;
         };
+        /** @description Who uses a field and whether it can be retired. */
+        RegistryFieldUsageDto: {
+            /**
+             * Format: int32
+             * @description Version of the definition: `If-Match` of retire and bring back.
+             */
+            definitionVersion: number;
+            /**
+             * Format: int32
+             * @description Entries that hold a value of it.
+             */
+            entriesWithValue: number;
+            /** @description Field. */
+            fieldCode: string;
+            /** @description Why it cannot be retired; empty - it can. */
+            refusals: components["schemas"]["RegistryFieldRefusalDto"][];
+            /**
+             * Format: date-time
+             * @description When it was retired; `null` - in use.
+             */
+            retiredAt: null | string;
+            /** @description What uses the field. */
+            uses: components["schemas"]["UsageItemDto"][];
+        };
         /** @description Hierarchy settings of a registry. */
         RegistryHierarchyDto: {
             /** @description Entries form a tree with declared levels. */
@@ -58064,6 +58577,12 @@ export interface components {
             maxDepth: number;
             /** @description Registry code. */
             registryCode: string;
+        };
+        /** @description Changes of a registry description, the newest first. */
+        RegistryHistoryDto: {
+            /** @description The changes. */
+            items: components["schemas"]["RegistryHistoryEntryDto"][];
+            part?: null | components["schemas"]["ListPart"];
         };
         /** @description Запис історії довідника (`ФВ-8.12`). */
         RegistryHistoryEntryDto: {
@@ -59117,6 +59636,38 @@ export interface components {
             affectedRows: number;
             /** @description Entries whose window was closed (node first, then descendants). */
             retiredIds: number[];
+        };
+        /** @description Body of retiring a field and of bringing it back. */
+        RetireRegistryFieldRequest: {
+            /** @description Reason for the journal. */
+            reason: string;
+        };
+        /** @description One calculation that reads one retired field. */
+        RetiredFieldReadDto: {
+            /** @description Field. */
+            fieldName: components["schemas"]["LocalizedText"];
+            /** @description The name of the field is computed in the text: it may read this field. */
+            mayRead: boolean;
+            /** @description The asked months that are calculated with this reader. */
+            periodKeys: number[];
+            /** @description Names of the reader, outermost first: sheet, table, column; or the methodology. */
+            readerName: components["schemas"]["LocalizedText"][];
+            /** @description Registry of the field. */
+            registryName: components["schemas"]["LocalizedText"];
+            /**
+             * Format: date-time
+             * @description When the field was retired.
+             */
+            retiredAt: string;
+        };
+        /** @description What of the calculations of a month, or of the months of a year, reads a retired registry field. */
+        RetiredFieldReadsDto: {
+            /** @description The person who asks may bring a field back. */
+            canBringBack: boolean;
+            /** @description One entry for each reader and field; empty when no retired field is read. */
+            items: components["schemas"]["RetiredFieldReadDto"][];
+            /** @description Every sheet is approved for the asked month; false for a year. */
+            monthApproved: boolean;
         };
         /** @description Тіло повернення на доопрацювання. */
         ReturnEditAssignmentRequest: {
@@ -62343,6 +62894,8 @@ export interface components {
         SourceEventTemplate: {
             /** @description Атрибути шаблону й первинного елемента. */
             attributes: components["schemas"]["SourceEventAttributeDescriptor"][];
+            /** @description `true` - the reading of the catalogue ended at this template: it may have more attributes, and there may be more templates. */
+            catalogCut?: null | boolean;
             /** @description Ім'я шаблону. */
             templateName: string;
         };
@@ -62834,6 +63387,11 @@ export interface components {
         /** @description Відкритий (`Open`/`Grace`) період у виборі подання. */
         SubmissionPeriodDto: {
             /**
+             * @description The sheet has calculated results and was never calculated for this month: the submission is refused (neverCalculated) until somebody recalculates it.
+             * @default false
+             */
+            neverCalculated: boolean;
+            /**
              * Format: int32
              * @description Ключ періоду.
              */
@@ -63104,6 +63662,12 @@ export interface components {
              */
             userId: number;
         };
+        /** @description People who can be mentioned. */
+        TableDiscussionMentionCandidatesDto: {
+            /** @description The first of them. */
+            items: components["schemas"]["TableDiscussionMentionCandidateDto"][];
+            part?: null | components["schemas"]["ListPart"];
+        };
         /** @description Згадка в повідомленні: лише користувач, який сам бачить таблицю. */
         TableDiscussionMentionDto: {
             /** @description Відображуване ім'я. */
@@ -63159,6 +63723,7 @@ export interface components {
         TableDiscussionMentionTasksDto: {
             /** @description Згадки в таблицях, які користувач досі бачить. */
             items: components["schemas"]["TableDiscussionMentionTaskDto"][];
+            part?: null | components["schemas"]["ListPart"];
         };
         /** @description Повідомлення чату таблиці. */
         TableDiscussionMessageDto: {

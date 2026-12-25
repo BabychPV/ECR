@@ -158,12 +158,27 @@ public sealed partial class RecurringScheduleService(
     {
         CancelSweep();
 
+        var stored = false;
+
+        // ⛔ Before the signal: a job that ends by it writes «Cancelled», and the next start cannot tell it from one a person has cancelled.
+        try
+        {
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            wait.CancelAfter(InterruptWait);
+            await StoreRunningRecalculationsAsync(wait.Token).ConfigureAwait(false);
+            stored = true;
+        }
+        catch (Exception ex)
+        {
+            LogRecalculationsNotStored(logger, ex.Message);
+        }
+
         try
         {
             using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             wait.CancelAfter(InterruptWait);
 
-            var interrupted = await InterruptRunningJobsAsync(services, wait.Token).ConfigureAwait(false);
+            var interrupted = await InterruptRunningJobsAsync(services, stored, wait.Token).ConfigureAwait(false);
             if (interrupted > 0)
             {
                 LogJobsInterrupted(logger, interrupted);
@@ -186,17 +201,36 @@ public sealed partial class RecurringScheduleService(
     /// Надсилає скасування всім задачам, що виконуються в цьому процесі (U8).
     /// </summary>
     /// <param name="provider">Кореневий провайдер застосунку.</param>
+    /// <param name="recalculationsStored"><c>false</c> - the next process knows the recalculations only by their open rows.</param>
     /// <param name="ct">Скасування.</param>
     /// <returns>Скільки задач отримали сигнал.</returns>
-    public static async Task<int> InterruptRunningJobsAsync(IServiceProvider provider, CancellationToken ct)
+    public static async Task<int> InterruptRunningJobsAsync(IServiceProvider provider, bool recalculationsStored, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(provider);
 
         await using var scope = provider.CreateAsyncScope();
 
         return LocalQuartz(scope.ServiceProvider) is { } quartz
-            ? await quartz.InterruptAllAsync(ct).ConfigureAwait(false)
+            ? await quartz.InterruptAllAsync(recalculationsStored, ct).ConfigureAwait(false)
             : 0;
+    }
+
+    /// <summary>Queue in memory: the recalculations that the end of this process cancels are left to the next one.</summary>
+    /// <param name="ct">Cancellation token.</param>
+    private async Task StoreRunningRecalculationsAsync(CancellationToken ct)
+    {
+        await using var scope = services.CreateAsyncScope();
+        if (scope.ServiceProvider.GetService<Infrastructure.Jobs.LostRecalculations>() is not { } lost)
+        {
+            return;
+        }
+
+        var me = JobProgressStore.CurrentInstanceId;
+
+        // The waiting ones too: one that starts before the signal is cancelled by it, and the next start would not see it.
+        var left = scope.ServiceProvider.GetRequiredService<EcrDbContext>().JobProgresses
+            .Where(j => (j.State == "Running" || j.State == "Queued") && j.InstanceId == me);
+        await lost.StoreAsync(left, ending: true, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -308,7 +342,8 @@ public sealed partial class RecurringScheduleService(
         var sweeper = new Infrastructure.Jobs.AbandonedWorkSweeper(
             provider.GetRequiredService<EcrDbContext>(),
             progress,
-            provider.GetService<ILoggerFactory>()?.CreateLogger<Infrastructure.Jobs.AbandonedWorkSweeper>());
+            provider.GetService<ILoggerFactory>()?.CreateLogger<Infrastructure.Jobs.AbandonedWorkSweeper>(),
+            provider.GetService<Infrastructure.Jobs.LostRecalculations>());
 
         return await sweeper
             .SweepAsync(
@@ -331,6 +366,11 @@ public sealed partial class RecurringScheduleService(
         Level = LogLevel.Error,
         Message = "Прибирання покинутих задач не вдалося ({Reason}); наступна спроба за інтервал.")]
     private static partial void LogSweepFailed(ILogger logger, string reason);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Stopping: the running recalculations could not be stored ({Reason}); their rows stay open, and the next start queues them again.")]
+    private static partial void LogRecalculationsNotStored(ILogger logger, string reason);
 
     [LoggerMessage(
         Level = LogLevel.Warning,

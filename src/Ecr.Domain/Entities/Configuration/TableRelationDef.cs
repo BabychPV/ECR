@@ -95,6 +95,24 @@ public sealed class TableRelationDef : Entity<int>
         IsActive = isActive;
     }
 
+    /// <summary>The refusal of a relation of a table with itself.</summary>
+    /// <param name="code">Code of the relation.</param>
+    /// <param name="tableDefId">Table.</param>
+    /// <param name="tableName">Name of the table for the sentence; <c>null</c> - whoever refuses does not know it.</param>
+    public static DomainException SelfLink(string code, int tableDefId, LocalizedText? tableName = null)
+        => new(
+            "ECR-TMPL-0422",
+            $"Зв'язок {code} пов'язує таблицю {tableDefId} саму із собою. " +
+            "Це заборонено обмеженням CK_Rel_NotSelf: зіставляти рядки таблиці з її ж рядками " +
+            "означає або тотожність, або цикл, і жодне з двох не є зв'язком.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-TMPL-0422.relationSelfLink",
+                ["relationCode"] = code,
+                ["tableDefId"] = tableDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["tableName"] = tableName ?? new LocalizedText(),
+            });
+
     /// <summary>Спільна перевірка для створення і правки.</summary>
     /// <param name="sourceTableDefId">Таблиця-джерело.</param>
     /// <param name="targetTableDefId">Таблиця-приймач.</param>
@@ -108,17 +126,7 @@ public sealed class TableRelationDef : Entity<int>
     {
         if (sourceTableDefId == targetTableDefId)
         {
-            throw new DomainException(
-                "ECR-TMPL-0422",
-                $"Зв'язок {Code} пов'язує таблицю {sourceTableDefId} саму із собою. " +
-                "Це заборонено обмеженням CK_Rel_NotSelf: зіставляти рядки таблиці з її ж рядками " +
-                "означає або тотожність, або цикл, і жодне з двох не є зв'язком.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-TMPL-0422.relationSelfLink",
-                    ["relationCode"] = Code,
-                    ["tableDefId"] = sourceTableDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                });
+            throw SelfLink(Code, sourceTableDefId);
         }
 
         if (string.IsNullOrWhiteSpace(matchJson))

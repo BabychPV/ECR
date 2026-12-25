@@ -54,6 +54,16 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
     {
         var projects = projectIds?.ToList();
 
+        var tables = await PermitHistoryUsage.TablesOfEntriesAsync(db, [permitId], ct).ConfigureAwait(false);
+
+        // An archived month is not in the live tables: its cells, parts and rows are asked for in arc.* and added below.
+        var archivedMonths = await ArchivedEntryUsage.SegmentMonthsAsync(db, permitId, periodKey, tables, ct).ConfigureAwait(false);
+        var archivedSegments = archivedMonths.Select(m => m.SegmentId).Distinct().ToList();
+        List<long> archivedHeaders = periodKey is { } archivedKey
+            ? await ArchivedEntryUsage.HeaderDocumentsAsync(db, permitId, archivedKey, ct).ConfigureAwait(false)
+            : [];
+        var archivedPlaces = await ArchivedEntryUsage.CountPlacesAsync(db, permitId, projects, periodKey, tables, ct).ConfigureAwait(false);
+
         // Шапка: поле Lookup документа з дозволом. Періоду в шапки немає - з фільтром періоду беруться документи, що мають у ньому таблиці.
         var headerQuery =
             from v in db.DocumentHeaderValues.AsNoTracking()
@@ -62,6 +72,7 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
             join d in db.Documents.AsNoTracking() on v.DocumentId equals d.Id
             where projects == null || projects.Contains(d.ProjectId)
             where periodKey == null
+                  || EF.Parameter(archivedHeaders).Contains(d.Id)
                   || db.TableInstances.Any(t => t.DocumentId == d.Id && t.PeriodKeyValue == periodKey)
             join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
             select new
@@ -117,15 +128,17 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
         // ValidFrom <= PeriodStart (інакше він закінчився до початку періоду). «Та сама ціль» — як UQ_PermitSegment_Header/_Row:
         // шапка — документ + поле; рядок — документ + таблиця + копія аркуша + ключ рядка + колонка (рівність з NULL — як у C#).
         var liveSegments = periodKey is { } period
-            ? PermitHistoryUsage.LiveSegmentsIn(db, period)
-            : PermitHistoryUsage.LiveSegments(db);
+            ? PermitHistoryUsage.LiveSegmentsIn(db, tables, period)
+            : PermitHistoryUsage.LiveSegments(db, tables);
         var segmentRows =
-            from s in liveSegments
+            from s in liveSegments.Union(db.PermitSegments.Where(a => EF.Parameter(archivedSegments).Contains(a.Id)))
             where s.RegistryEntryId == permitId
             join d in db.Documents.AsNoTracking() on s.DocumentId equals d.Id
             where projects == null || projects.Contains(d.ProjectId)
             where periodKey == null
-                  || (db.TableInstances.Any(t => t.DocumentId == d.Id && t.PeriodKeyValue == periodKey)
+                  || EF.Parameter(archivedSegments).Contains(s.Id)
+                  || ((db.TableInstances.Any(t => t.DocumentId == d.Id && t.PeriodKeyValue == periodKey)
+                       || (s.HeaderFieldDefId != null && EF.Parameter(archivedHeaders).Contains(d.Id)))
                       && db.Periods.Any(p => p.ProjectId == d.ProjectId && p.PeriodKeyValue == periodKey
                           && s.ValidFrom <= p.PeriodEnd
                           && !db.PermitSegments.Any(n =>
@@ -149,7 +162,7 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
                 s.ValidFrom,
             };
         var partRows =
-            from part in PermitHistoryUsage.LiveParts(db)
+            from part in PermitHistoryUsage.LiveParts(db, tables)
             where part.RegistryEntryId == permitId && (periodKey == null || part.PeriodKeyValue == periodKey)
             join d in db.Documents.AsNoTracking() on part.DocumentId equals d.Id
             where projects == null || projects.Contains(d.ProjectId)
@@ -171,14 +184,16 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
         var historyDocuments = segmentRows.Select(x => x.DocumentId).Union(partRows.Select(x => x.DocumentId));
 
         var headerCount = await headerQuery.CountAsync(ct).ConfigureAwait(false);
-        var cellCount = await cellQuery.CountAsync(ct).ConfigureAwait(false);
-        var documentCount = await headerQuery.Select(x => x.DocumentId)
-            .Union(cellQuery.Select(x => x.DocumentId))
-            .Union(historyDocuments)
-            .CountAsync(ct).ConfigureAwait(false);
-        var historyDocumentCount = await historyDocuments.CountAsync(ct).ConfigureAwait(false);
+        var cellCount = await cellQuery.CountAsync(ct).ConfigureAwait(false)
+                        + archivedPlaces.Where(a => !a.IsPart).Sum(a => a.Places);
+        var documentCount = await CountWithAsync(
+            headerQuery.Select(x => x.DocumentId).Union(cellQuery.Select(x => x.DocumentId)).Union(historyDocuments),
+            [.. archivedPlaces.Select(a => a.DocumentId).Distinct()], ct).ConfigureAwait(false);
+        var historyDocumentCount = await CountWithAsync(
+            historyDocuments, [.. archivedPlaces.Where(a => a.IsPart).Select(a => a.DocumentId).Distinct()], ct).ConfigureAwait(false);
         var historyLinkCount = await segmentRows.CountAsync(ct).ConfigureAwait(false)
-                               + await partRows.CountAsync(ct).ConfigureAwait(false);
+                               + await partRows.CountAsync(ct).ConfigureAwait(false)
+                               + archivedPlaces.Where(a => a.IsPart).Sum(a => a.Places);
 
         var headers = await headerQuery
             .OrderBy(x => x.DocumentId).ThenBy(x => x.FieldCode)
@@ -187,6 +202,35 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
             .OrderBy(x => x.DocumentId).ThenBy(x => x.PeriodKey).ThenBy(x => x.SheetCode).ThenBy(x => x.TableCode)
             .ThenBy(x => x.RowOrdinal).ThenBy(x => x.RowKey).ThenBy(x => x.FieldCode)
             .Take(take).ToListAsync(ct).ConfigureAwait(false);
+        if (archivedPlaces.Exists(a => !a.IsPart))
+        {
+            var places = await ArchivedEntryUsage.ListPlacesAsync(db, permitId, projects, periodKey, tables, parts: false, take, ct).ConfigureAwait(false);
+            var tableIds = places.Select(a => a.TableDefId).Distinct().ToList();
+            var columnIds = places.Select(a => a.ColumnDefId).Distinct().ToList();
+            var placeTables = await (from table in db.TableDefs.AsNoTracking()
+                                     where tableIds.Contains(table.Id)
+                                     join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
+                                     select new { table.Id, TableName = table.NameL10n, SheetName = sheet.NameL10n })
+                .ToDictionaryAsync(t => t.Id, ct).ConfigureAwait(false);
+            var labels = await db.ColumnDefs.AsNoTracking().Where(c => columnIds.Contains(c.Id))
+                .Select(c => new { c.Id, c.HeaderL10n }).ToDictionaryAsync(c => c.Id, c => c.HeaderL10n, ct).ConfigureAwait(false);
+            cells.AddRange(places.Select(a => new
+            {
+                a.DocumentId,
+                a.DocumentKey,
+                a.ProjectId,
+                a.ProjectCode,
+                a.PeriodKey,
+                a.SheetCode,
+                placeTables[a.TableDefId].SheetName,
+                a.TableCode,
+                placeTables[a.TableDefId].TableName,
+                a.RowKey,
+                RowOrdinal = a.Ordinal,
+                a.FieldCode,
+                FieldLabel = labels[a.ColumnDefId],
+            }));
+        }
 
         // ⛔ B128c: рядки історії — сторінка з кожного джерела (як шапка й комірки), підписи — трьома пакетними запитами за
         // Id полів/колонок/таблиць сторінки (без N+1).
@@ -197,6 +241,25 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
                 .OrderBy(x => x.DocumentId).ThenBy(x => x.PeriodKey).ThenBy(x => x.ValidFrom).ThenBy(x => x.Id)
                 .Take(take).ToListAsync(ct).ConfigureAwait(false))
             .ToList();
+        if (archivedPlaces.Exists(a => a.IsPart))
+        {
+            history.AddRange((await ArchivedEntryUsage.ListPlacesAsync(db, permitId, projects, periodKey, tables, parts: true, take, ct).ConfigureAwait(false))
+                .Select(a => new
+                {
+                    a.Id,
+                    a.DocumentId,
+                    a.DocumentKey,
+                    a.ProjectId,
+                    a.ProjectCode,
+                    PeriodKey = (int?)a.PeriodKey,
+                    HeaderFieldDefId = (int?)null,
+                    TableDefId = (int?)a.TableDefId,
+                    RowKey = (string?)a.RowKey,
+                    ColumnDefId = (int?)a.ColumnDefId,
+                    ValidFrom = a.ValidFrom!.Value,
+                }));
+        }
+
         var historyFieldIds = history.Where(x => x.HeaderFieldDefId != null).Select(x => x.HeaderFieldDefId!.Value).Distinct().ToList();
         var historyColumnIds = history.Where(x => x.ColumnDefId != null).Select(x => x.ColumnDefId!.Value).Distinct().ToList();
         var historyTableIds = history.Where(x => x.TableDefId != null).Select(x => x.TableDefId!.Value).Distinct().ToList();
@@ -224,12 +287,14 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
         }
         else if (rowSegmentIds.Count > 0)
         {
+            var pairs = PermitHistoryUsage.Pairs(db, tables);
             var inForce = await (
                     from seg in db.PermitSegments.AsNoTracking()
                     where rowSegmentIds.Contains(seg.Id)
                     join d in db.Documents.AsNoTracking() on seg.DocumentId equals d.Id
                     from ti in db.TableInstances.AsNoTracking()
-                    where ti.DocumentId == seg.DocumentId && ti.TableDefId == seg.TableDefId && ti.SheetCopyId == seg.SheetCopyId
+                    where ti.DocumentId == seg.DocumentId && ti.SheetCopyId == seg.SheetCopyId
+                          && pairs.Any(t => t.ColumnDefId == seg.ColumnDefId && t.TableDefId == ti.TableDefId)
                           && db.TableRows.Any(r =>
                               r.PeriodKeyValue == ti.PeriodKeyValue && r.TableInstanceId == ti.Id
                               && r.RowKeyValue == seg.RowKey && !r.IsDeleted)
@@ -251,6 +316,14 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
             foreach (var x in inForce)
             {
                 segmentPeriods[x.Id].Add(x.Period);
+            }
+
+            foreach (var month in archivedMonths)
+            {
+                if (segmentPeriods.TryGetValue(month.SegmentId, out var months) && !months.Contains(month.PeriodKey))
+                {
+                    months.Add(month.PeriodKey);
+                }
             }
         }
 
@@ -330,22 +403,27 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
                 select new { Permit = c.ValueRegistryEntryId!.Value, Document = d.Id })
             .Distinct().ToListAsync(ct).ConfigureAwait(false);
 
+        var tables = await PermitHistoryUsage.TablesOfEntriesAsync(db, permits, ct).ConfigureAwait(false);
+
         // ⛔ B56: історія дозволів (j) — той самий предикат, що в FindUsagesAsync; пари (дозвіл, документ), не сегменти.
         var fromHistory = await (
-                from s in PermitHistoryUsage.LiveSegments(db)
+                from s in PermitHistoryUsage.LiveSegments(db, tables)
                 where permits.Contains(s.RegistryEntryId)
                 join d in db.Documents.AsNoTracking() on s.DocumentId equals d.Id
                 where projects == null || projects.Contains(d.ProjectId)
                 select new { Permit = s.RegistryEntryId, Document = d.Id })
             .Union(
-                from part in PermitHistoryUsage.LiveParts(db)
+                from part in PermitHistoryUsage.LiveParts(db, tables)
                 where permits.Contains(part.RegistryEntryId)
                 join d in db.Documents.AsNoTracking() on part.DocumentId equals d.Id
                 where projects == null || projects.Contains(d.ProjectId)
                 select new { Permit = part.RegistryEntryId, Document = d.Id })
             .ToListAsync(ct).ConfigureAwait(false);
 
-        return fromHeaders.Concat(fromCells).Concat(fromHistory)
+        var fromArchive = (await ArchivedDocumentsAsync(permits, projects, tables, ct).ConfigureAwait(false))
+            .Select(a => new { Permit = a.EntryId, Document = a.DocumentId });
+
+        return fromHeaders.Concat(fromCells).Concat(fromHistory).Concat(fromArchive)
             .Distinct()
             .GroupBy(x => x.Permit)
             .ToDictionary(g => g.Key, g => g.Count());
@@ -389,16 +467,22 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
                 select new { Type = e.RegistryDefId, Document = d.Id })
             .Distinct().ToListAsync(ct).ConfigureAwait(false);
 
+        var typeOf = await db.RegistryEntries.AsNoTracking()
+            .Where(e => !e.IsDeleted && types.Contains(e.RegistryDefId))
+            .Select(e => new { e.Id, e.RegistryDefId })
+            .ToDictionaryAsync(e => e.Id, e => e.RegistryDefId, ct).ConfigureAwait(false);
+        var tables = await PermitHistoryUsage.TablesOfEntriesAsync(db, typeOf.Keys, ct).ConfigureAwait(false);
+
         // ⛔ B56: історія дозволів (j) — як у CountUsedInDocumentsAsync; пари (тип, документ), не сегменти.
         var fromHistory = await (
-                from s in PermitHistoryUsage.LiveSegments(db)
+                from s in PermitHistoryUsage.LiveSegments(db, tables)
                 join e in db.RegistryEntries.AsNoTracking() on s.RegistryEntryId equals e.Id
                 where !e.IsDeleted && types.Contains(e.RegistryDefId)
                 join d in db.Documents.AsNoTracking() on s.DocumentId equals d.Id
                 where projects == null || projects.Contains(d.ProjectId)
                 select new { Type = e.RegistryDefId, Document = d.Id })
             .Union(
-                from part in PermitHistoryUsage.LiveParts(db)
+                from part in PermitHistoryUsage.LiveParts(db, tables)
                 join e in db.RegistryEntries.AsNoTracking() on part.RegistryEntryId equals e.Id
                 where !e.IsDeleted && types.Contains(e.RegistryDefId)
                 join d in db.Documents.AsNoTracking() on part.DocumentId equals d.Id
@@ -406,10 +490,40 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
                 select new { Type = e.RegistryDefId, Document = d.Id })
             .ToListAsync(ct).ConfigureAwait(false);
 
-        return fromHeaders.Concat(fromCells).Concat(fromHistory)
+        var fromArchive = (await ArchivedDocumentsAsync(typeOf.Keys, projects, tables, ct).ConfigureAwait(false))
+            .Select(a => new { Type = typeOf[a.EntryId], Document = a.DocumentId });
+
+        return fromHeaders.Concat(fromCells).Concat(fromHistory).Concat(fromArchive)
             .Distinct()
             .GroupBy(x => x.Type)
             .ToDictionary(g => g.Key, g => g.Count());
+    }
+
+    /// <summary>How many documents the query and the archive name together; a document of both counts once.</summary>
+    private static async Task<int> CountWithAsync(IQueryable<long> live, List<long> archived, CancellationToken ct)
+    {
+        var count = await live.CountAsync(ct).ConfigureAwait(false);
+        return archived.Count == 0
+            ? count
+            : count + archived.Count - await live.CountAsync(id => EF.Parameter(archived).Contains(id), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Documents of the visible projects whose archived months use the permits.</summary>
+    private async Task<List<ArchivedEntryUsage.EntryDocument>> ArchivedDocumentsAsync(
+        IReadOnlyCollection<long> permits, List<int>? projects, string tables, CancellationToken ct)
+    {
+        var used = await ArchivedEntryUsage.DocumentsAsync(db, permits, tables, ct).ConfigureAwait(false);
+        if (projects is null || used.Count == 0)
+        {
+            return used;
+        }
+
+        var ids = used.Select(u => u.DocumentId).Distinct().ToList();
+        var visible = await db.Documents.AsNoTracking()
+            .Where(d => EF.Parameter(ids).Contains(d.Id) && projects.Contains(d.ProjectId))
+            .Select(d => d.Id)
+            .ToHashSetAsync(ct).ConfigureAwait(false);
+        return used.FindAll(u => visible.Contains(u.DocumentId));
     }
 
     /// <inheritdoc />

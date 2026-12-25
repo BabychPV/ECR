@@ -395,6 +395,55 @@ public sealed partial class RowWindowMapsApiTests(SqlServerFixture sql)
         Assert.Equal(messageKey, JsonDocument.Parse(text).RootElement.GetProperty("messageKey").GetString());
     }
 
+    /// <summary>The sentence names the table and the column to a reader of templates; without that right it keeps the numbers and codes.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_target_of_another_table_is_named_to_a_reader_of_templates(bool readsTemplates)
+    {
+        await using var stand = await ArrangeAsync();
+        using var app = new EcrApiFactory(sql);
+        using var manager = await SignedInAsync(
+            app, readsTemplates ? ["Integration.Manage", "Template.View"] : ["Integration.Manage"], stand.ProjectId, GrantLevel.Manage);
+
+        var answer = await JsonAsync(await manager.PostAsJsonAsync(Maps, Body(stand, stand.TargetA, tableDefId: stand.ForeignTableDefId)));
+
+        var sentence = answer.GetProperty("detail").GetString()!;
+        Assert.Equal("err.ECR-INT-0422.rowWindowTargetNotInTable", answer.GetProperty("messageKey").GetString());
+        Assert.Equal(readsTemplates, sentence.Contains("Volume A (RWA_", StringComparison.Ordinal));
+        Assert.Equal(!readsTemplates, sentence.Contains($"table {stand.ForeignTableDefId}.", StringComparison.Ordinal));
+    }
+
+    /// <summary>The target of a refused binding is named to a reader of templates; a role that only manages the integration gets the code.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_refused_target_is_named_to_a_reader_of_templates(bool readsTemplates)
+    {
+        await using var stand = await ArrangeAsync();
+        using var app = new EcrApiFactory(sql);
+        using var manager = await SignedInAsync(
+            app, readsTemplates ? ["Integration.Manage", "Template.View"] : ["Integration.Manage"], stand.ProjectId, GrantLevel.Manage);
+
+        await NamedAsync(Body(stand, stand.TextColumn), "err.ECR-INT-0422.targetNotDecimal", "Text (RWT_");
+        await NamedAsync(Body(stand, stand.TargetA, selector: stand.ForeignColumn), "err.ECR-INT-0422.selectorNotInTable", "Volume A (RWA_");
+        using var created = await manager.PostAsJsonAsync(Maps, Body(stand, stand.TargetA));
+        Assert.True(created.StatusCode == HttpStatusCode.Created, $"{created.StatusCode}: {app.ErrorsText}");
+        await NamedAsync(Body(stand, stand.TargetA), "err.ECR-INT-0409.rowWindowTargetTaken", "Volume A (RWA_");
+
+        async Task NamedAsync(object body, string key, string name)
+        {
+            var answer = await JsonAsync(await manager.PostAsJsonAsync(Maps, body));
+            var sentence = answer.GetProperty("detail").GetString()!;
+            Assert.Equal(key, answer.GetProperty("messageKey").GetString());
+            Assert.True(readsTemplates == sentence.Contains(name, StringComparison.Ordinal), sentence);
+        }
+    }
+
     // Decimal у контракті — рядок (глобальний конвертер): і відповідь, і запит.
     private static decimal Dec(JsonElement value)
         => value.ValueKind == JsonValueKind.String ? decimal.Parse(value.GetString()!, CultureInfo.InvariantCulture) : value.GetDecimal();

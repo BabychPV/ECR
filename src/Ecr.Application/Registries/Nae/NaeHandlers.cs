@@ -601,7 +601,8 @@ public sealed class ImportNaeFromAfHandler(
         List<NaeAfLevelCountDto> counts,
         int skipped,
         List<NaeAfIssueDto> issues)
-        => new(code, dryRun, applied, provisioned, snapshot.Elements.Count, snapshot.IsComplete, counts, skipped, [.. issues.Take(MaxIssues)]);
+        => new(code, dryRun, applied, provisioned, snapshot.Elements.Count, snapshot.IsComplete, counts, skipped, [.. issues.Take(MaxIssues)],
+            Common.ListPart.Of(MaxIssues, issues.Count));
 }
 
 /// <summary>"Where used" for a registry entry. Permission <c>Registry.View</c> or grant <c>Read</c>.</summary>

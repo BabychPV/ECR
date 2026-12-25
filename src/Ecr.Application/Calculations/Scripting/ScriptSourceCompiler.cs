@@ -78,6 +78,7 @@ public sealed class ScriptSourceCompiler(IMethodologyDraftStore drafts, IMethodo
     /// Версія рівня <c>Module</c> (HSE400): речення <c>rows</c> не вимагається (набір аргументів складає модуль). Стосується
     /// лише самого скрипта-власника, а не його бібліотек.
     /// </param>
+    /// <param name="findLibrary">How to load an imported library; a caller that compiles many texts passes its memory.</param>
     /// <returns>Результат компіляції з діагностиками.</returns>
     public async Task<ScriptCompilation> CompileAsync(
         string text,
@@ -87,14 +88,16 @@ public sealed class ScriptSourceCompiler(IMethodologyDraftStore drafts, IMethodo
         DateOnly onDate,
         CancellationToken ct,
         IReadOnlyDictionary<int, MethodologyScript>? shadowScripts = null,
-        bool isModuleLevel = false)
+        bool isModuleLevel = false,
+        Func<string, CancellationToken, Task<Methodology?>>? findLibrary = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(ownerCode);
 
         var result = await CompileCoreAsync(
                 text, numericMode, isLibrary, onDate, [ownerCode],
-                new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase), shadowScripts, ct, isModuleLevel)
+                new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase), shadowScripts, findLibrary ?? drafts.FindByCodeAsync,
+                ct, isModuleLevel)
             .ConfigureAwait(false);
         return result.Compilation;
     }
@@ -176,6 +179,7 @@ public sealed class ScriptSourceCompiler(IMethodologyDraftStore drafts, IMethodo
         List<string> chain,
         Dictionary<string, Entry> memo,
         IReadOnlyDictionary<int, MethodologyScript>? shadowScripts,
+        Func<string, CancellationToken, Task<Methodology?>> findLibrary,
         CancellationToken ct,
         bool isModuleLevel = false)
     {
@@ -220,7 +224,8 @@ public sealed class ScriptSourceCompiler(IMethodologyDraftStore drafts, IMethodo
 
             if (!memo.TryGetValue(name, out var entry))
             {
-                entry = await ComputeEntryAsync(name, onDate, chain, memo, shadowScripts, ct).ConfigureAwait(false);
+                entry = await ComputeEntryAsync(name, onDate, chain, memo, shadowScripts, findLibrary, ct)
+                    .ConfigureAwait(false);
                 memo[name] = entry;
             }
 
@@ -272,9 +277,10 @@ public sealed class ScriptSourceCompiler(IMethodologyDraftStore drafts, IMethodo
         List<string> chain,
         Dictionary<string, Entry> memo,
         IReadOnlyDictionary<int, MethodologyScript>? shadowScripts,
+        Func<string, CancellationToken, Task<Methodology?>> findLibrary,
         CancellationToken ct)
     {
-        var library = await drafts.FindByCodeAsync(name, ct).ConfigureAwait(false);
+        var library = await findLibrary(name, ct).ConfigureAwait(false);
         if (library is null)
         {
             return new Entry(EntryKind.Missing, null, null, [name]);
@@ -303,7 +309,7 @@ public sealed class ScriptSourceCompiler(IMethodologyDraftStore drafts, IMethodo
         try
         {
             var inner = await CompileCoreAsync(
-                    script.Text, script.NumericMode, script.IsLibrary, onDate, chain, memo, shadowScripts, ct)
+                    script.Text, script.NumericMode, script.IsLibrary, onDate, chain, memo, shadowScripts, findLibrary, ct)
                 .ConfigureAwait(false);
             return new Entry(EntryKind.Compiled, inner.Compilation.Script, inner.CyclePath, [name, .. inner.Below]);
         }

@@ -1,6 +1,6 @@
 import type { ColumnDto, TableSliceDto } from '@/api/types';
 import { cellKey } from './permissions';
-import { formatLocale } from '@/shared/format';
+import { numberLocale } from '@/shared/format';
 import { decimalTextOf } from './rounding';
 import { storedOrDefault } from './rowDefaults';
 import { finish, StepRows, type Steps } from './slicedWork';
@@ -221,7 +221,7 @@ const baseTotals = new WeakMap<TableSliceDto, { locale: string; totals: Map<stri
  * the interface locale (`readNumber`), so changing the language invalidates the slice cache.
  */
 function baseTotalsOf(slice: TableSliceDto): Map<string, ColumnTotal | null> {
-  const locale = formatLocale();
+  const locale = numberLocale();
   const known = baseTotals.get(slice);
 
   if (known?.locale === locale) return known.totals;

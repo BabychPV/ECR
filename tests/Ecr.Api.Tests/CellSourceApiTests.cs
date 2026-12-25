@@ -5,7 +5,9 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Ecr.Domain.Entities.Integration;
 using Ecr.Domain.Enums;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 using Xunit.Abstractions;
 using static Ecr.Api.Tests.PiRawDataStand;
@@ -154,6 +156,31 @@ public sealed class CellSourceApiTests(SqlServerFixture sql, ITestOutputHelper o
             .RootElement.GetProperty("sources")[0];
         var status = Assert.Single(source.GetProperty("events").EnumerateArray()).GetProperty("status").GetString();
         Assert.Equal(CollectionCoverage.PartialCoverage, status);
+    }
+
+    /// <summary>Two hundred newer events of other tags of the source do not push the event of this tag out of the list.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-list-says-it-is-a-part")]
+    public async Task An_older_event_of_the_tag_is_found_behind_the_newer_ones_of_other_tags()
+    {
+        var s = await ArrangeAsync(sql);
+        var period = s.Doc.PeriodKey.Value;
+        await AddEventAsync(sql, s.EntityId, period, CollectionCoverage.PartialCoverage, Envelope("coverageEvents.partialCoverage", ("field", s.Field.ToUpperInvariant()), ("percentGood", "60")));
+        await using (var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options))
+        {
+            db.CollectionCoverages.AddRange(Enumerable.Range(1, 201).Select(n => CollectionCoverage.Skipped(
+                s.EntityId, period, CollectionCoverage.SkippedNoData, Envelope("coverageEvents.noData", ("field", $"other{n}|path"), ("mapId", "999999")), PeriodToUtc)));
+            await db.SaveChangesAsync();
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignInAsync(app, await UserAsync(sql, ["Document.View"], [s.Doc.ProjectId]));
+
+        var source = JsonDocument.Parse(await client.GetStringAsync(new Uri(s.CellSourceUrl(), UriKind.Relative)))
+            .RootElement.GetProperty("sources")[0];
+        Assert.Equal(CollectionCoverage.PartialCoverage, Assert.Single(source.GetProperty("events").EnumerateArray()).GetProperty("status").GetString());
     }
 
     [Fact]
