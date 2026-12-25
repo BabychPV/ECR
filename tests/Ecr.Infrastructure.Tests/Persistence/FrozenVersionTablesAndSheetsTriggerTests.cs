@@ -158,6 +158,64 @@ public sealed class FrozenVersionTablesAndSheetsTriggerTests(SqlServerFixture sq
         Assert.Contains("structurallyFrozen", error.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Columns, rows and formulas of a frozen version and of a draft in one statement, a move between the two included: refused as a whole.
+    /// {0}, {1} - tables, {2}, {3} - formulas, {4}, {5} - columns, {6}, {7} - formulas nothing depends on; first the frozen version, then the draft.
+    /// </summary>
+    [Theory]
+    [InlineData(1, 50001, "Структурна зміна колонки в опублікованій або виведеній з обігу версії заборонена [ECR-TMPL-0409 structurallyFrozen]. Використайте CloneFrom (ФВ-7.1).", "UPDATE cfg.ColumnDef SET DataType = CASE DataType WHEN 1 THEN 2 ELSE 1 END WHERE TableDefId IN ({0}, {1})")]
+    [InlineData(2, 50001, "Структурна зміна колонки в опублікованій або виведеній з обігу версії заборонена [ECR-TMPL-0409 structurallyFrozen]. Використайте CloneFrom (ФВ-7.1).", "UPDATE cfg.ColumnDef SET DataType = CASE DataType WHEN 1 THEN 2 ELSE 1 END WHERE TableDefId IN ({0}, {1})")]
+    [InlineData(1, 50001, "Структурна зміна колонки в опублікованій або виведеній з обігу версії заборонена [ECR-TMPL-0409 structurallyFrozen]. Використайте CloneFrom (ФВ-7.1).", "UPDATE cfg.ColumnDef SET Code = CONCAT(N'M', Id), TableDefId = {1} + {0} - TableDefId WHERE Id IN ({4}, {5})")]
+    [InlineData(2, 50001, "Структурна зміна колонки в опублікованій або виведеній з обігу версії заборонена [ECR-TMPL-0409 structurallyFrozen]. Використайте CloneFrom (ФВ-7.1).", "UPDATE cfg.ColumnDef SET Code = CONCAT(N'M', Id), TableDefId = {1} + {0} - TableDefId WHERE Id IN ({4}, {5})")]
+    [InlineData(1, 50004, "Додати колонку в опубліковану або виведену з обігу версію заборонено [ECR-TMPL-0409 structurallyFrozen]. Використайте CloneFrom (ФВ-7.1).", "INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType) VALUES ({1}, N'N1', N'{{}}', 90, 2), ({0}, N'N1', N'{{}}', 90, 2)")]
+    [InlineData(2, 50004, "Додати колонку в опубліковану або виведену з обігу версію заборонено [ECR-TMPL-0409 structurallyFrozen]. Використайте CloneFrom (ФВ-7.1).", "INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType) VALUES ({1}, N'N1', N'{{}}', 90, 2), ({0}, N'N1', N'{{}}', 90, 2)")]
+    [InlineData(1, 50005, "Видалити колонку опублікованої або виведеної з обігу версії заборонено [ECR-TMPL-0409 structurallyFrozen]. Використайте CloneFrom (ФВ-7.1).", "DELETE FROM cfg.ColumnDef WHERE Code = N'FREE' AND TableDefId IN ({0}, {1})")]
+    [InlineData(2, 50005, "Видалити колонку опублікованої або виведеної з обігу версії заборонено [ECR-TMPL-0409 structurallyFrozen]. Використайте CloneFrom (ФВ-7.1).", "DELETE FROM cfg.ColumnDef WHERE Code = N'FREE' AND TableDefId IN ({0}, {1})")]
+    [InlineData(1, 50002, "Структурна зміна рядка в опублікованій або виведеній з обігу версії заборонена [ECR-TMPL-0409 structurallyFrozen] (ФВ-7.1).", "UPDATE cfg.RowDef SET RowKey = CONCAT(N'M', Id) WHERE TableDefId IN ({0}, {1})")]
+    [InlineData(2, 50002, "Структурна зміна рядка в опублікованій або виведеній з обігу версії заборонена [ECR-TMPL-0409 structurallyFrozen] (ФВ-7.1).", "UPDATE cfg.RowDef SET RowKey = CONCAT(N'M', Id) WHERE TableDefId IN ({0}, {1})")]
+    [InlineData(1, 50002, "Структурна зміна рядка в опублікованій або виведеній з обігу версії заборонена [ECR-TMPL-0409 structurallyFrozen] (ФВ-7.1).", "UPDATE cfg.RowDef SET RowKey = CONCAT(N'M', Id), TableDefId = {1} + {0} - TableDefId WHERE RowKey = N'FREE' AND TableDefId IN ({0}, {1})")]
+    [InlineData(2, 50002, "Структурна зміна рядка в опублікованій або виведеній з обігу версії заборонена [ECR-TMPL-0409 structurallyFrozen] (ФВ-7.1).", "UPDATE cfg.RowDef SET RowKey = CONCAT(N'M', Id), TableDefId = {1} + {0} - TableDefId WHERE RowKey = N'FREE' AND TableDefId IN ({0}, {1})")]
+    [InlineData(1, 50004, "Додати рядок в опубліковану або виведену з обігу версію заборонено [ECR-TMPL-0409 structurallyFrozen] (ФВ-7.1).", "INSERT INTO cfg.RowDef (TableDefId, RowKey, RowKind, Ordinal, LabelL10n) VALUES ({1}, N'N1', 1, 90, N'{{}}'), ({0}, N'N1', 1, 90, N'{{}}')")]
+    [InlineData(2, 50004, "Додати рядок в опубліковану або виведену з обігу версію заборонено [ECR-TMPL-0409 structurallyFrozen] (ФВ-7.1).", "INSERT INTO cfg.RowDef (TableDefId, RowKey, RowKind, Ordinal, LabelL10n) VALUES ({1}, N'N1', 1, 90, N'{{}}'), ({0}, N'N1', 1, 90, N'{{}}')")]
+    [InlineData(1, 50005, "Видалити рядок опублікованої або виведеної з обігу версії заборонено [ECR-TMPL-0409 structurallyFrozen] (ФВ-7.1).", "DELETE FROM cfg.RowDef WHERE RowKey = N'FREE' AND TableDefId IN ({0}, {1})")]
+    [InlineData(2, 50005, "Видалити рядок опублікованої або виведеної з обігу версії заборонено [ECR-TMPL-0409 structurallyFrozen] (ФВ-7.1).", "DELETE FROM cfg.RowDef WHERE RowKey = N'FREE' AND TableDefId IN ({0}, {1})")]
+    [InlineData(1, 50003, "Зміна або видалення формули в опублікованій або виведеній з обігу версії заборонені [ECR-TMPL-0409 structurallyFrozen] (ФВ-7.1).", "UPDATE cfg.FormulaDef SET Expression = N'2+2' WHERE Id IN ({2}, {3})")]
+    [InlineData(2, 50003, "Зміна або видалення формули в опублікованій або виведеній з обігу версії заборонені [ECR-TMPL-0409 structurallyFrozen] (ФВ-7.1).", "UPDATE cfg.FormulaDef SET Expression = N'2+2' WHERE Id IN ({2}, {3})")]
+    [InlineData(1, 50003, "Зміна або видалення формули в опублікованій або виведеній з обігу версії заборонені [ECR-TMPL-0409 structurallyFrozen] (ФВ-7.1).", "UPDATE cfg.FormulaDef SET TableDefId = {1} + {0} - TableDefId WHERE Id IN ({2}, {3})")]
+    [InlineData(2, 50003, "Зміна або видалення формули в опублікованій або виведеній з обігу версії заборонені [ECR-TMPL-0409 structurallyFrozen] (ФВ-7.1).", "UPDATE cfg.FormulaDef SET TableDefId = {1} + {0} - TableDefId WHERE Id IN ({2}, {3})")]
+    [InlineData(1, 50004, "Додати формулу в опубліковану або виведену з обігу версію заборонено [ECR-TMPL-0409 structurallyFrozen] (ФВ-7.1).", "INSERT INTO cfg.FormulaDef (TableDefId, ColumnDefId, Scope, Dialect, Expression) SELECT TableDefId, {5}, Scope, Dialect, N'3' FROM cfg.FormulaDef WHERE Id IN ({2}, {3})")]
+    [InlineData(2, 50004, "Додати формулу в опубліковану або виведену з обігу версію заборонено [ECR-TMPL-0409 structurallyFrozen] (ФВ-7.1).", "INSERT INTO cfg.FormulaDef (TableDefId, ColumnDefId, Scope, Dialect, Expression) SELECT TableDefId, {5}, Scope, Dialect, N'3' FROM cfg.FormulaDef WHERE Id IN ({2}, {3})")]
+    [InlineData(1, 50003, "Зміна або видалення формули в опублікованій або виведеній з обігу версії заборонені [ECR-TMPL-0409 structurallyFrozen] (ФВ-7.1).", "DELETE FROM cfg.FormulaDef WHERE Id IN ({6}, {7})")]
+    [InlineData(2, 50003, "Зміна або видалення формули в опублікованій або виведеній з обігу версії заборонені [ECR-TMPL-0409 structurallyFrozen] (ФВ-7.1).", "DELETE FROM cfg.FormulaDef WHERE Id IN ({6}, {7})")]
+    public async Task Children_of_a_frozen_version_and_of_a_draft_in_one_statement_are_refused(int status, int number, string text, string statement)
+    {
+        var frozen = await VersionWithFreeChildrenAsync(status);
+        var draft = await VersionWithFreeChildrenAsync(status: 0);
+
+        var error = await Assert.ThrowsAsync<SqlException>(() => ExecuteAsync(string.Format(
+            System.Globalization.CultureInfo.InvariantCulture, statement, frozen.Table, draft.Table, frozen.Formula, draft.Formula,
+            frozen.Column, draft.Column, frozen.FreeFormula, draft.FreeFormula)));
+
+        Assert.Equal(number, error.Number);
+        Assert.Equal(text, error.Message);
+    }
+
+    /// <summary>No rows, or a value written over itself: nothing is refused for a frozen version either.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task A_statement_that_changes_no_child_of_a_frozen_version_goes_on(int status)
+    {
+        var frozen = await VersionWithFreeChildrenAsync(status);
+
+        foreach (var (table, column) in new[] { ("ColumnDef", "Code"), ("RowDef", "RowKey"), ("FormulaDef", "Expression") })
+        {
+            Assert.Equal(0, await ExecuteAsync($"UPDATE cfg.{table} SET {column} = N'OTHER' WHERE TableDefId = {frozen.Table} AND Id < 0"));
+            Assert.Equal(0, await ExecuteAsync($"DELETE FROM cfg.{table} WHERE TableDefId = {frozen.Table} AND Id < 0"));
+            Assert.True(await ExecuteAsync($"UPDATE cfg.{table} SET {column} = {column} WHERE TableDefId = {frozen.Table}") > 0);
+        }
+    }
+
     /// <summary>A draft is free: month, dependencies.</summary>
     [Fact]
     public async Task Month_and_dependencies_of_a_draft_are_free()
@@ -202,7 +260,8 @@ public sealed class FrozenVersionTablesAndSheetsTriggerTests(SqlServerFixture sq
         => string.Format(
             System.Globalization.CultureInfo.InvariantCulture, statement, of.TableDefId, of.SheetDefId, to.SheetDefId, to.TemplateVersionId);
 
-    private async Task<(TestDocument Document, int FormulaId)> VersionWithFormulaAsync(int status)
+    private async Task<(TestDocument Document, int FormulaId)> VersionWithFormulaAsync(
+        int status, Func<TestDocument, Task>? also = null)
     {
         var formula = 0;
         var document = await VersionAsync(status, async draft =>
@@ -216,8 +275,27 @@ public sealed class FrozenVersionTablesAndSheetsTriggerTests(SqlServerFixture sq
                 definition.Id, 0, draft.TableDefId, "R1", draft.ColumnDefIds[0], null, null, 0));
             await db.SaveChangesAsync();
             formula = definition.Id;
+            if (also is not null)
+            {
+                await also(draft);
+            }
         });
         return (document, formula);
+    }
+
+    /// <summary>A version with a column, a row and a formula nothing else points to.</summary>
+    private async Task<(int Table, int Column, int Formula, int FreeFormula)> VersionWithFreeChildrenAsync(int status)
+    {
+        var (document, formula) = await VersionWithFormulaAsync(status, draft => ExecuteAsync($$"""
+            INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType) VALUES ({{draft.TableDefId}}, N'FREE', N'{}', 80, 2);
+            INSERT INTO cfg.RowDef (TableDefId, RowKey, RowKind, Ordinal, LabelL10n) VALUES ({{draft.TableDefId}}, N'FREE', 1, 80, N'{}');
+            INSERT INTO cfg.FormulaDef (TableDefId, ColumnDefId, Scope, Dialect, Expression) VALUES ({{draft.TableDefId}}, {{draft.ColumnDefIds[1]}}, 0, 1, N'7');
+            """));
+        return (
+            document.TableDefId,
+            await ScalarAsync($"SELECT Id FROM cfg.ColumnDef WHERE Code = N'FREE' AND TableDefId = {document.TableDefId}"),
+            formula,
+            await ScalarAsync($"SELECT Id FROM cfg.FormulaDef WHERE Expression = N'7' AND TableDefId = {document.TableDefId}"));
     }
 
     private async Task<TestDocument> VersionAsync(int status, Func<TestDocument, Task>? whileDraft = null)
