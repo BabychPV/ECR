@@ -138,8 +138,20 @@ public static class SubmitBlockChecks
         IReadOnlyList<int> boundMethodologyIds,
         long documentId,
         int periodKey,
-        CancellationToken ct)
+        CancellationToken ct,
+        OtherSheetRegistryNumbers? registryNumbers = null)
     {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        ArgumentNullException.ThrowIfNull(boundMethodologyIds);
+
+        // The formulas of the sheet are calculated by its own submission, those of the sheets it reads are not.
+        registryNumbers ??= new OtherSheetRegistryNumbers(methodologies, versions, snapshot, templateVersionId, documentId, periodKey);
+        if (snapshot.Sheets.FirstOrDefault(s => s.Tables.Any(t => sheetTableIds.Contains(t.Id))) is { } reader
+            && await registryNumbers.AreReadOldByAsync(reader.Id, ct).ConfigureAwait(false))
+        {
+            return await StaleSourcesAsync(access, profile, source: null, documentId, new(periodKey), ct).ConfigureAwait(false);
+        }
+
         if (boundMethodologyIds.Count == 0)
         {
             return null;

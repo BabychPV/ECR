@@ -18,6 +18,7 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests
     [InlineData("migration")]
     [InlineData("rows")]
     [InlineData("many rows")]
+    [InlineData("opened")]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Card", "integ-recalc-self-heal")]
     public async Task Intent_of_a_project_holds_its_documents_and_their_consumers_until_dispatched(string change)
@@ -166,6 +167,7 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests
     [Theory]
     [InlineData("migration")]
     [InlineData("rows")]
+    [InlineData("opened")]
     [InlineData("source approval")]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Card", "integ-recalc-self-heal")]
@@ -237,6 +239,7 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests
 
     private static RecalcIntent ProjectIntent(string change, int projectId, long documentId, int periodKey) => change switch
     {
+        "opened" => RecalcIntents.ForOpenedPeriods(projectId, [periodKey, periodKey + 1]),
         "migration" => RecalcIntents.ForMigration(projectId, 1, DateTime.UnixEpoch),
         "rows" => RecalcIntents.ForDocumentPeriods(projectId, [new(documentId, new PeriodKey(periodKey))])!,
 

@@ -1502,6 +1502,26 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
             .ConfigureAwait(false);
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<int>> ListFormulasReadingRegistriesAsync(
+        int templateVersionId, IReadOnlyCollection<string> registryCodes, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(registryCodes);
+        var codes = registryCodes.ToList();
+        return await (
+                from use in db.RegistryUses.AsNoTracking()
+                join registry in db.RegistryDefs.AsNoTracking() on use.RegistryDefId equals registry.Id
+                join formula in db.FormulaDefs.AsNoTracking() on use.SourceId equals formula.Id
+                where use.SourceKind == RegistryUse.TemplateFormulaSource
+                      && codes.Contains(registry.Code)
+                      && !formula.IsDeleted
+                      && TableIdsOfVersion(templateVersionId).Contains(formula.TableDefId)
+                select formula.Id)
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<PeriodAccessRuleDef>> ListPeriodAccessRulesAsync(
         int templateVersionId, CancellationToken ct)
         => await db.PeriodAccessRules
