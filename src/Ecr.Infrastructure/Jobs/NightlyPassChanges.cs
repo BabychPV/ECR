@@ -45,14 +45,28 @@ internal static class NightlyPassChanges
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(probes);
+
+        return probes.Count == 0
+            ? []
+            : await FirstChangesAsync(
+                db, probes, await SharedChangesAsync(db, probes, ct).ConfigureAwait(false), ct, documentsAtOnce).ConfigureAwait(false);
+    }
+
+    /// <summary>The same with shared changes that have been read already: a part of the documents can be asked again without them.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="probes">Documents, each with its moment.</param>
+    /// <param name="changes">Shared changes, read for these documents or for more.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <param name="documentsAtOnce">For how many documents one statement asks.</param>
+    public static async Task<IReadOnlyList<NightlyReason?>> FirstChangesAsync(
+        EcrDbContext db, IReadOnlyList<NightlyInputProbe> probes, IReadOnlyList<SharedChange> changes, CancellationToken ct,
+        int documentsAtOnce = DocumentsAtOnce)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(probes);
+        ArgumentNullException.ThrowIfNull(changes);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(documentsAtOnce);
 
-        if (probes.Count == 0)
-        {
-            return [];
-        }
-
-        var changes = await SharedChangesAsync(db, probes.Min(p => Utc(p.Since)), ct).ConfigureAwait(false);
         var reasons = new List<NightlyReason?>(probes.Count);
         foreach (var part in probes.Chunk(documentsAtOnce))
         {
@@ -61,12 +75,12 @@ internal static class NightlyPassChanges
             // A registry or a methodology counts only for the documents that depend on it; asked where nothing earlier was found.
             var asked = Enumerable.Range(0, part.Length)
                 .Where(i => own[i] is not (NightlyReason.CellEdits or NightlyReason.Instances)
-                            && changes.Exists(c => c.Scope is RegistryScope or MethodologyScope && c.Id is not null && c.At >= Utc(part[i].Since)))
+                            && changes.Any(c => c.Scope is RegistryScope or MethodologyScope && c.Id is not null && c.At >= Utc(part[i].Since)))
                 .ToList();
             IReadOnlyList<NightlyDependence> read = asked.Count == 0
                 ? []
                 : await NightlyChangeDependence.ReadAsync(
-                    db, [.. asked.Select(i => part[i])], changes.Exists(c => c.Scope == RegistryScope && c.Id is not null), ct)
+                    db, [.. asked.Select(i => part[i])], changes.Any(c => c.Scope == RegistryScope && c.Id is not null), ct)
                     .ConfigureAwait(false);
             var dependence = asked.Zip(read).ToDictionary(x => x.First, x => x.Second);
             for (var i = 0; i < part.Length; i++)
@@ -80,7 +94,7 @@ internal static class NightlyPassChanges
 
     /// <summary>The reason with the lowest number, as the statement for one document gives it.</summary>
     private static NightlyReason? First(
-        NightlyInputProbe probe, NightlyReason? own, List<SharedChange> changes, NightlyDependence? dependence)
+        NightlyInputProbe probe, NightlyReason? own, IReadOnlyList<SharedChange> changes, NightlyDependence? dependence)
     {
         if (own is NightlyReason.CellEdits or NightlyReason.Instances)
         {
@@ -118,8 +132,16 @@ internal static class NightlyPassChanges
     /// that can be found (a purged entry, a version that is gone, a change of several registries). An import is one record without an entry,
     /// an unlinked key is gone: there the registry code is in the text of the record.
     /// </summary>
-    private static async Task<List<SharedChange>> SharedChangesAsync(EcrDbContext db, DateTime since, CancellationToken ct)
+    /// <param name="db">Context.</param>
+    /// <param name="probes">Documents, at least one: the changes are read from the oldest of their moments.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<IReadOnlyList<SharedChange>> SharedChangesAsync(
+        EcrDbContext db, IReadOnlyList<NightlyInputProbe> probes, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(probes);
+
+        var since = probes.Min(p => Utc(p.Since));
         var global = NightlyInputChangeQuery.GlobalStructureEntityTypes;
         var (binding, rowFilter, package, definition, entry, externalKey) = (global[0], global[1], global[2], global[3], global[4], global[5]);
         var (ignored0, ignored1) = (
@@ -271,7 +293,7 @@ internal static class NightlyPassChanges
     /// <param name="Scope">What <paramref name="Id"/> is; <see cref="EveryDocument"/> - the change concerns every document.</param>
     /// <param name="Id">The registry, methodology or template version; <c>null</c> - not known.</param>
     /// <param name="At">When it changed last (UTC).</param>
-    private sealed record SharedChange(int Kind, int Scope, int? Id, DateTime At);
+    internal sealed record SharedChange(int Kind, int Scope, int? Id, DateTime At);
 
     /// <summary>The number of a probe and its reason; 0 - none.</summary>
     private sealed record OwnChange(int N, int Code);

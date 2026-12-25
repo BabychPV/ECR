@@ -165,6 +165,12 @@ public sealed partial class RecalculationJob
         Message = "Nightly recalculation: the question what changed for {Documents} documents failed; each of them is asked alone.")]
     private static partial void LogNightlyQuestionFailed(ILogger logger, int documents, Exception exception);
 
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Nightly recalculation: the changes shared by all documents could not be read; all {Documents} documents are recalculated "
+                  + "(reason decisionError).")]
+    private static partial void LogNightlySharedChangesFailed(ILogger logger, int documents, Exception exception);
+
     /// <summary>
     /// Лише тести: виклик на початку рішення про документ (кинути — змоделювати збій рішення, огляд H2).
     /// </summary>
@@ -480,17 +486,42 @@ public sealed partial class RecalculationJob
     /// <param name="asked">The documents with what is known without that question.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// If the question for all fails (a deadlock, a timeout), every document is asked alone, as before F27, and only the ones whose own
-    /// question fails as well are recalculated without an answer.
+    /// If the question about the documents fails (a deadlock, a timeout), every document is asked alone, and only the ones whose own
+    /// question fails as well are recalculated without an answer. The changes shared by all are read once, before that: if that fails, it is
+    /// not asked again for each document - a timeout would be waited for as many times - and all are recalculated.
     /// </remarks>
     private async Task<IReadOnlyList<(RecalculationRequest Child, NightlyDecision Decision)>> NightlyAnswersAsync(
         List<NightlyAsked> asked, CancellationToken ct)
     {
         var open = asked.Where(a => a.Probe is not null).ToList();
+        if (open.Count == 0)
+        {
+            return [.. asked.Select(a => (a.Child, a.Decision!))];
+        }
+
+        var probes = open.Select(a => a.Probe!).ToList();
+        IReadOnlyList<NightlyPassChanges.SharedChange> shared;
+        try
+        {
+            shared = await NightlyPassChanges.SharedChangesAsync(db, probes, ct).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // The decision only saves work: without an answer the documents are recalculated, never skipped.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            if (logger is not null)
+            {
+                LogNightlySharedChangesFailed(logger, open.Count, ex);
+            }
+
+            var unknown = new NightlyDecision(NightlyVerdict.Recalculate, NightlyReason.DecisionError);
+            return [.. asked.Select(a => (a.Child, a.Decision ?? unknown))];
+        }
+
         var answers = new Dictionary<NightlyAsked, NightlyDecision>(ReferenceEqualityComparer.Instance);
         try
         {
-            var reasons = await NightlyPassChanges.FirstChangesAsync(db, [.. open.Select(a => a.Probe!)], ct).ConfigureAwait(false);
+            var reasons = await NightlyPassChanges.FirstChangesAsync(db, probes, shared, ct).ConfigureAwait(false);
             for (var i = 0; i < open.Count; i++)
             {
                 answers[open[i]] = DecisionOf(reasons[i]);
@@ -507,18 +538,19 @@ public sealed partial class RecalculationJob
 
             foreach (var one in open)
             {
-                answers[one] = await NightlyAnswerAloneAsync(one, ct).ConfigureAwait(false);
+                answers[one] = await NightlyAnswerAloneAsync(one, shared, ct).ConfigureAwait(false);
             }
         }
 
         return [.. asked.Select(a => (a.Child, a.Decision ?? answers[a]))];
     }
 
-    private async Task<NightlyDecision> NightlyAnswerAloneAsync(NightlyAsked asked, CancellationToken ct)
+    private async Task<NightlyDecision> NightlyAnswerAloneAsync(
+        NightlyAsked asked, IReadOnlyList<NightlyPassChanges.SharedChange> shared, CancellationToken ct)
     {
         try
         {
-            return DecisionOf((await NightlyPassChanges.FirstChangesAsync(db, [asked.Probe!], ct).ConfigureAwait(false))[0]);
+            return DecisionOf((await NightlyPassChanges.FirstChangesAsync(db, [asked.Probe!], shared, ct).ConfigureAwait(false))[0]);
         }
 #pragma warning disable CA1031 // As above.
         catch (Exception ex) when (ex is not OperationCanceledException)
