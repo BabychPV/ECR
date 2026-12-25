@@ -155,7 +155,7 @@ public sealed class SaveTableRelationHandler(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+        var profile = await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
 
         var userId = currentUser.UserId
             ?? throw new AccessDeniedException(
@@ -183,8 +183,14 @@ public sealed class SaveTableRelationHandler(
         EnsureBelongs(tableCodes, request.TargetTableDefId, templateVersionId, "приймача");
 
         // The domain refuses this too, but it does not know the name of the table; the structure is read only for the refusal.
+        // A role may edit templates without the right to read them: it gets the number.
         if (request.SourceTableDefId == request.TargetTableDefId)
         {
+            if (!PermissionCheck.IsGranted(profile, GetConditionalFormatsHandler.Permission))
+            {
+                throw TableRelationDef.SelfLink(code, request.SourceTableDefId);
+            }
+
             var structure = await store.GetWithStructureAsync(templateVersionId, ct).ConfigureAwait(false);
             throw TableRelationDef.SelfLink(
                 code, request.SourceTableDefId,

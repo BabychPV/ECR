@@ -546,11 +546,11 @@ public sealed class CreateRowWindowMapHandler(
                 ct)
             .ConfigureAwait(false);
 
+        // The names are for those who may read templates: a column that no project uses yet passes the check of the grants below.
+        var named = PermissionCheck.IsGranted(profile, Templates.GetConditionalFormatsHandler.Permission);
         var target = columns[command.TargetColumnDefId];
         if (target.TableDefId != command.TableDefId)
         {
-            // The project grants are checked below: until then the names are for those who may read templates.
-            var named = PermissionCheck.IsGranted(profile, Templates.GetConditionalFormatsHandler.Permission);
             var table = named ? await store.FindTableAsync(command.TableDefId, ct).ConfigureAwait(false) : null;
             throw new BusinessRuleException(
                 "ECR-INT-0422",
@@ -570,7 +570,7 @@ public sealed class CreateRowWindowMapHandler(
 
         if (await store.TargetTakenAsync(target.TableDefId, target.Id, ct).ConfigureAwait(false))
         {
-            throw TargetTaken(target.Code, target.HeaderL10n.Labelled(target.Code));
+            throw TargetTaken(target.Code, named ? target.HeaderL10n.Labelled(target.Code) : null);
         }
 
         var map = RowWindowMap.Create(
@@ -580,7 +580,8 @@ public sealed class CreateRowWindowMapHandler(
             command.SelectorColumnDefId is { } selector ? columns[selector] : null,
             command.Summary,
             command.IsStep,
-            command.TargetUnitId);
+            command.TargetUnitId,
+            named);
         RowWindowMapSupport.ApplyPolicyAndSources(map, command.MinPercentGood, command.RefetchWithinDays, command.MaxGapSeconds, inputs);
 
         // ⛔ V6-02 (MI-02 (в), як у AcceptSourceUnitChangeHandler / PatchCellsHandler): для нової прив'язки жодного
@@ -711,7 +712,8 @@ public sealed class UpdateRowWindowMapHandler(
             command.SelectorColumnDefId is { } selector ? columns[selector] : null,
             command.Summary,
             command.IsStep,
-            command.TargetUnitId);
+            command.TargetUnitId,
+            PermissionCheck.IsGranted(profile, Templates.GetConditionalFormatsHandler.Permission));
         store.ReleaseSources(map);
         map.ClearSources();
         RowWindowMapSupport.ApplyPolicyAndSources(map, command.MinPercentGood, command.RefetchWithinDays, command.MaxGapSeconds, inputs);
