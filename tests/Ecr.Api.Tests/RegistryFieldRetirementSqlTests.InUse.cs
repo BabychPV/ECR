@@ -41,6 +41,41 @@ public sealed partial class RegistryFieldRetirementSqlTests
         Assert.Null(await TryRetireAsync(registry));
     }
 
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_copy_of_a_sheet_keeps_the_month_open_until_it_is_approved_itself(bool copyApproved)
+    {
+        var (registry, document) = await UsedVersionAsync(TemplateVersionStatus.Published, approved: true);
+        await using (var db = Context())
+        {
+            var original = await db.DocumentSheets.SingleAsync(s => s.DocumentId == document.DocumentId);
+            var copy = original.CreateCopy(2);
+            db.DocumentSheets.Add(copy);
+            await db.SaveChangesAsync();
+            if (copyApproved)
+            {
+                var state = new ApprovalState(document.DocumentId, document.SheetDefId, document.PeriodKey.Value, copy.Id);
+                state.Submit(1, Now);
+                state.Approve(1, Now);
+                db.ApprovalStates.Add(state);
+                await db.SaveChangesAsync();
+            }
+        }
+
+        var refused = await TryRetireAsync(registry);
+
+        if (copyApproved)
+        {
+            Assert.Null(refused);
+        }
+        else
+        {
+            Assert.Equal("err.ECR-REG-0422.retireRead", Assert.IsType<BusinessRuleException>(refused).Details!["messageKey"]);
+        }
+    }
+
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     public async Task An_older_published_version_that_no_month_uses_does_not_refuse()

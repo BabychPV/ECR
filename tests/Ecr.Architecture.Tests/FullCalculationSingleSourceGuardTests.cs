@@ -35,6 +35,8 @@ public sealed class FullCalculationSingleSourceGuardTests
         ["src/Ecr.Application/Calculations/CalculationPlan.cs"] =
             (10, "ModuleProfile: definition of the key, its record in the profile and its parsing; decides nothing"),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.cs"] = (3, "the writer: the run records what it calculated"),
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.ChangedReads.cs"] =
+            (1, "reads the column of a month's current run and hands it to FullCalculation.ByItself; decides nothing itself"),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs"] =
             (3, "PlanningInputsAsync: does this run cover what the same request would calculate again (one sheet included) - "
                 + "a question about the request, not about the whole month"),
