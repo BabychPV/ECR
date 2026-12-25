@@ -98,7 +98,14 @@ public sealed partial class SourceEmptyMonthsTests
         await db.SaveChangesAsync();
     }
 
-    private static DocumentSourceNotes Notes(EcrDbContext db, EmptyWorld w) => new(db, w.Graph(db), mentions: null);
+    private static DocumentSourceNotes Notes(EcrDbContext db, EmptyWorld w)
+    {
+        var graph = w.Graph(db);
+        return new(db, graph, mentions: null)
+        {
+            Recount = new SourceNotesRecount(db, graph, new SourceEmptyMonths(db, graph, Results(), cache: null)),
+        };
+    }
 
     private async Task<IReadOnlyDictionary<long, DocumentIssueCount>> CountsAsync(EmptyWorld w, IReadOnlyCollection<long> documents)
     {

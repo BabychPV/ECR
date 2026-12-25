@@ -118,7 +118,9 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
             var approvedKeys = keys.Where(Approved).ToList();
             if (approvedKeys.Count > 0)
             {
-                var withCopies = await db.TableInstances.AsNoTracking()
+                var withCopies = preparedCopies is { } copies
+                    ? [.. approvedKeys.Where(k => copies.Contains((documentId, k)))]
+                    : await db.TableInstances.AsNoTracking()
                     .Where(i => i.DocumentId == documentId && approvedKeys.Contains(i.PeriodKeyValue) && i.SheetCopyId != null)
                     .Select(i => i.PeriodKeyValue)
                     .Distinct()
@@ -504,7 +506,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
         var key = StateKey(sourceKey, source.DocumentId, OwnerPeriod(source.PeriodKind, year, month));
         if (!judged.ContainsKey((consumerId, consumerPeriod)))
         {
-            await LoadJudgedSheetsAsync([.. consumerPeriods.Select(p => (consumerId, p))], ct).ConfigureAwait(false);
+            await LoadJudgedSheetsAsync(preparedDrafts ?? [.. consumerPeriods.Select(p => (consumerId, p))], ct).ConfigureAwait(false);
         }
 
         foreach (var each in judged[(consumerId, consumerPeriod)])
