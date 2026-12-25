@@ -40,7 +40,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
     private sealed record Statement(string Text, long Pages, long CpuMicroseconds);
 
-    /// <param name="PagesPerDocument">How many pages more the step may read for every further document.</param>
+    /// <summary>What a step cost, and how many pages more it may read for every further document (<c>PagesPerDocument</c>).</summary>
     private sealed record Cost(
         string Name, int PagesPerDocument, IReadOnlyList<string> Commands, IReadOnlyList<Statement> Statements, long Milliseconds)
     {
