@@ -1,8 +1,10 @@
-# Звіти: річна таблиця без місячних колонок показує те саме, що й сторінка
+# Report table views: a year table shows a later month only where the page does
 
-- **Що змінилося.** Річна таблиця без місячних колонок і без місяців у рядках має один набір значень на рік - значення першого місяця. Так її
-  показує сторінка, який би місяць не відкрили. Табличні види звітів (`rpt.v_…`) могли додати ще рядок пізнішого місяця, якщо в базі лишилося
-  значення, записане там раніше: наприклад, число попереднього способу розрахунку. Тепер такого рядка у звіті немає.
-- **Що лишилося.** Копії аркушів і проєкти, що ведуться не за місяцями, мають власні значення - їхні рядки видно, як і раніше. Таблиці з
-  місячними колонками або з місяцями в рядках не змінюються. Самі дані в базі не змінюються і не видаляються.
-- **Що зробити.** Нічого: види оновлюються самі після встановлення версії. Нових прав у базі не потрібно.
+**What was wrong.** A year table without month columns and without months in its rows has one set of values for the year, those of the first
+month. The page shows them whatever month is opened. The table views could add a row of a later month when the database still held something
+stored there earlier, for example a number of an earlier way of calculating.
+
+**What changes.** Such a row is no longer in the views. Copies of a sheet and projects that are not kept by months have values of their own;
+their rows stay. Tables with month columns or with months in their rows do not change. No stored data is changed or deleted.
+
+**What to do.** Nothing: the views are made again by themselves after the update. No new right in the database is needed.
