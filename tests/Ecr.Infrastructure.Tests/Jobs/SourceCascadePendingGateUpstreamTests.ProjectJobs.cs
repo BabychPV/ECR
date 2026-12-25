@@ -184,6 +184,65 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
     }
 
     /// <summary>
+    /// The search for the chosen source, while an intent of the project waits: documents of another project with the template of the source,
+    /// created between the documents of this one, are not looked up. The newest own document has no table in the year, so the search goes past them.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F5")]
+    [Trait("AC", "AC-P")]
+    public async Task Price_of_the_search_does_not_grow_with_foreign_documents_between_the_own_ones()
+    {
+        var w = await ArrangeAsync();
+        var other = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(w.Source.PeriodKey.Value);
+        var (project, template, missing) = (w.Source.ProjectId, w.Consumer.TemplateId, w.Source.DocumentId + 1_000_000_000);
+        var tag = Guid.NewGuid().ToString("N")[..12];
+        var key = $"project{project}:{missing}={w.Source.PeriodKey.Value}";
+        var payload = $$"""{"projectId":{{project}},"documents":[{"documentId":{{missing}},"periodKeys":[{{w.Source.PeriodKey.Value}}]}]}""";
+        await using var db = Context();
+        await DependencyGraphTestKit.MakeSourceTableAsync(db, w.Consumer.TableDefId, CancellationToken.None);
+        try
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO itg.RecalcOutbox (Kind, DedupKey, PayloadJson, CreatedAt, AvailableAt, Attempts)
+                VALUES ({RecalcIntents.DocumentPeriods}, {key}, {payload}, SYSUTCDATETIME(), '2099-01-01', 1)
+                """);
+            var source = await AddAsync(project, 1, "S");
+            var id = await new BulkCellLoader(sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
+            db.TableInstances.Add(new TableInstance(w.Source.PeriodKey, id, source, w.Consumer.TableDefId, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+            await AddAsync(other.ProjectId, 10, "F");
+            await AddAsync(project, 1, "A");
+            await StatisticsAsync();
+            var few = await PriceAsync(w.Source, template: template);
+            var fewReads = await ReadsOfLastAsync();
+            await AddAsync(other.ProjectId, 1000, "G");
+            await AddAsync(project, 1, "B");
+            await StatisticsAsync();
+            var many = await PriceAsync(w.Source, template: template);
+            var text = $"10 foreign documents {few}, 1,010 {many}; reads of 10: {fewReads}; of 1,010: {await ReadsOfLastAsync()}";
+
+            // Narrow ranges of the index of the templates hold them (6 pages for 1,000, read twice); a look-up of each would be 2,000 and more.
+            Assert.True(few.Commands == 4 && many.Commands == 4 && many.Pages <= few.Pages + 40, text);
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlAsync($"DELETE FROM itg.RecalcOutbox WHERE DedupKey = {key}");
+        }
+
+        async Task<long> AddAsync(int owner, int count, string kind)
+        {
+            await using var add = Context();
+            var documents = Enumerable.Range(1, count).Select(n => new Document(owner, $"BTW{tag}_{kind}{n}", 1, DateTime.UtcNow, template)).ToList();
+            add.Documents.AddRange(documents);
+            await add.SaveChangesAsync();
+            return documents[0].Id;
+        }
+
+        Task StatisticsAsync() => db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS doc.TableInstance; UPDATE STATISTICS doc.Document;");
+    }
+
+    /// <summary>
     /// While an intent of the project waits, the chosen sources are found by the real query: neither more source documents nor their
     /// other years make it dearer. An intent of another project costs nothing at all.
     /// </summary>
