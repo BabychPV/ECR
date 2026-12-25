@@ -125,6 +125,43 @@ public sealed partial class ReportViewStableWriterLockTests
         Assert.Equal([(s.A, "Skipped"), (s.B, "Altered"), (s.C, "Skipped")], rows.Select(r => (r.View, r.Action)));
     }
 
+    [Fact]
+    [Trait("Requirement", "perf-report-view-own-run-join")]
+    public async Task What_is_broken_in_another_template_is_told_while_a_table_still_waits()
+    {
+        var s = await SheetsAsync();
+        var last = await ArrangeAsync();
+        await PublishAsync(last.V2);
+        await RunAsync($"""
+            EXEC sys.sp_executesql N'CREATE TRIGGER StopOneView ON DATABASE FOR ALTER_VIEW AS
+            IF CAST(EVENTDATA() AS nvarchar(max)) LIKE N''%<ObjectName>{last.Stable}</ObjectName>%'' THROW 51000, N''secret of the server'', 1;';
+            """);
+        var status = new ReportViewStatus();
+        await using (await LongReader.OnAsync(_sql.ConnectionString, s.B))
+        {
+            await using var db = _sql.CreateContext();
+            await Assert.ThrowsAsync<JobDeferredException>(() => new ReportViewGenerator(db, status).GenerateAllAsync(true, CancellationToken.None));
+        }
+
+        await RunAsync("DROP TRIGGER StopOneView ON DATABASE");
+        var card = Assert.Single(status.Snapshot()).Message;
+        Assert.Contains("rpt." + s.B, card, StringComparison.Ordinal);
+        Assert.Contains($"rpt.{last.Stable} were not made (error 51000)", card, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret", card, StringComparison.Ordinal);
+    }
+
+    /// <summary>A state that went away and came back: the later run finds everything made and has nothing to do, but the earlier one, which read the other state, must stop all the same.</summary>
+    [Fact]
+    [Trait("Requirement", "perf-report-view-own-run-join")]
+    public async Task A_run_with_nothing_to_do_takes_over_too()
+    {
+        var s = await SheetsAsync();
+        await RunAsync($"EXEC rpt.usp_GenerateStableViews {s.V2}, 0, 1");
+        await RunAsync($"INSERT INTO rpt.ViewFingerprint (Kind, Id, Fingerprint, ViewsSig) VALUES ('W', {s.TemplateId}, 'the earlier run', '')");
+        Assert.All(await RunAsync($"EXEC rpt.usp_GenerateStableViews {s.V2}, 0, 1"), r => Assert.Equal("Skipped", r.Action));
+        Assert.Equal(0, await ScalarAsync("SELECT COUNT(*) FROM rpt.ViewFingerprint WHERE Kind = 'W'"));
+    }
+
     /// <summary>The server rolls a call back that was cut off, and the lock goes with its transaction, also when the session stays in a pool.</summary>
     [Theory]
     [Trait("Requirement", "perf-report-view-own-run-join")]

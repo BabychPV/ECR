@@ -551,6 +551,67 @@ public sealed partial class ReportViewStableRenameScopeTests(ITestOutputHelper o
     }
 
     /// <summary>
+    /// F41: a project moves to a larger set of renames while another one stays with the old set. The view of one table cannot be made: it keeps
+    /// its old text, which does not know the new set, so the project must keep the old set too, or its renamed column would be empty.
+    /// </summary>
+    [Fact]
+    public async Task A_table_that_cannot_be_made_keeps_the_renamed_column_of_a_project_that_moves_to_another_set()
+    {
+        var (templateId, code) = await NewTemplateAsync();
+        var v1 = await AddVersionAsync(templateId, "1", ("T1", ["A", "B"]), ("T2", ["A", "C"]));
+        var v2 = await AddVersionAsync(templateId, "2", ("T1", ["A", "Z"]), ("T2", ["A", "W"]));
+        var (moves, stays) = (await NewProjectAsync(v1.VersionId, 209901), await NewProjectAsync(v1.VersionId, 209901));
+        foreach (var project in new[] { moves, stays })
+        {
+            await SeedAsync(project, 209901, v1.Tables["T1"], ("A", "a"), ("B", "b"));
+            await SeedAsync(project, 209901, v1.Tables["T2"], ("A", "a"), ("C", "c"));
+            await RenameAsync(v1.Tables["T1"].Cols["B"], v2.Tables["T1"].Cols["Z"], legacy: false, project.ProjectId);
+        }
+
+        await GenerateAsync(v2.VersionId, routing: false);
+        var (first, second) = (Sanitise($"v_{code}_S_T1"), Sanitise($"v_{code}_S_T2"));
+        await RenameAsync(v1.Tables["T2"].Cols["C"], v2.Tables["T2"].Cols["W"], legacy: false, moves.ProjectId);
+        await ExecAsync($"""
+            EXEC sys.sp_executesql N'CREATE TRIGGER StopOneTable ON DATABASE FOR ALTER_VIEW AS
+            IF CAST(EVENTDATA() AS nvarchar(max)) LIKE N''%<ObjectName>{first}</ObjectName>%'' THROW 51000, N''no'', 1;';
+            """);
+        try
+        {
+            Assert.Equal(50422, (await Assert.ThrowsAsync<SqlException>(() => GenerateAsync(v2.VersionId, routing: false))).Number);
+            Assert.Equal("b", await ScalarStringAsync(first, moves.ProjectId, 209901, "Z", "R1"));
+            Assert.Equal("b", await ScalarStringAsync(first, stays.ProjectId, 209901, "Z", "R1"));
+        }
+        finally
+        {
+            await ExecAsync("DROP TRIGGER StopOneTable ON DATABASE");
+        }
+
+        await GenerateAsync(v2.VersionId, routing: false);
+        Assert.Equal("b", await ScalarStringAsync(first, moves.ProjectId, 209901, "Z", "R1"));
+        Assert.Equal("c", await ScalarStringAsync(second, moves.ProjectId, 209901, "W", "R1"));
+        Assert.Null(await ScalarStringAsync(second, stays.ProjectId, 209901, "W", "R1"));
+    }
+
+    /// <summary>F41: a run that changes all tables together leaves no mark "done" of an earlier run, which was made for the old set of renames.</summary>
+    [Fact]
+    public async Task All_tables_together_leave_no_marks_of_an_earlier_run()
+    {
+        var (templateId, code) = await NewTemplateAsync();
+        var v1 = await AddVersionAsync(templateId, "1", ("T1", ["A", "B"]), ("T2", ["A", "C"]), ("T3", ["A"]));
+        var v2 = await AddVersionAsync(templateId, "2", ("T1", ["A", "Z"]), ("T2", ["A", "W"]), ("T3", ["A"]));
+        var pb = await NewProjectAsync(v1.VersionId, 209901);
+        await RenameAsync(v1.Tables["T1"].Cols["B"], v2.Tables["T1"].Cols["Z"], legacy: false, pb.ProjectId);
+        await ExecAsync($"EXEC sys.sp_executesql N'CREATE VIEW rpt.[{Sanitise($"v_{code}_S_T3")}] AS SELECT 1 AS Foreign_'");   // the name is taken: the template never gets finished
+        var marks = $"SELECT Id, 1 FROM rpt.ViewFingerprint WHERE Kind = 'T' AND Id IN ({string.Join(", ", v1.Tables.Values.Concat(v2.Tables.Values).Select(t => t.TableId))})";
+        Assert.Equal(50409, (await Assert.ThrowsAsync<SqlException>(() => GenerateAsync(v2.VersionId, routing: false))).Number);
+        Assert.Equal(2, (await ScalarRowsAsync(marks)).Count);
+
+        await RenameAsync(v1.Tables["T2"].Cols["C"], v2.Tables["T2"].Cols["W"], legacy: false, pb.ProjectId);
+        Assert.Equal(50409, (await Assert.ThrowsAsync<SqlException>(() => GenerateAsync(v2.VersionId, routing: false))).Number);
+        Assert.Empty(await ScalarRowsAsync(marks));
+    }
+
+    /// <summary>
     /// D1: номер скоупу стабільний - за підписом набору пар у порядку появи (1, 2, 3, ...); новий набір не перенумеровує наявні.
     /// </summary>
     [Fact]
