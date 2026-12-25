@@ -122,8 +122,8 @@ for (const [key, world] of Object.entries({ boilers: { ...boilers, header: contr
 for (const language of ['en', 'ru', 'kz'] as const) {
   test(`${language}: the mark of a closed month says what happened in it`, async ({ page }, info) => {
     await page.setViewportSize({ width: 1366, height: 768 });
-    await openDocument(page, { ...boilers, closedMarks: [{ periodKey: 202603, kind: 'month', causePeriodKey: null }, { periodKey: 202604, kind: 'yearTotal', causePeriodKey: 202609 }] }, language);
-    for (const month of [3, 4, 5]) {
+    await openDocument(page, { ...boilers, closedMarks: [{ periodKey: 202603, kind: 'month', causePeriodKey: null }, { periodKey: 202604, kind: 'yearTotal', causePeriodKey: 202609 }, { periodKey: 202606, kind: 'yearTotal', causePeriodKey: null }] }, language);
+    for (const month of [3, 4, 5, 6]) {
       await page.locator(`[data-action-month="${String(202600 + month)}"]:visible`).first().click();
       for (const width of [1366, 1600]) {
         await page.setViewportSize({ width, height: width === 1366 ? 768 : 900 });
