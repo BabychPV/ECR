@@ -12,13 +12,13 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// <summary>
 /// R-1 (аудит 2026-11, рішення PO 11.11, варіант А): сирі вʼюхи SSRS показують заархівований рік прозоро — стабільна
 /// <c>rpt.v_&lt;Шаблон&gt;_&lt;Аркуш&gt;_&lt;Таблиця&gt;</c> (колонка <c>_IsArchived</c>) і довга <c>rpt.v_DocumentCells</c>
-/// (колонка <c>IsArchived</c>) читають і <c>arc.*</c>; під час архівації чи повернення рядок не дублюється (гаряча
-/// копія має перевагу); <c>rpt_reader</c> і далі не читає <c>arc.*</c> напряму.
+/// (колонка <c>IsArchived</c>) читають і <c>arc.*</c>; під час архівації чи повернення рядок не дублюється (місяць
+/// читається звідти, куди його поклав останній завершений перенос); <c>rpt_reader</c> і далі не читає <c>arc.*</c> напряму.
 /// </summary>
 /// <remarks>
 /// ⚠ Свій період (202806), якого не торкається жоден інший тест збірки: процедури архіву працюють з партицією цілком.
 /// Без архівної гілки у <c>05-rpt-views.sql</c>: після архівації вʼюхи віддають 0 рядків (і немає колонки
-/// <c>_IsArchived</c>); без <c>NOT EXISTS</c> в архівній гілці стан «обидві схеми» дає два рядки.
+/// <c>_IsArchived</c>); без умови «де лежить місяць» у гілках стан «обидві схеми» дає два рядки.
 /// </remarks>
 [Collection("SqlServer")]
 public sealed partial class ArchivedYearReportViewsTests(SqlServerFixture sql)
@@ -74,7 +74,7 @@ public sealed partial class ArchivedYearReportViewsTests(SqlServerFixture sql)
         Assert.Equal((1, 1), await LongAsync(doc.DocumentId));
 
         // 3. Проміжний стан «обидві схеми» (крок 1 повернення вже скопіював екземпляр, архів ще не прибрано):
-        //    рівно один рядок, гарячий.
+        //    рівно один рядок, архівний - рік ще не повернуто.
         await ExecuteAsync($"""
             INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId)
             SELECT a.PeriodKey, a.Id, a.DocumentId, a.TableDefId, a.CreatedAt, a.ModifiedAt, a.SheetCopyId
@@ -92,9 +92,9 @@ public sealed partial class ArchivedYearReportViewsTests(SqlServerFixture sql)
                                      WHERE r.PeriodKey = {Period} AND r.TableInstanceId = {doc.TableInstanceId});
             """);
         Assert.True(await ScalarAsync<int>($"SELECT COUNT(*) FROM arc.CellValue WHERE PeriodKey = {Period}") > 0);
-        Assert.Equal((1, 0, 5.25m), await StableAsync(stable, column, doc.DocumentId));
-        Assert.Equal((1, 0, 5.25m), await StableAsync(versioned, column, doc.DocumentId));
-        Assert.Equal((1, 0), await LongAsync(doc.DocumentId));
+        Assert.Equal((1, 1, 5.25m), await StableAsync(stable, column, doc.DocumentId));
+        Assert.Equal((1, 1, 5.25m), await StableAsync(versioned, column, doc.DocumentId));
+        Assert.Equal((1, 1), await LongAsync(doc.DocumentId));
 
         // 4. Повернення (повтор після часткової копії пропускає наявне) — архів порожній, рядок один і гарячий.
         await ExecuteAsync(

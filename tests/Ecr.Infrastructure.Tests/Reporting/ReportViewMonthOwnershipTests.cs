@@ -462,7 +462,8 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
     [Trait("Requirement", "ФВ-10.2")]
     public async Task З_прапором_власники_читає_одна_наборова_похідна_а_на_рядок_лише_pc_і_sc()
     {
-        var f = await BuildAsync(columnCount: 205);
+        // Narrow enough for the plain text; a wider table (205 columns) keeps its numbers in blocks: ReportViewWideTableTests.
+        var f = await BuildAsync(columnCount: 100);
         await GenerateAsync(f);
 
         // P5: форма читання - у гарячій гілці (архівна - той самий текст над arc.*, ReportArchiveBranchTests).
