@@ -122,7 +122,12 @@ public sealed record SharedJobHold(bool OfRegistry, int Percent, int Ahead, int 
 /// <param name="FailedAttempts">How many attempts to queue it failed; at least 1.</param>
 /// <param name="NextAttemptAt">When the system tries again (UTC).</param>
 /// <param name="RetryInMinutes">The same from now, rounded up, at least 1.</param>
-public sealed record QueueHold(long IntentId, int FailedAttempts, DateTime NextAttemptAt, int RetryInMinutes);
+/// <param name="OpenedMonths">
+/// Months that were opened and wait for their first calculation: when the document has been recalculated as a whole in each of them, nothing holds
+/// it any more. <c>null</c> - another change.
+/// </param>
+public sealed record QueueHold(
+    long IntentId, int FailedAttempts, DateTime NextAttemptAt, int RetryInMinutes, IReadOnlyList<int>? OpenedMonths = null);
 
 /// <summary>Причина, з якої ворота F5 тримають період (<see cref="ISourceCascadePendingGate.GetPendingReasonAsync"/>).</summary>
 public enum CascadePendingReason
