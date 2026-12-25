@@ -168,6 +168,9 @@ public sealed partial class DocumentVersionMigrationTests
         await AddBindingAsync(s.Doc.TableDefId, s.Doc.ColumnDefIds[1]).ConfigureAwait(true);
         await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
         {
+            // Results are not kept among the typed cells; a typed value there would be the first reason of the refusal.
+            var column = s.Doc.ColumnDefIds[1];
+            _ = await db.CellValues.Where(c => c.ColumnDefId == column).ExecuteDeleteAsync().ConfigureAwait(true);
             await db.Database.ExecuteSqlRawAsync(
                 "UPDATE cfg.ColumnDef SET DataType = 8 WHERE Id = {1}; UPDATE cfg.ColumnDef SET DataType = 6, IsReadOnly = 1 WHERE Id = {0};",
                 [s.TargetColumns["C2"], s.Doc.ColumnDefIds[1]]).ConfigureAwait(true);
