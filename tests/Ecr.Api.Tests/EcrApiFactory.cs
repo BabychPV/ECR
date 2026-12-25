@@ -155,6 +155,9 @@ public sealed class EcrApiFactory(
 
         builder.UseEnvironment("Development");
         builder.UseSetting("Health:WarmupOnStart", "false");
+
+        // A job that does not end may hold one test for this long, not for the two minutes of the service.
+        builder.UseSetting("Jobs:ShutdownTimeoutSeconds", ShutdownSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture));
         builder.UseSetting("Documents:StaleMapWarm:Enabled", "false");
         builder.UseSetting(Ecr.Infrastructure.Jobs.EditPathWarmer.EnabledKey, "false");
         builder.UseSetting(Ecr.Infrastructure.Jobs.FirstEditWarmer.EnabledKey, "false");
@@ -292,6 +295,12 @@ public sealed class EcrApiFactory(
         }
     }
 
+    /// <summary>How long a stopping host waits for its services, in seconds.</summary>
+    private const int ShutdownSeconds = 30;
+
+    /// <summary>How long a test waits for its host to stop: longer than the host waits for its services.</summary>
+    private static readonly TimeSpan StopWithin = TimeSpan.FromSeconds(ShutdownSeconds + 15);
+
     /// <summary>The rate limiters of the hosts of this factory and of the factories derived from it (<see cref="PipelineTimers"/>).</summary>
     private readonly List<IDisposable> _limiters = [];
 
@@ -300,7 +309,7 @@ public sealed class EcrApiFactory(
     {
         var host = base.CreateHost(builder);
         _limiters.AddRange(PipelineTimers.LimitersOf(host.Services.GetRequiredService<IServer>()));
-        return host;
+        return new HostStoppedByItsSignal(host, StopWithin);
     }
 
     /// <summary>

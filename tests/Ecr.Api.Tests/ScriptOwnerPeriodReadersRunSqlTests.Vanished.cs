@@ -64,7 +64,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         await press.RunPassesAsync(world);
 
         Assert.Equal("Z|20", await ReaderValueAsync(world, 3));
-        await NoOldNumberLooksCurrentAsync(world, []);
+        Assert.Equal([Period(3)], await MarkedAsync(world));
     }
 
     /// <summary>The methodology fills another column too, so its results stay the same; only the column that the reader reads is empty.</summary>
@@ -96,6 +96,13 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         }
 
         Assert.Equal("Z|20", await ReaderValueAsync(world, 3));
+        if (approved)
+        {
+            // The open months show the number of the year that the approval holds, as after any other change (F33).
+            Assert.Equal([Period(3)], await MarkedAsync(world));
+            return;
+        }
+
         await NoOldNumberLooksCurrentAsync(world, queued);
     }
 
