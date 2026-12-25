@@ -45,8 +45,8 @@ public sealed record SourceIssueRow(
     public IReadOnlyList<SourceIssueSheet>? ApprovedSheets { get; init; }
 
     /// <summary>
-    /// The rows this one was joined from, one for each source with its own sheets and moments; <c>null</c> - there is one source. A caller
-    /// that shows only some of them joins those again.
+    /// The rows this one was joined from, one for each source with its own sheets and moments; <c>null</c> - there is one source. The
+    /// panel shows these, so that no source hides another one.
     /// </summary>
     public IReadOnlyList<SourceIssueRow>? PerSource { get; init; }
 

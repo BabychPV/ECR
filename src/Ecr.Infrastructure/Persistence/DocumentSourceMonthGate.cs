@@ -214,7 +214,8 @@ public sealed class DocumentSourceMonthGate(
     /// </summary>
     private async Task<IEnumerable<SourceIssueRow>> WithSheetNamesAsync(List<SourceIssueFinding> findings, CancellationToken ct)
     {
-        var ids = findings.SelectMany(f => f.SheetDefIds ?? []).Distinct().ToList();
+        // From each source: together they may concern the whole month, and then the joined row has no sheets.
+        var ids = findings.SelectMany(f => f.PerSource ?? [f]).SelectMany(f => f.SheetDefIds ?? []).Distinct().ToList();
         if (ids.Count == 0)
         {
             return findings.Select(f => f.Row);

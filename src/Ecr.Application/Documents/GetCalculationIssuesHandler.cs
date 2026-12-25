@@ -174,20 +174,20 @@ public sealed class GetCalculationIssuesHandler(
             .. await sourceIssues.ListSourceIssuesAsync(documentId, periodKeys, ct).ConfigureAwait(false),
             .. await sourceIssues.ListOutdatedMonthsAsync(documentId, periodKeys, ct).ConfigureAwait(false),
         ];
-        rows = await OfSeenMonthsAsync(profile, documentId, rows, ct).ConfigureAwait(false);
+        var seen = await OfSeenMonthsAsync(profile, documentId, rows, ct).ConfigureAwait(false);
         var empty = await VisibleEmptyMonthsAsync(profile, documentId, periodKeys, ct).ConfigureAwait(false);
-        if (rows.Count == 0 && empty.Count == 0)
+        if (seen.Count == 0 && empty.Count == 0)
         {
             return null;
         }
 
         var visible = await SourceDocumentNames.OfAsync(
-                access, profile, [.. rows.Select(r => r.SourceDocumentId).Concat(empty.Select(r => r.SourceDocumentId)).Distinct()], ct)
+                access, profile, [.. seen.SelectMany(s => s).Select(r => r.SourceDocumentId).Concat(empty.Select(r => r.SourceDocumentId)).Distinct()], ct)
             .ConfigureAwait(false);
 
         return
         [
-            .. rows.Select(r =>
+            .. seen.SelectMany(s => RowsOf(s, visible)).Select(r =>
             {
                 var named = visible.Contains(r.SourceDocumentId);
                 return new SourceIssueDto(
@@ -221,29 +221,49 @@ public sealed class GetCalculationIssuesHandler(
     }
 
     /// <summary>
-    /// Only months in which the reader sees at least one table of the document: other months are not named here. The same for sheets: a
-    /// row about approved sheets names those the reader sees, and is left out when there is none. A row about several sources is joined
-    /// again from the sources of what is left.
+    /// The rows of the sources of one month and kind. A change after an approval: one for each source the reader may open, and one for all
+    /// the others together, so that they do not hide what he may see. Another kind is one row, because the document list counts its
+    /// months; it is about a source he may open, if there is one.
     /// </summary>
-    private async Task<IReadOnlyList<SourceIssueRow>> OfSeenMonthsAsync(
+    private static List<SourceIssueRow> RowsOf(IReadOnlyList<SourceIssueRow> sources, IReadOnlySet<long> visible)
+    {
+        var open = sources.Where(s => visible.Contains(s.SourceDocumentId)).ToList();
+        var others = sources.Where(s => !visible.Contains(s.SourceDocumentId)).ToList();
+        if (sources[0].Kind != ISourceIssueReader.SourceChangedAfterApproval)
+        {
+            return [SourceIssueRow.Join([.. open, .. others])];
+        }
+
+        return others.Count == 0 ? open : [.. open, SourceIssueRow.Join(others)];
+    }
+
+    /// <summary>
+    /// The sources of each row. Only months in which the reader sees at least one table of the document: other months are not named here.
+    /// The same for sheets: a source of approved sheets names those the reader sees, and is left out when there is none.
+    /// </summary>
+    private async Task<IReadOnlyList<IReadOnlyList<SourceIssueRow>>> OfSeenMonthsAsync(
         AccessProfile profile, long documentId, IReadOnlyList<SourceIssueRow> rows, CancellationToken ct)
     {
-        if (rows.Count == 0 || !DocumentSheetVisibility.HasRestrictions(profile))
+        var months = rows.Select(SourcesOf).ToList();
+        if (months.Count == 0 || !DocumentSheetVisibility.HasRestrictions(profile))
         {
-            return rows;
+            return months;
         }
 
         var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
         return
         [
-            .. rows
-                .Select(r => (r.PerSource ?? [r])
+            .. months
+                .Select(sources => sources
                     .Where(s => DocumentSheetVisibility.SeesIssueOfMonth(scope, s.PeriodKey, s.ApprovedSheets?.Select(x => x.SheetDefId)))
                     .Select(OfSeenSheets)
                     .ToList())
-                .Where(sources => sources.Count > 0)
-                .Select(sources => SourceIssueRow.Join(sources)),
+                .Where(sources => sources.Count > 0),
         ];
+
+        // The kind is that of the joined row: whether the month is closed is asked after the sources are joined.
+        static IReadOnlyList<SourceIssueRow> SourcesOf(SourceIssueRow row)
+            => row.PerSource is { } sources ? [.. sources.Select(s => s with { Kind = row.Kind })] : [row];
 
         SourceIssueRow OfSeenSheets(SourceIssueRow row)
             => row.ApprovedSheets is null
