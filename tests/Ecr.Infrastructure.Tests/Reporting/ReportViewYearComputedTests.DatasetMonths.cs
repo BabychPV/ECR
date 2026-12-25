@@ -11,13 +11,13 @@ public sealed partial class ReportViewYearComputedTests
 {
     /// <summary>
     /// September was not opened yet. The wide view shows in the row of January, in the column of every month, January's own result: it is not
-    /// September's, and the year row has none. A value typed for September beside January's is kept: there is no other place for it.
+    /// September's, and the year row has none. The same for a value typed for September beside January's: the page doesn't show it either.
     /// </summary>
     [Theory]
-    [InlineData("K_M09", null)]
-    [InlineData("N_M09", 7)]
+    [InlineData("K_M09")]
+    [InlineData("N_M09")]
     [Trait("Requirement", "rpt-shared-value-once")]
-    public async Task A_month_without_a_table_has_typed_values_but_no_result_of_another_month(string september, int? expected)
+    public async Task A_month_without_a_table_has_no_value_of_another_month(string september)
     {
         try
         {
@@ -32,7 +32,7 @@ public sealed partial class ReportViewYearComputedTests
             var row = Assert.Single(await QueryAsync(
                 $"SELECT [Shared], [September] FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'"));
 
-            Assert.Equal((11m, (decimal?)expected), ((decimal?)row[0], (decimal?)row[1]));
+            Assert.Equal((11m, (decimal?)null), ((decimal?)row[0], (decimal?)row[1]));
         }
         finally
         {
@@ -42,15 +42,15 @@ public sealed partial class ReportViewYearComputedTests
 
     /// <summary>
     /// September was not opened yet, and the table was monthly before it became a year sheet. A formula writes into the column of September
-    /// in January too: that number is January's and never September's. A typed one is kept.
+    /// in January too, or a person did: that number is never September's.
     /// </summary>
     [Theory]
-    [InlineData(null, true, null)]
-    [InlineData(null, false, 7)]
-    [InlineData(TableLayoutKind.MonthsInRows, true, null)]
-    [InlineData(TableLayoutKind.MonthsInRows, false, 7)]
+    [InlineData(null, true)]
+    [InlineData(null, false)]
+    [InlineData(TableLayoutKind.MonthsInRows, true)]
+    [InlineData(TableLayoutKind.MonthsInRows, false)]
     [Trait("Requirement", "rpt-shared-value-once")]
-    public async Task An_entered_month_that_a_formula_writes_has_no_number_of_another_month(TableLayoutKind? older, bool calculated, int? expected)
+    public async Task An_entered_month_that_a_formula_writes_has_no_number_of_another_month(TableLayoutKind? older, bool calculated)
     {
         try
         {
@@ -72,7 +72,7 @@ public sealed partial class ReportViewYearComputedTests
             var row = Assert.Single(await QueryAsync(
                 $"SELECT [Shared], [September] FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'"));
 
-            Assert.Equal((11m, (decimal?)expected), ((decimal?)row[0], (decimal?)row[1]));
+            Assert.Equal((11m, (decimal?)null), ((decimal?)row[0], (decimal?)row[1]));
         }
         finally
         {
@@ -81,14 +81,14 @@ public sealed partial class ReportViewYearComputedTests
     }
 
     /// <summary>
-    /// The column of September is typed in one version and calculated in the other. Nobody opened September: a value typed in January is
-    /// kept, whichever version is the newer one, and a stored result of January is not September's.
+    /// The column of September is typed in one version and calculated in the other. Nobody opened September: neither a value typed
+    /// in January nor a stored result of January is September's, whichever version is the newer one.
     /// </summary>
     [Theory]
     [InlineData(CellDataType.Decimal, CellDataType.Calculated)]
     [InlineData(CellDataType.Calculated, CellDataType.Decimal)]
     [Trait("Requirement", "rpt-shared-value-once")]
-    public async Task A_typed_value_of_an_unopened_month_is_kept_where_the_column_is_typed(CellDataType first, CellDataType second)
+    public async Task A_value_that_January_holds_for_an_unopened_month_is_in_no_version(CellDataType first, CellDataType second)
     {
         try
         {
@@ -108,7 +108,7 @@ public sealed partial class ReportViewYearComputedTests
 
             var shown = (await QueryAsync($"SELECT _DocumentId, [September] FROM rpt.[{view}] WHERE _RowKey = N'R1'"))
                 .ToDictionary(r => (long)r[0]!, r => (decimal?)r[1]);
-            Assert.Equal((7m, (decimal?)null), (shown[documents[CellDataType.Decimal]], shown[documents[CellDataType.Calculated]]));
+            Assert.Equal(((decimal?)null, (decimal?)null), (shown[documents[CellDataType.Decimal]], shown[documents[CellDataType.Calculated]]));
         }
         finally
         {
@@ -116,12 +116,12 @@ public sealed partial class ReportViewYearComputedTests
         }
     }
 
-    /// <summary>January has no table, its value stands in March, which is a draft: the row is not approved, although September is.</summary>
+    /// <summary>January has no table, a copy of its value stands in March: the row has no value of January, and March, draft or not, no say.</summary>
     [Theory]
-    [InlineData(0, 0)]
-    [InlineData(2, 2)]
+    [InlineData(0)]
+    [InlineData(2)]
     [Trait("Requirement", "rpt-shared-value-once")]
-    public async Task A_value_that_stands_in_another_month_has_the_status_of_that_month(int march, int expected)
+    public async Task A_copy_in_another_month_gives_neither_a_value_nor_a_status(int march)
     {
         try
         {
@@ -133,7 +133,7 @@ public sealed partial class ReportViewYearComputedTests
             var row = Assert.Single(await QueryAsync(
                 $"SELECT [Shared], [September], _Status FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'"));
 
-            Assert.Equal((7m, 5m, (byte)expected), ((decimal?)row[0], (decimal?)row[1], (byte)row[2]!));
+            Assert.Equal((null, 5m, (byte)2), ((decimal?)row[0], (decimal?)row[1], (byte)row[2]!));
         }
         finally
         {
@@ -210,29 +210,37 @@ public sealed partial class ReportViewYearComputedTests
     }
 
     /// <summary>
-    /// A data set was published with bounds inside a year while the template was monthly; then the template got a year version. The rebuild must
-    /// not make a view that loses the year: the old one stays, and the answer says what to change. Bounds of whole years are taken.
+    /// A data set was published with bounds inside a year while the template was monthly; then the template got a year version. The view is made
+    /// again: one row a year with the months inside the bounds and what was entered for the whole year. A total of the year is not the number
+    /// of the months asked for, so there is none.
     /// </summary>
-    [Fact]
-    [Trait("Requirement", "rpt-shared-value-once")]
-    public async Task Bounds_inside_a_year_keep_the_old_view_and_say_so()
+    [Theory]
+    [InlineData("SHARED", 11)]
+    [InlineData("Y_TOTAL", null)]
+    [Trait("Requirement", "area-f-owner-month-once")]
+    public async Task Bounds_inside_a_year_give_the_months_inside_them_and_no_total(string shared, int? expected)
     {
         try
         {
-            var (tpl, v, _) = await YearSheetAsync(layout: 0, firstMonth: 1);
-            var cut = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, "N_M09", from: 209901, to: 209906);
-            var before = await DefinitionAsync(cut);
+            var (tpl, v, doc) = await YearSheetAsync(layout: 0, firstMonth: 1, computed: true);
+            await AddCellAsync(doc, v.TableId, 209901, v.Cols["Y_TOTAL"], 16, calculated: true);
+            await AddCellAsync(doc, v.TableId, 209901, v.Cols["N_M01"], 7, calculated: false);
+            var january = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, "N_M01", shared, from: 209901, to: 209906);
+            var september = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, "N_M09", shared, from: 209901, to: 209906);
             await SetLayoutAsync(v.VersionId, 1);
             await GenerateAsync(v.VersionId, routing: false);
 
-            await using var db = _sql.CreateContext();
-            var result = Assert.Single((await new ReportDatasetViewGenerator(db).GenerateAsync(null, default)), r => r.ViewName == cut);
+            await using (var db = _sql.CreateContext())
+            {
+                var made = await new ReportDatasetViewGenerator(db).GenerateAsync(null, default);
+                Assert.All(made.Where(r => r.ViewName == january || r.ViewName == september), r => Assert.Equal("Altered", r.Action));
+            }
 
-            Assert.Equal("Kept", result.Action);
-            Assert.Contains("209901..209906", result.Warning, StringComparison.Ordinal);
-            Assert.Contains("from January to December", result.Warning, StringComparison.Ordinal);
-            Assert.Equal(before, await DefinitionAsync(cut));
-            await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, "N_M09", from: 209901, to: 209912);
+            foreach (var (view, month) in new[] { (january, (decimal?)7m), (september, null) })
+            {
+                var row = Assert.Single(await QueryAsync($"SELECT [Shared], [September] FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'"));
+                Assert.Equal(((decimal?)expected, month), ((decimal?)row[0], (decimal?)row[1]));
+            }
         }
         finally
         {
