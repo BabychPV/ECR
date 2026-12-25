@@ -188,15 +188,20 @@ public sealed partial class BindingMonthStoreCostTests
         var written = watch.Elapsed;
         var beforeCommit = await SaveAsync(chain, document);
         var (runMeanwhile, putOff) = await RunMeanwhileAsync(chain, document);
+
+        // The description of an application lock holds the first 32 characters of its name; the order of publications is a lock of its own.
         var locks = await publication.Database.SqlQueryRaw<string>("""
-            SELECT CONCAT(IIF(l.resource_type = 'APPLICATION', 'journal of a document',
-                              COALESCE(OBJECT_NAME(p.object_id), OBJECT_NAME(IIF(l.resource_type = 'OBJECT', l.resource_associated_entity_id, NULL)))),
-                          ' ', l.resource_type, ' ', l.request_mode, ' x ', COUNT(*)) AS Value
+            SELECT CONCAT(o.name, ' ', l.resource_type, ' ', l.request_mode, ' x ', COUNT(*)) AS Value
               FROM sys.dm_tran_locks AS l
               LEFT JOIN sys.partitions AS p ON p.hobt_id = l.resource_associated_entity_id AND l.resource_type IN ('PAGE', 'KEY', 'RID', 'HOBT')
+             CROSS APPLY (SELECT CASE WHEN l.resource_type = 'OBJECT' THEN OBJECT_NAME(l.resource_associated_entity_id)
+                                      WHEN l.resource_type <> 'APPLICATION' THEN OBJECT_NAME(p.object_id)
+                                      WHEN l.resource_description LIKE '%:[[]ecr:journal:%' THEN 'journal of a document'
+                                      WHEN l.resource_description LIKE '%:[[]ecr.publication-order]%' THEN 'order of publications'
+                                      ELSE l.resource_description END AS name) AS o
              WHERE l.request_session_id = @@SPID AND l.resource_database_id = DB_ID()
                AND l.resource_type IN ('OBJECT', 'PAGE', 'KEY', 'RID', 'HOBT', 'APPLICATION')
-             GROUP BY p.object_id, l.resource_type, l.request_mode, IIF(l.resource_type = 'OBJECT', l.resource_associated_entity_id, NULL)
+             GROUP BY o.name, l.resource_type, l.request_mode
             """).ToListAsync();
         var commit = Stopwatch.StartNew();
         await transaction.CommitAsync();
@@ -211,9 +216,15 @@ public sealed partial class BindingMonthStoreCostTests
         Assert.True(putOff, "a run read while the publication was open");
         Assert.False(stillPutOff, "the publication is over");
         Assert.Contains($"journal of a document APPLICATION S x {documents}", locks);
+
+        // What the publication took before the marks, once: its place among the publications and the registry its version reads.
+        Assert.Contains("order of publications APPLICATION S x 1", locks);
         Assert.All(
             locks.Where(l => !l.Contains(" IS x ", StringComparison.Ordinal) && !l.Contains(" Sch-S x ", StringComparison.Ordinal)),
-            l => Assert.Matches("^(RowChange (OBJECT IX|PAGE IX|KEY X)|journal of a document APPLICATION S) x [0-9]+$", l));
+            l => Assert.Matches(
+                "^((RowChange (OBJECT IX|PAGE IX|KEY X)|journal of a document APPLICATION S) x [0-9]+"
+                + "|(order of publications APPLICATION S|RegistryDef (OBJECT IX|PAGE IU|KEY U)) x 1)$",
+                l));
     }
 
     /// <summary>The lock of a registry as its save and the publication of a reader take it (<c>RegistryStore.LockDefinitionIsStaleAsync</c>).</summary>

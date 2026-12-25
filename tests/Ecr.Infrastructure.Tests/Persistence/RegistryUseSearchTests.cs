@@ -273,7 +273,8 @@ public sealed partial class RegistryUseSearchTests(RegistryUseDatabase database,
             CREATE TABLE #texts (n int NOT NULL PRIMARY KEY, t nvarchar(max) NULL);
             """);
         await ExecuteAsync(connection, """
-            INSERT #registries SELECT r.id, r.code FROM OPENJSON(@json) WITH (id int '$.Id', code nvarchar(64) '$.Code') AS r;
+            INSERT #registries SELECT r.id, r.code FROM OPENJSON(@json) WITH (id int '$.Id', code nvarchar(64) '$.Code') AS r
+             WHERE NOT EXISTS (SELECT 1 FROM cfg.RegistryDef AS d WHERE d.Id = r.id); -- The other tests of the class use the same registries.
             """, JsonSerializer.Serialize(Registries.Select(r => new { r.Id, r.Code })));
         await FillAsync(connection, "cfg.RegistryDef", "#registries", new() { ["Id"] = "s.n", ["Code"] = "s.code" });
 
@@ -360,8 +361,14 @@ public sealed partial class RegistryUseSearchTests(RegistryUseDatabase database,
         return connection;
     }
 
+    /// <summary>Fills a table; a code nobody named is made of the id, because the tests of the class share the database and codes are unique.</summary>
     private static async Task FillAsync(SqlConnection connection, string table, string from, Dictionary<string, string> values)
     {
+        if (values.TryGetValue("Id", out var id))
+        {
+            values.TryAdd("Code", $"N'x' + CAST({id} AS nvarchar(11))");
+        }
+
         await using var command = connection.CreateCommand();
         command.CommandText = "EXEC #fill @table, @from, @set;";
         command.CommandTimeout = 300;

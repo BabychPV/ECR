@@ -79,6 +79,13 @@ public sealed partial class RegistryUseSearchTests
         finally
         {
             await ForgetStateAsync(db);
+
+            // The search of every source counts the places by name, and the name holds the status of the version: no drafts or retired ones stay.
+            await ExecuteAsync(connection, """
+                DELETE cfg.RegistryUse WHERE SourceKind = 1;
+                DELETE calc.MethodologyVersion WHERE Id BETWEEN 8000000 AND 8399999;
+                DELETE calc.Methodology WHERE Id BETWEEN 8000000 AND 8399999;
+                """);
         }
     }
 
