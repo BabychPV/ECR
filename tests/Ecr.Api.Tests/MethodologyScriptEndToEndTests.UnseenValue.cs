@@ -158,8 +158,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         var numbers = string.Join(", ", await ResultsAsync(u.Worker, s).ConfigureAwait(true));
 
         var check = await WorkflowAsync(author, s, "validate", new { periodKey = s.PeriodKey }).ConfigureAwait(true);
-        var (status, body) = await WorkflowAsync(
-            author, s, "submit", new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true }).ConfigureAwait(true);
+        var (status, body) = await SubmitAsync(author, s).ConfigureAwait(true);
 
         var key = overlooked is Overlooked.CalculatedForAnotherSheetOnly or Overlooked.CalculatedTwiceForAnotherSheetOnly
             ? SubmitBlockChecks.NeverCalculatedMessageKey
@@ -170,8 +169,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         Assert.Contains(key, await StoredCheckAsync(author, s).ConfigureAwait(true), StringComparison.Ordinal);
 
         await RecalculateAsync(app, u.Worker, s, s.Document.SheetDefId).ConfigureAwait(true);
-        var again = await WorkflowAsync(
-            author, s, "submit", new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true }).ConfigureAwait(true);
+        var again = await SubmitAsync(author, s).ConfigureAwait(true);
         Assert.True(again.Status == HttpStatusCode.NoContent, again.Body);
     }
 
@@ -195,8 +193,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         await RecalculateAsync(app, u.Worker, s, b.Document.SheetDefId).ConfigureAwait(true);
 
         Assert.Equal(number, Assert.Single(await ResultsAsync(u.Worker, s).ConfigureAwait(true)).Value);
-        var submitted = await WorkflowAsync(
-            author, s, "submit", new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true }).ConfigureAwait(true);
+        var submitted = await SubmitAsync(author, s).ConfigureAwait(true);
         Assert.True(submitted.Status == HttpStatusCode.NoContent, submitted.Body);
     }
 
@@ -227,8 +224,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         await RecalculateAsync(app, u.Worker, s, other.Document.SheetDefId).ConfigureAwait(true);
 
         Assert.Equal(80m, Assert.Single(await ResultsAsync(u.Worker, s).ConfigureAwait(true)).Value);
-        var submitted = await WorkflowAsync(
-            author, s, "submit", new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true }).ConfigureAwait(true);
+        var submitted = await SubmitAsync(author, s).ConfigureAwait(true);
         Assert.True(submitted.Status == HttpStatusCode.NoContent, submitted.Body);
     }
 
@@ -655,7 +651,8 @@ public sealed partial class MethodologyScriptEndToEndTests
         var (s, _, _) = await UnseenStandAsync(app, calculate: false).ConfigureAwait(true);
         using var author = await SignInAsync(app, [], s, GrantLevel.Submit).ConfigureAwait(true);
 
-        var submitted = await SubmitAsync(author, s).ConfigureAwait(true);
+        var submitted = await WorkflowAsync(
+            author, s, "submit", new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true }).ConfigureAwait(true);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, submitted.Status);
         Assert.Contains($"\"{SubmitBlockChecks.NeverCalculatedNoRightMessageKey}\"", submitted.Body, StringComparison.Ordinal);
