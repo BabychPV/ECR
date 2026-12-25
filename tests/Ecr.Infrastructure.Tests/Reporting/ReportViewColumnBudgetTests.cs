@@ -319,6 +319,8 @@ public sealed class ReportViewColumnBudgetTests(SqlServerFixture sql, ITestOutpu
             }
         }
 
+        Assert.Fail("Probe: the numbers are in the output.");
+
         async Task Show(string name, Func<ReportViewGenerator, Task> run)
         {
             await using var db = GeneratorContext(LinearGuardTimeoutSeconds);

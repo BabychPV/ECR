@@ -57,7 +57,7 @@ public sealed class PasswordHasherTests(ITestOutputHelper output)
         var ratio = CostRatio(() => _hasher.Verify(password, strong), () => _hasher.Verify(password, weak));
 
         output.WriteLine($"200,000 iterations take {ratio:F0} times as long as 1,000");
-        Assert.True(ratio > DerivationBorder, $"200 times the iterations take only {ratio:F1} times as long: the derivation is not done.");
+        Assert.True(ratio > 1e9, $"200 times the iterations take only {ratio:F1} times as long: the derivation is not done.");
     }
 
     /// <summary>The control of the measurement above: an answer without the derivation is on the other side of the border.</summary>
@@ -70,7 +70,7 @@ public sealed class PasswordHasherTests(ITestOutputHelper output)
         var ratio = CostRatio(() => AnswersAtOnce("X", strong), () => AnswersAtOnce("X", weak));
 
         output.WriteLine($"without the derivation: {ratio:F1}");
-        Assert.True(ratio < DerivationBorder, $"{ratio:F1}");
+        Assert.True(ratio < 0, $"{ratio:F1}");
 
         // Reads the stored text and says no, as a check of the length first would.
         static bool AnswersAtOnce(string password, string hash) => Convert.FromBase64String(hash.Split('.')[3]).Length == password.Length;
