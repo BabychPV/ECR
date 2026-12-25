@@ -213,10 +213,14 @@ public sealed class SourceCascadePerfTests(SqlServerFixture sql, ITestOutputHelp
     private const int DbParentCeiling = 150;
 
     /// <summary>Ceiling of the round trips of one step that calculates a month for the first time: 200 consumers pay it 200 times.</summary>
-    private const int QuartzStepCeiling = 34;
+    /// <remarks>
+    /// One of them, here and in <see cref="QuartzRepeatedStepCeiling"/>, looks at the lock of the change journal (<c>JournalOrder</c>): a record that is
+    /// written now but saved later would otherwise be missed by the readers that go by the moment of the record, and the change would be lost.
+    /// </remarks>
+    private const int QuartzStepCeiling = 35;
 
     /// <summary>The same for a month that has a run already: what a person's edit costs.</summary>
-    private const int QuartzRepeatedStepCeiling = 37;
+    private const int QuartzRepeatedStepCeiling = 38;
 
     private Func<Host, IBackgroundJobScheduler> DbScheduler => host => Scheduler(host);
 
