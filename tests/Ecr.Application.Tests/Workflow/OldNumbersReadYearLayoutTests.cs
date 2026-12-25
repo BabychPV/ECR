@@ -34,12 +34,14 @@ public sealed class OldNumbersReadYearLayoutTests
     private readonly TemplateVersionSnapshot _snapshot;
     private readonly SheetOfYear _a;
     private readonly SheetOfYear _b;
+    private readonly (int Sheet, int Table) _rows;
     private int _firstMonth = January;
 
     public OldNumbersReadYearLayoutTests()
     {
         var builder = new TemplateBuilder { TemplateVersionId = Version };
         (_a, _b) = (Sheet("A"), Sheet("B"));
+        _rows = SheetOfRows("C");
         _snapshot = builder.Build();
         _versions.ListFormulaDependenciesAsync(Version, Arg.Any<CancellationToken>()).Returns(_ => [.. _reads]);
         _versions.ListFormulasReadingRegistriesAsync(Version, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
@@ -52,6 +54,21 @@ public sealed class OldNumbersReadYearLayoutTests
             .Returns(call => call.Arg<IReadOnlyCollection<int>>()
                 .ToDictionary(m => m, m => m >= _firstMonth ? PeriodState.Open : (PeriodState?)null));
         _periods.FindRecalculationWindowAsync(Document, Arg.Any<CancellationToken>()).Returns(RecalculationWindowState.Open);
+
+        // The formula of its row names no column: it fills M03 in March and SUM in the first month.
+        (int Sheet, int Table) SheetOfRows(string code)
+        {
+            var sheet = builder.Sheet(code);
+            var table = builder.Table(sheet, "T" + code);
+            foreach (var month in new[] { "M01", "M02", "M03" })
+            {
+                builder.Column(table, month, isMonthColumn: true);
+            }
+
+            builder.Column(table, "SUM");
+            builder.Formula(table, "1", FormulaScope.Row, row: builder.Row(table, "TOTAL"));
+            return (sheet.Id, table.Id);
+        }
 
         SheetOfYear Sheet(string code)
         {
@@ -94,6 +111,22 @@ public sealed class OldNumbersReadYearLayoutTests
         Assert.Empty(await BehindAsync(_b.Sheet, January));
     }
 
+    /// <summary>The number of the year is filled by the formula of a row, which names no column: from March it is the one of January all the same.</summary>
+    [Fact]
+    public async Task A_lost_number_of_the_year_made_by_the_formula_of_a_row_is_found_from_every_month_but_its_own()
+    {
+        _months[January] = LostTable(_rows.Table);
+
+        Assert.Equal([January], await BehindAsync(_rows.Sheet, March));
+        Assert.Equal((_rows.Sheet, January, Found), Assert.Single((await CausesAsync(_rows.Sheet, March)).Lost));
+        Assert.Empty(await BehindAsync(_rows.Sheet, January));
+
+        // What is lost in February is a number of February alone.
+        _months[January] = Fresh();
+        _months[February] = LostTable(_rows.Table);
+        Assert.Empty(await BehindAsync(_rows.Sheet, March));
+    }
+
     /// <summary>A column of a month is asked about in its month, whatever month is submitted.</summary>
     [Fact]
     public async Task A_month_column_is_asked_about_in_its_own_month()
@@ -133,7 +166,10 @@ public sealed class OldNumbersReadYearLayoutTests
         Assert.Equal([February], await BehindAsync(_b.Sheet, January)); // SUM is calculated with January and reads February.
     }
 
-    /// <summary>Approved in January, A keeps its SUM for the whole year: nothing can make it new.</summary>
+    /// <summary>
+    /// The state of today: A is approved in January, where its SUM is kept, and its old SUM holds nobody. ⚠ A calculation of January would still make it
+    /// new while a month of A is open, so the old number is submitted without a word (F157).
+    /// </summary>
     [Fact]
     public async Task A_number_of_the_year_of_an_approved_first_month_holds_nobody()
     {
@@ -186,8 +222,10 @@ public sealed class OldNumbersReadYearLayoutTests
 
     private static CalculationFreshness Fresh() => new(null, null);
 
-    private static CalculationFreshness Lost(SheetOfYear sheet)
-        => Fresh() with { LostFormulaTables = new Dictionary<int, DateTime> { [sheet.Sum.Table] = Found } };
+    private static CalculationFreshness Lost(SheetOfYear sheet) => LostTable(sheet.Sum.Table);
+
+    private static CalculationFreshness LostTable(int table)
+        => Fresh() with { LostFormulaTables = new Dictionary<int, DateTime> { [table] = Found } };
 
     private static CalculationFreshness Changed(SheetOfYear sheet)
         => new(null, null, ["R1"]) { FormulaRegistries = [new ChangedFormulaRegistry("R1", sheet.Sum.Table)] };
