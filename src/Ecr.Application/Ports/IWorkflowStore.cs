@@ -594,7 +594,14 @@ public sealed record SubmissionCalendar(
     Ecr.Domain.Enums.ProjectStatus ProjectStatus,
     bool IsArchiving,
     Ecr.Domain.Enums.PeriodKind PeriodKind,
-    IReadOnlyList<SubmissionCalendarPeriod> Periods);
+    IReadOnlyList<SubmissionCalendarPeriod> Periods)
+{
+    /// <summary>Project of the document, read with the calendar; <c>null</c> - not known (test factories), it is asked for separately.</summary>
+    public int? ProjectId { get; init; }
+
+    /// <summary>Template of the document; <c>null</c> with a known <see cref="ProjectId"/> - the main template of the project.</summary>
+    public int? TemplateId { get; init; }
+}
 
 /// <summary>Період календаря подання.</summary>
 /// <param name="PeriodKey">Ключ періоду.</param>

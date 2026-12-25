@@ -223,7 +223,7 @@ public sealed class GetSubmissionTargetHandler(
         public Func<int, bool>? CanReadSheet { get; set; }
 
         /// <summary>Months asked for all sheets of the batch: what the submission of each would be refused with.</summary>
-        public Dictionary<int, IReadOnlyList<Validation.ValidationMessage>> OutOfDate { get; } = [];
+        public Dictionary<(int PeriodKey, long? SheetCopyId), IReadOnlyList<Validation.ValidationMessage>> OutOfDate { get; } = [];
     }
 
     /// <summary>
@@ -232,7 +232,7 @@ public sealed class GetSubmissionTargetHandler(
     /// </summary>
     private async Task<IReadOnlyList<SubmissionPeriodDto>> WithOutOfDateAsync(
         IReadOnlyList<SubmissionPeriodDto> periods, SheetDef? sheet, AccessProfile profile, long documentId, int? target, int onScreen,
-        SharedReads shared, CancellationToken ct)
+        long? sheetCopyId, SharedReads shared, CancellationToken ct)
     {
         if (methodologies is null || templateVersions is null || rowStore is null || sheet is null)
         {
@@ -249,13 +249,14 @@ public sealed class GetSubmissionTargetHandler(
                 continue;
             }
 
-            if (!shared.OutOfDate.TryGetValue(period.PeriodKey, out var found))
+            if (!shared.OutOfDate.TryGetValue((period.PeriodKey, sheetCopyId), out var found))
             {
                 found = await Documents.Issues.SheetMonthState.LiveStaleMessagesOfMonthAsync(
                     new(methodologies, templateVersions, scriptRuntime, access, profile, periodStates, monthRouter, workflow),
-                    metadata, rowStore, shared.IncludedSheets is null ? tables : null, documentId, PeriodKey.Parse(period.PeriodKey), ct)
+                    metadata, rowStore, shared.IncludedSheets is null || sheetCopyId is not null ? tables : null, documentId, PeriodKey.Parse(period.PeriodKey), ct,
+                    sheetCopyId is { } copyId ? (sheet.Id, copyId) : null)
                     .ConfigureAwait(false);
-                shared.OutOfDate[period.PeriodKey] = found;
+                shared.OutOfDate[(period.PeriodKey, sheetCopyId)] = found;
             }
 
             result.Add(period with { OutOfDate = found.FirstOrDefault(m => tables.Contains(m.TableDefId)) });
@@ -306,7 +307,15 @@ public sealed class GetSubmissionTargetHandler(
 
         if (shared.Snapshot is null)
         {
-            var templateVersionId = await Documents.DocumentPeriodVersion.GetAsync(documents, documentId, key.Value, ct).ConfigureAwait(false);
+            // The same timeline that gives the versions of the submitted months: the calendar has named the project and the template.
+            var templateVersionId = timeline is not null && calendar.ProjectId is { } projectId
+                ? await timeline.VersionOfAsync(projectId, calendar.TemplateId, key.Value, ct).ConfigureAwait(false)
+                : 0;
+            if (templateVersionId == 0)
+            {
+                templateVersionId = await Documents.DocumentPeriodVersion.GetAsync(documents, documentId, key.Value, ct).ConfigureAwait(false);
+            }
+
             shared.Snapshot = await metadata.GetAsync(templateVersionId, ct).ConfigureAwait(false);
         }
 
@@ -352,7 +361,7 @@ public sealed class GetSubmissionTargetHandler(
         gated = gated with
         {
             Periods = await WithOutOfDateAsync(
-                gated.Periods, sheet, profile, documentId, choice.TargetPeriodKey, key.Value, shared, ct).ConfigureAwait(false),
+                gated.Periods, sheet, profile, documentId, choice.TargetPeriodKey, key.Value, sheetCopyId, shared, ct).ConfigureAwait(false),
         };
 
         // ⛔ S-3 (аудит 17.12): періоди й місячні колонки поза областю ролі, звуженої місяцями, не віддаються (стан аркуша,
