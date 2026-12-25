@@ -1,6 +1,9 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/ArchivedFillCostTests.Instances.cs
+using System.Globalization;
+using System.Xml.Linq;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -42,6 +45,33 @@ public sealed partial class ArchivedFillCostTests
             Assert.True(alone.Pages > 0, $"alone {alone}");
             Assert.True(beside.Pages <= alone.Pages + PagesForTheArchive, $"alone {alone}\nbeside {beside}");
             Assert.True(year.Pages <= (all * PagesPerInstance) + PagesForTheArchive, $"year {year}");
+        }
+        finally
+        {
+            await ExecuteAsync($"DELETE arc.TableInstance WHERE DocumentId = {doc.DocumentId}");
+        }
+    }
+
+    /// <summary>
+    /// The archive is read once for one number and once for 83, with the plan that was made for one. Counted in the plan the server ran:
+    /// where it expects few documents it had read the archive again for each table that lies in it, and nowhere less than twice.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Archived_tables_by_number_read_the_archive_once()
+    {
+        const int all = 12 * InstanceTables;
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(rowCount: 0);
+        var first = await new BulkCellLoader(sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableInstanceSeq", all, CancellationToken.None);
+        try
+        {
+            await AddInstancesAsync(doc.DocumentId, first, 0, all);
+            var one = await ArchiveReadsAsync(first, 1);
+            var many = await ArchiveReadsAsync(first, 83);
+
+            output.WriteLine($"one number: {one}, 83 numbers: {many}");
+            Assert.Equal((1, 1), (one, many));
         }
         finally
         {
@@ -105,5 +135,46 @@ public sealed partial class ArchivedFillCostTests
         }
 
         return await CostOfAsync(recorder);
+    }
+
+    /// <summary>How often the server started to read <c>arc.TableInstance</c> for the first tables of the year.</summary>
+    private async Task<long> ArchiveReadsAsync(long first, int count)
+    {
+        var recorder = new Recorder();
+        await using (var db = new EcrDbContext(
+            new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(recorder).Options))
+        {
+            var found = await new ArchiveAwareCellReader(db)
+                .ReadArchivedTableInstancesByIdAsync([.. Enumerable.Range(0, count).Select(n => first + n)], CancellationToken.None);
+            Assert.Equal(count, found.Count);
+        }
+
+        var (text, parameters) = Assert.Single(recorder.Commands);
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SET STATISTICS XML ON";
+        await command.ExecuteNonQueryAsync();
+        command.CommandText = text;
+        command.Parameters.AddRange([.. parameters]);
+        string? plan = null;
+        await using (var reader = await command.ExecuteReaderAsync())
+        {
+            do
+            {
+                while (await reader.ReadAsync())
+                {
+                    plan = reader.GetName(0).Contains("Showplan", StringComparison.Ordinal) ? reader.GetString(0) : plan;
+                }
+            }
+            while (await reader.NextResultAsync());
+        }
+
+        XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
+        return XDocument.Parse(Assert.IsType<string>(plan)).Descendants(ns + "RelOp")
+            .Where(o => o.Elements().Elements(ns + "Object")
+                .Any(t => (string?)t.Attribute("Schema") == "[arc]" && (string?)t.Attribute("Table") == "[TableInstance]"))
+            .Sum(o => o.Elements(ns + "RunTimeInformation").Elements()
+                .Max(t => long.Parse(t.Attribute("ActualExecutions")!.Value, CultureInfo.InvariantCulture)));
     }
 }
