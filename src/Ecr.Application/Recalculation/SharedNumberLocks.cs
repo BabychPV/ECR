@@ -1,3 +1,4 @@
+using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Entities.Configuration;
@@ -20,18 +21,12 @@ namespace Ecr.Application.Recalculation;
 /// <para>
 /// "Unchanged since the approval" is told by what is recorded (<see cref="ISharedReadChanges"/>), never by a comparison of the numbers alone:
 /// for a cell the old and the new value in the journal since the approval, for a registry the moment of its last change of data against the last
-/// calculation that is known: a month may be approved with a number that is older than the registry. What is recorded nowhere for the document
-/// (another document, another year) counts as changed. A formula itself changes only with the version, and the move is refused then.
+/// calculation that is known from before the approval: a month may be approved with a number that is older than the registry. What is recorded
+/// nowhere for the document (another document, another year), and everything after a lost job of formulas, counts as changed. A formula itself changes only with the version, and the move is refused then.
 /// </para>
 /// </remarks>
 internal sealed class SharedNumberLocks
 {
-    /// <summary>
-    /// How long a submission may calculate: it writes its moment after the calculation and records no start, so that much earlier is surely before
-    /// it. Too long only keeps a number once more, when its registry changed shortly before the submission and nothing was calculated since.
-    /// </summary>
-    internal static readonly TimeSpan SubmissionTakes = TimeSpan.FromMinutes(5);
-
     private static readonly IReadOnlyDictionary<int, long> NoMirrors = new Dictionary<int, long>();
 
     private readonly Dictionary<int, List<SheetMonthApproval>> _approvals;
@@ -109,10 +104,10 @@ internal sealed class SharedNumberLocks
                 continue;
             }
 
-            var sheets = inputs.Where(i => i.RegistryFormulas.Count > 0).SelectMany(i => i.Sheets).Distinct()
+            var sheets = inputs.SelectMany(i => i.Sheets).Distinct()
                 .Select(id => new SharedReadSheet(
                     id,
-                    states.GetValueOrDefault(firstPeriodKey)?.FirstOrDefault(s => s.SheetDefId == id && s.SheetCopyId is null)?.SubmittedAt - SubmissionTakes))
+                    states.GetValueOrDefault(firstPeriodKey)?.FirstOrDefault(s => s.SheetDefId == id && s.SheetCopyId is null)?.SubmittedAt))
                 .ToList();
             var found = await changes
                 .FindAsync(new SharedReadQuestion(documentId, firstPeriodKey, oldest.Min()!.Value, entered, calculated, formulas, sheets), ct)
@@ -138,14 +133,20 @@ internal sealed class SharedNumberLocks
         => _approvals.TryGetValue(sheetDefId, out var approvals)
            && approvals.Exists(a => !LateRowRule.IsLate(a, new RowOfYear(sheetDefId, null, rowId, NoMirrors) { IsTemplateRow = isTemplateRow }));
 
-    /// <summary>Whether a rollup into the cell is kept: always when the cell is a number of the year an approved month shows.</summary>
+    /// <summary>
+    /// Whether a rollup into the cell is kept: the cell is a number of the year an approved month shows, and the rollup is made of more than months
+    /// (<see cref="SharedNumberKinds.IsMadeOfMonths(RollupRelation)"/>). What else it reads isn't followed, so it counts as changed.
+    /// </summary>
+    /// <param name="rollup">The rollup; <c>null</c> - not known.</param>
     /// <param name="table">Table of the cell; <c>null</c> - not known.</param>
     /// <param name="address">Cell.</param>
     /// <param name="rowKey">Its row; <c>null</c> - not known.</param>
     /// <param name="hasMonth">Whether a row belongs to one month.</param>
     /// <param name="isTemplateRow">Whether the template defines a row.</param>
-    public bool KeepsRelation(TableDef? table, CellAddress address, string? rowKey, Func<string, bool> hasMonth, Func<string, bool> isTemplateRow)
-        => table is not null && rowKey is not null
+    public bool KeepsRelation(
+        RollupRelation? rollup, TableDef? table, CellAddress address, string? rowKey, Func<string, bool> hasMonth, Func<string, bool> isTemplateRow)
+        => (rollup is null || !Kinds.IsMadeOfMonths(rollup))
+           && table is not null && rowKey is not null
            && AnnualPeriodRule.IsKeptOnce(table.LayoutKind)
            && table.Columns.Any(c => c.Id == address.ColumnDefId && !c.IsMonthColumn)
            && !hasMonth(rowKey)

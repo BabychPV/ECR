@@ -1,5 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/SharedReadChangesReaderTests.Cost.cs
 using System.Globalization;
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -44,11 +45,61 @@ public sealed partial class SharedReadChangesReaderTests
         Assert.All(found, f => Assert.True(Math.Max(f.Alone, f.AmongOthers) <= MostPages(f.Records), measured));
     }
 
+    /// <summary>
+    /// The registries and the calculations: the last calculation of the first month and its lost jobs are found by the document, however many
+    /// documents, calculations and lost jobs the project has.
+    /// </summary>
+    [Fact]
+    public async Task The_pages_of_registries_and_calculations_do_not_grow_with_the_project()
+    {
+        var doc = await _builder.BuildAsync(Period);
+        var formulas = Enumerable.Range(0, 20).Select(n => 1_300_000_000 + (n * 10_000_000) + doc.TableDefId).ToList();
+        foreach (var formula in formulas)
+        {
+            await RegistryAsync(formula, Approved.AddMinutes(-60));
+        }
+
+        await RunAsync(doc, Approved.AddMinutes(-30), "doc");
+        var question = new SharedReadQuestion(
+            doc.DocumentId, Period, Approved, doc.ColumnDefIds, [], formulas, [new SharedReadSheet(doc.SheetDefId, null), new SharedReadSheet(doc.SheetDefId + 1, null)]);
+        var alone = await PagesAsync(question, answer => Assert.Equal((false, 0, 0), (answer.Unknown, answer.Cells.Count, answer.Formulas.Count)));
+
+        await using (var db = _builder.CreateContext())
+        {
+            db.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt, ModulesProfileJson)
+                SELECT d.ProjectId, {Period}, d.Id + 50000000 + n.N % {OtherDocuments}, CASE WHEN n.N < {OtherDocuments} THEN N'Current' ELSE N'Failed' END,
+                       {Approved.AddMinutes(-40)}, {Approved.AddMinutes(-40)}, NULL
+                  FROM doc.Document AS d
+                 CROSS JOIN (SELECT TOP ({OtherDocuments * 5}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) - 1 AS N
+                               FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS n
+                 WHERE d.Id = {doc.DocumentId};
+                INSERT INTO aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action, ChangedByUserId, Origin)
+                SELECT DATEADD(SECOND, -(n.N % 600), {Approved}), {doc.DocumentId} + 50000000 + n.N % {OtherDocuments}, {Period}, {doc.TableInstanceId}, {doc.TableDefId},
+                       0, N'', 3, 0, {CellChangeOrigins.FormulasNotWorkedOut}
+                  FROM (SELECT TOP ({OtherDocuments * 5}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) - 1 AS N
+                          FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS n;
+                """);
+        }
+
+        var among = await PagesAsync(question, answer => Assert.Equal((false, 0, 0), (answer.Unknown, answer.Cells.Count, answer.Formulas.Count)));
+        output.WriteLine($"20 formulas with a registry and 2 sheets: pages alone/among {OtherDocuments} documents = {alone}/{among}");
+        Assert.True(Math.Max(alone, among) <= 600 && among <= alone + 60, $"{alone}/{among}");
+    }
+
     /// <summary>Two pages for the empty answer, some for the journals and the tables, then about eight for each record that is compared.</summary>
     private static long MostPages(int records) => records > SharedReadChangesReader.MaxRecords ? 6_500 : 400 + (records * 15L);
 
     /// <summary>Logical reads of one question, the least of three after the first; each is one trip to the server.</summary>
-    private async Task<long> PagesAsync(TestDocument doc, int records)
+    private Task<long> PagesAsync(TestDocument doc, int records)
+        => PagesAsync(
+            new SharedReadQuestion(doc.DocumentId, Period, Approved, doc.ColumnDefIds, [], [], []),
+            answer => Assert.Equal(
+                (records > SharedReadChangesReader.MaxRecords, records > SharedReadChangesReader.MaxRecords ? 0 : Math.Min(records, 200)),
+                (answer.Unknown, answer.Cells.Count)));
+
+    private async Task<long> PagesAsync(SharedReadQuestion question, Action<SharedReadChanges> check)
     {
         await using var db = _builder.CreateContext();
         await db.Database.OpenConnectionAsync();
@@ -60,12 +111,11 @@ public sealed partial class SharedReadChangesReaderTests
             var before = await ReadsAsync(connection);
             connection.StatisticsEnabled = true;
             connection.ResetStatistics();
-            var answer = await reader.FindAsync(
-                new SharedReadQuestion(doc.DocumentId, Period, Approved, doc.ColumnDefIds, [], [], []), CancellationToken.None);
+            var answer = await reader.FindAsync(question, CancellationToken.None);
             var trips = Convert.ToInt32(connection.RetrieveStatistics()["ServerRoundtrips"], CultureInfo.InvariantCulture);
             connection.StatisticsEnabled = false;
-            Assert.Equal((1, records > SharedReadChangesReader.MaxRecords, records > SharedReadChangesReader.MaxRecords ? 0 : Math.Min(records, 200)),
-                (trips, answer.Unknown, answer.Cells.Count));
+            Assert.Equal(1, trips);
+            check(answer);
             least = i == 0 ? least : Math.Min(least, await ReadsAsync(connection) - before);
         }
 

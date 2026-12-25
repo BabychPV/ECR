@@ -9008,8 +9008,10 @@ reopened, or a person leaves the approved one.
 - A change in the same millisecond as the moment counts. A value that was changed back is not a change. An added or deleted row changes
   every asked column of its table. What the calculation wrote counts only in the columns asked as calculated.
 - A registry is known as a whole, by the time of its last data change. It is unchanged only if every sheet that takes part was calculated after
-  that time in the first month: by its submission, by a calculation of the document or of the sheet; or if the document is younger. A formula
-  whose registries are not recorded (`cfg.RegistryUse`) counts as changed.
+  that time in the first month and before the approval: by its submission, by a calculation of the document or of the sheet; or if the document is
+  younger. A calculation counts from five minutes earlier than its moment. A formula whose registries are not recorded (`cfg.RegistryUse`) counts
+  as changed.
+- A lost job of formulas (`FormulasNotWorkedOut` of the first month) that no such calculation followed makes the answer unknown.
 - A header field counts as not changed, because no way of writing the header is open while a month is approved. Another document is not
   asked: such a formula is `Unknown` for the caller.
 - No new database objects, no migration.

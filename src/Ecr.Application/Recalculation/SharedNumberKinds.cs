@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Ecr.Application.Calculations;
+using Ecr.Application.Templates;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Expressions.Ast;
@@ -101,6 +103,7 @@ internal sealed class SharedNumberKinds
     private readonly Dictionary<int, List<Node>> _writersOfColumn = [];
     private readonly HashSet<int> _wholeColumns = [];
     private readonly HashSet<int> _columnsOfMonthRows = [];
+    private readonly HashSet<int> _tablesOfMonthRows = [];
     private readonly ConcurrentDictionary<int, SharedInputs> _inputs = new();
 
     private SharedNumberKinds(TemplateVersionSnapshot version, IReadOnlyList<FormulaDependency> dependencies)
@@ -108,6 +111,11 @@ internal sealed class SharedNumberKinds
         _tables = version.Sheets.Where(s => !s.IsDeleted).SelectMany(s => s.Tables).Where(t => !t.IsDeleted).ToDictionary(t => t.Id);
         foreach (var table in _tables.Values)
         {
+            if (HasOnlyRowsOfMonths(version, table))
+            {
+                _tablesOfMonthRows.Add(table.Id);
+            }
+
             foreach (var formula in table.Formulas.Where(f => !f.IsDeleted))
             {
                 AddFormula(version, table, formula);
@@ -145,6 +153,24 @@ internal sealed class SharedNumberKinds
     /// <summary>Whether formulas write into the column, but only into rows that belong to months.</summary>
     /// <param name="columnDefId">Column.</param>
     public bool WritesOnlyRowsOfMonths(int columnDefId) => _columnsOfMonthRows.Contains(columnDefId) && !_writersOfColumn.ContainsKey(columnDefId);
+
+    /// <summary>
+    /// Whether a rollup is made of months or totals and of nothing else, by the list the formulas go by. Then it follows the open months like them. Rows
+    /// that are matched by a key are chosen by a shared value, so such a rollup is none.
+    /// </summary>
+    /// <param name="relation">Rollup.</param>
+    public bool IsMadeOfMonths(RollupRelation relation)
+    {
+        ArgumentNullException.ThrowIfNull(relation);
+
+        return relation.Match.Keys.Count == 0
+               && FunctionsOfTotals.ContainsKey(FunctionOf(relation.Rollup.Aggregate))
+               && _tables.TryGetValue(relation.SourceTableDefId, out var table)
+               && table.Columns.FirstOrDefault(c => !c.IsDeleted && c.Code == relation.Rollup.SourceColumn) is { } source
+               && (source.IsMonthColumn
+                   || _tablesOfMonthRows.Contains(table.Id)
+                   || (_wholeColumns.Contains(source.Id) && _writersOfColumn[source.Id].TrueForAll(w => w is { Kind: SharedNumberKind.Total, TakesManualValue: false })));
+    }
 
     /// <summary>What a number of months is made of beside the months.</summary>
     /// <param name="formulaDefId">Formula of the kind <see cref="SharedNumberKind.OfMonths"/>.</param>
@@ -187,6 +213,10 @@ internal sealed class SharedNumberKinds
         => version.Sheets.Where(s => !s.IsDeleted).SelectMany(s => s.Tables).Where(t => !t.IsDeleted)
             .All(t => _tables.TryGetValue(t.Id, out var known) && ReferenceEquals(known, t));
 
+    private static bool HasOnlyRowsOfMonths(TemplateVersionSnapshot version, TableDef table)
+        => table.Rows.Any(r => !r.IsDeleted) && !table.AllowsDynamicRows
+           && table.Rows.Where(r => !r.IsDeleted).All(r => RowMonths.Of(version, table.Id, r.RowKeyValue) is not null);
+
     private void AddFormula(TemplateVersionSnapshot version, TableDef table, FormulaDef formula)
     {
         var row = formula.Scope == FormulaScope.Column || formula.RowDefId is not { } rowId
@@ -197,8 +227,7 @@ internal sealed class SharedNumberKinds
             : [.. table.Columns.Where(c => !c.IsDeleted && !c.IsMonthColumn && c.DataType != CellDataType.Calculated).Select(c => c.Id)];
         if (row is not null
                 ? RowMonths.Of(version, table.Id, row) is not null
-                : table.Rows.Any(r => !r.IsDeleted) && !table.AllowsDynamicRows
-                  && table.Rows.Where(r => !r.IsDeleted).All(r => RowMonths.Of(version, table.Id, r.RowKeyValue) is not null))
+                : _tablesOfMonthRows.Contains(table.Id))
         {
             _columnsOfMonthRows.UnionWith(columns);
             return;     // every cell it writes belongs to a month
@@ -490,6 +519,17 @@ internal sealed class SharedNumberKinds
                                                               && IsMadeOfMonths(function.Arguments[0])
                                                               && function.Arguments.Skip(1).All(ofAll ? IsMadeOfMonths : IsConstant),
             _ => false,
+        };
+
+    private static string FunctionOf(RollupAggregate aggregate)
+        => aggregate switch
+        {
+            RollupAggregate.Sum => "SUM",
+            RollupAggregate.Avg => "AVERAGE",
+            RollupAggregate.Min => "MIN",
+            RollupAggregate.Max => "MAX",
+            RollupAggregate.Count => "COUNT",
+            _ => string.Empty,
         };
 
     private static bool IsConstant(AstNode node)

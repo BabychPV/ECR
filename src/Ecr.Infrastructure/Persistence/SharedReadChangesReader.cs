@@ -18,14 +18,17 @@ namespace Ecr.Infrastructure.Persistence;
 /// after a move to another version they are found again by the codes of sheet, table and column; one that has no namesake (renamed or
 /// removed) makes the answer unknown.
 /// <para>
-/// The records of the calculation are left out before they are counted, unless a calculated column is asked for: a year with many calculated
-/// numbers has thousands of them after some calculations.
+/// The records of the calculation are left out before they are counted, unless a calculated column is asked for; then only those of such a column
+/// count: a year with many calculated numbers has thousands of them after some calculations.
 /// </para>
 /// </remarks>
 public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChanges
 {
     /// <summary>The most records of values and rows together that are compared; with more the answer is unknown.</summary>
     internal const int MaxRecords = 2_000;
+
+    /// <summary>The most records of the calculation whose column is looked at, whatever it is; with more the answer is unknown.</summary>
+    internal const int MaxCalculated = 10_000;
 
     /// <summary>The most lines of an answer: a deleted row is one record, but one line for each asked column.</summary>
     internal const int MaxAnswer = 20_000;
@@ -34,12 +37,39 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
     private const byte CellLine = 1;
     private const byte FormulaLine = 2;
 
+    /// <summary>
+    /// Whether the sheet <c>s</c> was approved while the calculation <c>r</c> ran: then it was left out, and the calculation doesn't say so. The state
+    /// alone doesn't know it any more after the sheet was returned and approved again.
+    /// </summary>
+    private static readonly string WasApproved = $"""
+        (EXISTS (SELECT 1
+                   FROM wf.ApprovalState AS st
+                  WHERE st.DocumentId = @document AND st.PeriodKey = @period AND st.SheetDefId = s.Id AND st.SheetCopyId IS NULL
+                    AND st.ApprovedAt <= COALESCE(r.FinishedAt, r.StartedAt) AND (st.Status = {(byte)DocumentStatus.Approved} OR st.ReopenedAt > r.StartedAt))
+         OR ISNULL((SELECT TOP (1) ev.ToStatus
+                      FROM wf.ApprovalEvent AS ev
+                     WHERE ev.DocumentId = @document AND ev.PeriodKey = @period AND ev.SheetDefId = s.Id AND ev.SheetCopyId IS NULL
+                       AND ev.At <= COALESCE(r.FinishedAt, r.StartedAt)
+                     ORDER BY ev.At DESC, ev.Id DESC), 0) = {(byte)DocumentStatus.Approved})
+        """;
+
+    /// <summary>
+    /// When the sheet <c>s</c> was calculated in the first month, for a <c>VALUES</c>: the moment, whether it is one of a calculation, whether it
+    /// is exact. A calculation after the approval is no answer, but it may know the moment of a sheet it left out.
+    /// </summary>
+    /// <remarks>Only the current calculation is asked: the ones before it are removed soon, and no index finds them.</remarks>
+    private static readonly string Moments = $"""
+        (s.At, 0, 0), (d.CreatedAt, 0, 1), ({FullCalculation.RecordedOfSheet("r", "s.Id")}, 1, 0),
+                                     (CASE WHEN NOT {WasApproved} THEN {FullCalculation.SinceOfSheet("r", "s.Id")} END, 1, 0)
+        """;
+
     private static readonly string Sql = $"""
         SET NOCOUNT ON;
         DECLARE @unknown bit = 0;
-        DECLARE @known datetime2(3);
+        DECLARE @known datetime2(3), @calculated datetime2(3);
         DECLARE @c TABLE (Id int NOT NULL PRIMARY KEY, Calculated bit NOT NULL);
         DECLARE @k TABLE (IsRow bit NOT NULL, ChangedAt datetime2(3) NOT NULL, Id bigint NOT NULL);
+        DECLARE @q TABLE (ChangedAt datetime2(3) NOT NULL, Id bigint NOT NULL, ColumnDefId int NOT NULL);
         DECLARE @w TABLE (TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, ChangedAt datetime2(3) NOT NULL, Id bigint NOT NULL,
                           RowKey nvarchar(100) NOT NULL, Was nvarchar(1000) NULL, IsNow nvarchar(1000) NULL, ByCalculation bit NOT NULL);
         DECLARE @r TABLE (TableRowId bigint NOT NULL PRIMARY KEY, RowKey nvarchar(100) NOT NULL, TableDefId int NOT NULL,
@@ -50,22 +80,35 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
           FROM (SELECT CAST(e.[value] AS int) AS Id, 0 AS Calculated FROM OPENJSON(@entered) AS e
                 UNION ALL SELECT CAST(e.[value] AS int), 1 FROM OPENJSON(@calculated) AS e) AS j
          GROUP BY j.Id;
+        DECLARE @version int = (SELECT TOP (1) s.TemplateVersionId
+                                  FROM @c AS c
+                                  JOIN cfg.ColumnDef AS d ON d.Id = c.Id
+                                  JOIN cfg.TableDef AS t ON t.Id = d.TableDefId
+                                  JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId);
         DECLARE @byCalculation bit = CASE WHEN EXISTS (SELECT 1 FROM @c WHERE Calculated = 1) THEN 1 ELSE 0 END;
 
-        -- Since when the numbers are known to have the present registries: every sheet that takes part was calculated then, or the document did
-        -- not exist. The oldest sheet counts, as the number may come through any of them.
-        IF EXISTS (SELECT 1 FROM OPENJSON(@formulas))
-            SELECT @known = MIN(x.At)
-              FROM (SELECT (SELECT MAX(v.At)
-                              FROM (VALUES (s.At), (d.CreatedAt), ({FullCalculation.SinceOfSheet("r", "s.Id")}),
-                                           ({FullCalculation.RecordedOfSheet("r", "s.Id")})) AS v(At)) AS At
-                      FROM OPENJSON(@sheets) WITH (Id int '$.{nameof(SharedReadSheet.SheetDefId)}', At datetime2(3) '$.{nameof(SharedReadSheet.CalculatedAt)}') AS s
-                      JOIN doc.Document AS d ON d.Id = @document
-                      LEFT JOIN calc.CalculationRun AS r ON r.ProjectId = d.ProjectId AND r.PeriodKey = @period AND r.DocumentId = d.Id
-                                                        AND r.Status = N'{CalculationRun.CurrentStatus}') AS x
-            OPTION (LOOP JOIN);
+        -- The last calculation that is known from before the approval: every sheet that takes part was calculated then, or the document did not
+        -- exist. The oldest sheet counts, as the number may come through any of them. Against a registry (@known) also a calculation counts from
+        -- a little earlier, against a lost job (@calculated) not: that is written by the worker as the calculation is.
+        SELECT @known = MIN(ISNULL(x.Known, '0001-01-01')), @calculated = MIN(ISNULL(x.Calculated, '0001-01-01'))
+          FROM OPENJSON(@sheets) WITH (Id int '$.{nameof(SharedReadSheet.SheetDefId)}', At datetime2(3) '$.{nameof(SharedReadSheet.SubmittedAt)}') AS s
+          JOIN doc.Document AS d ON d.Id = @document
+          LEFT JOIN calc.CalculationRun AS r ON r.ProjectId = d.ProjectId AND r.PeriodKey = @period AND r.DocumentId = d.Id
+                                            AND r.Status = N'{CalculationRun.CurrentStatus}'
+         OUTER APPLY (SELECT MAX(IIF(v.IsExact = 1, v.At, DATEADD(SECOND, -@margin, v.At))) AS Known,
+                             MAX(IIF(v.IsExact = 1 OR v.IsRun = 1, v.At, DATEADD(SECOND, -@margin, v.At))) AS Calculated
+                        FROM (VALUES {Moments}) AS v(At, IsRun, IsExact)
+                       WHERE v.At <= @from) AS x
+        OPTION (LOOP JOIN);
 
-        IF EXISTS (SELECT 1 FROM @c)
+        -- A lost job of formulas: values are there that no number was calculated with.
+        IF EXISTS (SELECT 1
+                     FROM aud.RowChange AS lost WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
+                    WHERE lost.DocumentId = @document AND lost.PeriodKey = @period AND lost.Origin = N'{CellChangeOrigins.FormulasNotWorkedOut}'
+                      AND lost.ChangedAt >= ISNULL(@calculated, '0001-01-01') AND lost.ChangedAt <= DATEADD(SECOND, @margin, @from))
+            SET @unknown = 1;
+
+        IF @unknown = 0 AND EXISTS (SELECT 1 FROM @c)
         BEGIN
             -- Whole months of the journal go to the archive. Without the right to read it: nothing younger than the least depth goes there.
             IF HAS_PERMS_BY_NAME(N'arc.AuditCellChange', N'OBJECT', N'SELECT') = 1
@@ -84,13 +127,41 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
                   FROM (SELECT CAST(0 AS bit) AS IsRow, c.ChangedAt, c.Id
                           FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
                          WHERE c.DocumentId = @document AND c.PeriodKey = @period AND c.ChangedAt >= @from
-                           AND c.Origin NOT IN (N'{CellChangeOrigins.CalcError}', N'{CellChangeOrigins.CalcErrorResolved}')
-                           AND (@byCalculation = 1 OR c.Origin <> N'{CellChangeOrigins.Recalculation}')
+                           AND c.Origin NOT IN (N'{CellChangeOrigins.CalcError}', N'{CellChangeOrigins.CalcErrorResolved}', N'{CellChangeOrigins.Recalculation}')
                         UNION ALL
                         SELECT CAST(1 AS bit), r.ChangedAt, r.Id
                           FROM aud.RowChange AS r WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
                          WHERE r.DocumentId = @document AND r.PeriodKey = @period AND r.ChangedAt >= @from) AS x;
                 IF @@ROWCOUNT > @rows SET @unknown = 1;
+            END
+
+            -- What the calculation wrote: a year has thousands of such records, and the index of the journal doesn't know their column. So the column
+            -- is read for a limited number of them, and only those of an asked one are compared and counted. A column of an older version that has no
+            -- namesake is kept: nobody knows what became of it.
+            IF @unknown = 0 AND @byCalculation = 1
+            BEGIN
+                INSERT INTO @q (ChangedAt, Id, ColumnDefId)
+                SELECT c.ChangedAt, c.Id, c.ColumnDefId
+                  FROM (SELECT TOP (@scan + 1) n.ChangedAt, n.Id
+                          FROM aud.CellChange AS n WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
+                         WHERE n.DocumentId = @document AND n.PeriodKey = @period AND n.ChangedAt >= @from
+                           AND n.Origin = N'{CellChangeOrigins.Recalculation}') AS k
+                  JOIN aud.CellChange AS c ON c.ChangedAt = k.ChangedAt AND c.Id = k.Id
+                OPTION (LOOP JOIN);
+                IF @@ROWCOUNT > @scan SET @unknown = 1;
+                DELETE q
+                  FROM @q AS q
+                  JOIN (SELECT o.Id
+                          FROM (SELECT DISTINCT ColumnDefId AS Id FROM @q) AS o
+                          JOIN cfg.ColumnDef AS d ON d.Id = o.Id
+                         WHERE NOT EXISTS (SELECT 1 FROM @c AS c JOIN cfg.ColumnDef AS a ON a.Id = c.Id WHERE c.Calculated = 1 AND a.Code = d.Code)
+                           AND EXISTS (SELECT 1
+                                         FROM cfg.SheetDef AS s
+                                         JOIN cfg.TableDef AS t ON t.SheetDefId = s.Id
+                                         JOIN cfg.ColumnDef AS n ON n.TableDefId = t.Id AND n.Code = d.Code AND n.IsDeleted = 0
+                                        WHERE s.TemplateVersionId = @version)) AS other ON other.Id = q.ColumnDefId;
+                INSERT INTO @k (IsRow, ChangedAt, Id) SELECT 0, q.ChangedAt, q.Id FROM @q AS q;
+                IF (SELECT COUNT(*) FROM @k) > @rows SET @unknown = 1;
             END
         END
 
@@ -118,11 +189,6 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
              WHERE x.N = 1
             OPTION (LOOP JOIN);
 
-            DECLARE @version int = (SELECT TOP (1) s.TemplateVersionId
-                                      FROM @c AS c
-                                      JOIN cfg.ColumnDef AS d ON d.Id = c.Id
-                                      JOIN cfg.TableDef AS t ON t.Id = d.TableDefId
-                                      JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId);
             INSERT INTO @m (IsTable, Was, IsNow)
             SELECT 0, o.Id, o.Id FROM (SELECT DISTINCT w.ColumnDefId AS Id FROM @w AS w) AS o WHERE EXISTS (SELECT 1 FROM @c AS c WHERE c.Id = o.Id);
             INSERT INTO @m (IsTable, Was, IsNow)
@@ -208,12 +274,14 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
                 new SqlParameter("@period", question.FirstPeriodKey),
                 new SqlParameter("@from", SqlDbType.DateTime2) { Scale = 3, Value = from },
                 new SqlParameter("@archived", RetentionSettings.MinAuditMonths),
+                new SqlParameter("@scan", MaxCalculated),
+                new SqlParameter("@margin", (int)SharedReadSheet.Margin.TotalSeconds),
                 new SqlParameter("@rows", MaxRecords),
                 new SqlParameter("@answer", MaxAnswer),
                 Json("@entered", question.EnteredColumns),
                 Json("@calculated", question.CalculatedColumns),
                 Json("@formulas", question.RegistryFormulas),
-                Json("@sheets", question.Sheets.Select(s => s with { CalculatedAt = s.CalculatedAt is { } at ? WholeMilliseconds(at) : null })))
+                Json("@sheets", question.Sheets.Select(s => s with { SubmittedAt = s.SubmittedAt is { } at ? WholeMilliseconds(at) : null })))
             .ToListAsync(ct)
             .ConfigureAwait(false);
         return lines.Count > MaxAnswer || lines.Exists(l => l.Kind == UnknownLine)

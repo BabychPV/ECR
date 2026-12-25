@@ -4,6 +4,8 @@ using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.Workflow;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -208,7 +210,7 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
     {
         var doc = await _builder.BuildAsync(Period);
         var formulas = new[] { 900_000_000 + doc.TableDefId, 950_000_000 + doc.TableDefId, 1_000_000_000 + doc.TableDefId };
-        await RegistryAsync(formulas[0], Approved.AddMinutes(-1));
+        await RegistryAsync(formulas[0], Approved.AddMinutes(-20));
         await RegistryAsync(formulas[1], Approved.AddMinutes(1));
 
         var found = await FindAsync(doc, formulas: formulas);
@@ -242,9 +244,10 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
     {
         var doc = await _builder.BuildAsync(Period);
         var formula = 1_050_000_000 + doc.TableDefId;
-        await RegistryAsync(formula, Approved);
+        var at = Approved.AddMinutes(-30);
+        await RegistryAsync(formula, at.AddMinutes(-5));
 
-        Assert.Equal([formula], (await FindAsync(doc, formulas: [formula])).Formulas);
+        Assert.Equal([formula], (await FindAsync(doc, formulas: [formula], sheets: [new(doc.SheetDefId, at)])).Formulas);
     }
 
     /// <summary>The records of values and of rows count together.</summary>
@@ -278,29 +281,40 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
     }
 
     /// <summary>
-    /// A registry is unchanged if the first month was calculated after its change: by its submission, by a calculation of the whole document or of
-    /// this sheet. A calculation of another sheet says nothing.
+    /// A registry is unchanged if the first month was calculated after its change and before the approval: by its submission, by a calculation of the
+    /// whole document or of this sheet. A calculation of another sheet says nothing. The moment of a calculation is not exact: a submission writes
+    /// it at its end, and the clock of the worker may be ahead. The registry changed an hour before the approval.
     /// </summary>
+    /// <param name="submitted">Minutes from the change to the submission.</param>
+    /// <param name="started">Minutes from the change to the start of the calculation.</param>
+    /// <param name="scope">What was calculated.</param>
+    /// <param name="changed">Whether the formula is named.</param>
     [Theory]
     [InlineData(null, 0, null, true)]
-    [InlineData(-1, 0, null, true)]
-    [InlineData(1, 0, null, false)]
-    [InlineData(null, 1, "doc", false)]
-    [InlineData(null, -1, "doc", true)]
-    [InlineData(-1, 1, "doc", false)]
-    [InlineData(null, 1, "sheet:{0}", false)]
-    [InlineData(null, 1, "sheet:0", true)]
-    public async Task A_registry_counts_until_the_month_is_calculated_after_it(int? submitted, int started, string? scope, bool changed)
+    [InlineData(-10.0, 0, null, true)]
+    [InlineData(1.0, 0, null, true)]
+    [InlineData(10.0, 0, null, false)]
+    [InlineData(70.0, 0, null, true)]
+    [InlineData(null, 10, "doc", false)]
+    [InlineData(null, -10, "doc", true)]
+    [InlineData(null, 0.5 / 60, "doc", true)]
+    [InlineData(null, 70, "doc", true)]
+    [InlineData(-10.0, 10, "doc", false)]
+    [InlineData(10.0, 70, "doc", false)]
+    [InlineData(null, 10, "sheet:{0}", false)]
+    [InlineData(null, 10, "sheet:0", true)]
+    public async Task A_registry_counts_until_the_month_is_calculated_after_it(double? submitted, double started, string? scope, bool changed)
     {
         var doc = await _builder.BuildAsync(Period);
         var formula = 1_200_000_000 + doc.TableDefId;
-        await RegistryAsync(formula, Approved);
+        var change = Approved.AddHours(-1);
+        await RegistryAsync(formula, change);
         if (scope is not null)
         {
-            await RunAsync(doc, Approved.AddMinutes(started), string.Format(CultureInfo.InvariantCulture, scope, doc.SheetDefId));
+            await RunAsync(doc, change.AddMinutes(started), string.Format(CultureInfo.InvariantCulture, scope, doc.SheetDefId));
         }
 
-        var found = await FindAsync(doc, columns: [], formulas: [formula], sheets: [new(doc.SheetDefId, submitted is { } at ? Approved.AddMinutes(at) : null)]);
+        var found = await FindAsync(doc, columns: [], formulas: [formula], sheets: [new(doc.SheetDefId, submitted is { } at ? change.AddMinutes(at) : null)]);
 
         Assert.Equal(changed ? [formula] : [], found.Formulas);
     }
@@ -311,10 +325,10 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
     {
         var doc = await _builder.BuildAsync(Period);
         var formula = 1_250_000_000 + doc.TableDefId;
-        await RegistryAsync(formula, Approved);
+        await RegistryAsync(formula, Approved.AddMinutes(-60));
 
         var found = await FindAsync(
-            doc, columns: [], formulas: [formula], sheets: [new(doc.SheetDefId, Approved.AddMinutes(1)), new(doc.SheetDefId + 1, Approved.AddMinutes(-1))]);
+            doc, columns: [], formulas: [formula], sheets: [new(doc.SheetDefId, Approved.AddMinutes(-10)), new(doc.SheetDefId + 1, Approved.AddMinutes(-70))]);
 
         Assert.Equal([formula], found.Formulas);
     }
@@ -328,6 +342,117 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
         await RegistryAsync(formula, Approved.AddDays(-40));
 
         Assert.Empty((await FindAsync(doc, columns: [], formulas: [formula], sheets: [new(doc.SheetDefId, null)])).Formulas);
+    }
+
+    /// <summary>
+    /// The whole document is calculated while the first month of the sheet is approved, so the sheet is left out; then the month is returned and
+    /// approved again. That calculation doesn't count for the sheet, though it says it was one of the whole document.
+    /// </summary>
+    /// <param name="approvedThen">The sheet was approved when it was calculated.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_calculation_does_not_count_for_a_sheet_that_was_approved_then(bool approvedThen)
+    {
+        var doc = await _builder.BuildAsync(Period);
+        var formula = 1_270_000_000 + doc.TableDefId;
+        await RegistryAsync(formula, Approved.AddMinutes(-60));
+        await RunAsync(doc, Approved.AddMinutes(-30), "doc");
+        await using (var db = _builder.CreateContext())
+        {
+            var first = Approved.AddMinutes(approvedThen ? -90 : -25);
+            var state = new ApprovalState(doc.DocumentId, doc.SheetDefId, Period);
+            state.Submit(1, first);
+            state.Approve(1, first);
+            state.Reopen(1, "again", Approved.AddMinutes(-20));
+            state.Submit(1, Approved);
+            state.Approve(1, Approved);
+            db.ApprovalStates.Add(state);
+            db.ApprovalEvents.Add(new ApprovalEvent(
+                doc.DocumentId, doc.SheetDefId, Period, DocumentStatus.Submitted, DocumentStatus.Approved, ApprovalAction.Approve, byUserId: null, first));
+            db.ApprovalEvents.Add(new ApprovalEvent(
+                doc.DocumentId, doc.SheetDefId, Period, DocumentStatus.Approved, DocumentStatus.Draft, ApprovalAction.Reopen, byUserId: null,
+                Approved.AddMinutes(-20), "again"));
+            await db.SaveChangesAsync();
+        }
+
+        var found = await FindAsync(doc, columns: [], formulas: [formula], sheets: [new(doc.SheetDefId, null)]);
+
+        Assert.Equal(approvedThen ? [formula] : [], found.Formulas);
+    }
+
+    /// <summary>
+    /// A number of months reads a calculated column, so the records of the calculation are asked for. Those of other columns are none of its
+    /// business, however many there are.
+    /// </summary>
+    /// <param name="others">Records of another calculated column.</param>
+    /// <param name="own">Records of the asked one.</param>
+    /// <param name="unknown">Whether there are too many to compare.</param>
+    [Theory]
+    [InlineData(SharedReadChangesReader.MaxRecords + 1, 1, false)]
+    [InlineData(1, SharedReadChangesReader.MaxRecords + 1, true)]
+    public async Task Only_the_records_of_an_asked_calculated_column_count_against_the_limit(int others, int own, bool unknown)
+    {
+        var doc = await _builder.BuildAsync(Period);
+        await ManyCellsAsync([doc.DocumentId], doc.RowIds[0], doc.ColumnDefIds[2], others, CellChangeOrigins.Recalculation);
+        await ManyCellsAsync([doc.DocumentId], doc.RowIds[0], doc.ColumnDefIds[1], own, CellChangeOrigins.Recalculation);
+
+        var found = await FindAsync(doc, columns: [], calculated: [doc.ColumnDefIds[1]]);
+
+        Assert.Equal((unknown, unknown ? 0 : 1), (found.Unknown, found.Cells.Count));
+        Assert.All(found.Cells, c => Assert.Equal(doc.ColumnDefIds[1], c.ColumnDefId));
+    }
+
+    /// <summary>
+    /// A calculation after the approval says nothing about the approved number, but it knows since when a sheet it left out was calculated.
+    /// </summary>
+    [Fact]
+    public async Task The_moment_a_later_calculation_recorded_for_the_sheet_counts()
+    {
+        var doc = await _builder.BuildAsync(Period);
+        var formula = 1_250_000_000 + doc.TableDefId;
+        await RegistryAsync(formula, Approved.AddHours(-1));
+        await RunAsync(doc, Approved.AddHours(1), "sheet:0", (doc.SheetDefId, Approved.AddMinutes(-50)));
+
+        Assert.Empty((await FindAsync(doc, columns: [], formulas: [formula], sheets: [new(doc.SheetDefId, null)])).Formulas);
+    }
+
+    /// <summary>
+    /// A job of formulas that was lost leaves values whose number was never calculated. Until a calculation before the approval nobody knows what
+    /// the approved number was made of; a calculation after the approval is too late. A submission writes its moment at its end, so one shortly
+    /// after the lost job may have begun before it.
+    /// </summary>
+    /// <param name="lost">Minutes from the approval to the lost job.</param>
+    /// <param name="submitted">Minutes from the approval to the submission of the first month.</param>
+    /// <param name="started">Minutes from the approval to a calculation of the document.</param>
+    /// <param name="unknown">Whether nobody can tell.</param>
+    [Theory]
+    [InlineData(-20, null, null, true)]
+    [InlineData(-20, -30, null, true)]
+    [InlineData(-20, -19, null, true)]
+    [InlineData(-20, -10, null, false)]
+    [InlineData(-20, null, -19, false)]
+    [InlineData(-20, null, 1, true)]
+    [InlineData(20, null, null, false)]
+    public async Task Formulas_that_were_never_calculated_are_unknown(int lost, int? submitted, int? started, bool unknown)
+    {
+        var doc = await _builder.BuildAsync(Period);
+        await using (var db = _builder.CreateContext())
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action, ChangedByUserId, Origin)
+                VALUES ({Approved.AddMinutes(lost)}, {doc.DocumentId}, {Period}, {doc.TableInstanceId}, {doc.TableDefId}, 0, N'', 3, 0, {CellChangeOrigins.FormulasNotWorkedOut})
+                """);
+        }
+
+        if (started is { } minutes)
+        {
+            await RunAsync(doc, Approved.AddMinutes(minutes), "doc");
+        }
+
+        var found = await FindAsync(doc, sheets: [new(doc.SheetDefId, submitted is { } at ? Approved.AddMinutes(at) : null)]);
+
+        Assert.Equal((unknown, 0), (found.Unknown, found.Cells.Count));
     }
 
     /// <summary>The text of a formula names a registry, and nothing is recorded about which one: nobody knows whether it changed.</summary>
@@ -392,14 +517,17 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
         return await new SharedReadChangesReader(db).FindAsync(
             new SharedReadQuestion(
                 doc.DocumentId, Period, Approved, columns ?? doc.ColumnDefIds, calculated ?? [], formulas ?? [],
-                sheets ?? [new SharedReadSheet(doc.SheetDefId, Approved)]),
+                sheets ?? [new SharedReadSheet(doc.SheetDefId, Approved.AddMinutes(-1))]),
             CancellationToken.None);
     }
 
-    private async Task RunAsync(TestDocument doc, DateTime startedAt, string scope)
+    private async Task RunAsync(TestDocument doc, DateTime startedAt, string scope, (int SheetDefId, DateTime At)? recorded = null)
     {
         await using var db = _builder.CreateContext();
-        var profile = $$"""{"inputsScope":"{{scope}}"}""";
+        var sheets = recorded is { } moment
+            ? string.Create(CultureInfo.InvariantCulture, $",\"sheets\":{{\"{moment.SheetDefId}\":\"{moment.At:yyyy-MM-ddTHH:mm:ss.fff}\"}}")
+            : string.Empty;
+        var profile = "{\"inputsScope\":\"" + scope + "\"" + sheets + "}";
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt, ModulesProfileJson)
             SELECT d.ProjectId, {Period}, d.Id, N'Current', {startedAt}, {startedAt}, {profile} FROM doc.Document AS d WHERE d.Id = {doc.DocumentId}

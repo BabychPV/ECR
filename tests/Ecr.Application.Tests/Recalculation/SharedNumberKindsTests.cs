@@ -1,6 +1,9 @@
+using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Application.Recalculation;
+using Ecr.Application.Templates;
 using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
@@ -147,6 +150,29 @@ public sealed class SharedNumberKindsTests
         Assert.Equal((registry, unknown), (inputs.RegistryFormulas.Contains(FormulaF), inputs.Unknown));
     }
 
+    /// <summary>A rollup goes by the list of the formulas: whatever its aggregate, it follows the months if it is made of nothing else.</summary>
+    /// <param name="table">Source table.</param>
+    /// <param name="column">Source column.</param>
+    /// <param name="key">Rows are matched by a column.</param>
+    /// <param name="follows">Whether it follows the open months.</param>
+    [Theory]
+    [InlineData(Table, "M1", false, true)]
+    [InlineData(Table, "G", false, true)]       // a total of months
+    [InlineData(Table, "A", false, false)]      // typed
+    [InlineData(Table, "H", false, false)]      // calculated without a month
+    [InlineData(Table, "M1", true, false)]      // a shared value chooses the rows
+    [InlineData(Table, "NONE", false, false)]
+    [InlineData(RowTable, "V", false, false)]   // one of its rows belongs to no month
+    public void A_rollup_of_months_alone_follows_them(int table, string column, bool key, bool follows)
+    {
+        var kinds = Kinds("two months");
+
+        Assert.All(Enum.GetValues<RollupAggregate>(), aggregate => Assert.Equal(
+            follows,
+            kinds.IsMadeOfMonths(new RollupRelation(
+                "R", table, 99, new RelationMatchSpec(key ? [new RelationKey("B", "B")] : []), new RollupSpec(column, "X", aggregate), TargetScale: null))));
+    }
+
     /// <summary>The snapshot and its dependencies are cached, and so is the answer; another snapshot over the same list gets its own.</summary>
     [Fact]
     public void The_kinds_of_a_version_are_worked_out_once()
@@ -205,8 +231,8 @@ public sealed class SharedNumberKindsTests
     }
 
     /// <summary>
-    /// What is asked: the records of the calculation only for a number that is calculated without a month; the oldest approval; and for a registry
-    /// the submission of the first month, a little earlier, as it writes its moment after the calculation.
+    /// What is asked: the records of the calculation only for a number that is calculated without a month; the oldest approval; and the submission
+    /// of the first month, always: a job of formulas can have been lost for any of them.
     /// </summary>
     [Theory]
     [InlineData("two months and a typed value", new[] { A }, new int[0], false)]
@@ -226,7 +252,7 @@ public sealed class SharedNumberKindsTests
         Assert.Equal((7L, 202601, January), (asked.DocumentId, asked.FirstPeriodKey, asked.Since));
         Assert.Equal((entered, calculated), (asked.EnteredColumns.Order().ToArray(), asked.CalculatedColumns.Order().ToArray()));
         Assert.Equal(registry ? [FormulaF] : [], asked.RegistryFormulas);
-        Assert.Equal(registry ? [new SharedReadSheet(Sheet, January.AddHours(-1) - SharedNumberLocks.SubmissionTakes)] : [], asked.Sheets);
+        Assert.Equal([new SharedReadSheet(Sheet, January.AddHours(-1))], asked.Sheets);
     }
 
     /// <summary>Without an approved month nothing is kept and nobody is asked; a copy of the sheet has a number of its own.</summary>
@@ -244,6 +270,24 @@ public sealed class SharedNumberKindsTests
         Assert.False(locks.HasAny);
         Assert.Empty(changes.Asked);
         Assert.Null(SharedNumberGuard.For(locks, version.Sheets[0].Tables[0], FormulaF, _ => false, new HashSet<CellAddress>(), _ => true));
+    }
+
+    /// <summary>A number of the year that is kept EMPTY and can't be calculated today: neither its error nor anything else would say so.</summary>
+    [Fact]
+    public void A_kept_empty_number_that_can_not_be_calculated_today_has_a_mark()
+    {
+        var cell = new CellAddress(new PeriodKey(202601), 5, F);
+        var rows = new ApprovedRows(new HashSet<(int, string)>());
+        rows.OfYear.Add(cell);
+        rows.WorkedOut.Fail(new CellKey(0, Table, "R", F), cell, Table, "R", FormulaF, "#DIV/0!", inputsJson: null);
+        var marks = new ApprovedMonthMarks([], new Dictionary<CellAddress, FormulaCellOutcome>(), null, _ => false, _ => false, rows);
+
+        Assert.True(marks.Touched);
+        var (upserts, deletes) = marks.Change(
+            7, new Dictionary<long, Dictionary<CellAddress, CellRecord>>(), (_, _) => false, [new TableInstanceRef(70, 7, Table, 2, 202601)], January);
+
+        Assert.Equal((cell, FormulaError.YearApprovedCode), (Assert.Single(upserts).Address, upserts[0].ErrorCode));
+        Assert.Empty(deletes);
     }
 
     /// <summary>The same rule for the move: a total may get another formula, a number of months may not even when all months are approved.</summary>

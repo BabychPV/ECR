@@ -9,8 +9,16 @@ public sealed record SharedReadChanges(bool Unknown, IReadOnlySet<(string RowKey
 
 /// <summary>A sheet whose formulas take part in the shared numbers.</summary>
 /// <param name="SheetDefId">Sheet.</param>
-/// <param name="CalculatedAt">A moment, UTC, since when the whole sheet is known to be calculated in the first month; <c>null</c> - none. A later one that is found counts.</param>
-public sealed record SharedReadSheet(int SheetDefId, DateTime? CalculatedAt);
+/// <param name="SubmittedAt">When the first month of the sheet was submitted, UTC, which calculates the whole sheet; <c>null</c> - never.</param>
+public sealed record SharedReadSheet(int SheetDefId, DateTime? SubmittedAt)
+{
+    /// <summary>
+    /// How much earlier than its moment a calculation may have read. A submission writes its moment after the calculation and records no start; the
+    /// start of a job comes from the clock of the worker, a change from that of the API. Too long only keeps a number once more, when its registry
+    /// changed shortly before the calculation.
+    /// </summary>
+    public static readonly TimeSpan Margin = TimeSpan.FromMinutes(5);
+}
 
 /// <summary>What is asked about the original sheets (not about their copies) of one year of a document.</summary>
 /// <param name="DocumentId">Document.</param>
@@ -30,10 +38,16 @@ public sealed record SharedReadQuestion(
 /// </summary>
 /// <remarks>
 /// <para>
-/// ⛔ Cells are compared with the moment of the approval, registries with the moment of the calculation. A changed cell starts a calculation at
-/// once, and nobody submits or approves before it is done, so an approved number was calculated with the cells of its approval. A changed registry
-/// only marks the document: a month can be approved with a number that is older than the registry (the approver confirms it). So a registry is
-/// unchanged only if its data are older than a calculation of every sheet that takes part, or than the document.
+/// ⛔ Cells are compared with the moment of the approval, registries with the moment of the calculation. A changed cell starts a job of formulas at
+/// once, and nobody submits or approves while it waits or runs, so an approved number was calculated with the cells of its approval. The exception
+/// is a job that was lost (it failed for good or was cancelled): the values stay, and the number is older than they are. Unless every sheet that
+/// takes part was calculated after it, the answer is unknown. A changed registry only marks the document: a month can be approved with a number
+/// that is older than the registry (the approver confirms it). So a registry is unchanged only if its data are older than a calculation of every
+/// sheet that takes part, or than the document.
+/// </para>
+/// <para>
+/// Only a calculation from BEFORE the approval counts. A later one works with what is there then, and its number may agree with the approved one
+/// by chance: that approves nothing.
 /// </para>
 /// <para>
 /// Two things that a formula can read are not in the answer.
