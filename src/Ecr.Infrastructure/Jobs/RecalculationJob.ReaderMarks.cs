@@ -175,7 +175,8 @@ public sealed partial class RecalculationJob
         [
             .. switched,
             .. (await ColumnsOfAsync(period, guards, changed, ct).ConfigureAwait(false))
-                .Where(c => !switched.Any(s => s.ColumnDefId == c.ColumnDefId && s.MethodologyId == c.MethodologyId)),
+                .Where(c => !switched.Any(s => s.ColumnDefId == c.ColumnDefId && s.MethodologyId == c.MethodologyId
+                                               && (c.OutputCode is null || string.Equals(s.OutputCode, c.OutputCode, StringComparison.OrdinalIgnoreCase)))),
         ];
 
     /// <summary>The columns that show the changed results.</summary>
