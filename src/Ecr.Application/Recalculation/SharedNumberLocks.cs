@@ -19,12 +19,19 @@ namespace Ecr.Application.Recalculation;
 /// </para>
 /// <para>
 /// "Unchanged since the approval" is told by what is recorded (<see cref="ISharedReadChanges"/>), never by a comparison of the numbers alone:
-/// for a cell the old and the new value in the journal, for a registry the moment of its last change of data. What is recorded nowhere for the
-/// document (another document, another year) counts as changed. A formula itself changes only with the version, and the move is refused then.
+/// for a cell the old and the new value in the journal since the approval, for a registry the moment of its last change of data against the last
+/// calculation that is known: a month may be approved with a number that is older than the registry. What is recorded nowhere for the document
+/// (another document, another year) counts as changed. A formula itself changes only with the version, and the move is refused then.
 /// </para>
 /// </remarks>
 internal sealed class SharedNumberLocks
 {
+    /// <summary>
+    /// How long a submission may calculate: it writes its moment after the calculation and records no start, so that much earlier is surely before
+    /// it. Too long only keeps a number once more, when its registry changed shortly before the submission and nothing was calculated since.
+    /// </summary>
+    internal static readonly TimeSpan SubmissionTakes = TimeSpan.FromMinutes(5);
+
     private static readonly IReadOnlyDictionary<int, long> NoMirrors = new Dictionary<int, long>();
 
     private readonly Dictionary<int, List<SheetMonthApproval>> _approvals;
@@ -44,6 +51,16 @@ internal sealed class SharedNumberLocks
 
     /// <summary>Cells this pass kept: neither their numbers nor their errors are written.</summary>
     public HashSet<CellAddress> Kept { get; } = [];
+
+    /// <summary>Kept cells with a number: an old error of the cell goes, as the number stays because of the approval and not because of it.</summary>
+    public HashSet<CellAddress> WithoutError { get; } = [];
+
+    /// <summary>
+    /// Whether the error state of a cell stays as it is. ⛔ With <see cref="Kept"/> this keeps such a cell out of everything a pass would write:
+    /// who asks "would the year change" must not find it there each time.
+    /// </summary>
+    /// <param name="address">Cell.</param>
+    public bool KeepsError(CellAddress address) => Kept.Contains(address) && !WithoutError.Contains(address);
 
     /// <summary>Whether any month of any sheet is approved.</summary>
     public bool HasAny => _approvals.Count > 0;
@@ -78,9 +95,10 @@ internal sealed class SharedNumberLocks
         foreach (var sheet in targets.Where(t => locks.HasApproved(t.SheetDefId) && kinds.Kind(t.FormulaDefId) == SharedNumberKind.OfMonths).GroupBy(t => t.SheetDefId))
         {
             var inputs = sheet.Select(t => t.FormulaDefId).Distinct().Select(kinds.InputsOf).Where(i => !i.Unknown).ToList();
-            var columns = inputs.SelectMany(i => i.Cells).Select(c => c.ColumnDefId).ToHashSet();
+            var calculated = inputs.SelectMany(i => i.CalculatedColumns).ToHashSet();
+            var entered = inputs.SelectMany(i => i.Cells.Concat(i.ManualCells)).Select(c => c.ColumnDefId).Where(c => !calculated.Contains(c)).ToHashSet();
             var formulas = inputs.SelectMany(i => i.RegistryFormulas).ToHashSet();
-            if (columns.Count == 0 && formulas.Count == 0)
+            if (calculated.Count == 0 && entered.Count == 0 && formulas.Count == 0)
             {
                 continue;
             }
@@ -91,7 +109,14 @@ internal sealed class SharedNumberLocks
                 continue;
             }
 
-            var found = await changes.FindAsync(documentId, firstPeriodKey, oldest.Min()!.Value, columns, formulas, ct).ConfigureAwait(false);
+            var sheets = inputs.Where(i => i.RegistryFormulas.Count > 0).SelectMany(i => i.Sheets).Distinct()
+                .Select(id => new SharedReadSheet(
+                    id,
+                    states.GetValueOrDefault(firstPeriodKey)?.FirstOrDefault(s => s.SheetDefId == id && s.SheetCopyId is null)?.SubmittedAt - SubmissionTakes))
+                .ToList();
+            var found = await changes
+                .FindAsync(new SharedReadQuestion(documentId, firstPeriodKey, oldest.Min()!.Value, entered, calculated, formulas, sheets), ct)
+                .ConfigureAwait(false);
             if (!found.Unknown)
             {
                 locks._changes[sheet.Key] = new Changes(found.Cells, found.Cells.Select(c => c.ColumnDefId).ToHashSet(), found.Formulas);
@@ -140,7 +165,7 @@ internal sealed class SharedNumberLocks
             return true;
         }
 
-        if (inputs.Cells.Count == 0 && inputs.RegistryFormulas.Count == 0)
+        if (inputs.Cells.Count == 0 && inputs.ManualCells.Count == 0 && inputs.RegistryFormulas.Count == 0)
         {
             return false;
         }
@@ -148,8 +173,9 @@ internal sealed class SharedNumberLocks
         return !_asked.Contains(formulaDefId)
                || !_changes.TryGetValue(sheetDefId, out var changes)
                || inputs.RegistryFormulas.Overlaps(changes.Formulas)
-               || inputs.Cells.Any(c => !c.OwnRow
-                   && (writtenNow(c) || (c.RowKey is null ? changes.Columns.Contains(c.ColumnDefId) : changes.Cells.Contains((c.RowKey, c.ColumnDefId)))));
+               || inputs.Cells.Any(c => !c.OwnRow && writtenNow(c))
+               || inputs.Cells.Concat(inputs.ManualCells).Any(c => !c.OwnRow
+                   && (c.RowKey is null ? changes.Columns.Contains(c.ColumnDefId) : changes.Cells.Contains((c.RowKey, c.ColumnDefId))));
     }
 
     /// <summary>The same for what it takes from its own row.</summary>
@@ -158,9 +184,10 @@ internal sealed class SharedNumberLocks
     /// <param name="rowKey">Row of the number.</param>
     /// <param name="writtenNow">As in <see cref="ChangedForEveryRow"/>.</param>
     public bool ChangedForRow(int sheetDefId, int formulaDefId, string rowKey, Func<SharedRead, bool> writtenNow)
-        => Kinds.InputsOf(formulaDefId).Cells.Any(c => c.OwnRow
-            && (writtenNow(c with { RowKey = rowKey, OwnRow = false })
-                || (_changes.TryGetValue(sheetDefId, out var changes) && changes.Cells.Contains((rowKey, c.ColumnDefId)))));
+        => Kinds.InputsOf(formulaDefId).Cells.Any(c => c.OwnRow && writtenNow(c with { RowKey = rowKey, OwnRow = false }))
+           || (_changes.TryGetValue(sheetDefId, out var changes)
+               && Kinds.InputsOf(formulaDefId).Cells.Concat(Kinds.InputsOf(formulaDefId).ManualCells)
+                   .Any(c => c.OwnRow && changes.Cells.Contains((rowKey, c.ColumnDefId))));
 
     /// <summary>Whether a month was approved after the states were read: the numbers were calculated without knowing it.</summary>
     /// <param name="sheetDefId">Sheet.</param>

@@ -204,6 +204,31 @@ public sealed class SharedNumberKindsTests
         Assert.True(changes.Asked.Count <= 1, "One command for a sheet at the most.");
     }
 
+    /// <summary>
+    /// What is asked: the records of the calculation only for a number that is calculated without a month; the oldest approval; and for a registry
+    /// the submission of the first month, a little earlier, as it writes its moment after the calculation.
+    /// </summary>
+    [Theory]
+    [InlineData("two months and a typed value", new[] { A }, new int[0], false)]
+    [InlineData("two months and a number without a month", new int[0], new[] { H }, false)]
+    [InlineData("a total and a typed value", new[] { A, G }, new int[0], false)]
+    [InlineData("two months and a registry by its text", new int[0], new int[0], true)]
+    public async Task What_changed_is_asked_once_for_everything_a_number_reads(string reads, int[] entered, int[] calculated, bool registry)
+    {
+        var (version, dependencies) = Version(reads);
+        var changes = new Changes(new SharedReadChanges(false, new HashSet<(string, int)>(), new HashSet<int>()));
+
+        await SharedNumberLocks.ReadAsync(
+            SharedNumberKinds.Of(version, dependencies), States(Approved(3, January.AddDays(5)), Approved(1, January)), [(Sheet, FormulaF)], 7, 202601,
+            changes, CancellationToken.None);
+
+        var asked = Assert.Single(changes.Asked);
+        Assert.Equal((7L, 202601, January), (asked.DocumentId, asked.FirstPeriodKey, asked.Since));
+        Assert.Equal((entered, calculated), (asked.EnteredColumns.Order().ToArray(), asked.CalculatedColumns.Order().ToArray()));
+        Assert.Equal(registry ? [FormulaF] : [], asked.RegistryFormulas);
+        Assert.Equal(registry ? [new SharedReadSheet(Sheet, January.AddHours(-1) - SharedNumberLocks.SubmissionTakes)] : [], asked.Sheets);
+    }
+
     /// <summary>Without an approved month nothing is kept and nobody is asked; a copy of the sheet has a number of its own.</summary>
     [Theory]
     [InlineData(false)]
@@ -329,14 +354,15 @@ public sealed class SharedNumberKindsTests
     /// <summary>Like the real one it answers only for the columns it is asked for.</summary>
     private sealed class Changes(SharedReadChanges answer) : ISharedReadChanges
     {
-        public List<DateTime> Asked { get; } = [];
+        public List<SharedReadQuestion> Asked { get; } = [];
 
-        public Task<SharedReadChanges> FindAsync(
-            long documentId, int firstPeriodKey, DateTime since, IReadOnlyCollection<int> columnDefIds, IReadOnlyCollection<int> formulaDefIds,
-            CancellationToken ct)
+        public Task<SharedReadChanges> FindAsync(SharedReadQuestion question, CancellationToken ct)
         {
-            Asked.Add(since);
-            return Task.FromResult(answer with { Cells = answer.Cells.Where(c => columnDefIds.Contains(c.ColumnDefId)).ToHashSet() });
+            Asked.Add(question);
+            return Task.FromResult(answer with
+            {
+                Cells = answer.Cells.Where(c => question.EnteredColumns.Contains(c.ColumnDefId) || question.CalculatedColumns.Contains(c.ColumnDefId)).ToHashSet(),
+            });
         }
     }
 }

@@ -16,14 +16,14 @@ internal enum SharedNumberKind
     None = 0,
 
     /// <summary>
-    /// A total: it reads more than one month of the year, and everything else it reads is itself a total or a constant. It changes with every
-    /// open month, also where an approved month shows it (owner, 22.12).
+    /// A total: a value made of more than one month of the year, or of other totals, and of nothing else (see the remarks of
+    /// <see cref="SharedNumberKinds"/>). It changes with every open month, also where an approved month shows it (owner, 22.12).
     /// </summary>
     Total = 1,
 
     /// <summary>
-    /// It reads a month too, but is no total: one month alone, or the months and something else (a rate, a registry). It follows the open months
-    /// as long as everything else in it is what it was at the approval.
+    /// It reads a month too, but is no total: one month alone, the months and something else (a rate, a registry), or a choice between numbers.
+    /// It follows the open months as long as everything else in it is what it was at the approval.
     /// </summary>
     OfMonths = 2,
 
@@ -40,9 +40,14 @@ internal readonly record struct SharedRead(int TableDefId, int ColumnDefId, stri
 
 /// <summary>Everything but months that a number of months is made of, also through other numbers of months.</summary>
 /// <param name="Cells">Shared cells: typed, collected, or calculated from shared ones alone.</param>
+/// <param name="CalculatedColumns">Those of their columns a formula without a month writes: a number of the calculation is a change there.</param>
+/// <param name="ManualCells">Calculated from months, but a person may type a value over it: only that value is a change.</param>
 /// <param name="RegistryFormulas">The formulas that read a registry.</param>
+/// <param name="Sheets">The sheets of the formulas that take part, this one included.</param>
 /// <param name="Unknown">It reads something whose changes nobody records for this document: another document, another year.</param>
-internal sealed record SharedInputs(IReadOnlyList<SharedRead> Cells, IReadOnlySet<int> RegistryFormulas, bool Unknown);
+internal sealed record SharedInputs(
+    IReadOnlyList<SharedRead> Cells, IReadOnlySet<int> CalculatedColumns, IReadOnlyList<SharedRead> ManualCells, IReadOnlySet<int> RegistryFormulas,
+    IReadOnlySet<int> Sheets, bool Unknown);
 
 /// <summary>
 /// The three kinds of formulas of a shared number (<see cref="SharedNumberKind"/>). The one place of this question: the calculation and the
@@ -54,6 +59,17 @@ internal sealed record SharedInputs(IReadOnlyList<SharedRead> Cells, IReadOnlySe
 /// by the columns it names, not by the whole table.
 /// </para>
 /// <para>
+/// ⛔ A total is a value MADE of months, by its text. This is the whole list: months and totals added or subtracted, with a minus, times or divided
+/// by a constant, divided by each other (an average, a share), rounded, converted, and the functions of <see cref="FunctionsOfTotals"/> over such
+/// values. Then a constant only scales the months. Everything that is not in the list is "of months", so a function added later is too. In a choice
+/// or a comparison a constant can be the number itself, as in <c>IF([TOTAL] > 0, 500, 0)</c>, and another formula would be another approved number
+/// without any month. A number of months still follows the open ones; only a move that changes its formula is refused.
+/// </para>
+/// <para>
+/// A column that several formulas write has the strictest of their kinds: one total beside one shared cell is judged as shared in the check of
+/// a move, which refuses a move too many and never allows one too many. The calculation asks for each formula by itself.
+/// </para>
+/// <para>
 /// A header field is no month, so it makes a number "of months" and not a total. But it never counts as changed: nobody can write the header
 /// while a month is approved.
 /// </para>
@@ -62,6 +78,21 @@ internal sealed class SharedNumberKinds
 {
     /// <summary>One result for each cached list of dependencies: it goes when the version leaves the cache.</summary>
     private static readonly ConditionalWeakTable<IReadOnlyList<FormulaDependency>, SharedNumberKinds> Known = [];
+
+    /// <summary>
+    /// Functions whose result is a total when their first argument is made of months. <c>true</c> - all arguments have to be; otherwise the rest are
+    /// constants. ⛔ Only functions that can't give back a constant of their own.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, bool> FunctionsOfTotals = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["SUM"] = true,
+        ["AVERAGE"] = true,
+        ["COUNT"] = true,
+        ["MIN"] = true,
+        ["MAX"] = true,
+        ["ROUND"] = false,
+        ["CONVERT"] = false,
+    };
 
     private static readonly Parser Parser = new();
 
@@ -178,7 +209,7 @@ internal sealed class SharedNumberKinds
             return;
         }
 
-        var node = new Node(formula.Id, table.Id, row) { ReadsRegistry = MayReadRegistry(formula), Kind = SharedNumberKind.Shared };
+        var node = new Node(formula, table, row) { ReadsRegistry = MayReadRegistry(formula), Kind = SharedNumberKind.Shared };
         node.ReadsMore = node.ReadsRegistry;
         _formulas[formula.Id] = node;
         foreach (var column in columns)
@@ -295,8 +326,9 @@ internal sealed class SharedNumberKinds
             foreach (var read in node.Reads)
             {
                 var (writers, entered) = SourceOf(read);
-                node.ReadsMore |= entered;
-                node.Sources.UnionWith(writers.Where(w => w != node));
+                var others = writers.Where(w => w != node).ToList();
+                node.ReadsMore |= entered || others.Exists(w => w.TakesManualValue);
+                node.Sources.UnionWith(others);
             }
         }
 
@@ -316,7 +348,7 @@ internal sealed class SharedNumberKinds
         }
 
         // A total until something in it proves otherwise; then the ones that read it are none either.
-        var totals = reached.Where(n => !n.ReadsMore && !n.Unknown).ToHashSet();
+        var totals = reached.Where(n => !n.ReadsMore && !n.Unknown && IsMadeOfMonths(n.Formula)).ToHashSet();
         var doubted = new Queue<Node>(totals);
         while (doubted.TryDequeue(out var node))
         {
@@ -339,7 +371,8 @@ internal sealed class SharedNumberKinds
 
     private SharedInputs FindInputs(Node formula)
     {
-        var cells = new HashSet<SharedRead>();
+        var (cells, manual) = (new HashSet<SharedRead>(), new HashSet<SharedRead>());
+        var (calculated, sheets) = (new HashSet<int>(), new HashSet<int>());
         var registries = new HashSet<int>();
         var unknown = false;
         var seen = new HashSet<(int, string?, bool)>();
@@ -352,6 +385,7 @@ internal sealed class SharedNumberKinds
             }
 
             unknown |= at.Node.Unknown;
+            sheets.Add(at.Node.SheetDefId);
             if (at.Node.ReadsRegistry)
             {
                 registries.Add(at.Node.FormulaDefId);
@@ -365,7 +399,16 @@ internal sealed class SharedNumberKinds
                 var changesByItself = entered;
                 foreach (var writer in writers)
                 {
-                    changesByItself |= writer.Kind == SharedNumberKind.Shared;
+                    if (writer.Kind == SharedNumberKind.Shared)
+                    {
+                        changesByItself = true;
+                        calculated.Add(read.ColumnDefId);
+                    }
+                    else if (writer.TakesManualValue && writer != at.Node)
+                    {
+                        manual.Add(read);
+                    }
+
                     if (writer.Kind == SharedNumberKind.OfMonths)
                     {
                         queue.Enqueue((writer, writer.RowKey ?? read.RowKey, writer.RowKey is null && read.OwnRow));
@@ -379,7 +422,7 @@ internal sealed class SharedNumberKinds
             }
         }
 
-        return new SharedInputs([.. cells], registries, unknown);
+        return new SharedInputs([.. cells], calculated, [.. manual], registries, sheets, unknown);
     }
 
     private static HashSet<int>? ConditionColumns(string? filterJson, TableDef table)
@@ -428,6 +471,36 @@ internal sealed class SharedNumberKinds
         return columns;
     }
 
+    /// <summary>Whether the text only puts months together, so that no constant in it can be the number itself.</summary>
+    private static bool IsMadeOfMonths(FormulaDef formula)
+        => Parser.Parse(formula.Expression, formula.Dialect).Expression is { } parsed && IsMadeOfMonths(parsed.Root);
+
+    private static bool IsMadeOfMonths(AstNode node)
+        => node switch
+        {
+            // What the cells are is told by the dependencies.
+            CellReferenceNode => true,
+            UnaryNode { Operator: UnaryOperator.Negate or UnaryOperator.Plus } unary => IsMadeOfMonths(unary.Operand),
+            BinaryNode { Operator: BinaryOperator.Add or BinaryOperator.Subtract } sum => IsMadeOfMonths(sum.Left) && IsMadeOfMonths(sum.Right),
+            BinaryNode { Operator: BinaryOperator.Multiply } product => (IsMadeOfMonths(product.Left) && IsConstant(product.Right))
+                                                                        || (IsConstant(product.Left) && IsMadeOfMonths(product.Right)),
+            BinaryNode { Operator: BinaryOperator.Divide } quotient => IsMadeOfMonths(quotient.Left)
+                                                                       && (IsConstant(quotient.Right) || IsMadeOfMonths(quotient.Right)),
+            FunctionNode { Arguments.Count: > 0 } function => FunctionsOfTotals.TryGetValue(function.Name, out var ofAll)
+                                                              && IsMadeOfMonths(function.Arguments[0])
+                                                              && function.Arguments.Skip(1).All(ofAll ? IsMadeOfMonths : IsConstant),
+            _ => false,
+        };
+
+    private static bool IsConstant(AstNode node)
+        => node switch
+        {
+            LiteralNode or PeriodPropertyNode => true,
+            UnaryNode unary => IsConstant(unary.Operand),
+            BinaryNode binary => IsConstant(binary.Left) && IsConstant(binary.Right),
+            _ => false,
+        };
+
     /// <summary>
     /// Whether the text names a function that reads registries. ⛔ Not by the dependencies alone: a registry named by its code is recorded in
     /// <c>cfg.RegistryUse</c>, and older versions have no dependency for it.
@@ -460,11 +533,18 @@ internal sealed class SharedNumberKinds
         }
     }
 
-    private sealed class Node(int formulaDefId, int tableDefId, string? rowKey)
+    private sealed class Node(FormulaDef formula, TableDef table, string? rowKey)
     {
-        public int FormulaDefId { get; } = formulaDefId;
+        public FormulaDef Formula { get; } = formula;
 
-        public int TableDefId { get; } = tableDefId;
+        public int FormulaDefId => Formula.Id;
+
+        /// <summary>A person may type a value over the number.</summary>
+        public bool TakesManualValue => Formula.AllowManualOverride;
+
+        public int TableDefId { get; } = table.Id;
+
+        public int SheetDefId { get; } = table.SheetDefId;
 
         /// <summary>The row the formula stands in; <c>null</c> - it writes a whole column.</summary>
         public string? RowKey { get; } = rowKey;

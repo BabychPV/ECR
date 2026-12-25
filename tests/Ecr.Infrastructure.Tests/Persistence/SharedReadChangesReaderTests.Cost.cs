@@ -1,5 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/SharedReadChangesReaderTests.Cost.cs
 using System.Globalization;
+using Ecr.Application.Ports;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
@@ -59,7 +60,8 @@ public sealed partial class SharedReadChangesReaderTests
             var before = await ReadsAsync(connection);
             connection.StatisticsEnabled = true;
             connection.ResetStatistics();
-            var answer = await reader.FindAsync(doc.DocumentId, Period, Approved, doc.ColumnDefIds, [], CancellationToken.None);
+            var answer = await reader.FindAsync(
+                new SharedReadQuestion(doc.DocumentId, Period, Approved, doc.ColumnDefIds, [], [], []), CancellationToken.None);
             var trips = Convert.ToInt32(connection.RetrieveStatistics()["ServerRoundtrips"], CultureInfo.InvariantCulture);
             connection.StatisticsEnabled = false;
             Assert.Equal((1, records > SharedReadChangesReader.MaxRecords, records > SharedReadChangesReader.MaxRecords ? 0 : Math.Min(records, 200)),

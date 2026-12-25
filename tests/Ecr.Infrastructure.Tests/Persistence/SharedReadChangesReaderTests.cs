@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/SharedReadChangesReaderTests.cs
+using System.Globalization;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
@@ -86,7 +87,22 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
         await CellAsync(doc, 1, 1, null, "division by zero", minutes: 1, CellChangeOrigins.CalcError);
         await CellAsync(doc, 1, 1, "division by zero", "x", minutes: 2, CellChangeOrigins.CalcErrorResolved);
 
-        Assert.Equal([(RowKeyOf(doc, 0), doc.ColumnDefIds[1])], (await FindAsync(doc)).Cells);
+        Assert.Equal([(RowKeyOf(doc, 0), doc.ColumnDefIds[1])], (await FindAsync(doc, columns: [], calculated: [doc.ColumnDefIds[1]])).Cells);
+    }
+
+    /// <summary>A person typed over a total: the total the calculation writes there itself says nothing.</summary>
+    [Fact]
+    public async Task In_a_typed_column_only_what_was_entered_counts()
+    {
+        var doc = await _builder.BuildAsync(Period);
+        await CellAsync(doc, 0, 1, "5", "6", minutes: 1, CellChangeOrigins.Recalculation);
+        await CellAsync(doc, 1, 1, "5", "6", minutes: 1);
+        await CellAsync(doc, 2, 2, "5", "6", minutes: 1, CellChangeOrigins.Recalculation);
+
+        var found = await FindAsync(doc, columns: [doc.ColumnDefIds[1]], calculated: [doc.ColumnDefIds[2]]);
+
+        Assert.Equal(
+            [(RowKeyOf(doc, 1), doc.ColumnDefIds[1]), (RowKeyOf(doc, 2), doc.ColumnDefIds[2])], found.Cells.OrderBy(c => c.ColumnDefId));
     }
 
     [Fact]
@@ -222,7 +238,7 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
     }
 
     [Fact]
-    public async Task A_registry_changed_in_the_millisecond_of_the_approval_counts()
+    public async Task A_registry_changed_in_the_millisecond_of_the_calculation_counts()
     {
         var doc = await _builder.BuildAsync(Period);
         var formula = 1_050_000_000 + doc.TableDefId;
@@ -259,6 +275,59 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
 
         Assert.False(found.Unknown);
         Assert.Equal([(RowKeyOf(doc, 0), doc.ColumnDefIds[1])], found.Cells);
+    }
+
+    /// <summary>
+    /// A registry is unchanged if the first month was calculated after its change: by its submission, by a calculation of the whole document or of
+    /// this sheet. A calculation of another sheet says nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(null, 0, null, true)]
+    [InlineData(-1, 0, null, true)]
+    [InlineData(1, 0, null, false)]
+    [InlineData(null, 1, "doc", false)]
+    [InlineData(null, -1, "doc", true)]
+    [InlineData(-1, 1, "doc", false)]
+    [InlineData(null, 1, "sheet:{0}", false)]
+    [InlineData(null, 1, "sheet:0", true)]
+    public async Task A_registry_counts_until_the_month_is_calculated_after_it(int? submitted, int started, string? scope, bool changed)
+    {
+        var doc = await _builder.BuildAsync(Period);
+        var formula = 1_200_000_000 + doc.TableDefId;
+        await RegistryAsync(formula, Approved);
+        if (scope is not null)
+        {
+            await RunAsync(doc, Approved.AddMinutes(started), string.Format(CultureInfo.InvariantCulture, scope, doc.SheetDefId));
+        }
+
+        var found = await FindAsync(doc, columns: [], formulas: [formula], sheets: [new(doc.SheetDefId, submitted is { } at ? Approved.AddMinutes(at) : null)]);
+
+        Assert.Equal(changed ? [formula] : [], found.Formulas);
+    }
+
+    /// <summary>The number may come through any of the sheets, so the one that was calculated first decides.</summary>
+    [Fact]
+    public async Task The_sheet_that_was_calculated_first_decides()
+    {
+        var doc = await _builder.BuildAsync(Period);
+        var formula = 1_250_000_000 + doc.TableDefId;
+        await RegistryAsync(formula, Approved);
+
+        var found = await FindAsync(
+            doc, columns: [], formulas: [formula], sheets: [new(doc.SheetDefId, Approved.AddMinutes(1)), new(doc.SheetDefId + 1, Approved.AddMinutes(-1))]);
+
+        Assert.Equal([formula], found.Formulas);
+    }
+
+    /// <summary>A document that did not exist yet has no number with the older data.</summary>
+    [Fact]
+    public async Task A_registry_older_than_the_document_does_not_count()
+    {
+        var doc = await _builder.BuildAsync(Period);
+        var formula = 1_300_000_000 + doc.TableDefId;
+        await RegistryAsync(formula, Approved.AddDays(-40));
+
+        Assert.Empty((await FindAsync(doc, columns: [], formulas: [formula], sheets: [new(doc.SheetDefId, null)])).Formulas);
     }
 
     /// <summary>The text of a formula names a registry, and nothing is recorded about which one: nobody knows whether it changed.</summary>
@@ -315,11 +384,26 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
     private static string RowKeyOf(TestDocument doc, int row) => $"R{row + 1}_{doc.RowIds[row]}";
 
     private async Task<SharedReadChanges> FindAsync(
-        TestDocument doc, IReadOnlyCollection<int>? columns = null, IReadOnlyCollection<int>? formulas = null)
+        TestDocument doc, IReadOnlyCollection<int>? columns = null, IReadOnlyCollection<int>? formulas = null,
+        IReadOnlyCollection<int>? calculated = null, IReadOnlyCollection<SharedReadSheet>? sheets = null)
     {
         await using var db = _builder.CreateContext();
-        return await new SharedReadChangesReader(db)
-            .FindAsync(doc.DocumentId, Period, Approved, columns ?? doc.ColumnDefIds, formulas ?? [], CancellationToken.None);
+        await db.Database.ExecuteSqlAsync($"UPDATE doc.Document SET CreatedAt = {Approved.AddDays(-30)} WHERE Id = {doc.DocumentId}");
+        return await new SharedReadChangesReader(db).FindAsync(
+            new SharedReadQuestion(
+                doc.DocumentId, Period, Approved, columns ?? doc.ColumnDefIds, calculated ?? [], formulas ?? [],
+                sheets ?? [new SharedReadSheet(doc.SheetDefId, Approved)]),
+            CancellationToken.None);
+    }
+
+    private async Task RunAsync(TestDocument doc, DateTime startedAt, string scope)
+    {
+        await using var db = _builder.CreateContext();
+        var profile = $$"""{"inputsScope":"{{scope}}"}""";
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt, ModulesProfileJson)
+            SELECT d.ProjectId, {Period}, d.Id, N'Current', {startedAt}, {startedAt}, {profile} FROM doc.Document AS d WHERE d.Id = {doc.DocumentId}
+            """);
     }
 
     private async Task CellAsync(
