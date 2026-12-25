@@ -1,0 +1,217 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Json;
+using Ecr.Application.Ports;
+using Ecr.Application.Workflow;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Ecr.Api.Tests;
+
+/// <summary>
+/// A recalculation that was needed ends without a result: what the month shows and whether it can be submitted. The tests are in small
+/// classes of their own (<see cref="HeaderChangeWithoutResultTests"/>, <see cref="PublishedVersionWithoutResultTests"/>), so that they
+/// can be run without the other scenarios of this class.
+/// </summary>
+public sealed partial class MethodologyScriptEndToEndTests
+{
+    /// <summary>A value of the document header is read by a formula, the formula by a methodology; the header changes.</summary>
+    internal async Task HeaderChangeAsync(JobEnd end)
+    {
+        const string header = "FACTOR";
+        const string formula = "F_FACTOR";
+        var s = await ArrangeAsync(209911, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
+        await IncludeSheetAsync(s.Builder, s.Document).ConfigureAwait(true);
+        await AddHeaderFormulaAsync(s, header, formula).ConfigureAwait(true);
+
+        var ending = new JobEnding(s.Document.DocumentId);
+        using var app = AppWith(ending);
+        var u = await SignInAllAsync(app, s).ConfigureAwait(true);
+        await PatchHeaderAsync(app, u.Worker, s, header, "5").ConfigureAwait(true);
+        await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
+
+        var m = await CreateScriptVersionAsync(u.Author, "H").ConfigureAwait(true);
+        await SaveTextAsync(u.Author, m, $"rows from {s.TableCode};\noutput OUT_A : t = row.{formula} * 2;").ConfigureAwait(true);
+        await AddGoldenAsync(u.Author, m, s, rowIndex: 0, value: 10m, extra: [(formula, 5m)], expected: """{"OUT_A":10}""").ConfigureAwait(true);
+        await PublishAsync(u.Publisher, m).ConfigureAwait(true);
+        await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
+        await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
+        Assert.Equal(["OUT_A 10, Stale = False"], await ShownAsync(u.Worker, s).ConfigureAwait(true));
+
+        ending.Arm(end);
+        await PatchHeaderAsync(app, u.Worker, s, header, "7").ConfigureAwait(true);
+        await EndJobsAsync(app, u.Worker, s, ending, end).ConfigureAwait(true);
+
+        await MonthTellsTheTruthAsync(app, u.Worker, s, end, "OUT_A 14, Stale = False").ConfigureAwait(true);
+    }
+
+    /// <summary>A new version of the methodology is published over a calculated month.</summary>
+    internal async Task PublishedVersionAsync(JobEnd end)
+    {
+        var s = await ArrangeAsync(209911, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
+        await IncludeSheetAsync(s.Builder, s.Document).ConfigureAwait(true);
+
+        var ending = new JobEnding(s.Document.DocumentId);
+        using var app = AppWith(ending);
+        var u = await SignInAllAsync(app, s).ConfigureAwait(true);
+        var first = await CreateScriptVersionAsync(u.Author, "V").ConfigureAwait(true);
+        await SaveTextAsync(u.Author, first, $"rows from {s.TableCode};\noutput OUT_A : t = row.{s.ValueColumn} * 2;").ConfigureAwait(true);
+        await AddGoldenAsync(u.Author, first, s, rowIndex: 0, value: 10m, extra: [], expected: """{"OUT_A":20}""").ConfigureAwait(true);
+        await PublishAsync(u.Publisher, first).ConfigureAwait(true);
+        await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
+        await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
+        Assert.Equal(["OUT_A 20, Stale = False"], await ShownAsync(u.Worker, s).ConfigureAwait(true));
+
+        var second = await NewVersionAsync(u.Author, first).ConfigureAwait(true);
+        await SaveTextAsync(u.Author, second, $"rows from {s.TableCode};\noutput OUT_A : t = row.{s.ValueColumn} * 3;").ConfigureAwait(true);
+        await AddGoldenAsync(u.Author, second, s, rowIndex: 0, value: 10m, extra: [], expected: """{"OUT_A":30}""").ConfigureAwait(true);
+        ending.Arm(end);
+        await JsonAsync(
+            await u.Publisher.PostAsJsonAsync(
+                new Uri(Root(second) + "/publish", UriKind.Relative), new { changeReason = "v2", effectiveFrom = "2099-02-01" }).ConfigureAwait(true),
+            HttpStatusCode.OK).ConfigureAwait(true);
+        await EndJobsAsync(app, u.Worker, s, ending, end).ConfigureAwait(true);
+
+        await MonthTellsTheTruthAsync(app, u.Worker, s, end, "OUT_A 30, Stale = False").ConfigureAwait(true);
+    }
+
+    private EcrApiFactory AppWith(JobEnding ending)
+        => new(sql)
+        {
+            ExtraServices = services => services.AddScoped<ICalculationRunner>(sp => new JobEndingRunner(
+                sp.GetRequiredService<Ecr.Calculations.CalculationOrchestrator>(),
+                (documentId, _, ct) => ending.PassAsync(documentId, ct))),
+        };
+
+    /// <summary>
+    /// The old number is never presented as the present one: either the month has the new number, or its results are stale and the submit is
+    /// refused with the words about stale results.
+    /// </summary>
+    private async Task MonthTellsTheTruthAsync(EcrApiFactory app, HttpClient worker, Stand s, JobEnd end, string calculated)
+    {
+        var shown = await ShownAsync(worker, s).ConfigureAwait(false);
+        var submitter = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(false);
+        var (status, body) = await SubmitAsync(submitter, s).ConfigureAwait(false);
+        var facts = $"submitted with {(int)status} {body}; {string.Join("; ", shown)}";
+        if (end == JobEnd.Succeeds)
+        {
+            Assert.True(status == HttpStatusCode.NoContent && shown.Count == 1 && shown[0] == calculated, $"Set-up: expected {calculated}: {facts}");
+            return;
+        }
+
+        Assert.True(
+            status == HttpStatusCode.UnprocessableEntity
+                && body.Contains(SubmitBlockChecks.StaleMethodologyMessageKey, StringComparison.Ordinal)
+                && shown.Count > 0 && shown.TrueForAll(r => r.EndsWith("Stale = True", StringComparison.Ordinal)),
+            $"The recalculation of the month ended with {end}, the month keeps the old number: {facts}");
+    }
+
+    /// <summary>What the results panel says about the month.</summary>
+    private static async Task<List<string>> ShownAsync(HttpClient client, Stand s)
+        => [.. (await ResultsAsync(client, s).ConfigureAwait(false))
+            .Select(r => string.Create(CultureInfo.InvariantCulture, $"{r.Output} {r.Value:0.####}, Stale = {r.Stale}"))];
+
+    /// <summary>Lets the jobs of the document end as the case wants; the test does not go on until the queue says so.</summary>
+    private async Task EndJobsAsync(EcrApiFactory app, HttpClient worker, Stand s, JobEnding ending, JobEnd end)
+    {
+        if (end != JobEnd.Succeeds)
+        {
+            await ending.Reached.WaitAsync(Deadline).ConfigureAwait(false);
+        }
+
+        if (end == JobEnd.IsCancelled)
+        {
+            var administrator = await SignInAsync(app, ["Document.View", "System.RunJob"], s, GrantLevel.Read).ConfigureAwait(false);
+            await CancelJobsAsync(app, administrator, s).ConfigureAwait(false);
+        }
+
+        await DrainDocumentJobsAsync(app, worker, s).ConfigureAwait(false);
+        ending.Arm(JobEnd.Succeeds);
+        if (end != JobEnd.Succeeds)
+        {
+            var state = end == JobEnd.IsCancelled ? "Cancelled" : "Failed";
+            var states = (await JobsAsync(s).ConfigureAwait(false)).ConvertAll(j => j.State);
+            Assert.True(states.Contains(state), $"Set-up: no recalculation of the document is {state}: {string.Join(", ", states)}\n{app.ErrorsText}");
+        }
+    }
+
+    /// <summary>The button "Cancel" on every live job of the document.</summary>
+    private static async Task CancelJobsAsync(EcrApiFactory app, HttpClient administrator, Stand s)
+    {
+        var until = DateTime.UtcNow + Deadline;
+        while (true)
+        {
+            var live = (await JobsAsync(s).ConfigureAwait(false)).FindAll(j => j.State is "Queued" or "Running");
+            if (live.Count == 0)
+            {
+                return;
+            }
+
+            foreach (var (jobId, _) in live)
+            {
+                using var answer = await administrator.PostAsync(
+                    new Uri($"/api/v1/jobs/{Uri.EscapeDataString(jobId)}/cancel", UriKind.Relative), content: null).ConfigureAwait(false);
+
+                // 409: it ended between the reading and the click.
+                Assert.True(
+                    answer.StatusCode is HttpStatusCode.Accepted or HttpStatusCode.Conflict,
+                    $"Cancel {jobId}: {(int)answer.StatusCode} {await answer.Content.ReadAsStringAsync().ConfigureAwait(false)}");
+            }
+
+            Assert.True(DateTime.UtcNow < until, $"Jobs were not cancelled: {string.Join(", ", live)}\n{app.ErrorsText}");
+            await Task.Delay(300).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<List<(string JobId, string State)>> JobsAsync(Stand s)
+    {
+        var prefix = $"IRecalculationJob~doc{s.Document.DocumentId.ToString(CultureInfo.InvariantCulture)}-";
+        await using var db = s.Builder.CreateContext();
+        var rows = await db.JobProgresses.AsNoTracking()
+            .Where(p => p.JobId.StartsWith(prefix) || p.TargetKey!.StartsWith(prefix))
+            .Select(p => new { p.JobId, p.State })
+            .ToListAsync().ConfigureAwait(false);
+        return rows.ConvertAll(r => (r.JobId, r.State));
+    }
+
+    private static async Task PatchHeaderAsync(EcrApiFactory app, HttpClient client, Stand s, string code, string value)
+    {
+        var uri = new Uri($"/api/v1/documents/{s.Document.DocumentId}/header", UriKind.Relative);
+        var before = await JsonAsync(await client.GetAsync(uri).ConfigureAwait(false), HttpStatusCode.OK).ConfigureAwait(false);
+        var after = await JsonAsync(
+            await client.PatchAsJsonAsync(
+                uri,
+                new
+                {
+                    fields = new[] { new { code, value = (object?)value, isEmpty = false } },
+                    baseVersion = before.GetProperty("version").GetString(),
+                }).ConfigureAwait(false),
+            HttpStatusCode.OK).ConfigureAwait(false);
+        Assert.True(
+            after.GetProperty("recalculationJobs").GetArrayLength() == 1,
+            $"Set-up: the change of the header queues one recalculation of the open month: {after}\n{app.ErrorsText}");
+    }
+
+    /// <summary>A number in the header of the document and a formula column that shows it.</summary>
+    private static async Task AddHeaderFormulaAsync(Stand s, string headerCode, string columnCode)
+    {
+        var versionId = s.Document.TemplateVersionId;
+        await using var db = s.Builder.CreateContext();
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE cfg.TemplateVersion SET Status = {(int)TemplateVersionStatus.Draft} WHERE Id = {versionId}").ConfigureAwait(false);
+        db.HeaderFieldDefs.Add(new HeaderFieldDef(versionId, EcrCode.Create(headerCode), Name(headerCode), 0, CellDataType.Decimal));
+        var column = new ColumnDef(s.Document.TableDefId, EcrCode.Create(columnCode), Name(columnCode), 30, CellDataType.Formula);
+        db.ColumnDefs.Add(column);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        var formula = new FormulaDef(s.Document.TableDefId, FormulaScope.Column, $"HDR.{headerCode}", ExpressionDialect.Template);
+        formula.AssignColumn(column.Id);
+        db.FormulaDefs.Add(formula);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE cfg.TemplateVersion SET Status = {(int)TemplateVersionStatus.Published} WHERE Id = {versionId}").ConfigureAwait(false);
+    }
+}
