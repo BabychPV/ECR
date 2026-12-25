@@ -56,6 +56,7 @@ public sealed partial class ReportViewsJob(
             var failedAll = await TryAsync(() => generator.GenerateAllAsync(onlyIfChanged: true, ct)).ConfigureAwait(false);
             await progress.ReportAsync(90, "report datasets", ct).ConfigureAwait(false);
             var datasetsFailed = await DatasetsAsync(ct).ConfigureAwait(false);
+            NoteSecondFailure(failedAll, datasetsFailed);
             if ((failedAll ?? datasetsFailed) is { } failure)
             {
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
@@ -101,7 +102,10 @@ public sealed partial class ReportViewsJob(
 
                 // Набори — і тоді, коли стабільні вʼюхи впали: решта шаблонів ціла, а процедура наборів сама лишає
                 // попередню вʼюху там, де джерело не читається.
-                first ??= await DatasetsAsync(ct).ConfigureAwait(false);
+                // ⚠ Not «first ??= await …»: that skips the call itself once anything has failed.
+                var datasetsFailed = await DatasetsAsync(ct).ConfigureAwait(false);
+                NoteSecondFailure(first, datasetsFailed);
+                first ??= datasetsFailed;
             }
 
             if (first is not null)
@@ -200,6 +204,15 @@ public sealed partial class ReportViewsJob(
                 LogDatasetNotCurrent(logger, result.ViewName, result.Action, result.Warning);
             }
         });
+    }
+
+    /// <summary>The job ends with the first failure; that of the data sets would be lost then.</summary>
+    private void NoteSecondFailure(Exception? first, Exception? datasetsFailed)
+    {
+        if (first is not null && datasetsFailed is not null && logger is not null)
+        {
+            LogDatasetsFailedToo(logger, datasetsFailed);
+        }
     }
 
     private static async Task<Exception?> TryAsync(Func<Task> step)
@@ -304,4 +317,9 @@ public sealed partial class ReportViewsJob(
         Level = LogLevel.Warning,
         Message = "ReportViewsJob: вʼюха звітного набору rpt.{ViewName} не оновлена ({Action}): {Reason}. Вʼюха лишилась попередньою; повтор — EXEC rpt.usp_GenerateDatasetViews.")]
     private static partial void LogDatasetNotCurrent(ILogger logger, string viewName, string action, string? reason);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "ReportViewsJob: the views of the data sets (rpt.ds_*) were not made again either; the next run repeats them, or EXEC rpt.usp_GenerateDatasetViews.")]
+    private static partial void LogDatasetsFailedToo(ILogger logger, Exception exception);
 }

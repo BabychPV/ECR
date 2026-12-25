@@ -381,12 +381,45 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         Same(numbers, Assert.Single(await NamedAsync($"SELECT * FROM rpt.[{latest}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'")));
     }
 
+    /// <summary>Fewer columns make smaller blocks of the view; those made before keep their places, also where they hold more than that.</summary>
+    [Fact]
+    [Trait("Requirement", "rpt-wide-view-row-size")]
+    public async Task Places_stay_when_the_blocks_get_smaller()
+    {
+        var columns = Enumerable.Range(1, 75).SelectMany(g => Enumerable.Range(1, 12).Select(m => new WideColumn(YearCode(g, m), CellDataType.Calculated, (byte)m))).ToList();
+        var read = columns.Where(c => int.Parse(c.Code[1..3], CultureInfo.InvariantCulture) > 35).ToList();
+        var (templateId, tpl) = await NewTemplateAsync();
+        var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, columns);
+        await SetLayoutAsync(v.VersionId, 1);
+        var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
+        var methodology = await BindAsync(v, columns);
+        var expected = read.ToDictionary(c => c.Code, c => (object?)YearNumber(c.Code), StringComparer.Ordinal);
+        for (var month = 1; month <= 12; month++)
+        {
+            await SeedPeriodAsync(doc, v, methodology, 209900 + month, read.Where(c => c.Month == month).ToList(), expected);
+        }
+
+        var stable = Sanitize($"v_{tpl}_S_T");
+        await StableOnlyAsync(v, routing: 1);
+        Assert.Contains("(m.Slot - 1) / 20", await DefinitionAsync(stable), StringComparison.Ordinal);
+        var (_, dataset) = await PublishColumnsAsync(tpl, ReportDatasetSourceShape.Wide, read);
+        var mine = $"SELECT * FROM rpt.[{dataset}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'";
+        Same(expected, Assert.Single(await NamedAsync(mine)));
+
+        await ExecuteAsync($"UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE TableDefId = {v.TableId} AND CAST(SUBSTRING(Code, 2, 2) AS int) <= 25");
+        await AddMonthColumnsAsync(v, 1, 80, 2);
+        await StableOnlyAsync(v, routing: 1);
+        Assert.Contains("(m.Slot - 1) / 10", await DefinitionAsync(stable), StringComparison.Ordinal);
+        Same(expected, Assert.Single(await NamedAsync(mine)));
+    }
+
     /// <summary>Where the places cannot stay, the data set made before fails and is named as not current; made again it is right.</summary>
     [Theory]
     [Trait("Requirement", "rpt-wide-view-row-size")]
     [InlineData("the map is lost")]
     [InlineData("the map was changed by hand")]
     [InlineData("a column got another month")]
+    [InlineData("a column became text")]
     public async Task A_data_set_whose_places_changed_fails_and_does_not_show_a_neighbour(string what)
     {
         var (v, doc, _, expected, beside, dataset) = await PublishedYearAsync();
@@ -398,6 +431,7 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         {
             "the map is lost" => $"DELETE FROM rpt.ViewSlot WHERE ViewName = N'{beside}'",
             "the map was changed by hand" => $"UPDATE rpt.ViewSlot SET Slot = Slot + 5000 WHERE ViewName = N'{beside}' AND ColumnDefId = {v.Cols[YearCode(1, 1)]}",
+            "a column became text" => $"UPDATE cfg.ColumnDef SET DataType = 0 WHERE Id = {v.Cols[YearCode(1, 1)]}",
             _ => $"UPDATE cfg.ColumnDef SET MonthNumber = 2 WHERE Id = {v.Cols[YearCode(1, 1)]}",
         });
         // The views say themselves what they were made from; a map changed by hand is seen at the next real change.
@@ -415,7 +449,7 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
 
         Assert.Equal("Current", await StateAsync(dataset));
         var again = Assert.Single(await NamedAsync(mine));
-        if (what == "a column got another month")
+        if (what.StartsWith("a column", StringComparison.Ordinal))
         {
             expected.Remove(YearCode(1, 1));
         }
@@ -443,6 +477,31 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         var beside = Sanitize($"v_{tpl}_S_T") + "_b";
         Assert.Contains($"[{beside}]", await DefinitionAsync(dataset), StringComparison.Ordinal);
         return (v, doc, columns, expected, beside, dataset);
+    }
+
+    /// <summary>
+    /// The view of a version counts its tables. Where the results of the owner months would not fit, the table gets no view and is named: never
+    /// a view whose calculated columns are empty. The stable view has no such limit.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "rpt-wide-view-row-size")]
+    [InlineData(230)]
+    [InlineData(243)]
+    public async Task A_version_view_without_room_for_the_owner_results_is_refused_and_not_empty(int count)
+    {
+        var columns = Enumerable.Range(0, count).Select(i => new WideColumn(YearCode((i / 12) + 1, (i % 12) + 1), CellDataType.Calculated, (byte)((i % 12) + 1))).ToList();
+        var (templateId, tpl) = await NewTemplateAsync();
+        var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, columns);
+        await SetLayoutAsync(v.VersionId, 1);
+        await BindAsync(v, columns);
+
+        var refused = await Assert.ThrowsAsync<SqlException>(
+            () => ExecuteAsync($"EXEC rpt.usp_GenerateTemplateViews @TemplateVersionId = {v.VersionId}, @MonthRouting = 1"));
+
+        Assert.Equal(50422, refused.Number);
+        Assert.False(await ExistsAsync(Sanitize($"v_{tpl}_S_T") + "_v1"));
+        await ExecuteAsync($"EXEC rpt.usp_GenerateStableViews @TemplateVersionId = {v.VersionId}, @MonthRouting = 1");
+        Assert.Contains("CalculationResult", await DefinitionAsync(Sanitize($"v_{tpl}_S_T")), StringComparison.Ordinal);
     }
 
     /// <summary>Too little of it is numbers, and only they go in blocks: the generation names the table and the bytes, the preview says what to do, in our words.</summary>
@@ -679,7 +738,8 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
     private async Task<int> SlotsAsync(string view, int? gone = null)
         => (int)(await QueryAsync($"SELECT COUNT(*) FROM rpt.ViewSlot WHERE ViewName = N'{view}'" + (gone is null ? "" : $" AND Scope = {gone}")))[0][0]!;
 
-    private Task StableOnlyAsync(Version v) => ExecuteAsync($"EXEC rpt.usp_GenerateStableViews @TemplateVersionId = {v.VersionId}, @MonthRouting = 0");
+    private Task StableOnlyAsync(Version v, int routing = 0)
+        => ExecuteAsync($"EXEC rpt.usp_GenerateStableViews @TemplateVersionId = {v.VersionId}, @MonthRouting = {routing}");
 
     private async Task<string> StateAsync(string dataset)
     {

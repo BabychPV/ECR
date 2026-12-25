@@ -1846,6 +1846,8 @@ OUTER APPLY (' + @scHead + N'SELECT ' + STUFF(@scAggS, 1, 2, N'') + N' FROM doc.
         -- маршрутизації (не-місячний проєкт, копія аркуша) orv не читають (умова в ON). Ціна: +9 таблиць; не вміщається в ліміт 250 -
         -- orv замінює заглушка NULL (лишається матеріалізоване значення власника).
         -- With a condition (@rvPred = 1) the set also reads the condition's cells: +10 tables (rpt.fn_OwnerConditionSql).
+        -- The NULL stand-in never reaches a report: it needs @n + @extra > 223, and then both branches together count more than 250 below, so
+        -- the table gets no view and is named (50422).
         SET @orvOn = CASE WHEN @orvPack <> N'' AND @rvIds <> N''
                                 AND @n + @extra + CASE WHEN @rvPred = 0 THEN 7 + 9 ELSE 8 + 19 END <= 250 THEN 1 ELSE 0 END;
         IF @orvOn = 1
@@ -3641,7 +3643,7 @@ UNION ALL
 
             -- A data set keeps the PLACES of its numbers in its text and is made again after this view, minutes later or not at all. So a column
             -- keeps its place for ever, a new one gets a place after the last of its group, and that of a retired one stays empty. Where that
-            -- cannot be promised (the first map; a map that is not the one the view was made with; a column that changed its month or kind) the
+            -- cannot be promised (the first map; a map that is not the one the view was made with; a column with another month, kind or type) the
             -- map begins anew and the blocks get another NAME: a data set made before fails then, it cannot take the number of a neighbour.
             SET @besideTok = (SELECT TOP (1) SUBSTRING(c.name, 5, 20) FROM sys.columns AS c WHERE c.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(@beside)) AND c.name LIKE N'[_]b0[_]%');
             INSERT INTO @oldSlot (ColumnDefId, Slot, Grp, Gone, Code)
@@ -3651,6 +3653,7 @@ UNION ALL
                    FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'')), 2));
             IF @besideTok IS NULL OR CHARINDEX(@besideMap, COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.' + QUOTENAME(@beside))), N'')) = 0
                OR EXISTS (SELECT 1 FROM @blkCol AS b JOIN @oldSlot AS o ON o.Code = b.Code AND o.Gone = 0 WHERE o.Grp <> b.Grp)
+               OR EXISTS (SELECT 1 FROM @cols AS c JOIN @oldSlot AS o ON o.Code = c.Code AND o.Gone = 0 WHERE c.Seq NOT IN (SELECT b.Seq FROM @blkCol AS b))
             BEGIN
                 DELETE FROM @oldSlot;
                 SET @besideTok = LOWER(LEFT(REPLACE(CONVERT(nvarchar(36), NEWID()), N'-', N''), 12));
