@@ -178,6 +178,9 @@ public sealed class LayerRulesTests
         ("src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.cs", "SqlQuery<WrittenColumn>", 1),
         ("src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.cs", "SqlQuery<ColumnOfVersion>", 1),
 
+        // The different months of all projects: twelve a year. A month left out would keep looking current after its registry changed.
+        ("src/Ecr.Infrastructure/Jobs/RegistryMonthMarks.cs", "db.Periods", 1),
+
         // Time zones of the projects decide when a role ends; a cut ends it by a wrong midnight, a refusal closes the sign-in.
         ("src/Ecr.Infrastructure/Security/RoleValidityZones.cs", "db.Projects", 1),
 

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Xml.Linq;
 using Ecr.Application.Ports;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
@@ -190,7 +191,7 @@ public sealed class FirstCalculationLockOrderTests(SqlServerFixture sql)
                 TouchesInstance = true,
             },
             CancellationToken.None));
-        var plans = await PlansOfTheCellWriteAsync(other);
+        var plans = await PlansOfTheCellWriteAsync();
         await ExecuteAsync(other, "ROLLBACK");
         await StatisticsAsync("WITH FULLSCAN");
 
@@ -210,22 +211,23 @@ public sealed class FirstCalculationLockOrderTests(SqlServerFixture sql)
     }
 
     /// <summary>How the plans of the cell write reach the rows and the cells, for the message of a failure.</summary>
-    private static async Task<string> PlansOfTheCellWriteAsync(SqlConnection connection)
+    private async Task<string> PlansOfTheCellWriteAsync()
     {
-        await using var command = connection.CreateCommand();
-        command.CommandText = """
-            WITH XMLNAMESPACES (DEFAULT 'http://schemas.microsoft.com/sqlserver/2004/07/showplan')
-            SELECT STRING_AGG(CAST(x.t AS nvarchar(max)), ' | ')
-              FROM (SELECT DISTINCT CONCAT(op.n.value('(@PhysicalOp)[1]', 'nvarchar(60)'), ' ', op.n.value('(*/Object/@Index)[1]', 'nvarchar(80)')) AS t
-                      FROM sys.dm_exec_cached_plans AS p
-                     CROSS APPLY sys.dm_exec_sql_text(p.plan_handle) AS s
-                     CROSS APPLY sys.dm_exec_query_plan(p.plan_handle) AS q
-                     CROSS APPLY q.query_plan.nodes('//RelOp') AS op(n)
-                     WHERE s.text LIKE '%MERGE doc.CellValue%' AND s.text NOT LIKE '%dm_exec_cached_plans%'
-                       AND (op.n.value('(@PhysicalOp)[1]', 'nvarchar(60)') IN ('Hash Match', 'Merge Join', 'Parallelism')
-                            OR op.n.value('(*/Object/@Table)[1]', 'nvarchar(80)') IN ('[TableRow]', '[CellValue]'))) AS x;
-            """;
-        return await command.ExecuteScalarAsync() as string ?? "none in the cache";
+        var found = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var plan in await PlanCache.PlansAsync(sql.ConnectionString, "MERGE doc.CellValue"))
+        {
+            foreach (var step in XDocument.Parse(plan).Descendants().Where(e => e.Name.LocalName == "RelOp"))
+            {
+                var how = (string?)step.Attribute("PhysicalOp");
+                var read = step.Elements().Elements().FirstOrDefault(e => e.Name.LocalName == "Object");
+                if (how is "Hash Match" or "Merge Join" or "Parallelism" || (string?)read?.Attribute("Table") is "[TableRow]" or "[CellValue]")
+                {
+                    found.Add($"{how} {(string?)read?.Attribute("Index")}");
+                }
+            }
+        }
+
+        return found.Count == 0 ? "none in the cache" : string.Join(" | ", found);
     }
 
     /// <summary>
