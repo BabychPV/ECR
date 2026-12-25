@@ -107,7 +107,7 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Jobs/OpenedPeriodRecalculation.cs"] =
             "D-575: лише DISTINCT DocumentId екземплярів відкритого періоду — перерахунок документа сам рахує оригінал і кожну копію",
         ["src/Ecr.Infrastructure/Jobs/OutOfDateMarks.cs"] =
-            "the first table of the sheet: an original or a copy, each instance is journalled under its own id; the job calculates all of them",
+            "the first table of the sheet: an original or a copy, each instance is journalled under its own id; the job calculates all of them; after a change of the header a stored number of any of them counts",
         ["src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.Bindings.cs"] =
             "fx-binding-change-marks-months: DISTINCT tables of a document in a year, the originals and the copies alike",
         ["src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.cs"] =

@@ -19,10 +19,11 @@ internal static class StaleFormulaRegistries
 {
     /// <summary>
     /// The origins of the entries that count without a run: a registry changed (<c>RegistryMonthMarks</c>), a job of formulas was lost
-    /// (<c>ReaderMonthMarks</c>). A list for <c>IN (…)</c>.
+    /// (<c>ReaderMonthMarks</c>), the header of the document changed. A list for <c>IN (…)</c>.
     /// </summary>
     public const string RunlessOrigins =
-        $"N'{Application.Documents.CellChangeOrigins.RegistryChanged}', N'{Application.Documents.CellChangeOrigins.FormulasNotWorkedOut}'";
+        $"N'{Application.Documents.CellChangeOrigins.RegistryChanged}', N'{Application.Documents.CellChangeOrigins.FormulasNotWorkedOut}', "
+        + $"N'{Application.Documents.CellChangeOrigins.HeaderChanged}'";
 
     /// <summary>
     /// Lines "document, moment of the change" of the months WITHOUT a run that were marked by an entry of <c>aud.RowChange</c>
@@ -173,6 +174,21 @@ internal static class StaleFormulaRegistries
                 GROUP BY lost.TableDefId
                 ORDER BY lost.TableDefId
                   FOR XML PATH(N'')), 1, 1, N'') + NCHAR(125)
+        """;
+
+    /// <summary>
+    /// The last change of the header of the document that no run of the month has calculated since, <c>NULL</c> - none. It marks every sheet, and a run asked
+    /// for one sheet beside a marked one is made a run of the document, so any run that started later ends it. A seek on the document and the month, only
+    /// columns of <c>IX_RowChange_Document</c>.
+    /// </summary>
+    /// <param name="document">Document as it is written in the statement.</param>
+    /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
+    public static string HeaderChangedAt(string document, string period) => $"""
+        (SELECT MAX(header.ChangedAt)
+           FROM aud.RowChange AS header
+          WHERE header.DocumentId = {document} AND header.PeriodKey = {period}
+            AND header.Origin = N'{Application.Documents.CellChangeOrigins.HeaderChanged}'
+            AND {NoRunSince("header", $"(SELECT hd.ProjectId FROM doc.Document AS hd WHERE hd.Id = {document})", document, period)})
         """;
 
     /// <summary>The lines of <see cref="ReadersOfChanged"/> whose table has not been calculated since. It ends with a condition: an <c>AND</c> may follow.</summary>

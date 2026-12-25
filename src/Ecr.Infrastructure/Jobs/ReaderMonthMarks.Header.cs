@@ -9,7 +9,8 @@ namespace Ecr.Infrastructure.Jobs;
 
 /// <summary>
 /// The header of a document changed. It belongs to every month, and any formula or methodology of any sheet may read it, so every sheet is
-/// marked: a mark in vain goes with the calculation that the change queues.
+/// marked: a mark in vain goes with the calculation that the change queues. Which formulas hold an old number is worked out from their graph by
+/// <c>OldNumbersRead</c>.
 /// </summary>
 public sealed partial class ReaderMonthMarks : IDocumentMonthMarks
 {

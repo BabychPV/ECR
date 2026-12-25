@@ -209,6 +209,57 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
     }
 
     /// <summary>
+    /// The header changes in a month that was calculated by edits only. The sheet with a stored number of a formula that reads the header is marked, the
+    /// other one is not. A run asked for the other sheet alone calculates the document, so the mark goes with its cause and not before.
+    /// </summary>
+    /// <param name="readsHeader">The formula of the second sheet reads the header.</param>
+    /// <param name="stored">An edit has worked it out.</param>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F122")]
+    public async Task A_change_of_the_header_marks_a_month_without_a_run_where_a_formula_has_stored_a_number_of_it(bool readsHeader, bool stored)
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        await AddFormulaOfSecondSheetAsync(arranged);
+        if (stored)
+        {
+            await AddCalculatedCellOfSecondSheetAsync(arranged);
+        }
+
+        var (document, period) = (arranged.Document.DocumentId, arranged.Document.PeriodKey.Value);
+        await using (var db = arranged.Builder.CreateContext())
+        {
+            if (readsHeader)
+            {
+                var formula = await db.FormulaDefs
+                    .Where(f => db.TableDefs.Any(t => t.Id == f.TableDefId && t.SheetDefId == arranged.SecondSheetId)).Select(f => f.Id).SingleAsync();
+                db.FormulaDependencies.Add(FormulaDependency.ForFormula(formula, 1, null, null, null, null, null, 0));
+                await db.SaveChangesAsync();
+            }
+
+            var marked = readsHeader && stored;
+            Assert.Equal(marked ? 1 : 0, await OutOfDateMarks.MarkAsync(
+                db, new TestClock(Now.AddMinutes(1)), arranged.Document.ProjectId,
+                [new(document, period, arranged.Document.SheetDefId), new(document, period, arranged.SecondSheetId)],
+                CellChangeOrigins.HeaderChanged, CancellationToken.None));
+            var freshness = await FreshnessAsync(arranged);
+            Assert.Equal(marked ? Now.AddMinutes(1) : (DateTime?)null, freshness.HeaderChangedAt);
+            Assert.Equal(marked, freshness.IsStale);
+        }
+
+        await RunJobAsync(arranged, SheetRequest(arranged, arranged.Document.SheetDefId), label: 2_000m, at: Now.AddMinutes(2));
+        Assert.Null((await FreshnessAsync(arranged)).HeaderChangedAt);
+        if (readsHeader && stored)
+        {
+            Assert.Equal(ModuleProfile.DocumentInputsScope, await ScopeOfRunAsync(arranged));
+        }
+    }
+
+    /// <summary>
     /// The first sheet is approved, the registry changes, the document is calculated: every open number has seen the change, although no run of such a month
     /// counts as full. A run of one sheet after it, and another one, bring no question about the change back.
     /// </summary>
@@ -386,6 +437,7 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
         var many = await new MethodologyStore(db).GetCalculationFreshnessManyAsync(document, [period], null, CancellationToken.None);
         Assert.Equal(one.FormulaRegistries, many[period].FormulaRegistries);
         Assert.Equal(one.RegistriesBeforeSheetRun, many[period].RegistriesBeforeSheetRun);
+        Assert.Equal(one.HeaderChangedAt, many[period].HeaderChangedAt);
         return one;
     }
 }

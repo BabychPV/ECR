@@ -9,7 +9,8 @@ public interface IDocumentMonthMarks
 {
     /// <summary>
     /// Marks every sheet of the document in these months. Call it as the last statement of the transaction of the change: a calculation that
-    /// started before the mark does not take it away. A month that was never calculated and an approved sheet get no mark.
+    /// started before the mark does not take it away. An approved sheet gets no mark, nor does a month
+    /// without a calculation, except for a sheet with a stored number of a formula that reads the header: an edit works those out without a calculation.
     /// </summary>
     /// <param name="documentId">Document.</param>
     /// <param name="projectId">Its project.</param>

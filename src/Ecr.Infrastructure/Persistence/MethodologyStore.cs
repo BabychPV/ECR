@@ -1473,6 +1473,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                        CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.Json("{0}", "{1}")}} END AS FormulaRegistriesJson,
                        CASE WHEN {2} = CAST(0 AS bit) AND m.RunId IS NULL THEN {{StaleFormulaRegistries.RunlessJson("{0}", "{1}")}} END AS RunlessRegistriesJson,
                        CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.LostTables("{0}", "{1}")}} END AS LostTables,
+                       CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.HeaderChangedAt("{0}", "{1}")}} END AS HeaderChangedAt,
                        CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.BeforeSheetRunJson("{0}", "{1}")}} END AS BeforeSheetRunJson
                   FROM (SELECT 1 AS One) AS o
                  OUTER APPLY (
@@ -1515,7 +1516,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
 
             return OfRun(
                 Freshness(null, null, [], ofFormulas),
-                rows[0].StartedAt, rows[0].LastInputAt, rows[0].SheetsJson, rows[0].ApprovedSheets, rows[0].IncludedSheets, rows[0].LostTables,
+                rows[0].StartedAt, rows[0].LastInputAt, rows[0].SheetsJson, rows[0].ApprovedSheets, rows[0].IncludedSheets, rows[0].LostTables, rows[0].HeaderChangedAt,
                 rows[0].BeforeSheetRunJson, rows[0].NumbersSinceJson, rows[0].RunOfDocument);
         }
 
@@ -1550,7 +1551,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         changed = [.. changed.Select(c => c with { ChangedAt = DateTime.SpecifyKind(c.ChangedAt, DateTimeKind.Utc) })];
         return OfRun(
             Freshness(rows[0].CalculatedAt, rows[0].InputsChangedAt, changed, ofFormulas),
-            rows[0].StartedAt, rows[0].LastInputAt, rows[0].SheetsJson, rows[0].ApprovedSheets, rows[0].IncludedSheets, rows[0].LostTables,
+            rows[0].StartedAt, rows[0].LastInputAt, rows[0].SheetsJson, rows[0].ApprovedSheets, rows[0].IncludedSheets, rows[0].LostTables, rows[0].HeaderChangedAt,
             rows[0].BeforeSheetRunJson, rows[0].NumbersSinceJson, rows[0].RunOfDocument);
     }
 
@@ -1595,6 +1596,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                        CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.Json("{0}", "p.PeriodKey")}} END AS FormulaRegistriesJson,
                        CASE WHEN {2} = CAST(0 AS bit) AND x.RunId IS NULL THEN {{StaleFormulaRegistries.RunlessJson("{0}", "p.PeriodKey")}} END AS RunlessRegistriesJson,
                        CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.LostTables("{0}", "p.PeriodKey")}} END AS LostTables,
+                       CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.HeaderChangedAt("{0}", "p.PeriodKey")}} END AS HeaderChangedAt,
                        CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.BeforeSheetRunJson("{0}", "p.PeriodKey")}} END AS BeforeSheetRunJson
                   FROM (SELECT CAST(j.value AS int) AS PeriodKey FROM OPENJSON({1}) AS j) AS p
                  OUTER APPLY (
@@ -1678,7 +1680,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
 
             var freshness = Freshness(
                 row.CalculatedAt, row.InputsChangedAt, registryByPeriod.GetValueOrDefault(row.PeriodKey) ?? [], ofFormulas);
-            result[row.PeriodKey] = OfRun(freshness, row.StartedAt, row.LastInputAt, row.SheetsJson, row.ApprovedSheets, row.IncludedSheets, row.LostTables,
+            result[row.PeriodKey] = OfRun(freshness, row.StartedAt, row.LastInputAt, row.SheetsJson, row.ApprovedSheets, row.IncludedSheets, row.LostTables, row.HeaderChangedAt,
                 row.BeforeSheetRunJson, row.NumbersSinceJson, row.RunOfDocument);
         }
 
@@ -1788,7 +1790,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
 
     /// <summary>What the last run of the month says about single sheets (<see cref="CalculationFreshness.OfSheet"/>); without one it was never calculated.</summary>
     private static CalculationFreshness OfRun(CalculationFreshness freshness, DateTime? startedAt, DateTime? lastInputAt, string? sheetsJson, string? approvedSheets, string? includedSheets,
-        string? lostTables, string? beforeSheetRunJson, string? numbersSinceJson, bool? runOfDocument)
+        string? lostTables, DateTime? headerChangedAt, string? beforeSheetRunJson, string? numbersSinceJson, bool? runOfDocument)
         => freshness with
         {
             NeverCalculated = startedAt is null,
@@ -1801,6 +1803,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             IncludedSheets = Ids(includedSheets),
             LostFormulaTables = (lostTables is null ? null : JsonSerializer.Deserialize<Dictionary<int, DateTime>>(lostTables))?
                 .ToDictionary(t => t.Key, t => DateTime.SpecifyKind(t.Value, DateTimeKind.Utc)) ?? [],
+            HeaderChangedAt = Utc(headerChangedAt),
             RegistriesBeforeSheetRun = [.. FormulaRegistries(beforeSheetRunJson).Select(r => r.Code).Order(StringComparer.Ordinal)],
         };
 
@@ -1844,7 +1847,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
     public sealed record PeriodFreshnessRow(
         int PeriodKey, long? RunId, DateTime? StartedAt, DateTime? InputsAsOf, DateTime? CalculatedAt, DateTime? InputsChangedAt,
         DateTime? LastInputAt, string? SheetsJson, string? ApprovedSheets, string? IncludedSheets, int ChangedRegistries, string? FormulaRegistriesJson, string? RunlessRegistriesJson,
-        string? LostTables, string? BeforeSheetRunJson, string? NumbersSinceJson, bool? RunOfDocument);
+        string? LostTables, DateTime? HeaderChangedAt, string? BeforeSheetRunJson, string? NumbersSinceJson, bool? RunOfDocument);
 
     /// <summary>✎ P-1204-ISSUES-ONE-SOURCE: довідник, змінений після прогону періоду.</summary>
     public sealed record PeriodRegistryChangeRow(int PeriodKey, string Code, DateTime ChangedAt);
@@ -1930,7 +1933,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
     public sealed record FreshnessRow(
         long? RunId, DateTime? StartedAt, DateTime? InputsAsOf, DateTime? CalculatedAt, DateTime? InputsChangedAt,
         DateTime? LastInputAt, string? SheetsJson, string? ApprovedSheets, string? IncludedSheets, int ChangedRegistries, string? FormulaRegistriesJson, string? RunlessRegistriesJson,
-        string? LostTables, string? BeforeSheetRunJson, string? NumbersSinceJson, bool? RunOfDocument);
+        string? LostTables, DateTime? HeaderChangedAt, string? BeforeSheetRunJson, string? NumbersSinceJson, bool? RunOfDocument);
 
     /// <summary>Довідник, змінений після прогону (RT-25).</summary>
     public sealed record RegistryChangeRow(string Code, DateTime ChangedAt);
