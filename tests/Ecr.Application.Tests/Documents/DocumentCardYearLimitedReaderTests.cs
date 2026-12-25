@@ -105,4 +105,34 @@ public sealed class DocumentCardYearLimitedReaderTests
         Assert.Equal(expected, row.ReopenedPeriods!.Select(r => r.PeriodKey));
         Assert.Equal(expected, row.PeriodStates!.Select(r => r.PeriodKey));
     }
+
+    /// <summary>
+    /// The last change and the last approval are those of all months of the document, so who sees only some of the months gets neither,
+    /// also when the month of the request is open; a role limited to months that covers them all is no limit.
+    /// </summary>
+    [Theory]
+    [InlineData(202609, 202610, false)]
+    [InlineData(202601, 202612, true)]
+    public async Task The_last_change_is_told_only_to_who_sees_every_month(int from, int to, bool told)
+    {
+        var template = new TemplateBuilder();
+        var table = template.Table(template.Sheet("S"), "T");
+        template.Column(table, "C");
+        var profile = NarrowedReader.Of(from, to);
+        var access = Substitute.For<IAccessDecisionService>();
+        access.ReadScopeAsync(profile, DocumentId, Arg.Any<CancellationToken>())
+            .Returns(DocumentReadScope.For(profile, AccessBuilder.ProjectId, template.Build()));
+        var changed = new DateTime(2026, 3, 5, 0, 0, 0, DateTimeKind.Utc);
+        var document = new DocumentSummary(
+            DocumentId, AccessBuilder.ProjectId, "DOC-YEAR", DateTime.UnixEpoch, 1, new Dictionary<string, string>(),
+            ModifiedAt: changed, ModifiedByDisplayName: "Editor", IncludedSheetCodes: ["S"], ApproverDisplayName: "Approver",
+            PeriodKind: nameof(PeriodKind.Monthly));
+
+        var row = Assert.Single(await DocumentSheetVisibility.ApplyAsync(
+            access, profile, [document], Period, known: null, CancellationToken.None));
+
+        Assert.Equal(told ? changed : (DateTime?)null, row.ModifiedAt);
+        Assert.Equal(told ? "Editor" : null, row.ModifiedByDisplayName);
+        Assert.Equal(told ? "Approver" : null, row.ApproverDisplayName);
+    }
 }

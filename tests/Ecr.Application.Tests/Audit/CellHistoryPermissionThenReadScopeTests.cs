@@ -339,4 +339,44 @@ public sealed class CellHistoryPermissionThenReadScopeTests
 
     private static void SetId<T>(T e, int id) where T : Entity<int>
         => typeof(Entity<int>).GetProperty("Id")!.SetValue(e, id);
+
+    /// <summary>A second role that closes the column in one month only: the history of the cell of that month is empty, of another it is not.</summary>
+    [Theory]
+    [InlineData(202605, 0)]
+    [InlineData(202606, 2)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "ФВ-6.6")]
+    public async Task History_of_a_cell_of_a_closed_month_is_empty(int month, int expected)
+    {
+        var basis = Reader(deny: false).Build();
+        var closed = new NarrowedAccess(
+            null, new PeriodKey(202605), new PeriodKey(202605), new Dictionary<string, GrantLevel>(),
+            new HashSet<string> { $"{ResourceKind.Column}:{HiddenColumn}" }, new HashSet<int> { 5 }, new HashSet<string>());
+        var profile = new AccessProfile
+        {
+            OwnerScopedProjectIds = new HashSet<int>(),
+            CacheKey = basis.CacheKey,
+            UserId = basis.UserId,
+            SecurityStamp = basis.SecurityStamp,
+            Permissions = basis.Permissions,
+            Grants = basis.Grants,
+            Denies = basis.Denies,
+            RoleIds = basis.RoleIds,
+            Scoped = new Dictionary<int, ScopedProjectAccess>
+            {
+                [Project] = new(
+                    new Dictionary<string, GrantLevel>(), new HashSet<string>(), new HashSet<int>(),
+                    new HashSet<string> { GetCellChangesHandler.CellHistoryPermission })
+                {
+                    Narrowed = [closed],
+                },
+            },
+        };
+        _access.BuildProfileAsync(7, Arg.Any<CancellationToken>()).Returns(profile);
+
+        var history = await Handler().HandleAsync(
+            SingleCell(HiddenColumn) with { PeriodKey = month }, new CursorRequest(), CancellationToken.None);
+
+        Assert.Equal(expected, history.Items.Count);
+    }
 }
