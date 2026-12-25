@@ -1720,7 +1720,8 @@ export function useSheetActions({
   // computed cells is not allowed either (mockup: `Recalculate` is disabled when `readOnlyReason()`).
   // ✎ RC14-B: a submitted/approved NEIGHBOURING sheet does not hide the draft button, but disables it with
   // a reason (`DisabledReason`) - previously "Recalculate" (and F9) silently disappeared.
-  const canRecalculate = !dataLocked && !narrow && can(me, 'Document.View');
+  const hasRecalculateRight = can(me, 'Document.View');
+  const canRecalculate = !dataLocked && !narrow && hasRecalculateRight;
   // ✎ DOCUX L1 / ST-3 (confirmed by the server 26.11): a submitted sheet is recalculated (202 + a job); "nothing to calculate" -
   // only when EVERYTHING in scope is APPROVED (the original and each copy of the sheet); a yearly document does not refuse because of an approved
   // month. The disabled button - only then; the decision is `recalcBlockOf` (the server truth from `calc-status`, when there is one).
@@ -1745,19 +1746,24 @@ export function useSheetActions({
           ? t('workflow.recalculateLocked')
           : null;
   // The sheet was never calculated for the month of the button: the server refuses with `neverCalculated`. Said before the click, with what
-  // helps: the recalculation of what is on screen (a yearly layout calculates all its months), the other month, or whom to ask.
+  // helps: the recalculation of what is on screen (a yearly layout calculates all its months), the other month when this one is closed or not
+  // open, a wider screen, or, only without the right itself, whom to ask.
   const neverCalculated =
     submitPeriod !== null && target?.periods.find((period) => period.periodKey === submitPeriod)?.neverCalculated === true;
-  const recalculatesTarget = yearLayout || submitPeriod === periodKey;
+  const recalculatesTarget = submitPeriod === periodKey || (yearLayout && !dataLocked);
   const neverCalculatedReason = !neverCalculated
     ? null
     : [
         t('workflow.submitNeverCalculated', { period: periodLabel(submitPeriod) }),
-        !canRecalculate
+        !hasRecalculateRight
           ? t('workflow.submitNeverCalculated.ask')
-          : !recalculatesTarget
-            ? t('workflow.submitNeverCalculated.open', { period: periodLabel(submitPeriod) })
-            : (recalcBlockedReason ?? t('workflow.submitNeverCalculated.recalculate')),
+          : narrow
+            ? t('workflow.submitNeverCalculated.narrow')
+            : !recalculatesTarget
+              ? t('workflow.submitNeverCalculated.open', { period: periodLabel(submitPeriod) })
+              : dataLocked
+                ? t('workflow.recalculateLocked')
+                : (recalcBlockedReason ?? t('workflow.submitNeverCalculated.recalculate')),
       ].join(' ');
   const submitBlockedReason =
     submitPeriod === null

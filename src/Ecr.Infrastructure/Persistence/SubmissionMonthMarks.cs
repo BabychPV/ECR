@@ -48,6 +48,7 @@ internal static class SubmissionMonthMarks
                                FROM calc.CalculationResult AS cr WITH (FORCESEEK, INDEX(IX_CalculationResult_DocRun))
                               WHERE cr.PeriodKey = p.PeriodKey AND cr.DocumentId = d.Id AND cr.CalculationRunId = cur.Id) AS has
                 WHERE cur.ProjectId = d.ProjectId AND cur.PeriodKey = p.PeriodKey AND cur.Status = N'Current'
+                  AND (cur.DocumentId IS NULL OR cur.DocumentId = d.Id)   -- alone, for the seek: else every run of the month is read
                   AND (cur.DocumentId = d.Id OR (cur.DocumentId IS NULL AND (has.One = 1 OR d.CreatedAt <= cur.StartedAt)))
                 ORDER BY has.One DESC, cur.Id DESC) AS run
          WHERE d.Id = {0}

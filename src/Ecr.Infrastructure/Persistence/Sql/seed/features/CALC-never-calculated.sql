@@ -22,6 +22,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'workflow.submitNeverCalculated.recalculate', N'kz', N'«Қайта есептеу» батырмасын басып, аяқталуын күтіңіз: батырма өздігінен қолжетімді болады.'),
     (N'workflow.submitNeverCalculated.open', N'ru', N'Откройте {period}, нажмите «Пересчитать» и дождитесь окончания.'),
     (N'workflow.submitNeverCalculated.open', N'kz', N'{period} айын ашып, «Қайта есептеу» батырмасын басыңыз да, аяқталуын күтіңіз.'),
+    (N'workflow.submitNeverCalculated.narrow', N'ru', N'На узком экране документ доступен только для чтения: откройте его на более широком экране и нажмите «Пересчитать».'),
+    (N'workflow.submitNeverCalculated.narrow', N'kz', N'Тар экранда құжатты тек қарауға болады: оны кеңірек экранда ашып, «Қайта есептеу» батырмасын басыңыз.'),
     (N'workflow.submitNeverCalculated.ask', N'ru', N'У вас нет права на пересчёт: попросите того, кому доступен для просмотра весь проект, нажать «Пересчитать».'),
     (N'workflow.submitNeverCalculated.ask', N'kz', N'Сізде қайта есептеу құқығы жоқ: бүкіл жобаны көре алатын адамнан «Қайта есептеу» батырмасын басуды сұраңыз.'),
     (N'document.head.recalculateFirst', N'ru', N'Сначала пересчитать'),
@@ -47,6 +49,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'workflow.submitNeverCalculated', N'en', N'{period} can''t be submitted yet: the sheet was never calculated for this month, so it has no results for the data entered.', 1),
     (N'workflow.submitNeverCalculated.recalculate', N'en', N'Press Recalculate and wait until it ends: the button becomes available by itself.', 1),
     (N'workflow.submitNeverCalculated.open', N'en', N'Open {period}, press Recalculate and wait until it ends.', 1),
+    (N'workflow.submitNeverCalculated.narrow', N'en', N'On a narrow screen the document is read-only: open it on a wider screen and press Recalculate.', 1),
     (N'workflow.submitNeverCalculated.ask', N'en', N'You have no right to recalculate: ask someone who may view the whole project to press Recalculate.', 1),
     (N'document.head.recalculateFirst', N'en', N'Recalculate first', 1),
     (N'document.head.neverCalculated', N'en', N'Not calculated yet', 1)
