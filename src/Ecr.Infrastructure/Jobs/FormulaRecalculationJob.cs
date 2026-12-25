@@ -148,9 +148,15 @@ public sealed partial class FormulaRecalculationJob(
         // ⛔ O1 (I2 ФВ-9.8): не чекаємо довгого власника лока, тримаючи слот
         // виконавця. Зайнято довше за `BusyWait` — `JobDeferredException`, і
         // виконавець повертає задачу в чергу через `DeferDelay`, не рахуючи спроби.
-        var documentId = request.TableInstanceId != 0
-            ? await DocumentOfAsync(request, ct).ConfigureAwait(false)
-            : request.DocumentId;
+        // The months that wait since an earlier lost job come with the document, in one command (fx-missed-month-looks-current).
+        var ofEdit = seedPeriods.Count > 0 || request.Cells.Any(c => c.OfEdit == true);
+        var (documentId, lostMonths) = request.TableInstanceId != 0 || ofEdit
+            ? await ReaderMonthMarks
+                .LostFormulasOfEditAsync(
+                    db, request.TableInstanceId, request.PeriodKey, request.DocumentId,
+                    (work.Keys.Min() / 100 * 100) + 1, (work.Keys.Max() / 100 * 100) + 99, ct)
+                .ConfigureAwait(false)
+            : (request.DocumentId, new HashSet<int>());
 
         var busyWait = RecalculationDocumentLock.BusyWait;
         await using var documentLock =
@@ -170,7 +176,6 @@ public sealed partial class FormulaRecalculationJob(
         // L2: спільні читання проходу — екземпляри/залежності не перечитуються на кожен період і ланку.
         using var shared = recalculation.NewSharedLoad();
         // The months that are calculated from the edit and were put off come back as a job of their own, without its cells.
-        var ofEdit = seedPeriods.Count > 0 || request.Cells.Any(c => c.OfEdit == true);
         using var followed = ofEdit
             ? readerMonths?.FollowFormulas(seedPeriods, () => shared.TemplateVersionsOf(documentId, seedPeriods))
             : null;
@@ -497,7 +502,7 @@ public sealed partial class FormulaRecalculationJob(
         // for it again, so a formula that fails for good makes no loop.
         if (editRecalculation is not null && ofEdit)
         {
-            await editRecalculation.OnLostFormulasAsync(documentId, passedPeriods, ct).ConfigureAwait(false);
+            await editRecalculation.OnLostFormulasAsync(documentId, lostMonths, passedPeriods, ct).ConfigureAwait(false);
         }
     }
 
@@ -632,13 +637,6 @@ public sealed partial class FormulaRecalculationJob(
     /// екземпляра — лок не береться, а <see cref="RecalculationService.RecalculateAsync"/>
     /// нижче відмовить власним повідомленням.
     /// </remarks>
-    private Task<long> DocumentOfAsync(FormulaRecalculationRequest request, CancellationToken ct)
-        => db.TableInstances
-            .AsNoTracking()
-            .Where(i => i.Id == request.TableInstanceId && i.PeriodKeyValue == request.PeriodKey)
-            .Select(i => i.DocumentId)
-            .FirstOrDefaultAsync(ct);
-
     internal static FormulaRecalculationRequest Parse(object? payload)
     {
         if (payload is FormulaRecalculationRequest typed)

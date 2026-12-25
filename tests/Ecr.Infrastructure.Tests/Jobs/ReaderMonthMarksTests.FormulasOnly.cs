@@ -108,10 +108,10 @@ public sealed partial class ReaderMonthMarksTests
         Assert.Equal([Jan], await OutOfDateAsync(s));
     }
 
-    /// <summary>An edit of a month without the mark asks for nothing, and pays one seek to know it.</summary>
+    /// <summary>An edit of a month without the mark asks for nothing, and the document and the answer come in one command.</summary>
     [Fact]
     [Trait("Requirement", "fx-missed-month-looks-current")]
-    public async Task An_edit_without_a_mark_costs_one_command_more()
+    public async Task An_edit_without_a_mark_costs_no_command_more()
     {
         var s = await FormulasOnlyAsync(kind: 0, offset: null);
         Assert.Equal(None, await NextEditAsync(s, row: 0));
@@ -119,10 +119,12 @@ public sealed partial class ReaderMonthMarksTests
         var counter = new Counter();
         await using var db = new EcrDbContext(
             new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(counter).Options);
+        var (documentId, lost) = await ReaderMonthMarks
+            .LostFormulasOfEditAsync(db, s.Doc.TableInstanceId, Jan, documentId: 0, Jan, Mar, CancellationToken.None);
         var asked = await new EditAutoRecalculation(db, Substitute.For<ICalculationTrigger>())
-            .OnLostFormulasAsync(s.Doc.DocumentId, new HashSet<int> { Jan, Feb, Mar }, CancellationToken.None);
+            .OnLostFormulasAsync(documentId, lost, new HashSet<int> { Jan, Feb, Mar }, CancellationToken.None);
 
-        Assert.Equal((0, 1), (asked, counter.Count));
+        Assert.Equal((s.Doc.DocumentId, 0, 1), (documentId, asked, counter.Count));
     }
 
     // ───────────────────────────── helpers ─────────────────────────────

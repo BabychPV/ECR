@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.LostFormulas.cs
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
@@ -22,26 +23,46 @@ public sealed partial class ReaderMonthMarks
 {
     private sealed record SheetOfMonth(int PeriodKey, int SheetDefId);
 
-    /// <summary>Months of the document, from the first to the last, whose formulas were lost and that no run has calculated since. One seek.</summary>
+    /// <param name="DocumentId">Document; <c>null</c> - there is no such table instance.</param>
+    /// <param name="Months">The months with commas between them; <c>null</c> - none.</param>
+    private sealed record LostOfDocument(long? DocumentId, string? Months);
+
+    /// <summary>
+    /// The document of an edit, and its months from the first to the last whose formulas were lost and that no run has calculated since. One
+    /// command: the job of an edit has to ask for the document anyway, so an edit without a mark pays one seek and no command for the answer.
+    /// </summary>
     /// <param name="db">Context.</param>
-    /// <param name="documentId">Document.</param>
+    /// <param name="tableInstanceId">Table instance of the edit; 0 - the document is given.</param>
+    /// <param name="periodKey">Month of the table instance.</param>
+    /// <param name="documentId">Document, if there is no table instance.</param>
     /// <param name="first">First month.</param>
     /// <param name="last">Last month.</param>
     /// <param name="ct">Cancellation token.</param>
-    internal static Task<List<int>> LostFormulaMonthsAsync(EcrDbContext db, long documentId, int first, int last, CancellationToken ct)
-        => db.Database
-            .SqlQuery<int>(FormattableStringFactory.Create(
+    internal static async Task<(long DocumentId, IReadOnlySet<int> Lost)> LostFormulasOfEditAsync(
+        EcrDbContext db, long tableInstanceId, int periodKey, long documentId, int first, int last, CancellationToken ct)
+    {
+        var found = await db.Database
+            .SqlQuery<LostOfDocument>(FormattableStringFactory.Create(
                 $$"""
-                SELECT DISTINCT m.PeriodKey AS Value
-                  FROM {{LostFormulas}}
+                SELECT d.Id AS DocumentId,
+                       (SELECT STRING_AGG(CAST(lost.PeriodKey AS varchar(max)), ',')
+                          FROM (SELECT DISTINCT m.PeriodKey
+                                  FROM {{LostFormulas("d.Id")}}) AS lost) AS Months
+                  FROM (SELECT IIF({4} = 0, {0}, (SELECT i.DocumentId FROM doc.TableInstance AS i WHERE i.Id = {4} AND i.PeriodKey = {5})) AS Id) AS d
                 """,
-                documentId, first, last, CellChangeOrigins.FormulasNotWorkedOut))
-            .ToListAsync(ct);
+                documentId, first, last, CellChangeOrigins.FormulasNotWorkedOut, tableInstanceId, periodKey))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return (
+            found[0].DocumentId ?? 0,
+            (found[0].Months ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .Select(m => int.Parse(m, CultureInfo.InvariantCulture)).ToHashSet());
+    }
 
-    /// <summary>The marks <c>m</c> of document 0 in the months 1 to 2 that count: no run has started since. Parameter 3 is the origin.</summary>
-    private static readonly string LostFormulas = $$"""
+    /// <summary>The marks <c>m</c> of a document in the months 1 to 2 that count: no run has started since. Parameter 3 is the origin.</summary>
+    private static string LostFormulas(string document = "{0}") => $$"""
         aud.RowChange AS m WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey)))
-                 WHERE m.DocumentId = {0} AND m.PeriodKey BETWEEN {1} AND {2} AND m.Origin = {3}
+                 WHERE m.DocumentId = {{document}} AND m.PeriodKey BETWEEN {1} AND {2} AND m.Origin = {3}
                    AND {{StaleFormulaRegistries.NoRunSince(
                        "m", "(SELECT pd.ProjectId FROM doc.Document AS pd WHERE pd.Id = m.DocumentId)", "m.DocumentId", "m.PeriodKey")}}
         """;
@@ -99,7 +120,7 @@ public sealed partial class ReaderMonthMarks
                 $$"""
                 SELECT DISTINCT found.PeriodKey AS PeriodKey, t.SheetDefId AS SheetDefId
                   FROM (SELECT m.PeriodKey, m.TableDefId
-                          FROM {{LostFormulas}}) AS found
+                          FROM {{LostFormulas()}}) AS found
                   JOIN cfg.TableDef AS t ON t.Id = found.TableDefId
                  WHERE NOT EXISTS (SELECT 1 FROM itg.JobProgress AS w
                                     WHERE w.State = 'Running' AND w.JobCode = {4} AND (w.DocumentId = {0} OR w.DocumentId IS NULL))

@@ -173,23 +173,25 @@ public sealed partial class EditAutoRecalculation(
     /// <remarks>
     /// The mark goes with the run, in its transaction; a run that fails leaves it. An administrator who switched the recalculation after edits
     /// off (<see cref="EnabledKey"/>) or limited it (<see cref="MaxRowsKey"/>) gets none here either: the mark stays and says what to press.
-    /// Without methodologies too: these are formulas. A month without the mark costs one seek.
+    /// Without methodologies too: these are formulas.
     /// </remarks>
     /// <param name="documentId">Document.</param>
+    /// <param name="lost">Months of the document with the mark (<see cref="ReaderMonthMarks.LostFormulasOfEditAsync"/>).</param>
     /// <param name="passed">Months the job worked through.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>How many months were asked for.</returns>
-    public async Task<int> OnLostFormulasAsync(long documentId, IReadOnlySet<int> passed, CancellationToken ct)
+    public async Task<int> OnLostFormulasAsync(
+        long documentId, IReadOnlySet<int> lost, IReadOnlySet<int> passed, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(lost);
         ArgumentNullException.ThrowIfNull(passed);
-        if (documentId == 0 || passed.Count == 0 || configuration?.GetValue(EnabledKey, true) == false)
+        if (documentId == 0 || !lost.Overlaps(passed) || configuration?.GetValue(EnabledKey, true) == false)
         {
             return 0;
         }
 
         try
         {
-            var lost = await ReaderMonthMarks.LostFormulaMonthsAsync(db, documentId, passed.Min(), passed.Max(), ct).ConfigureAwait(false);
             var months = await WithoutHeavyAsync(documentId, [.. lost.Where(passed.Contains).Order()], ct).ConfigureAwait(false);
             var asked = 0;
             foreach (var month in months)
