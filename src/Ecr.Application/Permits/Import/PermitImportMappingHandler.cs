@@ -161,7 +161,7 @@ public sealed class PermitImportMappingHandler(
 
     private async Task<PermitImportMappingDto> ToDtoAsync(RegistryDef table, RegistryImportProfile? profile, CancellationToken ct)
     {
-        var fields = table.Fields.Select(f => f.Code).ToHashSet(StringComparer.Ordinal);
+        var fields = table.Fields.Where(f => !f.IsRetired).Select(f => f.Code).ToHashSet(StringComparer.Ordinal);
         var columns = Parse(profile?.SpecJson)
             .Where(c => fields.Contains(c.Value) && c.Value != PermitHeaderFields.PermitFieldCode)
             .ToDictionary(c => c.Key, c => c.Value, StringComparer.Ordinal);
@@ -183,7 +183,7 @@ public sealed class PermitImportMappingHandler(
         }
 
         var fields = table.Fields
-            .Where(f => f.Code != PermitHeaderFields.PermitFieldCode)
+            .Where(f => !f.IsRetired && f.Code != PermitHeaderFields.PermitFieldCode)
             .ToDictionary(f => f.Code, f => f.Code, StringComparer.OrdinalIgnoreCase);
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (header, column) in columns)

@@ -65,6 +65,12 @@ export function UsageKindLabel({ kind }: { kind: string }): JSX.Element {
       return <>{t('usageKind.registryRule')}</>;
     case 'document':
       return <>{t('usageKind.document')}</>;
+    case 'calcStreamRule':
+      return <>{t('usageKind.calcStreamRule')}</>;
+    case 'permitBinding':
+      return <>{t('usageKind.permitBinding')}</>;
+    case 'reportDataset':
+      return <>{t('usageKind.reportDataset')}</>;
     default:
       return <Code>{kind}</Code>;
   }
