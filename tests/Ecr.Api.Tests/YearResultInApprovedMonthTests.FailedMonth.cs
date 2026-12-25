@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Application.Documents.CalcStatus;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
@@ -77,6 +78,13 @@ public sealed partial class YearResultInApprovedMonthTests
 
                 await DrainAsync(app, w);
                 ending.Arm(JobEnd.Succeeds);
+            }
+
+            // The state is kept for some seconds under the jobs that are alive: none are, before the change and after its failure.
+            var until = DateTime.UtcNow + (GetDocumentCalcStatusHandler.CacheLifetime * 2);
+            while (!await IsOutOfDateAsync(writer, w, Period(5)) && DateTime.UtcNow < until)
+            {
+                await Task.Delay(500);
             }
 
             Assert.True(await IsOutOfDateAsync(writer, w, Period(5)), $"The recalculation ended with {end}, May keeps the old number and looks calculated.");

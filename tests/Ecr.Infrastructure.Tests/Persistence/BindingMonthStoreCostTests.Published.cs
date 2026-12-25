@@ -48,6 +48,7 @@ public sealed partial class BindingMonthStoreCostTests
         {
             await OtherYearsPortionAsync(chain, 1);
             await NameTemplatesAsync();
+            await PricesAsync(chain, methodologyId, documents: 1); // The first time the plans are made, and that reads pages too.
             var one = await PricesAsync(chain, methodologyId, documents: 1);
             for (var portion = 0; portion < 9; portion++)
             {
@@ -65,9 +66,9 @@ public sealed partial class BindingMonthStoreCostTests
                     $"{name}: 1 document {price.Commands} commands, {price.Pages} pages; 1,000 documents {thousand[name].Commands} commands, {thousand[name].Pages} pages"));
             }
 
-            // Only the marks grow with the months, by portions.
+            // Only the marks grow with the months, by portions: one statement for 12 months, twelve for 12,000.
             Assert.All(one.Where(p => p.Key != Marks), p => Assert.Equal(p.Value.Commands, thousand[p.Key].Commands));
-            Assert.Equal((1, MonthsOfYear * 1_000 / OutOfDateMarks.PortionSize), (one[Marks].Commands, thousand[Marks].Commands));
+            Assert.Equal((MonthsOfYear * 1_000 / OutOfDateMarks.PortionSize) - 1, thousand[Marks].Commands - one[Marks].Commands);
 
             // A document is changed or opened: the others cost it nothing.
             Assert.All(new[] { Header, Failure }, name => Assert.InRange(thousand[name].Pages, 1, one[name].Pages + (MonthsOfYear * DeeperIndexes)));

@@ -66,7 +66,8 @@ internal sealed class JobEnding(long documentId)
     /// </summary>
     /// <param name="app">The process.</param>
     /// <param name="createContext">The database.</param>
-    public async Task LoseAsync(EcrApiFactory app, Func<EcrDbContext> createContext)
+    /// <param name="intent">Key of the stored intent that does not name the document (a published version); <c>null</c> - there is none.</param>
+    public async Task LoseAsync(EcrApiFactory app, Func<EcrDbContext> createContext, string? intent = null)
     {
         await Reached.WaitAsync(TimeSpan.FromMinutes(2)).ConfigureAwait(false);
         await app.DisposeAsync().ConfigureAwait(false);
@@ -77,7 +78,7 @@ internal sealed class JobEnding(long documentId)
         await db.Database.ExecuteSqlAsync(
             $"""
             UPDATE itg.RecalcOutbox SET DispatchedAt = SYSUTCDATETIME(), ClaimedUntil = NULL
-             WHERE DispatchedAt IS NULL AND (CHARINDEX({named}, PayloadJson) > 0 OR LEFT(DedupKey, LEN({dedup})) = {dedup})
+             WHERE DispatchedAt IS NULL AND (CHARINDEX({named}, PayloadJson) > 0 OR LEFT(DedupKey, LEN({dedup})) = {dedup} OR DedupKey = {intent})
             """).ConfigureAwait(false);
         var job = $"~doc{id}-";
         var lost = await db.JobProgresses

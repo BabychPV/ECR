@@ -110,11 +110,11 @@ public sealed partial class MethodologyScriptEndToEndTests
             await u.Publisher.PostAsJsonAsync(
                 new Uri(Root(second) + "/publish", UriKind.Relative), new { changeReason = "v2", effectiveFrom = "2099-02-01" }).ConfigureAwait(true),
             HttpStatusCode.OK).ConfigureAwait(true);
-        await EndAndCheckAsync(app, u.Worker, s, ending, end, "OUT_A 30, Stale = False").ConfigureAwait(true);
+        await EndAndCheckAsync(app, u.Worker, s, ending, end, "OUT_A 30, Stale = False", $"version{second.VersionId}").ConfigureAwait(true);
     }
 
     /// <summary>The job ends; a lost one takes its process along, and the next process answers.</summary>
-    private async Task EndAndCheckAsync(EcrApiFactory app, HttpClient worker, Stand s, JobEnding ending, JobEnd end, string calculated)
+    private async Task EndAndCheckAsync(EcrApiFactory app, HttpClient worker, Stand s, JobEnding ending, JobEnd end, string calculated, string? intent = null)
     {
         if (end != JobEnd.IsLost)
         {
@@ -123,7 +123,7 @@ public sealed partial class MethodologyScriptEndToEndTests
             return;
         }
 
-        await ending.LoseAsync(app, s.Builder.CreateContext).ConfigureAwait(false);
+        await ending.LoseAsync(app, s.Builder.CreateContext, intent).ConfigureAwait(false);
         using var next = AppWith(ending);
         var user = await SignInAsync(next, ["Document.View", "Calculation.View"], s, GrantLevel.Write).ConfigureAwait(false);
         await MonthTellsTheTruthAsync(next, user, s, end, calculated).ConfigureAwait(false);
