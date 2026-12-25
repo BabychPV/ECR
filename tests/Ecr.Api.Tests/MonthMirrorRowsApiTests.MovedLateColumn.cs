@@ -39,7 +39,7 @@ public sealed partial class MonthMirrorRowsApiTests
                     var answer = await move.Content.ReadAsStringAsync().ConfigureAwait(true);
                     if (move.StatusCode == HttpStatusCode.OK)
                     {
-                        await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(true);
+                        await AfterTheMoveAsync(client, page).ConfigureAwait(true);
                         var row = await RowOnPageAsync(client, page, s.RowKey).ConfigureAwait(true);
                         await ExpectAsync(app, HttpStatusCode.OK, page.PatchSeenRowAsync(client, row, (TypedColumn, "100"))).ConfigureAwait(true);
                         await UntilAsync(async () => await ShownInJanuaryAsync(client, page).ConfigureAwait(false) == 600m).ConfigureAwait(true);
