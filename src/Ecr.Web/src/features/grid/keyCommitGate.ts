@@ -28,6 +28,7 @@
  * typing speed is not delayed - the window opens only after Enter/Tab.
  */
 
+import { cellSplitRequest } from '@/features/permits/history/splitRequest';
 import { acceptsOutsidePaste, ModalSelector } from './bodyPaste';
 import { gridShortcut } from './shortcutKey';
 import { isContainerRendered } from './containerRendered';
@@ -483,7 +484,8 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: (why: 
     if (timer !== null) clearTimeout(timer);
     timer = null;
     // A window of the page has opened instead of the field (the split of a shared month): these keys are not for the cell behind it.
-    if (holding === 'open' && editRequested && !editorSeen && editorClosed() && queue.length > 0 && doc.querySelector(ModalSelector) !== null) {
+    // ⛔ F86: asked for is enough. Its part of the page may load for longer than the keys wait, and an arrow and a digit then wrote into the next cell.
+    if (holding === 'open' && editRequested && !editorSeen && editorClosed() && queue.length > 0 && (cellSplitRequest() !== null || doc.querySelector(ModalSelector) !== null)) {
       if (typedWaits()) onTypedLost('late');
       queue = [];
     }
