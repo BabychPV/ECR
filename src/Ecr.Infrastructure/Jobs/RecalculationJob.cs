@@ -4045,6 +4045,8 @@ public sealed partial class RecalculationJob(
     /// <c>EcrPerfI2</c> (док 326, фактичний план): скоуп періодів 1 984 читання / 70 мс ЦП →
     /// 66 / 0 мс (24 партиції з seek'ом замість скану 25).
     /// Only the months of the document's own project: those of the others hold nothing of it, and each costs a seek (F150).
+    /// Both seeks are named: asked without them, a server with a nearly empty database reads the tables of all documents in every partition, and keeps
+    /// that plan when the database fills up.
     /// <para>⚠ Екземпляр, чийого періоду немає в <c>doc.Period</c>, цей запит не знайде
     /// (FK на <c>doc.Period</c> немає) — тому викликачі мають запасний шлях без ключа.</para>
     /// </remarks>
@@ -4054,12 +4056,15 @@ public sealed partial class RecalculationJob(
         ArgumentNullException.ThrowIfNull(db);
 
         return db.TableInstances
-            .AsNoTracking()
-            .Where(i => db.Periods
-                            .Where(p => p.ProjectId == db.Documents.Where(d => d.Id == documentId).Select(d => d.ProjectId).FirstOrDefault())
-                            .Select(p => p.PeriodKeyValue)
-                            .Contains(i.PeriodKeyValue)
-                        && i.DocumentId == documentId);
+            .FromSql($"""
+                SELECT x.*
+                  FROM doc.Document AS d
+                  JOIN doc.Period AS p WITH (FORCESEEK (UQ_Period (ProjectId))) ON p.ProjectId = d.ProjectId
+                  JOIN doc.TableInstance AS x WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                    ON x.PeriodKey = p.PeriodKey AND x.DocumentId = d.Id
+                 WHERE d.Id = {documentId}
+                """)
+            .AsNoTracking();
     }
 
     /// <summary>A table a document has in some month.</summary>
