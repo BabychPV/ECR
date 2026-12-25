@@ -272,18 +272,14 @@ public sealed class TableDiscussionQueries(
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
 
         var size = TableDiscussionRules.PageSize(limit);
-        var rows = await store.MyMentionsAsync(userId, size * 3, ct).ConfigureAwait(false);
+        var rows = await store.MyMentionsAsync(userId, (size * 3) + 1, ct).ConfigureAwait(false);
 
         var scopes = new Dictionary<long, DocumentReadScope?>();
         var items = new List<TableDiscussionMentionTaskDto>();
 
+        var more = rows.Count > size * 3;
         foreach (var row in rows)
         {
-            if (items.Count >= size)
-            {
-                break;
-            }
-
             if (!scopes.TryGetValue(row.DocumentId, out var scope))
             {
                 var read = await access.CanReadDocumentAsync(profile, row.DocumentId, ct).ConfigureAwait(false);
@@ -302,12 +298,18 @@ public sealed class TableDiscussionQueries(
                 continue;
             }
 
+            if (items.Count == size)
+            {
+                more = true;
+                break;
+            }
+
             items.Add(new TableDiscussionMentionTaskDto(
                 row.MessageId, row.DocumentId, row.TableCode, row.PeriodKey, row.AuthorUserId, row.AuthorName,
                 Snippet(row.Body), Utc(row.CreatedAt), row.SheetCopyKey == 0 ? null : row.SheetCopyKey, sheet));
         }
 
-        return new TableDiscussionMentionTasksDto(items);
+        return new TableDiscussionMentionTasksDto(items, Common.ListPart.Open(items.Count, more));
     }
 
     // ── спільне ─────────────────────────────────────────────────────────────────────

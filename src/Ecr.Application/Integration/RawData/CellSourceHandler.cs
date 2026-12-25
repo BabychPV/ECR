@@ -80,9 +80,6 @@ public sealed class CellSourceHandler(
     /// </summary>
     public const int FoldMaxPoints = 50_000;
 
-    /// <summary>Скільки останніх подій сутності за період читати перед фільтром за тегом.</summary>
-    private const int EventScan = 200;
-
     /// <summary>Статуси подій, що є властивістю даних тега за період, а не стану чужої комірки.</summary>
     public static readonly IReadOnlyList<string> DataEventStatuses =
     [
@@ -120,8 +117,11 @@ public sealed class CellSourceHandler(
         {
             var last = await reader.LastCollectionAsync(map.SourceEntityId, ct).ConfigureAwait(false);
             var events = await store
-                .PeriodEventsAsync(map.SourceEntityId, cell.WindowPeriodKey, EventScan, ct)
+                .PeriodEventsAsync(map, cell.WindowPeriodKey, MaxEvents + 1, ct)
                 .ConfigureAwait(false);
+
+            // The query has the same rule; this one stays its definition.
+            events = [.. events.Where(e => Concerns(e, map))];
 
             long count = 0;
             CellFoldView? fold = null;
@@ -141,14 +141,13 @@ public sealed class CellSourceHandler(
                 fold = Compare(folded, cell.Last, cell.Scale);
             }
 
-            var concerned = events.Where(e => Concerns(e, map)).ToList();
             items.Add(new CellSourceItem(
                 map.MapId, map.SourceEntityId, map.SourceEntityCode, map.SourceEntityName, map.SourcePath,
                 map.Aggregation, map.SourceUnitCode, map.TargetUnitCode, map.IsActive, count, last,
-                [.. concerned.Take(MaxEvents)],
+                [.. events.Take(MaxEvents)],
                 fold)
             {
-                EventsPart = ListPart.Of(MaxEvents, concerned.Count),
+                EventsPart = ListPart.Open(MaxEvents, events.Count > MaxEvents),
             });
         }
 
@@ -188,9 +187,9 @@ public sealed class CellSourceHandler(
             return ([], false);
         }
 
-        var links = await events.LinksOfRowAsync(tableInstanceId, rowKey, MaxEventLinks + 1, ct).ConfigureAwait(false);
+        var links = await events.LinksOfRowAsync(tableInstanceId, rowKey, periodKey, MaxEventLinks + 1, ct).ConfigureAwait(false);
         var result = new List<CellEventSourceItem>(links.Count);
-        foreach (var link in links.Take(MaxEventLinks).Where(l => l.PeriodKey == periodKey))
+        foreach (var link in links.Take(MaxEventLinks))
         {
             var map = await events.MapAsync(link.MapId, ct).ConfigureAwait(false);
 
