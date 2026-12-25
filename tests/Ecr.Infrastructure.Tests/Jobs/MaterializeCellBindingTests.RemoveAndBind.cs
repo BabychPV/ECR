@@ -93,9 +93,9 @@ public sealed partial class MaterializeCellBindingTests
         await using var cleanup = stand;
         var (db, chain, entity, column) = (stand.Db, stand.Chain, stand.EntityId, stand.Chain.ColumnDefIds[1]);
         var former = before.Chain.ColumnDefIds[1];
-        Assert.Equal(
-            await db.ColumnDefs.Where(c => c.Id == column).Select(c => c.Code).SingleAsync(),
-            await db.ColumnDefs.Where(c => c.Id == former).Select(c => c.Code).SingleAsync());
+        // Each template of the kit has column codes of its own; the versions of one template share them.
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE cfg.ColumnDef SET Code = (SELECT Code FROM cfg.ColumnDef WHERE Id = {column}) WHERE Id = {former}");
         await EnterAsync(stand, column, 5m, journalColumn: former);
         var rowKey = await CellSourceBindingTestKit.RowKeyAsync(db, chain, 0);
         var person = await AdministratorAsync(stand);
