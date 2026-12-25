@@ -4,6 +4,7 @@ using Ecr.Domain.Abstractions;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Quartz;
 
@@ -272,10 +273,18 @@ public sealed partial class QuartzJobAdapter(
                 QuartzDocumentFifo.Forget(context.Scheduler.SchedulerName, jobId);
             }
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (ex is OperationCanceledException || HostIsStopping())
         {
             // Скасування — не провал: його попросили. Але й не успіх, і стан
             // мусить це розрізняти.
+            // ⛔ An interrupted command of the database ends with a SqlException, not with a cancellation. When the host stops, no attempt
+            // follows in this process, and a row left open looks like a job lost by a crash.
+            if (ex is not OperationCanceledException)
+            {
+                provider.GetService<EcrDbContext>()?.ChangeTracker.Clear();
+                LogJobStopped(logger, jobId, typeName ?? "—", ex);
+            }
+
             await QuartzJobScheduler.RequeueDirtyBeforeFinishAsync(context.Scheduler, jobId).ConfigureAwait(false);
             await MarkReadersOfNotDoneAsync(jobId, typeName, payload).ConfigureAwait(false);
             await FinishAsync(progress, jobId, CancelledState, null, clock, CancellationToken.None)
@@ -450,10 +459,37 @@ public sealed partial class QuartzJobAdapter(
             return;
         }
 
-        await using var scope = services.CreateAsyncScope();
-        if (scope.ServiceProvider.GetService<FailedFormulaJobMarks>() is { } marks)
+        if (HostIsStopping())
         {
-            await marks.OnNotDoneAsync(jobId, payload, CancellationToken.None).ConfigureAwait(false);
+            return; // The job runs again: LostRecalculations has stored it for the next process.
+        }
+
+        try
+        {
+            await using var scope = services.CreateAsyncScope();
+            if (scope.ServiceProvider.GetService<FailedFormulaJobMarks>() is { } marks)
+            {
+                await marks.OnNotDoneAsync(jobId, payload, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+#pragma warning disable CA1031 // The job is over with or without the marks: its row must be closed.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            LogReadersNotMarked(logger, jobId, ex);
+        }
+    }
+
+    /// <summary>The process ends: no attempt follows in it.</summary>
+    private bool HostIsStopping()
+    {
+        try
+        {
+            return services.GetService<IHostApplicationLifetime>()?.ApplicationStopping.IsCancellationRequested == true;
+        }
+        catch (ObjectDisposedException)
+        {
+            return true;
         }
     }
 
@@ -902,6 +938,12 @@ public sealed partial class QuartzJobAdapter(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId} ({TypeName}) runs despite the maintenance window pause (year {Year}): it is allow-listed.")]
     private static partial void LogRunsDuringMaintenance(ILogger logger, string jobId, string typeName, int year);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId} ({TypeName}) was stopped with the service.")]
+    private static partial void LogJobStopped(ILogger logger, string jobId, string typeName, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Job {JobId} ended without a result, and the months that read the edit could not be marked: their results look valid and are not.")]
+    private static partial void LogReadersNotMarked(ILogger logger, string jobId, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Job {TypeName} ({JobId}) is not registered.")]
     private static partial void LogUnknownJob(ILogger logger, string typeName, string jobId);
