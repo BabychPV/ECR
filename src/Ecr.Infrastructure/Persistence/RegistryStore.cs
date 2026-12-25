@@ -666,6 +666,7 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
     /// Архів року (<c>arc.CellValue</c>, columnstore на <c>DATA_ARCHIVE</c>): таблиця поза моделлю EF і з'являється лише після
     /// <c>12-archive-tables.sql</c> — тому динамічний запит під перевіркою <c>OBJECT_ID</c>. Колонки — лише Lookup на довідник
     /// запису: columnstore відкидає сегменти за min/max <c>ColumnDefId</c> і <c>ValueRegistryEntryId</c>.
+    /// The parts of the archived months hold the entry too, as the live ones do: a year that names a purged entry cannot be given back.
     /// </summary>
     private async Task<int> ArchivedCellsAsync(long id, IReadOnlyList<int> columnIds, CancellationToken ct)
     {
@@ -675,7 +676,9 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
                 SELECT 0 AS Value;
             ELSE
                 EXEC sys.sp_executesql
-                    N'SELECT COUNT(*) AS Value FROM (SELECT TOP ({HardReferenceCap}) 1 AS x FROM arc.CellValue WHERE ValueRegistryEntryId = @id AND ColumnDefId IN ({list})) AS t;',
+                    N'SELECT COUNT(*) AS Value FROM (SELECT TOP ({HardReferenceCap}) 1 AS x FROM (
+                          SELECT 1 AS x FROM arc.CellValue WHERE ValueRegistryEntryId = @id AND ColumnDefId IN ({list})
+                          UNION ALL SELECT 1 FROM arc.CellPermitPart WHERE RegistryEntryId = @id) AS u) AS t;',
                     N'@id int', @id = {id.ToString(CultureInfo.InvariantCulture)};
             """;
 #pragma warning disable EF1002 // Список — лише цілі числа з моделі, id — long; рядкових даних у тексті немає.
@@ -971,7 +974,8 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
                              cell => cell.ValueRegistryEntryId != null
                                      && cell.ValueRegistryEntryId == entry.Id),
                 ct)
-            .ConfigureAwait(false);
+            .ConfigureAwait(false)
+            || await ArchivedEntryUsage.HasCellsOfRegistryAsync(db, registryDefId, ct).ConfigureAwait(false);
 
         if (inCells)
         {

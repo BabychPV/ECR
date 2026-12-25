@@ -2,7 +2,9 @@ import { useMemo, useState, type JSX } from 'react';
 import { Select } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import type { components } from '@/api/schema';
 import type { ColumnDefSearchResultDto } from '@/api/types';
+import { listPartOption } from '@/shared/ui/listPart';
 import { apiFetch } from '@/api/client';
 import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
@@ -102,7 +104,7 @@ export function ColumnDefPicker({
   const columns = useQuery({
     queryKey: ['column-defs-search', query],
     queryFn: () =>
-      apiFetch<ColumnDefSearchResultDto[]>(
+      apiFetch<components['schemas']['ColumnDefSearchResponse']>(
         `/api/v1/column-defs/search?q=${encodeURIComponent(query)}&limit=${String(ColumnSearchLimit)}`,
       ),
     staleTime: 60 * 1000,
@@ -110,14 +112,17 @@ export function ColumnDefPicker({
   });
 
   const options = useMemo(() => {
-    const found = columns.data ?? [];
+    const found = columns.data?.items ?? [];
     const all = selected !== null && !found.some((c) => c.id === selected.id) ? [selected, ...found] : found;
 
     const mapped = all.map((column) => ({ value: String(column.id), label: columnDefLabel(column) }));
 
-    return value !== 0 && currentLabel !== undefined && !all.some((c) => c.id === value)
-      ? [{ value: String(value), label: currentLabel }, ...mapped]
-      : mapped;
+    const known =
+      value !== 0 && currentLabel !== undefined && !all.some((c) => c.id === value)
+        ? [{ value: String(value), label: currentLabel }, ...mapped]
+        : mapped;
+
+    return [...known, ...listPartOption(columns.data?.part)];
   }, [columns.data, selected, value, currentLabel]);
 
   if (columns.error !== null && columns.error !== undefined) {
@@ -139,7 +144,7 @@ export function ColumnDefPicker({
       onSearchChange={setSearch}
       nothingFoundMessage={columns.isFetching ? t('common.loading') : t('methodologies.columnNotFound')}
       onChange={(next) => {
-        const column = (columns.data ?? []).find((c) => String(c.id) === next) ?? null;
+        const column = (columns.data?.items ?? []).find((c) => String(c.id) === next) ?? null;
         setSelected(column ?? (next === null ? null : selected));
         onChange(next === null ? 0 : Number(next));
       }}

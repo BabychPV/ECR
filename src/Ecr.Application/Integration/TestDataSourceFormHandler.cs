@@ -328,7 +328,8 @@ public sealed partial class TestDataSourceFormHandler(
 
         try
         {
-            return (await adapter!.DiscoverAsync(stored!.Id, ct).ConfigureAwait(false)).Count;
+            var catalog = await adapter!.DiscoverAsync(stored!.Id, ct).ConfigureAwait(false);
+            return catalog.Count(d => d.Kind != SourceCatalogKinds.Truncated);
         }
         catch (SourceNotConfiguredException)
         {

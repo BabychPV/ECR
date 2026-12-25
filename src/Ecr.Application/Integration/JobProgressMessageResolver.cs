@@ -97,6 +97,9 @@ public static class JobProgressMessageResolver
         return result;
     }
 
+    /// <summary>Parameters whose value is a month key or a list of them (<c>202612</c>, <c>2026-12</c>, <c>202612,202701</c>).</summary>
+    private static readonly string[] MonthParameters = ["period", "periodKey", "periods"];
+
     /// <summary>Резолвить один рівень конверта, рекурсивно розгортаючи <see cref="JobProgressMessageEnvelope.Inner"/>.</summary>
     private static string Resolve(JobProgressMessageEnvelope envelope, UiStringCatalog strings)
     {
@@ -106,6 +109,16 @@ public static class JobProgressMessageResolver
             ? new Dictionary<string, string>(StringComparer.Ordinal)
             : new Dictionary<string, string>(
                 MessageNames.ForSentence(MessageNames.FromStorage(envelope.Params, strings.LanguageCode)), StringComparer.Ordinal);
+
+        // A month is named, not shown as its key: «202612» says nothing to a reader. A year («2026») is not a month and stays.
+        foreach (var name in MonthParameters)
+        {
+            if (parameters.TryGetValue(name, out var raw))
+            {
+                parameters[name] = string.Join(
+                    ", ", raw.Split(',').Select(p => p.Length >= 6 ? UiStringResolver.MonthName(strings, p.Trim()) ?? p : p));
+            }
+        }
 
         if (envelope.Inner is not null)
         {

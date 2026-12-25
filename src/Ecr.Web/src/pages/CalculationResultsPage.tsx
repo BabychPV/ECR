@@ -346,6 +346,16 @@ export function CalculationResultsPage(): JSX.Element {
         ]}
       />
 
+      <CalcResultsExport
+        opened={dialog === 'export-results'}
+        onClose={() => setDialog(null)}
+        documentId={documentId}
+        documentKey={documentKey}
+        year={year}
+        filters={filters}
+        filtered={filtered}
+      />
+
       {yearLayout && pickedMonth !== null && (
         <Banner
           title={t('calcResults.yearNoteTitle')}
@@ -450,16 +460,6 @@ export function CalculationResultsPage(): JSX.Element {
           onClose={() => setPanel(null)}
         />
       )}
-
-      <CalcResultsExport
-        opened={dialog === 'export-results'}
-        onClose={() => setDialog(null)}
-        documentId={documentId}
-        documentKey={documentKey}
-        year={year}
-        filters={filters}
-        filtered={filtered}
-      />
     </Stack>
   );
 }

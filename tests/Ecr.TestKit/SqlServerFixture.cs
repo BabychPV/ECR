@@ -104,6 +104,12 @@ public sealed partial class SqlServerFixture : IAsyncLifetime
     /// </remarks>
     internal DatabaseGrowthTracker? Growth { get; private set; }
 
+    /// <summary>
+    /// A test has failed because of the growth (<see cref="TrackDatabaseGrowthAttribute"/>). The end of the collection says nothing then:
+    /// xUnit 2 puts its exception on every test of the collection.
+    /// </summary>
+    internal bool GrowthToldByTest { get; set; }
+
     private readonly string _nameSuffix = string.Empty;
 
     private MsSqlContainer? _container;
@@ -273,7 +279,7 @@ public sealed partial class SqlServerFixture : IAsyncLifetime
             DatabaseGrowthTracker.Publish(growthReport);
         }
 
-        if (oversized is not null)
+        if (oversized is not null && !GrowthToldByTest)
         {
             throw new InvalidOperationException(
                 $"Файли тестової бази перетнули стелю {MaxFileMbAtCollectionEnd} МБ до кінця прогону колекції: {oversized}. "

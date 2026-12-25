@@ -124,7 +124,7 @@ function open(table: Table, readOnly = false): { readonly rest: () => void; read
     }
     if (url.endsWith('/tables/1/query')) return new Promise<Response>(() => undefined);
     if (url.endsWith('/tables/1/totals')) { await restReady; return json({ columns: { AMOUNT: { sum: '2000', count: Total } }, watermark: 'AAAAAAAAAAk=', ...rowset }); }
-    if (/\/registries\/REG7\/entries\/7999/.test(url)) return json({ id: 7999, code: 'OLD', displayL10n: { values: { en: 'Old field' } }, validFrom: null, validTo: '2020-01-01' });
+    if (/\/registries\/REG7\/entries\/names\?ids=7999/.test(url)) return json([{ id: 7999, code: 'OLD', displayL10n: { values: { en: 'Old field' } }, validFrom: null, validTo: '2020-01-01' }]);
     if (/\/registries\/REG7\/entries/.test(url)) { await namesReady; return json([entry(7525, 'Atyrau')]); }
     if (/\/registries\/REG8\/entries/.test(url)) { await namesReady; return json([entry(7528, 'Offshore')]); }
     if (/\/units$/.test(url)) { await namesReady; return json([{ id: 41, code: 'kg', dimensionCode: 'M' }]); }

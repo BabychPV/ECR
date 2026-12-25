@@ -5,6 +5,7 @@ import { formatDateTime } from '@/shared/format/datetime';
 import { language, t } from '@/shared/i18n';
 import type { UnmatchedRows } from './useUnmatchedRows';
 import { StepTraceModal, type StepTraceTarget } from './StepTraceModal';
+import { listPartText } from '@/shared/ui/listPart';
 import {
   groupRowCount,
   groupUnmatchedRows,
@@ -456,6 +457,7 @@ function AllowedValues({ hint }: { readonly hint: UnmatchedTableHint }): JSX.Ele
           </Anchor>
         </>
       )}
+      {hint.optionsPart !== null && ` · ${listPartText(hint.optionsPart) ?? ''}`}
       {methodology.length > 0 && ` · ${t('document.unmatchedRows.methodology', { name: methodology })}`}
     </Text>
   );

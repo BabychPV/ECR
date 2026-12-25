@@ -34,8 +34,8 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// кількості кандидатів у базі — лише від власних рядків і від власного
 /// курсора.
 /// </remarks>
-[Collection("SqlServer")]
-public sealed class OrphanScannerCoverageTests(SqlServerFixture sql) : IAsyncLifetime
+[Collection(SqlServerLargeCollection.Name)]
+public sealed class OrphanScannerCoverageTests(SqlServerFixture sql) : IClassFixture<SqlServerFixture>, IAsyncLifetime
 {
     /// <summary>Засіяні набори цього тесту — їх прибирає <see cref="DisposeAsync"/>.</summary>
     private readonly List<SeededSet> _seeded = [];

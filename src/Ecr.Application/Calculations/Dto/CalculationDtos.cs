@@ -241,13 +241,15 @@ public sealed record FormulaErrorInputDto(string TableCode, string RowKey, strin
 /// <paramref name="Columns"/> і <paramref name="Options"/> порожні, а клієнт чесно каже «умову не розпізнано»;
 /// <c>null</c> — підказка з правил.
 /// </param>
+/// <param name="OptionsPart"><paramref name="Options"/> are a part; <c>null</c> - whole.</param>
 public sealed record CalculationIssueTableHintDto(
     string TableCode,
     long? SheetCopyId,
     IReadOnlyList<CalculationIssueMethodologyDto> Methodologies,
     IReadOnlyList<CalculationIssueColumnDto> Columns,
     IReadOnlyList<IReadOnlyList<string>> Options,
-    string? UnrecognizedCondition = null);
+    string? UnrecognizedCondition = null,
+    Common.ListPart? OptionsPart = null);
 
 /// <summary>Методологія підказки таблиці.</summary>
 /// <param name="Code">Код методології.</param>

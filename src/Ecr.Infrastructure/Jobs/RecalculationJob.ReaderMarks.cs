@@ -33,7 +33,10 @@ public sealed partial class RecalculationJob
             return;
         }
 
-        var results = await changedResults().ConfigureAwait(false);
+        // Compared only if somebody reads a result elsewhere: the comparison costs several commands in every month.
+        var results = await readerMonths.AreResultsReadAsync(request.DocumentId, period, document.TemplateVersionId, ct).ConfigureAwait(false)
+            ? await changedResults().ConfigureAwait(false)
+            : [];
         HashSet<(int TableDefId, int ColumnDefId)> changed =
             [.. formulas, .. await ColumnsOfAsync(period, guards, results, ct).ConfigureAwait(false)];
         if (changed.Count == 0)

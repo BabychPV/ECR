@@ -6,15 +6,19 @@ import type { components } from '@/api/schema';
 import { queryKeys } from '@/api/queryKeys';
 import { t } from '@/shared/i18n';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
+import { ListPartNote } from '@/shared/ui/ListPartNote';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { MethodologySection } from './MethodologySection';
 
 /** One version publication from the `aud.PublicationEvent` journal. */
 export type MethodologyPublicationEntry = components['schemas']['MethodologyPublicationEntry'];
 
+/** The newest publications, and of how many when there are more. */
+export type MethodologyPublications = components['schemas']['MethodologyPublicationsDto'];
+
 /** The methodology publication journal — `GET /api/v1/methodologies/{id}/publications`. */
-export function methodologyPublications(methodologyId: number): Promise<MethodologyPublicationEntry[]> {
-  return apiFetch<MethodologyPublicationEntry[]>(`/api/v1/methodologies/${String(methodologyId)}/publications`);
+export function methodologyPublications(methodologyId: number): Promise<MethodologyPublications> {
+  return apiFetch<MethodologyPublications>(`/api/v1/methodologies/${String(methodologyId)}/publications`);
 }
 
 /** How many changed values of the golden set are recorded in the publication diff. */
@@ -55,16 +59,17 @@ export function MethodologyPublicationsPanel({ methodologyId }: { readonly metho
     // sections"): it is history, not a step in bringing a version to readiness, like the other panels.
     <MethodologySection sectionId="publications" title={t('methodologies.publications')} defaultExpanded={false}>
 
-      <AsyncBoundary<MethodologyPublicationEntry[]>
+      <AsyncBoundary<MethodologyPublications>
         isPending={publications.isPending}
         error={publications.error}
         data={publications.data}
-        isEmpty={(list) => list.length === 0}
+        isEmpty={(list) => list.items.length === 0}
         emptyTitle={t('methodologies.publicationsEmpty')}
         skeleton="table"
         onRetry={() => void publications.refetch()}
       >
         {(list) => (
+          <>
           <Table striped withTableBorder>
             <Table.Thead>
               <Table.Tr>
@@ -76,7 +81,7 @@ export function MethodologyPublicationsPanel({ methodologyId }: { readonly metho
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
-              {list.map((entry) => (
+              {list.items.map((entry) => (
                 <Table.Tr key={String(entry.id)}>
                   <Table.Td>
                     <Timestamp value={entry.changedAt} />
@@ -90,6 +95,8 @@ export function MethodologyPublicationsPanel({ methodologyId }: { readonly metho
               ))}
             </Table.Tbody>
           </Table>
+          <ListPartNote part={list.part} />
+          </>
         )}
       </AsyncBoundary>
     </MethodologySection>
