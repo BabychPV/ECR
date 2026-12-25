@@ -798,11 +798,13 @@ GO
 -- the same month is not given again if one version has both columns: two values would be mixed. Born - the version that brought the name.
 CREATE OR ALTER FUNCTION rpt.fn_MonthNames (@TableDefIds nvarchar(max))
 RETURNS @r TABLE (Code nvarchar(128) NOT NULL, Name nvarchar(128) NOT NULL, MonthNumber tinyint NOT NULL, RuleNo tinyint NOT NULL,
-                  Born int NOT NULL, INDEX IX_MonthNames UNIQUE CLUSTERED (Code, Name))
+                  Born int NOT NULL, INDEX IX_MonthNames UNIQUE CLUSTERED (Code, Name),
+                  INDEX IX_MonthNamesByName (Name, MonthNumber, Code))
 AS
 BEGIN
+    -- Both directions have an index: every version asks for each of its columns (a table of 700 columns in nine versions read 59 000 pages).
     DECLARE @f TABLE (TableDefId int NOT NULL, Code nvarchar(128) NOT NULL, Mo tinyint NOT NULL, RuleNo tinyint NULL, Name nvarchar(128) NULL,
-                      PRIMARY KEY (TableDefId, Code));
+                      PRIMARY KEY (Code, TableDefId), INDEX IX_F (TableDefId, Code));
     INSERT INTO @f (TableDefId, Code, Mo, RuleNo, Name)
     SELECT t.Id, f.Code, f.MonthNumber, f.RuleNo, f.Family
       FROM (SELECT DISTINCT TRY_CAST(j.[value] AS int) AS Id FROM OPENJSON(@TableDefIds) AS j) AS t
