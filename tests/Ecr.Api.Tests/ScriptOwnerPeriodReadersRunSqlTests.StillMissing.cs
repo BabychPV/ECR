@@ -158,6 +158,50 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     }
 
     /// <summary>
+    /// The approved sheet reads a column that a template formula of another sheet fills. The input itself is not among what it reads: the record
+    /// that the calculation of the formula leaves tells it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", StillMissing)]
+    public async Task An_input_behind_a_formula_of_another_sheet_makes_a_new_number_or_a_mark(bool approved)
+    {
+        var world = await ArrangeEmptyAsync(TemplateLayout.YearWithMonthColumns);
+        var other = await AddTableAsync(world, TableLayoutKind.MonthsInColumns, ownSheet: false, [], Code("V", 2), Code("F", 2));
+        await using (var db = world.Builder.CreateContext())
+        {
+            var formula = new FormulaDef(other.TableDefId, FormulaScope.Column, $"[{Code("V", 2)}] * 2", ExpressionDialect.Template);
+            formula.AssignColumn(other.Columns[Code("F", 2)]);
+            db.FormulaDefs.Add(formula);
+            await db.SaveChangesAsync();
+            db.FormulaDependencies.Add(FormulaDependency.ForFormula(
+                formula.Id, dependsOnKind: 0, other.TableDefId, rowKey: null, other.Columns[Code("V", 2)],
+                filterJson: null, periodOffset: null, sortOrder: 0));
+            await db.SaveChangesAsync();
+        }
+
+        await PublishOnAsync(
+            world, world.Doc.TableDefId, await ColumnIdAsync(world, "ZRES"), "Z",
+            $"rows from {world.TableCode};\ntable Src = {other.Code};\noutput Z: kg = Sum(Src.F[period.Month]);");
+        await SetCellAsync(world, other, month: 2, row: 0, Code("V", 2), 10m);
+        await RunMonthAsync(world, 2, minutes: 0);
+        Assert.Equal("Z|20", await ReaderValueAsync(world, 2));
+        if (approved)
+        {
+            await ApproveAsync(world, 2);
+        }
+
+        // Without a record of the input: only the formula's own one can tell.
+        await SetCellAsync(world, other, month: 2, row: 0, Code("V", 2), 30m);
+        await RunMonthAsync(world, 2, minutes: 10);
+
+        await NewOrOutOfDateAsync(world, "Z", 2);
+    }
+
+    /// <summary>
     /// A common column of a year has no later month: its value is kept once, in January. On another sheet it marks every approved month that reads
     /// it; on the approved sheet itself it is locked (DependentMonthsApiTests.Approved_month_blocks_a_shared_value_that_nothing_reads).
     /// </summary>
