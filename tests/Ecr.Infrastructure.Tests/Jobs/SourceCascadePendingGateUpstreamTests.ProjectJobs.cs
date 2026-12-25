@@ -217,12 +217,12 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
             var few = await PriceAsync(w.Source, template: template);
             var fewReads = await ReadsOfLastAsync();
             await AddAsync(other.ProjectId, 1000, "G");
-            await AddAsync(project, 1, "B");
+            await AddAsync(project, 1, "B", other.TemplateId);   // the newest own document has another template: only the range grows
             await StatisticsAsync();
             var many = await PriceAsync(w.Source, template: template);
             var text = $"10 foreign documents {few}, 1,010 {many}; reads of 10: {fewReads}; of 1,010: {await ReadsOfLastAsync()}";
 
-            // Narrow ranges of the index of the templates hold them (6 pages for 1,000, read twice); a look-up of each would be 2,000 and more.
+            // Narrow ranges of the index of the templates hold them (7 pages for 1,000, read twice); a look-up of each would be 2,000 and more.
             Assert.True(few.Commands == 4 && many.Commands == 4 && many.Pages <= few.Pages + 40, text);
         }
         finally
@@ -230,10 +230,10 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
             await db.Database.ExecuteSqlAsync($"DELETE FROM itg.RecalcOutbox WHERE DedupKey = {key}");
         }
 
-        async Task<long> AddAsync(int owner, int count, string kind)
+        async Task<long> AddAsync(int owner, int count, string kind, int? of = null)
         {
             await using var add = Context();
-            var documents = Enumerable.Range(1, count).Select(n => new Document(owner, $"BTW{tag}_{kind}{n}", 1, DateTime.UtcNow, template)).ToList();
+            var documents = Enumerable.Range(1, count).Select(n => new Document(owner, $"BTW{tag}_{kind}{n}", 1, DateTime.UtcNow, of ?? template)).ToList();
             add.Documents.AddRange(documents);
             await add.SaveChangesAsync();
             return documents[0].Id;
