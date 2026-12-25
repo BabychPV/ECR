@@ -37,6 +37,8 @@ public sealed partial class MonthMirrorRowsApiTests
             [1],
             async (s, app, client, page) =>
             {
+                var before = await OwnCellsAsync(s, "M1").ConfigureAwait(true);
+                Assert.Contains("\"ValueNumeric\":12", before, StringComparison.Ordinal);
                 await using var scope = app.Services.CreateAsyncScope();
                 var jobs = scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>();
                 switch (trigger)
@@ -80,6 +82,11 @@ public sealed partial class MonthMirrorRowsApiTests
                 }
 
                 await ExpectNumberAsync(s, app, client, page, "YF", s.RowKey, 10m, trigger).ConfigureAwait(true);
+                await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(true);
+
+                // January's own number is the same row of the table, byte for byte, though it would be 15 today; and January is not marked.
+                Assert.Equal(before, await OwnCellsAsync(s, "M1").ConfigureAwait(true));
+                Assert.False(await MarkedAsync(client, s).ConfigureAwait(true));
             },
             beforeStart: s => OldNumberOfOctoberAsync(s, monthFormula, readsRegistry: trigger == "registry"));
 
@@ -100,12 +107,31 @@ public sealed partial class MonthMirrorRowsApiTests
             },
             beforeStart: s => OldNumberOfOctoberAsync(s, monthFormula, readsRegistry: false));
 
-    /// <summary>October's input is 5 and the number of the year still that of 4.</summary>
+    private static async Task<bool> NothingRunsAsync(Scenario s)
+    {
+        var id = s.Doc.DocumentId;
+        await using var db = s.Builder.CreateContext();
+        return (await db.Database.SqlQuery<int>($"""
+            SELECT COUNT(*) AS [Value] FROM itg.JobProgress
+             WHERE (DocumentId = {id} OR TargetKey LIKE CONCAT('%doc', {id}, '-%')) AND State IN ('Queued', 'Running')
+            """).ToListAsync().ConfigureAwait(false)).Single() == 0;
+    }
+
+    /// <summary>October's input is 5 and the number of the year still that of 4. January holds 12, with a month formula as its result for 4.</summary>
     private static async Task OldNumberOfOctoberAsync(Scenario s, bool monthFormula, bool readsRegistry)
     {
         await AddYearFormulaAsync(s, "YF", readsRegistry, monthFormula, source: "M10").ConfigureAwait(false);
         await OldNumberOfTheYearAsync(s, Oct, "M10").ConfigureAwait(false);
+        await PutAsync(s, Jan, s.RowKey, "M1", 12m).ConfigureAwait(false);
         await using var db = s.Builder.CreateContext();
+        if (monthFormula)
+        {
+            await AddFormulaOfJanuaryAsync(s, "M10").ConfigureAwait(false);
+            var column = s.ColumnIds["M1"];
+            Assert.Equal(1, await db.Database.ExecuteSqlAsync(
+                $"UPDATE doc.CellValue SET IsCalculated = 1 WHERE PeriodKey = {Jan} AND ColumnDefId = {column}").ConfigureAwait(false));
+        }
+
         var roleId = await db.RoleAssignments
             .Where(a => db.Users.Any(u => u.Id == a.UserId && u.UserName == s.UserName))
             .Select(a => a.RoleId).SingleAsync().ConfigureAwait(false);
