@@ -241,7 +241,7 @@ public sealed class ScriptResultReaderSqlTests(SqlServerFixture sql)
         await using var db = f.Builder.CreateContext();
         var rows = await new CalculationResultStore(db, new TestClock(Now))
             .ReadCurrentAsync(f.Document.DocumentId, f.Document.PeriodKey.Value, default);
-        return [.. rows.Select(r => $"{r.OutputCode}|{r.Value:0.####}").Order(StringComparer.Ordinal)];
+        return [.. rows.Select(r => FormattableString.Invariant($"{r.OutputCode}|{r.Value:0.####}")).Order(StringComparer.Ordinal)];
     }
 
     private async Task RunJobAsync(TestDocument document, int? sheetDefId)

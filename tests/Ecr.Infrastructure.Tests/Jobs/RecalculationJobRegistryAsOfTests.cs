@@ -257,6 +257,65 @@ public sealed class RecalculationJobRegistryAsOfTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// fx-mark-order N-2: an import saves two registries in one transaction, a publication also writes which registries it reads. The run waits
+    /// for the first of them and holds nothing meanwhile, so the save gets the second at once, in either order, and there is no deadlock.
+    /// </summary>
+    /// <param name="ascending">The save takes the registry with the smaller number first.</param>
+    /// <param name="publication">The save also writes a use of the registry.</param>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-mark-order")]
+    public async Task Save_of_two_registries_and_a_waiting_run_do_not_block_each_other(bool ascending, bool publication)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var document = await builder.BuildAsync();
+        int[] registries =
+        [
+            await CreateRegistryAsync(builder, "N2A", readByMethodology: true),
+            await CreateRegistryAsync(builder, "N2B", readByMethodology: true),
+        ];
+        var (first, second) = ascending ? (registries[0], registries[1]) : (registries[1], registries[0]);
+
+        await using var writer = new SqlConnection(sql.ConnectionString);
+        await writer.OpenAsync();
+        var session = await SessionIdAsync(writer);
+        await using var transaction = await BeginRegistryWriteAsync(writer, first);
+        if (publication)
+        {
+            await using var use = writer.CreateCommand();
+            use.Transaction = transaction;
+            use.CommandText = """
+                INSERT cfg.RegistryUse (SourceKind, SourceId, FormulaCode, RegistryDefId, FieldPath)
+                SELECT SourceKind, SourceId, N'F2', @id, FieldPath FROM cfg.RegistryUse WHERE RegistryDefId = @id;
+                """;
+            use.Parameters.AddWithValue("@id", second);
+            Assert.Equal(1, await use.ExecuteNonQueryAsync());
+        }
+
+        await using var db = builder.CreateContext();
+        var job = new RecalculationJob(db, new RecordingRunner(), RunHandler(), Formulas(), new TestClock(DateTime.UtcNow));
+        var run = Task.Run(() => job.ExecuteAsync(Request(document), NoOpProgress.Instance, CancellationToken.None));
+        Assert.True(await WaitBlockedByAsync(session, run, TimeSpan.FromSeconds(60)), "The run did not wait for the save.");
+
+        await using (var bump = writer.CreateCommand())
+        {
+            bump.Transaction = transaction;
+            bump.CommandText = "SET LOCK_TIMEOUT 0; UPDATE cfg.RegistryDef SET DataRevision = DataRevision + 1 WHERE Id = @id;";
+            bump.Parameters.AddWithValue("@id", second);
+            Assert.Equal(1, await bump.ExecuteNonQueryAsync());
+        }
+
+        Assert.False(run.IsCompleted);
+        await transaction.CommitAsync();
+        await run.WaitAsync(TimeSpan.FromSeconds(60));
+    }
+
     private static RecalculationRequest Request(TestDocument document)
         => new(
             ProjectId: document.ProjectId,
