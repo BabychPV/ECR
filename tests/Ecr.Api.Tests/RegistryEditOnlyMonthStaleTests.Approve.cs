@@ -148,6 +148,78 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         }
     }
 
+    /// <summary>
+    /// The sheet that reads the registry is submitted after the registry changed: its submission has calculated it, though there is no run and the
+    /// mark of the month stays. The sheet that reads it goes through with the new number, and its approval asks nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-old-number-source-submitted-after")]
+    public async Task A_source_submitted_after_the_change_holds_nobody(bool lost)
+    {
+        var s = await ArrangeAsync(rowCount: 1).ConfigureAwait(true);
+        var b = await AddReaderSheetAsync(s).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
+        using var author = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+        using var submitter = await SignInAsync(app, await PersonAsync(s, GrantLevel.Submit).ConfigureAwait(true)).ConfigureAwait(true);
+        using var approver = await SignInAsync(app, await PersonAsync(s, GrantLevel.Approve).ConfigureAwait(true)).ConfigureAwait(true);
+        await PublishReaderAsync(app, author, s, b).ConfigureAwait(true);
+        await PatchAsync(app, author, s, 0, s.InputCode, Input).ConfigureAwait(true);
+        await ExpectOutAsync(app, s, b, OutWithOneEntry).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+        if (lost)
+        {
+            await LoseAnEditAsync(app, s, from: Input, to: 2 * Input).ConfigureAwait(true);
+        }
+        else
+        {
+            await AddEntryAsync(s, "E2").ConfigureAwait(true);
+            await ChangeRegistryAsync(s).ConfigureAwait(true);
+        }
+
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+        _ = await ExpectAsync(app, HttpStatusCode.NoContent, SubmitAsync(submitter, s, s.Document.SheetDefId)).ConfigureAwait(true);
+
+        _ = await ExpectAsync(app, HttpStatusCode.NoContent, SubmitAsync(submitter, s, b.SheetDefId)).ConfigureAwait(true);
+        Assert.Equal(OutWithTwoEntries, await OutAsync(s, b).ConfigureAwait(true));
+        _ = await ExpectAsync(app, HttpStatusCode.NoContent, ApproveAsync(approver, s, b, confirmed: null)).ConfigureAwait(true);
+    }
+
+    /// <summary>An approved sheet keeps its number, whatever changed behind it: "Check" has nothing to tell about it.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-old-number-approved-reader")]
+    public async Task An_approved_sheet_is_not_told_to_have_an_old_number()
+    {
+        var s = await ArrangeAsync(rowCount: 1).ConfigureAwait(true);
+        var b = await AddReaderSheetAsync(s).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
+        using var author = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+        using var submitter = await SignInAsync(app, await PersonAsync(s, GrantLevel.Submit).ConfigureAwait(true)).ConfigureAwait(true);
+        using var approver = await SignInAsync(app, await PersonAsync(s, GrantLevel.Approve).ConfigureAwait(true)).ConfigureAwait(true);
+        await PublishReaderAsync(app, author, s, b).ConfigureAwait(true);
+        await PatchAsync(app, author, s, 0, s.InputCode, Input).ConfigureAwait(true);
+        await ExpectOutAsync(app, s, b, OutWithOneEntry).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+        _ = await ExpectAsync(app, HttpStatusCode.NoContent, SubmitAsync(submitter, s, b.SheetDefId)).ConfigureAwait(true);
+        _ = await ExpectAsync(app, HttpStatusCode.NoContent, ApproveAsync(approver, s, b, confirmed: null)).ConfigureAwait(true);
+
+        await AddEntryAsync(s, "E2").ConfigureAwait(true);
+        await ChangeRegistryAsync(s).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+
+        var found = await ExpectAsync(
+            app, HttpStatusCode.OK,
+            author.PostAsJsonAsync(
+                new Uri(string.Create(CultureInfo.InvariantCulture, $"/api/v1/documents/{s.Document.DocumentId}/validate"), UriKind.Relative),
+                new { periodKey = s.PeriodKey })).ConfigureAwait(true);
+        Assert.DoesNotContain("ECR-SUB-4221", found, StringComparison.Ordinal);
+    }
+
     private static Task<HttpResponseMessage> ApproveAsync(HttpClient client, Scenario s, Reader b, string? confirmed)
         => client.PostAsJsonAsync(
             new Uri(string.Create(CultureInfo.InvariantCulture, $"/api/v1/documents/{s.Document.DocumentId}/approve"), UriKind.Relative),
