@@ -511,7 +511,7 @@ test.describe('Air limits real', () => {
     const others = page.getByRole('group', { name: /OTHER permits/ });
     await expect(others).toBeVisible();
     await expect(others).toContainText(ids.p1Number); // owner label from the server, not the raw ownerKey
-    await expect(others).toContainText('2 NAE · 3 rows');
+    await expect(others).toContainText('2 NAE · rows: 3');
     const apply = page.getByRole('button', { name: /Apply import/ });
     await expect(apply).toBeDisabled();
     await expect(page.getByText('Confirm the replacement of the other permits’ rows.')).toBeVisible();
@@ -521,7 +521,7 @@ test.describe('Air limits real', () => {
 
     await expect(page.getByRole('heading', { name: 'Result', level: 2 })).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText('Rows of other permits that were replaced')).toBeVisible();
-    await expect(page.locator('main')).toContainText(`${ids.p1Number}: 2 NAE · 3 rows`);
+    await expect(page.locator('main')).toContainText(`${ids.p1Number}: 2 NAE · rows: 3`);
     const first = await ok<{ sources: unknown[] }>(await admin.get(`/api/v1/permits/${String(ids.p1)}/air-limits`), 'картка P1');
     const second = await ok<{ sources: unknown[] }>(await admin.get(`/api/v1/permits/${String(ids.p2)}/air-limits`), 'картка P2');
     expect(first.sources).toHaveLength(0);

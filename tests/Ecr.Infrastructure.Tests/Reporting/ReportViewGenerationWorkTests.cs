@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Reporting/ReportViewGenerationWorkTests.cs
+using System.Text.RegularExpressions;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -31,6 +32,23 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
     private const string OwnSheetRule = "NOT (mo.[_Month] > 0 AND mo.[_Month] <> w.[_PeriodKey] % 100";
 
     private const string LateRowRule = "EXISTS (SELECT 1 FROM rpt.fn_LateRow(";
+
+    /// <summary>A later month keeps a row of a year table only where the page shows it (fx-year-table-stale-copy-in-wide-view).</summary>
+    private const string LeftoverRule = "(ti.SheetCopyId IS NOT NULL OR p.PeriodKind <> 0) AND ";
+
+    /// <summary>Where a month lies, by the log of transfers: a join and a condition of each part.</summary>
+    private static readonly string[] ArchivedMonthLines = ["LEFT JOIN rpt.fn_ArchivedMonths() AS am ", "AND ISNULL(am.PeriodKey, 0) <> ti.PeriodKey"];
+
+    /// <summary>The condition of the archive part now, and the one before it.</summary>
+    private const string ArchivePart = "AND am.PeriodKey = ti.PeriodKey";
+
+    private const string ArchivePartBefore = "AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id)";
+
+    /// <summary>The own run is not read for a row of a year sheet, whose numbers come from the owner months.</summary>
+    private const string OwnRunLeftOut = " AND NOT (p.PeriodKind = 0 AND ti.SheetCopyId IS NULL)";
+
+    /// <summary>The reading of the owner months' results, in the text of main and in the present one.</summary>
+    private static readonly Regex OwnerMonths = new(@"FROM \(SELECT t\.(ProjectId, t\.)?DocumentId, t\.Yr,.*?\) AS t\) AS q", RegexOptions.Singleline);
 
     private const string GoldenProcedure = "rpt.usp_GenerateTemplateViews_GoldenMain1221";
 
@@ -102,13 +120,23 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
             Assert.Equal(golden.Views.Keys.Order(StringComparer.Ordinal), current.Views.Keys.Order(StringComparer.Ordinal));
             var withRule = 0;
             var withLateRows = 0;
-            foreach (var (name, text) in golden.Views)
+            var withSheetFirst = 0;
+            var withoutOwnRun = 0;
+            var withOwnRun = 0;
+            foreach (var (name, goldenText) in golden.Views)
             {
-                // Two meant differences: the rows by month of a monthly version take each month only from its own sheet, and the first
-                // month leaves out the rows added after its approval. Golden knows no such conditions; without them the texts are the same.
-                var lines = current.Views[name].Split('\n');
+                var text = WithoutOwnerSource(goldenText);
+                // Three meant differences: where a month lies follows the log of transfers; the rows by month of a monthly version take each
+                // month only from its own sheet; the first month leaves out the rows added after its approval. Golden knows none of them;
+                // without them the texts are the same.
+                var followsLog = current.Views[name];
+                var bare = string.Join('\n', followsLog.Split('\n').Where(l => !ArchivedMonthLines.Any(x => l.Contains(x, StringComparison.Ordinal))))
+                    .Replace(ArchivePart, ArchivePartBefore, StringComparison.Ordinal)
+                    .Replace(LeftoverRule, string.Empty, StringComparison.Ordinal);
+                Assert.True(name.EndsWith("_m", StringComparison.Ordinal) || bare.Length < followsLog.Length, $"view {name} does not ask where a month lies");
+                var lines = bare.Split('\n');
                 var now = string.Join('\n', lines.Where(l => !l.Contains(LateRowRule, StringComparison.Ordinal)));
-                withLateRows += now.Length == current.Views[name].Length ? 0 : 1;
+                withLateRows += now.Length == bare.Length ? 0 : 1;
                 var rule = name.EndsWith("_m", StringComparison.Ordinal) ? now.IndexOf(OwnSheetRule, StringComparison.Ordinal) : -1;
                 if (rule >= 0)
                 {
@@ -116,14 +144,91 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
                     now = now[..now.LastIndexOf("WHERE", rule, StringComparison.Ordinal)].TrimEnd() + ";";
                 }
 
+                if (AssertOwnRunLeftOutOnlyWhereReplaced(name, now))
+                {
+                    withoutOwnRun++;
+                }
+                else
+                {
+                    withOwnRun++;
+                }
+
+                now = WithoutOwnerSource(now);
+
+                // Where a join hint fixes the order, the sheet is joined before the rows: the same lines in another place.
+                if (now.Contains(" HASH JOIN ", StringComparison.Ordinal) || now.Contains(" LOOP JOIN ", StringComparison.Ordinal))
+                {
+                    withSheetFirst += string.Equals(text, now, StringComparison.Ordinal) ? 0 : 1;
+                    Assert.Equal(text.Split('\n').Order(StringComparer.Ordinal), now.Split('\n').Order(StringComparer.Ordinal));
+                    continue;
+                }
+
                 Assert.True(string.Equals(text, now, StringComparison.Ordinal), $"view {name} differs (routing {routing})");
             }
 
             Assert.True(withRule > 0, "no view by month of a monthly version");
             Assert.True(withLateRows > 0, "no view of a monthly version leaves out the late rows");
+            Assert.True(withSheetFirst > 0, "no view joins the sheet before the rows");
+            Assert.True(withoutOwnRun > 0, "no view takes all its numbers from the owner months");
+            Assert.True(withOwnRun > 0, "no view reads its own run");
 
             Assert.Equal(golden.Slots, current.Slots);
         }
+    }
+
+    /// <summary>
+    /// A fourth meant difference (perf-report-view-own-run-join): the results of the owner months are read before the bindings, for the project
+    /// asked, and the own run is not read where they replace it. The order of that text is left out on both sides; which table, columns and
+    /// approval's set it reads stays in the comparison, and so does what the columns bring. When the own run is left out is asked by
+    /// <see cref="AssertOwnRunLeftOutOnlyWhereReplaced"/>; the rows and pages have their own tests (ReportViewYearComputedTests).
+    /// </summary>
+    private static string WithoutOwnerSource(string text)
+    {
+        var result = OwnerMonths.Replace(text, m => $"FROM ({OwnerSourceReads(m.Value)}) AS q");
+        foreach (var part in new[]
+                 {
+                     "k.ProjectId, ", "q.ProjectId, ", "c.ProjectId, ", "od.ProjectId, ", "orv.ProjectId = d.ProjectId AND ", "fam.ProjectId = d.ProjectId AND ",
+                     OwnRunLeftOut,
+                 })
+        {
+            result = result.Replace(part, string.Empty, StringComparison.Ordinal);
+        }
+
+        return result;
+    }
+
+    /// <summary>What the results of the owner months are read for: the table, the bindings' table and columns, the approval and its set.</summary>
+    private static string OwnerSourceReads(string source)
+    {
+        string[] patterns =
+        [
+            @"\boi\.TableDefId = \d+", @"\bbb\.TableDefId = \d+", @"\bbb\.ColumnDefId IN \([^)]*\)", @"\bbb\.IsActive = 1",
+            @"\boi\.SheetCopyId IS NULL", @"LEFT JOIN wf\.ApprovalState AS oa ON [^\r\n]*", @"\bb\.SetId = [^\r\n]*",
+        ];
+        return string.Join("; ", patterns.Select(p =>
+        {
+            var found = Regex.Matches(source, p).Select(m => m.Value.TrimEnd()).ToList();
+            Assert.True(found.Count == 1, $"{found.Count} times {p} in: {source}");
+            return found[0];
+        }));
+    }
+
+    /// <summary>
+    /// The own run may be left out only in a view whose calculated columns ALL take the results of the owner months; one column more in the
+    /// list of the own run, and leaving it out would empty that column.
+    /// </summary>
+    private static bool AssertOwnRunLeftOutOnlyWhereReplaced(string name, string text)
+    {
+        static List<string> Columns(string part)
+            => Regex.Matches(part, @"\bbb?\.ColumnDefId IN \(([^)]*)\)").Select(m => m.Groups[1].Value).Distinct(StringComparer.Ordinal).ToList();
+
+        var owner = OwnerMonths.Matches(text).SelectMany(m => Columns(m.Value)).Distinct(StringComparer.Ordinal).ToList();
+        var own = Columns(OwnerMonths.Replace(text, string.Empty));
+        var replaced = owner.Count > 0 && owner.SequenceEqual(own, StringComparer.Ordinal);
+        Assert.True(
+            replaced == text.Contains(OwnRunLeftOut, StringComparison.Ordinal),
+            $"view {name}: own run left out: {!replaced}; columns of the owner months [{string.Join(" | ", owner)}], of the own run [{string.Join(" | ", own)}]");
+        return replaced;
     }
 
     /// <summary>
@@ -257,6 +362,11 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
     [InlineData("PROCEDURE rpt.usp_GenerateStableViews")]
     [InlineData("PROCEDURE rpt.usp_GenerateMonthView")]
     [InlineData("FUNCTION rpt.fn_ViewBranchSources")]
+    [InlineData("FUNCTION rpt.fn_ViewRowBytes")]
+    [InlineData("FUNCTION rpt.fn_ViewBlockPack")]
+    [InlineData("FUNCTION rpt.fn_ViewBlockRefs")]
+    [InlineData("FUNCTION rpt.fn_ViewBlockLists")]
+    [InlineData("FUNCTION rpt.fn_BlockViewName")]
     public async Task An_update_with_another_generator_builds_the_views_again(string generator)
     {
         var a = await CreateTemplateAsync("UG", [
@@ -282,7 +392,7 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
 
     /// <summary>
     /// The worker stops while the views are being changed (here: the connection is cut when the LAST view of the set is written). Every
-    /// view is then whole, old or new; the stable set of a template is all old; and the next run builds what is missing instead of
+    /// view is then whole, old or new; the stable views of a table are all old or all new (F41: table by table, not the whole template); and the next run builds what is missing instead of
     /// taking the set for finished.
     /// </summary>
     [Theory]
@@ -346,8 +456,9 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
         Assert.Equal(before.Views[last], cut.Views[last]);
         if (stable)
         {
-            Assert.Equal(before.Views, cut.Views);
-            Assert.Equal(before.Slots, cut.Slots);
+            // The table under way is as before, with all its views; the one before it is done.
+            Assert.All(before.Views.Where(v => v.Key.StartsWith($"{prefix}SH_YT", StringComparison.Ordinal)), v => Assert.Equal(v.Value, cut.Views[v.Key]));
+            Assert.NotEqual(before.Views[$"{prefix}SH_TB"], cut.Views[$"{prefix}SH_TB"]);
         }
 
         // The next run finishes the work: the same views as a build that nobody asked to skip anything.
@@ -365,6 +476,11 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
         Assert.Contains(again.Stable, x => x.View == $"{prefix}SH_YT" && x.Action == "Altered");
         var finished = await SnapshotAsync([prefix]);
         Assert.NotEqual(before.Views[last], finished.Views[last]);
+        if (stable)
+        {
+            Assert.All(finished.Views.Where(v => v.Key.StartsWith($"{prefix}SH_TB", StringComparison.Ordinal)), v => Assert.Equal(v.Value, cut.Views[v.Key]));
+        }
+
         await ActionsAsync("EXEC rpt.usp_GenerateTemplateViews", 2);
         await ActionsAsync("EXEC rpt.usp_GenerateStableViews", 1);
         var forced = await SnapshotAsync([prefix]);

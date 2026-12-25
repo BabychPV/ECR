@@ -371,7 +371,7 @@ function RegistryBlock({
   const fieldOptions = useMemo(
     () => [
       { value: '', label: t('piWizard.fieldNone') },
-      ...(registry?.fields ?? []).map((field) => {
+      ...(registry?.fields ?? []).filter((field) => field.isRetired !== true).map((field) => {
         const name = localized(field.nameL10n);
 
         return { value: String(field.id), label: name.length > 0 ? `${name} (${field.code})` : field.code };

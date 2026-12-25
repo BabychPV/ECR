@@ -3,6 +3,7 @@ import { apiFetch } from '@/api/client';
 import type { DeleteRowResponse, RowDto } from '@/api/types';
 import { showApiError } from '@/shared/ui/notify';
 import { addRowRetryDelayMs, shouldRetryAddRow } from './useAddRow';
+import { afterSaved } from './afterSaved';
 import { refreshAfterDataChange } from './refreshAfterDataChange';
 import { followRecalculation } from './useCellPatch';
 
@@ -42,12 +43,17 @@ export function useDeleteRow(
         { method: 'DELETE' },
       ),
     onSuccess: (response) => {
-      void refreshAfterDataChange(queryClient, documentId, { kind: 'input', periodKey });
-      const jobId = response.recalculationJobId;
-      if (typeof jobId === 'string' && jobId.length > 0) {
-        followRecalculation(queryClient, jobId, documentId, periodKey);
-      }
-      onDeleted();
+      // ⛔ F58: an error thrown here would be shown as the server's refusal of a row it has already written.
+      afterSaved(queryClient, { tableInstanceId, periodKey }, [
+        () => void refreshAfterDataChange(queryClient, documentId, { kind: 'input', periodKey }),
+        () => {
+          const jobId = response.recalculationJobId;
+          if (typeof jobId === 'string' && jobId.length > 0) {
+            followRecalculation(queryClient, jobId, documentId, periodKey);
+          }
+        },
+        () => onDeleted(),
+      ]);
     },
     retry: shouldRetryAddRow,
     retryDelay: addRowRetryDelayMs,

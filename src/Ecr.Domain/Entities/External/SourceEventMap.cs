@@ -210,6 +210,7 @@ public sealed class SourceEventMap : Entity<int>
                         ["messageKey"] = "err.ECR-INT-0422.eventMapStartEndNotDate",
                         ["attribute"] = attribute,
                         ["targetColumn"] = target.Code,
+                        ["targetColumnName"] = target.HeaderL10n.Labelled(target.Code),
                         ["dataType"] = target.DataType.ToString(),
                     });
             }
@@ -229,6 +230,7 @@ public sealed class SourceEventMap : Entity<int>
                 {
                     ["messageKey"] = "err.ECR-INT-0422.eventMapValueKindMismatch",
                     ["targetColumn"] = target.Code,
+                    ["targetColumnName"] = target.HeaderL10n.Labelled(target.Code),
                     ["dataType"] = target.DataType.ToString(),
                     ["valueKind"] = spec.ValueKind.ToString(),
                 });
@@ -246,6 +248,7 @@ public sealed class SourceEventMap : Entity<int>
                 {
                     ["messageKey"] = "err.ECR-INT-0409.eventMapColumnTaken",
                     ["targetColumn"] = target.Code,
+                    ["targetColumnName"] = target.HeaderL10n.Labelled(target.Code),
                 });
         }
 

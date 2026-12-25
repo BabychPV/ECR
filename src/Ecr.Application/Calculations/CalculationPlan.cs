@@ -167,6 +167,9 @@ public sealed class ModuleProfile
     /// <param name="sheets">The moments.</param>
     public void RecordSheets(SheetMoments sheets) => _sheets = sheets;
 
+    /// <summary>Which columns of the month got other numbers, run by run; set before the run becomes current.</summary>
+    public MonthNumbersHistory? NumbersHistory { get; set; }
+
     /// <summary>Записує виконання одного модуля.</summary>
     /// <param name="moduleCode">Код модуля.</param>
     /// <param name="elapsed">Витрачений час.</param>
@@ -561,6 +564,11 @@ public sealed class ModuleProfile
         if (_sheets is not null)
         {
             root[SheetMoments.ProfileKey] = _sheets.ToProfile();
+        }
+
+        if (NumbersHistory is { } numbers)
+        {
+            root[MonthNumbersHistory.ProfileKey] = numbers.ToProfile();
         }
 
         return JsonSerializer.Serialize(root);

@@ -1,4 +1,4 @@
-using System.Globalization;
+using System.Xml.Linq;
 using Ecr.Application.Calculations;
 using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
@@ -286,10 +286,13 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
         }
     }
 
+    /// <summary>The commands of the last <see cref="PriceAsync"/>, to be executed again by <see cref="ReadsOfLastAsync"/>.</summary>
+    private List<(string Text, SqlParameter[] Parameters)> _lastCommands = [];
+
     /// <summary>Pages and commands of the question with the queue in the database.</summary>
-    private async Task<(int Commands, long Pages)> PriceAsync(TestDocument document, (int Template, long Document)? chosen = null)
+    private async Task<(int Commands, long Pages)> PriceAsync(TestDocument document, (int Template, long Document)? chosen = null, int? template = null)
     {
-        var source = chosen?.Template ?? document.TemplateId + 7_000_000;
+        var source = chosen?.Template ?? template ?? document.TemplateId + 7_000_000;
         var counter = new CommandCounter();
         await using var db = new EcrDbContext(
             new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(counter).Options);
@@ -313,8 +316,10 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
             // The least of three: a compilation that falls into one of them reads pages of its own.
             var before = await SessionAsync();
             counter.Count = 0;
+            counter.Commands.Clear();
             Assert.Equal(CascadePendingReason.None, await gate.GetPendingReasonAsync(document.DocumentId, document.PeriodKey.Value, CancellationToken.None));
             commands = counter.Count;
+            _lastCommands = [.. counter.Commands];
             pages = Math.Min(pages, await SessionAsync() - before);
         }
 
@@ -324,15 +329,75 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
             .SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
     }
 
+    /// <summary>
+    /// The last measured commands again, with their plans: which statement reads which index, how many pages and how many rows. Pages tell the
+    /// price, rows tell whose data was touched.
+    /// </summary>
+    /// <returns>The operators that read something, the dearest first, and the rows read of <c>doc.Document</c>.</returns>
+    private async Task<(string Text, long DocumentRows)> ReadsOfLastAsync()
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using (var on = new SqlCommand("SET STATISTICS XML ON", connection))
+        {
+            await on.ExecuteNonQueryAsync();
+        }
+
+        XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
+        var found = new List<(string Name, long Pages, long Rows, bool OfDocument)>();
+        for (var number = 0; number < _lastCommands.Count; number++)
+        {
+            await using var command = new SqlCommand(_lastCommands[number].Text, connection);
+            command.Parameters.AddRange([.. _lastCommands[number].Parameters.Select(p => (SqlParameter)((ICloneable)p).Clone())]);
+            await using var reader = await command.ExecuteReaderAsync();
+            var statement = 0;
+            do
+            {
+                while (await reader.ReadAsync())
+                {
+                    if (reader.FieldCount != 1 || reader.IsDBNull(0) || reader.GetValue(0) is not string plan || !plan.StartsWith("<ShowPlanXML", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    statement++;
+                    foreach (var step in XDocument.Parse(plan).Descendants(ns + "RelOp"))
+                    {
+                        var threads = step.Elements(ns + "RunTimeInformation").Elements(ns + "RunTimeCountersPerThread").ToList();
+                        var pages = threads.Sum(t => (long?)t.Attribute("ActualLogicalReads") ?? 0);
+                        if (pages == 0)
+                        {
+                            continue;
+                        }
+
+                        var rows = threads.Sum(t => (long?)t.Attribute("ActualRowsRead") ?? (long?)t.Attribute("ActualRows") ?? 0);
+                        var source = step.Elements().Elements(ns + "Object").FirstOrDefault();
+                        var table = (string?)source?.Attribute("Table");
+                        found.Add((
+                            $"{number + 1}.{statement} {(string?)step.Attribute("PhysicalOp")} {table}{(string?)source?.Attribute("Index")} pages {pages} rows {rows} "
+                            + $"times {threads.Sum(t => (long?)t.Attribute("ActualExecutions") ?? 0)}",
+                            pages, rows, table == "[Document]"));
+                    }
+                }
+            }
+            while (await reader.NextResultAsync());
+        }
+
+        return (string.Join("; ", found.OrderByDescending(f => f.Pages).Take(12).Select(f => f.Name)), found.Where(f => f.OfDocument).Sum(f => f.Rows));
+    }
+
     private sealed class CommandCounter : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
     {
         public int Count { get; set; }
+
+        public List<(string Text, SqlParameter[] Parameters)> Commands { get; } = [];
 
         public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
             System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
             Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result, CancellationToken cancellationToken = default)
         {
             Count++;
+            Commands.Add((command.CommandText, [.. command.Parameters.Cast<SqlParameter>().Select(p => (SqlParameter)((ICloneable)p).Clone())]));
             return ValueTask.FromResult(result);
         }
     }

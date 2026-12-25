@@ -98,6 +98,16 @@ describe('FormulaErrorsBanner (C-1)', () => {
     expect(lines[0]!.textContent).not.toContain('blockedBy');
   });
 
+  it('cells that had no number at the approval: not called approved, and no "Submit is blocked"', () => {
+    show([{ ...Blocked, errorCode: '#NOTCALCULATED', dependentCount: 0 }]);
+
+    const banner = screen.getByTestId('document-formula-errors');
+    expect(banner.textContent).toContain('document.formulaErrors.notCalculatedTitle');
+    expect(banner.textContent).toContain('document.formulaErrors.notCalculatedSummary');
+    expect(banner.textContent).not.toContain('approved');
+    expect(screen.getByTestId('document-formula-error').textContent).toContain('document.formulaErrors.notCalculated');
+  });
+
   it('«Перейти до комірки» відкриває саме цю комірку: екземпляр, рядок, колонка', async () => {
     const onOpenCell = show([Own, Blocked]);
 

@@ -175,6 +175,9 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
         db.ColumnDefs.AddRange(columns);
         await db.SaveChangesAsync();
         db.CalculationBindings.AddRange(columns.Select(c => new CalculationBinding(f.Document.TableDefId, c.Id, f.MethodologyId, c.Code, "{}")));
+        // Without a version in effect in that month a reopening gives no number either, and nobody is asked.
+        (await db.MethodologyVersions.SingleAsync(v => v.MethodologyId == f.MethodologyId))
+            .Publish(publishedByUserId: 1, "synthetic", new DateOnly(2028, 1, 1), testsPassed: true, T0);
         var state = new ApprovalState(f.Document.DocumentId, f.Document.SheetDefId, f.Period);
         state.Submit(1, T0);
         db.ApprovalStates.Add(state);
@@ -307,14 +310,16 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
     }
 
     /// <summary>fx-approved-month-mark: a warning for each cell - also next to a cell that waits for the same source, and to an error in that source.</summary>
-    [Fact]
+    [Theory]
+    [InlineData(FormulaError.ApprovedCode)]
+    [InlineData(FormulaError.NotCalculatedCode)]
     [Trait("Requirement", "fx-approved-month-mark")]
-    public async Task Marks_of_an_approved_month_are_warnings_one_for_each_cell()
+    public async Task Marks_of_an_approved_month_are_warnings_one_for_each_cell(string code)
     {
         var f = await ArrangeAsync(202603, yearLayout: false);
         await using var db = f.Builder.CreateContext();
         db.FormulaErrors.AddRange(
-            Approved(f, 21, (f.Period, "F1", 11)), Approved(f, 22, (f.Period - 1, "F9", 11)), Approved(f, 23, (f.Period - 1, "F9", 11)),
+            Mark(f, code, 21, (f.Period, "F1", 11)), Mark(f, code, 22, (f.Period - 1, "F9", 11)), Mark(f, code, 23, (f.Period - 1, "F9", 11)),
             Error(f, f.Period, "F1", 11), Waiting(f, f.Period, "F1", 24, (f.Period - 1, "F9", 11)));
         await db.SaveChangesAsync();
 
@@ -423,8 +428,9 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
 
         // Everybody opens the list. Measured on two servers with 3 columns and 5 late rows in every document: 59,138 and 70,981 pages with
         // a rule, 33,299 and 39,015 without one. When the late rows were looked for twice it was 79,711 and 54,370 on the first of them.
-        // Approved documents without late rows cost one command.
-        Assert.True(many.Pages <= 80_000 && withoutRule.Pages <= 45_000 && without is { Commands: 1, Pages: <= 12_000 }, report);
+        // Approved documents without late rows cost one command. To ask whether an input of their year results changed since costs about
+        // 10 pages for each of them (F21): 10,218 without the question and 12,184 with it.
+        Assert.True(many.Pages <= 80_000 && withoutRule.Pages <= 45_000 && without is { Commands: 1, Pages: <= 15_000 }, report);
 
         Task SetApprovedAsync(long mark)
             => db.ApprovalStates.Where(a => a.PeriodKey == f.Period && a.SheetDefId == f.Document.SheetDefId).ExecuteUpdateAsync(u => u
@@ -553,9 +559,9 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
         => new(f.Document.DocumentId, period, f.Document.TableInstanceId, f.Document.TableDefId, null, f.Document.RowIds[0], row,
             column, 1, FormulaError.BlockedKind, "#DIV/0", null, source.Period, f.Document.TableDefId, source.Row, source.Column, T0);
 
-    private static FormulaError Approved(PurgeStand f, int column, (int Period, string Row, int Column) source)
+    private static FormulaError Mark(PurgeStand f, string code, int column, (int Period, string Row, int Column) source)
         => new(f.Document.DocumentId, f.Period, f.Document.TableInstanceId, f.Document.TableDefId, null, f.Document.RowIds[0], "F1",
-            column, 1, FormulaError.BlockedKind, FormulaError.ApprovedCode, null, source.Period, f.Document.TableDefId, source.Row, source.Column, T0);
+            column, 1, FormulaError.BlockedKind, code, null, source.Period, f.Document.TableDefId, source.Row, source.Column, T0);
 
     private async Task<(int Errors, int Warnings)?> RowAsync(
         PurgeStand f, PeriodKeyFilter period = default, int? year = null, long? document = null)

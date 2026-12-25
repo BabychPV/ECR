@@ -322,7 +322,8 @@ public sealed partial class CalcSubjectRunSqlTests(SqlServerFixture sql)
 
         // ✎ fx-calc-issues-purge AC-4: попередній прочитано до блокування запису — «may replace … last seen», не твердження.
         Assert.Equal($"partial run: 2 of 3 rows rejected, may replace previous result of the period (last seen before write: run {full.RunId}, 3 results)", partial.Warning);
-        Assert.Contains("WARNING " + partial.Warning, Ecr.Infrastructure.Jobs.CalcSubjectRunJob.ProgressMessage(partial), StringComparison.Ordinal);
+        Assert.True(Ecr.Application.Ports.JobProgressMessageCodec.TryDecode(Ecr.Infrastructure.Jobs.CalcSubjectRunJob.ProgressMessage(partial), out var told));
+        Assert.StartsWith(partial.Warning!, told.Params!["details"], StringComparison.Ordinal);
         await using var check = f.Builder.CreateContext();
         var profile = await check.CalculationRuns.Where(r => r.Id == partial.RunId).Select(r => r.ModulesProfileJson).SingleAsync();
         Assert.Contains("\"warning\":\"partial run: 2 of 3 rows rejected", profile, StringComparison.Ordinal);

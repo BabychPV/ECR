@@ -277,12 +277,7 @@ public static class RecalculationPlanBuilder
         public static ProducerIndex Build(TableDef table, Dictionary<int, (TableDef Table, FormulaDef Formula)> live)
         {
             var index = new ProducerIndex();
-            var rowKeyById = new Dictionary<int, string>();
-            foreach (var row in table.Rows)
-            {
-                // Перший рядок за id — як `FirstOrDefault` у `FormulaOutputs.RowKeyOf`.
-                rowKeyById.TryAdd(row.Id, row.RowKeyValue);
-            }
+            var rowKeyById = FormulaOutputs.RowKeysOf(table);
 
             var order = 0;
             foreach (var formula in table.Formulas)

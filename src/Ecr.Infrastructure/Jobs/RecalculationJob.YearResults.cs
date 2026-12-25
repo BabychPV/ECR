@@ -380,12 +380,12 @@ public sealed partial class RecalculationJob
     /// <param name="request">Request of the run.</param>
     /// <param name="held">States of the sheets the switch holds.</param>
     /// <param name="changes">Where the changed sheets go.</param>
+    /// <param name="numbers">Where the count of the changed numbers goes.</param>
     /// <param name="ct">Cancellation token.</param>
     private async Task YearResultChangesAsync(
         long runId, int period, List<YearResultHold> holds, RecalculationRequest request, HeldSheetStates held, SubmittedSheetChanges changes,
-        CancellationToken ct)
+        ChangedNumbers numbers, CancellationToken ct)
     {
-        var numbers = new Dictionary<int, Dictionary<(long DocumentId, int SheetDefId, long CopyKey), int>>();
         foreach (var hold in holds)
         {
             var shown = (await StatesOfYearAsync(hold, held, ct).ConfigureAwait(false))
@@ -420,19 +420,9 @@ public sealed partial class RecalculationJob
                 changes.Add(hold.DocumentId, month.PeriodKey, month.SheetDefId, sheetCopyId: null);
                 if (month.Status == DocumentStatus.Submitted)
                 {
-                    if (!numbers.TryGetValue(month.PeriodKey, out var ofMonth))
-                    {
-                        numbers[month.PeriodKey] = ofMonth = [];
-                    }
-
-                    ofMonth[(hold.DocumentId, month.SheetDefId, 0L)] = count;
+                    numbers.Add(month.PeriodKey, (hold.DocumentId, month.SheetDefId, 0L), count);
                 }
             }
-        }
-
-        foreach (var (month, ofMonth) in numbers.OrderBy(n => n.Key))
-        {
-            await SubmittedSheetResultNote.WriteAsync(db, clock.UtcNow, month, ofMonth, ct).ConfigureAwait(false);
         }
 
         static (string Row, string Output, long? Substance, decimal Value, int UnitId) Number(KeptYearResult r)

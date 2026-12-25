@@ -30,7 +30,7 @@ namespace Ecr.Api.Tests;
 /// виконання: тут модуль скрипта — фейк, що лише відповідає на <c>CanHandle</c>.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class MethodologyScriptApiTests(SqlServerFixture sql)
+public sealed partial class MethodologyScriptApiTests(SqlServerFixture sql)
 {
     private const string Password = "Api-Script-Tests-2026!";
 

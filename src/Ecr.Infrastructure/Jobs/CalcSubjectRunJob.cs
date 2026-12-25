@@ -52,39 +52,70 @@ public sealed class CalcSubjectRunJob(RunCalcSubjectHandler handler) : ICalcSubj
 
         // ✎ integ-recalc-self-heal: the window may also close during the run; that run exists (Failed), only its results are dropped.
         var outcome = refusal.Details is { } all && all.TryGetValue(CalcSubjectWindowGuard.RefusedRunDetail, out var run)
-            ? $"results of run {run} were not written"
-            : "no run was started";
-        if (CalcSubjectWindowGuard.IsOutsideProjectsRefusal(refusal))
-        {
-            return string.Create(
-                System.Globalization.CultureInfo.InvariantCulture,
-                $"skipped: the month is in no linked project (period {request.PeriodKey}); {outcome}");
-        }
+            ? new JobProgressMessageEnvelope(NotWrittenKey, new Dictionary<string, string>(StringComparer.Ordinal) { ["run"] = $"{run}" })
+            : new JobProgressMessageEnvelope(NotStartedKey);
+        var key = CalcSubjectWindowGuard.IsOutsideProjectsRefusal(refusal) ? SkippedNoProjectKey
+            : CalcSubjectWindowGuard.IsRunArchivedRefusal(refusal) ? SkippedArchivedKey : SkippedWindowClosedKey;
 
-        var reason = CalcSubjectWindowGuard.IsRunArchivedRefusal(refusal) ? "project archived" : "project window closed";
-        return string.Create(
-            System.Globalization.CultureInfo.InvariantCulture,
-            $"skipped: {reason} (period {request.PeriodKey}, project {project ?? "?"}); {outcome}");
+        return JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(
+            key,
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["period"] = Number(request.PeriodKey),
+                ["project"] = project ?? "?",
+            },
+            outcome));
     }
 
-    /// <summary>Межа <c>JobProgress.Message</c> (<c>nvarchar(400)</c>): довше повідомлення валило б задачу ПІСЛЯ записаного прогону.</summary>
-    public const int MaxProgressMessageLength = 400;
+    /// <summary>Texts of the job log (seed <c>JOBS-messages-in-words.sql</c>).</summary>
+    public const string DoneKey = "jobs.calcSubjectRun.done";
+
+    /// <summary>The same with <c>{details}</c>: the warning and the first rows left out.</summary>
+    public const string DoneDetailsKey = "jobs.calcSubjectRun.doneDetails";
+
+    /// <summary>The month's project window is closed.</summary>
+    public const string SkippedWindowClosedKey = "jobs.calcSubjectRun.skippedWindowClosed";
+
+    /// <summary>The month's project is in the archive.</summary>
+    public const string SkippedArchivedKey = "jobs.calcSubjectRun.skippedArchived";
+
+    /// <summary>The month is in no linked project.</summary>
+    public const string SkippedNoProjectKey = "jobs.calcSubjectRun.skippedNoProject";
+
+    /// <summary>What became of a skipped run: it was not started.</summary>
+    public const string NotStartedKey = "jobs.calcSubjectRun.notStarted";
+
+    /// <summary>What became of a skipped run: its results (<c>{run}</c>) were not written.</summary>
+    public const string NotWrittenKey = "jobs.calcSubjectRun.notWritten";
+
+    private static string Number(long value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>
     /// Підсумок прогону для журналу задачі: лічильники й до 5 відхилених рядків (ключ, причина), обрізано до
-    /// <see cref="MaxProgressMessageLength"/>. Повний перелік — у підсумку прогону (<c>CalculationRun.ModulesProfileJson</c>).
+    /// <see cref="JobProgressMessageCodec.MaxEncodedLength"/>. Повний перелік — у підсумку прогону (<c>CalculationRun.ModulesProfileJson</c>).
     /// </summary>
     /// <param name="result">Результат прогону.</param>
     public static string ProgressMessage(CalcSubjectRunResult result)
     {
         ArgumentNullException.ThrowIfNull(result);
-        var message = string.Create(
-                System.Globalization.CultureInfo.InvariantCulture,
-                $"run {result.RunId}: {result.SourceRows} rows, {result.ResultRows} results, "
-                + $"{result.RowsWithoutVersion} without version, {result.RowsWithErrors} with errors, {result.RowsRejected} rejected")
-            + (result.Warning is { } warning ? "; WARNING " + warning : string.Empty)
-            + string.Concat(result.Rejections.Take(5).Select(r => $"; rejected {r.RowKey}: {r.Reason}"));
-        return message.Length <= MaxProgressMessageLength ? message : message[..(MaxProgressMessageLength - 1)] + "…";
+        var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["run"] = Number(result.RunId),
+            ["rows"] = Number(result.SourceRows),
+            ["results"] = Number(result.ResultRows),
+            ["noVersion"] = Number(result.RowsWithoutVersion),
+            ["withErrors"] = Number(result.RowsWithErrors),
+            ["rejected"] = Number(result.RowsRejected),
+        };
+        var details = string.Join("; ", (result.Warning is { } warning ? [warning] : Array.Empty<string>())
+            .Concat(result.Rejections.Take(5).Select(r => $"{r.RowKey}: {r.Reason}")));
+        if (details.Length == 0)
+        {
+            return JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(DoneKey, parameters));
+        }
+
+        parameters["details"] = details;
+        return JobProgressMessageCodec.EncodeWithinLimit(new JobProgressMessageEnvelope(DoneDetailsKey, parameters), "details");
     }
 
     private static CalcSubjectRunRequest Parse(object? payload)

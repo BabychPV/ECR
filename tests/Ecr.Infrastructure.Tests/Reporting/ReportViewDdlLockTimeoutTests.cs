@@ -13,7 +13,7 @@ namespace Ecr.Infrastructure.Tests.Reporting;
 /// <summary>
 /// PSS-10 (аудит 20.11): перегенерація вʼюх <c>rpt.*</c> не стає в чергу за довгим читачем із запитом Sch-M без межі —
 /// інакше за нею стоять УСІ нові читачі вʼюхи. DDL чекає <c>@DdlLockTimeoutMs</c>, повторює, відступає з 50424, вʼюха
-/// лишається старою (набір вʼюх шаблону — узгодженим), свіжий читач не чекає довше межі, застосунок відкладає задачу.
+/// лишається старою (набір вʼюх таблиці — узгодженим), свіжий читач не чекає довше межі, застосунок відкладає задачу.
 /// </summary>
 /// <remarks>
 /// ⚠ Три сесії: «писач» тримає X на <c>doc.CellValue</c>; «довгий читач» читає вʼюху під <c>REPEATABLE READ</c> (у базі RCSI
@@ -171,7 +171,7 @@ public sealed class ReportViewDdlLockTimeoutTests(SqlServerFixture sql)
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task Стабільні_вʼюхи_шаблону_відступають_цілим_набором_а_генератор_відкладає_задачу()
+    public async Task Стабільні_вʼюхи_таблиці_відступають_разом_а_генератор_відкладає_задачу()
     {
         var (doc, _, templateId) = await PublishedAsync();
         await ExecuteAsync(string.Create(
@@ -195,7 +195,7 @@ public sealed class ReportViewDdlLockTimeoutTests(SqlServerFixture sql)
         var failure = Assert.Single(status.Snapshot(), f => f.StableTemplateId == templateId);
         Assert.Equal(ReportViewGenerator.BlockedError, failure.Code);
 
-        // Відкат усієї транзакції шаблону: вʼюха лишилась «ручною»; повтор без читача — успіх, збій знято.
+        // F41: одне ціле - вʼюхи ТАБЛИЦІ, а не шаблону (решта таблиць: ReportViewStableWriterLockTests.TableByTable): вʼюха лишилась «ручною»; повтор без читача — успіх, збій знято.
         Assert.DoesNotContain(StableMarker, await DefinitionAsync(stable), StringComparison.Ordinal);
         await using (var db = target.CreateContext())
         {

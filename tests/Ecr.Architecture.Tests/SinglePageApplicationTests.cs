@@ -40,8 +40,10 @@ public sealed partial class SinglePageApplicationTests
             ["src/Ecr.Web/src/main.tsx"],
             ClientFiles("main.tsx"));
 
+        // e2e/ is not part of the application: a browser test draws parts of screens there with made-up data. A second application would
+        // still need its own index.html and main.tsx, and both are looked for in every folder above.
         var mounts = ClientSources()
-            .Where(file => MountRegex().IsMatch(file.Text))
+            .Where(file => !file.Path.StartsWith("src/Ecr.Web/e2e/", StringComparison.Ordinal) && MountRegex().IsMatch(file.Text))
             .Select(file => file.Path)
             .Order(StringComparer.Ordinal)
             .ToList();

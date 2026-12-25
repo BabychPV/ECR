@@ -167,10 +167,10 @@ test.describe('Permit page', () => {
     await page.getByRole('button', { name: 'Paste from Excel…' }).click();
     await expect(paste).toBeVisible();
     await paste.getByRole('textbox', { name: 'Rows' }).fill('Outfall 2\t7,25\nOutfall 3\t3');
-    await expect(paste.getByText('2 rows can be added to Limits; 0 need fixing before anything is added.')).toBeVisible();
+    await expect(paste.getByText('Rows that can be added to Limits: 2. To be fixed before anything is added: 0.')).toBeVisible();
     await paste.getByRole('button', { name: 'Check rows' }).click();
     await expect(paste.getByText('2 rows pass the check, 0 are rejected by the server')).toBeVisible({ timeout: 15_000 });
-    await paste.getByRole('button', { name: 'Add 2 rows' }).click();
+    await paste.getByRole('button', { name: 'Add rows: 2' }).click();
     await expect(page.getByRole('row', { name: /Outfall 3/ })).toBeVisible({ timeout: 15_000 });
     await expect.poll(async () => (await getPermit(page, id)).tables.find((t) => t.code === 'Limits')?.rowCount).toBe(3);
 

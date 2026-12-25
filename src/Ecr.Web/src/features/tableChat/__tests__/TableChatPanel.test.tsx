@@ -77,6 +77,7 @@ beforeEach(() => {
   server.canWrite = true;
   server.canModerate = false;
   server.candidates = [];
+  server.candidatesPart = null;
   server.failNextPost = false;
   server.requests.length = 0;
   server.install();
@@ -259,6 +260,16 @@ describe('the composer', () => {
     fireEvent.keyDown(area, { key: 'Enter', ctrlKey: true });
     await waitFor(() => expect(server.of('POST', '/messages')).toHaveLength(1));
     expect(server.of('POST', '/messages')[0]?.body?.['mentionUserIds']).toEqual([9]);
+  });
+
+  it('says that there are other people, also when nobody of those looked at can be offered', async () => {
+    server.candidatesPart = { shown: 0, total: null };
+    mount();
+
+    fireEvent.change(await composer(), { target: { value: 'checked with @Ai' } });
+
+    await waitFor(() => expect(document.querySelector('[data-list-part]')).not.toBeNull(), { timeout: 3000 });
+    expect(screen.queryByRole('listbox', { name: text('tableChat.mentionList') })).toBeNull();
   });
 
   it('Esc inside the mention list closes the list only, not the panel', async () => {

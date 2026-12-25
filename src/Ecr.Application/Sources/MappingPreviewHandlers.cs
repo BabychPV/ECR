@@ -177,7 +177,9 @@ public sealed class PreviewMappingHandler(
             Fields(data, fromUtc, toUtc, unitCatalog),
             Rows(data, byField),
             Unmapped(data, byField),
-            Uncovered(data));
+            Uncovered(data),
+            Common.ListPart.Of(
+                RowLimit, data.Points.Sum(p => byField.TryGetValue(p.SourcePath, out var maps) ? maps.Count : 1)));
     }
 
     /// <summary>Підсумок на кожен мапінг: що саме він поклав би в комірку.</summary>
@@ -509,6 +511,7 @@ public enum MappingOutcome : byte
 /// <param name="Rows">Реальні рядки джерела з адресою призначення.</param>
 /// <param name="UnmappedSourceFields">Поля джерела, які не лягають нікуди.</param>
 /// <param name="UncoveredColumns">Колонки документа, за якими не стоїть нічого.</param>
+/// <param name="RowsPart"><paramref name="Rows"/> are a part; <c>null</c> - whole.</param>
 public sealed record MappingPreview(
     int SourceEntityId,
     string Code,
@@ -520,7 +523,8 @@ public sealed record MappingPreview(
     IReadOnlyList<MappedFieldPreview> Fields,
     IReadOnlyList<MappingPreviewRow> Rows,
     IReadOnlyList<UnmappedSourceField> UnmappedSourceFields,
-    IReadOnlyList<UncoveredColumn> UncoveredColumns);
+    IReadOnlyList<UncoveredColumn> UncoveredColumns,
+    Common.ListPart? RowsPart = null);
 
 /// <summary>Підсумок одного мапінгу.</summary>
 /// <param name="FieldMapId">Ідентифікатор мапінгу.</param>

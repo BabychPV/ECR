@@ -1009,6 +1009,7 @@ export function emptyBodyFor(url: string): unknown {
   // «немає версії-скрипта».
   if (/\/methodologies\/\d+\/versions$/.test(url)) return MethodologyVersionsFixture;
   if (/\/methodologies\/\d+\/bindings\/summary$/.test(url)) return BindingSummaryFixture;
+  if (/\/methodologies\/\d+\/publications$/.test(url)) return { items: [], part: null };
 
 
   if (/\/versions\/\d+\/coverage$/.test(url)) return MethodologyCoverageFixture;

@@ -1,6 +1,7 @@
 // tests/Ecr.Domain.Tests/Configuration/RefusalLabelTests.cs
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
@@ -51,6 +52,22 @@ public sealed class RefusalLabelTests
 
         Assert.Equal("Emissions (T1)", Name(refusal, "tableName"));
         Assert.Equal("Volume again (VOL)", Name(refusal, "columnName"));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    public void A_refused_row_window_names_the_target_column()
+    {
+        var target = new ColumnDef(1, EcrCode.Create("NOTE"), Text(("en", "Remark"), ("ru", "Примечание")), 1, CellDataType.String);
+        var start = new ColumnDef(1, EcrCode.Create("START_AT"), Text(("en", "Start")), 2, CellDataType.Date);
+        var end = new ColumnDef(1, EcrCode.Create("END_AT"), Text(("en", "End")), 3, CellDataType.Date);
+
+        var refusal = Assert.Throws<DomainException>(
+            () => RowWindowMap.Create(target, start, end, null, RowWindowSummaryKind.Total, isStep: false, targetUnitId: 1));
+
+        Assert.Equal("Remark (NOTE)", Name(refusal, "targetColumnName"));
+        Assert.Equal("Примечание (NOTE)", Assert.IsType<LocalizedText>(refusal.Details!["targetColumnName"]).Get("ru"));
+        Assert.Equal("NOTE", refusal.Details!["targetColumn"]);
     }
 
     private static LocalizedText Text(params (string Language, string Value)[] values)
