@@ -63,7 +63,7 @@ beforeEach(() => {
     const own = url.includes('/cells-changed-since-submission');
     if (own) asked.push(url);
     if (own && fails === 'network') throw new TypeError('Failed to fetch');
-    if (own && fails !== null) {
+    if (own && typeof fails === 'number') {
       return new Response(JSON.stringify({ status: fails, title: 'Refused', errorCode: 'ECR-SYS-0503' }), {
         status: fails, headers: { 'Content-Type': 'application/problem+json' },
       });
@@ -172,7 +172,7 @@ describe('a failed read', () => {
     fails = 503;
     workspace('Submitted', quick());
 
-    await screen.findByText('grid.sinceSubmission.failed');
+    await screen.findByText(/grid\.sinceSubmission\.failed/);
     await settle();
     expect(asked).toHaveLength(1);
     expect(screen.queryByRole('alert')).toBeNull();
@@ -181,7 +181,7 @@ describe('a failed read', () => {
     fireEvent.click(screen.getByTestId('since-submission-retry'));
     await screen.findByText(/grid\.sinceSubmission\.count/);
     expect(asked).toHaveLength(2);
-    expect(screen.queryByText('grid.sinceSubmission.failed')).toBeNull();
+    expect(screen.queryByText(/grid\.sinceSubmission\.failed/)).toBeNull();
   });
 
   it('a refresh of the sheet asks once, and its failure is said over the old number', async () => {
@@ -190,7 +190,7 @@ describe('a failed read', () => {
 
     fails = 503;
     await act(async () => { await client.invalidateQueries({ queryKey: sinceSubmissionKey(1, Period, 9, null) }); });
-    await screen.findByText('grid.sinceSubmission.failed');
+    await screen.findByText(/grid\.sinceSubmission\.failed/);
     await settle();
     expect(asked).toHaveLength(2);
     expect(screen.queryByText(/grid\.sinceSubmission\.count/)).toBeNull();
@@ -200,7 +200,7 @@ describe('a failed read', () => {
     fails = 'network';
     workspace('Submitted', quick());
 
-    await screen.findByText('grid.sinceSubmission.failed');
+    await screen.findByText(/grid\.sinceSubmission\.failed/);
     expect(asked).toHaveLength(3);
   });
 });
