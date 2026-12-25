@@ -1,5 +1,9 @@
 // src/Ecr.Infrastructure/Jobs/RecalculationJob.ReaderMarks.cs
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -22,12 +26,14 @@ public sealed partial class RecalculationJob
     /// <param name="guards">What the run calculated.</param>
     /// <param name="formulas">Columns whose formulas the run changed.</param>
     /// <param name="changedResults">The changed results; asked for only if other months can read a calculated column.</param>
+    /// <param name="switchedColumns">The columns that begin or stop to show a result; asked for as <paramref name="changedResults"/> are.</param>
     /// <param name="year">The year in memory the run is a step of.</param>
     /// <param name="ct">Cancellation token.</param>
     private async Task MarkReaderMonthsAsync(
         RecalculationRequest request, int period, long runId, IReadOnlyList<SheetGuard> guards,
         HashSet<(int TableDefId, int ColumnDefId)> formulas,
-        Func<Task<IReadOnlyList<ChangedResultScope>>> changedResults, ReaderMonthMarks.YearInMemory? year, CancellationToken ct)
+        Func<Task<IReadOnlyList<ChangedResultScope>>> changedResults, Func<Task<IReadOnlyList<MonthNumbers.ResultColumn>>> switchedColumns,
+        ReaderMonthMarks.YearInMemory? year, CancellationToken ct)
     {
         if (readerMonths is null || request.DocumentId <= 0 || monthRouter is not { Enabled: true } || !new PeriodKey(period).IsValid
             || await ComputedRoutingOfYearAsync(request.DocumentId, period, ct).ConfigureAwait(false) is not { } document)
@@ -36,10 +42,15 @@ public sealed partial class RecalculationJob
         }
 
         // Compared only if somebody reads a result elsewhere: the comparison costs several commands in every month.
-        var results = await readerMonths.AreResultsReadAsync(request.DocumentId, period, document.TemplateVersionId, ct).ConfigureAwait(false)
-            ? await changedResults().ConfigureAwait(false)
-            : [];
-        var calculated = await ColumnsOfAsync(period, guards, results, ct).ConfigureAwait(false);
+        var areRead = await readerMonths.AreResultsReadAsync(request.DocumentId, period, document.TemplateVersionId, ct).ConfigureAwait(false);
+        var results = areRead ? await changedResults().ConfigureAwait(false) : [];
+        var switched = areRead ? await switchedColumns().ConfigureAwait(false) : [];
+        List<MonthNumbers.ResultColumn> calculated =
+        [
+            .. switched,
+            .. (await ColumnsOfAsync(period, guards, results, ct).ConfigureAwait(false))
+                .Where(c => !switched.Any(s => s.ColumnDefId == c.ColumnDefId && s.MethodologyId == c.MethodologyId)),
+        ];
         HashSet<(int TableDefId, int ColumnDefId)> changed =
             [.. formulas, .. calculated.Select(c => (c.TableDefId, c.ColumnDefId))];
         if (changed.Count == 0)
@@ -106,14 +117,105 @@ public sealed partial class RecalculationJob
                 .ConfigureAwait(false))
             .ToLookup(b => (b.Id, b.MethodologyId));
 
+        // Nothing works out these any more, so no active binding tells their columns.
+        var calculated = guards.SelectMany(g => g.Bindings).Select(b => b.MethodologyId).ToHashSet();
+        var gone = await ColumnsOfGoneAsync(
+                period, [.. asked.Where(a => a.OutputCode is not null && !calculated.Contains(a.MethodologyId))], ct)
+            .ConfigureAwait(false);
+
         // An output that is not told may be in any column of its methodology.
         return
         [
+            .. gone,
             .. asked
                 .SelectMany(a => columns[(a.Instance, a.MethodologyId)]
                     .Where(b => a.OutputCode is null || string.Equals(b.OutputCode, a.OutputCode, StringComparison.OrdinalIgnoreCase)))
                 .Select(b => new MonthNumbers.ResultColumn(b.TableDefId, b.ColumnDefId, b.MethodologyId, b.OutputCode))
                 .Distinct(),
+        ];
+    }
+
+    /// <summary>
+    /// The columns whose binding was switched on or off since the present run of the month. The results may be the same, because the methodology fills
+    /// another column too, so no comparison of results finds them.
+    /// </summary>
+    /// <remarks>One command. The changes of bindings are few and found by the index of the journal; what an approval holds is still shown.</remarks>
+    private async Task<IReadOnlyList<MonthNumbers.ResultColumn>> SwitchedColumnsAsync(
+        long documentId, int period, IReadOnlyList<SheetGuard> guards, CancellationToken ct)
+    {
+        var present = await PresentRunsAsync(documentId, period, ct).ConfigureAwait(false);
+        if (present.Count == 0)
+        {
+            return [];
+        }
+
+        var runsNow = JsonSerializer.Serialize(present);
+        var columns = await db.Database
+            .SqlQuery<SwitchedColumn>(FormattableStringFactory.Create(
+                $$"""
+                SELECT DISTINCT i.Id AS Instance, b.TableDefId, b.ColumnDefId, b.MethodologyId, b.OutputCode, b.IsActive
+                  FROM aud.StructureChange AS sc
+                  JOIN cfg.CalculationBinding AS b ON b.Id = sc.EntityId
+                  JOIN cfg.ColumnDef AS c ON c.Id = b.ColumnDefId AND c.IsDeleted = 0
+                  JOIN cfg.TableDef AS t ON t.Id = b.TableDefId
+                  JOIN doc.TableInstance AS i ON i.PeriodKey = {0} AND i.DocumentId = {1} AND i.TableDefId = b.TableDefId
+                 WHERE sc.EntityType = {2}
+                   AND EXISTS (SELECT 1 FROM calc.CalculationRun AS r
+                                WHERE r.Id IN (SELECT CAST(j.[value] AS bigint) FROM OPENJSON({3}) AS j)
+                                  AND sc.ChangedAt >= COALESCE({{FullCalculation.SinceOfSheet("r", "t.SheetDefId")}}, {{FullCalculation.SinceOrAssumed("r")}}))
+                   AND ISNULL(JSON_VALUE(sc.OldJson, '$.isActive'), 'false') <> CASE WHEN b.IsActive = 1 THEN 'true' ELSE 'false' END
+                   AND NOT (c.IsMonthColumn = 1 AND c.Code = b.OutputCode)
+                OPTION (RECOMPILE)
+                """,
+                period, documentId, CalculationBindingChange.BindingEntityType, runsNow))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var plans = guards.Where(g => g.DocumentId == documentId).Select(g => g.Plan).ToList();
+        return
+        [
+            .. columns
+                .Where(c => !plans.Exists(p => p.CarriesOver(period, c.Instance, c.MethodologyId)))
+                .Select(c => new MonthNumbers.ResultColumn(c.TableDefId, c.ColumnDefId, c.MethodologyId, c.OutputCode, c.IsActive))
+                .Distinct(),
+        ];
+    }
+
+    private sealed record SwitchedColumn(long Instance, int TableDefId, int ColumnDefId, int MethodologyId, string OutputCode, bool IsActive);
+
+    /// <summary>The columns that showed results nothing works out any more (<see cref="ColumnsOfGone"/>).</summary>
+    private async Task<IReadOnlyList<MonthNumbers.ResultColumn>> ColumnsOfGoneAsync(
+        int period, IReadOnlyList<(long Instance, int MethodologyId, string? OutputCode)> asked, CancellationToken ct)
+    {
+        if (asked.Count == 0)
+        {
+            return [];
+        }
+
+        var instances = asked.Select(a => a.Instance).Distinct().ToList();
+        var tableOf = await db.TableInstances
+            .AsNoTracking()
+            .Where(i => i.PeriodKeyValue == period && instances.Contains(i.Id))
+            .ToDictionaryAsync(i => i.Id, i => i.TableDefId, ct)
+            .ConfigureAwait(false);
+        var tables = tableOf.Values.Distinct().ToList();
+        var bindings = await BindingsOfTablesAsync(tables, ct).ConfigureAwait(false);
+        var columns = (await db.ColumnDefs
+                .AsNoTracking()
+                .Where(c => tables.Contains(c.TableDefId) && !c.IsDeleted
+                            && (c.DataType == CellDataType.Calculated || c.DataType == CellDataType.Formula))
+                .Select(c => new { c.TableDefId, c.Id, c.DataType })
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .ToLookup(c => c.TableDefId, c => (c.Id, c.DataType));
+        return
+        [
+            .. asked
+                .Where(a => tableOf.ContainsKey(a.Instance))
+                .Select(a => (Table: tableOf[a.Instance], a.MethodologyId, Output: a.OutputCode!))
+                .Distinct()
+                .SelectMany(
+                    a => ColumnsOfGone([.. bindings[a.Table]], columns[a.Table], a.MethodologyId, a.Output),
+                    (a, column) => new MonthNumbers.ResultColumn(a.Table, column, a.MethodologyId, a.Output)),
         ];
     }
 }
