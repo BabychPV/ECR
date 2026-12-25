@@ -5,6 +5,7 @@ using Ecr.Application.Ports;
 using Ecr.Application.Sources;
 using Ecr.Application.Sources.CellBindings;
 using Ecr.Domain.Entities.Security;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Tests.Persistence;
@@ -110,6 +111,57 @@ public sealed partial class MaterializeCellBindingTests
         await RunMonthAsync(provider, stand, 3);
 
         Assert.Equal([(202601, column, 5m)], await NumbersAsync(stand));
+    }
+
+    /// <summary>
+    /// January is approved and holds a number of a person. Binding its cell marks the number as manual and touches nothing an approval is compared
+    /// with: neither the row and its version nor the journal nor the state of the sheet, so the month is not called out of date.
+    /// </summary>
+    /// <remarks>Mutation: touch the row together with the mark.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "pi-binding-year")]
+    public async Task Binding_a_cell_of_an_approved_month_marks_the_number_and_changes_nothing_else()
+    {
+        var stand = await YearLayoutStandAsync(yearLayout: true, documents: 1, months: 3);
+        await using var cleanup = stand;
+        var (db, chain, entity, column) = (stand.Db, stand.Chain, stand.EntityId, stand.Chain.ColumnDefIds[1]);
+        await EnterAsync(stand, column, 5m);
+        var january = new ApprovalState(chain.DocumentId, chain.SheetDefId, 202601);
+        january.Submit(userId: 1, AfterAll);
+        january.Approve(userId: 1, AfterAll);
+        db.ApprovalStates.Add(january);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var rowKey = await CellSourceBindingTestKit.RowKeyAsync(db, chain, 0);
+        var person = await AdministratorAsync(stand);
+        await db.SourceEntities.Where(e => e.Id == entity).ExecuteUpdateAsync(s => s.SetProperty(e => e.IsActive, true));
+        await using var provider = await YearProviderAsync();
+        var before = await ComparedWithAsync();
+
+        await AsPersonAsync(provider, person, services => services.GetRequiredService<CreateCellBindingsHandler>().HandleAsync(
+            new CreateCellBindingsCommand(
+                rowKey, [column], entity, stand.Field, AggregationKind.Sum, IsStep: false, Window: null, AllowManualOverride: true, DryRun: false),
+            CancellationToken.None));
+        await db.SourceEntities.Where(e => e.Id == entity).ExecuteUpdateAsync(s => s.SetProperty(e => e.IsActive, false));
+
+        Assert.Equal(before, await ComparedWithAsync());
+        Assert.Equal([(202601, column, 5m)], await NumbersAsync(stand));
+        Assert.Equal(1, await db.CellFormulaOverrides.CountAsync(o => o.PeriodKeyValue == 202601 && o.ColumnDefId == column));
+
+        async Task<string> ComparedWithAsync()
+        {
+            var document = chain.DocumentId;
+            var rows = await db.TableInstances.AsNoTracking().Where(i => i.DocumentId == document)
+                .Join(db.TableRows, i => new { i.PeriodKeyValue, i.Id }, r => new { r.PeriodKeyValue, Id = r.TableInstanceId }, (_, r) => r)
+                .OrderBy(r => r.Id).Select(r => new { r.Id, r.RowVersion, r.ModifiedAt }).ToListAsync();
+            var states = await db.ApprovalStates.AsNoTracking().Where(a => a.DocumentId == document)
+                .OrderBy(a => a.Id).Select(a => new { a.Id, a.Status, a.RowVersion }).ToListAsync();
+            var journal = await db.Database
+                .SqlQuery<int>($"SELECT COUNT(*) AS Value FROM aud.CellChange WHERE DocumentId = {document}").SingleAsync();
+            return System.Text.Json.JsonSerializer.Serialize(new { rows, states, journal });
+        }
     }
 
     /// <summary>A person who may write into the project and manage its sources.</summary>

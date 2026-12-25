@@ -270,6 +270,33 @@ describe('CellSourceSection', () => {
     expect(screen.getByText(/Operator/)).toBeTruthy();
   });
 
+  it('F145: a cleared cell says that the number of its source comes back; a number of a person and a mapping that is off do not', async () => {
+    const [source] = Fed.sources;
+    const fold = source?.fold;
+    if (source === undefined || fold == null) throw new Error('no source');
+    const mapped = (isActive: boolean, storedValue: string | null): CellSourceView => ({
+      ...Fed,
+      sources: [{ ...source, isActive, fold: { ...fold, storedValue } }],
+    });
+    const bound = (cellValue: string | null): CellSourceView => ({ ...Fed, binding: { ...Binding, override: null, cellValue } });
+    for (const [view, waits] of [
+      [mapped(true, null), true],
+      [mapped(true, '2000'), false],
+      [mapped(false, null), false],
+      [bound(null), true],
+      [bound('700'), false],
+      [{ ...Fed, binding: Binding }, false],
+    ] as const) {
+      serve(200, view);
+      show();
+      await waitFor(() => expect(document.querySelector('[data-cell-source]')).not.toBeNull());
+      const note = document.querySelector('[data-cell-source-waits]');
+      if (waits) expect(note?.textContent).toContain('cellSource.emptyComesBack');
+      else expect(note).toBeNull();
+      cleanup();
+    }
+  });
+
   it('D-603: без прив\'язки блоку немає', async () => {
     serve(200, Fed);
     show();

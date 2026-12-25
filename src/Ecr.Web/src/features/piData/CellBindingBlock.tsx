@@ -6,6 +6,7 @@ import { formatPeriodKey } from '@/shared/format/periodKey';
 import { t } from '@/shared/i18n';
 import type { CellBindingView } from './api';
 import { exactDecimal } from './RawPointsTable';
+import { overrideReasonText } from './overrideReason';
 import { windowText } from './cellSourceRange';
 
 /**
@@ -92,7 +93,7 @@ function bindingItems(binding: CellBindingView, unit: string | null | undefined)
 
   if (binding.override !== null) {
     items.push(
-      { label: t('cellSource.overrideReason'), value: binding.override.reason },
+      { label: t('cellSource.overrideReason'), value: overrideReasonText(binding.override.reason) },
       {
         label: t('cellSource.overrideBy'),
         value: (

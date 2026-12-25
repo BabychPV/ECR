@@ -150,6 +150,11 @@ function Sources({ cell, view }: { readonly cell: CellRef; readonly view: CellSo
       <Text size="xs" c="dimmed" mb="xs">
         {t('cellSource.hint')}
       </Text>
+      {waitsForItsNumber(view) && (
+        <Text size="sm" mb="xs" data-cell-source-waits="">
+          {t('cellSource.emptyComesBack')}
+        </Text>
+      )}
       {/* ✎ D-603: a bound cell — the window span, the PI value against the cell, the manual value. */}
       {view.binding != null && (
         <Box mb="md">
@@ -191,6 +196,19 @@ function Sources({ cell, view }: { readonly cell: CellRef; readonly view: CellSo
         </Suspense>
       )}
     </Box>
+  );
+}
+
+/** F145: the cell is empty and its source has a number: the next load writes it. A bound cell says so by its values, a mapped one by its journal. */
+function waitsForItsNumber(view: CellSourceView): boolean {
+  if (view.binding != null) {
+    const { binding } = view;
+    return binding.piValue !== null && binding.cellValue === null && binding.override === null && binding.closedMonth == null;
+  }
+
+  return view.sources.some(
+    ({ isActive, fold }) =>
+      isActive && fold?.state === 'Value' && fold.comparison === 'ManualEdit' && (fold.storedValue == null || fold.storedValue === ''),
   );
 }
 
