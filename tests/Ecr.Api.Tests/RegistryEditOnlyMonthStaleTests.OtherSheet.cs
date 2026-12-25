@@ -226,7 +226,7 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         Assert.True(alive == 0, $"precondition: nothing is queued for the document, found {alive}\n{app.ErrorsText}");
     }
 
-    private static async Task PublishReaderAsync(EcrApiFactory app, HttpClient client, Scenario s, Reader b)
+    private static async Task PublishReaderAsync(EcrApiFactory app, HttpClient client, Scenario s, Reader b, string month = "")
     {
         string tableCode;
         string rowKey;
@@ -246,7 +246,7 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
                             CultureInfo.InvariantCulture,
                             $"/api/v1/template-versions/{s.Document.TemplateVersionId}/tables/{b.TableDefId}/formulas/column/{b.OutColumnId}"),
                         UriKind.Relative),
-                    new { dialect = "Template", expression = $"[{s.Document.SheetCode}].[{tableCode}].[{rowKey}].[{s.FormulaCode}] * 3" }))
+                    new { dialect = "Template", expression = $"{month}[{s.Document.SheetCode}].[{tableCode}].[{rowKey}].[{s.FormulaCode}] * 3" }))
             .ConfigureAwait(false);
         _ = await ExpectAsync(
                 app, HttpStatusCode.OK,
