@@ -30,7 +30,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Finding", "integ-source-doc-reader-generic")]
-public sealed class SourceDocumentSecondTemplateTests(SqlServerFixture sql)
+public sealed partial class SourceDocumentSecondTemplateTests(SqlServerFixture sql)
 {
     private const int Year = 2095;
     private const int Period = (Year * 100) + 1;

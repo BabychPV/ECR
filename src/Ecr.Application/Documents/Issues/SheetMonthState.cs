@@ -280,7 +280,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         ArgumentNullException.ThrowIfNull(cache);
 
         var result = stored
-            .Where(m => m.MessageKey != Workflow.SubmitBlockChecks.StaleMethodologyMessageKey && !IsOutdatedNote(m)
+            .Where(m => !Workflow.SubmitBlockChecks.IsAboutFreshness(m.MessageKey) && !IsOutdatedNote(m)
                         && !(liveGates is not null && IsTransientGate(m)))
             .ToList();
         result.AddRange(liveStale);
@@ -309,6 +309,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     /// <param name="documentId">Документ.</param>
     /// <param name="periodKey">Місяць.</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="bindings">Bindings of these tables that the caller has read for several months; <c>null</c> - they are read here.</param>
     public static async Task<IReadOnlyList<ValidationMessage>> LiveStaleMessagesAsync(
         StaleCheckDependencies deps,
         TemplateVersionSnapshot snapshot,
@@ -316,14 +317,15 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         IReadOnlySet<int> presentTables,
         long documentId,
         int periodKey,
-        CancellationToken ct)
+        CancellationToken ct,
+        ResultBindings? bindings = null)
     {
         ArgumentNullException.ThrowIfNull(deps);
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(presentTables);
 
         // R4: an approved sheet is asked about the methodologies it was approved with, like its grid. One command for all sheets.
-        var ofMonth = await ResultBindings
+        var ofMonth = bindings ?? await ResultBindings
             .ReadWithoutVersionsAsync(deps.Methodologies, documentId, [periodKey], [.. presentTables], ct)
             .ConfigureAwait(false);
 
@@ -464,7 +466,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     public static void DropCoveredOverdueWarning(List<ValidationMessage> messages)
     {
         ArgumentNullException.ThrowIfNull(messages);
-        if (messages.Exists(m => m.MessageKey == Workflow.SubmitBlockChecks.StaleMethodologyMessageKey))
+        if (messages.Exists(m => Workflow.SubmitBlockChecks.IsAboutFreshness(m.MessageKey)))
         {
             messages.RemoveAll(m => m.MessageKey == Workflow.SourceCascadePendingCheck.OverdueMessageKey);
         }

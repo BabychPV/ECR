@@ -116,6 +116,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.CellBindings.cs"] =
             "D-603: OriginalOnly — прив'язки екземпляра задачі й екземпляри документів, у які пише синк, лише оригінали",
         ["src/Ecr.Infrastructure/Jobs/SourceEventSyncJob.cs"] = "OriginalOnly (екземпляри, стан блокування, сирий SQL)",
+        ["src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.Settled.cs"] =
+            "The instance comes from the task (OriginalOnly); a sheet returned to work, a copy too, only leads to one more fold",
         ["src/Ecr.Infrastructure/Jobs/RowWindowFetchJob.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Persistence/RowWindowMapStore.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Persistence/SourceEventViewStore.cs"] = "OriginalOnly (стан блокування)",
@@ -158,6 +160,11 @@ public sealed partial class SheetCopyQuerySitesTests
             + "readers by a template formula: the original or a copy, the document is recalculated with its copies",
         ["src/Ecr.Infrastructure/Persistence/GasCompositionStore.cs"] =
             "D-NEW: замкнений період складу газу — затверджений аркуш ОРИГІНАЛУ (ApprovalState.SheetCopyId == null), як і результати методологій",
+        ["src/Ecr.Infrastructure/Jobs/MethodologyReaders.cs"] =
+            "fx-common-column-freshness: DISTINCT tables of a document in a year, the originals and the copies alike",
+        ["src/Ecr.Infrastructure/Jobs/FailedFormulaJobMarks.cs"] =
+            "the document of ONE instance by its id, the original or a copy; the marks it asks for are per sheet and month, the original and "
+            + "its copies together, because one run calculates all of them (ReaderMonthMarksTests.SheetCopies)",
         ["src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs"] =
             "D-577 (Q2): «чи є в документі методологія» — будь-який екземпляр (оригінал чи копія) у періодах правки з прив'язаною таблицею: копії мають ту саму таблицю шаблону, а перерахунок документа рахує обидві",
         ["src/Ecr.Infrastructure/Jobs/SourceDocumentChangeHook.cs"] =
@@ -215,6 +222,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "moved out of RecalculationJob.Selective.cs, rule unchanged: an approval of any copy of a source sheet wakes the month",
         ["src/Ecr.Infrastructure/Jobs/NightlyInputChangeQuery.cs"] =
             "зміни екземплярів і повернення затвердженого — будь-яка копія будить документ (надмножина, «сумніваєшся — рахуй»)",
+        ["src/Ecr.Infrastructure/Jobs/NightlyChangeDependence.cs"] =
+            "fx-nightly-dependent-docs: template versions of the source documents - instances of any view (a copy is of the same version)",
         ["src/Ecr.Infrastructure/Jobs/CrossPeriodFanOut.cs"] =
             "читачі за (таблиця, колонка); вид розрізняє прогін періоду-читача; Distinct за періодами",
         ["src/Ecr.Infrastructure/Persistence/FormulaOverrideStore.cs"] = "позначки ручних значень — за Id рядка; лічильник за TableDefId; "
@@ -222,6 +231,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/MonthColumnRouter.cs"] = "Q-17 для копій не діє: екземпляр копії не «маршрутизований»",
         ["src/Ecr.Infrastructure/Persistence/ArchivedOwnerCells.cs"] = "originals only (SheetCopyId IS NULL): a sheet copy has no months of its owner",
         ["src/Ecr.Infrastructure/Persistence/MonthRoutedCellStore.cs"] = "Q-17 — лише оригінали (OriginalOnly)",
+        ["src/Ecr.Infrastructure/Persistence/LateRowYearResults.cs"] = "originals only, like LateRowReader",
+        ["src/Ecr.Infrastructure/Persistence/MethodologyStore.cs"] = "originals only (SheetCopyId IS NULL): approved sheets no run calculates",
         ["src/Ecr.Infrastructure/Persistence/LateRowReader.cs"] = "originals only: a sheet copy has its own rows and no first month of the year",
         ["src/Ecr.Infrastructure/Persistence/TableFillStore.Archive.cs"] = "originals only (SheetCopyId IS NULL), as the live counters",
         ["src/Ecr.Infrastructure/Persistence/TableFillStore.cs"] = "заповненість — лише оригінали (OriginalOnly), копії не входять",

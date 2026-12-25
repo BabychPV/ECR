@@ -90,6 +90,12 @@ function severityLabel(severity: RequiredInputSeverity): string {
 }
 
 /**
+ * Both tables of the required-columns tab live in the right pane of the script page, about 500 px wide at 1366: a wider lower
+ * bound put their last column past the edge of the panel.
+ */
+const NarrowPaneTableWidth = 360;
+
+/**
  * ✎ D-578 (human decision 26.11): fields read by the version script are mandatory for submission automatically (read-only).
  * Only the methodologist can relax the requirement — by adding the field to the list above as Warn or Optional; the row shows which exception
  * applies. There is no automatic list (the script did not compile or the fields are not recorded) — a warning; for a formula version —
@@ -118,7 +124,7 @@ function DerivedInputsTable({ methodologyId, versionId }: { methodologyId: numbe
         <>
           <Text size="xs" c="dimmed">{t('methodologies.derivedInputsHint')}</Text>
           {/* ✎ fx-live-b88-meds AC-1: a wide table scrolls WITHIN ITSELF instead of stretching the page (1533 px at 1366). */}
-          <Table.ScrollContainer minWidth={560} type="native">
+          <Table.ScrollContainer minWidth={NarrowPaneTableWidth} type="native">
           <Table withTableBorder>
             <Table.Thead>
               <Table.Tr>
@@ -141,7 +147,8 @@ function DerivedInputsTable({ methodologyId, versionId }: { methodologyId: numbe
                         ? t('methodologies.derivedRequired')
                         : severityLabel(field.exceptionSeverity)}
                   </Table.Td>
-                  <Table.Td>
+                  {/* A source path is one long word to the browser: it has to break anywhere, or the column runs past the pane. */}
+                  <Table.Td style={{ overflowWrap: 'anywhere' }}>
                     <InputSourceCell fieldCode={field.fieldCode} sources={sources.data} />
                   </Table.Td>
                 </Table.Tr>
@@ -233,7 +240,7 @@ export function MethodologyRequiredInputsPanel({
         onRetry={() => void requiredInputs.refetch()}
       >
         {(list) => (
-          <Table.ScrollContainer minWidth={560} type="native">
+          <Table.ScrollContainer minWidth={NarrowPaneTableWidth} type="native">
           <Table striped withTableBorder>
             <Table.Thead>
               <Table.Tr>

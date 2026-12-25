@@ -122,6 +122,9 @@ public static class HiddenValidationIssues
                 case DateTime moment:
                     parameters[name] = moment.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
                     break;
+                case Domain.ValueObjects.LocalizedText title:
+                    Localization.MessageNames.Store(parameters, name, title);
+                    break;
                 case System.Collections.IEnumerable:
                     break;
                 case IFormattable number:

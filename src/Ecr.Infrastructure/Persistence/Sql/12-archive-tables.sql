@@ -797,6 +797,28 @@ SELECT f.BindingId, f.TableDefId, f.ColumnDefId, f.OutputCode, f.MethodologyId, 
   FROM cfg.ApprovedBindingSetItem AS f;
 GO
 
+-- fx-year-result-held-binding: THE rule what an approved month shows in a column of the whole year. The number lives in the first month and
+-- is shown in every month, so while a month of the year is approved, the earliest of these approvals decides the column alone: the binding
+-- it holds, or nothing (BindingId NULL, listed only for a column that is bound now). The present bindings do not count for such a column,
+-- not even where the approved cell is blank. The screens, the exports, the issues, the calculation, the next approval and the reports read
+-- this view. A sheet copy has results of its own and is not here, nor is an approval that does not know its bindings.
+CREATE OR ALTER VIEW cfg.v_YearResultBinding
+AS
+SELECT h.DocumentId, h.Yr, h.SheetDefId, t.Id AS TableDefId, c.Id AS ColumnDefId,
+       f.BindingId, f.MethodologyId, f.OutputCode, f.MatchJson
+  FROM (SELECT a.DocumentId, a.PeriodKey / 100 AS Yr, a.SheetDefId, a.ApprovedBindingSetId,
+               ROW_NUMBER() OVER (PARTITION BY a.DocumentId, a.SheetDefId, a.PeriodKey / 100 ORDER BY a.ApprovedAt, a.PeriodKey) AS Nr
+          FROM wf.ApprovalState AS a
+         WHERE a.Status = 2 AND a.SheetCopyId IS NULL AND a.ApprovedBindingSetId IS NOT NULL) AS h
+  JOIN cfg.SheetDef AS s ON s.Id = h.SheetDefId
+  JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId AND v.WorkflowMode = 0 AND v.Layout = 1
+  JOIN cfg.TableDef AS t ON t.SheetDefId = h.SheetDefId AND t.LayoutKind IN (0, 3)
+  JOIN cfg.ColumnDef AS c ON c.TableDefId = t.Id AND c.IsMonthColumn = 0 AND c.DataType = 8 AND c.IsDeleted = 0
+  LEFT JOIN cfg.ApprovedBindingSetItem AS f ON f.SetId = h.ApprovedBindingSetId AND f.ColumnDefId = c.Id
+ WHERE h.Nr = 1
+   AND (f.BindingId IS NOT NULL OR EXISTS (SELECT 1 FROM cfg.CalculationBinding AS b WHERE b.ColumnDefId = c.Id AND b.IsActive = 1));
+GO
+
 -- The same over the bindings in effect per month. An approved set belongs to no month: PeriodKey = 0.
 CREATE OR ALTER VIEW arc.v_ResultBindingEff
 AS

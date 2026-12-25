@@ -2,6 +2,7 @@
 using System.Data.Common;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Ecr.Application.Common;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
@@ -29,7 +30,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "perf-doc-card")]
-public sealed class DocumentCardSameAnswerTests(SqlServerFixture sql)
+public sealed class DocumentCardSameAnswerTests(SqlServerFixture sql, Xunit.Abstractions.ITestOutputHelper output)
 {
     private const int Month = 209305;
     private static readonly DateTime RunAt = new(2026, 5, 1, 8, 0, 0, DateTimeKind.Utc);
@@ -120,6 +121,11 @@ public sealed class DocumentCardSameAnswerTests(SqlServerFixture sql)
     /// depended on that: a plan made for a document with few late edits sorted all of them, one made for many stopped at the first.
     /// </summary>
     /// <param name="planForFew">The plan is made for the document without late edits; otherwise for the one with the most.</param>
+    /// <remarks>
+    /// Without the index named in the command the server chooses between two ways it holds for equally cheap: a seek in every month of the
+    /// journal, or the journal by time until the first late edit. The second read 1 383 pages for a document without late edits, the whole
+    /// journal. Which one it takes depends on the statistics, so here alone it may be green: the next test asks for the name itself.
+    /// </remarks>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -158,7 +164,32 @@ public sealed class DocumentCardSameAnswerTests(SqlServerFixture sql)
         Assert.True(pages.TrueForAll(p => p.Pages <= 40), string.Join("; ", pages.Select(p => $"{p.Edits} late edits: {p.Pages} pages")));
     }
 
-    private async Task<int> PagesAsync(string text, LateEditCommand recorded, long documentId, long recordedId)
+    /// <summary>The way to the late edits of a document is not left to the statistics: the card and the page of the list name the index.</summary>
+    /// <param name="page">The page of the list; otherwise the card.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_late_edits_of_a_document_are_always_sought_by_their_index(bool page)
+    {
+        var document = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: Month);
+        await EditsAsync(document.DocumentId, Month, document.ColumnDefIds[0], 5, late: false);
+        await EditsAsync(document.DocumentId, Month, document.ColumnDefIds[0], 1, late: true);
+        var recorder = new LateEditCommand();
+        await using var db = sql.CreateContext(recorder);
+        var store = new DocumentStore(db);
+        foreach (var period in new[] { new PeriodKeyFilter(Month), default })
+        {
+            var marked = page
+                ? (await store.ListAsync(document.ProjectId, period, default, new CursorRequest(10), null, CancellationToken.None)).Items.Single().HasLateEdits
+                : await store.HasVisibleLateEditsAsync(document.DocumentId, period, default, CancellationToken.None);
+
+            Assert.True(marked);
+            Assert.Contains(recorder.Texts, t => t.Contains("INDEX(IX_CellChange_LateEdit), FORCESEEK", StringComparison.Ordinal));
+            recorder.Texts.Clear();
+        }
+    }
+
+    private async Task<int> PagesAsync(string text, LateEditCommand recorded, long documentId, long recordedId, string tables = "CellChange")
     {
         var messages = new List<string>();
         await using var connection = new SqlConnection(sql.ConnectionString);
@@ -181,7 +212,7 @@ public sealed class DocumentCardSameAnswerTests(SqlServerFixture sql)
 
         await command.ExecuteNonQueryAsync();
         var reads = messages
-            .SelectMany(m => Regex.Matches(m, @"'CellChange'\.\s+Scan count \d+, logical reads (\d+)"))
+            .SelectMany(m => Regex.Matches(m, $@"'{tables}'\.\s+Scan count \d+, logical reads (\d+)"))
             .Select(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture))
             .ToList();
         Assert.True(reads.Count > 0, "No STATISTICS IO line for CellChange: " + string.Join(" | ", messages));
@@ -193,6 +224,8 @@ public sealed class DocumentCardSameAnswerTests(SqlServerFixture sql)
     {
         public string Text { get; private set; } = string.Empty;
 
+        public List<string> Texts { get; } = [];
+
         public IReadOnlyList<SqlParameter> Parameters { get; private set; } = [];
 
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
@@ -202,6 +235,7 @@ public sealed class DocumentCardSameAnswerTests(SqlServerFixture sql)
             if (command.CommandText.Contains("aud.CellChange", StringComparison.Ordinal))
             {
                 Text = command.CommandText;
+                Texts.Add(Text);
                 Parameters = [.. command.Parameters.Cast<SqlParameter>().Select(p => (SqlParameter)((ICloneable)p).Clone())];
             }
 
@@ -246,6 +280,7 @@ public sealed class DocumentCardSameAnswerTests(SqlServerFixture sql)
             var now = await store.GetCalculationFreshnessAsync(document.DocumentId, Month, tables, CancellationToken.None);
             Same(before, now);
             Assert.Equal(hasRun, now.CalculatedAt is not null);
+            Assert.Equal(!hasRun, now.NeverCalculated);
             if (tables is null)
             {
                 Assert.Equal(stale, now.IsStale);
@@ -257,6 +292,7 @@ public sealed class DocumentCardSameAnswerTests(SqlServerFixture sql)
             Assert.Equal(manyBefore.Keys.Order(), manyNow.Keys.Order());
             Assert.All(months, m => Same(manyBefore[m], manyNow[m]));
             Same(now, manyNow[Month]);
+            Assert.All(months, m => Assert.Equal(m != Month || !hasRun, manyNow[m].NeverCalculated));
         }
     }
 
@@ -309,6 +345,63 @@ public sealed class DocumentCardSameAnswerTests(SqlServerFixture sql)
 
         // A few pages for each partition of the index and one for about a hundred edits; not two for each edit, nor the whole journal.
         Assert.True(pages.TrueForAll(p => p.Pages <= 60 + (p.Edits / 50)), string.Join("; ", pages.Select(p => $"{p.Edits} edits: {p.Pages} pages")));
+    }
+
+    /// <summary>
+    /// The last run was partial, and what it knows of the sheets reaches back to a sheet approved long ago. Nobody asks about that one, so
+    /// the 20 000 edits between its moment and the run are not read; the same sheet not approved has to be compared with them.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Requirement", "fx-submit-unseen-value")]
+    public async Task An_old_approved_sheet_does_not_make_the_journal_be_read_from_its_time(bool approved)
+    {
+        var document = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: Month);
+        await using var db = sql.CreateContext();
+        await CalculatedAsync(db, document, registriesAfter: 0);
+        for (var part = 1; part <= 20; part++)
+        {
+            await EditsAsync(document.DocumentId, Month, document.ColumnDefIds[0], 1_000, late: false, RunAt.AddDays(-part));
+        }
+
+        for (var neighbour = 1; neighbour <= 200; neighbour++)
+        {
+            await EditsAsync(document.DocumentId + (neighbour * 1_000_000L), Month, document.ColumnDefIds[0], 100, late: false, RunAt.AddDays(-1));
+        }
+
+        if (approved)
+        {
+            var state = new Ecr.Domain.Entities.Workflow.ApprovalState(document.DocumentId, document.SheetDefId, Month);
+            state.Submit(1, RunAt.AddDays(-30));
+            state.Approve(1, RunAt.AddDays(-30));
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync();
+        }
+
+        async Task<(int Journal, int All)> ReadAsync()
+        {
+            var recorder = new LateEditCommand();
+            await using (var recording = sql.CreateContext(recorder))
+            {
+                Assert.Null((await new MethodologyStore(recording).GetCalculationFreshnessAsync(document.DocumentId, Month, null, CancellationToken.None))
+                    .InputsChangedAt);
+            }
+
+            _ = await PagesAsync(recorder.Text, recorder, document.DocumentId, document.DocumentId);
+            return (await PagesAsync(recorder.Text, recorder, document.DocumentId, document.DocumentId),
+                await PagesAsync(recorder.Text, recorder, document.DocumentId, document.DocumentId, "[^']+"));
+        }
+
+        var full = await ReadAsync();
+        var profile = $$"""{"sheets":{"{{document.SheetDefId}}":"2026-04-01T08:00:00.000","{{document.SheetDefId + 1_000_000}}":"2026-05-01T08:00:00.000"} }""";
+        Assert.Equal(1, await db.Database.ExecuteSqlAsync(
+            $"UPDATE calc.CalculationRun SET ModulesProfileJson = {profile}, FullAsOfUtc = NULL WHERE DocumentId = {document.DocumentId} OR ProjectId = {document.ProjectId}"));
+        var partial = await ReadAsync();
+        var numbers = $"journal {full.Journal} -> {partial.Journal}, all {full.All} -> {partial.All} pages";
+        output.WriteLine($"approved {approved}: {numbers}");
+
+        Assert.True(approved ? partial.Journal <= full.Journal + 5 && partial.All <= full.All + 30 : partial.Journal > 100, numbers);
     }
 
     /// <summary>

@@ -28,8 +28,8 @@ internal sealed record NightlyInputProbe(
 /// зовсім, правки комірок міряються від <c>StartedAt</c>, довідник — лише ті, що їх читали результати прогону). Пропуск
 /// нічного перерахунку — ширше питання «чи дасть перерахунок ДОКУМЕНТА щось нове», і помилка тут ховає перерахунок, а не лише
 /// позначку. Тому межа одна на всі входи — <c>COALESCE(InputsAsOfUtc, StartedAt)</c> найстаршого прогону мінус запас, — правки
-/// комірок рахуються в будь-якому періоді документа (формули читають інші періоди), а довідники — будь-які (використання
-/// транзитивне: правила довідників, скрипти, зв'язки джерел). Це надмножина «застарілості»: усе, що карта назвала б
+/// комірок рахуються в будь-якому періоді документа (формули читають інші періоди), а довідники — усі, які документ може читати
+/// (<see cref="NightlyChangeDependence"/>). Це надмножина «застарілості»: усе, що карта назвала б
 /// застарілим, тут — зміна.
 /// </para>
 /// <para>
@@ -39,13 +39,12 @@ internal sealed record NightlyInputProbe(
 ///   (людина, імпорт Excel, інтеграція PI й синк подій, дозволи, ручне значення формули), і додавання/видалення рядка
 ///   (<c>aud.RowChange</c>);</item>
 ///   <item>екземпляри таблиць документа, створені чи змінені після межі (перенос версії шаблону, нова таблиця, новий період);</item>
-///   <item>дані будь-якого довідника (<c>cfg.RegistryDef.DataChangedAt</c>; зміна лише опису мітки не дає, D-163). ✎ Огляд
-///   M2(b): БУДЬ-ЯКОГО, а не лише тих, що їх читає документ за <c>cfg.RegistryUse</c>, — цей граф неповний для рішення
-///   «пропустити»: <c>REGFIELD(@Arg, …)</c> вибирає довідник за значенням Lookup-колонки під час розрахунку (D-556, ребра
-///   немає), скрипт читає довідники через бібліотеки й імпорти (<c>calc.MethodologyImport</c>), правило довідника читає інший
-///   довідник (ребра <c>SourceKind = 2</c>, ланцюги), а <c>RegistryImpactStore</c> бере лише ребра версій методологій
-///   (<c>SourceKind = 1</c>). Хибне звуження сховало б перерахунок; ціна глобальності — одна повна ніч після правки довідника;</item>
-///   <item>публікація версії шаблону чи методології, перемикання рушія скрипта (<c>aud.PublicationEvent</c>);</item>
+///   <item>the data of a registry the document reads (<c>cfg.RegistryDef.DataChangedAt</c>; a change of the definition alone gives no
+///   mark, D-163). ✎ fx-nightly-dependent-docs: until <c>cfg.RegistryUse</c> was complete (fx-registry-use-complete) ANY registry counted
+///   (review M2(b)). Now the statement still finds any change, and <see cref="NightlyChangeDependence"/> says whether it concerns the
+///   document; what is not known does;</item>
+///   <item>a publication of a template version (any), and of a methodology the document depends on, also an engine switch
+///   (<c>aud.PublicationEvent</c>);</item>
 ///   <item>журнал структури (<c>aud.StructureChange</c>) версій документа (формули, колонки, правила) і глобальний
 ///   (<c>TemplateVersionId = 0</c>) — лише типи <see cref="GlobalStructureEntityTypes"/> (огляд M2(a): прив'язки, пакети,
 ///   довідники; маршрути погодження, звіти, дозволи, інтеграція — ні). Записи періодів (під версією проєкту) не потрібні — їх
@@ -107,6 +106,12 @@ internal static class NightlyInputChangeQuery
         "dic.RegistryExternalKey",
     ];
 
+    /// <summary>
+    /// fx-nightly-dependent-docs: those of <see cref="GlobalStructureEntityTypes"/> that name a registry - the definition, an entry, an
+    /// external key; they count only for the documents that read it (<see cref="NightlyChangeDependence"/>).
+    /// </summary>
+    internal static readonly string[] RegistryStructureEntityTypes = [.. GlobalStructureEntityTypes[3..]];
+
     /// <summary>Типи публікацій, що змінюють розрахунок.</summary>
     internal static readonly string[] PublicationEntityTypes = ["TemplateVersion", "calc.MethodologyVersion"];
 
@@ -114,6 +119,7 @@ internal static class NightlyInputChangeQuery
     /// <param name="db">Контекст.</param>
     /// <param name="probe">Документ і межа.</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="memory">What the documents of one night share; <c>null</c> - nothing is kept.</param>
     /// <remarks>
     /// ✎ Огляд L4: один <c>CASE WHEN EXISTS … WHEN EXISTS …</c> — гілки перевіряються по черзі й зупиняються на першій
     /// знайденій (доти <c>UNION ALL</c> рахував усі). Причина — номер першої гілки, що спрацювала (<see cref="NightlyReason"/>).
@@ -121,11 +127,12 @@ internal static class NightlyInputChangeQuery
     /// <c>UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId) WHERE Status = 'Current'</c>, а не за самим
     /// <c>DocumentId</c>, з якого не починається жоден індекс.
     /// </remarks>
-    public static Task<NightlyReason?> FirstChangeAsync(EcrDbContext db, NightlyInputProbe probe, CancellationToken ct)
-        => FirstChangeAsync(db, probe, cellBranch: true, ct);
+    public static Task<NightlyReason?> FirstChangeAsync(
+        EcrDbContext db, NightlyInputProbe probe, CancellationToken ct, NightlyDependenceMemory? memory = null)
+        => FirstChangeAsync(db, probe, cellBranch: true, ct, memory);
 
     /// <summary>
-    /// Те саме, що <see cref="FirstChangeAsync(EcrDbContext, NightlyInputProbe, CancellationToken)"/>; <paramref name="cellBranch"/>
+    /// Те саме, що <see cref="FirstChangeAsync(EcrDbContext, NightlyInputProbe, CancellationToken, NightlyDependenceMemory)"/>; <paramref name="cellBranch"/>
     /// = <c>false</c> — без гілки 1 (правки комірок і рядків документа): ✎ PERF-01 (<c>D-564a</c>) перевіряє їх ПОМІСЯЧНО
     /// окремим запитом (<see cref="MonthCellChangesAsync"/>), а решту гілок — цим самим текстом, щоб правило «що є входом» не
     /// розійшлося з нічним (<c>D-562</c>).
@@ -134,14 +141,40 @@ internal static class NightlyInputChangeQuery
     /// <param name="probe">Документ і межа.</param>
     /// <param name="cellBranch">Перевіряти гілку 1 (правки комірок і рядків документа будь-якого періоду).</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="memory">What the documents of one night share; <c>null</c> - nothing is kept.</param>
     public static async Task<NightlyReason?> FirstChangeAsync(
-        EcrDbContext db, NightlyInputProbe probe, bool cellBranch, CancellationToken ct)
+        EcrDbContext db, NightlyInputProbe probe, bool cellBranch, CancellationToken ct, NightlyDependenceMemory? memory = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(probe);
 
+        var since = Utc(probe.Since);
+        var first = await FirstChangeAsync(db, probe, cellBranch, since, everyRegistryAndMethodology: true, ct).ConfigureAwait(false);
+
+        // The year button (no cell branch) keeps the wide answer: it checks the source documents itself and passes none here, so what
+        // they read is not known.
+        if (!cellBranch || first is not (NightlyReason.Registry or NightlyReason.Publication or NightlyReason.Configuration))
+        {
+            return first;
+        }
+
+        // A global change is found. The other branches are asked again without it: they are behind it in the statement.
+        var dependent = await NightlyChangeDependence.ReasonAsync(db, probe, since, memory ?? new NightlyDependenceMemory(), ct)
+            .ConfigureAwait(false);
+        if (dependent is NightlyReason.Registry)
+        {
+            return dependent;
+        }
+
+        var rest = await FirstChangeAsync(db, probe, cellBranch, since, everyRegistryAndMethodology: false, ct).ConfigureAwait(false);
+        return dependent is null || rest < dependent ? rest : dependent;
+    }
+
+    private static async Task<NightlyReason?> FirstChangeAsync(
+        EcrDbContext db, NightlyInputProbe probe, bool cellBranch, DateTime since, bool everyRegistryAndMethodology, CancellationToken ct)
+    {
         var cells = cellBranch ? 1 : 0;
-        var since = probe.Since.Kind == DateTimeKind.Utc ? probe.Since : DateTime.SpecifyKind(probe.Since, DateTimeKind.Utc);
+        var every = everyRegistryAndMethodology ? 1 : 0;
         var versions = JsonSerializer.Serialize(probe.TemplateVersionIds);
         var sources = JsonSerializer.Serialize(probe.SourceDocumentIds);
         var approved = (byte)DocumentStatus.Approved;
@@ -173,15 +206,17 @@ internal static class NightlyInputChangeQuery
                                   AND ti.DocumentId = {probe.DocumentId}
                                   AND (ti.CreatedAt >= {since} OR ti.ModifiedAt >= {since}))
                     THEN 2
-                  WHEN EXISTS (SELECT 1 FROM cfg.RegistryDef AS rd WHERE rd.DataChangedAt >= {since})
+                  WHEN {every} = 1 AND EXISTS (SELECT 1 FROM cfg.RegistryDef AS rd WHERE rd.DataChangedAt >= {since})
                     THEN 3
                   WHEN EXISTS (SELECT 1 FROM aud.PublicationEvent AS pe
-                                WHERE pe.ChangedAt >= {since} AND pe.EntityType IN ({published0}, {published1}))
+                                WHERE pe.ChangedAt >= {since}
+                                  AND (pe.EntityType = {published0} OR ({every} = 1 AND pe.EntityType = {published1})))
                     THEN 4
                   WHEN EXISTS (SELECT 1 FROM aud.StructureChange AS sc
                                 WHERE sc.ChangedAt >= {since}
                                   AND ((sc.TemplateVersionId = 0
-                                        AND sc.EntityType IN ({global0}, {global1}, {global2}, {global3}, {global4}, {global5}))
+                                        AND (sc.EntityType IN ({global0}, {global1}, {global2})
+                                             OR ({every} = 1 AND sc.EntityType IN ({global3}, {global4}, {global5}))))
                                        OR (sc.TemplateVersionId IN (SELECT CAST([value] AS int) FROM OPENJSON({versions}))
                                            AND sc.EntityType NOT IN ({ignored0}, {ignored1}))))
                     THEN 5

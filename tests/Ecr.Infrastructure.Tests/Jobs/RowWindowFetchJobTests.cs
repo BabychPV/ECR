@@ -22,6 +22,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
 
@@ -43,7 +44,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// </list>
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class RowWindowFetchJobTests(SqlServerFixture sql)
+public sealed partial class RowWindowFetchJobTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private static readonly DateTime Now = new(2026, 1, 28, 12, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime LocalStart = new(2026, 1, 28, 14, 9, 20);
@@ -443,6 +444,49 @@ public sealed class RowWindowFetchJobTests(SqlServerFixture sql)
         Assert.Empty(await StaleEventsAsync(stand));
     }
 
+    /// <summary>
+    /// A refresh and the job of the table take the same rows at once: the other run records its result after this one has read what is there. Both
+    /// end well, and one record is the current one. Before, the later run failed on the unique index, and a refresh said "failed" with the value
+    /// in the cell.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Two_runs_over_the_same_rows_leave_one_current_record(bool readBefore)
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        if (readBefore)
+        {
+            await RunAsync(stand, new FakeWindowSource(Result(null, percentGood: 0m)));
+        }
+
+        var later = Now.AddDays(readBefore ? 1 : 0);
+        await RunAsync(
+            stand, new FakeWindowSource(Result(5m)), now: later,
+            patcher: (inner, _) =>
+            {
+                var both = Substitute.For<ICellPatcher>();
+                both.ApplyIntegrationAsync(
+                        Arg.Any<long>(), Arg.Any<long>(), Arg.Any<PeriodKey>(),
+                        Arg.Any<IReadOnlyList<IntegrationCellValue>>(), Arg.Any<CancellationToken>())
+                    .Returns(async call =>
+                    {
+                        await RunAsync(stand, new FakeWindowSource(Result(5m)), now: later);
+                        return await inner.ApplyIntegrationAsync(
+                            (long)call[0], (long)call[1], (PeriodKey)call[2], (IReadOnlyList<IntegrationCellValue>)call[3], CancellationToken.None);
+                    });
+                return both;
+            });
+
+        var values = await ValuesAsync(stand);
+        Assert.Equal(readBefore ? 3 : 2, values.Count);
+        Assert.Equal(RowWindowValueStatus.Fetched, Assert.Single(values, v => v.IsCurrent).Status);
+        Assert.Equal(5m, (await CellsAsync(stand, "R1"))[stand.VolumeColumn].Numeric);
+    }
+
     // ── Стенд ────────────────────────────────────────────────────────────────
 
     private static WindowResult Result(decimal? value, decimal? percentGood = 100m)
@@ -615,6 +659,9 @@ public sealed class RowWindowFetchJobTests(SqlServerFixture sql)
         /// <summary>Сирий виняток адаптера (не <c>EcrException</c>) — як HttpRequestException останньої спроби.</summary>
         public Func<WindowRequest, Exception?>? Throw { get; init; }
 
+        /// <summary>What goes by while the source is being read.</summary>
+        public Func<Task>? Before { get; init; }
+
         public List<WindowRequest> Requests { get; } = [];
 
         public Task<IReadOnlyList<SourceEntityDescriptor>> DiscoverAsync(int dataSourceId, CancellationToken ct)
@@ -626,9 +673,14 @@ public sealed class RowWindowFetchJobTests(SqlServerFixture sql)
         public Task<SourceEventResult> ReadEventsAsync(SourceEventQuery query, CancellationToken ct)
             => throw new NotSupportedException();
 
-        public Task<WindowResult> ReadWindowAsync(WindowRequest request, CancellationToken ct)
+        public async Task<WindowResult> ReadWindowAsync(WindowRequest request, CancellationToken ct)
         {
             Requests.Add(request);
+            if (Before is not null)
+            {
+                await Before();
+            }
+
             if (Fail?.Invoke(request) == true)
             {
                 throw new BusinessRuleException("ECR-INT-0503", "source down");
@@ -639,7 +691,7 @@ public sealed class RowWindowFetchJobTests(SqlServerFixture sql)
                 throw raw;
             }
 
-            return Task.FromResult(Result);
+            return Result;
         }
     }
 
