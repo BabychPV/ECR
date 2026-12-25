@@ -22,6 +22,9 @@ namespace Ecr.Infrastructure.Persistence;
 /// count: a year with many calculated numbers has thousands of them after some calculations. Those of one calculation have one moment and stand
 /// side by side, so they are read by their moments: the moments cost pages, and not the records.
 /// </para>
+/// <para>
+/// Every table variable costs 250 pages for each question, with a key 550: the catalogue of tempdb. So there are few.
+/// </para>
 /// </remarks>
 public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChanges
 {
@@ -67,47 +70,60 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
                                      (CASE WHEN NOT {WasApproved} THEN {FullCalculation.SinceOfSheet("r", "s.Id")} END, 1, 0)
         """;
 
+    /// <summary>The moments at which the calculation wrote, with their records: one more record than the limit at the most.</summary>
+    private const string Calculations = $"""
+        SELECT TOP (@moments + 1) k.ChangedAt, MIN(k.Id) AS FirstId, MAX(k.Id) AS LastId, COUNT(*) AS N
+                          FROM (SELECT TOP (@scan + 1) n.ChangedAt, n.Id
+                                  FROM aud.CellChange AS n WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
+                                 WHERE n.DocumentId = @document AND n.PeriodKey = @period AND n.ChangedAt >= @first
+                                   AND n.Origin = N'{CellChangeOrigins.Recalculation}'
+                                 ORDER BY n.ChangedAt) AS k
+                         GROUP BY k.ChangedAt
+        """;
+
+    /// <summary>The records <c>c</c> of such a moment <c>p</c>, for a join. ⛔ The journal itself, where they stand side by side: by its
+    /// index each of them is looked up for itself, two or three pages a record.</summary>
+    private const string CalculatedRecords = $"""
+        aud.CellChange AS c WITH (FORCESEEK (PK_CellChange (ChangedAt, Id))) ON c.ChangedAt = p.ChangedAt AND c.Id BETWEEN p.FirstId AND p.LastId
+                                                  AND c.DocumentId = @document AND c.PeriodKey = @period AND c.Origin = N'{CellChangeOrigins.Recalculation}'
+        """;
+
     private static readonly string Sql = $"""
         SET NOCOUNT ON;
         DECLARE @unknown bit = 0;
-        DECLARE @known datetime2(3), @calculatedAt datetime2(3), @first datetime2(3) = @from;
+        DECLARE @known datetime2(3), @calculatedAt datetime2(3), @first datetime2(3) = @from, @written int = 0, @times int = 0;
         DECLARE @c TABLE (Id int NOT NULL PRIMARY KEY, Calculated bit NOT NULL, Since datetime2(3) NOT NULL);
-        DECLARE @s TABLE (Id int NOT NULL PRIMARY KEY, At datetime2(3) NULL);
         DECLARE @t TABLE (SheetDefId int NOT NULL, At datetime2(3) NOT NULL, IsRun bit NOT NULL, IsExact bit NOT NULL);
         DECLARE @k TABLE (IsRow bit NOT NULL, ChangedAt datetime2(3) NOT NULL, Id bigint NOT NULL);
-        DECLARE @p TABLE (ChangedAt datetime2(3) NOT NULL PRIMARY KEY, FirstId bigint NOT NULL, LastId bigint NOT NULL, N int NOT NULL);
-        DECLARE @q TABLE (ChangedAt datetime2(3) NOT NULL, Id bigint NOT NULL, ColumnDefId int NOT NULL);
-        DECLARE @o TABLE (Was int NOT NULL PRIMARY KEY, IsNow int NOT NULL);
         DECLARE @w TABLE (TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, ChangedAt datetime2(3) NOT NULL, Id bigint NOT NULL,
                           RowKey nvarchar(100) NOT NULL, Was nvarchar(1000) NULL, IsNow nvarchar(1000) NULL, ByCalculation bit NOT NULL);
         DECLARE @r TABLE (TableRowId bigint NOT NULL PRIMARY KEY, RowKey nvarchar(100) NOT NULL, TableDefId int NOT NULL,
                           TableInstanceId bigint NOT NULL, IsNew bit NOT NULL, IsGone bit NOT NULL);
-        DECLARE @m TABLE (IsTable bit NOT NULL, Was int NOT NULL, IsNow int NULL, PRIMARY KEY (IsTable, Was));
+        -- Kind: 0 - a column of a record that is compared, 1 - a table of a row, 2 - a column of any record of the calculation.
+        DECLARE @m TABLE (Kind tinyint NOT NULL, Was int NOT NULL, IsNow int NULL, PRIMARY KEY (Kind, Was));
         INSERT INTO @c (Id, Calculated, Since)
         SELECT j.Id, MAX(j.Calculated), @from
           FROM (SELECT CAST(e.[value] AS int) AS Id, 0 AS Calculated FROM OPENJSON(@entered) AS e
                 UNION ALL SELECT CAST(e.[value] AS int), 1 FROM OPENJSON(@calculated) AS e) AS j
          GROUP BY j.Id;
-        DECLARE @version int = (SELECT TOP (1) s.TemplateVersionId
-                                  FROM @c AS c
-                                  JOIN cfg.ColumnDef AS d ON d.Id = c.Id
-                                  JOIN cfg.TableDef AS t ON t.Id = d.TableDefId
-                                  JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId);
+        DECLARE @version int;
+        SELECT TOP (1) @version = s.TemplateVersionId
+          FROM @c AS c
+          JOIN cfg.ColumnDef AS d ON d.Id = c.Id
+          JOIN cfg.TableDef AS t ON t.Id = d.TableDefId
+          JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+        OPTION (LOOP JOIN, FORCE ORDER);
         DECLARE @byCalculation bit = CASE WHEN EXISTS (SELECT 1 FROM @c WHERE Calculated = 1) THEN 1 ELSE 0 END;
 
         -- When the sheets were calculated before the approval. The clock of the worker may be behind, so its moment has to be a little earlier.
-        INSERT INTO @s (Id, At)
-        SELECT j.Id, MAX(j.At)
-          FROM OPENJSON(@sheets) WITH (Id int '$.{nameof(SharedReadSheet.SheetDefId)}', At datetime2(3) '$.{nameof(SharedReadSheet.SubmittedAt)}') AS j
-         GROUP BY j.Id;
         INSERT INTO @t (SheetDefId, At, IsRun, IsExact)
         SELECT s.Id, v.At, v.IsRun, v.IsExact
-          FROM @s AS s
+          FROM OPENJSON(@sheets) WITH (Id int '$.{nameof(SharedReadSheet.SheetDefId)}', At datetime2(3) '$.{nameof(SharedReadSheet.SubmittedAt)}') AS s
           JOIN doc.Document AS d ON d.Id = @document
           LEFT JOIN calc.CalculationRun AS r ON r.ProjectId = d.ProjectId AND r.PeriodKey = @period AND r.DocumentId = d.Id
                                             AND r.Status = N'{CalculationRun.CurrentStatus}'
          CROSS APPLY (VALUES {Moments}) AS v(At, IsRun, IsExact)
-         WHERE v.At <= IIF(v.IsRun = 1, DATEADD(SECOND, -@margin, @from), @from)
+         WHERE v.IsExact = 1 OR v.At <= IIF(v.IsRun = 1, DATEADD(SECOND, -@margin, @from), @from)
         OPTION (LOOP JOIN);
 
         -- The last calculation the number is known from (a). A submission and a calculation of one sheet read what the other sheets hold, so another
@@ -117,7 +133,7 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
         SELECT @known = MAX(x.Known), @calculatedAt = MAX(x.Calculated)
           FROM @t AS a
          CROSS APPLY (SELECT MIN(ISNULL(o.Known, '0001-01-01')) AS Known, MIN(ISNULL(o.Calculated, '0001-01-01')) AS Calculated
-                        FROM @s AS s
+                        FROM (SELECT DISTINCT e.SheetDefId AS Id FROM @t AS e) AS s
                        OUTER APPLY (SELECT MAX(IIF(b.IsExact = 1, b.At, DATEADD(SECOND, -@margin, b.At))) AS Known,
                                            MAX(IIF(b.IsExact = 1 OR b.IsRun = 1, b.At, DATEADD(SECOND, -@margin, b.At))) AS Calculated
                                       FROM @t AS b
@@ -133,7 +149,8 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
           FROM @c AS c
           JOIN cfg.ColumnDef AS d ON d.Id = c.Id
           JOIN cfg.TableDef AS t ON t.Id = d.TableDefId
-         WHERE c.Calculated = 1 AND (t.SheetDefId <> @sheet OR EXISTS (SELECT 1 FROM @s AS s WHERE s.Id <> @sheet));
+         WHERE c.Calculated = 1 AND (t.SheetDefId <> @sheet OR EXISTS (SELECT 1 FROM @t AS e WHERE e.SheetDefId <> @sheet))
+        OPTION (LOOP JOIN);
         SELECT @first = MIN(c.Since) FROM @c AS c HAVING COUNT(*) > 0;
 
         -- A lost job of formulas: values are there that no number was calculated with.
@@ -172,45 +189,39 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
 
             -- What the calculation wrote: a year has thousands of such records, and the index of the journal doesn't know their column. So the column
             -- is read for a limited number of them, and only those of an asked one are compared and counted. A column of an older version that has no
-            -- namesake is kept: nobody knows what became of it.
+            -- namesake makes the answer unknown: nobody knows what became of it.
             IF @unknown = 0 AND @byCalculation = 1
             BEGIN
-                INSERT INTO @p (ChangedAt, FirstId, LastId, N)
-                SELECT TOP (@moments + 1) k.ChangedAt, MIN(k.Id), MAX(k.Id), COUNT(*)
-                  FROM (SELECT TOP (@scan + 1) n.ChangedAt, n.Id
-                          FROM aud.CellChange AS n WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
-                         WHERE n.DocumentId = @document AND n.PeriodKey = @period AND n.ChangedAt >= @first
-                           AND n.Origin = N'{CellChangeOrigins.Recalculation}') AS k
-                 GROUP BY k.ChangedAt;
-                IF @@ROWCOUNT > @moments OR (SELECT SUM(p.N) FROM @p AS p) > @scan SET @unknown = 1;
+                SELECT @written = SUM(p.N), @times = COUNT(*) FROM ({Calculations}) AS p;
+                IF @written > @scan OR @times > @moments SET @unknown = 1;
             END
 
-            IF @unknown = 0 AND EXISTS (SELECT 1 FROM @p)
+            IF @unknown = 0 AND @written > 0
             BEGIN
-                INSERT INTO @q (ChangedAt, Id, ColumnDefId)
-                SELECT c.ChangedAt, c.Id, c.ColumnDefId
-                  FROM @p AS p
-                  JOIN aud.CellChange AS c ON c.ChangedAt = p.ChangedAt AND c.Id BETWEEN p.FirstId AND p.LastId
-                 WHERE c.DocumentId = @document AND c.PeriodKey = @period AND c.Origin = N'{CellChangeOrigins.Recalculation}'
-                OPTION (LOOP JOIN);
-                INSERT INTO @o (Was, IsNow)
-                SELECT o.Id, IIF(s.TemplateVersionId = @version, d.Id, n.Id)
-                  FROM (SELECT DISTINCT q.ColumnDefId AS Id FROM @q AS q) AS o
+                INSERT INTO @m (Kind, Was, IsNow)
+                SELECT 2, o.Id, IIF(s.TemplateVersionId = @version, d.Id, n.Id)
+                  FROM (SELECT DISTINCT TOP (@scan) c.ColumnDefId AS Id     -- TOP: first the few columns, then what they are
+                          FROM ({Calculations}) AS p
+                          JOIN {CalculatedRecords}) AS o
                   JOIN cfg.ColumnDef AS d ON d.Id = o.Id
                   JOIN cfg.TableDef AS t ON t.Id = d.TableDefId
                   JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
                   LEFT JOIN cfg.SheetDef AS s2 ON s2.TemplateVersionId = @version AND s2.Code = s.Code
                   LEFT JOIN cfg.TableDef AS t2 ON t2.SheetDefId = s2.Id AND t2.Code = t.Code
                   LEFT JOIN cfg.ColumnDef AS n ON n.TableDefId = t2.Id AND n.Code = d.Code AND n.IsDeleted = 0
-                 WHERE s.TemplateVersionId = @version OR n.Id IS NOT NULL
                 OPTION (LOOP JOIN);
-                DELETE q
-                  FROM @q AS q
-                  JOIN @o AS o ON o.Was = q.ColumnDefId
-                  LEFT JOIN @c AS c ON c.Id = o.IsNow AND c.Calculated = 1
-                 WHERE c.Id IS NULL OR q.ChangedAt < c.Since;
-                INSERT INTO @k (IsRow, ChangedAt, Id) SELECT 0, q.ChangedAt, q.Id FROM @q AS q;
-                IF (SELECT COUNT(*) FROM @k) > @rows SET @unknown = 1;
+                IF EXISTS (SELECT 1 FROM @m WHERE IsNow IS NULL) SET @unknown = 1;
+                ELSE IF EXISTS (SELECT 1 FROM @m AS m JOIN @c AS a ON a.Id = m.IsNow AND a.Calculated = 1)
+                BEGIN
+                    INSERT INTO @k (IsRow, ChangedAt, Id)
+                    SELECT TOP (@rows + 1) 0, c.ChangedAt, c.Id
+                      FROM ({Calculations}) AS p
+                      JOIN {CalculatedRecords}
+                      JOIN @m AS m ON m.Kind = 2 AND m.Was = c.ColumnDefId
+                      JOIN @c AS a ON a.Id = m.IsNow AND a.Calculated = 1 AND a.Since <= c.ChangedAt
+                    OPTION (LOOP JOIN);
+                    IF (SELECT COUNT(*) FROM @k) > @rows SET @unknown = 1;
+                END
             END
         END
 
@@ -238,9 +249,9 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
              WHERE x.N = 1
             OPTION (LOOP JOIN);
 
-            INSERT INTO @m (IsTable, Was, IsNow)
+            INSERT INTO @m (Kind, Was, IsNow)
             SELECT 0, o.Id, o.Id FROM (SELECT DISTINCT w.ColumnDefId AS Id FROM @w AS w) AS o WHERE EXISTS (SELECT 1 FROM @c AS c WHERE c.Id = o.Id);
-            INSERT INTO @m (IsTable, Was, IsNow)
+            INSERT INTO @m (Kind, Was, IsNow)
             SELECT 0, d.Id, n.Id
               FROM (SELECT DISTINCT w.ColumnDefId AS Id FROM @w AS w) AS o
               JOIN cfg.ColumnDef AS d ON d.Id = o.Id AND NOT EXISTS (SELECT 1 FROM @c AS c WHERE c.Id = o.Id)
@@ -250,7 +261,7 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
               LEFT JOIN cfg.TableDef AS t2 ON t2.SheetDefId = s2.Id AND t2.Code = t.Code
               LEFT JOIN cfg.ColumnDef AS n ON n.TableDefId = t2.Id AND n.Code = d.Code AND n.IsDeleted = 0
             OPTION (LOOP JOIN);
-            INSERT INTO @m (IsTable, Was, IsNow)
+            INSERT INTO @m (Kind, Was, IsNow)
             SELECT 1, t.Id, t2.Id
               FROM (SELECT DISTINCT r.TableDefId AS Id FROM @r AS r) AS o
               JOIN cfg.TableDef AS t ON t.Id = o.Id
@@ -259,7 +270,7 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
               LEFT JOIN cfg.TableDef AS t2 ON t2.SheetDefId = s2.Id AND t2.Code = t.Code
             OPTION (LOOP JOIN);
             IF EXISTS (SELECT 1 FROM @m WHERE IsNow IS NULL) SET @unknown = 1;
-            DELETE FROM @m WHERE IsTable = 0 AND IsNow NOT IN (SELECT c.Id FROM @c AS c);
+            DELETE FROM @m WHERE Kind = 0 AND IsNow NOT IN (SELECT c.Id FROM @c AS c);
         END
 
         IF @unknown = 1
@@ -269,11 +280,12 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
               FROM (SELECT CAST({CellLine} AS tinyint) AS Kind, v.RowKey, v.ColumnDefId AS Id
                       FROM (SELECT w.TableRowId, w.RowKey, m.IsNow AS ColumnDefId, w.IsNow,
                                    -- The value the number was approved with may stand between the first record and the last, so the ends say nothing.
-                                   MAX(IIF(w.ByCalculation = 1 AND c.Since < @from, 1, 0)) OVER (PARTITION BY w.TableRowId, m.IsNow) AS IsBefore,
+                                   MAX(IIF(w.ByCalculation = 1 AND c.Since < @from, 1, 0))
+                                       OVER (PARTITION BY w.TableRowId, m.IsNow ORDER BY w.ChangedAt, w.Id ROWS UNBOUNDED PRECEDING) AS IsBefore,
                                    FIRST_VALUE(w.Was) OVER (PARTITION BY w.TableRowId, m.IsNow ORDER BY w.ChangedAt, w.Id ROWS UNBOUNDED PRECEDING) AS Was,
                                    ROW_NUMBER() OVER (PARTITION BY w.TableRowId, m.IsNow ORDER BY w.ChangedAt DESC, w.Id DESC) AS N
                               FROM @w AS w
-                              JOIN @m AS m ON m.IsTable = 0 AND m.Was = w.ColumnDefId
+                              JOIN @m AS m ON m.Kind = 0 AND m.Was = w.ColumnDefId
                               JOIN @c AS c ON c.Id = m.IsNow AND c.Calculated >= w.ByCalculation) AS v
                       JOIN cfg.ColumnDef AS d ON d.Id = v.ColumnDefId
                       LEFT JOIN doc.TableRow AS tr ON tr.PeriodKey = @period AND tr.Id = v.TableRowId
@@ -289,7 +301,7 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
                     UNION ALL
                     SELECT CAST({CellLine} AS tinyint), r.RowKey, c.Id
                       FROM @r AS r
-                      JOIN @m AS m ON m.IsTable = 1 AND m.Was = r.TableDefId
+                      JOIN @m AS m ON m.Kind = 1 AND m.Was = r.TableDefId
                       JOIN cfg.ColumnDef AS d ON d.TableDefId = m.IsNow
                       JOIN @c AS c ON c.Id = d.Id
                       LEFT JOIN doc.TableInstance AS ti ON ti.PeriodKey = @period AND ti.Id = r.TableInstanceId

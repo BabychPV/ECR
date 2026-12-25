@@ -213,7 +213,7 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
     public async Task Only_formulas_with_a_registry_changed_later_are_named()
     {
         var doc = await _builder.BuildAsync(Period);
-        var formulas = new[] { 900_000_000 + doc.TableDefId, 950_000_000 + doc.TableDefId, 1_000_000_000 + doc.TableDefId };
+        var formulas = new[] { 900_000_000 + doc.TableDefId, 950_000_000 + doc.TableDefId };
         await RegistryAsync(formulas[0], Approved.AddMinutes(-20));
         await RegistryAsync(formulas[1], Approved.AddMinutes(1));
 

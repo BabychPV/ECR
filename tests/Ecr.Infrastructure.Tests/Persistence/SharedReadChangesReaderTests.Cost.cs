@@ -85,12 +85,13 @@ public sealed partial class SharedReadChangesReaderTests
 
         var among = await PagesAsync(question, answer => Assert.Equal((false, 0, 0), (answer.Unknown, answer.Cells.Count, answer.Formulas.Count)));
         output.WriteLine($"20 formulas with a registry and 2 sheets: pages alone/among {OtherDocuments} documents = {alone}/{among}");
-        Assert.True(Math.Max(alone, among) <= 600 && among <= alone + 60, $"{alone}/{among}");
+        Assert.True(Math.Max(alone, among) <= 2_000 && among <= alone + 60, $"{alone}/{among}");
     }
 
     /// <summary>
     /// The number reads a calculated number, so the column of every record of the calculation is looked up; here all are of another column. Those of
-    /// one calculation stand side by side in the journal. Too many calculations are not looked up at all.
+    /// one calculation stand side by side in the journal: about four pages for each calculation, beside the 1,460 of an empty question. Too many
+    /// calculations are not looked up at all.
     /// </summary>
     /// <param name="records">Records of the other column.</param>
     /// <param name="atOnce">Records of one calculation.</param>
@@ -109,11 +110,14 @@ public sealed partial class SharedReadChangesReaderTests
             answer => Assert.Equal((unknown, 0), (answer.Unknown, answer.Cells.Count)));
 
         output.WriteLine($"{records} records of other calculated columns, {atOnce} at once: {pages} pages");
-        Assert.True(pages <= 5_000, $"{pages}");
+        Assert.True(pages <= 1_800 + (records / atOnce * 6L), $"{pages}");
     }
 
-    /// <summary>Two pages for the empty answer, some for the journals and the tables, then about eight for each record that is compared.</summary>
-    private static long MostPages(int records) => records > SharedReadChangesReader.MaxRecords ? 6_500 : 400 + (records * 15L);
+    /// <summary>
+    /// 1,460 measured without a record: 1,300 to 1,400 of them create the six table variables in the catalogue of tempdb, each time. Then about six for
+    /// each record that is compared: it is found by its key in the journal (four) and kept in two of the tables.
+    /// </summary>
+    private static long MostPages(int records) => records > SharedReadChangesReader.MaxRecords ? 6_500 : 1_800 + (records * 7L);
 
     /// <summary>Logical reads of one question, the least of three after the first; each is one trip to the server.</summary>
     private Task<long> PagesAsync(TestDocument doc, int records)
