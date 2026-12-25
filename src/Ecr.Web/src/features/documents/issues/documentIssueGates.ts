@@ -52,6 +52,8 @@ export const GateKeys = {
   staleSourceSheet: 'err.ECR-SUB-4221.staleSourceSheet',
   staleSources: 'err.ECR-SUB-4221.staleSources',
   staleSourcesNoRight: 'err.ECR-SUB-4221.staleSourcesNoRight',
+  staleSourceMonths: 'err.ECR-SUB-4221.staleSourceMonths',
+  staleSourceMonthsNoRight: 'err.ECR-SUB-4221.staleSourceMonthsNoRight',
 } as const;
 
 /** Document gate kind; `null` — it is not a gate (a table finding, the header). A response without a key — the old «hidden». */
@@ -95,8 +97,14 @@ export function isStaleSource(finding: ValidationFindingDto): boolean {
   return (
     finding.messageKey === GateKeys.staleSourceSheet ||
     finding.messageKey === GateKeys.staleSources ||
-    finding.messageKey === GateKeys.staleSourcesNoRight
+    finding.messageKey === GateKeys.staleSourcesNoRight ||
+    isStaleSourceMonths(finding)
   );
+}
+
+/** The same with numbers of other months: this month recalculated alone doesn't help either. */
+export function isStaleSourceMonths(finding: ValidationFindingDto): boolean {
+  return finding.messageKey === GateKeys.staleSourceMonths || finding.messageKey === GateKeys.staleSourceMonthsNoRight;
 }
 
 /**

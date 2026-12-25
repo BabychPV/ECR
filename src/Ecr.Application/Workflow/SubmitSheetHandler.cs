@@ -429,11 +429,14 @@ public sealed class SubmitSheetHandler(
                 .GetMethodologyIdsBoundToTablesAsync(tables.Keys, ct)
                 .ConfigureAwait(false) ?? [];
 
-            // Also without a methodology: a formula of the sheet may read an old number of another sheet (OtherSheetRegistryNumbers).
+            // Also without a methodology: a formula of the sheet may read an old number of another sheet or month (OldNumbersRead).
             // ⛔ Застарілість результатів методологій — спільна перевірка з «Перевірити» (SubmitBlockChecks).
             var staleRefusal = await SubmitBlockChecks.FindStaleMethodologyResultsAsync(
                 methodologies, versions, scriptRuntime, access, profile, snapshot, templateVersionId,
-                tables.Keys, boundMethodologyIds, documentId, periodKey, ct).ConfigureAwait(false);
+                tables.Keys, boundMethodologyIds, documentId, periodKey, ct,
+                new OldNumbersRead(
+                    methodologies, versions, snapshot, templateVersionId, documentId, periodKey, periods,
+                    yearLayout: monthRouter?.RoutesComputedVersion(templateVersionId) == true)).ConfigureAwait(false);
             if (staleRefusal is not null)
             {
                 throw staleRefusal;

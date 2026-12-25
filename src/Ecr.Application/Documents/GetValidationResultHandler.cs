@@ -60,7 +60,10 @@ public sealed class GetValidationResultHandler(
 
     // ✎ P-1204-ISSUES-ONE-SOURCE (live b39 A): тимчасові ворота подання (іде перерахунок/каскад, місяць джерела) — живі при читанні.
     ISourceMonthApprovalGate? sourceMonthGate = null,
-    ISourceCascadePendingGate? cascadeGate = null)
+    ISourceCascadePendingGate? cascadeGate = null,
+
+    // States of the other months a sheet reads (`OldNumbersRead`); `null` - test factories.
+    IPeriodStore? periods = null)
 {
     /// <summary>
     /// ✎ P-1204-ISSUES-ONE-SOURCE (AC-2; поглинає validation-after-recalc): збережена перевірка — КЕШ. «Результати методологій
@@ -84,7 +87,7 @@ public sealed class GetValidationResultHandler(
                 .FreshnessAsync(methodologies, documentId, periodKey.Value, tableDefIds: null, ct)
                 .ConfigureAwait(false);
         IReadOnlyList<ValidationMessage> live = [];
-        if (MustAskSheets(freshness))
+        if (MustAskSheets(freshness) || stored.Exists(m => Workflow.SubmitBlockChecks.IsAboutOtherMonths(m.MessageKey)))
         {
             var instances = (year?.Instances.GetValueOrDefault(periodKey.Value)
                              ?? await rowStore.GetTableInstancesAsync(documentId, periodKey, ct).ConfigureAwait(false))
@@ -95,7 +98,7 @@ public sealed class GetValidationResultHandler(
                 var versionId = instances[0].TemplateVersionId;
                 var snapshot = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
                 live = await Issues.SheetMonthState.LiveStaleMessagesAsync(
-                        new Issues.StaleCheckDependencies(methodologies, templateVersions, scriptRuntime, access, profile),
+                        new Issues.StaleCheckDependencies(methodologies, templateVersions, scriptRuntime, access, profile, periods, monthRouter),
                         snapshot, versionId, instances.Select(i => i.TableDefId).ToHashSet(), documentId, periodKey.Value, ct,
                         year?.Bindings)
                     .ConfigureAwait(false);

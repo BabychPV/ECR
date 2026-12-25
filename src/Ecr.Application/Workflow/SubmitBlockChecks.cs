@@ -42,6 +42,12 @@ public static class SubmitBlockChecks
     /// <summary>The same for a person who may not calculate the whole document: the text says whom to ask.</summary>
     public const string StaleSourcesNoRightMessageKey = "err.ECR-SUB-4221.staleSourcesNoRight";
 
+    /// <summary>The sheet reads numbers of other months that are out of date: those months, named in the text, have to be calculated.</summary>
+    public const string StaleMonthsMessageKey = "err.ECR-SUB-4221.staleSourceMonths";
+
+    /// <summary>The same for a person who may not calculate the whole document: the text says whom to ask.</summary>
+    public const string StaleMonthsNoRightMessageKey = "err.ECR-SUB-4221.staleSourceMonthsNoRight";
+
     /// <summary>
     /// Whether the message says that the numbers of a sheet don't hold its inputs (out of date, or never calculated). A recalculation
     /// clears both, so a stored one is always replaced by what is true now.
@@ -49,7 +55,11 @@ public static class SubmitBlockChecks
     /// <param name="messageKey">Key of the message.</param>
     public static bool IsAboutFreshness(string? messageKey)
         => messageKey is StaleMethodologyMessageKey or NeverCalculatedMessageKey or NeverCalculatedNoRightMessageKey
-            or StaleSourceSheetMessageKey or StaleSourcesMessageKey or StaleSourcesNoRightMessageKey;
+            or StaleSourceSheetMessageKey or StaleSourcesMessageKey or StaleSourcesNoRightMessageKey || IsAboutOtherMonths(messageKey);
+
+    /// <summary>Whether the message says that the sheet reads old numbers of other months: this month alone may look up to date then.</summary>
+    /// <param name="messageKey">Key of the message.</param>
+    public static bool IsAboutOtherMonths(string? messageKey) => messageKey is StaleMonthsMessageKey or StaleMonthsNoRightMessageKey;
 
     /// <summary>Осиротілі рядки (ФВ-8.13), відмова подання; <c>null</c> — немає.</summary>
     /// <remarks>
@@ -139,17 +149,19 @@ public static class SubmitBlockChecks
         long documentId,
         int periodKey,
         CancellationToken ct,
-        OtherSheetRegistryNumbers? registryNumbers = null)
+        OldNumbersRead? oldNumbers = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(boundMethodologyIds);
 
         // The formulas of the sheet are calculated by its own submission, those of the sheets it reads are not.
-        registryNumbers ??= new OtherSheetRegistryNumbers(methodologies, versions, snapshot, templateVersionId, documentId, periodKey);
+        oldNumbers ??= new OldNumbersRead(methodologies, versions, snapshot, templateVersionId, documentId, periodKey);
         if (snapshot.Sheets.FirstOrDefault(s => s.Tables.Any(t => sheetTableIds.Contains(t.Id))) is { } reader
-            && await registryNumbers.AreReadOldByAsync(reader.Id, ct).ConfigureAwait(false))
+            && await oldNumbers.MonthsBehindAsync(reader.Id, ct).ConfigureAwait(false) is { Count: > 0 } months)
         {
-            return await StaleSourcesAsync(access, profile, source: null, documentId, new(periodKey), ct).ConfigureAwait(false);
+            return months.All(m => m == periodKey)
+                ? await StaleSourcesAsync(access, profile, source: null, documentId, new(periodKey), ct).ConfigureAwait(false)
+                : await StaleMonthsAsync(access, profile, months, documentId, new(periodKey), ct).ConfigureAwait(false);
         }
 
         if (boundMethodologyIds.Count == 0)
@@ -303,6 +315,21 @@ public static class SubmitBlockChecks
 
         return new BusinessRuleException(
             ErrorCodes.SubmitBlocked, "The sheet cannot be submitted: it reads results of another sheet that are out of date.", details);
+    }
+
+    private static async Task<BusinessRuleException> StaleMonthsAsync(
+        IAccessDecisionService access, AccessProfile profile, IReadOnlyList<int> months, long documentId, PeriodKey periodKey, CancellationToken ct)
+    {
+        var mayCalculateAll = await Documents.RecalculateDocumentHandler
+            .MayRecalculateWholeAsync(access, profile, documentId, periodKey, ct).ConfigureAwait(false);
+        return new BusinessRuleException(
+            ErrorCodes.SubmitBlocked,
+            "The sheet cannot be submitted: it reads numbers of other months that are out of date.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = mayCalculateAll ? StaleMonthsMessageKey : StaleMonthsNoRightMessageKey,
+                ["months"] = SourceCascadePendingCheck.MonthsText(months),
+            });
     }
 
     /// <summary>

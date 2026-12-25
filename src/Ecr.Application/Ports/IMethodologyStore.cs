@@ -713,6 +713,12 @@ public sealed record CalculationFreshness(
     public IReadOnlyCollection<int>? IncludedSheets { get; init; }
 
     /// <summary>
+    /// A table of each sheet whose formulas were not worked out after an edit, because the job was lost, and that no run has calculated since. Known
+    /// only when the whole document is asked.
+    /// </summary>
+    public IReadOnlyCollection<int> LostFormulaTables { get; init; } = [];
+
+    /// <summary>
     /// A sheet of the month may be out of date or never calculated although the last run has seen every change. Asked with the inputs of
     /// the whole document, so it can say yes to a change the sheet doesn't read; "no" is certain.
     /// </summary>
