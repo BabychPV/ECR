@@ -30,7 +30,7 @@ export async function waitCalcIdle(
  * message, not by its words: five specs looked for «recalculated», the text was improved, and all of them stopped waiting (run 51430932400).
  */
 export const waitsForRecalculation = (body: string): boolean =>
-  /err\.ECR-SUB-4221\.(ownRecalculationPending|projectRecalculationPending|registryRecalculationPending|sourceCascadePending|publishWaiting|publishFailing|publishSourceFailing|publishNotPrepared|queueFailing|queueSourceFailing)/.test(body);
+  /err\.ECR-SUB-4221\.(ownRecalculationPending|projectRecalculationPending|registryRecalculationPending|sourceCascadePending|publishWaiting|publishFailing|publishSourceFailing|publishNotPrepared|openedMonthFailing|queueFailing|queueSourceFailing)/.test(body);
 
 /**
  * ✎ fx-test-flakes (liveStatus.spec.ts:227, ECR-SUB-4221 «being recalculated» на 9-й секунді): calc-status показує лише

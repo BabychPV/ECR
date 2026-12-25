@@ -91,6 +91,61 @@ public sealed partial class ReportViewYearComputedTests
         }
     }
 
+    /// <summary>
+    /// The shared number of R2 is a total of the year, made by a formula of the cell or of the row. While September with a value is a draft the
+    /// total may change, so its row is not approved though January, which keeps the number, is.
+    /// </summary>
+    [Theory]
+    [InlineData(FormulaScope.Cell)]
+    [InlineData(FormulaScope.Row)]
+    [Trait("Requirement", "row-formula-readers")]
+    public async Task A_total_of_the_year_made_by_a_formula_of_a_row_has_the_lowest_status_of_the_year(FormulaScope scope)
+    {
+        try
+        {
+            var (tpl, v, doc) = await YearSheetAsync(layout: 1, firstMonth: 1, sharedInR2: scope);
+            await AddCellAsync(doc, v.TableId, 209901, v.Cols["SHARED"], 7, calculated: true, rowKey: "R2");
+            await StatesAsync(doc, v.TableId, (209901, 2), (209909, 0));
+            var view = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, "N_M09");
+
+            var row = Assert.Single(await QueryAsync(
+                $"SELECT [Shared], _Status FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R2'"));
+
+            Assert.Equal((7m, (byte)0), ((decimal)row[0]!, (byte)row[1]!));
+        }
+        finally
+        {
+            await StatesAsync(_documents.Count == 0 ? 0 : _documents[^1], 0);
+            await CleanupAsync();
+        }
+    }
+
+    /// <summary>
+    /// The row beside such a total keeps a value a person entered. It belongs to January and is approved with it, whatever September is: otherwise
+    /// a report of approved numbers loses the row.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "row-formula-readers")]
+    public async Task An_entered_shared_value_beside_a_total_of_a_row_has_the_status_of_its_month()
+    {
+        try
+        {
+            var (tpl, v, doc) = await YearSheetAsync(layout: 1, firstMonth: 1, sharedInR2: FormulaScope.Row);
+            await AddCellAsync(doc, v.TableId, 209901, v.Cols["SHARED"], 7, calculated: true, rowKey: "R2");
+            await StatesAsync(doc, v.TableId, (209901, 2), (209909, 0));
+            var view = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, "PLAIN_M09");
+
+            var rows = await QueryAsync($"SELECT _RowKey, [Shared], _Status FROM rpt.[{view}] WHERE _DocumentId = {doc} ORDER BY _RowKey");
+
+            Assert.Equal([("R1", 11m, (byte)2), ("R2", 7m, (byte)0)], rows.Select(r => ((string)r[0]!, (decimal)r[1]!, (byte)r[2]!)));
+        }
+        finally
+        {
+            await StatesAsync(_documents.Count == 0 ? 0 : _documents[^1], 0);
+            await CleanupAsync();
+        }
+    }
+
     /// <summary>A document whose January was never opened: its rows still stand for the year (its first period), and no value is lost.</summary>
     [Fact]
     [Trait("Requirement", "rpt-shared-value-once")]
@@ -222,14 +277,14 @@ public sealed partial class ReportViewYearComputedTests
     }
 
     /// <summary>The number the query gives and the pages it read, the second time: with its plan made and the metadata in memory.</summary>
-    private async Task<(int Rows, long Pages)> PagesAsync(string query)
+    private async Task<(int Rows, long Pages)> PagesAsync(string query, string? table = null)
     {
         await using var connection = new SqlConnection(_sql.ConnectionString);
         await connection.OpenAsync();
         var pages = 0L;
         connection.InfoMessage += (_, message) =>
         {
-            foreach (Match read in Regex.Matches(message.Message, "logical reads ([0-9]+)"))
+            foreach (Match read in Regex.Matches(message.Message, (table is null ? string.Empty : $"'{table}'[^\\n]*?") + "logical reads ([0-9]+)"))
             {
                 pages += long.Parse(read.Groups[1].Value, CultureInfo.InvariantCulture);
             }
@@ -357,10 +412,10 @@ public sealed partial class ReportViewYearComputedTests
 
     /// <summary>Instances from the first month to the last; 11 shared (kept in the first month, if that is January) and 5 in September.</summary>
     private async Task<(string Template, Version Version, long Document)> YearSheetAsync(
-        int layout, int firstMonth, int lastMonth = 12, bool computed = false)
+        int layout, int firstMonth, int lastMonth = 12, bool computed = false, FormulaScope? sharedInR2 = null)
     {
         var (templateId, tpl) = await NewTemplateAsync();
-        var v = await AddMixedVersionAsync(templateId, computed);
+        var v = await AddMixedVersionAsync(templateId, computed, sharedInR2: sharedInR2);
         await SetLayoutAsync(v.VersionId, layout);
         var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
         for (var month = firstMonth; month <= lastMonth; month++)

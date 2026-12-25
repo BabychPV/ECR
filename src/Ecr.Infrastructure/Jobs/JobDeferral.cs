@@ -40,6 +40,9 @@ public static class JobDeferral
     /// <summary>The same limit, reached because old manual marks could not be moved (<c>IManualMarkProtection</c>).</summary>
     public const string ManualMarksKey = "jobs.manualMarksNotMoved";
 
+    /// <summary>The same limit, reached because a save of the document stayed open the whole time (<c>JournalOrder</c>).</summary>
+    public const string SaveStillOpenKey = "jobs.saveStillOpen";
+
     /// <summary>Властивість payload черги в базі з моментом першого відкладення (ISO 8601, UTC).</summary>
     public const string PayloadProperty = "ecrDeferredSince";
 

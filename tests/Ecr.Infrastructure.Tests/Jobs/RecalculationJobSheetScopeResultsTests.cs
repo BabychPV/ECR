@@ -1032,6 +1032,15 @@ public sealed partial class RecalculationJobSheetScopeResultsTests(SqlServerFixt
         var gone = await NewRunAsync();
         var vanished = Assert.Single(await store.ChangedResultsAsync(gone, documentId, [methodologyA], default));
         Assert.Equal((methodologyA, tableA), (vanished.MethodologyId, vanished.TableInstanceId));
+
+        // perf-chain-only-months-that-read-changes: what the switch carries over (approved) is no change.
+        ChangedResultScope[] outputs = [vanished];
+        Assert.Equal("tonsA", vanished.OutputCode);
+        Assert.Empty(RecalculationJob.WithoutCarried(outputs, documentId, [new ResultCarryOver(documentId, [methodologyA], [tableA!.Value])])!);
+
+        // The table is carried over for ANOTHER methodology only, or in another document: the numbers of this one count.
+        Assert.Single(RecalculationJob.WithoutCarried(outputs, documentId, [new ResultCarryOver(documentId, [methodologyB], [tableA!.Value])])!);
+        Assert.Single(RecalculationJob.WithoutCarried(outputs, documentId, [new ResultCarryOver(documentId + 1, [methodologyA], [tableA!.Value])])!);
     }
 
     /// <summary>
@@ -1440,7 +1449,7 @@ public sealed partial class RecalculationJobSheetScopeResultsTests(SqlServerFixt
         var rows = await store.ReadCurrentAsync(
             arranged.Document.DocumentId, arranged.Document.PeriodKey.Value, default);
 
-        return [.. rows.Select(r => $"{r.OutputCode.Replace("tons", string.Empty, StringComparison.Ordinal)}|{r.Value:0.####}")
+        return [.. rows.Select(r => FormattableString.Invariant($"{r.OutputCode.Replace("tons", string.Empty, StringComparison.Ordinal)}|{r.Value:0.####}"))
             .Order(StringComparer.Ordinal)];
     }
 

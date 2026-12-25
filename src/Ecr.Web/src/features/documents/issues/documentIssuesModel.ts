@@ -13,7 +13,7 @@ import { groupBySheet } from '../sheetCopies/sheetGroups';
 import { copyFieldsOf, sheetTabKey } from '../sheetCopies/sheetCopyTypes';
 import type { MonthUnmatchedRows, UnmatchedRows } from '../useUnmatchedRows';
 import { isHeaderFinding } from '../inspector/headerFinding';
-import { gateOf, isNeverCalculated, isStaleResults, isStaleSource, SubmitBlockedRule, type GateKind } from './documentIssueGates';
+import { gateOf, isNeverCalculated, isStaleResults, isStaleSource, isStaleSourceMonths, SubmitBlockedRule, type GateKind } from './documentIssueGates';
 import { isLockedMissingInput, lockedMonthKey } from '@/features/calculationIssues/lockedMonths';
 import { isPersonFacingIssue } from '@/features/calculationIssues/personFacing';
 import type { CalculationIssue } from '@/features/calculationIssues/api';
@@ -216,6 +216,8 @@ export interface IssueSources {
   readonly submittedTables?: ReadonlySet<number>;
   /** Values of sources that wait for an approved month (`calculation-issues.waitingValues`). */
   readonly waiting?: readonly WaitingIssue[];
+  /** Calculations of the month that read a retired registry field (`retiredReadIssues`). */
+  readonly retired?: readonly IssueItem[];
   /**
    * ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-4): freshness of calculation problems (`calcFreshnessOf`). `pending` — recalculation
    * is running or waiting after an edit: "results are stale" with a manual "Recalculate" is then not shown (the recalculation itself
@@ -475,7 +477,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       why:
         first.ruleCode === SubmitBlockedRule
           ? staleSource
-            ? t('inspector.issues.why.staleSource')
+            ? t(isStaleSourceMonths(first) ? 'inspector.issues.why.staleSourceMonths' : 'inspector.issues.why.staleSource')
             : submitBlockedWhy(staleResults, t, isNeverCalculated(first))
           : required
             ? requiredWhy(first)
@@ -901,6 +903,8 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
   for (const item of waiting.items) {
     items.push({ ...item, order: order(item.sheetKey === null ? null : (sheets.get(item.sheetKey) ?? null), 'waiting', 'warning') });
   }
+
+  for (const item of sources.retired ?? []) items.push({ ...item, order: order(null, 'source', 'warning') });
 
   items.sort((a, b) => a.order - b.order || a.problem.localeCompare(b.problem));
 

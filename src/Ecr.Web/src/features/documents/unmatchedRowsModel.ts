@@ -5,14 +5,6 @@ import { copyFieldsOf } from '@/features/documents/sheetCopies/sheetCopyTypes';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 
-/**
- * Selector of the banner above the grid: the "Calculation results" panel leads here with the link "not calculated: N rows" (✎ 10.11).
- * ⚠ Not an `id` on `Alert`: Mantine itself gives the body `<id>-body`, which would override the collapse's `document-unmatched-rows-body`.
- */
-// ✎ b14 doc-notices-compact: above the grid there is now a STRIP (`document-calc-strip`, first in document order) — focus goes to its
-// "Details"; the month panel stays as a fallback match (it is inside "Technical details").
-export const UnmatchedRowsBannerSelector = '[data-testid="document-calc-strip"], [data-testid="document-calc-issues"]';
-
 /** Kind of row problem rejected by the category rule (✎ 10.11, doc 95). */
 export const CategoryRuleRejectedKind = 'CategoryRuleRejected';
 

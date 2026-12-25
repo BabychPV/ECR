@@ -9,7 +9,7 @@ The sub-screens of a registry (entries, designer, the “master — subordinate�
 
 ![Registries for the administrator: the “Switch master source” and “New registry” buttons, the “Used in” and “State” columns](img/admin/admin_registries.webp)
 
-The buttons: “Switch master source” and “New registry”. Extra columns compared with the user view: “Used in” (how many template columns refer to the registry) and “State” (“Published”). In the indicators, instead of the number of registries with a validity period, there is the number of template columns that use registries.
+The buttons: “Switch master source” and “New registry”. Extra columns compared with the user view: “In templates” (how many template columns refer to the registry) and “State” (“Published”). In the indicators, instead of the number of registries with a validity period, there is the number of template columns that use registries.
 
 Selecting a row opens the registry side panel: the number of entries, the fields, where the registry is used, when entries were changed, the properties and the master source. The panel buttons: “Registry designer”, “Entries and validity”, “Open data”.
 

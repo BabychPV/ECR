@@ -28,6 +28,8 @@ const Widths = [
   { width: 1366, height: 768 },
   { width: 1600, height: 900 },
 ] as const;
+/** F83: the actions of a monthly document name the month: measured with the longest name (September, Сентябрь, Желтоқсан). */
+const LongestMonth = { en: 9, ru: 9, kz: 12 } as const;
 const ShotsDir = process.env['DOCWF_SHOTS'] ?? 'test-results/doc-head-shots';
 
 async function ok<T>(response: APIResponse, what: string): Promise<T> {
@@ -222,7 +224,7 @@ async function arrange(browser: Browser, request: APIRequestContext): Promise<Ar
   const document = { documentId: yearDoc.documentId };
   const project = { projectId: yearDoc.projectId };
   const sheetDefId = yearDoc.sheetDefId;
-  for (const m of [1, 2]) {
+  for (const m of [1, 2, 9, 12]) {
     await postRetry(request, `/api/v1/documents/${String(monthDoc.documentId)}/submit`, { sheetDefId: monthDoc.sheetDefId, periodKey: year * 100 + m }, `подання місячного документа ${String(m)}`);
   }
   const docApi = `/api/v1/documents/${String(document.documentId)}`;
@@ -890,16 +892,16 @@ test('docHeadGeometry: monthly document — month and status in the header, no m
 });
 
 test('docHeadGeometry: approver on a monthly Submitted sheet and owner on Draft — no action is clipped (review #1083)', async ({ browser }) => {
-  const february = arranged.year * 100 + 2;
+  const longest = arranged.year * 100 + LongestMonth.en;
   const march = arranged.year * 100 + 3;
   const approver = await signedIn(browser, Admin.userName, Admin.password);
   try {
     const page = await approver.newPage();
     for (const size of Widths) {
       await page.setViewportSize(size);
-      await openMonthly(page, arranged.monthlyDocumentId, february);
-      await expect(page.getByTestId('document-approve'), 'погоджувач без «Approve»').toBeVisible();
-      await expect(page.getByTestId('document-reject'), 'погоджувач без «Return for edits»').toBeVisible();
+      await openMonthly(page, arranged.monthlyDocumentId, longest);
+      await expect(page.getByTestId('document-approve'), 'погоджувач без «Approve»').toHaveText(`Approve: September ${String(arranged.year)}`);
+      await expect(page.getByTestId('document-reject'), 'погоджувач без «Return for edits»').toHaveText(`Return for edits: September ${String(arranged.year)}`);
       expect(await clippedActions(page), `погоджувач, місячний Submitted, ${String(size.width)}`).toEqual([]);
       await shots(page, `approver-monthly-submitted-${String(size.width)}`);
     }
@@ -931,7 +933,7 @@ test('docHeadGeometry: menu expanded and Issues open at 1366 and 1600 — no hea
   const cases = [
     // Рік: лютий повернуто тестом AC-2 у чернетку, квітень подав власник (AC-2) — поданий місяць року тут квітень.
     { who: 'approver', documentId: arranged.documentId, month: 4 },
-    { who: 'approver', documentId: arranged.monthlyDocumentId, month: 2 },
+    { who: 'approver', documentId: arranged.monthlyDocumentId, month: LongestMonth.en },
     { who: 'owner', documentId: arranged.documentId, month: 5 },
     { who: 'owner', documentId: arranged.monthlyDocumentId, month: 5 },
   ] as const;
@@ -992,7 +994,9 @@ for (const language of ['ru', 'kz'] as const) {
         expect(await clippedActions(page), `${language} рік, місяць ${String(m)}`).toEqual([]);
       }
       await shots(page, `approver-year-${language}-1366`);
-      await openMonthly(page, arranged.monthlyDocumentId, arranged.year * 100 + 2);
+      await openMonthly(page, arranged.monthlyDocumentId, arranged.year * 100 + LongestMonth[language]);
+      await expect(page.getByTestId('document-approve')).toContainText({ ru: 'Сентябрь', kz: 'Желтоқсан' }[language]);
+      await expect(page.getByTestId('document-reject')).toContainText({ ru: 'Сентябрь', kz: 'Желтоқсан' }[language]);
       expect(await clippedActions(page), `${language} місячний Submitted`).toEqual([]);
       await shots(page, `approver-monthly-submitted-${language}-1366`);
     } finally {

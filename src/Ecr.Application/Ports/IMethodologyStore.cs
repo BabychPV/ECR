@@ -454,6 +454,16 @@ public interface IMethodologyStore
     public Task<CalculationFreshness> GetCalculationFreshnessAsync(
         long documentId, int periodKey, IReadOnlyCollection<int>? tableDefIds, CancellationToken ct);
 
+    /// <summary>The last change of the inputs in each of the tables, as <see cref="GetCalculationFreshnessAsync"/> counts them; one command.</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Month.</param>
+    /// <param name="since">Later changes only, UTC.</param>
+    /// <param name="tableDefIds">Tables.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Table and moment, UTC; a table without a change is not in it.</returns>
+    public Task<IReadOnlyDictionary<int, DateTime>> GetLastInputByTableAsync(
+        long documentId, int periodKey, DateTime since, IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
+
     /// <summary>
     /// ✎ P-1204-ISSUES-ONE-SOURCE: <see cref="GetCalculationFreshnessAsync"/> для набору періодів документа (рік річної
     /// розкладки) — те саме правило; реалізація в базі — двома запитами на весь набір, а не по запиту на місяць.
@@ -711,6 +721,12 @@ public sealed record CalculationFreshness(
 
     /// <summary>The sheets the document has; <c>null</c> - it keeps no list of them.</summary>
     public IReadOnlyCollection<int>? IncludedSheets { get; init; }
+
+    /// <summary>
+    /// A table of each sheet whose formulas were not worked out after an edit, because the job was lost, and that no run has calculated since, and
+    /// when that was found (UTC). Known only when the whole document is asked.
+    /// </summary>
+    public IReadOnlyDictionary<int, DateTime> LostFormulaTables { get; init; } = new Dictionary<int, DateTime>();
 
     /// <summary>
     /// A sheet of the month may be out of date or never calculated although the last run has seen every change. Asked with the inputs of

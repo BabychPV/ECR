@@ -114,18 +114,22 @@ public sealed partial class ReaderMonthMarks
 
     /// <summary>
     /// The sheets that have the mark already: a formula that fails for good would write one with every edit. ⛔ Not while a calculation runs: it
-    /// may have read the values of before this edit, and the mark that is older than its start goes with it.
+    /// may have read the values of before this edit, and the mark that is older than its start goes with it. Nor a mark older than the submission
+    /// of the sheet: the submission has calculated it, so the approval has to see the new loss.
     /// </summary>
     private Task<List<SheetOfMonth>> MarkedFormulasAsync(long documentId, int from, int to, CancellationToken ct)
         => db.Database
             .SqlQuery<SheetOfMonth>(FormattableStringFactory.Create(
                 $$"""
                 SELECT DISTINCT found.PeriodKey AS PeriodKey, t.SheetDefId AS SheetDefId
-                  FROM (SELECT m.PeriodKey, m.TableDefId
+                  FROM (SELECT m.PeriodKey, m.TableDefId, m.ChangedAt
                           FROM {{LostFormulas()}}) AS found
                   JOIN cfg.TableDef AS t ON t.Id = found.TableDefId
                  WHERE NOT EXISTS (SELECT 1 FROM itg.JobProgress AS w
                                     WHERE w.State = 'Running' AND w.JobCode = {4} AND (w.DocumentId = {0} OR w.DocumentId IS NULL))
+                   AND NOT EXISTS (SELECT 1 FROM wf.ApprovalState AS st
+                                    WHERE st.DocumentId = {0} AND st.PeriodKey = found.PeriodKey AND st.SheetDefId = t.SheetDefId
+                                      AND st.SubmittedAt > found.ChangedAt)
                 """,
                 documentId, from, to, CellChangeOrigins.FormulasNotWorkedOut, typeof(IRecalculationJob).FullName!))
             .ToListAsync(ct);

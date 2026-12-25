@@ -29,7 +29,7 @@ namespace Ecr.Api.Tests;
 /// </para>
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class CalculationResultBulkWriteDbTests(SqlServerFixture sql)
+public sealed partial class CalculationResultBulkWriteDbTests(SqlServerFixture sql)
 {
     private static readonly DateTime Now = new(2026, 5, 1, 8, 0, 0, DateTimeKind.Utc);
 

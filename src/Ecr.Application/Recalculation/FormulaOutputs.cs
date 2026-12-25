@@ -99,6 +99,67 @@ public static class FormulaOutputs
         return columns;
     }
 
+    /// <summary>
+    /// The columns that have a source of numbers in the formulas of the table: a formula names the column, or every row has a formula of its own
+    /// (<see cref="EveryRowHasOwn"/>). Not <see cref="ColumnsOf"/>: a formula of the total alone writes into the column and leaves the other rows empty.
+    /// </summary>
+    /// <param name="table">Table with its formulas and rows.</param>
+    public static HashSet<int> SourcedColumnsOf(TableDef table)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        return EveryRowHasOwn(table)
+            ? ColumnsOf(table)
+            : [.. table.Formulas.Where(f => !f.IsDeleted).Select(f => f.ColumnDefId).OfType<int>()];
+    }
+
+    /// <summary>
+    /// Every row of data has a formula that names no column, and people add no rows. Headings and notes need none. The same rule for a query is
+    /// <c>RowFormulaTables.EveryRowHasOwn</c>.
+    /// </summary>
+    /// <param name="table">Table with its formulas and rows.</param>
+    private static bool EveryRowHasOwn(TableDef table)
+    {
+        if (table.RowMode != TableRowMode.Fixed)
+        {
+            return false;
+        }
+
+        var withFormula = table.Formulas
+            .Where(f => f is { IsDeleted: false, Scope: FormulaScope.Row, ColumnDefId: null })
+            .Select(f => f.RowDefId)
+            .OfType<int>()
+            .ToHashSet();
+        var rows = table.Rows.Where(r => r is { IsDeleted: false, RowKind: RowKind.Item or RowKind.Balance }).ToList();
+        return rows.Count > 0 && rows.TrueForAll(r => withFormula.Contains(r.Id));
+    }
+
+    /// <summary>
+    /// The cells that the formulas of the rows fill: such a formula, when it names no column, writes every column of its row that takes a number.
+    /// It makes a total. One that makes a text or a date is not known before it is worked out (<see cref="FormulaTargetTypes"/>); its cells do not
+    /// count here.
+    /// </summary>
+    /// <param name="table">Table with its formulas and rows.</param>
+    /// <returns>Whether such a formula writes the cell of a row and a column.</returns>
+    public static Func<string, int, bool> TotalsOfRows(TableDef table)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        var rows = table.Formulas
+            .Where(f => f is { IsDeleted: false, Scope: FormulaScope.Row, ColumnDefId: null })
+            .Select(f => RowKeyOf(table, f))
+            .OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
+        if (rows.Count == 0)
+        {
+            return static (_, _) => false;
+        }
+
+        var columns = table.Columns
+            .Where(c => !c.IsDeleted && FormulaTargetTypes.Accepts(c.DataType, Ecr.Expressions.Ast.ExpressionValueType.Number))
+            .Select(c => c.Id)
+            .ToHashSet();
+        return (rowKey, columnDefId) => rows.Contains(rowKey) && columns.Contains(columnDefId);
+    }
+
     /// <summary>Ключ рядка, якому належить формула; <c>null</c> — формула не рядкова.</summary>
     public static string? RowKeyOf(TableDef table, FormulaDef formula)
     {
@@ -108,5 +169,19 @@ public static class FormulaOutputs
         return formula.RowDefId is { } rowId
             ? table.Rows.FirstOrDefault(r => r.Id == rowId)?.RowKeyValue
             : null;
+    }
+
+    /// <summary>The row keys of the table by row id: for a caller that asks about all its formulas, <see cref="RowKeyOf"/> searches for each.</summary>
+    /// <param name="table">Table with its rows.</param>
+    internal static Dictionary<int, string> RowKeysOf(TableDef table)
+    {
+        var keys = new Dictionary<int, string>(table.Rows.Count);
+        foreach (var row in table.Rows)
+        {
+            // The first row of an id, as in RowKeyOf.
+            keys.TryAdd(row.Id, row.RowKeyValue);
+        }
+
+        return keys;
     }
 }

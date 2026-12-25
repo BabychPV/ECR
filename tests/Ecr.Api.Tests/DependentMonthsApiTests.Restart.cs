@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Net;
 using Ecr.Application.Ports;
 using Ecr.Application.Workflow;
@@ -6,6 +7,7 @@ using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Quartz;
 using Xunit;
@@ -27,6 +29,9 @@ public sealed partial class DependentMonthsApiTests
         /// <summary>The service is stopped while the job runs: it is cancelled.</summary>
         StoppedWhileRunning,
 
+        /// <summary>The service is stopped while the job runs, and the database refuses to store what is left for the next process.</summary>
+        StoppedAndNotStored,
+
         /// <summary>The process dies while the job runs: nothing is written any more.</summary>
         Killed,
     }
@@ -36,6 +41,7 @@ public sealed partial class DependentMonthsApiTests
     [Trait("Requirement", "fx-memory-queue-lost-on-restart")]
     [InlineData(ProcessEnd.StoppedWhileWaiting)]
     [InlineData(ProcessEnd.StoppedWhileRunning)]
+    [InlineData(ProcessEnd.StoppedAndNotStored)]
     [InlineData(ProcessEnd.Killed)]
     public async Task Recalculation_lost_with_the_process_holds_the_month_and_is_done_by_the_next_one(ProcessEnd end)
     {
@@ -133,6 +139,10 @@ public sealed partial class DependentMonthsApiTests
                {
                    services.AddSingleton(started);
                    services.AddScoped<IFormulaRecalculationJob, StandingFormulaJob>();
+                   if (end == ProcessEnd.StoppedAndNotStored)
+                   {
+                       services.ConfigureDbContext<EcrDbContext>(options => options.AddInterceptors(new StoringRefused()));
+                   }
                }))
         {
             if (end == ProcessEnd.StoppedWhileWaiting)
@@ -168,9 +178,10 @@ public sealed partial class DependentMonthsApiTests
         await using (var db = s.Builder.CreateContext())
         {
             var held = $"\"documentId\":{s.Doc.DocumentId},";
+            var stored = await db.RecalcOutbox.AnyAsync(o => o.DispatchedAt == null && o.PayloadJson.Contains(held)).ConfigureAwait(false);
             Assert.True(
-                end == ProcessEnd.Killed || await db.RecalcOutbox.AnyAsync(o => o.DispatchedAt == null && o.PayloadJson.Contains(held)).ConfigureAwait(false),
-                "The stopped process has not stored the recalculation it leaves.");
+                end == ProcessEnd.Killed || stored == (end != ProcessEnd.StoppedAndNotStored),
+                $"The stopped process has {(stored ? "stored" : "not stored")} the recalculation it leaves.");
 
             // All hosts of a test run are one process, so the rows get the identifier of another one: the process that is gone.
             var gone = JobProgressStore.InstanceIdOf(JobProgressStore.CurrentHostName, JobProgressStore.CurrentRole, Guid.NewGuid());
@@ -187,6 +198,17 @@ public sealed partial class DependentMonthsApiTests
                     .ConfigureAwait(false);
             }
         }
+    }
+
+    /// <summary>Refuses the first command by which a stopping process stores its recalculations.</summary>
+    private sealed class StoringRefused : DbCommandInterceptor
+    {
+        /// <inheritdoc />
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+            => command.CommandText.Contains("UPDATE itg.RecalcOutbox SET AvailableAt = @available", StringComparison.Ordinal)
+                ? throw new TimeoutException("The database does not answer in time.")
+                : ValueTask.FromResult(result);
     }
 
     /// <summary>A formula job that calculates nothing until it is cancelled.</summary>

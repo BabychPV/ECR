@@ -555,6 +555,36 @@ public sealed class DocumentReadScope
                || tables.Exists(CanReadTable);
     }
 
+    /// <summary>
+    /// Whether the profile sees every table and column of the sheet. Without that, who changed the sheet and when is not told: the change
+    /// may lie in what is closed (the refusal of a submission keeps it back for the same reason).
+    /// </summary>
+    /// <param name="sheetDefId">Sheet; one the snapshot does not know is not seen as a whole.</param>
+    public bool SeesWholeSheet(int sheetDefId)
+        => _sheetCodes.ContainsKey(sheetDefId) && CanReadSheet(sheetDefId)
+           && (!_tablesOfSheet.TryGetValue(sheetDefId, out var tables)
+               || tables.TrueForAll(t => CanReadTable(t) && _columnsOfTable[t].TrueForAll(CanReadColumn)));
+
+    /// <summary>Whether the sheet is seen in this month and in that of a change: the month of the change is told only then.</summary>
+    /// <param name="sheetDefId">Sheet.</param>
+    /// <param name="changedIn">Month the changed value is kept under; <c>null</c> - only this month is asked.</param>
+    public bool CanReadSheet(int sheetDefId, int? changedIn)
+        => CanReadSheet(sheetDefId) && (changedIn is not { } month || InPeriod(new PeriodKey(month)).CanReadSheet(sheetDefId));
+
+    /// <summary>
+    /// <see cref="SeesWholeSheet(int)"/> for a change that lies in another month: the sheet has to be seen as a whole in this month and in that one.
+    /// </summary>
+    /// <param name="sheetDefId">Sheet.</param>
+    /// <param name="changedIn">Month the changed value is kept under; <c>null</c> - some month of the same year, so every one of them is asked.</param>
+    /// <remarks>
+    /// ⛔ Not the limits without a period: a role that closes something for some months only does not count there, and what it closes would be told.
+    /// </remarks>
+    public bool SeesWholeSheet(int sheetDefId, int? changedIn)
+        => SeesWholeSheet(sheetDefId)
+           && (changedIn is { } month
+               ? InPeriod(new PeriodKey(month)).SeesWholeSheet(sheetDefId)
+               : _period is { } own && Enumerable.Range(1, 12).All(m => InPeriod(PeriodKey.Create(own.Year, m)).SeesWholeSheet(sheetDefId)));
+
     /// <summary>Те саме за кодом аркуша (журнал погоджень знає код, а не ідентифікатор).</summary>
     /// <param name="sheetCode">Код аркуша.</param>
     /// <remarks>Код, якого знімок не знає, — невидимий (закрито за замовчуванням).</remarks>

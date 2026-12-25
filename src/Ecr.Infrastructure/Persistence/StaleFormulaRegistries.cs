@@ -94,10 +94,22 @@ internal static class StaleFormulaRegistries
     /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
     public static string Json(string document, string period) => $"""
         (SELECT DISTINCT rd.Code AS Code, rd.DataChangedAt AS ChangedAt
-           FROM {ChangedOf($"(SELECT d0.Id, d0.ProjectId FROM doc.Document AS d0 WHERE d0.Id = {document}) AS dd", period)}
+           FROM {ChangedOf(One(document), period)}
           ORDER BY rd.Code
             FOR JSON PATH)
         """;
+
+    /// <summary>The ids (<c>RegistryDefId</c>) of all such registries that the formulas of some tables of the document read.</summary>
+    /// <param name="document">As in <see cref="Json"/>.</param>
+    /// <param name="period">As in <see cref="Json"/>.</param>
+    /// <param name="tables">Parameter with the ids of the tables as JSON.</param>
+    public static string OfTables(string document, string period, string tables) => $"""
+        SELECT rd.Id AS RegistryDefId
+          FROM {ChangedOf(One(document), period)}
+           AND reads.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({tables}) AS j)
+        """;
+
+    private static string One(string document) => $"(SELECT d0.Id, d0.ProjectId FROM doc.Document AS d0 WHERE d0.Id = {document}) AS dd";
 
     /// <summary>
     /// The marks of <see cref="Runless"/> for one document as one value, in the shape of <see cref="Json"/>: a column of a statement that
@@ -113,6 +125,23 @@ internal static class StaleFormulaRegistries
             AND {NoRunSince("entry", $"(SELECT pd.ProjectId FROM doc.Document AS pd WHERE pd.Id = {document})", document, period)}
           GROUP BY entry.CorrelationId
             FOR JSON PATH)
+        """;
+
+    /// <summary>
+    /// The tables of the entries <c>FormulasNotWorkedOut</c> of a month, in a month with a run too, that no run has calculated since: as one JSON object
+    /// "table: moment", <c>NULL</c> - none. A seek on the document and the month, only columns of <c>IX_RowChange_Document</c>.
+    /// </summary>
+    /// <param name="document">Document as it is written in the statement.</param>
+    /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
+    public static string LostTables(string document, string period) => $"""
+        NCHAR(123) + STUFF((SELECT CONCAT(N',"', lost.TableDefId, N'":"', CONVERT(nvarchar(30), MAX(lost.ChangedAt), 126), N'"')
+                 FROM aud.RowChange AS lost
+                WHERE lost.DocumentId = {document} AND lost.PeriodKey = {period}
+                  AND lost.Origin = N'{Application.Documents.CellChangeOrigins.FormulasNotWorkedOut}'
+                  AND {NoRunSince("lost", $"(SELECT ld.ProjectId FROM doc.Document AS ld WHERE ld.Id = {document})", document, period)}
+                GROUP BY lost.TableDefId
+                ORDER BY lost.TableDefId
+                  FOR XML PATH(N'')), 1, 1, N'') + NCHAR(125)
         """;
 
     /// <summary>

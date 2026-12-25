@@ -303,6 +303,16 @@ public interface IDocumentVersionMigrationStore
         IReadOnlyDictionary<int, IReadOnlyList<int>> monthColumnMap, CancellationToken ct)
         => CountUnmappedBindingsAsync(sourceVersionId, columnMap, ct);
 
+    /// <summary>The bindings that the count above counts, by name: <c>SHEET.TABLE.COLUMN (METHODOLOGY: OUTPUT)</c>, sorted.</summary>
+    /// <param name="sourceVersionId">Source template version.</param>
+    /// <param name="columnMap">Source version column → target column (from the plan, 1:1).</param>
+    /// <param name="monthColumnMap">Non-monthly column of the source version → its monthly columns of the target.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<string>> ListUnmappedBindingsAsync(
+        int sourceVersionId, IReadOnlyDictionary<int, int> columnMap,
+        IReadOnlyDictionary<int, IReadOnlyList<int>> monthColumnMap, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<string>>([]);
+
     /// <summary>
     /// A mark of everything <see cref="ReadAnchorFillAsync"/> reads of the documents of the project: equal marks, equal answer. The long
     /// reading can so be done before the documents are locked; under the lock only the mark is read again. <c>null</c> - the store has

@@ -29,11 +29,16 @@ internal sealed record RowMonthLocks(
     /// <param name="workflow">States of the sheets.</param>
     /// <param name="periods">States of the months.</param>
     /// <param name="writable">Whether this pass writes a sheet in that state.</param>
+    /// <param name="submitted">
+    /// The sheet and the month being submitted: the pass writes no row of its other months, so what is worked out from them has to take the
+    /// numbers they show.
+    /// </param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>Two commands, however many rows and months there are.</remarks>
     public static async Task<RowMonthLocks?> ReadAsync(
         TemplateVersionSnapshot snapshot, IEnumerable<TableDef> tables, IReadOnlyList<int> year, long documentId,
-        IWorkflowStore? workflow, IPeriodStore periods, Func<DocumentStatus, int, bool> writable, CancellationToken ct)
+        IWorkflowStore? workflow, IPeriodStore periods, Func<DocumentStatus, int, bool> writable,
+        (int SheetDefId, int PeriodKey)? submitted, CancellationToken ct)
     {
         var periodOfRow = new Dictionary<(int, string), int>();
         var sheetOf = new Dictionary<int, int>();
@@ -66,7 +71,10 @@ internal sealed record RowMonthLocks(
 
         return new RowMonthLocks(
             periodOfRow,
-            periodOfRow.Where(r => kept.ContainsKey((sheetOf[r.Key.Item1], r.Value))).Select(r => r.Key).ToHashSet(),
+            periodOfRow
+                .Where(r => kept.ContainsKey((sheetOf[r.Key.Item1], r.Value))
+                            || (submitted is { } own && own.SheetDefId == sheetOf[r.Key.Item1] && own.PeriodKey != r.Value))
+                .Select(r => r.Key).ToHashSet(),
             periodOfRow.Where(r => kept.TryGetValue((sheetOf[r.Key.Item1], r.Value), out var status) && status == DocumentStatus.Approved)
                 .Select(r => r.Key).ToHashSet(),
             states.Where(s => s.Value == PeriodState.Grace).Select(s => s.Key).ToHashSet());

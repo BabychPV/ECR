@@ -1,0 +1,343 @@
+// src/Ecr.Application/Workflow/OldNumbersRead.cs
+using Ecr.Application.Documents.CalcStatus;
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Expressions.Binding;
+
+namespace Ecr.Application.Workflow;
+
+/// <summary>
+/// Whether the formulas of a sheet read a stored number that is not worked out from today's data: a formula of another sheet, or of another
+/// month, whose registry changed since, or the job of whose sheet was lost. A submission calculates the formulas of its own sheet and month and reads
+/// everything else as it is stored, so such a number would be submitted.
+/// </summary>
+/// <remarks>
+/// <para>
+/// One object per document and month. What is old is worked out once for all sheets: the freshness of the months in one command, and only when
+/// a sheet reads something elsewhere; the formulas that read the changed registries in one more, and only when some changed. Then the readers of
+/// the old numbers are followed through the graph of the version, which comes from the cache.
+/// </para>
+/// <para>
+/// A number that nobody can make new does not count, and nothing is looked for behind it: that of an approved sheet, of a sheet the document does not have, of a
+/// month that no recalculation may write. Nor does a cause older than the submission of its sheet: the submission has calculated the formulas anew,
+/// without a run. What read them before that submission is old none the less. In a year layout only the month itself is followed: the columns of the months are in one table there.
+/// </para>
+/// <para>
+/// ⛔ Only numbers of formulas are followed. A result of a methodology that is out of date in the sheet that is read is not a cause here: it is looked for
+/// (<see cref="SubmitBlockChecks"/>) only when a methodology of the reader reads it, not when a formula does (own card, batch 21).
+/// </para>
+/// </remarks>
+/// <param name="methodologies">Freshness of the months.</param>
+/// <param name="versions">Formula graph and the registries of the formulas.</param>
+/// <param name="snapshot">Structure of the version.</param>
+/// <param name="templateVersionId">Version.</param>
+/// <param name="documentId">Document.</param>
+/// <param name="periodKey">Month.</param>
+/// <param name="periods">States of the other months; <c>null</c> - all may be recalculated (test factories).</param>
+/// <param name="yearLayout">The months of the document are columns of one table.</param>
+/// <param name="asked">The state of the month asked with the whole document, when the caller has it already.</param>
+/// <param name="workflow">When the sheets were submitted; <c>null</c> - not known, only a recalculation makes a number new (test factories).</param>
+/// <param name="readerCopy">The copy of a sheet whose numbers are asked about: the original being submitted or approved says nothing about it.</param>
+public sealed class OldNumbersRead(
+    IMethodologyStore methodologies, ITemplateVersionStore versions, TemplateVersionSnapshot snapshot, int templateVersionId,
+    long documentId, int periodKey, IPeriodStore? periods = null, bool yearLayout = false, CalculationFreshness? asked = null,
+    IWorkflowStore? workflow = null, (int SheetDefId, long SheetCopyId)? readerCopy = null)
+{
+    /// <summary>A formula reads only months of its own year.</summary>
+    private const int MonthsOfYear = 12;
+
+    /// <summary>Why the numbers are old.</summary>
+    /// <param name="Lost">Sheets whose formulas were not worked out after an edit, by month, and when that was found.</param>
+    /// <param name="Formulas">Formulas that read a changed registry.</param>
+    /// <param name="Codes">The registries that changed; a formula may read only some of them.</param>
+    public sealed record Causes(
+        IReadOnlyList<(int SheetDefId, int Month, DateTime At)> Lost, IReadOnlyCollection<int> Formulas, IReadOnlyCollection<string> Codes)
+    {
+        /// <summary>No old number is read.</summary>
+        public static readonly Causes None = new([], [], []);
+    }
+
+    /// <summary>When the lost jobs of a sheet were found, by month.</summary>
+    private readonly Dictionary<(int SheetDefId, int Month), DateTime> _lost = [];
+
+    /// <summary>When a registry the formula reads changed, by month.</summary>
+    private readonly Dictionary<(int FormulaId, int Month), DateTime> _ofRegistries = [];
+
+    /// <summary>The formulas that a submission has calculated anew after the change, by month, with the months that hold the change.</summary>
+    private readonly Dictionary<(int FormulaId, int Month), long> _renewed = [];
+    private IReadOnlyDictionary<(int SheetDefId, int Month), SubmissionMoments> _submitted =
+        new Dictionary<(int SheetDefId, int Month), SubmissionMoments>();
+    private string[] _codes = [];
+    private ILookup<int, Node>? _formulasByTable;
+    private ILookup<int, FormulaDependency>? _reads;
+    private Dictionary<(int FormulaId, int Month), long>? _old;
+    private CalculationFreshness? _here;
+    private List<int> _months = [];
+
+    /// <summary>The months to be recalculated before the sheet holds no old number; empty - it reads none, or it is approved and keeps its numbers.</summary>
+    /// <param name="sheetDefId">Sheet.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<IReadOnlyList<int>> MonthsBehindAsync(int sheetDefId, CancellationToken ct)
+    {
+        var elsewhere = await ReadElsewhereAsync(sheetDefId, ct).ConfigureAwait(false);
+        if (elsewhere.Count == 0)
+        {
+            return [];
+        }
+
+        var old = _old ??= await OldAsync(ct).ConfigureAwait(false);
+        if (LeftOut(_here, sheetDefId))
+        {
+            return [];
+        }
+
+        var behind = elsewhere.Aggregate(0L, (months, node) => months | old.GetValueOrDefault((node.Formula.FormulaId, node.Month)));
+        return [.. _months.Where((_, i) => (behind & (1L << i)) != 0)];
+    }
+
+    /// <summary>
+    /// Why the numbers of a submitted sheet are old, for the person who approves. Nothing calculates the sheet any more, so its own formulas count too:
+    /// what changed after its submission, wherever it is read.
+    /// </summary>
+    /// <param name="sheetDefId">Sheet.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<Causes> CausesAsync(int sheetDefId, CancellationToken ct)
+    {
+        var elsewhere = await ReadElsewhereAsync(sheetDefId, ct).ConfigureAwait(false);
+        var own = _formulasByTable!.SelectMany(t => t).Where(n => n.SheetDefId == sheetDefId).ToList();
+        var ownLost = own.Count > 0 && asked is not null && snapshot.Sheets.First(s => s.Id == sheetDefId).Tables.Any(t => asked.LostFormulaTables.ContainsKey(t.Id));
+        if (elsewhere.Count == 0 && !ownLost)
+        {
+            return Causes.None;
+        }
+
+        var old = _old ??= await OldAsync(ct).ConfigureAwait(false);
+        var next = new Queue<(Node Formula, int Month)>(own.Where(n => old.ContainsKey((n.FormulaId, periodKey))).Select(n => (n, periodKey)));
+        if (next.Count == 0)
+        {
+            return Causes.None;
+        }
+
+        var seen = new HashSet<(int FormulaId, int Month)>();
+        var lost = new HashSet<(int SheetDefId, int Month)>();
+        var formulas = new SortedSet<int>();
+        while (next.TryDequeue(out var node))
+        {
+            var id = (node.Formula.FormulaId, node.Month);
+            if (!seen.Add(id))
+            {
+                continue;
+            }
+
+            // A renewed number is a cause for its reader only: the reader was calculated before it.
+            var isOld = old.ContainsKey(id);
+            var sheet = (node.Formula.SheetDefId, node.Month);
+            if (_lost.TryGetValue(sheet, out var foundAt) && !(isOld && SubmittedSince(sheet, foundAt)))
+            {
+                lost.Add(sheet);
+            }
+
+            if (_ofRegistries.TryGetValue(id, out var changedAt) && !(isOld && SubmittedSince(sheet, changedAt)))
+            {
+                formulas.Add(node.Formula.FormulaId);
+            }
+
+            foreach (var read in ReadBy(node.Formula, node.Month))
+            {
+                var source = (read.Formula.FormulaId, read.Month);
+                if (old.ContainsKey(source)
+                    || (_renewed.ContainsKey(source) && !(isOld && SubmittedSince(sheet, _submitted[(read.Formula.SheetDefId, read.Month)].SubmittedAt))))
+                {
+                    next.Enqueue(read);
+                }
+            }
+        }
+
+        return new Causes([.. lost.OrderBy(l => l.Month).ThenBy(l => l.SheetDefId).Select(l => (l.SheetDefId, l.Month, _lost[l]))], [.. formulas], _codes);
+    }
+
+    /// <summary>
+    /// What the formulas of the sheet read of other sheets or months. All formulas of the sheet are calculated, so that is read directly by one of them.
+    /// </summary>
+    private async Task<List<(Node Formula, int Month)>> ReadElsewhereAsync(int sheetDefId, CancellationToken ct)
+    {
+        _formulasByTable ??= snapshot.Sheets
+            .SelectMany(s => s.Tables.Where(t => !t.IsDeleted)
+                .SelectMany(t => t.Formulas.Where(f => !f.IsDeleted).Select(f => new Node(f.Id, t.Id, f.ColumnDefId, s.Id))))
+            .ToLookup(n => n.TableDefId);
+        var own = _formulasByTable.SelectMany(t => t).Where(n => n.SheetDefId == sheetDefId).ToList();
+        if (own.Count == 0)
+        {
+            return [];
+        }
+
+        _reads ??= (await versions.ListFormulaDependenciesAsync(templateVersionId, ct).ConfigureAwait(false) ?? [])
+            .Where(d => d is { FormulaDefId: not null, TableDefId: not null }
+                        && (d.DependsOnKind == DependencyExtractor.KindCell
+                            || (!yearLayout && d.DependsOnKind is DependencyExtractor.KindCrossPeriod or DependencyExtractor.KindCrossPeriodAbsolute)))
+            .ToLookup(d => d.FormulaDefId!.Value);
+
+        return [.. own.SelectMany(n => ReadBy(n, periodKey)).Where(r => r.Formula.SheetDefId != sheetDefId || r.Month != periodKey).Distinct()];
+    }
+
+    /// <summary>The formulas whose numbers a formula reads, each with its month.</summary>
+    private IEnumerable<(Node Formula, int Month)> ReadBy(Node formula, int month)
+        => _reads![formula.FormulaId]
+            .Select(d => (Month: MonthOf(d, month), Read: d))
+            .Where(r => r.Month is not null)
+            .SelectMany(r => Formulas(r.Read).Select(n => (n, r.Month!.Value)));
+
+    /// <summary>The formulas whose stored number is old, by month, each with the months (bits of <see cref="_months"/>) that make it so.</summary>
+    private async Task<Dictionary<(int FormulaId, int Month), long>> OldAsync(CancellationToken ct)
+    {
+        _months = MonthsThatMayBeRead();
+        var freshness = _months.Count == 1
+            ? new Dictionary<int, CalculationFreshness>
+            {
+                [periodKey] = asked ?? await Documents.Issues.SheetMonthState
+                    .FreshnessAsync(methodologies, documentId, periodKey, tableDefIds: null, ct).ConfigureAwait(false),
+            }
+            : await Documents.Issues.SheetMonthState
+                .FreshnessManyAsync(methodologies, documentId, _months, tableDefIds: null, ct).ConfigureAwait(false);
+        _here = freshness.GetValueOrDefault(periodKey);
+        var known = _months.Where(m => freshness.GetValueOrDefault(m) is not null).ToDictionary(m => m, m => freshness[m]);
+        var suspects = known.Where(m => m.Value.ChangedRegistryCodes.Any(c => c.Length > 0) || m.Value.LostFormulaTables.Count > 0)
+            .Select(m => m.Key).ToHashSet();
+        if (suspects.Count == 0)
+        {
+            return [];
+        }
+
+        var frozen = await FrozenAsync(ct).ConfigureAwait(false);
+        suspects.ExceptWith(frozen);
+        if (suspects.Count == 0)
+        {
+            return [];
+        }
+
+        // One question for all months: with several registries a month may count as behind for one that only another month has not seen. Its own
+        // recalculation takes that away.
+        _codes = [.. suspects.SelectMany(m => known[m].ChangedRegistryCodes).Where(c => c.Length > 0).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        var reading = _codes.Length == 0
+            ? new Dictionary<int, DateTime>()
+            : await versions.ListFormulasReadingRegistriesAsync(templateVersionId, _codes, ct).ConfigureAwait(false);
+        _submitted = workflow is null ? _submitted : await workflow.GetSubmissionMomentsAsync(documentId, _months, ct, readerCopy?.SheetCopyId).ConfigureAwait(false);
+        var sheetOfTable = snapshot.Sheets.SelectMany(s => s.Tables.Select(t => (t.Id, SheetDefId: s.Id))).ToDictionary(t => t.Id, t => t.SheetDefId);
+
+        var old = new Dictionary<(int FormulaId, int Month), long>();
+        var next = new Queue<(Node Formula, int Month, DateTime? RenewedAt)>();
+        foreach (var month in suspects)
+        {
+            foreach (var (table, at) in known[month].LostFormulaTables.Where(t => sheetOfTable.ContainsKey(t.Key)))
+            {
+                _lost[(sheetOfTable[table], month)] = at;
+            }
+
+            var changed = known[month].ChangedRegistryCodes.Any(c => c.Length > 0);
+            foreach (var formula in _formulasByTable!.SelectMany(t => t))
+            {
+                var bit = 1L << _months.IndexOf(month);
+                if (changed && reading.TryGetValue(formula.FormulaId, out var changedAt))
+                {
+                    _ofRegistries[(formula.FormulaId, month)] = changedAt;
+                    Add(formula, month, bit, changedAt);
+                }
+
+                if (_lost.TryGetValue((formula.SheetDefId, month), out var foundAt))
+                {
+                    Add(formula, month, bit, foundAt);
+                }
+            }
+        }
+
+        var byFormula = _formulasByTable!.SelectMany(t => t).ToDictionary(n => n.FormulaId);
+        var readers = _reads!.SelectMany(r => r).Where(d => byFormula.ContainsKey(d.FormulaDefId!.Value)).ToLookup(d => d.TableDefId!.Value);
+        while (next.TryDequeue(out var read))
+        {
+            var months = (read.RenewedAt is null ? old : _renewed)[(read.Formula.FormulaId, read.Month)];
+            foreach (var dependency in readers[read.Formula.TableDefId].Where(d => Reads(d, read.Formula)))
+            {
+                foreach (var month in _months.Where(m => MonthOf(dependency, m) == read.Month))
+                {
+                    Add(byFormula[dependency.FormulaDefId!.Value], month, months, read.RenewedAt);
+                }
+            }
+        }
+
+        return old;
+
+        // `since`: when what the formula reads became new; `null` - it is old, so the formula is too, whenever it was calculated.
+        void Add(Node formula, int month, long months, DateTime? since)
+        {
+            if (frozen.Contains(month) || LeftOut(known.GetValueOrDefault(month), formula.SheetDefId))
+            {
+                return;
+            }
+
+            DateTime? renewedAt = since is { } at && SubmittedSince((formula.SheetDefId, month), at) ? _submitted[(formula.SheetDefId, month)].SubmittedAt : null;
+            var found = renewedAt is null ? old : _renewed;
+            var before = found.GetValueOrDefault((formula.FormulaId, month));
+            if ((before | months) != before)
+            {
+                found[(formula.FormulaId, month)] = before | months;
+                next.Enqueue((formula, month, renewedAt));
+            }
+        }
+    }
+
+    /// <summary>The one rule: the submission of the sheet in the month began to calculate its formulas after that moment.</summary>
+    private bool SubmittedSince((int SheetDefId, int Month) sheet, DateTime at) => _submitted.TryGetValue(sheet, out var submission) && submission.ReadAt >= at;
+
+    /// <summary>The months other than this one that no recalculation may write; two questions, and only when something is old.</summary>
+    private async Task<HashSet<int>> FrozenAsync(CancellationToken ct)
+    {
+        var others = _months.Where(m => m != periodKey).ToList();
+        if (periods is null || others.Count == 0)
+        {
+            return [];
+        }
+
+        var states = await periods.FindPeriodStatesAsync(documentId, others, ct).ConfigureAwait(false);
+        var window = await periods.FindRecalculationWindowAsync(documentId, ct).ConfigureAwait(false);
+        return [.. others.Where(m => DocumentStaleMonths.LockedReason(states.GetValueOrDefault(m), archived: false, window, allApproved: false) is not null)];
+    }
+
+    /// <summary>An approved sheet keeps its numbers, and one the document does not have holds none.</summary>
+    private bool LeftOut(CalculationFreshness? month, int sheetDefId)
+        => month is not null && sheetDefId != readerCopy?.SheetDefId && (month.ApprovedSheets.Contains(sheetDefId) || month.IncludedSheets?.Contains(sheetDefId) == false);
+
+    /// <summary>This month and those its formulas may read, step by step, whatever sheet they are of.</summary>
+    private List<int> MonthsThatMayBeRead()
+    {
+        var steps = _reads!.SelectMany(r => r).Where(d => d.DependsOnKind != DependencyExtractor.KindCell && Formulas(d).Any())
+            .DistinctBy(d => (d.DependsOnKind, d.PeriodOffset)).ToList();
+        var months = new List<int> { periodKey };
+        for (var i = 0; i < months.Count; i++)
+        {
+            var read = steps.Select(d => MonthOf(d, months[i])).OfType<int>().Distinct().Except(months).ToList();
+            months.AddRange(read);
+        }
+
+        months.Sort();
+        return months;
+    }
+
+    /// <summary>The month a formula reads when it is calculated for a month; <c>null</c> - outside the year.</summary>
+    private static int? MonthOf(FormulaDependency read, int month)
+    {
+        var number = read.DependsOnKind switch
+        {
+            DependencyExtractor.KindCrossPeriod => (month % 100) + (read.PeriodOffset ?? 0),
+            DependencyExtractor.KindCrossPeriodAbsolute => read.PeriodOffset ?? 0,
+            _ => month % 100,
+        };
+        return number == month % 100 || number is >= 1 and <= MonthsOfYear ? (month / 100 * 100) + number : null;
+    }
+
+    private IEnumerable<Node> Formulas(FormulaDependency read) => _formulasByTable![read.TableDefId!.Value].Where(n => Reads(read, n));
+
+    private static bool Reads(FormulaDependency read, Node formula)
+        => read.ColumnDefId is not { } column || formula.ColumnDefId is not { } own || column == own;
+
+    private sealed record Node(int FormulaId, int TableDefId, int? ColumnDefId, int SheetDefId);
+}

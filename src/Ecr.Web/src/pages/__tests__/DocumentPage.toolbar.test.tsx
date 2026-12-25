@@ -325,15 +325,15 @@ describe('DocumentPage: рядок дій (UI-14)', () => {
     async () => {
       show(AllRights, { sheetStates: { GEN: 'Submitted' } });
       const row = await screen.findByTestId('document-actions', {}, { timeout: SlowEnvTimeout });
-      await within(row).findByRole('button', { name: '⟦workflow.approve⟧' }, { timeout: SlowEnvTimeout });
+      await within(row).findByRole('button', { name: '⟦workflow.approvePeriod (period=January 2024)⟧' }, { timeout: SlowEnvTimeout });
 
-      expect(visibleActions(row)).toEqual(['⟦workflow.reject⟧', '⟦document.moreActions⟧', '⟦workflow.approve⟧']);
+      expect(visibleActions(row)).toEqual(['⟦workflow.rejectPeriod (period=January 2024)⟧', '⟦document.moreActions⟧', '⟦workflow.approvePeriod (period=January 2024)⟧']);
       expect(
         within(row)
           .getAllByRole('button')
           .filter((button) => button.getAttribute('data-variant') === 'filled')
           .map((button) => button.textContent),
-      ).toEqual(['⟦workflow.approve⟧']);
+      ).toEqual(['⟦workflow.approvePeriod (period=January 2024)⟧']);
 
       // Перевірка на поданому — у меню, а не поруч із головною дією.
       fireEvent.click(within(row).getByRole('button', More));

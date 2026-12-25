@@ -170,7 +170,7 @@ public sealed partial class SourceCascadePendingGate(
           FROM itg.RecalcOutbox AS o WITH (FORCESEEK(UX_RecalcOutbox_Dedup(Kind)))
          WHERE o.Kind = @markKind AND o.DispatchedAt IS NULL AND o.ClaimedUntil IS NULL
         UNION ALL
-        SELECT N'M', waiting.DedupKey, NULL, NULL, NULL, NULL, NULL, NULL, @doc, @period / 100, waiting.Id, waiting.Attempts, waiting.AvailableAt
+        SELECT N'M', waiting.DedupKey, NULL, waiting.Kind, NULL, NULL, NULL, NULL, @doc, @period / 100, waiting.Id, waiting.Attempts, waiting.AvailableAt
           FROM (
         """ + "\n" + ProjectRecalcIntents.WaitingForDocumentSql + "\n" + """
                ) AS waiting
@@ -184,7 +184,7 @@ public sealed partial class SourceCascadePendingGate(
         + "\n               WHEN " + ProjectRecalcIntents.Names("own.ProjectId", "@doc", "@period / 100") + "\n" + """
                     THEN N'M' ELSE N'I' END,
         """ + (withSources ? $"\n               CASE WHEN o.Kind IN ({SourceApprovalIntents.Kinds}) THEN approval.TargetKey ELSE " + RegistryMarkTarget + " END, " : "\n               " + RegistryMarkTarget + ", ") + "CASE WHEN o.Kind = @partKind THEN CONVERT(nvarchar(30), o.CreatedAt, 126) END,\n" + """
-               CASE WHEN o.Kind = @partKind THEN o.PayloadJson END, NULL, NULL, NULL, NULL, NULL, NULL,
+               CASE WHEN o.Kind = @partKind THEN o.PayloadJson WHEN o.Kind = @openedKind THEN o.Kind END, NULL, NULL, NULL, NULL, NULL, NULL,
                o.Id, CASE WHEN o.Attempts > 0 THEN o.Attempts - 1 ELSE 0 END, o.AvailableAt
           FROM itg.RecalcOutbox AS o WITH (INDEX(IX_RecalcOutbox_Pending))
          CROSS JOIN (SELECT (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = @doc) AS ProjectId) AS own
@@ -544,6 +544,7 @@ public sealed partial class SourceCascadePendingGate(
             // varchar as the column: with a SQL collation an nvarchar value converts the column, and the forced seek is refused (error 8622).
             new("@partKind", System.Data.SqlDbType.VarChar, RecalcOutboxItem.KindMaxLength) { Value = RecalcIntents.MethodologyDocument },
             new("@publishKind", System.Data.SqlDbType.VarChar, RecalcOutboxItem.KindMaxLength) { Value = RecalcIntents.MethodologyPublished },
+            new("@openedKind", System.Data.SqlDbType.VarChar, RecalcOutboxItem.KindMaxLength) { Value = RecalcIntents.OpenedPeriod },
             new("@markKind", System.Data.SqlDbType.VarChar, RecalcOutboxItem.KindMaxLength) { Value = RecalcIntents.RegistryMonthMark },
             new("@partLike", System.Data.SqlDbType.NVarChar, RecalcOutboxItem.DedupKeyMaxLength)
                 { Value = PartsOf(documentId, periodKey / 100) + "%" },

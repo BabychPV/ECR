@@ -1,0 +1,210 @@
+// src/Ecr.Infrastructure/Persistence/ChangedInputStore.cs
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using Ecr.Application.Documents;
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Services;
+using Ecr.Infrastructure.Jobs;
+using Microsoft.EntityFrameworkCore;
+
+namespace Ecr.Infrastructure.Persistence;
+
+/// <inheritdoc cref="IChangedInputStore"/>
+/// <remarks>
+/// The journal is read from the calculation on, by the index of the document and month; the column of every such edit is looked up, as the
+/// freshness of a sheet does. A mark <see cref="CellChangeOrigins.ReadByOtherMonth"/> says that another month changed, not which value, and
+/// may be written long after the edit. So the edits of the other months are asked for by <see cref="MethodologyReaders"/>, the rule that wrote
+/// the mark: only a change of a column these methodologies read is named.
+/// </remarks>
+public sealed class ChangedInputStore(EcrDbContext db) : IChangedInputStore
+{
+    private static readonly string OwnMonthSql = $$"""
+        WITH Entries AS (
+            SELECT cd.TableDefId, c.ChangedAt, c.ChangedByUserId, c.Origin
+              FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
+              JOIN cfg.ColumnDef AS cd ON cd.Id = c.ColumnDefId
+             WHERE c.DocumentId = {0} AND c.PeriodKey = {1} AND c.ChangedAt > {2} AND c.Origin NOT IN ({{CellChangeOrigins.NotInputOriginsSql}})
+            UNION ALL
+            SELECT rc.TableDefId, rc.ChangedAt, rc.ChangedByUserId, rc.Origin
+              FROM aud.RowChange AS rc WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
+             WHERE rc.DocumentId = {0} AND rc.PeriodKey = {1} AND rc.ChangedAt > {2} AND rc.Origin NOT IN ({{CellChangeOrigins.NotInputOriginsSql}})),
+        Ranked AS (
+            SELECT t.SheetDefId, e.ChangedAt, e.ChangedByUserId, e.Origin,
+                   ROW_NUMBER() OVER (PARTITION BY t.SheetDefId, CASE WHEN e.Origin = N'{{CellChangeOrigins.ReadByOtherMonth}}' THEN 1 ELSE 0 END
+                                      ORDER BY e.ChangedAt DESC, e.ChangedByUserId) AS N
+              FROM Entries AS e
+              JOIN cfg.TableDef AS t ON t.Id = e.TableDefId
+             WHERE {3} = CAST(0 AS bit) OR t.Id IN (SELECT CAST(j.value AS int) FROM OPENJSON({4}) AS j))
+        SELECT r.SheetDefId, r.ChangedAt, r.ChangedByUserId AS ByUserId, u.DisplayName AS ByName, r.Origin AS Cause
+          FROM Ranked AS r
+          LEFT JOIN sec.[User] AS u ON u.Id = r.ChangedByUserId
+         WHERE r.N = 1
+        """;
+
+    private static readonly string OtherMonthsSql = $$"""
+        SELECT x.PeriodKey, x.ColumnDefId, x.FirstAt, x.ChangedAt, x.ChangedByUserId AS ByUserId, u.DisplayName AS ByName
+          FROM (SELECT c.PeriodKey, c.ColumnDefId, c.ChangedAt, c.ChangedByUserId,
+                       MIN(c.ChangedAt) OVER (PARTITION BY c.PeriodKey, c.ColumnDefId) AS FirstAt,
+                       ROW_NUMBER() OVER (PARTITION BY c.PeriodKey, c.ColumnDefId ORDER BY c.ChangedAt DESC, c.ChangedByUserId) AS N
+                  FROM (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11), (12)) AS k(m)
+                  JOIN aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
+                    ON c.DocumentId = {0} AND c.PeriodKey = {1} / 100 * 100 + k.m AND c.ChangedAt > {2}
+                 WHERE c.PeriodKey <> {1} AND c.Origin NOT IN ({{CellChangeOrigins.NotInputOriginsSql}})) AS x
+          LEFT JOIN sec.[User] AS u ON u.Id = x.ChangedByUserId
+         WHERE x.N = 1
+        """;
+
+    private static readonly string RegistriesSql = $$"""
+        SELECT rd.Id AS Id, rd.DataChangedAt AS ChangedAt
+          FROM cfg.RegistryDef AS rd
+         WHERE rd.Id IN (
+               SELECT u.RegistryDefId
+                 FROM doc.Document AS d
+                CROSS APPLY (SELECT TOP (1) cur.Id, COALESCE(cur.InputsAsOfUtc, cur.StartedAt) AS AsOf
+                               FROM calc.CalculationRun AS cur WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey)))
+                              WHERE cur.ProjectId = d.ProjectId AND cur.PeriodKey = {1} AND cur.Status = N'Current'
+                                AND (cur.DocumentId IS NULL OR cur.DocumentId = d.Id)
+                                AND EXISTS (SELECT 1 FROM calc.CalculationResult AS has WITH (FORCESEEK, INDEX (IX_CalculationResult_DocRun))
+                                             WHERE has.PeriodKey = {1} AND has.DocumentId = d.Id AND has.CalculationRunId = cur.Id)
+                              ORDER BY cur.Id DESC) AS run
+                 JOIN calc.CalculationResult AS cr WITH (FORCESEEK, INDEX (IX_CalculationResult_DocRun))
+                   ON cr.PeriodKey = {1} AND cr.DocumentId = d.Id AND cr.CalculationRunId = run.Id
+                 JOIN calc.MethodologyVersion AS mv ON mv.Id = cr.MethodologyVersionId
+                 JOIN doc.TableInstance AS ti ON ti.PeriodKey = cr.PeriodKey AND ti.Id = cr.TableInstanceId AND ti.SheetCopyId IS NULL
+                 JOIN cfg.RegistryUse AS u ON u.SourceKind = 1 AND u.SourceId = cr.MethodologyVersionId
+                 JOIN cfg.RegistryDef AS changed ON changed.Id = u.RegistryDefId AND changed.DataChangedAt > run.AsOf
+                WHERE d.Id = {0}
+                  AND mv.MethodologyId IN (SELECT CAST(j.value AS int) FROM OPENJSON({2}) AS j)
+                  AND ti.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({3}) AS j)
+                UNION ALL
+                {{StaleFormulaRegistries.OfTables("{0}", "{1}", "{4}")}})
+        """;
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ChangedInput>> LastBySheetAsync(
+        long documentId, int periodKey, DateTime since, IReadOnlyCollection<int>? tableDefIds, IReadOnlyCollection<int> methodologyIds,
+        TemplateVersionSnapshot snapshot, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(methodologyIds);
+        ArgumentNullException.ThrowIfNull(snapshot);
+        var own = await db.Database
+            .SqlQuery<OwnMonth>(FormattableStringFactory.Create(
+                OwnMonthSql, documentId, periodKey, since, tableDefIds is not null, JsonSerializer.Serialize(tableDefIds ?? [])))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var marks = own.FindAll(o => o.Cause == CellChangeOrigins.ReadByOtherMonth);
+        var found = own.Except(marks)
+            .Select(o => new ChangedInput(o.SheetDefId, periodKey, DateTime.SpecifyKind(o.ChangedAt, DateTimeKind.Utc), Person(o.ByUserId), o.ByName, o.Cause)).ToList();
+        if (marks.Count > 0)
+        {
+            found.AddRange(await OfOtherMonthsAsync(documentId, periodKey, since, marks, methodologyIds, snapshot, ct).ConfigureAwait(false));
+        }
+
+        return [.. found.OrderByDescending(f => f.ChangedAt).ThenBy(f => f.SheetDefId).ThenBy(f => f.PeriodKey)];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ChangedRegistry>> RegistriesAsync(
+        long documentId, int periodKey, IReadOnlyCollection<int> methodologyIds, IReadOnlyCollection<int> resultTableDefIds,
+        IReadOnlyCollection<int> formulaTableDefIds, CancellationToken ct)
+    {
+        var changed = await db.Database
+            .SqlQuery<RegistryRow>(FormattableStringFactory.Create(
+                RegistriesSql, documentId, periodKey, JsonSerializer.Serialize(methodologyIds), JsonSerializer.Serialize(resultTableDefIds),
+                JsonSerializer.Serialize(formulaTableDefIds)))
+            .ToDictionaryAsync(r => r.Id, r => DateTime.SpecifyKind(r.ChangedAt, DateTimeKind.Utc), ct)
+            .ConfigureAwait(false);
+        if (changed.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = changed.Keys.ToList();
+        var names = await db.RegistryDefs.AsNoTracking()
+            .Where(r => ids.Contains(r.Id))
+            .Select(r => new { r.Id, r.Code, r.NameL10n })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return [.. names.Select(r => new ChangedRegistry(r.Code, r.NameL10n, changed[r.Id])).OrderBy(r => r.Code, StringComparer.Ordinal)];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ChangedRegistry>> RegistriesOfFormulasAsync(
+        IReadOnlyCollection<string> codes, IReadOnlyCollection<int> formulaDefIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(codes);
+        ArgumentNullException.ThrowIfNull(formulaDefIds);
+        if (codes.Count == 0 || formulaDefIds.Count == 0)
+        {
+            return [];
+        }
+
+        var changed = codes.ToList();
+        var formulas = formulaDefIds.ToList();
+        var found = await db.RegistryDefs.AsNoTracking()
+            .Where(r => changed.Contains(r.Code) && r.DataChangedAt != null
+                        && db.RegistryUses.Any(u => u.SourceKind == RegistryUse.TemplateFormulaSource && u.RegistryDefId == r.Id && formulas.Contains(u.SourceId)))
+            .Select(r => new { r.Code, r.NameL10n, r.DataChangedAt })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return [.. found.Select(r => new ChangedRegistry(r.Code, r.NameL10n, DateTime.SpecifyKind(r.DataChangedAt!.Value, DateTimeKind.Utc))).OrderBy(r => r.Code, StringComparer.Ordinal)];
+    }
+
+    /// <summary>What changed in the other months, for the marks that say so.</summary>
+    private async Task<List<ChangedInput>> OfOtherMonthsAsync(
+        long documentId, int periodKey, DateTime since, List<OwnMonth> marks, IReadOnlyCollection<int> methodologyIds,
+        TemplateVersionSnapshot snapshot, CancellationToken ct)
+    {
+        var edits = await db.Database
+            .SqlQuery<OtherMonth>(FormattableStringFactory.Create(OtherMonthsSql, documentId, periodKey, since))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var readers = await MethodologyReaders.LoadAsync(db, documentId, periodKey / 100, ct).ConfigureAwait(false);
+        var sheetOf = snapshot.Sheets.SelectMany(s => s.Tables.Select(t => (TableId: t.Id, SheetId: s.Id))).ToDictionary(t => t.TableId, t => t.SheetId);
+        var found = edits
+            .Where(e => IsRead(e.ColumnDefId))
+            .GroupBy(e => (Sheet: sheetOf[snapshot.ColumnsById[e.ColumnDefId].TableDefId], e.PeriodKey))
+            .Select(g => (g.Key, Last: g.OrderByDescending(e => e.ChangedAt).ThenBy(e => e.ByUserId).First()))
+            .Select(g => new ChangedInput(
+                g.Key.Sheet, g.Key.PeriodKey, DateTime.SpecifyKind(g.Last.ChangedAt, DateTimeKind.Utc), Person(g.Last.ByUserId), g.Last.ByName, CellChangeOrigins.ReadByOtherMonth))
+            .ToList();
+
+        // A later edit does not explain the mark, only one that was there when it was written.
+        var newest = marks.MaxBy(m => m.ChangedAt)!;
+        if (!edits.Exists(e => e.FirstAt <= newest.ChangedAt && IsRead(e.ColumnDefId)))
+        {
+            found.Add(new ChangedInput(newest.SheetDefId, null, DateTime.SpecifyKind(newest.ChangedAt, DateTimeKind.Utc), null, null, CellChangeOrigins.ReadByOtherMonth));
+        }
+
+        return found;
+
+        bool IsRead(int columnDefId)
+        {
+            if (!snapshot.ColumnsById.TryGetValue(columnDefId, out var column) || !sheetOf.ContainsKey(column.TableDefId))
+            {
+                return false;
+            }
+
+            var names = new ChangedNames();
+            if (column.IsMonthColumn)
+            {
+                names.MonthBases.UnionWith(MonthColumnNames.Of(snapshot, column.TableDefId).NamesOf(column));
+            }
+            else
+            {
+                names.AddCode(snapshot, column);
+            }
+
+            return readers.Of(names).Overlaps(methodologyIds);
+        }
+    }
+
+    private static int? Person(int? userId) => userId is 0 ? null : userId;
+
+    private sealed record OwnMonth(int SheetDefId, DateTime ChangedAt, int? ByUserId, string? ByName, string Cause);
+
+    private sealed record OtherMonth(int PeriodKey, int ColumnDefId, DateTime FirstAt, DateTime ChangedAt, int? ByUserId, string? ByName);
+
+    private sealed record RegistryRow(int Id, DateTime ChangedAt);
+}
