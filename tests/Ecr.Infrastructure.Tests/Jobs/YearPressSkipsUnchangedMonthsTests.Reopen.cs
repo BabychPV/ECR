@@ -55,8 +55,8 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
                 .Where(r => r.DocumentId == document.DocumentId && r.PeriodKey == 202602
                             && r.Status == CalculationRun.CurrentStatus)
                 .SingleAsync();
-            Assert.Equal(second, february.StartedAt);
-            Assert.Equal(first, february.InputsAsOfUtc);
+            Assert.Equal(StoredStart(second), february.StartedAt);
+            Assert.Equal(StoredStart(first), february.InputsAsOfUtc);
         }
 
         // Аркуш ще затверджений: лютий не рахується (B79), лише місяць на екрані.

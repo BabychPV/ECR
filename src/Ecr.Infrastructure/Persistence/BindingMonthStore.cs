@@ -285,8 +285,9 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
     }
 
     /// <inheritdoc />
-    /// <remarks>The start of a run is stored in whole milliseconds, cut down: a run of the same millisecond may look older than the
-    /// change. A run of a whole year names no month: it counts when its project has one of the tables in any month.</remarks>
+    /// <remarks>The start of a run is stored in whole milliseconds, cut down, and one less (<c>CalculationRun.OfRecalculation</c>): a run
+    /// that started with the change may look up to two milliseconds older. A run of a whole year names no month: it counts when its
+    /// project has one of the tables in any month.</remarks>
     public async Task<bool> RunOverlapsAsync(IReadOnlyCollection<int> tableDefIds, DateTime since, bool alsoRunning, CancellationToken ct)
     {
         var tables = JsonSerializer.Serialize(tableDefIds);
@@ -296,7 +297,7 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
                          SELECT 1
                            FROM calc.CalculationRun AS r
                           WHERE r.Status IN (N'Running', N'Current')
-                            AND (r.StartedAt >= {since.AddMilliseconds(-1)} OR ({alsoRunning} = CAST(1 AS bit) AND r.Status = N'Running'))
+                            AND (r.StartedAt >= {since.AddMilliseconds(-2)} OR ({alsoRunning} = CAST(1 AS bit) AND r.Status = N'Running'))
                             AND EXISTS (SELECT 1
                                           FROM doc.Document AS d
                                           JOIN doc.TableInstance AS ti
