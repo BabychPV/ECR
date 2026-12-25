@@ -89,3 +89,8 @@ The migration file is written only when its turn comes (after RF01 and TS01).
 - "From the row": only for row keys `EF-<identifier>` that are not hashed (`Ecr.Application/Ports/ICellPatcher.cs:182-205`).
 - Whether an old identifier is the source's own or a business number is not stored today. The fill uses the mapping's present setting, which cannot have changed while links existed, and marks the line "filled from existing data".
 - Order: failing tests for 2 and 3, then step 1, then the migration in its turn, then the search by earlier identifiers.
+
+**Note on AC-2 (coordinator, 25.12.2026)**
+- The card's original case, one event read by two different reading windows, is already right in today's code: it gives one record. The guard for it is in commit `d12b5b3f9` of `lane/pc2-source-event-identifier`; it has not been run yet.
+- New AC-2: a second AF event identifier with the same key must not take the record silently. The record stays, and the person sees which two events share the key.
+- New AC-2 comes together with the table step, after RF01 and TS01.
