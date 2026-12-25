@@ -2,6 +2,7 @@ import type { ComponentProps, JSX } from 'react';
 import { Alert, Box, Button, Stack, Text } from '@mantine/core';
 import { SheetLogRow } from '@/features/documents/inspector/SheetLog';
 import '@/features/documents/inspector/inspector.css';
+import { EcrApiError } from '@/api/client';
 import { t } from '@/shared/i18n';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import { formatDateTime } from '@/shared/format/datetime';
@@ -83,6 +84,8 @@ export function ApproveModal({
   const totals = first?.totals;
   const waiting = totals ? totals.rowsWaitToAdd + totals.rowsWaitToRemove > 0 : false;
   const outOfDate = first?.outOfDate ?? null;
+  // The server says «not found» also when the person may not see the list; asking again changes nothing then.
+  const noRight = list.error instanceof EcrApiError && (list.error.problem.status === 403 || list.error.problem.status === 404);
   const reading = list.isFetching && !list.isFetchingNextPage;
 
   return (
@@ -106,10 +109,15 @@ export function ApproveModal({
           </Alert>
         )}
         {outOfDate !== null && <OutOfDate facts={outOfDate} />}
-        {list.error !== null && <ErrorAlert error={list.error} onRetry={() => void list.refetch()} />}
-        {list.error === null && first === undefined && (
+        {list.error !== null && !reading && <ErrorAlert error={list.error} onRetry={noRight ? undefined : () => void list.refetch()} />}
+        {noRight && !reading && (
+          <Text size="sm" data-approve-no-right="">
+            {t('workflow.changesSinceSubmission.noRight')}
+          </Text>
+        )}
+        {(first === undefined ? list.error === null || reading : list.error !== null && reading) && (
           <Text size="sm" c="dimmed" role="status">
-            {t('inspector.loading')}
+            {t('workflow.changesSinceSubmission.reading')}
           </Text>
         )}
         {totals && totals.resultChanges > 0 && (
