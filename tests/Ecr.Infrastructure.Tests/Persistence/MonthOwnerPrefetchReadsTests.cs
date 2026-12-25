@@ -30,11 +30,12 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// grow with the depth of an index. The command is the store's own one, recorded by an interceptor and replayed without a hint, so
 /// the plan is the one compiled for the document that ran first.
 /// </remarks>
-[Collection("SqlServer")]
+[Collection(SqlServerLargeCollection.Name)]
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "perf-owner-prefetch-plan")]
 public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
+    : IClassFixture<SqlServerFixture>
 {
     private const int Year = 2026;
     private const int Large = 60;

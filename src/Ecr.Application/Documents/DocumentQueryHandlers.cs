@@ -473,10 +473,11 @@ public sealed class ListDocumentsHandler(
             .ConfigureAwait(false);
 
         var owners = await documents
-            .ListOwnersAsync(projectId, filter, visibleProjects, NormalizeQuery(query), MaxOwners, ct)
+            .ListOwnersAsync(projectId, filter, visibleProjects, NormalizeQuery(query), MaxOwners + 1, ct)
             .ConfigureAwait(false);
 
-        return new Dto.DocumentOwnersResponse(owners);
+        return new Dto.DocumentOwnersResponse(
+            [.. owners.Take(MaxOwners)], ListPart.Open(MaxOwners, owners.Count > MaxOwners));
     }
 
     /// <summary>

@@ -16,11 +16,11 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// One item more than the old limit, in one command. The rows go in by SQL, with a tag of their own, and are rolled back:
 /// <see cref="ScriptRuntimeStore.GetDependencyEdgesAsync"/> reads the whole table, so they would stay in the way of other tests.
 /// </remarks>
-[Collection("SqlServer")]
+[Collection(SqlServerLargeCollection.Name)]
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "fx-silent-limits-recalc")]
-public sealed class ScriptRuntimeStoreLimitsTests(SqlServerFixture sql) : IAsyncLifetime
+public sealed class ScriptRuntimeStoreLimitsTests(SqlServerFixture sql) : IClassFixture<SqlServerFixture>, IAsyncLifetime
 {
     private const int OverTheLimit = 10_001;
 

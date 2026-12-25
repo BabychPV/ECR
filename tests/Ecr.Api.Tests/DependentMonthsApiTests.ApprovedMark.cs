@@ -133,6 +133,26 @@ public sealed partial class DependentMonthsApiTests
         Assert.Equal(kept.Id, Assert.Single(await MarksAsync(s).ConfigureAwait(true)).Id);
     }
 
+    /// <summary>November was approved before October had a value: there is no approved number that stays, so the entry must not speak of one.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-late-row-year-number-missing")]
+    public async Task A_number_an_approved_month_never_had_is_said_to_be_not_calculated()
+    {
+        var s = await YearSheetAsync().ConfigureAwait(true);
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await SetStatusAsync(s, 11, DocumentStatus.Approved).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, ("M10", 7m))).ConfigureAwait(true);
+        await SettledAsync(app, s).ConfigureAwait(true);
+
+        Assert.Null(await KeptAsync(s, "M11", November).ConfigureAwait(true));
+        await using var db = s.Builder.CreateContext();
+        var entry = await db.FormulaErrors.AsNoTracking().SingleAsync(e => e.DocumentId == s.Doc.DocumentId).ConfigureAwait(true);
+        Assert.Equal(("#NOTCALCULATED", November, s.ColumnIds["M11"], (int?)s.ColumnIds["M10"]),
+            (entry.ErrorCode, entry.PeriodKey, entry.ColumnDefId, entry.SourceColumnDefId));
+    }
+
     /// <summary>An open month is written, so it never gets a mark.</summary>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]

@@ -3,6 +3,7 @@ using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Enums;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
@@ -80,7 +81,9 @@ public sealed partial class CalcSubjectClosedWindowSqlTests
 
         var (run, _, _, _) = await LastRunAsync(f);
         Assert.Equal(
-            $"skipped: project window closed (period 209702, project {f.ProjectCode}); results of run {run} were not written", message);
+            Skipped(CalcSubjectRunJob.SkippedWindowClosedKey, f, new JobProgressMessageEnvelope(
+                CalcSubjectRunJob.NotWrittenKey, new Dictionary<string, string> { ["run"] = $"{run}" })),
+            message);
         Assert.Equal(["EF1|20"], await CurrentShapeAsync(f, 209702));
 
         f.Source.WhileReading = () => Task.CompletedTask;

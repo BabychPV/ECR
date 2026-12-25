@@ -38,7 +38,7 @@ describe('allowDeselect={false} на серверних списках', () => {
       'fetch',
       vi.fn(async () =>
         new Response(
-          JSON.stringify([{ id: 6017, code: 'EMISSION', headerL10n: { values: { en: 'Emission' } }, tableDefId: 1, tableCode: 'T', sheetDefId: 1, sheetCode: 'S', templateVersionId: 1 }]),
+          JSON.stringify({ part: null, items: [{ id: 6017, code: 'EMISSION', headerL10n: { values: { en: 'Emission' } }, tableDefId: 1, tableCode: 'T', sheetDefId: 1, sheetCode: 'S', templateVersionId: 1 }] }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         )),
     );

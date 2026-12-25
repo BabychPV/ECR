@@ -108,7 +108,8 @@ function TypePick({
 const typeQuery = (code: string) => ({ queryKey: permitKeys.type(code), queryFn: () => getPermitType(code) });
 
 /** Only what the server would refuse without: the rest is filled in on the page of the permit. */
-const requiredOf = (type: PermitType | undefined): readonly FurtherField[] => type?.furtherFields.filter((field) => field.required) ?? [];
+const offeredOf = (type: PermitType | undefined): readonly FurtherField[] => type?.furtherFields.filter((field) => field.isRetired !== true) ?? [];
+const requiredOf = (type: PermitType | undefined): readonly FurtherField[] => offeredOf(type).filter((field) => field.required);
 
 /** The required header fields without a role of the chosen type, and how many optional ones wait on the permit page. */
 function RequiredFields({
@@ -134,7 +135,7 @@ function RequiredFields({
     );
   }
   const required = requiredOf(type.data);
-  const optional = (type.data?.furtherFields.length ?? 0) - required.length;
+  const optional = offeredOf(type.data).length - required.length;
 
   return (
     <Stack gap="sm" mt="md">

@@ -137,7 +137,8 @@ internal sealed class PermitTypeReader(IRegistryStore registries, IPermitTypeSto
             meta?.ListSiblingTableCode,
             choices,
             field.Ordinal,
-            field.SystemRole);
+            field.SystemRole,
+            field.IsRetired);
     }
 
     private async Task<IReadOnlyList<PermitTypeRuleDto>> RulesAsync(int registryDefId, CancellationToken ct)

@@ -307,6 +307,22 @@ public interface ISheetEditGate
     }
 
     /// <summary>
+    /// As <see cref="EnterSheetsAsync"/>, for a submission or an approval that holds its month alone and writes a number the other months show too.
+    /// It waits for all of them together no longer than the setting <c>Database:SheetOtherMonthsTimeoutSeconds</c>: its own month is locked meanwhile.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="sheets">The other months of the sheet, ascending.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The state of each sheet, in the order of <paramref name="sheets"/>.</returns>
+    /// <remarks>
+    /// Waiting while holding is safe here. Everybody who waits for several months of a sheet takes them ascending, and the submission of a later
+    /// month needs no other month. If two do block each other, the server ends one of them, and it gets the same refusal.
+    /// </remarks>
+    /// <exception cref="Errors.ConcurrencyConflictException"><c>ECR-DOC-4091</c> with the month that is busy.</exception>
+    public Task<IReadOnlyList<DocumentStatus>> EnterOtherMonthsAsync(long documentId, IReadOnlyList<SheetPeriod> sheets, CancellationToken ct)
+        => EnterSheetsAsync(documentId, sheets, ct);
+
+    /// <summary>
     /// <see cref="EnterSheetsAsync"/>, but the sheets that get new rows are locked exclusively, as <see cref="EnterSubmitAsync"/> does it.
     /// </summary>
     /// <param name="documentId">Document.</param>

@@ -255,13 +255,13 @@ test.describe('Permit import mapping', () => {
 
     // 3. Виправлення: без невідомого рядка - Region/Area другого рядка виводяться з джерела НАЕ.
     await rows.fill([header, `12,5\tStack 1\tIM1${stamp}\tE2EIMR_${stamp}\t${areaCode}`, `7\tStack 2\theater ${stamp}\t\t`].join('\n'));
-    await expect(paste.getByText('2 rows can be added to Sources (NAE); 0 need fixing before anything is added.')).toBeVisible({ timeout: 30_000 });
+    await expect(paste.getByText('Rows that can be added to Sources (NAE): 2. To be fixed before anything is added: 0.')).toBeVisible({ timeout: 30_000 });
     const derived = paste.getByRole('list', { name: 'Filled from the NAE source: 2' });
     await expect(derived.getByRole('listitem')).toHaveText([`Row 2, Region: ${regionCode} (from NAE)`, `Row 2, Area: ${areaCode} (from NAE)`]);
 
     await paste.getByRole('button', { name: 'Check rows' }).click();
     await expect(paste.getByText('2 rows pass the check, 0 are rejected by the server')).toBeVisible({ timeout: 30_000 });
-    await paste.getByRole('button', { name: 'Add 2 rows' }).click();
+    await paste.getByRole('button', { name: 'Add rows: 2' }).click();
     await expect(paste).toBeHidden({ timeout: 30_000 });
     await expect(page.getByRole('row', { name: /Stack 2/ })).toBeVisible({ timeout: 30_000 });
 
@@ -283,10 +283,10 @@ test.describe('Permit import mapping', () => {
     await expect(importDialog.getByRole('textbox', { name: 'Table column for «NAE number»' })).toHaveValue('— do not import —', { timeout: 30_000 });
     // «NAE number» не впізнано за назвою - людина зіставляє вручну.
     await pickOption(page, importDialog.getByRole('textbox', { name: 'Table column for «NAE number»' }), 'NAE *');
-    await expect(importDialog.getByText('1 rows can be added to Sources (NAE); 0 need fixing before anything is added.')).toBeVisible({ timeout: 30_000 });
+    await expect(importDialog.getByText('Rows that can be added to Sources (NAE): 1. To be fixed before anything is added: 0.')).toBeVisible({ timeout: 30_000 });
     await importDialog.getByRole('button', { name: 'Check rows' }).click();
     await expect(importDialog.getByText('1 rows pass the check, 0 are rejected by the server')).toBeVisible({ timeout: 30_000 });
-    await importDialog.getByRole('button', { name: 'Add 1 rows' }).click();
+    await importDialog.getByRole('button', { name: 'Add rows: 1' }).click();
     await expect(importDialog).toBeHidden({ timeout: 30_000 });
     await expect(page.getByRole('row', { name: /Xlsx stack/ })).toBeVisible({ timeout: 30_000 });
 

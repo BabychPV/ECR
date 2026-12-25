@@ -15,8 +15,10 @@ namespace Ecr.Application.Workflow;
 /// <param name="SheetStatus">Стан аркуша за цей період.</param>
 /// <param name="Submittable">Аркуш за цей період можна подати зараз (неподаний, проєкт не архівний).</param>
 /// <param name="UnapprovedSourcePeriodKey">✎ D-6: місяць документа-джерела HSE400, ще не затверджений, через який сервер відхилить подання (аркуш неподаний) чи затвердження (аркуш поданий) цього періоду (sourceMonthNotApproved); null — перешкоди немає.</param>
+/// <param name="NeverCalculated">The sheet has calculated results and was never calculated for this month: the submission is refused (neverCalculated) until somebody recalculates it.</param>
 public sealed record SubmissionPeriodDto(
-    int PeriodKey, PeriodState State, DocumentStatus SheetStatus, bool Submittable, int? UnapprovedSourcePeriodKey = null);
+    int PeriodKey, PeriodState State, DocumentStatus SheetStatus, bool Submittable, int? UnapprovedSourcePeriodKey = null,
+    bool NeverCalculated = false);
 
 /// <summary>Статус місячної колонки (D-441): стан аркуша за період місяця колонки.</summary>
 /// <param name="TableDefId">Таблиця.</param>
