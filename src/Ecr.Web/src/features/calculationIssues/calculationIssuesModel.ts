@@ -47,6 +47,8 @@ function causeGroupOf(kind: string): string {
       return 'rejected';
     case 'YearResultHeld':
       return 'year';
+    case 'YearResultMissing':
+      return 'yearMissing';
     default:
       return 'unmatched';
   }

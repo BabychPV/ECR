@@ -24,7 +24,8 @@ public static class ScriptFreshnessScope
     /// <param name="scope">Таблиці замикання; доповнюється на місці.</param>
     /// <param name="boundMethodologyIds">Методології, прив'язані до таблиць аркуша.</param>
     /// <param name="ct">Токен скасування.</param>
-    public static async Task ExtendAsync(
+    /// <returns>Methodologies whose results they read, directly or not, and the tables those write to.</returns>
+    public static async Task<(IReadOnlyCollection<int> Methodologies, IReadOnlyCollection<int> Tables)> ExtendAsync(
         IScriptRuntimeStore? store,
         TemplateVersionSnapshot snapshot,
         ISet<int> scope,
@@ -37,7 +38,7 @@ public static class ScriptFreshnessScope
 
         if (store is null || boundMethodologyIds.Count == 0)
         {
-            return;
+            return ([], []);
         }
 
         var closure = await store.GetSourceClosureAsync(boundMethodologyIds, ct).ConfigureAwait(false);
@@ -50,7 +51,7 @@ public static class ScriptFreshnessScope
 
         if (readCodes.Count == 0 && boundTables.Count == 0)
         {
-            return;
+            return ([], []);
         }
 
         var codes = new HashSet<string>(readCodes, StringComparer.OrdinalIgnoreCase);
@@ -61,5 +62,7 @@ public static class ScriptFreshnessScope
                 scope.Add(table.Id);
             }
         }
+
+        return ([.. closure.Except(boundMethodologyIds)], boundTables);
     }
 }

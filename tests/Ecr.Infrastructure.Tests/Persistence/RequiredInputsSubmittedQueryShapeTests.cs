@@ -46,7 +46,9 @@ public sealed class RequiredInputsSubmittedQueryShapeTests(SqlServerFixture sql)
             .ListAsync(f.Document.DocumentId, f.Period, null, CancellationToken.None);
 
         Assert.Empty(rows);
-        var text = Assert.Single(recorder.Texts);
+        // The other command asks for the rows without a result of the year (LateRowYearResults).
+        Assert.Equal(2, recorder.Texts.Count);
+        var text = Assert.Single(recorder.Texts, t => t.Contains("CalculationIssue", StringComparison.Ordinal));
         Assert.Contains("ApprovalState", text, StringComparison.Ordinal);
         Assert.Contains("PeriodKey", text[text.IndexOf("ApprovalState", StringComparison.Ordinal)..], StringComparison.Ordinal);
     }

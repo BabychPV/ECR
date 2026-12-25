@@ -8,10 +8,13 @@ using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -159,6 +162,70 @@ public sealed class UnopenedMonthSubmissionApiTests(SqlServerFixture sql)
         Assert.Equal(2, kept.Count);
         Assert.All(kept, payload => Assert.Equal(
             s.OfTheYear.Order(), SubmissionPayload.Read(payload).Select(c => c.Column).Where(s.OfTheYear.Contains).Order()));
+    }
+
+    /// <summary>
+    /// The first submission opens the month, and a sheet that prints its own name is then calculated. While that runs the person is told to
+    /// wait and submit again, nothing else, and that is enough.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_sheet_that_prints_its_name_is_submitted_after_waiting()
+    {
+        var s = await ArrangeAsync(November.NeverOpened, faults: false).ConfigureAwait(true);
+        int column;
+        await using (var db = Context())
+        {
+            // A column of November: one of the whole year is calculated in January, not by opening November.
+            column = await db.ColumnDefs.Where(c => c.TableDefId == s.Doc.TableDefId && c.MonthNumber == Nov % 100)
+                .Select(c => c.Id).SingleAsync().ConfigureAwait(true);
+            await db.ColumnDefs.Where(c => c.Id == column)
+                .ExecuteUpdateAsync(x => x.SetProperty(c => c.DataType, CellDataType.Formula)).ConfigureAwait(true);
+            var formula = new FormulaDef(s.Doc.TableDefId, FormulaScope.Column, "SHEETNAME()", ExpressionDialect.Template);
+            formula.AssignColumn(column);
+            formula.SetEvaluationOrder(1);
+            db.FormulaDefs.Add(formula);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        var sheet = new { sheetDefId = s.Doc.SheetDefId, periodKey = Nov, acknowledgeWarnings = true };
+
+        // Without the worker: it may finish the calculation inside the very request that asked for it, and then there is nothing to wait for.
+        var queue = new Dictionary<string, string> { ["Jobs:Queue:Mode"] = "Database" };
+        using (var idle = new EcrApiFactory(sql)
+        {
+            Settings = queue,
+            ExtraServices = services => services.Remove(services.Single(
+                d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(JobWorker))),
+        })
+        {
+            using var early = await SignInAsync(idle, s.Doc, GrantLevel.Submit).ConfigureAwait(true);
+            var first = await PostAsync(early, s, "submit", sheet).ConfigureAwait(true);
+            Assert.Contains(SourceCascadePendingCheck.OwnRecalculationMessageKey, first.Body, StringComparison.Ordinal);
+        }
+
+        using var app = new EcrApiFactory(sql) { Settings = queue };
+        using var author = await SignInAsync(app, s.Doc, GrantLevel.Submit).ConfigureAwait(true);
+        var until = DateTime.UtcNow.AddMinutes(1);
+        while (true)
+        {
+            var (status, body) = await PostAsync(author, s, "submit", sheet).ConfigureAwait(true);
+            if (status == HttpStatusCode.NoContent)
+            {
+                break;
+            }
+
+            Assert.Contains(SourceCascadePendingCheck.OwnRecalculationMessageKey, body, StringComparison.Ordinal);
+            Assert.True(DateTime.UtcNow < until, $"{body} {app.ErrorsText}");
+            await Task.Delay(100).ConfigureAwait(true);
+        }
+
+        // Submitted with the name in it, not before it was printed.
+        await using var after = Context();
+        var kept = await after.SubmissionSnapshots.Where(x => x.DocumentId == s.Doc.DocumentId && x.PeriodKey == Nov)
+            .Select(x => x.PayloadJson).SingleAsync().ConfigureAwait(true);
+        Assert.Contains(SubmissionPayload.Read(kept), c => c.Column == column && !string.IsNullOrEmpty(c.Value));
     }
 
     private static async Task<((HttpStatusCode Status, string Body) Answer, long Ms)> TimedAsync(

@@ -1,0 +1,282 @@
+using System.Globalization;
+using System.Text.Json;
+using Ecr.Application.Ports;
+using Ecr.Application.Security;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Enums;
+using Microsoft.EntityFrameworkCore;
+
+namespace Ecr.Infrastructure.Persistence;
+
+/// <summary>
+/// Results of the whole year that a row does not get: they are worked out in the first month, and that month was approved before the row
+/// was added (<see cref="LateRowRule"/>). No run writes such an entry, because a run leaves the approved sheet out; it is read from the
+/// approval and the rows, so it goes by itself when the month is reopened. One entry per column.
+/// </summary>
+/// <remarks>
+/// A row that the methodology leaves out (an inactive one) gets no number after a reopening either, so nobody is asked to reopen for it:
+/// the same rule as in the run, <see cref="IRowExclusion"/>, takes such rows out.
+/// </remarks>
+internal static class LateRowYearResults
+{
+    /// <summary>A row <c>r</c> of the instance <c>i</c>, added after the approval <c>a</c>, that the binding <c>b</c> gave no current result.</summary>
+    private const string LateRow = $"""
+        r.PeriodKey = a.PeriodKey AND r.TableInstanceId = i.Id AND r.IsDeleted = 0 AND r.RowDefId IS NULL
+                       AND r.Id > a.ApprovedRowMark
+                       -- An administrator may calculate an approved month too.
+                       AND NOT EXISTS (SELECT 1 FROM calc.MethodologyVersion mv
+                                       JOIN calc.CalculationResult q ON q.PeriodKey = a.PeriodKey AND q.DocumentId = a.DocumentId
+                                            AND q.MethodologyVersionId = mv.Id AND q.OutputCode = b.OutputCode
+                                       JOIN calc.CalculationRun run ON run.Id = q.CalculationRunId AND run.Status = N'{CalculationRun.CurrentStatus}'
+                                       WHERE mv.MethodologyId = b.MethodologyId AND q.TableInstanceId = i.Id AND q.SourceRowKey = r.RowKey)
+        """;
+
+    /// <summary>
+    /// The columns, after a source <c>x</c> of documents (<c>d</c> - document, <c>j</c> - project) for the months <c>@lateFrom</c> to
+    /// <c>@lateTo</c>: <c>a</c> - approval, <c>s</c> - sheet, <c>t</c> - table, <c>c</c> - column, <c>b</c> - binding, <c>late</c> - the first
+    /// row and the number of rows without a current result, those the methodology leaves out included (<see cref="FindAsync"/> takes them out).
+    /// </summary>
+    /// <remarks>The order is fixed: the approvals of a document are few, and only the approved sheets of the first month ask for rows.</remarks>
+    public const string ColumnsSql = $"""
+        INNER LOOP JOIN wf.ApprovalState a WITH (FORCESEEK, INDEX(IX_ApprovalState_Document))
+          ON a.DocumentId = x.d AND a.PeriodKey >= @lateFrom AND a.PeriodKey <= @lateTo AND a.SheetCopyId IS NULL
+             AND a.Status = 2 AND a.ApprovedRowMark IS NOT NULL                                                    -- 2: Approved
+        INNER LOOP JOIN cfg.SheetDef s ON s.Id = a.SheetDefId
+        INNER LOOP JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId AND v.Layout = 1 AND v.WorkflowMode <> 1   -- 1: YearWithMonthColumns, 1: None
+        INNER LOOP JOIN cfg.TableDef t ON t.SheetDefId = s.Id AND t.IsDeleted = 0
+        INNER LOOP JOIN cfg.CalculationBinding b ON b.TableDefId = t.Id AND b.IsActive = 1
+        INNER LOOP JOIN cfg.ColumnDef c ON c.Id = b.ColumnDefId AND c.DataType = @calculated AND c.IsMonthColumn = 0 AND c.IsDeleted = 0
+        INNER LOOP JOIN doc.TableInstance i ON i.PeriodKey = a.PeriodKey AND i.DocumentId = a.DocumentId AND i.TableDefId = t.Id AND i.SheetCopyId IS NULL
+        CROSS APPLY (SELECT MIN(r.RowKey) AS firstRow, COUNT(*) AS n
+                     FROM doc.TableRow r WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId)))
+                     WHERE {LateRow}) late
+        WHERE late.n > 0
+          AND NOT EXISTS (SELECT 1 FROM doc.Period p WHERE p.ProjectId = x.j AND p.PeriodKey > a.PeriodKey / 100 * 100 AND p.PeriodKey < a.PeriodKey)
+        """;
+
+    private const string ListSql = $"""
+        SELECT a.DocumentId, x.j AS ProjectId, s.TemplateVersionId, i.Id AS InstanceId, a.ApprovedRowMark AS RowMark, b.OutputCode,
+               CAST(CASE WHEN EXISTS (SELECT 1 FROM doc.DocumentSheet h JOIN cfg.SheetDef hs ON hs.Id = h.SheetDefId
+                                      WHERE h.DocumentId = a.DocumentId AND h.IsIncluded = 0 AND h.CopyOfId IS NULL AND hs.Code = s.Code)
+                         THEN 1 ELSE 0 END AS bit) AS Excluded,
+               a.PeriodKey, t.Id AS TableDefId, t.Code AS TableCode, c.Id AS ColumnDefId, c.Code AS ColumnCode, b.MethodologyId,
+               (SELECT m.Code FROM calc.Methodology m WHERE m.Id = b.MethodologyId) AS MethodologyCode, late.firstRow AS FirstRowKey, late.n AS [Rows], ISNULL(a.ApprovedAt, a.SubmittedAt) AS ApprovedAt
+        FROM (SELECT d.Id AS d, d.ProjectId AS j
+              FROM (SELECT DISTINCT CAST(k.value AS bigint) AS id FROM OPENJSON(@lateDocuments) k) w
+              JOIN doc.Document d ON d.Id = w.id) x
+        {ColumnsSql}
+        """;
+
+    /// <summary>
+    /// The rows of the entries whose methodology has a rule, with the values the rule asks for: one line per row and column. A column of a
+    /// month is kept in that month, every other one in the first month of the year, which is the approved one (<c>IMonthColumnRouter</c>).
+    /// </summary>
+    private const string RowsSql = $"""
+        SELECT a.n AS Entry, r.RowKey, w.id AS ColumnDefId, CAST(CASE WHEN v.IsEmpty IS NULL THEN 0 ELSE 1 END AS bit) AS Stored,
+               v.ValueString, v.ValueNumeric, v.ValueRegistryEntryId, v.ValueBool
+        FROM OPENJSON(@lateEntries) WITH (n int, DocumentId bigint, ProjectId int, PeriodKey int, TableDefId int, InstanceId bigint,
+                                          ApprovedRowMark bigint, MethodologyId int, OutputCode nvarchar(100), cols nvarchar(max) AS JSON) a
+        CROSS APPLY (SELECT a.InstanceId AS Id) i
+        CROSS APPLY (SELECT a.MethodologyId, a.OutputCode) b
+        INNER LOOP JOIN doc.TableRow r WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId)))
+          ON {LateRow}
+        OUTER APPLY (SELECT c.Id AS id, ISNULL((SELECT p.PeriodKey FROM doc.Period p
+                                                WHERE c.IsMonthColumn = 1 AND p.ProjectId = a.ProjectId
+                                                  AND p.PeriodKey = a.PeriodKey / 100 * 100 + c.MonthNumber), a.PeriodKey) AS kept
+                     FROM OPENJSON(a.cols) j JOIN cfg.ColumnDef c ON c.Id = CAST(j.value AS int)) w
+        OUTER APPLY (SELECT TOP (1) cv.IsEmpty, cv.ValueString, cv.ValueNumeric, cv.ValueRegistryEntryId, cv.ValueBool
+                     FROM doc.TableInstance oi
+                     JOIN doc.TableRow o ON o.PeriodKey = w.kept AND o.TableInstanceId = oi.Id AND o.RowKey = r.RowKey AND o.IsDeleted = 0
+                     JOIN doc.CellValue cv ON cv.PeriodKey = w.kept AND cv.TableRowId = o.Id AND cv.ColumnDefId = w.id
+                     WHERE oi.PeriodKey = w.kept AND oi.DocumentId = a.DocumentId AND oi.TableDefId = a.TableDefId AND oi.SheetCopyId IS NULL
+                     ORDER BY o.Id) v
+        """;
+
+    /// <summary>The entries of the months, in the order of tables and columns.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="exclusion">Which rows a methodology leaves out; <c>null</c> - worked out over the same context.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKeys">Months of one or more years.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>One command while there is no such row; then <see cref="FindAsync"/> and the headers of the columns.</remarks>
+    public static async Task<ILookup<int, CalculationIssueRow>> ListAsync(
+        EcrDbContext db, IRowExclusion? exclusion, long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        var found = periodKeys.Count == 0
+            ? []
+            : (await FindAsync(db, exclusion, [documentId], periodKeys.Min(), periodKeys.Max(), ct).ConfigureAwait(false))
+                .FindAll(f => f.Rows > 0 && periodKeys.Contains(f.PeriodKey));
+        if (found.Count == 0)
+        {
+            return Array.Empty<CalculationIssueRow>().ToLookup(_ => 0);
+        }
+
+        var ids = found.Select(f => f.ColumnDefId).Distinct().ToList();
+        var headers = await db.ColumnDefs.AsNoTracking().Where(c => ids.Contains(c.Id))
+            .ToDictionaryAsync(c => c.Id, c => c.HeaderL10n, ct).ConfigureAwait(false);
+        return found
+            .OrderBy(f => f.PeriodKey).ThenBy(f => f.TableDefId).ThenBy(f => f.ColumnCode, StringComparer.Ordinal)
+            .ToLookup(
+                f => f.PeriodKey,
+                f => new CalculationIssueRow(
+                    f.TableDefId, f.TableCode, SheetCopyId: null, RowNumber: 0, f.FirstRowKey, ICalculationIssueStore.YearResultMissing,
+                    f.MethodologyCode, DateTime.SpecifyKind(f.ApprovedAt, DateTimeKind.Utc), f.MethodologyId, f.ColumnCode, Digits(f.PeriodKey % 100),
+                    f.Rows)
+                {
+                    HeldColumn = new CalculationIssueColumn(f.ColumnDefId, f.ColumnCode, headers[f.ColumnDefId]),
+                });
+
+        static string Digits(int month) => string.Concat(Enumerable.Range(1, 12).Select(m => m == month ? '1' : '0'));
+    }
+
+    /// <summary>
+    /// How many entries of each document <see cref="ColumnsSql"/> gives although the methodology leaves all their rows out: a count made by
+    /// that text alone is too high by this number. Sheets that are excluded from their document are not counted, as in the counts.
+    /// </summary>
+    /// <param name="db">Context.</param>
+    /// <param name="exclusion">Which rows a methodology leaves out; <c>null</c> - worked out over the same context.</param>
+    /// <param name="documentIds">Documents that have such entries.</param>
+    /// <param name="from">First month.</param>
+    /// <param name="to">Last month.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<IReadOnlyDictionary<long, int>> LeftOutAsync(
+        EcrDbContext db, IRowExclusion? exclusion, IReadOnlyCollection<long> documentIds, int from, int to, CancellationToken ct)
+        => (await FindAsync(db, exclusion, documentIds, from, to, ct).ConfigureAwait(false))
+            .Where(f => !f.Excluded)
+            .GroupBy(f => (f.DocumentId, f.PeriodKey, f.TableDefId, f.ColumnCode))
+            .Where(g => g.All(f => f.Rows == 0))
+            .GroupBy(g => g.Key.DocumentId)
+            .ToDictionary(g => g.Key, g => g.Count());
+
+    /// <summary>The entries with the rows the methodology counts; an entry without any is kept with no rows.</summary>
+    /// <remarks>
+    /// The commands do not grow with the documents: the entries, the versions and the months of the methodologies, the rows of those with a
+    /// rule; the rule of a table is read once per version of its methodology.
+    /// </remarks>
+    private static async Task<List<Found>> FindAsync(
+        EcrDbContext db, IRowExclusion? exclusion, IReadOnlyCollection<long> documentIds, int from, int to, CancellationToken ct)
+    {
+        var found = await db.Database
+            .SqlQueryRaw<Found>(
+                ListSql,
+                Json("@lateDocuments", JsonSerializer.Serialize(documentIds)),
+                new Microsoft.Data.SqlClient.SqlParameter("@lateFrom", from),
+                new Microsoft.Data.SqlClient.SqlParameter("@lateTo", to),
+                new Microsoft.Data.SqlClient.SqlParameter("@calculated", (byte)CellDataType.Calculated))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (found.Count == 0)
+        {
+            return found;
+        }
+
+        using var own = exclusion is null ? RowExclusionFactory.ForDatabase(db) : null;
+        var rules = await RulesAsync(db, exclusion ?? own!.Provider, found, ct).ConfigureAwait(false);
+        if (rules.Count == 0)
+        {
+            return found;
+        }
+
+        var entries = rules.Select(r => new
+        {
+            n = r.Key,
+            found[r.Key].DocumentId,
+            found[r.Key].ProjectId,
+            found[r.Key].PeriodKey,
+            found[r.Key].TableDefId,
+            found[r.Key].InstanceId,
+            ApprovedRowMark = found[r.Key].RowMark,
+            found[r.Key].MethodologyId,
+            found[r.Key].OutputCode,
+            cols = r.Value.ColumnIds,
+        });
+        var values = await db.Database
+            .SqlQueryRaw<RowValue>(RowsSql, Json("@lateEntries", JsonSerializer.Serialize(entries)))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var rowsOf = values.ToLookup(v => v.Entry);
+        foreach (var (entry, rule) in rules)
+        {
+            var counted = rowsOf[entry]
+                .GroupBy(v => v.RowKey, StringComparer.Ordinal)
+                .Where(row => IsCounted(rule, row))
+                .Select(row => row.Key)
+                .Order(StringComparer.Ordinal)
+                .ToList();
+            found[entry] = found[entry] with { Rows = counted.Count, FirstRowKey = counted.FirstOrDefault() ?? found[entry].FirstRowKey };
+        }
+
+        return found;
+
+        static bool IsCounted(RowExclusionRule rule, IGrouping<string, RowValue> row)
+        {
+            var stored = row.Where(v => v.Stored && v.ColumnDefId is not null).ToDictionary(v => v.ColumnDefId!.Value, v => v.Text);
+            return rule.Classify(column => stored.GetValueOrDefault(column), row.Key, stored.ContainsKey) == RowExclusionOutcome.Included;
+        }
+    }
+
+    /// <summary>The rule of each entry (by its place in the list) that has one: of the version the first month is calculated with.</summary>
+    private static async Task<Dictionary<int, RowExclusionRule>> RulesAsync(
+        EcrDbContext db, IRowExclusion exclusion, List<Found> found, CancellationToken ct)
+    {
+        var methodologyIds = found.Select(f => f.MethodologyId).Distinct().ToList();
+        var versions = (await db.MethodologyVersions.AsNoTracking()
+                .Where(v => methodologyIds.Contains(v.MethodologyId) && v.EffectiveFrom != null
+                            && (v.Status == TemplateVersionStatus.Published || v.Status == TemplateVersionStatus.Deprecated))
+                .Select(v => new { v.Id, v.MethodologyId, v.Version, v.EffectiveFrom, v.Engine })
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .ToLookup(v => v.MethodologyId);
+        var projectIds = found.Select(f => f.ProjectId).Distinct().ToList();
+        var months = found.Select(f => f.PeriodKey).Distinct().ToList();
+        var ends = await db.Periods.AsNoTracking()
+            .Where(p => projectIds.Contains(p.ProjectId) && months.Contains(p.PeriodKeyValue))
+            .ToDictionaryAsync(p => (p.ProjectId, p.PeriodKeyValue), p => p.PeriodEnd, ct)
+            .ConfigureAwait(false);
+
+        var rules = new Dictionary<int, RowExclusionRule>();
+        for (var n = 0; n < found.Count; n++)
+        {
+            var entry = found[n];
+            var version = ends.TryGetValue((entry.ProjectId, entry.PeriodKey), out var end)
+                ? versions[entry.MethodologyId]
+                    .Where(v => v.EffectiveFrom <= end)
+                    .OrderByDescending(v => new MethodologyVersionKey(v.EffectiveFrom, v.Version, v.Id), MethodologyVersionKey.Currency)
+                    .FirstOrDefault()
+                : null;
+            if (version is null)
+            {
+                continue;
+            }
+
+            var rule = (await exclusion
+                .ForVersionsAsync(
+                    entry.TemplateVersionId, entry.TableDefId,
+                    [new RowExclusionVersion(version.Id, entry.MethodologyId, version.Engine)], ct)
+                .ConfigureAwait(false))[version.Id];
+            if (!ReferenceEquals(rule, RowExclusionRule.None) && !rule.IsInert)
+            {
+                rules[n] = rule;
+            }
+        }
+
+        return rules;
+    }
+
+    private static Microsoft.Data.SqlClient.SqlParameter Json(string name, string value)
+        => new(name, System.Data.SqlDbType.NVarChar, -1) { Value = value };
+
+    private sealed record RowValue(
+        int Entry, string RowKey, int? ColumnDefId, bool Stored, string? ValueString, decimal? ValueNumeric, long? ValueRegistryEntryId, bool? ValueBool)
+    {
+        /// <summary>As the run compares it (<c>MethodologyRuleMatcher.Text</c>).</summary>
+        public string? Text => ValueString
+                               ?? ValueNumeric?.ToString(CultureInfo.InvariantCulture)
+                               ?? ValueRegistryEntryId?.ToString(CultureInfo.InvariantCulture)
+                               ?? ValueBool?.ToString();
+    }
+
+    private sealed record Found(
+        long DocumentId, int ProjectId, int TemplateVersionId, long InstanceId, long RowMark, string OutputCode, bool Excluded, int PeriodKey, int TableDefId, string TableCode, int ColumnDefId, string ColumnCode, int MethodologyId, string MethodologyCode,
+        string FirstRowKey, int Rows, DateTime ApprovedAt);
+}

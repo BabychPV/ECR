@@ -11,6 +11,7 @@ using Ecr.Infrastructure.Tests.Jobs;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
@@ -275,7 +276,79 @@ public sealed class DocumentSourceStateTests(SqlServerFixture sql)
         Assert.Single(await ListAsync(w));
     }
 
+    /// <summary>
+    /// A state that could not be read is recorded as "unknown", and the log says why and where. The text of the failure stays out: a
+    /// server puts names and values into it.
+    /// </summary>
+    [Fact]
+    public async Task A_state_that_could_not_be_read_leaves_its_reason_in_the_log()
+    {
+        var w = await ArrangeAsync(recordRun: false);
+        var log = new ListLogger();
+
+        await FailingReadAsync(w, () => new TimeoutException("password=secret on SRV1"), log, CancellationToken.None);
+
+        Assert.Equal(DocumentSourceIssues.UnknownState, await RecordedAsync(w));
+        var line = Assert.Single(log.Lines, l => l.Contains(nameof(TimeoutException), StringComparison.Ordinal));
+        Assert.Contains(w.World.Land.DocumentId.ToString(System.Globalization.CultureInfo.InvariantCulture), line, StringComparison.Ordinal);
+        Assert.Contains(nameof(DocumentSourceIssues), line, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret", line, StringComparison.Ordinal);
+        Assert.DoesNotContain("SRV1", line, StringComparison.Ordinal);
+    }
+
+    /// <summary>A cancelled command may end in an error of the server instead of a cancellation: the job is cancelled all the same.</summary>
+    [Fact]
+    public async Task A_cancel_that_ends_in_an_error_stays_a_cancel()
+    {
+        var w = await ArrangeAsync(recordRun: false);
+        using var cancel = new CancellationTokenSource();
+        var log = new ListLogger();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => FailingReadAsync(
+            w,
+            () =>
+            {
+                cancel.Cancel();
+                return new InvalidOperationException("Operation cancelled by user.");
+            },
+            log, cancel.Token));
+
+        Assert.DoesNotContain(log.Lines, l => l.Contains(nameof(InvalidOperationException), StringComparison.Ordinal));
+    }
+
     // ───────────────────────────── допоміжне ─────────────────────────────
+
+    /// <summary>The job with a graph of sources that can't be read.</summary>
+    private async Task FailingReadAsync(StateWorld w, Func<Exception> failure, ListLogger log, CancellationToken ct)
+    {
+        await using var db = sql.CreateContext();
+        var graph = Substitute.For<IDependencyGraphProvider>();
+        graph.GetAsync(Arg.Any<CancellationToken>()).ThrowsAsyncForAnyArgs(_ => failure());
+        await NightlyJobParts.Job(db, new RecordingRunner(), Substitute.For<IBackgroundJobScheduler>(), Approved.AddDays(1), graph: graph, logger: log)
+            .ExecuteAsync(
+                new RecalculationRequest(w.World.Land.ProjectId, w.World.Land.DocumentId, March, TriggeredByUserId: null, IncludeApproved: true),
+                Substitute.For<IJobProgress>(),
+                ct);
+    }
+
+    private sealed class ListLogger : Microsoft.Extensions.Logging.ILogger<RecalculationJob>
+    {
+        public List<string> Lines { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            lock (Lines)
+            {
+                Lines.Add($"{logLevel}: {formatter(state, exception)} {exception}");
+            }
+        }
+    }
 
     private async Task JobAsync(StateWorld w, ICalculationRunner runner, bool includeApproved, DateTime at)
     {

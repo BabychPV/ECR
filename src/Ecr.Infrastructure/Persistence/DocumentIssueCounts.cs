@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Persistence/DocumentIssueCounts.cs
 using System.Text.Json;
 using Ecr.Application.Documents.Issues;
+using Ecr.Application.Ports;
 using Ecr.Application.Validation;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
@@ -210,6 +211,14 @@ internal static class DocumentIssueCounts
         WHERE q.Kind <> N'{CalculationIssue.RowInactiveKind}'
           AND NOT EXISTS (SELECT 1 FROM @excluded h WHERE h.d = q.DocumentId AND h.code = s.Code AND h.copy = ISNULL(q.SheetCopyId, 0));
 
+        -- Rows without a result of the year, because the first month was approved before them: one per column, as in the list.
+        DECLARE @lateFrom int = @issueFrom, @lateTo int = @issueTo, @calculated tinyint = @issueCalculated;
+        INSERT INTO @problems (d, p, t, copy, r, kind, s)
+        SELECT DISTINCT a.DocumentId, a.PeriodKey, t.Id, 0, c.Code, N'{ICalculationIssueStore.YearResultMissing}', s.Id
+        FROM @docs x
+        {LateRowYearResults.ColumnsSql}
+          AND NOT EXISTS (SELECT 1 FROM @excluded h WHERE h.d = a.DocumentId AND h.code = s.Code AND h.copy = 0);
+
         -- Submitted or approved, once per sheet and month that has something to count.
         DECLARE @locked TABLE (d bigint NOT NULL, p int NOT NULL, s int NOT NULL, copy bigint NOT NULL, yearly bit NOT NULL, PRIMARY KEY (d, p, s, copy));
         INSERT INTO @locked (d, p, s, copy, yearly)
@@ -239,20 +248,20 @@ internal static class DocumentIssueCounts
             JOIN wf.ValidationResult v ON v.Id = q.id
             WHERE q.counts IS NOT NULL AND CAST(JSON_VALUE(q.counts, '$.IssueCounts.rows') AS int) > LEN(@issueRowsMarker) + 3
               AND EXISTS (SELECT 1 FROM @problems y
-                          WHERE y.d = q.d AND y.p = q.p AND y.copy = 0 AND y.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}'));
+                          WHERE y.d = q.d AND y.p = q.p AND y.copy = 0 AND y.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}', N'{ICalculationIssueStore.YearResultMissing}'));
             DELETE o FROM @problems o
             JOIN @rows q ON q.d = o.d AND q.p = o.p
             CROSS APPLY (SELECT CONCAT(N'"t":', o.t, N',"r":"', REPLACE(STRING_ESCAPE(o.r, 'json'), N'\/', N'/'), N'","i":')
                                 COLLATE Latin1_General_BIN2 AS txt) k
             CROSS APPLY (SELECT CHARINDEX(k.txt, q.txt) AS at) f
-            WHERE o.copy = 0 AND o.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}') AND f.at > 0
+            WHERE o.copy = 0 AND o.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}', N'{ICalculationIssueStore.YearResultMissing}') AND f.at > 0
               AND NOT EXISTS (SELECT 1 FROM @locked l
                               WHERE l.d = o.d AND l.p = o.p AND l.s = o.s AND l.copy = 0
                                 AND (l.yearly = 1 OR SUBSTRING(q.txt, f.at + LEN(k.txt), 1) = N'1'));
             IF EXISTS (SELECT 1 FROM @findings)
                 DELETE o FROM @problems o
                 JOIN @findings n ON n.isEmpty = 1 AND n.d = o.d AND n.p = o.p AND n.t = o.t AND n.r = o.r
-                WHERE o.copy = 0 AND o.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}')
+                WHERE o.copy = 0 AND o.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}', N'{ICalculationIssueStore.YearResultMissing}')
                   AND NOT EXISTS (SELECT 1 FROM @locked l
                                   WHERE l.d = o.d AND l.p = o.p AND l.s = o.s AND l.copy = 0 AND (l.yearly = 1 OR n.isInput = 1));
         END;
@@ -354,6 +363,7 @@ internal static class DocumentIssueCounts
                    OR CHARINDEX(CONCAT(N',"st":"', k.st, N'","run":', run.id, @issueNoteEnd), LEFT(h.head, 200)) = 0);
 
         SELECT n.d AS DocumentId, SUM(n.errors) AS Errors, SUM(n.warnings) AS Warnings,
+               (SELECT COUNT(*) FROM @problems y WHERE y.d = n.d AND y.kind = N'{ICalculationIssueStore.YearResultMissing}') AS LateColumns,
                CAST(CASE WHEN EXISTS (SELECT 1 FROM @older o WHERE o.d = n.d) THEN 1 ELSE 0 END AS bit) AS AtLeast
         FROM (
             SELECT k.d, k.na + k.ms AS errors, 0 AS warnings FROM @sources k WHERE k.na + k.ms > 0
@@ -397,37 +407,39 @@ internal static class DocumentIssueCounts
     /// calculation problem: «not known», which is not zero.
     /// </summary>
     /// <param name="db">Context.</param>
+    /// <param name="exclusion">Which rows a methodology leaves out; <c>null</c> - worked out over the same context.</param>
     /// <param name="sources">Notes about source documents; <c>null</c> (tests) — none.</param>
     /// <param name="documentIds">Documents of the page.</param>
     /// <param name="months">Month or year.</param>
     /// <param name="ct">Cancellation token.</param>
     public static async Task<IReadOnlyDictionary<long, DocumentIssueCount>> OfDocumentsAsync(
-        EcrDbContext db, DocumentSourceNotes? sources, IReadOnlyCollection<long> documentIds, IssueMonths months, CancellationToken ct)
+        EcrDbContext db, IRowExclusion? exclusion, DocumentSourceNotes? sources, IReadOnlyCollection<long> documentIds, IssueMonths months, CancellationToken ct)
         => documentIds.Count == 0
             ? new Dictionary<long, DocumentIssueCount>()
-            : await ReadAsync(db, sources, documentIds, projectIds: [], months, exact: true, ct).ConfigureAwait(false);
+            : await ReadAsync(db, exclusion, sources, documentIds, projectIds: [], months, exact: true, ct).ConfigureAwait(false);
 
     /// <summary>
     /// Documents with at least one issue, as JSON for the summary query. Only documents of the reader's projects are counted; the finer
     /// limits (hidden sheets, a limited role) are applied by the summary query.
     /// </summary>
     /// <param name="db">Context.</param>
+    /// <param name="exclusion">Which rows a methodology leaves out; <c>null</c> - worked out over the same context.</param>
     /// <param name="sources">Notes about source documents; <c>null</c> (tests) — none.</param>
     /// <param name="projectIds">Projects of the reader; <c>null</c> — all.</param>
     /// <param name="documentIds">Documents opened to the reader outside those projects.</param>
     /// <param name="months">Month or year.</param>
     /// <param name="ct">Cancellation token.</param>
     public static async Task<string> WithIssuesJsonAsync(
-        EcrDbContext db, DocumentSourceNotes? sources, IReadOnlyCollection<int>? projectIds, IReadOnlyCollection<long> documentIds, IssueMonths months,
+        EcrDbContext db, IRowExclusion? exclusion, DocumentSourceNotes? sources, IReadOnlyCollection<int>? projectIds, IReadOnlyCollection<long> documentIds, IssueMonths months,
         CancellationToken ct)
         => JsonSerializer.Serialize(
-            (await ReadAsync(db, sources, documentIds, projectIds, months, exact: false, ct).ConfigureAwait(false))
+            (await ReadAsync(db, exclusion, sources, documentIds, projectIds, months, exact: false, ct).ConfigureAwait(false))
                 .Where(d => d.Value.Total > 0)
                 .Select(d => d.Key)
                 .Order());
 
     private static async Task<IReadOnlyDictionary<long, DocumentIssueCount>> ReadAsync(
-        EcrDbContext db, DocumentSourceNotes? sources, IReadOnlyCollection<long> documentIds, IReadOnlyCollection<int>? projectIds, IssueMonths months,
+        EcrDbContext db, IRowExclusion? exclusion, DocumentSourceNotes? sources, IReadOnlyCollection<long> documentIds, IReadOnlyCollection<int>? projectIds, IssueMonths months,
         bool exact, CancellationToken ct)
     {
         IReadOnlyList<SourceNote> notes = sources is null
@@ -445,6 +457,7 @@ internal static class DocumentIssueCounts
                 Text("@issueCountsMarker", CheckIssueCounts.CountsMarker),
                 Text("@issueSavedStart", CheckIssueCounts.SavedStart),
                 new SqlParameter("@issueApproved", (int)DocumentStatus.Approved),
+                new SqlParameter("@issueCalculated", (byte)CellDataType.Calculated),
                 Text("@issueNoteEnd", "}"),
                 Text("@issueRowsMarker", CheckIssueCounts.RowsMarker),
                 new SqlParameter("@issueExact", exact),
@@ -453,14 +466,21 @@ internal static class DocumentIssueCounts
                 Text("@issueSources", SourceNote.Json(notes)))
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        return rows.ToDictionary(r => r.DocumentId, r => new DocumentIssueCount(r.Errors, r.Warnings, r.AtLeast));
+
+        // Entries whose rows the methodology leaves out: only a document that has late rows asks for them.
+        var late = rows.Where(r => r.LateColumns > 0).Select(r => r.DocumentId).ToList();
+        var leftOut = late.Count == 0
+            ? new Dictionary<long, int>()
+            : await LateRowYearResults.LeftOutAsync(db, exclusion, late, months.From, months.To, ct).ConfigureAwait(false);
+        return rows.ToDictionary(
+            r => r.DocumentId, r => new DocumentIssueCount(r.Errors, r.Warnings - leftOut.GetValueOrDefault(r.DocumentId), r.AtLeast));
     }
 
     private static SqlParameter Text(string name, string? value)
         => new(name, System.Data.SqlDbType.NVarChar, -1) { Value = (object?)value ?? DBNull.Value };
 
     /// <summary>Row of the query; the column names are the property names.</summary>
-    public sealed record Row(long DocumentId, int Errors, int Warnings, bool AtLeast);
+    public sealed record Row(long DocumentId, int Errors, int Warnings, int LateColumns, bool AtLeast);
 }
 
 /// <summary>Months whose issues are counted, both ends included.</summary>

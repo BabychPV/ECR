@@ -133,6 +133,7 @@ public sealed class ModuleProfile
     private readonly SortedSet<int> _stepsNotRecorded = [];
     private bool _traceFactKnown;
     private string? _inputsScope;
+    private SheetMoments? _sheets;
 
     /// <summary>Ключ <c>inputsScope</c> профілю: прогін перерахував усі не затверджені прив'язки періоду документа.</summary>
     public const string DocumentInputsScope = "doc";
@@ -161,6 +162,10 @@ public sealed class ModuleProfile
 
     /// <summary>✎ integ-recalc-chain: записана область входів (<see cref="RecordInputsScope"/>); <c>null</c> — немає.</summary>
     public string? InputsScope => _inputsScope;
+
+    /// <summary>A partial run: since when the numbers of each sheet hold what was entered.</summary>
+    /// <param name="sheets">The moments.</param>
+    public void RecordSheets(SheetMoments sheets) => _sheets = sheets;
 
     /// <summary>Записує виконання одного модуля.</summary>
     /// <param name="moduleCode">Код модуля.</param>
@@ -551,6 +556,11 @@ public sealed class ModuleProfile
         if (_inputsScope is not null)
         {
             root["inputsScope"] = _inputsScope;
+        }
+
+        if (_sheets is not null)
+        {
+            root[SheetMoments.ProfileKey] = _sheets.ToProfile();
         }
 
         return JsonSerializer.Serialize(root);
