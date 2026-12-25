@@ -16,67 +16,121 @@ namespace Ecr.Infrastructure.Persistence;
 /// ⚠ Звернень — сталий набір незалежно від кількості мапінгів і документів: кандидати з усіма ознаками — один запит;
 /// B2 — один; комірки людини — одна команда (<see cref="HumanCellsSql"/>) на весь перелік цілей.
 /// </remarks>
-public sealed class FieldMapConversionStore(EcrDbContext db) : IFieldMapConversionStore
+public sealed class FieldMapConversionStore(EcrDbContext db, IMonthColumnRouter? months = null) : IFieldMapConversionStore
 {
     /// <summary>
-    /// Комірки цілей (<c>@cells</c>: таблиця, колонка, рядок, прив'язка), які зараз несуть значення людини: оригінальні
-    /// екземпляри таблиці (<c>SheetCopyId IS NULL</c> — копії аркуша інтеграція не пише), живий рядок, непорожнє введене
-    /// значення, остання зміна в журналі — людська, позначки ручного значення ще немає.
+    /// The numbers of people in the cells of the targets (<c>@cells</c>: table, column, row, binding) into <c>@found</c>: original instances only
+    /// (the integration does not write into sheet copies), a live row, a value that is entered and not empty. <c>Marked</c> - the cell has the mark
+    /// of a manual value already, for instance from a binding that was removed: it stays too.
     /// </summary>
     /// <remarks>
-    /// ⛔ «Людська» — рівно те правило, яким legacy-синк НЕ перезаписує комірку (<c>IntegrationCellPatcher.ManualCellsSql</c>:
-    /// останній запис <c>aud.CellChange</c> комірки з походженням із <see cref="CellChangeOrigins.HumanOriginsSql"/>), тож
-    /// після переводу людське значення лишається там само, де його лишав legacy. Порожня комірка, яку людина стерла, —
-    /// не значення: прив'язка її заповнить (дефект legacy, через який стерте не поверталося ніколи, <c>D-603</c>).
-    /// The column is compared by its CODE, as the patcher does: after a move to another template version the cell stands under the new column and
-    /// its history under the old one. The newest entry is the one with the highest number: clocks of two servers differ. One range of
-    /// <c>IX_CellChange_Cell (DocumentId, TableRowId)</c> for a row; every join carries <c>PeriodKey</c> (WR-05).
+    /// <para>
+    /// In a table kept once a year the number that counts is in ONE month: that of the month column, otherwise the first month of the year
+    /// (<see cref="MonthColumnRouter"/>). Its history may be in another: the move to a year layout copies a number typed in a later month to the
+    /// first one without an entry in the journal. So such a cell is judged by the journal of its row in all months of the year, as the patcher does
+    /// (<see cref="Integration.IntegrationCellPatcher.ManualCellsRoutedSql"/>), and the mark is set where the number counts.
+    /// </para>
+    /// <para>
+    /// The number is that of a person when the newest entry is his and holds a value. The newest entry is the one with the highest number: clocks of
+    /// two servers differ. The column is known by its CODE: after a move to another template version the history stands under the former column. The
+    /// journal of a row is read once for all its columns: <c>IX_CellChange_Cell (DocumentId, TableRowId)</c>, then one entry per cell by its key.
+    /// </para>
     /// </remarks>
     internal const string HumanCellsSql = $"""
-        SELECT s.b AS BindingId, s.c AS ColumnDefId, s.r AS RowKey, r.PeriodKey, r.Id AS TableRowId, i.Id AS TableInstanceId
+        SET NOCOUNT ON;
+        DECLARE @asked TABLE (BindingId int NOT NULL, TableDefId int NOT NULL, ColumnDefId int NOT NULL, RowKey nvarchar(100) NOT NULL,
+                              Code nvarchar(200) NOT NULL, IsMonth bit NOT NULL, MonthNumber int NULL, KeptOnce bit NOT NULL,
+                              INDEX IX_asked CLUSTERED (TableDefId, RowKey));
+        INSERT @asked (BindingId, TableDefId, ColumnDefId, RowKey, Code, IsMonth, MonthNumber, KeptOnce)
+        SELECT s.b, s.t, s.c, s.r, cd.Code, cd.IsMonthColumn, cd.MonthNumber,
+               -- TemplateLayout.YearWithMonthColumns = 1; TableLayoutKind.MonthsInColumns = 0, PerPeriodInstance = 3 (AnnualPeriodRule.IsKeptOnce).
+               CASE WHEN (tv.Layout = 1 AND td.LayoutKind IN (0, 3)) OR (@allVersions = 1 AND td.LayoutKind = 0) THEN 1 ELSE 0 END
           FROM OPENJSON(@cells) WITH (b int '$.b', t int '$.t', c int '$.c', r nvarchar(100) '$.r') AS s
           JOIN cfg.ColumnDef AS cd ON cd.Id = s.c
+          JOIN cfg.TableDef AS td ON td.Id = s.t
+          JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
+          JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId;
+
+        -- The first month of each year, for projects that go by months (PeriodKind.Monthly = 0).
+        DECLARE @years TABLE (ProjectId int NOT NULL, Yr int NOT NULL, FirstKey int NOT NULL, PRIMARY KEY (ProjectId, Yr));
+        IF EXISTS (SELECT 1 FROM @asked WHERE KeptOnce = 1)
+            INSERT @years (ProjectId, Yr, FirstKey)
+            SELECT p.ProjectId, p.PeriodKey / 100, MIN(p.PeriodKey)
+              FROM doc.Period AS p
+              JOIN doc.Project AS j ON j.Id = p.ProjectId AND j.PeriodKind = 0
+             GROUP BY p.ProjectId, p.PeriodKey / 100;
+
+        DECLARE @found TABLE (BindingId int NOT NULL, ColumnDefId int NOT NULL, RowKey nvarchar(100) NOT NULL, Code nvarchar(200) NOT NULL,
+                              PeriodKey int NOT NULL, TableRowId bigint NOT NULL, TableInstanceId bigint NOT NULL,
+                              DocumentId bigint NOT NULL, TableDefId int NOT NULL, FromKey int NOT NULL, ToKey int NOT NULL, Marked bit NOT NULL,
+                              INDEX IX_found CLUSTERED (DocumentId, TableDefId, RowKey, FromKey));
+        INSERT @found (BindingId, ColumnDefId, RowKey, Code, PeriodKey, TableRowId, TableInstanceId, DocumentId, TableDefId, FromKey, ToKey, Marked)
+        SELECT a.BindingId, a.ColumnDefId, a.RowKey, a.Code, r.PeriodKey, r.Id, i.Id, i.DocumentId, i.TableDefId,
+               CASE WHEN y.Yr IS NULL THEN i.PeriodKey ELSE y.Yr * 100 + 1 END,
+               CASE WHEN y.Yr IS NULL THEN i.PeriodKey ELSE y.Yr * 100 + 99 END,
+               CASE WHEN o.TableRowId IS NULL THEN 0 ELSE 1 END
+          FROM @asked AS a
           JOIN doc.TableInstance AS i
-            ON i.TableDefId = s.t AND i.SheetCopyId IS NULL
+            ON i.TableDefId = a.TableDefId AND i.SheetCopyId IS NULL
+          LEFT JOIN doc.Document AS d ON a.KeptOnce = 1 AND d.Id = i.DocumentId
+          LEFT JOIN @years AS y ON y.ProjectId = d.ProjectId AND y.Yr = i.PeriodKey / 100
           JOIN doc.TableRow AS r
-            ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = s.r AND r.IsDeleted = 0
+            ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = a.RowKey AND r.IsDeleted = 0
           JOIN doc.CellValue AS v
-            ON v.PeriodKey = r.PeriodKey AND v.TableRowId = r.Id AND v.ColumnDefId = s.c
+            ON v.PeriodKey = r.PeriodKey AND v.TableRowId = r.Id AND v.ColumnDefId = a.ColumnDefId
            AND v.IsEmpty = 0 AND v.IsCalculated = 0
-         CROSS APPLY (SELECT TOP (1) ch.ChangedAt, ch.Id
-                        FROM aud.CellChange AS ch
-                        JOIN cfg.ColumnDef AS known ON known.Id = ch.ColumnDefId AND known.Code = cd.Code
-                       WHERE ch.DocumentId = i.DocumentId AND ch.TableRowId = r.Id
-                       ORDER BY ch.Id DESC) AS newest
+          LEFT JOIN doc.CellFormulaOverride AS o
+            ON o.PeriodKey = r.PeriodKey AND o.TableRowId = r.Id AND o.ColumnDefId = a.ColumnDefId
+         WHERE y.Yr IS NULL
+            OR (a.IsMonth = 0 AND i.PeriodKey = y.FirstKey)
+            OR (a.IsMonth = 1 AND (i.PeriodKey % 100 = a.MonthNumber
+                                   OR NOT EXISTS (SELECT 1 FROM doc.Period AS m
+                                                   WHERE m.ProjectId = d.ProjectId AND m.PeriodKey = y.Yr * 100 + a.MonthNumber)))
+        OPTION (RECOMPILE);
+
+        DECLARE @typed TABLE (DocumentId bigint NOT NULL, TableDefId int NOT NULL, RowKey nvarchar(100) NOT NULL, FromKey int NOT NULL,
+                              Code nvarchar(200) NOT NULL, INDEX IX_typed CLUSTERED (DocumentId, TableDefId, RowKey, FromKey));
+        INSERT @typed (DocumentId, TableDefId, RowKey, FromKey, Code)
+        SELECT n.DocumentId, n.TableDefId, n.RowKey, n.FromKey, n.Code
+          FROM (SELECT f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, known.Code, r.PeriodKey, ch.ChangedAt, ch.Id,
+                       ROW_NUMBER() OVER (PARTITION BY f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, known.Code ORDER BY ch.Id DESC) AS Nth
+                  FROM (SELECT DISTINCT DocumentId, TableDefId, RowKey, FromKey, ToKey FROM @found WHERE Marked = 0) AS f
+                  JOIN doc.TableInstance AS i
+                    ON i.DocumentId = f.DocumentId AND i.TableDefId = f.TableDefId AND i.SheetCopyId IS NULL
+                   AND i.PeriodKey BETWEEN f.FromKey AND f.ToKey
+                  JOIN doc.TableRow AS r
+                    ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = f.RowKey
+                  JOIN aud.CellChange AS ch ON ch.DocumentId = f.DocumentId AND ch.TableRowId = r.Id
+                  JOIN cfg.ColumnDef AS known ON known.Id = ch.ColumnDefId) AS n
           JOIN aud.CellChange AS lc
-            ON lc.ChangedAt = newest.ChangedAt AND lc.Id = newest.Id AND lc.PeriodKey = r.PeriodKey
-         WHERE lc.Origin IN ({CellChangeOrigins.HumanOriginsSql})
-           AND NOT EXISTS (SELECT 1 FROM doc.CellFormulaOverride AS o
-                            WHERE o.PeriodKey = r.PeriodKey AND o.TableRowId = r.Id AND o.ColumnDefId = s.c)
+            ON lc.ChangedAt = n.ChangedAt AND lc.Id = n.Id AND lc.PeriodKey = n.PeriodKey
+         WHERE n.Nth = 1 AND lc.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND DATALENGTH(lc.NewValue) > 0
+        OPTION (RECOMPILE);
+
+        DELETE f
+          FROM @found AS f
+         WHERE f.Marked = 0
+           AND NOT EXISTS (SELECT 1 FROM @typed AS t
+                            WHERE t.DocumentId = f.DocumentId AND t.TableDefId = f.TableDefId AND t.RowKey = f.RowKey
+                              AND t.FromKey = f.FromKey AND t.Code = f.Code)
+        OPTION (RECOMPILE);
         """;
 
-    /// <summary>Лічильник комірок людини на ціль.</summary>
+    /// <summary>How many numbers of people each target has.</summary>
     internal const string CountHumanCellsSql = $"""
-        SET NOCOUNT ON;
-        WITH h AS (
         {HumanCellsSql}
-        )
-        SELECT h.ColumnDefId, h.RowKey, COUNT(*) AS Cells FROM h GROUP BY h.ColumnDefId, h.RowKey;
+        SELECT f.ColumnDefId, f.RowKey, COUNT(*) AS Cells FROM @found AS f GROUP BY f.ColumnDefId, f.RowKey;
         """;
 
-    /// <summary>Позначки «ручне значення замість PI» на комірках людини; назад — скільки на прив'язку.</summary>
+    /// <summary>Marks them as manual values instead of PI, those that have no mark yet; answers how many numbers stay for each binding.</summary>
     internal const string KeepHumanCellsSql = $"""
-        SET NOCOUNT ON;
-        DECLARE @marked TABLE (BindingId int NOT NULL);
-        WITH h AS (
         {HumanCellsSql}
-        )
         INSERT INTO doc.CellFormulaOverride
             (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetByUserId, SetAt, SourceKind, BindingId)
-        OUTPUT inserted.BindingId INTO @marked
-        SELECT h.PeriodKey, h.TableRowId, h.ColumnDefId, h.TableInstanceId, @reason, @user, @at, 1, h.BindingId
-          FROM h;
-        SELECT BindingId, COUNT(*) AS Cells FROM @marked GROUP BY BindingId;
+        SELECT f.PeriodKey, f.TableRowId, f.ColumnDefId, f.TableInstanceId, @reason, @user, @at, 1, f.BindingId
+          FROM @found AS f
+         WHERE f.Marked = 0;
+        SELECT f.BindingId, COUNT(*) AS Cells FROM @found AS f GROUP BY f.BindingId;
         """;
 
     /// <inheritdoc />
@@ -181,7 +235,7 @@ public sealed class FieldMapConversionStore(EcrDbContext db) : IFieldMapConversi
         }
 
         var rows = await db.Database
-            .SqlQueryRaw<HumanCellCount>(CountHumanCellsSql, CellsParameter(cells))
+            .SqlQueryRaw<HumanCellCount>(CountHumanCellsSql, CellsParameter(cells), AllVersionsParameter())
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -203,6 +257,7 @@ public sealed class FieldMapConversionStore(EcrDbContext db) : IFieldMapConversi
             .SqlQueryRaw<MarkedCount>(
                 KeepHumanCellsSql,
                 CellsParameter(cells),
+                AllVersionsParameter(),
                 new SqlParameter("@reason", SqlDbType.NVarChar, 1000) { Value = reason },
                 new SqlParameter("@user", SqlDbType.Int) { Value = userId },
                 new SqlParameter("@at", SqlDbType.DateTime2) { Value = at })
@@ -211,6 +266,10 @@ public sealed class FieldMapConversionStore(EcrDbContext db) : IFieldMapConversi
 
         return rows.ToDictionary(r => r.BindingId, r => r.Cells);
     }
+
+    /// <summary>The setting that keeps the "months in columns" tables of every version once a year.</summary>
+    private SqlParameter AllVersionsParameter()
+        => new("@allVersions", SqlDbType.Bit) { Value = months?.AllVersions ?? false };
 
     private static SqlParameter CellsParameter(IReadOnlyCollection<ConvertedCellTarget> cells)
         => new("@cells", SqlDbType.NVarChar, -1)

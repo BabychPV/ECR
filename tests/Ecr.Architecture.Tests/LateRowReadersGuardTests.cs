@@ -113,7 +113,7 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.cs"] = (Use.Writer, 43, "Moves the rows of a document to another template version, and compares them before that."),
         ["src/Ecr.Infrastructure/Persistence/DocumentVersionStore.cs"] = (Use.Shown, 2, "Content of a submission: a late row must not look like a change since the approval. The other place is the label of a known row."),
         ["src/Ecr.Infrastructure/Persistence/EcrDbContext.cs"] = (Use.Whole, 1, "The table itself."),
-        ["src/Ecr.Infrastructure/Persistence/FieldMapConversionStore.cs"] = (Use.Whole, 1, "Converts stored values of a field."),
+        ["src/Ecr.Infrastructure/Persistence/FieldMapConversionStore.cs"] = (Use.Whole, 2, "Numbers of people in the cells that a binding fills, and the journal of their rows."),
         ["src/Ecr.Infrastructure/Persistence/FormulaErrorStore.cs"] = (Use.Known, 4, "Formula errors that are stored, as in DocumentIssueCounts, and the number of a row, which a later id never moves."),
         ["src/Ecr.Infrastructure/Persistence/FormulaOverrideStore.cs"] = (Use.Known, 6, "Manual values somebody entered; an approved month takes none."),
         ["src/Ecr.Infrastructure/Persistence/OutdatedYearResults.cs"] = (Use.Known, 3, "Counts the rows the approval covers, and tells an edit of a late row from another one: the late ones are named by LateRowYearResults."),

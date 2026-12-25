@@ -42,9 +42,10 @@ public interface IFieldMapConversionStore
     public Task<IReadOnlySet<int>> VersionSplitTablesAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
 
     /// <summary>
-    /// Скільки комірок кожної цілі зараз несуть значення людини: непорожнє введене значення, остання зміна в журналі —
-    /// людська (<c>CellChangeOrigins.HumanOriginsSql</c>, те саме правило, яким legacy-синк їх не перезаписує), позначки
-    /// ручного значення ще немає. Усі оригінальні екземпляри таблиці, усі періоди; одна команда.
+    /// How many numbers of people each target holds: an entered value that is not empty, whose newest entry in the journal is that of a person
+    /// (<c>CellChangeOrigins.HumanOriginsSql</c>, the rule by which the sync of mappings leaves them alone), or that has the mark of a manual value
+    /// already. In a table kept once a year the month that keeps the number counts, and the journal of all months of the year. Original instances,
+    /// all periods; one command.
     /// </summary>
     /// <param name="cells">Targets (table, column, row).</param>
     /// <param name="ct">Cancellation.</param>
@@ -54,7 +55,7 @@ public interface IFieldMapConversionStore
 
     /// <summary>
     /// Sets the "manual value instead of PI" mark (<c>doc.CellFormulaOverride</c>, <c>SourceKind = Pi</c>) on every
-    /// cell counted by <see cref="CountHumanCellsAsync"/> — the cell value does not change. One command, in
+    /// cell counted by <see cref="CountHumanCellsAsync"/> that has none yet — the cell value does not change. One command, in
     /// the caller's transaction.
     /// </summary>
     /// <param name="cells">Targets with a binding that now fills them.</param>
@@ -62,7 +63,7 @@ public interface IFieldMapConversionStore
     /// <param name="userId">Who converts.</param>
     /// <param name="at">When (UTC, from <c>IClock</c>).</param>
     /// <param name="ct">Cancellation.</param>
-    /// <returns>Binding → how many marks were set.</returns>
+    /// <returns>Binding → how many numbers of people stay, those marked before included.</returns>
     public Task<IReadOnlyDictionary<int, int>> KeepHumanCellsAsManualAsync(
         IReadOnlyCollection<ConvertedCellTarget> cells, string reason, int userId, DateTime at, CancellationToken ct);
 }
