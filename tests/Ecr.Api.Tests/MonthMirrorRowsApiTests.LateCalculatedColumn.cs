@@ -61,7 +61,45 @@ public sealed partial class MonthMirrorRowsApiTests
                 Assert.DoesNotContain('l', line.States);
                 Assert.Equal(('v', 10m), (line.States[0], line.Total));
             },
-            beforeStart: AddLateFormulaAsync);
+            beforeStart: s => AddLateFormulaAsync(s));
+
+    /// <summary>
+    /// The new column has no month in its formula, so the approved months would keep its number - but they were approved without the column.
+    /// It gets the number for the open months, and no mark says that an approved month shows an old one.
+    /// </summary>
+    /// <param name="approved">The months approved before the column was added.</param>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-common-column-added-mid-year")]
+    [InlineData(new[] { 1 })]
+    [InlineData(new[] { 2, 3 })]
+    public Task An_approval_from_before_the_column_does_not_keep_its_number(int[] approved)
+        => OnYearlyPageAsync(
+            approved,
+            async (s, app, client, page) =>
+            {
+                await MarkLateAsync(s, LateFormula, approved).ConfigureAwait(true);
+                await CalculateAllAsync(app, client, page).ConfigureAwait(true);
+
+                using var read = await TableRowsPagingApiTests.GetAsync(client, $"{Tables(s)}/{page.TableInstanceId}").ConfigureAwait(true);
+                var column = s.ColumnIds[LateFormula];
+                await using var db = s.Builder.CreateContext();
+                var marks = await db.FormulaErrors.Where(e => e.ColumnDefId == column).Select(e => e.ErrorCode).ToListAsync().ConfigureAwait(true);
+                Assert.True(
+                    CellsOf(read.RootElement, LateFormula) is ["500"] && marks.Count == 0,
+                    $"Approved without the column: {string.Join(", ", approved)}. It shows [{string.Join(", ", CellsOf(read.RootElement, LateFormula))}] "
+                    + $"instead of 500, marks: [{string.Join(", ", marks)}]. {await StateAsync(s).ConfigureAwait(true)}");
+            },
+            beforeStart: async s =>
+            {
+                await AddLateFormulaAsync(s, "250 + 250").ConfigureAwait(false);
+                await using var db = s.Builder.CreateContext();
+                var roleId = await db.RoleAssignments.Where(a => db.Users.Any(u => u.Id == a.UserId && u.UserName == s.UserName))
+                    .Select(a => a.RoleId).SingleAsync().ConfigureAwait(false);
+                db.RolePermissions.Add(new RolePermission(roleId, "Calculation.Recalculate"));
+                await db.SaveChangesAsync().ConfigureAwait(false);
+            });
 
     /// <summary>November is open; the new column is made of it.</summary>
     private static async Task TypeNovemberAsync(EcrApiFactory app, HttpClient client, YearlyPage page, string value)
@@ -111,7 +149,9 @@ public sealed partial class MonthMirrorRowsApiTests
     /// The column of the year with November * 2, in a unit that can be summed up, and the right to see the overview. A second formula writes
     /// December: a recalculation with January approved writes the numbers of the year only when a column of a month is calculated too.
     /// </summary>
-    private static async Task AddLateFormulaAsync(Scenario s)
+    /// <param name="s">Scenario.</param>
+    /// <param name="shared">A formula that reads nothing instead of November * 2.</param>
+    private static async Task AddLateFormulaAsync(Scenario s, string? shared = null)
     {
         await using var db = s.Builder.CreateContext();
         var column = new ColumnDef(
@@ -128,14 +168,17 @@ public sealed partial class MonthMirrorRowsApiTests
         s.ColumnIds[LateFormula] = column.Id;
         s.ColumnCodes[LateFormula] = LateFormula;
 
-        var formula = new FormulaDef(s.Doc.TableDefId, FormulaScope.Column, $"[{s.ColumnCodes["M11"]}] * 2", ExpressionDialect.Template);
+        var formula = new FormulaDef(s.Doc.TableDefId, FormulaScope.Column, shared ?? $"[{s.ColumnCodes["M11"]}] * 2", ExpressionDialect.Template);
         formula.AssignColumn(column.Id);
         var ofMonth = new FormulaDef(s.Doc.TableDefId, FormulaScope.Column, "1 + 1", ExpressionDialect.Template);
         ofMonth.AssignColumn(s.ColumnIds["M12"]);
         db.FormulaDefs.AddRange(formula, ofMonth);
         await db.SaveChangesAsync().ConfigureAwait(false);
-        db.FormulaDependencies.Add(FormulaDependency.ForFormula(
-            formula.Id, dependsOnKind: 0, s.Doc.TableDefId, rowKey: null, s.ColumnIds["M11"], filterJson: null, periodOffset: null, sortOrder: 0));
+        if (shared is null)
+        {
+            db.FormulaDependencies.Add(FormulaDependency.ForFormula(
+                formula.Id, dependsOnKind: 0, s.Doc.TableDefId, rowKey: null, s.ColumnIds["M11"], filterJson: null, periodOffset: null, sortOrder: 0));
+        }
 
         var roleId = await db.RoleAssignments
             .Where(a => db.Users.Any(u => u.Id == a.UserId && u.UserName == s.UserName))
