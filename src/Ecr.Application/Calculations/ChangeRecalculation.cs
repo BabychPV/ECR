@@ -15,6 +15,7 @@ namespace Ecr.Application.Calculations;
 /// approval that the numbers are about to change, and a month could be approved with the old ones. So the transaction stores what has to be
 /// recalculated (<see cref="IRecalcOutbox"/>): it holds the months from the commit on, and is closed when the job is queued. When that never
 /// happens - the queue fails, the request is cancelled, the process ends - it is not closed, and the dispatcher queues the recalculation.
+/// A process that ends later loses the queued job: the stop and the next start store such work again.
 /// </para>
 /// <para>
 /// ⚠ <c>BeforeCommitAsync</c> belongs to

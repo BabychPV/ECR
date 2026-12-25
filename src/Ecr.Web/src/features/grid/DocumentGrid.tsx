@@ -2139,7 +2139,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [frozenColumns, data?.headerGroups, data?.columns],
   );
 
-  // Changing the freezing rebuilds the viewports, and the grid forgets its cursor. The chosen cell stays the same: it is counted over all columns.
+  // Changing the freezing rebuilds the viewports, and the grid forgets its cursor. The chosen cells stay the same: they are counted over all columns.
   // ⛔ Dropped here before: the person's choice of frozen columns comes from the server after the table, and what was pasted into the cell clicked
   // meanwhile went into the first cell of the table, or nowhere without a word.
   const lastFrozenCount = useRef(frozenCount);
@@ -2148,23 +2148,27 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     lastFrozenCount.current = frozenCount;
     const node = gridContainer.current;
     const chosen = selection.current;
-    const active = document.activeElement;
-    // Only what is drawn stays chosen: nothing while the person is elsewhere (in the menu of the frozen columns), and of several cells the first.
-    if (node === null || chosen === null || (active !== null && active !== document.body && !node.contains(active))) {
+    // The chosen cells stay chosen wherever the person is: the menu of the frozen columns is where the change comes from (fx-copy-after-freeze).
+    // The grid keeps one selection per side and draws none across the edge of the frozen columns: a range that the new edge cuts is dropped
+    // whole, not shrunk to one cell that would be copied without a word (fx-copy-range-after-freeze).
+    if (node === null || chosen === null || (chosen.range.fromColumn < frozenCount && chosen.range.toColumn >= frozenCount)) {
       selection.current = null;
       totalsSelection.current = null;
       publishFocus(tableInstanceId, periodKey, null);
       publishSelection(tableInstanceId, periodKey, null);
       return;
     }
-    const { anchor } = chosen;
-    const range = { fromRow: anchor.rowIndex, toRow: anchor.rowIndex, fromColumn: anchor.columnIndex, toColumn: anchor.columnIndex };
-    const one = { anchor, range };
-    selection.current = one;
+    const { anchor, range } = chosen;
+    const kept = { anchor, range };
+    selection.current = kept;
     totalsSelection.current = null;
     publishSelection(tableInstanceId, periodKey, range);
-    void revealGridCell(node, { x: anchor.columnIndex, y: anchor.rowIndex }, frozenCount, false).then((revealed) => {
-      if (revealed && selection.current === one) publishFocus(tableInstanceId, periodKey, anchor);
+    const active = document.activeElement;
+    const elsewhere = active !== null && active !== document.body && !node.contains(active);
+    // Elsewhere: the page stays where the person is.
+    const end = { x: range.toColumn, y: range.toRow };
+    void revealGridCell(node, { x: anchor.columnIndex, y: anchor.rowIndex }, frozenCount, false, elsewhere, end).then((revealed) => {
+      if (revealed && selection.current === kept) publishFocus(tableInstanceId, periodKey, anchor);
     });
   }, [frozenCount, tableInstanceId, periodKey]);
 
@@ -3010,9 +3014,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
    * `event.clipboardData` no longer accepts writes — waiting here is physically
    * impossible (`selection.ts`).
    *
-   * ⚠ "Nothing selected" stays "the whole table" — a deliberate degradation:
-   * an empty buffer on Ctrl+C would look like a malfunction, and in Excel Ctrl+C without
-   * a selection likewise works on everything under focus.
+   * ⚠ Nothing selected - nothing copied (fx-copy-after-freeze): the whole table went to the clipboard of a person who had a cell chosen.
    */
   // T4-08: the buffer text is separate from the event, because a deferred copy (after the commit window)
   // no longer has the event and writes via `navigator.clipboard`.
@@ -3020,6 +3022,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     if (data === undefined) return null;
     // A copy that waited for the keys before it: the selection is another one than when it was pressed.
     if ((copyReach()?.why ?? null) !== null) return null;
+    // fx-copy-after-freeze: nothing chosen - nothing copied, never the whole table without a word. Here: every way of copying asks for this text.
+    if (selection.current === null && totalsSelection.current === null) return null;
 
     // The total row: its own numbers, not those of the cell selected in the table before.
     const onTotals = totalsSelection.current === null ? null : totalsText(totalsSelection.current);
@@ -3374,12 +3378,15 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       : { rows: data.rows.length, columns: columns.length, pageRows: pageRowsOf(node, rowSize) };
   };
 
+  /** No cell and no total is chosen: there is nothing to copy. */
+  const nothingChosen = (): boolean => selection.current === null && totalsSelection.current === null;
+
   const gridListenersCleanup = useRef<(() => void)[]>([]);
   const gridContainer = useRef<HTMLDivElement | null>(null);
   // ⛔ fx-head-preview-raw-codes with paging: what is typed for a row that is still loading must not land when the row arrives («851» → «51»).
   useLoadingRowGuard(gridContainer, (kind) => {
     if (kind === 'copy' || kind === 'cut') {
-      const reach = copyReach();
+      const reach = nothingChosen() ? null : copyReach();
       if (reach === null || copyPiece.now()?.isPutting() === true) return null;
       // ⛔ A cut is refused: it clears the cells right after the copy, and here the person has not seen the values, and the copy may still fail.
       // The total row is never cleared: there a cut is a copy.
@@ -3478,6 +3485,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   copyTextRef.current = copyText;
   const writeDeferredCopyRef = useRef((): void => undefined);
   writeDeferredCopyRef.current = (): void => {
+    if (nothingChosen()) return;
     if ((copyReach()?.why ?? null) !== null) {
       startUnreadCopy();
       return;

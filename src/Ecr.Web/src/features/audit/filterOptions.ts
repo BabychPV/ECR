@@ -4,6 +4,7 @@ import { apiFetch } from '@/api/client';
 import type { CellChangePage, DocumentPage } from '@/api/types';
 import type { components } from '@/api/schema';
 import { localized } from '@/shared/i18n/localized';
+import { truncatedOption } from '@/shared/ui/truncatedOption';
 import { cellChangeColumnsQuery } from '@/features/audit/api';
 
 /*
@@ -83,9 +84,10 @@ export function useDocumentOptions(
     const shown = new Map(names);
     if (selected !== null && !shown.has(selected)) shown.set(selected, pickedLabel(picked, selected) ?? `#${String(selected)}`);
 
-    return [...shown.entries()]
-      .sort((a, b) => a[1].localeCompare(b[1]))
-      .map(([id, label]) => ({ value: String(id), label }));
+    return [
+      ...[...shown.entries()].sort((a, b) => a[1].localeCompare(b[1])).map(([id, label]) => ({ value: String(id), label })),
+      ...truncatedOption(found.data),
+    ];
   }, [seen, found.data, selected, picked]);
 }
 

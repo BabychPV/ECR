@@ -10,6 +10,7 @@ import { LookupEntriesStaleTimeMs } from '@/features/registries/lookupEntriesSta
 import { entryLabelsOf } from '@/features/registries/lookupEntryLabels';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { partFilter } from '@/shared/ui/listPart';
 import { problemText } from '@/shared/ui/problemText';
 import { dottedDate, permitGapOf } from './splitModel';
 import { useAddHeaderPermit, useAddRowPermit } from './usePermitChanges';
@@ -21,6 +22,7 @@ export type PermitAddTarget =
 
 /** Options shown at once (the registry may hold thousands; search goes over all of them). */
 const OptionsLimit = 50;
+const OptionsFilter = partFilter(OptionsLimit);
 
 export interface AddRowPermitFormProps {
   readonly documentId: number;
@@ -120,7 +122,7 @@ export function AddRowPermitForm(props: AddRowPermitFormProps): JSX.Element {
         <Select
           label={t('permits.history.permit')}
           searchable
-          limit={OptionsLimit}
+          filter={OptionsFilter}
           data={options}
           value={entryId}
           onChange={(next) => {

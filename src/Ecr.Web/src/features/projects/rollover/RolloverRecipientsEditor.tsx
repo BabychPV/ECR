@@ -19,12 +19,14 @@ import { fetchApproverRoles } from "@/features/approvalRoutes/approvalRoutesApi"
 import { t } from "@/shared/i18n";
 import { can, useSession } from "@/shared/session/useSession";
 import { ErrorAlert } from "@/shared/ui/ErrorAlert";
+import { listPartOption } from "@/shared/ui/listPart";
 import { showApiError, showDone } from "@/shared/ui/notify";
 import {
   fetchRolloverRecipients,
   rolloverRecipientsKey,
   saveRolloverRecipients,
   searchUsers,
+  UsersShown,
   type ProjectRolloverRecipientInput,
   type ProjectRolloverRecipientsView,
 } from "./rolloverRecipientsApi";
@@ -205,11 +207,16 @@ export function RolloverRecipientsEditor({
   };
 
   const userOptions = (users.data ?? [])
+    .slice(0, UsersShown)
     .filter((u) => !present.has(`u${String(u.id)}`))
     .map((u) => ({
       value: String(u.id),
       label: u.email ? `${u.displayName} (${u.email})` : u.displayName,
     }));
+  const usersPart =
+    (users.data?.length ?? 0) > UsersShown
+      ? { shown: userOptions.length, total: null }
+      : null;
   const roleOptions = (roles.data ?? [])
     .filter((r) => !present.has(`r${String(r.id)}`))
     .map((r) => ({ value: String(r.id), label: r.code }));
@@ -324,7 +331,7 @@ export function RolloverRecipientsEditor({
           <Select
             label={t("projectRollover.recipients.addUser")}
             placeholder={t("projectRollover.recipients.addUserPlaceholder")}
-            data={userOptions}
+            data={[...userOptions, ...listPartOption(usersPart)]}
             searchable
             searchValue={search}
             onSearchChange={setSearch}

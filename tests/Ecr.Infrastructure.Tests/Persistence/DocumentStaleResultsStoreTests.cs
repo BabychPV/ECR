@@ -25,8 +25,9 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// <see cref="Проєкти_зі_звуженням_виключені_з_фільтра_в_обох_напрямках"/> червоний;
 /// прибрати <c>c.ChangedByUserId = by</c> → <see cref="Фільтр_за_автором_правки_бачить_лише_його_правки"/> червоний.
 /// </remarks>
-[Collection("SqlServer")]
+[Collection(SqlServerLargeCollection.Name)]
 public sealed partial class DocumentStaleResultsStoreTests(SqlServerFixture sql)
+    : IClassFixture<SqlServerFixture>
 {
     private static readonly DateTime Now = new(2026, 5, 1, 8, 0, 0, DateTimeKind.Utc);
 

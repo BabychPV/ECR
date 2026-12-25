@@ -15,7 +15,21 @@ SELECT v.[Key], v.Lang, v.Val
     (N'inspector.issues.why.staleSource', N'ru', N'Лист использует результаты другого листа, которые устарели; пересчёт одного этого листа их не обновит.'),
     (N'inspector.issues.why.staleSource', N'kz', N'Парақ басқа парақтың ескірген нәтижелерін пайдаланады; тек осы парақты қайта есептеу оларды жаңартпайды.'),
     (N'inspector.issues.why.neverCalculated', N'ru', N'Этот месяц ещё ни разу не рассчитывался; пересчитайте, иначе лист не подать.'),
-    (N'inspector.issues.why.neverCalculated', N'kz', N'Бұл ай әлі бірде-бір рет есептелмеген; қайта есептеңіз, әйтпесе парақты тапсыру мүмкін емес.')
+    (N'inspector.issues.why.neverCalculated', N'kz', N'Бұл ай әлі бірде-бір рет есептелмеген; қайта есептеңіз, әйтпесе парақты тапсыру мүмкін емес.'),
+    (N'workflow.submitNeverCalculated', N'ru', N'{period} пока нельзя подать: лист ещё ни разу не рассчитывался за этот месяц, поэтому в нём нет результатов по введённым данным.'),
+    (N'workflow.submitNeverCalculated', N'kz', N'{period} айын әзірге тапсыруға болмайды: парақ осы ай үшін әлі бірде-бір рет есептелмеген, сондықтан енгізілген деректер бойынша нәтиже жоқ.'),
+    (N'workflow.submitNeverCalculated.recalculate', N'ru', N'Нажмите «Пересчитать» и дождитесь окончания: кнопка станет доступной сама.'),
+    (N'workflow.submitNeverCalculated.recalculate', N'kz', N'«Қайта есептеу» батырмасын басып, аяқталуын күтіңіз: батырма өздігінен қолжетімді болады.'),
+    (N'workflow.submitNeverCalculated.open', N'ru', N'Откройте {period}, нажмите «Пересчитать» и дождитесь окончания.'),
+    (N'workflow.submitNeverCalculated.open', N'kz', N'{period} айын ашып, «Қайта есептеу» батырмасын басыңыз да, аяқталуын күтіңіз.'),
+    (N'workflow.submitNeverCalculated.narrow', N'ru', N'На узком экране документ доступен только для чтения: откройте его на более широком экране и нажмите «Пересчитать».'),
+    (N'workflow.submitNeverCalculated.narrow', N'kz', N'Тар экранда құжатты тек қарауға болады: оны кеңірек экранда ашып, «Қайта есептеу» батырмасын басыңыз.'),
+    (N'workflow.submitNeverCalculated.ask', N'ru', N'У вас нет права на пересчёт: попросите того, кому доступен для просмотра весь проект, нажать «Пересчитать».'),
+    (N'workflow.submitNeverCalculated.ask', N'kz', N'Сізде қайта есептеу құқығы жоқ: бүкіл жобаны көре алатын адамнан «Қайта есептеу» батырмасын басуды сұраңыз.'),
+    (N'document.head.recalculateFirst', N'ru', N'Сначала пересчитать'),
+    (N'document.head.recalculateFirst', N'kz', N'Алдымен қайта есептеу'),
+    (N'document.head.neverCalculated', N'ru', N'Ещё не рассчитано'),
+    (N'document.head.neverCalculated', N'kz', N'Әлі есептелмеген')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -31,7 +45,14 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-SUB-4221.staleSources', N'en', N'The sheet cannot be submitted: it uses results of other sheets of the document, and those are out of date or not calculated yet. Recalculating this sheet alone does not help: choose "Recalculate whole document" in the document menu, wait until it ends, then submit the sheet again.', 1),
     (N'err.ECR-SUB-4221.staleSourcesNoRight', N'en', N'The sheet cannot be submitted: it uses results of other sheets of the document, and those are out of date or not calculated yet. Recalculating this sheet alone does not help: ask a colleague who has the permission "Run a recalculation" in this project and sees all sheets to choose "Recalculate whole document", then submit the sheet again.', 1),
     (N'inspector.issues.why.staleSource', N'en', N'The sheet uses results of another sheet that are out of date; recalculating this sheet alone does not refresh them.', 1),
-    (N'inspector.issues.why.neverCalculated', N'en', N'This month was never calculated; recalculate it, otherwise the sheet cannot be submitted.', 1)
+    (N'inspector.issues.why.neverCalculated', N'en', N'This month was never calculated; recalculate it, otherwise the sheet cannot be submitted.', 1),
+    (N'workflow.submitNeverCalculated', N'en', N'{period} can''t be submitted yet: the sheet was never calculated for this month, so it has no results for the data entered.', 1),
+    (N'workflow.submitNeverCalculated.recalculate', N'en', N'Press Recalculate and wait until it ends: the button becomes available by itself.', 1),
+    (N'workflow.submitNeverCalculated.open', N'en', N'Open {period}, press Recalculate and wait until it ends.', 1),
+    (N'workflow.submitNeverCalculated.narrow', N'en', N'On a narrow screen the document is read-only: open it on a wider screen and press Recalculate.', 1),
+    (N'workflow.submitNeverCalculated.ask', N'en', N'You have no right to recalculate: ask someone who may view the whole project to press Recalculate.', 1),
+    (N'document.head.recalculateFirst', N'en', N'Recalculate first', 1),
+    (N'document.head.neverCalculated', N'en', N'Not calculated yet', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

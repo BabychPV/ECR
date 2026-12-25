@@ -224,11 +224,14 @@ describe('CalculationIssuesPanel (B78)', () => {
     expect(unmatched!.textContent).not.toContain('document.calcIssues.fillMarked');
   });
 
-  it('fx-approved-month-mark: a mark of an approved month does not say that submission may be refused', () => {
+  it.each([
+    ['#APPROVED', 'approvedNumber'],
+    ['#NOTCALCULATED', 'notCalculated'],
+  ])('fx-approved-month-mark: the mark %s of an approved month does not say that submission may be refused', (errorCode, kind) => {
     const mark: FormulaErrorIssue = {
       ...hse400(1, 'M11', 'November', ''),
       kind: 'Blocked',
-      errorCode: '#APPROVED',
+      errorCode,
       formula: null,
       inputs: null,
       sourceTemplateCode: null,
@@ -236,8 +239,8 @@ describe('CalculationIssuesPanel (B78)', () => {
     show(rowsOf({ formulaErrors: [mark], formulaErrorTotal: 1 }));
 
     expect(screen.getByTestId('document-calc-issues').getAttribute('data-blocking')).toBe('false');
-    expect(screen.getByTestId('document-calc-issue').getAttribute('data-kind')).toBe('approvedNumber');
-    expect(screen.getByTestId('document-calc-issue-title').textContent).toContain('document.calcIssues.approvedNumber.title');
+    expect(screen.getByTestId('document-calc-issue').getAttribute('data-kind')).toBe(kind);
+    expect(screen.getByTestId('document-calc-issue-title').textContent).toContain(`document.calcIssues.${kind}.title`);
   });
 
   it('рядки поза розрахунком — причина «рядки», інформаційний тон, «Показати рядки» відкриває перший', async () => {

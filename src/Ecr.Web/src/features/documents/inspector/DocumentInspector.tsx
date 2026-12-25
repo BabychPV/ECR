@@ -27,6 +27,7 @@ import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { KeyValue, type KeyValueItem } from '@/shared/ui/KeyValue';
 import { Timestamp } from '@/shared/ui/Timestamp';
+import { TruncatedListNote } from '@/shared/ui/TruncatedListNote';
 import { useUrlState } from '@/shared/ui/useUrlState';
 import { closeCellSplit, requestCellSplit, useCellSplitRequest } from '@/features/permits/history/splitRequest';
 import { clearInspectedCell, useInspectedCell, type InspectedCell } from './inspectedCell';
@@ -900,6 +901,7 @@ function CellHistory({
           {t('inspector.history.ownerPeriodNote', { period: formatPeriodKey(ownerPeriod) || String(ownerPeriod) })}
         </Text>
       )}
+      <TruncatedListNote list={{ items, nextCursor: history.data.nextCursor }} />
       <div role="list" data-inspector-history="">
         {items.map((change) => (
           <div key={`${change.changedAt}:${String(change.changedByUserId)}:${change.newValue ?? ''}`} role="listitem" className="ecr-insp-hist">

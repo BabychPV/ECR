@@ -61,6 +61,60 @@ public sealed class FindingDocumentNamesTests
             Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>Two rules name a document outside of the parameters above: in the key of a stored recalculation and in a plain text.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    public async Task Keys_and_plain_texts_follow_the_same_rule(bool mayOpenSource)
+    {
+        var profile = new AccessBuilder { UserId = 9 }.Permission(GetConsistencyIssuesHandler.Permission).Build();
+        var access = Substitute.For<IAccessDecisionService>();
+        access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(profile);
+        access.CanReadDocumentsAsync(Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.ArgAt<IReadOnlyCollection<long>>(1).ToDictionary(
+                id => id,
+                id => id == Consumer || (id == Source && mayOpenSource) ? EditDecision.Allow() : EditDecision.Deny(EditDenyReason.NoGrant)));
+
+        const string unreadable = "RECALCULATION_UNREADABLE";
+        ConsistencyIssueView[] named =
+        [
+            Item(1, unreadable, "intentId", 7001, "key", $"doc{Source}:202603,202604"),
+            Item(2, unreadable, "intentId", 7002, "key", $"project5:{Consumer}=202603;{Source}=202603,202604"),
+            Item(3, "PERMIT_HISTORY_STALE_VERSION") with { Message = $"History of document {Source} was left on another version (D-7), section 16.2." },
+        ];
+        ConsistencyIssueView[] others =
+        [
+            Item(4, unreadable, "intentId", 7003, "key", $"doc{Consumer}:202603"),
+            Item(5, unreadable, "intentId", 7004, "key", $"project{Source}:202603,202604"),
+            Item(6, "BROKEN_FK", "key", $"FK_{Source}"),
+            Item(7, "ARCHIVE_GAP") with { Message = $"Plain text with {Source}." },
+        ];
+        var issues = Substitute.For<IConsistencyIssueReader>();
+        issues.ReadIssuesAsync(null, false, null, null, Arg.Any<CursorRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new ConsistencyIssuePage([.. named, .. others], null, 7, new ConsistencySeverityTotals(0, 7, 0)));
+        var user = Substitute.For<ICurrentUser>();
+        user.UserId.Returns(9);
+
+        var page = await new GetConsistencyIssuesHandler(issues, access, user, Substitute.For<IMetadataCache>())
+            .HandleAsync(null, false, null, null, new CursorRequest(), CancellationToken.None);
+
+        if (mayOpenSource)
+        {
+            Assert.Equal(named.Select(i => i.Message), page.Items.Take(3).Select(i => i.Message));
+        }
+        else
+        {
+            Assert.All(page.Items.Take(3), i => Assert.DoesNotContain(Source.ToString(System.Globalization.CultureInfo.InvariantCulture), i.Message, StringComparison.Ordinal));
+            Assert.Contains("7002", page.Items[1].Message, StringComparison.Ordinal);
+            Assert.Contains("(D-7), section 16.2.", page.Items[2].Message, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(others.Select(i => i.Message), page.Items.Skip(3).Select(i => i.Message));
+        await access.Received(1).CanReadDocumentsAsync(
+            Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     public async Task A_page_without_documents_asks_nothing()

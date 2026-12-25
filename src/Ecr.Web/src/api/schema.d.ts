@@ -4362,9 +4362,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ColumnDefSearchResultDto"][];
-                        "text/json": components["schemas"]["ColumnDefSearchResultDto"][];
-                        "text/plain": components["schemas"]["ColumnDefSearchResultDto"][];
+                        "application/json": components["schemas"]["ColumnDefSearchResponse"];
+                        "text/json": components["schemas"]["ColumnDefSearchResponse"];
+                        "text/plain": components["schemas"]["ColumnDefSearchResponse"];
                     };
                 };
             };
@@ -7046,7 +7046,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Пошук кандидатів у виконавці (≥ 2 символи, ≤ 20; без email і SID). */
+        /** Пошук кандидатів у виконавці (≥ 2 символи, ≤ 20 і ознака «є ще»; без email і SID). */
         get: {
             parameters: {
                 query?: {
@@ -7066,9 +7066,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["EditAssignmentCandidateDto"][];
-                        "text/json": components["schemas"]["EditAssignmentCandidateDto"][];
-                        "text/plain": components["schemas"]["EditAssignmentCandidateDto"][];
+                        "application/json": components["schemas"]["EditAssignmentCandidatesDto"];
+                        "text/json": components["schemas"]["EditAssignmentCandidatesDto"];
+                        "text/plain": components["schemas"]["EditAssignmentCandidatesDto"];
                     };
                 };
                 /** @description Forbidden */
@@ -8770,9 +8770,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["TableDiscussionMentionCandidateDto"][];
-                        "text/json": components["schemas"]["TableDiscussionMentionCandidateDto"][];
-                        "text/plain": components["schemas"]["TableDiscussionMentionCandidateDto"][];
+                        "application/json": components["schemas"]["TableDiscussionMentionCandidatesDto"];
+                        "text/json": components["schemas"]["TableDiscussionMentionCandidatesDto"];
+                        "text/plain": components["schemas"]["TableDiscussionMentionCandidatesDto"];
                     };
                 };
                 /** @description Forbidden */
@@ -18077,9 +18077,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["MethodologyPublicationEntry"][];
-                        "text/json": components["schemas"]["MethodologyPublicationEntry"][];
-                        "text/plain": components["schemas"]["MethodologyPublicationEntry"][];
+                        "application/json": components["schemas"]["MethodologyPublicationsDto"];
+                        "text/json": components["schemas"]["MethodologyPublicationsDto"];
+                        "text/plain": components["schemas"]["MethodologyPublicationsDto"];
                     };
                 };
             };
@@ -27978,6 +27978,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/registries/{code}/entries/names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Names of several registry entries, closed ones too, without field values. Permission `Registry.View`. */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Entries, at most 200. An entry that is not there is left out of the answer. */
+                    ids?: number[];
+                    /** @description Document in which the names are shown: `Registry.View` also counts from a role on its project. A document that is not visible: 404. */
+                    accessDocumentId?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description Registry code. */
+                    code: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RegistryEntryNameDto"][];
+                        "text/json": components["schemas"]["RegistryEntryNameDto"][];
+                        "text/plain": components["schemas"]["RegistryEntryNameDto"][];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/registries/{code}/entries/{entryId}/usage": {
         parameters: {
             query?: never;
@@ -29151,9 +29208,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["RegistryHistoryEntryDto"][];
-                        "text/json": components["schemas"]["RegistryHistoryEntryDto"][];
-                        "text/plain": components["schemas"]["RegistryHistoryEntryDto"][];
+                        "application/json": components["schemas"]["RegistryHistoryDto"];
+                        "text/json": components["schemas"]["RegistryHistoryDto"];
+                        "text/plain": components["schemas"]["RegistryHistoryDto"];
                     };
                 };
                 /** @description Not Found */
@@ -44076,6 +44133,7 @@ export interface components {
              *     правило цю колонку не обмежує. Без повторів, за зростанням.
              */
             options: string[][];
+            optionsPart?: null | components["schemas"]["ListPart"];
             /**
              * Format: int64
              * @description Копія аркуша; `null` — оригінал.
@@ -45359,6 +45417,7 @@ export interface components {
             aggregation: null | string;
             /** @description Події покриття даних тега за період, новіші першими. */
             events: components["schemas"]["CellSourceEvent"][];
+            eventsPart?: null | components["schemas"]["ListPart"];
             fold: null | components["schemas"]["CellFoldView"];
             /** @description Мапінг діє. */
             isActive: boolean;
@@ -45436,6 +45495,7 @@ export interface components {
             binding?: null | components["schemas"]["CellBindingView"];
             /** @description D-465: події PI, що ведуть рядок комірки (рядок `EF-…`); порожньо — не рядок події. */
             eventSources: components["schemas"]["CellEventSourceItem"][];
+            eventSourcesPart?: null | components["schemas"]["ListPart"];
             /**
              * Format: date-time
              * @description Початок вікна згортки (UTC); `null` — колонка місяця поза періодом без власника.
@@ -45465,6 +45525,7 @@ export interface components {
             rangeToUtc?: null | string;
             /** @description Мапінги, що живлять комірку; порожньо — значення не з PI. */
             sources: components["schemas"]["CellSourceItem"][];
+            sourcesPart?: null | components["schemas"]["ListPart"];
             /**
              * Format: int32
              * @description Місяць колонки місяця (1..12): вікно — лише цей місяць періоду (D-462); `null` — увесь період.
@@ -46197,6 +46258,12 @@ export interface components {
             unitId: null | number;
             /** Format: int32 */
             widthPx?: null | number;
+        };
+        /** @description Found columns. */
+        ColumnDefSearchResponse: {
+            /** @description The first of them. */
+            items: components["schemas"]["ColumnDefSearchResultDto"][];
+            part: null | components["schemas"]["ListPart"];
         };
         /** @description Одна знахідка пошуку колонки, у формі відповіді API. */
         ColumnDefSearchResultDto: {
@@ -48367,6 +48434,7 @@ export interface components {
              *     решту знаходить пошук `q` за іменем.
              */
             items: components["schemas"]["DocumentOwnerOption"][];
+            part?: null | components["schemas"]["ListPart"];
         };
         /** @description Стан «місяць відкрито для документа» для сторінки документа. */
         DocumentPeriodReopenState: {
@@ -49327,6 +49395,12 @@ export interface components {
              * @description Користувач.
              */
             userId: number;
+        };
+        /** @description People found by a part of the name. */
+        EditAssignmentCandidatesDto: {
+            /** @description The first of them by name. */
+            items: components["schemas"]["EditAssignmentCandidateDto"][];
+            part: null | components["schemas"]["ListPart"];
         };
         /** @description Передача зрізу з виконавцями. */
         EditAssignmentDto: {
@@ -51902,6 +51976,22 @@ export interface components {
             /** @description Table name. */
             tableNameL10n: components["schemas"]["LocalizedText"];
         };
+        /**
+         * @description Says that a list in an answer is a part of what there is: how many are shown and how many there are. `null` in its
+         *     place - the list is whole. One shape for every list that has a limit.
+         */
+        ListPart: {
+            /**
+             * Format: int32
+             * @description How many items the list has.
+             */
+            shown: number;
+            /**
+             * Format: int32
+             * @description How many there are; `null` - more than shown, not counted.
+             */
+            total: null | number;
+        };
         /** @description Запит локального входу. */
         LocalLoginRequest: {
             password: string;
@@ -51967,6 +52057,7 @@ export interface components {
             target: components["schemas"]["VersionMigrationLookupTarget"];
             /** @description Записи нового довідника з мапи, які не можна використати (до стелі). */
             targetNotUsable: components["schemas"]["LookupRemapNotUsable"][];
+            targetNotUsablePart?: null | components["schemas"]["ListPart"];
             /**
              * Format: int32
              * @description Скільки різних старих записів його не має.
@@ -52143,6 +52234,7 @@ export interface components {
             pointsSeen: number;
             /** @description Реальні рядки джерела з адресою призначення. */
             rows: components["schemas"]["MappingPreviewRow"][];
+            rowsPart?: null | components["schemas"]["ListPart"];
             /**
              * Format: int32
              * @description Сутність джерела.
@@ -52616,6 +52708,12 @@ export interface components {
             resultDiffJson: null | string;
             /** @description Номер версії. */
             version: string;
+        };
+        /** @description The publications of the versions of a methodology, the newest first. */
+        MethodologyPublicationsDto: {
+            /** @description The publications. */
+            items: components["schemas"]["MethodologyPublicationEntry"][];
+            part?: null | components["schemas"]["ListPart"];
         };
         /**
          * @description Обов'язкова вхідна колонка методології — gate перед збереженням клітинки
@@ -53282,6 +53380,7 @@ export interface components {
             elementsRead: number;
             /** @description Findings, at most 200 (the rest is counted in Skipped). */
             issues: components["schemas"]["NaeAfIssueDto"][];
+            issuesPart?: null | components["schemas"]["ListPart"];
             /** @description Per level: created and existing nodes (levels with no nodes are present with zeros). */
             levels: components["schemas"]["NaeAfLevelCountDto"][];
             /** @description Target registry. */
@@ -56498,6 +56597,8 @@ export interface components {
         };
         /** @description Сторінка блоку «Завдання проєктів»: вид за видом, у межах виду — за проєктом. */
         ProjectTasksDto: {
+            activationPart?: null | components["schemas"]["ListPart"];
+            archivePart?: null | components["schemas"]["ListPart"];
             /** @description Завдання. */
             items: components["schemas"]["ProjectTaskItemDto"][];
             /** @description Непрозорий курсор наступної сторінки; `null` — кінець. */
@@ -57866,6 +57967,28 @@ export interface components {
              */
             warnings?: components["schemas"]["RegistryRuleViolationDto"][];
         };
+        /** @description The name of a registry entry and the dates it is valid between, for a cell whose entry is not in the list of the date. */
+        RegistryEntryNameDto: {
+            /** @description Stable code. */
+            code: string;
+            /** @description Name in all languages of the catalogue. */
+            displayL10n: components["schemas"]["LocalizedText"];
+            /**
+             * Format: int64
+             * @description Entry id.
+             */
+            id: number;
+            /**
+             * Format: date
+             * @description First day of validity; `null`: no limit.
+             */
+            validFrom: null | string;
+            /**
+             * Format: date
+             * @description Last day of validity; `null`: no limit.
+             */
+            validTo: null | string;
+        };
         /** @description One place where a registry entry is used (the "where used" panel of the NAE tree). */
         RegistryEntryReferenceDto: {
             /** @description `permit` (the only kind today; others may follow). */
@@ -58084,6 +58207,12 @@ export interface components {
             maxDepth: number;
             /** @description Registry code. */
             registryCode: string;
+        };
+        /** @description Changes of a registry description, the newest first. */
+        RegistryHistoryDto: {
+            /** @description The changes. */
+            items: components["schemas"]["RegistryHistoryEntryDto"][];
+            part?: null | components["schemas"]["ListPart"];
         };
         /** @description Запис історії довідника (`ФВ-8.12`). */
         RegistryHistoryEntryDto: {
@@ -62363,6 +62492,8 @@ export interface components {
         SourceEventTemplate: {
             /** @description Атрибути шаблону й первинного елемента. */
             attributes: components["schemas"]["SourceEventAttributeDescriptor"][];
+            /** @description `true` - the reading of the catalogue ended at this template: it may have more attributes, and there may be more templates. */
+            catalogCut?: null | boolean;
             /** @description Ім'я шаблону. */
             templateName: string;
         };
@@ -62854,6 +62985,11 @@ export interface components {
         /** @description Відкритий (`Open`/`Grace`) період у виборі подання. */
         SubmissionPeriodDto: {
             /**
+             * @description The sheet has calculated results and was never calculated for this month: the submission is refused (neverCalculated) until somebody recalculates it.
+             * @default false
+             */
+            neverCalculated: boolean;
+            /**
              * Format: int32
              * @description Ключ періоду.
              */
@@ -63124,6 +63260,12 @@ export interface components {
              */
             userId: number;
         };
+        /** @description People who can be mentioned. */
+        TableDiscussionMentionCandidatesDto: {
+            /** @description The first of them. */
+            items: components["schemas"]["TableDiscussionMentionCandidateDto"][];
+            part?: null | components["schemas"]["ListPart"];
+        };
         /** @description Згадка в повідомленні: лише користувач, який сам бачить таблицю. */
         TableDiscussionMentionDto: {
             /** @description Відображуване ім'я. */
@@ -63179,6 +63321,7 @@ export interface components {
         TableDiscussionMentionTasksDto: {
             /** @description Згадки в таблицях, які користувач досі бачить. */
             items: components["schemas"]["TableDiscussionMentionTaskDto"][];
+            part?: null | components["schemas"]["ListPart"];
         };
         /** @description Повідомлення чату таблиці. */
         TableDiscussionMessageDto: {

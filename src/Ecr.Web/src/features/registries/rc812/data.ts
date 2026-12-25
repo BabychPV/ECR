@@ -67,12 +67,15 @@ export function useRegistryRows(code: string, asOf: string | null, q: string, en
   });
 }
 
-/** `Lookup` picker options: up to 50 target entries by substring (§8.4). */
-export function useLookupOptions(targetCode: string | null, search: string, asOf: string | null) {
+/** The most rows the server gives in one page: for a list without a search the rest could not be chosen at all. */
+export const LookupWholePage = 500;
+
+/** `Lookup` picker options: up to `limit` target entries by substring (§8.4). */
+export function useLookupOptions(targetCode: string | null, search: string, asOf: string | null, limit = 50) {
   return useQuery({
-    queryKey: ['registries', 'rows', targetCode ?? '', asOf ?? '', search, 'pick'],
+    queryKey: ['registries', 'rows', targetCode ?? '', asOf ?? '', search, 'pick', limit],
     queryFn: () =>
-      getRegistryRows(targetCode ?? '', { ...(asOf ? { asOf } : {}), q: search, limit: 50 }),
+      getRegistryRows(targetCode ?? '', { ...(asOf ? { asOf } : {}), q: search, limit }),
     enabled: targetCode !== null,
     staleTime: 30_000,
   });
