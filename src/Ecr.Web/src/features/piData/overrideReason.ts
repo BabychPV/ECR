@@ -1,3 +1,4 @@
+import { cellChangeReasonText } from '@/features/audit/cellChangeReason';
 import { t } from '@/shared/i18n';
 
 /** What the server writes as the reason when it marks numbers of people itself (`CreateCellBindingsHandler.ManualReason`). */
@@ -14,6 +15,6 @@ export function overrideReasonText(reason: string): string {
     case KeptOnConversion:
       return t('cellSource.reasonKeptOnConversion');
     default:
-      return reason;
+      return cellChangeReasonText(reason) ?? reason;
   }
 }
