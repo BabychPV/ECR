@@ -363,6 +363,7 @@ internal static class DocumentIssueCounts
                    OR CHARINDEX(CONCAT(N',"st":"', k.st, N'","run":', run.id, @issueNoteEnd), LEFT(h.head, 200)) = 0);
 
         SELECT n.d AS DocumentId, SUM(n.errors) AS Errors, SUM(n.warnings) AS Warnings,
+               (SELECT COUNT(*) FROM @problems y WHERE y.d = n.d AND y.kind = N'{ICalculationIssueStore.YearResultMissing}') AS LateColumns,
                CAST(CASE WHEN EXISTS (SELECT 1 FROM @older o WHERE o.d = n.d) THEN 1 ELSE 0 END AS bit) AS AtLeast
         FROM (
             SELECT k.d, k.na + k.ms AS errors, 0 AS warnings FROM @sources k WHERE k.na + k.ms > 0
@@ -406,37 +407,39 @@ internal static class DocumentIssueCounts
     /// calculation problem: «not known», which is not zero.
     /// </summary>
     /// <param name="db">Context.</param>
+    /// <param name="exclusion">Which rows a methodology leaves out; <c>null</c> - worked out over the same context.</param>
     /// <param name="sources">Notes about source documents; <c>null</c> (tests) — none.</param>
     /// <param name="documentIds">Documents of the page.</param>
     /// <param name="months">Month or year.</param>
     /// <param name="ct">Cancellation token.</param>
     public static async Task<IReadOnlyDictionary<long, DocumentIssueCount>> OfDocumentsAsync(
-        EcrDbContext db, DocumentSourceNotes? sources, IReadOnlyCollection<long> documentIds, IssueMonths months, CancellationToken ct)
+        EcrDbContext db, IRowExclusion? exclusion, DocumentSourceNotes? sources, IReadOnlyCollection<long> documentIds, IssueMonths months, CancellationToken ct)
         => documentIds.Count == 0
             ? new Dictionary<long, DocumentIssueCount>()
-            : await ReadAsync(db, sources, documentIds, projectIds: [], months, exact: true, ct).ConfigureAwait(false);
+            : await ReadAsync(db, exclusion, sources, documentIds, projectIds: [], months, exact: true, ct).ConfigureAwait(false);
 
     /// <summary>
     /// Documents with at least one issue, as JSON for the summary query. Only documents of the reader's projects are counted; the finer
     /// limits (hidden sheets, a limited role) are applied by the summary query.
     /// </summary>
     /// <param name="db">Context.</param>
+    /// <param name="exclusion">Which rows a methodology leaves out; <c>null</c> - worked out over the same context.</param>
     /// <param name="sources">Notes about source documents; <c>null</c> (tests) — none.</param>
     /// <param name="projectIds">Projects of the reader; <c>null</c> — all.</param>
     /// <param name="documentIds">Documents opened to the reader outside those projects.</param>
     /// <param name="months">Month or year.</param>
     /// <param name="ct">Cancellation token.</param>
     public static async Task<string> WithIssuesJsonAsync(
-        EcrDbContext db, DocumentSourceNotes? sources, IReadOnlyCollection<int>? projectIds, IReadOnlyCollection<long> documentIds, IssueMonths months,
+        EcrDbContext db, IRowExclusion? exclusion, DocumentSourceNotes? sources, IReadOnlyCollection<int>? projectIds, IReadOnlyCollection<long> documentIds, IssueMonths months,
         CancellationToken ct)
         => JsonSerializer.Serialize(
-            (await ReadAsync(db, sources, documentIds, projectIds, months, exact: false, ct).ConfigureAwait(false))
+            (await ReadAsync(db, exclusion, sources, documentIds, projectIds, months, exact: false, ct).ConfigureAwait(false))
                 .Where(d => d.Value.Total > 0)
                 .Select(d => d.Key)
                 .Order());
 
     private static async Task<IReadOnlyDictionary<long, DocumentIssueCount>> ReadAsync(
-        EcrDbContext db, DocumentSourceNotes? sources, IReadOnlyCollection<long> documentIds, IReadOnlyCollection<int>? projectIds, IssueMonths months,
+        EcrDbContext db, IRowExclusion? exclusion, DocumentSourceNotes? sources, IReadOnlyCollection<long> documentIds, IReadOnlyCollection<int>? projectIds, IssueMonths months,
         bool exact, CancellationToken ct)
     {
         IReadOnlyList<SourceNote> notes = sources is null
@@ -463,14 +466,21 @@ internal static class DocumentIssueCounts
                 Text("@issueSources", SourceNote.Json(notes)))
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        return rows.ToDictionary(r => r.DocumentId, r => new DocumentIssueCount(r.Errors, r.Warnings, r.AtLeast));
+
+        // Entries whose rows the methodology leaves out: only a document that has late rows asks for them.
+        var late = rows.Where(r => r.LateColumns > 0).Select(r => r.DocumentId).ToList();
+        var leftOut = late.Count == 0
+            ? new Dictionary<long, int>()
+            : await LateRowYearResults.LeftOutAsync(db, exclusion, late, months.From, months.To, ct).ConfigureAwait(false);
+        return rows.ToDictionary(
+            r => r.DocumentId, r => new DocumentIssueCount(r.Errors, r.Warnings - leftOut.GetValueOrDefault(r.DocumentId), r.AtLeast));
     }
 
     private static SqlParameter Text(string name, string? value)
         => new(name, System.Data.SqlDbType.NVarChar, -1) { Value = (object?)value ?? DBNull.Value };
 
     /// <summary>Row of the query; the column names are the property names.</summary>
-    public sealed record Row(long DocumentId, int Errors, int Warnings, bool AtLeast);
+    public sealed record Row(long DocumentId, int Errors, int Warnings, int LateColumns, bool AtLeast);
 }
 
 /// <summary>Months whose issues are counted, both ends included.</summary>
