@@ -126,7 +126,7 @@ public sealed partial class BindingMonthStoreCostTests
         });
         await PriceAsync(
             Failure,
-            () => new DocumentCalcStatusStore(db).LastFailureOfYearAsync(document, chain.ProjectId, year, DateTime.UnixEpoch, CancellationToken.None));
+            () => new DocumentCalcStatusStore(db).LastFailuresOfYearAsync(document, chain.ProjectId, year, DateTime.UnixEpoch, CancellationToken.None));
         return prices;
 
         async Task<T> PriceAsync<T>(string name, Func<Task<T>> act)

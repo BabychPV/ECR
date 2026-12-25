@@ -57,7 +57,7 @@ public sealed class DocumentCalcStatusCacheTests
         await handler.HandleAsync(DocumentId, Period, CancellationToken.None);
         await handler.HandleAsync(DocumentId, Period, CancellationToken.None);
         await methodologies.Received(1).GetCalculationFreshnessAsync(DocumentId, Period, null, Arg.Any<CancellationToken>());
-        await store.Received(1).LastFailureAsync(DocumentId, Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
+        await store.Received(1).LastFailuresAsync(DocumentId, Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
 
         await handler.HandleAsync(DocumentId, Period, CancellationToken.None);
         await methodologies.Received(2).GetCalculationFreshnessAsync(DocumentId, Period, null, Arg.Any<CancellationToken>());

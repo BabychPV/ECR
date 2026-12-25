@@ -160,12 +160,12 @@ internal static class ProjectMonthsJobs
         """;
 
     /// <summary>
-    /// The last failed job that names the document <c>@doc</c> after <c>@since</c>: the last attempt of the project, so some documents
+    /// The failed jobs that name the document <c>@doc</c> after <c>@since</c>: the last attempt of the project, so some documents
     /// were not queued. A job started again is live and not found. Columns as of the own job of a document, for
     /// <c>DocumentCalcStatusStore</c>; <c>PeriodKey</c> only when it names one month.
     /// </summary>
-    public static readonly string LastFailureOfDocumentSql = $"""
-        SELECT TOP (1) q.JobId, q.UpdatedAt, q.ErrorCode, q.CorrelationId, q.TargetKey, q.CreatedByUserId, CAST(NULL AS nvarchar(max)) AS Payload,
+    public static readonly string FailuresOfDocumentSql = $"""
+        SELECT q.JobId, q.UpdatedAt, q.ErrorCode, q.CorrelationId, q.TargetKey, q.CreatedByUserId,
                (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(CAST(m.[value] AS int)) END FROM OPENJSON(named.months) AS m) AS PeriodKey
           FROM (
             SELECT q.JobId, q.UpdatedAt, q.ErrorCode, q.CorrelationId, q.TargetKey, q.CreatedByUserId, q.Payload
@@ -176,7 +176,6 @@ internal static class ProjectMonthsJobs
            AND q.TargetKey < CONCAT(N'{AnyTargetPrefix}', owner.ProjectId, N'-months-Z')
          CROSS APPLY OPENJSON(q.Payload, '$.documents') WITH (document bigint, months nvarchar(max) AS JSON) AS named
          WHERE named.document = @doc
-         ORDER BY q.UpdatedAt DESC
         """;
 
     /// <summary>

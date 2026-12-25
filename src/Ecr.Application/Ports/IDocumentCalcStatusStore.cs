@@ -39,22 +39,25 @@ public interface IDocumentCalcStatusStore
     public Task<DateTime?> CalculatedAtAsync(
         long documentId, int projectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct);
 
-    /// <summary>Останній провалений перерахунок документа, новіший за <paramref name="sinceUtc"/>.</summary>
-    /// <param name="documentId">Документ.</param>
-    /// <param name="sinceUtc">Нижня межа (не включно), UTC.</param>
-    /// <param name="ct">Токен скасування.</param>
-    public Task<RecalculationFailureFact?> LastFailureAsync(long documentId, DateTime sinceUtc, CancellationToken ct);
+    /// <summary>
+    /// The failed recalculations of the document after <paramref name="sinceUtc"/>, newest first: the last one of each month and author. A
+    /// reader limited to months is shown the newest one he may see.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="sinceUtc">Lower bound (exclusive), UTC.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<RecalculationFailureFact>> LastFailuresAsync(long documentId, DateTime sinceUtc, CancellationToken ct);
 
     /// <summary>
-    /// The same for a year layout: the last failure whose month has no successful calculation after it. A calculation of another month of the
-    /// year does not count; only for a failure of an unknown month any month of the year does.
+    /// The same for a year layout: only failures of months of the year that have no successful calculation after them. A calculation of another
+    /// month of the year does not count; only for a failure of an unknown month any month of the year does.
     /// </summary>
     /// <param name="documentId">Document.</param>
     /// <param name="projectId">Its project.</param>
     /// <param name="year">Year.</param>
     /// <param name="sinceUtc">Lower bound (exclusive), UTC.</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task<RecalculationFailureFact?> LastFailureOfYearAsync(
+    public Task<IReadOnlyList<RecalculationFailureFact>> LastFailuresOfYearAsync(
         long documentId, int projectId, int year, DateTime sinceUtc, CancellationToken ct);
 }
 

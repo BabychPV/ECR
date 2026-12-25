@@ -200,7 +200,7 @@ public sealed partial class ReaderMonthMarksTests
     {
         await using var db = s.Builder.CreateContext();
         return (await new DocumentCalcStatusStore(db)
-            .LastFailureOfYearAsync(s.Doc.DocumentId, s.Doc.ProjectId, year, RunAt, CancellationToken.None))?.JobId;
+            .LastFailuresOfYearAsync(s.Doc.DocumentId, s.Doc.ProjectId, year, RunAt, CancellationToken.None)).FirstOrDefault()?.JobId;
     }
 
     private async Task<int> HeaderCostAsync(Scenario s, int[] months)
