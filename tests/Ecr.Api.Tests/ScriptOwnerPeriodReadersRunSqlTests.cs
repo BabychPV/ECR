@@ -823,12 +823,12 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
         await db.SaveChangesAsync();
     }
 
-    private static async Task ApproveAsync(World world, int month)
+    private static async Task ApproveAsync(World world, int month, DateTime? at = null)
     {
         await using var db = world.Builder.CreateContext();
         var state = new ApprovalState(world.Doc.DocumentId, world.Doc.SheetDefId, Period(month));
-        state.Submit(userId: 5, Now);
-        state.Approve(userId: 6, Now);
+        state.Submit(userId: 5, at ?? Now);
+        state.Approve(userId: 6, at ?? Now);
         db.ApprovalStates.Add(state);
         await db.SaveChangesAsync();
     }
