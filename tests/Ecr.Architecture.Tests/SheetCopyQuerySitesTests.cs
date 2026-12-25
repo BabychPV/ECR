@@ -129,6 +129,8 @@ public sealed partial class SheetCopyQuerySitesTests
 
         ["src/Ecr.Infrastructure/Persistence/DirectSourceProjectCheck.cs"] =
             "hse400-direct-ref P1: чи є в проєкті документ шаблону-джерела за рік — екземпляри оригіналу (SheetCopyId == null), як у читачі складу",
+        ["src/Ecr.Infrastructure/Persistence/ArchivedSourceDocuments.cs"] =
+            "A source is the original of a sheet (SheetCopyId IS NULL), as in SourceDocumentCompositionReader",
         ["src/Ecr.Infrastructure/Persistence/SourceDocumentReader.cs"] =
             "✎ огляд #1111: остання зміна документа-джерела — лише оригінал (SheetCopyId IS NULL), як читання складу в SourceDocumentCompositionReader",
         ["src/Ecr.Infrastructure/Persistence/SourceDocumentCompositionReader.cs"] =
@@ -171,6 +173,10 @@ public sealed partial class SheetCopyQuerySitesTests
             "B80 N2a / B179 L2: роки документа-джерела перед видаленням — екземпляри оригіналу (SheetCopyId == null), як у завантажувачі складу",
         ["src/Ecr.Infrastructure/Persistence/SystemHealthStore.cs"] =
             "B105: «чи є документ HSE400 року» для попередження про прапор — екземпляри оригіналу (SheetCopyId == null), як у завантажувачі складу",
+        ["src/Ecr.Infrastructure/Persistence/ArchivedDocumentMonth.cs"] =
+            "Whose is a month of a document, the archive's or the live tables': a year is archived and returned with all its copies, so an instance of any copy answers",
+        ["src/Ecr.Infrastructure/Persistence/ArchivedEntryUsage.cs"] =
+            "The archived twin of PermitHistoryUsage: a part and the history of a row meet the instance of the same copy; a cell of any copy is a use",
         ["src/Ecr.Infrastructure/Persistence/PermitHistoryUsage.cs"] =
             "B56: живий рядок історії дозволів — екземпляр тієї ж копії (SheetCopyId сегмента/частини, null = оригінал)",
 

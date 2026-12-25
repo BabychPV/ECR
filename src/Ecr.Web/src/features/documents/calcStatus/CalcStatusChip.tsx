@@ -98,9 +98,10 @@ function previousText(shown: PreviousShown, year: boolean, active: boolean): str
   return [
     ...(year ? [t('calcStatus.previousMonths', { months: shown.months.map(short).join(', ') })] : []),
     ...(shown.ahead ? [t('calcStatus.previousStateShown')] : []),
+    ...(shown.failed ? [t('calcStatus.previousAfterFailure')] : []),
     ...(shown.problem === 'held' ? [t('grid.recalculatedHeld')] : []),
     ...(shown.problem === 'notRead' ? [t('grid.recalculatedNotRead')] : []),
-    ...(shown.ahead || shown.problem !== null ? [] : [active ? t('calcStatus.previousUntilRead') : t('calcStatus.previousReading')]),
+    ...(shown.ahead || shown.failed || shown.problem !== null ? [] : [active ? t('calcStatus.previousUntilRead') : t('calcStatus.previousReading')]),
   ];
 }
 

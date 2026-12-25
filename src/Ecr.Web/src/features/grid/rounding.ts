@@ -1,5 +1,5 @@
 import type { ColumnDto } from '@/api/types';
-import { formatLocale } from '@/shared/format';
+import { numberLocale } from '@/shared/format';
 import { readNumber } from './numberReading';
 
 /**
@@ -60,7 +60,7 @@ export interface RoundedCell {
 export function roundToScale(
   text: string,
   column: ColumnDto,
-  locale: string = formatLocale(),
+  locale: string = numberLocale(),
 ): string | null {
   if (column.dataType !== 'Decimal') return null;
 
@@ -80,7 +80,7 @@ export function roundToScale(
 function roundDecimalText(
   text: string,
   scale: number,
-  locale: string = formatLocale(),
+  locale: string = numberLocale(),
 ): string | null {
   if (!Number.isInteger(scale) || scale < 0) return null;
 
@@ -192,7 +192,7 @@ function parseDecimal(text: string, locale: string): DecimalParts | null {
  *
  * @returns A decimal notation without an exponent; `null` - the input is not a number.
  */
-export function decimalTextOf(text: string, locale: string = formatLocale()): string | null {
+export function decimalTextOf(text: string, locale: string = numberLocale()): string | null {
   const quick = quickDecimalText(text);
   if (quick !== undefined) return quick;
 

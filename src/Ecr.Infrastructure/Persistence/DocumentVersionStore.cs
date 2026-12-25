@@ -47,15 +47,13 @@ public sealed class DocumentVersionStore(
             // ✎ B2 (A-2): маршрутизація — за версією ПЕРІОДУ порівняння (після переносу «з місяця» вона може відрізнятися).
             && await router.GetDocumentAsync(documentId, periodKey, ct).ConfigureAwait(false) is not null)
         {
-            var instanceIds = await db.TableInstances.AsNoTracking()
-                .Where(i => i.DocumentId == documentId && i.PeriodKeyValue == p)
-                .Select(i => i.Id)
-                .ToListAsync(ct)
-                .ConfigureAwait(false);
-            if (instanceIds.Count == 0 && archive is not null)
-            {
-                instanceIds = await ArchivedInstanceIdsAsync(archive, documentId, periodKey, ct).ConfigureAwait(false);
-            }
+            var instanceIds = archive is not null && await ArchivedDocumentMonth.HoldsAsync(db, documentId, p, ct).ConfigureAwait(false)
+                ? await ArchivedInstanceIdsAsync(archive, documentId, periodKey, ct).ConfigureAwait(false)
+                : await db.TableInstances.AsNoTracking()
+                    .Where(i => i.DocumentId == documentId && i.PeriodKeyValue == p)
+                    .Select(i => i.Id)
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false);
 
             if (instanceIds.Count == 0)
             {
@@ -70,6 +68,16 @@ public sealed class DocumentVersionStore(
                 .ToHashSet();
             return SubmissionPayload.Read(SubmissionPayload.Write(
                 slices.Values.SelectMany(s => s).Where(c => c.Address.PeriodKey.Value == p && !late.Contains(c.Address.TableRowId))));
+        }
+
+        // A year in the archive has no live tables, or - while it is being given back - only a part of them: without this the values looked
+        // removed since the submission.
+        if (cellStore is not null && archive is not null && await ArchivedDocumentMonth.HoldsAsync(db, documentId, p, ct).ConfigureAwait(false))
+        {
+            var archived = await ArchivedInstanceIdsAsync(archive, documentId, periodKey, ct).ConfigureAwait(false);
+            var slices = await cellStore.ReadSlicesAsync(archived, periodKey, ct).ConfigureAwait(false);
+            return SubmissionPayload.Read(SubmissionPayload.Write(
+                slices.Values.SelectMany(s => s).Where(c => c.Address.PeriodKey.Value == p)));
         }
 
         var cells = await (
@@ -87,19 +95,6 @@ public sealed class DocumentVersionStore(
                 cell.ValueDate, cell.ValueBool, cell.ValueRegistryEntryId, cell.ValueUnitId))
             .ToListAsync(ct)
             .ConfigureAwait(false);
-
-        // A year in the archive has no live tables: without this every value looked removed since the submission.
-        // A live month that is just empty has its tables, so it never asks the archive.
-        if (cells.Count == 0 && cellStore is not null && archive is not null
-            && !await db.TableInstances.AsNoTracking()
-                .AnyAsync(i => i.PeriodKeyValue == p && i.DocumentId == documentId, ct)
-                .ConfigureAwait(false))
-        {
-            var archived = await ArchivedInstanceIdsAsync(archive, documentId, periodKey, ct).ConfigureAwait(false);
-            var slices = await cellStore.ReadSlicesAsync(archived, periodKey, ct).ConfigureAwait(false);
-            return SubmissionPayload.Read(SubmissionPayload.Write(
-                slices.Values.SelectMany(s => s).Where(c => c.Address.PeriodKey.Value == p)));
-        }
 
         // Той самий запис, що й у зрізі (SubmitSheetHandler): обидві сторони порівняння — одна форма.
         return SubmissionPayload.Read(SubmissionPayload.Write(cells.Select(c => new CellRecord(
@@ -138,9 +133,12 @@ public sealed class DocumentVersionStore(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        if (rows.Count == 0 && archive is not null)
+        // A year in the archive, or one of which only some rows are given back so far.
+        if (rows.Count < ids.Count && archive is not null)
         {
-            rows.AddRange(await archive.DescribeArchivedRowsAsync(documentId, periodKey, ids, ct).ConfigureAwait(false));
+            var live = rows.Select(r => r.RowId).ToHashSet();
+            rows.AddRange(await archive
+                .DescribeArchivedRowsAsync(documentId, periodKey, [.. ids.Where(id => !live.Contains(id))], ct).ConfigureAwait(false));
         }
 
         return rows.ToDictionary(r => r.RowId, r => new RowLabel(r.TableCode, r.RowKey));
