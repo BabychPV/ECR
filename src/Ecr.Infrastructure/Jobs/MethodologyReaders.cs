@@ -339,6 +339,6 @@ internal sealed class MethodologyReaders
                                   || (f.OtherMonths && changed.MonthBases.Contains(f.Code))
                                   || (changed.MonthCodes.TryGetValue(f.Code, out var column)
                                       && _filled[methodologyId].Any(c => column.IsTakenBy(
-                                          c.ColumnDefId, _outputs[methodologyId], _taken.Contains(methodologyId), c.HasCopy)))));
+                                          c.ColumnDefId, _outputs[methodologyId], _taken.Contains(methodologyId), c.HasCopy))));
     }
 }
