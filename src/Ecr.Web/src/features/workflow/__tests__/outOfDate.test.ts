@@ -48,6 +48,26 @@ describe('fx-approve-outdated: the words for out-of-date numbers', () => {
     expect(text).not.toContain('sheetOtherMonth');
   });
 
+  it('a change whose person and time are kept back says so, in the dialog and in the history', () => {
+    const [own, other] = outOfDateLines({
+      ...facts, behind: [], changes: facts.changes.map((change) => ({ ...change, changedAt: null, changedBy: null })),
+    });
+    expect(own).toContain('Flows');
+    expect(own).toContain('workflow.outOfDate.partly');
+    expect(other).toContain('workflow.outOfDate.sheetOtherMonth');
+    expect(outOfDateLines(facts).join()).not.toContain('workflow.outOfDate.partly');
+
+    const text = approvalReasonText(
+      `outOfDate=${JSON.stringify({ k: 'changed', c: At, n: 3, h: 0, s: [
+        { i: 1, s: 'S1', t: { en: 'Flows' }, m: 202601, w: 'UserEdit' }, { i: 2, s: 'S2', w: 'UserEdit' }, { i: 3, s: 'S3', w: 'notCalculatedAgain' },
+      ] })}`,
+    ).split('\n');
+    expect(text[1]).toContain('workflow.outOfDate.partly');
+    expect(text[2]).toContain('workflow.outOfDate.sheetOtherMonth');
+    expect(text[3]).not.toContain('workflow.outOfDate.partly');
+    expect(text[3]).not.toContain('sheetOtherMonth');
+  });
+
   it('the comment of a person is shown as it is', () => {
     for (const reason of ['numbers of unit 4 are wrong', 'outOfDate=soon', 'outOfDate={', 'outOfDate={}']) expect(approvalReasonText(reason)).toBe(reason);
     expect(approvalReasonText(null)).toBe('');

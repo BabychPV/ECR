@@ -2,8 +2,10 @@
 using System.Net;
 using System.Text.Json;
 using Ecr.Application.Errors;
+using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Application.Workflow;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
@@ -128,6 +130,94 @@ public sealed partial class MethodologyScriptEndToEndTests
             var ofApprover = await approver.GetStringAsync(new Uri(path, UriKind.Relative)).ConfigureAwait(true);
             Assert.Equal(approverSees, ofApprover.Contains("Sheet B", StringComparison.Ordinal));
         }
+    }
+
+    /// <summary>
+    /// Of the changed sheet the person sees one table, and the change lies in the other. The sheet is named, but neither who changed it nor
+    /// when: the refusal of a submission keeps that back too. In the dialog, the refusal and the history of a reader alike.
+    /// </summary>
+    /// <param name="approverSees">The approver sees the whole sheet, the reader of the history doesn't.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approve-outdated")]
+    public async Task A_change_in_a_table_the_person_may_not_see_has_no_person_and_no_time(bool approverSees)
+    {
+        using var app = AppWithoutAutomaticRecalculation();
+        var (s, b, u) = await UnseenStandAsync(app, calculate: true).ConfigureAwait(true);
+        await AddTableAsync(app, b).ConfigureAwait(true);
+        using var partly = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
+        await HideTableAsync(b, s.Document.ProjectId, GrantLevel.Submit).ConfigureAwait(true);
+        using var approver = await SignInAsync(app, ["Document.View"], s, GrantLevel.Approve).ConfigureAwait(true);
+        if (!approverSees)
+        {
+            await HideTableAsync(b, s.Document.ProjectId, GrantLevel.Approve).ConfigureAwait(true);
+        }
+
+        var submitted = await WorkflowAsync(
+            approver, s, "submit", new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true }).ConfigureAwait(true);
+        Assert.True(submitted.Status == HttpStatusCode.NoContent, submitted.Body);
+        await PatchCellAsync(app, u.Worker, b, rowIndex: 0, 6m).ConfigureAwait(true);
+        await NothingQueuedAsync(app, u, s).ConfigureAwait(true);
+
+        var shown = await OutOfDateAsync(approver, s).ConfigureAwait(true);
+        var change = Assert.Single(shown.GetProperty("changes").EnumerateArray());
+        Assert.Equal(b.Document.SheetDefId, change.GetProperty("sheetDefId").GetInt32());
+        Assert.Equal((approverSees, approverSees), (IsSaid(change, "changedAt"), IsSaid(change, "changedBy")));
+        var refused = await ApproveAsync(approver, s, null).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.Conflict, refused.Status);
+        var inRefusal = JsonDocument.Parse(refused.Body).RootElement.GetProperty("outOfDate").GetProperty("changes")[0];
+        Assert.Equal((approverSees, approverSees), (IsSaid(inRefusal, "changedAt"), IsSaid(inRefusal, "changedBy")));
+        var approved = await ApproveAsync(approver, s, shown.GetProperty("hash").GetString()).ConfigureAwait(true);
+        Assert.True(approved.Status == HttpStatusCode.NoContent, approved.Body);
+
+        foreach (var path in new[]
+                 {
+                     $"/api/v1/documents/{s.Document.DocumentId}/workflow/history?periodKey={s.PeriodKey}",
+                     $"/api/v1/documents/{s.Document.DocumentId}/sheets/{s.Document.SheetDefId}/activity?periodKey={s.PeriodKey}",
+                 })
+        {
+            foreach (var (reader, seesAll) in new[] { (partly, false), (approver, approverSees) })
+            {
+                var text = await reader.GetStringAsync(new Uri(path, UriKind.Relative)).ConfigureAwait(true);
+                Assert.Contains("Sheet B", text, StringComparison.Ordinal);
+                var said = text.Contains("\\u0022at\\u0022:", StringComparison.Ordinal) || text.Contains("\\\"at\\\":", StringComparison.Ordinal);
+                Assert.True(said == seesAll, text);
+            }
+        }
+
+        static bool IsSaid(JsonElement change, string name) => change.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null;
+    }
+
+    /// <summary>One more table in the sheet, which nothing reads.</summary>
+    private static async Task AddTableAsync(EcrApiFactory app, Stand b)
+    {
+        await using var db = b.Builder.CreateContext();
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE cfg.TemplateVersion SET Status = {(int)TemplateVersionStatus.Draft} WHERE Id = {b.Document.TemplateVersionId};").ConfigureAwait(false);
+        var table = new TableDef(
+            b.Document.SheetDefId, EcrCode.Create($"TBC_{b.Document.TableDefId}"), Name("Table C"), 2, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+        db.TableDefs.Add(table);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        db.ColumnDefs.Add(new ColumnDef(table.Id, EcrCode.Create("VC"), Name("value"), 1, CellDataType.Decimal));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE cfg.TemplateVersion SET Status = {(int)TemplateVersionStatus.Published} WHERE Id = {b.Document.TemplateVersionId};").ConfigureAwait(false);
+        await using var scope = app.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<IMetadataCache>().InvalidateAsync(b.Document.TemplateVersionId, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    /// <summary>Closes the first table of the sheet to everybody whose right on the project is this one.</summary>
+    private static async Task HideTableAsync(Stand b, int projectId, GrantLevel level)
+    {
+        await using var db = b.Builder.CreateContext();
+        var roles = await db.ResourceGrants.AsNoTracking()
+            .Where(g => g.ResourceKind == ResourceKind.Project && g.ResourceId == projectId && g.Level == level)
+            .Select(g => g.RoleId).Distinct().ToListAsync().ConfigureAwait(false);
+        db.ResourceGrants.AddRange(roles.Select(r => new ResourceGrant(r, ResourceKind.Table, b.Document.TableDefId, GrantLevel.Read, isDeny: true)));
+        await db.SaveChangesAsync().ConfigureAwait(false);
     }
 
     /// <summary>A sheet with up-to-date numbers asks nothing: a script that approves as before still does.</summary>
