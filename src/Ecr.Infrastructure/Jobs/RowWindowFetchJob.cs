@@ -79,7 +79,11 @@ public sealed partial class RowWindowFetchJob(
         // The provenance keeps milliseconds: a start with a finer part would lie after the rows of the first portion.
         var now = clock.UtcNow;
         var began = request.TriedSince ?? now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMillisecond));
-        var left = await FetchPortionAsync(request, request.TriedSince, progress, ct).ConfigureAwait(false);
+
+        // The queue joins the requests for one table and keeps the one that waits. So a repeat for a row that was being changed may have gone into this
+        // rest of a pass, and the row counts as read in the pass: a number that met an edit before this run is read again in any case.
+        var run = request.TriedSince is null ? request : request with { ConflictsSince = now };
+        var left = await FetchPortionAsync(run, request.TriedSince, progress, ct).ConfigureAwait(false);
 
         // ⛔ Стеля рядків не губить решту: продовження в черзі (злиття з чергою — та сама ціль).
         if (left.Count > 0 && jobs is not null)

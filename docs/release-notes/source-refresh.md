@@ -21,5 +21,7 @@ Rows that ask the source for a value of their own time window:
   `MaxReadingMinutes`. When two readings still meet and the source has answered them differently, the row is read once more.
 - A row whose start and end were cleared holds nothing, and an earlier failure of it is not named any more. The same when the source of the row is
   switched off, or the row was moved to a source that is switched off.
+- A number that met a row being edited is read again by the job of the table also when that job is in the middle of its rows, not only by a
+  refresh.
 
 Known limit: a value that a row asks for its own time window is read again only when the window changed or was not complete yet.
