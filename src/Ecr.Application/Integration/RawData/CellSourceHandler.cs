@@ -770,8 +770,7 @@ public sealed record CellBindingView(
     CellPiOverrideView? Override)
 {
     /// <summary>
-    /// Month that keeps this number of the whole year and is closed, so the value of PI did not come into the cell; <c>null</c> — nothing
-    /// holds it back.
+    /// Month that keeps this number of the whole year and is closed, so the value of PI did not come into the cell; <c>null</c> — nothing holds it back.
     /// </summary>
     public int? ClosedMonth { get; init; }
 }
