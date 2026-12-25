@@ -43,9 +43,12 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
     /// <summary>
     /// The setup of a run: the months of one project, and the tables, bindings and methodologies of one document that has three tables. By seeks it is
-    /// about 70 pages. Next to the 250 projects of the other tests it was 30,000: it read the months of every project, for every version again.
+    /// about 90 pages. Next to the 250 projects of the other tests it was 14,000 to 30,000: it read the months of every project, for every version again.
     /// </summary>
     private const long PagesOfTheSetup = 500;
+
+    /// <summary>The same with a new plan: to make it the server reads about 2,000 pages of its own tables and statistics.</summary>
+    private const long PagesOfTheSetupWithItsPlan = 5_000;
 
     private sealed record Statement(string Text, long Pages, long CpuMicroseconds);
 
@@ -87,7 +90,11 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             .Select(s => (c.Name, s.Pages))).ToList();
         Assert.True(setups.Count >= 8, $"four runs, with 1 and with {documents} documents, asked for the setup {setups.Count} times");
         Assert.All(setups, s => Assert.True(
-            s.Pages <= PagesOfTheSetup, $"{s.Name}: the setup of one document cost {s.Pages} pages, allowed {PagesOfTheSetup}: it reads what belongs to others"));
+            s.Pages <= PagesOfTheSetupWithItsPlan,
+            $"{s.Name}: the setup of one document cost {s.Pages} pages, allowed {PagesOfTheSetupWithItsPlan}: it reads what belongs to others"));
+        var (cheapest, pages) = setups.MinBy(s => s.Pages);
+        Assert.True(
+            pages <= PagesOfTheSetup, $"{cheapest}: the setup of one document cost {pages} pages with a kept plan, allowed {PagesOfTheSetup}: {string.Join(", ", setups)}");
         for (var i = 0; i < one.Count; i++)
         {
             Assert.True(
