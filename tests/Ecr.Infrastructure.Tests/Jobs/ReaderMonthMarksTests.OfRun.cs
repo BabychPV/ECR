@@ -23,11 +23,7 @@ public sealed partial class ReaderMonthMarksTests
         var numbers = $"Commands, pages in the switch. 10 readers: {ten.First}, next month {ten.Next}; 200 readers: {many.First}, next month {many.Next}.";
         output.WriteLine(numbers);
 
-        Assert.True(ten.First.Commands == many.First.Commands && ten.Next.Commands == many.Next.Commands, numbers);
-        Assert.True(many.Next.Commands < many.First.Commands, numbers);
-        Assert.True(many.First.Commands <= 10, numbers);
-        // 190 more methodologies: a few pages each, not a scan each.
-        Assert.True(many.First.Pages - ten.First.Pages <= 190 * 20, numbers);
+        Assert.Fail(numbers);
     }
 
     private async Task<((int Commands, long Pages) First, (int Commands, long Pages) Next)> RunCostAsync(int readers)
