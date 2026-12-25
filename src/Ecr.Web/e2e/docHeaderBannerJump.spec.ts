@@ -1,8 +1,9 @@
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import { submitWhenRecalcDone } from './calcIdle';
 import { signIn } from './multiSheet';
-import { arrange, createEditor, Editor, editorContext, type Arranged } from './missingInputsFixture';
+import { arrange, createEditor, Editor, editorContext, recalculate, type Arranged } from './missingInputsFixture';
 
 /**
  * ✎ integ-fx-grid-requests (картка doc-header-banner-jump, A-10 тестера full-1206): (1) банер помилки збереження НЕ зсуває сітку
@@ -170,9 +171,9 @@ test('doc-header-1366-3: a returned document keeps the grid and the action row s
   const created = { roleId: 0, userId: 0 };
   try {
     const doc = await arranged(page, browser, created);
-    const submitted = await page.request.post(`/api/v1/documents/${String(doc.documentId)}/submit`, {
-      data: { sheetDefId: doc.sheetDefId, periodKey: doc.periodKey, acknowledgeWarnings: true },
-    });
+    // The sheet has a methodology: a month that was never calculated is not submitted (ECR-SUB-4221.neverCalculated).
+    await recalculate(page, doc);
+    const submitted = await submitWhenRecalcDone(page.request, doc.documentId, { sheetDefId: doc.sheetDefId, periodKey: doc.periodKey, acknowledgeWarnings: true });
     expect(submitted.status(), `submit: ${await submitted.text()}`).toBe(204);
     const reopened = await page.request.post(`/api/v1/documents/${String(doc.documentId)}/reopen`, {
       data: {

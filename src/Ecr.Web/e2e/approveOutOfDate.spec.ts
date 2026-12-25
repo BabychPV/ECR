@@ -66,7 +66,9 @@ test('approveOutOfDate: the dialog says what changed and what to do, fits at 136
         const warning = dialog.locator('[data-approve-out-of-date]');
         const where = `${language} ${String(width)}`;
         await expect(warning, where).toBeVisible({ timeout: 30_000 });
-        await expect(warning.getByRole('listitem'), where).toHaveCount(2);
+        // A change, a sheet that was not calculated again and changed reference data: three facts, one line each.
+        await expect(warning.getByRole('listitem'), where).toHaveCount(3);
+        await expect(warning, where).toContainText({ kz: 'Отын қасиеттері', ru: 'Свойства топлива', en: 'Fuel properties' }[language]);
         await expect(warning, where).toContainText('Fuel of the boilers');
         await expect(dialog.locator('[data-approve-out-of-date-hidden]'), where).toContainText('2');
         await expect(dialog, `${where}: no key without a text`).not.toContainText(/workflow\.|\{\w+\}/);
