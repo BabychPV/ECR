@@ -23,6 +23,8 @@ namespace Ecr.Application.Tests.Documents;
 public sealed class ListDocumentsSourceChangedTests
 {
     private const int UserId = 7;
+    private static readonly int[] FirstQuarter = [202601, 202602, 202603];
+
     private const int Period = 202603;
 
     private readonly IDocumentStore _documents = Substitute.For<IDocumentStore>();
@@ -75,7 +77,7 @@ public sealed class ListDocumentsSourceChangedTests
         await _reader.Received(1).ListSourceChangedPeriodsAsync(
             Arg.Is<IReadOnlyDictionary<long, IReadOnlyList<int>>>(a =>
                 a.Count == 3 && a[1].Count == 1 && a[1][0] == Period && a[2].Count == 1 && a[2][0] == Period
-                && a[3].SequenceEqual(new[] { 202601, 202602, 202603 })),
+                && a[3].SequenceEqual(FirstQuarter)),
             Arg.Any<CancellationToken>());
     }
 
