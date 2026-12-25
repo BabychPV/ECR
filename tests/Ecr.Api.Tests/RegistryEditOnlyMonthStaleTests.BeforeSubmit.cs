@@ -1,8 +1,14 @@
 // tests/Ecr.Api.Tests/RegistryEditOnlyMonthStaleTests.BeforeSubmit.cs
 using System.Net;
 using System.Text.Json;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -66,6 +72,77 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         await ExpectOutAsync(app, later, asked, OutWithTwoEntries).ConfigureAwait(true);
         await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
         Assert.Null(await SaidBeforeAsync(app, submitter, later, asked, copy).ConfigureAwait(true));
+    }
+
+    /// <summary>
+    /// The number stands in a table that is closed to the reader. The sheet has another one, open to them: they are told of the refusal there,
+    /// and the answer doesn't name the closed table.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "H01")]
+    public async Task An_old_number_in_a_closed_table_is_said_without_naming_the_table()
+    {
+        var s = await ArrangeAsync(rowCount: 1, extra: ["Calculation.Recalculate"]).ConfigureAwait(true);
+        var b = await AddReaderSheetAsync(s).ConfigureAwait(true);
+        var (later, laterB) = await AddReaderMonthAsync(s, b).ConfigureAwait(true);
+        var open = await AddTableAsync(later, b.SheetDefId).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
+        using var author = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+        var name = await PersonAsync(s, GrantLevel.Submit).ConfigureAwait(true);
+        await CloseTableAsync(s, name, b.TableDefId).ConfigureAwait(true);
+        using var reader = await SignInAsync(app, name).ConfigureAwait(true);
+        await PublishReaderAsync(app, author, s, b, MonthRead(s, later, byNumberOfMonth: false)).ConfigureAwait(true);
+        await PatchAsync(app, author, s, 0, s.InputCode, Input).ConfigureAwait(true);
+        await ExpectOutAsync(app, later, laterB, OutWithOneEntry).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+        await LoseAnEditAsync(app, s, from: Input, to: 2 * Input).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+
+        // Who may read both is told of the first table; so the test is about the right and not about the order of the tables.
+        Assert.Equal(b.TableDefId, await TableSaidAsync(app, author, later, b).ConfigureAwait(true));
+        Assert.Equal(open, await TableSaidAsync(app, reader, later, b).ConfigureAwait(true));
+    }
+
+    /// <summary>The table the month to submit names as out of date; <c>null</c> - nothing is said.</summary>
+    private static async Task<int?> TableSaidAsync(EcrApiFactory app, HttpClient client, Scenario s, Reader b)
+    {
+        var body = await ExpectAsync(app, HttpStatusCode.OK, client.GetAsync(new Uri(
+            $"/api/v1/documents/{s.Document.DocumentId}/submission-target?sheetDefId={b.SheetDefId}&periodKey={s.PeriodKey}",
+            UriKind.Relative))).ConfigureAwait(false);
+        Assert.DoesNotContain(Ecr.Application.Validation.HiddenValidationIssues.SheetTablesParam, body, StringComparison.Ordinal);
+        using var json = JsonDocument.Parse(body);
+        var month = json.RootElement.GetProperty("periods").EnumerateArray().Single(p => p.GetProperty("periodKey").GetInt32() == s.PeriodKey);
+        return month.TryGetProperty("outOfDate", out var mark) && mark.ValueKind == JsonValueKind.Object
+            ? mark.GetProperty("tableDefId").GetInt32()
+            : null;
+    }
+
+    /// <summary>One more table of the sheet, present in the month.</summary>
+    private async Task<int> AddTableAsync(Scenario s, int sheetDefId)
+    {
+        await using var db = s.Builder.CreateContext();
+        var table = new TableDef(
+            sheetDefId, EcrCode.Create($"TC{Guid.NewGuid():N}"[..10].ToUpperInvariant()), Name("Table C"), 2, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+        db.TableDefs.Add(table);
+        _ = await db.SaveChangesAsync().ConfigureAwait(false);
+        db.ColumnDefs.Add(new ColumnDef(table.Id, EcrCode.Create("NOTE"), Name("NOTE"), 1, CellDataType.String));
+        db.RowDefs.Add(new RowDef(table.Id, RowKey.Create("C1"), 1, Name("C1"), RowKind.Item));
+        var id = await new BulkCellLoader(sql.ConnectionString, 1000)
+            .ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None).ConfigureAwait(false);
+        db.TableInstances.Add(new TableInstance(new PeriodKey(s.PeriodKey), id, s.Document.DocumentId, table.Id, DateTime.UtcNow));
+        _ = await db.SaveChangesAsync().ConfigureAwait(false);
+        return table.Id;
+    }
+
+    private static async Task CloseTableAsync(Scenario s, string userName, int tableDefId)
+    {
+        await using var db = s.Builder.CreateContext();
+        var user = await db.Users.Where(u => u.UserName == userName).Select(u => u.Id).SingleAsync().ConfigureAwait(false);
+        var role = await db.RoleAssignments.Where(a => a.UserId == user).Select(a => a.RoleId).SingleAsync().ConfigureAwait(false);
+        db.ResourceGrants.Add(new ResourceGrant(role, ResourceKind.Table, tableDefId, GrantLevel.None, isDeny: true));
+        _ = await db.SaveChangesAsync().ConfigureAwait(false);
     }
 
     /// <summary>The key of what the month to submit says about old numbers; <c>null</c> - nothing.</summary>
