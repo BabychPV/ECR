@@ -69,7 +69,7 @@ public sealed partial class MonthMirrorRowsApiTests
                 await ExpectNumberAsync(s, app, client, page, "YF", "LATER", 8m, answer).ConfigureAwait(true);
 
                 await UntilAsync(async () => (await EntriesAsync(client, s, "M1").ConfigureAwait(false)).Count > 0).ConfigureAwait(true);
-                Assert.Empty((await CalculatedAsync(s, s.ColumnCodes["M1"]).ConfigureAwait(true)).Where(c => c.Value is not null));
+                Assert.DoesNotContain(await CalculatedAsync(s, s.ColumnCodes["M1"]).ConfigureAwait(true), c => c.Value is not null);
                 Assert.Equal(("LATER", "#NOTCALCULATED"), Assert.Single(await EntriesAsync(client, s, "M1").ConfigureAwait(true)));
             },
             beforeStart: async s =>
