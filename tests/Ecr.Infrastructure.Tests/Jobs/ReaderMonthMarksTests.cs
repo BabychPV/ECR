@@ -191,6 +191,53 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
     }
 
     /// <summary>
+    /// Jobs that never calculate this document wait without naming a document: the recalculation of another project (known by its target, by
+    /// its payload, or by the id in the queue in memory) and a job of another kind. The mark is written once however many of them there are.
+    /// A recalculation of the own project, or one that names no project, may have started before the edit: the mark is written again.
+    /// </summary>
+    [Theory]
+    [InlineData("target", 1, false)]
+    [InlineData("payload", 1, false)]
+    [InlineData("memory", 1, false)]
+    [InlineData("kind", 0, false)]
+    [InlineData("target", 0, true)]
+    [InlineData("payload", 0, true)]
+    [InlineData("memory", 0, true)]
+    [InlineData("unnamed", 0, true)]
+    public async Task Only_a_waiting_calculation_of_this_document_makes_an_edit_mark_again(string known, int otherProject, bool again)
+    {
+        var s = await ArrangeAsync();
+        await using var db = s.Builder.CreateContext();
+
+        // Ten times the number of the own project begins with it: another project all the same.
+        var project = await db.Documents.Where(d => d.Id == s.Doc.DocumentId).Select(d => d.ProjectId).SingleAsync();
+        var named = otherProject == 0 ? project : project * 10;
+        var id = Guid.NewGuid().ToString("N");
+        var target = $"{ProjectMonthsJobs.ProjectPrefix}{named}-year";
+        var code = known == "kind" ? "Ecr.Test.OtherKindJob" : JobListKinds.RecalculationJobCode;
+        var jobId = known == "memory" ? $"{target}~{id}" : $"rm-{id}";
+        var targetKey = known == "target" ? $"{target}-{id}" : null;
+        var payload = known == "payload" ? $$"""{"projectId":{{named}}}""" : null;
+        await EditAsync(s, s.Common);
+        Assert.Equal(LaterMonths, await MarkedAsync(s));
+
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO itg.JobProgress (JobId, JobCode, State, [Percent], TargetKey, Payload, StartedAt, UpdatedAt)
+            VALUES ({jobId}, {code}, N'Queued', 0, {targetKey}, {payload}, SYSUTCDATETIME(), SYSUTCDATETIME())
+            """);
+        try
+        {
+            await EditAsync(s, s.Common);
+            Assert.Equal(again ? [Feb, Feb, Mar, Mar] : LaterMonths, await MarkedAsync(s));
+        }
+        finally
+        {
+            await db.JobProgresses.Where(j => j.JobId == jobId).ExecuteDeleteAsync();
+        }
+    }
+
+    /// <summary>
     /// The formulas of an edit wrote a common column, or a column of a later month that the methodologies of that month read: marked in the
     /// transaction of the write. The formulas of a calculation mark nothing: the run would find its own months out of date.
     /// </summary>
@@ -481,7 +528,7 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
         await db.Database.ExecuteSqlAsync(
             $"""
             INSERT INTO itg.JobProgress (JobId, JobCode, State, [Percent], Lane, DocumentId, StartedAt, UpdatedAt, AvailableAt)
-            VALUES ({id}, N'IRecalculationJob', {state}, 0, {JobLanes.Recalc}, {s.Doc.DocumentId}, SYSUTCDATETIME(), SYSUTCDATETIME(), SYSUTCDATETIME())
+            VALUES ({id}, {JobListKinds.RecalculationJobCode}, {state}, 0, {JobLanes.Recalc}, {s.Doc.DocumentId}, SYSUTCDATETIME(), SYSUTCDATETIME(), SYSUTCDATETIME())
             """);
     }
 

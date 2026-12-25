@@ -207,10 +207,9 @@ public sealed partial class YearResultInApprovedMonthTests
         await PatchMayAsync(app, writer, w, 30m);
         await RecalculateAsync(app, writer, w);
 
-        // Today two entries, one mark: the edit of May also calculates January and March. January changes the number March shows, March
-        // its own stored copy, which nobody sees. The card fx-held-year-submitted-false-mark leaves the second out: then 1.
+        // One entry: January changes the number March shows. What March's own run changes is its stored copy, which nobody sees.
         Assert.Equal(60m, await ShownAsync(writer, w, 3));
-        Assert.Equal(2, await JournalOfMarchAsync(w, RecalculationSkips.AuditRecalculatedAfterSubmission));
+        Assert.Equal(1, await JournalOfMarchAsync(w, RecalculationSkips.AuditRecalculatedAfterSubmission));
     }
 
     /// <summary>The same when only the first month is calculated: then no run of the submitted month itself brings the mark.</summary>
