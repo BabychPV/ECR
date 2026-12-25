@@ -132,6 +132,11 @@ public sealed partial class DependentMonthsApiTests
 
         await using (var db = s.Builder.CreateContext())
         {
+            var held = $"\"documentId\":{s.Doc.DocumentId},";
+            Assert.True(
+                end == ProcessEnd.Killed || await db.RecalcOutbox.AnyAsync(o => o.DispatchedAt == null && o.PayloadJson.Contains(held)).ConfigureAwait(false),
+                "The stopped process has not stored the recalculation it leaves.");
+
             // All hosts of a test run are one process, so the rows get the identifier of another one: the process that is gone.
             var gone = JobProgressStore.InstanceIdOf(JobProgressStore.CurrentHostName, JobProgressStore.CurrentRole, Guid.NewGuid());
             await db.JobProgresses.Where(j => jobs.Contains(j.JobId))

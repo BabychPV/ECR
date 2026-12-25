@@ -94,6 +94,35 @@ public sealed partial class RecalcOutboxTests
         Assert.Equal(1, await outbox.DispatchOnceAsync(CancellationToken.None));
     }
 
+    /// <summary>
+    /// A recalculation that ends its process each time is tried less and less often: between two attempts the service is up, and a person
+    /// can sign in.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-memory-queue-lost-on-restart")]
+    public async Task Recalculation_lost_again_and_again_waits_longer_each_time()
+    {
+        await ClearAsync();
+        var clock = new TestClock(Start);
+        await using var db = Context();
+        var outbox = Outbox(db, clock, enlist: false, new CountingHandler());
+        var job = await JobAsync<IRegistryImpactRecalculationJob>(db, clock.UtcNow, "src-t1", null);
+        await StoreAsync(db, outbox, [], "a");
+        clock.Advance(RecalcOutbox.CallerGrace);
+
+        for (var attempt = 1; attempt <= RecalcOutbox.AlertAttempts; attempt++)
+        {
+            Assert.Equal(1, await outbox.DispatchOnceAsync(CancellationToken.None));
+            await Lost(db, outbox, clock).StoreAsync(Only(db, job), ending: false, CancellationToken.None);
+
+            clock.Advance(RecalcOutbox.BackoffAfter(attempt) - TimeSpan.FromSeconds(1));
+            Assert.True(await outbox.DispatchOnceAsync(CancellationToken.None) == 0, $"Queued again too early after attempt {attempt}.");
+            Assert.Equal(1, await CountAsync("DispatchedAt IS NULL"));
+            clock.Advance(TimeSpan.FromSeconds(1));
+        }
+    }
+
     /// <summary>What another way keeps already is not stored twice.</summary>
     /// <param name="database">The queue is in the database; <c>false</c> - the job was delayed and has not started.</param>
     [Theory]
