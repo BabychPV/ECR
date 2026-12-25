@@ -243,7 +243,7 @@ public sealed class ApproveSheetHandler(
         RecalcIntentRef? sourceIntent = null;
         // ✎ B80 N5: перекриття «й затверджені залежні» (право + причина перевірено в транзакції); після коміту — у тригер.
         var approvedOverride = new System.Runtime.CompilerServices.StrongBox<ApprovedRecalculationOverride?>(null);
-        await uow.ExecuteInTransactionAsync(
+        await OtherMonthBusy.ByRightAsync(documentId, Documents.NamedMonths.For(access, profile), () => uow.ExecuteInTransactionAsync(
             async innerCt =>
             {
                 finalApproved = false;
@@ -311,7 +311,7 @@ public sealed class ApproveSheetHandler(
                         innerCt)
                     .ConfigureAwait(false);
             },
-            ct).ConfigureAwait(false);
+            ct), ct).ConfigureAwait(false);
 
         if (!approved && sheetCopyId is null)
         {
@@ -467,7 +467,7 @@ public sealed class ApproveSheetHandler(
                 .EnsureNotPendingAsync(
                     cascadeGate, documentId, periodKey, "Затвердження", ct,
                     token => Documents.RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, new(periodKey), token),
-                    Documents.SourceDocumentNames.For(access, profile), Documents.DocumentSheetVisibility.SeesMonthOf(access, profile, documentId))
+                    Documents.SourceDocumentNames.For(access, profile), Documents.NamedMonths.For(access, profile))
                 .ConfigureAwait(false);
 
             // On any step: every signature is given with this knowledge or not at all.

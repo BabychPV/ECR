@@ -43,10 +43,16 @@ public static class SourceCascadePendingCheck
     /// <summary>The same for a reader who may not recalculate: the text names who may.</summary>
     public const string PublishFailingNoRightMessageKey = "err.ECR-SUB-4221.publishFailingNoRight";
 
+    /// <summary>The same for a reader who may not see one of the months to be recalculated: none is named.</summary>
+    public const string PublishFailingHiddenMessageKey = "err.ECR-SUB-4221.publishFailingHidden";
+
     /// <summary>The same for a source document: that one has to be recalculated.</summary>
     public const string PublishSourceFailingMessageKey = "err.ECR-SUB-4221.publishSourceFailing";
 
-    /// <summary>The same for a reader who may not open the source document: it is not named, as in Issues.</summary>
+    /// <summary>The same for a reader who may open the source document, but may not see one of its months: none is named.</summary>
+    public const string PublishSourceFailingMonthsHiddenMessageKey = "err.ECR-SUB-4221.publishSourceFailingMonthsHidden";
+
+    /// <summary>The same for a reader who may not open the source document: neither it nor its months are named, as in Issues.</summary>
     public const string PublishSourceFailingHiddenMessageKey = "err.ECR-SUB-4221.publishSourceFailingHidden";
 
     /// <summary>The publish could not even be divided into documents: a recalculation by hand does not help.</summary>
@@ -79,8 +85,8 @@ public static class SourceCascadePendingCheck
     /// <summary>All texts about a published methodology.</summary>
     public static IReadOnlyList<string> PublishMessageKeys { get; } =
     [
-        PublishWaitingMessageKey, PublishFailingMessageKey, PublishFailingNoRightMessageKey, PublishSourceFailingMessageKey,
-        PublishSourceFailingHiddenMessageKey, PublishNotPreparedMessageKey,
+        PublishWaitingMessageKey, PublishFailingMessageKey, PublishFailingNoRightMessageKey, PublishFailingHiddenMessageKey,
+        PublishSourceFailingMessageKey, PublishSourceFailingMonthsHiddenMessageKey, PublishSourceFailingHiddenMessageKey, PublishNotPreparedMessageKey,
     ];
 
     /// <summary>
@@ -117,11 +123,11 @@ public static class SourceCascadePendingCheck
     /// <param name="ct">Cancellation token.</param>
     /// <param name="mayRecalculate">Whether the reader may recalculate the whole document; asked only when a publish or the recalculation of an opened month keeps failing.</param>
     /// <param name="maySeeSource">Whether the reader may open the source document (its id); <c>null</c> - no, it is not named.</param>
-    /// <param name="seesMonth">Whether the reader sees a month of the document; <c>null</c> - no, opened months are not named.</param>
+    /// <param name="seesMonth">Whether the reader sees a month of a document (<see cref="Documents.NamedMonths.For"/>); <c>null</c> - no, no month is named.</param>
     public static async Task<BusinessRuleException?> FindForSubmissionAsync(
         ISourceCascadePendingGate? gate, long documentId, int periodKey, bool outdated, string action, CancellationToken ct,
         Func<CancellationToken, Task<bool>>? mayRecalculate = null, Func<long, CancellationToken, Task<bool>>? maySeeSource = null,
-        Func<int, CancellationToken, Task<bool>>? seesMonth = null)
+        Func<long, int, CancellationToken, Task<bool>>? seesMonth = null)
     {
         var pending = await FindAsync(gate, documentId, periodKey, action, ct, mayRecalculate, maySeeSource, seesMonth).ConfigureAwait(false);
         if (pending is not null || !outdated)
@@ -151,11 +157,11 @@ public static class SourceCascadePendingCheck
     /// Whether the reader may recalculate the whole document; asked only when a publish or the recalculation of an opened month keeps failing. <c>null</c> - no.
     /// </param>
     /// <param name="maySeeSource">Whether the reader may open the source document (its id); <c>null</c> - no, it is not named.</param>
-    /// <param name="seesMonth">Whether the reader sees a month of the document; <c>null</c> - no, opened months are not named.</param>
+    /// <param name="seesMonth">Whether the reader sees a month of a document (<see cref="Documents.NamedMonths.For"/>); <c>null</c> - no, no month is named.</param>
     public static async Task EnsureNotPendingAsync(
         ISourceCascadePendingGate? gate, long documentId, int periodKey, string action, CancellationToken ct,
         Func<CancellationToken, Task<bool>>? mayRecalculate = null, Func<long, CancellationToken, Task<bool>>? maySeeSource = null,
-        Func<int, CancellationToken, Task<bool>>? seesMonth = null)
+        Func<long, int, CancellationToken, Task<bool>>? seesMonth = null)
     {
         var refusal = await FindAsync(gate, documentId, periodKey, action, ct, mayRecalculate, maySeeSource, seesMonth).ConfigureAwait(false);
         if (refusal is not null)
@@ -171,7 +177,7 @@ public static class SourceCascadePendingCheck
     public static async Task<BusinessRuleException?> FindAsync(
         ISourceCascadePendingGate? gate, long documentId, int periodKey, string action, CancellationToken ct,
         Func<CancellationToken, Task<bool>>? mayRecalculate = null, Func<long, CancellationToken, Task<bool>>? maySeeSource = null,
-        Func<int, CancellationToken, Task<bool>>? seesMonth = null)
+        Func<long, int, CancellationToken, Task<bool>>? seesMonth = null)
     {
         if (gate is null)
         {
@@ -218,17 +224,17 @@ public static class SourceCascadePendingCheck
         if (reason == CascadePendingReason.PublishedMethodology
             && await gate.GetPublishHoldAsync(documentId, periodKey, ct).ConfigureAwait(false) is { } hold)
         {
-            return await PublishRefusalAsync(hold, documentId, periodKey, action, mayRecalculate, maySeeSource, ct).ConfigureAwait(false);
+            return await PublishRefusalAsync(hold, documentId, periodKey, action, mayRecalculate, maySeeSource, seesMonth, ct).ConfigureAwait(false);
         }
 
         var own = reason == CascadePendingReason.OwnRecalculation;
         if (await gate.GetQueueHoldAsync(documentId, periodKey, ct).ConfigureAwait(false) is { } failing)
         {
             var opened = own ? failing.OpenedMonths : null;
-            var seesAll = opened is null || await SeesAllAsync(opened, seesMonth, ct).ConfigureAwait(false);
+            var openedText = opened is null ? null : await Documents.NamedMonths.TextAsync(documentId, opened, seesMonth, ct).ConfigureAwait(false);
             var key = opened is null
                 ? own ? QueueFailingMessageKey : QueueSourceFailingMessageKey
-                : !seesAll ? OpenedMonthFailingHiddenMessageKey
+                : openedText is null ? OpenedMonthFailingHiddenMessageKey
                 : mayRecalculate is not null && await mayRecalculate(ct).ConfigureAwait(false)
                     ? OpenedMonthFailingMessageKey
                     : OpenedMonthFailingNoRightMessageKey;
@@ -241,9 +247,9 @@ public static class SourceCascadePendingCheck
                 ["nextAttemptAt"] = failing.NextAttemptAt.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
                 ["intentId"] = failing.IntentId.ToString(CultureInfo.InvariantCulture),
             };
-            if (opened is not null && seesAll)
+            if (openedText is not null)
             {
-                details["months"] = MonthsText(opened);
+                details["months"] = openedText;
             }
 
             return new BusinessRuleException(
@@ -323,36 +329,27 @@ public static class SourceCascadePendingCheck
             });
     }
 
-    private static async Task<bool> SeesAllAsync(
-        IReadOnlyList<int> months, Func<int, CancellationToken, Task<bool>>? seesMonth, CancellationToken ct)
-    {
-        foreach (var month in months)
-        {
-            if (seesMonth is null || !await seesMonth(month, ct).ConfigureAwait(false))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    /// <summary>Months as a text of a message names them: <c>2026-01, 2026-02</c>.</summary>
-    internal static string MonthsText(IEnumerable<int> periodKeys)
-        => string.Join(", ", periodKeys.Select(p => string.Create(CultureInfo.InvariantCulture, $"{p / 100:D4}-{p % 100:D2}")));
-
     private static async Task<BusinessRuleException> PublishRefusalAsync(
         PublishHold hold, long documentId, int periodKey, string action, Func<CancellationToken, Task<bool>>? mayRecalculate,
-        Func<long, CancellationToken, Task<bool>>? maySeeSource, CancellationToken ct)
+        Func<long, CancellationToken, Task<bool>>? maySeeSource, Func<long, int, CancellationToken, Task<bool>>? seesMonth, CancellationToken ct)
     {
         // The rule of the Issues panel (GetCalculationIssuesHandler): a source document is named only to a reader who may open it.
         var named = hold is { FailedAttempts: > 0, SourceDocumentId: { } sourceId } && maySeeSource is not null
                     && await maySeeSource(sourceId, ct).ConfigureAwait(false);
+        // The months are of the document to be recalculated: the limits of the source are asked for a source.
+        var ofSource = hold.SourceDocument is not null;
+        var months = hold is { FailedAttempts: > 0, PeriodKeys.Count: > 0 } && (named || !ofSource)
+            ? await Documents.NamedMonths
+                .TextAsync(ofSource ? hold.SourceDocumentId!.Value : documentId, hold.PeriodKeys, seesMonth, ct).ConfigureAwait(false)
+            : null;
         var key = hold switch
         {
             { FailedAttempts: 0 } => PublishWaitingMessageKey,
             { PeriodKeys.Count: 0 } => PublishNotPreparedMessageKey,
-            { SourceDocument: not null } => named ? PublishSourceFailingMessageKey : PublishSourceFailingHiddenMessageKey,
+            { SourceDocument: not null } => !named ? PublishSourceFailingHiddenMessageKey
+                : months is null ? PublishSourceFailingMonthsHiddenMessageKey
+                : PublishSourceFailingMessageKey,
+            _ when months is null => PublishFailingHiddenMessageKey,
             _ => mayRecalculate is not null && await mayRecalculate(ct).ConfigureAwait(false)
                 ? PublishFailingMessageKey
                 : PublishFailingNoRightMessageKey,
@@ -369,7 +366,11 @@ public static class SourceCascadePendingCheck
             details["minutes"] = hold.RetryInMinutes.ToString(CultureInfo.InvariantCulture);
             details["nextAttemptAt"] = hold.NextAttemptAt.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
             details["intentId"] = hold.IntentId.ToString(CultureInfo.InvariantCulture);
-            details["months"] = MonthsText(hold.PeriodKeys);
+            if (months is not null)
+            {
+                details["months"] = months;
+            }
+
             if (named && hold.SourceDocument is { } source)
             {
                 details["sourceDocument"] = source;

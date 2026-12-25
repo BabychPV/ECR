@@ -2,6 +2,7 @@
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
+    (N'err.ECR-DOC-4091.otherMonthBusyHidden', N'en', N'This sheet is being submitted, approved or changed for another month right now. This month changes a number that is shared by all months of the year, so it has to wait for that. Your step was not carried out and nothing was lost; try again in a moment.', 1),
     (N'err.ECR-DOC-4091.otherMonthBusy', N'en', N'This sheet is being submitted, approved or changed for {month} right now. This month changes a number that is shared by all months of the year, so it has to wait for that. Your step was not carried out and nothing was lost; try again in a moment.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
@@ -9,7 +10,9 @@ GO
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
+    (N'err.ECR-DOC-4091.otherMonthBusyHidden', N'ru', N'Этот лист прямо сейчас подаётся, утверждается или изменяется за другой месяц. Этот месяц меняет число, общее для всех месяцев года, поэтому нужно дождаться окончания. Ваше действие не выполнено, ничего не потеряно; повторите через мгновение.'),
     (N'err.ECR-DOC-4091.otherMonthBusy', N'ru', N'Этот лист прямо сейчас подаётся, утверждается или изменяется за {month}. Этот месяц меняет число, общее для всех месяцев года, поэтому нужно дождаться окончания. Ваше действие не выполнено, ничего не потеряно; повторите через мгновение.'),
+    (N'err.ECR-DOC-4091.otherMonthBusyHidden', N'kz', N'Бұл парақ дәл қазір басқа ай үшін тапсырылуда, бекітілуде немесе өзгертілуде. Бұл ай жылдың барлық айына ортақ санды өзгертеді, сондықтан соның аяқталуын күту керек. Әрекетіңіз орындалмады, ештеңе жоғалған жоқ; сәлден кейін қайталаңыз.'),
     (N'err.ECR-DOC-4091.otherMonthBusy', N'kz', N'Бұл парақ дәл қазір {month} үшін тапсырылуда, бекітілуде немесе өзгертілуде. Бұл ай жылдың барлық айына ортақ санды өзгертеді, сондықтан соның аяқталуын күту керек. Әрекетіңіз орындалмады, ештеңе жоғалған жоқ; сәлден кейін қайталаңыз.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);

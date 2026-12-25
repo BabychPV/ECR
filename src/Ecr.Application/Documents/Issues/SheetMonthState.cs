@@ -418,7 +418,9 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         Workflow.SourceCascadePendingCheck.PublishWaitingMessageKey,
         Workflow.SourceCascadePendingCheck.PublishFailingMessageKey,
         Workflow.SourceCascadePendingCheck.PublishFailingNoRightMessageKey,
+        Workflow.SourceCascadePendingCheck.PublishFailingHiddenMessageKey,
         Workflow.SourceCascadePendingCheck.PublishSourceFailingMessageKey,
+        Workflow.SourceCascadePendingCheck.PublishSourceFailingMonthsHiddenMessageKey,
         Workflow.SourceCascadePendingCheck.PublishSourceFailingHiddenMessageKey,
         Workflow.SourceCascadePendingCheck.PublishNotPreparedMessageKey,
         Workflow.SourceCascadePendingCheck.QueueFailingMessageKey,
@@ -472,11 +474,11 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     /// <param name="ct">Токен скасування.</param>
     /// <param name="mayRecalculate">Whether the reader may recalculate the whole document (the text of a publish that keeps failing).</param>
     /// <param name="maySeeSource">Whether the reader may open a source document (its id), for both checks; <c>null</c> - no, it is not named.</param>
-    /// <param name="seesMonth">Whether the reader sees a month of the document; <c>null</c> - no, opened months are not named.</param>
+    /// <param name="seesMonth">Whether the reader sees a month of a document (<see cref="NamedMonths.For"/>); <c>null</c> - no, no month is named.</param>
     public static async Task<IReadOnlyList<ValidationMessage>?> LiveGatesAsync(
         ISourceMonthApprovalGate? sourceMonthGate, ISourceCascadePendingGate? cascadeGate, long documentId, int periodKey,
         CancellationToken ct, Func<CancellationToken, Task<bool>>? mayRecalculate = null,
-        Func<long, CancellationToken, Task<bool>>? maySeeSource = null, Func<int, CancellationToken, Task<bool>>? seesMonth = null)
+        Func<long, CancellationToken, Task<bool>>? maySeeSource = null, Func<long, int, CancellationToken, Task<bool>>? seesMonth = null)
     {
         if (sourceMonthGate is null && cascadeGate is null)
         {

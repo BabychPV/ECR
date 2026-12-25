@@ -429,7 +429,7 @@ public sealed class ValidateDocumentHandler(
             .LiveGatesAsync(
                 sourceMonthGate, cascadeGate, documentId, periodKey.Value, ct,
                 token => RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, periodKey, token),
-                SourceDocumentNames.For(access, profile), DocumentSheetVisibility.SeesMonthOf(access, profile, documentId))
+                SourceDocumentNames.For(access, profile), NamedMonths.For(access, profile))
             .ConfigureAwait(false) ?? []);
 
         var orphans = await Workflow.SubmitBlockChecks

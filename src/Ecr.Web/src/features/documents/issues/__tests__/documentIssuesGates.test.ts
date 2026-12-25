@@ -109,6 +109,7 @@ describe('AC-0: ворота документа — свій вид, ціль і
   it('a recalculation that cannot be queued does not pass by itself: it is an item with the text of the server', () => {
     for (const key of [
       'publishFailing', 'publishFailingNoRight', 'publishSourceFailing', 'publishSourceFailingHidden', 'publishNotPrepared',
+      'publishFailingHidden', 'publishSourceFailingMonthsHidden',
       'queueFailing', 'queueSourceFailing', 'openedMonthFailing', 'openedMonthFailingNoRight', 'openedMonthFailingHidden',
     ]) {
       const messageKey = `err.ECR-SUB-4221.${key}`;

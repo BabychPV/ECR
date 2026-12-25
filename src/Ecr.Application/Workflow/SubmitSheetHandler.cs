@@ -248,7 +248,7 @@ public sealed class SubmitSheetHandler(
         var outdated = await SourceCascadePendingCheck
             .IsOutdatedAsync(cascadeGate, documentId, periodKey, sheetDefId, sheetCopyId, ct).ConfigureAwait(false);
 
-        await uow.ExecuteInTransactionAsync(
+        await OtherMonthBusy.ByRightAsync(documentId, Documents.NamedMonths.For(access, profile), () => uow.ExecuteInTransactionAsync(
             async innerCt =>
             {
                 // ⛔ L6-02: структура документа — спільно й першою. Подання не йде
@@ -280,7 +280,7 @@ public sealed class SubmitSheetHandler(
                         documentId, sheetDefId, periodKey, key, userId, profile, acknowledgeWarnings, sheetCopyId, outdated, innerCt)
                     .ConfigureAwait(false);
             },
-            ct).ConfigureAwait(false);
+            ct), ct).ConfigureAwait(false);
 
         // ✎ D-451: подання вже закомічене. Лист — лише за ввімкненим правилом матриці, у чергу; збій листа
         // подання не відкочує й не перетворює `204` на помилку (`SheetWorkflowNotifier` не кидає).
@@ -345,7 +345,7 @@ public sealed class SubmitSheetHandler(
         if (await SourceCascadePendingCheck.FindForSubmissionAsync(
                 cascadeGate, documentId, periodKey, outdated, "Подання", ct,
                 token => Documents.RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, new(periodKey), token),
-                Documents.SourceDocumentNames.For(access, profile), Documents.DocumentSheetVisibility.SeesMonthOf(access, profile, documentId))
+                Documents.SourceDocumentNames.For(access, profile), Documents.NamedMonths.For(access, profile))
                 .ConfigureAwait(false)
             is { } sourceRefusal)
         {

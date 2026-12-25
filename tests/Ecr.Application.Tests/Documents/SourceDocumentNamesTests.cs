@@ -47,7 +47,8 @@ public sealed class SourceDocumentNamesTests
         {
             var named = source == open;
             var month = await SourceMonthApprovalCheck.FindAsync(MonthGate(source), Document, Anchor, "Submit", CancellationToken.None, maySee);
-            var publish = await SourceCascadePendingCheck.FindAsync(PublishGate(source), Document, Anchor, "Submit", CancellationToken.None, null, maySee);
+            var publish = await SourceCascadePendingCheck.FindAsync(PublishGate(source), Document, Anchor, "Submit", CancellationToken.None, null, maySee,
+                NamedMonths.For(access, profile));
 
             Assert.Equal(named ? SourceMonthApprovalCheck.MessageKey : SourceMonthApprovalCheck.HiddenMessageKey, month!.Details!["messageKey"]);
             Assert.Equal(

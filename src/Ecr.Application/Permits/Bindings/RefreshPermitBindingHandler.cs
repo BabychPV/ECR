@@ -366,8 +366,8 @@ public sealed class RefreshPermitBindingHandler(
             return result;
         }
 
-        var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
-        var visible = kept.Where(m => scope.InPeriod(new PeriodKey(m.Period)).CanReadSheetCode(m.Sheet)).Select(m => m.Sheet).ToHashSet(StringComparer.Ordinal);
+        var (seen, _) = await Documents.NamedMonths.SeenSheetsAsync(access, profile, documentId, kept, ct).ConfigureAwait(false);
+        var visible = seen.Select(m => m.SheetCode).ToHashSet(StringComparer.Ordinal);
         var names = (await metadata.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false)).Sheets
             .Where(s => visible.Contains(s.Code))
             .DistinctBy(s => s.Code)

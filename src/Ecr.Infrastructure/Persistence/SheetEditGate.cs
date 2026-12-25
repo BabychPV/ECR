@@ -654,7 +654,7 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
 
     /// <summary>
     /// A submission waited for another month of its sheet in vain. The sheet of the refusal is the person's own; what is busy is the month, so it
-    /// is named.
+    /// is named; <see cref="Ecr.Application.Workflow.OtherMonthBusy"/> takes the name off for a person who may not see that month.
     /// </summary>
     private static ConcurrencyConflictException OtherMonthBusy(long documentId, SheetPeriod sheet, int code)
         => new(

@@ -392,17 +392,17 @@ public static class SubmitBlockChecks
         IAccessDecisionService access, AccessProfile profile, IReadOnlyList<int> months, long documentId, CancellationToken ct)
     {
         const string message = "The sheet cannot be submitted: it reads numbers of other months that are out of date.";
-        var seesMonth = Documents.DocumentSheetVisibility.SeesMonthOf(access, profile, documentId);
+        // Which month is behind is not told to a person whose role does not reach it.
+        if (await Documents.NamedMonths.TextAsync(documentId, months, Documents.NamedMonths.For(access, profile), ct).ConfigureAwait(false)
+            is not { } named)
+        {
+            return new BusinessRuleException(
+                ErrorCodes.SubmitBlocked, message, new Dictionary<string, object?> { ["messageKey"] = StaleMonthsHiddenMessageKey });
+        }
+
         var mayCalculateAll = true;
         foreach (var month in months)
         {
-            // Which month is behind is not told to a person whose role does not reach it.
-            if (!await seesMonth(month, ct).ConfigureAwait(false))
-            {
-                return new BusinessRuleException(
-                    ErrorCodes.SubmitBlocked, message, new Dictionary<string, object?> { ["messageKey"] = StaleMonthsHiddenMessageKey });
-            }
-
             mayCalculateAll = mayCalculateAll && await Documents.RecalculateDocumentHandler
                 .MayRecalculateWholeAsync(access, profile, documentId, new(month), ct).ConfigureAwait(false);
         }
@@ -413,7 +413,7 @@ public static class SubmitBlockChecks
             new Dictionary<string, object?>
             {
                 ["messageKey"] = mayCalculateAll ? StaleMonthsMessageKey : StaleMonthsNoRightMessageKey,
-                ["months"] = SourceCascadePendingCheck.MonthsText(months),
+                ["months"] = named,
             });
     }
 
