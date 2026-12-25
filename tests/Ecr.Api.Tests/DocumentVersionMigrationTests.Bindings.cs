@@ -154,12 +154,15 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.DoesNotContain("bindingsNotMapped", dry.GetProperty("refusals").EnumerateArray().Select(r => r.GetString()));
     }
 
-    /// <summary>The same when every row of the new version has a formula of its own (without a column): no cell of the column stays empty.</summary>
+    /// <summary>
+    /// The rows of the new version have formulas of their own, so the column would not stay empty; the numbers would still come from elsewhere, and
+    /// nobody has said so. The move is refused, and the refusal names the column and the result that is not bound there.
+    /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "row-formula-readers")]
-    public async Task A_binding_replaced_by_the_formulas_of_the_rows_is_not_a_lost_one()
+    public async Task The_refusal_names_the_binding_that_the_formulas_of_the_rows_would_replace()
     {
         var s = await ArrangeAsync(Target.OnlyLabels, publishTarget: false).ConfigureAwait(true);
         await AddBindingAsync(s.Doc.TableDefId, s.Doc.ColumnDefIds[1]).ConfigureAwait(true);
@@ -181,8 +184,17 @@ public sealed partial class DocumentVersionMigrationTests
         using var app = new EcrApiFactory(sql);
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
 
-        var dry = JsonDocument.Parse(await (await PostAsync(client, s, "Safe", dryRun: true).ConfigureAwait(true))
-            .Content.ReadAsStringAsync().ConfigureAwait(true)).RootElement;
-        Assert.DoesNotContain("bindingsNotMapped", dry.GetProperty("refusals").EnumerateArray().Select(r => r.GetString()));
+        var body = await AssertProblemAsync(
+            await PostAsync(client, s, "Safe", dryRun: false).ConfigureAwait(true), HttpStatusCode.UnprocessableEntity, "ECR-SCHM-0422",
+            "err.ECR-SCHM-0422.migrateBindingsNotMapped").ConfigureAwait(true);
+        await using var read = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var name = await (
+            from b in read.CalculationBindings
+            join c in read.ColumnDefs on b.ColumnDefId equals c.Id
+            join t in read.TableDefs on c.TableDefId equals t.Id
+            join m in read.Methodologies on b.MethodologyId equals m.Id
+            where c.Id == s.Doc.ColumnDefIds[1]
+            select $"{t.Code}.{c.Code} ({m.Code}: {b.OutputCode})").SingleAsync().ConfigureAwait(true);
+        Assert.Contains(name, JsonDocument.Parse(body).RootElement.GetProperty("detail").GetString(), StringComparison.Ordinal);
     }
 }
