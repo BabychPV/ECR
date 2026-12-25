@@ -246,6 +246,36 @@ public sealed class CellBindingHandlersTests
         await ExpectRefusalAsync<BusinessRuleException>(Command(AllMonths()), "ECR-INT-0409", "err.ECR-INT-0409.bindingTargetIsFormula");
     }
 
+    /// <summary>The trial names a formula of the row and the time windows by column; a column refused before keeps its first reason.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "one-writer-of-a-cell")]
+    public async Task A_trial_names_what_fills_the_cells_already()
+    {
+        _store.TakenColumnsAsync(Arg.Any<IReadOnlyCollection<int>>(), Row, Arg.Any<CancellationToken>()).Returns([108]);
+        var fillers = Substitute.For<ICellFillers>();
+        fillers.FindAsync(Arg.Any<IReadOnlyCollection<int>>(), Row, Arg.Any<CancellationToken>()).Returns(
+        [
+            new CellFiller(102, "M2", null, CellFillerKind.Formula),
+            new CellFiller(108, "M8", Row, CellFillerKind.Binding),
+            new CellFiller(103, "M3", null, CellFillerKind.RowWindow),
+        ]);
+
+        var result = await Create(fillers).HandleAsync(Command(AllMonths()) with { DryRun = true }, CancellationToken.None);
+
+        Assert.Equal(
+            new Dictionary<string, string?>
+            {
+                ["M2"] = "err.ECR-INT-0409.cellFilledByFormula",
+                ["M3"] = "err.ECR-INT-0409.cellFilledByRowWindow",
+                ["M8"] = "err.ECR-INT-0409.bindingCellTaken",
+            },
+            result.Columns.Where(c => !c.Ok).ToDictionary(c => c.ColumnCode, c => c.MessageKey));
+        var second = result.Columns.Single(c => c.ColumnCode == "M2").Params!;
+        Assert.Equal(("M2", Row), (second["column"], second["rowKey"]));
+        await fillers.Received(1).FindAsync(Arg.Any<IReadOnlyCollection<int>>(), Row, Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait("Decision", "D-603")]
@@ -545,8 +575,8 @@ public sealed class CellBindingHandlersTests
 
     // ── допоміжне ────────────────────────────────────────────────────────────
 
-    private CreateCellBindingsHandler Create()
-        => new(_store, _humanCells, _sources, _access, _user, _uow, _audit, _clock);
+    private CreateCellBindingsHandler Create(ICellFillers? fillers = null)
+        => new(_store, _humanCells, _sources, _access, _user, _uow, _audit, _clock, fillers: fillers);
 
     private UpdateCellBindingHandler Update()
         => new(_store, _sources, _access, _user, _uow, _audit, _clock);

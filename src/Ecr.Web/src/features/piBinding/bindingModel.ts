@@ -103,6 +103,10 @@ export function conflictText(messageKey: string, params: Record<string, string |
       return t('err.ECR-INT-0409.bindingTargetHasLegacyMap', params);
     case 'err.ECR-INT-0409.bindingCellTaken':
       return t('err.ECR-INT-0409.bindingCellTaken', params);
+    case 'err.ECR-INT-0409.cellFilledByFormula':
+      return t('err.ECR-INT-0409.cellFilledByFormula', params);
+    case 'err.ECR-INT-0409.cellFilledByRowWindow':
+      return t('err.ECR-INT-0409.cellFilledByRowWindow', params);
     case 'err.ECR-INT-0422.bindingNotMonthColumn':
       return t('err.ECR-INT-0422.bindingNotMonthColumn', params);
     case 'err.ECR-INT-0422.bindingTargetNotNumeric':

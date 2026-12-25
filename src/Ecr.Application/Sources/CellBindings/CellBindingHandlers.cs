@@ -103,7 +103,8 @@ public sealed class CreateCellBindingsHandler(
     IAuditWriter audit,
     IClock clock,
     ICellSourceCatalog? cellSources = null,
-    IMonthColumnRouter? monthRouter = null)
+    IMonthColumnRouter? monthRouter = null,
+    ICellFillers? fillers = null)
 {
     /// <summary>Операція в журналі структурних змін.</summary>
     public const string AuditOperation = "CreateCellSourceBinding";
@@ -238,6 +239,12 @@ public sealed class CreateCellBindingsHandler(
         foreach (var id in columnIds.Where(taken.Contains))
         {
             Refuse(id, CellTaken(columns[id].Code, rowKey));
+        }
+
+        // The rest: a formula of the row or of the cell, and the time windows of the rows. A column refused above keeps its first refusal.
+        foreach (var filler in fillers is null ? [] : await fillers.FindAsync(columnIds, rowKey, ct).ConfigureAwait(false))
+        {
+            Refuse(filler.ColumnDefId, CellFillerRefusals.Of(filler, rowKey));
         }
 
         var checks = ordered.Select(c => ColumnCheck(c, refusals.GetValueOrDefault(c.Id))).ToList();

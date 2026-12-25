@@ -35,7 +35,8 @@ public sealed class CreateEntityFieldMapHandler(
     IUnitOfWork uow,
     IAuditWriter audit,
     IClock clock,
-    IUnitCatalog? units = null)
+    IUnitCatalog? units = null,
+    ICellFillers? fillers = null)
 {
     /// <summary>Право на керування інтеграцією (`02-contracts.md` §9).</summary>
     public const string Permission = "Integration.Manage";
@@ -102,6 +103,11 @@ public sealed class CreateEntityFieldMapHandler(
             // ⛔ Домен сам відхиляє рядок без агрегації (`ECR-INT-0422`) —
             // тут її НЕ дублюють, а лишень пробрасують обидва значення разом.
             map.SetMaterialization(command.TargetRowKey, command.Aggregation);
+        }
+
+        if (map is { TargetColumnDefId: { } filled, TargetRowKey: { } row })
+        {
+            await CellFillerRefusals.RequireFreeAsync(fillers, [filled], row, static _ => true, ct).ConfigureAwait(false);
         }
 
         // ФВ-12.10: створення мапінгу лишає слід у журналі структурних змін в одній транзакції із записом.
