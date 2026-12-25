@@ -425,6 +425,9 @@ public sealed class MetadataCache(
                 // ✎ B75: the "no approval" mode — with the same projection (the write decision does not read old sheet states).
                 WorkflowNone = db.TemplateVersions.Any(v =>
                     v.Id == templateVersionId && v.WorkflowMode == Ecr.Domain.Enums.WorkflowMode.None),
+
+                // Numbers outside the limits of their unit are errors in this version, with the same projection.
+                EnforcesUnitLimits = db.TemplateVersions.Any(v => v.Id == templateVersionId && v.EnforcesUnitLimits),
             })
             .Where(x => x.Sheet.TemplateVersionId == templateVersionId && !x.Sheet.IsDeleted)
             .OrderBy(x => x.Sheet.Ordinal)
@@ -436,6 +439,7 @@ public sealed class MetadataCache(
         var hasPermitBindings = sheetRows.Any(x => x.HasPermitBindings);
         var yearLayout = sheetRows.Any(x => x.YearLayout);
         var workflowNone = sheetRows.Any(x => x.WorkflowNone);
+        var enforcesUnitLimits = sheetRows.Any(x => x.EnforcesUnitLimits);
 
         var sheetIds = sheets.Select(s => s.Id).ToArray();
 
@@ -591,6 +595,7 @@ public sealed class MetadataCache(
             MonthInputAliases = monthInputAliases,
             MonthCodes = monthCodes ?? Domain.Services.MonthColumnCodes.Default,
             WorkflowNone = workflowNone,
+            EnforcesUnitLimits = enforcesUnitLimits,
         };
     }
 }

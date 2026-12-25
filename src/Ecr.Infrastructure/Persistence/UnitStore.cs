@@ -106,7 +106,13 @@ public sealed class UnitStore(EcrDbContext db) : IUnitStore
             .Select(g => new { UnitId = g.Key, Count = g.Count() })
             .ToListAsync(ct).ConfigureAwait(false);
 
-        return columns.Concat(fields)
+        var rows = await db.RowDefs
+            .Where(r => r.UnitId != null)
+            .GroupBy(r => r.UnitId!.Value)
+            .Select(g => new { UnitId = g.Key, Count = g.Count() })
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        return columns.Concat(fields).Concat(rows)
             .GroupBy(x => x.UnitId)
             .ToDictionary(g => g.Key, g => g.Sum(x => x.Count));
     }
@@ -143,6 +149,18 @@ public sealed class UnitStore(EcrDbContext db) : IUnitStore
             orderby c.Id
             select new Hit(
                 c.Id, t.Code + "." + c.Code, "/admin/templates/" + v.TemplateId + "/versions/" + v.Id))
+            .ConfigureAwait(false);
+
+        await AddAsync(
+            UsageKinds.TemplateRow,
+            from r in db.RowDefs
+            where r.UnitId == unitId
+            join t in db.TableDefs on r.TableDefId equals t.Id
+            join s in db.SheetDefs on t.SheetDefId equals s.Id
+            join v in db.TemplateVersions on s.TemplateVersionId equals v.Id
+            orderby r.Id
+            select new Hit(
+                r.Id, t.Code + "." + r.RowKeyValue, "/admin/templates/" + v.TemplateId + "/versions/" + v.Id))
             .ConfigureAwait(false);
 
         await AddAsync(

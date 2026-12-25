@@ -111,7 +111,10 @@ public sealed class SubmitSheetHandler(
     IUiStringCatalog? uiStrings = null,
 
     // Follow-up of opening a month nobody opened (SheetNameRecalculation.OpenMonthAsync); `null` - tests.
-    IBackgroundJobScheduler? jobs = null)
+    IBackgroundJobScheduler? jobs = null,
+
+    // F82: the numbers a unit can carry; `null` - tests, not checked.
+    IUnitCatalog? units = null)
 {
     /// <summary>
     /// ✎ Огляд H4: стеля повідомлень у тілі відмови подання (як перелік при відкритті, <c>GetRequiredInputsHandler.MaxCells</c>):
@@ -545,6 +548,11 @@ public sealed class SubmitSheetHandler(
         // подання. Перевірка тут читає САМІ РЯДКИ екземпляра
         // (`IRowStore.GetRowIdsBatchAsync`), а не клітинки, — інакше рядок без
         // жодного запису в зрізі був би для неї «не існує взагалі».
+        // F82: a number outside the limits of its unit stops the submission in versions made since the limits exist. In an older version it
+        // is a warning of «Validate» only, so nothing is read for it here.
+        var unitLimits = await Validation.UnitLimitIssues
+            .ForAsync(snapshot.EnforcesUnitLimits ? units : null, tables.Values, ct).ConfigureAwait(false);
+
         var toValidate = new List<(TableInstanceRef Instance, Domain.Entities.Configuration.TableDef Table,
             List<Domain.Entities.Configuration.ColumnDef> RequiredColumns)>();
         foreach (var instance in instances)
@@ -555,7 +563,7 @@ public sealed class SubmitSheetHandler(
             }
 
             var requiredColumns = table.Columns.Where(c => !c.IsDeleted && c.IsRequired).ToList();
-            if (table.ValidationRules.Count == 0 && requiredColumns.Count == 0)
+            if (table.ValidationRules.Count == 0 && requiredColumns.Count == 0 && !unitLimits.Applies(table))
             {
                 continue;
             }
@@ -608,6 +616,15 @@ public sealed class SubmitSheetHandler(
             }
 
             blocking.AddRange(Validation.TableValidation.MissingRequiredColumnMessages(table, requiredColumns, cells, rowIds, currentUser.Language));
+
+            if (unitLimits.Applies(table))
+            {
+                // A copy of the sheet keeps the values of all its columns itself: no other month finds them.
+                var foreign = await Validation.UnitLimitIssues
+                    .ForeignColumnsAsync(sheetCopyId is null ? monthRouter : null, documentId, key, table, ct).ConfigureAwait(false);
+                blocking.AddRange(unitLimits.Messages(
+                    snapshot, table, cellsByInstance.GetValueOrDefault(instance.TableInstanceId) ?? [], rowIds, foreign, currentUser.Language));
+            }
         }
 
         // ⛔ D-230: зв'язки Check аркуша. Block → Error блокує подання, Warn → Warning (з підтвердженням),

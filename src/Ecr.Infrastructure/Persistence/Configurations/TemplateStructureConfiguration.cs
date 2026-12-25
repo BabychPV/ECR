@@ -301,6 +301,13 @@ public sealed class RowDefConfiguration : IEntityTypeConfiguration<RowDef>
                .WithMany()
                .HasForeignKey(x => x.ParentRowDefId)
                .HasConstraintName("FK_RowDef_Parent");
+
+        // The unit of a row, as FK_ColumnDef_Unit: no action, the list "where used" refuses the deletion of the unit before.
+        builder.HasOne<Ecr.Domain.Entities.Units.Unit>()
+               .WithMany()
+               .HasForeignKey(x => x.UnitId)
+               .HasConstraintName("FK_RowDef_Unit");
+        builder.HasIndex(x => x.UnitId).HasDatabaseName("IX_RowDef_UnitId");
     }
 }
 

@@ -177,6 +177,7 @@ public sealed class TemplatePackageDraftWriter(
                     row.SetCalculationRole(r.CalculationRole ?? Domain.Enums.RowCalculationRole.None);
                     row.SetCalculationTarget(r.CalculationTarget);
                     row.SetMonthNumber(r.MonthNumber is 0 ? null : r.MonthNumber);
+                    row.SetUnit(r.Unit is null ? null : Unit(r.Unit));
                     table.AddRow(row);
                 }
             }

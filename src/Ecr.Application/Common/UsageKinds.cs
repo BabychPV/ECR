@@ -19,6 +19,9 @@ public static class UsageKinds
     /// <summary>Колонка шаблону (довідник: <c>Lookup</c>; одиниця: <c>UnitId</c>).</summary>
     public const string TemplateColumn = "templateColumn";
 
+    /// <summary>A row of a template table: the unit of its numbers.</summary>
+    public const string TemplateRow = "templateRow";
+
     /// <summary>Поле довідника.</summary>
     public const string RegistryField = "registryField";
 

@@ -51,6 +51,7 @@ public static class TemplatePackageFieldMap
                 ["Id"] = DbId,
                 ["TemplateId"] = Parent,
                 ["Status"] = "імпорт створює лише чернетку (рішення 4)",
+                ["EnforcesUnitLimits"] = "a version made since the unit limits exist enforces them; an import makes such a version",
                 ["ClonedFromVersionId"] = DbId,
                 ["PresentationRevision"] = "лічильник кешу системи-джерела",
                 ["SourceWorkbookHash"] = "хеш книги первинного імпорту з Excel — не стосується пакета",
@@ -103,7 +104,7 @@ public static class TemplatePackageFieldMap
 
         [typeof(RowDef)] = Make(
             ["RowKeyValue", "Ordinal", "LabelL10n", "RowKind", "ParentRowDefId", "IsReadOnly", "StyleId",
-             "CellDefaultsJson", "ExportName", "ExportAliasesJson", "CalculationRole", "CalculationTarget", "MonthNumber"],
+             "CellDefaultsJson", "ExportName", "ExportAliasesJson", "CalculationRole", "CalculationTarget", "MonthNumber", "UnitId"],
             new()
             {
                 ["Id"] = DbId,

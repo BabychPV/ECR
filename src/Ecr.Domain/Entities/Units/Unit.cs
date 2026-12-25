@@ -82,6 +82,36 @@ public sealed class Unit
     /// <summary>Зсув; потрібен лише для температури (<c>°C → K</c>).</summary>
     public decimal OffsetToBase { get; private set; }
 
+    /// <summary>
+    /// The least number this unit can carry, in the unit itself (0 for vol%); <c>null</c> - no lower limit. The limit itself is possible.
+    /// </summary>
+    public decimal? MinValue { get; private set; }
+
+    /// <summary>The greatest number this unit can carry, in the unit itself (100 for vol%); <c>null</c> - no upper limit.</summary>
+    public decimal? MaxValue { get; private set; }
+
+    /// <summary>Whether the unit says anything about the numbers it can carry.</summary>
+    public bool HasLimits => MinValue is not null || MaxValue is not null;
+
+    /// <summary>Sets the least and the greatest number of the unit.</summary>
+    /// <param name="minValue">The least number; <c>null</c> - none.</param>
+    /// <param name="maxValue">The greatest number; <c>null</c> - none.</param>
+    /// <remarks>
+    /// Physics is stated once, here, and the check of a document reads it. A unit in use may get other limits: they change no number
+    /// and no conversion, only what the next check finds.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The least number is not below the greatest one.</exception>
+    public void SetLimits(decimal? minValue, decimal? maxValue)
+    {
+        if (minValue is { } min && maxValue is { } max && min >= max)
+        {
+            throw new ArgumentOutOfRangeException(nameof(minValue), minValue, "The least number of a unit must be below the greatest one.");
+        }
+
+        MinValue = minValue;
+        MaxValue = maxValue;
+    }
+
     public int? NumeratorUnitId { get; private set; }
     public int? DenominatorUnitId { get; private set; }
     public string? DisplayFormat { get; private set; }

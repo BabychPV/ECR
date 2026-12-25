@@ -858,6 +858,17 @@ public static partial class VersionMigrationPlanner
             PresentationDiff(items, path, nameof(RowDef.LabelL10n), row.LabelL10n, other.LabelL10n);
             PresentationDiff(items, path, nameof(RowDef.Ordinal), row.Ordinal, other.Ordinal);
 
+            // F82: a first unit only says what the numbers were already in; another unit instead of one makes them other numbers.
+            if (row.UnitId is null && other.UnitId is not null)
+            {
+                items.Add(new(path, VersionMigrationResolvedRelabel.Kind, ChangeClass.Safe, Count(valuesByRow, row.Id),
+                    nameof(RowDef.UnitId), null, Text(other.UnitId)));
+            }
+            else
+            {
+                Guarded(items, path, Count(valuesByRow, row.Id), nameof(RowDef.UnitId), row.UnitId, other.UnitId);
+            }
+
             // WW-02: рядок став «лише читання» — людина більше не редагує його, а введене лишається: зміна
             // тлумачення, тому Guarded зі значеннями рядка (як і IsRequired). Зняття «лише читання» лише
             // розширює права й нічого не ламає (клас Safe, Kind не «Modified», тож у guarded не рахується).

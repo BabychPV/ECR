@@ -66,6 +66,12 @@ public sealed record TemplateVersionSnapshot(
     /// </summary>
     public bool WorkflowNone { get; init; }
 
+    /// <summary>
+    /// A number outside the limits of its unit is an error in this version (<see cref="TemplateVersion.EnforcesUnitLimits"/>). It travels
+    /// with the query of the sheets, as <see cref="WorkflowNone"/>, and is never changed after the version was made.
+    /// </summary>
+    public bool EnforcesUnitLimits { get; init; }
+
     /// <summary>Псевдоніми таблиці для місяця <paramref name="monthNumber"/>; порожньо — немає.</summary>
     /// <param name="tableDefId">Таблиця.</param>
     /// <param name="monthNumber">Місяць 1..12.</param>

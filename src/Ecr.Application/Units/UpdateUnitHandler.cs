@@ -14,6 +14,11 @@ using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Units;
 
+/// <summary>The least and the greatest number a unit can carry, in the unit itself; the limits themselves are possible.</summary>
+/// <param name="Min">The least number; <c>null</c> - no lower limit.</param>
+/// <param name="Max">The greatest number; <c>null</c> - no upper limit.</param>
+public sealed record UnitLimits(decimal? Min, decimal? Max);
+
 /// <summary>Одиниця для форми редагування — з усім, що форма показує, і версією.</summary>
 /// <param name="Id">Ідентифікатор.</param>
 /// <param name="Code">Код; не редагується.</param>
@@ -23,6 +28,7 @@ namespace Ecr.Application.Units;
 /// <param name="IsBase">Базова одиниця розмірності; її коефіцієнти не редагуються.</param>
 /// <param name="FactorToBase">Множник переходу до базової одиниці.</param>
 /// <param name="OffsetToBase">Зсув переходу до базової одиниці.</param>
+/// <param name="Limits">The numbers the unit can carry; changed also in a unit that is used.</param>
 /// <param name="RowVersion">Версія вмісту; повертається заголовком <c>If-Match</c>.</param>
 public sealed record UnitDetail(
     int Id,
@@ -33,11 +39,15 @@ public sealed record UnitDetail(
     bool IsBase,
     decimal FactorToBase,
     decimal OffsetToBase,
+    UnitLimits Limits,
     string RowVersion)
 {
     internal static UnitDetail Of(Unit unit)
         => new(unit.Id, unit.Code, unit.SymbolL10n.Values, unit.NameL10n.Values, unit.DimensionId,
-               unit.IsBase, unit.FactorToBase, unit.OffsetToBase, UnitVersion.Of(unit));
+               unit.IsBase, unit.FactorToBase, unit.OffsetToBase, new UnitLimits(Plain(unit.MinValue), Plain(unit.MaxValue)), UnitVersion.Of(unit));
+
+    /// <summary>The number without the zeros the column adds: 100, not 100.0000000000000000, in a field a person edits.</summary>
+    private static decimal? Plain(decimal? value) => value / 1.0000000000000000000000000000m;
 }
 
 /// <summary>Версія одиниці — хеш її вмісту.</summary>
@@ -60,13 +70,14 @@ public static class UnitVersion
             unit.Id.ToString(CultureInfo.InvariantCulture), unit.Code,
             Text(unit.SymbolL10n), Text(unit.NameL10n),
             unit.DimensionId.ToString(CultureInfo.InvariantCulture), unit.IsBase ? "1" : "0",
-            Number(unit.FactorToBase), Number(unit.OffsetToBase), unit.IsActive ? "1" : "0");
+            Number(unit.FactorToBase), Number(unit.OffsetToBase), unit.IsActive ? "1" : "0",
+            Number(unit.MinValue), Number(unit.MaxValue));
 
         return Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(canonical))[..12]);
     }
 
-    private static string Number(decimal value)
-        => value.ToString("0.############################", CultureInfo.InvariantCulture);
+    private static string Number(decimal? value)
+        => value?.ToString("0.############################", CultureInfo.InvariantCulture) ?? string.Empty;
 
     private static string Text(LocalizedText text)
         => string.Join(
@@ -127,7 +138,8 @@ public sealed class UpdateUnitHandler(
         decimal factorToBase,
         decimal offsetToBase,
         string? ifMatch,
-        CancellationToken ct)
+        CancellationToken ct,
+        UnitLimits? limits = null)
     {
         var profile = await Security.PermissionCheck
             .RequireAsync(access, currentUser, CreateUnitHandler.Permission, ct)
@@ -145,7 +157,7 @@ public sealed class UpdateUnitHandler(
             async innerCt =>
             {
                 updated = await ApplyAsync(
-                    unitId, symbol, name, factorToBase, offsetToBase, ifMatch, profile.UserId, innerCt)
+                    unitId, symbol, name, factorToBase, offsetToBase, limits, ifMatch, profile.UserId, innerCt)
                     .ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
@@ -159,6 +171,7 @@ public sealed class UpdateUnitHandler(
         IReadOnlyDictionary<string, string>? name,
         decimal factorToBase,
         decimal offsetToBase,
+        UnitLimits? limits,
         string? ifMatch,
         int userId,
         CancellationToken ct)
@@ -189,12 +202,27 @@ public sealed class UpdateUnitHandler(
                 });
         }
 
+        // A caller that does not know the limits leaves them out, and they stay as they are.
+        var kept = limits ?? new UnitLimits(unit.MinValue, unit.MaxValue);
+        if (kept.Min >= kept.Max || !Fits(kept.Min) || !Fits(kept.Max))
+        {
+            throw new BusinessRuleException(
+                "ECR-UOM-0422",
+                $"The limits of unit {unit.Code} cannot be stored: the least number must be below the greatest one.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-UOM-0422.limits",
+                    ["code"] = unit.Code,
+                });
+        }
+
         if (factorToBase != unit.FactorToBase || offsetToBase != unit.OffsetToBase)
         {
             await RequireUnusedAsync(unit, ct).ConfigureAwait(false);
         }
 
         unit.Update(symbolText, nameText, factorToBase, offsetToBase);
+        unit.SetLimits(kept.Min, kept.Max);
 
         // ⛔ C4: зміна й подія — одним комітом. Раніше зміна комітилась ДО
         // аудиту, і збій аудиту лишав новий множник без сліду в журналі. Транзакція
@@ -204,12 +232,19 @@ public sealed class UpdateUnitHandler(
         await audit.WriteSecurityEventAsync(
             new SecurityEventRecord(
                 clock.UtcNow, EventType, TargetUserId: null, TargetRoleId: null,
-                JsonSerializer.Serialize(new { id = unit.Id, code = unit.Code, factorToBase, offsetToBase }),
+                JsonSerializer.Serialize(new
+                {
+                    id = unit.Id, code = unit.Code, factorToBase, offsetToBase, minValue = unit.MinValue, maxValue = unit.MaxValue,
+                }),
                 userId, currentUser.CorrelationId),
             ct).ConfigureAwait(false);
 
         return UnitDetail.Of(unit);
     }
+
+    /// <summary>Whether the limit goes into the column as it is: 18 digits before the point and 16 after it, as the numbers of cells.</summary>
+    private static bool Fits(decimal? limit)
+        => limit is not { } value || (Math.Abs(value) < 1_000_000_000_000_000_000m && decimal.Round(value, 16) == value);
 
     private static void RequireCurrentVersion(Unit unit, string? ifMatch)
     {

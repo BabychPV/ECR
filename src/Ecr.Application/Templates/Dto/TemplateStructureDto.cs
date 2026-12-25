@@ -301,6 +301,9 @@ public sealed record TemplateRowDto(
     /// <summary>Month of the row in a year table with months in rows; <c>null</c> - that of the row above it, or every month.</summary>
     public byte? MonthNumber { get; init; }
 
+    /// <summary>Unit of the numbers of the row, for its cells in columns without a unit; <c>null</c> - none.</summary>
+    public int? UnitId { get; init; }
+
     /// <summary>
     /// ✎ D-461: формула рядка дозволяє ручне значення. ⚠ Цілі формули рядка в колонках вводу редагуються й без
     /// прапорця (поведінка до D-461 не змінена) — прапорець для них зберігається, але на редагування не впливає.

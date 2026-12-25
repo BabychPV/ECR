@@ -963,7 +963,7 @@ public sealed class TemplateVersionsController(
                     request.LabelL10n, request.Ordinal, request.RowKind,
                     request.ParentRowKey, request.IsReadOnly, request.StyleId, request.CellDefaults,
                     request.ExportName, request.ExportAliases, request.CalculationRole, request.CalculationTarget,
-                    request.MonthNumber),
+                    request.MonthNumber, request.UnitId),
                 ct)
             .ConfigureAwait(false));
     }
@@ -1479,6 +1479,7 @@ public sealed record SaveStyleDefRequest(
 /// Short formula target of a calculated row (<c>&lt;ns&gt;_&lt;table&gt;_&lt;target&gt;</c>); <c>""</c> - remove; <c>null</c> - keep.
 /// </param>
 /// <param name="MonthNumber">Month of the row in a year table with months in rows (1-12); 0 - remove; <c>null</c> - keep.</param>
+/// <param name="UnitId">Unit of the numbers of the row, for its cells in columns without a unit; 0 - remove; <c>null</c> - keep.</param>
 public sealed record SaveRowDefRequest(
     IReadOnlyDictionary<string, string> LabelL10n,
     int? Ordinal,
@@ -1491,7 +1492,8 @@ public sealed record SaveRowDefRequest(
     IReadOnlyDictionary<string, int>? ExportAliases = null,
     Ecr.Domain.Enums.RowCalculationRole? CalculationRole = null,
     string? CalculationTarget = null,
-    byte? MonthNumber = null);
+    byte? MonthNumber = null,
+    int? UnitId = null);
 
 /// <summary>Налаштування формули чернетки (<c>W5.3</c>).</summary>
 /// <param name="Dialect">Діалект, за яким читається вираз.</param>

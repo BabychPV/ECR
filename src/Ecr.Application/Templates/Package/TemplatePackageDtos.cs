@@ -232,6 +232,8 @@ public sealed record TemplatePackageTableRefDto(string Sheet, string Table);
 // CalculationRole: ✎ no-hardcode PR11 — роль рядка в розрахунку місячних колонок (null — рядок вводу).
 // CalculationTarget: short formula target of a calculated row (null - only the full key addresses it).
 // MonthNumber: month of the row in a year table with months in rows (null - that of the row above it, or every month).
+// Unit: code of the unit of the numbers of the row (null - none, also in packages of older builds). Limits belong to the unit itself and
+// are not in the package.
 /// <summary>Рядок таблиці.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageRowDto(
@@ -247,7 +249,8 @@ public sealed record TemplatePackageRowDto(
     IReadOnlyDictionary<string, int>? ExportAliases = null,
     RowCalculationRole? CalculationRole = null,
     string? CalculationTarget = null,
-    byte? MonthNumber = null);
+    byte? MonthNumber = null,
+    string? Unit = null);
 
 // Column: Код колонки-цілі.
 // RowKey: Ключ рядка-цілі.
