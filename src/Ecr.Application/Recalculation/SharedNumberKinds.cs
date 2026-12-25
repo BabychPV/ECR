@@ -507,7 +507,14 @@ internal sealed class SharedNumberKinds
         => Parser.Parse(formula.Expression, formula.Dialect).Expression is { } parsed && IsMadeOfMonths(parsed.Root);
 
     private static bool IsMadeOfMonths(AstNode node)
-        => node switch
+    {
+        // Too deep to be looked through: then it is no total, and the number of an approved month stays.
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+        {
+            return false;
+        }
+
+        return node switch
         {
             // What the cells are is told by the dependencies.
             CellReferenceNode => true,
@@ -522,6 +529,7 @@ internal sealed class SharedNumberKinds
                                                               && function.Arguments.Skip(1).All(ofAll ? IsMadeOfMonths : IsConstant),
             _ => false,
         };
+    }
 
     private static string FunctionOf(RollupAggregate aggregate)
         => aggregate switch
@@ -535,7 +543,7 @@ internal sealed class SharedNumberKinds
         };
 
     private static bool IsConstant(AstNode node)
-        => node switch
+        => RuntimeHelpers.TryEnsureSufficientExecutionStack() && node switch
         {
             LiteralNode or PeriodPropertyNode => true,
             UnaryNode unary => IsConstant(unary.Operand),
