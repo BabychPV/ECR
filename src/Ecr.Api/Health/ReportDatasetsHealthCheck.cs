@@ -17,6 +17,9 @@ namespace Ecr.Api.Health;
 /// своєї вʼюхи (вʼюхи немає, вона від попередньої редакції, імʼя зайняте чужим обʼєктом), — <c>Degraded</c>: звіт читає
 /// не те, що опубліковано, але застосунок працює. Збій самого читання стану — теж <c>Degraded</c>, без тексту винятку
 /// (картку читає й анонім).
+/// F78: a query that reaches its time limit is neither. The usual reason is that the report views are being rebuilt and their definitions are
+/// locked; nothing is broken, so the check stays <c>Healthy</c> and says that the state is not known at the moment, like <c>reportviews</c>
+/// does while it waits. A build that fails or lasts too long is shown there.
 /// </remarks>
 public sealed partial class ReportDatasetsHealthCheck(
     IReportDatasetViewGenerator views,
@@ -27,6 +30,9 @@ public sealed partial class ReportDatasetsHealthCheck(
     /// <summary>Найбільше наборів, названих у тексті картки.</summary>
     private const int MaxListed = 20;
 
+    /// <summary>SqlClient: the command reached its time limit.</summary>
+    private const int CommandTimeoutError = -2;
+
     /// <inheritdoc />
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken)
     {
@@ -34,6 +40,15 @@ public sealed partial class ReportDatasetsHealthCheck(
         try
         {
             states = await views.ViewStatesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (SqlException ex) when (ex.Number == CommandTimeoutError)
+        {
+            return HealthCheckResult.Healthy(await Text(
+                "health.reportdatasets.busy",
+                "The state of report dataset views is not known at the moment: the database did not answer in time. This is usual while report "
+                + "views are being rebuilt; the next check asks again.",
+                null,
+                cancellationToken).ConfigureAwait(false));
         }
         catch (SqlException ex)
         {
