@@ -266,8 +266,8 @@ public sealed partial class MonthMirrorRowsApiTests
         Assert.True(new[] { none, one, twelve }.All(p => p.Commands <= MoveCheckCommands), $"{seen}\n{twelve.Text}");
         Assert.True(twelve.Commands <= one.Commands, $"{seen}\n--- one:\n{one.Text}\n--- twelve:\n{twelve.Text}");
 
-        // The pages are those of all sessions of the database, so there is some room for a job that runs meanwhile.
-        Assert.True(twelve.Pages <= one.Pages + 500, seen);
+        // The pages are those of the sessions of the check itself. Eleven months more are eleven states and what was kept with their approvals.
+        Assert.True(none.Pages > 0 && one.Pages > 0 && twelve.Pages <= one.Pages + 500, seen);
     }
 
     /// <summary>The cheapest of three calculations with no, one and eleven approved months; October changes each time, so the number is written.</summary>
@@ -342,9 +342,9 @@ public sealed partial class MonthMirrorRowsApiTests
                 await CheckAsync().ConfigureAwait(false);   // fills the caches of the versions
                 for (var i = 0; i < 3; i++)
                 {
-                    var before = await PagesAsync(s).ConfigureAwait(false);
+                    using var pages = new SessionPages(Measuring, sql.ConnectionString);
                     var commands = await MeasureAsync(CheckAsync).ConfigureAwait(false);
-                    seen.Add((commands.Total, await PagesAsync(s).ConfigureAwait(false) - before, commands.Format()));
+                    seen.Add((commands.Total, pages.Read, commands.Format()));
                 }
 
                 async Task CheckAsync()
