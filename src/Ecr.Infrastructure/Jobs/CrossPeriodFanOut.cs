@@ -6,7 +6,6 @@ using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 
 namespace Ecr.Infrastructure.Jobs;
 
@@ -48,10 +47,7 @@ public sealed class CrossPeriodFanOut(
     // DI підставляє обидва, а роутер без прапора повертає «не застосовується».
     IMonthColumnRouter? router = null,
     IMetadataCache? metadata = null,
-    IColumnRenameMap? columnRenames = null,
-    // Both say without a command that a year stands on one version; `null` (a direct constructor in tests) - the months are asked.
-    IProjectVersionTimeline? timeline = null,
-    IMemoryCache? cache = null)
+    IColumnRenameMap? columnRenames = null)
 {
     /// <summary>
     /// Стеля довжини ланцюжка читачів. Місячний рік дає не більше 12 ланок у ациклічному графі;
@@ -235,18 +231,29 @@ public sealed class CrossPeriodFanOut(
         var readers = new SortedSet<int>();
         var sources = new ReaderSources(source, [.. instances.Select(t => t.TemplateVersionId).Distinct()], [.. changed], [.. inputChanged ?? []]);
 
-        // The months of a year may stand on several versions, and a formula over months may be in one of them only. With one version the months are asked
-        // only when a formula reads across them.
-        var months = metadata is null || await IsYearOnAsync(documentId, source, sources.Versions, ct).ConfigureAwait(false)
-            ? null
-            : await MonthVersionsAsync(shared, documentId, source.Year, ct).ConfigureAwait(false);
-        var others = months is null ? [] : months.Select(m => m.TemplateVersionId).Distinct().Except(sources.Versions).ToList();
-        foreach (var versionId in sources.Versions.Concat(others))
+        IReadOnlyList<(int Sequence, int TemplateVersionId)>? months = null;
+        foreach (var versionId in sources.Versions)
+        {
+            await AddReadersOfVersionAsync(versionId).ConfigureAwait(false);
+        }
+
+        // The months of a year may stand on several versions, and a formula over months may be in one of them only. The months are asked when a formula
+        // reads across them; without one, only when the scale of the project says that the year has another version.
+        if (metadata is not null && (months is not null || !await IsYearOnAsync(documentId, source, sources.Versions, ct).ConfigureAwait(false)))
+        {
+            months ??= await MonthVersionsAsync(shared, documentId, source.Year, ct).ConfigureAwait(false);
+            foreach (var versionId in months.Select(m => m.TemplateVersionId).Distinct().Except(sources.Versions).ToList())
+            {
+                await AddReadersOfVersionAsync(versionId).ConfigureAwait(false);
+            }
+        }
+
+        async Task AddReadersOfVersionAsync(int versionId)
         {
             var read = await OfVersionAsync(documentId, sources, versionId, shared, ct).ConfigureAwait(false);
             if (read.Columns.Count == 0)
             {
-                continue;
+                return;
             }
 
             months ??= await MonthVersionsAsync(shared, documentId, source.Year, ct).ConfigureAwait(false);
@@ -591,46 +598,40 @@ public sealed class CrossPeriodFanOut(
         return result;
     }
 
-    /// <summary>How long the project and the template of a document are remembered; they never change.</summary>
-    private static readonly TimeSpan DocumentLifetime = TimeSpan.FromMinutes(30);
-
-    /// <summary>What the scale of versions of a project is looked up by.</summary>
-    private sealed record DocumentPair(int ProjectId, int? TemplateId);
-
-    /// <summary>The whole year stands on the one version the month with the change has: no command once the document and its scale are known.</summary>
-    /// <remarks>A scale that says otherwise than the tables of the month is an older one (a move a moment ago): then the months are asked.</remarks>
+    /// <summary>The whole year stands on the one version the month with the change has: one small command, whatever the document holds.</summary>
+    /// <remarks>
+    /// ⛔ Asked each time and never kept: a move writes the scale of the project in the transaction of the tables, but it runs in another process than the
+    /// jobs. With a scale kept for some seconds a change of a month took the year for one version, a formula over months of the new version got no job, and
+    /// nothing marked its number later.
+    /// </remarks>
     private async Task<bool> IsYearOnAsync(long documentId, PeriodKey source, IReadOnlyList<int> versionsOfMonth, CancellationToken ct)
     {
-        if (timeline is null || cache is null || versionsOfMonth.Count != 1)
+        if (versionsOfMonth.Count != 1)
         {
             return false;
         }
 
-        var key = FormattableString.Invariant($"cross-period:document:{documentId}");
-        if (!cache.TryGetValue(key, out DocumentPair? pair) || pair is null)
-        {
-            pair = await db.Documents.AsNoTracking().Where(d => d.Id == documentId)
-                .Select(d => new DocumentPair(d.ProjectId, d.TemplateId))
-                .FirstOrDefaultAsync(ct).ConfigureAwait(false);
-            if (pair is null)
-            {
-                return false;
-            }
-
-            cache.Set(key, pair, DocumentLifetime);
-        }
-
-        var entries = await timeline.GetAsync(pair.ProjectId, pair.TemplateId, ct).ConfigureAwait(false);
         var (first, last) = ((source.Year * 100) + 1, (source.Year * 100) + 99);
-        foreach (var month in entries.Select(e => e.FromPeriodKey).Where(from => from > first && from <= last).Prepend(first))
-        {
-            if (await timeline.VersionOfAsync(pair.ProjectId, pair.TemplateId, month, ct).ConfigureAwait(false) != versionsOfMonth[0])
-            {
-                return false;
-            }
-        }
-
-        return true;
+        var ofYear = await db.Database
+            .SqlQuery<int?>($"""
+                SELECT january.VersionId AS Value
+                  FROM doc.Document AS d
+                 CROSS APPLY (SELECT CASE WHEN d.TemplateId IS NULL THEN doc.fn_VersionOf(d.ProjectId, {first})
+                                          ELSE doc.fn_TemplateVersionOf(d.ProjectId, d.TemplateId, {first}) END AS VersionId) AS january
+                 WHERE d.Id = {documentId}
+                UNION
+                SELECT later.TemplateVersionId
+                  FROM doc.Document AS d
+                 CROSS APPLY (SELECT CASE WHEN d.TemplateId IS NULL THEN doc.fn_VersionOf(d.ProjectId, {first})
+                                          ELSE doc.fn_TemplateVersionOf(d.ProjectId, d.TemplateId, {first}) END AS VersionId) AS january
+                  JOIN cfg.TemplateVersion AS v ON v.Id = january.VersionId
+                  JOIN doc.ProjectTemplateVersion AS later
+                    ON later.ProjectId = d.ProjectId AND later.TemplateId = v.TemplateId AND later.FromPeriodKey > {first} AND later.FromPeriodKey <= {last}
+                 WHERE d.Id = {documentId}
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return ofYear.Count == 1 && ofYear[0] == versionsOfMonth[0];
     }
 
     /// <summary>
