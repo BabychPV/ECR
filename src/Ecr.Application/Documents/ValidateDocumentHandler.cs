@@ -265,6 +265,11 @@ public sealed class ValidateDocumentHandler(
             }
         }
 
+        if (known.Count > 0 && unitLimits.More(known[0].Snapshot, currentUser.Language) is { } moreUnitLimits)
+        {
+            messages.Add(moreUnitLimits);
+        }
+
         // ✎ D-577 (L6, Q6; BUG-9): обов'язкові входи методологій по всіх рядках (з введеним значенням чи наперед заданих) —
         // те саме, що заблокує подання (Block) і що сітка показує при відкритті. Зрізи таблиць поза `toValidate` — одним
         // пакетним запитом; таблиці без методологій з вимогами — без читання.

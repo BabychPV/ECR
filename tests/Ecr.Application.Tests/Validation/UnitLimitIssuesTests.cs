@@ -253,6 +253,44 @@ public sealed class UnitLimitIssuesTests
         Assert.Equal(["R1.Alpha", "R1.Beta", "R2.Alpha", "R2.Beta"], (await FindAsync(table)).Select(m => $"{m.RowKey}.{m.ColumnCode}"));
     }
 
+    /// <summary>
+    /// The limit is one for all tables of the check: the second table gets what is left of it, the third one nothing, and one line at the
+    /// first table that was cut has the number of all that are not named.
+    /// </summary>
+    [Fact]
+    public async Task Only_so_many_are_named_and_the_rest_is_counted()
+    {
+        var sheet = _builder.Sheet("Lab");
+        var tables = new[] { "One", "Two", "Three" }.Select(code => _builder.Table(sheet, code)).ToList();
+        foreach (var (table, rows) in tables.Zip(new[] { UnitLimitIssues.MaxFindings - 1, 3, 4 }))
+        {
+            var column = _builder.Column(table, "Value", unitId: Percent);
+            for (var i = 1; i <= rows; i++)
+            {
+                Cell(_builder.Row(table, $"{table.Code}_{i}"), column, 140m);
+            }
+        }
+
+        var units = Substitute.For<IUnitCatalog>();
+        units.GetAsync(Arg.Any<CancellationToken>()).Returns(Catalogue);
+        var limits = await UnitLimitIssues.ForAsync(units, _sources, tables, CancellationToken.None);
+        var snapshot = _builder.Build() with { EnforcesUnitLimits = true };
+        var named = new List<int>();
+        foreach (var table in tables)
+        {
+            Assert.Equal(named.Count > 1, limits.More(snapshot, "en") is not null);
+            named.Add((await limits.FindAsync(
+                snapshot, table, [.. _cells.Where(c => c.TableDefId == table.Id)], _rows, UnitLimitScope.Everything, "en",
+                CancellationToken.None)).Count);
+        }
+
+        Assert.Equal([UnitLimitIssues.MaxFindings - 1, 1, 0], named);
+        Assert.Equal(6, limits.Unlisted);
+        var more = limits.More(snapshot, "en")!;
+        Assert.Equal((tables[1].Id, ValidationSeverity.Error, "6"), (more.TableDefId, more.Severity, more.Params!["count"]));
+        Assert.StartsWith("6 more numbers outside the limits", more.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>A template without units costs nothing: the catalogue is not read.</summary>
     [Fact]
     public async Task The_catalogue_is_read_only_when_a_table_has_a_unit_and_once_for_all_tables()

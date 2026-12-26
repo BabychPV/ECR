@@ -755,6 +755,13 @@ public sealed class SubmitSheetHandler(
                 blocking, m => Validation.HiddenValidationIssues.CanSee(readable, m));
             var onlyHidden = shown.Count == 1 && Validation.HiddenValidationIssues.IsPlaceholder(shown[0]);
 
+            // F82: the line about the numbers that are not named comes last, whatever the length of the list.
+            List<Validation.ValidationMessage> moreUnitLimits =
+                !onlyHidden && unitLimits.More(snapshot, currentUser.Language) is { } more
+                    && Validation.HiddenValidationIssues.CanSee(readable, more)
+                    ? [more]
+                    : [];
+
             // ⚠ Число — лише разом із видимими: `messageCount` рахує рядки
             // переліку (знеособлене — один рядок), а коли видимих немає, число
             // не несе нічого, крім натяку на обсяг прихованого, — його немає.
@@ -763,12 +770,12 @@ public sealed class SubmitSheetHandler(
                 ["messageKey"] = onlyHidden
                     ? Validation.HiddenValidationIssues.MessageKey
                     : "err.ECR-SUB-4221.validationBlocked",
-                ["messages"] = MessageDetails(shown.Take(MaxRequiredInputMessages)),
+                ["messages"] = MessageDetails([.. shown.Take(MaxRequiredInputMessages), .. moreUnitLimits]),
             };
             if (!onlyHidden)
             {
                 // ✎ Огляд H4: лічильник — усіх (і тих, що не потрапили в перелік через стелю); `truncated` — перелік обрізано.
-                var hiddenByCap = requiredInputsTotal - requiredInputsListed;
+                var hiddenByCap = requiredInputsTotal - requiredInputsListed + unitLimits.Unlisted;
                 var count = shown.Count + hiddenByCap;
                 details["messageCount"] = count.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 if (count > Math.Min(shown.Count, MaxRequiredInputMessages))

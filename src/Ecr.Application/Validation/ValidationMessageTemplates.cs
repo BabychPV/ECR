@@ -141,6 +141,9 @@ public static class ValidationMessageTemplates
     /// <summary><see cref="UnitAbove"/> in a cell nobody can edit in a document.</summary>
     public const string UnitLockedAbove = "validation.unit.lockedAbove";
 
+    /// <summary>F82: how many numbers outside the limits are not named one by one.</summary>
+    public const string UnitMore = "validation.unit.more";
+
     private static readonly Dictionary<string, (string En, string Ru, string Kz)> Table = new(StringComparer.Ordinal)
     {
         [UnitOutside] = (
@@ -167,6 +170,10 @@ public static class ValidationMessageTemplates
             "{row}, {column}: {value} {unit} is not possible, allowed is up to {max}. This cell can't be edited in the document: correct the number in its source, or ask the template administrator to check the cell, its unit and the limits of the unit.",
             "{row}, {column}: значение {value} {unit} невозможно, допустимо до {max}. Эту ячейку нельзя изменить в документе: исправьте число в источнике или попросите администратора шаблона проверить ячейку, её единицу и границы единицы.",
             "{row}, {column}: {value} {unit} мәні мүмкін емес, рұқсат етілгені: {max} және одан төмен. Бұл ұяшықты құжатта өзгерту мүмкін емес: санды дереккөзде түзетіңіз немесе үлгі әкімшісінен ұяшықты, оның бірлігін және бірлік шектерін тексеруді сұраңыз."),
+        [UnitMore] = (
+            "{count} more numbers outside the limits of their unit are not listed. Correct the listed ones, then check again.",
+            "Ещё чисел вне границ своей единицы: {count} (не показаны). Исправьте показанные и повторите проверку.",
+            "Бірлігінің шектерінен тыс тағы {count} сан көрсетілмеген. Көрсетілгендерін түзетіп, тексеруді қайталаңыз."),
         [AccessReadOnly] = (
             "Access rule: read only.",
             "Правило доступа: только чтение.",

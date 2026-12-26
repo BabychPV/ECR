@@ -34,11 +34,21 @@ public sealed class UnitLimitIssues
     /// <summary>Rule code of the finding.</summary>
     public const string RuleCode = "UNIT-LIMIT";
 
+    /// <summary>
+    /// The most findings one check names; the rest is one line with their number (<see cref="More"/>). A table of a thousand rows and two
+    /// hundred columns with a wrong unit would give 200,000 texts, made under the lock of the sheet and stored with the check.
+    /// </summary>
+    public const int MaxFindings = 5000;
+
     private static readonly UnitLimitIssues Nothing = new(new Dictionary<int, UnitRef>(), sources: null);
 
     private readonly Dictionary<int, UnitRef> _limited;
 
     private readonly ICellSourceCatalog? _sources;
+
+    private int _listed;
+
+    private int? _cutTableId;
 
     private UnitLimitIssues(Dictionary<int, UnitRef> limited, ICellSourceCatalog? sources)
     {
@@ -66,11 +76,16 @@ public sealed class UnitLimitIssues
             catalogue.Units.Values.Where(u => u.MinValue is not null || u.MaxValue is not null).ToDictionary(u => u.Id), sources);
     }
 
+    /// <summary>How many findings of this check are not named because of <see cref="MaxFindings"/>.</summary>
+    public int Unlisted { get; private set; }
+
     /// <summary>Whether a cell of the table can be outside the limits of its unit: its cells and rows are to be read.</summary>
     /// <param name="table">Table of the version.</param>
     public bool Applies(TableDef table) => _limited.Count > 0 && UnitsOf(table).Any(_limited.ContainsKey);
 
-    /// <summary>The numbers of one table that are outside the limits of their unit.</summary>
+    /// <summary>
+    /// The numbers of one table that are outside the limits of their unit, at most <see cref="MaxFindings"/> for all tables of the check.
+    /// </summary>
     /// <param name="snapshot">Template version of the table.</param>
     /// <param name="table">Table.</param>
     /// <param name="cells">Cells of the instance as they are stored, without the defaults of columns.</param>
@@ -133,12 +148,49 @@ public sealed class UnitLimitIssues
             return [];
         }
 
+        var room = Math.Min(found.Count, MaxFindings - _listed);
+        _listed += room;
+        if (found.Count > room)
+        {
+            Unlisted += found.Count - room;
+            _cutTableId ??= table.Id;
+        }
+
         var bound = _sources is null
             ? CellSourceBindingSet.None.ForTable(table.Id)
             : (await _sources.ForVersionAsync(snapshot.TemplateVersionId, ct).ConfigureAwait(false)).ForTable(table.Id);
         return [.. found
             .OrderBy(f => f.Row?.Ordinal ?? int.MaxValue).ThenBy(f => f.RowKey, StringComparer.Ordinal).ThenBy(f => f.Column.Ordinal)
+            .Take(room)
             .Select(f => Message(snapshot.EnforcesUnitLimits, table.Id, f, IsLocked(f, bound), language))];
+    }
+
+    /// <summary>The line about the findings that are not named; <c>null</c> - all of them are.</summary>
+    /// <param name="snapshot">Template version of the tables.</param>
+    /// <param name="language">Language of the text made now.</param>
+    public ValidationMessage? More(TemplateVersionSnapshot snapshot, string language)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        if (_cutTableId is not { } tableDefId)
+        {
+            return null;
+        }
+
+        var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["count"] = Unlisted.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        };
+        return new ValidationMessage(
+            snapshot.EnforcesUnitLimits ? ValidationSeverity.Error : ValidationSeverity.Warning,
+            RuleCode,
+            ValidationMessageTemplates.Render(ValidationMessageTemplates.UnitMore, language, parameters),
+            tableDefId,
+            RowKey: null,
+            ColumnCode: null,
+            BlocksSave: false,
+            MessageKey: ValidationMessageTemplates.UnitMore,
+            Params: parameters);
     }
 
     /// <summary>Units of the cells of the table that people fill in.</summary>
