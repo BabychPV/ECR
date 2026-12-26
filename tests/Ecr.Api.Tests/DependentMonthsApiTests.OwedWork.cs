@@ -44,7 +44,7 @@ public sealed partial class DependentMonthsApiTests
 
         await KillWhileCalculatingAsync(s, databaseQueue).ConfigureAwait(true);
 
-        var work = new OwedWork(() => ShownAsync(s, otherSheet: true));
+        var work = new OwedWork(s);
         using var app = Boot(work.Register, databaseQueue);
         try
         {
@@ -65,10 +65,13 @@ public sealed partial class DependentMonthsApiTests
         }
 
         await UntilNothingIsOpenAsync(s).ConfigureAwait(true);
-        var shown = await ShownAsync(s, otherSheet: true).ConfigureAwait(true);
+        var shown = await ReaderNumbersAsync(s).ConfigureAwait(true);
         var runs = work.Runs.ToArray();
-        var done = $"database {databaseQueue}: {string.Join(",", shown)}\n{string.Join('\n', runs.Select(r => r.ToString()))}\n{app.ErrorsText}";
-        Assert.True(shown is [(March, 77m)], $"The next process has not calculated the change. {done}");
+        var done = $"database {databaseQueue}: {string.Join(" ", shown)}\n{string.Join('\n', runs.Select(r => r.ToString()))}\n{app.ErrorsText}";
+        Assert.True(shown.Where(n => n.CopyId is null).ToArray() is [(_, 77m)], $"The next process has not calculated the change. {done}");
+
+        // The sheet has a copy with a March of its own, which is opened by the submission: the same row and number there, once.
+        Assert.True(shown.All(n => n.Value == 77m) && shown.DistinctBy(n => n.CopyId).Count() == shown.Count, $"A number is there twice. {done}");
 
         // In memory the recalculation of the document takes the place of the lost job of formulas; in the database the same job goes on.
         var expected = databaseQueue ? nameof(IFormulaRecalculationJob) : nameof(IRecalculationJob);
@@ -160,6 +163,27 @@ public sealed partial class DependentMonthsApiTests
             new Uri($"/api/v1/documents/{s.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/submit", UriKind.Relative),
             new { sheetDefId, periodKey = March, acknowledgeWarnings = true });
 
+    /// <summary>The numbers of March in the sheet that reads the changed value: of the sheet itself, and of its copies.</summary>
+    private static async Task<List<(long? CopyId, decimal Value)>> ReaderNumbersAsync(Scenario s)
+    {
+        await using var db = s.Builder.CreateContext();
+        var sheet = s.ReaderSheet!.Value.Id;
+        var cells = await (
+                from table in db.TableDefs.AsNoTracking()
+                where table.SheetDefId == sheet
+                join instance in db.TableInstances.AsNoTracking() on table.Id equals instance.TableDefId
+                where instance.DocumentId == s.Doc.DocumentId && instance.PeriodKeyValue == March
+                join row in db.TableRows.AsNoTracking()
+                    on new { P = instance.PeriodKeyValue, I = instance.Id } equals new { P = row.PeriodKeyValue, I = row.TableInstanceId }
+                join cell in db.CellValues.AsNoTracking()
+                    on new { P = row.PeriodKeyValue, R = row.Id } equals new { P = cell.PeriodKeyValue, R = cell.TableRowId }
+                where cell.ValueNumeric != null
+                orderby instance.SheetCopyId
+                select new { instance.SheetCopyId, Value = cell.ValueNumeric!.Value })
+            .ToListAsync().ConfigureAwait(false);
+        return [.. cells.Select(c => (c.SheetCopyId, c.Value))];
+    }
+
     /// <summary>What the document still waits for, for the message of a red test.</summary>
     private static async Task<string> OpenWorkAsync(Scenario s)
     {
@@ -176,7 +200,7 @@ public sealed partial class DependentMonthsApiTests
     private sealed record OwedRun(string Kind, string Payload, string Before, string After, DateTime From, DateTime To);
 
     /// <summary>Holds the calculations of the next process until the test has looked, and writes down which one changed the number.</summary>
-    private sealed class OwedWork(Func<Task<List<(int Period, decimal Value)>>> show)
+    private sealed class OwedWork(Scenario s)
     {
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -198,13 +222,18 @@ public sealed partial class DependentMonthsApiTests
             var before = await NumberAsync().ConfigureAwait(false);
             await job.ExecuteAsync(payload, progress, ct).ConfigureAwait(false);
 
-            // Only what has ended: a job that is deferred comes again.
+            // Only what has ended: a job that is deferred comes again. The host also does what other tests of the class have left.
             var after = await NumberAsync().ConfigureAwait(false);
-            Runs.Enqueue(new OwedRun(kind, payload as string ?? JsonSerializer.Serialize(payload), before, after, from, DateTime.UtcNow));
+            var text = payload as string ?? JsonSerializer.Serialize(payload, JsonSerializerOptions.Web);
+            if (text.Contains($"\"documentId\":{s.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)},", StringComparison.Ordinal))
+            {
+                Runs.Enqueue(new OwedRun(kind, text, before, after, from, DateTime.UtcNow));
+            }
         }
 
         private async Task<string> NumberAsync()
-            => string.Join(",", (await show().ConfigureAwait(false)).Select(n => n.Value.ToString("0.##", CultureInfo.InvariantCulture)));
+            => string.Join(",", (await ReaderNumbersAsync(s).ConfigureAwait(false)).Where(n => n.CopyId is null)
+                .Select(n => n.Value.ToString("0.##", CultureInfo.InvariantCulture)));
     }
 
     private sealed class HeldFormulaJob(FormulaRecalculationJob job, OwedWork work) : IFormulaRecalculationJob

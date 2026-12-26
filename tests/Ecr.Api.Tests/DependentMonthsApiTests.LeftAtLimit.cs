@@ -40,7 +40,7 @@ public sealed partial class DependentMonthsApiTests
         try
         {
             var left = await LeaveAtTheLimitAsync(s, stubborn, databaseQueue).ConfigureAwait(true);
-            var work = new OwedWork(() => ShownAsync(s, otherSheet: true));
+            var work = new OwedWork(s);
             work.Release.TrySetResult();
             using var app = Boot(work.Register, databaseQueue);
             var watch = Stopwatch.StartNew();
