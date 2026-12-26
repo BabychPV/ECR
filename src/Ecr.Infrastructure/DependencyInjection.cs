@@ -680,7 +680,6 @@ public static class DependencyInjection
         services.AddScoped<Jobs.SourceApprovalChangeTrigger>(); // B80 N2a → B179 L2: Approve/Reopen/видалення джерела за ApprovedOnly
         services.AddScoped<ISourceApprovalChangeTrigger>(sp => sp.GetRequiredService<Jobs.SourceApprovalChangeTrigger>());
         services.AddScoped<ISourceMonthApprovalGate>(sp => DocumentSourceMonthGate.Create(sp)); // B80 N2b: Submit/Approve споживача — лише з затвердженим місяцем джерела
-        services.AddScoped(SourceNotesRecount.Create);
         services.AddScoped<ISourceIssueReader>(sp => DocumentSourceMonthGate.Create(sp)); // B80 N4: проблеми джерела в панелі проблем розрахунку
         services.AddScoped<ISourceCascadePendingGate>(sp => new Jobs.SourceCascadePendingGate(
             sp.GetRequiredService<EcrDbContext>(), sp.GetRequiredService<Jobs.SourceBindingGateCache>(),
