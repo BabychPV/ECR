@@ -1482,7 +1482,7 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
                        {{OfDocument(filterTables, StaleFormulaRegistries.MarkedTables("{0}", "{1}", Application.Documents.CellChangeOrigins.SheetNameChanged))}} AS RenamedTables,
                        {{OfDocument(filterTables, StaleFormulaRegistries.HeaderChangedAt("{0}", "{1}"), "datetime2")}} AS HeaderChangedAt,
                        {{OfDocument(filterTables, StaleFormulaRegistries.BeforeSheetRunJson("{0}", "{1}"))}} AS BeforeSheetRunJson
-                  FROM (SELECT 1 AS One) AS o
+                  FROM {{(filterTables ? "(SELECT 1 AS One)" : StaleFormulaRegistries.ChangedReaders("{0}", "(SELECT CAST({1} AS int) AS PeriodKey)"))}} AS changed
                  OUTER APPLY (
                       SELECT TOP (1)
                              CASE WHEN has.One = 1 THEN cur.Id END AS RunId, cur.StartedAt AS StartedAt,
@@ -1606,7 +1606,8 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
                        {{OfDocument(filterTables, StaleFormulaRegistries.MarkedTables("{0}", "p.PeriodKey", Application.Documents.CellChangeOrigins.SheetNameChanged))}} AS RenamedTables,
                        {{OfDocument(filterTables, StaleFormulaRegistries.HeaderChangedAt("{0}", "p.PeriodKey"), "datetime2")}} AS HeaderChangedAt,
                        {{OfDocument(filterTables, StaleFormulaRegistries.BeforeSheetRunJson("{0}", "p.PeriodKey"))}} AS BeforeSheetRunJson
-                  FROM (SELECT CAST(j.value AS int) AS PeriodKey FROM OPENJSON({1}) AS j) AS p
+                  FROM {{(filterTables ? "(SELECT 1 AS One)" : StaleFormulaRegistries.ChangedReaders("{0}", "(SELECT CAST(q0.value AS int) AS PeriodKey FROM OPENJSON({1}) AS q0)"))}} AS changed
+                 CROSS JOIN (SELECT CAST(j.value AS int) AS PeriodKey FROM OPENJSON({1}) AS j) AS p
                  OUTER APPLY (
                        SELECT TOP (1)
                               CASE WHEN has.One = 1 THEN cur.Id END AS RunId, cur.StartedAt AS StartedAt,
@@ -1693,6 +1694,19 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
         }
 
         return result;
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> NoFormulaIsBehindAsync(long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(periodKeys);
+        var answer = await db.Database
+            .SqlQuery<int>(FormattableStringFactory.Create(
+                StaleFormulaRegistries.NothingBehind("{0}", "(SELECT CAST(q0.value AS int) AS PeriodKey FROM OPENJSON({1}) AS q0)"),
+                documentId, JsonSerializer.Serialize(periodKeys.Distinct().Order())))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return answer is [1];
     }
 
     /// <summary>Registries read by template formulas and changed after the run (<see cref="StaleFormulaRegistries.Json"/>).</summary>

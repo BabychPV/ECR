@@ -211,7 +211,10 @@ public sealed class OldNumbersReadTests
             .MonthsBehindAsync(_b.Sheet, CancellationToken.None));
     }
 
-    /// <summary>The price: nothing without a read elsewhere, one command when all is up to date, whatever the number of sheets and months.</summary>
+    /// <summary>
+    /// The price: nothing without a read elsewhere, one small command when nothing made a formula old, whatever the number of sheets and months. The state
+    /// of the months is not read then: after an edit it was, for the whole year.
+    /// </summary>
     [Fact]
     public async Task Up_to_date_document_costs_one_command_for_all_sheets()
     {
@@ -221,14 +224,15 @@ public sealed class OldNumbersReadTests
 
         Reads(_b, _a, CrossPeriod, -1);
         Reads(_c, _b, CrossPeriod, -1);
+        _methodologies.NoFormulaIsBehindAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns(true);
+        _methodologies.ClearReceivedCalls();
         var question = Question();
         Assert.Empty(await question.MonthsBehindAsync(_b.Sheet, CancellationToken.None));
         Assert.Empty(await question.MonthsBehindAsync(_c.Sheet, CancellationToken.None));
 
         Assert.Single(_methodologies.ReceivedCalls());
-        await _methodologies.Received(1).GetCalculationFreshnessManyAsync(
-            Document, Arg.Is<IReadOnlyCollection<int>>(m => m.SequenceEqual(new[] { 202601, 202602, March })),
-            Arg.Is<IReadOnlyCollection<int>?>(t => t == null), Arg.Any<CancellationToken>());
+        await _methodologies.Received(1).NoFormulaIsBehindAsync(
+            Document, Arg.Is<IReadOnlyCollection<int>>(m => m.SequenceEqual(new[] { 202601, 202602, March })), Arg.Any<CancellationToken>());
         await _versions.DidNotReceiveWithAnyArgs().ListFormulasReadingRegistriesAsync(default, default!, default);
         await _periods.DidNotReceiveWithAnyArgs().FindPeriodStatesAsync(default, default!, default);
         await _workflow.DidNotReceiveWithAnyArgs().GetSubmissionMomentsAsync(default, default!, default, default);

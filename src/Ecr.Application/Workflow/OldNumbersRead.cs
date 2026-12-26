@@ -336,13 +336,22 @@ public sealed class OldNumbersRead(
     private async Task<Dictionary<(int FormulaId, int Month), long>> OldAsync(CancellationToken ct)
     {
         _months = MonthsThatMayBeRead();
+
+        // An edit makes no number of a formula old: the formulas are worked out with it. So the state of a whole year is read only when something else did.
+        var isKnown = known is not null && _months.TrueForAll(known.ContainsKey);
+        if (_months.Count > 1 && !isKnown
+            && await Documents.Issues.SheetMonthState.NoFormulaIsBehindAsync(methodologies, documentId, _months, ct).ConfigureAwait(false))
+        {
+            return [];
+        }
+
         var freshness = _months.Count == 1
             ? new Dictionary<int, CalculationFreshness>
             {
                 [periodKey] = asked ?? known?.GetValueOrDefault(periodKey) ?? await Documents.Issues.SheetMonthState
                     .FreshnessAsync(methodologies, documentId, periodKey, tableDefIds: null, ct).ConfigureAwait(false),
             }
-            : known is not null && _months.TrueForAll(known.ContainsKey) ? known
+            : isKnown ? known!
             : await Documents.Issues.SheetMonthState
                 .FreshnessManyAsync(methodologies, documentId, _months, tableDefIds: null, ct).ConfigureAwait(false);
         _here = freshness.GetValueOrDefault(periodKey);

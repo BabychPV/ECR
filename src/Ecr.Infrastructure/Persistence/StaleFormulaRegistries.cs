@@ -97,7 +97,8 @@ internal static class StaleFormulaRegistries
     public static string Json(string document, string period) => $"""
         (SELECT DISTINCT rd.Code AS Code, rd.DataChangedAt AS ChangedAt, reads.TableDefId AS TableDefId, reads.SheetCopyId AS SheetCopyId,
                 reads.SheetDefId AS SheetDefId
-           FROM {ChangedOf(One(document), period)}
+           FROM {ReadersInMonth(document, period)}
+          WHERE {NotCalculatedSince("rd.DataChangedAt", "x", "reads", period, HeldRun)}
           ORDER BY rd.Code, reads.TableDefId, reads.SheetCopyId
             FOR JSON PATH)
         """;
@@ -114,7 +115,7 @@ internal static class StaleFormulaRegistries
     /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
     public static string BeforeSheetRunJson(string document, string period) => $"""
         (SELECT DISTINCT rd.Code AS Code, rd.DataChangedAt AS ChangedAt
-           FROM {ReadersOfChanged(One(document), period, $"AND {FullCalculation.LeavesOpenSheetsBehind("r")}")}
+           FROM {ReadersInMonth(document, period, $"AND {FullCalculation.LeavesOpenSheetsBehind("r")}")}
           WHERE rd.DataChangedAt <= x.StartedAt
             AND rd.DataChangedAt > {FullCalculation.OpenSheetsSinceOrAssumed("held")}
             AND EXISTS (SELECT 1
@@ -190,7 +191,7 @@ internal static class StaleFormulaRegistries
             AND {NoRunSince("header", $"(SELECT hd.ProjectId FROM doc.Document AS hd WHERE hd.Id = {document})", document, period)})
         """;
 
-    /// <summary>The registries for the months of one document: all of them once for a month. Looked up for each use they were 16,400 pages more in a year.</summary>
+    /// <summary>The registries for some tables of one document: all of them once.</summary>
     private const string AllRegistries = "TOP (2147483647) c.Id AS Id, c.Code AS Code, c.DataChangedAt AS DataChangedAt FROM cfg.RegistryDef AS c";
 
     /// <summary>
@@ -199,14 +200,92 @@ internal static class StaleFormulaRegistries
     /// </summary>
     private const string RegistryOfUse = "c.Id AS Id, c.Code AS Code, c.DataChangedAt AS DataChangedAt FROM cfg.RegistryDef AS c WITH (FORCESEEK)";
 
+    private static readonly string Held = $"""
+        (SELECT MAX(p.Id) AS Id, MAX(p.StartedAt) AS StartedAt, MAX(p.FinishedAt) AS FinishedAt, MAX(p.FullAsOfUtc) AS FullAsOfUtc,
+                MAX(p.InputsAsOfUtc) AS InputsAsOfUtc, MAX({FullCalculation.ShortProfile("p")}) AS ModulesProfileJson
+           FROM calc.CalculationRun AS p
+          WHERE p.Id = x.RunId)
+        """;
+
     /// <summary>The run of <see cref="ReadersOfChanged"/> with its short profile, as a source.</summary>
     private const string HeldRun =
         "(SELECT held.Id AS Id, held.StartedAt AS StartedAt, held.FinishedAt AS FinishedAt, held.ModulesProfileJson AS ModulesProfileJson)";
 
     /// <summary>The lines of <see cref="ReadersOfChanged"/> whose table has not been calculated since. It ends with a condition: an <c>AND</c> may follow.</summary>
     private static string ChangedOf(string documents, string period, string registries = AllRegistries) => $"""
-        {ReadersOfChanged(documents, period, registries: registries)}
+        {ReadersOfChanged(documents, period, registries)}
          WHERE {NotCalculatedSince("rd.DataChangedAt", "x", "reads", period, HeldRun)}
+        """;
+
+    /// <summary>
+    /// Which tables of the document read which registries that changed after its oldest month was calculated: one row with one JSON value, <c>NULL</c> - none.
+    /// It is the first source of a statement that has <see cref="Json"/> or <see cref="BeforeSheetRunJson"/>, under the name <c>changed</c>.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ perf-validation-of-a-year: read here once, not in each month. The uses of a registry are a range of its own index, which holds all that is needed, and
+    /// so are the formulas of a table. The join by hash is named: by the estimate the server looked up each use of each formula by its key as soon as the
+    /// table of the uses was larger than the document (12 months of 684 uses: 24,400 pages), also when the only registry that changed was of another
+    /// template. ⚠ The hint fixes the order of the joins of the whole statement, so it is written in the order it has to run.
+    /// ⛔ <c>MAX</c> of one row: without it the server may work the value out again at each use.
+    /// </remarks>
+    /// <param name="document">Document as it is written in the statement.</param>
+    /// <param name="periods">Source with <c>PeriodKey</c> of the months that are asked, with its brackets.</param>
+    public static string ChangedReaders(string document, string periods) => $"""
+        (SELECT MAX(one.Json) AS Json
+           FROM (SELECT (SELECT DISTINCT uses.Id AS r, uses.Code AS c, uses.DataChangedAt AS a, own.TableDefId AS t, own.SheetDefId AS s
+                           FROM (SELECT f.Id AS FormulaDefId, td.Id AS TableDefId, td.SheetDefId AS SheetDefId
+                                   FROM (SELECT DISTINCT i.TableDefId AS TableDefId
+                                           FROM {periods} AS q
+                                           JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                                             ON i.PeriodKey = q.PeriodKey AND i.DocumentId = {document}) AS ti
+                                   JOIN cfg.TableDef AS td ON td.Id = ti.TableDefId
+                                   JOIN cfg.FormulaDef AS f WITH (FORCESEEK (IX_FormulaDef_Table (TableDefId))) ON f.TableDefId = td.Id AND f.IsDeleted = 0) AS own
+                          INNER HASH JOIN (SELECT ch.Id AS Id, ch.Code AS Code, ch.DataChangedAt AS DataChangedAt, u.SourceId AS SourceId
+                                             FROM (SELECT MIN(m.Since) AS Since
+                                                     FROM {periods} AS q
+                                                    CROSS APPLY {Months(NewestRuns(One(document), "q.PeriodKey"))} AS m) AS oldest
+                                             JOIN cfg.RegistryDef AS ch ON ch.DataChangedAt > oldest.Since
+                                             JOIN cfg.RegistryUse AS u WITH (FORCESEEK (IX_RegistryUse_Registry (RegistryDefId)))
+                                               ON u.RegistryDefId = ch.Id AND u.SourceKind = 0) AS uses
+                             ON uses.SourceId = own.FormulaDefId
+                            FOR JSON PATH) AS Json) AS one)
+        """;
+
+    /// <summary>
+    /// One line, <c>1</c> - no formula of the document is behind in any of the months: no registry they read changed after the oldest of them was calculated,
+    /// and no month has an entry of <see cref="RunlessOrigins"/> that no run has calculated since. <c>0</c> says only that the months have to be asked.
+    /// </summary>
+    /// <param name="document">Document as it is written in the statement.</param>
+    /// <param name="periods">As in <see cref="ChangedReaders"/>.</param>
+    public static string NothingBehind(string document, string periods) => $"""
+        SELECT CASE WHEN changed.Json IS NULL
+                     AND NOT EXISTS (SELECT 1
+                                       FROM {periods} AS e
+                                       JOIN aud.RowChange AS m WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey)))
+                                         ON m.DocumentId = {document} AND m.PeriodKey = e.PeriodKey AND m.Origin IN ({RunlessOrigins})
+                                      WHERE {NoRunSince("m", $"(SELECT ed.ProjectId FROM doc.Document AS ed WHERE ed.Id = {document})", document, "m.PeriodKey")})
+                    THEN 1 ELSE 0 END AS Value
+          FROM {ChangedReaders(document, periods)} AS changed
+        """;
+
+    /// <summary>
+    /// <c>x</c>, <c>held</c>, <c>rd</c> and <c>reads</c> of one month as <see cref="ReadersOfChanged"/>, out of <see cref="ChangedReaders"/>: only the tables
+    /// the document has in the month are read here.
+    /// </summary>
+    /// <param name="document">Document as it is written in the statement.</param>
+    /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
+    /// <param name="only">One more condition on the newest run <c>r</c>, with its <c>AND</c>: without such a run nothing is looked for.</param>
+    private static string ReadersInMonth(string document, string period, string only = "") => $"""
+        {Months(NewestRuns(One(document), period), $"WHERE changed.Json IS NOT NULL {only}")} AS x
+         CROSS APPLY {Held} AS held
+         CROSS APPLY (SELECT DISTINCT TOP (2147483647) ch.RegistryDefId AS RegistryDefId, ch.Code AS Code, ch.DataChangedAt AS DataChangedAt,
+                             ch.SheetDefId AS SheetDefId, ch.TableDefId AS TableDefId, ti.SheetCopyId AS SheetCopyId
+                        FROM doc.TableInstance AS ti WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                       INNER HASH JOIN OPENJSON(changed.Json)
+                             WITH (RegistryDefId int '$.r', Code nvarchar(100) '$.c', DataChangedAt datetime2(3) '$.a', TableDefId int '$.t', SheetDefId int '$.s') AS ch
+                          ON ch.TableDefId = ti.TableDefId
+                       WHERE ti.PeriodKey = {period} AND ti.DocumentId = x.DocumentId AND ch.DataChangedAt > x.Since) AS reads
+         CROSS APPLY (SELECT reads.RegistryDefId AS Id, reads.Code AS Code, reads.DataChangedAt AS DataChangedAt) AS rd
         """;
 
     /// <summary>
@@ -215,9 +294,8 @@ internal static class StaleFormulaRegistries
     /// The index is named: with a registry that thousands of formulas read the server looked up each of them with its text.
     /// </summary>
     /// <remarks>
-    /// ⛔ perf-validation-of-a-year: the <c>APPLY</c> is of the month, not of the registry. With one per registry the formulas of all tables of the document
-    /// were read again for each registry that changed: 60 registries and 12 months read 129,500 pages, and 1,300 this way. What is told of a registry and of a
-    /// table comes out of the same <c>APPLY</c>: looked up for each pair it was 16,400 pages more. Tried on a copy of the schema with invented rows.
+    /// ⛔ The <c>APPLY</c> is of the document, not of the registry: with one per registry the formulas of all its tables were read again for each registry
+    /// that changed. The months of one document are asked by <see cref="ChangedReaders"/>.
     /// <para>
     /// ⛔ <c>held</c> is the run with a short profile. The profile of a run is up to tens of KB, and what it says was read out of the whole of it again for
     /// each registry and table. ⛔ <c>MAX</c> of one row: without it the server works the short one out again at each use.
@@ -225,14 +303,10 @@ internal static class StaleFormulaRegistries
     /// </remarks>
     /// <param name="documents">As in <see cref="BranchOfDocuments"/>.</param>
     /// <param name="period">As in <see cref="BranchOfDocuments"/>.</param>
-    /// <param name="only">One more condition on the newest run <c>r</c>, with its <c>AND</c>: without such a run no registry is looked for.</param>
     /// <param name="registries"><see cref="AllRegistries"/> or <see cref="RegistryOfUse"/>.</param>
-    private static string ReadersOfChanged(string documents, string period, string only = "", string registries = AllRegistries) => $"""
-        {Months(NewestRuns(documents, period), $"WHERE EXISTS (SELECT 1 FROM cfg.RegistryDef AS newer WHERE newer.DataChangedAt > {FullCalculation.SinceOrAssumed("r")}) {only}")} AS x
-         CROSS APPLY (SELECT MAX(p.Id) AS Id, MAX(p.StartedAt) AS StartedAt, MAX(p.FinishedAt) AS FinishedAt, MAX(p.FullAsOfUtc) AS FullAsOfUtc,
-                             MAX(p.InputsAsOfUtc) AS InputsAsOfUtc, MAX({FullCalculation.ShortProfile("p")}) AS ModulesProfileJson
-                        FROM calc.CalculationRun AS p
-                       WHERE p.Id = x.RunId) AS held
+    private static string ReadersOfChanged(string documents, string period, string registries) => $"""
+        {Months(NewestRuns(documents, period), $"WHERE EXISTS (SELECT 1 FROM cfg.RegistryDef AS newer WHERE newer.DataChangedAt > {FullCalculation.SinceOrAssumed("r")})")} AS x
+         CROSS APPLY {Held} AS held
          CROSS APPLY (SELECT DISTINCT TOP (2147483647) ch.Id AS RegistryDefId, ch.Code AS Code, ch.DataChangedAt AS DataChangedAt,
                              td.SheetDefId AS SheetDefId, ti.TableDefId AS TableDefId, ti.SheetCopyId AS SheetCopyId
                         FROM (SELECT {registries}

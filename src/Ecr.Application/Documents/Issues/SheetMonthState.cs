@@ -151,6 +151,18 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         return store.GetCalculationFreshnessManyAsync(documentId, periodKeys, tableDefIds, ct);
     }
 
+    /// <summary>Whether no number of a template formula can be old in any of the months; <c>false</c> - they have to be asked.</summary>
+    /// <param name="store">Methodologies.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKeys">Months.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static Task<bool> NoFormulaIsBehindAsync(
+        IMethodologyStore store, long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        return store.NoFormulaIsBehindAsync(documentId, periodKeys, ct);
+    }
+
     /// <summary>Остання збережена перевірка місяця — ЄДИНЕ місце читання сховища перевірок.</summary>
     /// <param name="results">Сховище перевірок.</param>
     /// <param name="documentId">Документ.</param>

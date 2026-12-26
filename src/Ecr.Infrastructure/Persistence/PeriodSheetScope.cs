@@ -298,18 +298,23 @@ internal static partial class PeriodSheetScope
     /// <remarks>
     /// The version is found once for the document, not for every row: the rule row by row reads six times as many pages. Excluded rows still count for
     /// whether the document lives on the version. Copies need not: the original of a copy has the same sheet, and without them the index of the
-    /// document is used, which holds the originals alone.
+    /// document is used, which holds the originals alone. A sheet of the version of the period itself stands for itself and is not looked for by its code.
+    /// ⛔ Both reads of <c>cfg.SheetDef</c> are named: while the server took the table for small it went through the sheets of all templates.
     /// </remarks>
     internal static string SqlIncludedSheets(string document, string period)
         => $"""
             STUFF((SELECT CONCAT(N',', CASE WHEN pss_x.Found = 0 THEN pss_x.Own ELSE pss_x.OfPeriod END)
-                     FROM (SELECT pss_s.IsIncluded, pss_s.SheetDefId AS Own, pss_sp.Id AS OfPeriod, COUNT(pss_sp.Id) OVER () AS Found
+                     FROM (SELECT pss_s.IsIncluded, pss_s.SheetDefId AS Own, pss_m.Id AS OfPeriod, COUNT(pss_m.Id) OVER () AS Found
                              FROM doc.Document AS pss_d
                             CROSS APPLY (SELECT TOP (1) CASE WHEN pss_d.TemplateId IS NULL THEN doc.fn_VersionOf(pss_d.ProjectId, {period})
                                                              ELSE doc.fn_TemplateVersionOf(pss_d.ProjectId, pss_d.TemplateId, {period}) END AS Id) AS pss_v
                              JOIN doc.DocumentSheet AS pss_s ON pss_s.DocumentId = pss_d.Id AND pss_s.CopyOfId IS NULL
-                             JOIN cfg.SheetDef AS pss_own ON pss_own.Id = pss_s.SheetDefId
-                             LEFT JOIN cfg.SheetDef AS pss_sp ON pss_sp.TemplateVersionId = pss_v.Id AND pss_sp.Code = pss_own.Code AND pss_sp.IsDeleted = 0
+                             JOIN cfg.SheetDef AS pss_own WITH (FORCESEEK (PK_SheetDef (Id))) ON pss_own.Id = pss_s.SheetDefId
+                            OUTER APPLY (SELECT pss_own.Id AS Id WHERE pss_own.TemplateVersionId = pss_v.Id AND pss_own.IsDeleted = 0
+                                         UNION ALL
+                                         SELECT pss_sp.Id FROM cfg.SheetDef AS pss_sp WITH (FORCESEEK (UQ_SheetDef (TemplateVersionId, Code)))
+                                          WHERE pss_own.TemplateVersionId <> pss_v.Id
+                                            AND pss_sp.TemplateVersionId = pss_v.Id AND pss_sp.Code = pss_own.Code AND pss_sp.IsDeleted = 0) AS pss_m
                             WHERE pss_d.Id = {document}) AS pss_x
                     WHERE pss_x.IsIncluded = 1 AND (pss_x.Found = 0 OR pss_x.OfPeriod IS NOT NULL)
                       FOR XML PATH(N'')), 1, 1, N'')
