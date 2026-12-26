@@ -25,6 +25,35 @@ public sealed class UserLoadToolTests
         Assert.Equal("0", r["none"]);
     }
 
+    /// <summary>The list answers in pages (50 by default): of 1,000 documents only the first page became targets.</summary>
+    [Fact]
+    public void Documents_are_read_page_by_page_until_there_are_enough()
+    {
+        var r = DeployScriptHarness.Run(["Get-Documents"], """
+            $script:asked = @()
+            $get = { param($path)
+                $script:asked += $path
+                switch -Wildcard ($path) {
+                    '*cursor=b%2B2*' { '{"items":[{"id":5}],"nextCursor":null}'; break }
+                    '*cursor=a1*' { '{"items":[{"id":3},{"id":4}],"nextCursor":"b+2"}'; break }
+                    default { '{"items":[{"id":1},{"id":2}],"nextCursor":"a1"}' } } }
+            "all=$(@(Get-Documents $get 202602 100 | ForEach-Object { $_.id }) -join ',')"
+            "pages=$($script:asked.Count)"
+            "month=$(@($script:asked | Where-Object { $_ -like '*periodKey:202602*' -or $_ -like '*periodKey?202602*' }).Count)"
+            $script:asked = @()
+            "enough=$(@(Get-Documents $get 202602 3 | ForEach-Object { $_.id }) -join ',')"
+            "stops=$($script:asked.Count)"
+            "none=$(@(Get-Documents { param($path) '{"items":[],"nextCursor":null}' } 202602 3).Count)"
+            """, Script);
+
+        Assert.Equal("1,2,3,4,5", r["all"]);
+        Assert.Equal("3", r["pages"]);
+        Assert.Equal("3", r["month"]);
+        Assert.Equal("1,2,3,4", r["enough"]);
+        Assert.Equal("2", r["stops"]);
+        Assert.Equal("0", r["none"]);
+    }
+
     /// <summary>Without its own folder as the working one the application starts without <c>appsettings.json</c>.</summary>
     [Fact]
     public void The_application_starts_in_its_own_folder()
