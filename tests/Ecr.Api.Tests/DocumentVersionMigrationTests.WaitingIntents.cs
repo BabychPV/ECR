@@ -54,14 +54,18 @@ public sealed partial class DocumentVersionMigrationTests
         var documentBefore = await db.Documents.MaxAsync(d => (long?)d.Id).ConfigureAwait(true) ?? 0;
         await З_місяця_подія_джерела_до_X_лягає_в_таблицю_старої_версії_а_від_X_нової_без_дублів().ConfigureAwait(true);
         var waiting = await db.RecalcOutbox.AsNoTracking().Where(i => i.Id > before && i.DispatchedAt == null)
-            .Select(i => new { i.Id, i.PayloadJson }).ToListAsync().ConfigureAwait(true);
+            .Select(i => new { i.Id, i.PayloadJson, i.CreatedAt, i.AvailableAt, i.Attempts, i.LastError }).ToListAsync().ConfigureAwait(true);
 
-        // F176: the database is shared, so a host may store an intent of an older document meanwhile. Two are its own, one for each month.
+        // F176: two of its own document, one for each month. A third for both months together is no writer of the move: with the queue in memory
+        // a host that stops while the formulas of the document are calculated stores that work for the next start (LostRecalculations).
         var documents = await db.Documents.Where(d => d.Id > documentBefore).Select(d => d.Id).ToListAsync().ConfigureAwait(true);
-        var left = waiting.FindAll(i => documents.Exists(d => i.PayloadJson.Contains($"\"documentId\":{d},", StringComparison.Ordinal)));
+        var left = waiting.FindAll(i => documents.Exists(d => i.PayloadJson.Contains($"\"documentId\":{d},", StringComparison.Ordinal))
+            && (i.PayloadJson.Contains("\"periodKeys\":[209909]", StringComparison.Ordinal) || i.PayloadJson.Contains("\"periodKeys\":[209910]", StringComparison.Ordinal)));
+        var jobs = await db.JobProgresses.AsNoTracking().Where(j => j.DocumentId != null && documents.Contains(j.DocumentId.Value))
+            .OrderBy(j => j.CreatedAt).Select(j => new { j.JobId, j.State, j.CreatedAt, j.StartedAt, j.UpdatedAt, j.ErrorCode }).ToListAsync().ConfigureAwait(true);
         Assert.True(
             left.Count == 2,
-            $"Documents {string.Join(", ", documents)}: {left.Count} waiting intents instead of 2; all that wait: {string.Join(" ", waiting.Select(i => i.PayloadJson))}");
+            $"Documents {string.Join(", ", documents)}: {left.Count} waiting intents instead of 2; all that wait: {string.Join(" ", waiting)}; jobs of the documents: {string.Join(" ", jobs)}");
 
         var s = await ArrangeRemovedRowAsync().ConfigureAwait(true);
         var plan = new FailFirstEnqueue.Plan(typeof(IRecalculationJob), documentId: s.Doc.DocumentId);
