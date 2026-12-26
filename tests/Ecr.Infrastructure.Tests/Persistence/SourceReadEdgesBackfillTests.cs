@@ -5,6 +5,7 @@ using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Scripting;
 using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -80,6 +81,14 @@ public sealed class SourceReadEdgesBackfillTests(SqlServerFixture sql)
                     (6, FormulaDependency.SourceTableRegistry, null, registryId, "PREFIX", source.TemplateId),
                 ],
                 edges.Select(e => (e.SortOrder, e.SourceTableKind!.Value, e.SourceTableDefId, e.SourceRegistryDefId, e.SourceRegistryField, e.SourceTemplateId)));
+
+            // The repair is the only exception: any other change of the edges of a published version is still refused.
+            if (published)
+            {
+                var refused = await Assert.ThrowsAsync<SqlException>(
+                    () => db.Database.ExecuteSqlAsync($"DELETE FROM cfg.FormulaDependency WHERE FormulaDefId = {formulaId}"));
+                Assert.Equal(50008, refused.Number);
+            }
         }
     }
 

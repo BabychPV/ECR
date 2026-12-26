@@ -821,6 +821,7 @@ public static partial class VersionMigrationPlanner
             PresentationDiff(items, path, nameof(ColumnDef.Ordinal), column.Ordinal, other.Ordinal);
             PresentationDiff(items, path, nameof(ColumnDef.DisplayFormat), column.DisplayFormat, other.DisplayFormat);
             PresentationDiff(items, path, nameof(ColumnDef.IsHidden), column.IsHidden, other.IsHidden);
+            PresentationDiff(items, path, nameof(ColumnDef.ShowTotal), column.ShowsTotal, other.ShowsTotal);
         }
 
         NoteTakenByCode(items, tablePath, targetLinks, takenByCode);

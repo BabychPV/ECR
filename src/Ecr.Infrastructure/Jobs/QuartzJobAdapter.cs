@@ -55,6 +55,18 @@ public sealed partial class QuartzJobAdapter(
 
         var jobId = context.JobDetail.Key.Name;
         var typeName = context.JobDetail.JobDataMap.GetString(QuartzJobScheduler.JobCodeKey);
+
+        // The service stops: its running jobs get their cancellation once, and one that starts now would get none. Its row stays as it is,
+        // and the next start does with it what it does with every job that was still waiting.
+        if (QuartzJobScheduler.IsStopping(context.Scheduler))
+        {
+            LogNotStartedWhileStopping(logger, jobId, typeName ?? "—");
+            return;
+        }
+
+        // What this method itself asks of the database: short statements, but the stop must not wait for one either.
+        using var stop = new OffThreadCancellation(jobId, logger, context.CancellationToken);
+
         // ⚠ O1: задача злиття (IFormulaRecalculationJob) несе актуальне тіло в
         // QuartzPayloadMerges — з масивами постановок, злитих, поки вона чекала.
         // Д-1: `freshCells` — з минулого прогону злито нові комірки, відлік стелі з триґера не діє.
@@ -80,7 +92,7 @@ public sealed partial class QuartzJobAdapter(
         // ✎ P3 (вікно обслуговування, §10.3): на паузі задача не стартує — повторна перевірка через хвилину, спробу не
         // зараховано, час паузи в стелю відкладень не йде. Перевірка ПЕРША: задача на паузі не займає ні місця FIFO
         // документа, ні місця межі типу, ні лока розкладу.
-        if (await DeferForMaintenanceAsync(context, provider, job, jobId, typeName, clock).ConfigureAwait(false))
+        if (await DeferForMaintenanceAsync(context, provider, job, jobId, typeName, clock, stop.Token).ConfigureAwait(false))
         {
             QuartzPayloadMerges.Reopen(jobId);
             return;
@@ -95,7 +107,7 @@ public sealed partial class QuartzJobAdapter(
         var fifoGeneration = fifoDocument is { } fd ? DocumentRecalcWaiters.Generation(fd) : 0;
         if (QuartzDocumentFifo.AppliesTo(typeName)
             && !RecalculationJob.IsManualPress(job.GetType(), payload)
-            && await QuartzDocumentFifo.EarlierPendingAsync(context.Scheduler, context.JobDetail, context.CancellationToken)
+            && await QuartzDocumentFifo.EarlierPendingAsync(context.Scheduler, context.JobDetail, stop.Token)
                 .ConfigureAwait(false) is { } ahead)
         {
             var fifoDelay = provider.GetService<QuartzDocumentFifoSettings>()?.RetryDelay ?? QuartzDocumentFifo.DefaultRetryDelay;
@@ -183,7 +195,7 @@ public sealed partial class QuartzJobAdapter(
             ? await SqlDistributedLock.TryAcquireAsync(
                     provider.GetRequiredService<EcrDbContext>().Database.GetConnectionString()
                         ?? throw new InvalidOperationException("The context has no connection string."),
-                    QuartzJobScheduler.LockNameOf(jobId), context.CancellationToken)
+                    QuartzJobScheduler.LockNameOf(jobId), stop.Token)
                 .ConfigureAwait(false)
             : null;
 
@@ -209,7 +221,7 @@ public sealed partial class QuartzJobAdapter(
         // переписав би `Cancelled` на `Running`, і скасування мовчки не діяло б.
         // Розклад не перевіряється: `Cancelled` його рядка — це про МИНУЛИЙ тик.
         if (!isRecurring && progress is not null
-            && await progress.FindAsync(jobId, context.CancellationToken).ConfigureAwait(false)
+            && await progress.FindAsync(jobId, stop.Token).ConfigureAwait(false)
                 is { State: CancelledState })
         {
             LogJobSkippedCancelled(logger, jobId, typeName ?? "—");
@@ -224,14 +236,15 @@ public sealed partial class QuartzJobAdapter(
         // ✎ D-582: задача стартує — її відкладена постановка виконана, після перезапуску вона не повторюється.
         await ForgetDelayedAsync(provider, jobId).ConfigureAwait(false);
 
-        await StartAsync(progress, jobId, typeName!, attemptNumber, correlationId, clock, context.CancellationToken)
+        await StartAsync(progress, jobId, typeName!, attemptNumber, correlationId, clock, stop.Token)
             .ConfigureAwait(false);
 
         // ⚠ Власний токен задачі — зв'язаний із токеном Quartz. Quartz скасовує
         // свій на `Interrupt` (скасування на цьому інстансі, зупинка хоста), а
         // цей додатково скасовує биття серця, коли рядок закрили ЗЗОВНІ —
         // скасуванням з іншого інстанса.
-        using var jobCancel = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken);
+        using var interrupted = new OffThreadCancellation(jobId, logger, context.CancellationToken);
+        var jobCancel = interrupted.Source;
 
         // ⛔ Биття серця на весь час виконання. Прибирання покинутих
         // (`IJobProgressStore.FailStaleAsync`) відрізняє покинуту задачу від
@@ -252,7 +265,7 @@ public sealed partial class QuartzJobAdapter(
 
             // ✎ Огляд b11-2 (H): злита під час прогону робота — у чергу ДО кінцевого стану (без шпарини для F5).
             await QuartzJobScheduler.RequeueDirtyBeforeFinishAsync(context.Scheduler, jobId).ConfigureAwait(false);
-            await FinishAsync(progress, jobId, "Succeeded", null, clock, context.CancellationToken)
+            await FinishAsync(progress, jobId, "Succeeded", null, clock, stop.Token)
                 .ConfigureAwait(false);
 
             // ⚠ Дурабельність (QuartzJobScheduler.EnqueueCoreAsync) існує
@@ -681,10 +694,10 @@ public sealed partial class QuartzJobAdapter(
     /// </remarks>
     private async Task<bool> DeferForMaintenanceAsync(
         IJobExecutionContext context, IServiceProvider provider, IBackgroundJob job, string jobId, string? typeName,
-        IClock clock)
+        IClock clock, CancellationToken ct)
     {
         if (provider.GetService<IMaintenanceWindow>() is not { } window
-            || await window.ReadAsync(context.CancellationToken).ConfigureAwait(false) is not { } status)
+            || await window.ReadAsync(ct).ConfigureAwait(false) is not { } status)
         {
             return false;
         }
@@ -930,6 +943,9 @@ public sealed partial class QuartzJobAdapter(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Job {JobId} ({TypeName}) was interrupted by the stop of the service and is not stored: its row stays open, and the next start queues it again.")]
     private static partial void LogRowStaysOpen(ILogger logger, string jobId, string typeName);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId} ({TypeName}) does not start: the service is stopping. The next start does a recalculation; a schedule runs at its next time.")]
+    private static partial void LogNotStartedWhileStopping(ILogger logger, string jobId, string typeName);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Job {JobId} ({TypeName}) was interrupted.")]
     private static partial void LogJobInterrupted(ILogger logger, string jobId, string typeName, Exception exception);

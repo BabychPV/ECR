@@ -483,6 +483,14 @@ public sealed partial class RecalculationJob
             return null;
         }
 
+        if (versions.Count > 1)
+        {
+            // F184: a later month on another version reads the column under the id it has there. A doubtful one counts: a month too many is calculated
+            // once, one too few keeps its number.
+            var lineage = await new ColumnPathMapper(db).LineageInDoubtAsync(columns, documentId, ct).ConfigureAwait(false);
+            columns = [.. columns.Union(lineage.ByColumn.Values.SelectMany(l => l.Linked.Concat(l.Doubtful))).Order()];
+        }
+
         var tables = await db.ColumnDefs.AsNoTracking().Where(c => columns.Contains(c.Id)).Select(c => c.TableDefId).Distinct()
             .ToListAsync(ct).ConfigureAwait(false);
         var ofVersions =

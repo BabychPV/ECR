@@ -188,6 +188,7 @@ public sealed class GetTemplateStructureHandler(
             column.IsMonthColumn,
             column.MonthNumber)
         {
+            ShowTotal = column.ShowsTotal,
             FormulaId = formula?.Id,
             AllowManualOverride = formula?.AllowManualOverride == true,
             LookupRegistryDefId = column.LookupRegistryDefId,

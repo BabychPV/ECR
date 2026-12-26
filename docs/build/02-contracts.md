@@ -5643,6 +5643,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-REG-0422.naeSourceLevelChange` | 422 | вузол SRC дерева НАЕ змінює тип на інший (move `levelCode` або upsert): джерело, на яке дивляться дозволи, не стає групою — його закривають і заводять групу; деталі `entryCode`, `levelCode`. Зміна типу В SRC: збережений номер обов'язковий (`requiredFieldsMissing`) і вільний (`ECR-REG-4094`), регіон/район — похідні |
 | `err.ECR-REG-4222.entryNameRequired` | 422 | D14: у назві запису довідника немає жодної непорожньої мови (створення або правка, що стирає всі мови); деталі `registryCode`, `code` |
 | `err.ECR-TMPL-0409.presentationRevisionConflict` | 409 | `PATCH …/presentation?expectedPresentationRevision=N`: ревізія вигляду версії вже не `N` (правка з іншої вкладки, `PUT …/header-groups`); нічого не змінено; деталі `expectedRevision` (від клієнта), `actualRevision` (поточна). Той самий ключ дає й `TemplateVersion.ApplyPresentationRevision` |
+| `err.ECR-TMPL-0409.showTotalWithdrawn` | 409 | `PATCH …/presentation` with `ColumnDef.ShowTotal` on a withdrawn version; nothing is changed; detail `version` |
 | `err.ECR-DOC-4092.documentExistsForTemplate` | 409 | B151/B165: документ шаблону «один документ на проєкт» у проєкті вже є; нового не створено; деталі `projectId`, `templateId` і `existingDocumentId` — лише коли наявний документ видно викликачу. До B165 відмова їхала з кодом `ECR-DOC-0409` (той самий суфікс; старий ключ прибрано з сіду) |
 | `err.ECR-DOC-4092.documentLimitReached` | 409 | P-1129-ACCESS (AC-7): ліміт документів шаблону на проєкт (> 1) вичерпано; деталі `limit`, `count`, `existingDocumentIds` — лише видимі викликачу |
 | `err.ECR-TMPL-0409.documentLimitBelowExisting` | 409 | P-1129-ACCESS (AC-7): `PUT /templates/{id}/document-policy` з лімітом, меншим за наявну кількість документів у якомусь проєкті; деталі `limit`, `count`, `documentIds` (видимі) |
@@ -9135,3 +9136,16 @@ reopened, or a person leaves the approved one.
   fills columns of both kinds goes over such a row twice, and each output is taken from the pass with its own rows; an output bound to columns of both
   kinds counts as a number of the year, and one bound to no column as a number of the month: it stands in the results of that month. A `reject when` that is true in either pass rejects the whole row, with the issue `CategoryRuleRejected`.
 - No new database objects, no migration.
+
+## The total under a column can be switched off (batch 22, F193)
+
+- `cfg.ColumnDef.ShowTotal` (migration CT01, nullable; `NULL` or 1 - shown, as before; 0 - switched off). Presentation: `ColumnDef.ShowTotal` in
+  `PATCH …/presentation` (`"0"`/`"1"`) is allowed in a draft and in a published version, raises the revision and writes `aud.StructureChange`. A
+  withdrawn version refuses it: `409 err.ECR-TMPL-0409.showTotalWithdrawn`. Permission `Template.Edit`.
+- `showTotal` in `ColumnDefDto`, `SaveColumnDefRequest`, `SaveColumnBatchItem` (not sent - stays as it is), in `TemplateColumnDto` of the structure and in
+  `ColumnDto` of the table.
+- Only the page changes: the place under the column is empty; with every total switched off there is no row of totals. `GET …/totals` still returns
+  every sum, because the sum of a selected column of a long table is taken from it. Exports, reports, calculations and approvals do not read the setting.
+- The package of a template has `showTotal: false` for such a column and no field otherwise. A package without the field shows the total; an older
+  build refuses a package that has it.
+- The way back of CT01 prints the columns whose total was switched off, then drops the setting: the older build shows every total again.

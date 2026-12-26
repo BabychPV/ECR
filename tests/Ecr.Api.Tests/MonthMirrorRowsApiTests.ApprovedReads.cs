@@ -1,6 +1,7 @@
 // tests/Ecr.Api.Tests/MonthMirrorRowsApiTests.ApprovedReads.cs
 using System.Net;
 using Ecr.Application.Calculations.Scripting;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -9,6 +10,9 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.Scripting;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -80,6 +84,53 @@ public sealed partial class MonthMirrorRowsApiTests
                 Assert.Contains(202611, await ApprovedMarksAsync(s).ConfigureAwait(true));
             },
             beforeStart: s => AddReaderAsync(s, "PLAIN", "M10", byIndex ? "MV" : null));
+
+    /// <summary>
+    /// F180: the same with a page per month and the setting on. A row added in the open October is kept in the first month and in October, once for the year,
+    /// and the approved November does not get it: its number is the one of today, so it is not out of date.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F180")]
+    public async Task A_row_added_in_an_open_month_with_the_setting_on_does_not_call_the_approved_month_out_of_date()
+    {
+        var s = await ArrangeAsync(instanceMonths: [1, 10, 11]).ConfigureAwait(true);
+        await AddReaderAsync(s, "PLAIN", "M10", link: null).ConfigureAwait(true);
+        await ApproveAsync(s, 11, markIsKnown: true).ConfigureAwait(true);
+        var (app, client) = await BootAsync(s, flag: true).ConfigureAwait(true);
+        using var _ = app;
+        using var __ = client;
+        Assert.Empty(await MarksAsync().ConfigureAwait(true));
+
+        await ExpectAsync(app, HttpStatusCode.Created, PostRowAsync(client, s, Oct, "LATER")).ConfigureAwait(true);
+
+        Assert.Equal([Jan, Oct], (await LiveRowsAsync(s, "LATER").ConfigureAwait(true)).Select(r => r.Period).Order());
+        Assert.Empty(await MarksAsync().ConfigureAwait(true));
+
+        // Switched on while the application runs: what was remembered without the setting is not the answer with it.
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        await RememberedAsync(routing: false).ConfigureAwait(true);
+        Assert.Empty(await RememberedAsync(routing: true).ConfigureAwait(true));
+
+        async Task<IReadOnlyList<StaleMonthFact>> RememberedAsync(bool routing)
+        {
+            await using var db = s.Builder.CreateContext();
+            var settings = new Dictionary<string, string?> { [MonthColumnRouter.EnabledKey] = routing ? "true" : "false" };
+            var router = new MonthColumnRouter(db, new ConfigurationBuilder().AddInMemoryCollection(settings).Build());
+            return await new DocumentCalcStatusStore(db, cache: memory, router: router)
+                .ApprovedReadsChangedAsync(s.Doc.DocumentId, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        // As the application asks: it knows the setting.
+        async Task<List<int>> MarksAsync()
+        {
+            await using var scope = app.Services.CreateAsyncScope();
+            var marked = await scope.ServiceProvider.GetRequiredService<IDocumentCalcStatusStore>()
+                .ApprovedReadsChangedAsync(s.Doc.DocumentId, CancellationToken.None).ConfigureAwait(false);
+            return [.. marked.Select(m => m.PeriodKey)];
+        }
+    }
 
     private static async Task<List<int>> ApprovedMarksAsync(Scenario s)
     {

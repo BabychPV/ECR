@@ -1925,6 +1925,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<byte?>("Scale")
                         .HasColumnType("tinyint");
 
+                    b.Property<bool?>("ShowTotal")
+                        .HasColumnType("bit");
+
                     b.Property<int?>("StyleId")
                         .HasColumnType("int");
 
@@ -2199,6 +2202,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasColumnType("int");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("RowDefId")
+                        .HasDatabaseName("IX_FormulaDef_Row")
+                        .HasFilter("[RowDefId] IS NOT NULL");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("RowDefId"), new[] { "TableDefId", "IsDeleted" });
 
                     b.HasIndex("TableDefId")
                         .HasDatabaseName("IX_FormulaDef_Table");
