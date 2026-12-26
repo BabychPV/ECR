@@ -192,4 +192,70 @@ public sealed partial class MonthMirrorRowsApiTests
                 // A publication may come from another test of the same database.
                 Assert.True(reason is null or NightlyReason.Publication, $"The night would calculate the document again: {reason}.");
             });
+
+    /// <summary>
+    /// January to March keep the number 10, though it would be 24 today: no job may write it. October is submitted, returned and submitted again, and
+    /// no submission asks for a job that has nothing to do: it would hold the next submission until it is over.
+    /// </summary>
+    /// <remarks>
+    /// The sum of the months times a factor of a registry, so October is one of its inputs and the submission does look at the number. An old number
+    /// that no approved month keeps does get its job:
+    /// <see cref="The_submission_of_october_asks_for_the_number_of_the_year_only_when_it_is_old"/>.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", Kept)]
+    public Task A_submission_of_october_asks_for_no_job_for_a_number_the_approved_months_keep()
+        => OnSharedNumberAsync(
+            [1, 2, 3], total: true, expected: 10, registry: true,
+            async (s, app, client, page) =>
+            {
+                await AddEntryAsync(s, app, client).ConfigureAwait(false);
+                await AfterTheMoveAsync(client, page).ConfigureAwait(false);
+                var before = await AskedForFormulasAsync(s).ConfigureAwait(false);
+                await TypeAsync(app, client, page, ("M10", "7")).ConfigureAwait(false);
+                Assert.True(await AskedForFormulasAsync(s).ConfigureAwait(false) > before, "Set-up: the job of an edit is not counted.");
+                await AfterTheMoveAsync(client, page).ConfigureAwait(false);
+                await CalculateAllAsync(app, client, page).ConfigureAwait(false);
+                Assert.Equal(10m, await SharedAsync(client, page).ConfigureAwait(false));
+                Assert.Single(await EntriesAsync(client, s, SharedNumber).ConfigureAwait(false));
+
+                await SubmitWithoutAJobAsync("first").ConfigureAwait(false);
+                await ExpectAsync(app, HttpStatusCode.NoContent, ReopenAsync(client, s, 10)).ConfigureAwait(false);
+                await AfterTheMoveAsync(client, page).ConfigureAwait(false);
+                await SubmitWithoutAJobAsync("second").ConfigureAwait(false);
+                Assert.Equal(10m, await SharedAsync(client, page).ConfigureAwait(false));
+
+                async Task SubmitWithoutAJobAsync(string which)
+                {
+                    // The marks of a changed registry are the work of a job of the registry: until it ends nobody can submit.
+                    var (status, text, asked) = (default(HttpStatusCode), string.Empty, 0);
+                    await UntilAsync(async () =>
+                    {
+                        asked = await AskedForFormulasAsync(s).ConfigureAwait(false);
+                        using var answer = await SubmitMonthAsync(client, s, Oct).ConfigureAwait(false);
+                        (status, text) = (answer.StatusCode, await answer.Content.ReadAsStringAsync().ConfigureAwait(false));
+                        return !text.Contains("ownRecalculationPending", StringComparison.Ordinal);
+                    }).ConfigureAwait(false);
+                    var jobs = await AskedForFormulasAsync(s).ConfigureAwait(false) - asked;
+                    output.WriteLine($"KEPT-JOBS {which} submission of October: {(int)status}, jobs of formulas asked for: {jobs}");
+                    Assert.True(
+                        status == HttpStatusCode.NoContent,
+                        $"The {which} submission of October: {(int)status} {text} {await StateAsync(s).ConfigureAwait(false)}");
+                    Assert.True(
+                        jobs == 0,
+                        $"The {which} submission of October asked for {jobs} jobs of formulas; the number of the year stays 10, because January to March are "
+                        + "approved, so such a job has nothing to write.");
+                }
+            },
+            factor: true);
+
+    /// <summary>All jobs of formulas ever asked for the document, the finished ones too: a job of the queue in memory is over before anybody looks.</summary>
+    private static async Task<int> AskedForFormulasAsync(Scenario s)
+    {
+        var (id, type) = (s.Doc.DocumentId, typeof(Ecr.Application.Ports.IFormulaRecalculationJob).FullName);
+        await using var db = s.Builder.CreateContext();
+        return await db.JobProgresses.CountAsync(j => j.DocumentId == id && j.JobType == type).ConfigureAwait(false);
+    }
 }
