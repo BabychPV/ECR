@@ -14,7 +14,7 @@ import {
 import { refreshCalcIssues } from '@/features/calculationIssues/refreshIssues';
 import { isLockedByWorkflow, useLockedMonths } from '@/features/calculationIssues/useLockedMonths';
 import { calcStatusQuery } from '../calcStatus/useDocumentCalcStatus';
-import type { DocumentCalcStatus } from '../calcStatus/calcStatusModel';
+import { namedJobs, type DocumentCalcStatus } from '../calcStatus/calcStatusModel';
 import { useNeedsInputTables } from '@/features/grid/needsInputState';
 import { invalidateSlicesForPeriods } from '@/features/grid/sliceCache';
 import { noteRunEndRead, noteRunStarted, settleAlreadyRead } from '@/features/grid/sliceReadMarks';
@@ -214,7 +214,7 @@ function useRefreshAfterRecalculation(
   // A response without the expected shape (empty body, older server) — "unknown", as in the chip (`validCalcStatus`).
   const raw: unknown = status.data;
   const data = raw !== null && typeof raw === 'object' && Array.isArray((raw as { activeJobs?: unknown }).activeJobs) ? status.data : undefined;
-  const running = data?.activeJobs.length ?? 0;
+  const running = namedJobs(data?.activeJobs).length;
   const signal = data === undefined ? null : `${data.calculatedAt ?? ''}|${String(running)}`;
   const last = useRef<{ documentId: number; signal: string | null }>({ documentId, signal });
   /*

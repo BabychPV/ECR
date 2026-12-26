@@ -9,6 +9,7 @@ import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { ruleLabel } from '../ruleLabel';
 import { buildIssueCauses, formulaErrorsTruncated, namesOf, type IssueCause, type IssueCauseKind } from '../calculationIssuesPanelModel';
+import { namedJobs } from '../calcStatus/calcStatusModel';
 import { groupBySheet } from '../sheetCopies/sheetGroups';
 import { copyFieldsOf, sheetTabKey } from '../sheetCopies/sheetCopyTypes';
 import type { MonthUnmatchedRows, UnmatchedRows } from '../useUnmatchedRows';
@@ -159,16 +160,17 @@ export type CalcFreshness = 'pending' | 'stale' | null;
 
 /**
  * Freshness by calculation state (`calc-status`): job queued/running — `pending`; results stale and there are cells saved
- * after the run (the quiet auto-recalculation Q2 is already coming) — `pending`; stale without them — `stale`.
+ * after the run (the quiet auto-recalculation Q2 is already coming) — `pending`; stale without them — `stale`. A calculation owed without a
+ * job (F199) may wait for hours: the issues may be old, but nothing recalculates them, so it is `stale` too.
  */
 export function calcFreshnessOf(
   status: { readonly activeJobs: readonly unknown[]; readonly resultsStale?: boolean | null; readonly staleMonths?: readonly { readonly recalculable: boolean }[] } | undefined,
   savedSinceRun: number,
 ): CalcFreshness {
   if (status === undefined) return null;
-  if (status.activeJobs.length > 0) return 'pending';
+  if (namedJobs(status.activeJobs).length > 0) return 'pending';
   const stale = status.resultsStale === true || (status.staleMonths ?? []).some((month) => month.recalculable);
-  if (!stale) return null;
+  if (!stale) return status.activeJobs.length > 0 ? 'stale' : null;
 
   return savedSinceRun > 0 ? 'pending' : 'stale';
 }

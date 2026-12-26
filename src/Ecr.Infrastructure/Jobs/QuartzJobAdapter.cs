@@ -112,7 +112,7 @@ public sealed partial class QuartzJobAdapter(
         {
             var fifoDelay = provider.GetService<QuartzDocumentFifoSettings>()?.RetryDelay ?? QuartzDocumentFifo.DefaultRetryDelay;
             LogDocumentFifoWait(logger, jobId, ahead, fifoDelay);
-            var fifoTrigger = await ScheduleDeferredAsync(context, CorrelationOf(context), clock, fifoDelay, DeferredSince(context))
+            var fifoTrigger = await ScheduleDeferredAsync(context, CorrelationOf(context), fifoDelay, DeferredSince(context))
                 .ConfigureAwait(false);
             QuartzPayloadMerges.Reopen(jobId);
             if (fifoDocument is { } waitingDocument)
@@ -156,7 +156,7 @@ public sealed partial class QuartzJobAdapter(
                 logger, jobId, typeName ?? "—",
                 fanOutChild ? limiter.RecalcFanOutMaxConcurrency : limiter.ExcelMaxConcurrency, limiter.RetryDelay);
             var limitTrigger = await ScheduleDeferredAsync(
-                    context, CorrelationOf(context), clock, limiter.RetryDelay, DeferredSince(context))
+                    context, CorrelationOf(context), limiter.RetryDelay, DeferredSince(context))
                 .ConfigureAwait(false);
 
             // Тіло злиття (O1), якщо було, лишається задачі до наступного триґера.
@@ -376,7 +376,7 @@ public sealed partial class QuartzJobAdapter(
                 ? deferred.Delay
                 : RecalculationDocumentLock.ParkBackstopAfter(since is { } first ? now - first : TimeSpan.Zero);
             LogJobDeferred(logger, jobId, typeName ?? "—", delay);
-            var deferredTrigger = await ScheduleDeferredAsync(context, correlationId, clock, delay, since ?? now)
+            var deferredTrigger = await ScheduleDeferredAsync(context, correlationId, delay, since ?? now)
                 .ConfigureAwait(false);
 
             // Задача чекає в черзі, а не виконується: стан — Queued до наступного триґера.
@@ -628,19 +628,13 @@ public sealed partial class QuartzJobAdapter(
         // 30 с, 60 с, 120 с — JobRetryPolicy.DelayBefore (спільно з JobWorker).
         var delay = JobRetryPolicy.DelayBefore(nextAttempt);
 
-        // ⚠ Час — через IClock, не DateTimeOffset.UtcNow: годинник підмінний
-        // у тестах (ForbiddenApiTests пильнує саме прямі виклики годинника
-        // поза SystemClock), і ретрай мусить бути так само відтворюваним, як
-        // решта логіки часу в системі.
-        var startAt = new DateTimeOffset(clock.UtcNow, TimeSpan.Zero).Add(delay);
-
         var trigger = TriggerBuilder.Create()
             .ForJob(context.JobDetail.Key)
             .WithIdentity($"{jobId}-retry{nextAttempt}-{Guid.NewGuid():N}-trigger")
             .UsingJobData(QuartzJobScheduler.RetryAttemptKey, nextAttempt.ToString(CultureInfo.InvariantCulture))
             // Повтор — та сама задача, отже та сама кореляція (і для розкладу теж).
             .UsingJobData(QuartzJobScheduler.CorrelationKey, correlationId)
-            .StartAt(startAt)
+            .StartAt(QuartzMoment.After(delay))
             .Build();
 
         await context.Scheduler.ScheduleJob(trigger, CancellationToken.None).ConfigureAwait(false);
@@ -726,7 +720,7 @@ public sealed partial class QuartzJobAdapter(
 
         var delay = MaintenancePause.RecheckAfter(status, now);
         await ScheduleDeferredAsync(
-                context, CorrelationOf(context), clock, delay,
+                context, CorrelationOf(context), delay,
                 JobDeferral.ExcludePause(DeferredSince(context), now, now + delay), maintenancePause: true)
             .ConfigureAwait(false);
 
@@ -750,7 +744,7 @@ public sealed partial class QuartzJobAdapter(
     /// </summary>
     /// <returns>Поставлений триґер (розбудження — <see cref="Park"/>).</returns>
     private static async Task<ITrigger> ScheduleDeferredAsync(
-        IJobExecutionContext context, string correlationId, IClock clock, TimeSpan delay, DateTime? since,
+        IJobExecutionContext context, string correlationId, TimeSpan delay, DateTime? since,
         bool maintenancePause = false)
     {
         var jobId = context.JobDetail.Key.Name;
@@ -775,7 +769,7 @@ public sealed partial class QuartzJobAdapter(
         }
 
         var trigger = builder
-            .StartAt(new DateTimeOffset(clock.UtcNow, TimeSpan.Zero).Add(delay))
+            .StartAt(QuartzMoment.After(delay))
             .Build();
 
         await context.Scheduler.ScheduleJob(trigger, CancellationToken.None).ConfigureAwait(false);

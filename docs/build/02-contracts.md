@@ -8495,6 +8495,10 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   `EntityId = SheetDefId`, кореляція `sheet-recalc:{documentId}:{sheetDefId}[#{sheetCopyId}]:{periodKey}`) і поле
   `GET /documents/{id}?periodKey=` → `sheets[].recalculatedAfterInputClosed = true` (`bool`, нове поле
   `DocumentSheetState`; у переліку документів — `false`). Зникає з поданням аркуша (запис старший за `SubmittedAt`).
+  D31/D59: `sheets[].inputClosedMarks` gives the same for every closed month of the year of the card:
+  `{ periodKey, kind, causePeriodKey }`, `kind` = `month` (a number of the month itself changed, or it may have), `yearTotal` (only figures of the year
+  kept in it) or `null` (an entry written before the kind was kept); the field is absent when there are no marks and in the list of documents. The entry
+  has `kind` and `causePeriodKey` in `NewJson`.
   Схема бази не змінена.
 - **Чип стану розрахунку** (`GET /documents/{id}/calc-status`): `staleMonths[].lockedReason = "closed"` тепер означає
   «закритий і вікно проєкту закінчилось»; закритий місяць у вікні — `recalculable = true`, `lockedReason = null`.

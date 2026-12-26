@@ -46,6 +46,15 @@ describe('calcStatusPollMs', () => {
     expect(calcStatusPollMs(run, true, null, now)).toBe(CalcStatusActivePollMs);
   });
 
+  it('F199: a calculation owed without a job is asked about every 15 s, not every 3 s for hours; a real job beside it as before', () => {
+    const owed = { ...quiet, activeJobs: [{ jobId: 'owed', kind: 'owed', state: 'Queued' }] } as unknown as DocumentCalcStatus;
+    expect(calcStatusPollMs(owed, false, null, now)).toBe(CalcStatusStalePollMs);
+    expect(calcStatusPollMs(owed, false, now - AwaitRecalcAfterSaveMs, now)).toBe(CalcStatusStalePollMs);
+    expect(calcStatusPollMs(owed, false, now - 1_000, now)).toBe(CalcStatusActivePollMs);
+    const both = { ...quiet, activeJobs: [...owed.activeJobs, { jobId: 'a', kind: 'auto', state: 'Queued' }] } as unknown as DocumentCalcStatus;
+    expect(calcStatusPollMs(both, false, null, now)).toBe(CalcStatusPollMs);
+  });
+
   it('задача чи застарілість — як доти', () => {
     const job = { ...quiet, activeJobs: [{ state: 'Queued' }] } as unknown as DocumentCalcStatus;
     expect(calcStatusPollMs(job, false, null, now)).toBe(CalcStatusPollMs);

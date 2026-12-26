@@ -232,6 +232,7 @@ bounded|src/Ecr.Infrastructure/Persistence/AuditReader.SubmittedSheet.cs|TOP(922
 bounded|src/Ecr.Infrastructure/Persistence/BindingMonthStore.cs|TOP(2147483647)|2|the largest int: cuts nothing, only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Persistence/CellSourceBindingStore.cs|Take(MaxZonePairs)|1|time zone and state pairs; the rule needs to know whether there are two
 bounded|src/Ecr.Infrastructure/Persistence/DocumentCalcStatusStore.cs|Take(MaxActive)|1|live jobs of one document
+bounded|src/Ecr.Infrastructure/Persistence/DocumentCalcStatusStore.cs|loop<MaxActive|1|live jobs of one document: pages are read until so many are found
 bounded|src/Ecr.Infrastructure/Persistence/DocumentSourceGate.cs|loop<12|1|months of one year
 bounded|src/Ecr.Infrastructure/Persistence/DocumentSourceStore.cs|TOP(9223372036854775807)|2|the largest number there is: it cuts nothing, it only keeps the order of the documents, newest first
 bounded|src/Ecr.Infrastructure/Persistence/EditAssignmentFactsReader.cs|Take(EditAssignment.MaxPerDocument * documentIds.Count)|1|the same limit is enforced when an assignment is saved

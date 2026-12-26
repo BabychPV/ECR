@@ -46,12 +46,16 @@ const binding = {
   window: CalendarWindow,
 };
 
-function workspace(rights: { view?: boolean; manage?: boolean }) {
+function workspace(
+  rights: { view?: boolean; manage?: boolean; editTemplate?: boolean },
+  shown: TemplateTable = table,
+  tab: 'columns' | 'pi' = 'columns',
+) {
   renderWithQuery(
     <TableWorkspace
       templateVersionId={7}
-      located={{ sheet: { code: 'S', nameL10n: { values: { en: 'Sheet' } } } as never, sheetNo: 1, table, no: '1.1' }}
-      tab="columns"
+      located={{ sheet: { code: 'S', nameL10n: { values: { en: 'Sheet' } } } as never, sheetNo: 1, table: shown, no: '1.1' }}
+      tab={tab}
       onTab={vi.fn()}
       treeToggle={null}
       columns={null}
@@ -66,7 +70,7 @@ function workspace(rights: { view?: boolean; manage?: boolean }) {
       onFormula={vi.fn()}
       onAddRule={vi.fn()}
       onManageGroups={vi.fn()}
-      canEditPresentation={false}
+      canEditPresentation={rights.editTemplate === true}
       onDeleteRule={vi.fn()}
       canViewPiBindings={rights.view === true}
       canManagePiBindings={rights.manage === true}
@@ -116,5 +120,14 @@ describe('features/piBinding — права входу з конструктор
     expect(screen.getByRole('button', { name: /piBinding\.bindRow/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /piBinding\.edit/ })).toBeTruthy();
     expect(screen.getAllByRole('button', { name: /piBinding\.remove/ }).length).toBeGreaterThan(0);
+  });
+
+  it.each([true, false])('F203: the tab knows whether this person may change the template (%s)', async (editTemplate) => {
+    fetchCellBindings.mockResolvedValue([]);
+    workspace({ view: true, manage: true, editTemplate }, { ...table, rows: [] } as unknown as TemplateTable, 'pi');
+
+    const said = (await screen.findByTestId('pi-bindings-no-rows')).textContent ?? '';
+    expect(said).toContain('piBinding.noTemplateRowsYet');
+    expect(said.includes('Ask')).toBe(!editTemplate);
   });
 });

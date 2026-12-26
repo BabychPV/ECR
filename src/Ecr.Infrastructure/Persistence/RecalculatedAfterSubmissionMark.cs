@@ -61,21 +61,31 @@ internal static class RecalculatedAfterSubmissionMark
     /// <c>IX_StructureChange_Recalc</c> (<c>EntityType, Operation, CorrelationId</c>-префікс документа). Аркуш і копія — з
     /// кореляції <c>sheet-recalc:{документ}:{аркуш}[#{копія}]:{період}</c> (<c>RecalculationSkips.AuditCorrelation</c>).
     /// </remarks>
-    private const string InputClosedStateKeysSql = """
-        SELECT DISTINCT CASE WHEN x.Copy IS NULL THEN sd.Code ELSE CONCAT(sd.Code, @separator, x.Copy) END AS Value
-          FROM aud.StructureChange c
-          JOIN cfg.SheetDef sd ON sd.Id = c.EntityId
-         CROSS APPLY (SELECT SUBSTRING(c.CorrelationId, LEN(@head) + 1,
-                                       LEN(c.CorrelationId) - LEN(@head) - LEN(@tail)) AS Mid) m
-         CROSS APPLY (SELECT CASE WHEN CHARINDEX(@separator, m.Mid) > 0
-                                  THEN SUBSTRING(m.Mid, CHARINDEX(@separator, m.Mid) + 1, 20) END AS Copy) x
-          LEFT JOIN wf.ApprovalState a
-                 ON a.DocumentId = @documentId AND a.PeriodKey = @periodKey AND a.SheetDefId = c.EntityId
-                AND ((a.SheetCopyId IS NULL AND x.Copy IS NULL) OR CAST(a.SheetCopyId AS nvarchar(20)) = x.Copy)
-         WHERE c.EntityType = @entityType AND c.Operation = @operation
-           AND c.CorrelationId LIKE @head + N'%' AND c.CorrelationId LIKE N'%' + @tail
-           AND (a.Id IS NULL
-                OR (a.Status NOT IN (1, 2) AND (a.SubmittedAt IS NULL OR c.ChangedAt > a.SubmittedAt)))
+    // Of all months of the year of the card, one row a sheet (copy) and month. Several entries after the last submission: a changed number of the
+    // month itself outweighs a changed total of the year; the cause is named only when it is the same in all of them.
+    private const string InputClosedMarksSql = """
+        SELECT g.Code, g.PeriodKey,
+               CASE g.Weight WHEN 3 THEN N'month' WHEN 1 THEN N'yearTotal' END AS Kind,
+               CASE WHEN g.Weight = 1 AND g.Causes = g.Entries AND g.FirstCause = g.LastCause THEN g.FirstCause END AS CausePeriodKey
+          FROM (SELECT e.Code, e.PeriodKey, MAX(e.Weight) AS Weight, COUNT(*) AS Entries, COUNT(e.Cause) AS Causes,
+                       MIN(e.Cause) AS FirstCause, MAX(e.Cause) AS LastCause
+                  FROM (SELECT CASE WHEN x.Copy IS NULL THEN sd.Code ELSE CONCAT(sd.Code, @separator, x.Copy) END AS Code, p.PeriodKey,
+                               CASE JSON_VALUE(c.NewJson, '$.kind') WHEN N'month' THEN 3 WHEN N'yearTotal' THEN 1 ELSE 2 END AS Weight,
+                               TRY_CAST(JSON_VALUE(c.NewJson, '$.causePeriodKey') AS int) AS Cause
+                          FROM aud.StructureChange c
+                          JOIN cfg.SheetDef sd ON sd.Id = c.EntityId
+                         CROSS APPLY (SELECT TRY_CAST(RIGHT(c.CorrelationId, 6) AS int) AS PeriodKey,
+                                             SUBSTRING(c.CorrelationId, LEN(@head) + 1, CASE WHEN LEN(c.CorrelationId) > LEN(@head) + 7 THEN LEN(c.CorrelationId) - LEN(@head) - 7 ELSE 0 END) AS Mid) p
+                         CROSS APPLY (SELECT CASE WHEN CHARINDEX(@separator, p.Mid) > 0
+                                                  THEN SUBSTRING(p.Mid, CHARINDEX(@separator, p.Mid) + 1, 20) END AS Copy) x
+                          LEFT JOIN wf.ApprovalState a
+                                 ON a.DocumentId = @documentId AND a.PeriodKey = p.PeriodKey AND a.SheetDefId = c.EntityId
+                                AND ((a.SheetCopyId IS NULL AND x.Copy IS NULL) OR CAST(a.SheetCopyId AS nvarchar(20)) = x.Copy)
+                         WHERE c.EntityType = @entityType AND c.Operation = @operation
+                           AND c.CorrelationId LIKE @head + N'%' AND c.CorrelationId LIKE N'%:' + @year + N'[01][0-9]'
+                           AND (a.Id IS NULL
+                                OR (a.Status NOT IN (1, 2) AND (a.SubmittedAt IS NULL OR c.ChangedAt > a.SubmittedAt)))) e
+                 GROUP BY e.Code, e.PeriodKey) g
         """;
 
     /// <summary>Запит черги: позначені рядки стану серед наведених Id (JSON-масив у <c>@ids</c>).</summary>
@@ -107,32 +117,40 @@ internal static class RecalculatedAfterSubmissionMark
     }
 
     /// <summary>
-    /// ✎ recalc-window: ключі стану («КОД» оригіналу, «КОД#sheetCopyId» копії) НЕ поданих і НЕ затверджених аркушів документа
-    /// за період із позначкою «перераховано після закриття вводу» (<see cref="InputClosedStateKeysSql"/>).
+    /// ✎ recalc-window: marks "recalculated after input closed" of the sheets of a document in all months of a year
+    /// (<see cref="InputClosedMarksSql"/>): state key (<c>CODE</c> or <c>CODE#sheetCopyId</c>), month, what changed.
     /// </summary>
-    /// <param name="db">Контекст.</param>
-    /// <param name="documentId">Документ.</param>
-    /// <param name="periodKey">Період.</param>
-    /// <param name="ct">Токен скасування.</param>
-    public static async Task<List<string>> InputClosedStateKeysAsync(
-        EcrDbContext db, long documentId, int periodKey, CancellationToken ct)
+    /// <param name="db">Context.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="year">Year of the card.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<List<InputClosedMarkRow>> InputClosedMarksAsync(
+        EcrDbContext db, long documentId, int year, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
         var invariant = System.Globalization.CultureInfo.InvariantCulture;
 
-        return await db.Database
-            .SqlQueryRaw<string>(
-                InputClosedStateKeysSql,
+        var rows = await db.Database
+            .SqlQueryRaw<InputClosedMarkRow>(
+                InputClosedMarksSql,
                 new SqlParameter("@entityType", RecalculationSkips.AuditEntityType),
                 new SqlParameter("@operation", RecalculationSkips.AuditRecalculatedAfterInputClosed),
                 new SqlParameter("@separator", SheetCopyNaming.StateKeySeparator.ToString()),
                 new SqlParameter("@head", string.Create(invariant, $"{RecalculationSkips.AuditCorrelationPrefix}{documentId}:")),
-                new SqlParameter("@tail", string.Create(invariant, $":{periodKey}")),
-                new SqlParameter("@documentId", documentId),
-                new SqlParameter("@periodKey", periodKey))
+                new SqlParameter("@year", year.ToString(invariant)),
+                new SqlParameter("@documentId", documentId))
             .ToListAsync(ct)
             .ConfigureAwait(false);
+
+        return [.. rows.OrderBy(r => r.Code, StringComparer.Ordinal).ThenBy(r => r.PeriodKey)];
     }
+
+    /// <summary>One mark of <see cref="InputClosedMarksAsync"/>.</summary>
+    /// <param name="Code">State key of the sheet.</param>
+    /// <param name="PeriodKey">Closed month.</param>
+    /// <param name="Kind">What changed; <c>null</c>: an entry without the kind.</param>
+    /// <param name="CausePeriodKey">The month that moved the total of the year.</param>
+    public sealed record InputClosedMarkRow(string Code, int PeriodKey, string? Kind, int? CausePeriodKey);
 
     /// <summary>Які з наведених рядків стану (<c>wf.ApprovalState.Id</c>) мають позначку — одним запитом на набір.</summary>
     /// <param name="db">Контекст.</param>

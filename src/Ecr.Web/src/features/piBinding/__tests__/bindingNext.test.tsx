@@ -148,6 +148,70 @@ describe('features/piBinding — integ-pi-binding-next', () => {
     expect(screen.queryByTestId('pi-bindings-rows')).toBeNull();
   });
 
+  it.each([
+    { rowMode: 'Dynamic', canEditTemplate: true, text: 'piBinding.noTemplateRowsFree' },
+    { rowMode: 'Dynamic', canEditTemplate: false, text: 'piBinding.noTemplateRowsFreeAsk' },
+    { rowMode: 'Fixed', canEditTemplate: true, text: 'piBinding.noTemplateRowsYet' },
+    { rowMode: 'Fixed', canEditTemplate: false, text: 'piBinding.noTemplateRowsYetAsk' },
+  ])('F203: $rowMode table, may change the template: $canEditTemplate - the next step is one this person can do', async (over) => {
+    fetchCellBindings.mockResolvedValue([]);
+    renderWithQuery(
+      <TableBindingsPanel
+        table={{ ...table, rowMode: over.rowMode, rows: [] } as unknown as TemplateTable}
+        canManage
+        canEditTemplate={over.canEditTemplate}
+      />,
+    );
+
+    const said = (await screen.findByTestId('pi-bindings-no-rows')).textContent ?? '';
+    expect(said).toContain(over.text);
+    expect(said.includes('Ask')).toBe(!over.canEditTemplate);
+  });
+
+  it.each([
+    { canEditTemplate: true, text: 'piBinding.noMonthColumns' },
+    { canEditTemplate: false, text: 'piBinding.noMonthColumnsAsk' },
+  ])('F203: a table without month columns, may change the template: $canEditTemplate - the same', async (over) => {
+    fetchCellBindings.mockResolvedValue([]);
+    renderWithQuery(
+      <TableBindingsPanel
+        table={{ ...table, columns: [] } as unknown as TemplateTable}
+        canManage
+        canEditTemplate={over.canEditTemplate}
+      />,
+    );
+
+    const said = (await screen.findByTestId('pi-bindings-no-months')).textContent ?? '';
+    expect(said).toContain(over.text);
+    expect(said.includes('Ask')).toBe(!over.canEditTemplate);
+  });
+
+  it('F203: until the server has said whether the table can be bound, the tab gives no reason', async () => {
+    fetchCellBindings.mockResolvedValue([]);
+    let answer: (support: unknown) => void = () => undefined;
+    fetchCellBindingSupport.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    renderWithQuery(<TableBindingsPanel table={{ ...table, rows: [] } as unknown as TemplateTable} canManage />);
+
+    expect(await screen.findByTestId('pi-bindings-panel')).toBeTruthy();
+    expect(screen.queryByTestId('pi-bindings-no-rows')).toBeNull();
+
+    answer({ bindable: true, reasonKey: null, table: 'Flares' });
+    expect(await screen.findByTestId('pi-bindings-no-rows')).toBeTruthy();
+  });
+
+  it('F203: when the question fails, the tab shows the failure and not a reason it does not know', async () => {
+    fetchCellBindings.mockResolvedValue([]);
+    fetchCellBindingSupport.mockRejectedValue(new Error('no answer'));
+    renderWithQuery(<TableBindingsPanel table={{ ...table, rows: [] } as unknown as TemplateTable} canManage />);
+
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.queryByTestId('pi-bindings-no-rows')).toBeNull();
+  });
+
   it('F203: a table with a row of the template does not say that it has none', async () => {
     fetchCellBindings.mockResolvedValue([]);
     renderWithQuery(<TableBindingsPanel table={table} canManage />);

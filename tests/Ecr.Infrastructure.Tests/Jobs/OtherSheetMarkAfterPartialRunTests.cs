@@ -50,6 +50,32 @@ public sealed class OtherSheetMarkAfterPartialRunTests(SqlServerFixture sql)
         Assert.True(widened == await WidenedAsync(db, document), run);
     }
 
+    /// <summary>
+    /// A year of one sheet goes month by month. What the step of a month has marked on the sheets that read it stays there, but no later step calculates that
+    /// month again: it must not make the rest of the year a calculation of the document.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "F216")]
+    public async Task A_mark_in_a_month_the_year_is_done_with_does_not_widen_its_next_steps()
+    {
+        var document = await _builder.BuildAsync();
+        var sheetB = await SecondSheetAsync(document);
+        var start = DateTime.UtcNow.AddHours(-3);
+        await RunAsync(document, start, ModuleProfile.DocumentInputsScope, previous: null);
+        await using var db = _builder.CreateContext();
+        Assert.Equal(1, await OutOfDateMarks.MarkAsync(
+            db, new TestClock(start.AddHours(1)), document.ProjectId,
+            [new OutOfDateMarks.SheetMonth(document.DocumentId, document.PeriodKey.Value, sheetB)], CellChangeOrigins.FormulasNotWorkedOut, default));
+
+        var step = new RecalculationRequest(document.ProjectId, document.DocumentId, null, TriggeredByUserId: 1, document.SheetDefId)
+        {
+            Year = document.PeriodKey.Value / 100,
+        };
+        Assert.True(await RecalculationJob.OtherSheetIsMarkedAsync(db, document.ProjectId, step, document.SheetDefId, CancellationToken.None));
+        Assert.False(await RecalculationJob.OtherSheetIsMarkedAsync(
+            db, document.ProjectId, step with { ChainDone = [document.PeriodKey.Value] }, document.SheetDefId, CancellationToken.None));
+    }
+
     private static Task<bool> WidenedAsync(EcrDbContext db, TestDocument document)
         => RecalculationJob.OtherSheetIsMarkedAsync(
             db, document.ProjectId,

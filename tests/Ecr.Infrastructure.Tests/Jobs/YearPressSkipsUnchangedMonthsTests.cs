@@ -79,6 +79,9 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
     /// <summary>The job of the last executed claim (PR5: per-press counters).</summary>
     private RecalculationJob? _lastJob;
 
+    /// <summary>The router of the job; <c>null</c> - it has none.</summary>
+    private IMonthColumnRouter? _monthRouter;
+
     private int _unitId;
 
     /// <summary>Методологія → версія, яку пише фейк оркестратора; <c>null</c> — лише базова версія.</summary>
@@ -366,8 +369,15 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
     [InlineData("rows from T1; var a = row.Hours[3]; output O1 : t = a;", true)]
     [InlineData("rows from T1; var a = row.Hours[period.Month - 1]; output O1 : t = a;", true)]
     [InlineData("rows from T1; var a = row.Hours[period.Month]; output O1 : t = a;", false)]
-    public async Task Скрипт_що_читає_інший_місяць_будить_усі_місяці(string script, bool yearWide)
+    [InlineData("rows from T1; var a = row.Hours[3]; output O1 : t = a;", true, true)]
+    public async Task Скрипт_що_читає_інший_місяць_будить_усі_місяці(string script, bool yearWide, bool tablePerMonth = false)
     {
+        if (tablePerMonth)
+        {
+            // F179: by its number the month is read whatever keeps it, so this is not narrowed with the names (the version has a table per month).
+            _monthRouter = Substitute.For<IMonthColumnRouter>();
+        }
+
         var (builder, document) = await ArrangeAsync();
         await using (var db = builder.CreateContext())
         {
@@ -397,28 +407,42 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
     /// <summary>
     /// A script that names the column of February by its code reads February in every month it is calculated in, so an edit of February wakes
     /// them all. The number of one that fills the column of February is shown in February only, and nothing else is woken, unless
-    /// another methodology takes it in every month or a column of another month has the code of an output. With a table per month the
-    /// other months read their own table and need no calculation; the press calculates them all the same, because it does not know whether the
-    /// installation keeps typed months in one place (Collection:MonthColumnRouting). A pass too many, not an old number.
+    /// another methodology takes it in every month or a column of another month has the code of an output. F179: with a table per month
+    /// the other months read their own table and are not calculated, unless the installation keeps typed months in one place
+    /// (Collection:MonthColumnRouting) or the job can't tell.
     /// </summary>
     /// <param name="fills">The month whose column the script fills; 0 - a column of the year.</param>
     /// <param name="others">Who else has its number in other months.</param>
     /// <param name="layout">One table for the year, or a table per month.</param>
+    /// <param name="keptOnce">The setting that keeps typed months in one place; <c>null</c> - the job has no router to ask.</param>
     /// <param name="yearWide">Whether every month is calculated again.</param>
     [Theory]
-    [InlineData(0, "nobody", TemplateLayout.YearWithMonthColumns, true)]
-    [InlineData(3, "nobody", TemplateLayout.YearWithMonthColumns, true)]
-    [InlineData(2, "nobody", TemplateLayout.YearWithMonthColumns, false)]
-    [InlineData(2, "methodology", TemplateLayout.YearWithMonthColumns, true)]
-    [InlineData(2, "column", TemplateLayout.YearWithMonthColumns, true)]
-    [InlineData(2, "nobody", TemplateLayout.PerMonthCopies, true)]
+    [InlineData(0, "nobody", TemplateLayout.YearWithMonthColumns, null, true)]
+    [InlineData(3, "nobody", TemplateLayout.YearWithMonthColumns, null, true)]
+    [InlineData(2, "nobody", TemplateLayout.YearWithMonthColumns, null, false)]
+    [InlineData(2, "methodology", TemplateLayout.YearWithMonthColumns, null, true)]
+    [InlineData(2, "column", TemplateLayout.YearWithMonthColumns, null, true)]
+    [InlineData(0, "nobody", TemplateLayout.YearWithMonthColumns, false, true)]
+    [InlineData(2, "nobody", TemplateLayout.PerMonthCopies, null, true)]
+    [InlineData(2, "nobody", TemplateLayout.PerMonthCopies, true, true)]
+    [InlineData(2, "nobody", TemplateLayout.PerMonthCopies, false, false)]
+    [InlineData(0, "nobody", TemplateLayout.PerMonthCopies, false, false)]
     public async Task A_script_that_reads_a_month_column_by_its_code_wakes_the_months(
-        int fills, string others, TemplateLayout layout, bool yearWide)
+        int fills, string others, TemplateLayout layout, bool? keptOnce, bool yearWide)
     {
+        if (keptOnce is { } allVersions)
+        {
+            _monthRouter = Substitute.For<IMonthColumnRouter>();
+            _monthRouter.Enabled.Returns(allVersions || layout == TemplateLayout.YearWithMonthColumns);
+            _monthRouter.AllVersions.Returns(allVersions);
+        }
+
         var (builder, document) = await ArrangeAsync();
         await using (var db = builder.CreateContext())
         {
             await db.TemplateVersions.Where(v => v.Id == document.TemplateVersionId).ExecuteUpdateAsync(x => x.SetProperty(v => v.Layout, layout));
+            await db.TableDefs.Where(t => t.Id == document.TableDefId)
+                .ExecuteUpdateAsync(x => x.SetProperty(t => t.LayoutKind, TableLayoutKind.MonthsInColumns));
             var february = MonthColumn(document, 2);
             var code = await db.ColumnDefs.Where(c => c.Id == february).Select(c => c.Code).SingleAsync();
             var methodology = new Methodology(
@@ -462,7 +486,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
         Assert.True(
             run.Steps.SequenceEqual(expected),
             $"February is edited, a script reads it by the code of its column and fills {(fills == 0 ? "a column of the year" : $"the column of month {fills}")}, "
-            + $"taken in other months by {others}, {layout}; "
+            + $"taken in other months by {others}, {layout}, typed months kept once: {keptOnce?.ToString() ?? "not known"}; "
             + $"calculated: {string.Join(", ", run.Steps)}, expected {string.Join(", ", expected)}");
     }
 
@@ -1025,7 +1049,8 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
             dependencyGraph: _withGraph ? SourceDependencyWorld.Graph(db) : null,
             completionHook: _completionHook,
             logger: _logger,
-            metadataCache: _metadata?.Invoke(db))
+            metadataCache: _metadata?.Invoke(db),
+            monthRouter: _monthRouter)
         {
             OwnerReadersProbe = _ownerReaders,
             CrossReadVersionLimit = _versionLimit ?? 64,
