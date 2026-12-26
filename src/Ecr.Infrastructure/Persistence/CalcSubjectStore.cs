@@ -352,7 +352,8 @@ public sealed class CalcSubjectStore(
 
             var approved = await db.CalcSubjectPeriods
                 .Where(p => p.CalcSubjectId == subjectId && p.PeriodKey == periodKey
-                            && p.Status == CalcSubjectPeriodStatus.Open && p.LastRunId != null)
+                            && p.Status == CalcSubjectPeriodStatus.Open && p.LastRunId != null
+                            && !db.CalcSubjects.Any(s => s.Id == subjectId && s.ShadowOfId != null))
                 .ExecuteUpdateAsync(
                     s => s.SetProperty(p => p.Status, CalcSubjectPeriodStatus.Approved)
                           .SetProperty(p => p.ApprovedAt, utcNow)
@@ -360,7 +361,10 @@ public sealed class CalcSubjectStore(
                     ct)
                 .ConfigureAwait(false);
             await tx.CommitAsync(ct).ConfigureAwait(false);
-            return approved == 1 ? CalcSubjectApproveOutcome.Approved : CalcSubjectApproveOutcome.NotCalculated;
+
+            // F198: the row is locked, open and calculated (above), so only the mark is left. It was saved after the service had looked: that save
+            // holds the months of the stream (CalcSubjectStreamAdminStore.ApprovedMonthsAsync), and this approval waited for it.
+            return approved == 1 ? CalcSubjectApproveOutcome.Approved : CalcSubjectApproveOutcome.Shadow;
         });
 
     /// <inheritdoc />

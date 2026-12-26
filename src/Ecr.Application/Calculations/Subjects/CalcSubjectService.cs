@@ -197,16 +197,7 @@ public sealed partial class CalcSubjectService(
         var subject = await store.FindAsync(subjectId, ct).ConfigureAwait(false) ?? throw RunCalcSubjectHandler.NotFound(subjectId);
         if (subject.IsShadow)
         {
-            throw new BusinessRuleException(
-                ErrorCodes.MethodologyConflict,
-                $"Calculation {subject.Code} is a shadow of {subject.ShadowOfCode}: its periods are not approved.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = ShadowNotApprovableKey,
-                    ["code"] = subject.Code,
-                    ["shadowOf"] = subject.ShadowOfCode,
-                    ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
-                });
+            throw ShadowNotApprovable(subject, periodKey);
         }
 
         // ✎ project-window (етап 4d, §7.5): місяць «без проєкту» під новими правилами потоків не погоджується (наявний
@@ -237,6 +228,8 @@ public sealed partial class CalcSubjectService(
                 throw OutdatedRefusal(subject, periodKey, ApproveOutsideProjectsKey, "it belongs to no linked project and its source changed");
             case CalcSubjectApproveOutcome.AlreadyApproved:
                 throw RunCalcSubjectHandler.Approved(subject, periodKey);
+            case CalcSubjectApproveOutcome.Shadow:
+                throw ShadowNotApprovable(await store.FindAsync(subjectId, ct).ConfigureAwait(false) ?? subject, periodKey);
             case CalcSubjectApproveOutcome.NotCalculated:
                 throw new BusinessRuleException(
                     ErrorCodes.MethodologyConflict,
@@ -254,6 +247,18 @@ public sealed partial class CalcSubjectService(
         var stamp = (await store.CompositionStampsAsync(subjectId, [periodKey], ct).ConfigureAwait(false)).GetValueOrDefault(periodKey);
         return Dto(period, stamp);
     }
+
+    private static BusinessRuleException ShadowNotApprovable(CalcSubjectInfo subject, int periodKey)
+        => new(
+            ErrorCodes.MethodologyConflict,
+            $"Calculation {subject.Code} is a shadow of {subject.ShadowOfCode}: its periods are not approved.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = ShadowNotApprovableKey,
+                ["code"] = subject.Code,
+                ["shadowOf"] = subject.ShadowOfCode,
+                ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+            });
 
     /// <summary>✎ sync-months-outside-project: key — the last run failed: the earlier numbers are not approved.</summary>
     public const string ApproveLastRunFailedKey = "err.ECR-CALC-0409.calcSubjectApproveLastRunFailed";

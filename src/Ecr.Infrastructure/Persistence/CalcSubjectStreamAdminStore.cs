@@ -232,12 +232,15 @@ public sealed class CalcSubjectStreamAdminStore(
 
         var from = await MarkAsync(self?.ShadowOfId, ct).ConfigureAwait(false);
         var to = await MarkAsync(wanted, ct).ConfigureAwait(false);
+
+        // The stored code: a save does not change it, whatever the page sent, and the datasets and the view know the stream by it.
+        var code = self?.Code ?? config.Code.Trim();
         if (wanted is { } baseId)
         {
-            await RefuseWrongBaseAsync(self, config.Code, baseId, to, ct).ConfigureAwait(false);
+            await RefuseWrongBaseAsync(self, code, baseId, to, ct).ConfigureAwait(false);
             if (from is null)
             {
-                await RefuseLeavingReportsAsync(self, config.Code, to!, ct).ConfigureAwait(false);
+                await RefuseLeavingReportsAsync(self, code, to!, ct).ConfigureAwait(false);
             }
         }
         else if (self is not null && from is not null)
@@ -331,7 +334,10 @@ public sealed class CalcSubjectStreamAdminStore(
         }
     }
 
-    /// <summary>The approved months, held until the end of the save: an approval waits for it.</summary>
+    /// <summary>
+    /// The approved months, held until the end of the save: an approval waits for it and then asks the mark again
+    /// (<see cref="CalcSubjectStore.ApproveAsync"/>).
+    /// </summary>
     private Task<List<int>> ApprovedMonthsAsync(int subjectId, CancellationToken ct)
     {
         var approved = (byte)CalcSubjectPeriodStatus.Approved;

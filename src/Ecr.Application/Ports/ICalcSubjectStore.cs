@@ -918,6 +918,9 @@ public enum CalcSubjectApproveOutcome
 
     /// <summary>✎ sync-months-outside-project: the month is in no linked project and its source changed; nothing was approved.</summary>
     OutsideProjects,
+
+    /// <summary>F198: the stream was marked as a shadow of another calculation in the meantime; nothing was approved.</summary>
+    Shadow,
 }
 
 /// <summary>

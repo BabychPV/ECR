@@ -123,7 +123,7 @@ public sealed partial class CalcSubjectRunSqlTests(SqlServerFixture sql)
         Assert.Equal(
             CalcSubjectPeriodStatus.Open,
             await db.CalcSubjectPeriods.Where(p => p.CalcSubjectId == f.SubjectId && p.PeriodKey == 209803).Select(p => p.Status).SingleAsync());
-        Assert.NotEqual(CalcSubjectApproveOutcome.Approved, outcome);
+        Assert.Equal(CalcSubjectApproveOutcome.Shadow, outcome);
 
         // Without the mark the same month is approved.
         await db.CalcSubjects.Where(s => s.Id == f.SubjectId).ExecuteUpdateAsync(s => s.SetProperty(x => x.ShadowOfId, (int?)null));
