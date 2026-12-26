@@ -11,7 +11,6 @@ using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.Caching.Memory;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
@@ -20,19 +19,20 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 public sealed partial class CrossPeriodFanOutTests
 {
     /// <summary>
-    /// A year on one version and no formula over months: nothing is asked, whether the project has no scale of versions or one entry. A formula over months
-    /// asks once for the months that exist, and so does a year on two versions.
+    /// A year on one version and no formula over months: one command, the scale of versions, whether the project has none or one entry. A formula over months
+    /// asks for the months that exist instead, and a year on two versions for both, unless the version of the change has such a formula itself. The first
+    /// change of a process costs what the next ones do: nothing is kept.
     /// </summary>
     [Theory]
-    [InlineData(0, 1, false, 0)]
-    [InlineData(1, 1, false, 0)]
+    [InlineData(0, 1, false, 1)]
+    [InlineData(1, 1, false, 1)]
     [InlineData(1, 1, true, 1)]
-    [InlineData(2, 2, false, 1)]
+    [InlineData(2, 2, false, 2)]
     [InlineData(2, 2, true, 1)]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-readers-on-another-version")]
-    public async Task A_year_on_one_version_is_not_asked_for_its_versions(int entries, int onVersions, bool overMonths, int asked)
+    public async Task What_a_change_of_a_cell_asks_about_the_versions_of_its_year(int entries, int onVersions, bool overMonths, int asked)
     {
         var (document, builder) = await ArrangeAsync();
         var (_, table, column, _) = ArrangeNarrow(document, kind: overMonths ? (byte)5 : (byte)0, offset: overMonths ? (short)1 : (short)0, tableOfPeriod: _ => 0);
@@ -57,17 +57,13 @@ public sealed partial class CrossPeriodFanOutTests
         var commands = new ReadingCommands();
         await using var db = new EcrDbContext(
             new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(commands).Options);
-        using var cache = new MemoryCache(new MemoryCacheOptions());
-        var fanOut = new CrossPeriodFanOut(
-            _rows, _versions, _periods, _jobs, db, null, _metadata, null, new ProjectVersionTimelineService(cache, db), cache);
+        var fanOut = new CrossPeriodFanOut(_rows, _versions, _periods, _jobs, db, null, _metadata);
 
-        // The first change of a document reads the document and the scale of its project; they are kept.
-        await EnqueueAsync();
-        var before = commands.Count;
-        var count = await EnqueueAsync();
-
-        Assert.Equal(overMonths ? 1 : 0, count);
-        Assert.Equal(asked, commands.Count - before);
+        for (var change = 1; change <= 2; change++)
+        {
+            Assert.Equal(overMonths ? 1 : 0, await EnqueueAsync());
+            Assert.Equal(asked * change, commands.Count);
+        }
 
         Task<int> EnqueueAsync() => fanOut.EnqueueReadersAsync(
             document.DocumentId, new PeriodKey(202601), [(table.Id, column.Id)], onlyEarlierReaders: false, hops: 1, CancellationToken.None);
@@ -88,16 +84,11 @@ public sealed partial class CrossPeriodFanOutTests
         var (_, table, column, _) = ArrangeNarrow(document, kind: 0, offset: 0, tableOfPeriod: _ => 0);
         ArrangeAllPeriodsHave(document, table.Id);
         await using var ofJobs = builder.CreateContext();
-        using var memoryOfJobs = new MemoryCache(new MemoryCacheOptions());
-        var fanOut = new CrossPeriodFanOut(
-            _rows, _versions, _periods, _jobs, ofJobs, null, _metadata, null, new ProjectVersionTimelineService(memoryOfJobs, ofJobs), memoryOfJobs);
+        var fanOut = new CrossPeriodFanOut(_rows, _versions, _periods, _jobs, ofJobs, null, _metadata);
         Assert.Equal(0, await EnqueueAsync());
 
         OtherVersion = await MoveMonthsAsync(builder, document, from: 2);
         _ = ArrangeOtherVersion(document, table.Id, kind: 3, offset: -1);
-        await using var ofRequests = builder.CreateContext();
-        using var memoryOfRequests = new MemoryCache(new MemoryCacheOptions());
-        new ProjectVersionTimelineService(memoryOfRequests, ofRequests).Invalidate(document.ProjectId);
 
         Assert.Equal(1, await EnqueueAsync());
 
