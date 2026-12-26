@@ -375,8 +375,6 @@ public sealed class OldNumbersRead(
             return [];
         }
 
-        await AskWhetherAMonthIsOpenAsync(ct).ConfigureAwait(false);
-
         // One question for all months: with several registries a table may count as behind for one that it has not seen in another month only. Its own
         // recalculation takes that away.
         _codes = [.. suspects.SelectMany(m => states[m].FormulaRegistries.Select(r => r.Code).Concat(states[m].RegistriesBeforeSheetRun))
@@ -384,7 +382,7 @@ public sealed class OldNumbersRead(
         var reading = _codes.Length == 0
             ? new Dictionary<int, DateTime>()
             : await versions.ListFormulasReadingRegistriesAsync(templateVersionId, _codes, ct).ConfigureAwait(false);
-        _submitted = workflow is null ? _submitted : await workflow.GetSubmissionMomentsAsync(documentId, _months, ct, readerCopy?.SheetCopyId).ConfigureAwait(false);
+        await ReadSubmissionsAsync(ct).ConfigureAwait(false);
         var sheetOfTable = snapshot.Sheets.SelectMany(s => s.Tables.Select(t => (t.Id, SheetDefId: s.Id))).ToDictionary(t => t.Id, t => t.SheetDefId);
 
         var old = new Dictionary<(int FormulaId, int Month), long>();
@@ -635,8 +633,8 @@ public sealed class OldNumbersRead(
            && _known.GetValueOrDefault(month) is { } first
            && IsApproved(first, month, formula.SheetDefId)
            && !NotInDocument(formula.SheetDefId)
-           && _yearMonths.Exists(m => _known.GetValueOrDefault(m) is not { } other || !IsApproved(other, m, formula.SheetDefId))
-           && (_kinds ??= SharedNumberKinds.Of(snapshot, _dependencies)).Kind(formula.FormulaId) is SharedNumberKind.Total or SharedNumberKind.OfMonths;
+           && _yearMonths.Exists(m => !IsApprovedIn(m, formula.SheetDefId))
+           && IsMadeOfMonths(formula);
 
     /// <summary>This month and those its formulas may read, step by step, whatever sheet they are of.</summary>
     private List<int> MonthsThatMayBeRead()
@@ -687,25 +685,58 @@ public sealed class OldNumbersRead(
     }
 
     /// <summary>
-    /// The states of the other months of the year, only for <see cref="FollowsOpenMonths"/>: whether a sheet approved in the first month is open in any of
-    /// them. One command, and only when something is old, the first month has an approved sheet and there is a month that was not asked.
+    /// When the sheets were submitted, one command. The other months of the year are in it only for <see cref="FollowsOpenMonths"/>, which has to know
+    /// whether a sheet approved in the first month is open in any of them; how fresh they are nobody asks (F186).
     /// </summary>
-    private async Task AskWhetherAMonthIsOpenAsync(CancellationToken ct)
+    private async Task ReadSubmissionsAsync(CancellationToken ct)
     {
-        var others = _yearMonths.Except(_months).ToList();
-        if (others.Count == 0 || _known.GetValueOrDefault(_yearMonths[0]) is not { ApprovedSheets.Count: > 0 })
+        List<int> others = MayFollowOpenMonths() ? [.. _yearMonths.Except(_months)] : [];
+        if (others.Count > 0 && known is not null && others.TrueForAll(known.ContainsKey))
+        {
+            Know(known);
+        }
+
+        if (workflow is null)
         {
             return;
         }
 
-        var states = known is not null && others.TrueForAll(known.ContainsKey)
-            ? known
-            : await Documents.Issues.SheetMonthState.FreshnessManyAsync(methodologies, documentId, others, tableDefIds: null, ct).ConfigureAwait(false);
-        foreach (var month in others.Where(m => states.GetValueOrDefault(m) is not null))
+        _submitted = await workflow.GetSubmissionMomentsAsync(documentId, [.. _months, .. others], ct, readerCopy?.SheetCopyId).ConfigureAwait(false);
+
+        // A month on another template version names its sheets by the ids of that version; only its state says whether it is approved as a whole.
+        var sheets = snapshot.Sheets.Select(s => s.Id).ToHashSet();
+        others = [.. others.Intersect(_submitted.Keys.Where(k => !sheets.Contains(k.SheetDefId)).Select(k => k.PeriodKey))];
+        if (others.Count > 0)
         {
-            _known[month] = WithWholeApproval(states[month]);
+            Know(await Documents.Issues.SheetMonthState.FreshnessManyAsync(methodologies, documentId, others, tableDefIds: null, ct).ConfigureAwait(false));
+        }
+
+        void Know(IReadOnlyDictionary<int, CalculationFreshness> states)
+        {
+            foreach (var month in others.Where(m => states.GetValueOrDefault(m) is not null))
+            {
+                _known[month] = WithWholeApproval(states[month]);
+            }
+
+            others = [];
         }
     }
+
+    /// <summary>Whether a sheet approved in the first month holds a number of the year that is made of months.</summary>
+    private bool MayFollowOpenMonths()
+        => _yearMonths.Count > 0
+           && _known.GetValueOrDefault(_yearMonths[0]) is { ApprovedSheets.Count: > 0 } first
+           && _formulasByTable!.SelectMany(t => t)
+               .Any(n => n.SheetDefId != readerCopy?.SheetDefId && first.ApprovedSheets.Contains(n.SheetDefId) && IsMadeOfMonths(n));
+
+    private bool IsMadeOfMonths(Node formula)
+        => (_kinds ??= SharedNumberKinds.Of(snapshot, _dependencies)).Kind(formula.FormulaId) is SharedNumberKind.Total or SharedNumberKind.OfMonths;
+
+    /// <summary>Whether the original of a sheet is approved in a month of the year; of a month that was not asked its submission says so.</summary>
+    private bool IsApprovedIn(int month, int sheetDefId)
+        => _known.GetValueOrDefault(month) is { } state
+            ? IsApproved(state, month, sheetDefId)
+            : _submitted.TryGetValue((sheetDefId, month), out var submission) && submission.Approved;
 
     /// <summary>The month a formula reads when it is calculated for a month; <c>null</c> - outside the year.</summary>
     private static int? MonthOf(Source read, int month)
