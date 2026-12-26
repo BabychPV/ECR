@@ -58,6 +58,10 @@ vi.mock('@/shared/session/useSession', async (importOriginal) => ({
   useSession: () => ({ data: { permissions: ['Registry.View', 'Registry.EditData'], isSimulation: false } }),
 }));
 
+/** F246: who reads the changed values. */
+let readers: unknown;
+const asked = (): string[] => vi.mocked(apiFetch).mock.calls.map(([path]) => path).filter((path) => path.includes('/value-readers'));
+
 const saveBatch = vi.mocked(rowsApi.saveBatch);
 const getRows = vi.mocked(rowsApi.getRegistryRows);
 
@@ -112,8 +116,9 @@ beforeAll(async () => {
 
 beforeEach(() => {
   const importServer = fakeImportServer();
+  readers = { total: 0, mayRead: 0, namesShown: true, items: [] };
   vi.mocked(apiFetch).mockImplementation((path: string, init?: RequestInit) =>
-    Promise.resolve(path === '/api/v1/units' ? [{ id: 7, code: 't/yr' }] : (importResponse(importServer, path, init) ?? [])) as never,
+    Promise.resolve(path === '/api/v1/units' ? [{ id: 7, code: 't/yr' }] : path.includes('/value-readers') ? readers : (importResponse(importServer, path, init) ?? [])) as never,
   );
   vi.mocked(typesApi.getPermitType).mockResolvedValue(permitType());
   getRows.mockImplementation((code, query) =>
@@ -215,5 +220,33 @@ describe('B149: RowDrawer і PasteDialog — один запис на дію', (
     await settle();
     // Перевірка → повторна перевірка перед записом → один запис (без dryRun).
     expect(saveBatch.mock.calls.map((call) => call[2])).toEqual([true, true, false]);
+    // F246: pasted rows are new records, no formula knows them yet.
+    expect(asked()).toHaveLength(0);
+  });
+
+  it('F246: RowDrawer asks who reads a changed value of an existing row before it is saved', async () => {
+    readers = { total: 1, mayRead: 0, namesShown: false, items: [] };
+    saveBatch.mockImplementation((_code, items, dryRun) => Promise.resolve(applied(items, dryRun)));
+    await openLimits();
+    fireEvent.click(screen.getByText('Outfall B'));
+    const dialog = await screen.findByRole('dialog', { name: 'Outfall B' });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /^Name/ }), { target: { value: 'Outfall C' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(dialog.querySelector('[data-value-readers="found"]')).not.toBeNull());
+    expect(asked()).toHaveLength(1);
+    expect(asked()[0]).toMatch(/\?field=Name$/);
+    expect(saveBatch).not.toHaveBeenCalled();
+
+    const [keepEditing, saveAnyway] = within(dialog.querySelector('[data-value-readers]') as HTMLElement).getAllByRole('button');
+    fireEvent.click(keepEditing as HTMLElement);
+    await waitFor(() => expect(dialog.querySelector('[data-value-readers]')).toBeNull());
+    expect(saveBatch).not.toHaveBeenCalled();
+    expect(saveAnyway).toBeDefined();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(dialog.querySelector('[data-value-readers]')).not.toBeNull());
+    fireEvent.click(within(dialog.querySelector('[data-value-readers]') as HTMLElement).getAllByRole('button')[1] as HTMLElement);
+    await waitFor(() => expect(saveBatch).toHaveBeenCalledTimes(1));
   });
 });

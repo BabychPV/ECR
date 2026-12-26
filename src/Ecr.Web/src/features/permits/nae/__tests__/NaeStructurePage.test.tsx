@@ -80,11 +80,14 @@ const detail = (id: number, values: Record<string, string | null>) => ({
 
 let references: unknown;
 let referencesError: Error | null;
+/** Who reads the changed values (F246). */
+let readers: unknown;
 
 beforeEach(() => {
   session.permissions = ['Registry.View', 'Registry.EditData'];
   references = { registryCode: 'NAE_TREE', entryId: 3, items: [], total: 0 };
   referencesError = null;
+  readers = { total: 0, mayRead: 0, namesShown: true, items: [] };
   vi.mocked(apiFetch).mockReset();
   vi.mocked(apiFetch).mockImplementation((path: string, init?: RequestInit) => {
     if (path === '/api/v1/registries/system-codes') return Promise.resolve([{ role: 'nae.tree', code: 'NAE_TREE' }]) as never;
@@ -92,6 +95,7 @@ beforeEach(() => {
     if (path.endsWith('/hierarchy')) return Promise.resolve({ registryCode: 'NAE_TREE', isHierarchical: true, maxDepth: 6, levels });
     if (path.includes('/tree')) return Promise.resolve(tree);
     if (path.endsWith('/languages')) return Promise.resolve([{ code: 'en', nameNative: 'English', isDefault: true }]);
+    if (path.includes('/value-readers')) return Promise.resolve(readers) as never;
     if (path.endsWith('/references')) return referencesError === null ? Promise.resolve(references) : Promise.reject(referencesError);
     if (path.endsWith('/entries') && init?.method === 'POST') return Promise.resolve({ id: 10 });
     const entry = /\/entries\/(\d+)$/.exec(path);
@@ -171,6 +175,24 @@ describe('NaeStructurePage', () => {
     const [post] = posts();
     expect(post?.path).toBe('/api/v1/registries/NAE_TREE/entries');
     expect(post?.body).toMatchObject({ id: 3, levelCode: null, parentEntryId: 2, values: { NaeCode: '1086' } });
+  });
+
+  it('F246: a changed value that formulas read waits for the answer; "keep editing" sends nothing', async () => {
+    readers = { total: 2, mayRead: 0, namesShown: false, items: [] };
+    mountPage('?node=3');
+    const form = await screen.findByRole('form', { name: 'permits.nae.form.editTitle' });
+    fireEvent.change(within(form).getByLabelText(/NAE code/), { target: { value: '1086' } });
+    fireEvent.submit(form);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'registries.readers.keepEditing' }));
+    await waitFor(() => expect(document.querySelector('[data-value-readers]')).toBeNull());
+    expect(posts()).toHaveLength(0);
+    const asked = vi.mocked(apiFetch).mock.calls.map(([path]) => path).filter((path) => path.includes('/value-readers'));
+    expect(asked).toEqual(['/api/v1/registries/NAE_TREE/value-readers?field=NaeCode']);
+
+    fireEvent.submit(form);
+    fireEvent.click(await screen.findByRole('button', { name: 'registries.readers.saveAnyway' }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
   });
 });
 

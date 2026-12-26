@@ -59,6 +59,9 @@ interface ImportCall {
 let imports: ImportCall[] = [];
 let report: { errors: unknown[] } & Record<string, unknown>;
 let fetchMock: ReturnType<typeof vi.fn>;
+/** F246: what was asked of `value-readers` and how many read the values. */
+let asked: string[] = [];
+let readers = 0;
 
 function json(body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -80,6 +83,8 @@ function reportOf(overrides: Record<string, unknown> = {}): { errors: unknown[] 
 beforeEach(() => {
   imports = [];
   report = reportOf();
+  asked = [];
+  readers = 0;
 
   fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -96,6 +101,11 @@ beforeEach(() => {
       // dryRun=false вдруге» — обидва виклики виглядали б застосованими.
       const dryRun = !url.includes('dryRun=false');
       return json({ ...report, applied: !dryRun && report.errors.length === 0 });
+    }
+
+    if (url.includes('/value-readers')) {
+      asked.push(url);
+      return json({ total: readers, mayRead: 0, namesShown: false, items: [] });
     }
 
     if (url.includes('/api/v1/ui-strings/')) {
@@ -229,6 +239,53 @@ describe('RegistryImportPanel: імпорт записів довідника з
       await waitFor(() => expect(screen.queryByText('Review the import')).toBeNull(), {
         timeout: SlowEnvTimeout,
       });
+    },
+    SlowEnvTimeout,
+  );
+
+  it(
+    'F246: one question for the whole file, about every changed field; "keep editing" applies nothing',
+    async () => {
+      readers = 3;
+      // `SITE` changed only beyond the shown changes: the list alone would not name it.
+      report = reportOf({
+        changes: [
+          { row: 2, key: 'P1', field: 'CONTRACT', oldValue: '0012', newValue: '12' },
+          { row: 3, key: 'P2', field: 'CONTRACT', oldValue: '0013', newValue: '13' },
+        ],
+        changesTruncated: true,
+        changedFields: ['CONTRACT', 'SITE'],
+      });
+      await show();
+      fireEvent.click(await screen.findByRole('button', { name: 'Import from CSV' }));
+      pick('permits.csv');
+      fireEvent.click(await applyButton());
+
+      fireEvent.click(await screen.findByRole('button', { name: /registries\.readers\.keepEditing/ }));
+      await waitFor(() => expect(document.querySelector('[data-value-readers]')).toBeNull());
+      expect(asked).toEqual([expect.stringMatching(/\/registries\/UNITS\/value-readers\?field=CONTRACT&field=SITE$/)]);
+      expect(imports).toHaveLength(1);
+
+      fireEvent.click(await applyButton());
+      fireEvent.click(await screen.findByRole('button', { name: /registries\.readers\.saveAnyway/ }));
+      await waitFor(() => expect(imports).toHaveLength(2));
+      expect(imports[1]?.url).toContain('dryRun=false');
+    },
+    SlowEnvTimeout,
+  );
+
+  it(
+    'F246: a file of new records asks nothing',
+    async () => {
+      readers = 3;
+      report = reportOf({ updated: 0, changedFields: [] });
+      await show();
+      fireEvent.click(await screen.findByRole('button', { name: 'Import from CSV' }));
+      pick('permits.csv');
+      fireEvent.click(await applyButton());
+
+      await waitFor(() => expect(imports).toHaveLength(2));
+      expect(asked).toHaveLength(0);
     },
     SlowEnvTimeout,
   );
