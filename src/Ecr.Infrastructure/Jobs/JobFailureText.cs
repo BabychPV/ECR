@@ -65,12 +65,7 @@ internal static class JobFailureText
     {
         ArgumentNullException.ThrowIfNull(error);
 
-        var details = error switch
-        {
-            EcrException ecr => ecr.Details,
-            Ecr.Domain.Abstractions.DomainException domain => domain.Details,
-            _ => null,
-        };
+        var details = DetailsOf(error);
         // ✎ fx-live-b72-meds AC-2: синк потоку (тайм-аут місяця, межа читання) уже несе конверт ключа каталогу в `stateMessage` — той
         // самий, що йде в стан потоку; у `/jobs` він теж мовою читача й з датою, з якої продовжить повтор, а не англійським
         // реченням розробника.
@@ -82,66 +77,107 @@ internal static class JobFailureText
             return stateEnvelope;
         }
 
-        if (details is not null
-            && details.TryGetValue("messageKey", out var key)
-            && key is string messageKey
-            && !string.IsNullOrWhiteSpace(messageKey))
-        {
-            var parameters = Ecr.Application.Localization.MessageNames.ForStorage(details);
-            parameters.Remove("messageKey");
-
-            return EncodeWhole(messageKey, parameters);
-        }
-
-        return For(error, correlationId);
+        return Envelope(details) is { } reason
+            ? EncodeWhole(reason.Key, reason.Parameters, IJobProgressStore.MaxErrorLength)
+            : For(error, correlationId);
     }
 
-    /// <summary>Порушення обмеження бази — повтор нічого не змінить.</summary>
     /// <summary>
-    /// The envelope within <see cref="IJobProgressStore.MaxErrorLength"/>: cutting the finished JSON would show the reader a
+    /// The whole reason when <see cref="ForStored"/> had to leave something of it out: the person has to act on every entry of its lists.
+    /// Within <see cref="IJobProgressStore.MaxErrorDetailsLength"/>; what doesn't fit even there is counted or shortened the same way.
+    /// </summary>
+    /// <param name="error">The exception of the job.</param>
+    /// <returns>
+    /// <c>null</c> - there is nothing to add: the reason fits, or it is a plain sentence without lists, which is only shortened.
+    /// </returns>
+    public static string? DetailsForStored(Exception error)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+
+        return Envelope(DetailsOf(error)) is { } reason
+               && Encode(reason.Key, reason.Parameters).Length > IJobProgressStore.MaxErrorLength
+            ? EncodeWhole(reason.Key, reason.Parameters, IJobProgressStore.MaxErrorDetailsLength)
+            : null;
+    }
+
+    private static IReadOnlyDictionary<string, object?>? DetailsOf(Exception error) => error switch
+    {
+        EcrException ecr => ecr.Details,
+        Ecr.Domain.Abstractions.DomainException domain => domain.Details,
+        _ => null,
+    };
+
+    private static (string Key, Dictionary<string, string> Parameters)? Envelope(IReadOnlyDictionary<string, object?>? details)
+    {
+        if (details is null
+            || !details.TryGetValue("messageKey", out var key)
+            || key is not string messageKey
+            || string.IsNullOrWhiteSpace(messageKey))
+        {
+            return null;
+        }
+
+        var parameters = Ecr.Application.Localization.MessageNames.ForStorage(details);
+        parameters.Remove("messageKey");
+        return (messageKey, parameters);
+    }
+
+    /// <summary>
+    /// The envelope within <paramref name="limit"/>: cutting the finished JSON would show the reader a
     /// piece of it. Lists (<c>A: …; B: …</c>) keep as many whole entries as fit, then <c>… (+N)</c>, the same number in every
     /// language.
     /// </summary>
-    private static string EncodeWhole(string key, Dictionary<string, string> parameters)
+    private static string EncodeWhole(string key, Dictionary<string, string> parameters, int limit)
     {
         var encoded = Encode(key, parameters);
-        if (encoded.Length <= IJobProgressStore.MaxErrorLength)
+        if (encoded.Length <= limit)
         {
             return encoded;
         }
 
+        // As many entries as fit, by halving: a list of thousands isn't encoded thousands of times.
         var lists = parameters.ToDictionary(p => p.Key, p => p.Value.Split("; "), StringComparer.Ordinal);
         var kept = parameters;
-        for (var keep = lists.Values.Max(l => l.Length) - 1; keep > 0 && encoded.Length > IJobProgressStore.MaxErrorLength; keep--)
+        var (fits, tooMany) = (1, lists.Values.Select(l => l.Length).DefaultIfEmpty(1).Max());
+        if (tooMany > 1)
         {
-            kept = lists.ToDictionary(
-                l => l.Key,
-                l => l.Value.Length <= keep
-                    ? parameters[l.Key]
-                    : string.Create(CultureInfo.InvariantCulture, $"{string.Join("; ", l.Value.Take(keep))}; … (+{l.Value.Length - keep})"),
-                StringComparer.Ordinal);
+            while (tooMany - fits > 1)
+            {
+                var middle = (fits + tooMany) / 2;
+                (fits, tooMany) = Encode(key, Keep(middle)).Length <= limit ? (middle, tooMany) : (fits, middle);
+            }
+
+            kept = Keep(fits);
             encoded = Encode(key, kept);
         }
 
-        // One entry is longer than the column: its text is shortened, the longest first; numbers and codes beside it stay whole.
+        // One entry is longer than the limit: its text is shortened, the longest first; numbers and codes beside it stay whole.
         foreach (var name in kept.OrderByDescending(p => p.Value.Length).Select(p => p.Key).ToList())
         {
-            if (encoded.Length <= IJobProgressStore.MaxErrorLength)
+            if (encoded.Length <= limit)
             {
                 break;
             }
 
-            encoded = JobProgressMessageCodec.EncodeWithinLimit(
-                new JobProgressMessageEnvelope(key, kept), name, IJobProgressStore.MaxErrorLength);
+            encoded = JobProgressMessageCodec.EncodeWithinLimit(new JobProgressMessageEnvelope(key, kept), name, limit);
             kept = new Dictionary<string, string>(kept, StringComparer.Ordinal) { [name] = "…" };
         }
 
         return encoded;
 
-        static string Encode(string key, Dictionary<string, string> parameters)
-            => JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(key, parameters.Count == 0 ? null : parameters));
+        Dictionary<string, string> Keep(int keep)
+            => lists.ToDictionary(
+                l => l.Key,
+                l => l.Value.Length <= keep
+                    ? parameters[l.Key]
+                    : string.Create(CultureInfo.InvariantCulture, $"{string.Join("; ", l.Value.Take(keep))}; … (+{l.Value.Length - keep})"),
+                StringComparer.Ordinal);
     }
 
+    private static string Encode(string key, Dictionary<string, string> parameters)
+        => JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(key, parameters.Count == 0 ? null : parameters));
+
+    /// <summary>Порушення обмеження бази — повтор нічого не змінить.</summary>
     public static bool IsConstraintViolation(Exception error)
         => Chain(error).OfType<SqlException>().Any(e => ConstraintViolations.Contains(e.Number));
 

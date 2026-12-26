@@ -75,7 +75,7 @@ const Detail = {
   ],
 };
 
-function serve(options: { streams?: unknown[]; available?: boolean; canImport?: boolean; lastRun?: unknown; tolerance?: string | null } = {}): ReturnType<typeof vi.fn> {
+function serve(options: { streams?: unknown[]; available?: boolean; canImport?: boolean; lastRun?: unknown; tolerance?: string | null; lowSumBelow?: string } = {}): ReturnType<typeof vi.fn> {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.includes('/ui-strings/')) return json({ languageCode: 'en', revision: 1, strings: Catalog });
@@ -99,7 +99,7 @@ function serve(options: { streams?: unknown[]; available?: boolean; canImport?: 
         canEdit: true,
         canImport: options.canImport ?? true,
         import: { available: options.available ?? false, lastRun: options.lastRun ?? null },
-        sumCheck: { registryCode: 'CASES', ruleCode: options.tolerance === null ? null : 'PARTS_SUM', tolerance: options.tolerance === undefined ? '0.5' : options.tolerance },
+        sumCheck: { registryCode: 'CASES', ruleCode: options.tolerance === null ? null : 'PARTS_SUM', tolerance: options.tolerance === undefined ? '0.5' : options.tolerance, lowSumBelow: options.lowSumBelow ?? '90' },
       });
     }
     if (url.endsWith('/api/v1/gas-composition/streams/11')) return json(Detail);
@@ -143,6 +143,16 @@ describe('D-NEW: сторінка «Склад газу»', () => {
     expect(within(row).getByText('416')).toBeTruthy();
     expect(within(row).getByText(Catalog['gasComposition.sumDeviating']!.replace('{count}', '1'))).toBeTruthy();
     expect(screen.queryByTestId('gas-import')).toBeNull();
+  });
+
+  it('names the limit of an incomplete sum that is in force', async () => {
+    serve({ streams: [{ ...Stream, lowSumVersions: 1 }], lowSumBelow: '92.50' });
+    await loadCatalog('en', 'private');
+    show();
+
+    const row = (await screen.findByRole('button', { name: Stream.name })).closest('tr')!;
+    expect(within(row).getByText('Σ < 92.5 %: 1')).toBeTruthy();
+    expect(screen.getByText('Σ below 92.5 %')).toBeTruthy();
   });
 
   it('without an active rule the page says that Σ is not compared, and does not call a stream OK', async () => {

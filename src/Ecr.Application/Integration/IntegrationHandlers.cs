@@ -258,8 +258,19 @@ public sealed class GetJobStatusHandler(
             ? await queuePosition.GetAsync(jobId, ct).ConfigureAwait(false)
             : null;
 
+        // The whole reason is long and only a failed job may have one: a read of its own, not a column of the polled state.
+        var (details, targetKey) = progressStore is not null && string.Equals(status.State, "Failed", StringComparison.Ordinal)
+            ? await progressStore.GetErrorDetailsAsync(jobId, ct).ConfigureAwait(false) ?? default
+            : default;
+        var withheld = details is { Length: > 0 }
+            && !await SeesAllOfAsync(profile, targetKey ?? jobId, status.DocumentId, ct).ConfigureAwait(false);
+
         return status with
         {
+            ErrorDetails = withheld
+                ? null
+                : await JobProgressMessageResolver.ResolveAsync(catalog, currentUser.Language, details, ct).ConfigureAwait(false),
+            ErrorDetailsWithheld = withheld ? true : null,
             QueuePosition = position?.Position,
             EstimatedStartAt = position?.EstimatedStartAt,
             Message = resolvedMessage,
@@ -280,6 +291,42 @@ public sealed class GetJobStatusHandler(
             // D-464: блок ліміту видалення синку подій — теж із сирого конверта.
             EventRemovalBlocked = SourceEvents.SourceEventSyncOutcome.RemovalBlockOf(status.State, status.Message),
         };
+    }
+
+    /// <summary>
+    /// Whether the reader sees every sheet of every document of the project the job worked in: the whole reason may name them, also for a job
+    /// of one document, and it is text, so one of them cannot be taken out for one reader. A job whose document or project is not known, or is
+    /// gone, is closed to everybody but an administrator of everything.
+    /// </summary>
+    /// <param name="profile">The reader.</param>
+    /// <param name="target">What the job was put for: the key of its target, or its identifier, which begins with it in the queue in memory.</param>
+    /// <param name="documentId">Document of the job.</param>
+    /// <param name="ct">Cancellation.</param>
+    private async Task<bool> SeesAllOfAsync(AccessProfile profile, string target, long? documentId, CancellationToken ct)
+    {
+        if (profile.AdministersAll)
+        {
+            return true;
+        }
+
+        if (documentId is not { } document)
+        {
+            return JobListKinds.ProjectIdOfTarget(target) is { } project
+                   && profile.SeesDocumentsOf(project)
+                   && !Documents.DocumentSheetVisibility.HasRestrictions(profile);
+        }
+
+        try
+        {
+            return (await access.CanReadDocumentAsync(profile, document, ct).ConfigureAwait(false)).IsAllowed
+                   && !await Documents.DocumentSheetVisibility
+                       .IsRestrictedInAsync(access, profile, document, periodKey: 0, ct, values: true).ConfigureAwait(false);
+        }
+        catch (NotFoundException)
+        {
+            // Deleted since: the job itself is still there to be read.
+            return false;
+        }
     }
 }
 

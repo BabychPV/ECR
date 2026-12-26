@@ -53,7 +53,7 @@ describe('permitGridMarksOf', () => {
     const row = seaWaterRow();
     const month = row.splitMonths[0]!;
     const split = seaWaterRow({
-      splitMonths: [{ ...month, columnCodes: [], cells: [{ columnCode: 'Feb', total: '12.4', parts: ['5.8', '6.6'], isSplit: true }] }],
+      splitMonths: [{ ...month, columnCodes: [], cells: [{ columnCode: 'Feb', total: '12.4', parts: ['5.8', '6.6'], isSplit: true, isCalculated: false }] }],
     });
     const feb = permitGridMarksOf(historyOf(split), 701, null).cells.get('R1:Feb');
 
@@ -72,13 +72,13 @@ describe('parts and total', () => {
   it('F13 p220 j7: the pre-fill is shown like the grid — «3», not the wire «3.0000000000000000»', () => {
     const month = seaWaterRow().splitMonths[0]!;
     const wire = seaWaterRow({
-      splitMonths: [{ ...month, cells: [{ columnCode: 'Feb', total: '3.0000000000000000', parts: [null, null], isSplit: false }] }],
+      splitMonths: [{ ...month, cells: [{ columnCode: 'Feb', total: '3.0000000000000000', parts: [null, null], isSplit: false, isCalculated: false }] }],
     });
     const feb = permitGridMarksOf(historyOf(wire), 701, null).cells.get('R1:Feb')!;
     expect(initialParts(feb)).toEqual(['3', null]);
 
     const parts = seaWaterRow({
-      splitMonths: [{ ...month, cells: [{ columnCode: 'Feb', total: '4.0000', parts: ['1.5000', '2.50'], isSplit: true }] }],
+      splitMonths: [{ ...month, cells: [{ columnCode: 'Feb', total: '4.0000', parts: ['1.5000', '2.50'], isSplit: true, isCalculated: false }] }],
     });
     expect(initialParts(permitGridMarksOf(historyOf(parts), 701, null).cells.get('R1:Feb')!)).toEqual(['1.5', '2.5']);
   });

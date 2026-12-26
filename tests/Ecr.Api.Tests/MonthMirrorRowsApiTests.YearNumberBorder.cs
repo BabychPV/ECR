@@ -79,9 +79,9 @@ public sealed partial class MonthMirrorRowsApiTests
             });
 
     /// <summary>Waits for what another job brings; the check after it says what is missing.</summary>
-    private static async Task UntilAsync(Func<Task<bool>> there)
+    private static async Task UntilAsync(Func<Task<bool>> there, int tries = 100)
     {
-        for (var i = 0; i < 100 && !await there().ConfigureAwait(false); i++)
+        for (var i = 0; i < tries && !await there().ConfigureAwait(false); i++)
         {
             await Task.Delay(200).ConfigureAwait(false);
         }
@@ -96,12 +96,15 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>The column of January holds the source * 3.</summary>
-    private static async Task AddFormulaOfJanuaryAsync(Scenario s, string source)
+    private static Task AddFormulaOfJanuaryAsync(Scenario s, string source) => AddFormulaOfMonthAsync(s, "M1", source);
+
+    /// <summary>The column of a month holds the source * 3.</summary>
+    private static async Task AddFormulaOfMonthAsync(Scenario s, string month, string source)
     {
         await using var db = s.Builder.CreateContext();
         var formula = new FormulaDef(
             s.Doc.TableDefId, FormulaScope.Column, $"[{s.ColumnCodes[source]}] * 3", ExpressionDialect.Template);
-        formula.AssignColumn(s.ColumnIds["M1"]);
+        formula.AssignColumn(s.ColumnIds[month]);
         db.FormulaDefs.Add(formula);
         await db.SaveChangesAsync().ConfigureAwait(false);
         db.FormulaDependencies.Add(FormulaDependency.ForFormula(

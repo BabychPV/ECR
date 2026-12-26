@@ -17,7 +17,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// migration <c>D463RawDataReadIndexes</c>). The cell entry is opened by all document users, so
 /// a scan of the coverage journal (millions of intervals per year) on every inspector open is unacceptable.
 /// </remarks>
-public sealed class CellSourceStore(EcrDbContext db, Ecr.Application.Ports.IUnitCatalog units) : ICellSourceStore
+public sealed class CellSourceStore(
+    EcrDbContext db, Ecr.Application.Ports.IUnitCatalog units, Caching.MonthMoveMemory? moves = null) : ICellSourceStore
 {
     /// <summary>Coverage journal events about the data of one tag for the period, newest first (<see cref="CellSourceHandler.Concerns"/>).</summary>
     /// <remarks>The index holds everything the conditions read: the events of the source in one month are looked through in it until enough of
@@ -35,23 +36,49 @@ public sealed class CellSourceStore(EcrDbContext db, Ecr.Application.Ports.IUnit
         ORDER BY c.Id DESC;
         """;
 
-    /// <summary>The last cell change log record in the document table instances for the named periods.</summary>
+    /// <summary>The entry of the change log that wrote what the cell holds, of all the months its number may have come from.</summary>
     /// <remarks>
-    /// ⚠ Seeks: <c>UQ_TableInstance (PeriodKey, DocumentId, TableDefId)</c>, the row by
-    /// <c>(PeriodKey, TableInstanceId, RowKey)</c>, the log by <c>IX_CellChange_Cell (DocumentId, TableRowId,
-    /// ColumnDefId, ChangedAt DESC)</c>. One or two periods (Q-17: the physical address is in the owner period).
+    /// <para>
+    /// F232: the rule of the load (<c>IntegrationCellPatcher</c>) and of the mark (<see cref="FieldMapConversionStore"/>). The last entry of the month that
+    /// keeps the number (<c>@owner</c>), when it is a number; otherwise that of the latest month whose last entry is one. A cell that holds nothing now
+    /// has no number from another month: only its own month counts, so the one who emptied it is still found.
+    /// </para>
+    /// <para>
+    /// ⚠ Seeks, for each of the at most twelve months: <c>UQ_TableInstance (PeriodKey, DocumentId, TableDefId)</c>, the row by
+    /// <c>(PeriodKey, TableInstanceId, RowKey)</c>, the cell by its key, the log by <c>IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt DESC)</c>.
+    /// Its order ends with the time: with the Id beside it in one ORDER BY every entry of the cell was read and sorted, so the entries of the last moment are
+    /// taken first.
+    /// </para>
     /// </remarks>
-    public const string LastWriteSql = """
-        SELECT TOP (1) c.Origin, c.NewValue, c.ChangedAt
-        FROM doc.TableInstance AS i
+    public const string LastWriteSql = $"""
+        {MonthsHead}
+        OUTER APPLY (SELECT TOP (1) cc.Origin, cc.NewValue, cc.ChangedAt, cc.Id
+                     FROM (SELECT TOP (1) WITH TIES e.Origin, e.NewValue, e.ChangedAt, e.Id
+                           FROM aud.CellChange AS e
+                           WHERE e.DocumentId = @document AND e.TableRowId = r.Id AND e.ColumnDefId = @column
+                           ORDER BY e.ChangedAt DESC) AS cc
+                     ORDER BY cc.Id DESC) AS c
+        {MonthsTail}
+        """;
+
+    private const string MonthsHead = """
+        SELECT TOP (1) k.Origin, k.NewValue, k.ChangedAt
+        FROM (SELECT c.Origin, c.NewValue, c.ChangedAt, c.Id, i.PeriodKey,
+                     CASE WHEN i.PeriodKey = @owner THEN 1 ELSE 0 END AS IsOwner,
+                     CASE WHEN DATALENGTH(c.NewValue) > 0 THEN 1 ELSE 0 END AS HasNumber,
+                     MAX(CASE WHEN i.PeriodKey = @owner AND v.TableRowId IS NOT NULL THEN 1 ELSE 0 END) OVER () AS Holds
+        FROM (SELECT DISTINCT a.PeriodKey FROM OPENJSON(@months) WITH (PeriodKey int '$') AS a) AS m
+        INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                ON i.PeriodKey = m.PeriodKey AND i.DocumentId = @document AND i.TableDefId = @table
+               AND ((@copy IS NULL AND i.SheetCopyId IS NULL) OR i.SheetCopyId = @copy)
         JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = @rowKey
-        CROSS APPLY (SELECT TOP (1) cc.Origin, cc.NewValue, cc.ChangedAt, cc.Id
-                     FROM aud.CellChange AS cc
-                     WHERE cc.DocumentId = @document AND cc.TableRowId = r.Id AND cc.ColumnDefId = @column
-                     ORDER BY cc.ChangedAt DESC, cc.Id DESC) AS c
-        WHERE i.DocumentId = @document AND i.TableDefId = @table AND i.PeriodKey IN (@period, @owner)
-          AND ((@copy IS NULL AND i.SheetCopyId IS NULL) OR i.SheetCopyId = @copy)
-        ORDER BY c.ChangedAt DESC, c.Id DESC;
+        LEFT JOIN doc.CellValue AS v ON v.PeriodKey = r.PeriodKey AND v.TableRowId = r.Id AND v.ColumnDefId = @column AND v.IsEmpty = 0
+        """;
+
+    private const string MonthsTail = """
+        ) AS k
+        WHERE k.Id IS NOT NULL AND (k.IsOwner = 1 OR (k.HasNumber = 1 AND k.Holds = 1))
+        ORDER BY CASE WHEN k.Holds = 1 THEN k.HasNumber ELSE 0 END DESC, k.IsOwner DESC, k.PeriodKey DESC;
         """;
 
     /// <summary>
@@ -61,23 +88,22 @@ public sealed class CellSourceStore(EcrDbContext db, Ecr.Application.Ports.IUnit
     /// <remarks>
     /// The rest is as in <see cref="LastWriteSql"/>; a <c>IX_CellChange_Cell</c> seek for each lineage Id. ⛔ F183: an Id that is not certain (<c>d</c>) speaks
     /// only when its last entry is a number a person typed - as the load decides whether it may write (<c>IntegrationCellPatcher</c>). So a cell held
-    /// for that reason says that it was typed.
+    /// for that reason says that it was typed. F188: an Id with a month (<c>m</c>) counts in that month only.
     /// </remarks>
     public const string LastWriteLineageSql = $"""
-        SELECT TOP (1) c.Origin, c.NewValue, c.ChangedAt
-        FROM doc.TableInstance AS i
-        JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = @rowKey
-        CROSS APPLY (SELECT TOP (1) cc.Origin, cc.NewValue, cc.ChangedAt, cc.Id
-                     FROM OPENJSON(@columns) WITH (ColumnDefId int '$.c', Doubt bit '$.d') AS j
-                     CROSS APPLY (SELECT TOP (1) e.Origin, e.NewValue, e.ChangedAt, e.Id
-                                  FROM aud.CellChange AS e
-                                  WHERE e.DocumentId = @document AND e.TableRowId = r.Id AND e.ColumnDefId = j.ColumnDefId
-                                  ORDER BY e.ChangedAt DESC, e.Id DESC) AS cc
-                     WHERE j.Doubt = 0 OR (cc.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND DATALENGTH(cc.NewValue) > 0)
+        {MonthsHead}
+        OUTER APPLY (SELECT TOP (1) cc.Origin, cc.NewValue, cc.ChangedAt, cc.Id
+                     FROM OPENJSON(@columns) WITH (ColumnDefId int '$.c', Doubt bit '$.d', [Month] int '$.m') AS j
+                     CROSS APPLY (SELECT TOP (1) t.Origin, t.NewValue, t.ChangedAt, t.Id
+                                  FROM (SELECT TOP (1) WITH TIES e.Origin, e.NewValue, e.ChangedAt, e.Id
+                                        FROM aud.CellChange AS e
+                                        WHERE e.DocumentId = @document AND e.TableRowId = r.Id AND e.ColumnDefId = j.ColumnDefId
+                                        ORDER BY e.ChangedAt DESC) AS t
+                                  ORDER BY t.Id DESC) AS cc
+                     WHERE (j.[Month] IS NULL OR j.[Month] = r.PeriodKey % 100)
+                       AND (j.Doubt = 0 OR (cc.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND DATALENGTH(cc.NewValue) > 0))
                      ORDER BY cc.ChangedAt DESC, cc.Id DESC) AS c
-        WHERE i.DocumentId = @document AND i.TableDefId = @table AND i.PeriodKey IN (@period, @owner)
-          AND ((@copy IS NULL AND i.SheetCopyId IS NULL) OR i.SheetCopyId = @copy)
-        ORDER BY c.ChangedAt DESC, c.Id DESC;
+        {MonthsTail}
         """;
 
     /// <inheritdoc />
@@ -148,23 +174,58 @@ public sealed class CellSourceStore(EcrDbContext db, Ecr.Application.Ports.IUnit
 
         // B49: the column lineage is the same logic as in the inspector History (V-4). There are no other versions, so the query is as before.
         var known = (await new ColumnPathMapper(db).LineageInDoubtAsync([columnDefId], documentId, ct).ConfigureAwait(false)).ByColumn[columnDefId];
-        var lineage = known.Linked.Union(known.Doubtful).ToList();
+        var lineage = known.Linked.Union(known.Doubtful).Select(id => (Id: id, Doubt: known.Doubtful.Contains(id), Month: (int?)null)).ToList();
+        var last = await LastWriteAsync(documentId, tableDefId, rowKey, columnDefId, lineage, periodKeys, sheetCopyId, ct).ConfigureAwait(false);
+        if (last is not null)
+        {
+            return last;
+        }
 
-        await using var command = await CommandAsync(lineage.Count > 1 ? LastWriteLineageSql : LastWriteSql, ct).ConfigureAwait(false);
+        // F188: nothing was written since the months have columns of their own; before, the entry stood under the column of all months.
+        var before = await EntriesOfMonthAsync(documentId, tableDefId, columnDefId, ct).ConfigureAwait(false);
+        return before.Count == 0
+            ? null
+            : await LastWriteAsync(
+                documentId, tableDefId, rowKey, columnDefId, [.. before.Select(e => (e.Id, e.Doubt, (int?)e.Month))], periodKeys, sheetCopyId, ct).ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyList<EntriesUnderCodesOfToday.EntryOfMonth>> EntriesOfMonthAsync(
+        long documentId, int tableDefId, int columnDefId, CancellationToken ct)
+    {
+        var columns = await db.ColumnDefs.AsNoTracking().Where(c => c.TableDefId == tableDefId && !c.IsDeleted)
+            .Select(c => new { c.Id, c.Code, c.IsMonthColumn, c.MonthNumber }).ToListAsync(ct).ConfigureAwait(false);
+        if (columns.Find(c => c.Id == columnDefId) is not { IsMonthColumn: true })
+        {
+            return [];
+        }
+
+        var projectId = await db.Documents.AsNoTracking().Where(d => d.Id == documentId).Select(d => d.ProjectId).SingleAsync(ct).ConfigureAwait(false);
+        var today = columns.ToDictionary(c => c.Id, c => new ColumnOfToday(c.Code, c.IsMonthColumn ? c.MonthNumber : null));
+        var lineage = await new ColumnPathMapper(db).LineageInDoubtAsync(today.Keys.ToList(), documentId, ct).ConfigureAwait(false);
+        return
+        [
+            .. (await new EntriesUnderCodesOfToday(db, moves).OfMonthsAsync(projectId, documentId, [tableDefId], today, lineage.ByColumn, ct).ConfigureAwait(false))
+                .Where(e => e.Column == columnDefId),
+        ];
+    }
+
+    private async Task<CellLastWrite?> LastWriteAsync(
+        long documentId, int tableDefId, string rowKey, int columnDefId, List<(int Id, bool Doubt, int? Month)> lineage, IReadOnlyList<int> periodKeys,
+        long? sheetCopyId, CancellationToken ct)
+    {
+        var plain = lineage.Count == 1 && lineage[0].Id == columnDefId && !lineage[0].Doubt && lineage[0].Month is null;
+        await using var command = await CommandAsync(plain ? LastWriteSql : LastWriteLineageSql, ct).ConfigureAwait(false);
         command.Parameters.Add("@document", SqlDbType.BigInt).Value = documentId;
         command.Parameters.Add("@table", SqlDbType.Int).Value = tableDefId;
         command.Parameters.Add("@rowKey", SqlDbType.NVarChar, 100).Value = rowKey;
-        if (lineage.Count > 1)
+        if (!plain)
         {
             command.Parameters.Add("@columns", SqlDbType.NVarChar, -1).Value =
-                System.Text.Json.JsonSerializer.Serialize(lineage.Select(id => new { c = id, d = known.Doubtful.Contains(id) }));
-        }
-        else
-        {
-            command.Parameters.Add("@column", SqlDbType.Int).Value = columnDefId;
+                System.Text.Json.JsonSerializer.Serialize(lineage.Select(e => new { c = e.Id, d = e.Doubt, m = e.Month }));
         }
 
-        command.Parameters.Add("@period", SqlDbType.Int).Value = periodKeys[0];
+        command.Parameters.Add("@column", SqlDbType.Int).Value = columnDefId;
+        command.Parameters.Add("@months", SqlDbType.NVarChar, -1).Value = System.Text.Json.JsonSerializer.Serialize(periodKeys);
         command.Parameters.Add("@owner", SqlDbType.Int).Value = periodKeys[^1];
         command.Parameters.Add("@copy", SqlDbType.BigInt).Value = (object?)sheetCopyId ?? DBNull.Value;
 

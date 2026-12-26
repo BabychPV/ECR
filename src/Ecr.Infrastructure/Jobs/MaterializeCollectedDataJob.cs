@@ -562,7 +562,9 @@ public sealed partial class MaterializeCollectedDataJob(
         // перевіряє правило вдруге (`RecalculationWritePolicy`).
         if (written.Applied > 0 && recalculation is not null)
         {
-            await recalculation.RequestAsync(task.DocumentId, periodKey, ct).ConfigureAwait(false);
+            var taken = await SourceDocumentChangeHook
+                .MonthsTakenAsync(db, [.. shares[0].Folded.Values.Where(c => c.Value is null).Select(c => c.ColumnDefId)], ct).ConfigureAwait(false);
+            await recalculation.RequestAsync(task.DocumentId, periodKey, taken, ct).ConfigureAwait(false);
             await patcher.RecalculationQueuedAsync(ct).ConfigureAwait(false);
         }
         else if (written.Applied == 0)

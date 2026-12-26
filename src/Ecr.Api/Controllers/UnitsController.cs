@@ -46,7 +46,7 @@ public sealed class UnitsController(
         var ifMatch = Request.Headers[HeaderNames.IfMatch].ToString();
 
         return Ok(await update
-            .HandleAsync(id, request.SymbolL10n, request.NameL10n, request.FactorToBase, request.OffsetToBase, ifMatch, ct)
+            .HandleAsync(id, request.SymbolL10n, request.NameL10n, request.FactorToBase, request.OffsetToBase, ifMatch, ct, request.Limits)
             .ConfigureAwait(false));
     }
 
@@ -177,11 +177,13 @@ public sealed record ConvertUnitResponse(decimal Value, string Unit);
 /// <param name="NameL10n">Назва мовами каталогу.</param>
 /// <param name="FactorToBase">Множник; змінюється лише в одиниці без посилань.</param>
 /// <param name="OffsetToBase">Зсув; змінюється лише в одиниці без посилань.</param>
+/// <param name="Limits">The numbers the unit can carry, also of a used unit; left out - they stay as they are.</param>
 public sealed record UpdateUnitRequest(
     IReadOnlyDictionary<string, string> SymbolL10n,
     IReadOnlyDictionary<string, string> NameL10n,
     decimal FactorToBase,
-    decimal OffsetToBase);
+    decimal OffsetToBase,
+    UnitLimits? Limits = null);
 
 /// <summary>Запит на заведення нової похідної одиниці.</summary>
 /// <param name="Code">Код, унікальний серед одиниць.</param>

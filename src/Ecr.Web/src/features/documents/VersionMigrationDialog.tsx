@@ -8,6 +8,7 @@ import { formatPeriodKey } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { rowKeyText } from '@/features/grid/rowKeyText';
 import { useSettledAction } from '@/features/grid/settleEdits';
+import { JobErrorDetails } from '@/features/jobs/JobErrorDetails';
 import { isActiveJob } from '@/features/jobs/myTasks';
 import { useJobStatus } from '@/features/jobs/useJobStatus';
 import {
@@ -87,6 +88,12 @@ export function itemKindText(kind: string): string {
       return t('documents.migrateKindModified');
     case 'Presentation':
       return t('documents.migrateKindPresentation');
+    // The numbers stay as they are, only their unit is now named.
+    case 'UnitRelabeled':
+      return t('documents.migrateKindUnitRelabeled');
+    // F82: a note without a count; the old version only warned about such numbers.
+    case 'UnitLimitsEnforced':
+      return t('documents.migrateKindUnitLimitsEnforced');
     // ✎ D-461: a manual value instead of a formula will not move over as manual — the cell is again calculated by the formula of the target version.
     case 'OverrideLost':
       return t('documents.migrateKindOverrideLost');
@@ -411,6 +418,7 @@ export function VersionMigrationDialog({
         {jobFailed && (
           <Alert color="statusError" data-migrate-job-failed="">
             {t('documents.migrateJobFailed', { reason: job.data?.error ?? '' })}
+            {job.data !== undefined && <JobErrorDetails status={job.data} />}
           </Alert>
         )}
 

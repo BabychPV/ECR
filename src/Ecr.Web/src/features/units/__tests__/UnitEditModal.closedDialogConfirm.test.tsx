@@ -25,6 +25,7 @@ const Lb = {
   isBase: false,
   factorToBase: '0.4535923700',
   offsetToBase: '0.0000000000',
+  limits: { min: null, max: null },
   rowVersion: 'v1',
 };
 

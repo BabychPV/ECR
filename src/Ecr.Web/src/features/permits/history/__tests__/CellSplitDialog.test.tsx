@@ -102,7 +102,7 @@ describe('CellSplitDialog (j2)', () => {
     const cell = (parts: (string | null)[], total: string): SplitCellMark => {
       const mark = permitGridMarksOf(historyOf(seaWaterRow()), 701, null).cells.get('R1:Feb')!;
 
-      return { ...mark, cell: { columnCode: 'Feb', total, parts, isSplit: parts.every((part) => part !== null) } };
+      return { ...mark, cell: { columnCode: 'Feb', total, parts, isSplit: parts.every((part) => part !== null), isCalculated: false } };
     };
     const ui = (mark: SplitCellMark, seen: string, onClose = vi.fn()): JSX.Element => (
       <CellSplitDialog target={target} mark={mark} historyPending={false} rowLabel="Sea Water Intake" unit={null} baseVersion="V" seen={seen} onClose={onClose} />

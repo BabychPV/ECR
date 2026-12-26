@@ -43,6 +43,55 @@ public sealed partial class ArchivedYearOwnerMonthApiTests
         });
 
     /// <summary>
+    /// What the open table and the check of the document say is still to be filled in: the cell of the approved row, not that of a row
+    /// added later. One application that goes on running, so what it remembers of the table counts too.
+    /// </summary>
+    /// <remarks>
+    /// MUTATIONS: in <c>GetRequiredInputsHandler.ScanAsync</c> take no late rows; in <c>ValidateDocumentHandler</c> do not take the rows
+    /// of <c>LateRows.ContentAsync</c> for the tables without rules (<c>extraRows</c>) - the late row is in the answer.
+    /// </remarks>
+    [Theory]
+    [Trait("Requirement", "R4-approved-rows")]
+    [InlineData("table")]
+    [InlineData("check")]
+    public Task What_an_approved_first_month_still_requires_leaves_out_a_row_added_later(string reader)
+        => WithApprovedJanuaryAsync(RequireThirdColumnAsync, async january =>
+        {
+            using var app = MonthRoutedApp();
+            using var client = app.CreateClient();
+            using var login = await client.PostAsJsonAsync(
+                new Uri("/api/v1/login/local", UriKind.Relative), new { userName = january.UserName, password = Password }).ConfigureAwait(true);
+            Assert.True(login.IsSuccessStatusCode, $"{login.StatusCode}: {app.ErrorsText}");
+            var approved = await MissingAsync().ConfigureAwait(true);
+            Assert.NotEmpty(approved);
+
+            await january.AddLateRowAsync().ConfigureAwait(true);
+            Assert.Equal(approved, await MissingAsync().ConfigureAwait(true));
+
+            // The month is open again: the row is one of its rows, and its cell is empty too.
+            await ExecuteAsync($"DELETE FROM wf.ApprovalState WHERE DocumentId = {january.Doc.DocumentId}").ConfigureAwait(true);
+            Assert.Contains(await MissingAsync().ConfigureAwait(true), cell => cell.StartsWith("LATER:", StringComparison.Ordinal));
+
+            async Task<List<string>> MissingAsync()
+            {
+                var document = string.Create(CultureInfo.InvariantCulture, $"/api/v1/documents/{january.Doc.DocumentId}");
+                using var response = reader == "table"
+                    ? await client.GetAsync(new Uri(
+                        string.Create(CultureInfo.InvariantCulture, $"{document}/tables/{january.Doc.TableInstanceId}/required-inputs"),
+                        UriKind.Relative)).ConfigureAwait(true)
+                    : await client.PostAsJsonAsync(
+                        new Uri($"{document}/validate", UriKind.Relative), new { periodKey = January }).ConfigureAwait(true);
+                var text = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+                Assert.True(response.IsSuccessStatusCode, $"{(int)response.StatusCode}\n{text}\n{app.ErrorsText}");
+                using var answer = JsonDocument.Parse(text);
+                return [.. answer.RootElement.GetProperty(reader == "table" ? "cells" : "messages").EnumerateArray()
+                    .Where(c => c.GetProperty("rowKey").GetString() is not null)
+                    .Select(c => $"{c.GetProperty("rowKey").GetString()}:{c.GetProperty("columnCode").GetString()}")
+                    .Distinct().Order(StringComparer.Ordinal)];
+            }
+        });
+
+    /// <summary>
     /// The same with month routing off, where the values are read by a command of their own. No row is late there: both rows are compared.
     /// </summary>
     [Fact]

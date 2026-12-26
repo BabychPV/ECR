@@ -36,7 +36,7 @@ namespace Ecr.Api.Tests;
 /// </remarks>
 public sealed partial class DocumentVersionMigrationTests
 {
-    private static readonly TimeZoneInfo AtyrauZone = SiteTimeZone.Create("Asia/Atyrau").ToTimeZoneInfo();
+    internal static readonly TimeZoneInfo AtyrauZone = SiteTimeZone.Create("Asia/Atyrau").ToTimeZoneInfo();
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]

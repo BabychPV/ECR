@@ -11,6 +11,7 @@ using Ecr.Application.Templates;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
+using Ecr.Scripting;
 
 namespace Ecr.Application.Registries.Retirement;
 
@@ -55,8 +56,25 @@ public sealed class ScriptReadSet
     }
 }
 
-/// <summary>The scopes of a compiled script; <c>null</c> - it cannot be compiled now.</summary>
-internal sealed record CompiledReads(IReadOnlyList<RegistryReadScope>? Scopes);
+/// <summary>What was compiled on one day.</summary>
+/// <param name="Scopes">The scopes of the script; <c>null</c> - it cannot be compiled now.</param>
+/// <param name="Fault">The first thing that stops a calculation with it (a script with a fault can still have scopes); <c>null</c> - nothing.</param>
+internal sealed record CompiledReads(IReadOnlyList<RegistryReadScope>? Scopes, ScriptDiagnostic? Fault = null);
+
+/// <summary>The importers of one library that count now, for the publication of its next edition.</summary>
+/// <param name="All">Every published or deprecated version.</param>
+/// <param name="Versions">The importers among them, through other libraries too.</param>
+/// <param name="From">First day of the edition.</param>
+/// <param name="Until">The day on which a later edition of the library takes over; <c>null</c> - none.</param>
+internal sealed record LibraryImporters(
+    IReadOnlyList<MethodologyReaderVersion> All, IReadOnlyList<MethodologyReaderVersion> Versions, DateOnly From, DateOnly? Until);
+
+/// <summary>An importer on the days on which the edition is in force.</summary>
+/// <param name="VersionId">Version of the importer.</param>
+/// <param name="Reader">Its code and number.</param>
+/// <param name="Reads">What it reads on the days on which it can be calculated.</param>
+/// <param name="Fault">Why it cannot be calculated on some of these days; <c>null</c> - it can.</param>
+internal sealed record ImporterState(int VersionId, string Reader, IReadOnlyList<RegistryFieldRead> Reads, ScriptDiagnostic? Fault);
 
 /// <summary>
 /// Who reads a registry field now. Scripts and template expressions are read from their text by the same walk that records the
@@ -90,15 +108,41 @@ public sealed class RegistryFieldReaders(
     /// <param name="known">What the scripts read so far.</param>
     /// <param name="readScripts">Compile a script that is not known yet.</param>
     /// <param name="ct">Cancellation token.</param>
-    public async Task<IReadOnlyList<RegistryFieldReader>?> TryFindAsync(
+    public Task<IReadOnlyList<RegistryFieldReader>?> TryFindAsync(
         RegistryDef registry, RegistryFieldDef field, IReadOnlyDictionary<int, RegistryDef> definitions, ScriptReadSet known,
         bool readScripts, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(field);
+        return FindAsync(registry, [field], [], definitions, known, readScripts, ct);
+    }
+
+    /// <summary>
+    /// Who reads the stored values of some fields: as <c>FindAsync</c>, and also who finds a record by them, when they are a part of the
+    /// primary key.
+    /// </summary>
+    /// <param name="registry">Registry of the fields.</param>
+    /// <param name="fields">Fields whose values change.</param>
+    /// <param name="keys">Active keys of the registry.</param>
+    /// <param name="definitions">All registry definitions with their fields, by id.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<IReadOnlyList<RegistryFieldReader>> FindOfValuesAsync(
+        RegistryDef registry, IReadOnlyList<RegistryFieldDef> fields, IReadOnlyList<RegistryKeyDef> keys,
+        IReadOnlyDictionary<int, RegistryDef> definitions, CancellationToken ct)
+        => (await FindAsync(registry, fields, keys, definitions, new ScriptReadSet(), readScripts: true, ct).ConfigureAwait(false))!;
+
+    private async Task<IReadOnlyList<RegistryFieldReader>?> FindAsync(
+        RegistryDef registry, IReadOnlyList<RegistryFieldDef> fields, IReadOnlyList<RegistryKeyDef> keys,
+        IReadOnlyDictionary<int, RegistryDef> definitions, ScriptReadSet known, bool readScripts, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+        ArgumentNullException.ThrowIfNull(fields);
+        ArgumentNullException.ThrowIfNull(keys);
         ArgumentNullException.ThrowIfNull(definitions);
 
-        var shapes = RegistryShapeCatalog.From([.. definitions.Values], new Dictionary<int, IReadOnlyList<RegistryKeyDef>>());
+        var shapes = RegistryShapeCatalog.From(
+            [.. definitions.Values], new Dictionary<int, IReadOnlyList<RegistryKeyDef>> { [registry.Id] = keys });
+        bool ReadsAny(int start, string path)
+            => fields.Any(f => RegistryFieldReads.Reads(start, path, registry.Id, f.Code, definitions));
         var reaching = definitions.Keys.Where(id => RegistryFieldReads.MayReach(id, registry.Id, definitions)).ToList();
         var result = new List<RegistryFieldReader>();
 
@@ -115,7 +159,7 @@ public sealed class RegistryFieldReaders(
 
                 if (read.Path is { } path)
                 {
-                    if (RegistryFieldReads.Reads(start, string.Join('.', path), registry.Id, field.Code, definitions))
+                    if (ReadsAny(start, string.Join('.', path)))
                     {
                         return false;
                     }
@@ -164,14 +208,26 @@ public sealed class RegistryFieldReaders(
             .ListRecordedPathUsesAsync(suffixes, templates, ct)
             .ConfigureAwait(false);
         result.AddRange(recorded
-            .Where(u => RegistryFieldReads.Reads(u.RegistryDefId, u.FieldPath, registry.Id, field.Code, definitions))
+            .Where(u => ReadsAny(u.RegistryDefId, u.FieldPath))
             .Select(u => new RegistryFieldReader(new UsageItemDto(u.Kind, u.Id, u.Label, u.Route), CannotTell: false)));
 
-        result.AddRange((await store.ListPermitRuleReadersAsync(registry.Id, field.Code, ct).ConfigureAwait(false))
-            .Select(u => new RegistryFieldReader(u, CannotTell: false)));
+        // A formula or rule that names the registry as a whole is recorded without a path: it finds a record by the key, or goes over
+        // all of them. Which of the two is not recorded. A script whose text was read above has its answer already.
+        if (keys.Any(k => k.IsPrimary && k.Fields.Any(part => fields.Any(f => f.Id == part.RegistryFieldDefId))))
+        {
+            var notRead = suffixes.Where(v => !scriptReads.ContainsKey(v.Key)).ToDictionary(v => v.Key, v => v.Value);
+            result.AddRange((await store.ListRecordedWholeUsesAsync(registry.Id, notRead, ct).ConfigureAwait(false))
+                .Select(u => new RegistryFieldReader(u, CannotTell: true)));
+        }
 
-        result.AddRange((await store.ListPermitBindingReadersAsync(registry.Id, field.Code, templates, ct).ConfigureAwait(false))
-            .Select(u => new RegistryFieldReader(u, CannotTell: false)));
+        foreach (var field in fields)
+        {
+            result.AddRange((await store.ListPermitRuleReadersAsync(registry.Id, field.Code, ct).ConfigureAwait(false))
+                .Select(u => new RegistryFieldReader(u, CannotTell: false)));
+
+            result.AddRange((await store.ListPermitBindingReadersAsync(registry.Id, field.Code, templates, ct).ConfigureAwait(false))
+                .Select(u => new RegistryFieldReader(u, CannotTell: false)));
+        }
 
         // A literal field name of a rule is in the recorded paths above; a computed one is not recorded anywhere.
         foreach (var (owner, rule) in await store.ListFieldRulesAsync(ct).ConfigureAwait(false))
@@ -187,9 +243,8 @@ public sealed class RegistryFieldReaders(
 
         return
         [
-            .. result.DistinctBy(r => (r.Use.Kind, r.Use.Id))
-                .OrderBy(r => r.CannotTell)
-                .ThenBy(r => r.Use.Label, StringComparer.Ordinal),
+            .. result.OrderBy(r => r.CannotTell).ThenBy(r => r.Use.Label, StringComparer.Ordinal)
+                .DistinctBy(r => (r.Use.Kind, r.Use.Id)),
         ];
     }
 
@@ -325,7 +380,8 @@ public sealed class RegistryFieldReaders(
     /// </summary>
     /// <remarks>
     /// An importer is judged on its first day and on every day of its life on which some library starts a new edition: a function
-    /// of the library that returns an entry changes what the importer reads. <c>notBefore</c> keeps only the days from it on.
+    /// of the library that returns an entry changes what the importer reads. With <c>edition</c> only the days of that edition count, its
+    /// first day among them, and a day on which the script has a fault gives <c>faults</c> the fault instead of reads.
     /// </remarks>
     private async Task<IReadOnlyDictionary<int, IReadOnlyList<RegistryFieldRead>?>?> ScriptsAsync(
         List<MethodologyReaderVersion> candidates,
@@ -334,7 +390,8 @@ public sealed class RegistryFieldReaders(
         ScriptReadSet known,
         bool readScripts,
         CancellationToken ct,
-        DateOnly? notBefore = null)
+        LibraryImporters? edition = null,
+        Dictionary<int, ScriptDiagnostic>? faults = null)
     {
         var verdicts = new Dictionary<int, IReadOnlyList<RegistryFieldRead>?>();
         if (candidates.Count == 0)
@@ -364,9 +421,15 @@ public sealed class RegistryFieldReaders(
                     .Where(v => v.MethodologyId == version.MethodologyId && v.EffectiveFrom > from)
                     .Min(v => v.EffectiveFrom);
                 dates.AddRange(editions.Where(d => d > from && (next is null || d < next)));
+                if (edition is not null && edition.From > from && (next is null || edition.From < next))
+                {
+                    dates.Add(edition.From);
+                }
             }
 
-            return notBefore is { } first ? [.. dates.Where(d => d >= first)] : dates;
+            return edition is null
+                ? dates
+                : [.. dates.Where(d => d >= edition.From && (edition.Until is null || d < edition.Until)).Distinct()];
         }
 
         // What is known from the hashes; only the rest needs its text.
@@ -458,7 +521,9 @@ public sealed class RegistryFieldReaders(
                         text, source.Code, source.NumericMode, isLibrary, date, ct,
                         isModuleLevel: ModuleLevel(source), findLibrary: LibraryAsync)
                     .ConfigureAwait(false);
-                known.Set(key, new CompiledReads(compilation.Script is { } script ? RegistryReadScopeBuilder.Of(script) : null));
+                known.Set(key, new CompiledReads(
+                    compilation.Script is { } script ? RegistryReadScopeBuilder.Of(script) : null,
+                    compilation.Diagnostics.Count > 0 ? compilation.Diagnostics[0] : null));
             }
         }
 
@@ -473,8 +538,18 @@ public sealed class RegistryFieldReaders(
             var dates = DatesOf(candidate);
             foreach (var date in dates)
             {
-                if (!keys.TryGetValue((candidate.Id, date), out var key) || !known.TryGet(key, out var compiled)
-                    || compiled.Scopes is not { } scopes)
+                if (!keys.TryGetValue((candidate.Id, date), out var key) || !known.TryGet(key, out var compiled))
+                {
+                    return null;
+                }
+
+                if (faults is not null && compiled.Fault is { } fault)
+                {
+                    faults.TryAdd(candidate.Id, fault);
+                    continue;
+                }
+
+                if (compiled.Scopes is not { } scopes)
                 {
                     return null;
                 }
@@ -491,37 +566,51 @@ public sealed class RegistryFieldReaders(
     }
 
     /// <summary>
-    /// What the importers of libraries read from <paramref name="notBefore"/> on, for a publication of a library edition that
-    /// starts then: call after the edition is saved as published. The same versions count as for a retirement.
+    /// The importers of a library that count now, by the same rule as for a retirement: the newest published version and those a month
+    /// not yet approved takes. One command while nothing imports the library, three otherwise.
     /// </summary>
-    /// <param name="registryDefIds">Registries that matter and every registry that links to them.</param>
-    /// <param name="shapes">Registry definitions.</param>
-    /// <param name="notBefore">First day of the new edition.</param>
+    /// <param name="libraryId">Library.</param>
+    /// <param name="from">First day of its new edition.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>The importer by its code and version, with what it reads.</returns>
-    public async Task<IReadOnlyList<(string Reader, IReadOnlyList<RegistryFieldRead> Reads)>> ImporterReadsAsync(
-        IReadOnlyCollection<int> registryDefIds, RegistryShapeCatalog shapes, DateOnly notBefore, CancellationToken ct)
+    internal async Task<LibraryImporters> ListImportersAsync(int libraryId, DateOnly from, CancellationToken ct)
     {
-        var all = await store.ListMethodologyVersionsAsync(registryDefIds, ct).ConfigureAwait(false);
-        var months = await store.ListUnapprovedMonthsAsync(clock.UtcNow, ct).ConfigureAwait(false);
-        var candidates = CurrentMethodologyVersions.Of(all, [.. months.Select(m => m.Start)])
-            .Select(v => v.Version).Where(v => v.MayReadField).ToList();
-        if (candidates.Count == 0)
+        var importing = await store.ListImporterVersionsAsync(libraryId, ct).ConfigureAwait(false);
+        if (importing.Count == 0)
         {
-            return [];
+            return new LibraryImporters([], [], from, Until: null);
         }
 
-        var sources = await store.ListScriptSourcesAsync([.. candidates.Select(c => c.Id)], ct).ConfigureAwait(false);
-        var importing = sources.Where(s => s.Imports).Select(s => s.VersionId).ToHashSet();
-        var importers = candidates.Where(c => importing.Contains(c.Id)).ToList();
-        var reads = (await ScriptsAsync(
-                importers, all, shapes, new ScriptReadSet(), readScripts: true, ct, notBefore).ConfigureAwait(false))!;
+        var all = await store.ListMethodologyVersionsAsync([], ct).ConfigureAwait(false);
+        var months = await store.ListUnapprovedMonthsAsync(clock.UtcNow, ct).ConfigureAwait(false);
+        return new LibraryImporters(
+            all,
+            [
+                .. CurrentMethodologyVersions.Of(all, [.. months.Select(m => m.Start)])
+                    .Select(v => v.Version).Where(v => v.IsScript && importing.Contains(v.Id)),
+            ],
+            from,
+            all.Where(v => v.MethodologyId == libraryId && v.EffectiveFrom > from).Min(v => v.EffectiveFrom));
+    }
 
-        // One that cannot be told now was judged when it was published: it does not stop a library.
+    /// <summary>
+    /// What these importers read on the days of the edition, and which of them cannot be calculated. Asked before the edition is saved as
+    /// published and after it, the two answers differ by what the edition does.
+    /// </summary>
+    /// <param name="importers">From <see cref="ListImportersAsync"/>.</param>
+    /// <param name="shapes">Registry definitions.</param>
+    /// <param name="known">What the scripts read so far.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal async Task<IReadOnlyList<ImporterState>> ImporterStatesAsync(
+        LibraryImporters importers, RegistryShapeCatalog shapes, ScriptReadSet known, CancellationToken ct)
+    {
+        var faults = new Dictionary<int, ScriptDiagnostic>();
+        var reads = (await ScriptsAsync(
+                [.. importers.Versions], importers.All, shapes, known, readScripts: true, ct, importers, faults)
+            .ConfigureAwait(false))!;
         return
         [
-            .. importers.Where(c => reads[c.Id] is not null)
-                .Select(c => ($"{c.Code} {c.Version}", reads[c.Id]!)),
+            .. importers.Versions.Select(v => new ImporterState(
+                v.Id, $"{v.Code} {v.Version}", reads[v.Id] ?? [], faults.GetValueOrDefault(v.Id))),
         ];
     }
 

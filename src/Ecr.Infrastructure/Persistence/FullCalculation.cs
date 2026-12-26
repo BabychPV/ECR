@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using Ecr.Application.Calculations;
+using Ecr.Application.Documents;
 using Ecr.Domain.Entities.Calculations;
 using Microsoft.EntityFrameworkCore;
 
@@ -48,17 +50,14 @@ internal static class FullCalculation
     /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
     /// <param name="sheetDefId">Sheet as it is written in the statement.</param>
     public static string SinceOfSheet(string run, string sheetDefId)
-        => $"CASE WHEN {Scope(run)} IN ({WholeDocument}, CONCAT(N'{OneSheet}', {sheetDefId})) THEN {run}.StartedAt END";
-
-    /// <summary>Start of <see cref="RunMoment.Scope"/> of a run of one sheet; its id follows.</summary>
-    public const string OneSheet = "sheet:";
+        => $"CASE WHEN {Scope(run)} IN ({WholeDocument}, CONCAT(N'{ModuleProfile.OneSheet}', {sheetDefId})) THEN {run}.StartedAt END";
 
     /// <summary>
     /// SQL condition: the run calculated one sheet only. What reads that sheet elsewhere holds the numbers of before it. ⚠ Not met by a run that
     /// recorded no scope.
     /// </summary>
     /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
-    public static string IsOfOneSheet(string run) => $"{Scope(run)} LIKE N'sheet:%'";
+    public static string IsOfOneSheet(string run) => $"{Scope(run)} LIKE N'{ModuleProfile.OneSheet}%'";
 
     /// <summary>
     /// SQL expression: the moment a partial run has recorded for this sheet (<see cref="SheetMoments"/>), <c>NULL</c> - none. Such a month may
@@ -120,7 +119,7 @@ internal static class FullCalculation
 
     /// <summary>
     /// SQL expression: when the sheet was calculated before a month of the approved sheet was approved (<see cref="NumbersBeforeApproval"/>), <c>NULL</c> -
-    /// the run has not taken it over.
+    /// the run has not taken it over. A part of the record that is no object is left out, as <see cref="NumbersBeforeApproval.Read"/> does.
     /// </summary>
     /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
     /// <param name="approvedSheet">Sheet with the approved month as it is written in the statement.</param>
@@ -130,8 +129,8 @@ internal static class FullCalculation
            (SELECT TOP (1) TRY_CONVERT(datetime2(3), bn.[value], 126)
               FROM OPENJSON(CASE WHEN ISJSON({run}.ModulesProfileJson) = 1
                                  THEN JSON_QUERY({run}.ModulesProfileJson, '$.{NumbersBeforeApproval.ProfileKey}') END) AS bg
-             CROSS APPLY OPENJSON(bg.[value], '$.{NumbersBeforeApproval.SheetsKey}') AS bs
-             CROSS APPLY OPENJSON(bg.[value], '$.{NumbersBeforeApproval.NumbersKey}') AS bn
+             CROSS APPLY OPENJSON(CASE WHEN bg.[type] = 5 THEN bg.[value] END, '$.{NumbersBeforeApproval.SheetsKey}') AS bs
+             CROSS APPLY OPENJSON(CASE WHEN bg.[type] = 5 THEN bg.[value] END, '$.{NumbersBeforeApproval.NumbersKey}') AS bn
              WHERE bs.[value] = CAST({approvedSheet} AS nvarchar(12))
                AND bn.[key] IN (CAST({sheetDefId} AS nvarchar(12)), N'{NumbersSince.DocumentKey}')
              ORDER BY CASE WHEN bn.[key] = N'{NumbersSince.DocumentKey}' THEN 1 ELSE 0 END)
@@ -147,6 +146,17 @@ internal static class FullCalculation
     /// <param name="profileJson">Its profile.</param>
     public static bool ByItself(DateTime startedAt, DateTime? fullAsOf, string? profileJson)
         => fullAsOf == startedAt && ModuleProfile.ReadInputsScope(profileJson) == ModuleProfile.DocumentInputsScope;
+
+    /// <summary>
+    /// In memory: this run calculated every open sheet of the month, or what it recorded says the others held every change up to it. ⚠ Says nothing
+    /// about a sheet approved in the month: a run of the document leaves it out.
+    /// </summary>
+    /// <param name="startedAt">Start of the run.</param>
+    /// <param name="fullAsOf">Since when it vouches for the month, as stored.</param>
+    /// <param name="profileJson">Its profile.</param>
+    public static bool HoldsOpenSheets(DateTime startedAt, DateTime? fullAsOf, string? profileJson)
+        => ModuleProfile.ReadInputsScope(profileJson) == ModuleProfile.DocumentInputsScope
+           || HeldSince(fullAsOf, profileJson, sheetDefId: null) >= startedAt;
 
     /// <summary>
     /// In memory: since when the numbers hold every change after a run that calculated only a part of the month - those of the open sheets
@@ -188,16 +198,72 @@ internal static class FullCalculation
     /// Current runs with the moment of <see cref="SinceOrAssumed"/>, to be joined into a LINQ query. The same SQL text, so the two
     /// cannot differ.
     /// </summary>
+    /// <remarks>
+    /// ⛔ To be joined by the project, the month and the document (or <c>DocumentId IS NULL</c>, the run of a whole project), each by an equality:
+    /// a seek for each month. The status is text, not a parameter, because the index holds the current runs only. Text alone is not enough: with old
+    /// statistics the server read all runs once for each month (75,510 pages for 600 months; with the seek 7,600, whatever the statistics say).
+    /// </remarks>
     /// <param name="db">Context.</param>
     public static IQueryable<RunMoment> Moments(EcrDbContext db)
         => db.Database.SqlQuery<RunMoment>(FormattableStringFactory.Create(
             $$"""
             SELECT r.Id AS Id, r.ProjectId AS ProjectId, r.DocumentId AS DocumentId, r.PeriodKey AS PeriodKey,
-                   {{SinceOrAssumed("r")}} AS Since, r.StartedAt AS StartedAt, {{Scope("r")}} AS Scope
+                   {{SinceOrAssumed("r")}} AS Since, r.StartedAt AS StartedAt
+              FROM calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+             WHERE r.Status = N'{{CalculationRun.CurrentStatus}}'
+            """));
+
+    /// <summary>
+    /// What the runs have recorded of the sheets, one line for a run, to be read by the ids of the runs and judged in memory (<see cref="RunRecord.Calculated"/>).
+    /// ⛔ Never joined to the tables of the months: the profile of a run is up to tens of KB, and it was parsed again for each table that reads the registry.
+    /// </summary>
+    /// <param name="db">Context.</param>
+    public static IQueryable<RunRecord> Records(EcrDbContext db)
+        => db.Database.SqlQuery<RunRecord>(FormattableStringFactory.Create(
+            $$"""
+            SELECT r.Id AS RunId, {{Scope("r")}} AS Scope,
+                   CASE WHEN ISJSON(r.ModulesProfileJson) = 1 THEN JSON_QUERY(r.ModulesProfileJson, '$.{{NumbersSince.ProfileKey}}') END AS Numbers,
+                   CAST(CASE WHEN {{IsOfOneSheet("r")}}
+                                  AND EXISTS (SELECT 1 FROM aud.RowChange AS m WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
+                                               WHERE m.DocumentId = r.DocumentId AND m.PeriodKey = r.PeriodKey AND m.ChangedAt >= r.StartedAt
+                                                 AND m.Origin = N'{{CellChangeOrigins.FormulasNotWorkedOut}}') THEN 1 ELSE 0 END AS bit) AS ReaderIsBehind
               FROM calc.CalculationRun AS r
-             WHERE r.Status = {0}
-            """,
-            CalculationRun.CurrentStatus));
+            """));
+
+    /// <summary>What a run has recorded of the sheets it calculated.</summary>
+    internal sealed class RunRecord
+    {
+        /// <summary><see cref="Numbers"/>, parsed once for all sheets.</summary>
+        private NumbersSince? _parsed;
+
+        public long RunId { get; init; }
+
+        /// <summary>What the run calculated: the whole document, <see cref="ModuleProfile.OneSheet"/> and the id of a sheet, or not recorded.</summary>
+        public string? Scope { get; init; }
+
+        /// <summary>The value of <see cref="NumbersSince.ProfileKey"/>; <c>null</c> - not recorded.</summary>
+        public string? Numbers { get; init; }
+
+        /// <summary>
+        /// The run calculated one sheet, and a sheet of the month that reads it holds the numbers of before (<c>ReaderMonthMarks</c>): the month has to be
+        /// calculated, whichever sheet reads the registry itself. Any later run of the month ends it, as it ends the mark.
+        /// </summary>
+        public bool ReaderIsBehind { get; init; }
+
+        /// <summary>
+        /// Whether the formulas of the sheet were calculated since a change that is older than the run, and no reader is behind.
+        /// The record says it of the original, and it knows
+        /// that of an approved one only the copies were calculated. Of a copy, and of a run without the record, only the scope is known.
+        /// </summary>
+        /// <param name="sheetDefId">Sheet.</param>
+        /// <param name="copy">The numbers are those of a copy of the sheet.</param>
+        /// <param name="changedAt">Moment of the change.</param>
+        public bool Calculated(int sheetDefId, bool copy, DateTime? changedAt)
+            => !ReaderIsBehind
+               && (!copy && Numbers is not null && (_parsed ??= NumbersSince.ReadEntries(Numbers)) is { } numbers
+                   ? numbers.Of(sheetDefId) >= changedAt
+                   : string.Equals(Scope, ModuleProfile.OneSheet + sheetDefId.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal));
+    }
 
     /// <summary>A current run and since when its month counts as calculated.</summary>
     internal sealed class RunMoment
@@ -213,8 +279,5 @@ internal static class FullCalculation
         public DateTime Since { get; init; }
 
         public DateTime StartedAt { get; init; }
-
-        /// <summary>What the run calculated: the whole document, <see cref="OneSheet"/> and the id of a sheet, or not recorded.</summary>
-        public string? Scope { get; init; }
     }
 }

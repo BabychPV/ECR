@@ -117,8 +117,66 @@ public sealed class GasCompositionSumFindingTests(SqlServerFixture sql)
         });
     }
 
+    /// <summary>
+    /// The sum below which a composition is probably incomplete is set in the same rule. A rule that names none keeps 90, so nothing changes until somebody
+    /// sets it.
+    /// </summary>
+    /// <remarks>Mutation: the limit is a number of the code - red with 95 and with 80.</remarks>
+    [Theory]
+    [InlineData(null, 85, 1)]
+    [InlineData(null, 90, 0)]
+    [InlineData(95, 93, 1)]
+    [InlineData(80, 85, 0)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "D-195")]
+    public async Task The_limit_of_an_incomplete_sum_is_the_one_of_the_rule(int? limit, int methane, int expected)
+    {
+        using var app = new EcrApiFactory(sql);
+        using var editor = await SignedInAsync(app);
+        var stream = await NewStreamAsync(editor, app);
+        await SaveAsync(editor, app, stream, methane);
+
+        await WithToleranceAsync(0.5m, isActive: true, limit: limit, body: async () =>
+        {
+            var list = await ListAsync(editor, app);
+            var row = Assert.Single(list.GetProperty("streams").EnumerateArray().ToList(), s => s.GetProperty("id").GetInt64() == stream);
+            Assert.Equal((1, expected), (row.GetProperty("deviatingVersions").GetInt32(), row.GetProperty("lowSumVersions").GetInt32()));
+            Assert.True(
+                list.GetProperty("sumCheck").TryGetProperty("lowSumBelow", out var told) && Dec(told) == (limit ?? 90),
+                $"the page is told the limit in force: {list.GetProperty("sumCheck")}");
+        });
+    }
+
+    /// <summary>The description of a registry says of which sum the limit is read: the form shows it nowhere else.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "D-195")]
+    public async Task The_registry_says_of_which_sum_the_limit_of_an_incomplete_sum_is_read()
+    {
+        using var app = new EcrApiFactory(sql);
+        using var editor = await SignedInAsync(app);
+        string cases, composition;
+        await using (var db = Context())
+        {
+            cases = await db.RegistryDefs.Where(d => d.SystemRole == FlertCompositionSchema.CaseRole).Select(d => d.Code).SingleAsync();
+            composition = await db.RegistryDefs.Where(d => d.SystemRole == FlertCompositionSchema.CompositionRole).Select(d => d.Code).SingleAsync();
+        }
+
+        var ofCases = await DefinitionAsync(cases);
+        Assert.True(ofCases.TryGetProperty("incompleteSum", out var sum), "the description does not say it");
+        Assert.Equal(
+            (composition, FlertCompositionSchema.RowMolPct, 100m),
+            (sum.GetProperty("child").GetString(), sum.GetProperty("field").GetString(), Dec(sum.GetProperty("target"))));
+        Assert.Equal(JsonValueKind.Null, (await DefinitionAsync(composition)).GetProperty("incompleteSum").ValueKind);
+
+        async Task<JsonElement> DefinitionAsync(string code)
+            => await OkAsync(await editor.GetAsync(new Uri($"/api/v1/registries/{code}/definition", UriKind.Relative)), app);
+    }
+
     /// <summary>Runs the body with the given tolerance in the rule of the case registry and puts the rule back.</summary>
-    private async Task WithToleranceAsync(decimal tolerance, bool isActive, Func<Task> body)
+    private async Task WithToleranceAsync(decimal tolerance, bool isActive, Func<Task> body, int? limit = null)
     {
         int caseId;
         (string? Parameters, bool IsActive)? before;
@@ -129,7 +187,7 @@ public sealed class GasCompositionSumFindingTests(SqlServerFixture sql)
                 .Where(d => d.SystemRole == FlertCompositionSchema.CompositionRole).Select(d => d.Code).SingleAsync();
             var parameters = string.Create(
                 CultureInfo.InvariantCulture,
-                $$"""{"template":"childSum","child":"{{composition}}","field":"MOL_PCT","target":100,"tolerance":{{tolerance}}}""");
+                $$"""{"template":"childSum","child":"{{composition}}","field":"MOL_PCT","target":100,"tolerance":{{tolerance}}{{(limit is null ? string.Empty : $",\"incompleteBelow\":{limit}")}}}""");
             var rule = await RuleAsync(db, caseId);
             before = rule is null ? null : (rule.ParametersJson, rule.IsActive);
             if (rule is null)
@@ -252,6 +310,7 @@ public sealed class GasCompositionSumFindingTests(SqlServerFixture sql)
             await db.SaveChangesAsync();
             db.RolePermissions.Add(new RolePermission(role.Id, "GasComposition.View"));
             db.RolePermissions.Add(new RolePermission(role.Id, "GasComposition.Edit"));
+            db.RolePermissions.Add(new RolePermission(role.Id, "Registry.View"));
             db.RoleAssignments.Add(new RoleAssignment(role.Id, user.Id, principalSid: null));
             await db.SaveChangesAsync();
         }

@@ -30,7 +30,8 @@ internal static partial class ApprovedReadsMark
     /// <param name="TableCode">Table.</param>
     /// <param name="RowId">The lowest id of these rows, the one of the moment if they were there; 0 - older than any approval.</param>
     /// <param name="At">When the first of them changed.</param>
-    internal sealed record RowsChanged(DateTime Since, int PeriodKey, string TableCode, long RowId, DateTime At);
+    /// <param name="Was">They were there at the moment. A row added since is <c>false</c>, except in a month that was not compared.</param>
+    internal sealed record RowsChanged(DateTime Since, int PeriodKey, string TableCode, long RowId, DateTime At, bool Was);
 
     /// <summary>
     /// The months are counted from the index alone. The records of the months with the fewest, up to <see cref="RowRecords"/> together, are looked up
@@ -81,7 +82,7 @@ internal static partial class ApprovedReadsMark
               FROM @s AS s
               JOIN @w AS w ON w.ChangedAt > s.Since)
         SELECT f.Since AS Since, f.PeriodKey AS PeriodKey, t.Code AS TableCode,
-               MIN(CASE WHEN f.Was = 1 THEN f.FirstId ELSE f.LastId END) AS RowId, MIN(f.At) AS At
+               MIN(CASE WHEN f.Was = 1 THEN f.FirstId ELSE f.LastId END) AS RowId, MIN(f.At) AS At, CAST(f.Was AS bit) AS Was
           FROM (SELECT e.Since, e.PeriodKey, e.TableDefId, e.Was, e.FirstId, e.LastId, e.At
                   FROM ends AS e
                  WHERE e.R = 1 AND (e.Was <> e.IsNow OR (e.Was = 1 AND e.FirstId <> e.LastId))
@@ -184,8 +185,7 @@ internal static partial class ApprovedReadsMark
             : null;
 
     /// <summary>
-    /// The columns that approvals of the document do not have (<see cref="LateColumnRule"/>). As with the rows only where one value serves the whole
-    /// year: with a table per month the value of January is another cell.
+    /// The columns that approvals of the document do not have (<see cref="LateColumnRule"/>).
     /// </summary>
     private static async Task<LateColumns> LateColumnsAsync(EcrDbContext db, long documentId, List<Target> targets, CancellationToken ct)
         => new(await LateColumnReader
@@ -201,14 +201,29 @@ internal static partial class ApprovedReadsMark
     private sealed class LateColumns(IReadOnlyList<LateColumnReader.LateColumnOfApproval> pairs)
     {
         private readonly HashSet<(int PeriodKey, int SheetDefId, int ColumnDefId)> own =
+            [.. pairs.Where(p => p.IsOncePerYear).Select(p => (p.PeriodKey, p.SheetDefId, p.ColumnDefId))];
+
+        /// <summary>The same with the columns of which every month keeps its own value.</summary>
+        private readonly HashSet<(int PeriodKey, int SheetDefId, int ColumnDefId)> ownOfAnyKind =
             [.. pairs.Select(p => (p.PeriodKey, p.SheetDefId, p.ColumnDefId))];
 
         /// <summary>The latest known approval without the column.</summary>
         private readonly Dictionary<int, DateTime> newerThan = pairs
-            .Where(p => p.ApprovedAt is not null)
+            .Where(p => p.IsOncePerYear && p.ApprovedAt is not null)
             .GroupBy(p => p.ColumnDefId)
             .ToDictionary(p => p.Key, p => p.Max(x => x.ApprovedAt!.Value));
 
+        /// <summary>
+        /// For what a formula reads: a formula names its column, so an approval without the column was made without the formula, whichever month it reads.
+        /// Where every month keeps its own value only the pair of the approval itself says so. Its moment does not: another month may have had the column
+        /// before.
+        /// </summary>
+        public bool IsOlderThanRead(Target target, int columnDefId)
+            => (target.SheetCopyId is null && ownOfAnyKind.Contains((target.PeriodKey, target.SheetDefId, columnDefId))) || IsOlder(target, columnDefId);
+
+        /// <summary>
+        /// For what a script reads. As with the rows only where one value serves the whole year: with a table per month the value of January is another cell.
+        /// </summary>
         public bool IsOlder(Target target, int columnDefId)
             => (target.SheetCopyId is null && own.Contains((target.PeriodKey, target.SheetDefId, columnDefId)))
                || (target.NumbersAt is { } at && newerThan.TryGetValue(columnDefId, out var approved) && at <= approved);

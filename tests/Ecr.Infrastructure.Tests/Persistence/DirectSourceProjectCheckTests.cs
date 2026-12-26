@@ -68,6 +68,29 @@ public sealed class DirectSourceProjectCheckTests(SqlServerFixture sql)
         Assert.Equal($"SCRSRC{_tag}", blocked.SourceDocumentKey);
     }
 
+    /// <summary>
+    /// F242: "no source document in this project" for period 2 of a project of quarters is about April, its first month, and not about
+    /// February. One row for the period, as for a month.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "F242")]
+    public async Task A_missing_source_of_the_second_quarter_is_reported_for_April()
+    {
+        const int quarter = (Year * 100) + 2;
+        var consumer = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(quarter);
+        await FormulaAsync(consumer, $"DOCVALUE('QSRC{_tag}', 'FG_Internal', 'Density20')");
+
+        await using var db = sql.CreateContext();
+        await db.Projects.Where(p => p.Id == consumer.ProjectId)
+            .ExecuteUpdateAsync(u => u.SetProperty(p => p.PeriodKind, PeriodKind.Quarterly));
+
+        var row = Assert.Single(await DirectSourceProjectCheck.IssuesAsync(db, consumer.DocumentId, [quarter], CancellationToken.None));
+        Assert.Equal((quarter, 4, (Year * 100) + 4), (row.PeriodKey, row.MonthNumber, row.SourcePeriodKey));
+
+        var gate = new DocumentSourceMonthGate(db, DependencyGraphTestKit.Provider(db));
+        Assert.Equal([row], await gate.ListSourceIssuesAsync(consumer.DocumentId, [quarter], CancellationToken.None));
+    }
+
     /// <summary>R4: the results of an approved month came from the methodology it was approved with, so its source still counts there.</summary>
     /// <remarks>Mutation: drop the approvals from the query - the approved month is red.</remarks>
     [Fact]

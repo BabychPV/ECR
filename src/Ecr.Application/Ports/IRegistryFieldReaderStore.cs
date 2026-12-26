@@ -59,6 +59,15 @@ public interface IRegistryFieldReaderStore
         IReadOnlyDictionary<int, string> methodologyVersions, IReadOnlyDictionary<int, string> templateVersions,
         CancellationToken ct);
 
+    /// <summary>
+    /// Formulas of methodology versions and active registry rules that name the registry as a whole: by <c>REGFIND</c>, or over all records.
+    /// </summary>
+    /// <param name="registryDefId">Registry.</param>
+    /// <param name="methodologyVersions">Current versions to look in, each with what is added to its name.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<UsageItemDto>> ListRecordedWholeUsesAsync(
+        int registryDefId, IReadOnlyDictionary<int, string> methodologyVersions, CancellationToken ct);
+
     /// <summary>Active rules of active registries whose text calls <c>REGFIELD</c>, with the code of their registry.</summary>
     /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<(string OwnerCode, Domain.Entities.Configuration.RegistryRuleDef Rule)>> ListFieldRulesAsync(
@@ -86,6 +95,13 @@ public interface IRegistryFieldReaderStore
     /// </summary>
     /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<DateOnly>> ListLibraryDatesAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Published and deprecated versions whose script or formulas import the methodology, directly or through other libraries, in one command.
+    /// </summary>
+    /// <param name="libraryMethodologyId">Library.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlySet<int>> ListImporterVersionsAsync(int libraryMethodologyId, CancellationToken ct);
 
     /// <summary>Methodologies with a binding to a table of these template versions.</summary>
     /// <param name="templateVersionIds">Versions.</param>

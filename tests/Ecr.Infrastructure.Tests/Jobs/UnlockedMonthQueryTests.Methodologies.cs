@@ -1,5 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/UnlockedMonthQueryTests.Methodologies.cs
 using System.Diagnostics;
+using System.Text.Json;
 using Ecr.Application.Calculations;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
@@ -96,6 +97,70 @@ public sealed partial class UnlockedMonthQueryTests
              WHERE Origin = {CellChangeOrigins.MethodologyPublished} AND TableDefId = {chain.TableDefId}
             """).ToListAsync();
         Assert.Equal(ids.Take(documents).Order(), marks.Order());
+    }
+
+    /// <summary>
+    /// F217: a month is opened because a methodology is newer than its numbers. Opening takes nothing off the pages of the document, so its
+    /// calculation says "the months the page holds" (0), and the documents that read it are not calculated for the whole year. A month that was
+    /// moved to another template version says nothing: the move may have taken a number away while the month was closed.
+    /// </summary>
+    /// <remarks>
+    /// MUTATIONS: no months in <c>UnlockedMonthRecalculation</c> - the first two cases are red; months for a moved document too - the last one.
+    /// </remarks>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F217")]
+    public async Task An_opened_month_says_that_nothing_was_taken_from_its_page(bool wholeProject, bool moved)
+    {
+        TestDocument chain;
+        long documentId;
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            chain = await BuildAsync();
+            await AddMonthsAsync(db, chain);
+            documentId = (await AddDocumentsAsync(db, chain, 1))[0];
+            await AddInstancesAsync(db, [(documentId, chain.TableDefId, moved)]);
+            AddRun(db, chain.ProjectId, Months[0], documentId, Older, "doc", current: true);
+            await db.SaveChangesAsync();
+            var bound = await PublishedMethodologyAsync(db, "B", Newer);
+            db.CalculationBindings.Add(new CalculationBinding(chain.TableDefId, chain.ColumnDefIds[0], bound.Methodology, "E_CO2", "{}"));
+            await db.SaveChangesAsync();
+        }
+
+        await using var opening = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var trigger = Substitute.For<ICalculationTrigger>();
+        _ = trigger.FilterRecalculableAsync(Arg.Any<IReadOnlyCollection<CalculationTarget>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<IReadOnlyCollection<CalculationTarget>>().ToList());
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        jobs.EnlistsInCallerTransaction.Returns(true);
+        var payloads = new List<object?>();
+        _ = jobs.EnqueueCoalescedDelayedAsync<IProjectMonthsRecalculationJob>(
+                Arg.Any<string>(), Arg.Do<object?>(payloads.Add), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>(), Arg.Any<int?>())
+            .Returns("job");
+        var clock = Substitute.For<IClock>();
+        _ = clock.UtcNow.Returns(DateTime.UtcNow);
+        await using (var transaction = await opening.Database.BeginTransactionAsync())
+        {
+            _ = await new UnlockedMonthRecalculation(opening, trigger, jobs, Substitute.For<IRecalcOutbox>(), clock).MarkAsync(
+                new UnlockedMonths(chain.ProjectId, wholeProject ? null : documentId, [Months[0]]), CancellationToken.None);
+            await transaction.CommitAsync();
+        }
+
+        if (!wholeProject)
+        {
+            _ = await trigger.Received(1).RequestManyAsync(
+                Arg.Is<IReadOnlyCollection<CalculationTarget>>(t => t.Single().DocumentId == documentId),
+                Arg.Is<IReadOnlyCollection<int>>(m => m.Single() == 0), CascadeOrigins.SettingsChanged, Arg.Any<CancellationToken>());
+            return;
+        }
+
+        var payload = JsonSerializer.SerializeToElement(Assert.Single(payloads), JsonSerializerOptions.Web);
+        var months = payload.TryGetProperty("sourceMonths", out var said) ? string.Join(',', said.EnumerateArray().Select(m => m.GetInt32())) : "";
+        Assert.Equal(moved ? "" : "0", months);
     }
 
     private static async Task<(int Methodology, int Version)> PublishedMethodologyAsync(EcrDbContext db, string prefix, DateTime at)

@@ -17,7 +17,7 @@ namespace Ecr.Api.Tests;
 /// <remarks>Two real moves over HTTP. Mutation: count the path of the source of a rename in all versions - the entries of the new column decide.</remarks>
 public sealed partial class DocumentVersionMigrationTests
 {
-    private const string Person = "UserEdit";
+    internal const string Person = "UserEdit";
     private const string Source = "Integration";
 
     /// <param name="renamedAgain">The second move renames the column once more.</param>

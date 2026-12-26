@@ -195,6 +195,31 @@ public sealed class RegistryRuleCompilerTests
         Assert.Equal("tolerance", diagnostic.Params!["parameter"]);
     }
 
+    /// <summary>
+    /// The sum below which the parts are probably incomplete must be a number above zero and below the sum the rule asks for: at zero nothing is ever marked,
+    /// and from the full sum on every finding is.
+    /// </summary>
+    /// <remarks>Mutations: no check - all are red; <c>&lt;=</c> instead of <c>&lt;</c> at a bound - "0" or "100" is red.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "D-195")]
+    [InlineData("\"abc\"")]
+    [InlineData("\"90,5\"")]
+    [InlineData("null")]
+    [InlineData("-1")]
+    [InlineData("0")]
+    [InlineData("100")]
+    public async Task A_sum_rule_whose_limit_of_an_incomplete_sum_is_out_of_bounds_is_refused(string limit)
+    {
+        var parameters =
+            $$"""{"template":"childSum","child":"GAS_COMPOSITION","field":"MOL_PCT","target":100,"tolerance":0.5,"incompleteBelow":{{limit}}}""";
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => Saves().HandleAsync("STREAM_CASE", Request(NewRule("SUM_100", "Expression", "TRUE", parameters)), default, "\"1\""));
+
+        var diagnostic = Assert.Single((IReadOnlyList<RegistryRuleDiagnosticDto>)error.Details!["diagnostics"]!);
+        Assert.Equal("incompleteBelow", diagnostic.Params!["parameter"]);
+    }
+
     /// <summary>The screen sends no condition for a new sum rule and its numbers as text.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]

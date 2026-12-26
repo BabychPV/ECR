@@ -44,7 +44,7 @@ export function headerSplitLinesOf(
   const lines: HeaderSplitLine[] = [];
   for (const row of headerRowsOf(history)) {
     for (const month of row.splitMonths) {
-      const entered = month.cells.filter((cell) => cell.isSplit || cell.parts.some((part) => wireDecimal(part) !== null));
+      const entered = month.cells.filter((cell) => cell.isCalculated !== true && (cell.isSplit || cell.parts.some((part) => wireDecimal(part) !== null)));
       const codes = [...new Set([...month.columnCodes, ...entered.map((cell) => cell.columnCode)])];
       for (const columnCode of codes) {
         const cell = month.cells.find((candidate) => candidate.columnCode === columnCode) ?? null;

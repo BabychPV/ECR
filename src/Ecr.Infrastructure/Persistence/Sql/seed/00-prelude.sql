@@ -254,6 +254,7 @@ WHEN NOT MATCHED THEN INSERT (Code, SymbolL10n, NameL10n, DimensionId, IsBase, F
              s.DimensionId, s.IsBase, s.Factor, s.[Offset]);
 GO
 
+-- MinValue/MaxValue: the numbers a unit can carry (F82). Written with a new unit only: limits an administrator changed or took away stay.
 -- Похідні одиниці: складаються ПОСИЛАННЯМИ на чисельник і знаменник,
 -- а не розбираються з рядка (ФВ-16.2)
 MERGE uom.Unit AS t
@@ -268,11 +269,12 @@ USING (VALUES
 ON t.Code = s.Code
 WHEN NOT MATCHED THEN INSERT
      (Code, SymbolL10n, NameL10n, DimensionId, IsBase, FactorToBase, OffsetToBase,
-      NumeratorUnitId, DenominatorUnitId)
+      NumeratorUnitId, DenominatorUnitId, MinValue)
      VALUES (s.Code, N'{"en":"' + s.Code + N'"}', N'{"en":"' + s.Code + N'"}',
              s.DimensionId, 0, s.Factor, 0,
              (SELECT Id FROM uom.Unit WHERE Code = s.NumCode),
-             (SELECT Id FROM uom.Unit WHERE Code = s.DenCode));
+             (SELECT Id FROM uom.Unit WHERE Code = s.DenCode),
+             CASE WHEN s.Code IN (N'mg_per_m3', N'kg_per_m3') THEN 0 END);
 GO
 
 UPDATE d SET BaseUnitId = u.Id
@@ -327,9 +329,11 @@ USING (VALUES
   (N'pct_vol',  7, 0, 0.01,            0.0)
 ) AS s (Code, DimensionId, IsBase, Factor, [Offset])
 ON t.Code = s.Code
-WHEN NOT MATCHED THEN INSERT (Code, SymbolL10n, NameL10n, DimensionId, IsBase, FactorToBase, OffsetToBase)
+WHEN NOT MATCHED THEN INSERT (Code, SymbolL10n, NameL10n, DimensionId, IsBase, FactorToBase, OffsetToBase,
+                              MinValue, MaxValue)
      VALUES (s.Code, N'{"en":"' + s.Code + N'"}', N'{"en":"' + s.Code + N'"}',
-             s.DimensionId, s.IsBase, s.Factor, s.[Offset]);
+             s.DimensionId, s.IsBase, s.Factor, s.[Offset],
+             CASE WHEN s.Code IN (N'pct_wt', N'pct_vol') THEN 0 END, CASE WHEN s.Code IN (N'pct_wt', N'pct_vol') THEN 100 END);
 GO
 
 -- ⚠ Sm3_per_h: 1/3600 скінченного десяткового запису не має. Тут рівно те,
@@ -350,11 +354,12 @@ USING (VALUES
 ON t.Code = s.Code
 WHEN NOT MATCHED THEN INSERT
      (Code, SymbolL10n, NameL10n, DimensionId, IsBase, FactorToBase, OffsetToBase,
-      NumeratorUnitId, DenominatorUnitId)
+      NumeratorUnitId, DenominatorUnitId, MinValue)
      VALUES (s.Code, N'{"en":"' + s.Code + N'"}', N'{"en":"' + s.Code + N'"}',
              s.DimensionId, 0, s.Factor, 0,
              (SELECT Id FROM uom.Unit WHERE Code = s.NumCode),
-             (SELECT Id FROM uom.Unit WHERE Code = s.DenCode));
+             (SELECT Id FROM uom.Unit WHERE Code = s.DenCode),
+             CASE WHEN s.Code = N'kg_per_Sm3' THEN 0 END);
 GO
 
 UPDATE d SET BaseUnitId = u.Id
@@ -390,11 +395,12 @@ USING (VALUES
 ON t.Code = s.Code
 WHEN NOT MATCHED THEN INSERT
      (Code, SymbolL10n, NameL10n, DimensionId, IsBase, FactorToBase, OffsetToBase,
-      NumeratorUnitId, DenominatorUnitId)
+      NumeratorUnitId, DenominatorUnitId, MinValue)
      VALUES (s.Code, N'{"en":"' + s.Code + N'"}', N'{"en":"' + s.Code + N'"}',
              s.DimensionId, 0, s.Factor, 0,
              (SELECT Id FROM uom.Unit WHERE Code = s.NumCode),
-             (SELECT Id FROM uom.Unit WHERE Code = s.DenCode));
+             (SELECT Id FROM uom.Unit WHERE Code = s.DenCode),
+             CASE WHEN s.Code = N'mg_per_Sm3' THEN 0 END);
 GO
 -- UNITS:ecr-derived ── кінець секції ───────────────────────────────────────
 
@@ -432,11 +438,12 @@ USING (VALUES
 ON t.Code = s.Code
 WHEN NOT MATCHED THEN INSERT
      (Code, SymbolL10n, NameL10n, DimensionId, IsBase, FactorToBase, OffsetToBase,
-      NumeratorUnitId, DenominatorUnitId)
+      NumeratorUnitId, DenominatorUnitId, MinValue)
      VALUES (s.Code, N'{"en":"' + s.Code + N'"}', N'{"en":"' + s.Code + N'"}',
              s.DimensionId, 0, s.Factor, 0,
              (SELECT Id FROM uom.Unit WHERE Code = s.NumCode),
-             (SELECT Id FROM uom.Unit WHERE Code = s.DenCode));
+             (SELECT Id FROM uom.Unit WHERE Code = s.DenCode),
+             CASE WHEN s.Code = N'mg_per_Nm3' THEN 0 END);
 GO
 
 -- ru/kz символи й назви: лише поки в базі стоїть вставлений en-запис
@@ -518,11 +525,12 @@ USING (VALUES
 ON t.Code = s.Code
 WHEN NOT MATCHED THEN INSERT
      (Code, SymbolL10n, NameL10n, DimensionId, IsBase, FactorToBase, OffsetToBase,
-      NumeratorUnitId, DenominatorUnitId)
+      NumeratorUnitId, DenominatorUnitId, MinValue)
      VALUES (s.Code, N'{"en":"' + s.Code + N'"}', N'{"en":"' + s.Code + N'"}',
              s.DimensionId, 0, s.Factor, 0,
              (SELECT Id FROM uom.Unit WHERE Code = s.NumCode),
-             (SELECT Id FROM uom.Unit WHERE Code = s.DenCode));
+             (SELECT Id FROM uom.Unit WHERE Code = s.DenCode),
+             CASE WHEN s.Code = N'mg_per_l' THEN 0 END);
 GO
 
 UPDATE d SET BaseUnitId = u.Id
@@ -620,6 +628,63 @@ JOIN (VALUES
 WHERE u.SymbolL10n = N'{"en":"' + u.Code + N'"}' AND u.NameL10n = N'{"en":"' + u.Code + N'"}';
 GO
 -- LAND:units-ef-scale ── кінець секції ──
+
+-- F172: the Russian and Kazakh symbol and name of the units above. Only an absent or empty text is filled, each language by itself: what an administrator
+-- wrote stays, and a second run writes nothing. In the prologue, because a file of features/ fills temporary tables only (SeedSplitLayoutTests).
+UPDATE u SET SymbolL10n = ISNULL(sk.Txt, u.SymbolL10n), NameL10n = ISNULL(nk.Txt, u.NameL10n)
+FROM uom.Unit AS u
+JOIN (VALUES
+  (N'kg', N'кг', N'кг', N'Килограмм', N'Килограмм'),
+  (N'm3', N'м3', N'м3', N'Кубометр', N'Текше метр'),
+  (N'J', N'Дж', N'Дж', N'Джоуль', N'Джоуль'),
+  (N's', N'с', N'с', N'Секунда', N'Секунд'),
+  (N'K', N'К', N'К', N'Кельвин', N'Кельвин'),
+  (N'mol', N'моль', N'моль', N'Моль', N'Моль'),
+  (N'one', N'ед.', N'бірл.', N'Безразмерная единица', N'Өлшемсіз бірлік'),
+  (N't', N'т', N'т', N'Тонна', N'Тонна'),
+  (N'g', N'г', N'г', N'Грамм', N'Грамм'),
+  (N'mg', N'мг', N'мг', N'Миллиграмм', N'Миллиграмм'),
+  (N'l', N'л', N'л', N'Литр', N'Литр'),
+  (N'GJ', N'ГДж', N'ГДж', N'Гигаджоуль', N'Гигаджоуль'),
+  (N'MWh', N'МВт·ч', N'МВт·сағ', N'Мегаватт-час', N'Мегаватт-сағат'),
+  (N'min', N'мин', N'мин', N'Минута', N'Минут'),
+  (N'h', N'ч', N'сағ', N'Час', N'Сағат'),
+  (N'day', N'сут', N'тәул', N'Сутки', N'Тәулік'),
+  (N'year', N'год', N'жыл', N'Год', N'Жыл'),
+  (N'degC', N'°C', N'°C', N'Градус Цельсия', N'Цельсий градусы'),
+  (N'g_per_s', N'г/с', N'г/с', N'Грамм в секунду', N'Секундына грамм'),
+  (N't_per_year', N'т/год', N'т/жыл', N'Тонна в год', N'Жылына тонна'),
+  (N'kg_per_t', N'кг/т', N'кг/т', N'Килограмм на тонну', N'Тоннаға килограмм'),
+  (N'g_per_GJ', N'г/ГДж', N'г/ГДж', N'Грамм на гигаджоуль', N'Гигаджоульге грамм'),
+  (N'mg_per_m3', N'мг/м3', N'мг/м3', N'Миллиграмм на кубометр', N'Текше метрге миллиграмм'),
+  (N'kg_per_m3', N'кг/м3', N'кг/м3', N'Килограмм на кубометр', N'Текше метрге килограмм'),
+  (N'Sm3', N'ст. м3', N'ст. м3', N'Стандартный кубометр (20 °C, 1 атм)', N'Стандартты текше метр (20 °C, 1 атм)'),
+  (N'm_per_s', N'м/с', N'м/с', N'Метр в секунду', N'Секундына метр'),
+  (N'm2', N'м2', N'м2', N'Квадратный метр', N'Шаршы метр'),
+  (N'kt', N'кт', N'кт', N'Килотонна', N'Килотонна'),
+  (N'MJ', N'МДж', N'МДж', N'Мегаджоуль', N'Мегаджоуль'),
+  (N'TJ', N'ТДж', N'ТДж', N'Тераджоуль', N'Тераджоуль'),
+  (N'pct_wt', N'% вес.', N'салм. %', N'Процент по весу', N'Салмағы бойынша пайыз'),
+  (N'pct_vol', N'% об.', N'көл. %', N'Процент по объёму', N'Көлемі бойынша пайыз'),
+  (N'Sm3_per_s', N'ст. м3/с', N'ст. м3/с', N'Стандартный кубометр в секунду', N'Секундына стандартты текше метр'),
+  (N'Sm3_per_h', N'ст. м3/ч', N'ст. м3/сағ', N'Стандартный кубометр в час', N'Сағатына стандартты текше метр'),
+  (N'Sm3_per_day', N'ст. м3/сут', N'ст. м3/тәул', N'Стандартный кубометр в сутки', N'Тәулігіне стандартты текше метр'),
+  (N'kg_per_Sm3', N'кг/ст. м3', N'кг/ст. м3', N'Килограмм на стандартный кубометр', N'Стандартты текше метрге килограмм'),
+  (N'mg_per_Sm3', N'мг/ст. м3', N'мг/ст. м3', N'Миллиграмм на стандартный кубометр', N'Стандартты текше метрге миллиграмм'),
+  (N'MJ_per_Sm3', N'МДж/ст. м3', N'МДж/ст. м3', N'Мегаджоуль на стандартный кубометр', N'Стандартты текше метрге мегаджоуль'),
+  (N'MJ_per_kg', N'МДж/кг', N'МДж/кг', N'Мегаджоуль на килограмм', N'Килограмға мегаджоуль'),
+  (N't_per_t', N'т/т', N'т/т', N'Тонна на тонну', N'Тоннаға тонна'),
+  (N'kg_per_TJ', N'кг/ТДж', N'кг/ТДж', N'Килограмм на тераджоуль', N'Тераджоульге килограмм'),
+  (N'g_per_mol', N'г/моль', N'г/моль', N'Грамм на моль', N'Мольге грамм')
+) AS s (Code, SymbolRu, SymbolKz, NameRu, NameKz) ON s.Code = u.Code
+CROSS APPLY (SELECT CASE WHEN ISJSON(u.SymbolL10n) = 1 THEN u.SymbolL10n END AS Txt) AS sj
+CROSS APPLY (SELECT CASE WHEN ISJSON(u.NameL10n) = 1 THEN u.NameL10n END AS Txt) AS nj
+CROSS APPLY (SELECT CASE WHEN ISNULL(JSON_VALUE(sj.Txt, N'$.ru'), N'') = N'' THEN JSON_MODIFY(sj.Txt, N'$.ru', s.SymbolRu) ELSE sj.Txt END AS Txt) AS sr
+CROSS APPLY (SELECT CASE WHEN ISNULL(JSON_VALUE(sr.Txt, N'$.kz'), N'') = N'' THEN JSON_MODIFY(sr.Txt, N'$.kz', s.SymbolKz) ELSE sr.Txt END AS Txt) AS sk
+CROSS APPLY (SELECT CASE WHEN ISNULL(JSON_VALUE(nj.Txt, N'$.ru'), N'') = N'' THEN JSON_MODIFY(nj.Txt, N'$.ru', s.NameRu) ELSE nj.Txt END AS Txt) AS nr
+CROSS APPLY (SELECT CASE WHEN ISNULL(JSON_VALUE(nr.Txt, N'$.kz'), N'') = N'' THEN JSON_MODIFY(nr.Txt, N'$.kz', s.NameKz) ELSE nr.Txt END AS Txt) AS nk
+WHERE sk.Txt <> sj.Txt OR nk.Txt <> nj.Txt;
+GO
 
 -- Політика паролів і вбудовані ролі
 MERGE sec.PasswordPolicy AS t USING (VALUES (N'Default')) AS s (Code) ON t.Code = s.Code

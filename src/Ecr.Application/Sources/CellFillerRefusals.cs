@@ -8,14 +8,17 @@ namespace Ecr.Application.Sources;
 /// <summary>The refusal of a second machine on a cell (<c>409 ECR-INT-0409</c>): it names the column, the row and what fills them.</summary>
 internal static class CellFillerRefusals
 {
-    /// <summary>Refuses if something of the asked kinds fills one of the cells already.</summary>
+    /// <summary>
+    /// Refuses if something of the asked kinds fills one of the cells already. In the transaction that saves the filler, before it is saved: nobody else sets
+    /// one up in this table until the commit, and what was committed meanwhile is seen.
+    /// </summary>
     /// <param name="fillers">Port; <c>null</c> - no check (a handler built by hand in a test).</param>
-    /// <param name="columnDefIds">Columns.</param>
+    /// <param name="columnDefIds">Columns of one table.</param>
     /// <param name="rowKey">Row; <c>null</c> - the rows of the whole column.</param>
     /// <param name="counts">Which kinds count.</param>
     /// <param name="ct">Cancellation.</param>
     /// <exception cref="BusinessRuleException">The cell is filled.</exception>
-    public static async Task RequireFreeAsync(
+    public static async Task HoldFreeAsync(
         ICellFillers? fillers, IReadOnlyCollection<int> columnDefIds, string? rowKey, Func<CellFillerKind, bool> counts, CancellationToken ct)
     {
         if (fillers is null || columnDefIds.Count == 0)
@@ -23,6 +26,7 @@ internal static class CellFillerRefusals
             return;
         }
 
+        await fillers.HoldAsync(columnDefIds, ct).ConfigureAwait(false);
         var found = await fillers.FindAsync(columnDefIds, rowKey, ct).ConfigureAwait(false);
         if (found.FirstOrDefault(f => counts(f.Kind)) is { } first)
         {

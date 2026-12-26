@@ -135,12 +135,17 @@ public interface IReportDatasetStore
     /// <param name="codes">Коди потоків.</param>
     /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<DatasetCalcSubjectDetail>> CalcSubjectDetailsAsync(IReadOnlyCollection<string> codes, CancellationToken ct);
+
+    /// <summary>F198: which of the codes are shadow streams, each with the code of the calculation it only compares; the others are not in the answer.</summary>
+    /// <param name="codes">Codes of streams.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<IReadOnlyDictionary<string, string>> ShadowsAsync(IReadOnlyCollection<string> codes, CancellationToken ct);
 }
 
 /// <summary>Наслідок генерації вʼюхи одного набору.</summary>
 /// <param name="ViewName">Імʼя вʼюхи без схеми.</param>
 /// <param name="Action"><c>Created</c>, <c>Altered</c>, <c>Unchanged</c>, <c>Kept</c>, <c>Blocked</c> або <c>Busy</c>.</param>
-/// <param name="Warning">Причина для <c>Kept</c> / <c>Blocked</c> / <c>Busy</c>.</param>
+/// <param name="Warning">Причина для <c>Kept</c> / <c>Blocked</c> / <c>Busy</c>; for a view that is made - what it had to leave out.</param>
 public sealed record DatasetViewResult(string ViewName, string Action, string? Warning)
 {
     /// <summary>Вʼюха відповідає діючій редакції.</summary>

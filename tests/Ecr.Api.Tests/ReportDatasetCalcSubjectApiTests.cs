@@ -99,6 +99,28 @@ public sealed class ReportDatasetCalcSubjectApiTests(SqlServerFixture sql)
         Assert.Contains("rds.check.calcSubjectInactive", off.GetRawText(), StringComparison.Ordinal);
     }
 
+    /// <summary>F198: a shadow cannot be read, but it exists: the check says whose shadow it is and what to choose, not "does not exist".</summary>
+    [Fact]
+    public async Task A_shadow_is_refused_with_the_name_of_the_stream_to_choose()
+    {
+        var compared = await SeedAsync().ConfigureAwait(true);
+        var shadow = await SeedAsync().ConfigureAwait(true);
+        await ExecuteAsync($"""
+            UPDATE calc.CalcSubject SET ShadowOfId = (SELECT Id FROM calc.CalcSubject WHERE Code = N'{compared.Code}') WHERE Code = N'{shadow.Code}'
+            """).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, Author).ConfigureAwait(true);
+        var code = "Shadow" + shadow.Code[^8..];
+        var created = await JsonAsync(await client.PostAsJsonAsync(Root, Spec(code, shadow.Code)).ConfigureAwait(true)).ConfigureAwait(true);
+        var datasetId = created.GetProperty("datasetId").GetInt32();
+
+        var check = (await JsonAsync(
+            await client.PostAsJsonAsync(At(datasetId, "draft/validate"), Spec(code, shadow.Code)).ConfigureAwait(true)).ConfigureAwait(true)).GetRawText();
+        Assert.Contains("rds.check.calcSubjectShadow", check, StringComparison.Ordinal);
+        Assert.Contains(compared.Code, check, StringComparison.Ordinal);
+        Assert.DoesNotContain("rds.check.calcSubjectUnknown", check, StringComparison.Ordinal);
+    }
+
     private sealed record Subject(string Code, string MethodologyCode);
 
     private static Uri Columns(string calcSubjectCode)

@@ -45,7 +45,14 @@ const ChildSum: RuleDraft = {
 
 let current: RuleDraft;
 
-function Stand({ rule, canEdit = true }: { readonly rule: RuleDraft; readonly canEdit?: boolean }): JSX.Element {
+/** What the server says the limit of an incomplete sum is read of. */
+const Read = { child: 'PART', field: 'SHARE', target: '100' };
+
+function Stand({ rule, canEdit = true, limitOf = null }: {
+  readonly rule: RuleDraft;
+  readonly canEdit?: boolean;
+  readonly limitOf?: typeof Read | null;
+}): JSX.Element {
   const [shown, setShown] = useState(rule);
   const [forms, setForms] = useState<SumForms>({});
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
@@ -56,7 +63,7 @@ function Stand({ rule, canEdit = true }: { readonly rule: RuleDraft; readonly ca
       <MantineProvider>
         <RegistryRules
           rules={[shown]}
-          sums={{ registryId: 1, forms, onChange: (index, values) => setForms(values === null ? {} : { [index]: values }) }}
+          sums={{ registryId: 1, limitOf, forms, onChange: (index, values) => setForms(values === null ? {} : { [index]: values }) }}
           canEdit={canEdit}
           onChange={(_, next) => setShown(next)}
           onAdd={() => undefined}
@@ -122,6 +129,63 @@ describe('a rule made from its parameters', () => {
   });
 });
 
+/**
+ * Mutations: take the field out - red "writes"; keep `''` in the parameters - red "empty"; drop the limit from `isComplete` - red "does not let".
+ */
+describe('the sum below which the parts are probably incomplete', () => {
+  const limit = (): HTMLInputElement => screen.getByRole('textbox', { name: /registries\.rules\.incompleteBelow/ });
+
+  it.each<readonly [string, RuleDraft, typeof Read | null]>([
+    ['no sum of the registry', ChildSum, null],
+    ['another target', { ...ChildSum, parametersJson: ChildSum.parametersJson!.replace('100', '1') }, Read],
+    ['another field', { ...ChildSum, parametersJson: ChildSum.parametersJson!.replace('SHARE', 'AMOUNT') }, Read],
+  ])('is not offered where nothing reads it: %s, and a stored one stays', (_, rule, limitOf) => {
+    const kept = { ...rule, parametersJson: rule.parametersJson!.replace('0.5', '0.5,"incompleteBelow":0.9') };
+    render(<Stand rule={kept} limitOf={limitOf} />);
+
+    expect(screen.queryByRole('textbox', { name: /registries\.rules\.incompleteBelow/ })).toBeNull();
+    fireEvent.change(tolerance(), { target: { value: '0.75' } });
+    expect(parameters()).toMatchObject({ tolerance: '0.75', incompleteBelow: 0.9 });
+    expect(isComplete(current)).toBe(true);
+  });
+
+  it('is shown without the hint when it stops the save, although nothing reads it', () => {
+    render(<Stand rule={{ ...ChildSum, parametersJson: ChildSum.parametersJson!.replace('100', '1').replace('0.5', '0.5,"incompleteBelow":90') }} />);
+
+    expect(isComplete(current)).toBe(false);
+    expect(limit().value).toBe('90');
+    expect(screen.getByText(/registries\.rules\.badIncompleteBelow/)).toBeDefined();
+    expect(screen.queryByText(/registries\.rules\.incompleteBelowHint/)).toBeNull();
+  });
+
+  it('writes the limit into the parameters, and an empty field takes it out again', () => {
+    render(<Stand rule={ChildSum} limitOf={Read} />);
+    expect(limit().value).toBe('');
+    fireEvent.change(limit(), { target: { value: '92,5' } });
+
+    expect(parameters()).toEqual({ template: 'childSum', child: 'PART', field: 'SHARE', target: 100, tolerance: 0.5, incompleteBelow: '92.5' });
+    expect(isComplete(current)).toBe(true);
+
+    fireEvent.change(limit(), { target: { value: '' } });
+    expect(parameters()).toEqual(JSON.parse(ChildSum.parametersJson!));
+    expect(isComplete(current)).toBe(true);
+  });
+
+  it.each(['abc', '0', '-1', '100', '101'])('does not let "%s" be saved and says the bounds', (typed) => {
+    render(<Stand rule={ChildSum} limitOf={Read} />);
+    fireEvent.change(limit(), { target: { value: typed } });
+
+    expect(isComplete(current)).toBe(false);
+    expect(screen.getByText(/registries\.rules\.badIncompleteBelow/)).toBeDefined();
+  });
+
+  it('control: offers nothing to change without the right to edit', () => {
+    render(<Stand rule={ChildSum} limitOf={Read} canEdit={false} />);
+
+    expect(limit().disabled).toBe(true);
+  });
+});
+
 describe('a draft from before the parameters were sent back', () => {
   const published = { ...ChildSum, id: 7, messageL10n: text('sum'), parametersJson: ChildSum.parametersJson ?? null };
   const restored = (expression: string) =>
@@ -155,7 +219,7 @@ describe('choosing what a rule adds up', () => {
   });
 
   it('a new rule gets its parameters from the definitions and can be saved without a condition', async () => {
-    render(<Stand rule={{ ...emptyRule('Expression'), code: 'SUM' }} />);
+    render(<Stand rule={{ ...emptyRule('Expression'), code: 'SUM', message: 'Correct the shares.' }} />);
     fireEvent.click(chooser());
     await screen.findByRole('textbox', { name: /registries\.rules\.child⟧$/ });
     await chooseOption(box('child'), /PART/);

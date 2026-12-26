@@ -2900,6 +2900,13 @@
           "name": {
             "description": "Назва.",
             "type": "string"
+          },
+          "shadowOfCode": {
+            "description": "The code of the calculation this one is a shadow of: it only compares the numbers; none - an ordinary calculation.",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -3612,6 +3619,21 @@
               "string"
             ]
           },
+          "shadowOfCode": {
+            "description": "Read only: the code of that calculation.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "shadowOfId": {
+            "description": "The calculation this stream repeats only to compare the numbers; none - an ordinary stream.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "slots": {
             "description": "Слоти.",
             "items": {
@@ -4187,6 +4209,16 @@
       "CalculationIssuesDto": {
         "description": "Поточні проблеми розрахунку документа за період (AN-69).",
         "properties": {
+          "compositions": {
+            "description": "Gas compositions the months were calculated with although their components do not add up to 100 %: one entry for each composition of a\nmonth; `null` — none.",
+            "items": {
+              "$ref": "#/components/schemas/CompositionIssueDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "formulaErrorTotal": {
             "description": "✎ C-1: скільки видимих комірок з помилкою (корені й залежні) всього; `null` — помилок немає.",
             "format": "int32",
@@ -7297,8 +7329,13 @@
             "description": "The month column.",
             "type": "string"
           },
+          "isCalculated": {
+            "default": false,
+            "description": "F200: the number is calculated. It may be divided and never blocks Submit; its parts without `IsSplit` are out of date.",
+            "type": "boolean"
+          },
           "isSplit": {
-            "description": "Every part holds a value (the cell no longer blocks Submit).",
+            "description": "Every part holds a value (the cell no longer blocks Submit). F200: the parts of a calculated number must also give it.",
             "type": "boolean"
           },
           "parts": {
@@ -9637,6 +9674,66 @@
           "slice",
           "cellColumns",
           "rows"
+        ],
+        "type": "object"
+      },
+      "CompositionIssueDto": {
+        "description": "A gas composition a month was calculated with, whose components do not add up to 100 %.",
+        "properties": {
+          "caseEntryId": {
+            "description": "The version of the composition; `null` — the entry stands for the ones that are only counted.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "caseName": {
+            "description": "Name of the case; `null` — the reader may not see the compositions.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "count": {
+            "description": "How many compositions the entry stands for; more than one: at least so many.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "periodKey": {
+            "description": "The month.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "streamName": {
+            "description": "Name of the stream; `null` — it has none, or the reader may not see the compositions.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sum": {
+            "description": "Sum of the components at the last calculation, mol %; 0 — it has none; `null` — not one composition.",
+            "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "validFrom": {
+            "description": "First day of the version; `null` — no limit, or the reader may not see the compositions.",
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "periodKey",
+          "caseEntryId",
+          "sum",
+          "count"
         ],
         "type": "object"
       },
@@ -17533,6 +17630,11 @@
       "GasSumCheckDto": {
         "description": "The comparison of the sum of the components with 100 %, as the rule of the registry of cases sets it.",
         "properties": {
+          "lowSumBelow": {
+            "description": "Below this sum, mol %, a composition is most likely incomplete: as the rule sets it, otherwise 90.",
+            "format": "decimal",
+            "type": "string"
+          },
           "registryCode": {
             "description": "Code of the registry of cases that holds the rule.",
             "type": "string"
@@ -17554,6 +17656,7 @@
           }
         },
         "required": [
+          "lowSumBelow",
           "registryCode",
           "ruleCode",
           "tolerance"
@@ -19395,6 +19498,30 @@
         ],
         "type": "object"
       },
+      "IncompleteSumDto": {
+        "description": "The sum of parts of which a check reads the limit of an incomplete sum. A rule over another sum has no use for the limit.",
+        "properties": {
+          "child": {
+            "description": "Code of the registry of the parts.",
+            "type": "string"
+          },
+          "field": {
+            "description": "Field that is added up.",
+            "type": "string"
+          },
+          "target": {
+            "description": "The sum the rule asks for.",
+            "format": "decimal",
+            "type": "string"
+          }
+        },
+        "required": [
+          "child",
+          "field",
+          "target"
+        ],
+        "type": "object"
+      },
       "InputClosedMark": {
         "description": "\"Recalculated after input closed\": the month, and what happened in it.",
         "properties": {
@@ -20000,6 +20127,20 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "errorDetails": {
+            "description": "The whole reason when `error` had to leave entries of a list out; `null` - that one is whole, or\n`errorDetailsWithheld`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "errorDetailsWithheld": {
+            "description": "There is a whole reason, but the reader does not see everything in the document of the job, and the reason may name\nsuch a sheet; `null` - nothing is withheld.",
+            "type": [
+              "null",
+              "boolean"
             ]
           },
           "estimatedStartAt": {
@@ -32674,6 +32815,17 @@
             "format": "int32",
             "type": "integer"
           },
+          "incompleteSum": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/IncompleteSumDto",
+                "description": "The sum of which a check reads the parameter `incompleteBelow` of a rule; `null` - of none."
+              }
+            ]
+          },
           "isTemporal": {
             "description": "Чи мають записи вікно чинності.",
             "type": "boolean"
@@ -34980,6 +35132,39 @@
         ],
         "type": "object"
       },
+      "RegistryValueReadersDto": {
+        "description": "Which formulas and scripts read the values a person is about to change.",
+        "properties": {
+          "items": {
+            "description": "The first ones, the certain before the others; empty without the names.",
+            "items": {
+              "$ref": "#/components/schemas/UsageItemDto"
+            },
+            "type": "array"
+          },
+          "mayRead": {
+            "description": "How many of them may read these values: it cannot be told from their text.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "namesShown": {
+            "description": "The names are given; only to a person who may see where the registry is used.",
+            "type": "boolean"
+          },
+          "total": {
+            "description": "All of them.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "mayRead",
+          "namesShown",
+          "items"
+        ],
+        "type": "object"
+      },
       "RemoveCalcSubjectSourceYearRequest": {
         "description": "Запит «прибрати запис проєкту-джерела року».",
         "properties": {
@@ -37095,6 +37280,13 @@
               "null",
               "integer"
             ]
+          },
+          "unitId": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -38881,6 +39073,14 @@
           },
           "styleId": {
             "description": "Стиль рядка (`cfg.StyleDef` цієї версії); `null` — без стилю.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "unitId": {
+            "description": "Unit of the numbers of the row, for its cells in columns without a unit; 0 - remove; `null` - keep.",
             "format": "int32",
             "type": [
               "null",
@@ -48722,6 +48922,12 @@
               "null",
               "string"
             ]
+          },
+          "unit": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -49338,6 +49544,14 @@
           "rowKind": {
             "description": "Вид рядка: `Item`, `Group`, `Balance`, `Note`.",
             "type": "string"
+          },
+          "unitId": {
+            "description": "Unit of the numbers of the row, for its cells in columns without a unit; `null` - none.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -50247,6 +50461,10 @@
             "description": "Базова одиниця розмірності; її коефіцієнти не редагуються.",
             "type": "boolean"
           },
+          "limits": {
+            "$ref": "#/components/schemas/UnitLimits",
+            "description": "The numbers the unit can carry; changed also in a unit that is used."
+          },
           "nameL10n": {
             "additionalProperties": {
               "type": "string"
@@ -50280,7 +50498,34 @@
           "isBase",
           "factorToBase",
           "offsetToBase",
+          "limits",
           "rowVersion"
+        ],
+        "type": "object"
+      },
+      "UnitLimits": {
+        "description": "The least and the greatest number a unit can carry, in the unit itself; the limits themselves are possible.",
+        "properties": {
+          "max": {
+            "description": "The greatest number; `null` - no upper limit.",
+            "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "min": {
+            "description": "The least number; `null` - no lower limit.",
+            "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "min",
+          "max"
         ],
         "type": "object"
       },
@@ -50316,6 +50561,22 @@
             "default": false,
             "description": "Базова одиниця розмірності (колонка «Base unit»).",
             "type": "boolean"
+          },
+          "maxValue": {
+            "description": "The greatest number the unit can carry; `null` - no upper limit.",
+            "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "minValue": {
+            "description": "The least number the unit can carry, in the unit itself; `null` - no lower limit.",
+            "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "nameL10n": {
             "additionalProperties": {
@@ -50975,6 +51236,17 @@
             "description": "Множник; змінюється лише в одиниці без посилань.",
             "format": "decimal",
             "type": "string"
+          },
+          "limits": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UnitLimits",
+                "description": "The numbers the unit can carry, also of a used unit; left out - they stay as they are."
+              }
+            ]
           },
           "nameL10n": {
             "additionalProperties": {
@@ -95294,6 +95566,78 @@
         ]
       }
     },
+    "/api/v1/registries/{code}/value-readers": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Registry code.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Codes of the fields with a changed value.",
+            "in": "query",
+            "name": "field",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryValueReadersDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryValueReadersDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryValueReadersDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Which formulas and scripts read the values about to be changed. Right `Registry.EditData` or the grant `Write`.",
+        "tags": [
+          "RegistryValueReaders"
+        ]
+      }
+    },
     "/api/v1/report-datasets": {
       "get": {
         "parameters": [
@@ -112713,6 +113057,9 @@
     },
     {
       "name": "RegistryRows"
+    },
+    {
+      "name": "RegistryValueReaders"
     },
     {
       "name": "ReportDatasets"

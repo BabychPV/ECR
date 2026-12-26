@@ -110,6 +110,7 @@ public sealed partial class GasCompositionService(
         var found = await store.FindRegistriesWithSumCheckAsync(ct).ConfigureAwait(false);
         var ids = found?.Ids;
         var tolerance = found?.SumCheck.Tolerance;
+        var lowSum = found?.SumCheck.LowSumBelow ?? GasCompositionRules.DefaultLowSum;
         var streams = ids is null ? [] : await store.ListStreamsAsync(ids, ct).ConfigureAwait(false);
         var versions = ids is null ? [] : await store.ListVersionsAsync(ids, null, ct).ConfigureAwait(false);
         var byStream = versions.ToLookup(v => v.StreamEntryId);
@@ -131,7 +132,7 @@ public sealed partial class GasCompositionService(
                     own.Count,
                     own.Count == 0 ? null : own.Max(v => v.ValidFrom),
                     own.Count(v => GasCompositionRules.Deviates(Sum(v), tolerance)),
-                    own.Count(v => Sum(v) is > 0m and < LowSum && GasCompositionRules.Deviates(Sum(v), tolerance)),
+                    own.Count(v => Sum(v) > 0m && Sum(v) < lowSum && GasCompositionRules.Deviates(Sum(v), tolerance)),
                     own.Count(v => Sum(v) == 0m));
             })
             .OrderBy(s => s.StreamId)
@@ -608,9 +609,6 @@ public sealed partial class GasCompositionService(
         => !string.IsNullOrWhiteSpace(group)
             ? group
             : FlertCompositionSchema.InitialGroups.GetValueOrDefault(code, FlertCompositionSchema.OtherGroup);
-
-    /// <summary>Межа «явно неповного складу» для позначки в переліку (FLERT: 7 кейсів із Σ &lt; 90 %).</summary>
-    private const decimal LowSum = 90m;
 
     private static decimal Sum(GasVersionRecord version) => version.ActiveRows.Sum(r => r.MolPct);
 

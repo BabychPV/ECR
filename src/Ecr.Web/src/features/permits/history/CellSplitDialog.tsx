@@ -6,12 +6,18 @@ import { formatDecimal } from '@/shared/format/number';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import {
+  addDecimals,
   dayCount,
   dayMonth,
+  divideNumbers,
   dottedDate,
   initialParts,
+  leftToDivide,
+  shortDecimal,
   splitUnitLabel,
   totalOfParts,
+  wholeTo,
+  wireDecimal,
   type SplitCellMark,
 } from './splitModel';
 import { changedSince, seenNow, storedParts, type SeenCell } from './splitConflict';
@@ -53,6 +59,10 @@ function shown(value: string): string {
  * One line says why there are parts (the permit changed on …); one input per permit with its days and unit; part A
  * starts with the old single value when the month was not split yet; the total A + B updates live. ⛔ ECR never divides
  * the value by days — nothing here computes a part. Save sends the parts (a part may stay empty: partial save).
+ *
+ * F200: the parts of a CALCULATED number do not make the total, they have to give it. It starts with empty parts, says what is
+ * left, puts the rest into the last empty part when asked, and is saved only when nothing is left - or when all the parts
+ * were emptied, which removes the division.
  */
 export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, baseVersion, seen, fromHeader = false, readError = null, onClose }: CellSplitDialogProps): JSX.Element {
   const save = useSaveCellSplits(target.documentId);
@@ -66,6 +76,16 @@ export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, 
   const parsed = values.map((text) => (text.trim().length === 0 ? null : decimalTextOf(text)));
   const invalid = values.map((text, index) => text.trim().length > 0 && parsed[index] === null);
   const total = totalOfParts(parsed);
+  const isCalculated = mark?.isCalculated === true;
+  const number = isCalculated ? shortDecimal(wireDecimal(mark?.cell?.total)) : null;
+  const left = invalid.some(Boolean) ? null : leftToDivide(number, parsed);
+  const allEmpty = parsed.every((part) => part === null);
+  const hadParts = isCalculated && (mark?.cell?.parts ?? []).some((part) => part !== null);
+  // A calculated number is divided as a whole or not at all.
+  const undivided = isCalculated && !(allEmpty ? hadParts : total !== null && left === '0');
+  // «The rest» goes into the last empty part; with none empty, into the last one.
+  const restAt = parsed.lastIndexOf(null) === -1 ? parts.length - 1 : parsed.lastIndexOf(null);
+  const restPermit = parts[restAt]?.permit ?? '';
   // A row on a page that was never loaded: until it is read there is no version and no value to save over.
   const unread = baseVersion === null;
   const now = seenNow(mark?.cell ?? null, unread ? null : { value: seen ?? null });
@@ -79,7 +99,7 @@ export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, 
 
   const submit = (): void => {
     // ⛔ B149 (KIT §6.9): the spinner turns on only after 100 ms — the second submit sent a second PUT.
-    if (save.isPending || mark === null || unread || conflict || invalid.some(Boolean)) return;
+    if (save.isPending || mark === null || unread || conflict || undivided || invalid.some(Boolean)) return;
     save.mutate(
       {
         periodKey: target.periodKey,
@@ -97,6 +117,15 @@ export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, 
       },
       { onSuccess: onClose },
     );
+  };
+
+  const putRest = (): void => {
+    const rest = leftToDivide(number, parsed.map((part, index) => (index === restAt ? null : part)));
+    if (rest === null) return;
+    const next = [...values];
+    next[restAt] = rest;
+    setTyped({ texts: next, seen: shownThen });
+    if (save.error !== null) save.reset();
   };
 
   return (
@@ -121,6 +150,21 @@ export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, 
             {changedOn !== undefined && (
               <Alert color="blue" variant="light" data-split-why="">
                 {t(fromHeader ? 'permits.header.splitWhy' : 'permits.split.why', { date: dottedDate(changedOn), month: monthLabel })}
+              </Alert>
+            )}
+            {isCalculated && (
+              <Text size="sm" fw={600} data-divide-number="">
+                {t('permits.divide.number', { value: number === null ? '—' : shown(number) })}
+              </Text>
+            )}
+            {mark.outOfDate && (
+              <Alert color="statusWarning" variant="light" data-divide-out-of-date="">
+                {t('permits.divide.outOfDate', {
+                  month: monthLabel,
+                  entered: shown(divideNumbers(mark).entered),
+                  number: shown(divideNumbers(mark).number),
+                  ...wholeTo(mark),
+                })}
               </Alert>
             )}
             {parts.map((part, index) => (
@@ -151,6 +195,23 @@ export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, 
                 {t('permits.split.was', { value: shown(wasSingle) })}
               </Text>
             )}
+            {isCalculated && left !== null && left !== '0' && !allEmpty && (
+              <Group gap="xs" role="status" aria-live="polite">
+                <Text size="sm" data-divide-difference="">
+                  {t('permits.divide.difference', {
+                    entered: shown(addDecimals(parsed.map((part) => part ?? '0'))),
+                    number: shown(number ?? '0'),
+                    difference: shown(left),
+                  })}
+                </Text>
+                <Button size="xs" variant="default" onClick={putRest}>
+                  {t('permits.divide.rest', { permit: restPermit })}
+                </Button>
+              </Group>
+            )}
+            {isCalculated && allEmpty && hadParts && (
+              <Text size="sm" role="status" data-divide-removed="">{t('permits.divide.removed', { permit: wholeTo(mark).permit })}</Text>
+            )}
             <Text size="sm" fw={600} role="status" aria-live="polite" data-split-total="">
               {total === null
                 ? t('permits.split.totalPending', { month: monthLabel })
@@ -178,13 +239,13 @@ export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, 
               <ErrorAlert error={save.error ?? (unread ? readError : null)} />
             )}
             <Text size="xs" c="dimmed" data-split-note="">
-              {t('permits.split.ownLimit')} {t('permits.split.limitsOnTotal')}
+              {isCalculated ? t('permits.divide.exact') : `${t('permits.split.ownLimit')} ${t('permits.split.limitsOnTotal')}`}
             </Text>
             <Group justify="flex-end">
               <Button variant="default" onClick={onClose}>
                 {t('common.cancel')}
               </Button>
-              <Button type="submit" loading={saveLoading} disabled={unread || conflict || invalid.some(Boolean)}>
+              <Button type="submit" loading={saveLoading} disabled={unread || conflict || undivided || invalid.some(Boolean)}>
                 {t('permits.split.save')}
               </Button>
             </Group>

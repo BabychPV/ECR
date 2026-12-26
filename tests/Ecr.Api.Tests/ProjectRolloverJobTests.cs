@@ -227,6 +227,44 @@ public sealed class ProjectRolloverJobTests(SqlServerFixture sql)
             .ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
     }
 
+    /// <summary>
+    /// F250: a project of quarters that has columns for single months already gets its draft of the next year like any other: the next year brings
+    /// nothing the project did not have, and only it carries the access, the routes, the bindings and the owner over.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F250")]
+    public async Task The_next_year_of_a_project_of_quarters_that_has_month_columns_is_made_once_with_them()
+    {
+        var s = await ArrangeAsync(enabled: true, leadDays: 45);
+        await ExecuteAsync($"""
+            INSERT INTO doc.ProjectTemplate (ProjectId, TemplateId, CurrentTemplateVersionId, RuleKind)
+            SELECT p.Id, v.TemplateId, v.Id, 0 FROM doc.Project p JOIN cfg.TemplateVersion v ON v.Id = p.TemplateVersionId
+             WHERE p.Id = {s.ProjectId} AND NOT EXISTS (SELECT 1 FROM doc.ProjectTemplate x WHERE x.ProjectId = p.Id);
+            UPDATE doc.Project SET PeriodKind = {(byte)PeriodKind.Quarterly} WHERE Id = {s.ProjectId};
+            UPDATE c SET IsMonthColumn = 1, MonthNumber = 1
+              FROM cfg.ColumnDef c
+             WHERE c.Id = (SELECT MAX(l.Id) FROM cfg.ColumnDef l JOIN cfg.TableDef t ON t.Id = l.TableDefId JOIN cfg.SheetDef sh ON sh.Id = t.SheetDefId
+                             JOIN doc.Project p ON p.TemplateVersionId = sh.TemplateVersionId WHERE p.Id = {s.ProjectId});
+            """);
+        await using var provider = Provider(new TestClock(DueUtc), s.ProjectId);
+
+        await RunAsync(provider);
+        await RunAsync(provider);
+
+        Assert.Equal(1L, await ScalarAsync($"SELECT COUNT(*) FROM doc.Project WHERE PredecessorProjectId = {s.ProjectId}"));
+        Assert.Equal(1L, await ScalarAsync($"""
+            SELECT COUNT(*) FROM doc.ProjectRollover r JOIN doc.Project n ON n.Id = r.SuccessorProjectId
+              JOIN doc.ProjectTemplate x ON x.ProjectId = n.Id
+             WHERE r.PredecessorProjectId = {s.ProjectId} AND r.Status = {(byte)ProjectRolloverStatus.Created}
+               AND n.Status = {(byte)ProjectStatus.Draft} AND n.PeriodKind = {(byte)PeriodKind.Quarterly}
+               AND EXISTS (SELECT 1 FROM cfg.ColumnDef l JOIN cfg.TableDef t ON t.Id = l.TableDefId JOIN cfg.SheetDef sh ON sh.Id = t.SheetDefId
+                            WHERE sh.TemplateVersionId = x.CurrentTemplateVersionId AND l.IsMonthColumn = 1)
+            """));
+        Assert.Equal(1L, await RunsAsync(s.ProjectId, "created"));
+        Assert.Equal(0L, await RunsAsync(s.ProjectId, "refused"));
+    }
+
     /// <summary>Рядків журналу завдання, де в розділі <paramref name="section"/> першим стоїть цей проєкт.</summary>
     private Task<long> RunsAsync(int projectId, string section)
         => ScalarAsync(

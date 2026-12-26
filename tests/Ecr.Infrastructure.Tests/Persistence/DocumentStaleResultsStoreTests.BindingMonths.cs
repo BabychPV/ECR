@@ -1,6 +1,8 @@
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -122,6 +124,149 @@ public sealed partial class DocumentStaleResultsStoreTests
                 $"UPDATE calc.CalculationRun SET Status = N'Superseded' WHERE ProjectId = {chain.ProjectId} AND Status = N'Current';");
         }
     }
+
+    /// <summary>
+    /// F230: the first calculation of the month goes on while the settings change. It has no current run yet, and what it ends with was made with the settings
+    /// from before: the month gets one mark, later than the start of that run, also from the first month of a year template and from a run of the project.
+    /// </summary>
+    /// <remarks>Mutation: count only current runs in <c>OutOfDateMarks</c> (take <c>Running</c> out) - red.</remarks>
+    [Theory]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F230")]
+    public async Task First_calculation_that_goes_on_is_marked_once_and_later_than_its_start(bool published, bool tableInMonth, bool ofProject)
+    {
+        var (db, chain) = await YearChainAsync(TemplateLayout.PerMonthCopies);
+        await using var _ = db;
+        try
+        {
+            if (tableInMonth)
+            {
+                await MonthInstanceAsync(db, chain);
+            }
+
+            var run = await RunningAsync(db, chain, ofProject);
+
+            Assert.Equal(1, await MarkGoingAsync(db, chain, published));
+            run.Complete("Succeeded", Now.AddMinutes(10), "{}", errorMessage: null);
+            run.MakeCurrent();
+            await db.SaveChangesAsync(CancellationToken.None);
+
+            var (origin, at) = Assert.Single(await MarksOfMonthAsync(db, chain));
+            Assert.Equal(published ? CellChangeOrigins.MethodologyPublished : CellChangeOrigins.CalculationSettings, origin);
+            Assert.True(at > run.StartedAt, $"the mark {at:O} is not later than the run {run.StartedAt:O}");
+        }
+        finally
+        {
+            await ReleaseMonthRunsAsync(db, chain);
+        }
+    }
+
+    /// <summary>Control: a run that has failed gives the month no numbers, and a returned sheet does not wait for a first calculation: no mark.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F230")]
+    public async Task Failed_run_or_another_reason_marks_no_month_without_numbers(bool failed)
+    {
+        var (db, chain) = await YearChainAsync(TemplateLayout.PerMonthCopies);
+        await using var _ = db;
+        await MonthInstanceAsync(db, chain);
+        var run = await RunningAsync(db, chain, ofProject: false);
+        if (failed)
+        {
+            run.Complete("Failed", Now.AddMinutes(1), profileJson: null, "stopped");
+            await db.SaveChangesAsync(CancellationToken.None);
+            Assert.Equal(0, await new BindingMonthStore(db, new TestClock(Now.AddMinutes(5))).MarkPublishedAsync(
+                [chain.TableDefId], [MonthOf(chain)], CancellationToken.None));
+        }
+        else
+        {
+            Assert.Equal(0, await OutOfDateMarks.MarkAsync(
+                db, new TestClock(Now.AddMinutes(5)), chain.ProjectId, [new OutOfDateMarks.SheetMonth(chain.DocumentId, YearMonth, chain.SheetDefId)],
+                CellChangeOrigins.SheetReturned, CancellationToken.None));
+            run.Supersede();
+            await db.SaveChangesAsync(CancellationToken.None);
+        }
+
+        Assert.Empty(await MarksOfMonthAsync(db, chain));
+    }
+
+    /// <summary>
+    /// The marked first calculation fails or is stopped: the month has a mark and no numbers. It reads as never calculated and not as out of date, and the next
+    /// calculation takes the mark away.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F230")]
+    public async Task Marked_month_whose_first_calculation_fails_is_never_calculated_until_the_next_one()
+    {
+        var (db, chain) = await YearChainAsync(TemplateLayout.PerMonthCopies);
+        await using var _ = db;
+        try
+        {
+            var version = await BoundVersionAsync(db, chain, OutputWithResults);
+            await MonthInstanceAsync(db, chain);
+            var run = await RunningAsync(db, chain, ofProject: false);
+            Assert.Equal(1, await MarkGoingAsync(db, chain, published: true));
+            run.Complete("Failed", Now.AddMinutes(10), profileJson: null, "stopped");
+            await db.SaveChangesAsync(CancellationToken.None);
+
+            Assert.True((await FreshnessAsync()).NeverCalculated);
+            await AssertEveryReaderAsync(db, chain, stale: false);
+
+            await MonthRunAsync(db, chain, version.VersionId, YearMonth, Now.AddMinutes(20));
+            Assert.False((await FreshnessAsync()).NeverCalculated);
+            await AssertEveryReaderAsync(db, chain, stale: false);
+        }
+        finally
+        {
+            await ReleaseMonthRunsAsync(db, chain);
+        }
+
+        Task<CalculationFreshness> FreshnessAsync()
+            => new MethodologyStore(db).GetCalculationFreshnessAsync(chain.DocumentId, YearMonth, null, CancellationToken.None);
+    }
+
+    private static CalculatedTableMonth MonthOf(TestDocument chain)
+        => new(chain.DocumentId, YearMonth, new DateOnly(YearMonth / 100, YearMonth % 100, 30), Approved: false, chain.ProjectId);
+
+    /// <summary>The first calculation of the month, begun and not finished.</summary>
+    private static async Task<CalculationRun> RunningAsync(EcrDbContext db, TestDocument chain, bool ofProject)
+    {
+        var run = new CalculationRun(chain.ProjectId, YearMonth, triggeredByUserId: null, Now, ofProject ? null : chain.DocumentId);
+        db.CalculationRuns.Add(run);
+        await db.SaveChangesAsync(CancellationToken.None);
+        return run;
+    }
+
+    /// <summary>The months that are being calculated are marked as a change of the settings does it; how many entries that wrote.</summary>
+    private static async Task<int> MarkGoingAsync(EcrDbContext db, TestDocument chain, bool published)
+    {
+        var store = new BindingMonthStore(db, new TestClock(Now.AddMinutes(5)));
+        var going = await store.ListCalculatedDuringAsync([chain.TableDefId], Now.AddMinutes(4), Now.AddMinutes(5), CancellationToken.None);
+        Assert.Equal((chain.DocumentId, YearMonth), (Assert.Single(going).DocumentId, going[0].PeriodKey));
+        return published
+            ? await store.MarkPublishedAsync([chain.TableDefId], going, CancellationToken.None)
+            : await store.MarkAsync([chain.TableDefId], going, CancellationToken.None);
+    }
+
+    private static async Task<List<(string Origin, DateTime At)>> MarksOfMonthAsync(EcrDbContext db, TestDocument chain)
+        => [.. (await db.Database
+            .SqlQuery<MarkRow>($"""
+                SELECT rc.Origin AS Origin, rc.ChangedAt AS ChangedAt FROM aud.RowChange AS rc
+                 WHERE rc.DocumentId = {chain.DocumentId} AND rc.PeriodKey = {YearMonth} AND rc.TableRowId = 0
+                """)
+            .ToListAsync(CancellationToken.None)).Select(r => (r.Origin, r.ChangedAt))];
+
+    private sealed record MarkRow(string Origin, DateTime ChangedAt);
 
     /// <summary>
     /// A run that started at the moment of the change or later counts, current or still running; an older one only when it is still running

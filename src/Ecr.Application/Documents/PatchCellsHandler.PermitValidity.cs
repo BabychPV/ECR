@@ -588,7 +588,6 @@ public sealed partial class PatchCellsHandler
 
         var cleared = changes.Deletes
             .Concat(changes.Upserts.Where(u => u.Value.IsEmpty).Select(u => u.Address))
-            .Where(a => a.TableRowId > 0)
             .ToList();
         if (cleared.Count == 0)
         {

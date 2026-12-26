@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Jobs/EmptiedWindowCells.cs
 using System.Data;
 using Ecr.Application.Documents;
+using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
@@ -82,15 +83,23 @@ internal static class EmptiedWindowCells
           JOIN ext.RowWindowValue AS v ON v.PeriodKey = w.PeriodKey AND v.TableInstanceId = w.TableInstanceId
           JOIN ext.RowWindowMap AS m ON m.Id = v.RowWindowMapId AND m.IsActive = 1
           JOIN cfg.ColumnDef AS vc ON vc.Id = v.ColumnDefId
-          JOIN cfg.ColumnDef AS tc ON tc.TableDefId = w.TableDefId AND tc.Code = vc.Code AND tc.IsDeleted = 0
+          JOIN cfg.ColumnDef AS mc ON mc.Id = m.TargetColumnDefId
+          -- Another project may have taken the mapping to this version before: the record still names the former column, whose code may be another one.
+          JOIN cfg.ColumnDef AS tc ON tc.TableDefId = w.TableDefId AND tc.IsDeleted = 0
+                                  AND tc.Code = CASE WHEN vc.TableDefId <> w.TableDefId AND mc.TableDefId = w.TableDefId THEN mc.Code ELSE vc.Code END
           LEFT JOIN doc.Period AS month ON w.IsYear = 1 AND tc.IsMonthColumn = 1 AND month.ProjectId = w.ProjectId
                                        AND month.PeriodKey = w.PeriodKey / 100 * 100 + tc.MonthNumber
          WHERE {Asked}
-           AND EXISTS (SELECT 1 FROM ext.SourceEntity AS s WHERE s.Id = v.SourceEntityId AND s.IsActive = 1);
+           AND EXISTS (SELECT 1 FROM ext.SourceEntity AS s WHERE s.Id = v.SourceEntityId AND s.IsActive = 1)
+           -- Read since: the record under the former column says nothing more.
+           AND (v.ColumnDefId = tc.Id
+                OR NOT EXISTS (SELECT 1 FROM ext.RowWindowValue AS own
+                                WHERE own.PeriodKey = v.PeriodKey AND own.TableInstanceId = v.TableInstanceId AND own.RowKey = v.RowKey
+                                  AND own.ColumnDefId = tc.Id AND own.IsCurrent = 1));
 
         -- Those whose cell holds nothing. The row has to live in the month of the record as well: it is read there.
         SELECT w.Id, w.RowWindowMapId, w.PeriodKey, w.TableInstanceId, w.TableDefId, w.DocumentId, w.SheetDefId, w.CellPeriod, w.ColumnDefId, w.Since,
-               r.Id AS TableRowId
+               r.Id AS TableRowId, w.ProjectId
           INTO #empty
           FROM #records AS w
           JOIN doc.Period AS p ON p.ProjectId = w.ProjectId AND p.PeriodKey = w.CellPeriod AND p.State IN (@open, @grace)
@@ -101,12 +110,98 @@ internal static class EmptiedWindowCells
                                   AND own.IsDeleted = 0
           LEFT JOIN doc.CellValue AS x ON x.PeriodKey = w.CellPeriod AND x.TableRowId = r.Id AND x.ColumnDefId = w.ColumnDefId AND x.IsEmpty = 0
          WHERE x.TableRowId IS NULL;
+
+        -- The columns its entries may stand under: that of today and, if the project has moved since the record, that of each version it left. A move leaves
+        -- the entries where they are and takes the record along, so the record does not say where they stand. The moves are told by their events, as in
+        -- EntriesUnderCodesOfToday; a day more, for the clocks of two servers differ.
+        -- F234: from a template of one version nobody can have moved, and the log holds every sign-in: it is read only where there is another version.
+        CREATE TABLE #moves (Id bigint NOT NULL, ProjectId int NOT NULL, FromVersionId int NOT NULL, ToVersionId int NOT NULL, LeftAt datetime2(3) NOT NULL);
+        DECLARE @since datetime2(3) = (
+            SELECT DATEADD(day, -1, MIN(w.Since))
+              FROM #empty AS w
+              JOIN cfg.TableDef AS t ON t.Id = w.TableDefId
+              JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+              JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
+             WHERE EXISTS (SELECT 1 FROM cfg.TemplateVersion AS o WHERE o.TemplateId = v.TemplateId AND o.Id <> v.Id));
+        IF @since IS NOT NULL
+        INSERT #moves (Id, ProjectId, FromVersionId, ToVersionId, LeftAt)
+        SELECT e.Id, j.ProjectId, j.FromVersionId, j.ToVersionId, e.ChangedAt
+          FROM aud.SecurityEvent AS e
+         CROSS APPLY (SELECT CASE WHEN ISJSON(e.DetailsJson) = 1 THEN TRY_CONVERT(int, JSON_VALUE(e.DetailsJson, '$.projectId')) END AS ProjectId,
+                             CASE WHEN ISJSON(e.DetailsJson) = 1 THEN TRY_CONVERT(int, JSON_VALUE(e.DetailsJson, '$.fromVersionId')) END AS FromVersionId,
+                             CASE WHEN ISJSON(e.DetailsJson) = 1 THEN TRY_CONVERT(int, JSON_VALUE(e.DetailsJson, '$.toVersionId')) END AS ToVersionId) AS j
+         WHERE e.ChangedAt >= @since AND e.EventType = N'{MigrateDocumentVersionHandler.EventType}' AND j.FromVersionId <> j.ToVersionId
+           AND j.ProjectId IN (SELECT w.ProjectId FROM #empty AS w);
+        SELECT DISTINCT w.ProjectId, w.ColumnDefId, w.ColumnDefId AS EntryColumnId, CAST('99991231' AS datetime2(3)) AS LeftAt
+          INTO #entries
+          FROM #empty AS w;
+        CREATE CLUSTERED INDEX IX_entries ON #entries (ProjectId, ColumnDefId);
+
+        -- From move to move, the last one first: the pair the move kept decides, else the same path, unless that move gave the column of this path
+        -- another one. An old pair that does not name its project counts only where the path says nothing.
+        IF EXISTS (SELECT 1 FROM #moves)
+        BEGIN
+            DECLARE @pair TABLE (ToId int NOT NULL, FromId int NOT NULL, ProjectId int NOT NULL, IsGlobal bit NOT NULL, FromVersionId int NOT NULL, ToVersionId int NOT NULL,
+                                 PRIMARY KEY (ToId, FromId, ProjectId));
+            INSERT @pair (ToId, FromId, ProjectId, IsGlobal, FromVersionId, ToVersionId)
+            SELECT p.ToId, p.FromId, p.ProjectId, p.IsGlobal, fs.TemplateVersionId, ts.TemplateVersionId
+              FROM (SELECT o.ToColumnDefId AS ToId, o.FromColumnDefId AS FromId, o.ProjectId, 0 AS IsGlobal
+                      FROM cfg.ColumnRenameProject AS o
+                     WHERE o.ProjectId IN (SELECT m.ProjectId FROM #moves AS m)
+                    UNION ALL
+                    SELECT g.ToColumnDefId, g.FromColumnDefId, 0, 1 FROM cfg.ColumnRename AS g WHERE g.IsLegacyGlobal = 1) AS p
+              JOIN cfg.ColumnDef AS fc ON fc.Id = p.FromId
+              JOIN cfg.TableDef AS ft ON ft.Id = fc.TableDefId
+              JOIN cfg.SheetDef AS fs ON fs.Id = ft.SheetDefId
+              JOIN cfg.ColumnDef AS oc ON oc.Id = p.ToId
+              JOIN cfg.TableDef AS ot ON ot.Id = oc.TableDefId
+              JOIN cfg.SheetDef AS ts ON ts.Id = ot.SheetDefId;
+            DECLARE @walk TABLE (ProjectId int NOT NULL, ColumnDefId int NOT NULL, VersionId int NOT NULL, AtId int NOT NULL, MoveId bigint NOT NULL, Step int NOT NULL,
+                                 PRIMARY KEY (ProjectId, ColumnDefId));
+            INSERT @walk (ProjectId, ColumnDefId, VersionId, AtId, MoveId, Step)
+            SELECT n.ProjectId, n.ColumnDefId, s.TemplateVersionId, n.ColumnDefId, 9223372036854775807, 0
+              FROM #entries AS n
+              JOIN cfg.ColumnDef AS c ON c.Id = n.ColumnDefId
+              JOIN cfg.TableDef AS t ON t.Id = c.TableDefId
+              JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId;
+            DECLARE @step int = 0;
+            WHILE EXISTS (SELECT 1 FROM @walk)
+            BEGIN
+                SET @step += 1;
+                UPDATE w
+                   SET VersionId = m.FromVersionId, AtId = x.Id, MoveId = m.Id, Step = @step
+                OUTPUT inserted.ProjectId, inserted.ColumnDefId, inserted.AtId, m.LeftAt INTO #entries (ProjectId, ColumnDefId, EntryColumnId, LeftAt)
+                  FROM @walk AS w
+                 CROSS APPLY (SELECT TOP (1) k.Id, k.FromVersionId, k.LeftAt
+                                FROM #moves AS k
+                               WHERE k.ProjectId = w.ProjectId AND k.ToVersionId = w.VersionId AND k.Id < w.MoveId
+                               ORDER BY k.Id DESC) AS m
+                 CROSS APPLY (SELECT TOP (1) f.Id
+                                FROM (SELECT p.FromId AS Id, CASE WHEN p.IsGlobal = 1 THEN 3 ELSE 1 END AS Rank
+                                        FROM @pair AS p
+                                       WHERE p.ToId = w.AtId AND p.FromVersionId = m.FromVersionId AND (p.IsGlobal = 1 OR p.ProjectId = w.ProjectId)
+                                      UNION ALL
+                                      SELECT c.Id, 2
+                                        FROM cfg.ColumnDef AS ac
+                                        JOIN cfg.TableDef AS a ON a.Id = ac.TableDefId
+                                        JOIN cfg.SheetDef AS ash ON ash.Id = a.SheetDefId
+                                        JOIN cfg.SheetDef AS s ON s.TemplateVersionId = m.FromVersionId AND s.Code = ash.Code
+                                        JOIN cfg.TableDef AS t ON t.SheetDefId = s.Id AND t.Code = a.Code
+                                        JOIN cfg.ColumnDef AS c ON c.TableDefId = t.Id AND c.Code = ac.Code
+                                       WHERE ac.Id = w.AtId
+                                         AND NOT EXISTS (SELECT 1 FROM @pair AS p
+                                                          WHERE p.FromId = c.Id AND p.ToVersionId = w.VersionId AND p.ProjectId = w.ProjectId)) AS f
+                               ORDER BY f.Rank, f.Id) AS x;
+                DELETE FROM @walk WHERE Step < @step;
+            END;
+        END;
         """;
 
     private const string Waiting = $"""
           FROM #empty AS w
+         INNER LOOP JOIN #entries AS n ON n.ProjectId = w.ProjectId AND n.ColumnDefId = w.ColumnDefId AND n.LeftAt >= DATEADD(day, -1, w.Since)
          INNER LOOP JOIN aud.CellChange AS c WITH (FORCESEEK, INDEX(IX_CellChange_Cell))
-            ON c.DocumentId = w.DocumentId AND c.TableRowId = w.TableRowId AND c.ColumnDefId = w.ColumnDefId AND c.ChangedAt > w.Since
+            ON c.DocumentId = w.DocumentId AND c.TableRowId = w.TableRowId AND c.ColumnDefId = n.EntryColumnId AND c.ChangedAt > w.Since
           JOIN ext.RowWindowMap AS m ON m.Id = w.RowWindowMapId
          WHERE c.PeriodKey = w.CellPeriod
            AND c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND ISNULL(DATALENGTH(c.NewValue), 0) = 0
@@ -118,8 +213,11 @@ internal static class EmptiedWindowCells
                               AND need.TableDefId <> w.TableDefId
                               AND NOT EXISTS (SELECT 1 FROM cfg.ColumnDef AS own
                                                WHERE own.TableDefId = w.TableDefId AND own.Code = need.Code AND own.IsDeleted = 0))
-           AND NOT EXISTS (SELECT 1 FROM aud.CellChange AS later
-                            WHERE later.DocumentId = c.DocumentId AND later.TableRowId = c.TableRowId AND later.ColumnDefId = c.ColumnDefId
+           AND NOT EXISTS (SELECT 1 FROM #entries AS name
+                            INNER LOOP JOIN aud.CellChange AS later WITH (FORCESEEK, INDEX(IX_CellChange_Cell))
+                               ON later.DocumentId = c.DocumentId AND later.TableRowId = c.TableRowId AND later.ColumnDefId = name.EntryColumnId
+                              AND later.ChangedAt > w.Since
+                            WHERE name.ProjectId = w.ProjectId AND name.ColumnDefId = w.ColumnDefId AND name.LeftAt >= DATEADD(day, -1, w.Since)
                               AND later.PeriodKey = c.PeriodKey AND later.Id > c.Id)
            AND NOT EXISTS (SELECT 1 FROM wf.ApprovalState AS a
                             WHERE a.DocumentId = w.DocumentId AND a.SheetDefId = w.SheetDefId AND a.SheetCopyId IS NULL

@@ -583,15 +583,14 @@ public sealed class CreateSourceEventMapHandler(
         map.SetFilter(command.FilterAttribute, command.FilterScope, command.FilterValue);
         SourceEventMapSupport.AddValues(map, built);
 
-        // Only the time windows fill the rows that events make; a mapping or a binding has a row of its own.
-        await CellFillerRefusals.RequireFreeAsync(
-            fillers, [.. map.Fields.Select(f => f.TargetColumnDefId)], rowKey: null, static k => k == CellFillerKind.RowWindow, ct)
-            .ConfigureAwait(false);
-
         SourceEventMap? created = null;
         CollectionSchedule? defaultSchedule = null;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
+            // Only the time windows fill the rows that events make; a mapping or a binding has a row of its own.
+            await CellFillerRefusals.HoldFreeAsync(
+                fillers, [.. map.Fields.Select(f => f.TargetColumnDefId)], rowKey: null, static k => k == CellFillerKind.RowWindow, innerCt)
+                .ConfigureAwait(false);
             created = await store.AddMapAsync(map, innerCt).ConfigureAwait(false);
 
             await IntegrationConfigAudit.WriteAsync(

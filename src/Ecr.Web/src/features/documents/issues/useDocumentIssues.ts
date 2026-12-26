@@ -32,12 +32,14 @@ import {
   type IssueNames,
 } from './documentIssuesModel';
 import { clearCalcSavedCells, lastSavedSeq, useCalcSavedCells, useSavedCells } from './savedEdits';
+import { approvedMonthIssues } from './approvedMonthIssues';
 import { gateOf } from './documentIssueGates';
 import { emptyYearCellsOf } from './emptyYearCells';
 import { distinctWaiting, waitingMarksOf } from './waitingIssues';
 import { publishWaitingMarks } from '@/features/grid/waitingMarks';
 import { lockedMonthKey } from '@/features/calculationIssues/lockedMonths';
 import { getRetiredFieldReads, retiredFieldReadsKey } from '../retiredReads/api';
+import { compositionIssues, distinctCompositions } from '../compositions/compositionIssues';
 import { retiredReadIssues } from '../retiredReads/retiredReadIssues';
 import { copyFieldsOf, sheetTabKey } from '../sheetCopies/sheetCopyTypes';
 
@@ -122,6 +124,10 @@ export function useDocumentIssues({
     () => distinctWaiting([original, activeCopy, ...copies].map((data) => data?.waitingValues)),
     [original, activeCopy, copies],
   );
+  const compositions = useMemo(
+    () => compositionIssues(distinctCompositions([original, activeCopy, ...copies]), yearLayout),
+    [original, activeCopy, copies, yearLayout],
+  );
 
   const edited = useMemo(() => {
     const keys = new Set<string>();
@@ -142,6 +148,9 @@ export function useDocumentIssues({
   }).data;
   const retired = useMemo(() => retiredReadIssues(retiredReads, yearLayout), [retiredReads, yearLayout]);
 
+  // Read by the header already: nothing is asked here.
+  const approvedMonths = useMemo(() => approvedMonthIssues(calcStatus), [calcStatus]);
+
   const issues = useMemo(
     () =>
       buildDocumentIssues({
@@ -159,12 +168,14 @@ export function useDocumentIssues({
         submittedTables,
         waiting,
         retired,
+        compositions,
+        approvedMonths,
         // ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-4): freshness goes into the model — while a recalculation is running, "stale" with a manual
         // "Recalculate" is not shown.
         calcState,
       }),
     // `needsInput` also changes when the grid has read a slice — the row names from the slice cache are then already there.
-    [tables, periodKey, yearLayout, messages, allCalc, needsInput, attention, edited, queryClient, calcSaved, calcState, lockedMonths, submittedTables, waiting, retired],
+    [tables, periodKey, yearLayout, messages, allCalc, needsInput, attention, edited, queryClient, calcSaved, calcState, lockedMonths, submittedTables, waiting, retired, compositions, approvedMonths],
   );
 
   // The same list marks the cells and the months; a document without such values publishes nothing.

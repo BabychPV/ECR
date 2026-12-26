@@ -315,7 +315,9 @@ internal sealed class CalculationRejectionReasons(
         // AN-164b: місячна колонка іншого місяця, ніж період, людині не потрібна — прогін її не читав.
         // AN-164c + months-by-data: the month of a column is its binding. The code as the name of a month (January…December) is the last
         // fallback of the message, only for a table that binds no column to a month.
-        var month = period.Value % 100;
+        // F242: the months are those of the dates of the period: the second quarter has April, May and June. Its number is a month only in a
+        // project of months.
+        var months = MonthInputColumns.MonthsOf(bounds);
         var monthNames = await MonthNamesAsync(snapshotsOf.Values, ct).ConfigureAwait(false);
         var bound = new Dictionary<int, bool>();
         bool BindsMonths(ColumnDef column)
@@ -333,14 +335,14 @@ internal sealed class CalculationRejectionReasons(
             => BindsMonths(column) ? (column.IsMonthColumn ? column.MonthNumber : null) : MonthByName(column.Code, monthNames);
 
         bool OtherMonth(ColumnDef column)
-            => MonthOf(column) is { } number && month is >= 1 and <= 12 && number != month;
+            => MonthOf(column) is { } number && months.Count > 0 && !months.Contains(number);
 
         // ⚠ Колонка без заголовка — підпис кодом: порожній заголовок у відповіді означає «вхід поза колонками».
         // Заголовок, що вже називає місяць, другої назви не дістає.
         LocalizedText LabelOf(ColumnDef column)
             => column.HeaderL10n.Values.Count == 0
                 ? new LocalizedText(new Dictionary<string, string> { ["en"] = column.Code })
-                : column.IsMonthColumn && month is >= 1 and <= 12
+                : column.IsMonthColumn && (column.MonthNumber ?? (months.Count == 1 ? months[0] : (int?)null)) is { } month
                 ? new LocalizedText(column.HeaderL10n.Values.ToDictionary(
                     v => v.Key,
                     v => NamesMonth(v.Value, month, v.Key, monthNames)
@@ -451,21 +453,28 @@ internal sealed class CalculationRejectionReasons(
             if (allFormulas && named.Count == 0 && inputs.Count == 0)
             {
                 var monthInputs = columns
-                    .Where(c => month is >= 1 and <= 12 && MonthOf(c) == month && !c.IsComputed && !c.IsReadOnly)
+                    .Where(c => MonthOf(c) is { } own && months.Contains(own) && !c.IsComputed && !c.IsReadOnly)
                     .ToList();
                 var empty = monthInputs.Where(c => TextOf(c).Length == 0).ToList();
                 named.AddRange(empty.Count > 0 ? empty : monthInputs);
             }
 
+            // An input kept in month columns stands for one column in each month of the period; an input outside the columns has none.
+            IEnumerable<(string Argument, ColumnDef? Column)> ColumnsOf(string argument)
+            {
+                List<ColumnDef> found = byCode.TryGetValue(argument, out var own)
+                    ? [own]
+                    : [.. months.Select(m => MonthInputColumns.Resolve(tableSnapshot, table.Id, argument, m, byCode)).OfType<ColumnDef>()];
+                return found.Count == 0 ? [(argument, null)] : found.Select(c => (argument, (ColumnDef?)c));
+            }
+
             void Collect(bool onlyEmpty, bool nonColumnInputs)
             {
-                foreach (var argument in argumentList)
+                foreach (var (argument, column) in argumentList.SelectMany(ColumnsOf))
                 {
                     // ✎ missing-input month alias (doc 96, Land 1.0.20.0): аргумент річної розкладки — псевдонім місячного
                     // входу (`cfg.MonthInputAlias`) або основа колонки `<X>_M<mm>` (скрипт, §13.2) — це колонка місяця
                     // періоду, а не «вхід поза колонками»: людина має побачити, ЯКУ комірку заповнити.
-                    var column = byCode.GetValueOrDefault(argument)
-                        ?? MonthInputColumns.Resolve(tableSnapshot, table.Id, argument, month, byCode);
                     if (column is null)
                     {
                         // Аргумент, якого серед колонок таблиці немає (не та таблиця, довідник, похідний) — вхід.

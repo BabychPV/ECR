@@ -1638,9 +1638,18 @@ The sum of the components (F146, decision of the owner 25.12): a sum that is not
 refusal. `POST …/versions` and `PUT …/versions/{id}` have no `acceptSumDeviation` any more, and `gasCompositionSumDeviation` is gone. The allowed
 deviation is the parameter `tolerance` of the active rule "sum of the children" (`childSum`, target 100, field `MOL_PCT`) on the registry of cases,
 found by what it adds up and not by its code; of several the strictest counts. `GET /api/v1/gas-composition/streams` returns it as
-`sumCheck: { registryCode, ruleCode, tolerance }`; `tolerance = null` - no active rule (`ruleCode = null`) or its tolerance is not a number, the sum is not compared and only versions without components
+`sumCheck: { registryCode, ruleCode, tolerance, lowSumBelow }`; `tolerance = null` - no active rule (`ruleCode = null`) or its tolerance is not a number, the sum is not compared and only versions without components
 count in `deviatingVersions`. `IGasCompositionStore.FindRegistriesWithSumCheckAsync` reads the registries and the rule in one command. A changed
 tolerance changes marks only: it writes nothing and recalculates nothing, an approved month stays as it is.
+`lowSumBelow` is the optional parameter `incompleteBelow` of the same rule, 90 without it: a sum outside the tolerance and below it counts in `lowSumVersions`,
+"probably incomplete". A save refuses one that is not above 0 and below `target`. `GET /api/v1/registries/{code}/definition` says of which sum the
+limit is read, in `incompleteSum: { child, field, target }` (`null` - of none): the form of a rule offers it only there.
+
+A month calculated with such a composition (F166): the run notes which of them a methodology really read and stores them as `calc.CalculationIssue` of
+the kind `CompositionSum` (`StepCode` - the entry of the registry of cases, `*` - the ones above 20 of a table; `ErrorCode` - the sum; `AffectedCount` -
+how many the entry stands for). `GET /api/v1/documents/{id}/calculation-issues` returns them apart from `items`, once per month and composition:
+`compositions: [{ periodKey, caseEntryId, sum, count, streamName, caseName, validFrom }]`; the names only with `GasComposition.View`
+(`IGasCompositionStore.ListCaseNamesAsync`, one command). A warning, it refuses nothing.
 
 ```csharp
 // src/Ecr.Application/Ports/IFlertSyncStatusReader.cs
@@ -3190,6 +3199,7 @@ public interface IJobProgressStore
     public Task ReportAsync(string jobId, int percent, string? message, DateTime utcNow, CancellationToken ct);
     public Task FinishAsync(
     public Task<JobStatus?> FindAsync(string jobId, CancellationToken ct);
+    public Task<(string? Details, string? TargetKey)?> GetErrorDetailsAsync(string jobId, CancellationToken ct);
 }
 ```
 
@@ -3250,7 +3260,7 @@ public interface IJobQueue
     public Task<LeaseState> RenewAsync(JobClaimToken claim, TimeSpan lease, CancellationToken ct);
     public Task<bool> FenceAsync(JobClaimToken claim, CancellationToken ct);
     public Task<bool> CompleteAsync(JobClaimToken claim, CancellationToken ct);
-    public Task<bool> FailAsync(JobClaimToken claim, string reason, string? errorCode, CancellationToken ct);
+    public Task<bool> FailAsync(JobClaimToken claim, string reason, string? errorCode, CancellationToken ct, string? details = null);
     public Task<bool> RequeueAsync(JobClaimToken claim, TimeSpan delay, CancellationToken ct);
     public Task<bool> AcknowledgeCancelAsync(JobClaimToken claim, CancellationToken ct);
     public Task<CancelOutcome> RequestCancelAsync(string jobId, CancellationToken ct);
@@ -3880,6 +3890,7 @@ public interface IRegistryFieldReaderStore
     public Task<ILookup<int, LookupColumn>> ListLookupColumnsAsync(IReadOnlyCollection<int> templateVersionIds, CancellationToken ct);
     public Task<IReadOnlyList<MethodologyReaderVersion>> ListMethodologyVersionsAsync(IReadOnlyCollection<int> registryDefIds, CancellationToken ct);
     public Task<IReadOnlyList<RegistryPathUse>> ListRecordedPathUsesAsync(IReadOnlyCollection<int> methodologyVersionIds, CancellationToken ct);
+    public Task<IReadOnlyList<UsageItemDto>> ListRecordedWholeUsesAsync(int registryDefId, IReadOnlyDictionary<int, string> methodologyVersions, CancellationToken ct);
     public Task<IReadOnlyList<(string OwnerCode, RegistryRuleDef Rule)>> ListFieldRulesAsync(CancellationToken ct);
     public Task<DateOnly?> EarliestOpenMonthAsync(DateTime utcNow, CancellationToken ct);
     public Task<int> CountEntriesWithValueAsync(int registryFieldDefId, CancellationToken ct);
@@ -4111,13 +4122,16 @@ public interface IBindingMonthStore
 
     public Task<IReadOnlyList<ApprovedSheetNumbers>> ListApprovedWithNumbersAsync(BindingNumbersQuestion change, CancellationToken ct);
 
-    public Task MarkAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct);
+    public Task<int> MarkAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct);
 
-    public Task MarkPublishedAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct);
+    public Task<int> MarkPublishedAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct);
 
     public Task<IReadOnlyList<SubmittedSheetNumbers>> NoteSubmittedAsync(BindingNumbersQuestion change, DateTime now, CancellationToken ct);
 
     public Task<bool> RunOverlapsAsync(IReadOnlyCollection<int> tableDefIds, DateTime since, bool alsoRunning, CancellationToken ct);
+
+    public Task<IReadOnlyList<CalculatedTableMonth>> ListCalculatedDuringAsync(
+        IReadOnlyCollection<int> tableDefIds, DateTime since, DateTime until, CancellationToken ct);
 }
 ```
 
@@ -4860,12 +4874,21 @@ public interface ISourceEventMapStore
 значень комірок (лише оригінали, `SheetCopyId IS NULL`; походження — `CellChangeOrigins.HumanOriginsSql`). Запис
 позначок — у транзакції обробника, без змін значень.
 
+`KeepHumanCellsOfReturnedMonthsAsync(projectId?, fromPeriodKey, toPeriodKey, at)`: the same marks for months that came back from the archive, where a
+connection made meanwhile found no numbers. Submitted and approved months get them too; the mark names the one who made the connection. Called by
+`ArchiveRestoreExecutor` for the whole year (`projectId` is `null`) and by `UnarchiveProjectHandler` for the project it opens. The command may run
+for an hour, or as long as the caller allows when that is more; `UnarchiveProjectHandler` locks the project first (`IProjectTemplateStore.LockProjectAsync`).
+The marks are inserted in portions of 4,000 with row locks, so that other projects do not wait for the whole table.
+
 #### `ICellFillers` - one machine writes a cell
 
 `FindAsync(columnDefIds, rowKey?)`: what fills the cells already (formula or methodology, binding, field mapping, time windows of the rows,
 event mapping), one command. Asked by `POST entity-field-maps` (with `targetRowKey`), `POST row-window-maps`, `POST`/`PUT source-event-maps`,
 `POST cell-bindings` and by a new formula of a row or a cell. The second one is refused with `409 ECR-INT-0409` (`cellFilledBy*`,
 `columnFilledBy*`); pairs set up before go on. A total beside rows with time windows is no conflict.
+
+`HoldAsync(columnDefIds)`: one filler at a time in the table of these columns, until the end of the transaction. Everybody who saves a filler
+takes it first and calls `FindAsync` after it, in the same transaction: of two people in the same moment the second one is refused.
 
 `SharedOfSourceAsync(sourceEntityId)`: the cells one source fills together with something else, one command. `CollectionJob` asks it once per
 run and writes one warning with the count and the first few cells.
@@ -4874,7 +4897,7 @@ run and writes one warning with the count and the first few cells.
 
 Налаштування «тег PI → комірка (колонка місяця, рядок) шаблону з власним вікном» (`ext.CellSourceBinding`). Один
 тег живить M1..M12 рядка — кожен місяць своєю прив'язкою. Тег збирає наявний `ext.EntityFieldMap` пари
-(сутність, поле); немає — заводиться «сирий» (адресат — перша колонка запиту, `TargetRowKey NULL`, одиниці колонки;
+(сутність, поле); немає — заводиться «сирий» (адресат — перша колонка запиту, `TargetRowKey NULL`, одиниці колонки, а без неї — рядка: `FindRowUnitIdAsync`;
 `D-118`). Синк значень (`ext.CellSourceValue`) — окремий крок; порт обслуговує лише налаштування. Читання — без
 відстеження й одним запитом (`IX_CellSourceBinding_Table`); журнал — `aud.StructureChange` (`ext.CellSourceBinding`,
 для «сирого» мапінгу — ще й `ext.EntityFieldMap`) в одній транзакції із записом.
@@ -4887,7 +4910,7 @@ run and writes one warning with the count and the first few cells.
 | `PUT cell-bindings/{id}` | те саме | `{aggregation, isStep, window, allowManualOverride, rowVersion}`; комірка й тег — ключ і не змінюються; знята чи відсутня — `404 err.ECR-INT-0404.cellBinding`; `rowVersion` не збігається — `409 err.ECR-INT-0409.cellBindingConcurrency` |
 | `DELETE cell-bindings/{id}` | те саме | `204`; знімає (`IsActive = 0`), значення PI й позначки ручного значення лишаються |
 | `POST cell-bindings/window-preview` | `Integration.View`/`Manage` | `{year (2000..2100), window, tableDefId?}` → межі 12 місяців (`localFrom`/`localTo` без зони, `fromUtc`/`toUtc`) у поясі проєкту таблиці (найменший Id; без таблиці чи її проєкту — пояс майданчика за `RoleValidityCalendar.SiteZoneOf`; немає й його — `SourceDryRunHandler.DefaultTimeZoneId`) тим самим `CellWindowRule.Resolve`, що й синк; `422 err.ECR-REQ-0422.cellWindowPreviewYear` |
-| `POST cell-bindings/convert-legacy` | `Integration.Manage`; грант `Manage` на проєкти таблиці — інакше відмова рядка (`err.ECR-AUTH-0403.*`), без назв прихованих проєктів | крок 10, «Перевести на прив'язку»: `{sourceEntityId \| tableDefId \| templateVersionId — рівно одне, fieldMapIds?, dryRun}` → `200 {dryRun, convertible, converted, manualCellsKept, rows[]}` — рядок на legacy-мапінг на одну комірку (`TargetRowKey` задано): `ok` або `errorCode` + `messageKey` + `params` (`legacyMapTargetDeleted`, `legacyAggregationUnsupported`, `bindingNotMonthColumn`, `bindingTargetIsFormula`, `bindingTargetNotNumeric`, `bindingRowNotFound`, `legacyMapCellShared`, `bindingCellTaken`, `legacyMapVersionSplit` — є незакриті періоди старої версії, куди мапінг досягає через перенесення «з місяця»). Застосування — одна транзакція: адресат мапінгу знято (мапінг лишається якорем збору, журнал `ConvertFieldMapToCellBinding`), прив'язка тієї самої комірки, згортки й `isStep` календарним місяцем, людські значення комірок (останнє походження в `aud.CellChange` — людське) — позначки PI (`doc.CellFormulaOverride`, `SourceKind = 1`); значення й журнал комірок не змінюються, перерахунку немає; повтор нічого не пише. `422 err.ECR-REQ-0422.legacyConversionScope` / `legacyConversionTooMany` (понад 2000), `404` (`sourceEntity`, `table`, `templateVersion`), `409 err.ECR-INT-0409.legacyMapChanged` (мапінг змінено між плануванням і записом) |
+| `POST cell-bindings/convert-legacy` | `Integration.Manage`; грант `Manage` на проєкти таблиці — інакше відмова рядка (`err.ECR-AUTH-0403.*`), без назв прихованих проєктів | крок 10, «Перевести на прив'язку»: `{sourceEntityId \| tableDefId \| templateVersionId — рівно одне, fieldMapIds?, dryRun}` → `200 {dryRun, convertible, converted, manualCellsKept, rows[]}` — рядок на legacy-мапінг на одну комірку (`TargetRowKey` задано): `ok` або `errorCode` + `messageKey` + `params` (`legacyMapTargetDeleted`, `legacyAggregationUnsupported`, `bindingNotMonthColumn`, `bindingTargetIsFormula`, `bindingTargetNotNumeric`, `bindingRowNotFound`, `legacyMapCellShared` (рахує і призупинені мапінги: їх можна запустити знову), `bindingCellTaken`, `legacyMapVersionSplit` — є незакриті періоди старої версії, куди мапінг досягає через перенесення «з місяця»). Застосування — одна транзакція: адресат мапінгу знято (мапінг лишається якорем збору, журнал `ConvertFieldMapToCellBinding`), прив'язка тієї самої комірки, згортки й `isStep` календарним місяцем, людські значення комірок (останнє походження в `aud.CellChange` — людське) — позначки PI (`doc.CellFormulaOverride`, `SourceKind = 1`); значення й журнал комірок не змінюються, перерахунку немає; повтор нічого не пише. `422 err.ECR-REQ-0422.legacyConversionScope` / `legacyConversionTooMany` (понад 2000), `404` (`sourceEntity`, `table`, `templateVersion`), `409 err.ECR-INT-0409.legacyMapChanged` (мапінг змінено між плануванням і записом) |
 
 Слід кожної зміни — у `aud.StructureChange` (`ext.RowWindowMap`, `ФВ-12.10`).
 
@@ -5053,6 +5076,22 @@ public interface IUnitCatalog
     public Task<UnitCatalogSnapshot> GetAsync(CancellationToken ct);
 }
 ```
+
+F82, limits of a unit: `UnitRef.MinValue`/`MaxValue` (`uom.Unit`, both may be `null`) are the least and the greatest number the unit can
+carry. `GET`/`PUT /units/{id}` have them as `limits { min, max }`; a body without `limits` keeps them. A row of a template may have a unit
+(`RowDef.UnitId`, `unitId` in the structure and in the body of the row: `0` removes, `null` keeps); it counts for the columns without a unit.
+The check gives a finding `UNIT-LIMIT` (`validation.unit.outside`, `.below`, `.above`) for an entered number outside of them: an error,
+which stops the submission, in versions with `TemplateVersion.EnforcesUnitLimits`, else a warning of the check only. Usage kind: `templateRow`.
+In a cell nobody can edit in a document (a read-only column or row, a source binding without a number by hand) the keys are
+`validation.unit.lockedOutside`, `.lockedBelow`, `.lockedAbove`: they name who can correct it. One check names at most 5,000 of them,
+`validation.unit.more` has the number of the rest. The text names the unit by its symbol; a unit whose symbol is its code (the seeded ones) is written
+as the pages write it (`UnitSymbolText`, `pct_vol` - `% vol`). A number shared by the year (no month column, no month of the row) is found by the check of every month, as
+by its submission; the finding carries `sharedByYear` in its stored parameters. `GET .../validation?year=true` returns it once, with the first month whose sheet
+is not submitted, and the document list counts it once in a year (`se`, `sw` of the saved counts).
+A number a person put in place of a formula is an entered one; results and column defaults are not compared. Migration UL01 gives the limits
+to units in use where they have none and sets `EnforcesUnitLimits` in drafts; published versions keep 0. A copy and an import enforce.
+`Down` keeps the limits, the units of rows and the versions that refuse in `cfg.KeptUnitLimit`, `cfg.KeptRowUnit`, `cfg.KeptUnitLimitVersion`; the next `Up`
+takes them back.
 
 #### `IUnitStore`
 
@@ -5534,6 +5573,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-CFG-0422.condFormatOperand` | 422 | операнд правила не відповідає оператору чи типу колонки (нечислове значення, верхня межа менша за нижню) |
 | `err.ECR-CFG-0422.condFormatOperator` | 422 | невідомий оператор умовного форматування |
 | `err.ECR-REQ-0422.condFormatIfMatch` | 422 | `PUT …/conditional-formats` без `If-Match` (зміну випадку «змінили між читанням і записом» дає `ECR-TMPL-0409 condFormatChanged`) |
+| `err.ECR-CALC-0409.sheetsChangedMeanwhile` | 409 | `POST /documents/{id}/submit`, `…/approve`: another sheet or another month of the document was submitted, approved or returned for edits after the numbers of this sheet were calculated (`documentId`, `periodKey`, `sheetDefId` of that sheet). Nothing is saved; the same request can be repeated. A job keeps `err.ECR-CALC-0409.recalcStateChanged` and repeats by itself |
 | `err.ECR-DOC-0409.reopenWrongState` | 409 | ✎ b31: `POST /documents/{id}/reopen` для аркуша (або копії), що вже в `Draft`: відмова СТАНУ, не прав (`status = Draft`). Без `Document.Reopen` лишається `403 ECR-ACCS-0403 permission` (права — першими, стан чужому не розкривається); `403 reopenDenied` — лише коли відмова не про стан (грант, роль кроку, архів, симуляція) |
 | `err.ECR-DOC-0409.migrateProjectArchived` | 409 | перенос документів на нову версію шаблону: проєкт в архіві (ФВ-7.5) |
 | `err.ECR-DOC-0409.migrateSheetsLocked` | 409 | перенос версії зачепив би подані/затверджені аркуші (LP-32; решта поданих переноситься без змін) |
@@ -6330,6 +6370,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/registries` | `Registry.EditDefinition` | 8 |
 | `POST` | `/api/v1/registries/{code}/keys/check` | `Registry.EditDefinition` | 8 |
 | `GET` | `/api/v1/registries/{code}/fields/{fieldCode}/usage` | `Registry.EditDefinition` | 8 |
+| `GET` | `/api/v1/registries/{code}/value-readers?field=` | `Registry.EditData` або грант `Write` на довідник (назви читачів - лише з `Registry.EditDefinition`) | 8 |
 | `POST` | `/api/v1/registries/{code}/fields/{fieldCode}/retire` | `Registry.EditDefinition` + `Registry.Publish` | 8 |
 | `POST` | `/api/v1/registries/{code}/fields/{fieldCode}/bring-back` | `Registry.EditDefinition` + `Registry.Publish` | 8 |
 | `GET` | `/api/v1/registries/{code}/rows?asOf=&asOfUtc=&parentEntryId=&id=&q=&cursor=&limit=` | `Registry.View` | 8 |
@@ -6553,7 +6594,8 @@ public sealed class NotFoundException(string errorCode, string message)
 > шаблон `{"template":"childSum", child, field, target, tolerance}` розгортається у вираз
 > `ABS(REGSUM(child, ROW.<поле композиції> = THIS, ROW.field) - target) <= tolerance OR REGCOUNT(child, ROW.<поле композиції> = THIS) = 0`
 > (склад, якого ще немає, — не порушення: батько зберігається раніше за дітей).
-> The condition in the request is ignored for such a rule, also while the rule is off; a `tolerance` that is not a number from zero up is refused. A stored
+> The condition in the request is ignored for such a rule, also while the rule is off; a `tolerance` that is not a number from zero up is refused, and so is an
+> `incompleteBelow` (optional, no part of the condition) that is not above zero and below `target`. A stored
 > `childSum` rule sent with `parametersJson = null`: with the same condition its parameters stay, with another one - `422 sumRuleParametersMissing` (`ruleCode`).
 
 > ✎ 2026-09-21: `GET /sources/{id}/mapping/preview` — `fields[].isActive`
@@ -8990,6 +9032,9 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   станом `Failed` додає спробу. Новий код події — у `OutboxFlushJob.EventCodes` (через `ArchiveReadinessMailNotifier.EventCodes`).
   Тексти — `seed/features/PROJECTS-restore-retry.sql` (новий лист і позначка; зміна тексту `restoreFailed.body` наявних баз
   — рядками `#UiChanged`).
+- `IArchiveRestoreQueue.IsReturnUnfinishedAsync(year)`: the last return of the year is to be repeated, was given up, or was cancelled after an attempt,
+  and none was done after it. `POST …/unarchive` asks it when the year is hot already: then the typed numbers get their marks in the transaction that
+  opens the project (`IFieldMapConversionStore.KeepHumanCellsOfReturnedMonthsAsync`).
 
 ## ✎ 2026-12-16 «Мої завдання» — проєкт-джерело без наступника (project-window, DESIGN-PROJECT-WINDOW-2026-12-12 §7.7, §9 п.5)
 
@@ -9153,3 +9198,25 @@ reopened, or a person leaves the approved one.
 - The package of a template has `showTotal: false` for such a column and no field otherwise. A package without the field shows the total; an older
   build refuses a package that has it.
 - The way back of CT01 prints the columns whose total was switched off, then drops the setting: the older build shows every total again.
+
+## A project of quarters is not made with month columns (batch 23, F250)
+
+- `MonthColumnFit` (domain): columns for single months fit a project of months or of years; not one of quarters or of periods of its own. Asked by
+  `MonthColumnGuard` where a project and a version of a template are put together: `POST /projects`, adding a template to a project, a copy of a project,
+  and the move of documents to another version. One command, and only for a project of quarters or of its own periods.
+- Refusal: `422 ECR-TMPL-0422`, `messageKey = err.ECR-TMPL-0422.monthColumnsNeedMonths` (`templateCode`, `version`); for a move
+  `err.ECR-TMPL-0422.moveBringsMonthColumns` with the same parameters.
+- Projects of that kind made before stay open and unchanged. Their next year is made with the versions they have. Their documents may move to the next version if the present one has month columns too.
+- The page of a document keeps a copy for every period in such a project (`DocumentSummary.PeriodKind`): the address of the second quarter opens it.
+- No new database objects, no migration.
+
+## A library edition and the methodologies that import it (batch 23, F95a, F95b)
+
+- `POST /api/v1/methodologies/{id}/versions/{versionId}/publish` for a library compares its importers before and after the edition: only those that count
+  now (the newest published version, and versions that a month not yet approved takes), directly or through other libraries, on the days of this edition.
+- Refused only when with this edition an importer would read a retired field that it did not read before:
+  `422 ECR-REG-0422`, `messageKey = err.ECR-REG-0422.libraryReadsRetired`, details `library`, `reader`, `fieldCode`, `registryCode`. Until now the refusal
+  was `publishReadsRetired`/`publishMayReadRetired` and named any importer of any library.
+- Otherwise published, and `warnings` (texts, as before) names an importer that read a retired field already and one that cannot be calculated now, with the
+  reason: the first 10, the rest as a number. Without `Calculation.View` only the number. The same texts are in the record of the publication.
+- No new fields in the answer, no migration.
