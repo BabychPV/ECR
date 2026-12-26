@@ -1877,8 +1877,12 @@ describe('F65: keys typed right after a double click', () => {
     requestCellSplit({ documentId: 1, periodKey: 202603, tableInstanceId: 2, tableDefId: 3, sheetCopyId: null, rowKey: 'r', columnCode: 'C' });
     grid.container.dispatchEvent(new CustomEvent('setedit', { bubbles: true }));
     vi.advanceTimersByTime(at);
-    for (const key of ['ArrowDown', '5', 'Enter']) grid.press(key);
-    vi.advanceTimersByTime(500);
+    // At the pace of a person: one message for all of it.
+    for (const key of ['ArrowDown', '5', '6', 'Enter']) {
+      grid.press(key);
+      vi.advanceTimersByTime(80);
+    }
+    vi.advanceTimersByTime(180);
     if (closeAt !== null) closeCellSplit();
     vi.advanceTimersByTime(20_000);
 
