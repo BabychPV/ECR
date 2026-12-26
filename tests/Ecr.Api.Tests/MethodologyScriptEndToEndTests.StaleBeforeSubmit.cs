@@ -12,15 +12,18 @@ public sealed partial class MethodologyScriptEndToEndTests
 {
     /// <summary>
     /// The automatic recalculation is off, a value is changed after a calculation. The submission of the sheet that reads it is refused as out
-    /// of date, so the answer the button is made of has to say it. The other sheet reads nothing of it: submitted, and not marked.
+    /// of date, so the answer the button is made of has to say it, in the language of the reader, with the month and the button to press.
+    /// The other sheet reads nothing of it: submitted, and not marked.
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [InlineData(true, "en", "Recalculate")]
+    [InlineData(true, "ru", "Пересчитать")]
+    [InlineData(true, "kz", "Қайта есептеу")]
+    [InlineData(false, "en", "")]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "H01")]
-    public async Task An_edit_after_the_calculation_is_said_before_the_submission_is_refused(bool sheetReadsIt)
+    public async Task An_edit_after_the_calculation_is_said_before_the_submission_is_refused(bool sheetReadsIt, string language, string button)
     {
         using var app = AppWithoutAutomaticRecalculation();
         var (s, b, u) = await UnseenStandAsync(app, calculate: true).ConfigureAwait(true);
@@ -29,6 +32,8 @@ public sealed partial class MethodologyScriptEndToEndTests
 
         var sheet = sheetReadsIt ? s : b;
         using var author = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
+        author.DefaultRequestHeaders.AcceptLanguage.Clear();
+        author.DefaultRequestHeaders.AcceptLanguage.ParseAdd(language);
         var target = await JsonAsync(
             await author.GetAsync(new Uri(
                 $"/api/v1/documents/{s.Document.DocumentId}/submission-target?sheetDefId={sheet.Document.SheetDefId}&periodKey={s.PeriodKey}",
@@ -43,6 +48,12 @@ public sealed partial class MethodologyScriptEndToEndTests
         if (said)
         {
             Assert.Equal(SubmitBlockChecks.StaleMethodologyMessageKey, mark.GetProperty("messageKey").GetString());
+            var message = mark.GetProperty("message").GetString() ?? string.Empty;
+            var name = $"{s.PeriodKey / 100:D4}-{s.PeriodKey % 100:D2}";
+            Assert.True(
+                message.Contains(name, StringComparison.Ordinal) && message.Contains(button, StringComparison.Ordinal)
+                && (language == "en" || !message.Contains("Recalculate", StringComparison.Ordinal)),
+                $"The person who reads in \"{language}\" is not told the month {name} and the button \"{button}\": {message}");
         }
 
         Assert.True(said == (status == HttpStatusCode.UnprocessableEntity), $"said before: {said}; {(int)status}; the page was told: {month.GetRawText()}");

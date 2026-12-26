@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { NarrowScreenQuery } from '@/shared/narrowScreen';
 import { showWarning } from '@/shared/ui/notify';
 import { calcStatusKey } from '../calcStatus/useDocumentCalcStatus';
 import { DocumentActionBar } from '../DocumentActionBar';
@@ -115,10 +116,23 @@ describe('Submit of a sheet with an old number', () => {
     await waitFor(() => expect(recalculations).toBe(1));
   });
 
-  it('sends the person to the month of the button when that is another one', async () => {
+  it('sends the person to the month of the button when that is another one, and never says to press the button that calculates the month on screen', async () => {
     show(Own, Feb);
-    expect((await blockedSubmit()).why).toContain('workflow.submitNeverCalculated.open (period=February 2026)');
+    const { why } = await blockedSubmit();
+    expect(why).toContain('⟦workflow.submitResultsOld (period=February 2026)⟧ ⟦workflow.submitNeverCalculated.open (period=February 2026)⟧');
+    expect(why).not.toContain(Text);
     expect(screen.queryByTestId('document-head-recalculate-first')).toBeNull();
+  });
+
+  it('a narrow screen has no button to recalculate: the person is told to use a wider one', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === NarrowScreenQuery, media: query, onchange: null, addEventListener: () => undefined, removeEventListener: () => undefined,
+      addListener: () => undefined, removeListener: () => undefined, dispatchEvent: () => false,
+    }));
+    show(Own);
+    const { why } = await blockedSubmit();
+    expect(why).toContain('workflow.submitNeverCalculated.narrow');
+    expect(why).not.toContain(Text);
   });
 
   it('is available again when the other month has been recalculated, without a reload', async () => {
