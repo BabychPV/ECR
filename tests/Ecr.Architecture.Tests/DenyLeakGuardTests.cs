@@ -196,6 +196,8 @@ public sealed partial class DenyLeakGuardTests
         ["src/Ecr.Application/Workflow/SubmitBlockChecks.cs | деталь sheetCode | source.Code"] =
             (1, "the sheet that has to be calculated first: named only after CanReadSheet of the month, otherwise the text has no name"),
         ["src/Ecr.Application/Workflow/SubmitBlockChecks.cs | деталь sheetName | source.NameL10n"] = (1, "the name of the same sheet"),
+        ["src/Ecr.Application/Workflow/SubmitBlockChecks.cs | деталь month | SourceCascadePendingCheck.MonthsText([periodKey])"] =
+            (2, "the month the person submits: a key of a period, no column and no value"),
         ["src/Ecr.Application/Workflow/SubmitBlockChecks.cs | деталь months | SourceCascadePendingCheck.MonthsText(months)"] =
             (1, "year and number of the months to be recalculated, no sheet and no value; only when the person sees every one of them (DocumentSheetVisibility.SeesMonth), otherwise the refusal names none"),
         ["src/Ecr.Application/Workflow/OutOfDateApproval.cs | текст | r.Code"] =
