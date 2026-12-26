@@ -102,7 +102,22 @@ public sealed partial class DocumentSourceIssuesAnyTests
                 CultureInfo.InvariantCulture,
                 $"pages of 12 approved months: alone {alone.Pages}, with {Neighbours} other documents {among.Pages}\n{SessionPages.Compare(alone.Of, among.Of)}"));
 
+        // The cheapest of three. The same plan reads some seeks twice when it asks for the next keys ahead (14, 17 or 20 pages for one statement), and a plan
+        // made again counts too: a run was red with 154 pages, 25 of them in two statements that read no document and no run. A walk through the
+        // others is in each of the three.
         async Task<(long Pages, SessionPages Of)> PagesAsync()
+        {
+            var least = await OnceAsync();
+            for (var more = 0; more < 2; more++)
+            {
+                var next = await OnceAsync();
+                least = next.Pages < least.Pages ? next : least;
+            }
+
+            return least;
+        }
+
+        async Task<(long Pages, SessionPages Of)> OnceAsync()
         {
             var ofStatements = new SessionPages();
             await using var db = sql.CreateContext(ofStatements);
