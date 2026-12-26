@@ -155,12 +155,29 @@ internal sealed class EntriesUnderCodesOfToday(
 
     /// <summary>
     /// No event says where the months went. A former column belongs to the month columns with the usual code of its own, or, when none has it, to
-    /// all of that month; nothing of it is certain.
+    /// all of that month; nothing of it is certain. Only where today's version is one the months were put into: with a copy for each month there was no such
+    /// move to look for, and a former column without a counterpart has simply been dropped.
     /// </summary>
     private async Task<IReadOnlyList<EntryOfMonth>> WithoutMapAsync(
         long documentId, IReadOnlyCollection<int> tableIds, Dictionary<int, ColumnOfToday> months, IReadOnlyDictionary<int, ColumnOfToday> today,
         IReadOnlyDictionary<int, Lineage> lineage, CancellationToken ct)
     {
+        var asked = months.Keys.ToList();
+        var ofYear = await (
+                from c in db.ColumnDefs.AsNoTracking()
+                join t in db.TableDefs.AsNoTracking() on c.TableDefId equals t.Id
+                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+                join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
+                where asked.Contains(c.Id) && v.Layout == TemplateLayout.YearWithMonthColumns
+                select c.Id)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (ofYear.Count == 0)
+        {
+            return [];
+        }
+
+        months = ofYear.ToDictionary(id => id, id => months[id]);
         var tables = (await _paths.TableLineageAsync(tableIds, documentId, ct).ConfigureAwait(false)).Values.SelectMany(ids => ids).Distinct().ToList();
         var former = await (
                 from c in db.ColumnDefs.AsNoTracking()
