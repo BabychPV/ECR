@@ -1475,7 +1475,7 @@ SELECT r.PeriodKey, r.MethodologyCode, r.OutputCode, r.UnitCode, SUM(r.Value) AS
   FROM rpt.v_CalculationResult AS r
  WHERE r.PeriodKey BETWEEN 202601 AND 202612 AND r.ProjectCode = N'PLANT_A'
    AND r.Kind = 0                    -- без проміжних кроків
-   AND r.Status = 2                  -- лише затверджені аркуші
+   AND (r.Status = 2 OR r._WorkflowMode = 1)   -- затверджені аркуші й аркуші шаблонів без затвердження
    AND r.SheetCopyOrdinal = 1        -- лише оригінал аркуша
  GROUP BY r.PeriodKey, r.MethodologyCode, r.OutputCode, r.UnitCode
  ORDER BY r.PeriodKey, r.MethodologyCode, r.OutputCode;
@@ -1487,12 +1487,25 @@ SELECT r.PeriodKey, r.MethodologyCode, r.OutputCode, r.UnitCode, SUM(r.Value) AS
 | 202601 | BOILER_NOX | NOX_T | t | 2 |
 
 Де стоїть результат, кажуть останні колонки вʼюхи: `SheetCode`, `TableCode`, `SheetCopyOrdinal` (1 - оригінал, 2 і далі - копії), `Status` саме цього
-аркуша чи копії, `IsArchived`. Назви `SheetNameL10n`, `TableNameL10n`, `RowNameL10n` і `SubstanceNameL10n` містять усі мови разом; одну мову дає
-`JSON_VALUE(r.TableNameL10n, '$.en')`. Мова, додана пізніше, читається так само.
+аркуша чи копії, `IsArchived`, `_WorkflowMode`. У шаблоні без затвердження (`_WorkflowMode = 1`) `Status` завжди 0, тож сама умова `Status = 2` викинула б
+усі його результати. Назви `SheetNameL10n`, `TableNameL10n`, `RowNameL10n` і `SubstanceNameL10n` містять усі мови разом; одну мову дає
+`JSON_VALUE(r.TableNameL10n, '$.en')`. Мова, додана пізніше, читається так само. Рядок, який додав користувач, назви не має: `RowNameL10n` порожній,
+показуйте тоді `SourceRowKey`.
 
 Ключ рядка `SourceRowKey` може бути в кількох таблицях і копіях. Щоб поєднати результати з `rpt.v_DocumentCells`, беріть разом `DocumentId`,
 `PeriodKey`, `SheetCode`, `TableCode`, `SheetCopyOrdinal` і ключ рядка, інакше число повториться. На рядок `v_DocumentCells` має кілька комірок, тож
 обмежте її ще й однією `ColumnCode`.
 
 У давніх результатах, порахованих до того, як система почала запамʼятовувати таблицю, ці колонки порожні, і `Status` теж. Порожньо означає «невідомо», а
-не «чернетка»; умова `Status = 2` такі результати пропускає. Після нового розрахунку місяця колонки заповнюються.
+не «чернетка»; умова `Status = 2` такі результати пропускає. Новий розрахунок місяця заповнює колонки лише в тих результатах, які рахує заново. Числа затверджених
+аркушів він не рахує, а переносить як є, тож у них колонки лишаються порожніми. Перш ніж довіряти сумі, перевірте, чи є такі результати у ваших місяцях:
+
+```sql
+SELECT r.PeriodKey, COUNT(*) AS Results
+  FROM rpt.v_CalculationResult AS r
+ WHERE r.PeriodKey BETWEEN 202601 AND 202612 AND r.Status IS NULL
+ GROUP BY r.PeriodKey
+ ORDER BY r.PeriodKey;
+```
+
+Порожня відповідь - усі результати мають місце. Якщо рядки є, ці результати у звіт з умовою на `Status` не потрапили.

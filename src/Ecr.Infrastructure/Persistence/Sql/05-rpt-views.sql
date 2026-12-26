@@ -5138,8 +5138,27 @@ GO
 -- звірки зі знімком), тож джерело — «чинні» arc.v_CalcResultEff / arc.v_CalcRunEff (12-archive-tables.sql): період із маркером
 -- знімка — arc.*, інакше живі calc.*, як і в архівних гілках згенерованих вʼюх. Колонки й рядки живого періоду ті самі;
 -- RunFinishedAt — з calc.CalculationRun (прогони не переносяться).
+-- F169: the names of the sheets a document renamed, in all languages: those the document gave, in the other languages those of the template
+-- (SheetCopyNaming.Effective). Put together once for a sheet, not for each cell - that is what the GROUP BY holds, and by it a report that does not
+-- ask for the names does not read them. A document has one original for a sheet (UQ of doc.DocumentSheet), so MAX chooses nothing.
+CREATE OR ALTER FUNCTION rpt.fn_OwnSheetNames ()
+RETURNS TABLE
+AS
+RETURN
+SELECT g.DocumentId, g.SheetDefId, MAX(m.Names) AS Names
+  FROM doc.DocumentSheet AS g
+  JOIN cfg.SheetDef AS s ON s.Id = g.SheetDefId
+ CROSS APPLY (SELECT N'{' + STUFF((SELECT N',"' + STRING_ESCAPE(n.[key], 'json') + N'":"' + STRING_ESCAPE(n.[value], 'json') + N'"'
+                                     FROM (SELECT o.[key], o.[value] FROM OPENJSON(g.NameOverrideL10n) AS o WHERE o.[value] <> N''
+                                           UNION ALL
+                                           SELECT t.[key], t.[value] FROM OPENJSON(s.NameL10n) AS t
+                                            WHERE t.[value] <> N'' AND NOT EXISTS (SELECT 1 FROM OPENJSON(g.NameOverrideL10n) AS o WHERE o.[key] = t.[key] AND o.[value] <> N'')) AS n
+                                    ORDER BY n.[key] FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 1, N'') + N'}' AS Names) AS m
+ WHERE g.CopyOfId IS NULL AND g.NameOverrideL10n IS NOT NULL
+ GROUP BY g.DocumentId, g.SheetDefId;
+GO
 -- F169: where a result stands (columns at the end). The instance of the table the run read gives the table, the sheet, its copy and the approval of
--- exactly that sheet: SheetCopyOrdinal and Status as in rpt.v_DocumentCells, the names in every language of the template. A result written before the
+-- exactly that sheet: SheetCopyOrdinal and Status as in rpt.v_DocumentCells, the names in every language. A result written before the
 -- instance was stored (D-401) has none of it, Status included: NULL means "not known", never "a draft".
 -- Every added join finds one row at most, and the server can see it (a key or a grouping): it leaves out the joins of columns a report does not ask for.
 CREATE OR ALTER VIEW rpt.v_CalculationResult
@@ -5151,14 +5170,15 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
        CASE cr.Kind WHEN 0 THEN N'Output' WHEN 1 THEN N'Intermediate' END AS KindName,
        cr.CalculationRunId, hr.FinishedAt AS RunFinishedAt,
        cr.TableInstanceId,
-       sd.Code AS SheetCode, COALESCE(gsn.NameOverrideL10n, sd.NameL10n) AS SheetNameL10n,
+       sd.Code AS SheetCode, COALESCE(own.Names, sd.NameL10n) AS SheetNameL10n,
        td.Code AS TableCode, td.NameL10n AS TableNameL10n,
        CASE WHEN td.Id IS NOT NULL THEN CAST(COALESCE(dsh.CopyOrdinal, 1) AS smallint) END AS SheetCopyOrdinal,
        CASE WHEN td.Id IS NOT NULL THEN CAST(COALESCE(a.Status, 0) AS tinyint) END AS Status,
        rwd.LabelL10n AS RowNameL10n,
        sub.Code AS SubstanceCode, sub.DisplayL10n AS SubstanceNameL10n,
        CAST(CASE WHEN EXISTS (SELECT 1 FROM rpt.fn_ArchivedMonths() AS am WHERE am.ProjectId = run.ProjectId AND am.PeriodKey = cr.PeriodKey)
-                 THEN 1 ELSE 0 END AS bit) AS IsArchived
+                 THEN 1 ELSE 0 END AS bit) AS IsArchived,
+       tv.WorkflowMode AS _WorkflowMode   -- 1: a template without approval, its Status stays 0 (as in rpt.v_DocumentCells)
   FROM arc.v_CalcResultEff     AS cr
   JOIN arc.v_CalcRunEff        AS run ON run.Id = cr.CalculationRunId AND run.Status = N'Current'
   LEFT JOIN calc.CalculationRun AS hr ON hr.Id = cr.CalculationRunId
@@ -5173,10 +5193,9 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
                FROM arc.TableInstance AS x GROUP BY x.PeriodKey, x.Id) AS ta ON ta.PeriodKey = cr.PeriodKey AND ta.Id = cr.TableInstanceId
   LEFT JOIN cfg.TableDef       AS td  ON td.Id = COALESCE(ti.TableDefId, ta.TableDefId)
   LEFT JOIN cfg.SheetDef       AS sd  ON sd.Id = td.SheetDefId
+  LEFT JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
   LEFT JOIN doc.DocumentSheet  AS dsh ON dsh.Id = COALESCE(ti.SheetCopyId, ta.SheetCopyId)
-  LEFT JOIN (SELECT g.DocumentId, g.SheetDefId, MAX(g.NameOverrideL10n) AS NameOverrideL10n
-               FROM doc.DocumentSheet AS g WHERE g.CopyOfId IS NULL GROUP BY g.DocumentId, g.SheetDefId) AS gsn
-         ON gsn.DocumentId = cr.DocumentId AND gsn.SheetDefId = td.SheetDefId
+  LEFT JOIN rpt.fn_OwnSheetNames() AS own ON own.DocumentId = cr.DocumentId AND own.SheetDefId = td.SheetDefId
   LEFT JOIN (SELECT s.DocumentId, s.SheetDefId, s.PeriodKey, ISNULL(s.SheetCopyId, 0) AS SheetCopyKey, MAX(s.Status) AS Status
                FROM wf.ApprovalState AS s GROUP BY s.DocumentId, s.SheetDefId, s.PeriodKey, ISNULL(s.SheetCopyId, 0)) AS a
          ON a.DocumentId = cr.DocumentId AND a.SheetDefId = td.SheetDefId AND a.PeriodKey = cr.PeriodKey
