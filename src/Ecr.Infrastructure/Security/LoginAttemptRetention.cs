@@ -108,7 +108,7 @@ public sealed class LoginAttemptPurger(EcrDbContext db, IClock clock, ILogger? l
         do
         {
             batch = await db.Database.ExecuteSqlInterpolatedAsync(
-                $"DELETE TOP ({Batch}) FROM sec.LoginAttempt WHERE Id < {upper} AND AttemptedAt < {cutoff}", ct)
+                $"RAISERROR(N'x', 0, 1) WITH NOWAIT; DELETE TOP ({Batch}) FROM sec.LoginAttempt WHERE Id < {upper} AND AttemptedAt < {cutoff}", ct)
                 .ConfigureAwait(false);
             total += batch;
         }
