@@ -12,7 +12,11 @@ namespace Ecr.Infrastructure.Jobs;
 /// </remarks>
 internal static class ReaderPassHistory
 {
-    /// <summary>How often one month is calculated again because of one press or edit.</summary>
+    /// <summary>How often one month is calculated again in one chain of passes.</summary>
+    /// <remarks>
+    /// Three passes in one chain; chains that meet are merged; a month reached by two chains one after the other is calculated for each. So it is no
+    /// limit for a press or an edit as a whole.
+    /// </remarks>
     public const int Limit = 3;
 
     /// <summary>Whether the month may have another pass.</summary>
