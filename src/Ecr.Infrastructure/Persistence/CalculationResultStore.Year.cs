@@ -306,8 +306,8 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
     private sealed record RunGroup(List<int> Keys, List<long> Runs, bool Snapshot);
 
     /// <summary>✎ P6: the numbers table of a group - live (with the CRY01 seek) or a snapshot (columnstore, without hints).</summary>
-    private static string ResultsOf(RunGroup group, bool seek = false)
-        => group.Snapshot ? "arc.CalculationResult AS r" : seek ? $"calc.CalculationResult AS r {ResultSeek}" : "calc.CalculationResult AS r";
+    private static string ResultsOf(RunGroup group)
+        => group.Snapshot ? "arc.CalculationResult AS r" : $"calc.CalculationResult AS r {ResultSeek}";
 
     /// <inheritdoc />
     /// <remarks>
@@ -432,7 +432,7 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
     private static string OutputsFrom(RunGroup group)
         => $"""
             @k AS k
-             {(group.Snapshot ? "INNER HASH JOIN" : "INNER LOOP JOIN")} {ResultsOf(group, seek: true)}
+             {(group.Snapshot ? "INNER HASH JOIN" : "INNER LOOP JOIN")} {ResultsOf(group)}
                 ON r.PeriodKey = k.PeriodKey AND r.DocumentId = @documentId AND r.CalculationRunId = k.RunId
                AND r.Kind = {((int)CalculationResultKind.Output).ToString(CultureInfo.InvariantCulture)}
             """;
@@ -446,14 +446,6 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
 
     private static string RowsOf(IEnumerable<int> keys, IEnumerable<long> instanceIds)
         => $"row.PeriodKey IN ({List(keys)}) AND row.TableInstanceId IN ({List(instanceIds)}) AND row.IsDeleted = 0";
-
-    /// <summary>
-    /// Outputs of the document in the runs of the group: periods and runs as literals (server-side integers), the document as the parameter
-    /// <c>@documentId</c>. A <c>IX_CalculationResult_DocRun</c> seek for each (period, run) pair.
-    /// </summary>
-    private static string OutputsOf(List<int> keys, List<long> runs)
-        => $"r.PeriodKey IN ({List(keys)}) AND r.DocumentId = @documentId AND r.CalculationRunId IN ({List(runs)}) "
-           + $"AND r.Kind = {((int)CalculationResultKind.Output).ToString(CultureInfo.InvariantCulture)}";
 
     /// <summary>The month's run that really gave the document numbers: a document one before a project one, newer before older.</summary>
     private static List<YearRun> RunsOf(List<YearKeyRow> keyRows, List<CurrentRunRow> current)
@@ -596,7 +588,6 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         var legacy = new List<YearResult>();
         foreach (var group in groups)
         {
-            var (groupKeys, groupRuns) = (group.Keys, group.Runs);
             // The instances of the periods are the build side of a HASH join: with a free join and an estimate of one pair (SQL Server
             // before 2019) the plan read them all again for each number (961 thousand reads instead of 1.1 thousand).
             var instances = group.Snapshot
@@ -621,16 +612,14 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
                 .ToListAsync(ct)
                 .ConfigureAwait(false));
 
-            // Numbers without an instance: a seek by the DocRun key down to TableInstanceId IS NULL (CRY01) - literals, like the keys above.
+            // Numbers without an instance: a seek by the DocRun key down to TableInstanceId IS NULL (CRY01), like the keys above.
             var legacySql = $"""
-                SELECT r.PeriodKey, r.MethodologyVersionId, r.TableInstanceId, r.SourceRowKey, r.OutputCode,
+                {RunTable}SELECT r.PeriodKey, r.MethodologyVersionId, r.TableInstanceId, r.SourceRowKey, r.OutputCode,
                        CAST(r.SubstanceEntryId AS bigint) AS SubstanceEntryId, r.UnitId, CAST(0 AS decimal(34,16)) AS Value
-                  FROM {ResultsOf(group)}
-                 WHERE {OutputsOf(groupKeys, groupRuns)}
-                   AND r.TableInstanceId IS NULL
+                  FROM {OutputsFrom(group)} AND r.TableInstanceId IS NULL
                 """;
             legacy.AddRange(await db.Database
-                .SqlQueryRaw<YearResult>(legacySql, new SqlParameter("@documentId", documentId))
+                .SqlQueryRaw<YearResult>(legacySql, RunParameters(documentId, group))
                 .ToListAsync(ct)
                 .ConfigureAwait(false));
         }
