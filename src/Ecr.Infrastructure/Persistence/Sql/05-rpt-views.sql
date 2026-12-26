@@ -1502,14 +1502,18 @@ END;
 GO
 
 -- The select fragments of the NUMBER column @N: each layer's column (fam.v12, pc.v12, sc.cv12, pc.t12, r.rv12, rv.rv12, orv.rv12) -> its place in the block.
+-- F211: the server plans every number before the first row, and most of that time went into copies: COALESCE and NULLIF are opened up into CASE, so one
+-- number of three layers was read ten times in the plan. Twenty zero bytes are no decimal: TRY_CAST gives NULL for them, as for a missing block.
 CREATE OR ALTER FUNCTION rpt.fn_ViewBlockRefs (@Text nvarchar(max), @N int, @Size int)
 RETURNS nvarchar(max)
 AS
 BEGIN
     DECLARE @c nvarchar(10) = CAST(@N AS nvarchar(10)), @b nvarchar(10) = CAST((@N - 1) / @Size AS nvarchar(10)), @at int = (@N - 1) % @Size;
-    DECLARE @h nvarchar(60) = N'CAST(NULLIF(SUBSTRING(', @t nvarchar(80) = N', ' + CAST(@at * 20 + 1 AS nvarchar(5)) + N', 20), 0x00) AS decimal(34, 16))';
+    DECLARE @h nvarchar(60) = N'TRY_CAST(SUBSTRING(', @t nvarchar(80) = N', ' + CAST(@at * 20 + 1 AS nvarchar(5)) + N', 20) AS decimal(34, 16))';
     DECLARE @p nvarchar(300) = N'CASE WHEN SUBSTRING(#, ' + CAST(@at * 25 + 5 AS nvarchar(5)) + N', 1) = 0x01 THEN CAST(SUBSTRING(#, '
                              + CAST(@at * 25 + 6 AS nvarchar(5)) + N', 20) AS decimal(34, 16)) END';
+    SET @Text = REPLACE(@Text COLLATE Latin1_General_BIN2, N'COALESCE(sc.cv' + @c + N', fam.v' + @c + N', pc.v' + @c + N')',
+                        N'ISNULL(sc.cv' + @c + N', ISNULL(fam.v' + @c + N', pc.v' + @c + N'))');
     SET @Text = REPLACE(@Text COLLATE Latin1_General_BIN2, N'orv.rv' + @c, REPLACE(@p, N'#', N'orv.b' + @b));
     SET @Text = REPLACE(@Text COLLATE Latin1_General_BIN2, N'rv.rv' + @c, @h + N'rv.b' + @b + @t);
     SET @Text = REPLACE(@Text COLLATE Latin1_General_BIN2, N'r.rv' + @c, REPLACE(@p, N'#', N'r.b' + @b));
