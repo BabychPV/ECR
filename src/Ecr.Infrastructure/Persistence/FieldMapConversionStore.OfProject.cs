@@ -94,7 +94,7 @@ public sealed partial class FieldMapConversionStore
           JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = f.RowKey
         OPTION (RECOMPILE);
 
-        -- The last entry of each: one pass over the journal of a document.
+        -- The last entry of each row and column: one pass over the journal of a document.
         DECLARE @last TABLE (TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, Id bigint NOT NULL, ChangedAt datetime2(3) NOT NULL);
         INSERT @last (TableRowId, ColumnDefId, Id, ChangedAt)
         SELECT k.TableRowId, k.ColumnDefId, k.Id, k.ChangedAt
@@ -106,20 +106,31 @@ public sealed partial class FieldMapConversionStore
          WHERE k.Nth = 1
         OPTION (RECOMPILE);
 
+        -- Whose number it is: that of the month that keeps it, or, when it has none there, of the latest month with one.
         DECLARE @typed TABLE (DocumentId bigint NOT NULL, TableDefId int NOT NULL, RowKey nvarchar(100) NOT NULL, FromKey int NOT NULL,
                               Code nvarchar(200) NOT NULL);
         INSERT @typed (DocumentId, TableDefId, RowKey, FromKey, Code)
-        SELECT DISTINCT n.DocumentId, n.TableDefId, n.RowKey, n.FromKey, n.Code
+        SELECT k.DocumentId, k.TableDefId, k.RowKey, k.FromKey, k.Code
+          FROM (
+        SELECT n.DocumentId, n.TableDefId, n.RowKey, n.FromKey, n.Code, x.IsTyped,
+               ROW_NUMBER() OVER (PARTITION BY n.DocumentId, n.TableDefId, n.RowKey, n.FromKey, n.Code
+                                  ORDER BY x.HasNumber DESC, CASE WHEN n.PeriodKey = kept.PeriodKey THEN 1 ELSE 0 END DESC, n.PeriodKey DESC, n.Doubt DESC) AS Place
           FROM (SELECT r.DocumentId, r.TableDefId, r.RowKey, r.FromKey, e.Code, r.PeriodKey, l.ChangedAt, l.Id, e.Doubt,
-                       ROW_NUMBER() OVER (PARTITION BY r.DocumentId, r.TableDefId, r.RowKey, r.FromKey, e.Code, e.Doubt,
+                       ROW_NUMBER() OVER (PARTITION BY r.DocumentId, r.TableDefId, r.RowKey, r.FromKey, e.Code, r.PeriodKey, e.Doubt,
                                                        CASE WHEN e.Doubt = 1 THEN l.ColumnDefId END ORDER BY l.Id DESC) AS Nth,
-                       SUM(CASE WHEN e.Doubt = 0 THEN 1 ELSE 0 END) OVER (PARTITION BY r.DocumentId, r.TableDefId, r.RowKey, r.FromKey, e.Code
+                       SUM(CASE WHEN e.Doubt = 0 THEN 1 ELSE 0 END) OVER (PARTITION BY r.DocumentId, r.TableDefId, r.RowKey, r.FromKey, e.Code, r.PeriodKey
                                                                                 ORDER BY l.Id DESC ROWS UNBOUNDED PRECEDING) AS CertainSince
                   FROM @last AS l
                  INNER HASH JOIN @row AS r ON r.TableRowId = l.TableRowId
                  INNER HASH JOIN @col AS e ON e.ColumnDefId = l.ColumnDefId AND (e.[Month] IS NULL OR e.[Month] = r.PeriodKey % 100)) AS n
+         INNER HASH JOIN @found AS kept
+            ON kept.DocumentId = n.DocumentId AND kept.TableDefId = n.TableDefId AND kept.RowKey = n.RowKey AND kept.FromKey = n.FromKey
+           AND kept.Code = n.Code AND kept.Marked = 0
          INNER LOOP JOIN aud.CellChange AS lc ON lc.ChangedAt = n.ChangedAt AND lc.Id = n.Id AND lc.PeriodKey = n.PeriodKey
-         WHERE n.Nth = 1 AND (n.Doubt = 0 OR n.CertainSince = 0) AND lc.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND DATALENGTH(lc.NewValue) > 0
+         CROSS APPLY (SELECT CASE WHEN DATALENGTH(lc.NewValue) > 0 THEN 1 ELSE 0 END AS HasNumber,
+                             CASE WHEN DATALENGTH(lc.NewValue) > 0 AND lc.Origin IN ({CellChangeOrigins.HumanOriginsSql}) THEN 1 ELSE 0 END AS IsTyped) AS x
+         WHERE n.Nth = 1 AND (n.Doubt = 0 OR (n.CertainSince = 0 AND x.IsTyped = 1))) AS k
+         WHERE k.Place = 1 AND k.IsTyped = 1
         OPTION (RECOMPILE);
 
         INSERT INTO doc.CellFormulaOverride (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetByUserId, SetAt, SourceKind, BindingId)

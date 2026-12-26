@@ -1774,13 +1774,30 @@ public sealed partial class IntegrationCellPatcher(
     /// in the period's year — a human edit of a column with a foreign owner lies at the owner's physical address.
     /// </summary>
     /// <remarks>
-    /// ⚠ The last change (row, column) — among all instances of the year: a column has one owner, and the physical copies
-    /// in other instances (data from before routing was enabled) are older than its writes.
+    /// One month keeps the cell: that of its column, otherwise the first of the year. The other months may have entries from the time when each had a copy
+    /// of its own. The move to a year layout left the number of the month that keeps the cell, or, when it had none, brought that of the latest month
+    /// with one (<c>AnchorFillSql</c>, without an entry). So the last entry of THAT month decides, not the last of the year. An emptying in the
+    /// month that keeps the cell counts only when the cell is empty now: otherwise it came before the move that brought the number.
     /// </remarks>
     public const string ManualCellsRoutedSql = $"""
         {NamesSql}
+        DECLARE @month TABLE (PeriodKey int NOT NULL PRIMARY KEY);
+        INSERT INTO @month (PeriodKey)
+        SELECT p.PeriodKey
+          FROM doc.Document AS d
+          JOIN doc.Period AS p ON p.ProjectId = d.ProjectId
+         WHERE d.Id = @document AND p.PeriodKey BETWEEN @yearFrom AND @yearTo;
+        DECLARE @owner TABLE (Code nvarchar(200) NOT NULL, ColumnDefId int NOT NULL, PeriodKey int NOT NULL, INDEX IX_owner CLUSTERED (Code));
+        INSERT INTO @owner (Code, ColumnDefId, PeriodKey)
+        SELECT c.Code, c.Id, ISNULL(m.PeriodKey, f.PeriodKey)
+          FROM cfg.ColumnDef AS c
+         CROSS JOIN (SELECT MIN(a.PeriodKey) AS PeriodKey FROM @month AS a) AS f
+          LEFT JOIN @month AS m ON c.IsMonthColumn = 1 AND m.PeriodKey = @yearFrom - 1 + c.MonthNumber
+         WHERE c.TableDefId = @table AND c.IsDeleted = 0 AND f.PeriodKey IS NOT NULL;
         WITH last_change AS (
-            SELECT c.RowKey, c.ColumnDefId, {MonthOfEntrySql} AS [Month], MAX(c.Id) AS LastId, MAX(CASE WHEN c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) THEN c.Id END) AS HumanId,
+            SELECT c.RowKey, c.ColumnDefId, c.PeriodKey, c.TableRowId, MAX(c.Id) AS LastId,
+                   MAX(CASE WHEN DATALENGTH(c.NewValue) > 0 THEN c.Id END) AS NumberId,
+                   MAX(CASE WHEN c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) THEN c.Id END) AS HumanId,
                    MAX(CASE WHEN c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND DATALENGTH(c.NewValue) > 0 THEN c.Id END) AS TypedId
               FROM doc.TableInstance AS i
               JOIN doc.TableRow AS r
@@ -1789,12 +1806,51 @@ public sealed partial class IntegrationCellPatcher(
                 ON c.DocumentId = @document
                AND c.TableRowId = r.Id
                AND c.PeriodKey = r.PeriodKey
-              {ColumnsByMonthSql}
              WHERE i.DocumentId = @document AND i.TableDefId = @table AND i.SheetCopyId IS NULL
                AND i.PeriodKey BETWEEN @yearFrom AND @yearTo
-             GROUP BY c.RowKey, c.ColumnDefId, {MonthOfEntrySql}
+             GROUP BY c.RowKey, c.ColumnDefId, c.PeriodKey, c.TableRowId
+        ), by_month AS (
+            SELECT lc.RowKey, x.Code, lc.PeriodKey, MAX(lc.TableRowId) AS TableRowId, MAX(lc.HumanId) AS HumanId,
+                   ISNULL(MAX(CASE WHEN x.Doubt = 0 THEN lc.LastId END), 0) AS LastId,
+                   MAX(CASE WHEN x.Doubt = 0 THEN lc.NumberId END) AS NumberId,
+                   MAX(CASE WHEN x.Doubt = 0 THEN lc.TypedId END) AS TypedId,
+                   MAX(CASE WHEN x.Doubt = 1 AND lc.TypedId = lc.LastId THEN lc.LastId END) AS DoubtId,
+                   MIN(MIN(cd.TableDefId)) OVER () AS FirstTable,
+                   MAX(MAX(cd.TableDefId)) OVER () AS LastTable
+              FROM last_change AS lc
+              JOIN cfg.ColumnDef AS cd ON cd.Id = lc.ColumnDefId
+              LEFT JOIN @name AS k
+                ON k.ColumnDefId = lc.ColumnDefId AND (k.[Month] IS NULL OR k.[Month] = lc.PeriodKey % 100)
+             CROSS APPLY (SELECT cd.Code, 0 AS Doubt WHERE k.ColumnDefId IS NULL UNION ALL SELECT k.Code, CAST(k.Doubt AS int) WHERE k.Code IS NOT NULL) AS x
+             GROUP BY lc.RowKey, x.Code, lc.PeriodKey
+        ), judged AS (
+            SELECT b.RowKey, b.Code, b.PeriodKey, b.HumanId, b.FirstTable, b.LastTable, o.ColumnDefId,
+                   CASE WHEN o.PeriodKey = b.PeriodKey THEN 1 ELSE 0 END AS IsOwner,
+                   CASE WHEN b.NumberId = b.LastId OR b.DoubtId > b.LastId THEN 1 ELSE 0 END AS HasNumber,
+                   CASE WHEN b.TypedId = b.LastId OR b.DoubtId > b.LastId THEN 1 ELSE 0 END AS IsTyped,
+                   CASE WHEN b.DoubtId > b.LastId THEN b.DoubtId ELSE b.LastId END AS CountsId,
+                   CASE WHEN o.PeriodKey = b.PeriodKey THEN b.TableRowId END AS OwnerRowId,
+                   CASE WHEN o.PeriodKey = b.PeriodKey AND b.LastId > ISNULL(b.NumberId, 0) THEN b.LastId END AS EmptiedId
+              FROM by_month AS b
+              LEFT JOIN @owner AS o ON o.Code = b.Code
+        ), placed AS (
+            SELECT j.RowKey, j.Code, j.ColumnDefId, j.IsTyped, j.CountsId, j.FirstTable, j.LastTable,
+                   ROW_NUMBER() OVER (PARTITION BY j.RowKey, j.Code ORDER BY j.HasNumber DESC, j.IsOwner DESC, j.PeriodKey DESC) AS Place,
+                   MAX(j.HumanId) OVER (PARTITION BY j.RowKey, j.Code) AS HumanId,
+                   MAX(CASE WHEN j.IsOwner = 1 THEN j.PeriodKey END) OVER (PARTITION BY j.RowKey, j.Code) AS OwnerKey,
+                   MAX(j.OwnerRowId) OVER (PARTITION BY j.RowKey, j.Code) AS OwnerRowId,
+                   MAX(j.EmptiedId) OVER (PARTITION BY j.RowKey, j.Code) AS EmptiedId
+              FROM judged AS j
         )
-        {CellsOfPeopleSql}
+        SELECT p.RowKey, p.Code,
+               CAST(CASE WHEN p.IsTyped = 1
+                              AND (p.EmptiedId IS NULL OR p.EmptiedId < p.CountsId
+                                   OR EXISTS (SELECT 1 FROM doc.CellValue AS v
+                                               WHERE v.PeriodKey = p.OwnerKey AND v.TableRowId = p.OwnerRowId AND v.ColumnDefId = p.ColumnDefId AND v.IsEmpty = 0))
+                         THEN 1 ELSE 0 END AS bit) AS Held,
+               p.HumanId, p.FirstTable, p.LastTable
+          FROM placed AS p
+         WHERE p.Place = 1 AND p.HumanId IS NOT NULL;
         """;
 
     /// <summary>Cells of a table with Q-17 routing whose last change was made by a human (D-462).</summary>
