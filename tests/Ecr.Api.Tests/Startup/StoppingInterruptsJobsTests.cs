@@ -111,9 +111,48 @@ public sealed class StoppingInterruptsJobsTests
         Assert.True(elapsed < TimeSpan.FromSeconds(10), $"Зупинка забрала {elapsed}.");
     }
 
+    /// <summary>
+    /// The signal goes once to the jobs that run at that moment. One that the scheduler starts afterwards must not run on without it: the stop would
+    /// wait for it to its end.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "fx-stop-job-started-after-signal")]
+    public async Task A_job_triggered_after_the_signal_does_not_run_on()
+    {
+        var lateId = Guid.NewGuid().ToString("N");
+        var late = Runs.GetOrAdd(lateId, _ => new Run());
+        var end = "not started";
+        try
+        {
+            var (cancelled, _) = await StopRunningJobAsync(
+                "ecr-stopping-late",
+                (services, factory) => services.AddScoped<IBackgroundJobScheduler>(_ => new QuartzJobScheduler(factory)),
+                async quartz =>
+                {
+                    await quartz.ScheduleJob(
+                        JobBuilder.Create<LongJob>().UsingJobData(RunKey, lateId).Build(),
+                        TriggerBuilder.Create().StartNow().Build());
+                    if (await Task.WhenAny(late.Started.Task, Task.Delay(TimeSpan.FromSeconds(3))) == late.Started.Task)
+                    {
+                        end = await Task.WhenAny(late.Cancelled.Task, Task.Delay(TimeSpan.FromSeconds(5))) == late.Cancelled.Task
+                            ? "cancelled"
+                            : "runs on";
+                    }
+                });
+
+            Assert.True(cancelled, "precondition: the running job is told to stop");
+            Assert.NotEqual("runs on", end);
+        }
+        finally
+        {
+            Runs.TryRemove(lateId, out _);
+        }
+    }
+
     /// <summary>Запускає довгу задачу Quartz, зупиняє службу; чи отримала задача скасування і скільки тривала зупинка.</summary>
     private static async Task<(bool Cancelled, TimeSpan Elapsed)> StopRunningJobAsync(
-        string schedulerName, Action<ServiceCollection, ISchedulerFactory> register)
+        string schedulerName, Action<ServiceCollection, ISchedulerFactory> register, Func<IScheduler, Task>? afterwards = null)
     {
         var factory = StandaloneQuartz.Factory(schedulerName);
         var quartz = await factory.GetScheduler();
@@ -152,7 +191,13 @@ public sealed class StoppingInterruptsJobsTests
             // Задача, якій не надіслали сигналу, тримається 30 с — чекаємо 10.
             var cancelled = await Task.WhenAny(run.Cancelled.Task, Task.Delay(TimeSpan.FromSeconds(10)));
 
-            return (cancelled == run.Cancelled.Task, watch.Elapsed);
+            var elapsed = watch.Elapsed;
+            if (afterwards is not null)
+            {
+                await afterwards(quartz);
+            }
+
+            return (cancelled == run.Cancelled.Task, elapsed);
         }
         finally
         {
