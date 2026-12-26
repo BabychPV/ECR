@@ -1087,15 +1087,16 @@ public sealed partial class RecalculationService(
             }
         }
 
-        // F216: a pass over several sheets works out approved ones too, for the mark; what is written reads their approved numbers.
+        // F216: a pass over several sheets works out approved ones too, for the mark; what is written reads their approved numbers. A submission is of
+        // one sheet, but with a relation it works out the relations of the whole document and what reads them.
         var approvedKept = evaluationState is { HasApprovedSheet: true } && !writeApproved && !snapshot.WorkflowNone && workflow is not null
-                           && copyScope is null && heldSheet is null
+                           && copyScope is null
                            && (relationsActive
                                || targets.Where(formulas.ContainsKey).Select(id => formulas[id].Table.SheetDefId).Distinct().Skip(1).Any())
             ? await ApprovedColumnsAsync(
                     instance.DocumentId, periodKey, snapshot, openAnchorYear,
                     openAnchorYear is null ? null : await YearStatesOfSheetsAsync().ConfigureAwait(false),
-                    writeSubmitted, approverEditSheets, ct)
+                    writeSubmitted, approverEditSheets, heldSheet?.SheetDefId, ct)
                 .ConfigureAwait(false)
             : null;
 
@@ -1644,12 +1645,14 @@ public sealed partial class RecalculationService(
     private async Task<(IReadOnlySet<int> Sheets, Func<int, int, bool> Keeps)?> ApprovedColumnsAsync(
         long documentId, PeriodKey periodKey, Domain.Entities.Configuration.TemplateVersionSnapshot snapshot, IReadOnlyList<int>? year,
         IReadOnlyDictionary<int, IReadOnlyList<Domain.Entities.Workflow.ApprovalState>>? yearStates, bool writeSubmitted,
-        IReadOnlySet<int>? approverEditSheets, CancellationToken ct)
+        IReadOnlySet<int>? approverEditSheets, int? heldSheet, CancellationToken ct)
     {
         var states = yearStates is not null && yearStates.TryGetValue(periodKey.Value, out var known)
             ? known
             : await workflow!.GetSheetsAsync(documentId, periodKey, ct).ConfigureAwait(false);
-        var approved = states.Where(s => s.SheetCopyId is null && s.Status == Domain.Enums.DocumentStatus.Approved)
+
+        // The sheet the caller holds is written whatever its state is: the caller refuses in its own words if that state does not allow the step.
+        var approved = states.Where(s => s.SheetCopyId is null && s.Status == Domain.Enums.DocumentStatus.Approved && s.SheetDefId != heldSheet)
             .Select(s => s.SheetDefId).ToHashSet();
         if (approved.Count == 0)
         {
