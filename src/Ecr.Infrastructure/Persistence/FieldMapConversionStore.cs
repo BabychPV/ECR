@@ -158,8 +158,9 @@ public sealed partial class FieldMapConversionStore(
 
     /// <summary>Marks them as manual values instead of PI, those that have no mark yet; answers how many numbers stay for each binding.</summary>
     /// <remarks>
-    /// The marks go in portions of <c>@portion</c>, each a statement of its own in the transaction of the caller. A statement with about 5,000 locks takes the
+    /// The marks go in portions of <c>@portion</c>, each a statement of its own in the transaction of the caller (the nightly mark has none). A statement with about 5,000 locks takes the
     /// whole table instead, until the commit, and a recalculation of any other project then waits and is told "busy".
+    /// ⛔ The first error ends the loop: a wait for a lock that is too long ends only its own statement, and every portion would wait as long again.
     /// </remarks>
     internal const string KeepHumanCellsSql = $"""
         {HumanCellsSql}
@@ -180,6 +181,7 @@ public sealed partial class FieldMapConversionStore(
             SELECT m.PeriodKey, m.TableRowId, m.ColumnDefId, m.TableInstanceId, @reason, m.SetByUserId, @at, 1, m.BindingId
               FROM @mark AS m
              WHERE m.Place BETWEEN @from AND @from + @portion - 1;
+            IF @@ERROR <> 0 BREAK;
             SET @from += @portion;
         END;
         SELECT f.BindingId, COUNT(*) AS Cells FROM @found AS f GROUP BY f.BindingId;
