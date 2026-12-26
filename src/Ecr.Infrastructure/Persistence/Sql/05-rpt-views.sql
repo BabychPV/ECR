@@ -98,7 +98,8 @@ GO
 -- A row worked out from its own cells only is none.
 -- Joined as a set, one line a row (its key): a report that does not ask for the kind does not read it, one that expects many cells reads the formulas once.
 -- Where the server expects few cells (new documents, old statistics) it asks for each cell instead. That must stay cheap: the formula of a row is
--- searched by IX_FormulaDef_Row, and EXISTS stops at the first other row it reads. Read to the end, with some hundreds of dependencies a total, such
+-- searched by IX_FormulaDef_Row, and EXISTS stops at the first other row it reads. Old statistics of the settings themselves are a third case: the
+-- formulas and their dependencies are then read in full, once and not for each cell. Read to the end, with some hundreds of dependencies a total, such
 -- a SELECT * took 16 minutes on 258 thousand cells. Not a function with a body: the server fills one for every report, also when nobody asks for the
 -- kind. A database that already has one of that kind loses it first, CREATE OR ALTER cannot change the kind of a function.
 IF OBJECT_ID(N'rpt.fn_TotalRows', N'TF') IS NOT NULL
