@@ -65,8 +65,8 @@ public sealed partial class ApprovedReadsCompareTests(SqlServerFixture sql, ITes
     /// <summary>As the mark sends it: sheet, column, same month, later months, rows of other months, newest row of the approved month.</summary>
     private sealed record Read(int N, int C, bool S, int L, bool R = false, long? M = null, int T = 0);
 
-    /// <summary>The same for a formula: sheet, column, months, copy of the sheet, names of rows, newest row, table.</summary>
-    private sealed record FormulaRead(int N, int C, int M, long Y = 0, int? S = null, long? R = null, int T = 0);
+    /// <summary>The same for a formula: sheet, column, months, copy of the sheet, names of rows, newest row, table, only typed over a total.</summary>
+    private sealed record FormulaRead(int N, int C, int M, long Y = 0, int? S = null, long? R = null, int T = 0, bool E = false);
 
     private sealed record Hit(int N, DateTime Since);
 
@@ -495,6 +495,7 @@ public sealed partial class ApprovedReadsCompareTests(SqlServerFixture sql, ITes
         command.Parameters.AddWithValue("@common", "[]");
         command.Parameters.AddWithValue("@rows", rows);
         command.Parameters.AddWithValue("@later", true);
+        command.Parameters.AddWithValue("@typed", formulas.Where(f => f.E).Aggregate(0, (months, f) => months | f.M));
         if (reads is not null)
         {
             command.Parameters.AddWithValue("@columns", JsonSerializer.Serialize(reads));

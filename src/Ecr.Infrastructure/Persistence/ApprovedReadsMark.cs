@@ -56,6 +56,9 @@ internal static partial class ApprovedReadsMark
         /// <summary>The months its formulas read a value of, bit m for month m (<see cref="FormulasOfVersion"/>); 0 - none.</summary>
         public int FormulaMonths { get; init; }
 
+        /// <summary>Those of which it reads a total that a person may type over.</summary>
+        public int TypedMonths { get; init; }
+
         /// <summary>Something of the sheet may read a later month.</summary>
         public bool ReadsLater => OtherMonths || FormulaMonths >> ((PeriodKey % 100) + 1) != 0;
     }
@@ -211,6 +214,7 @@ internal static partial class ApprovedReadsMark
         DECLARE @w TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, ChangedAt datetime2(3) NOT NULL,
                           Id bigint NOT NULL, Origin nvarchar(32) NOT NULL, Was nvarchar(1000) NULL, IsNow nvarchar(1000) NULL,
                           RunMonth nchar(1) COLLATE Latin1_General_BIN2 NULL, RunStart nchar(8) COLLATE Latin1_General_BIN2 NULL,   -- of the calculation that wrote the record
+                          Older bit NOT NULL DEFAULT 0,   -- not of the window: looked for by its cell (TypedOlderSql)
                           PRIMARY KEY (PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id));
         INSERT INTO @w (PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id, Origin, Was, IsNow, RunMonth, RunStart)
         SELECT m.PeriodKey, x.TableRowId, ISNULL(e.K, x.ColumnDefId), x.ChangedAt, x.Id, x.Origin, x.OldValue, x.NewValue,
@@ -232,7 +236,7 @@ internal static partial class ApprovedReadsMark
          CROSS APPLY (SELECT CASE WHEN x.Origin = N'
         """
         + CellChangeOrigins.Recalculation + "' AND x.CorrelationId LIKE N'" + CalculationMark.Pattern + "' THEN x.CorrelationId END AS Mark) AS q\n"
-        + "OPTION (RECOMPILE, LOOP JOIN);\n";
+        + "OPTION (RECOMPILE, LOOP JOIN);\n" + TypedOlderSql;
 
     /// <summary>The written columns of the window, and 0 where a month has more records than the window: it is named whatever they hold.</summary>
     internal const string ColumnsSql =
@@ -276,6 +280,10 @@ internal static partial class ApprovedReadsMark
         + "        AND NOT (k.IsText = 0 AND TRY_CONVERT(decimal(38,12), x.Value) IS NOT NULL AND TRY_CONVERT(decimal(38,12), x.Last) IS NOT NULL\n"
         + "                 AND TRY_CONVERT(decimal(38,12), x.Value) = TRY_CONVERT(decimal(38,12), x.Last))";
 
+    /// <summary>The record <c>w</c> holds a value that a person or a load wrote, not one of a calculation.</summary>
+    private const string IsTypedSql =
+        "CASE WHEN w.Origin IN (N'" + CellChangeOrigins.Recalculation + "', N'" + CellChangeOrigins.FormulaRestored + "') THEN 0 ELSE 1 END";
+
     /// <summary>
     /// Every record of the window is compared here, once, with the last value of its cell, however many approvals there are; for an approval only what
     /// differs is looked through (<see cref="ChangedCellsSql"/>).
@@ -290,11 +298,12 @@ internal static partial class ApprovedReadsMark
         """
 
         -- ByRun: a calculation wrote it. HandBefore, RunBefore: the last record of the cell before it, of people and of a calculation. LastAt: its last one.
+        -- LastTyped: the value of today is one that a person or a load wrote.
         DECLARE @d TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, ChangedAt datetime2(3) NOT NULL, Id bigint NOT NULL,
                           ByRun bit NOT NULL, HandBefore datetime2(3) NULL, RunBefore datetime2(3) NULL, LastAt datetime2(3) NOT NULL, TableDefId int NOT NULL,
-                          PRIMARY KEY (PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id));
-        INSERT INTO @d (PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id, ByRun, HandBefore, RunBefore, LastAt, TableDefId)
-        SELECT x.PeriodKey, x.TableRowId, x.ColumnDefId, x.ChangedAt, x.Id, x.ByRun, x.HandBefore, x.RunBefore, x.LastAt, k.TableDefId
+                          LastTyped bit NOT NULL, PRIMARY KEY (PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id));
+        INSERT INTO @d (PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id, ByRun, HandBefore, RunBefore, LastAt, TableDefId, LastTyped)
+        SELECT x.PeriodKey, x.TableRowId, x.ColumnDefId, x.ChangedAt, x.Id, x.ByRun, x.HandBefore, x.RunBefore, x.LastAt, k.TableDefId, x.LastTyped
           FROM @k AS k
           JOIN (SELECT y.PeriodKey, y.TableRowId, y.ColumnDefId, y.ChangedAt, y.Id, y.ByRun, y.Was AS Value,
                        LAG(y.HandAt) OVER (PARTITION BY y.PeriodKey, y.TableRowId, y.ColumnDefId ORDER BY y.ChangedAt, y.Id) AS HandBefore,
@@ -302,8 +311,10 @@ internal static partial class ApprovedReadsMark
                        FIRST_VALUE(y.IsNow) OVER (PARTITION BY y.PeriodKey, y.TableRowId, y.ColumnDefId ORDER BY y.ChangedAt DESC, y.Id DESC
                                                   ROWS UNBOUNDED PRECEDING) AS Last,
                        FIRST_VALUE(y.ChangedAt) OVER (PARTITION BY y.PeriodKey, y.TableRowId, y.ColumnDefId ORDER BY y.ChangedAt DESC, y.Id DESC
-                                                      ROWS UNBOUNDED PRECEDING) AS LastAt
-                  FROM (SELECT w.PeriodKey, w.TableRowId, w.ColumnDefId, w.ChangedAt, w.Id, w.Was, w.IsNow, z.ByRun,
+                                                      ROWS UNBOUNDED PRECEDING) AS LastAt,
+                       FIRST_VALUE(y.IsTyped) OVER (PARTITION BY y.PeriodKey, y.TableRowId, y.ColumnDefId ORDER BY y.ChangedAt DESC, y.Id DESC
+                                                    ROWS UNBOUNDED PRECEDING) AS LastTyped
+                  FROM (SELECT w.PeriodKey, w.TableRowId, w.ColumnDefId, w.ChangedAt, w.Id, w.Was, w.IsNow, z.ByRun, z.IsTyped,
                                MAX(CASE WHEN z.ByRun = 0 THEN w.ChangedAt END) OVER (PARTITION BY w.PeriodKey, w.TableRowId, w.ColumnDefId
                                                                                      ORDER BY w.ChangedAt, w.Id ROWS UNBOUNDED PRECEDING) AS HandAt,
                                MAX(CASE WHEN z.ByRun = 1 THEN w.ChangedAt END) OVER (PARTITION BY w.PeriodKey, w.TableRowId, w.ColumnDefId
@@ -311,7 +322,7 @@ internal static partial class ApprovedReadsMark
                           FROM @w AS w
                          CROSS APPLY (SELECT CASE WHEN w.Origin = N'
         """
-        + CellChangeOrigins.Recalculation + "' THEN 1 ELSE 0 END AS ByRun) AS z\n"
+        + CellChangeOrigins.Recalculation + "' THEN 1 ELSE 0 END AS ByRun, " + IsTypedSql + " AS IsTyped) AS z\n"
         + "                 WHERE w.Origin NOT IN " + CalcOrigins + ") AS y) AS x ON x.ColumnDefId = k.ColumnDefId\n"
         + " WHERE ISNULL(x.Value, N'')" + OtherThanLastSql + "\n"
         + """
@@ -330,21 +341,26 @@ internal static partial class ApprovedReadsMark
 
         DECLARE @u TABLE (RunStart nchar(8) COLLATE Latin1_General_BIN2 NOT NULL, RunMonth nchar(1) COLLATE Latin1_General_BIN2 NOT NULL,
                           PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, ChangedAt datetime2(3) NOT NULL, Id bigint NOT NULL,
-                          LastAt datetime2(3) NOT NULL, Differs bit NOT NULL, TableDefId int NOT NULL,
+                          LastAt datetime2(3) NOT NULL, Differs bit NOT NULL, TableDefId int NOT NULL, LastTyped bit NOT NULL,
                           PRIMARY KEY (RunStart, RunMonth, PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id));
         IF EXISTS (SELECT 1 FROM @r)
-        INSERT INTO @u (RunStart, RunMonth, PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id, LastAt, Differs, TableDefId)
+        INSERT INTO @u (RunStart, RunMonth, PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id, LastAt, Differs, TableDefId, LastTyped)
         SELECT x.RunStart, x.RunMonth, x.PeriodKey, x.TableRowId, x.ColumnDefId, x.ChangedAt, x.Id, x.LastAt,
         """
-        + "\n       CASE WHEN ISNULL(x.Value, N'')" + OtherThanLastSql + " THEN 1 ELSE 0 END, k.TableDefId\n"
+        + "\n       CASE WHEN ISNULL(x.Value, N'')" + OtherThanLastSql + " THEN 1 ELSE 0 END, k.TableDefId, x.LastTyped\n"
         + """
           FROM @r AS r
           JOIN (SELECT w.PeriodKey, w.TableRowId, w.ColumnDefId, w.ChangedAt, w.Id, w.RunStart, w.RunMonth, w.IsNow AS Value,
                        FIRST_VALUE(w.IsNow) OVER (PARTITION BY w.PeriodKey, w.TableRowId, w.ColumnDefId ORDER BY w.ChangedAt DESC, w.Id DESC
                                                   ROWS UNBOUNDED PRECEDING) AS Last,
                        FIRST_VALUE(w.ChangedAt) OVER (PARTITION BY w.PeriodKey, w.TableRowId, w.ColumnDefId ORDER BY w.ChangedAt DESC, w.Id DESC
-                                                      ROWS UNBOUNDED PRECEDING) AS LastAt
+                                                      ROWS UNBOUNDED PRECEDING) AS LastAt,
+                       FIRST_VALUE(z.IsTyped) OVER (PARTITION BY w.PeriodKey, w.TableRowId, w.ColumnDefId ORDER BY w.ChangedAt DESC, w.Id DESC
+                                                    ROWS UNBOUNDED PRECEDING) AS LastTyped
                   FROM @w AS w
+        """
+        + "\n                 CROSS APPLY (SELECT " + IsTypedSql + " AS IsTyped) AS z\n"
+        + """
                  WHERE w.Origin NOT IN
         """
         + " " + CalcOrigins + ") AS x ON x.RunStart = r.RunStart AND x.RunMonth = r.RunMonth\n"
@@ -354,7 +370,7 @@ internal static partial class ApprovedReadsMark
 
         -- The months with more records than are looked at, with the oldest one that was.
         DECLARE @o TABLE (PeriodKey int NOT NULL PRIMARY KEY, Oldest datetime2(3) NOT NULL);
-        INSERT INTO @o (PeriodKey, Oldest) SELECT PeriodKey, MIN(ChangedAt) FROM @w GROUP BY PeriodKey HAVING COUNT(*) > @rows;
+        INSERT INTO @o (PeriodKey, Oldest) SELECT PeriodKey, MIN(ChangedAt) FROM @w WHERE Older = 0 GROUP BY PeriodKey HAVING COUNT(*) > @rows;
         """;
 
     /// <summary>The records of the calculation that the approval <c>t</c> stands for; as <see cref="ApprovedNumbersMoment.IsStart"/>, a millisecond on either side.</summary>
@@ -363,7 +379,8 @@ internal static partial class ApprovedReadsMark
 
     /// <summary>
     /// The cells whose value of today is not the one the approval <c>t</c> stands for, as <c>v</c>: with the old value of the first record since, or, where
-    /// the calculation of the approved numbers wrote the cell itself, with what it wrote last. <c>TableDefId</c> is the table of the column.
+    /// the calculation of the approved numbers wrote the cell itself, with what it wrote last. <c>TableDefId</c> is the table of the column,
+    /// <c>LastTyped</c> says that no calculation wrote the value of today.
     /// </summary>
     /// <remarks>
     /// ⛔ The joins by hash are named, and with them the order: what the sheet reads is hashed once and the records that differ go past it. A seek for each
@@ -371,7 +388,7 @@ internal static partial class ApprovedReadsMark
     /// </remarks>
     private const string ChangedCellsSql =
         """
-                      (SELECT d.PeriodKey, d.TableRowId, d.ColumnDefId, d.TableDefId, d.ChangedAt AS Since
+                      (SELECT d.PeriodKey, d.TableRowId, d.ColumnDefId, d.TableDefId, d.ChangedAt AS Since, d.LastTyped
                          FROM (SELECT DISTINCT u.PeriodKey, u.TableRowId, u.ColumnDefId FROM @u AS u WHERE
         """
         + " " + OwnRecordSql + ") AS own\n"
@@ -381,8 +398,8 @@ internal static partial class ApprovedReadsMark
                           AND d.ChangedAt > CASE WHEN d.ByRun = 1 THEN t.CalculationsSince ELSE t.Since END
                           AND (d.HandBefore IS NULL OR d.HandBefore <= t.Since) AND (d.RunBefore IS NULL OR d.RunBefore <= t.CalculationsSince)
                        UNION ALL
-                       SELECT w.PeriodKey, w.TableRowId, w.ColumnDefId, w.TableDefId, w.LastAt
-                         FROM (SELECT u.PeriodKey, u.TableRowId, u.ColumnDefId, u.TableDefId, u.LastAt, u.Differs,
+                       SELECT w.PeriodKey, w.TableRowId, w.ColumnDefId, w.TableDefId, w.LastAt, w.LastTyped
+                         FROM (SELECT u.PeriodKey, u.TableRowId, u.ColumnDefId, u.TableDefId, u.LastAt, u.LastTyped, u.Differs,
                                       ROW_NUMBER() OVER (PARTITION BY u.PeriodKey, u.TableRowId, u.ColumnDefId ORDER BY u.Id DESC) AS R
                                  FROM @u AS u
                                 WHERE
@@ -601,7 +618,7 @@ internal static partial class ApprovedReadsMark
                     ? t with { Since = at, CalculationsSince = at, NumbersAt = at > t.NumbersAt ? at : t.NumbersAt }
                     : t)
                 .Select(t => formulas?.GetValueOrDefault(t.TemplateVersionId) is { } read
-                    ? t with { FormulaMonths = read.MonthsOf(t, routed: true) }
+                    ? t with { FormulaMonths = read.MonthsOf(t, routed: true), TypedMonths = read.MonthsOfTyped(t, routed: true) }
                     : t)
                 .OrderBy(t => t.PeriodKey)
                 .ThenBy(t => t.SheetDefId)
@@ -691,6 +708,7 @@ internal static partial class ApprovedReadsMark
             new SqlParameter("@calculationsSince", System.Data.SqlDbType.DateTime2) { Value = targets.Min(t => t.CalculationsSince) },
             new SqlParameter("@rows", WindowRows),
             new SqlParameter("@later", targets.Exists(t => t.ReadsLater)),
+            new SqlParameter("@typed", targets.Aggregate(0, (months, t) => months | t.TypedMonths)),
             new SqlParameter("@common", JsonSerializer.Serialize(same.Common.Select(c => new { C = c.Key, K = c.Value }))),
         ];
 
@@ -766,7 +784,7 @@ internal static partial class ApprovedReadsMark
                 readsLast |= lastMonths.Any(m => m / 100 == target.PeriodKey / 100 && (months & (1 << (m % 100))) != 0);
                 if (written.Contains(0))
                 {
-                    formulaReads.AddMonths(n, months);
+                    formulaReads.AddMonths(n, ofFormulas.MonthsOfAnyRecord(target, routed));
                 }
 
                 foreach (var column in written.Where(c => c != 0))
