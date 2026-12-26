@@ -99,6 +99,33 @@ public sealed class LineageByMovesTests
         Assert.True(lost.Count == 0, $"{lost.Count} of {columns}: {string.Join("; ", lost.OrderBy(l => l.Length).Take(5))}");
     }
 
+    /// <summary>
+    /// The same answers as a second, separate writing of the rules gave for random histories, returns and obsolete global renames among them. A line is:
+    /// the versions, the renames, the column asked for, the linked ones, the doubtful ones.
+    /// </summary>
+    /// <remarks>A changed rule changes the lines: take them over only with the reason for each kind of difference.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Finding", "F183")]
+    public void The_rules_say_the_same_as_their_reference_model()
+    {
+        var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Persistence", "LineageByMovesModel.txt"));
+        var differ = new List<string>();
+        foreach (var line in lines)
+        {
+            var parts = line.Split(' ');
+            var lineage = Moves(parts[0], parts[1]).Of(Id(parts[2]));
+            var said = $"{Text(lineage.Linked)} {(lineage.Doubtful.Count == 0 ? "-" : Text(lineage.Doubtful))}";
+            if (said != $"{parts[3]} {parts[4]}")
+            {
+                differ.Add($"{line} - but {said}");
+            }
+        }
+
+        Assert.True(lines.Length >= 400, $"{lines.Length}");
+        Assert.True(differ.Count == 0, $"{differ.Count} of {lines.Length}: {string.Join("; ", differ.OrderBy(d => d.Length).Take(5))}");
+    }
+
     /// <summary>The moves of one project, and the columns each number of today has stood in.</summary>
     private static (string Versions, HashSet<string> Renames, List<string> Path, Dictionary<string, HashSet<string>> Numbers, bool IsTold) History(Random random)
     {

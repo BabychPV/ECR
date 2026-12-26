@@ -19,7 +19,9 @@ public sealed partial class ReaderMonthMarksTests
     {
         var s = await ArrangeAsync();
         Assert.False(await StaleAsync(s, Jan));
-        await EditAsync(s, s.Common);
+
+        // A column of January: an edit of a common one makes the later months out of date as well, by their marks.
+        await EditAsync(s, s.MonthColumn);
         Assert.True(await StaleAsync(s, Jan));
 
         var (table, _) = await MoveAsync(s, Jan, Feb, Mar);
