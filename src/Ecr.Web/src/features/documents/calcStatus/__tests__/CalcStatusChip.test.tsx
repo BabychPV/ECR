@@ -300,6 +300,15 @@ describe('CalcStatusChip', () => {
       expect(note).toMatch(/calcStatus\.approvedVersionsMore \(count=5\)/);
     });
 
+    // One methodology may be told twice: two sheets approved with different versions of it.
+    it('the rest is counted as changes of version, not as methodologies', () => {
+      const words = (lang: string): string | undefined => new RegExp(`N'calcStatus\\.approvedVersionsMore', N'${lang}', N'([^']*)'`).exec(readSeedSql())?.[1];
+      expect(words('en')).toMatch(/\{count\}.*changes? of version/i);
+      expect(words('ru')).toMatch(/измен.*верси.*\{count\}/i);
+      expect(words('kz')).toMatch(/\{count\}.*нұсқа.*өзгер/i);
+      for (const lang of ['en', 'ru', 'kz']) expect(words(lang)).not.toMatch(/methodolog|методолог|әдістеме/i);
+    });
+
     it('months with the same cause are one note, another cause is another one', async () => {
       const version = { dataChanged: false, versions: [gas], versionCount: 1 };
       const said = await notes(approved(202601, version), approved(202602, version), approved(202603, { dataChanged: true, versions: [], versionCount: 0 }));

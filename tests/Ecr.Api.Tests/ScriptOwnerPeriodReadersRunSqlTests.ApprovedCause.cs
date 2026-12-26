@@ -129,6 +129,25 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.True(ApprovedReadsMark.CauseOf([Mark(1), new ApprovedReadsMark.Live(Period(3), Now)]).DataChanged);
     }
 
+    /// <summary>
+    /// Two sheets of the month approved with different versions of one methodology: both changes are told and counted. So what is counted is changes of
+    /// version, not methodologies, and the words for the rest say so (<c>CalcStatusChip.test.tsx</c>).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait("Requirement", ApprovedCause)]
+    public void Two_sheets_approved_with_different_versions_of_one_methodology_are_two_changes()
+    {
+        ApprovedReadsMark.Live Sheet(string approvedWith)
+            => new(Period(3), Now, [new ApprovedVersionChange(
+                7, "M7", new LocalizedText(new Dictionary<string, string> { ["en"] = "m" }), approvedWith, "3.0", Now)]);
+
+        var cause = ApprovedReadsMark.CauseOf([Sheet("2.0"), Sheet("1.0"), Sheet("2.0")]);
+
+        Assert.Equal(2, cause.VersionCount);
+        Assert.Equal(["1.0", "2.0"], cause.Versions.Select(v => v.ApprovedVersion));
+    }
+
     private static async Task<ApprovedReadsCause> CauseAsync(World world)
     {
         await using var db = world.Builder.CreateContext();

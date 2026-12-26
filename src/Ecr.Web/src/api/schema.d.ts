@@ -43323,7 +43323,7 @@ export interface components {
             dataChanged: boolean;
             /**
              * Format: int32
-             * @description How many there are in all.
+             * @description How many changes of version there are in all: a methodology counts twice when two sheets were approved with different versions.
              */
             versionCount: number;
             /** @description Methodologies and libraries another version of which is valid for the month now, by code; the first five. */
