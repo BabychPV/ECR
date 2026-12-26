@@ -130,6 +130,39 @@ public sealed class RegistryAsOfEngineTests(ITestOutputHelper output)
         Assert.Equal(expected, found ? $"{miss.GetProperty("registry").GetString()}|{miss.GetProperty("value").GetString()}" : null);
     }
 
+    /// <summary>
+    /// The key is named only when it is made of the row, constants and plain functions. Read through a function of the script, from another
+    /// document or as a parameter, it isn't, and a step that reads another document names no search at all.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [InlineData("REGFIND(\"GAS\", if(1 == 1, row.S, \"H2S\"))", "GAS|NONE")]
+    [InlineData("REGFIND(\"GAS\", if(mol(\"H2S\") > 0, \"NONE\", \"H2S\"))", null)]
+    [InlineData("mol(\"NONE\")", null)]
+    [InlineData("REGFIND(\"GAS\", if(DOCVALUE(\"HSE400\", \"FG_Internal\", \"Density20\") > 0, \"NONE\", \"H2S\"))", null)]
+    [InlineData("REGFIND(\"GAS\", \"NONE\") + DOCVALUE(\"HSE400\", \"FG_Internal\", \"Density20\")", null)]
+    public async Task A_key_that_is_not_only_of_the_row_is_not_named(string expression, string? expected)
+    {
+        var loader = new CountingLoader(GasSource(new DateOnly(2099, 1, 15)));
+        var stand = new ScriptStand(
+            $"rows from T1;\nfunction mol(k) = REGFIELD(REGFIND(\"GAS\", k), \"MOL\");\noutput X : t = {expression};\n")
+        {
+            RegistryLoader = loader,
+            SourceDocuments = new FakeSourceDocumentValues()
+                .Document(ScriptStand.DocumentId, projectId: 5)
+                .Value(5, "HSE400", 2099, 1, "FG_Internal", "Density20", 0.8m),
+        };
+        stand.RegistryDefinitions.Add(loader.Gas);
+        stand.AddTable("T1").Column("S", CellDataType.String).Row("R1", ("S", "NONE"));
+
+        var (output, _) = await stand.RunAsync("R1");
+
+        var step = Assert.Single(output.Trace, s => s.StepCode == "X" && s.Detail?.Contains("\"error\":\"#N/A\"", StringComparison.Ordinal) == true);
+        using var json = System.Text.Json.JsonDocument.Parse(step.Detail!);
+        var found = json.RootElement.TryGetProperty("miss", out var miss);
+        Assert.Equal(expected, found ? $"{miss.GetProperty("registry").GetString()}|{miss.GetProperty("value").GetString()}" : null);
+    }
+
     // ───── AC-2: порожня дата або дата поза періодом → відхилено з причиною ─────
 
     [Theory]

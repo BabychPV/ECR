@@ -518,7 +518,7 @@ public sealed class GetCalculationIssuesHandler(
 
         var names = prefetched?.Names ?? await LookupNamesAsync(errorRows, ct).ConfigureAwait(false);
         var (formulaErrorItems, visibleErrorCount) = await FormulaErrorsOfAsync(
-                errorRows, readable, period => ReadableAsync(documentId, period, anyPeriod, known, ct), names, currentUser.Language, monthNumber, profile, ct)
+                errorRows, readable, period => ReadableAsync(documentId, period, anyPeriod, known, ct), names, currentUser.Language, monthNumber, profile, anyPeriod.ProjectId, ct)
             .ConfigureAwait(false);
 
         // Підказка «що приймають правила» — лише рядкам без правила: відхиленому рядку (і рядку без входів, AN-164)
@@ -585,7 +585,7 @@ public sealed class GetCalculationIssuesHandler(
     private async Task<(IReadOnlyList<FormulaErrorIssueDto>? Items, int Total)> FormulaErrorsOfAsync(
         IReadOnlyList<FormulaErrorView> rows, DocumentReadScope readable, Func<int, Task<DocumentReadScope>> readableIn,
         IReadOnlyDictionary<(int ColumnDefId, long EntryId), LocalizedText> names, string language, int? monthNumber,
-        AccessProfile profile, CancellationToken ct)
+        AccessProfile profile, int projectId, CancellationToken ct)
     {
         // ✎ B78: значення довідникової колонки — назвою запису мовою користувача («Diesel», а не «37»).
         string? ValueOf(Recalculation.FormulaErrorInputRecord input)
@@ -657,7 +657,7 @@ public sealed class GetCalculationIssuesHandler(
 
         Dto.RegistryMissDto? MissOf(FormulaErrorRow row, IReadOnlyList<Recalculation.FormulaErrorInputRecord> inputs)
         {
-            if (misses.Of(Recalculation.FormulaErrorInputs.Search(row.InputsJson), profile, language) is not { } miss)
+            if (misses.Of(Recalculation.FormulaErrorInputs.Search(row.InputsJson), profile, projectId, language) is not { } miss)
             {
                 return null;
             }

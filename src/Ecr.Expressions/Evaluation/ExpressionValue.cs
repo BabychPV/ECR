@@ -71,6 +71,9 @@ public readonly record struct ExpressionValue
     /// <summary>The registry search this error comes from; <c>null</c> - not such an error.</summary>
     public RegistryMiss? Miss => Value as RegistryMiss;
 
+    /// <summary>The same value; an error without the search it comes from.</summary>
+    public ExpressionValue WithoutMiss() => Miss is null ? this : Error(ErrorCode!);
+
     /// <summary>
     /// Чи несе значення подвійну точність, а не <see cref="decimal"/>.
     /// </summary>
