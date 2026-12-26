@@ -48,17 +48,14 @@ internal static class FullCalculation
     /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
     /// <param name="sheetDefId">Sheet as it is written in the statement.</param>
     public static string SinceOfSheet(string run, string sheetDefId)
-        => $"CASE WHEN {Scope(run)} IN ({WholeDocument}, CONCAT(N'{OneSheet}', {sheetDefId})) THEN {run}.StartedAt END";
-
-    /// <summary>Start of <see cref="RunMoment.Scope"/> of a run of one sheet; its id follows.</summary>
-    public const string OneSheet = "sheet:";
+        => $"CASE WHEN {Scope(run)} IN ({WholeDocument}, CONCAT(N'{ModuleProfile.OneSheet}', {sheetDefId})) THEN {run}.StartedAt END";
 
     /// <summary>
     /// SQL condition: the run calculated one sheet only. What reads that sheet elsewhere holds the numbers of before it. ⚠ Not met by a run that
     /// recorded no scope.
     /// </summary>
     /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
-    public static string IsOfOneSheet(string run) => $"{Scope(run)} LIKE N'sheet:%'";
+    public static string IsOfOneSheet(string run) => $"{Scope(run)} LIKE N'{ModuleProfile.OneSheet}%'";
 
     /// <summary>
     /// SQL expression: the moment a partial run has recorded for this sheet (<see cref="SheetMoments"/>), <c>NULL</c> - none. Such a month may
@@ -199,6 +196,32 @@ internal static class FullCalculation
             """,
             CalculationRun.CurrentStatus));
 
+    /// <summary>
+    /// Current runs with the moment of <see cref="RecordedOfFormulas"/> for each sheet, to be joined into a LINQ query by the run and the sheet: the record is
+    /// opened only for the pair that is asked. ⚠ Of the original only, as the expression says.
+    /// </summary>
+    /// <param name="db">Context.</param>
+    public static IQueryable<FormulaMoment> FormulaMoments(EcrDbContext db)
+        => db.Database.SqlQuery<FormulaMoment>(FormattableStringFactory.Create(
+            $$"""
+            SELECT r.Id AS RunId, sd.Id AS SheetDefId, {{RecordedOfFormulas("r", "sd.Id")}} AS Since
+              FROM calc.CalculationRun AS r
+             CROSS JOIN cfg.SheetDef AS sd
+             WHERE r.Status = {0}
+            """,
+            CalculationRun.CurrentStatus));
+
+    /// <summary>A current run, a sheet, and the start of the last run that calculated the formulas of the sheet.</summary>
+    internal sealed class FormulaMoment
+    {
+        public long RunId { get; init; }
+
+        public int SheetDefId { get; init; }
+
+        /// <summary><c>null</c> - the run has not recorded it.</summary>
+        public DateTime? Since { get; init; }
+    }
+
     /// <summary>A current run and since when its month counts as calculated.</summary>
     internal sealed class RunMoment
     {
@@ -214,7 +237,7 @@ internal static class FullCalculation
 
         public DateTime StartedAt { get; init; }
 
-        /// <summary>What the run calculated: the whole document, <see cref="OneSheet"/> and the id of a sheet, or not recorded.</summary>
+        /// <summary>What the run calculated: the whole document, <see cref="ModuleProfile.OneSheet"/> and the id of a sheet, or not recorded.</summary>
         public string? Scope { get; init; }
     }
 }
