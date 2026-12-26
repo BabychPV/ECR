@@ -176,8 +176,55 @@ public sealed partial class MethodologyScriptEndToEndTests
         await EndAndCheckAsync(app, u.Worker, s, ending, end, "OUT_A 30, Stale = False", $"version{second.VersionId}").ConfigureAwait(true);
     }
 
-    /// <summary>A template version that a calculated month already runs on is published with one more result column.</summary>
+    /// <summary>
+    /// A template version that a calculated month already runs on is published with one more result column. Its methodology has not calculated the month: its
+    /// only binding is switched off. So there is no number for the new column until a calculation succeeds.
+    /// </summary>
     internal async Task TemplateConnectionAsync(JobEnd end)
+    {
+        var s = await ArrangeAsync(209911, ["OUT_A", "OUT_C"], [("gas", 10m)]).ConfigureAwait(true);
+        await IncludeSheetAsync(s.Builder, s.Document).ConfigureAwait(true);
+        var ending = new JobEnding(s.Document.DocumentId);
+        using var app = AppWith(ending);
+        var u = await SignInAllAsync(app, s).ConfigureAwait(true);
+        var builder = await TemplateAuthorAsync(app, s).ConfigureAwait(true);
+        var idle = await PublishedAsync(u, s, "TF", ["OUT_A", "OUT_B"]).ConfigureAwait(true);
+        await using (var db = s.Builder.CreateContext())
+        {
+            Assert.Equal(1, await db.Database.ExecuteSqlAsync(
+                $"UPDATE cfg.CalculationBinding SET IsActive = 0 WHERE MethodologyId = {idle.MethodologyId}").ConfigureAwait(true));
+        }
+
+        await PublishedAsync(u, s, "TG", ["OUT_C"]).ConfigureAwait(true);
+        await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
+        await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
+        Assert.Equal(["OUT_C 20, Stale = False"], await ShownAsync(u.Worker, s).ConfigureAwait(true));
+        await BackToDraftAsync(s).ConfigureAwait(true);
+        await AddCalculatedAsync(s, s.Document.TemplateVersionId, "OUT_B").ConfigureAwait(true);
+
+        ending.Arm(end);
+        await PublishTemplateAsync(app, builder, s.Document.TemplateVersionId).ConfigureAwait(true);
+        Assert.Contains((await BindingsOfVersionAsync(s, s.Document.TemplateVersionId).ConfigureAwait(true)), b => b.Column == "OUT_B" && b.IsActive);
+        await EndJobsAsync(app, u.Worker, s, ending, end).ConfigureAwait(true);
+
+        var submitter = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
+        if (end != JobEnd.Succeeds)
+        {
+            Assert.Equal(0, await StoredNumbersAsync(s, "OUT_B").ConfigureAwait(true));
+            Assert.Null(await SliceValueAsync(u.Worker, s, 0, "OUT_B").ConfigureAwait(true));
+            await RefusedAsStaleAsync(u.Worker, submitter, s, $"The recalculation after the connection ended with {end}, OUT_B is empty").ConfigureAwait(true);
+            await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
+        }
+
+        Assert.Contains("OUT_B 30, Stale = False", await ShownAsync(u.Worker, s).ConfigureAwait(true));
+        await IsNewAndSubmittedAsync(app, u.Worker, submitter, s).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// The same publication, but the methodology has calculated the month, and a run keeps every result, also one without a column: the new column
+    /// shows it at once. The mark is there all the same, until a calculation succeeds.
+    /// </summary>
+    internal async Task TemplateConnectionToStoredResultAsync()
     {
         var s = await ArrangeAsync(209911, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
         await IncludeSheetAsync(s.Builder, s.Document).ConfigureAwait(true);
@@ -188,35 +235,60 @@ public sealed partial class MethodologyScriptEndToEndTests
         await PublishedAsync(u, s, "TF", ["OUT_A", "OUT_B"]).ConfigureAwait(true);
         await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
         await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
-
-        // The panel shows every output of the methodology, also one without a column: whether OUT_B is connected is seen in its cell only.
-        string[] results = ["OUT_A 20, Stale = False", "OUT_B 30, Stale = False"];
-        Assert.Equal(results, await ShownAsync(u.Worker, s).ConfigureAwait(true));
+        Assert.Equal(1, await StoredNumbersAsync(s, "OUT_B").ConfigureAwait(true));
         await BackToDraftAsync(s).ConfigureAwait(true);
         await AddCalculatedAsync(s, s.Document.TemplateVersionId, "OUT_B").ConfigureAwait(true);
 
-        ending.Arm(end);
+        ending.Arm(JobEnd.FailsForGood);
         await PublishTemplateAsync(app, builder, s.Document.TemplateVersionId).ConfigureAwait(true);
-        await EndJobsAsync(app, u.Worker, s, ending, end).ConfigureAwait(true);
+        await EndJobsAsync(app, u.Worker, s, ending, JobEnd.FailsForGood).ConfigureAwait(true);
 
         var submitter = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
-        if (end != JobEnd.Succeeds)
-        {
-            Assert.Null(await SliceValueAsync(u.Worker, s, 0, "OUT_B").ConfigureAwait(true));
-            var old = await ShownAsync(u.Worker, s).ConfigureAwait(true);
-            var (refused, why) = await SubmitAsync(submitter, s).ConfigureAwait(true);
-            Assert.True(
-                refused == HttpStatusCode.UnprocessableEntity
-                    && why.Contains(SubmitBlockChecks.StaleMethodologyMessageKey, StringComparison.Ordinal)
-                    && old.TrueForAll(r => r.EndsWith("Stale = True", StringComparison.Ordinal)),
-                $"The recalculation after the connection ended with {end}, OUT_B is empty: submitted with {(int)refused} {why}; {string.Join("; ", old)}");
-            await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
-        }
-
-        Assert.Equal(results, await ShownAsync(u.Worker, s).ConfigureAwait(true));
+        Assert.Equal(1, await StoredNumbersAsync(s, "OUT_B").ConfigureAwait(true));
         Assert.Equal(30m, await SliceValueAsync(u.Worker, s, 0, "OUT_B").ConfigureAwait(true));
-        var (status, body) = await SubmitAsync(submitter, s).ConfigureAwait(true);
+        await RefusedAsStaleAsync(u.Worker, submitter, s, "The month is not calculated since OUT_B is connected").ConfigureAwait(true);
+        await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
+        await IsNewAndSubmittedAsync(app, u.Worker, submitter, s).ConfigureAwait(true);
+    }
+
+    /// <summary>The month is shown as out of date and is not submitted: by the one mark the connection wrote.</summary>
+    private static async Task RefusedAsStaleAsync(HttpClient worker, HttpClient submitter, Stand s, string what)
+    {
+        var old = await ShownAsync(worker, s).ConfigureAwait(false);
+        var (refused, why) = await SubmitAsync(submitter, s).ConfigureAwait(false);
+        Assert.True(
+            refused == HttpStatusCode.UnprocessableEntity
+                && why.Contains(SubmitBlockChecks.StaleMethodologyMessageKey, StringComparison.Ordinal)
+                && old.Count > 0 && old.TrueForAll(r => r.EndsWith("Stale = True", StringComparison.Ordinal)),
+            $"{what}: submitted with {(int)refused} {why}; {string.Join("; ", old)}");
+        await using var db = s.Builder.CreateContext();
+        Assert.Equal(1, await db.Database.SqlQuery<int>(
+            $"""
+            SELECT COUNT(*) AS Value FROM aud.RowChange
+             WHERE DocumentId = {s.Document.DocumentId} AND Origin = {Ecr.Application.Documents.CellChangeOrigins.CalculationSettings}
+            """).SingleAsync().ConfigureAwait(false));
+    }
+
+    private static async Task IsNewAndSubmittedAsync(EcrApiFactory app, HttpClient worker, HttpClient submitter, Stand s)
+    {
+        var shown = await ShownAsync(worker, s).ConfigureAwait(false);
+        Assert.True(shown.TrueForAll(r => r.EndsWith("Stale = False", StringComparison.Ordinal)), $"The mark stayed: {string.Join("; ", shown)}");
+        Assert.Equal(30m, await SliceValueAsync(worker, s, 0, "OUT_B").ConfigureAwait(false));
+        var (status, body) = await SubmitAsync(submitter, s).ConfigureAwait(false);
         Assert.True(status == HttpStatusCode.NoContent, $"After a calculation that succeeded: submitted with {(int)status} {body}\n{app.ErrorsText}");
+    }
+
+    /// <summary>Stored numbers of the output in the current run of the month.</summary>
+    private static async Task<int> StoredNumbersAsync(Stand s, string output)
+    {
+        await using var db = s.Builder.CreateContext();
+        return await db.Database.SqlQuery<int>(
+            $"""
+            SELECT COUNT(*) AS Value
+              FROM calc.CalculationResult AS c
+              JOIN calc.CalculationRun AS r ON r.Id = c.CalculationRunId AND r.PeriodKey = c.PeriodKey
+             WHERE c.DocumentId = {s.Document.DocumentId} AND c.PeriodKey = {s.PeriodKey} AND c.OutputCode = {output} AND r.Status = N'Current'
+            """).SingleAsync().ConfigureAwait(false);
     }
 
     /// <summary>The job ends; a lost one takes its process along, and the next process answers.</summary>
