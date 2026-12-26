@@ -215,11 +215,10 @@ public sealed partial class MethodologyScriptApiTests
         return seeded;
     }
 
-    /// <summary>An edition of the library whose <paramref name="function"/> returns the entry behind <paramref name="field"/>.</summary>
-    private async Task<int> SeedEditionAsync(
-        Importer seeded, string number, string field, DateOnly? effectiveFrom, string function = "up")
+    /// <summary>An edition of the library whose function returns the entry behind <paramref name="field"/>.</summary>
+    private async Task<int> SeedEditionAsync(Importer seeded, string number, string field, DateOnly? effectiveFrom)
     {
-        var text = $"function {function}(k) = REGFIELD(k, \"{field}\");";
+        var text = $"function up(k) = REGFIELD(k, \"{field}\");";
         await using var db = Context();
         var version = new MethodologyVersion(
             seeded.LibraryId, number, CalculationLevel.Configuration, 1, Seeded, MethodologyEngine.Script);
