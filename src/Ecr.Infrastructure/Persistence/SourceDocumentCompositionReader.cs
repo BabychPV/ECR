@@ -313,17 +313,21 @@ public sealed class SourceDocumentCompositionReader(
             // ще не закомітила, T2 узяла 101 і закомітила — кількість і максимум після коміту T1 ті самі. Сума ж
             // (порядок-незалежна) міняється на кожному закоміченому оновленні рядка (нова версія ≠ стара). Один прохід по
             // рядках без їх читання в пам'ять; списки — JSON-параметрами (`OPENJSON`, як в інших місцях проєкту).
-            var periodsJson = System.Text.Json.JsonSerializer.Serialize(periodKeys);
-            var instancesJson = System.Text.Json.JsonSerializer.Serialize(instanceIds);
+            // ✎ F213: pairs of month and table and a seek for each. With two separate lists the server took the stamp from every row of the database, also with
+            // fresh statistics: 521 pages beside 50,000 rows of others and 2,085 beside 200,000, now 16. The price is 2 to 3 pages for each own row (the
+            // version is not in the index): 1,200 own rows 2,580 pages beside 20,000 rows and not 238, in a shorter time (7 and 49 ms).
+            var instancesJson = System.Text.Json.JsonSerializer.Serialize(
+                chosen.Where(i => i.Archived is null).Select(i => new[] { i.PeriodKeyValue, i.Id }));
             async Task<(RowStamp Stamp, List<(long DocumentId, int PeriodKey, long RunId)> Runs)> StampAsync()
             {
                 var rowStampRead = instanceIds.Count == 0 ? new RowStamp(0, null, null) : await db.Database.SqlQuery<RowStamp>($"""
                         SELECT COUNT_BIG(*) AS Cnt, MAX(r.RowVersion) AS MaxVersion,
                                SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0))) AS SumVersion
-                        FROM doc.TableRow AS r
+                        FROM (SELECT DISTINCT j.PeriodKey, j.TableInstanceId
+                                FROM OPENJSON({instancesJson}) WITH (PeriodKey int '$[0]', TableInstanceId bigint '$[1]') AS j) AS k
+                        INNER LOOP JOIN doc.TableRow AS r WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId)))
+                                ON r.PeriodKey = k.PeriodKey AND r.TableInstanceId = k.TableInstanceId
                         WHERE r.IsDeleted = 0
-                          AND r.PeriodKey IN (SELECT CAST([value] AS int) FROM OPENJSON({periodsJson}))
-                          AND r.TableInstanceId IN (SELECT CAST([value] AS bigint) FROM OPENJSON({instancesJson}))
                         """).FirstAsync(ct).ConfigureAwait(false);
 
                 var runsRead = new List<(long DocumentId, int PeriodKey, long RunId)>();
@@ -346,7 +350,7 @@ public sealed class SourceDocumentCompositionReader(
             // the consumer records the source state at start (SourceStateJson), so the next press will recalculate it.
             var (stamp, currentRuns) = job is not null && foreign
                 ? await job.GetOrAddAsync(
-                        $"{scope}|source-composition:stamp:g{job.ForeignGeneration}:{approvedOnly}|{periodsJson}|{instancesJson}", StampAsync, ct)
+                        $"{scope}|source-composition:stamp:g{job.ForeignGeneration}:{approvedOnly}|{instancesJson}", StampAsync, ct)
                     .ConfigureAwait(false)
                 : await StampAsync().ConfigureAwait(false);
             var rowCount = stamp.Cnt;
