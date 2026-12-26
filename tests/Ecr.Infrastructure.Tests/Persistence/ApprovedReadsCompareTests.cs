@@ -298,11 +298,13 @@ public sealed partial class ApprovedReadsCompareTests(SqlServerFixture sql, ITes
         var byN = hits.ToLookup(h => h.N, h => h.Since);
         Assert.InRange(expected.Count(e => e.Cells.Count > 0 || e.Window), 1, targets.Count - 1);
 
-        // Which of the changed cells is met first is not promised, only that the moment is of one of them.
+        // Of the changed cells the earliest: the person is told since when the numbers are old.
         Assert.Equal(
-            expected.Select(e => $"{e.Target.N} {(e.Cells.Count > 0 ? 1 : 0) + (e.Window ? 1 : 0)} True"),
-            expected.Select(e => $"{e.Target.N} {byN[e.Target.N].Count()} "
-                                 + byN[e.Target.N].All(at => e.Cells.Contains(at) || (e.Window && at == e.Target.Since))));
+            expected.Select(e => Moments(
+                e.Target.N, [.. e.Cells.Count > 0 ? new[] { e.Cells.Min() } : [], .. e.Window ? new[] { e.Target.Since } : []])),
+            expected.Select(e => Moments(e.Target.N, [.. byN[e.Target.N]])));
+
+        static string Moments(int sheet, DateTime[] moments) => $"{sheet}: {string.Join(", ", moments.Order().Select(m => $"{m:HH:mm:ss.fffffff}"))}";
 
         Entry Any()
         {

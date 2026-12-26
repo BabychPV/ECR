@@ -5,6 +5,7 @@ using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -199,6 +200,38 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
         await RecordsAsync(moved, 2, moved.InputColumns[2], "Recalculation 5 7", firstMinute: 2);
         Assert.Equal([Period(3)], await MarkedOverVersionsAsync(moved));
+    }
+
+    /// <summary>
+    /// Two numbers that March reads changed, that of February first. The page says since when March is out of date: since the first of them, whichever is
+    /// met first in the journal.
+    /// </summary>
+    /// <param name="byFormula">A formula reads them, or a methodology.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", ApprovedFormulas)]
+    public async Task Of_two_changes_the_earlier_one_is_shown(bool byFormula)
+    {
+        var world = byFormula ? await ArrangeWithoutMethodologyAsync(TemplateLayout.PerMonthCopies) : await ArrangeAsync();
+        if (byFormula)
+        {
+            await AddFormulaAsync(world, "FREAD1", month: null, MonthsBack, -1, world.InputColumns[2]);
+            await AddFormulaAsync(world, "FREAD2", month: null, MonthsBack, -2, world.InputColumns[1]);
+        }
+
+        await ApproveAsync(world, 3);
+        await JournalAsync(world, month: 1, "7", "11", minutes: 5);
+        await JournalAsync(world, month: 2, "7", "11", minutes: 1);
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        await using var db = world.Builder.CreateContext();
+
+        var marked = await new DocumentCalcStatusStore(db, metadata: new MetadataCache(memory, db), columnRenames: new ColumnRenameMap(db))
+            .ApprovedReadsChangedAsync(world.Doc.DocumentId, default);
+
+        Assert.Equal([(Period(3), Now.AddMinutes(1))], marked.Select(m => (m.PeriodKey, m.Since!.Value)));
     }
 
     /// <summary>The column came to the template after the approval: the approved month does not have it, so nothing in it is out of date.</summary>
