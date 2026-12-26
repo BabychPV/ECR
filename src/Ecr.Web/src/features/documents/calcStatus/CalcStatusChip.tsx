@@ -19,6 +19,7 @@ import {
   type LockedReason,
   type PreviousShown,
 } from './calcStatusModel';
+import { useShownOwnRecalculation } from './ownRecalculation';
 import { useCalcStatusAnswer } from './useDocumentCalcStatus';
 
 export { CalcStatusPollMs } from './useDocumentCalcStatus';
@@ -136,6 +137,7 @@ export function CalcStatusChip({
   quiet = false,
 }: CalcStatusChipProps): JSX.Element | null {
   const { data: server, receivedAt } = useCalcStatusAnswer(documentId, periodKey, local.queued || local.running);
+  useShownOwnRecalculation(documentId, periodKey, local.queued || local.running);
   // Derived state: the months a run has begun are remembered until the tables on the screen are read again, also after the run has ended.
   const [seenMonths, setSeenMonths] = useState(NoPreviousMonths);
   const previousMonths = previousMonthsAfter(seenMonths, documentId, periodKey, server, receivedAt);
