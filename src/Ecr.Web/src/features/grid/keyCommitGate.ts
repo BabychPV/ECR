@@ -47,6 +47,8 @@ export const OpenSettleMs = 200;
 export const MaxHoldMs = 1500;
 /** The grid draws a field on the next frame or two; with this many gone by it will not come. Counted in frames: a hidden page has none. */
 const MaxHoldFrames = 60;
+/** F255: the window for a shared month may still be loading; no key goes to the cells behind it for that long. Then its part of the page is lost. */
+const MaxWindowLoadMs = 15_000;
 /** Step for checking the end of the transition while the window is open. */
 const PollMs = 4;
 
@@ -480,15 +482,25 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: (why: 
     }
   };
 
+  /** An editor was asked for and none has come. */
+  const openedNothing = (): boolean => holding === 'open' && editRequested && !editorSeen && editorClosed();
+
+  /** The split of a shared month comes instead of the field. */
+  const windowComes = (): boolean => openedNothing() && cellSplitRequest() !== null;
+
+  /** What was typed is not for the cell behind the window; the person hears about a lost character. */
+  const dropBehindWindow = (): void => {
+    if (queue.length === 0) return;
+    if (typedWaits()) onTypedLost('late');
+    queue = [];
+  };
+
   const release = (): void => {
     if (timer !== null) clearTimeout(timer);
     timer = null;
     // A window of the page has opened instead of the field (the split of a shared month): these keys are not for the cell behind it.
     // ⛔ F86: asked for is enough. Its part of the page may load for longer than the keys wait, and an arrow and a digit then wrote into the next cell.
-    if (holding === 'open' && editRequested && !editorSeen && editorClosed() && queue.length > 0 && (cellSplitRequest() !== null || doc.querySelector(ModalSelector) !== null)) {
-      if (typedWaits()) onTypedLost('late');
-      queue = [];
-    }
+    if (windowComes() || (openedNothing() && doc.querySelector(ModalSelector) !== null)) dropBehindWindow();
     holding = null;
     staleSteps = 0;
     if (drawingLate() === 'field') {
@@ -591,8 +603,14 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: (why: 
     // F255: the page still asks whether this month is shared. The time for the field or the window begins with the answer.
     if (holding === 'open' && editRequested && splitAskedIn(container)) {
       startedAt = Date.now();
+      frames = 0;
 
       return false;
+    }
+    // F255: the window has been asked for. The keys typed until now are dropped at once: it may be closed again before they are let go.
+    if (windowComes()) {
+      dropBehindWindow();
+      if (doc.querySelector(ModalSelector) === null && elapsed < MaxWindowLoadMs) return false;
     }
 
     // Until the stale step has come, no key: the grid closes any open editor when its step is refused. It may never come (another section
