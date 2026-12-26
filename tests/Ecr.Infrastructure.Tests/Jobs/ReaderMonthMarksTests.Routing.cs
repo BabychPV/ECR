@@ -5,6 +5,7 @@ using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using NSubstitute;
 using Xunit;
@@ -33,6 +34,51 @@ public sealed partial class ReaderMonthMarksTests
         Assert.Equal([Feb], await MarkedAsync(two));
         Assert.Equal(Enumerable.Range(Feb, 11), await MarkedAsync(year));
         Assert.Equal(ofTwo, ofYear);
+    }
+
+    /// <summary>
+    /// The months the job of an edit asks a recalculation for. Off: the month of the edit and no command. On: every month of the document, for the same
+    /// commands whether it has 3 or 12.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "F180")]
+    public async Task The_routing_asks_for_the_months_that_read_a_common_column_and_costs_nothing_while_it_is_off()
+    {
+        var few = await ArrangeAsync(layout: TemplateLayout.PerMonthCopies, calculated: [Jan, Feb]);
+        var year = await ArrangeAsync(layout: TemplateLayout.PerMonthCopies, calculated: [.. Enumerable.Range(Jan, 12)]);
+
+        foreach (var s in new[] { few, year })
+        {
+            var (months, cost) = await AskedAsync(s, routing: false);
+            Assert.Equal([Jan], months);
+            Assert.Equal(new ConnectionCost(0, 0), cost with { Pages = 0 });
+        }
+
+        var (ofFew, fewCost) = await AskedAsync(few, routing: true);
+        var (ofYear, yearCost) = await AskedAsync(year, routing: true);
+        output.WriteLine($"Months of an edit, routing on: {ofFew.Count} months {fewCost}, {ofYear.Count} months {yearCost}; off: no command.");
+        Assert.Equal([Jan, .. LaterMonths.Append(Feb).Distinct().Order()], ofFew);
+        Assert.Equal(Enumerable.Range(Jan, 12), ofYear);
+        Assert.Equal(fewCost.Commands, yearCost.Commands);
+    }
+
+    private async Task<(List<int> Months, ConnectionCost Cost)> AskedAsync(Scenario s, bool routing)
+    {
+        await using var db = s.Builder.CreateContext();
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        var metadata = new MetadataCache(memory, db);
+        await metadata.GetAsync(s.Doc.TemplateVersionId, CancellationToken.None);
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [MonthColumnRouter.EnabledKey] = routing ? "true" : "false" })
+            .Build();
+        var edit = new EditAutoRecalculation(
+            db, Substitute.For<ICalculationTrigger>(), metadata: metadata, layouts: Substitute.For<ITemplateLayoutRegistry>(),
+            router: new MonthColumnRouter(db, configuration));
+        List<int> months = [];
+        var cost = await ConnectionCost.OfAsync(db, async () => months = await edit.WithReaderMonthsAsync(
+            s.Doc.DocumentId, [Jan], new HashSet<int> { s.Doc.TemplateVersionId },
+            new Dictionary<int, IReadOnlySet<int>> { [Jan] = new HashSet<int> { s.Common } }, CancellationToken.None));
+        return (months, cost);
     }
 
     /// <param name="s">Document.</param>
