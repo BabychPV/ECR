@@ -358,7 +358,10 @@ public sealed partial class SourceCascadePendingGate(
         + "\nUNION ALL\nSELECT N'I', waiting.DedupKey, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, waiting.Id, waiting.Attempts, waiting.AvailableAt"
         + "\n  FROM (\n" + ProjectRecalcIntents.WaitingOfProjectsSql + "\n) AS waiting WHERE @t IS NOT NULL"
         + "\nUNION ALL\n" + AnyPartSql
-        + "\nUNION ALL\nSELECT N'T', NULL, NULL, NULL, @t, CAST(@kind AS int), NULL, NULL, NULL, NULL, NULL, NULL, NULL";
+        + "\nUNION ALL\nSELECT N'T', NULL, NULL, NULL, @t, CAST(@kind AS int), NULL, NULL, NULL, NULL, NULL, NULL, NULL"
+        + "\nUNION ALL\nSELECT N'T', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL WHERE 0 < (SELECT COUNT(*) FROM doc.Document AS dd"
+        + " CROSS APPLY (SELECT TOP (1) jj.Payload FROM itg.JobProgress AS jj WITH (INDEX(IX_JobProgress_Document_Active), FORCESEEK)"
+        + " WHERE jj.DocumentId = dd.Id AND jj.DocumentId IS NOT NULL AND jj.[State] IN ('Queued', 'Running')) AS pp WHERE dd.ProjectId = @project AND LEN(pp.Payload) < 0)";
 
     private static readonly string ExtendedWithSourcesSql = ExtendedSql + "\nUNION ALL\n" + SourcePartsSql + "\nUNION ALL\n" + DocumentLinksSql;
 
