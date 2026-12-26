@@ -313,7 +313,8 @@ GO
 -- with such a name keeps it, ours is left out; so does the key or the text the view gives beside a column (<Code>_Id, <Code>_Text), whatever the
 -- letters: @Columns - the text of the columns of the view so far. Left out is also what does not fit: @Room - how many fit beside the other columns (a view holds 1024).
 -- @Links - the links and units, JSON of c (code), k (5 link, 7 unit), e (the value in the view). A name is looked up by the key of its record
--- in the list of columns, so a report that does not ask for it reads nothing.
+-- in the list of columns, so a report that does not ask for it reads nothing. A text that is no JSON is no name: one record loses its name, not the
+-- report its view (F238; the override of the document, gsn.NameOverride, is asked for that where it is read).
 CREATE OR ALTER FUNCTION rpt.fn_NameColumnsSql (@TableDefIds nvarchar(max), @ViewName sysname, @Room int, @Links nvarchar(max), @Columns nvarchar(max))
 RETURNS @r TABLE (Sql nvarchar(max) NOT NULL, LeftOut nvarchar(1500) NULL)
 AS
@@ -335,7 +336,7 @@ BEGIN
     SELECT l.Lang, l.Written, MIN(t.Id) FROM @t AS t CROSS APPLY rpt.fn_RowLanguages(t.Id) AS l GROUP BY l.Lang, l.Written;
     INSERT INTO @c (Name, Grp, Ord, LangOrd, Expr)
     SELECT N'_RowName_' + g.Lang, 0, g.TableDefId, 0,
-           N'COALESCE(' + (SELECT N'NULLIF(JSON_VALUE(rwd.LabelL10n, N''$."' + w.Written + N'"''), N''''), ' AS [text()] FROM @l AS w WHERE w.Lang = g.Lang
+           N'COALESCE(' + (SELECT N'NULLIF(JSON_VALUE(CASE WHEN ISJSON(rwd.LabelL10n) = 1 THEN rwd.LabelL10n END, N''$."' + w.Written + N'"''), N''''), ' AS [text()] FROM @l AS w WHERE w.Lang = g.Lang
                             ORDER BY w.Written FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)') + N'NULL)'
       FROM (SELECT Lang, MIN(TableDefId) AS TableDefId FROM @l GROUP BY Lang) AS g;
 
@@ -606,7 +607,7 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        -- «<Назва> N»: назва групи (в документі або з шаблону, мова en, інакше код аркуша), з номером лише коли в групі є
        -- копії. Стан подання й дані копії — окремі від оригінала (SheetCopyId на екземплярі й на стані).
        CAST(COALESCE(dsh.CopyOrdinal, 1) AS smallint) AS SheetCopyOrdinal,
-       CONCAT(COALESCE(JSON_VALUE(gsn.NameOverride, N'$.en'), JSON_VALUE(sd.NameL10n, N'$.en'), sd.Code),
+       CONCAT(COALESCE(JSON_VALUE(gsn.NameOverride, N'$.en'), JSON_VALUE(CASE WHEN ISJSON(sd.NameL10n) = 1 THEN sd.NameL10n END, N'$.en'), sd.Code),
               CASE WHEN ti.SheetCopyId IS NOT NULL OR COALESCE(gsn.HasCopies, 0) = 1
                    THEN CONCAT(N' ', COALESCE(dsh.CopyOrdinal, 1)) ELSE N'' END) AS SheetDisplayName,
        CAST(0 AS bit) AS IsArchived,
@@ -640,7 +641,7 @@ LEFT JOIN rpt.fn_RecalculatedAfterSubmission() AS ras ON ras.ApprovalStateId = a
 LEFT JOIN doc.DocumentSheet AS dsh ON dsh.Id = ti.SheetCopyId
 -- b30: назва аркуша групи — набором (раз на пару документ × аркуш), а не підзапитом на кожен рядок значення.
 LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
-                  MAX(CASE WHEN g.CopyOfId IS NULL THEN g.NameOverrideL10n END) AS NameOverride,
+                  MAX(CASE WHEN g.CopyOfId IS NULL AND ISJSON(g.NameOverrideL10n) = 1 THEN g.NameOverrideL10n END) AS NameOverride,
                   MAX(CASE WHEN g.CopyOfId IS NOT NULL THEN 1 ELSE 0 END) AS HasCopies
            FROM doc.DocumentSheet AS g GROUP BY g.DocumentId, g.SheetDefId) AS gsn
        ON gsn.DocumentId = d.Id AND gsn.SheetDefId = sd.Id
@@ -671,7 +672,7 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        -- «<Назва> N»: назва групи (в документі або з шаблону, мова en, інакше код аркуша), з номером лише коли в групі є
        -- копії. Стан подання й дані копії — окремі від оригінала (SheetCopyId на екземплярі й на стані).
        CAST(COALESCE(dsh.CopyOrdinal, 1) AS smallint) AS SheetCopyOrdinal,
-       CONCAT(COALESCE(JSON_VALUE(gsn.NameOverride, N'$.en'), JSON_VALUE(sd.NameL10n, N'$.en'), sd.Code),
+       CONCAT(COALESCE(JSON_VALUE(gsn.NameOverride, N'$.en'), JSON_VALUE(CASE WHEN ISJSON(sd.NameL10n) = 1 THEN sd.NameL10n END, N'$.en'), sd.Code),
               CASE WHEN ti.SheetCopyId IS NOT NULL OR COALESCE(gsn.HasCopies, 0) = 1
                    THEN CONCAT(N' ', COALESCE(dsh.CopyOrdinal, 1)) ELSE N'' END) AS SheetDisplayName,
        CAST(1 AS bit) AS IsArchived,
@@ -705,7 +706,7 @@ LEFT JOIN rpt.fn_RecalculatedAfterSubmission() AS ras ON ras.ApprovalStateId = a
 LEFT JOIN doc.DocumentSheet AS dsh ON dsh.Id = ti.SheetCopyId
 -- b30: назва аркуша групи — набором (раз на пару документ × аркуш), а не підзапитом на кожен рядок значення.
 LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
-                  MAX(CASE WHEN g.CopyOfId IS NULL THEN g.NameOverrideL10n END) AS NameOverride,
+                  MAX(CASE WHEN g.CopyOfId IS NULL AND ISJSON(g.NameOverrideL10n) = 1 THEN g.NameOverrideL10n END) AS NameOverride,
                   MAX(CASE WHEN g.CopyOfId IS NOT NULL THEN 1 ELSE 0 END) AS HasCopies
            FROM doc.DocumentSheet AS g GROUP BY g.DocumentId, g.SheetDefId) AS gsn
        ON gsn.DocumentId = d.Id AND gsn.SheetDefId = sd.Id
@@ -734,7 +735,7 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        cv.IsCalculated,
        CAST(COALESCE(a.Status, 0) AS tinyint) AS Status,
        CAST(1 AS smallint) AS SheetCopyOrdinal,
-       CONCAT(COALESCE(JSON_VALUE(gsn.NameOverride, N'$.en'), JSON_VALUE(sd.NameL10n, N'$.en'), sd.Code),
+       CONCAT(COALESCE(JSON_VALUE(gsn.NameOverride, N'$.en'), JSON_VALUE(CASE WHEN ISJSON(sd.NameL10n) = 1 THEN sd.NameL10n END, N'$.en'), sd.Code),
               CASE WHEN gsn.HasCopies = 1 THEN N' 1' ELSE N'' END) AS SheetDisplayName,
        cv.IsArchived,
        tv.WorkflowMode AS _WorkflowMode,
@@ -761,7 +762,7 @@ LEFT JOIN uom.Unit          AS cu ON cu.Id = cd.UnitId
 LEFT JOIN wf.ApprovalState  AS a  ON a.DocumentId = d.Id AND a.SheetDefId = sd.Id AND a.PeriodKey = cv.ShownIn AND a.SheetCopyId IS NULL
 LEFT JOIN rpt.fn_RecalculatedAfterSubmission() AS ras ON ras.ApprovalStateId = a.Id
 LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
-                  MAX(CASE WHEN g.CopyOfId IS NULL THEN g.NameOverrideL10n END) AS NameOverride,
+                  MAX(CASE WHEN g.CopyOfId IS NULL AND ISJSON(g.NameOverrideL10n) = 1 THEN g.NameOverrideL10n END) AS NameOverride,
                   MAX(CASE WHEN g.CopyOfId IS NOT NULL THEN 1 ELSE 0 END) AS HasCopies
            FROM doc.DocumentSheet AS g GROUP BY g.DocumentId, g.SheetDefId) AS gsn
        ON gsn.DocumentId = d.Id AND gsn.SheetDefId = sd.Id
@@ -2485,7 +2486,7 @@ JOIN doc.TableRow      AS r ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId 
         -- ⛔ RS (копії аркушів, людина 03.11): стан подання — СВОЄЇ копії (SheetCopyId екземпляра), номер у групі і назва
         -- «<Назва> N» (мова en, інакше код аркуша; з номером лише коли в групі є копії). Назва аркуша версії — літерал
         -- (опублікована версія незмінна); група шукається за аркушем ЦІЄЇ версії.
-        SET @sheetNameLit = N'N''' + REPLACE(COALESCE((SELECT COALESCE(JSON_VALUE(sdn.NameL10n, N'$.en'), sdn.Code)
+        SET @sheetNameLit = N'N''' + REPLACE(COALESCE((SELECT COALESCE(JSON_VALUE(CASE WHEN ISJSON(sdn.NameL10n) = 1 THEN sdn.NameL10n END, N'$.en'), sdn.Code)
                                                          FROM cfg.SheetDef AS sdn WHERE sdn.Id = @sheet), N''), N'''', N'''''') + N'''';
         SET @copyCols = CONCAT(N',
        CAST(COALESCE(dsh.CopyOrdinal, 1) AS smallint) AS _SheetCopyOrdinal,
@@ -2496,7 +2497,7 @@ JOIN doc.TableRow      AS r ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId 
         -- агрегат по doc.DocumentSheet на кожен рядок вʼюхи: scan count = числу рядків). Без рядків групи - та сама назва аркуша.
         SET @sheetGroupJoin = CONCAT(N'
 LEFT JOIN (SELECT g.DocumentId,
-                  MAX(CASE WHEN g.CopyOfId IS NULL THEN g.NameOverrideL10n END) AS NameOverride,
+                  MAX(CASE WHEN g.CopyOfId IS NULL AND ISJSON(g.NameOverrideL10n) = 1 THEN g.NameOverrideL10n END) AS NameOverride,
                   MAX(CASE WHEN g.CopyOfId IS NOT NULL THEN 1 ELSE 0 END) AS HasCopies
              FROM doc.DocumentSheet AS g WHERE g.SheetDefId = ', CAST(@sheet AS nvarchar(10)), N' GROUP BY g.DocumentId) AS gsn ON gsn.DocumentId = d.Id');
         -- The sheet of an instance is read before its rows: a join hint in the joins below fixes the order of all joins of the view, and after
@@ -2695,6 +2696,10 @@ next_table:
         IF XACT_STATE() = -1
             THROW;
     END CATCH
+
+    -- One table that fails does not take away what the views of the others left out: the rows first, the error behind them (F238).
+    IF @clash IS NOT NULL OR @failure IS NOT NULL OR @blocked > 0
+        SELECT TableDefId, N'rpt.' + ViewName AS ViewName, Action, Warning FROM @result ORDER BY TableDefId;
 
     IF @clash IS NOT NULL
     BEGIN
@@ -3230,6 +3235,9 @@ BEGIN
             SELECT N'v_', N'Failed', LEFT(x.Msg, 2000) FROM (VALUES (@dClash), (@dFail)) AS x (Msg) WHERE x.Msg IS NOT NULL;
             SELECT @dClash = NULL, @dFail = NULL;
         END
+        -- The rows first, the error behind them: what the other tables left out is told as well (F238).
+        IF @dClash IS NOT NULL OR @dFail IS NOT NULL
+            SELECT ViewName, Action, Warning FROM @result ORDER BY ViewName;
         IF @dClash IS NOT NULL
             THROW 50409, @dClash, 1;
 
@@ -4070,7 +4078,7 @@ LEFT JOIN rpt.ViewProjectScope AS vsc ON vsc.TemplateId = ' + CAST(COALESCE(@tid
         -- ⛔ RS (копії аркушів, людина 03.11): стан подання — СВОЄЇ копії; номер у групі і назва «<Назва> N» (мова en, інакше
         -- код аркуша). Назва аркуша кожної версії групи — літерал у CASE за таблицею; група шукається за аркушем версії рядка.
         SET @sheetNameCase = N'CASE ti.TableDefId' + (SELECT N' WHEN ' + CAST(x.TableDefId AS nvarchar(10)) + N' THEN N'''
-                                    + REPLACE(COALESCE(JSON_VALUE(sn.NameL10n, N'$.en'), sn.Code), N'''', N'''''') + N''''
+                                    + REPLACE(COALESCE(JSON_VALUE(CASE WHEN ISJSON(sn.NameL10n) = 1 THEN sn.NameL10n END, N'$.en'), sn.Code), N'''', N'''''') + N''''
                            FROM @gt AS x JOIN cfg.SheetDef AS sn ON sn.Id = x.SheetDefId
                            WHERE x.TableDefId IN (SELECT TableDefId FROM @gx) ORDER BY x.TableDefId FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)') + N' END';
         SET @copyCols = CONCAT(N',
@@ -4081,7 +4089,7 @@ LEFT JOIN rpt.ViewProjectScope AS vsc ON vsc.TemplateId = ' + CAST(COALESCE(@tid
         -- ✎ b29 (rpt-sheetname-perf): група аркушів — наборове з'єднання за (документ, аркуш рядка), не корельований агрегат на рядок.
         SET @sheetGroupJoin = CONCAT(N'
 LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
-                  MAX(CASE WHEN g.CopyOfId IS NULL THEN g.NameOverrideL10n END) AS NameOverride,
+                  MAX(CASE WHEN g.CopyOfId IS NULL AND ISJSON(g.NameOverrideL10n) = 1 THEN g.NameOverrideL10n END) AS NameOverride,
                   MAX(CASE WHEN g.CopyOfId IS NOT NULL THEN 1 ELSE 0 END) AS HasCopies
              FROM doc.DocumentSheet AS g GROUP BY g.DocumentId, g.SheetDefId) AS gsn ON gsn.DocumentId = d.Id AND gsn.SheetDefId = ', @sheetCase);
         -- The sheet of an instance is read before its rows: a join hint in the joins below fixes the order of all joins of the view, and after
@@ -4483,6 +4491,9 @@ next_group:
         RETURN;
     END
 
+    -- The rows first, the error behind them, as above.
+    IF @clash IS NOT NULL OR @failure IS NOT NULL
+        SELECT ViewName, Action, Warning FROM @result ORDER BY ViewName;
     IF @clash IS NOT NULL
         THROW 50409, @message, 1;
 

@@ -138,6 +138,7 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
                 var followsLog = current.Views[name];
                 var bare = string.Join('\n', followsLog.Split('\n').Where(l => !ArchivedMonthLines.Any(x => l.Contains(x, StringComparison.Ordinal))))
                     .Replace(ArchivePart, ArchivePartBefore, StringComparison.Ordinal)
+                    .Replace(" AND ISJSON(g.NameOverrideL10n) = 1", string.Empty, StringComparison.Ordinal)   // F238: a name that is no JSON is no name
                     .Replace(LeftoverRule, string.Empty, StringComparison.Ordinal);
                 Assert.True(name.EndsWith("_m", StringComparison.Ordinal) || bare.Length < followsLog.Length, $"view {name} does not ask where a month lies");
                 var lines = bare.Split('\n');
