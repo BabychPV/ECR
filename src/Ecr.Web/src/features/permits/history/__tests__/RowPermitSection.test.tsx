@@ -45,6 +45,8 @@ const slice = {
   columns: [
     { code: 'Permit', dataType: 'Lookup', lookupRegistryDefId: 90, header: 'Permit', unitSymbol: null },
     { code: 'Feb', dataType: 'Decimal', lookupRegistryDefId: null, header: 'Feb', unitSymbol: 'thousand m³' },
+    { code: 'Total', dataType: 'Calculated', lookupRegistryDefId: null, header: 'Total', unitSymbol: null },
+    { code: 'Sum', dataType: 'Formula', lookupRegistryDefId: null, header: 'Sum', unitSymbol: null },
   ],
   rows: [{ rowKey: 'R1', label: 'Sea Water Intake', rowVersion: 'AAAB', cells: {} }],
 };
@@ -231,7 +233,13 @@ describe('RowPermitSection (j1)', () => {
     expect(cellSplitRequest()).toMatchObject({ rowKey: 'R1', columnCode: 'Feb' });
   });
 
-  it('a calculated cell of a row with history says it is not split', () => {
+  it.each([['Total', '0.0000'], ['Sum', '3']])('no such note for a zero or a formula (%s, %s)', (columnCode, value) => {
+    show({ columnCode, isCalculated: true, value });
+
+    expect(document.querySelector('[data-permit-calculated-note]')).toBeNull();
+  });
+
+  it('a number of a methodology in a row with history says it stays whole', () => {
     show({ columnCode: 'Total', isCalculated: true, value: '3' });
 
     expect(document.querySelector('[data-permit-calculated-note]')?.textContent).toBe('permits.history.calculatedNotSplit');

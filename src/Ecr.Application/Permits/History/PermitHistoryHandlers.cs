@@ -657,7 +657,7 @@ public sealed class GetPermitHistoryHandler(
                             || !PermitHistoryReader.SplitUnits(table, period, bounds, headerSpans)
                                 .Any(u => PermitHistoryReader.DataCellsInUnit(table, period, byColumn, new HashSet<int>(), u).Count > 0
                                           || PermitHistoryReader.NumericColumnsInUnit(table, period, u)
-                                              .Any(c => byColumn.TryGetValue(c.Id, out var v) && v.IsCalculated)))
+                                              .Any(c => byColumn.ContainsKey(c.Id) && PermitHistoryReader.IsCalculated(c, byColumn))))
                         {
                             continue;
                         }

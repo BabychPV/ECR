@@ -90,7 +90,7 @@ export function permitGridMarksOf(
         const isCalculated = cell?.isCalculated === true;
         const mark = { rowKey: row.rowKey, columnCode, month, cell, needsSplit, isSplit, isCalculated, outOfDate: isCalculated && !isSplit && anyPart };
         // No number, or a zero: nothing to divide.
-        const hasNumber = (shortDecimal(wireDecimal(cell?.total)) ?? '0') !== '0';
+        const hasNumber = !isNothing(cell?.total);
         if (isCalculated && hasNumber && !anyPart) calculated.set(cellKey(row.rowKey, columnCode), mark);
         if (!isSplit && !needsSplit && !anyPart && cell !== null && wireDecimal(cell.total) !== null && last !== undefined) {
           credited.set(cellKey(row.rowKey, columnCode), { month: month.month, permit: last.permit, lastDay: last.dayTo });
@@ -174,6 +174,11 @@ export function shortDecimal(text: string | null): string | null {
   if (text === null || !text.includes('.')) return text;
 
   return text.replace(/0+$/, '').replace(/\.$/, '');
+}
+
+/** No number, or a zero: there is nothing to divide. */
+export function isNothing(value: unknown): boolean {
+  return (shortDecimal(wireDecimal(value)) ?? '0') === '0';
 }
 
 /** Exact sum of canonical decimals (no float): the month total = A + B. */

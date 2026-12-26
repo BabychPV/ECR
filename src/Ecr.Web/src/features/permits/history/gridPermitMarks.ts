@@ -3,7 +3,7 @@ import type { TableSliceDto } from '@/api/types';
 import { formatDecimal } from '@/shared/format/number';
 import { formatMonthName } from '@/shared/format/period';
 import { t } from '@/shared/i18n';
-import { cellKey, dayMonth, divideNumbers, dottedDate, monthOf, wholeTo, type PermitGridMarks, type SplitCellMark } from './splitModel';
+import { cellKey, dayMonth, divideNumbers, dottedDate, isNothing, monthOf, wholeTo, type PermitGridMarks, type SplitCellMark } from './splitModel';
 import type { SplitTarget } from './splitRequest';
 import './permitMarks.css';
 
@@ -29,7 +29,7 @@ export function withPermitMarks(
   const permitColumns = new Set([...marks.rows.values()].map((row) => row.columnCode));
   const calculated = new Set(
     slice.columns
-      .filter((column) => column.dataType === 'Calculated' || (column.expression ?? null) !== null)
+      .filter((column) => column.dataType === 'Calculated')
       .map((column) => column.code),
   );
 
@@ -92,7 +92,7 @@ export function withPermitMarks(
                 permit: credited.permit,
                 date: dottedDate(credited.lastDay),
               })
-            : calculated.has(code) && marks.rows.has(rowKey)
+            : calculated.has(code) && marks.rows.has(rowKey) && !isNothing(props.value)
               ? t('permits.history.calculatedNotSplit')
               : null;
       if (note === null) return own;
