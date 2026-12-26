@@ -82,8 +82,8 @@ public sealed partial class DocumentStaleResultsStoreTests
     }
 
     /// <summary>
-    /// Both moments are stored in whole milliseconds. An edit in the millisecond of the start may have come after it, so it marks the month;
-    /// one run later the mark is gone and stays away.
+    /// Both moments are stored in whole milliseconds. An edit in the millisecond of the start may have come after it, so it marks the month
+    /// (a cell by the journal, a registry by its moment, <c>JournalOrder</c>); one run later the mark is gone and stays away.
     /// </summary>
     [Theory]
     [InlineData(false)]
@@ -129,13 +129,35 @@ public sealed partial class DocumentStaleResultsStoreTests
         Assert.False(await IsMarkedAsync(month));
     }
 
+    /// <summary>
+    /// A change of the settings of a table asks for the runs that overlap it. The run that started at the very same moment is stored cut
+    /// down to its millisecond and must still be found.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-mark-order")]
+    public async Task Run_started_at_the_moment_of_a_change_of_the_settings_overlaps_it()
+    {
+        var month = await JobMonthAsync();
+        var clock = new TestClock(Now.AddTicks(9_000));
+        await RunJobAsync(month, clock);
+
+        await using var db = month.Builder.CreateContext();
+        var store = new BindingMonthStore(db);
+        Assert.True(await store.RunOverlapsAsync([month.Chain.TableDefId], clock.UtcNow, alsoRunning: false, CancellationToken.None));
+        Assert.False(
+            await store.RunOverlapsAsync([month.Chain.TableDefId], clock.UtcNow.AddMilliseconds(2), alsoRunning: false, CancellationToken.None));
+    }
+
     /// <summary>The clock a program works with on a machine that shows <paramref name="machine"/>.</summary>
     /// <param name="machine">Clock of the machine.</param>
     /// <param name="database">What the database shows at the same moment.</param>
-    private static IClock ProgramClock(TestClock machine, DateTime database)
+    private static DatabaseClock ProgramClock(TestClock machine, DateTime database)
     {
-        _ = database;
-        return machine;
+        var clock = new DatabaseClock(machine);
+        Assert.True(clock.Observe([new DatabaseClockSample(machine.UtcNow, database, machine.UtcNow)]));
+        return clock;
     }
 
     /// <summary>A document with one bound methodology that reads a registry.</summary>
@@ -219,7 +241,9 @@ public sealed partial class DocumentStaleResultsStoreTests
     {
         var (document, period) = (month.Chain.DocumentId, month.Chain.PeriodKey.Value);
         await using var db = month.Builder.CreateContext();
-        var marked = (await CardAsync(db, month.Chain, period)).ResultsStale;
+        var card = (await CardAsync(db, month.Chain, period)).ResultsStale;
+        Assert.NotNull(card);
+        var marked = card.Value;
         Assert.Equal(marked, await StaleResultsQuery.Documents(db, period).AnyAsync(r => r.DocumentId == document, CancellationToken.None));
         Assert.Equal(
             marked,
