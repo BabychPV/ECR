@@ -375,8 +375,9 @@ public sealed partial class SourceImpactCascadeParityTests(SqlServerFixture sql,
         return await db.JobProgresses.AsNoTracking().Where(p => p.TargetKey!.StartsWith(prefix)).ToListAsync();
     }
 
-    internal static RecalculationJob NewJob(EcrDbContext db, IRecalculationCompletionHook? hook = null)
-        => new(db, new NoopRunner(), RunHandler(), FormulaService(), new TestClock(Now), completionHook: hook);
+    internal static RecalculationJob NewJob(
+        EcrDbContext db, IRecalculationCompletionHook? hook = null, RunCalculationHandler? runs = null)
+        => new(db, new NoopRunner(), runs ?? RunHandler(), FormulaService(), new TestClock(Now), completionHook: hook);
 
     private static CalculationTrigger Trigger(EcrDbContext db, IBackgroundJobScheduler jobs)
         => new(jobs, new PeriodStore(db), new WorkflowStore(db), new DocumentStore(db), new DocumentSheetCopyStore(db));
