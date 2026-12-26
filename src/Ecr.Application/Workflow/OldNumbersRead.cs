@@ -705,7 +705,7 @@ public sealed class OldNumbersRead(
 
         // A month on another template version names its sheets by the ids of that version; only its state says whether it is approved as a whole.
         var sheets = snapshot.Sheets.Select(s => s.Id).ToHashSet();
-        others = [.. others.Intersect(_submitted.Keys.Where(k => !sheets.Contains(k.SheetDefId)).Select(k => k.PeriodKey))];
+        others = [.. others.Intersect(_submitted.Keys.Where(k => !sheets.Contains(k.SheetDefId)).Select(k => k.Month))];
         if (others.Count > 0)
         {
             Know(await Documents.Issues.SheetMonthState.FreshnessManyAsync(methodologies, documentId, others, tableDefIds: null, ct).ConfigureAwait(false));
