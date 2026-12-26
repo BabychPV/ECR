@@ -21,26 +21,29 @@ public sealed partial class MonthMirrorRowsApiTests
     private const string OffsetColumn = "PREV";
 
     /// <summary>
-    /// Every month from February on holds 5, taken from the month that keeps it. January's page gets 7 instead, and the jobs of the edit run to their
-    /// end: every month from February on holds 7.
+    /// Every month from February on holds 5, taken from the month that keeps it. A page gets 7 instead, and the jobs of the edit run to their end: every
+    /// month from February on holds 7, also the month whose page was edited.
     /// </summary>
     /// <param name="layout">With a page per month the formula is in one column of every month; in a year each month has a column of its own.</param>
     /// <param name="setting"><c>Collection:MonthColumnRouting</c>.</param>
     /// <param name="column">A column of no month, kept in January, or the one of March.</param>
+    /// <param name="page">The month whose page is edited.</param>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "offset-reads-column-of-year")]
-    [InlineData(TemplateLayout.YearWithMonthColumns, false, "PLAIN")]
-    [InlineData(TemplateLayout.YearWithMonthColumns, true, "PLAIN")]
-    [InlineData(TemplateLayout.PerMonthCopies, true, "PLAIN")]
-    [InlineData(TemplateLayout.YearWithMonthColumns, false, "M3")]
-    [InlineData(TemplateLayout.YearWithMonthColumns, true, "M3")]
-    [InlineData(TemplateLayout.PerMonthCopies, true, "M3")]
+    [InlineData(TemplateLayout.YearWithMonthColumns, false, "PLAIN", 1)]
+    [InlineData(TemplateLayout.YearWithMonthColumns, true, "PLAIN", 1)]
+    [InlineData(TemplateLayout.PerMonthCopies, true, "PLAIN", 1)]
+    [InlineData(TemplateLayout.PerMonthCopies, true, "PLAIN", 10)]
+    [InlineData(TemplateLayout.YearWithMonthColumns, false, "M3", 1)]
+    [InlineData(TemplateLayout.YearWithMonthColumns, true, "M3", 1)]
+    [InlineData(TemplateLayout.PerMonthCopies, true, "M3", 1)]
+    [InlineData(TemplateLayout.PerMonthCopies, true, "M3", 3)]
     public async Task An_edit_calculates_every_month_that_reads_the_column_through_the_month_before(
-        TemplateLayout layout, bool setting, string column)
+        TemplateLayout layout, bool setting, string column, int page)
     {
-        var seen = await EditReadThroughTheMonthBeforeAsync(layout, setting, column, approved: null).ConfigureAwait(true);
+        var seen = await EditReadThroughTheMonthBeforeAsync(layout, setting, column, approved: null, page).ConfigureAwait(true);
 
         Assert.True(seen.Status == HttpStatusCode.OK, seen.Text);
         Assert.True(Enumerable.Range(2, 11).All(m => seen.Numbers[m] == 7m), seen.Text);
@@ -82,7 +85,7 @@ public sealed partial class MonthMirrorRowsApiTests
     /// <param name="Text">All of it, for the message of a failure.</param>
     private sealed record OffsetSeen(HttpStatusCode Status, Dictionary<int, decimal?> Numbers, IReadOnlySet<int> OutOfDate, string Text);
 
-    private async Task<OffsetSeen> EditReadThroughTheMonthBeforeAsync(TemplateLayout layout, bool setting, string column, int? approved)
+    private async Task<OffsetSeen> EditReadThroughTheMonthBeforeAsync(TemplateLayout layout, bool setting, string column, int? approved, int on = 1)
     {
         var ofYear = layout == TemplateLayout.YearWithMonthColumns;
         var s = await ArrangeAsync(instanceMonths: Enumerable.Range(1, 12)).ConfigureAwait(false);
@@ -114,7 +117,7 @@ public sealed partial class MonthMirrorRowsApiTests
                 await ApproveNowAsync(s, month).ConfigureAwait(false);
             }
 
-            using var edit = await PatchAsync(client, s, Jan, s.RowKey, (column, 7m)).ConfigureAwait(false);
+            using var edit = await PatchAsync(client, s, 202600 + on, s.RowKey, (column, 7m)).ConfigureAwait(false);
             var answer = await edit.Content.ReadAsStringAsync().ConfigureAwait(false);
 
             // Until every month has another number, or fifteen quiet seconds after the last job of the document: a job may ask for the next one.
@@ -134,7 +137,7 @@ public sealed partial class MonthMirrorRowsApiTests
             var pressed = await OffsetNumbersAsync(s, ofYear).ConfigureAwait(false);
 
             var text = $"""
-                {layout}, setting {setting}, [Period:-1].{column}, 5 becomes 7{(approved is { } a ? $", month {a} is approved" : string.Empty)}.
+                {layout}, setting {setting}, [Period:-1].{column}, 5 becomes 7 on the page of month {on}{(approved is { } a ? $", month {a} is approved" : string.Empty)}.
                 The edit answered {(int)edit.StatusCode}: {(edit.IsSuccessStatusCode ? "saved" : answer)}
                 After its jobs the months hold: {Line(after)}
                 Out of date by the page: {(outOfDate.Count == 0 ? "no month" : string.Join(", ", outOfDate.Order()))}

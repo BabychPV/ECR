@@ -276,7 +276,7 @@ public sealed class CrossPeriodFanOut(
 
         foreach (var reader in readers)
         {
-            if (onlyEarlierReaders && reader >= source.Sequence)
+            if (onlyEarlierReaders && reader > source.Sequence)
             {
                 continue;
             }

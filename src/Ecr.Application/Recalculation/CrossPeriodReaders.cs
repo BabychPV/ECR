@@ -63,7 +63,7 @@ public static class CrossPeriodReaders
     /// </param>
     /// <param name="sourceSequence">Період, у якому відбувся каскад (там формули вже перераховано локально).</param>
     /// <param name="existingSequences">Періоди року, які існують у документі.</param>
-    /// <returns>Номери періодів-читачів; без самого джерела.</returns>
+    /// <returns>Months that read it; the source itself only when it reads the routed column through another month.</returns>
     /// <remarks>
     /// ⛔ Нове правило: залежність-комірка (<c>DependsOnKind = 0</c>) зі зсувом <c>null</c>/0 на змінену введену колонку
     /// робить читачем КОЖЕН наявний період року, окрім джерела. Раніше такий читач був би «сам собі»: комірку
@@ -71,6 +71,7 @@ public static class CrossPeriodReaders
     /// Виключається лише період каскаду: коли правку зроблено з перегляду іншого періоду, власник місячного
     /// стовпця (<c>MonthNumber</c>) теж серед читачів — його власний прогін не залежить від того, хто поставив каскад.
     /// <c>MonthNumber</c> тут довідковий: правило не звужується ним, бо «зайвий перерахунок дешевший за пропущений».
+    /// <para>A formula that reads the column with an offset or in a fixed month: <see cref="ReadsKeptOncePerYear"/>.</para>
     /// </remarks>
     public static IReadOnlySet<int> ReaderSequences(
         IReadOnlyList<FormulaDependency> dependencies,
@@ -87,14 +88,12 @@ public static class CrossPeriodReaders
         var result = new SortedSet<int>();
         var existing = existingSequences as ISet<int> ?? new HashSet<int>(existingSequences);
 
-        if (ReadsRoutedInput(dependencies, routedInputs).Count > 0)
+        foreach (var dependency in dependencies)
         {
-            foreach (var sequence in existing)
+            if (dependency.FormulaDefId is not null && routedInputs.Any(input => ReadsRouted(dependency, input.TableDefId, input.ColumnDefId)))
             {
-                if (sequence != sourceSequence)
-                {
-                    result.Add(sequence);
-                }
+                result.UnionWith(existing.Where(
+                    month => ReadsKeptOncePerYear(dependency.DependsOnKind, dependency.PeriodOffset, month, sourceSequence)));
             }
         }
 
@@ -249,13 +248,10 @@ public static class CrossPeriodReaders
                 continue;
             }
 
-            // Q-17: введений стовпець власника (зсув 0) — читач у кожному іншому періоді року.
-            if (dependency.DependsOnKind == CellKind
-                && dependency.PeriodOffset is null or 0
-                && sources.Any(s => s.OwnerInput
-                                    && s.SourceSequence != readerSequence
-                                    && dependency.TableDefId == s.TableDefId
-                                    && (dependency.ColumnDefId is null || dependency.ColumnDefId == s.ColumnDefId)))
+            // Q-17: a column that one month keeps for the whole year.
+            if (sources.Any(s => s.OwnerInput
+                                 && ReadsKeptOncePerYear(dependency.DependsOnKind, dependency.PeriodOffset, readerSequence, s.SourceSequence)
+                                 && ReadsRouted(dependency, s.TableDefId, s.ColumnDefId)))
             {
                 affected.Add(formulaId);
                 continue;
@@ -328,8 +324,36 @@ public static class CrossPeriodReaders
     }
 
     /// <summary>
-    /// Q-17: підмножина змінених введених стовпців, які хоч одна формула читає КОМІРКОЮ зі зсувом 0
-    /// (<c>DependsOnKind = 0</c>) — те, що варто нести в задачу періоду-читача.
+    /// Whether a formula of the month <paramref name="reader"/> reads a column that one month keeps for the whole year, after an edit on the page of
+    /// <paramref name="source"/>.
+    /// </summary>
+    /// <param name="kind"><c>FormulaDependency.DependsOnKind</c>.</param>
+    /// <param name="offset"><c>FormulaDependency.PeriodOffset</c>: the offset, or the number of the fixed month.</param>
+    /// <param name="reader">Number of the month in the year.</param>
+    /// <param name="source">Number of the month where the pass of the edit ran.</param>
+    /// <remarks>
+    /// ⛔ The page of every month shows the same value, so <c>[Period:-1]</c> and <c>[Period:#k]</c> give it whatever the offset is: not only the month
+    /// after the source reads the change. The month of the source is a reader as well: its own pass follows only the formulas that read its own page.
+    /// </remarks>
+    public static bool ReadsKeptOncePerYear(byte kind, short? offset, int reader, int source)
+        => kind switch
+        {
+            CellKind => offset is null or 0 && reader != source,
+            CrossPeriodKind => offset is { } value && value != 0 && reader + value >= 1, // Before the first month there is another year.
+            AbsoluteKind => offset is not null and not 0,
+            _ => false,
+        };
+
+    /// <summary>Whether the dependency reads the routed column; one without a column reads the whole table.</summary>
+    private static bool ReadsRouted(FormulaDependency dependency, int tableDefId, int columnDefId)
+        => dependency.TableDefId == tableDefId
+           && (dependency.DependsOnKind == CellKind
+               ? dependency.ColumnDefId is null || dependency.ColumnDefId == columnDefId
+               : ReadsColumn(dependency, columnDefId));
+
+    /// <summary>
+    /// Q-17: the changed columns kept once a year that a formula reads: on the page of its own month, with an offset, or in a fixed month. They are
+    /// worth carrying to the months that read them.
     /// </summary>
     /// <param name="dependencies">Граф залежностей версії шаблону.</param>
     /// <param name="routedInputs">Змінені введені стовпці таблиць «місяці в колонках».</param>
@@ -347,10 +371,10 @@ public static class CrossPeriodReaders
             foreach (var dependency in dependencies)
             {
                 if (dependency.FormulaDefId is not null
-                    && dependency.DependsOnKind == CellKind
-                    && dependency.PeriodOffset is null or 0
-                    && dependency.TableDefId == input.TableDefId
-                    && (dependency.ColumnDefId is null || dependency.ColumnDefId == input.ColumnDefId))
+                    && (dependency.DependsOnKind == CellKind
+                        ? dependency.PeriodOffset is null or 0
+                        : dependency.DependsOnKind is CrossPeriodKind or AbsoluteKind && dependency.PeriodOffset is not null and not 0)
+                    && ReadsRouted(dependency, input.TableDefId, input.ColumnDefId))
                 {
                     result.Add(input);
                     break;
