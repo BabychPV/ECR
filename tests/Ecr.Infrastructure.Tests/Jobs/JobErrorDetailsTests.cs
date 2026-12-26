@@ -1,6 +1,7 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/JobErrorDetailsTests.cs
 using System.Data.Common;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Integration;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -64,6 +65,39 @@ public sealed class JobErrorDetailsTests(SqlServerFixture sql) : DbJobQueueTests
         }
     }
 
+    /// <summary>A reason over the limit is not cut into a piece of its text by the last writer either: it is left out, the short one stays.</summary>
+    [Fact]
+    public async Task A_reason_over_the_limit_is_left_out()
+    {
+        var tooLong = new string('a', IJobProgressStore.MaxErrorDetailsLength + 1);
+        var jobId = await EnqueueAsync();
+        await using var host = NewHost();
+        Assert.True(await host.Queue.FailAsync((await host.ClaimAsync())!.Claim, "short", null, CancellationToken.None, tooLong));
+        Assert.Null(await DetailsAsync(jobId));
+
+        var memory = new JobProgress(jobId, Code, DateTime.UtcNow);
+        memory.Finish("Failed", "short", DateTime.UtcNow, null, tooLong);
+        Assert.Equal(("short", null), (memory.Error, memory.ErrorDetails));
+    }
+
+    /// <summary>What the job was put for comes with the reason: the identifier of a job in this queue does not name the project.</summary>
+    [Fact]
+    public async Task The_target_of_the_job_comes_with_the_reason()
+    {
+        var jobId = await EnqueueAsync();
+        await using (var write = Sql.CreateContext())
+        {
+            await write.JobProgresses.Where(p => p.JobId == jobId)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.TargetKey, JobListKinds.ProjectTargetPrefix(12) + "202601"));
+        }
+
+        await using var db = Sql.CreateContext();
+        var found = await new JobProgressStore(db).GetErrorDetailsAsync(jobId, CancellationToken.None);
+
+        Assert.Equal(12, JobListKinds.ProjectIdOfTarget(found?.TargetKey));
+        Assert.Null(await new JobProgressStore(db).GetErrorDetailsAsync("no-such-job", CancellationToken.None));
+    }
+
     /// <summary>The columns every polled question reads, as they go to the server. The last question proves that the column would be seen.</summary>
     [Fact]
     public async Task Lists_and_polled_states_do_not_read_it()
@@ -91,14 +125,14 @@ public sealed class JobErrorDetailsTests(SqlServerFixture sql) : DbJobQueueTests
         Assert.True(recorder.Texts.Count >= 7, $"{recorder.Texts.Count} commands seen");
         Assert.DoesNotContain(recorder.Texts, t => t.Contains(Column, StringComparison.Ordinal));
 
-        Assert.Equal("whole", await store.GetErrorDetailsAsync(jobId, CancellationToken.None));
+        Assert.Equal("whole", (await store.GetErrorDetailsAsync(jobId, CancellationToken.None))?.Details);
         Assert.Contains(Column, recorder.Texts[^1], StringComparison.Ordinal);
     }
 
     private async Task<string?> DetailsAsync(string jobId)
     {
         await using var db = Sql.CreateContext();
-        return await new JobProgressStore(db).GetErrorDetailsAsync(jobId, CancellationToken.None);
+        return (await new JobProgressStore(db).GetErrorDetailsAsync(jobId, CancellationToken.None))?.Details;
     }
 
     private sealed class Recorder : DbCommandInterceptor

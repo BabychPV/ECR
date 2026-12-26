@@ -48,7 +48,7 @@ public interface IJobProgressStore
     /// longer than this says how many entries are missing, as <c>Error</c> does. Two hundred sheets in three languages, as many as the
     /// preview of a move lists, take about 65,000 characters.
     /// </summary>
-    public const int MaxErrorDetailsLength = 100_000;
+    public const int MaxErrorDetailsLength = Ecr.Domain.Entities.Integration.JobProgress.MaxErrorDetailsLength;
 
     /// <summary>Registers the start of a job.</summary>
     /// <summary>
@@ -117,12 +117,12 @@ public interface IJobProgressStore
     public Task<JobStatus?> FindAsync(string jobId, CancellationToken ct);
 
     /// <summary>
-    /// The whole reason of a failed job, up to <see cref="MaxErrorDetailsLength"/> characters; <c>null</c> - <c>Error</c> is whole. For the
-    /// details of ONE job; who may see it is decided by the caller.
+    /// The whole reason of a failed job, up to <see cref="MaxErrorDetailsLength"/> characters, with what the job was put for; <c>null</c> - there
+    /// is no such job. For the details of ONE job; who may see it is decided by the caller.
     /// </summary>
     /// <param name="jobId">Job identifier.</param>
     /// <param name="ct">Cancellation.</param>
-    public Task<string?> GetErrorDetailsAsync(string jobId, CancellationToken ct);
+    public Task<(string? Details, string? TargetKey)?> GetErrorDetailsAsync(string jobId, CancellationToken ct);
 
     /// <summary>
     /// Підсумок дочірніх задач, розкладених цим батьком; <c>null</c> — дочірніх немає.

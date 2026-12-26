@@ -744,7 +744,7 @@ public sealed class JobProgress
     public string? Error { get; private set; }
 
     /// <summary>
-    /// The whole reason of the failure when <see cref="Error"/> had to leave entries of a list out; <c>null</c> - that one is whole. May be long:
+    /// The whole reason of the failure when <see cref="Error"/> had to leave entries of a list out; <c>null</c> - there is nothing to add. May be long:
     /// only the details of one job read it, never a list or a poll of a state.
     /// </summary>
     public string? ErrorDetails { get; private set; }
@@ -1007,6 +1007,16 @@ public sealed class JobProgress
         HeartbeatAt = utcNow;
     }
 
+    /// <summary>Limit of <see cref="ErrorDetails"/>.</summary>
+    public const int MaxErrorDetailsLength = 100_000;
+
+    /// <summary>
+    /// The whole reason as it may be stored. A longer one is left out: the end of it cut off would show a piece of an envelope, and
+    /// <see cref="Error"/> tells the reason anyway.
+    /// </summary>
+    /// <param name="details">The whole reason.</param>
+    public static string? WithinDetails(string? details) => details is { Length: > MaxErrorDetailsLength } ? null : details;
+
     /// <summary>Фіксує завершення задачі.</summary>
     /// <param name="state">"Succeeded" або "Failed".</param>
     /// <param name="error">Текст помилки при провалі.</param>
@@ -1024,7 +1034,7 @@ public sealed class JobProgress
 
         State = state;
         Error = error;
-        ErrorDetails = errorDetails;
+        ErrorDetails = WithinDetails(errorDetails);
         ErrorCode = errorCode;
         UpdatedAt = utcNow;
         Percent = error is null ? 100 : Percent;

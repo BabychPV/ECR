@@ -416,13 +416,15 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
             .ConfigureAwait(false);
 
     /// <inheritdoc />
-    public async Task<string?> GetErrorDetailsAsync(string jobId, CancellationToken ct)
+    public async Task<(string? Details, string? TargetKey)?> GetErrorDetailsAsync(string jobId, CancellationToken ct)
         => await db.JobProgresses
-            .AsNoTracking()
-            .Where(p => p.JobId == jobId)
-            .Select(p => p.ErrorDetails)
-            .FirstOrDefaultAsync(ct)
-            .ConfigureAwait(false);
+                .AsNoTracking()
+                .Where(p => p.JobId == jobId)
+                .Select(p => new { p.ErrorDetails, p.TargetKey })
+                .FirstOrDefaultAsync(ct)
+                .ConfigureAwait(false) is { } row
+            ? (row.ErrorDetails, row.TargetKey)
+            : null;
 
     /// <inheritdoc />
     public async Task<int?> GetCreatedByUserIdAsync(string jobId, CancellationToken ct)

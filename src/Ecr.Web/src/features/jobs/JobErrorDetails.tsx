@@ -6,7 +6,7 @@ import { TechnicalDetails } from '@/shared/ui/ErrorAlert';
 
 /**
  * The whole reason of a failed job when the short one had to leave entries of a list out ("… (+15)"): the person has to act on every
- * one of them. A reader who does not see everything in the document gets a sentence instead of the list.
+ * one of them. A reader who does not see everything it may name gets a sentence instead.
  */
 export function JobErrorDetails({ status }: { readonly status: JobStatus }): JSX.Element | null {
   if (status.errorDetailsWithheld === true) {

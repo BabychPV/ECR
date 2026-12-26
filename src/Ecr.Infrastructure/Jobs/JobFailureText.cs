@@ -87,7 +87,9 @@ internal static class JobFailureText
     /// Within <see cref="IJobProgressStore.MaxErrorDetailsLength"/>; what doesn't fit even there is counted or shortened the same way.
     /// </summary>
     /// <param name="error">The exception of the job.</param>
-    /// <returns><c>null</c> - the stored reason is whole, there is nothing to add.</returns>
+    /// <returns>
+    /// <c>null</c> - there is nothing to add: the reason fits, or it is a plain sentence without lists, which is only shortened.
+    /// </returns>
     public static string? DetailsForStored(Exception error)
     {
         ArgumentNullException.ThrowIfNull(error);

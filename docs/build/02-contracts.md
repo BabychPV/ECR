@@ -3190,7 +3190,7 @@ public interface IJobProgressStore
     public Task ReportAsync(string jobId, int percent, string? message, DateTime utcNow, CancellationToken ct);
     public Task FinishAsync(
     public Task<JobStatus?> FindAsync(string jobId, CancellationToken ct);
-    public Task<string?> GetErrorDetailsAsync(string jobId, CancellationToken ct);
+    public Task<(string? Details, string? TargetKey)?> GetErrorDetailsAsync(string jobId, CancellationToken ct);
 }
 ```
 

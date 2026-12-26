@@ -14,10 +14,10 @@ using Xunit;
 namespace Ecr.Application.Tests.Integration;
 
 /// <summary>
-/// H13: the whole reason of a failed job names sheets. It is text, so a single name cannot be taken out: whoever does not see everything in the
-/// document of the job is told that there is a full reason, and does not get it. The rest of the state stays as it was.
+/// H13: the whole reason of a failed job names sheets, also of other documents of the project. It is text, so a single name cannot be taken out:
+/// whoever does not see all of them is told that there is a full reason, and does not get it. The rest of the state stays as it was.
 /// </summary>
-/// <remarks>Mutations: <c>withheld</c> always <c>false</c>; either half of the condition in <c>SeesAllOfAsync</c> taken out; the check of the state <c>Failed</c>.</remarks>
+/// <remarks>Mutations: <c>withheld</c> always <c>false</c>; either half of the condition in <c>SeesAllOfAsync</c> taken out, or <c>values: true</c>, or the <c>catch</c>; <c>targetKey ??</c>; the check of the state <c>Failed</c>.</remarks>
 [Trait(TestCategories.Stage, TestCategories.Stage5)]
 [Trait("Finding", "H13")]
 public sealed class JobErrorDetailsAccessTests
@@ -115,6 +115,19 @@ public sealed class JobErrorDetailsAccessTests
         Assert.Equal(administrator ? (Whole, null) : ((string?)null, (bool?)true), (status.ErrorDetails, status.ErrorDetailsWithheld));
     }
 
+    /// <summary>The queue in the database gives a job an identifier of its own; the project it was put for is in the key of its target.</summary>
+    [Theory]
+    [InlineData(AccessBuilder.ProjectId, true)]
+    [InlineData(AccessBuilder.ProjectId + 1, false)]
+    public async Task A_job_of_a_project_is_open_to_whoever_sees_all_documents_of_it(int project, bool sees)
+    {
+        var status = await ReadAsync(
+            new AccessBuilder().Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read),
+            documentId: null, target: JobListKinds.ProjectTargetPrefix(project) + "202601");
+
+        Assert.Equal(sees ? (Whole, null) : ((string?)null, (bool?)true), (status.ErrorDetails, status.ErrorDetailsWithheld));
+    }
+
     [Theory]
     [InlineData("Running")]
     [InlineData("Queued")]
@@ -130,12 +143,13 @@ public sealed class JobErrorDetailsAccessTests
 
     private async Task<JobStatus> ReadAsync(
         AccessBuilder reader, int author = 7, bool readsDocument = true, long? documentId = DocumentId, string state = "Failed",
-        bool documentGone = false)
+        bool documentGone = false, string? target = null)
     {
         var jobs = Substitute.For<IBackgroundJobScheduler>();
         jobs.GetStatusAsync("j1", Arg.Any<CancellationToken>())
             .Returns(new JobStatus("j1", state, 10, null, "short", DocumentId: documentId, CreatedByUserId: author));
-        _store.GetErrorDetailsAsync("j1", Arg.Any<CancellationToken>()).Returns(Whole);
+        (string? Details, string? TargetKey)? stored = (Whole, target);
+        _store.GetErrorDetailsAsync("j1", Arg.Any<CancellationToken>()).Returns(stored);
         _store.GetFanOutAsync("j1", Arg.Any<CancellationToken>()).Returns((FanOutStatus?)null);
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(7, Arg.Any<CancellationToken>()).Returns(reader.Build());

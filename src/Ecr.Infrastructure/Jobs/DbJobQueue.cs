@@ -1555,7 +1555,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             {
                 p.Add("@error", SqlDbType.NVarChar, IJobProgressStore.MaxErrorLength).Value =
                     JobProgressMessageCodec.Shorten(reason, IJobProgressStore.MaxErrorLength);
-                p.Add("@details", SqlDbType.NVarChar, -1).Value = Db(details);
+                p.Add("@details", SqlDbType.NVarChar, -1).Value = Db(JobProgress.WithinDetails(details));
                 p.Add("@errorCode", SqlDbType.VarChar, JobProgress.MaxErrorCodeLength).Value = Db(errorCode);
             },
             ct,
