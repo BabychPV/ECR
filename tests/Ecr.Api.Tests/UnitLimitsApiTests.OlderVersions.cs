@@ -212,12 +212,18 @@ public sealed partial class UnitLimitsApiTests
         return OnlyTextOf(answer);
     }
 
-    /// <summary>The person may also move the documents of the project to another version.</summary>
+    /// <summary>
+    /// The person may also move the documents of the project to another version. A role held in one project only never gives a right that
+    /// belongs to no project, and <c>Template.Edit</c> is one (<c>PermissionScopes.Global</c>): the role is held everywhere from now on. The
+    /// grant stays that of the one project. Every session starts its own server, so nothing remembers the rights from before.
+    /// </summary>
     private static async Task MayMoveAsync(SqlServerFixture database, string userName)
     {
         await using var db = database.CreateContext();
         var userId = await db.Users.Where(u => u.UserName == userName).Select(u => u.Id).SingleAsync().ConfigureAwait(false);
-        var roleId = await db.RoleAssignments.Where(a => a.UserId == userId).Select(a => a.RoleId).SingleAsync().ConfigureAwait(false);
+        var assignment = await db.RoleAssignments.SingleAsync(a => a.UserId == userId).ConfigureAwait(false);
+        var roleId = assignment.RoleId;
+        assignment.SetScope(null);
         db.RolePermissions.Add(new RolePermission(roleId, "Template.Edit"));
         await db.SaveChangesAsync().ConfigureAwait(false);
         await db.ResourceGrants.Where(g => g.RoleId == roleId)
