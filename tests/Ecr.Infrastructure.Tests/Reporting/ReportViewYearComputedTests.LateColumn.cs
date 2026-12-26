@@ -2,6 +2,7 @@
 using System.Globalization;
 using Ecr.Application.ReportDatasets;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.ReportDatasets;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Xunit;
