@@ -11,19 +11,24 @@ namespace Ecr.Infrastructure.Persistence;
 /// <item>Between two versions joined by a pair of the project the pair decides; without one the same code, unless a pair of that move gave the code to
 /// another column. This is followed both ways through all joined versions.</item>
 /// <item>A version no pair touches is joined by the codes the column is known by. If it is newer than the renaming moves, the code they ended with goes
-/// first; if it is older, the one they began with.</item>
+/// first; if it is older, the one they began with. The order of the ids proves nothing: where one end has no such code, the other is asked.</item>
 /// <item>An obsolete global pair does not say whose move it was: where the same code stands on the other side too, both are possible.</item>
 /// <item>⛔ Where two columns remain, both are named and marked as doubtful: nobody may decide by a doubtful one that a number of a person can go.</item>
+/// <item>⛔ A column under one of these codes that is not linked is another one only when the pairs of the project prove it: followed from both, they lead
+/// to two columns of one version. Every other one is doubtful, together with the columns it is paired with. So a number a person typed is rather held
+/// once too often than lost. ⚠ The renames cannot tell of a return: 1A became 2B, and a move back without a rename took 2B to 1B.</item>
 /// </list>
 /// </remarks>
 internal sealed class LineageByMoves
 {
     private readonly Dictionary<int, LineageNode> _nodes;
     private readonly Dictionary<(int VersionId, string Path), int> _byPath;
+    private readonly ILookup<string, LineageNode> _ofPath;
     private readonly Dictionary<int, HashSet<int>> _partners = [];
     private readonly Dictionary<int, HashSet<int>> _possible = [];
     private readonly Dictionary<int, HashSet<int>> _joined = [];
     private readonly Dictionary<int, HashSet<int>> _next = [];
+    private readonly Dictionary<int, HashSet<int>> _paired = [];
     private readonly HashSet<int> _left = [];
     private readonly HashSet<int> _entered = [];
 
@@ -36,6 +41,7 @@ internal sealed class LineageByMoves
     {
         _nodes = nodes.GroupBy(n => n.Id).ToDictionary(g => g.Key, g => g.First());
         _byPath = _nodes.Values.GroupBy(n => (n.VersionId, Key(n))).ToDictionary(g => g.Key, g => g.Min(n => n.Id));
+        _ofPath = _nodes.Values.ToLookup(Key, StringComparer.Ordinal);
         foreach (var (from, to, isGlobal) in pairs)
         {
             if (!_nodes.TryGetValue(from, out var older) || !_nodes.TryGetValue(to, out var newer) || older.VersionId == newer.VersionId)
@@ -64,7 +70,7 @@ internal sealed class LineageByMoves
     public List<int> UnderTheSamePaths(IEnumerable<int> ids)
     {
         var paths = ids.Where(_nodes.ContainsKey).Select(id => Key(_nodes[id])).ToHashSet(StringComparer.Ordinal);
-        return [.. _nodes.Values.Where(n => paths.Contains(Key(n))).Select(n => n.Id)];
+        return [.. paths.SelectMany(p => _ofPath[p]).Select(n => n.Id)];
     }
 
     /// <summary>The former and later ids of a column.</summary>
@@ -89,9 +95,14 @@ internal sealed class LineageByMoves
                 var older = !own.IsJoined && own.Versions[0] < group.Versions[0];
                 var newer = !own.IsJoined && own.Versions[0] > group.Versions[^1];
                 var hung = older ? [] : Hang(Known(g => g.Roots), group.Sinks);
-                if (older || (!own.IsJoined && !newer) || (own.IsJoined && hung.Count == 0))
+                if (older || (!own.IsJoined && !newer) || hung.Count == 0)
                 {
                     hung.UnionWith(Hang(Known(g => g.Sinks), group.Roots));
+                }
+
+                if (hung.Count == 0)
+                {
+                    hung = Hang(Known(g => g.Roots), group.Sinks);
                 }
 
                 if (hung.Count == 0)
@@ -128,8 +139,27 @@ internal sealed class LineageByMoves
         }
 
         doubtful.UnionWith(found.Where(f => f.Value.Count > 1 || doubtfulVersions.Contains(f.Key)).SelectMany(f => f.Value));
+        var linked = found.Values.SelectMany(c => c).ToHashSet();
+        AddUnproven();
         doubtful.Remove(id);
-        return new Lineage([.. found.Values.SelectMany(c => c).Distinct().Order()], [.. doubtful.Order()]);
+        return new Lineage([.. linked.Order()], [.. doubtful.Order()]);
+
+        // Rule 5, until no code is new.
+        void AddUnproven()
+        {
+            var proven = Paired(id).ToLookup(c => _nodes[c].VersionId);
+            for (var before = -1; before < doubtful.Count;)
+            {
+                before = doubtful.Count;
+                doubtful.UnionWith(UnderTheSamePaths(linked.Concat(doubtful))
+                    .Where(c => !linked.Contains(c) && !doubtful.Contains(c))
+                    .Select(Paired)
+                    .Where(p => !p.Any(c => proven[_nodes[c].VersionId] is var there && there.Any() && !there.Contains(c)))
+                    .SelectMany(p => p)
+                    .Where(c => !linked.Contains(c))
+                    .ToList());
+            }
+        }
 
         // Rule 1, through all versions of a group.
         void Follow(Group group)
@@ -233,6 +263,30 @@ internal sealed class LineageByMoves
         bool Agrees(int id, int with)
             => lineages[id].Linked.Contains(with)
                && (!lineages[id].Doubtful.Contains(with) || !(_possible.ContainsKey(id) || _possible.ContainsKey(with)));
+    }
+
+    /// <summary>The column and all it is joined with by pairs of the project, from move to move.</summary>
+    private HashSet<int> Paired(int id)
+    {
+        if (!_paired.TryGetValue(id, out var all))
+        {
+            all = [id];
+            var next = new Queue<int>(all);
+            while (next.TryDequeue(out var from))
+            {
+                foreach (var to in (_partners.GetValueOrDefault(from) ?? []).Where(all.Add))
+                {
+                    next.Enqueue(to);
+                }
+            }
+
+            foreach (var column in all)
+            {
+                _paired[column] = all;
+            }
+        }
+
+        return all;
     }
 
     /// <summary>The column of a version a move has joined with that of <paramref name="column"/>: the pair, else the code nobody else got.</summary>

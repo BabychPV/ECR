@@ -29,7 +29,8 @@ public sealed class LineageByMovesTests
 
     // Newer than all renames: the code they ended with. The other one is only possible, for the project may have stood there before them.
     [InlineData("A|B|BA", "1A>2B", "1A", "1A,2B,3B", "3A")]
-    [InlineData("A|B|BA", "1A>2B", "3A", "3A", "")]
+    // The new column of the third version: no rename says that it is not the one of the first, so a number typed there holds it.
+    [InlineData("A|B|BA", "1A>2B", "3A", "3A", "1A,2B")]
 
     // The versions the moves went to are older than the renamed one: only the other end of the rename has the code of the column asked for.
     [InlineData("C|C|B", "3B>2C", "1C", "1C,2C,3B", "")]

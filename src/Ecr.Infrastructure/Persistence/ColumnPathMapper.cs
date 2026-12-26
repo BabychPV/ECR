@@ -156,6 +156,37 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
         SELECT 0, 0 WHERE @renamed = 1
         """;
 
+    /// <summary>
+    /// <see cref="LineageSql"/> for a few Ids, the page of one cell above all: the line of zeros stands only when a rename concerns one of these paths,
+    /// in whichever version. Otherwise nobody reads the renames of the whole project.
+    /// </summary>
+    private const string LineageOfFewSql = $"""
+        {ProjectOfDocument}
+        {AnyRename}
+        DECLARE @same TABLE (SourceId int NOT NULL, LinkedId int NOT NULL, PRIMARY KEY (SourceId, LinkedId));
+        INSERT INTO @same (SourceId, LinkedId)
+        SELECT c.Id, c2.Id
+          FROM (SELECT DISTINCT CAST([value] AS int) AS Id FROM OPENJSON(@ids)) AS j
+          JOIN cfg.ColumnDef AS c ON c.Id = j.Id
+          JOIN cfg.TableDef AS t ON t.Id = c.TableDefId
+          JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+          JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
+          JOIN cfg.TemplateVersion AS v2 ON v2.TemplateId = v.TemplateId
+          JOIN cfg.SheetDef AS s2 ON s2.TemplateVersionId = v2.Id AND s2.Code = s.Code
+          JOIN cfg.TableDef AS t2 ON t2.SheetDefId = s2.Id AND t2.Code = t.Code
+          JOIN cfg.ColumnDef AS c2 ON c2.TableDefId = t2.Id AND c2.Code = c.Code;
+        IF @renamed = 1
+           AND NOT EXISTS (SELECT 1 FROM @same AS p JOIN cfg.ColumnRename AS r ON r.FromColumnDefId = p.LinkedId WHERE {RenameInScope})
+           AND NOT EXISTS (SELECT 1 FROM @same AS p JOIN cfg.ColumnRename AS r ON r.ToColumnDefId = p.LinkedId WHERE {RenameInScope})
+            SET @renamed = 0;
+        SELECT SourceId, LinkedId FROM @same
+        UNION ALL
+        SELECT 0, 0 WHERE @renamed = 1
+        """;
+
+    /// <summary>Up to how many Ids it is cheaper to look each of them up among the renames than to read all of these.</summary>
+    private const int FewIds = 50;
+
     /// <summary>From how many Ids the lineage is computed with hash joins (the Land document) rather than index lookups.</summary>
     internal const int HashJoinThreshold = 1_000;
 
@@ -166,7 +197,7 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
     /// </summary>
     /// <param name="count">How many Ids.</param>
     internal static string LineageSqlFor(int count)
-        => LineageSql + (count > HashJoinThreshold ? "\nOPTION (HASH JOIN)" : string.Empty);
+        => (count <= FewIds ? LineageOfFewSql : LineageSql) + (count > HashJoinThreshold ? "\nOPTION (HASH JOIN)" : string.Empty);
 
     /// <summary>The pairs that apply to the document; <c>IsGlobal</c>: only an obsolete global one, no move of its project is known to have made it.</summary>
     private const string PairsOfDocument = $"""
