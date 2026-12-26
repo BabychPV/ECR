@@ -73,7 +73,9 @@ internal static partial class ApprovedReadsMark
 
     internal sealed record Differs(int N, DateTime Since);
 
-    internal sealed record CacheKey(long DocumentId);
+    /// <param name="DocumentId">Document.</param>
+    /// <param name="AllVersions"><see cref="IMonthColumnRouter.AllVersions"/>: with the setting switched another row counts as late.</param>
+    internal sealed record CacheKey(long DocumentId, bool AllVersions);
 
     /// <summary>
     /// The state the answer was made of. <paramref name="Last"/> is the last approved month alone: other sheets of it may still be open, and
@@ -338,10 +340,11 @@ internal static partial class ApprovedReadsMark
     /// <param name="cache">Keeps the answer while the journal and the approvals stay; <c>null</c> - computed every time.</param>
     /// <param name="metadata">The versions of the template; <c>null</c> - a month on another version is not read.</param>
     /// <param name="columnRenames">Columns that a move renamed.</param>
+    /// <param name="router">Router of the columns; <c>null</c> - as with <c>Collection:MonthColumnRouting</c> off.</param>
     /// <param name="ct">Cancellation token.</param>
     public static async Task<IReadOnlyList<Live>> LiveAsync(
         EcrDbContext db, long documentId, MonthColumnCodes monthCodes, IMemoryCache? cache, IMetadataCache? metadata, IColumnRenameMap? columnRenames,
-        CancellationToken ct)
+        IMonthColumnRouter? router, CancellationToken ct)
     {
         var (targets, since) = await TargetsAsync(db, documentId, ct).ConfigureAwait(false);
         if (targets.Count == 0)
@@ -351,10 +354,10 @@ internal static partial class ApprovedReadsMark
 
         if (cache is null)
         {
-            return (await CompareAsync(db, documentId, targets, since, monthCodes, metadata, columnRenames, ct).ConfigureAwait(false)).Months;
+            return (await CompareAsync(db, documentId, targets, since, monthCodes, metadata, columnRenames, router, ct).ConfigureAwait(false)).Months;
         }
 
-        var key = new CacheKey(documentId);
+        var key = new CacheKey(documentId, router is { AllVersions: true });
         var stamp = await StampAsync(db, documentId, targets, since, ct).ConfigureAwait(false);
         if (cache.TryGetValue(key, out Kept? kept) && kept?.Holds(stamp) == true)
         {
@@ -370,7 +373,8 @@ internal static partial class ApprovedReadsMark
                 return kept.Months;
             }
 
-            var (months, readsLast, readsLater) = await CompareAsync(db, documentId, targets, since, monthCodes, metadata, columnRenames, ct).ConfigureAwait(false);
+            var (months, readsLast, readsLater) = await CompareAsync(db, documentId, targets, since, monthCodes, metadata, columnRenames, router, ct)
+                .ConfigureAwait(false);
             cache.Set(key, new Kept(stamp, readsLast, readsLater, months), Lifetime);
             return months;
         }
@@ -514,7 +518,7 @@ internal static partial class ApprovedReadsMark
     /// </returns>
     private static async Task<(IReadOnlyList<Live> Months, bool ReadsLast, int ReadsLater)> CompareAsync(
         EcrDbContext db, long documentId, List<Target> targets, SinceApproval since, MonthColumnCodes monthCodes, IMetadataCache? metadata,
-        IColumnRenameMap? columnRenames, CancellationToken ct)
+        IColumnRenameMap? columnRenames, IMonthColumnRouter? router, CancellationToken ct)
     {
         var same = SameColumns.None;
         object[] Window() =>
@@ -553,8 +557,8 @@ internal static partial class ApprovedReadsMark
         var marks = new List<Live>();
         var rowReads = new Dictionary<(int Version, int Sheet, int Month, int Table), bool>();
         var approvals = written.Count == 0 && rows.Count == 0
-            ? []
-            : await YearApprovalsAsync(db, documentId, targets, ct).ConfigureAwait(false);
+            ? RowApprovals.None
+            : await YearApprovalsAsync(db, documentId, targets, router, ct).ConfigureAwait(false);
         var lateColumns = written.Count == 0 && numbers.Count == 0
             ? new LateColumns([])
             : await LateColumnsAsync(db, documentId, targets, ct).ConfigureAwait(false);

@@ -65,6 +65,13 @@ public sealed class FormulaDefConfiguration : IEntityTypeConfiguration<FormulaDe
         builder.HasIndex(x => x.TableDefId)
                .HasDatabaseName("IX_FormulaDef_Table")
                .IncludeProperties(x => new { x.IsDeleted });
+
+        // The formula of a row: a report asks for each cell whether its row is a total (rpt.fn_TotalRows). Without the index every question
+        // went through all formulas.
+        builder.HasIndex(x => x.RowDefId)
+               .HasDatabaseName("IX_FormulaDef_Row")
+               .IncludeProperties(x => new { x.TableDefId, x.IsDeleted })
+               .HasFilter("[RowDefId] IS NOT NULL");
     }
 }
 

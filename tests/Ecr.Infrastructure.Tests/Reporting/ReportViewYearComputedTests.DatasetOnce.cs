@@ -52,9 +52,10 @@ public sealed partial class ReportViewYearComputedTests
             var view = await PublishDatasetAsync(tpl, shape, september);
 
             var sums = Assert.Single(await QueryAsync(
-                $"SELECT SUM([Shared]), SUM([September]) FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'"));
+                $"SELECT SUM([Shared]), SUM([September]), COUNT([Shared]) FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'"));
 
-            Assert.Equal((11m, 5m), ((decimal?)sums[0], (decimal?)sums[1]));
+            // The shared value stands in one row, not only its sum is right: an average or a count over the data set is right too.
+            Assert.Equal((11m, 5m, 1), ((decimal?)sums[0], (decimal?)sums[1], (int)sums[2]!));
         }
         finally
         {

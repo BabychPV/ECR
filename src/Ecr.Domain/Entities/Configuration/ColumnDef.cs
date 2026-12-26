@@ -44,6 +44,15 @@ public sealed class ColumnDef : Entity<int>
     public int? WidthPx { get; private set; }
 
     /// <summary>
+    /// F193: whether the page shows the sum of the rows under the column; <c>null</c> - never set, the total is shown. Presentation only: it is
+    /// changed in a published version too, and no stored number, calculation, export or report depends on it.
+    /// </summary>
+    public bool? ShowTotal { get; private set; }
+
+    /// <summary>The setting as it works: the total is shown unless somebody switched it off.</summary>
+    public bool ShowsTotal => ShowTotal != false;
+
+    /// <summary>
     /// Найглибша група заголовків, до якої належить колонка (<c>null</c> — без групи). Презентаційне поле;
     /// група — тієї ж таблиці (перевіряє сховище).
     /// </summary>
@@ -225,6 +234,9 @@ public sealed class ColumnDef : Entity<int>
     /// у <c>W5.0</c>.
     /// </remarks>
     public void SetHidden(bool hidden) => IsHidden = hidden;
+
+    /// <summary>Shows or leaves out the total under the column (<see cref="ShowTotal"/>).</summary>
+    public void SetShowTotal(bool show) => ShowTotal = show;
 
     /// <summary>
     /// Прив'язує колонку до календарного місяця (ФВ-6.x, правила вікна

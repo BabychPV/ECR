@@ -1,5 +1,5 @@
 import { useState, type JSX } from 'react';
-import { Alert, Button, Group, Modal, Select, Text } from '@mantine/core';
+import { Alert, Button, Checkbox, Group, Modal, Select, Text } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, EcrApiError } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
@@ -9,6 +9,7 @@ import { localized } from '@/shared/i18n/localized';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showDone } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
+import { hasTotal } from '@/features/grid/totalTypes';
 import { draftsOf, flatten } from '../headerGroupTree';
 
 /** The value of the "— none —" option: Mantine `Select` does not hold an empty string as the chosen value. */
@@ -30,13 +31,23 @@ export function bulkGroupChanges(
   }));
 }
 
+/** F193: one `ShowTotal` change per chosen column that can have a total and is not set so already. */
+export function bulkTotalChanges(
+  columns: readonly TemplateColumnDto[],
+  show: boolean,
+): { entityType: 'ColumnDef'; entityId: number; field: 'ShowTotal'; value: '0' | '1' }[] {
+  return columns
+    .filter((column) => hasTotal(column.dataType) && (column.showTotal !== false) !== show)
+    .map((column) => ({ entityType: 'ColumnDef', entityId: column.id, field: 'ShowTotal', value: show ? '1' : '0' }));
+}
+
 function isStale(error: unknown): boolean {
   return error instanceof EcrApiError && error.problem.extensions2?.['messageKey'] === StaleRevisionMessageKey;
 }
 
 /**
  * "Edit selected…" of the Columns tab (PERMITES §3 plan, mockup `?dialog=edit-selected`, KIT §6.5.1): assign the
- * chosen columns a heading group or remove it. The human decision of 10.11 — **all or nothing**: ONE
+ * chosen columns a heading group or remove it, show or switch off their totals (F193). The human decision of 10.11 — **all or nothing**: ONE
  * `PATCH …/presentation` for all columns with `expectedPresentationRevision`; the server applies everything or nothing.
  *
  * ⚠ Refusals are shown IN the dialog, the dialog stays open: 409 (the look was changed from another tab) —
@@ -63,6 +74,7 @@ export function BulkGroupDialog({
 }): JSX.Element {
   const queryClient = useQueryClient();
   const [groupId, setGroupId] = useState<string | null>(null);
+  const [showTotal, setShowTotal] = useState<boolean | null>(null);
   const [stale, setStale] = useState(false);
 
   const groupIds = new Set(columns.map((column) => column.headerGroupId ?? null));
@@ -72,6 +84,12 @@ export function BulkGroupDialog({
   const value = groupId ?? (mixed ? null : current == null ? NoGroup : String(current));
   // ⛔ Nothing changed — the button is disabled: a patch of "the same group" would write an audit of changes that did not happen.
   const unchanged = !mixed && value === (current == null ? NoGroup : String(current));
+
+  const withTotal = columns.filter((column) => hasTotal(column.dataType));
+  const shownTotals = withTotal.filter((column) => column.showTotal !== false).length;
+  const totalChanges = showTotal === null ? [] : bulkTotalChanges(columns, showTotal);
+  // Only what the person changed: a new total must not move the columns between groups.
+  const changes = [...(value === null || unchanged ? [] : bulkGroupChanges(columns, value)), ...totalChanges];
 
   const options = [
     { value: NoGroup, label: t('columns.bulkNoGroup') },
@@ -83,20 +101,23 @@ export function BulkGroupDialog({
 
   function close(): void {
     setGroupId(null);
+    setShowTotal(null);
     setStale(false);
     patch.reset();
     onClose();
   }
 
   const patch = useMutation({
-    mutationFn: (target: string) =>
+    mutationFn: (body: typeof changes) =>
       apiFetch<PresentationRevisionResponse>(
         `/api/v1/template-versions/${String(templateVersionId)}/presentation?expectedPresentationRevision=${String(presentationRevision)}`,
-        { method: 'PATCH', body: JSON.stringify(bulkGroupChanges(columns, target)) },
+        { method: 'PATCH', body: JSON.stringify(body) },
       ),
-    onSuccess: async (result) => {
+    onSuccess: async (result, body) => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.templates.version(templateVersionId) });
-      showDone(t('columns.bulkDone', { count: columns.length, revision: result.presentationRevision }));
+      const totals = body.some((change) => change.field === 'ShowTotal');
+      const count = new Set(body.map((change) => change.entityId)).size;
+      showDone(t(totals ? 'columns.bulkSaved' : 'columns.bulkDone', { count, revision: result.presentationRevision }));
       onApplied();
       close();
     },
@@ -145,18 +166,29 @@ export function BulkGroupDialog({
         onChange={(next) => setGroupId(next)}
       />
 
+      {withTotal.length > 0 && (
+        <Checkbox
+          mt="md"
+          label={t('columns.showTotal')}
+          description={t('columns.showTotalHint')}
+          checked={showTotal ?? shownTotals === withTotal.length}
+          indeterminate={showTotal === null && shownTotals > 0 && shownTotals < withTotal.length}
+          onChange={(event) => setShowTotal(event.currentTarget.checked)}
+        />
+      )}
+
       <Group justify="flex-end" mt="md">
         <Button variant="default" onClick={close}>
           {t('common.cancel')}
         </Button>
         <Button
-          disabled={value === null || unchanged || columns.length === 0}
+          disabled={changes.length === 0}
           loading={applyLoading}
           onClick={() => {
             // ⛔ B149: the spinner — only after 100 ms, and while the `PATCH` is flying or the version is re-read, the button is active:
             // a second click sent the same `PATCH` with the old revision and got 409 after its own success.
-            if (!opened || value === null || patch.isPending) return;
-            patch.mutate(value);
+            if (!opened || changes.length === 0 || patch.isPending) return;
+            patch.mutate(changes);
           }}
         >
           {t('columns.bulkApply')}

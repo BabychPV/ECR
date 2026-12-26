@@ -37,6 +37,8 @@ public sealed partial class RecalculationJob
 
         public List<SupersededRun> SupersededRuns { get; } = supersededRuns;
 
+        public Dictionary<ValueTuple<long, int>, IReadOnlyList<int?>> YearVersions { get; } = [];
+
         public bool InputsWatermarkTaken { get; set; }
 
         public long? InputsWatermark { get; set; }

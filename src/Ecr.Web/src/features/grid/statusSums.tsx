@@ -3,8 +3,8 @@ import { Text } from '@mantine/core';
 import type { TableSliceDto } from '@/api/types';
 import { formatDecimal } from '@/shared/format/number';
 import { t } from '@/shared/i18n';
-import { isTotalableColumn, totalOfColumn, type ColumnTotal } from './gridTotals';
-import { hasRowsNotLoaded, isWholeColumns, selectionStats, wholeColumnStats } from './selectionStats';
+import { showsTotal, totalOfColumn, type ColumnTotal } from './gridTotals';
+import { hasRowsNotLoaded, isWholeColumns, lacksOwnSum, selectionStats, wholeColumnStats } from './selectionStats';
 import type { QueryResult, TableQuery } from './tableQuery';
 
 /* Lazy: the sums of the status bar - only with a filter or a selected range. */
@@ -23,7 +23,7 @@ export function ShownSum({ view, query, result, totals, overlay }: ShownSumSourc
   const shown = useMemo(() => {
     const code = [...query.filters, ...query.sort]
       .map((item) => item.col)
-      .find((col) => view.columns.some((column) => column.code === col && isTotalableColumn(column)));
+      .find((col) => view.columns.some((column) => column.code === col && showsTotal(column)));
     const column = view.columns.find((item) => item.code === code);
     if (column === undefined) return null;
     const total = totals === null ? totalOfColumn(view, column, overlay) : totals.get(column.code);
@@ -53,7 +53,7 @@ interface SelectionSumsProps {
 export function SelectionSums({ source, totals, totalsNote, children }: SelectionSumsProps): ReactNode {
   // ⛔ C1-05: a pass over all cells of the range (up to 500x60) with `BigInt` arithmetic: only when the inputs change (`source` is memoised).
   // Whole columns of a long table: the server's numbers, for every row and not for the ones scrolled to.
-  const whole = totals !== null && isWholeColumns(source) ? totals : null;
+  const whole = totals !== null && isWholeColumns(source) && !lacksOwnSum(source, totals) ? totals : null;
   const stats = useMemo(() => (whole === null ? selectionStats(source) : wholeColumnStats(source, whole)), [source, whole]);
   const note = whole !== null ? totalsNote : hasRowsNotLoaded(source) ? t('grid.status.loadedOnly') : null;
   if (stats === null || (whole !== null && note !== null)) {

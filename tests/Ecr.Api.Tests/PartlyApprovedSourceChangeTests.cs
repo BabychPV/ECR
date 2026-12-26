@@ -1,3 +1,4 @@
+using Ecr.Application.Ports;
 using Ecr.TestKit;
 using Xunit;
 
@@ -20,6 +21,16 @@ public sealed class PartlyApprovedSourceChangeTests(SqlServerFixture sql)
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "sweep-B-1")]
-    public Task Changed_source_of_an_approved_sheet_is_named(bool otherSheetApproved)
-        => new SourceDocumentDependentsAcceptanceTests(sql).SourceChangesAfterApprovalAsync(otherSheetApproved);
+    public async Task Changed_source_of_an_approved_sheet_is_named(bool otherSheetApproved)
+    {
+        var (before, after, sheet, named) = await new SourceDocumentDependentsAcceptanceTests(sql).SourceChangesAfterApprovalAsync(otherSheetApproved);
+
+        Assert.True(
+            after.Contains(ISourceIssueReader.SourceChangedAfterApproval),
+            $"The approved sheet keeps 0.81, the source holds 0.95, and the panel does not name it: [{string.Join(", ", after)}]"
+            + $" (before the change: [{string.Join(", ", before)}])");
+
+        // With another sheet open the month is not approved, so the row names the sheet to reopen.
+        Assert.Equal(otherSheetApproved ? [] : [sheet], named);
+    }
 }

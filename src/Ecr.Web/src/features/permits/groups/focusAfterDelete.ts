@@ -9,7 +9,8 @@
 const Page = '[data-groups-page]';
 const Budget = 3000;
 
-function rowOf(code: string): HTMLElement | null {
+/** The row of a group in the list; `null` - it is not there. */
+export function rowOf(code: string): HTMLElement | null {
   return document.querySelector<HTMLElement>(`${Page} tr[data-row-key="${CSS.escape(code)}"]`);
 }
 

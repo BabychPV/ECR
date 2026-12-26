@@ -1,3 +1,4 @@
+using System.Net;
 using Ecr.TestKit;
 using Xunit;
 
@@ -22,6 +23,17 @@ public sealed class PublishedVersionWithoutResultTests(SqlServerFixture sql)
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "sweep-A-3")]
-    public Task Published_version_whose_recalculation_ends_without_a_result_leaves_no_old_number_that_looks_present(JobEnd end)
-        => new MethodologyScriptEndToEndTests(sql).PublishedVersionAsync(end);
+    public async Task Published_version_whose_recalculation_ends_without_a_result_leaves_no_old_number_that_looks_present(JobEnd end)
+    {
+        var (ended, calculated) = await new MethodologyScriptEndToEndTests(sql).PublishedVersionAsync(end);
+
+        if (end != JobEnd.Succeeds)
+        {
+            Assert.True(ended.IsRefusedAsOld, $"The recalculation of the month ended with {end}, the month keeps the old number: {ended}");
+        }
+
+        Assert.True(
+            calculated.Submitted == HttpStatusCode.NoContent && calculated.Shown is ["OUT_A 30, Stale = False"],
+            $"After a calculation that succeeded, expected the number of the new version, 30: {calculated}");
+    }
 }

@@ -18,7 +18,8 @@ namespace Ecr.Api.Tests;
 public sealed partial class YearResultInApprovedMonthTests
 {
     /// <summary>The header changes, which queues a recalculation per month; one month fails, others calculate after it.</summary>
-    internal async Task OneMonthFailsAsync()
+    /// <returns>The month that failed, whether the state of the calculation shows it, and that state.</returns>
+    internal async Task<(int Month, bool Shown, string Status)> OneMonthFailsAsync()
     {
         var w = await ArrangeWithHeaderAsync();
         var order = new FailureFirst(w);
@@ -44,11 +45,13 @@ public sealed partial class YearResultInApprovedMonthTests
                 $"Set-up: {order.Month} failed, calculated after it: {string.Join(", ", later)}\n{app.ErrorsText}");
         }
 
-        await FailureIsShownAsync(writer, w, order.Month);
+        var (shown, status) = await FailureIsShownAsync(writer, w, order.Month);
+        return (order.Month, shown, status);
     }
 
     /// <summary>The header changes, and every recalculation of the document ends so. May is out of date until the next calculation of May.</summary>
-    internal async Task HeaderChangeWithoutResultAsync(JobEnd end)
+    /// <returns>Whether May is out of date after the recalculation that ended so, and after the next one that succeeded.</returns>
+    internal async Task<(bool WithoutResult, bool Calculated)> HeaderChangeWithoutResultAsync(JobEnd end)
     {
         var w = await ArrangeWithHeaderAsync();
         var ending = new JobEnding(w.Doc.DocumentId);
@@ -87,9 +90,9 @@ public sealed partial class YearResultInApprovedMonthTests
                 await Task.Delay(500);
             }
 
-            Assert.True(await IsOutOfDateAsync(writer, w, Period(5)), $"The recalculation ended with {end}, May keeps the old number and looks calculated.");
+            var withoutResult = await IsOutOfDateAsync(writer, w, Period(5));
             await RecalculateAsync(app, writer, w);
-            Assert.False(await IsOutOfDateAsync(writer, w, Period(5)), "May was calculated after the change and is still out of date.");
+            return (withoutResult, await IsOutOfDateAsync(writer, w, Period(5)));
         }
         finally
         {
@@ -134,7 +137,8 @@ public sealed partial class YearResultInApprovedMonthTests
     }
 
     /// <summary>The same document and the same kind of failure, and nothing is calculated after it.</summary>
-    internal async Task LastRecalculationFailsAsync()
+    /// <returns>The month, whether the state of the calculation shows its failure, and that state.</returns>
+    internal async Task<(int Month, bool Shown, string Status)> LastRecalculationFailsAsync()
     {
         var w = await ArrangeWithHeaderAsync();
         var ending = new JobEnding(w.Doc.DocumentId);
@@ -151,11 +155,12 @@ public sealed partial class YearResultInApprovedMonthTests
             Assert.True(await FailedAt(db, w).AnyAsync(), $"Set-up: the recalculation did not fail\n{app.ErrorsText}");
         }
 
-        await FailureIsShownAsync(writer, w, Period(5));
+        var (shown, status) = await FailureIsShownAsync(writer, w, Period(5));
+        return (Period(5), shown, status);
     }
 
-    /// <summary>The state of the calculation names the failure, or says that the results of the month are old.</summary>
-    private static async Task FailureIsShownAsync(HttpClient client, World w, int periodKey)
+    /// <summary>Whether the state of the calculation names the failure, or says that the results of the month are old; and the state itself.</summary>
+    private static async Task<(bool Shown, string Status)> FailureIsShownAsync(HttpClient client, World w, int periodKey)
     {
         using var response = await client.GetAsync(Uri(w, $"calc-status?periodKey={periodKey}"));
         var text = await response.Content.ReadAsStringAsync();
@@ -163,7 +168,7 @@ public sealed partial class YearResultInApprovedMonthTests
         using var status = JsonDocument.Parse(text);
         var failure = status.RootElement.TryGetProperty("lastFailure", out var last) && last.ValueKind == JsonValueKind.Object;
         var stale = status.RootElement.GetProperty("staleMonths").EnumerateArray().Any(m => m.GetProperty("periodKey").GetInt32() == periodKey);
-        Assert.True(failure || stale, $"The recalculation of {periodKey} failed and the month keeps its old number, lastFailure is null: {text}");
+        return (failure || stale, text);
     }
 
     private async Task<World> ArrangeWithHeaderAsync()
