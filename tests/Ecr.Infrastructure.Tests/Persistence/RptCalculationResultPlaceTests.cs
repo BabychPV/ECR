@@ -156,6 +156,7 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql)
             Assert.True(read > rows, $"{rows} results: {read} rows read");
             if (smaller is { } less)
             {
+                // A row key wrapped in a function inside the join is not caught here: the server answers it with a hash or merge join.
                 Assert.True(read - less <= 100L * (rows - size), $"{size} results: {less} rows read, {rows} results: {read}");
             }
 
