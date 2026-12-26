@@ -873,7 +873,7 @@ BEGIN
         -- Приєднання джерела: N = 0 — вбудована шапка документа, далі — описані, за порядком в описі.
         DECLARE @join TABLE (N int NOT NULL PRIMARY KEY, Alias nvarchar(64) NULL, ViewName sysname NULL, Oid int NULL,
                              Prefix sysname NOT NULL, Keys nvarchar(max) NULL, Used bit NOT NULL, OnSql nvarchar(max) NULL,
-                             SameDoc bit NOT NULL DEFAULT 0);
+                             SameDoc bit NOT NULL DEFAULT 0, SheetCode nvarchar(100) NULL, TableCode nvarchar(100) NULL);
         DECLARE @key TABLE (N int NOT NULL, K int NOT NULL, SrcRaw nvarchar(128) NULL, TgtRaw nvarchar(128) NULL, Src sysname NULL,
                             Tgt sysname NULL, SrcPrefix sysname NOT NULL, Ok bit NOT NULL, AsOf bit NOT NULL DEFAULT 0,
                             PRIMARY KEY (N, K));
@@ -885,9 +885,9 @@ BEGIN
           FROM (SELECT rpt.fn_DatasetJoinView(255, @tpl, NULL) AS V) AS x
          WHERE @shape <> 3;
         IF @joins IS NOT NULL AND ISJSON(@joins) = 1
-            INSERT INTO @join (N, Alias, ViewName, Oid, Prefix, Keys, Used, SameDoc)
+            INSERT INTO @join (N, Alias, ViewName, Oid, Prefix, Keys, Used, SameDoc, SheetCode, TableCode)
             SELECT CAST(j.[key] AS int) + 1, NULLIF(a.alias, N''), x.V, OBJECT_ID(N'rpt.' + QUOTENAME(x.V), N'V'),
-                   CONCAT(N'j', CAST(j.[key] AS int) + 1), a.keys, 0, CASE WHEN a.kind = N'3' THEN 1 ELSE 0 END
+                   CONCAT(N'j', CAST(j.[key] AS int) + 1), a.keys, 0, CASE WHEN a.kind = N'3' THEN 1 ELSE 0 END, a.sheet, a.tbl
               FROM OPENJSON(@joins) AS j
              OUTER APPLY OPENJSON(CASE WHEN j.[type] = 5 THEN j.[value] END)
                          WITH (alias nvarchar(64) N'$.alias', kind nvarchar(20) N'$.kind', permitType nvarchar(100) N'$.target.permitType',
@@ -1204,8 +1204,7 @@ BEGIN
             WHILE 1 = 1
             BEGIN
                 SELECT TOP (1) @jn = j.N, @jView = j.ViewName, @jOid = j.Oid, @jPrefix = j.Prefix,
-                       @jSheet = JSON_VALUE(@joins, CONCAT(N'$[', j.N - 1, N'].target.sheet')),
-                       @jTable = JSON_VALUE(@joins, CONCAT(N'$[', j.N - 1, N'].target.table'))
+                       @jSheet = j.SheetCode, @jTable = j.TableCode
                   FROM @join AS j WHERE j.Used = 1 AND j.SameDoc = 1 AND j.N > @jn ORDER BY j.N;
                 IF @@ROWCOUNT = 0
                     BREAK;
@@ -1230,9 +1229,7 @@ BEGIN
         WHILE 1 = 1
         BEGIN
             SELECT TOP (1) @lateN = j.N, @lateView = j.ViewName, @lateAs = j.Prefix,
-                   @lateSql = rpt.fn_DatasetLateSource(@tpl,
-                                                       JSON_VALUE(@joins, CONCAT(N'$[', j.N - 1, N'].target.sheet')),
-                                                       JSON_VALUE(@joins, CONCAT(N'$[', j.N - 1, N'].target.table')), j.Oid, j.Prefix, @lateUsed)
+                   @lateSql = rpt.fn_DatasetLateSource(@tpl, j.SheetCode, j.TableCode, j.Oid, j.Prefix, @lateUsed)
               FROM @join AS j WHERE j.Used = 1 AND j.SameDoc = 1 AND j.N > @lateN ORDER BY j.N;
             IF @@ROWCOUNT = 0
                 BREAK;
