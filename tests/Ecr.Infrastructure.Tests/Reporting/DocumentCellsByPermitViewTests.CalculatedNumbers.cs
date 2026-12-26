@@ -1,5 +1,6 @@
 using System.Globalization;
 using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -127,7 +128,7 @@ public sealed partial class DocumentCellsByPermitViewTests
         await CellAsync(kit.T, january, kit.Col["PERMIT"], permit: kit.A);
         await CellAsync(kit.T, january, kit.Col["CALC"], 7m, calculated: true);
         await SegmentAsync(kit, kit.T, "R7", new DateOnly(2026, 2, 15), kit.B);
-        await ExecuteAsync($"""
+        await QueryAsync($"""
             DECLARE @instance bigint = NEXT VALUE FOR doc.TableInstanceSeq, @row bigint = NEXT VALUE FOR doc.TableRowSeq;
             INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
             VALUES ({february}, @instance, {kit.DocumentId}, {kit.T}, '2026-01-10', '2026-01-10');
@@ -173,7 +174,7 @@ public sealed partial class DocumentCellsByPermitViewTests
             await db.SaveChangesAsync();
         }
 
-        await ExecuteAsync($"""
+        await QueryAsync($"""
             DECLARE @project int = (SELECT ProjectId FROM doc.Document WHERE Id = {kit.DocumentId}), @tag nvarchar(8) = LEFT(CONVERT(nvarchar(36), NEWID()), 8),
                     @instance bigint = NEXT VALUE FOR doc.TableInstanceSeq, @row bigint = NEXT VALUE FOR doc.TableRowSeq, @version int, @run bigint;
             INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId)
@@ -223,11 +224,9 @@ public sealed partial class DocumentCellsByPermitViewTests
         await CellAsync(kit.T, rows["R2"], kit.Col["CALC"], 20m, calculated: true);
         await CellAsync(kit.T, rows["R3"], kit.Col["CALC"], 5m, calculated: true);
         await CellAsync(kit.T, rows["R3"], kit.Col["CF_M03"], 7m, calculated: true);
-        await ExecuteAsync("EXEC rpt.usp_KeepColumnKinds;");   // as the views of a published version do
+        await QueryAsync("EXEC rpt.usp_KeepColumnKinds;");   // as the views of a published version do
         return kit;
     }
-
-    private Task ExecuteAsync(string text) => QueryAsync(text);
 
     private async Task<List<string>> LinesAsync(string query)
         => [.. (await QueryAsync(query)).Select(row => string.Join('|', row.Select(value => value switch
