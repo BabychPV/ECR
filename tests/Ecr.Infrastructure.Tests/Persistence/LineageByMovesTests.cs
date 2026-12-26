@@ -31,6 +31,9 @@ public sealed class LineageByMovesTests
     [InlineData("A|B|BA", "1A>2B", "1A", "1A,2B,3B", "3A")]
     [InlineData("A|B|BA", "1A>2B", "3A", "3A", "")]
 
+    // The versions the moves went to are older than the renamed one: only the other end of the rename has the code of the column asked for.
+    [InlineData("C|C|B", "3B>2C", "1C", "1C,2C,3B", "")]
+
     // Between the two versions of a rename with both codes: nothing says which one, both are kept.
     [InlineData("A|AB|B", "1A>3B", "3B", "1A,2A,2B,3B", "2A,2B")]
 
@@ -52,6 +55,115 @@ public sealed class LineageByMovesTests
         var lineage = moves.Of(Id(asked));
 
         Assert.Equal((linked, doubtful), (Text(lineage.Linked), Text(lineage.Doubtful)));
+    }
+
+    /// <summary>
+    /// Random histories: up to five versions, renames, swaps, dropped columns, codes used again, moves in any order and in circles. Every column a number
+    /// has stood in is linked with the column of today or doubtful. Never is it among the others, where the source may overwrite what a person typed.
+    /// </summary>
+    /// <remarks>
+    /// Left out are the histories the renames cannot tell: the project came back to a version, and the number stands there in another column than
+    /// before, or its column holds another number (1A becomes 2B, and the move back takes 2B to 1B). The pairs name no such return.
+    /// Mutations: hang a group on one end only; count a column as another one without a pair that proves it; leave out the columns paired with a doubtful one.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Finding", "F183")]
+    public void A_column_the_number_has_stood_in_is_never_taken_for_another_one()
+    {
+        var random = new Random(183);
+        var (columns, lost) = (0, new List<string>());
+        for (var i = 0; i < 40_000; i++)
+        {
+            var history = History(random);
+            if (history.Renames.Count == 0 || !history.IsTold)
+            {
+                continue;
+            }
+
+            var moves = Moves(history.Versions, string.Join(",", history.Renames));
+            foreach (var (today, stood) in history.Numbers)
+            {
+                columns++;
+                var lineage = moves.Of(Id(today));
+                var missing = stood.Select(Id).Except(lineage.Linked).Except(lineage.Doubtful).ToList();
+                if (missing.Count > 0)
+                {
+                    lost.Add($"{history.Versions} {string.Join(",", history.Path)} {today}: {Text(missing)}");
+                }
+            }
+        }
+
+        Assert.True(columns > 5_000, $"{columns}");
+        Assert.True(lost.Count == 0, $"{lost.Count} of {columns}: {string.Join("; ", lost.OrderBy(l => l.Length).Take(5))}");
+    }
+
+    /// <summary>The moves of one project, and the columns each number of today has stood in.</summary>
+    private static (string Versions, HashSet<string> Renames, List<string> Path, Dictionary<string, HashSet<string>> Numbers, bool IsTold) History(Random random)
+    {
+        var versions = Enumerable.Range(0, random.Next(2, 6)).Select(_ => Shuffled("ABC")[..random.Next(1, 4)]).ToArray();
+        var at = random.Next(versions.Length);
+        var renames = new HashSet<string>(StringComparer.Ordinal);
+        var path = new List<string>();
+        var stood = new List<HashSet<string>>();
+        var now = versions[at].ToDictionary(code => code, New);
+        for (var move = random.Next(1, 7); move > 0; move--)
+        {
+            var to = (at + random.Next(1, versions.Length)) % versions.Length;
+            var free = Shuffled(versions[to]).ToList();
+            var renamed = new Dictionary<char, char>();
+            foreach (var code in random.Next(10) < 6 ? Shuffled(versions[at]) : "")
+            {
+                if (random.Next(2) == 0 && free.Find(f => f != code) is var other and not '\0')
+                {
+                    renamed[code] = other;
+                    free.Remove(other);
+                    renames.Add($"{at + 1}{code}>{to + 1}{other}");
+                }
+            }
+
+            path.Add($"{at + 1}-{to + 1}{string.Concat(renamed.Select(r => $" {r.Key}>{r.Value}"))}");
+            var numbers = new Dictionary<char, int>();
+            foreach (var (code, number) in now)
+            {
+                if (renamed.GetValueOrDefault(code, free.Contains(code) ? code : '\0') is var taken and not '\0')
+                {
+                    numbers[taken] = number;
+                }
+            }
+
+            at = to;
+            foreach (var code in versions[at])
+            {
+                if (numbers.TryGetValue(code, out var number))
+                {
+                    stood[number].Add($"{at + 1}{code}");
+                }
+                else
+                {
+                    numbers[code] = New(code);
+                }
+            }
+
+            now = numbers;
+        }
+
+        var all = stood.SelectMany(s => s).ToList();
+        var told = all.Count == all.Distinct().Count() && stood.All(s => s.Select(c => c[0]).Distinct().Count() == s.Count);
+        return (string.Join('|', versions), renames, path, now.ToDictionary(n => $"{at + 1}{n.Key}", n => stood[n.Value]), told);
+
+        int New(char code)
+        {
+            stood.Add([$"{at + 1}{code}"]);
+            return stood.Count - 1;
+        }
+
+        string Shuffled(string codes)
+        {
+            var result = codes.ToCharArray();
+            random.Shuffle(result);
+            return new string(result);
+        }
     }
 
     /// <summary>For the recalculation: one counterpart in another version, or none, and then the code decides.</summary>
