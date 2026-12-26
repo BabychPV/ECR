@@ -1400,13 +1400,12 @@ SELECT v._PeriodKey, COUNT(v.GAS) AS Events, SUM(v.GAS) AS Gas
 
 <!-- sum-example: permits -->
 ```sql
-SELECT p.PermitNumber, SUM(c.ValueNumeric) AS Gas
+SELECT c.PermitNumber, SUM(c.ValueNumeric) AS Gas
   FROM rpt.v_DocumentCellsByPermit AS c
-  JOIN rpt.v_Permit AS p ON p.PermitId = c.PermitId
  WHERE c.PeriodKey BETWEEN 202601 AND 202612 AND c.Status = 2 AND c.SheetCopyOrdinal = 1
    AND c.SheetCode = N'AIR' AND c.TableCode = N'FLARING' AND c.ColumnCode = N'GAS'   -- одна колонка однієї таблиці
- GROUP BY p.PermitNumber
- ORDER BY p.PermitNumber;
+ GROUP BY c.PermitId, c.PermitNumber
+ ORDER BY c.PermitNumber;
 ```
 
 | PermitNumber | Gas |
