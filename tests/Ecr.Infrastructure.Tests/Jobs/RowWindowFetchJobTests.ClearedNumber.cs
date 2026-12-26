@@ -387,6 +387,36 @@ public sealed partial class RowWindowFetchJobTests
         Assert.Single(queued, r => r.TableInstanceId == stand.InstanceId);
     }
 
+    /// <summary>A table that waits for late data and holds an emptied cell as well is queued once, and the run counts it once.</summary>
+    /// <remarks>A guard, green from the start. Mutation: queue the tables of the look without leaving out the late ones.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F145")]
+    public async Task A_table_that_is_late_and_has_an_emptied_cell_is_queued_and_counted_once()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        await RunAsync(stand, new FakeWindowSource(Result(5m)));
+        await HumanWriteAsync(stand, "R1", new PatchCell(stand.VolumeCode, null));
+        await LeaveWindowOpenAsync(stand);
+        await using var db = sql.CreateContext();
+        Assert.Contains(
+            await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, CancellationToken.None),
+            t => t.TableInstanceId == stand.InstanceId);
+
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        var clock = Substitute.For<IClock>();
+        clock.UtcNow.Returns(DateTime.UtcNow);
+        var progress = Substitute.For<IJobProgress>();
+        await new RowWindowRefetchJob(db, jobs, clock).ExecuteAsync(null, progress, CancellationToken.None);
+
+        var queued = jobs.ReceivedCalls().SelectMany(c => c.GetArguments()).OfType<RowWindowFetchRequest>().ToList();
+        Assert.Single(queued, r => r.TableInstanceId == stand.InstanceId);
+        var told = Assert.Single(progress.ReceivedCalls().SelectMany(c => c.GetArguments()).OfType<Dictionary<string, string>>());
+        Assert.Equal(queued.Count.ToString(CultureInfo.InvariantCulture), told["instances"]);
+    }
+
     /// <summary>The window went on when it was read: such a table has always been asked again.</summary>
     private async Task LeaveWindowOpenAsync(Stand stand)
     {
