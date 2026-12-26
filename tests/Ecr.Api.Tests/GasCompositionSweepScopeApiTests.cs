@@ -140,7 +140,6 @@ public sealed class GasCompositionSweepScopeApiTests(SqlServerFixture sql)
             mwHysys = (decimal?)null,
             z = (decimal?)null,
             components = components.Select(c => new { code = c.Code, molPct = c.Value }),
-            acceptSumDeviation = false,
         };
 
     private static async Task<JsonElement> OkAsync(HttpResponseMessage response, EcrApiFactory app)
