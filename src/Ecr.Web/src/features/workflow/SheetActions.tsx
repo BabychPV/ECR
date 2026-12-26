@@ -900,6 +900,7 @@ export function useSheetActions({
     // a question, not a refusal, so instead of a toast - a dialog with the list.
     onError: (error, at) => {
       closeSubmitConfirm();
+      refreshMonthsOnConflict(error);
       // ✎ submitted-months AC-3: another window submitted this month earlier - an understandable word instead of "only a draft…", and the states
       // (submission target, summary, slices) are reread by themselves, without F5.
       if (isSubmitWrongState(error)) {
