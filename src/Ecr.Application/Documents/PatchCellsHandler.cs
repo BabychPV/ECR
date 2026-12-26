@@ -4276,7 +4276,7 @@ public sealed partial class PatchCellsHandler(
     private void CheckLockedColumnPeriods(
         Dictionary<int, DocumentStatus> lockedStatuses,
         IEnumerable<int> columnPeriods,
-        IReadOnlyCollection<int> annualPeriods,
+        SortedSet<int> annualPeriods,
         CellChangeLists changes,
         AccessProfile profile,
         bool annualTextOnly = false,
