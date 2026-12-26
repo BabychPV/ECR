@@ -269,13 +269,15 @@ public sealed class HostStopLimitTests(SqlServerFixture sql)
 
         private async Task OtherAsync(CancellationToken ct)
         {
+            // Callbacks run last first: the wait is registered before this one, or its end would take the callback away before it has run.
+            var wait = Task.Delay(Timeout.InfiniteTimeSpan, ct);
             await using var registration = ct.Register(() =>
             {
                 OtherCancelled = Watch.Elapsed;
                 throw new InvalidOperationException(CallbackFault);
             }).ConfigureAwait(false);
             OtherRuns.TrySetResult();
-            await Task.Delay(Timeout.InfiniteTimeSpan, ct).ConfigureAwait(false);
+            await wait.ConfigureAwait(false);
         }
     }
 
@@ -334,8 +336,15 @@ public sealed class HostStopLimitTests(SqlServerFixture sql)
         public async Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
         {
             var run = ticks.Start();
-            await using var registration = ct.Register(() => run.Cancelled = true).ConfigureAwait(false);
-            await ticks.End.Task.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                await ticks.End.Task.WaitAsync(ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                run.Cancelled = true;
+                throw;
+            }
         }
     }
 }
