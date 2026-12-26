@@ -79,18 +79,20 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         // The run of each period - by the same rule as ReadCurrentAsync; a number row belongs to a period only when
         // its run is in the set of exactly this period (a project run of another period is not counted here).
         // ✎ P6: a period with a snapshot - the snapshot runs (by the same rule), not the live ones.
-        var effective = keys.ToDictionary(k => k, k => (snapshotKeys.Contains(k)
+        var runsOfMonth = keys.ToDictionary(k => k, k => (snapshotKeys.Contains(k)
                 ? EffectiveRuns([.. snapshotRuns.Where(r => r.PeriodKey == k)], documentId, k)
-                : EffectiveRuns(current, documentId, k))
-            .Select(r => r.Id).ToHashSet());
+                : EffectiveRuns(current, documentId, k)).ToList());
+        var effective = runsOfMonth.ToDictionary(m => m.Key, m => m.Value.Select(r => r.Id).ToHashSet());
 
-        // Months with the same set of runs - one query (sets of two kinds: document runs, or document +
-        // project ones), so in practice ≤ 2 queries and never more than the number of different sets per month.
+        // F182: the pairs themselves, so one query for all live months and one for those with a snapshot. The set of a month holds the runs
+        // of the other months too, but a run writes its numbers under its own period (SaveResultsAsync), so only a run without a period is
+        // asked about in every month: 12 seeks for 12 runs of a year, not 144.
         var limit = Ceiling * keys.Count;
-        var groups = effective
-            .Where(kv => kv.Value.Count > 0)
-            .GroupBy(kv => (snapshotKeys.Contains(kv.Key) ? "s:" : "l:") + string.Join(',', kv.Value.Order()), StringComparer.Ordinal)
-            .Select(g => new RunGroup(g.Select(kv => kv.Key).ToList(), g.First().Value.ToList(), snapshotKeys.Contains(g.First().Key)))
+        var groups = runsOfMonth
+            .SelectMany(m => m.Value.Where(r => r.PeriodKey is null || r.PeriodKey == m.Key).Select(r => (PeriodKey: m.Key, RunId: r.Id)))
+            .GroupBy(pair => snapshotKeys.Contains(pair.PeriodKey))
+            .OrderBy(g => g.Key)
+            .Select(g => new RunGroup([.. g.Distinct()], g.Key))
             .ToList();
 
         // CRY03: the numeric part of the summary (keys, outputs aggregate, numbers without an instance) - from the cache if the current runs
@@ -301,10 +303,10 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
                $"doc.TableInstance AS ti {InstanceSeek}", "INNER LOOP JOIN");
 
     /// <summary>
-    /// The set of current runs for a group of months; <paramref name="Snapshot"/> - snapshot runs and numbers
+    /// The (period, run) pairs of the current runs for a group of months; <paramref name="Snapshot"/> - snapshot runs and numbers
     /// (<c>arc.CalculationResult</c>), otherwise - the live <c>calc.CalculationResult</c>.
     /// </summary>
-    private sealed record RunGroup(List<int> Keys, List<long> Runs, bool Snapshot);
+    private sealed record RunGroup(List<(int PeriodKey, long RunId)> Pairs, bool Snapshot);
 
     /// <summary>✎ P6: the numbers table of a group - live (with the CRY01 seek) or a snapshot (columnstore, without hints).</summary>
     private static string ResultsOf(RunGroup group)
@@ -409,7 +411,7 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
     private const string ResultSeek = "WITH (FORCESEEK, INDEX(IX_CalculationResult_DocRun))";
 
     /// <summary>
-    /// F182: the (period, run) pairs of a group, read once from the parameters <c>@periods</c> and <c>@runs</c> into a small table with
+    /// F182: the (period, run) pairs of a group, read once from the parameter <c>@pairs</c> into a small table with
     /// a primary key. It is the first part of the SAME command.
     /// </summary>
     /// <remarks>
@@ -417,12 +419,12 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
     /// the query again, kept it in its cache (about 24 generated methods for each), and SQL Server compiled a new plan as well.
     /// ⛔ And no <c>IN</c> over the parameters: the pairs DRIVE the read by a forced LOOP join, so the seek by (PeriodKey, DocumentId,
     /// CalculationRunId, Kind) stays whatever the estimate says. A direct join with <c>OPENJSON</c> kept the seek too, but its guess of
-    /// 50 × 50 pairs asked for 376 MB of memory on a document with 240 thousand numbers; the table asks for 22 MB.
+    /// the number of pairs (2,500 for two lists of ids) asked for 376 MB of memory on a document with 240 thousand numbers; the table asks for 22 MB.
     /// </remarks>
     private const string RunTable = """
         DECLARE @k TABLE (PeriodKey int NOT NULL, RunId bigint NOT NULL, PRIMARY KEY (PeriodKey, RunId));
         INSERT INTO @k (PeriodKey, RunId)
-        SELECT p.[value], r.[value] FROM OPENJSON(@periods) AS p CROSS JOIN OPENJSON(@runs) AS r;
+        SELECT PeriodKey, RunId FROM OPENJSON(@pairs) WITH (PeriodKey int '$.p', RunId bigint '$.r');
 
         """;
 
@@ -439,7 +441,11 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
             """;
 
     private static object[] RunParameters(long documentId, RunGroup group)
-        => [new SqlParameter("@documentId", documentId), Json("@periods", List(group.Keys.Distinct())), Json("@runs", List(group.Runs.Distinct()))];
+        => [
+            new SqlParameter("@documentId", documentId),
+            Json("@pairs", string.Join(',', group.Pairs.Select(pair => string.Create(
+                CultureInfo.InvariantCulture, $"{{\"p\":{pair.PeriodKey},\"r\":{pair.RunId}}}")))),
+        ];
 
     /// <summary>A list of ids as ONE parameter; always <c>nvarchar(max)</c>, or each length would have a plan of its own.</summary>
     private static SqlParameter Json(string name, string list)
