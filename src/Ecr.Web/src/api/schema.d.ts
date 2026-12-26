@@ -50860,6 +50860,11 @@ export interface components {
         };
         /** @description The comparison of the sum of the components with 100 %, as the rule of the registry of cases sets it. */
         GasSumCheckDto: {
+            /**
+             * Format: decimal
+             * @description Below this sum, mol %, a composition is most likely incomplete: as the rule sets it, otherwise 90.
+             */
+            lowSumBelow: string;
             /** @description Code of the registry of cases that holds the rule. */
             registryCode: string;
             /** @description Code of the rule; `null` - no active rule adds up the components. */

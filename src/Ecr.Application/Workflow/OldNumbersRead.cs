@@ -391,17 +391,16 @@ public sealed class OldNumbersRead(
         {
             // A month on another template version, after a move "from month", names tables of that version, and nothing here says which sheet they are of:
             // it may be any, as in TablesBehind. A recalculation of the month takes the mark away.
-            foreach (var (table, at) in states[month].LostFormulaTables)
+            // Of a renamed sheet only the formulas that show its name count (ChangesRead).
+            foreach (var (marked, moments) in new[] { (states[month].LostFormulaTables, _lost), (states[month].RenamedSheetTables, _renamed) })
             {
-                foreach (var sheet in sheetOfTable.TryGetValue(table, out var ofTable) ? [ofTable] : snapshot.Sheets.Select(s => s.Id))
+                foreach (var (table, at) in marked)
                 {
-                    _lost[(sheet, month)] = _lost.TryGetValue((sheet, month), out var foundBefore) && foundBefore > at ? foundBefore : at;
+                    foreach (var sheet in sheetOfTable.TryGetValue(table, out var ofTable) ? [ofTable] : snapshot.Sheets.Select(s => s.Id))
+                    {
+                        moments[(sheet, month)] = moments.TryGetValue((sheet, month), out var foundBefore) && foundBefore > at ? foundBefore : at;
+                    }
                 }
-            }
-
-            foreach (var (table, at) in states[month].RenamedSheetTables.Where(t => sheetOfTable.ContainsKey(t.Key)))
-            {
-                _renamed[(sheetOfTable[table], month)] = at;
             }
 
             // Only the tables that have not been calculated since: the month stays marked for an approved sheet whatever is calculated.

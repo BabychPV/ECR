@@ -24,7 +24,7 @@ public static class GasCompositionPermissions
 /// <param name="VersionCount">Версій усіх кейсів.</param>
 /// <param name="LatestFrom">Найпізніша дата дії серед версій; <c>null</c> — версій немає.</param>
 /// <param name="DeviatingVersions">Versions whose sum is further from 100 % than the rule allows, or that have no composition.</param>
-/// <param name="LowSumVersions">Those of them with 0 &lt; Σ &lt; 90 %: most likely an incomplete composition.</param>
+/// <param name="LowSumVersions">Those of them with 0 &lt; Σ &lt; <see cref="GasSumCheckDto.LowSumBelow"/>: most likely an incomplete composition.</param>
 /// <param name="NoCompositionVersions">Версій без складу (Σ = 0, «No composition»; у FLERT — 16).</param>
 public sealed record GasStreamListItemDto(
     long Id,
@@ -60,7 +60,8 @@ public sealed record GasStreamListDto(
 /// <param name="RegistryCode">Code of the registry of cases that holds the rule.</param>
 /// <param name="RuleCode">Code of the rule; <c>null</c> - no active rule adds up the components.</param>
 /// <param name="Tolerance">Allowed deviation from 100, mol %; <c>null</c> - the sum is not compared: no rule, or the tolerance of the named one is not a number.</param>
-public sealed record GasSumCheckDto(string RegistryCode, string? RuleCode, decimal? Tolerance);
+/// <param name="LowSumBelow">Below this sum, mol %, a composition is most likely incomplete: as the rule sets it, otherwise 90.</param>
+public sealed record GasSumCheckDto(string RegistryCode, string? RuleCode, decimal? Tolerance, decimal LowSumBelow);
 
 /// <summary>Компонент для редактора.</summary>
 /// <param name="Code">Код.</param>

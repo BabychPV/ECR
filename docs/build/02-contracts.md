@@ -1638,9 +1638,11 @@ The sum of the components (F146, decision of the owner 25.12): a sum that is not
 refusal. `POST …/versions` and `PUT …/versions/{id}` have no `acceptSumDeviation` any more, and `gasCompositionSumDeviation` is gone. The allowed
 deviation is the parameter `tolerance` of the active rule "sum of the children" (`childSum`, target 100, field `MOL_PCT`) on the registry of cases,
 found by what it adds up and not by its code; of several the strictest counts. `GET /api/v1/gas-composition/streams` returns it as
-`sumCheck: { registryCode, ruleCode, tolerance }`; `tolerance = null` - no active rule (`ruleCode = null`) or its tolerance is not a number, the sum is not compared and only versions without components
+`sumCheck: { registryCode, ruleCode, tolerance, lowSumBelow }`; `tolerance = null` - no active rule (`ruleCode = null`) or its tolerance is not a number, the sum is not compared and only versions without components
 count in `deviatingVersions`. `IGasCompositionStore.FindRegistriesWithSumCheckAsync` reads the registries and the rule in one command. A changed
 tolerance changes marks only: it writes nothing and recalculates nothing, an approved month stays as it is.
+`lowSumBelow` is the optional parameter `incompleteBelow` of the same rule, 90 without it: a sum outside the tolerance and below it counts in `lowSumVersions`,
+"probably incomplete". A save refuses one that is not above 0 and below `target`.
 
 A month calculated with such a composition (F166): the run notes which of them a methodology really read and stores them as `calc.CalculationIssue` of
 the kind `CompositionSum` (`StepCode` - the entry of the registry of cases, `*` - the ones above 20 of a table; `ErrorCode` - the sum; `AffectedCount` -
@@ -4125,6 +4127,9 @@ public interface IBindingMonthStore
     public Task<IReadOnlyList<SubmittedSheetNumbers>> NoteSubmittedAsync(BindingNumbersQuestion change, DateTime now, CancellationToken ct);
 
     public Task<bool> RunOverlapsAsync(IReadOnlyCollection<int> tableDefIds, DateTime since, bool alsoRunning, CancellationToken ct);
+
+    public Task<IReadOnlyList<CalculatedTableMonth>> ListCalculatedDuringAsync(
+        IReadOnlyCollection<int> tableDefIds, DateTime since, DateTime until, CancellationToken ct);
 }
 ```
 
@@ -4878,6 +4883,9 @@ for an hour, or as long as the caller allows when that is more; `UnarchiveProjec
 event mapping), one command. Asked by `POST entity-field-maps` (with `targetRowKey`), `POST row-window-maps`, `POST`/`PUT source-event-maps`,
 `POST cell-bindings` and by a new formula of a row or a cell. The second one is refused with `409 ECR-INT-0409` (`cellFilledBy*`,
 `columnFilledBy*`); pairs set up before go on. A total beside rows with time windows is no conflict.
+
+`HoldAsync(columnDefIds)`: one filler at a time in the table of these columns, until the end of the transaction. Everybody who saves a filler
+takes it first and calls `FindAsync` after it, in the same transaction: of two people in the same moment the second one is refused.
 
 `SharedOfSourceAsync(sourceEntityId)`: the cells one source fills together with something else, one command. `CollectionJob` asks it once per
 run and writes one warning with the count and the first few cells.
@@ -6583,7 +6591,8 @@ public sealed class NotFoundException(string errorCode, string message)
 > шаблон `{"template":"childSum", child, field, target, tolerance}` розгортається у вираз
 > `ABS(REGSUM(child, ROW.<поле композиції> = THIS, ROW.field) - target) <= tolerance OR REGCOUNT(child, ROW.<поле композиції> = THIS) = 0`
 > (склад, якого ще немає, — не порушення: батько зберігається раніше за дітей).
-> The condition in the request is ignored for such a rule, also while the rule is off; a `tolerance` that is not a number from zero up is refused. A stored
+> The condition in the request is ignored for such a rule, also while the rule is off; a `tolerance` that is not a number from zero up is refused, and so is an
+> `incompleteBelow` (optional, no part of the condition) that is not above zero and below `target`. A stored
 > `childSum` rule sent with `parametersJson = null`: with the same condition its parameters stay, with another one - `422 sumRuleParametersMissing` (`ruleCode`).
 
 > ✎ 2026-09-21: `GET /sources/{id}/mapping/preview` — `fields[].isActive`

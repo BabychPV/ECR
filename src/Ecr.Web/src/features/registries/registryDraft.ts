@@ -3,6 +3,7 @@ import type { components } from '@/api/schema';
 import type { RegistryRuleDto } from '@/api/types';
 import {
   EditableFieldDataTypes,
+  otherLanguages,
   sumRuleParameters,
   toDraft,
   type FieldDataType,
@@ -247,6 +248,7 @@ export function draftRules(draft: RegistryDraftDto, language: string, published:
     expression: rule.expression,
     severity: rule.severity,
     message: localizedText(rule.messageL10n, language),
+    otherMessages: otherLanguages(rule.messageL10n?.values, language),
     isActive: rule.isActive,
     parametersJson: rule.parametersJson ?? stored(rule),
   }));
@@ -269,6 +271,7 @@ export function draftNewFields(draft: RegistryDraftDto, language: string): Field
     .map((field) => ({
       code: field.code,
       name: localizedText(field.nameL10n, language),
+      otherNames: otherLanguages(field.nameL10n?.values, language),
       dataType: fieldDataType(field.dataType),
       isRequired: field.isRequired,
       isKey: field.isKey,

@@ -8,7 +8,8 @@ namespace Ecr.Application.Calculations;
 /// </summary>
 /// <remarks>
 /// ⚠ Limits. The second mark is written after the commit of the change: it is lost if the process stops in between. The run may also have
-/// read the new settings: then the month is calculated once more.
+/// read the new settings: then the month is calculated once more. A publication of a methodology marks the calculations it sees going on
+/// before it commits, so there only one that began after that can lose its mark.
 /// </remarks>
 internal static class OverlappingRunMark
 {

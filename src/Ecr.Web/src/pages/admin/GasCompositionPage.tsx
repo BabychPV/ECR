@@ -16,7 +16,7 @@ import {
   type GasStreamDetail,
   type GasStreamListItem,
 } from '@/features/gasComposition/api';
-import { sumNotCheckedText } from '@/features/gasComposition/sumText';
+import { rounded, sumNotCheckedText } from '@/features/gasComposition/sumText';
 import { StreamFormModal } from '@/features/gasComposition/StreamFormModal';
 import { formatDateTime } from '@/shared/format';
 import { t } from '@/shared/i18n';
@@ -191,14 +191,16 @@ export function GasCompositionPage(): JSX.Element {
   const filtered = query.length > 0 || location !== null || sour !== null || stat !== null;
 
   const all = streams ?? [];
+  const sumCheck = list.data?.sumCheck ?? null;
+  // No registries yet: there is no limit to name, and nothing to count.
+  const lowSum = sumCheck === null ? '—' : rounded(Number(sumCheck.lowSumBelow));
   const stats: readonly [StatItem, StatItem, StatItem, StatItem] = [
     { id: 'streams', label: t('gasComposition.statStreams'), value: all.length, filter: false },
     { id: DeviatingStat, label: t('gasComposition.statDeviating'), value: all.filter((s) => s.deviatingVersions > 0).length },
-    { id: LowSumStat, label: t('gasComposition.statLowSum'), value: all.filter((s) => s.lowSumVersions > 0).length },
+    { id: LowSumStat, label: t('gasComposition.statLowSum', { limit: lowSum }), value: all.filter((s) => s.lowSumVersions > 0).length },
     { id: NoCompositionStat, label: t('gasComposition.statNoComposition'), value: all.filter((s) => s.noCompositionVersions > 0).length },
   ];
 
-  const sumCheck = list.data?.sumCheck ?? null;
   const sumCompared = sumCheck !== null && sumCheck.tolerance !== null;
 
   const columns: readonly DataTableColumn<GasStreamListItem>[] = [
@@ -240,7 +242,7 @@ export function GasCompositionPage(): JSX.Element {
       key: 'deviatingVersions',
       label: t('gasComposition.col.sum'),
       sortValue: (s) => s.deviatingVersions,
-      // Marks the person looks for: «no composition» and «Σ < 90 %» — separate from the general «not 100 %».
+      // Marks the person looks for: «no composition» and a Σ below the limit — separate from the general «not 100 %».
       render: (s) =>
         s.deviatingVersions === 0 ? (
           <Text span size="sm" c="dimmed">
@@ -255,7 +257,7 @@ export function GasCompositionPage(): JSX.Element {
             )}
             {s.lowSumVersions > 0 && (
               <Badge size="sm" variant="light" color="statusWarning">
-                {t('gasComposition.badgeLowSum', { count: s.lowSumVersions })}
+                {t('gasComposition.badgeLowSum', { limit: lowSum, count: s.lowSumVersions })}
               </Badge>
             )}
             {s.deviatingVersions - s.noCompositionVersions - s.lowSumVersions > 0 && (

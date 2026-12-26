@@ -105,15 +105,15 @@ public sealed class CreateEntityFieldMapHandler(
             map.SetMaterialization(command.TargetRowKey, command.Aggregation);
         }
 
-        if (map is { TargetColumnDefId: { } filled, TargetRowKey: { } row })
-        {
-            await CellFillerRefusals.RequireFreeAsync(fillers, [filled], row, static _ => true, ct).ConfigureAwait(false);
-        }
-
         // ФВ-12.10: створення мапінгу лишає слід у журналі структурних змін в одній транзакції із записом.
         EntityFieldMap? created = null;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
+            if (map is { TargetColumnDefId: { } filled, TargetRowKey: { } row })
+            {
+                await CellFillerRefusals.HoldFreeAsync(fillers, [filled], row, static _ => true, innerCt).ConfigureAwait(false);
+            }
+
             await EntityFieldMapLifecycle.RequireFieldNotRetiredAsync(sources, map, innerCt).ConfigureAwait(false);
             created = await sources.AddFieldMapAsync(map, innerCt).ConfigureAwait(false);
 

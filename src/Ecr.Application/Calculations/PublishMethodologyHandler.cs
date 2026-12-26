@@ -2085,7 +2085,7 @@ public sealed class PublishMethodologyHandler(
 
         var at = clock.UtcNow;
         var tables = await bindings.ListReachedTablesAsync(methodology.Id, ct).ConfigureAwait(false);
-        var months = await MonthsInForceAsync(tables, methodology, version, ct).ConfigureAwait(false);
+        var months = await MonthsInForceAsync(tables, at, methodology, version, ct).ConfigureAwait(false);
         if (months.Count > 0)
         {
             await bindingMonths.MarkPublishedAsync(tables, months, ct).ConfigureAwait(false);
@@ -2095,19 +2095,25 @@ public sealed class PublishMethodologyHandler(
     }
 
     /// <summary>
-    /// Calculated months of the tables in which the version is in force (the rule of the engine) and which the publication recalculates. The
+    /// Months of the tables that are calculated, or were being calculated since <paramref name="since"/> (a first calculation too: it may have read the
+    /// version from before), in which the version is in force (the rule of the engine) and which the publication recalculates. The
     /// mark says that the system calculates the month by itself, so a month that is closed or archived gets none: when it opens, its number is
     /// compared with the publications.
     /// </summary>
     private async Task<IReadOnlyList<CalculatedTableMonth>> MonthsInForceAsync(
-        IReadOnlyList<int> tables, Methodology methodology, MethodologyVersion version, CancellationToken ct)
+        IReadOnlyList<int> tables, DateTime since, Methodology methodology, MethodologyVersion version, CancellationToken ct)
     {
         if (bindingMonths is null || tables.Count == 0)
         {
             return [];
         }
 
+        // First the calculations that go on: one that ends between the two questions is among the calculated months then.
+        var going = await bindingMonths.ListCalculatedDuringAsync(tables, since, clock.UtcNow, ct).ConfigureAwait(false);
         var months = (await bindingMonths.ListCalculatedAsync(tables, ct).ConfigureAwait(false))
+            .Concat(going)
+            .DistinctBy(m => (m.DocumentId, m.PeriodKey))
+            .OrderBy(m => m.DocumentId).ThenBy(m => m.PeriodKey)
             .Where(m => ReferenceEquals(methodology.VersionOn(m.PeriodEnd), version))
             .ToList();
         if (months.Count == 0 || recalculation is null)
@@ -2138,7 +2144,7 @@ public sealed class PublishMethodologyHandler(
             await OverlappingRunMark
                 .WriteAsync(
                     bindingMonths, marks.Tables, marks.At, marks.Months,
-                    token => MonthsInForceAsync(marks.Tables, methodology, version, token), published: true)
+                    token => MonthsInForceAsync(marks.Tables, marks.At, methodology, version, token), published: true)
                 .ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)

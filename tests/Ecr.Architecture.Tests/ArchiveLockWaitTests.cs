@@ -23,12 +23,28 @@ public sealed class ArchiveLockWaitTests
     [Trait("Finding", "D-L3")]
     public void An_attempt_of_the_transfer_ends_before_a_cell_save_gives_up()
     {
+        Assert.InRange(LimitOf("arc.usp_ArchiveYear") * LockedTables, 1, LockWaitGuard.LockTimeoutMs - 1);
+    }
+
+    /// <summary>The keys are given back one after the other, each wants its own table and the one it points to.</summary>
+    /// <remarks>Mutation: remove the limit of <c>arc.usp_RestoreArchiveConstraints</c>, or make it 8000 - red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    [Trait("Finding", "D-L3")]
+    public void Giving_the_keys_back_ends_before_a_cell_save_gives_up()
+        => Assert.InRange(LimitOf("arc.usp_RestoreArchiveConstraints") * 2, 1, LockWaitGuard.LockTimeoutMs - 1);
+
+    /// <summary>The one limit of waiting for a lock that a procedure sets, in milliseconds.</summary>
+    private static int LimitOf(string procedure)
+    {
         var script = File.ReadAllText(Path.Combine(Root(), "src", "Ecr.Infrastructure", "Persistence", "Sql", "03-archive-proc.sql"));
-        var limits = Regex.Matches(script, @"SET LOCK_TIMEOUT (\d+);", RegexOptions.None, TimeSpan.FromSeconds(5));
+        var text = Assert.Single(
+            script.Split("CREATE OR ALTER PROCEDURE ", StringSplitOptions.None), p => p.StartsWith(procedure + "\n", StringComparison.Ordinal)
+                                                                                      || p.StartsWith(procedure + "\r", StringComparison.Ordinal));
+        var limits = Regex.Matches(text, @"SET LOCK_TIMEOUT (\d+);", RegexOptions.None, TimeSpan.FromSeconds(5));
 
-        var perLock = int.Parse(Assert.Single(limits).Groups[1].Value, CultureInfo.InvariantCulture);
-
-        Assert.InRange(perLock * LockedTables, 1, LockWaitGuard.LockTimeoutMs - 1);
+        return int.Parse(Assert.Single(limits).Groups[1].Value, CultureInfo.InvariantCulture);
     }
 
     private static string Root()

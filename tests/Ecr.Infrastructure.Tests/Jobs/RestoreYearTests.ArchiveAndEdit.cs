@@ -149,6 +149,137 @@ public sealed partial class RestoreYearTests
         Assert.Equal(0, await CountAsync("arc.CellValue", month));
     }
 
+    /// <summary>
+    /// The same key goes while the transfer waits for the tables: the check before the copy has passed. No waiting helps then either. The transfer refuses
+    /// with its next attempt and says that the copy stays; after the procedure it names, the same transfer ends.
+    /// </summary>
+    /// <remarks>
+    /// Mutation: in step 2 of <c>arc.usp_ArchiveYear</c> remove the check of the keys at the start of an attempt - red, it tries again for 30 minutes (here
+    /// until the limit of the command).
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "D-L3")]
+    public async Task The_transfer_of_a_year_refuses_when_a_foreign_key_goes_while_it_waits_for_the_tables()
+    {
+        const int archivedMonth = 208106;
+        const int openMonth = 208206;
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, archivedMonth, archivedMonth);
+        var archived = await DocumentAsync(archivedMonth);
+        await CellAsync(archived, 0, 1, 77m);
+        var open = await DocumentAsync(openMonth);
+        await using var other = new SqlConnection(sql.ConnectionString);
+        await other.OpenAsync();
+        await RunAsync(other, $"""
+            BEGIN TRANSACTION;
+            UPDATE doc.TableRow SET ModifiedAt = SYSUTCDATETIME() WHERE PeriodKey = {openMonth} AND Id = {open.RowIds[0]};
+            """);
+
+        bool waits;
+        Exception? refusal;
+        try
+        {
+            var transfer = Record.ExceptionAsync(() => ArchiveAsync(archived.ProjectId, archivedMonth, archivedMonth));
+            waits = await UntilAsync(
+                () => ScalarAsync<int>($"SELECT CAST(COUNT(*) AS int) FROM (SELECT TOP (1) 1 AS x FROM sys.dm_os_waiting_tasks WHERE blocking_session_id = {other.ServerProcessId}) AS w"),
+                1);
+            await RunAsync(other, "ALTER TABLE doc.CellValue DROP CONSTRAINT FK_CellValue_Row; COMMIT;");
+            refusal = await transfer;
+        }
+        finally
+        {
+            await RunAsync(other, "IF @@TRANCOUNT > 0 ROLLBACK;");
+            await ExecuteAsync("EXEC arc.usp_RestoreArchiveConstraints;");
+        }
+
+        Assert.True(waits, $"The transfer did not wait for the other work: {refusal?.Message}");
+        var told = Assert.IsType<SqlException>(refusal);
+        Assert.True(told.Number == 50023, $"{told.Number}: {told.Message}");
+        Assert.Contains("FK_CellValue_Row", told.Message, StringComparison.Ordinal);
+        Assert.Contains("usp_RestoreArchiveConstraints", told.Message, StringComparison.Ordinal);
+        Assert.Contains("the copy in the archive is complete", told.Message, StringComparison.Ordinal);
+        Assert.Equal(("ToArchive", "Failed"), await LastRunAsync(archived.ProjectId));
+        Assert.Equal(77m, await ValueAsync(archived, 0, 1));
+
+        await ArchiveAsync(archived.ProjectId, archivedMonth, archivedMonth);
+
+        Assert.Equal(("ToArchive", "Completed"), await LastRunAsync(archived.ProjectId));
+        await RestoreAsync(archived.ProjectId, archivedMonth, archivedMonth);
+    }
+
+    /// <summary>
+    /// The procedure that gives the keys back wants whole tables. Who saves a cell meanwhile stands behind it, so it gives up after some seconds, says so, and
+    /// gives the key back when it is started again.
+    /// </summary>
+    /// <remarks>Mutation: remove <c>SET LOCK_TIMEOUT</c> from <c>arc.usp_RestoreArchiveConstraints</c> - red, it waits until the limit of the command.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "D-L3")]
+    public async Task Giving_the_keys_back_ends_with_a_reason_while_the_tables_are_in_use()
+    {
+        var doc = await DocumentAsync(208207);
+        await CellAsync(doc, 0, 1, 5m);
+        await using var editor = new SqlConnection(sql.ConnectionString);
+        await editor.OpenAsync();
+        SqlException refusal;
+        try
+        {
+            await ExecuteAsync("ALTER TABLE doc.CellValue DROP CONSTRAINT FK_CellValue_Row;");
+            await RunAsync(editor, $"""
+                BEGIN TRANSACTION;
+                UPDATE doc.CellValue SET ValueNumeric = 6
+                 WHERE PeriodKey = 208207 AND TableRowId = {doc.RowIds[0]} AND ColumnDefId = {doc.ColumnDefIds[1]};
+                """);
+            refusal = await Assert.ThrowsAsync<SqlException>(() => ExecuteAsync("EXEC arc.usp_RestoreArchiveConstraints;"));
+        }
+        finally
+        {
+            await RunAsync(editor, "IF @@TRANCOUNT > 0 COMMIT;");
+            await ExecuteAsync("EXEC arc.usp_RestoreArchiveConstraints;");
+        }
+
+        Assert.True(refusal.Number == 50024, $"{refusal.Number}: {refusal.Message}");
+        Assert.Contains("FK_CellValue_Row", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("start it again", refusal.Message, StringComparison.Ordinal);
+        Assert.Equal(6m, await ValueAsync(doc, 0, 1));
+        Assert.Equal(1, await ScalarAsync<int>(TrustedRowKey));
+    }
+
+    /// <summary>Names of keys are unique in a schema only: a key of that name on a table of another schema is not the key that is missing.</summary>
+    /// <remarks>Mutation: in <c>arc.usp_RestoreArchiveConstraints</c> look the keys up by the bare name in <c>sys.foreign_keys</c> - red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "D-L3")]
+    public async Task A_key_of_the_same_name_in_another_schema_does_not_count_as_the_missing_one()
+    {
+        int given;
+        try
+        {
+            await ExecuteAsync("""
+                CREATE TABLE itg.KeyNameProbe (
+                    Id int NOT NULL CONSTRAINT PK_KeyNameProbe PRIMARY KEY,
+                    ParentId int NULL CONSTRAINT FK_CellValue_Row REFERENCES itg.KeyNameProbe (Id));
+                ALTER TABLE doc.CellValue DROP CONSTRAINT FK_CellValue_Row;
+                """);
+            await ExecuteAsync("EXEC arc.usp_RestoreArchiveConstraints;");
+            given = await ScalarAsync<int>(TrustedRowKey);
+        }
+        finally
+        {
+            await ExecuteAsync("DROP TABLE IF EXISTS itg.KeyNameProbe;");
+            await ExecuteAsync("EXEC arc.usp_RestoreArchiveConstraints;");
+        }
+
+        Assert.Equal(1, given);
+    }
+
+    /// <summary>1 when the key of the cells is there and the server trusts it.</summary>
+    private const string TrustedRowKey =
+        "SELECT COUNT(*) FROM sys.foreign_keys WHERE object_id = OBJECT_ID(N'doc.FK_CellValue_Row', N'F') AND is_not_trusted = 0";
+
     private static async Task RunAsync(SqlConnection connection, string text)
     {
         await using var command = connection.CreateCommand();

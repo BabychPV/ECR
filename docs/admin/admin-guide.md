@@ -1314,7 +1314,7 @@ EXEC rpt.usp_GenerateStableViews   @MonthRouting = 0;   -- стабільні в
 ### 13.7. Як додавати числа: готові запити
 
 Вʼюхи віддають аркуш таким, яким він є: з рядками «Разом», з копіями аркуша, з відкритими місяцями. Тому просте `SUM` часто рахує
-щось двічі, і помилки при цьому немає. Нижче — вісім запитів, які дають правильну суму. Назви шаблонів, колонок і числа вигадані;
+щось двічі, і помилки при цьому немає. Нижче — девʼять запитів, які дають правильну суму. Назви шаблонів, колонок і числа вигадані;
 кожен запит звідси виконує тест `ReportGuideSumsTests` і порівнює відповідь із таблицею під ним.
 
 Дані прикладів: проєкт `PLANT_A` з місячним шаблоном `AIR_MONTH` (аркуш `AIR`: котли, паливо, спалювання газу), де січень і лютий
@@ -1377,6 +1377,31 @@ SELECT v._SheetDisplayName, v._Status, SUM(v.NOX) AS Nox
 |---|---|---|
 | Air emissions 1 | 2 | 30 |
 | Air emissions 2 | 0 | 5 |
+
+#### Приєднання іншої таблиці, коли є копії аркуша
+
+Копія аркуша має ті самі ключі рядків (`_RowKey`), що й оригінал. Якщо поєднати дві таблиці лише за документом, періодом і рядком, кожен рядок оригіналу
+знайде ще й рядок копії, і сума подвоїться. Тому в умові стоїть і `_SheetCopyOrdinal`. Те саме в редакторі наборів даних: приєднання «Інша таблиця
+документа» само порівнює лише документ і період, тож до ключів допишіть `_SheetCopyOrdinal`. Якщо друга таблиця стоїть на іншому аркуші, у якого своя
+кількість копій, візьміть її оригінал: `_SheetCopyOrdinal = 1`.
+
+<!-- sum-example: join-copies -->
+```sql
+SELECT b._RowKey, b._SheetCopyOrdinal, b.NOX, t.NOX AS Total
+  FROM rpt.v_AIR_MONTH_AIR_BOILERS AS b
+  JOIN rpt.v_AIR_MONTH_AIR_BOILERS AS t            -- друга таблиця; тут та сама, її рядок «Разом»
+    ON t._DocumentId = b._DocumentId AND t._PeriodKey = b._PeriodKey
+   AND t._SheetCopyOrdinal = b._SheetCopyOrdinal   -- та сама копія аркуша
+   AND t._RowKey = N'TOTAL'
+ WHERE b._PeriodKey = 202601 AND b._RowKey NOT IN (N'TOTAL') AND b.NOX IS NOT NULL
+ ORDER BY b._RowKey, b._SheetCopyOrdinal;
+```
+
+| `_RowKey` | `_SheetCopyOrdinal` | NOX | Total |
+|---|---|---|---|
+| BOILER_1 | 1 | 10 | 30 |
+| BOILER_1 | 2 | 5 | 5 |
+| BOILER_2 | 1 | 20 | 30 |
 
 #### Підпис і одиниця колонки
 

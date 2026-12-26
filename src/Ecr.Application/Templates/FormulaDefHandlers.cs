@@ -158,11 +158,7 @@ public sealed class SaveFormulaDefHandler(
         SaveTableRelationHandler.RejectBreaking(
             change, Address(tableDefId, scope, target, columnTarget), hasDocuments, "Зміна");
 
-        if (existing is null && fillers is not null && scope != FormulaScope.Column)
-        {
-            await RequireNoSourceAsync(fillers, table, scope, target, cellColumnId, command, ct).ConfigureAwait(false);
-        }
-
+        var asksFillers = existing is null && scope != FormulaScope.Column;
         var oldJson = existing is null ? null : Describe(existing);
 
         // ⛔ Q-244: «запис → аудит → SaveChanges» — одним замиканням
@@ -172,6 +168,10 @@ public sealed class SaveFormulaDefHandler(
         {
             // ⛔ C5: блок рядка версії першим, «ще чернетка» — під ним.
             await DraftVersionLock.EnsureDraftUnderLockAsync(store, version, innerCt).ConfigureAwait(false);
+            if (asksFillers && fillers is not null)
+            {
+                await RequireNoSourceAsync(fillers, table, scope, target, cellColumnId, command, innerCt).ConfigureAwait(false);
+            }
 
             if (existing is null)
             {
@@ -239,7 +239,7 @@ public sealed class SaveFormulaDefHandler(
             : made is null or Ecr.Expressions.Ast.ExpressionValueType.Null or Ecr.Expressions.Ast.ExpressionValueType.Number
                 ? [.. table.Columns.Where(c => c is { IsDeleted: false, DataType: CellDataType.Int or CellDataType.Decimal }).Select(c => c.Id)]
                 : [];
-        await Sources.CellFillerRefusals.RequireFreeAsync(
+        await Sources.CellFillerRefusals.HoldFreeAsync(
             fillers, columns, rowKey, static k => k is CellFillerKind.Mapping or CellFillerKind.Binding, ct).ConfigureAwait(false);
     }
 

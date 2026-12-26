@@ -20,11 +20,15 @@ import type {
 import {
   RuleKinds,
   Severities,
-  isComplete,
+  canFire,
+  hasRuleMessage,
   isFieldComplete,
+  isIncompleteBelow,
   isTolerance,
+  saysWhatIsWrong,
   hasLostParameters,
   sumRuleParameters,
+  withIncompleteBelow,
   withTolerance,
   type LevelEdits,
   type RoleEdits,
@@ -588,7 +592,7 @@ function RuleCondition({
         }
         value={rule.expression}
         disabled={!canEdit || isSumOpen}
-        error={canEdit && !isComplete(rule) ? t('registries.ruleIncomplete') : undefined}
+        error={canEdit && !canFire(rule) ? t('registries.ruleIncomplete') : undefined}
         onChange={(event) => onChange({ ...rule, expression: event.currentTarget.value })}
       />
     );
@@ -617,6 +621,16 @@ function RuleCondition({
         disabled={!canEdit || isSumOpen}
         error={canEdit && !isTolerance(sum.tolerance) ? t('registries.rules.badTolerance') : undefined}
         onValueChange={(next) => onChange(withTolerance(rule, next))}
+      />
+      <DecimalInput
+        size="xs"
+        w={260}
+        label={t('registries.rules.incompleteBelow')}
+        description={t('registries.rules.incompleteBelowHint')}
+        value={sum.incompleteBelow}
+        disabled={!canEdit || isSumOpen}
+        error={canEdit && !isIncompleteBelow(sum) ? t('registries.rules.badIncompleteBelow', { target: sum.target }) : undefined}
+        onValueChange={(next) => onChange(withIncompleteBelow(rule, next))}
       />
     </>
   );
@@ -742,6 +756,26 @@ export function RegistryRules({
                 }
               />
             </Group>
+            <TextInput
+              size="xs"
+              label={t('registries.rules.message')}
+              description={
+                <>
+                  {t('registries.rules.messageHint')}
+                  {/* A saved rule without a message: the save is not stopped, so it is no error of the field. */}
+                  {canEdit && hasRuleMessage(rule) && !saysWhatIsWrong(rule) && (
+                    <Text span display="block" size="xs" c="var(--ecr-warning)">
+                      {t('registries.rules.messageRequired')}
+                    </Text>
+                  )}
+                </>
+              }
+              placeholder={localized({ values: rule.otherMessages ?? null })}
+              value={rule.message}
+              disabled={!canEdit}
+              error={canEdit && !hasRuleMessage(rule) ? t('registries.rules.messageRequired') : undefined}
+              onChange={(event) => onChange(index, { ...rule, message: event.currentTarget.value })}
+            />
             {canEdit && sums !== undefined && rule.ruleKind === 'Expression' && (
               form !== undefined ? (
                 <SumRuleForm
@@ -761,7 +795,7 @@ export function RegistryRules({
                   variant="subtle"
                   style={{ alignSelf: 'start' }}
                   aria-label={`${t('registries.rules.chooseSum')}: ${rule.code}`}
-                  onClick={() => sums.onChange(index, sumRuleParameters(rule) ?? { child: '', field: '', target: '', tolerance: '' })}
+                  onClick={() => sums.onChange(index, sumRuleParameters(rule) ?? { child: '', field: '', target: '', tolerance: '', incompleteBelow: '' })}
                 >
                   {t('registries.rules.chooseSum')}
                 </Button>
