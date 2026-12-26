@@ -145,15 +145,16 @@ public sealed partial class SourceDocumentOtherMonthsTests
     }
 
     /// <summary>
-    /// The new run is in use already, and the calculation stops before it tells the readers: an error of the database, or the job is cancelled. The
-    /// next attempt replaces a run that has no results, so it cannot tell October any more.
+    /// The new run is in use already, and the calculation stops before it tells the readers: an error of the database, or the job is cancelled, also
+    /// when the hook has begun. The next attempt replaces a run that has no results, so it cannot tell October any more.
     /// </summary>
-    /// <remarks>MUTATION: leave out <c>TellAfterInterruptionAsync</c> in one of the two <c>catch</c> blocks of <c>RecalculationJob</c> - its row is red.</remarks>
+    /// <remarks>MUTATION: leave out <c>TellAfterInterruptionAsync</c> in one of the three <c>catch</c> blocks of <c>RecalculationJob</c> - its row is red.</remarks>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
     [Trait("Finding", "F247")]
-    public async Task A_calculation_interrupted_after_the_new_run_is_in_use_tells_October(bool cancelled)
+    public async Task A_calculation_interrupted_after_the_new_run_is_in_use_tells_October(bool cancelled, bool inHook)
     {
         var source = await SourceAsync();
         var (_, version) = await MethodologyAsync();
@@ -162,8 +163,9 @@ public sealed partial class SourceDocumentOtherMonthsTests
 
         using var stop = new CancellationTokenSource();
         var interrupted = new InterruptedAfterSwitch(cancelled ? stop : null);
-        Assert.NotNull(await Record.ExceptionAsync(() => CalculateWithResultsAsync(source, interrupted, stop.Token)));
-        Assert.True(interrupted.Reached, "precondition: the calculation got past the switch");
+        Assert.NotNull(await Record.ExceptionAsync(
+            () => CalculateWithResultsAsync(source, inHook ? null : interrupted, inHook ? stop : null, stop.Token)));
+        Assert.True(inHook ? stop.IsCancellationRequested : interrupted.Reached, "precondition: the calculation got past the switch");
 
         await CalculateWithResultsAsync(source);
 
@@ -189,8 +191,24 @@ public sealed partial class SourceDocumentOtherMonthsTests
         }
     }
 
+    /// <summary>The job is cancelled when the hook begins: its first command is refused.</summary>
+    private sealed class CancelledInHook(IRecalculationCompletionHook hook, CancellationTokenSource stop) : IRecalculationCompletionHook
+    {
+        public bool QueueingFailed => hook.QueueingFailed;
+
+        public async Task OnSucceededAsync(IReadOnlyDictionary<long, int[]> periodsByDocument, int sourceHop, CancellationToken ct)
+        {
+            await stop.CancelAsync();
+            await hook.OnSucceededAsync(periodsByDocument, sourceHop, ct);
+        }
+
+        public Task OnCellsEditedAsync(IReadOnlyDictionary<long, int[]> periodsByDocument, CancellationToken ct)
+            => hook.OnCellsEditedAsync(periodsByDocument, ct);
+    }
+
     /// <summary>The own calculation with the real store of results: the new run has none, and the old one goes out of use.</summary>
-    private async Task CalculateWithResultsAsync(TestDocument source, IInterceptor? interceptor = null, CancellationToken ct = default)
+    private async Task CalculateWithResultsAsync(
+        TestDocument source, IInterceptor? interceptor = null, CancellationTokenSource? stopInHook = null, CancellationToken ct = default)
     {
         var row = Assert.Single(await OwnAsync(source));
         await using var host = interceptor is null ? NewHost() : new Host(Sql.CreateContext(interceptor));
@@ -199,7 +217,13 @@ public sealed partial class SourceDocumentOtherMonthsTests
             Substitute.For<IPeriodStore>(), Substitute.For<IWorkflowStore>(), new CalculationResultStore(host.Db, clock),
             Substitute.For<IBackgroundJobScheduler>(), new UnitOfWork(host.Db), Substitute.For<IAccessDecisionService>(),
             Substitute.For<ICurrentUser>(), clock);
-        await SourceImpactCascadeParityTests.NewJob(host.Db, new SourceDocumentChangeHook(host.Db, Scheduler(host)), runs)
+        IRecalculationCompletionHook hook = new SourceDocumentChangeHook(host.Db, Scheduler(host));
+        if (stopInHook is not null)
+        {
+            hook = new CancelledInHook(hook, stopInHook);
+        }
+
+        await SourceImpactCascadeParityTests.NewJob(host.Db, hook, runs)
             .ExecuteAsync(
                 JsonSerializer.Deserialize<RecalculationRequest>(row.Payload!, JsonSerializerOptions.Web)!,
                 Substitute.For<IJobProgress>(),
