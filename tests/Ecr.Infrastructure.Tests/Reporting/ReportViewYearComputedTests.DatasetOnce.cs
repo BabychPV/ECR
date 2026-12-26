@@ -466,17 +466,17 @@ public sealed partial class ReportViewYearComputedTests
 
     private async Task<string> PublishDatasetAsync(
         string template, ReportDatasetSourceShape shape, string september, string shared = "SHARED", int? from = null, int? to = null,
-        DatasetJoinSpec? join = null)
+        DatasetJoinSpec? join = null, DatasetJoinSpec? sharedFrom = null)
     {
         var code = "Once" + Guid.NewGuid().ToString("N")[..10];
         var source = new DatasetSourceSpec(
             null, template, "S", "T", shape, from, to, null, null, null,
             new Dictionary<string, DatasetMapSpec>
             {
-                ["Shared"] = new(ReportDatasetMapKind.Column, Column: shared),
+                ["Shared"] = new(ReportDatasetMapKind.Column, Column: shared, Join: sharedFrom?.Alias),
                 ["September"] = new(ReportDatasetMapKind.Column, Column: september, Join: join?.Alias),
             },
-            join is null ? null : [join]);
+            join is null ? null : sharedFrom is null ? [join] : [sharedFrom, join]);
         var spec = new ReportDatasetSpec(
             ReportDatasetSpec.CurrentSchema, code, new Dictionary<string, string> { ["en"] = code }, null, null,
             [new DatasetColumnSpec("Shared", ReportDatasetColumnKind.Number), new DatasetColumnSpec("September", ReportDatasetColumnKind.Number)],

@@ -209,6 +209,41 @@ public sealed partial class ReportViewYearComputedTests
         }
     }
 
+    /// <summary>Two joined tables: each is read as the table it names, so the months of the second one count too.</summary>
+    [Fact]
+    [Trait("Requirement", "rpt-shared-value-once")]
+    public async Task The_months_of_the_second_of_two_joined_tables_count_for_the_status()
+    {
+        try
+        {
+            var (tpl, v, doc) = await YearSheetAsync(layout: 1, firstMonth: 1, computed: true);
+            for (var month = 1; month <= 12; month++)
+            {
+                await InstanceAsync(doc, 209900 + month, v.OtherTableId);
+            }
+
+            await AddCellAsync(doc, v.OtherTableId, 209909, v.Cols["O_M09"], 8, calculated: false);
+            await StatesAsync(doc, v.TableId, (209901, 2), (209909, 2));
+            await StatesAsync(doc, v.OtherTableId, keep: true, (209901, 2), (209909, 3));
+            var view = await PublishDatasetAsync(
+                tpl, ReportDatasetSourceShape.Wide, "O_M09",
+                join: JoinedTable("other", "S2", "T2"), sharedFrom: JoinedTable("same", "S", "T"));
+
+            var row = Assert.Single(await QueryAsync(
+                $"SELECT [Shared], [September], _Status FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'"));
+
+            Assert.Equal((11m, 8m, (byte)3), ((decimal?)row[0], (decimal?)row[1], (byte)row[2]!));
+        }
+        finally
+        {
+            await StatesAsync(_documents.Count == 0 ? 0 : _documents[^1], 0);
+            await CleanupAsync();
+        }
+    }
+
+    private static DatasetJoinSpec JoinedTable(string alias, string sheet, string table)
+        => new(alias, ReportDatasetJoinKind.TemplateTable, new DatasetJoinTarget(Sheet: sheet, Table: table), [new("_RowKey", "_RowKey")]);
+
     /// <summary>
     /// A data set was published with bounds inside a year while the template was monthly; then the template got a year version. The view is made
     /// again: one row a year with the months inside the bounds and what was entered for the whole year. A total of the year is not the number
