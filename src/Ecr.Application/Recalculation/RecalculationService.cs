@@ -1861,12 +1861,18 @@ public sealed partial class RecalculationService(
                     monthStates)
                 .ConfigureAwait(false);
 
+            // A job starts again by itself. A submission or an approval (it holds its sheet) doesn't: the person is told to repeat it.
+            Errors.ConcurrencyConflictException ChangedMeanwhile(int month, int sheet)
+                => heldSheet is null
+                    ? StateChanged(instance.DocumentId, month, sheet)
+                    : SheetsChangedMeanwhile(instance.DocumentId, month, sheet);
+
             // A sheet returned to work since: what reads it was calculated with the number it had. The job starts again.
             if (pending.ApprovedSheets is { } wereApproved
                 && byInstance.Any(i => i.Value.Count > 0 && sheetOfInstance.TryGetValue(i.Key, out var key)
                                        && key.SheetCopyId is null && wereApproved.Contains(key.SheetDefId) && writable.Contains(key)))
             {
-                throw StateChanged(instance.DocumentId, periodKey.Value, wereApproved.First(sheet => writable.Contains((sheet, null))));
+                throw ChangedMeanwhile(periodKey.Value, wereApproved.First(sheet => writable.Contains((sheet, null))));
             }
 
             // The other way round: a sheet approved since is not written, and what reads it was calculated with the number it does not get.
@@ -1876,7 +1882,7 @@ public sealed partial class RecalculationService(
             {
                 if (byInstance.Any(i => i.Value.Count > 0 && sheetOfInstance.TryGetValue(i.Key, out var key) && key == approvedNow))
                 {
-                    throw StateChanged(instance.DocumentId, periodKey.Value, approvedNow.SheetDefId);
+                    throw ChangedMeanwhile(periodKey.Value, approvedNow.SheetDefId);
                 }
             }
 
@@ -1887,7 +1893,7 @@ public sealed partial class RecalculationService(
                 {
                     if (sharedLocks.IsNewApproval(sheet, month) && WritesGuarded(sheet))
                     {
-                        throw StateChanged(instance.DocumentId, month, sheet);
+                        throw ChangedMeanwhile(month, sheet);
                     }
                 }
             }
@@ -1908,7 +1914,7 @@ public sealed partial class RecalculationService(
                 var state = monthStates!.GetValueOrDefault((sheet.SheetDefId, month));
                 return SheetWriteRule.Writes(state, sheet.SheetDefId, writeSubmitted, writeApproved, approverEditSheets)
                     ? true
-                    : throw StateChanged(instance.DocumentId, month, sheet.SheetDefId);
+                    : throw ChangedMeanwhile(month, sheet.SheetDefId);
             }
 
             // The period may have been closed, or the project archived, since the run read its state: it is read again here and
@@ -2654,6 +2660,24 @@ public sealed partial class RecalculationService(
             {
                 ["messageKey"] = "err.ECR-CALC-0409.recalcStateChanged",
                 // Text: the stored reason of a job keeps only strings (JobFailureText.ForStored).
+                ["documentId"] = documentId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["periodKey"] = periodKey.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["sheetDefId"] = sheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            });
+
+    /// <summary>
+    /// The same for a submission or an approval: another sheet or another month changed its state while the numbers were calculated. The transaction of
+    /// the action is rolled back, and nobody repeats it but the person.
+    /// </summary>
+    private static Errors.ConcurrencyConflictException SheetsChangedMeanwhile(long documentId, int periodKey, int sheetDefId)
+        => new(
+            "ECR-CALC-0409",
+            $"Sheet {sheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture)} of document "
+            + $"{documentId.ToString(System.Globalization.CultureInfo.InvariantCulture)} changed its state in month "
+            + $"{periodKey.ToString(System.Globalization.CultureInfo.InvariantCulture)} during a submission or an approval: nothing was saved.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-CALC-0409.sheetsChangedMeanwhile",
                 ["documentId"] = documentId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["periodKey"] = periodKey.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["sheetDefId"] = sheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
