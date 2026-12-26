@@ -449,12 +449,20 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
         // Скрипти методологій (усі версії, включно з чернетками) — компілює застосунок.
         // perf-registry-where-used: of the published ones only those with a saved use of the registry, the others are searched.
         var (recorded, searched) = await ScriptsToReadAsync(id, everyText: lockForChange, ct).ConfigureAwait(false);
-        List<int> judged = [.. recorded, .. searched];
+        // ⛔ By the ids, not `judged.Contains(v.Id)`: over some tens of ids the server scans all versions, compares every text first and only
+        // then looks at the ids, so the texts that the record spares were read as well.
+        var judged = new SqlParameter("@judged", System.Data.SqlDbType.NVarChar, -1)
+        {
+            Value = System.Text.Json.JsonSerializer.Serialize(recorded.Concat(searched)),
+        };
         var scripts = await (
-                from v in db.MethodologyVersions.AsNoTracking()
-                where judged.Contains(v.Id)
-                      && (recorded.Contains(v.Id)
-                          || EF.Functions.Like(EcrDbContext.SqlUpper(EF.Functions.Collate(v.ScriptText!, RegistryMentionSql.Collation)), codePattern))
+                from v in db.MethodologyVersions
+                    .FromSqlRaw(
+                        "SELECT v.* FROM OPENJSON(@judged) WITH (Id int '$') AS j INNER LOOP JOIN calc.MethodologyVersion AS v ON v.Id = j.Id",
+                        judged)
+                    .AsNoTracking()
+                where recorded.Contains(v.Id)
+                      || EF.Functions.Like(EcrDbContext.SqlUpper(EF.Functions.Collate(v.ScriptText!, RegistryMentionSql.Collation)), codePattern)
                 join m in db.Methodologies.AsNoTracking() on v.MethodologyId equals m.Id
                 orderby m.Code, v.Version
                 select new { v.Id, m.Code, v.Version, v.Status, v.ScriptText, v.NumericMode, m.Kind, v.Level })
