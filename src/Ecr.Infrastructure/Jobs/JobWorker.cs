@@ -763,7 +763,7 @@ public sealed partial class JobWorker(
             await cleanupGate.WaitAsync(interrupted.Token).ConfigureAwait(false);
             try
             {
-                await RunAfterSettleAsync(jobId, work, interrupted.Token).ConfigureAwait(false);
+                await RunAfterSettleAsync(jobId, work, stopping).ConfigureAwait(false);
             }
             finally
             {
