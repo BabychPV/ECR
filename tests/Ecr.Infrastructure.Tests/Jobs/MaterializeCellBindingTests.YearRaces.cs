@@ -258,10 +258,59 @@ public sealed partial class MaterializeCellBindingTests
     }
 
     /// <summary>
+    /// The same race when more than an hour goes by between the plan of the job and its commit (a queue of locks, a large batch): the person typed after the
+    /// plan, but an hour and a half before the commit.
+    /// </summary>
+    /// <remarks>
+    /// Mutation: in <c>OwnerCellsAtCommit</c> look back for the difference of the clocks only, without the time since the plan - red, 754 replaces 5.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "B23-46")]
+    public async Task A_number_typed_over_a_mapped_field_long_before_the_commit_of_the_job_stays()
+    {
+        var stand = await YearLayoutStandAsync(yearLayout: true, documents: 1, months: 3);
+        await using var cleanup = stand;
+        var column = stand.Chain.ColumnDefIds[1];
+        var field = await stand.LegacyMapAsync(column);
+        var march = Local2026.AddMonths(2);
+        await stand.PointsAsync(march, 31 * 24, _ => 1m, field);
+        var meanwhile = new Meanwhile();
+        var time = new LaterTime();
+        await using var provider = await YearProviderAsync(s =>
+        {
+            s.AddSingleton<TimeProvider>(time);
+            Interrupt<ICellStore>(s, nameof(ICellStore.LimitLockWaitAsync), meanwhile);
+        });
+        await RunMonthAsync(provider, stand, 3);
+        Assert.Equal([(202601, column, 744m)], await NumbersAsync(stand));
+
+        await stand.PointsAsync(march.AddDays(6).AddMinutes(30), 10, _ => 1m, field);
+        meanwhile.Next = async () =>
+        {
+            await TypeOverAsync(stand, stand.Chain.TableInstanceId, column, bindingId: null, 5m, minutesAgo: 90);
+            time.Later += TimeSpan.FromHours(2);
+        };
+        await RunMonthAsync(provider, stand, 3);
+
+        Assert.Equal(1, meanwhile.Ran);
+        Assert.Equal([(202601, column, 5m)], await NumbersAsync(stand));
+    }
+
+    /// <summary>The time of the machine, and more of it when the test says so.</summary>
+    private sealed class LaterTime : TimeProvider
+    {
+        public TimeSpan Later { get; set; }
+
+        public override long GetTimestamp() => base.GetTimestamp() + (long)(Later.TotalSeconds * TimestampFrequency);
+    }
+
+    /// <summary>
     /// What the page of January leaves behind: the number, the journal, a new version of January's row, and the mark where the cell is bound.
     /// </summary>
     private static async Task TypeOverAsync(
-        Stand stand, long instance, int column, int? bindingId, decimal typed, int openMonth = 1)
+        Stand stand, long instance, int column, int? bindingId, decimal typed, int openMonth = 1, int minutesAgo = 0)
     {
         await using var db = new TestDocumentBuilder(stand.Db.Database.GetConnectionString()!).CreateContext();
         await using var transaction = await db.Database.BeginTransactionAsync();
@@ -286,7 +335,7 @@ public sealed partial class MaterializeCellBindingTests
             UPDATE doc.CellValue SET ValueNumeric = {typed} WHERE PeriodKey = {period} AND TableRowId = {row} AND ColumnDefId = {column};
             INSERT INTO aud.CellChange
                 (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin, IsLateEdit)
-            SELECT SYSUTCDATETIME(), {period}, {document}, Id, RowKey, {column}, N'744', {typed.ToString(System.Globalization.CultureInfo.InvariantCulture)}, 1, N'UserEdit', 0
+            SELECT DATEADD(MINUTE, -{minutesAgo}, SYSUTCDATETIME()), {period}, {document}, Id, RowKey, {column}, N'744', {typed.ToString(System.Globalization.CultureInfo.InvariantCulture)}, 1, N'UserEdit', 0
               FROM doc.TableRow WHERE PeriodKey = {period} AND Id = {row};
             """);
         await transaction.CommitAsync();
