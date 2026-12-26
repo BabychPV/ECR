@@ -970,6 +970,51 @@
 }
 
 /*
+ * F157: that one line is the line of the NAME. With an asterisk, a counter or a month state the name is a piece of the box above, so the
+ * box keeps its height and the piece takes the limit; an end that tells the columns apart stands after the start, not on a line of its own.
+ */
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line:has(> .ecr-header-late) > .ecr-header-name:has(> .ecr-header-required),
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line:has(> .ecr-header-late) > .ecr-header-name:has(> .ecr-header-month-status) {
+  max-height: none;
+}
+
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line:has(> .ecr-header-late) > .ecr-header-name:has(> .ecr-header-required) > :first-child,
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line:has(> .ecr-header-late) > .ecr-header-name:has(> .ecr-header-month-status) > :first-child:not(:has(> .ecr-header-required)),
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line:has(> .ecr-header-late) > .ecr-header-name:has(> .ecr-header-month-status) > :first-child > :first-child {
+  max-height: 1.1em;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line:has(> .ecr-header-late) > .ecr-header-name .ecr-header-ends:first-child {
+  flex-wrap: nowrap;
+  max-height: 1.1em;
+}
+
+/* Four lines don't fit the head: with a month state the unit and "added later" share the last one, each cut by its own ellipsis. */
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line:has(> .ecr-header-late):has(> .ecr-header-name > .ecr-header-month-status):has(> .ecr-header-unit) {
+  display: grid;
+  grid-template-columns: fit-content(50%) minmax(0, 1fr);
+  column-gap: 0.5em;
+  align-content: center;
+}
+
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line:has(> .ecr-header-late):has(> .ecr-header-name > .ecr-header-month-status):has(> .ecr-header-unit) > .ecr-header-name {
+  grid-column: 1 / -1;
+}
+
+:root revo-grid[theme] revogr-header .rgHeaderCell.ecr-header-numeric .ecr-header-two-line:has(> .ecr-header-late):has(> .ecr-header-name > .ecr-header-month-status):has(> .ecr-header-unit) {
+  grid-template-columns: minmax(0, 1fr) fit-content(75%);
+  justify-items: end;
+}
+
+/* Three lines with a counter in the first: 20 px of it don't fit, and its ring lost the lower edge. */
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line:has(> .ecr-header-late) .ecr-header-required-count,
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-month-status):not(:last-child) .ecr-header-required-count {
+  height: 18px;
+}
+
+/*
  * F157: the hidden third line of a long name. The lines are 1.1em high and the letters with an accent are higher, so the dots and accents
  * of the hidden line stood under the second one. No lower edge helps: they share their pixels with the tails of the second line. So,
  * only while there is a hidden line (`scroll-state`), a float without content pushes it out of the box; the lines a person reads and the
@@ -991,6 +1036,8 @@
   }
 
   :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-month-status):not(:last-child) > :first-child > :first-child:not(.ecr-header-ends),
+  :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line:has(> .ecr-header-late) > .ecr-header-name:has(> .ecr-header-required) > :first-child:not(.ecr-header-ends),
+  :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line:has(> .ecr-header-late) > .ecr-header-name:has(> .ecr-header-month-status) > :first-child > :first-child:not(.ecr-header-ends),
   :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line:has(> .ecr-header-late) > .ecr-header-name:has(> :only-child:not(.ecr-header-ends)) {
     --ecr-name-lines: 1;
 
