@@ -355,7 +355,10 @@ public sealed class MigrateDocumentVersionHandler(
     IScriptRuntimeStore? scripts = null,
 
     // F190: the marks on typed numbers in cells only the new version binds. `null` (direct constructor in tests) - none.
-    IFieldMapConversionStore? humanCells = null)
+    IFieldMapConversionStore? humanCells = null,
+
+    // F187: the kept path of the project through the versions. `null` (direct constructor in tests) - none is kept.
+    IProjectVersionPath? versionPath = null)
 {
     private readonly bool _fromMonthEnabled = migrationOptions?.FromMonthEnabled ?? false;
 
@@ -1370,7 +1373,20 @@ public sealed class MigrateDocumentVersionHandler(
                 plan = plan with { AddedRowMonths = await AddedRowMonthsAsync(projectId, plan, calculation, innerCt).ConfigureAwait(false) };
             }
 
+            var pathStart = versionPath is null ? null : await versionPath.ReadStartAsync(projectId, current, innerCt).ConfigureAwait(false);
             await store.CompleteAsync(projectId, target.Id, plan, onStep, BeforeCellsAsync, innerCt).ConfigureAwait(false);
+
+            // F187: in the transaction of the move, and before the typed numbers are looked for: their entries are told apart by it.
+            if (versionPath is not null && pathStart is not null)
+            {
+                await audit.WriteStructureChangeAsync(
+                    VersionPathRecord.For(
+                        clock.UtcNow, projectId, pathStart, current, target.Id, plan,
+                        await versionPath.CountRenamesAsync(projectId, pathStart.TemplateId, innerCt).ConfigureAwait(false),
+                        profile.UserId, currentUser.CorrelationId),
+                    innerCt).ConfigureAwait(false);
+            }
+
             await KeepTypedNumbersAsync(projectId, current, target.Id, plan, planned.YearTransition, profile.UserId, innerCt).ConfigureAwait(false);
 
             // An empty removed row is not journalled, but a formula may count it: its month is queued together with the journalled ones.
@@ -2340,6 +2356,14 @@ public sealed class MigrateDocumentVersionHandler(
         var entries = TypedNumberDoubts.Find(
             history, plan.ColumnRenames, plan.Columns.ToDictionary(c => c.SourceColumnDefId, c => c.TargetColumnDefId), byMonth,
             sourceVersionId, targetVersionId, TypedNumberDoubts.EntriesFollowRenames, boundColumns);
+
+        // F187: with the whole path of the project kept, and that of this move, the load knows every entry; what is left are the cells newly connected.
+        if (entries.Any(e => e.InDoubt) && versionPath is not null && VersionPathRecord.Fits(plan)
+            && (await versionPath.ReadStartAsync(projectId, sourceVersionId, ct).ConfigureAwait(false)).IsKnown)
+        {
+            entries = [.. entries.Where(e => boundColumns.Contains(e.SourceColumnId)).Select(e => e with { InDoubt = false })];
+        }
+
         if (entries.Count == 0)
         {
             return [];

@@ -946,10 +946,10 @@ public sealed partial class IntegrationCellPatcher(
                     ? HumanEntries.None()
                     : target.Routing is not null
                         ? await UnderCodesOfTodayAsync(
-                                target, renamed => ManualCellsRoutedAsync(target.DocumentId, target.Routing.Table.Id, target.PeriodKey, renamed, ct), ct)
+                                target, targets, renamed => ManualCellsRoutedAsync(target.DocumentId, target.Routing.Table.Id, target.PeriodKey, renamed, ct), ct)
                             .ConfigureAwait(false)
                         : await UnderCodesOfTodayAsync(
-                                target, renamed => ManualCellsAsync(target.DocumentId, target.TableInstanceId, target.PeriodKey, renamed, ct), ct)
+                                target, targets, renamed => ManualCellsAsync(target.DocumentId, target.TableInstanceId, target.PeriodKey, renamed, ct), ct)
                             .ConfigureAwait(false))
                 .ConfigureAwait(false);
         }
@@ -1717,7 +1717,7 @@ public sealed partial class IntegrationCellPatcher(
           FROM last_change AS lc
           JOIN cfg.ColumnDef AS cd ON cd.Id = lc.ColumnDefId
           LEFT JOIN @name AS k
-            ON k.ColumnDefId = lc.ColumnDefId AND (k.[Month] IS NULL OR k.[Month] = lc.[Month])
+            ON k.ColumnDefId = lc.ColumnDefId AND k.Visit = lc.Visit AND (k.[Month] IS NULL OR k.[Month] = lc.[Month])
          CROSS APPLY (SELECT cd.Code, 0 AS Doubt WHERE k.ColumnDefId IS NULL UNION ALL SELECT k.Code, CAST(k.Doubt AS int) WHERE k.Code IS NOT NULL) AS x
          GROUP BY lc.RowKey, x.Code
                ) AS p
@@ -1727,20 +1727,24 @@ public sealed partial class IntegrationCellPatcher(
     /// <summary>
     /// <c>@renamed</c> as a table: read once. Joined as JSON it was parsed again for each entry of the journal, 1.5 s for a document with 120 columns.
     /// </summary>
-    private const string NamesSql = """
+    private const string NamesSql = $"""
         SET NOCOUNT ON;
-        DECLARE @name TABLE (ColumnDefId int NOT NULL, Code nvarchar(200) NULL, Doubt bit NOT NULL, [Month] int NULL, INDEX IX_name CLUSTERED (ColumnDefId));
-        INSERT INTO @name (ColumnDefId, Code, Doubt, [Month])
-        SELECT j.ColumnDefId, j.Code, j.Doubt, j.[Month]
-          FROM OPENJSON(@renamed) WITH (ColumnDefId int '$.c', Code nvarchar(200) '$.n', Doubt bit '$.d', [Month] int '$.m') AS j;
+        DECLARE @name TABLE (ColumnDefId int NOT NULL, Code nvarchar(200) NULL, Doubt bit NOT NULL, [Month] int NULL, {EntriesUnderCodesOfToday.StayTableSql},
+                             INDEX IX_name CLUSTERED (ColumnDefId));
+        INSERT INTO @name (ColumnDefId, Code, Doubt, [Month], Visit, FromTime, ToTime, FirstKey, LastKey)
+        SELECT j.ColumnDefId, j.Code, j.Doubt, j.[Month], {EntriesUnderCodesOfToday.StayValuesSql}
+          FROM OPENJSON(@renamed) WITH (ColumnDefId int '$.c', Code nvarchar(200) '$.n', Doubt bit '$.d', [Month] int '$.m', {EntriesUnderCodesOfToday.StayColumnsSql}) AS j;
         """;
 
     /// <summary>The month of the entry, for the columns whose entries are told apart by it.</summary>
     private const string MonthOfEntrySql = "CASE WHEN bm.ByMonth = 1 THEN c.PeriodKey % 100 END";
 
-    /// <summary>Whether the entries of a column are told apart by month.</summary>
+    /// <summary>
+    /// Whether the entries of a column are told apart by month, and on which stay of the project on that version this one was written (F187).
+    /// </summary>
     private const string ColumnsByMonthSql =
-        "OUTER APPLY (SELECT TOP (1) 1 AS ByMonth FROM @name AS b WHERE b.ColumnDefId = c.ColumnDefId AND b.[Month] IS NOT NULL) AS bm";
+        "OUTER APPLY (SELECT MAX(q.ByMonth) AS ByMonth, MAX(q.Visit) AS Visit FROM (SELECT CASE WHEN b.[Month] IS NOT NULL THEN 1 END AS ByMonth, "
+        + EntriesUnderCodesOfToday.VisitSql + " FROM @name AS b WHERE b.ColumnDefId = c.ColumnDefId) AS q) AS bm";
 
     /// <summary>
     /// The text of the "cells whose last change was made by a human" query is production, and the test measures it as well.
@@ -1763,7 +1767,7 @@ public sealed partial class IntegrationCellPatcher(
     public const string ManualCellsSql = $"""
         {NamesSql}
         WITH last_change AS (
-            SELECT c.RowKey, c.ColumnDefId, {MonthOfEntrySql} AS [Month], MAX(c.Id) AS LastId, MAX(CASE WHEN c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) THEN c.Id END) AS HumanId,
+            SELECT c.RowKey, c.ColumnDefId, {MonthOfEntrySql} AS [Month], bm.Visit, MAX(c.Id) AS LastId, MAX(CASE WHEN c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) THEN c.Id END) AS HumanId,
                    MAX(CASE WHEN c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND DATALENGTH(c.NewValue) > 0 THEN c.Id END) AS TypedId
               FROM doc.TableRow AS r
               JOIN aud.CellChange AS c
@@ -1772,7 +1776,7 @@ public sealed partial class IntegrationCellPatcher(
                AND c.PeriodKey = r.PeriodKey
               {ColumnsByMonthSql}
              WHERE r.PeriodKey = @period AND r.TableInstanceId = @instance
-             GROUP BY c.RowKey, c.ColumnDefId, {MonthOfEntrySql}
+             GROUP BY c.RowKey, c.ColumnDefId, bm.Visit, {MonthOfEntrySql}
         )
         {CellsOfPeopleSql}
         """;
@@ -1807,7 +1811,7 @@ public sealed partial class IntegrationCellPatcher(
           LEFT JOIN @month AS m ON c.IsMonthColumn = 1 AND m.PeriodKey = @yearFrom - 1 + c.MonthNumber
          WHERE c.TableDefId = @table AND c.IsDeleted = 0;
         WITH last_change AS (
-            SELECT c.RowKey, c.ColumnDefId, c.PeriodKey, c.TableRowId, MAX(c.Id) AS LastId,
+            SELECT c.RowKey, c.ColumnDefId, c.PeriodKey, c.TableRowId, bm.Visit, MAX(c.Id) AS LastId,
                    MAX(CASE WHEN DATALENGTH(c.NewValue) > 0 THEN c.Id END) AS NumberId,
                    MAX(CASE WHEN c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) THEN c.Id END) AS HumanId,
                    MAX(CASE WHEN c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND DATALENGTH(c.NewValue) > 0 THEN c.Id END) AS TypedId
@@ -1818,9 +1822,10 @@ public sealed partial class IntegrationCellPatcher(
                 ON c.DocumentId = @document
                AND c.TableRowId = r.Id
                AND c.PeriodKey = r.PeriodKey
+              {ColumnsByMonthSql}
              WHERE i.DocumentId = @document AND i.TableDefId = @table AND i.SheetCopyId IS NULL
                AND i.PeriodKey BETWEEN @yearFrom AND @yearTo
-             GROUP BY c.RowKey, c.ColumnDefId, c.PeriodKey, c.TableRowId
+             GROUP BY c.RowKey, c.ColumnDefId, c.PeriodKey, c.TableRowId, bm.Visit
         ), by_month AS (
             SELECT lc.RowKey, x.Code, lc.PeriodKey, MAX(lc.TableRowId) AS TableRowId, MAX(lc.HumanId) AS HumanId,
                    ISNULL(MAX(CASE WHEN x.Doubt = 0 THEN lc.LastId END), 0) AS LastId,
@@ -1832,7 +1837,7 @@ public sealed partial class IntegrationCellPatcher(
               FROM last_change AS lc
               JOIN cfg.ColumnDef AS cd ON cd.Id = lc.ColumnDefId
               LEFT JOIN @name AS k
-                ON k.ColumnDefId = lc.ColumnDefId AND (k.[Month] IS NULL OR k.[Month] = lc.PeriodKey % 100)
+                ON k.ColumnDefId = lc.ColumnDefId AND k.Visit = lc.Visit AND (k.[Month] IS NULL OR k.[Month] = lc.PeriodKey % 100)
              CROSS APPLY (SELECT cd.Code, 0 AS Doubt WHERE k.ColumnDefId IS NULL UNION ALL SELECT k.Code, CAST(k.Doubt AS int) WHERE k.Code IS NOT NULL) AS x
              GROUP BY lc.RowKey, x.Code, lc.PeriodKey
         ), judged AS (
@@ -1932,15 +1937,19 @@ public sealed partial class IntegrationCellPatcher(
     /// </summary>
     /// <remarks>
     /// The renames are looked up once for each table of a project, and only when a person has written and somebody, a person or the source, did so on another version; the journal of that one
-    /// instance is then read again if there are any. ⛔ Where the renames do not decide which column it is, the number a person typed is held: it is
+    /// instance is then read again if there are any. Entries that all name the version of today are looked up only for a project whose kept moves say that it
+    /// has been there before (F187, one command for the projects of the batch). ⛔ Where the renames do not decide which column it is, the number a person typed is held: it is
     /// rather kept than lost. The cell shows it as typed, and clearing it lets the source write again.
     /// </remarks>
-    private async Task<HumanEntries> UnderCodesOfTodayAsync(Target target, Func<string, Task<HumanEntries>> read, CancellationToken ct)
+    private async Task<HumanEntries> UnderCodesOfTodayAsync(
+        Target target, IReadOnlyCollection<Target> batch, Func<string, Task<HumanEntries>> read, CancellationToken ct)
     {
         var key = (target.ProjectId, target.TableDefId);
         var known = _renamed.TryGetValue(key, out var renamed);
         var entries = await read(renamed ?? EntriesUnderCodesOfToday.None).ConfigureAwait(false);
-        if (known || entries.Tables.All(t => t == target.TableDefId))
+        if (known || entries.Tables.Count == 0
+            || (entries.Tables.All(t => t == target.TableDefId)
+                && !await _entries.MayReturnAsync(target.ProjectId, batch.Select(t => t.ProjectId), ct).ConfigureAwait(false)))
         {
             return entries;
         }

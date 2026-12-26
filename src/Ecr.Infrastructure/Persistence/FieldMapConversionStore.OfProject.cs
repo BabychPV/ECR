@@ -73,17 +73,23 @@ public sealed partial class FieldMapConversionStore
         OPTION (RECOMPILE);
 
         -- Whose entries count for them: the columns with these codes on every version, and the former ones.
-        DECLARE @col TABLE (ColumnDefId int NOT NULL, Code nvarchar(200) NOT NULL, Doubt bit NOT NULL, [Month] int NULL, INDEX IX_col CLUSTERED (ColumnDefId));
-        INSERT @col (ColumnDefId, Code, Doubt, [Month])
-        SELECT k.c, k.n, k.d, k.m FROM OPENJSON(@renamed) WITH (c int, n nvarchar(200), d bit, m int) AS k WHERE k.n IN (SELECT a.Code FROM @asked AS a)
+        -- An entry outside of the stays of the project on that version (Visit is null) counts under the code of its own column (F187).
+        DECLARE @name TABLE (ColumnDefId int NOT NULL, Code nvarchar(200) NULL, Doubt bit NOT NULL, [Month] int NULL, {EntriesUnderCodesOfToday.StayTableSql},
+                             INDEX IX_name CLUSTERED (ColumnDefId));
+        INSERT @name (ColumnDefId, Code, Doubt, [Month], Visit, FromTime, ToTime, FirstKey, LastKey)
+        SELECT j.c, j.n, j.d, j.m, {EntriesUnderCodesOfToday.StayValuesSql}
+          FROM OPENJSON(@renamed) WITH (c int, n nvarchar(200), d bit, m int, {EntriesUnderCodesOfToday.StayColumnsSql}) AS j;
+        DECLARE @col TABLE (ColumnDefId int NOT NULL, Code nvarchar(200) NOT NULL, Doubt bit NOT NULL, [Month] int NULL, Visit int NULL, INDEX IX_col CLUSTERED (ColumnDefId));
+        INSERT @col (ColumnDefId, Code, Doubt, [Month], Visit)
+        SELECT k.ColumnDefId, k.Code, k.Doubt, k.[Month], k.Visit FROM @name AS k WHERE k.Code IN (SELECT a.Code FROM @asked AS a)
         UNION
-        SELECT c.Id, c.Code, 0, NULL
+        SELECT c.Id, c.Code, 0, NULL, NULL
           FROM cfg.TemplateVersion AS v
           JOIN cfg.SheetDef AS s ON s.TemplateVersionId = v.Id
           JOIN cfg.TableDef AS t ON t.SheetDefId = s.Id
           JOIN cfg.ColumnDef AS c ON c.TableDefId = t.Id
          WHERE v.TemplateId IN (SELECT a.TemplateId FROM @asked AS a) AND c.Code IN (SELECT a.Code FROM @asked AS a)
-           AND NOT EXISTS (SELECT 1 FROM OPENJSON(@renamed) WITH (c int) AS k WHERE k.c = c.Id);
+           AND NOT EXISTS (SELECT 1 FROM @name AS k WHERE k.ColumnDefId = c.Id AND k.Visit = 0);
 
         DECLARE @row TABLE (TableRowId bigint NOT NULL, DocumentId bigint NOT NULL, TableDefId int NOT NULL, RowKey nvarchar(100) NOT NULL,
                             FromKey int NOT NULL, PeriodKey int NOT NULL);
@@ -94,15 +100,17 @@ public sealed partial class FieldMapConversionStore
           JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = f.RowKey
         OPTION (RECOMPILE);
 
-        -- The last entry of each row and column: one pass over the journal of a document.
-        DECLARE @last TABLE (TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, Id bigint NOT NULL, ChangedAt datetime2(3) NOT NULL);
-        INSERT @last (TableRowId, ColumnDefId, Id, ChangedAt)
-        SELECT k.TableRowId, k.ColumnDefId, k.Id, k.ChangedAt
-          FROM (SELECT c.TableRowId, c.ColumnDefId, c.Id, c.ChangedAt, ROW_NUMBER() OVER (PARTITION BY c.TableRowId, c.ColumnDefId ORDER BY c.Id DESC) AS Nth
+        -- The last entry of each row and column, for each stay: one pass over the journal of a document.
+        DECLARE @last TABLE (TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, Id bigint NOT NULL, ChangedAt datetime2(3) NOT NULL, Visit int NULL);
+        INSERT @last (TableRowId, ColumnDefId, Id, ChangedAt, Visit)
+        SELECT k.TableRowId, k.ColumnDefId, k.Id, k.ChangedAt, k.Visit
+          FROM (SELECT c.TableRowId, c.ColumnDefId, c.Id, c.ChangedAt, w.Visit,
+                       ROW_NUMBER() OVER (PARTITION BY c.TableRowId, c.ColumnDefId, w.Visit ORDER BY c.Id DESC) AS Nth
                   FROM (SELECT DISTINCT DocumentId FROM @row) AS d
                  INNER LOOP JOIN aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_Cell (DocumentId))) ON c.DocumentId = d.DocumentId
                  INNER HASH JOIN (SELECT DISTINCT ColumnDefId FROM @col) AS e ON e.ColumnDefId = c.ColumnDefId
-                 INNER HASH JOIN @row AS r ON r.TableRowId = c.TableRowId) AS k
+                 INNER HASH JOIN @row AS r ON r.TableRowId = c.TableRowId
+                 OUTER APPLY (SELECT MAX(q.Visit) AS Visit FROM (SELECT {EntriesUnderCodesOfToday.VisitSql} FROM @name AS b WHERE b.ColumnDefId = c.ColumnDefId) AS q) AS w) AS k
          WHERE k.Nth = 1
         OPTION (RECOMPILE);
 
@@ -117,12 +125,12 @@ public sealed partial class FieldMapConversionStore
                                   ORDER BY x.HasNumber DESC, CASE WHEN n.PeriodKey = kept.PeriodKey THEN 1 ELSE 0 END DESC, n.PeriodKey DESC, n.Doubt DESC) AS Place
           FROM (SELECT r.DocumentId, r.TableDefId, r.RowKey, r.FromKey, e.Code, r.PeriodKey, l.ChangedAt, l.Id, e.Doubt,
                        ROW_NUMBER() OVER (PARTITION BY r.DocumentId, r.TableDefId, r.RowKey, r.FromKey, e.Code, r.PeriodKey, e.Doubt,
-                                                       CASE WHEN e.Doubt = 1 THEN l.ColumnDefId END ORDER BY l.Id DESC) AS Nth,
+                                                       CASE WHEN e.Doubt = 1 THEN l.ColumnDefId END, CASE WHEN e.Doubt = 1 THEN l.Visit END ORDER BY l.Id DESC) AS Nth,
                        SUM(CASE WHEN e.Doubt = 0 THEN 1 ELSE 0 END) OVER (PARTITION BY r.DocumentId, r.TableDefId, r.RowKey, r.FromKey, e.Code, r.PeriodKey
                                                                                 ORDER BY l.Id DESC ROWS UNBOUNDED PRECEDING) AS CertainSince
                   FROM @last AS l
                  INNER HASH JOIN @row AS r ON r.TableRowId = l.TableRowId
-                 INNER HASH JOIN @col AS e ON e.ColumnDefId = l.ColumnDefId AND (e.[Month] IS NULL OR e.[Month] = r.PeriodKey % 100)) AS n
+                 INNER HASH JOIN @col AS e ON e.ColumnDefId = l.ColumnDefId AND ISNULL(e.Visit, -1) = ISNULL(l.Visit, -1) AND (e.[Month] IS NULL OR e.[Month] = r.PeriodKey % 100)) AS n
          INNER HASH JOIN @found AS kept
             ON kept.DocumentId = n.DocumentId AND kept.TableDefId = n.TableDefId AND kept.RowKey = n.RowKey AND kept.FromKey = n.FromKey
            AND kept.Code = n.Code AND kept.Marked = 0 AND (kept.IsMonth = 0 OR kept.PeriodKey = n.PeriodKey)
@@ -133,14 +141,29 @@ public sealed partial class FieldMapConversionStore
          WHERE k.Place = 1 AND k.IsTyped = 1
         OPTION (RECOMPILE);
 
-        INSERT INTO doc.CellFormulaOverride (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetByUserId, SetAt, SourceKind, BindingId)
-        SELECT f.PeriodKey, f.TableRowId, f.ColumnDefId, f.TableInstanceId, @reason, @user, @at, 1, f.BindingId
+        -- In portions: one statement with about 5,000 locks takes the whole table until the commit; the first error ends the loop. As in KeepHumanCellsSql.
+        DECLARE @mark TABLE (Place int IDENTITY(1, 1) NOT NULL PRIMARY KEY, PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL,
+                             TableInstanceId bigint NOT NULL, BindingId int NOT NULL);
+        INSERT @mark (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, BindingId)
+        SELECT f.PeriodKey, f.TableRowId, f.ColumnDefId, f.TableInstanceId, f.BindingId
           FROM @found AS f
          INNER HASH JOIN @typed AS t ON t.DocumentId = f.DocumentId AND t.TableDefId = f.TableDefId AND t.RowKey = f.RowKey AND t.FromKey = f.FromKey AND t.Code = f.Code
                                   AND t.PeriodKey = f.PeriodKey
          WHERE f.Marked = 0
+         ORDER BY f.PeriodKey, f.TableRowId, f.ColumnDefId
         OPTION (RECOMPILE);
-        SELECT @@ROWCOUNT AS [Value];
+        DECLARE @from int = 1, @marks int = ISNULL((SELECT MAX(m.Place) FROM @mark AS m), 0);
+        WHILE @from <= @marks
+        BEGIN
+            INSERT INTO doc.CellFormulaOverride WITH (ROWLOCK)
+                (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetByUserId, SetAt, SourceKind, BindingId)
+            SELECT m.PeriodKey, m.TableRowId, m.ColumnDefId, m.TableInstanceId, @reason, @user, @at, 1, m.BindingId
+              FROM @mark AS m
+             WHERE m.Place BETWEEN @from AND @from + @portion - 1;
+            IF @@ERROR <> 0 BREAK;
+            SET @from += @portion;
+        END;
+        SELECT @marks AS [Value];
         """;
 
     /// <inheritdoc />
@@ -181,7 +204,8 @@ public sealed partial class FieldMapConversionStore
                         new SqlParameter("@renamed", SqlDbType.NVarChar, -1) { Value = renamed },
                         new SqlParameter("@reason", SqlDbType.NVarChar, 1000) { Value = reason },
                         new SqlParameter("@user", SqlDbType.Int) { Value = userId },
-                        new SqlParameter("@at", SqlDbType.DateTime2) { Value = at })
+                        new SqlParameter("@at", SqlDbType.DateTime2) { Value = at },
+                        new SqlParameter("@portion", SqlDbType.Int) { Value = NormalizedCellStore.CellWriteChunkSize })
                     .ToListAsync(ct)
                     .ConfigureAwait(false))
                 .Single();

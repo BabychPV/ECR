@@ -927,6 +927,7 @@ public sealed partial class AuditReader(
             ["SheetDef"] = ("cfg.SheetDef", "Code"),
             ["RowDef"] = ("cfg.RowDef", "RowKey"),
             ["RegistryDef"] = ("cfg.RegistryDef", "Code"),
+            ["VersionPath"] = ("doc.Project", "Code"), // F187: Project.VersionPath
 
             // Acceptance 08.11 (i5): "Document period reopen · 1" said nothing — the caption is "document number · 2026-01".
             // The number is a subquery by the row key (not a join, to keep the query shape shared); CONCAT does not produce NULL.
