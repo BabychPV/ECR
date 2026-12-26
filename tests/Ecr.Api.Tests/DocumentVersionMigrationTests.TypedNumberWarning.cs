@@ -44,7 +44,8 @@ public sealed partial class DocumentVersionMigrationTests
         var third = s with { TargetVersionId = version };
         var back = s with { TargetVersionId = s.Doc.TemplateVersionId };
 
-        using var app = new EcrApiFactory(sql);
+        // No record of the path: with one the return is known (F187).
+        using var app = new EcrApiFactory(sql) { ExtraServices = new PathlessAuditWriter.Server(isOld: true).Install };
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
         await ReportAsync(client, third, dryRun: false, renames: null).ConfigureAwait(true);
         await TypedAsync(db, s, underTheOldCode).ConfigureAwait(true);
@@ -113,7 +114,11 @@ public sealed partial class DocumentVersionMigrationTests
         var watch = new TypedCountWatch();
         using var app = new EcrApiFactory(sql)
         {
-            ExtraServices = services => services.ConfigureDbContext<EcrDbContext>(options => options.AddInterceptors(watch)),
+            ExtraServices = services =>
+            {
+                services.ConfigureDbContext<EcrDbContext>(options => options.AddInterceptors(watch));
+                new PathlessAuditWriter.Server(isOld: true).Install(services);
+            },
         };
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
         await ReportAsync(client, third, dryRun: false, renames: null).ConfigureAwait(true);
