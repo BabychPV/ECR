@@ -332,7 +332,7 @@ public sealed class GasCompositionArchivedLockTests(SqlServerFixture sql, ITestO
     }
 
     /// <summary>The database is shared: so many results would change what the tests after this one measure.</summary>
-    private static Task RemoveDocumentsAsync(EcrDbContext db, TestDocument doc)
+    private static Task<int> RemoveDocumentsAsync(EcrDbContext db, TestDocument doc)
         => db.Database.ExecuteSqlAsync($"""
             DECLARE @ids TABLE (Id bigint NOT NULL PRIMARY KEY);
             WHILE 1 = 1
