@@ -288,7 +288,6 @@ public sealed partial class FormulaRecalculationJob(
                     deferral ??= new JobDeferredException(RecalculationDocumentLock.DeferDelay, busy.Message);
                     postponed.Add((slot, item));
                     db.ChangeTracker.Clear();
-                    await TellCommittedAsync().ConfigureAwait(false);
                     continue;
                 }
                 catch (Exception ex) when (RecalculationDocumentLock.IsLockWaitTimeout(ex))
@@ -299,7 +298,6 @@ public sealed partial class FormulaRecalculationJob(
                     deferral ??= RecalculationDocumentLock.LockWaitDeferral(ex, documentId);
                     postponed.Add((slot, item));
                     db.ChangeTracker.Clear();
-                    await TellCommittedAsync().ConfigureAwait(false);
                     continue;
                 }
 
@@ -359,26 +357,6 @@ public sealed partial class FormulaRecalculationJob(
                     await TellAsync(ofCopies, submittedCopies, []).ConfigureAwait(false);
                     changed.UnionWith(ofCopies);
                     failure?.Throw();
-                }
-
-                // The month is put off, but the original or a copy may be committed before the busy one, and the next run finds it unchanged: that is
-                // told now. The typed cells are not: they come with the job again. A column of the pass that was rolled back may be among those told;
-                // its readers find nothing to change and hear of it again from the next run.
-                async Task TellCommittedAsync()
-                {
-                    changed.ExceptWith(inputColumns);
-                    if (changed.Count > 0)
-                    {
-                        writtenPeriods.Add(slot);
-                        if (!changedColumnsByPeriod.TryGetValue(slot, out var ofPeriod))
-                        {
-                            changedColumnsByPeriod[slot] = ofPeriod = [];
-                        }
-
-                        ofPeriod.UnionWith(changed.Select(c => c.ColumnDefId));
-                    }
-
-                    await TellAsync(changed, submittedWritten, submittedYearWritten).ConfigureAwait(false);
                 }
 
                 // What the pass has committed is told: the marks of submitted sheets and the readers in other months, by a formula or by a script. Told
