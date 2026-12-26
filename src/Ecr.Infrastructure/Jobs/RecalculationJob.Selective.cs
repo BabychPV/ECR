@@ -464,7 +464,11 @@ public sealed partial class RecalculationJob
                 return flagged;
             }
 
-            await KeepQuartersAsync([.. open.Where(m => oldQuarters?.ContainsKey(m) == true).Select(m => oldQuarters![m])], ct).ConfigureAwait(false);
+            // A month whose run left out what the press calculates is still ahead of the press: its step records the state, or nothing does.
+            await KeepQuartersAsync(
+                    documentId,
+                    [.. open.Where(m => leftOut?.Contains(m) != true && oldQuarters?.ContainsKey(m) == true).Select(m => oldQuarters![m])], ct)
+                .ConfigureAwait(false);
         }
 
         // (5) Читач результатів місяця-власника (скрипт, колонка Calculated з чужим власником) з новішим прогоном власника —
@@ -1062,9 +1066,9 @@ public sealed partial class RecalculationJob
 
         foreach (var (month, run) in newest)
         {
-            if (oldQuarters is not null && Persistence.DocumentSourceIssues.WithQuarters(run.SourceStateJson, current) is { } state)
+            if (oldQuarters is not null && Persistence.DocumentSourceIssues.WithQuarters(run.SourceStateJson, current) is not null)
             {
-                oldQuarters[month] = new QuarterRecord(run.Id, state);
+                oldQuarters[month] = new QuarterRecord(run.Id, month, run.SourceStateJson!, current);
             }
         }
 
@@ -1073,21 +1077,77 @@ public sealed partial class RecalculationJob
 
     /// <summary>F231: a run that recorded the quarters of its sources under the old numbers.</summary>
     /// <param name="Id">The run.</param>
+    /// <param name="Period">Its period.</param>
+    /// <param name="Recorded">Its state.</param>
+    /// <param name="Current">The state now.</param>
+    private sealed record QuarterRecord(long Id, int Period, string Recorded, string Current);
+
+    /// <summary>What <see cref="KeepQuartersAsync"/> writes into a run.</summary>
+    /// <param name="Id">The run.</param>
     /// <param name="S">Its state with the quarters under their own numbers (<see cref="Persistence.DocumentSourceIssues.WithQuarters"/>).</param>
-    private sealed record QuarterRecord(long Id, string S);
+    private sealed record KeptState(long Id, string S);
 
     /// <summary>
     /// F231: a quarter nothing has changed for is not calculated, so no new run records its sources, and the note "calculated from older source
-    /// data" would stay after every press. Its present run gets the quarters under their own numbers: one command for all of them, once.
+    /// data" would stay after every press. Its present run gets the quarters under their own numbers: the month if the run calculated all of it,
+    /// otherwise only the sheets it calculated. A sheet that is approved has kept its numbers, and its note comes back when it is returned.
     /// </summary>
-    private async Task KeepQuartersAsync(List<QuarterRecord> runs, CancellationToken ct)
+    /// <remarks>At most three commands, whatever the number of runs; none when no run has quarters under the old numbers.</remarks>
+    private async Task KeepQuartersAsync(long documentId, List<QuarterRecord> runs, CancellationToken ct)
     {
         if (runs.Count == 0)
         {
             return;
         }
 
-        var asked = System.Text.Json.JsonSerializer.Serialize(runs);
+        var ids = runs.ConvertAll(r => r.Id);
+        var judged = await db.CalculationRuns.AsNoTracking()
+            .Where(r => ids.Contains(r.Id))
+            .Select(r => new { r.Id, r.StartedAt, r.FullAsOfUtc, r.ModulesProfileJson })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var full = judged
+            .Where(r => Persistence.FullCalculation.ByItself(r.StartedAt, r.FullAsOfUtc, r.ModulesProfileJson)).Select(r => r.Id).ToHashSet();
+        var openOnly = judged
+            .Where(r => !full.Contains(r.Id) && Persistence.FullCalculation.HoldsOpenSheets(r.StartedAt, r.FullAsOfUtc, r.ModulesProfileJson))
+            .Select(r => r.Id).ToHashSet();
+        var periods = runs.Where(r => openOnly.Contains(r.Id)).Select(r => r.Period).ToList();
+        var sheets = periods.Count == 0
+            ? []
+            : (await (
+                    from i in db.TableInstances.AsNoTracking()
+                    where i.DocumentId == documentId && periods.Contains(i.PeriodKeyValue)
+                    join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
+                    where !db.ApprovalStates.Any(x => x.DocumentId == documentId && x.PeriodKey == i.PeriodKeyValue
+                                                      && x.SheetDefId == t.SheetDefId && x.SheetCopyId == i.SheetCopyId
+                                                      && x.Status == Domain.Enums.DocumentStatus.Approved)
+                    select new { Period = i.PeriodKeyValue, t.SheetDefId, i.SheetCopyId })
+                .Distinct()
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .ConvertAll(s => (s.Period, Sheet: (s.SheetDefId, s.SheetCopyId)));
+
+        var kept = new List<KeptState>();
+        foreach (var run in runs)
+        {
+            var state = full.Contains(run.Id)
+                ? Persistence.DocumentSourceIssues.WithQuarters(run.Recorded, run.Current)
+                : openOnly.Contains(run.Id)
+                    ? Persistence.DocumentSourceIssues.WithQuarters(
+                        run.Recorded, run.Current, [.. sheets.Where(s => s.Period == run.Period).Select(s => s.Sheet)])
+                    : null;
+            if (state is not null)
+            {
+                kept.Add(new KeptState(run.Id, state));
+            }
+        }
+
+        if (kept.Count == 0)
+        {
+            return;
+        }
+
+        var asked = System.Text.Json.JsonSerializer.Serialize(kept);
         await db.Database.ExecuteSqlAsync(
             $"""
             UPDATE r

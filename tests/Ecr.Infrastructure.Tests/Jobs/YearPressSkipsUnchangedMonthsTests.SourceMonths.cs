@@ -139,6 +139,75 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         Assert.Equal(MiddleQuarters, await NotedAsync(builder, document));
     }
 
+    /// <summary>
+    /// F231: the last run of quarter 2 calculated one sheet, after the source had changed. The other sheets have old numbers, so the press puts the
+    /// quarter into its plan and leaves the note: whoever cancels the press before that step still sees it.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "F231")]
+    public async Task A_press_keeps_the_note_of_a_quarter_last_calculated_for_one_sheet_until_it_is_calculated()
+    {
+        _withGraph = true;
+        var (builder, document) = await ArrangeAsync();
+        var (source, sourcePeriod) = await ConsumerReadsSourceAsync(builder, document, "month");
+        await RecordQuartersAsBeforeAsync(builder, document);
+        await CellChangeAsync(
+            source, sourcePeriod, source.MonthColumnDefIds[4], Application.Documents.CellChangeOrigins.UserEdit, Baseline.AddHours(-6));
+        await WasLastOfOneSheetAsync(document, 202602, document.SheetDefId, fullAgo: 24, []);
+
+        Assert.Equal([202602], await PlannedAsync(builder, document));
+
+        Assert.Equal([202602], await NotedAsync(builder, document));
+    }
+
+    /// <summary>
+    /// F231: the last run of quarter 2 calculated the document while one sheet was approved and kept its numbers. The press removes the note of the
+    /// sheet that was calculated; the approved one has its note when it is returned to work.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "F231")]
+    public async Task A_press_keeps_the_note_of_a_sheet_that_was_approved_when_the_quarter_was_calculated()
+    {
+        _withGraph = true;
+        var openSheet = 0;
+        var (builder, document) = await ArrangeAsync(
+            async created => openSheet = await SecondSheetAsync(new TestDocumentBuilder(Sql.ConnectionString), created));
+        await ConsumerReadsSourceAsync(builder, document, "month");
+        await RecordQuartersAsBeforeAsync(builder, document);
+        await ApproveMonthAsync(builder, document, 202602);
+        await using (var db = Sql.CreateContext())
+        {
+            db.ApprovalStates.Add(new ApprovalState(document.DocumentId, openSheet, 202602));
+            await db.SaveChangesAsync();
+            DateTime? fullAsOf = Baseline.AddDays(-1);
+            Assert.Equal(1, await db.CalculationRuns
+                .Where(r => r.DocumentId == document.DocumentId && r.PeriodKey == 202602 && r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus)
+                .ExecuteUpdateAsync(u => u.SetProperty(r => r.FullAsOfUtc, fullAsOf)));
+        }
+
+        Assert.Equal(MiddleQuarters, await NotedAsync(builder, document));
+
+        Assert.Empty(await PlannedAsync(builder, document));
+
+        Assert.Empty(await NotedAsync(builder, document));
+        await using (var db = Sql.CreateContext())
+        {
+            await db.ApprovalStates.Where(s => s.DocumentId == document.DocumentId).ExecuteDeleteAsync();
+        }
+
+        Assert.Equal([202602], await NotedAsync(builder, document));
+    }
+
+    /// <summary>The quarters 2 and 3 a press for the whole document plans; no step of it is run.</summary>
+    private async Task<List<int>> PlannedAsync(TestDocumentBuilder builder, TestDocument document)
+    {
+        await using var db = builder.CreateContext();
+        var request = new RecalculationRequest(document.ProjectId, document.DocumentId, null, null, Year: Year, SkipUnchanged: true);
+        var planned = await NewJob(builder, db, Press, scheduler: null, lease: null, queue: null)
+            .ChangedMonthsAsync(request, MiddleQuarters, MiddleQuarters, [], CancellationToken.None);
+        return [.. planned.Order()];
+    }
+
     private static readonly int[] MiddleQuarters = [202602, 202603];
 
     /// <summary>The draft quarters 2 and 3 that have the note "calculated from older source data".</summary>

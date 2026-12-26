@@ -726,8 +726,12 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
     /// </summary>
     /// <param name="recorded">State of the run.</param>
     /// <param name="current">State now.</param>
-    /// <returns><c>null</c> - the record has no quarters under the old numbers.</returns>
-    internal static string? WithQuarters(string? recorded, string current)
+    /// <param name="sheets">
+    /// The sheets it is recorded for, originals and copies, as in <see cref="WithSheets"/>: the quarters of the month stay as they were, and so does what
+    /// a sheet has recorded already. <c>null</c> - for the whole month.
+    /// </param>
+    /// <returns><c>null</c> - there is nothing to record.</returns>
+    internal static string? WithQuarters(string? recorded, string current, IReadOnlyCollection<(int SheetDefId, long? CopyId)>? sheets = null)
     {
         if (Jobs.SeenSourceStates.Parse(recorded) is not { } before || Jobs.SeenSourceStates.Parse(current) is not { } now)
         {
@@ -746,6 +750,20 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
         }
 
         var states = new SortedDictionary<string, string>(before.ToDictionary(), StringComparer.Ordinal);
+        if (sheets is not null)
+        {
+            var known = states.Count;
+            foreach (var quarter in years.SelectMany(y => new[] { y + "02", y + "03" }).Where(now.ContainsKey))
+            {
+                foreach (var sheet in sheets)
+                {
+                    states.TryAdd(SheetPrefix(sheet) + quarter, now[quarter]);
+                }
+            }
+
+            return states.Count == known ? null : System.Text.Json.JsonSerializer.Serialize(states);
+        }
+
         foreach (var year in years)
         {
             states.Remove(year + "07");

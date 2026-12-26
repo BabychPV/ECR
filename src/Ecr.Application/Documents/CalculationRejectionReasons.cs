@@ -317,7 +317,7 @@ internal sealed class CalculationRejectionReasons(
         // fallback of the message, only for a table that binds no column to a month.
         // F242: the months are those of the dates of the period: the second quarter has April, May and June. Its number is a month only in a
         // project of months.
-        List<int> months = [.. Enumerable.Range(1, 12).Where(m => m >= bounds.PeriodStart.Month && m <= bounds.PeriodEnd.Month)];
+        var months = MonthInputColumns.MonthsOf(bounds);
         var monthNames = await MonthNamesAsync(snapshotsOf.Values, ct).ConfigureAwait(false);
         var bound = new Dictionary<int, bool>();
         bool BindsMonths(ColumnDef column)
