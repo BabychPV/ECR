@@ -331,7 +331,8 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        // After the live tables: a year that is moved to the archive between the two commands is in the second answer.
+        // After the live tables: a year that is moved to the archive between the two commands is in the second answer. A year returned from it while
+        // the question runs may be in neither; the next question finds it among the live ones.
         var others = await OtherLocksAsync(registryIds, versions, ct).ConfigureAwait(false);
 
         return [.. rows
@@ -352,9 +353,11 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
     /// the archive has neither results nor tables among the live ones, but its approvals and its periods stay where they were. One command.
     /// </summary>
     /// <remarks>
-    /// Live results are asked from the month: the first locked document that read a list answers for it, however many results there are. A document is
-    /// passed over by one look for each version, and only one that has such results, perhaps of older runs, is asked for those of its current run.
-    /// Archived results count only in a month with the mark of a finished copy, as in <c>arc.v_CalcResultEff</c>. Archived tables count in any
+    /// First one look for each version and month: a version without a result in a month is not asked for again, so a list nobody used costs no look at a
+    /// document. In the months left the first locked document that read a list answers. A document is passed over by one look for each version used in
+    /// that month, and only one that has such results, perhaps of older runs, is asked for those of its current run. So the price follows the months,
+    /// the versions and, where the versions were used, the documents, not the results. A month with the mark of a finished copy is read in the
+    /// archive, any other among the live results, as in <c>arc.v_CalcResultEff</c>. Archived tables count in any
     /// copy: one that a broken move left behind can lock a month too many, never one too few.
     /// </remarks>
     private Task<List<FoundLock>> OtherLocksAsync(List<int> registryIds, List<int> versions, CancellationToken ct)
@@ -365,8 +368,21 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
         const byte approved = (byte)DocumentStatus.Approved;
         return db.Database
             .SqlQuery<FoundLock>($"""
+                SET NOCOUNT ON;
+                DECLARE @read TABLE (Id int NOT NULL PRIMARY KEY);
+                INSERT INTO @read (Id) SELECT DISTINCT CAST(j.[value] AS int) FROM OPENJSON({read}) AS j;
+                DECLARE @used TABLE (PeriodKey int NOT NULL, Id int NOT NULL, PRIMARY KEY (PeriodKey, Id));
+                INSERT INTO @used (PeriodKey, Id)
+                SELECT k.PeriodKey, v.Id
+                  FROM (SELECT DISTINCT p.PeriodKey FROM doc.Period AS p) AS k
+                 CROSS JOIN @read AS v
+                 WHERE NOT EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS m WHERE m.PeriodKey = k.PeriodKey)
+                   AND EXISTS (SELECT 1 FROM calc.CalculationResult AS r WITH (FORCESEEK (IX_CalculationResult_Version (MethodologyVersionId, PeriodKey)))
+                                WHERE r.MethodologyVersionId = v.Id AND r.PeriodKey = k.PeriodKey);
+
                 SELECT p.PeriodKey, p.PeriodStart, p.PeriodEnd, CAST(CASE WHEN p.State = {closed} THEN 1 ELSE 0 END AS bit) AS Closed
-                  FROM doc.Period AS p
+                  FROM (SELECT DISTINCT PeriodKey FROM @used) AS k
+                  JOIN doc.Period AS p ON p.PeriodKey = k.PeriodKey
                  WHERE EXISTS (
                            SELECT 1
                              FROM doc.Document AS d
@@ -375,21 +391,22 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
                                    OR EXISTS (SELECT 1 FROM wf.ApprovalState AS s
                                                WHERE s.DocumentId = d.Id AND s.PeriodKey = p.PeriodKey AND s.SheetCopyId IS NULL AND s.Status = {approved}))
                               AND EXISTS (SELECT 1
-                                            FROM (SELECT CAST(j.[value] AS int) AS Id FROM OPENJSON({read}) AS j) AS v
+                                            FROM @used AS v
                                             JOIN calc.CalculationResult AS r WITH (FORCESEEK (IX_CalculationResult_Lookup (PeriodKey, DocumentId, MethodologyVersionId)))
-                                              ON r.PeriodKey = p.PeriodKey AND r.DocumentId = d.Id AND r.MethodologyVersionId = v.Id)
+                                              ON r.PeriodKey = p.PeriodKey AND r.DocumentId = d.Id AND r.MethodologyVersionId = v.Id
+                                           WHERE v.PeriodKey = p.PeriodKey)
                               AND EXISTS (SELECT 1
                                             FROM calc.CalculationRun AS n WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
                                             JOIN calc.CalculationResult AS r WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
                                               ON r.PeriodKey = p.PeriodKey AND r.DocumentId = d.Id AND r.CalculationRunId = n.Id
                                            WHERE n.ProjectId = p.ProjectId AND n.PeriodKey = p.PeriodKey AND n.Status = N'Current'
                                              AND (n.DocumentId = d.Id OR n.DocumentId IS NULL)
-                                             AND r.MethodologyVersionId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({read}) AS j)))
+                                             AND r.MethodologyVersionId IN (SELECT v.Id FROM @used AS v WHERE v.PeriodKey = p.PeriodKey)))
                  UNION ALL
                 SELECT DISTINCT p.PeriodKey, p.PeriodStart, p.PeriodEnd, CAST(CASE WHEN p.State = {closed} THEN 1 ELSE 0 END AS bit) AS Closed
                   FROM (SELECT DISTINCT r.PeriodKey, r.DocumentId, CAST(NULL AS int) AS SheetDefId, CAST(NULL AS bigint) AS SheetCopyId
                           FROM arc.CalculationResult AS r
-                         WHERE r.MethodologyVersionId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({read}) AS j)
+                         WHERE r.MethodologyVersionId IN (SELECT v.Id FROM @read AS v)
                            AND EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS m WHERE m.PeriodKey = r.PeriodKey)
                          UNION ALL
                         SELECT DISTINCT i.PeriodKey, i.DocumentId, t.SheetDefId, i.SheetCopyId
