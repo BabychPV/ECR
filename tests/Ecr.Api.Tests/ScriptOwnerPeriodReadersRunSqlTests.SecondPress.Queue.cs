@@ -48,7 +48,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
     /// <summary>
     /// The service stops after the new number of a month is stored and before the months that read it are queued. The job runs again and finds
-    /// nothing to change, so their passes may be lost. January must not look right with its old number, and the next press puts it right.
+    /// nothing to change, so their passes may be lost. No month may look right with its old number, and the next press puts all of them right.
     /// </summary>
     /// <param name="way">How the number of March gets to January.</param>
     /// <param name="stopAfterMonth">Month whose number is stored last.</param>
@@ -68,12 +68,18 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         var ran = await service.DrainAsync(world, Period(stopAfterMonth));
 
         Assert.True(service.Stopped, "The service was not stopped; ran: " + string.Join(", ", ran));
-        var after = await StateAsync(world, way);
-        Assert.True(
-            after == Right(way) || (await StaleMonthsAsync(world)).Contains(Period(1)), $"{after}; ran: {string.Join(", ", ran)}");
+        var stale = await StaleMonthsAsync(world);
+        var numbers = await NumbersAsync(world, way);
+        Assert.All(
+            numbers,
+            n => Assert.True(
+                n.Number.EndsWith("|60", StringComparison.Ordinal) || stale.Contains(Period(n.Month)),
+                $"{string.Join(", ", numbers)}; out of date: {string.Join(", ", stale)}; ran: {string.Join(", ", ran)}"));
 
         await service.PressAsync(world);
         ran = await service.DrainAsync(world, stopAfterMonth: null);
+        numbers = await NumbersAsync(world, way);
+        Assert.All(numbers, n => Assert.EndsWith("|60", n.Number, StringComparison.Ordinal));
         Assert.True(
             await StateAsync(world, way) == Right(way), $"{await StateAsync(world, way)} after the next press; ran: {string.Join(", ", ran)}");
     }
@@ -173,6 +179,19 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     private static string OutputOf(Way way) => way == Way.Scripts ? "M01" : "Z";
 
     private static string Right(Way way) => $"{OutputOf(way)}|60; out of date: ";
+
+    /// <summary>What every month that gets the number of March shows.</summary>
+    private static async Task<List<(int Month, string Number)>> NumbersAsync(World world, Way way)
+    {
+        (int Month, string Output)[] asked = way == Way.Scripts ? [(1, "M01"), (2, "M02")] : [(1, "Z"), (2, "Z"), (3, "Z")];
+        var numbers = new List<(int Month, string Number)>();
+        foreach (var (month, output) in asked)
+        {
+            numbers.Add((month, await ReaderValueAsync(world, month, output)));
+        }
+
+        return numbers;
+    }
 
     /// <summary>The number of January and the months that are out of date.</summary>
     private static async Task<string> StateAsync(World world, Way way)
