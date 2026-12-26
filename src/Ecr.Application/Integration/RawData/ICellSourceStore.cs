@@ -46,12 +46,17 @@ public interface ICellSourceStore
     public Task<CellFold> FoldAsync(CellSourceMap map, RawSeriesKey window, int maxPoints, CancellationToken ct);
 
     /// <summary>
-    /// Останній запис журналу змін комірки (рядок + колонка) у документі — в екземплярах таблиці за
-    /// <paramref name="periodKeys"/> (для Q-17 — і період-власник); <c>null</c> — змін не записано (або вони в архіві).
+    /// The journal entry that wrote what the cell (row and column) of the document holds; <c>null</c> - none is recorded, or it is in the archive.
     /// </summary>
     /// <remarks>
-    /// RS: <paramref name="sheetCopyId"/> — копія аркуша (<c>null</c> — оригінал). Той самий <c>(таблиця, рядок, колонка)</c>
-    /// у копії — інші комірки, тож журнал копії не змішується з журналом оригіналу.
+    /// <para>
+    /// The last of the periods keeps the number. Its entry counts when it is a number; otherwise the entry of the latest of the others that has one, as long
+    /// as the cell holds a number.
+    /// </para>
+    /// <para>
+    /// The parameter <c>sheetCopyId</c> is the copy of the sheet, <c>null</c> - the original. The same (table, row, column) are other cells in a copy, so
+    /// the journal of a copy does not mix with that of the original.
+    /// </para>
     /// </remarks>
     public Task<CellLastWrite?> LastWriteAsync(
         long documentId, int tableDefId, string rowKey, int columnDefId, IReadOnlyList<int> periodKeys, CancellationToken ct,
