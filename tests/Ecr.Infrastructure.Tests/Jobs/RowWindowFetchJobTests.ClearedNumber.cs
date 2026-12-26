@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/RowWindowFetchJobTests.ClearedNumber.cs
+using System.Data.Common;
 using Ecr.Application.Documents.Dto;
 using Ecr.Application.Integration.RawData;
 using Ecr.Application.Ports;
@@ -13,6 +14,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Xunit;
@@ -282,6 +284,49 @@ public sealed partial class RowWindowFetchJobTests
         output.WriteLine($"without entries of February: {before}; with {entries}: {after}");
         Assert.Equal(before.Commands, after.Commands);
         Assert.True(after.Pages - before.Pages < entries / 10, $"{entries} entries of another month cost {after.Pages - before.Pages} pages");
+    }
+
+    /// <summary>The look for emptied cells fails, for instance by its time limit: the tables that wait for late data are in the queue already.</summary>
+    /// <remarks>Known red: nothing was put into the queue before the look had ended.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F145")]
+    public async Task A_look_for_emptied_cells_that_fails_does_not_keep_the_other_tables_out_of_the_queue()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        await RunAsync(stand, new FakeWindowSource(Result(5m)));
+        await using (var db = sql.CreateContext())
+        {
+            // The window went on when it was read: such a table has always been asked again.
+            await db.RowWindowValues.Where(v => v.TableInstanceId == stand.InstanceId && v.IsCurrent)
+                .ExecuteUpdateAsync(s => s.SetProperty(v => v.RetrievedAt, v => v.FromUtc));
+        }
+
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        var clock = Substitute.For<IClock>();
+        clock.UtcNow.Returns(DateTime.UtcNow);
+        await using var failing = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>()
+            .UseSqlServer(sql.ConnectionString).AddInterceptors(new LookFails()).Options);
+
+        var failure = await Assert.ThrowsAsync<TimeoutException>(() => new RowWindowRefetchJob(failing, jobs, clock)
+            .ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None));
+
+        // The run ends as failed, and the page of the jobs says so.
+        Assert.Contains("run-7", JobRetryPolicy.FailureText(failure, "run-7"), StringComparison.Ordinal);
+
+        Assert.Contains(
+            jobs.ReceivedCalls().SelectMany(c => c.GetArguments()).OfType<RowWindowFetchRequest>(), r => r.TableInstanceId == stand.InstanceId);
+    }
+
+    private sealed class LookFails : DbCommandInterceptor
+    {
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+            => command.CommandText.Contains("INTO #tables", StringComparison.Ordinal)
+                ? throw new TimeoutException("The look for emptied cells.")
+                : ValueTask.FromResult(result);
     }
 
     private static async Task<ConnectionCost> LookAsync(EcrDbContext db)
