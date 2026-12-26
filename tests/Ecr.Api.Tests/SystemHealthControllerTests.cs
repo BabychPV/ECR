@@ -158,8 +158,17 @@ public sealed class SystemHealthControllerTests(SqlServerFixture sql)
         => SignedInAsync(sql, app, permissions);
 
     /// <summary>Те саме для похідного хоста (<c>WithWebHostBuilder</c>) — потрібне <c>FileLogTests</c>.</summary>
-    internal static async Task<HttpClient> SignedInAsync(
+    internal static Task<HttpClient> SignedInAsync(
         SqlServerFixture sql, WebApplicationFactory<Program> app, params string[] permissions)
+        => SignedInCoreAsync(sql, app, permissions, managedProjectId: null);
+
+    /// <summary>A new user with the permissions and a Manage grant on one project.</summary>
+    internal static Task<HttpClient> SignedInManagerAsync(
+        SqlServerFixture sql, WebApplicationFactory<Program> app, int projectId, params string[] permissions)
+        => SignedInCoreAsync(sql, app, permissions, projectId);
+
+    private static async Task<HttpClient> SignedInCoreAsync(
+        SqlServerFixture sql, WebApplicationFactory<Program> app, string[] permissions, int? managedProjectId)
     {
         var name = $"hlth_{Guid.NewGuid():N}"[..20];
 
@@ -190,6 +199,11 @@ public sealed class SystemHealthControllerTests(SqlServerFixture sql)
 
                 db.RoleAssignments.Add(new RoleAssignment(role.Id, user.Id, principalSid: null));
                 await db.SaveChangesAsync();
+            }
+
+            if (managedProjectId is { } projectId)
+            {
+                await new TestDocumentBuilder(sql.ConnectionString).GrantProjectAsync(user.Id, projectId, GrantLevel.Manage);
             }
         }
 

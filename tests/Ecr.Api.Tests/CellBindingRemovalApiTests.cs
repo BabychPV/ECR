@@ -466,7 +466,8 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
         var plain = await ArrangeAsync();
 
         using var app = new EcrApiFactory(sql) { LayoutRegistry = new PinnedYearRegistry(year.TemplateVersionId, year.SheetDefId) };
-        using var admin = await SystemHealthControllerTests.SignedInAsync(sql, app, Admin);
+        // Unlike the drafts of the other tests, this table is used by a project: a binding needs the Manage grant on it.
+        using var admin = await SystemHealthControllerTests.SignedInManagerAsync(sql, app, year.ProjectId, Admin);
 
         foreach (var tableId in new[] { year.TableDefId, perPeriod.TableDefId })
         {
@@ -513,7 +514,8 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
         var ordinary = await ArrangeAsync();
 
         using var app = new EcrApiFactory(sql) { LayoutRegistry = new PinnedYearRegistry(year.TemplateVersionId, year.SheetDefId) };
-        using var admin = await SystemHealthControllerTests.SignedInAsync(sql, app, Admin);
+        // Unlike the drafts of the other tests, this table is used by a project: a binding needs the Manage grant on it.
+        using var admin = await SystemHealthControllerTests.SignedInManagerAsync(sql, app, year.ProjectId, Admin);
 
         await using var db = Db();
         var row = await db.RowDefs.Where(r => r.TableDefId == year.TableDefId).Select(r => r.RowKeyValue).SingleAsync();
