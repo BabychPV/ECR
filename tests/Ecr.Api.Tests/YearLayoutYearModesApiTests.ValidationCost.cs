@@ -25,12 +25,16 @@ public sealed partial class YearLayoutYearModesApiTests
     private const string Edited = "edited";
     private const string RegistriesChanged = "registries changed";
 
+    /// <summary>The same, and the last of the six sheets is approved in January: the usual state for most of the year.</summary>
+    private const string OneApproved = "registries changed, a sheet of January approved";
+
     /// <summary>How fresh the numbers are is asked once for the document and once for a sheet, whether one month is read or twelve.</summary>
     /// <remarks>
     /// Edited: every sheet asks with its own tables. Registries changed: five of the six sheets read old formulas of the sheet before and are refused for
-    /// that, so only the first one asks. The formulas fill columns of the year, which January keeps: January has no other month to ask about, and February
-    /// asks once more, about January (F186); the request of the year has them already. Before the repairs it was a question for each sheet and month, and one
-    /// more for each month: 85 and 25.
+    /// that, so only the first one asks, and only in January. The formulas fill columns of the year, which January keeps: January has no other month to ask
+    /// about. February asks once more, about January (F186), and every sheet shows an old number of January; the request of the year has the months already.
+    /// A sheet approved in January keeps its numbers, so February asks about that sheet itself, and about no other month (L1). Before the repairs it was a
+    /// question for each sheet and month, and one more for each month: 85 and 25.
     /// </remarks>
     /// <param name="state">What happened after the run.</param>
     /// <param name="month">The month that is asked, 0 - January.</param>
@@ -40,7 +44,8 @@ public sealed partial class YearLayoutYearModesApiTests
     [InlineData(Edited, 0, 1 + CostSheets, 1 + CostSheets)]
     [InlineData(Edited, 1, 1 + CostSheets, 1 + CostSheets)]
     [InlineData(RegistriesChanged, 0, 1 + 1, 1 + 1)]
-    [InlineData(RegistriesChanged, 1, 1 + 1 + 1, 1 + 1)]
+    [InlineData(RegistriesChanged, 1, 1 + 1, 1 + 1)]
+    [InlineData(OneApproved, 1, 1 + 1 + 1, 1 + 1 + 1)]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "perf-validation-of-a-year")]
@@ -76,6 +81,8 @@ public sealed partial class YearLayoutYearModesApiTests
     [InlineData(RegistriesChanged, true, 0)]
     [InlineData(RegistriesChanged, false, 1)]
     [InlineData(RegistriesChanged, true, 1)]
+    [InlineData(OneApproved, false, 1)]
+    [InlineData(OneApproved, true, 1)]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "perf-validation-of-a-year")]
@@ -84,7 +91,7 @@ public sealed partial class YearLayoutYearModesApiTests
         {
             // Registries changed: January, which keeps the numbers of the year, asks about itself alone; February asks for the state of the two, once. It was
             // that of twelve months, about 170 pages each (F186). A registry that changed adds two pages to each question, not to each month, and the number
-            // of its changed records adds none.
+            // of its changed records adds none. An approved sheet of January adds the question about that sheet, not one about the other ten months (L1).
             var allowedOfMonth = asked == 0 ? 1_800 : 2_600;
             const long AllowedOfYear = 12_000;
             try
@@ -106,7 +113,7 @@ public sealed partial class YearLayoutYearModesApiTests
 
     private async Task<(long Pages, string Text)> PagesAsync(List<SqlCommand> commands)
     {
-        var questions = commands.Where(c => AsksFreshness(c) || AsksOtherMonths(c)).ToList();
+        var questions = commands.Where(c => AsksFreshness(c) || AsksOtherMonths(c) || AsksSubmissions(c)).ToList();
         var (reads, replayed, _) = await PagedOpenLoadKit.LogicalReadsAsync(sql.ConnectionString, questions).ConfigureAwait(false);
         Assert.Equal(questions.Count, replayed);
         return (reads.Values.Sum(), PagedOpenLoadKit.FormatReads(reads));
@@ -127,6 +134,9 @@ public sealed partial class YearLayoutYearModesApiTests
 #pragma warning restore CA2100
         await command.ExecuteNonQueryAsync().ConfigureAwait(false);
     }
+
+    /// <summary>When the sheets were submitted and whether they are approved.</summary>
+    private static bool AsksSubmissions(SqlCommand command) => command.CommandText.Contains("[SubmissionSnapshot]", StringComparison.Ordinal);
 
     private static bool AsksOtherMonths(SqlCommand command) => command.CommandText.Contains("CASE WHEN changed.Json IS NULL", StringComparison.Ordinal);
 
@@ -239,8 +249,8 @@ public sealed partial class YearLayoutYearModesApiTests
         await context.Database.ExecuteSqlRawAsync(string.Create(CultureInfo.InvariantCulture, $"""
             DECLARE @doc bigint = {s.Doc.DocumentId}, @project int = {s.Doc.ProjectId}, @version int = {s.Doc.TemplateVersionId}, @first int = {Jan},
                     @run datetime2 = '{Now:yyyy-MM-dd'T'HH:mm:ss}', @tag nvarchar(20) = N'{Tag(s)}';
-            DECLARE @changed datetime2 = {(state == RegistriesChanged ? "DATEADD(hour, 1, @run)" : "DATEADD(day, -10, @run)")};
-            DECLARE @edited int = {(state == Edited ? 1 : 0)};
+            DECLARE @changed datetime2 = {(state == Edited ? "DATEADD(day, -10, @run)" : "DATEADD(hour, 1, @run)")};
+            DECLARE @edited int = {(state == Edited ? 1 : 0)}, @approved int = {(state == OneApproved ? CostSheets : 0)};
             """) + Arrangement.Replace("/*tables*/", string.Join(',', tables), StringComparison.Ordinal)).ConfigureAwait(false);
 #pragma warning restore EF1003
     }
@@ -255,6 +265,8 @@ public sealed partial class YearLayoutYearModesApiTests
         UPDATE t SET sheet = s.Id FROM @t AS t JOIN cfg.SheetDef AS s ON s.TemplateVersionId = @version AND s.Code = CONCAT(N'COST', t.n);
         UPDATE d SET SheetDefId = t.sheet FROM cfg.TableDef AS d JOIN @t AS t ON t.id = d.Id;
         INSERT INTO doc.DocumentSheet (DocumentId, SheetDefId) SELECT @doc, sheet FROM @t;
+        INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, SubmittedAt, ApprovedAt)
+        SELECT @doc, sheet, @first, 2, DATEADD(minute, 2, @run), DATEADD(minute, 3, @run) FROM @t WHERE n = @approved;
 
         INSERT INTO cfg.FormulaDef (TableDefId, Scope, ColumnDefId, Expression)
         SELECT c.TableDefId, 0, c.Id, N'1' FROM cfg.ColumnDef AS c JOIN @t AS t ON t.id = c.TableDefId WHERE c.IsMonthColumn = 0 AND c.Ordinal > 2;

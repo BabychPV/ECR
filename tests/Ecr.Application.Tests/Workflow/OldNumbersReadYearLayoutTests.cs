@@ -46,7 +46,8 @@ public sealed class OldNumbersReadYearLayoutTests
         _versions.ListFormulaDependenciesAsync(Version, Arg.Any<CancellationToken>()).Returns(_ => [.. _reads]);
         _versions.ListFormulasReadingRegistriesAsync(Version, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<int, DateTime> { [_a.Sum.Formula] = Found });
-        _workflow.GetSubmissionMomentsAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>(), Arg.Any<long?>()).Returns(_ => _submitted);
+        _workflow.GetSubmissionMomentsAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>(), Arg.Any<long?>())
+            .Returns(call => SubmissionsOf(call.Arg<IReadOnlyCollection<int>>()));
         _methodologies.GetCalculationFreshnessManyAsync(
                 Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Is<IReadOnlyCollection<int>?>(t => t == null), Arg.Any<CancellationToken>())
             .Returns(call => call.ArgAt<IReadOnlyCollection<int>>(1).ToDictionary(m => m, m => _months.GetValueOrDefault(m) ?? Fresh()));
@@ -359,6 +360,51 @@ public sealed class OldNumbersReadYearLayoutTests
 
         int[] behind = old ? [January] : [];
         Assert.Equal(behind, await BehindAsync(_b.Sheet, January));
+    }
+
+    /// <summary>
+    /// L1 of F186: January has approved sheets for most of the year. What the other months are asked for then is whether they are approved, together with
+    /// the submissions that are read anyway, and only if an approved sheet of January holds a number made of months.
+    /// </summary>
+    /// <param name="madeOfMonths">SUM of the approved sheet is made of months.</param>
+    /// <remarks>Mutations: the freshness of the other months is asked - both cases red; the kind of the numbers isn't looked at - the first one.</remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Requirement", "F186")]
+    public async Task An_approved_sheet_of_the_first_month_does_not_ask_how_fresh_the_other_months_are(bool madeOfMonths)
+    {
+        Reads(_b.M03, _a.Sum);
+        Reads(_a.Sum, madeOfMonths ? _a.M02 : _b.Sum);
+        foreach (var changed in Enumerable.Range(January, 12))
+        {
+            _months[changed] = Changed(_a);
+        }
+
+        _months[January] = _months[January] with { ApprovedSheets = [_a.Sheet] };
+        await BehindAsync(_b.Sheet, March);
+
+        int[] read = madeOfMonths ? [January, February, March] : [January, March];
+        var asked = _methodologies.ReceivedCalls().Select(c => c.GetArguments()[1]).Cast<IReadOnlyCollection<int>>().ToList();
+        Assert.Equal(2, asked.Count);
+        Assert.All(asked, months => Assert.Equal(read, months.Order()));
+        var submissions = Assert.IsAssignableFrom<IReadOnlyCollection<int>>(Assert.Single(_workflow.ReceivedCalls()).GetArguments()[1]);
+        Assert.Equal(madeOfMonths ? Enumerable.Range(January, 12) : read, submissions.Order());
+    }
+
+    /// <summary>The submissions of the test, and one long ago for each sheet that is approved in <see cref="_months"/>: nobody approves what was not submitted.</summary>
+    private Dictionary<(int SheetDefId, int PeriodKey), SubmissionMoments> SubmissionsOf(IReadOnlyCollection<int> months)
+    {
+        var all = new Dictionary<(int SheetDefId, int PeriodKey), SubmissionMoments>(_submitted);
+        foreach (var (month, state) in _months)
+        {
+            foreach (var sheet in state.ApprovedSheets)
+            {
+                all.TryAdd((sheet, month), new(Found.AddDays(-30), Found.AddDays(-30), Approved: true));
+            }
+        }
+
+        return all.Where(s => months.Contains(s.Key.PeriodKey)).ToDictionary();
     }
 
     private static CalculationFreshness Fresh() => new(null, null);
