@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/SourceDocumentOtherMonthsTests.Dropped.cs
+using System.Data.Common;
 using System.Text.Json;
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
@@ -11,6 +12,7 @@ using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using NSubstitute;
 using Xunit;
 
@@ -142,11 +144,56 @@ public sealed partial class SourceDocumentOtherMonthsTests
         Assert.Equal(JanuaryAndOctober, await ToldMonthsAsync(source));
     }
 
+    /// <summary>
+    /// The new run is in use already, and the calculation stops before it tells the readers: an error of the database, or the job is cancelled. The
+    /// next attempt replaces a run that has no results, so it cannot tell October any more.
+    /// </summary>
+    /// <remarks>MUTATION: leave out <c>TellAfterInterruptionAsync</c> in one of the two <c>catch</c> blocks of <c>RecalculationJob</c> - its row is red.</remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Finding", "F247")]
+    public async Task A_calculation_interrupted_after_the_new_run_is_in_use_tells_October(bool cancelled)
+    {
+        var source = await SourceAsync();
+        var (_, version) = await MethodologyAsync();
+        await RunAsync(source, version, current: true, (0, 1), (0, 10));
+        await EditAsync(source, [source.MonthColumnDefIds[0]]);
+
+        using var stop = new CancellationTokenSource();
+        var interrupted = new InterruptedAfterSwitch(cancelled ? stop : null);
+        Assert.NotNull(await Record.ExceptionAsync(() => CalculateWithResultsAsync(source, interrupted, stop.Token)));
+        Assert.True(interrupted.Reached, "precondition: the calculation got past the switch");
+
+        await CalculateWithResultsAsync(source);
+
+        Assert.Equal(JanuaryAndOctober, await ToldMonthsAsync(source));
+    }
+
+    /// <summary>Stops the calculation at its first command after the switch of the runs.</summary>
+    private sealed class InterruptedAfterSwitch(CancellationTokenSource? stop) : DbCommandInterceptor
+    {
+        public bool Reached { get; private set; }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (!command.CommandText.Contains("SET CellChangeWatermark", StringComparison.Ordinal))
+            {
+                return ValueTask.FromResult(result);
+            }
+
+            Reached = true;
+            stop?.Cancel();
+            throw stop is null ? new InvalidOperationException("The database does not answer.") : new OperationCanceledException(stop.Token);
+        }
+    }
+
     /// <summary>The own calculation with the real store of results: the new run has none, and the old one goes out of use.</summary>
-    private async Task CalculateWithResultsAsync(TestDocument source)
+    private async Task CalculateWithResultsAsync(TestDocument source, IInterceptor? interceptor = null, CancellationToken ct = default)
     {
         var row = Assert.Single(await OwnAsync(source));
-        await using var host = NewHost();
+        await using var host = interceptor is null ? NewHost() : new Host(Sql.CreateContext(interceptor));
         var clock = new TestClock(Now);
         var runs = new RunCalculationHandler(
             Substitute.For<IPeriodStore>(), Substitute.For<IWorkflowStore>(), new CalculationResultStore(host.Db, clock),
@@ -156,7 +203,7 @@ public sealed partial class SourceDocumentOtherMonthsTests
             .ExecuteAsync(
                 JsonSerializer.Deserialize<RecalculationRequest>(row.Payload!, JsonSerializerOptions.Web)!,
                 Substitute.For<IJobProgress>(),
-                CancellationToken.None);
+                ct);
 
         await using var db = Sql.CreateContext();
         var current = await db.CalculationRuns.AsNoTracking()
