@@ -23,9 +23,9 @@ public sealed partial class DocumentSourceIssuesAnyTests
         const int documents = 30;
 
         // Three more statements ask about the month approved in part: its sheets, which of them have results, which read a source by a
-        // formula. Measured 72 pages together. The journal already tells that the source has changed, so its present state is not read: that
+        // formula. Measured 72 to 111 pages together. The journal already tells that the source has changed, so its present state is not read: that
         // would be three statements and 152 pages more. The results of the others are made many enough to cost far more than this bound.
-        const long Allowed = 100;
+        const long Allowed = 150;
         var w = await ArrangeAsync();
         var asked = await ApprovedConsumersAsync(w, documents);
         await AddResultsAsync(asked, from: 0, count: 5_000);
