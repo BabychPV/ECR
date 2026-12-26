@@ -234,8 +234,10 @@ for (const fontSize of [12, 14]) {
             range.selectNodeContents(element);
             const line = range.getClientRects()[0];
             const own = element.getBoundingClientRect();
-            const height = parseFloat(getComputedStyle(element).lineHeight) || own.height;
-            const middle = line === undefined ? own.top : (line.top + line.bottom) / 2;
+            // Of the counter its ring is seen too, not only the number.
+            const ring = element.classList.contains('ecr-header-required-count');
+            const height = ring ? own.height : parseFloat(getComputedStyle(element).lineHeight) || own.height;
+            const middle = line === undefined || ring ? (own.top + own.bottom) / 2 : (line.top + line.bottom) / 2;
             let { left, right } = own;
             let top = middle - height / 2;
             let bottom = middle + height / 2;
@@ -250,7 +252,7 @@ for (const fontSize of [12, 14]) {
             // The end stays whole, the start gives way to it: next to a counter in a narrow column down to nothing.
             const giveWay = element.classList.contains('ecr-header-start') && header.querySelector('.ecr-header-required-count') !== null;
             const wide = giveWay ? 0 : element.classList.contains('ecr-header-end') ? own.width - 1 : Math.min(own.width - 1, 12);
-            const seen = line !== undefined && bottom - top >= height * 0.9 && right - left >= wide;
+            const seen = line !== undefined && bottom - top >= (ring ? height - 0.5 : height * 0.9) && right - left >= wide;
 
             return seen ? [] : [`${header.dataset['who'] ?? ''} ${element.className}: ${(right - left).toFixed(0)} x ${(bottom - top).toFixed(1)} of ${own.width.toFixed(0)} x ${height.toFixed(1)} px`];
           }),
