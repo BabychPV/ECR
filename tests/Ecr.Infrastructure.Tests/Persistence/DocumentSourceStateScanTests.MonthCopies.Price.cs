@@ -175,13 +175,14 @@ public sealed partial class DocumentSourceStateScanTests
              """);
         var january = await RunAsync(document.ProjectId, Period(1), document.DocumentId);
         await ResultAsync(january, document.DocumentId, Period(1), document.TableInstanceId, "F_A", 1.5m);
-        await ResultAsync(january, document.DocumentId, Period(1), document.TableInstanceId, "NOT_CALCULATED", 2.5m);
+        await ResultAsync(january, document.DocumentId, Period(1), document.TableInstanceId, "F_TYPED", 2.5m);
         await ResultAsync(january, document.DocumentId, Period(1), null, "F_NO_INSTANCE", 3.5m);
         await ResultAsync(await RunAsync(document.ProjectId, Period(2), null), document.DocumentId, Period(2), february, "F_A", 4.5m);
         await ExecAsync(
             $"""
              UPDATE calc.CalculationResult SET OutputCode = (SELECT Code FROM cfg.ColumnDef WHERE Id = {document.MonthColumnDefIds[6]})
-              WHERE DocumentId = {document.DocumentId}
+              WHERE DocumentId = {document.DocumentId};
+             UPDATE cfg.RowDef SET CalculationRole = 0 WHERE TableDefId = {document.TableDefId} AND RowKey = N'F_TYPED';
              """);
 
         int[] year = [.. Enumerable.Range(1, 12).Select(Period)];
