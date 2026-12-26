@@ -91,7 +91,7 @@ public static class TemplatePackageFieldMap
             ["Code", "HeaderL10n", "Ordinal", "DataType", "Precision", "Scale", "IsReadOnly", "IsRequired", "IsHidden",
              "WidthPx", "HeaderGroupId", "IsMonthColumn", "MonthNumber", "DefaultValue", "DisplayFormat",
              "LookupRegistryDefId", "LookupFilter", "CascadeFromColumnId", "UnitId", "IsBusinessKey", "IsScopeField",
-             "IsIndexed", "StyleId"],
+             "IsIndexed", "StyleId", "ShowTotal"],
             new()
             {
                 ["Id"] = DbId,

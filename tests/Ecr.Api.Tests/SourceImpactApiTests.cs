@@ -780,12 +780,14 @@ public sealed partial class SourceImpactApiTests(SqlServerFixture sql) : IAsyncL
             s.World.Land.TemplateVersionId, EcrCode.Create($"SH4{Guid.NewGuid():N}"[..14]),
             new LocalizedText(new Dictionary<string, string> { ["en"] = "Second" }), 2);
         sheet.SetVisible(visible);
-        db.SheetDefs.Add(sheet);
-        await db.SaveChangesAsync().ConfigureAwait(false);
         if (deleted)
         {
+            // Removed before it is stored: the version is published, and its sheets can't be removed any more (cfg.TR_SheetDef_Immutable).
             sheet.SoftDelete(userId: 1, DateTime.UtcNow);
         }
+
+        db.SheetDefs.Add(sheet);
+        await db.SaveChangesAsync().ConfigureAwait(false);
 
         db.DocumentSheets.Add(new DocumentSheet(s.World.Land.DocumentId, s.World.Land.SheetDefId));
         if (included)

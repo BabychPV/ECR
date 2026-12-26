@@ -2,6 +2,7 @@ import { Fragment, useMemo, useState, type JSX } from 'react';
 import { Alert, Badge, Button, Group, Menu, Skeleton, Stack, Table, Text, Title } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TemplateTable } from '@/features/templates/ctor/ctorModel';
+import { rowModeLabel } from '@/features/templates/enumLabels';
 import { t } from '@/shared/i18n';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
@@ -115,10 +116,14 @@ export function TableBindingsPanel({ table, canManage, templateVersionId }: Tabl
     );
   }
 
+  // F203: a binding belongs to a row of the template. Without such a row the server refuses every new binding
+  // (`bindingRowNotFound` / `bindingDocumentRow`), so the tab says why there is nothing to bind and what to do.
+  const hasTemplateRows = table.rowMode !== 'Dynamic' && table.rows.length > 0;
+
   return (
     <Stack gap="md" data-testid="pi-bindings-panel">
-      <p className="ecr-ctor-hint">{t('piBinding.hint')}</p>
-      {yearColumns.length > 0 && (
+      {hasTemplateRows && <p className="ecr-ctor-hint">{t('piBinding.hint')}</p>}
+      {hasTemplateRows && yearColumns.length > 0 && (
         <p className="ecr-ctor-hint" data-testid="pi-bindings-year-hint">
           {t('piBinding.yearCellsHint')}
         </p>
@@ -130,6 +135,17 @@ export function TableBindingsPanel({ table, canManage, templateVersionId }: Tabl
         </Alert>
       )}
       {support.isError && <ErrorAlert error={support.error} onRetry={() => void support.refetch()} />}
+      {!hasTemplateRows && support.data?.bindable !== false && (
+        <Alert color="statusInfo" role="status" data-testid="pi-bindings-no-rows">
+          {table.rowMode === 'Dynamic'
+            ? t('piBinding.noTemplateRowsFree', {
+                setting: t('tableDef.rowMode'),
+                fixed: rowModeLabel('Fixed'),
+                mixed: rowModeLabel('Mixed'),
+              })
+            : t('piBinding.noTemplateRowsYet', { tab: t('ctor.tab.rows') })}
+        </Alert>
+      )}
 
       {canBind && (
         <Group justify="flex-end">
@@ -149,7 +165,7 @@ export function TableBindingsPanel({ table, canManage, templateVersionId }: Tabl
         </Group>
       )}
 
-      {table.rowMode !== 'Dynamic' && table.rows.length > 0 && (
+      {hasTemplateRows && (
         <Stack gap="xs">
           <Title order={4}>{t('piBinding.rowsTitle')}</Title>
           <Table striped withTableBorder data-testid="pi-bindings-rows">

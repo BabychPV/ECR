@@ -617,6 +617,11 @@ CREATE INDEX IX_FormulaDef_Table
     ON cfg.FormulaDef (TableDefId) INCLUDE (IsDeleted);
 GO
 
+-- Формула рядка: звіт питає для комірки, чи її рядок є підсумком (rpt.fn_TotalRows). Міграція FD01.
+CREATE INDEX IX_FormulaDef_Row
+    ON cfg.FormulaDef (RowDefId) INCLUDE (TableDefId, IsDeleted) WHERE RowDefId IS NOT NULL;
+GO
+
 -- Розкритий граф залежностей. Діапазонів у рантаймі не існує: вони
 -- матеріалізуються у список RowKey на момент Publish (B03 §4).
 CREATE TABLE cfg.FormulaDependency

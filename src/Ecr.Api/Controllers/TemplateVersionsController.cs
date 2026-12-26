@@ -724,7 +724,7 @@ public sealed class TemplateVersionsController(
                     request.Precision, request.Scale,
                     request.DefaultValue, request.DisplayFormat, request.StyleId,
                     request.LookupRegistryDefId, request.LookupFilter, request.UnitId, request.WidthPx,
-                    request.IsMonthColumn, request.MonthNumber),
+                    request.IsMonthColumn, request.MonthNumber, request.ShowTotal),
                 ct)
             .ConfigureAwait(false));
     }
@@ -798,7 +798,7 @@ public sealed class TemplateVersionsController(
                     c.Precision, c.Scale,
                     c.DefaultValue, c.DisplayFormat, c.StyleId,
                     c.LookupRegistryDefId, c.LookupFilter, c.UnitId, c.WidthPx,
-                    c.IsMonthColumn, c.MonthNumber)))
+                    c.IsMonthColumn, c.MonthNumber, c.ShowTotal)))
             .ToList();
 
         return Ok(await saveColumns.HandleAsync(id, tableId, items, ct).ConfigureAwait(false));
@@ -1344,6 +1344,7 @@ public sealed record SaveTableDefRequest(
 /// <param name="WidthPx">Типова ширина, px, 40..800 (D-234); <c>null</c> — типова за типом.</param>
 /// <param name="IsMonthColumn">Колонка прив'язана до календарного місяця; вимагає <c>MonthNumber</c>; без обох полів місяць не змінюється.</param>
 /// <param name="MonthNumber">Місяць 1..12; лише разом з <c>IsMonthColumn</c>.</param>
+/// <param name="ShowTotal">Whether the page shows the total under the column; <c>null</c> - not sent, stays as it is.</param>
 public sealed record SaveColumnDefRequest(
     IReadOnlyDictionary<string, string> HeaderL10n,
     int? Ordinal,
@@ -1361,7 +1362,8 @@ public sealed record SaveColumnDefRequest(
     int? UnitId,
     int? WidthPx = null,
     bool? IsMonthColumn = null,
-    byte? MonthNumber = null);
+    byte? MonthNumber = null,
+    bool? ShowTotal = null);
 
 /// <summary>Тіло пакетного запису колонок таблиці (<c>PUT …/tables/{tableId}/columns</c>, G13).</summary>
 /// <param name="Columns">Колонки пачки; не більше 500; коди різні.</param>
@@ -1391,6 +1393,7 @@ public sealed record SetColumnResultRequest(string? Result, bool WholeGroup = fa
 /// <param name="WidthPx">Типова ширина, px, 40..800; <c>null</c> — типова за типом.</param>
 /// <param name="IsMonthColumn">Колонка прив'язана до календарного місяця; вимагає <c>MonthNumber</c>.</param>
 /// <param name="MonthNumber">Місяць 1..12; лише разом з <c>IsMonthColumn</c>.</param>
+/// <param name="ShowTotal">Whether the page shows the total under the column; <c>null</c> - not sent, stays as it is.</param>
 public sealed record SaveColumnBatchItem(
     string Code,
     IReadOnlyDictionary<string, string> HeaderL10n,
@@ -1409,7 +1412,8 @@ public sealed record SaveColumnBatchItem(
     int? UnitId,
     int? WidthPx = null,
     bool? IsMonthColumn = null,
-    byte? MonthNumber = null);
+    byte? MonthNumber = null,
+    bool? ShowTotal = null);
 
 /// <summary>Налаштування поля шапки документа версії-чернетки.</summary>
 /// <param name="LabelL10n">Підпис поля мовами каталогу.</param>

@@ -48,7 +48,10 @@ internal static class FullCalculation
     /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
     /// <param name="sheetDefId">Sheet as it is written in the statement.</param>
     public static string SinceOfSheet(string run, string sheetDefId)
-        => $"CASE WHEN {Scope(run)} IN ({WholeDocument}, CONCAT(N'sheet:', {sheetDefId})) THEN {run}.StartedAt END";
+        => $"CASE WHEN {Scope(run)} IN ({WholeDocument}, CONCAT(N'{OneSheet}', {sheetDefId})) THEN {run}.StartedAt END";
+
+    /// <summary>Start of <see cref="RunMoment.Scope"/> of a run of one sheet; its id follows.</summary>
+    public const string OneSheet = "sheet:";
 
     /// <summary>
     /// SQL condition: the run calculated one sheet only. What reads that sheet elsewhere holds the numbers of before it. ⚠ Not met by a run that
@@ -190,7 +193,7 @@ internal static class FullCalculation
         => db.Database.SqlQuery<RunMoment>(FormattableStringFactory.Create(
             $$"""
             SELECT r.Id AS Id, r.ProjectId AS ProjectId, r.DocumentId AS DocumentId, r.PeriodKey AS PeriodKey,
-                   {{SinceOrAssumed("r")}} AS Since
+                   {{SinceOrAssumed("r")}} AS Since, r.StartedAt AS StartedAt, {{Scope("r")}} AS Scope
               FROM calc.CalculationRun AS r
              WHERE r.Status = {0}
             """,
@@ -208,5 +211,10 @@ internal static class FullCalculation
         public int? PeriodKey { get; init; }
 
         public DateTime Since { get; init; }
+
+        public DateTime StartedAt { get; init; }
+
+        /// <summary>What the run calculated: the whole document, <see cref="OneSheet"/> and the id of a sheet, or not recorded.</summary>
+        public string? Scope { get; init; }
     }
 }

@@ -400,7 +400,8 @@ public static class TemplatePackageMapper
                 c.IsBusinessKey,
                 c.IsScopeField,
                 c.IsIndexed,
-                StyleCode(c.StyleId, owner));
+                StyleCode(c.StyleId, owner),
+                c.ShowsTotal ? null : false);
         }
 
         private TemplatePackageRowDto Row(string where, RowDef r, Dictionary<int, string> rows)

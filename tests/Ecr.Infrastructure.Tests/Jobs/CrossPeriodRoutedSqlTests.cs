@@ -43,7 +43,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// </para>
 /// </remarks>
 [Collection("SqlServer")]
-public sealed partial class CrossPeriodRoutedSqlTests(SqlServerFixture sql)
+public sealed partial class CrossPeriodRoutedSqlTests(SqlServerFixture sql, Xunit.Abstractions.ITestOutputHelper output)
 {
     private static readonly DateTime Now = new(2026, 10, 26, 12, 0, 0, DateTimeKind.Utc);
     private const int Year = 2026;
@@ -1379,7 +1379,7 @@ public sealed partial class CrossPeriodRoutedSqlTests(SqlServerFixture sql)
         => (await RunJobWithStoreAsync(world, enqueued, request, routing)).Progress;
 
     private async Task<(CapturingJobProgress Progress, MonthRoutedCellStore Store)> RunJobWithStoreAsync(
-        World world, List<(string Target, string Payload)> enqueued, object? request, bool routing)
+        World world, List<(string Target, string Payload)> enqueued, object? request, bool routing, Action<ConnectionCost>? cost = null)
     {
         await using var db = world.Builder.CreateContext();
 
@@ -1404,7 +1404,14 @@ public sealed partial class CrossPeriodRoutedSqlTests(SqlServerFixture sql)
             Formulas(db, world, store, router), db, fanOut, periods, logger: null, audit: new AuditWriter(db),
             clock: new TestClock(Now));
         var progress = new CapturingJobProgress();
-        await job.ExecuteAsync(request, progress, CancellationToken.None);
+        if (cost is null)
+        {
+            await job.ExecuteAsync(request, progress, CancellationToken.None);
+        }
+        else
+        {
+            cost(await ConnectionCost.OfAsync(db, () => job.ExecuteAsync(request, progress, CancellationToken.None)));
+        }
 
         return (progress, store);
     }

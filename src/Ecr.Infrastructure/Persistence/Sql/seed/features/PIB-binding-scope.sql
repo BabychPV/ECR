@@ -147,3 +147,25 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
 OPTION (RECOMPILE);
 GO
 -- PIB:one-writer ── кінець секції ──
+-- PIB:binding-no-rows ── ru/kz: the PI tab of a table without a row of the template says why nothing can be bound and what to do ──
+INSERT INTO #I18N ([Key], Lang, Val)
+SELECT v.[Key], v.Lang, v.Val
+  FROM (VALUES
+    (N'piBinding.noTemplateRowsFree', N'ru', N'Привязать к PI здесь нечего: строки этой таблицы добавляет тот, кто заполняет документ, а привязка принадлежит строке шаблона. Вводите эти числа в документе. Если строки одинаковы во всех документах, в черновике версии шаблона выберите для таблицы в поле «{setting}» значение «{fixed}» или «{mixed}», добавьте строки и привяжите их здесь.'),
+    (N'piBinding.noTemplateRowsFree', N'kz', N'Мұнда PI-ге байланыстыратын ештеңе жоқ: бұл кестенің жолдарын құжатты толтыратын адам қосады, ал байланыстыру үлгінің жолына тиесілі. Бұл сандарды құжатта енгізіңіз. Жолдар барлық құжаттарда бірдей болса, үлгі нұсқасының нобайында кестенің «{setting}» өрісінде «{fixed}» немесе «{mixed}» мәнін таңдап, жолдарды қосыңыз да, оларды осы жерде байланыстырыңыз.'),
+    (N'piBinding.noTemplateRowsYet', N'ru', N'Привязать к PI пока нечего: в шаблоне у этой таблицы ещё нет строк, а привязка принадлежит строке шаблона. Добавьте строку на вкладке «{tab}» в черновике версии шаблона и привяжите её здесь.'),
+    (N'piBinding.noTemplateRowsYet', N'kz', N'Әзірге PI-ге байланыстыратын ештеңе жоқ: үлгіде бұл кестенің жолдары әлі жоқ, ал байланыстыру үлгінің жолына тиесілі. Үлгі нұсқасының нобайында «{tab}» қойындысында жол қосып, оны осы жерде байланыстырыңыз.')
+       ) AS v ([Key], Lang, Val)
+OPTION (RECOMPILE);
+GO
+-- PIB:binding-no-rows ── кінець секції ──
+-- PIB:binding-no-rows ── en ──
+INSERT INTO #UiEn ([Key], Lang, Val, Scope)
+SELECT v.[Key], v.Lang, v.Val, v.Scope
+  FROM (VALUES
+    (N'piBinding.noTemplateRowsFree', N'en', N'There is nothing to bind to PI here: the rows of this table are added by the person who fills in the document, and a binding belongs to a row of the template. Enter these numbers in the document. If the rows are the same in all documents, choose "{fixed}" or "{mixed}" in the field "{setting}" of the table in a draft version of the template, add the rows and bind them here.', 1),
+    (N'piBinding.noTemplateRowsYet', N'en', N'There is nothing to bind to PI yet: this table has no rows in the template, and a binding belongs to a row of the template. Add a row on the tab "{tab}" in a draft version of the template and bind it here.', 1)
+       ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+-- PIB:binding-no-rows ── кінець секції ──

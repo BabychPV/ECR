@@ -715,9 +715,12 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
         long OtherLimit(Measure off) => Other(off) + (3 * (shown + (4 * instances)));
         static long Other(Measure m) => m.Reads - m.CellReads - m.FixedRowReads - m.WorktableReads;
 
-        // F161: the fixed row of a shown row and the row above it, by their keys, four pages at most. The server keeps the answer of each lookup in a
-        // worktable, eight pages a row, beside the two of the approval. A straight line: ReportViewLandShapeTests has the test with 300 rows.
-        var fixedRowLimit = 4 * shown;
+        // F161: the fixed row of a shown row and the row above it, by their keys, four pages at most. Two more for the kind of the row: rpt.fn_TotalRows
+        // looks the same row up by its key once more, to ask whether its formula reads other rows (before, it went through the formulas instead).
+        // A straight line, measured with 40 and with 4,000 rows, and only a report that asks for the kind pays it.
+        // The server keeps the answer of each lookup in a worktable, eight pages a row, beside the two of the approval. A straight line too:
+        // ReportViewLandShapeTests has the test with 300 rows.
+        var fixedRowLimit = 6 * shown;
         var worktableLimit = 12 * shown;
 
         foreach (var (name, on, off) in new[] { ("8 columns", onEight, offEight), ("SELECT *", onStar, offStar) })

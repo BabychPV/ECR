@@ -635,6 +635,7 @@ public sealed class GetTableSliceHandler(
             {
                 AddedAfterApprovalOf = approvedWithout.GetValueOrDefault(c.Id),
                 IsLeftOut = lateCells.LeftOut.Contains(c.Id),
+                ShowTotal = c.ShowsTotal,
             })
             .ToList();
 
