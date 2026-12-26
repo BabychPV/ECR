@@ -154,8 +154,8 @@ failed. Open Jobs to see why.»
 changed after the last recalculation…»), а за правки довідника — ще й рядок «Registry
 "{name}" was changed after the calculation». Дія одна: **More → Recalculate** (або **F9**);
 банер зникне сам, щойно прогін завершиться. Система нічого не перераховує сама. Поки банер стоїть, **подання аркуша з прив'язаною
-методикою відхиляється**: «The sheet cannot be submitted: methodology results are stale —
-document inputs changed after the calculation run. Recalculate before submitting.»
+методикою відхиляється**: «The sheet cannot be submitted: its results are out of date …
+Month to recalculate: 2026-03. Press Recalculate, wait until it ends, then submit again.»
 (`ECR-SUB-4221`); аркуші без методики це не торкається.
 У RC10 очікується кнопка **«Recalculate»** просто в банері, бейдж застарілих результатів у
 переліку **«Documents»**, фільтр за ним і блок у **«My tasks»** — це *буде в RC10*, на
@@ -412,7 +412,7 @@ sheet: there is nothing to apply.»
 |---|---|---|
 | «The sheet cannot be submitted: {messageCount} blocking validation error(s).» | є помилки рівня Error | **«Validate»** → **«Show in the table»** → виправте |
 | «Submit with warnings?» | є попередження | перегляньте й **«Submit anyway»** або виправте |
-| «… methodology results are stale … Recalculate before submitting.» | вхідні дані змінено після розрахунку методики | **«Recalculate»** (розділ 1.4), потім **«Submit»** |
+| «… its results are out of date … Month to recalculate: … Press Recalculate …» | вхідні дані змінено після розрахунку методики | **«Recalculate»** (розділ 1.4), потім **«Submit»** |
 | «… {rowCount} row(s) lost their registry entry.» | рядок посилається на нечинний запис довідника | розділ 3 |
 | «There are issues outside your visibility — submission is blocked. Contact the project owner.» | помилки в таблицях, яких ви не бачите | зверніться до власника проєкту |
 | «Only a draft or rejected sheet can be submitted; the sheet is {status}.» | аркуш уже подано або затверджено | оновіть сторінку; для правок потрібне повернення (розділ 2.5) |
