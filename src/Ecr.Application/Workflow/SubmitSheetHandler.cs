@@ -646,7 +646,7 @@ public sealed class SubmitSheetHandler(
             {
                 // A copy of the sheet keeps the values of all its columns itself: no other month finds them.
                 var scope = await Validation.UnitLimitScope
-                    .ForAsync(sheetCopyId is null ? monthRouter : null, documentId, key, table, withShared: true, ct).ConfigureAwait(false);
+                    .ForAsync(sheetCopyId is null ? monthRouter : null, documentId, key, table, ct).ConfigureAwait(false);
                 blocking.AddRange(await unitLimits.FindAsync(
                         snapshot, table, cellsByInstance.GetValueOrDefault(instance.TableInstanceId) ?? [], rowIds, scope,
                         currentUser.Language, ct)

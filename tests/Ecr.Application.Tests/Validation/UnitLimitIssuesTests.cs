@@ -138,18 +138,17 @@ public sealed class UnitLimitIssuesTests
         Cell(row, january, 140m);
         Cell(row, may, 150m);
 
-        Assert.Equal("Jan", Assert.Single(await FindAsync(table, scope: new UnitLimitScope(Ids(may), Ids(), Ids(), month: 1))).ColumnCode);
+        Assert.Equal("Jan", Assert.Single(await FindAsync(table, scope: new UnitLimitScope(Ids(may), Ids(), month: 1))).ColumnCode);
     }
 
     /// <summary>
-    /// The first month keeps the numbers of a table with its months in rows: each row is found in its own month, one without a month where the
-    /// caller asks for shared numbers. A month the calendar does not have is nobody's, so its row is a shared one.
+    /// The first month keeps the numbers of a table with its months in rows: each row is found in its own month, one without a month in each and
+    /// marked as shared by the year. A month the calendar does not have is nobody's, so its row is a shared one.
     /// </summary>
     [Theory]
-    [InlineData(1, true, "JAN,ALWAYS,MARCH")]
-    [InlineData(12, true, "DEC,BELOW,ALWAYS,MARCH")]
-    [InlineData(12, false, "DEC,BELOW")]
-    public async Task A_row_is_checked_in_its_own_month(int month, bool withShared, string found)
+    [InlineData(1, "JAN,ALWAYS,MARCH")]
+    [InlineData(12, "DEC,BELOW,ALWAYS,MARCH")]
+    public async Task A_row_is_checked_in_its_own_month(int month, string expected)
     {
         var table = _builder.Table(_builder.Sheet("Lab"), "Gas", layout: TableLayoutKind.PerPeriodInstance);
         var column = _builder.Column(table, "Value", unitId: Percent);
@@ -165,9 +164,12 @@ public sealed class UnitLimitIssuesTests
             Cell(row, column, 140m);
         }
 
-        var scope = new UnitLimitScope(Ids(), withShared ? Ids() : Ids(column), new HashSet<int> { 1, 12 }, month);
+        var scope = new UnitLimitScope(Ids(), new HashSet<int> { 1, 12 }, month);
 
-        Assert.Equal(found.Split(','), (await FindAsync(table, scope: scope)).Select(m => m.RowKey));
+        var found = await FindAsync(table, scope: scope);
+        Assert.Equal(expected.Split(','), found.Select(m => m.RowKey));
+        Assert.Equal(["ALWAYS", "MARCH"], found.Where(m => UnitLimitIssues.SharedSheetOf(m) == table.SheetDefId).Select(m => m.RowKey));
+        Assert.All(await FindAsync(table), m => Assert.Null(UnitLimitIssues.SharedSheetOf(m)));
     }
 
     /// <summary>A row a person added has no row in the template: only the column can say its unit.</summary>

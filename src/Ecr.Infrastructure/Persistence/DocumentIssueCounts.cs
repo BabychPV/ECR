@@ -23,7 +23,7 @@ internal readonly record struct DocumentIssueCount(int Errors, int Warnings, boo
 /// <summary>
 /// fx-doc-list-year-issue-counts: the ONE number «issues of a document» for the document list (table and board) and for the
 /// counter «With issues» above it, for a month and for a year. It counts what the Issues panel counts
-/// (<c>documentIssuesModel.ts</c>); the number of a year is the sum of its months.
+/// (<c>documentIssuesModel.ts</c>); the number of a year is the sum of its months, with the numbers shared by the year counted once.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -150,39 +150,41 @@ internal static class DocumentIssueCounts
                                  THEN CHARINDEX(N',' + @issueRowsMarker, e.head) ELSE 0 END AS at) f;
 
         DECLARE @sheets TABLE (d bigint NOT NULL, p int NOT NULL, s int NOT NULL, e int NOT NULL, w int NOT NULL, ie int NOT NULL, iw int NOT NULL,
-                               PRIMARY KEY (d, p, s));
-        INSERT INTO @sheets (d, p, s, e, w, ie, iw)
-        SELECT q.d, q.p, m.s, m.e, m.w, m.ie, m.iw
+                               se int NOT NULL, sw int NOT NULL, PRIMARY KEY (d, p, s));   -- se, sw: of them numbers shared by the year
+        INSERT INTO @sheets (d, p, s, e, w, ie, iw, se, sw)
+        SELECT q.d, q.p, m.s, m.e, m.w, m.ie, m.iw, ISNULL(m.se, 0), ISNULL(m.sw, 0)
         FROM @saved q
-        CROSS APPLY OPENJSON(q.counts, '$.IssueCounts.sheets') WITH (s int, e int, w int, ie int, iw int) m
+        CROSS APPLY OPENJSON(q.counts, '$.IssueCounts.sheets') WITH (s int, e int, w int, ie int, iw int, se int, sw int) m
         WHERE q.counts IS NOT NULL;
 
         -- A check without the counts: from its findings.
         DECLARE @findings TABLE (
             d bigint NOT NULL, p int NOT NULL, t int NOT NULL, r nvarchar(100) COLLATE DATABASE_DEFAULT NULL,
-            isError int NOT NULL, isInput int NOT NULL, isEmpty int NOT NULL);
+            isError int NOT NULL, isInput int NOT NULL, isEmpty int NOT NULL, isShared int NOT NULL);
         IF EXISTS (SELECT 1 FROM @saved s JOIN @checks c ON c.id = s.id WHERE s.counts IS NULL AND c.found > 0)
         BEGIN
-            INSERT INTO @findings (d, p, t, r, isError, isInput, isEmpty)
+            INSERT INTO @findings (d, p, t, r, isError, isInput, isEmpty, isShared)
             SELECT q.d, q.p, m.TableDefId, m.RowKey, CASE WHEN m.Severity = 2 THEN 1 ELSE 0 END,
                    CASE WHEN m.RuleCode = N'{CheckIssueCounts.EmptyRequiredInputRule}' THEN 1 ELSE 0 END,
                    CASE WHEN m.RowKey IS NOT NULL
                          AND m.RuleCode IN (N'{CheckIssueCounts.EmptyRequiredCellRule}', N'{CheckIssueCounts.EmptyRequiredInputRule}')
-                        THEN 1 ELSE 0 END
+                        THEN 1 ELSE 0 END,
+                   CASE WHEN m.Shared IS NULL THEN 0 ELSE 1 END
             FROM @saved q
             JOIN wf.ValidationResult v ON v.Id = q.id
             CROSS APPLY OPENJSON(v.MessagesJson) WITH (
                 Severity int '$.Severity', RuleCode nvarchar(max) '$.RuleCode', TableDefId int '$.TableDefId',
-                RowKey nvarchar(100) '$.RowKey', MessageKey nvarchar(400) '$.MessageKey') m
+                RowKey nvarchar(100) '$.RowKey', MessageKey nvarchar(400) '$.MessageKey',
+                Shared nvarchar(20) '$.Params.{UnitLimitIssues.SharedParameter}') m
             WHERE q.counts IS NULL
               AND m.TableDefId IS NOT NULL
               AND m.RuleCode NOT IN (N'{FormulaErrorIssues.RuleCode}', N'{SheetMonthState.OutdatedRuleCode}')
               AND (m.MessageKey IS NULL
                    OR m.MessageKey NOT IN (SELECT g.value COLLATE DATABASE_DEFAULT FROM OPENJSON(@issueShortLivedGates) g));
 
-            INSERT INTO @sheets (d, p, s, e, w, ie, iw)
+            INSERT INTO @sheets (d, p, s, e, w, ie, iw, se, sw)
             SELECT f.d, f.p, ISNULL(t.SheetDefId, 0), SUM(f.isError), SUM(1 - f.isError),
-                   SUM(f.isInput * f.isError), SUM(f.isInput * (1 - f.isError))
+                   SUM(f.isInput * f.isError), SUM(f.isInput * (1 - f.isError)), SUM(f.isShared * f.isError), SUM(f.isShared * (1 - f.isError))
             FROM @findings f
             LEFT JOIN cfg.TableDef t ON t.Id = f.t
             GROUP BY f.d, f.p, ISNULL(t.SheetDefId, 0);
@@ -395,11 +397,13 @@ internal static class DocumentIssueCounts
             UNION ALL
             SELECT c.d, 0 AS errors, 0 AS warnings FROM @checks c
             UNION ALL
-            SELECT k.d, k.e - CASE WHEN l.d IS NULL THEN 0 ELSE k.ie END, k.w - CASE WHEN l.d IS NULL THEN 0 ELSE k.iw END
+            SELECT k.d, SUM(k.e - k.se - CASE WHEN l.d IS NULL THEN 0 ELSE k.ie END) + MAX(k.se),   -- shared by the year: once
+                   SUM(k.w - k.sw - CASE WHEN l.d IS NULL THEN 0 ELSE k.iw END) + MAX(k.sw)
             FROM @sheets k
             LEFT JOIN @locked l ON l.d = k.d AND l.p = k.p AND l.s = k.s AND l.copy = 0
             WHERE ISNULL(l.yearly, 0) = 0
               AND NOT EXISTS (SELECT 1 FROM @excluded h JOIN cfg.SheetDef s ON s.Id = k.s WHERE h.d = k.d AND h.code = s.Code AND h.copy = 0)
+            GROUP BY k.d, k.s
             UNION ALL
             SELECT g.d, 0, g.n FROM @waiting g
             UNION ALL

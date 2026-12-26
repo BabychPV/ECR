@@ -40,6 +40,12 @@ public sealed class UnitLimitIssues
     /// </summary>
     public const int MaxFindings = 5000;
 
+    /// <summary>
+    /// Parameter of a number that is one for all months of the year (<see cref="UnitLimitScope.IsShared"/>); its value is the sheet. The check
+    /// of each month has the finding, a view of the year names and counts it once.
+    /// </summary>
+    public const string SharedParameter = "sharedByYear";
+
     private static readonly UnitLimitIssues Nothing = new(new Dictionary<int, UnitRef>(), sources: null);
 
     private readonly Dictionary<int, UnitRef> _limited;
@@ -74,6 +80,18 @@ public sealed class UnitLimitIssues
         var catalogue = await units.GetAsync(ct).ConfigureAwait(false);
         return new UnitLimitIssues(
             catalogue.Units.Values.Where(u => u.MinValue is not null || u.MaxValue is not null).ToDictionary(u => u.Id), sources);
+    }
+
+    /// <summary>The sheet of a finding about a number shared by the year; <c>null</c> - any other finding.</summary>
+    /// <param name="message">Finding.</param>
+    public static int? SharedSheetOf(ValidationMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        return message.Params?.GetValueOrDefault(SharedParameter) is { } sheet
+               && int.TryParse(sheet, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id)
+            ? id
+            : null;
     }
 
     /// <summary>How many findings of this check are not named because of <see cref="MaxFindings"/>.</summary>
@@ -140,7 +158,7 @@ public sealed class UnitLimitIssues
                 continue;
             }
 
-            found.Add(new Finding(rowKey, row, column, unit, value));
+            found.Add(new Finding(rowKey, row, column, unit, value, scope.IsShared(snapshot, column, rowKey)));
         }
 
         if (found.Count == 0)
@@ -162,7 +180,7 @@ public sealed class UnitLimitIssues
         return [.. found
             .OrderBy(f => f.Row?.Ordinal ?? int.MaxValue).ThenBy(f => f.RowKey, StringComparer.Ordinal).ThenBy(f => f.Column.Ordinal)
             .Take(room)
-            .Select(f => Message(snapshot.EnforcesUnitLimits, table.Id, f, IsLocked(f, bound), language))];
+            .Select(f => Message(snapshot.EnforcesUnitLimits, table, f, IsLocked(f, bound), language))];
     }
 
     /// <summary>The line about the findings that are not named; <c>null</c> - all of them are.</summary>
@@ -220,9 +238,9 @@ public sealed class UnitLimitIssues
         => found.Column.IsReadOnly || found.Row is { IsReadOnly: true }
            || (bound.TryGetValue((found.RowKey, found.Column.Id), out var source) && !source.AllowManualOverride);
 
-    private static ValidationMessage Message(bool isError, int tableDefId, Finding found, bool isLocked, string language)
+    private static ValidationMessage Message(bool isError, TableDef table, Finding found, bool isLocked, string language)
     {
-        var (rowKey, row, column, unit, value) = found;
+        var (rowKey, row, column, unit, value, isShared) = found;
         var key = unit switch
         {
             { MinValue: not null, MaxValue: not null } => isLocked ? ValidationMessageTemplates.UnitLockedOutside : ValidationMessageTemplates.UnitOutside,
@@ -238,6 +256,11 @@ public sealed class UnitLimitIssues
             ["min"] = ValidationMessageTemplates.Num(unit.MinValue),
             ["max"] = ValidationMessageTemplates.Num(unit.MaxValue),
         };
+
+        if (isShared)
+        {
+            parameters[SharedParameter] = table.SheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
 
         // Names in all their languages: the finding is stored now and read later, by people with other languages.
         MessageNames.Store(parameters, "column", column.HeaderL10n);
@@ -255,7 +278,7 @@ public sealed class UnitLimitIssues
             isError ? ValidationSeverity.Error : ValidationSeverity.Warning,
             RuleCode,
             ValidationMessageTemplates.Render(key, language, parameters),
-            tableDefId,
+            table.Id,
             rowKey,
             column.Code,
             BlocksSave: false,
@@ -264,5 +287,5 @@ public sealed class UnitLimitIssues
     }
 
     /// <summary>A number outside the limits. A thousand rows can give hundreds of thousands, so no text is made before it is needed.</summary>
-    private readonly record struct Finding(string RowKey, RowDef? Row, ColumnDef Column, UnitRef Unit, decimal Value);
+    private readonly record struct Finding(string RowKey, RowDef? Row, ColumnDef Column, UnitRef Unit, decimal Value, bool IsShared);
 }
