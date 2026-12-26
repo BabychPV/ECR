@@ -1,10 +1,16 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/SourceImpactCascadeParityTests.Approval.cs
 using System.Text.Json;
+using Ecr.Application.Common;
 using Ecr.Application.Ports;
+using Ecr.Application.Security;
+using Ecr.Application.Workflow;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Jobs;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using NSubstitute;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
@@ -68,9 +74,49 @@ public sealed partial class SourceImpactCascadeParityTests
         Assert.Equal(JanuaryAndMarch, months);
     }
 
-    private async Task<(TestDocument Source, TestDocument Consumer, int SheetDefId, int BindingId)> JanuaryPageWithMarchAsync(DocumentSourceState state)
+    /// <summary>
+    /// The number of February was cleared on the page of January, so the page does not hold it any more. The approved February of the reader keeps
+    /// the old number, and a person asks to recalculate the approved ones too: February has to be asked for.
+    /// </summary>
+    /// <remarks>MUTATION: <c>cascadeMonths: null</c> in <c>RecalculateApprovedDependentsHandler</c> - red, January and March only.</remarks>
+    [Fact]
+    [Trait("Finding", "F217")]
+    public async Task The_approved_reader_of_a_month_cleared_on_the_page_of_January_is_asked_for()
     {
-        var world = await ArrangeAsync(spreadSource: false, crossMonth: false, approveFebruary: false, state);
+        const int UserId = 9;
+        int[] cleared = [2];
+        var (source, _, sheetDefId, bindingId) = await JanuaryPageWithMarchAsync(DocumentSourceState.Any, approveFebruary: true);
+        var impact = await AssessAsync(source, sheetDefId, cleared);
+        Assert.Contains(impact.Consumers, c => c.PeriodKey == SourceDependencyWorld.Period(2) && c.HasApprovedSheets);
+
+        var access = Substitute.For<IAccessDecisionService>();
+        access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
+            .Returns(new AccessBuilder { UserId = UserId }.Permission(SourceImpactCheck.RecalculateApprovedPermission).Build());
+        access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), source.DocumentId, Arg.Any<CancellationToken>()).Returns(EditDecision.Allow());
+        var user = Substitute.For<ICurrentUser>();
+        user.UserId.Returns(UserId);
+        await using (var host = NewHost())
+        {
+            var assessor = new SourceImpactAssessor(
+                host.Db, SourceDependencyWorld.Graph(host.Db), NewJob(host.Db), Trigger(host.Db, Scheduler(host)),
+                periodStore: new PeriodStore(host.Db, new TestClock(Now)));
+            await new RecalculateApprovedDependentsHandler(
+                    access, user, Substitute.For<IDocumentStore>(), assessor, new SourceApprovalChangeTrigger(host.Db, Scheduler(host)),
+                    Substitute.For<IAuditWriter>(), new TestClock(Now))
+                .HandleAsync(source.DocumentId, sheetDefId, YearKey, impact.Hash, "act", CancellationToken.None, cleared);
+        }
+
+        var months = (await RowsAsync($"{nameof(IRegistryImpactRecalculationJob)}~src-t{bindingId}-"))
+            .Select(r => JsonDocument.Parse(r.Payload!).RootElement.GetProperty("month").GetInt32())
+            .Order()
+            .ToList();
+        Assert.Equal(FirstQuarter, months);
+    }
+
+    private async Task<(TestDocument Source, TestDocument Consumer, int SheetDefId, int BindingId)> JanuaryPageWithMarchAsync(
+        DocumentSourceState state, bool approveFebruary = false)
+    {
+        var world = await ArrangeAsync(spreadSource: false, crossMonth: false, approveFebruary, state);
         await using var db = Sql.CreateContext();
         await db.Projects.Where(p => p.Id == world.Source.ProjectId)
             .ExecuteUpdateAsync(s => s.SetProperty(p => p.PeriodKind, PeriodKind.Monthly));
