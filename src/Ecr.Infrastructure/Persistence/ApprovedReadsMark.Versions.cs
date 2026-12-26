@@ -80,10 +80,10 @@ internal static partial class ApprovedReadsMark
                          .Select(b => b.MethodologyId)
                          .Distinct())
             {
-                var then = ValidFor(methodologyId, end, target.Since);
-                foreach (var now in ValidFor(methodologyId, end, until: null).Values)
+                foreach (var now in ValidNow(methodologyId, end))
                 {
-                    var before = then.GetValueOrDefault(now.MethodologyId);
+                    // Of the methodology itself, imported at the approval or not: a library that only the new version imports has not changed.
+                    var before = Newest(now.MethodologyId, end, target.Since)?.First();
                     if (before?.Id != now.Id && now.PublishedAt is { } published)
                     {
                         // The moment goes into the answer: SQL returns it without a kind.
@@ -97,25 +97,29 @@ internal static partial class ApprovedReadsMark
             return [.. changed.Values];
         }
 
-        /// <summary>The versions a month is calculated with, by methodology, libraries included, among those published up to a moment.</summary>
-        private Dictionary<int, VersionInForce> ValidFor(int methodologyId, DateOnly end, DateTime? until)
+        /// <summary>The version of one methodology a month is calculated with, among those published up to a moment, with its imports.</summary>
+        private IGrouping<int, VersionInForce>? Newest(int methodologyId, DateOnly end, DateTime? until)
+            => Versions[methodologyId]
+                .Where(v => v.EffectiveFrom <= end && !(v.PublishedAt > until))
+                .GroupBy(v => v.Id)
+                .OrderByDescending(g => new MethodologyVersionKey(g.First().EffectiveFrom, g.First().Version, g.Key), MethodologyVersionKey.Currency)
+                .FirstOrDefault();
+
+        /// <summary>The versions a month is calculated with now, libraries included.</summary>
+        private List<VersionInForce> ValidNow(int methodologyId, DateOnly end)
         {
-            var valid = new Dictionary<int, VersionInForce>();
+            var valid = new List<VersionInForce>();
             var seen = new HashSet<int> { methodologyId };
             var next = new Queue<int>([methodologyId]);
             while (next.TryDequeue(out var id))
             {
-                var newest = Versions[id]
-                    .Where(v => v.EffectiveFrom <= end && !(v.PublishedAt > until))
-                    .GroupBy(v => v.Id)
-                    .OrderByDescending(g => new MethodologyVersionKey(g.First().EffectiveFrom, g.First().Version, g.Key), MethodologyVersionKey.Currency)
-                    .FirstOrDefault();
+                var newest = Newest(id, end, until: null);
                 if (newest is null)
                 {
                     continue;
                 }
 
-                valid[id] = newest.First();
+                valid.Add(newest.First());
                 foreach (var imported in newest.Select(v => v.ImportedMethodologyId).OfType<int>().Where(seen.Add))
                 {
                     next.Enqueue(imported);
