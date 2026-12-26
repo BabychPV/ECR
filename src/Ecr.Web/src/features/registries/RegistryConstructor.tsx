@@ -37,6 +37,7 @@ import {
 import { localized } from '@/shared/i18n/localized';
 import { ListPartNote } from '@/shared/ui/ListPartNote';
 import type { ListPart } from '@/shared/ui/listPart';
+import { FieldRow, FieldRowActions } from '@/shared/ui/FieldRow';
 import { DecimalInput } from '@/shared/ui/DecimalInput';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { t } from '@/shared/i18n';
@@ -690,7 +691,7 @@ export function RegistryRules({
         const form = sums?.forms[index];
         return (
           <Stack key={rule.id ?? `new-${index}`} gap="xs">
-            <Group gap="xs" align="end" wrap="nowrap" data-focus-row="">
+            <FieldRow wrap="nowrap" data-focus-row="">
               <TextInput
                 size="xs"
                 miw={160}
@@ -714,9 +715,9 @@ export function RegistryRules({
                   }}
                 />
               ) : (
-                <Badge variant="light" mb="xs">
-                  {rule.ruleKind}
-                </Badge>
+                <FieldRowActions size="xs">
+                  <Badge variant="light">{rule.ruleKind}</Badge>
+                </FieldRowActions>
               )}
 
               <RuleCondition rule={rule} canEdit={canEdit} isSumOpen={form !== undefined} onChange={(next) => onChange(index, next)} />
@@ -732,16 +733,15 @@ export function RegistryRules({
                 onChange={(next) => { if (next !== null) onChange(index, { ...rule, severity: next }); }}
               />
 
-              <Checkbox
-                mb="xs"
-                label={t('registries.ruleActive')}
-                checked={rule.isActive}
-                disabled={!canEdit}
-                onChange={(event) =>
-                  onChange(index, { ...rule, isActive: event.currentTarget.checked })
-                }
-              />
-            </Group>
+              <FieldRowActions size="xs">
+                <Checkbox
+                  label={t('registries.ruleActive')}
+                  checked={rule.isActive}
+                  disabled={!canEdit}
+                  onChange={(event) => onChange(index, { ...rule, isActive: event.currentTarget.checked })}
+                />
+              </FieldRowActions>
+            </FieldRow>
             {canEdit && sums !== undefined && rule.ruleKind === 'Expression' && (
               form !== undefined ? (
                 <SumRuleForm

@@ -22,6 +22,7 @@ import { useReturnFocusOnUnmount } from '@/shared/a11y/focusHooks';
 import { t } from '@/shared/i18n';
 import { Banner } from '@/shared/ui/Banner';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { FieldRow } from '@/shared/ui/FieldRow';
 import { ListPartNote } from '@/shared/ui/ListPartNote';
 import { showDone } from '@/shared/ui/notify';
 import { problemText } from '@/shared/ui/problemText';
@@ -42,7 +43,7 @@ import {
   valueKindsFor,
   VolumeModes,
   type AttributeScope,
-  type FieldRow,
+  type FieldRow as MappedField,
   type MapColumn,
   type MapFormProblem,
   type MapFormState,
@@ -225,7 +226,7 @@ export function SourceEventMapModal({
   const queryClient = useQueryClient();
   const [state, setState] = useState<MapFormState>(() => (map === null ? emptyForm() : formFromMap(map)));
   const patch = (next: Partial<MapFormState>): void => setState((current) => ({ ...current, ...next }));
-  const patchField = (key: string, next: Partial<FieldRow>): void =>
+  const patchField = (key: string, next: Partial<MappedField>): void =>
     setState((current) => ({
       ...current,
       fields: current.fields.map((field) => (field.key === key ? { ...field, ...next } : field)),
@@ -378,7 +379,7 @@ export function SourceEventMapModal({
         )}
         {columns.isError && <ErrorAlert error={columns.error} onRetry={() => void columns.refetch()} />}
 
-        <Group grow align="end">
+        <FieldRow grow gap="md">
           <Select
             label={t('sourceEvents.filterAttribute')}
             description={t('sourceEvents.filterAttributeHint')}
@@ -405,7 +406,7 @@ export function SourceEventMapModal({
             onChange={(event) => patch({ filterValue: event.currentTarget.value })}
             data-source-event-map-filter-value=""
           />
-        </Group>
+        </FieldRow>
 
         <Select
           label={t('sourceEvents.volumeMode')}
