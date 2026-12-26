@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -71,6 +72,37 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(HttpStatusCode.NotFound, (await MovesAsync(stranger, s).ConfigureAwait(true)).Status);
     }
 
+    /// <summary>A document created after the move was never moved: its history has no move, and nobody is asked to type its numbers again.</summary>
+    /// <remarks>Mutation: do not compare the moment of the move with that of the document.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F191")]
+    public async Task The_history_of_a_document_created_after_the_move_has_no_move()
+    {
+        var s = await ArrangeAsync(Target.ColumnRenamed, extraPermission: "Document.View", periodKey: 209909).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        await PublishFirstAsync(db, s).ConfigureAwait(true);
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+        await ReportAsync(client, s, dryRun: false, ColumnOnlyRenames(s)).ConfigureAwait(true);
+        var later = new Document(s.Doc.ProjectId, $"LATER-{s.Tag}", s.UserId, DateTime.UtcNow.AddSeconds(1));
+        db.Documents.Add(later);
+        await db.SaveChangesAsync().ConfigureAwait(true);
+
+        var moved = await CountAsync(s.Doc.DocumentId).ConfigureAwait(true);
+        var created = await CountAsync(later.Id).ConfigureAwait(true);
+        Assert.True((moved, created) == (1, 0), $"Moves in the history of the moved document: {moved} (1 expected), of the one created later: {created} (0 expected).");
+
+        async Task<int> CountAsync(long document)
+        {
+            var (status, body) = await MovesAsync(client, document, s.Doc.PeriodKey.Value).ConfigureAwait(false);
+            Assert.True(status == HttpStatusCode.OK, $"{status}: {body} {app.ErrorsText}");
+            return JsonDocument.Parse(body).RootElement.GetProperty("moves").GetArrayLength();
+        }
+    }
+
     /// <summary>The record is a part of the move: when the move fails after the record was written, neither is left.</summary>
     /// <remarks>Mutation: write the record on a connection of its own, or after the transaction.</remarks>
     [Fact]
@@ -108,10 +140,13 @@ public sealed partial class DocumentVersionMigrationTests
             .SingleAsync();
     }
 
-    private static async Task<(HttpStatusCode Status, string Body)> MovesAsync(HttpClient client, Scenario s)
+    private static Task<(HttpStatusCode Status, string Body)> MovesAsync(HttpClient client, Scenario s)
+        => MovesAsync(client, s.Doc.DocumentId, s.Doc.PeriodKey.Value);
+
+    private static async Task<(HttpStatusCode Status, string Body)> MovesAsync(HttpClient client, long documentId, int periodKey)
     {
         using var response = await client.GetAsync(new Uri(
-            string.Create(CultureInfo.InvariantCulture, $"/api/v1/documents/{s.Doc.DocumentId}/version-moves?periodKey={s.Doc.PeriodKey.Value}"),
+            string.Create(CultureInfo.InvariantCulture, $"/api/v1/documents/{documentId}/version-moves?periodKey={periodKey}"),
             UriKind.Relative)).ConfigureAwait(false);
         return (response.StatusCode, await response.Content.ReadAsStringAsync().ConfigureAwait(false));
     }
