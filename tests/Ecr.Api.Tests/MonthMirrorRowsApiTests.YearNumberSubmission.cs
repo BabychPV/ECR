@@ -3,6 +3,7 @@ using System.Net;
 using System.Reflection;
 using Ecr.Application.Ports;
 using Ecr.Application.Recalculation;
+using Ecr.Application.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
@@ -22,6 +23,10 @@ public sealed partial class MonthMirrorRowsApiTests
 {
     /// <summary>January is approved, October goes from 4 to 5, and its job ends without a result. October is submitted: the number follows.</summary>
     /// <param name="lost">Nothing of the job is left; otherwise it failed for good.</param>
+    /// <remarks>
+    /// When nothing says that the number is old, the submission itself asks for it. A job that failed for good left its mark: another one of the
+    /// same kind may fail too, after the submission. So the person is told where to calculate, sees whether that works, and submits then.
+    /// </remarks>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -46,6 +51,17 @@ public sealed partial class MonthMirrorRowsApiTests
                 }
 
                 Assert.Equal((Jan, s.RowKey, 8m), Assert.Single(await CalculatedAsync(s, "YF").ConfigureAwait(true)));
+                if (!lost)
+                {
+                    var (status, text) = await TriedToSubmitOctoberAsync(client, s).ConfigureAwait(true);
+                    Assert.True(
+                        status == HttpStatusCode.UnprocessableEntity
+                        && text.Contains(SubmitBlockChecks.StaleMonthsMessageKey, StringComparison.Ordinal)
+                        && text.Contains("2026-01", StringComparison.Ordinal),
+                        $"The failed job left the number 8, October x 2 is 10: {(int)status} {text} {await StateAsync(s).ConfigureAwait(true)}");
+                    await CalculateAllAsync(app, client, page).ConfigureAwait(true);
+                    await ExpectNumberAsync(s, app, client, page, "YF", s.RowKey, 10m, "the document is calculated").ConfigureAwait(true);
+                }
 
                 await ExpectAsync(app, HttpStatusCode.NoContent, SubmitMonthAsync(client, s, Oct)).ConfigureAwait(true);
 
