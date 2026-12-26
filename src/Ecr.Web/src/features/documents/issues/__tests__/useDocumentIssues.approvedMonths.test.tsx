@@ -76,11 +76,12 @@ describe('F14: approved months whose inputs have changed are in Issues', () => {
       { ...month(202603, 'approved'), cause: { dataChanged: false, versions: [gas], versionCount: 1 } },
     ]);
 
-    expect(result.current.items.map((item) => item.periods)).toEqual([[202601, 202603], [202602]]);
+    // Entries of one weight stand by their text, as in the whole panel.
+    expect(result.current.items.map((item) => item.periods)).toEqual([[202602], [202601, 202603]]);
     expect(new Set(result.current.items.map((item) => item.id)).size).toBe(2);
-    expect(result.current.items[0]?.problem).toContain('calcStatus.approvedMonthsVersions');
-    expect(result.current.items[0]?.why).toMatch(/calcStatus\.approvedVersion \(.*name=Gas flaring/);
-    expect(result.current.items[1]?.problem).toContain('calcStatus.approvedMonthsData');
+    expect(result.current.items[1]?.problem).toContain('calcStatus.approvedMonthsVersions');
+    expect(result.current.items[1]?.why).toMatch(/calcStatus\.approvedVersion \(.*name=Gas flaring/);
+    expect(result.current.items[0]?.problem).toContain('calcStatus.approvedMonthsData');
     expect(issueTotals(result.current, null)).toMatchObject({ document: 3, documentErrors: 0 });
   });
 
