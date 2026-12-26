@@ -1502,7 +1502,7 @@ END;
 GO
 
 -- The select fragments of the NUMBER column @N: each layer's column (fam.v12, pc.v12, sc.cv12, pc.t12, r.rv12, rv.rv12, orv.rv12) -> its place in the block.
--- F211: the server plans every number before the first row, and most of that time went into copies: COALESCE and NULLIF are opened up into CASE, so one
+-- F211: the server plans every number before the first row, and a quarter of that time went into copies: COALESCE and NULLIF are opened up into CASE, so one
 -- number of three layers was read ten times in the plan. Twenty zero bytes are no decimal: TRY_CAST gives NULL for them, as for a missing block.
 CREATE OR ALTER FUNCTION rpt.fn_ViewBlockRefs (@Text nvarchar(max), @N int, @Size int)
 RETURNS nvarchar(max)

@@ -88,7 +88,7 @@ public sealed class ReportViewBlockValueTests(SqlServerFixture sql)
 
     /// <summary>
     /// The server makes a plan for every number of a wide view before it reads the first row. Each layer stands in it once: written in a way the
-    /// server opens up into several copies, the numbers were the larger half of the first read of a view with 200 columns.
+    /// server opens up into several copies, the copies were a quarter of the time the server needs to plan a view with 200 columns.
     /// </summary>
     [Fact]
     [Trait("Requirement", "F211")]
