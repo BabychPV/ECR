@@ -216,6 +216,9 @@ public sealed class LayerRulesTests
         // One row by its key, which stands inside the text of the command: the lock of one project.
         ("src/Ecr.Infrastructure/Persistence/ProjectPurgeStore.cs", "Task LockProjectAsync(", 1),
 
+        // One row, one number: whether no formula of one document is behind in the months of the parameter.
+        ("src/Ecr.Infrastructure/Persistence/MethodologyStore.cs", "StaleFormulaRegistries.NothingBehind(", 1),
+
         // The documents of the list and its months are in the two queries this one joins; one row for each document and column with a late edit.
         ("src/Ecr.Infrastructure/Persistence/DocumentStore.cs", "from l in late", 1),
 
