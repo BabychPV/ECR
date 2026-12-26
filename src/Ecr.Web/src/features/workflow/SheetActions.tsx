@@ -508,6 +508,11 @@ interface MonthState {
   readonly unapprovedSource: number | null;
 }
 
+/** The results of the month itself are old: the recalculation of this sheet helps. */
+function isOwnResultsOld(finding: { readonly messageKey?: string | null } | null | undefined): boolean {
+  return finding?.messageKey === 'err.ECR-SUB-4221.staleMethodologyResults';
+}
+
 /** ✎ D-6: the states of the months of the yearly sheet in ascending order - from `monthColumns` (columns of different tables of one month are merged). */
 function monthStatesOf(data: SubmissionTarget | undefined): readonly MonthState[] {
   if (data === undefined || !Array.isArray(data.monthColumns)) return [];
@@ -1795,28 +1800,29 @@ export function useSheetActions({
             : dataLocked
               ? t('workflow.recalculateLocked')
               : recalcBlockedReason;
-  const neverCalculatedReason = !neverCalculated
-    ? null
-    : [
-        t('workflow.submitNeverCalculated', { period: periodLabel(submitPeriod) }),
-        otherWayToRecalculate ?? t('workflow.submitNeverCalculated.recalculate'),
-      ].join(' ');
   // A number of the sheet is older than what it is made of: the text of the refusal comes with the target, already in the reader's language.
   // It says to press Recalculate, so it is not shown where that button calculates another month or is not there.
   const outOfDate = neverCalculated ? null : (target?.periods.find((period) => period.periodKey === submitPeriod)?.outOfDate ?? null);
-  const ownResultsOld = outOfDate?.messageKey === 'err.ECR-SUB-4221.staleMethodologyResults';
-  const outOfDateReason =
-    outOfDate === null || submitPeriod === null
-      ? null
-      : ownResultsOld && otherWayToRecalculate !== null
-        ? `${t('workflow.submitResultsOld', { period: periodLabel(submitPeriod) })} ${otherWayToRecalculate}`
-        : outOfDate.message;
+  const ownResultsOld = isOwnResultsOld(outOfDate);
+  // One rule for the hint of the button and for the warning after a click, which reads the answer of the server anew.
+  const numbersReasonOf = (period: SubmissionTarget['periods'][number] | undefined): string | null => {
+    if (period === undefined) return null;
+    const label = { period: periodLabel(period.periodKey) };
+    if (period.neverCalculated === true) {
+      return `${t('workflow.submitNeverCalculated', label)} ${otherWayToRecalculate ?? t('workflow.submitNeverCalculated.recalculate')}`;
+    }
+    if (period.outOfDate == null) return null;
+
+    return isOwnResultsOld(period.outOfDate) && otherWayToRecalculate !== null
+      ? `${t('workflow.submitResultsOld', label)} ${otherWayToRecalculate}`
+      : period.outOfDate.message;
+  };
   const submitBlockedReason =
     submitPeriod === null
       ? null
       : unapprovedSource !== null
         ? t('workflow.submitSourceNotApproved', { period: periodLabel(submitPeriod), source: periodLabel(unapprovedSource) })
-        : (refreshReason ?? recalcWaitReason(submitPeriod) ?? neverCalculatedReason ?? outOfDateReason);
+        : (refreshReason ?? recalcWaitReason(submitPeriod) ?? numbersReasonOf(target?.periods.find((period) => period.periodKey === submitPeriod)));
   const waitsOnlyForCalculation = unapprovedSource === null && refreshReason === null && !waitsForNumbers;
   const waitsForFirstCalculation = neverCalculated && waitsOnlyForCalculation;
   const waitsForOldNumber = outOfDate !== null && waitsOnlyForCalculation;
@@ -2167,11 +2173,11 @@ export function useSheetActions({
                     : recalcWaitText(submitPeriod),
           recalculateFirst: (waitsForFirstCalculation || (waitsForOldNumber && ownResultsOld)) && canRecalculate && recalculatesTarget && recalcBlockedReason === null,
           run: () => {
-            // The old number may have been repaired where this page doesn't see it (another document): a click asks the server again.
-            if (waitsForOldNumber) {
+            // The numbers may have been calculated where this page doesn't see it (another document): a click asks the server again.
+            if (waitsForOldNumber || waitsForFirstCalculation) {
               void submissionTarget.refetch().then(({ data }) => {
-                const still = data?.periods.find((period) => period.periodKey === submitPeriod)?.outOfDate;
-                if (still != null) showWarning(still.message);
+                const still = numbersReasonOf(data?.periods.find((period) => period.periodKey === submitPeriod));
+                if (still !== null) showWarning(still);
               });
               return;
             }
