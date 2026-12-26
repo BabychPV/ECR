@@ -343,7 +343,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
             commands = counter.Count;
             _lastCommands = [.. counter.Commands];
             var (tables, all) = (string.Join(", ", read.Where(r => r.Value > 0).OrderByDescending(r => r.Value).Select(r => $"{r.Key} {r.Value}")), read.Values.Sum());
-            Assert.True(all > 0, "The server told no pages: the question was not measured.");
+            Assert.True(read.ContainsKey("JobProgress"), $"The pages of the question itself were not told, only {tables}.");
             await db.Database.ExecuteSqlRawAsync("SET STATISTICS IO OFF;");
             sessions.Add(await SessionAsync() - before);
             if (all < pages)
@@ -429,6 +429,18 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
             Count++;
             Commands.Add((command.CommandText, [.. command.Parameters.Cast<SqlParameter>().Select(p => (SqlParameter)((ICloneable)p).Clone())]));
             return ValueTask.FromResult(result);
+        }
+
+        /// <summary>The server tells the pages of the last statement after its last row; a reader that is closed there loses them.</summary>
+        public override async ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult> DataReaderClosingAsync(
+            System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.DataReaderClosingEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult result)
+        {
+            while (await eventData.DataReader.NextResultAsync())
+            {
+            }
+
+            return result;
         }
     }
 
