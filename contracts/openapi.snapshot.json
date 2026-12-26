@@ -1758,7 +1758,7 @@
             "type": "boolean"
           },
           "versionCount": {
-            "description": "How many there are in all.",
+            "description": "How many changes of version there are in all: a methodology counts twice when two sheets were approved with different versions.",
             "format": "int32",
             "type": "integer"
           },

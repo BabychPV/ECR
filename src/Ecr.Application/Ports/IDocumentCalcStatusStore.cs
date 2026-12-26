@@ -77,7 +77,7 @@ public sealed record StaleMonthFact(int PeriodKey, DateTime? Since, ApprovedRead
 /// <summary>F12: what has changed since the approval of a month.</summary>
 /// <param name="DataChanged">A value or a row that the sheet reads.</param>
 /// <param name="Versions">Methodologies and libraries another version of which is valid for the month now, by code, at most <see cref="MaxVersions"/>.</param>
-/// <param name="VersionCount">How many there are in all.</param>
+/// <param name="VersionCount">How many changes of version there are in all: a methodology counts twice when two sheets were approved with different versions.</param>
 public sealed record ApprovedReadsCause(bool DataChanged, IReadOnlyList<ApprovedVersionChange> Versions, int VersionCount)
 {
     /// <summary>So many are named: more do not fit in a hint, and the answer is kept in memory for each document.</summary>

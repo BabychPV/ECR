@@ -65,7 +65,7 @@ public sealed record CalcStaleMonthDto(
 /// <summary>What has changed since the approval of a month.</summary>
 /// <param name="DataChanged">Data that the calculations of the month may use has changed.</param>
 /// <param name="Versions">Methodologies and libraries another version of which is valid for the month now, by code; the first five.</param>
-/// <param name="VersionCount">How many there are in all.</param>
+/// <param name="VersionCount">How many changes of version there are in all: a methodology counts twice when two sheets were approved with different versions.</param>
 public sealed record ApprovedMonthCauseDto(bool DataChanged, IReadOnlyList<ApprovedMonthVersionDto> Versions, int VersionCount)
 {
     internal static ApprovedMonthCauseDto? Of(ApprovedReadsCause? cause)
