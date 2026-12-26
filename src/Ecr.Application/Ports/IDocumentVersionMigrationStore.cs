@@ -358,7 +358,7 @@ public interface IDocumentVersionMigrationStore
     public Task<ColumnHistory> ReadColumnHistoryAsync(int projectId, int versionId, IReadOnlyCollection<int> columnIds, CancellationToken ct)
         => Task.FromResult(new ColumnHistory([], []));
 
-    /// <summary>F183: the cells that the two versions connect to a source.</summary>
+    /// <summary>F183: the cells that the two versions connect to a source: the binding and its mapping are both switched on, as the load wants it.</summary>
     /// <param name="sourceVersionId">The version before the move.</param>
     /// <param name="targetVersionId">The version after it.</param>
     /// <param name="ct">Cancellation.</param>
