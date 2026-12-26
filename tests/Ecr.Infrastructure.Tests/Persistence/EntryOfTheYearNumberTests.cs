@@ -60,6 +60,62 @@ public sealed class EntryOfTheYearNumberTests(SqlServerFixture sql)
             new CellAddress(doc.PeriodKey, doc.RowIds[0], column), doc.TableDefId,
             holds ? new CellValueData { ValueNumeric = 9m } : CellValueData.Empty));
         await db.SaveChangesAsync();
+        await WriteAsync(db, doc, rows, rowKey, column, user, entries);
+        ConvertedCellTarget[] cells = [new(binding.Id, doc.TableDefId, column, rowKey)];
+        var at = new DateTime(2026, 11, 3, 0, 0, 0, DateTimeKind.Utc);
+        var load = await HeldByTheLoadAsync(doc, 202601);
+        var connection = await MarkedAsync(builder, doc.RowIds[0], column, s => s.KeepHumanCellsAsManualAsync(cells, "test", user, at, CancellationToken.None));
+        var move = await MarkedAsync(
+            builder, doc.RowIds[0], column, s => s.KeepHumanCellsOfProjectAsync(doc.ProjectId, cells, null, "test", user, at, CancellationToken.None));
+
+        Assert.Equal((Load: typed, Connection: typed, Move: typed), (Load: load, Connection: connection, Move: move));
+    }
+
+    /// <summary>
+    /// The column belongs to February, which the calendar of the project does not have: no month keeps it for the others, and each has a number of its own
+    /// (<see cref="MonthColumnRouter"/>). The entry of another month says nothing about it.
+    /// </summary>
+    /// <remarks>Mutation: let the first month of the year keep such a column, or the entries of the other months count for it.</remarks>
+    [Theory]
+    [InlineData("1P9 3S7", 1, true)]
+    [InlineData("1P9 3S7", 3, false)]
+    [InlineData("1S9 3P7", 1, false)]
+    [InlineData("1S9 3P7", 3, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F190")]
+    public async Task Each_month_has_its_own_number_of_a_month_the_calendar_has_not(string entries, int asked, bool typed)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(202601, columnCount: 3, rowCount: 1, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 2);
+        var march = await builder.AddPeriodInstanceAsync(doc, new PeriodKey(202603));
+        var rows = new Dictionary<int, long> { [1] = doc.RowIds[0], [3] = march.RowIds[0] };
+        await using var db = builder.CreateContext();
+        var column = await db.ColumnDefs.Where(c => c.TableDefId == doc.TableDefId && c.IsMonthColumn && c.MonthNumber == 2).Select(c => c.Id).SingleAsync();
+        var user = await CellSourceBindingTestKit.AnyUserIdAsync(db);
+        var rowKey = await CellSourceBindingTestKit.RowKeyAsync(db, doc, 0);
+        var binding = await CellSourceBindingTestKit.BindAsync(db, doc, column, rowKey);
+        foreach (var (month, row) in rows)
+        {
+            db.CellValues.Add(new CellValue(new CellAddress(new PeriodKey(202600 + month), row, column), doc.TableDefId, new CellValueData { ValueNumeric = 9m }));
+        }
+
+        await db.SaveChangesAsync();
+        await WriteAsync(db, doc, rows, rowKey, column, user, entries);
+        ConvertedCellTarget[] cells = [new(binding.Id, doc.TableDefId, column, rowKey)];
+        var at = new DateTime(2026, 11, 3, 0, 0, 0, DateTimeKind.Utc);
+        var load = await HeldByTheLoadAsync(doc, 202600 + asked);
+        var connection = await MarkedAsync(builder, rows[asked], column, s => s.KeepHumanCellsAsManualAsync(cells, "test", user, at, CancellationToken.None));
+        var move = await MarkedAsync(
+            builder, rows[asked], column, s => s.KeepHumanCellsOfProjectAsync(doc.ProjectId, cells, null, "test", user, at, CancellationToken.None));
+
+        Assert.Equal((Load: typed, Connection: typed, Move: typed), (Load: load, Connection: connection, Move: move));
+    }
+
+    private static async Task WriteAsync(
+        EcrDbContext db, TestDocument doc, Dictionary<int, long> rows, string rowKey, int column, int user, string entries)
+    {
         var hour = 0;
         foreach (var entry in entries.Split(' '))
         {
@@ -74,29 +130,21 @@ public sealed class EntryOfTheYearNumberTests(SqlServerFixture sql)
                         N'1', {value}, {user}, {origin}, 0, 0)
                 """);
         }
-
-        ConvertedCellTarget[] cells = [new(binding.Id, doc.TableDefId, column, rowKey)];
-        var at = new DateTime(2026, 11, 3, 0, 0, 0, DateTimeKind.Utc);
-        var load = await HeldByTheLoadAsync(doc);
-        var connection = await MarkedAsync(s => s.KeepHumanCellsAsManualAsync(cells, "test", user, at, CancellationToken.None));
-        var move = await MarkedAsync(s => s.KeepHumanCellsOfProjectAsync(doc.ProjectId, cells, null, "test", user, at, CancellationToken.None));
-
-        Assert.Equal((Load: typed, Connection: typed, Move: typed), (Load: load, Connection: connection, Move: move));
-
-        async Task<bool> MarkedAsync(Func<FieldMapConversionStore, Task> rule)
-        {
-            await using var own = builder.CreateContext();
-            await using var transaction = await own.Database.BeginTransactionAsync();
-            var router = Substitute.For<IMonthColumnRouter>();
-            router.AllVersions.Returns(true);
-            await rule(new FieldMapConversionStore(own, router));
-            var marked = await own.CellFormulaOverrides.AnyAsync(o => o.TableRowId == doc.RowIds[0] && o.ColumnDefId == column);
-            await transaction.RollbackAsync();
-            return marked;
-        }
     }
 
-    private async Task<bool> HeldByTheLoadAsync(TestDocument doc)
+    private static async Task<bool> MarkedAsync(TestDocumentBuilder builder, long row, int column, Func<FieldMapConversionStore, Task> rule)
+    {
+        await using var own = builder.CreateContext();
+        await using var transaction = await own.Database.BeginTransactionAsync();
+        var router = Substitute.For<IMonthColumnRouter>();
+        router.AllVersions.Returns(true);
+        await rule(new FieldMapConversionStore(own, router));
+        var marked = await own.CellFormulaOverrides.AnyAsync(o => o.TableRowId == row && o.ColumnDefId == column);
+        await transaction.RollbackAsync();
+        return marked;
+    }
+
+    private async Task<bool> HeldByTheLoadAsync(TestDocument doc, int period)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
@@ -104,6 +152,7 @@ public sealed class EntryOfTheYearNumberTests(SqlServerFixture sql)
         command.CommandText = IntegrationCellPatcher.ManualCellsRoutedSql;
         command.Parameters.Add("@document", SqlDbType.BigInt).Value = doc.DocumentId;
         command.Parameters.Add("@table", SqlDbType.Int).Value = doc.TableDefId;
+        command.Parameters.Add("@period", SqlDbType.Int).Value = period;
         command.Parameters.Add("@yearFrom", SqlDbType.Int).Value = 202601;
         command.Parameters.Add("@yearTo", SqlDbType.Int).Value = 202699;
         command.Parameters.Add("@renamed", SqlDbType.NVarChar, -1).Value = "[]";
