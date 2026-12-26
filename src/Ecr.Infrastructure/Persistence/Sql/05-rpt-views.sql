@@ -4753,7 +4753,7 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        CASE WHEN sp.PartState = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END AS PermitId,
        -- F13 p220 j5: the permit NUMBER as people know it (the entry's display, as the app names permits), not the
        -- registry code E000…; PermitId keeps the entry id.
-       COALESCE(NULLIF(JSON_VALUE(pe.DisplayL10n, N'$.en'), N''), pe.Code) AS PermitCode,
+       COALESCE(NULLIF(JSON_VALUE(CASE WHEN ISJSON(pe.DisplayL10n) = 1 THEN pe.DisplayL10n END, N'$.en'), N''), pe.Code) AS PermitCode,
        CAST(CASE WHEN rp.ColumnDefId IS NOT NULL THEN N'row' ELSE N'header' END AS nvarchar(6)) AS PermitSource,
        CAST(CASE WHEN sp.PartState = 1 THEN 1 ELSE 0 END AS bit) AS IsPart,
        pp.PartNo, pp.DayFrom, pp.DayTo,
@@ -4907,7 +4907,7 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        CASE WHEN sp.PartState = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END AS PermitId,
        -- F13 p220 j5: the permit NUMBER as people know it (the entry's display, as the app names permits), not the
        -- registry code E000…; PermitId keeps the entry id.
-       COALESCE(NULLIF(JSON_VALUE(pe.DisplayL10n, N'$.en'), N''), pe.Code) AS PermitCode,
+       COALESCE(NULLIF(JSON_VALUE(CASE WHEN ISJSON(pe.DisplayL10n) = 1 THEN pe.DisplayL10n END, N'$.en'), N''), pe.Code) AS PermitCode,
        CAST(CASE WHEN rp.ColumnDefId IS NOT NULL THEN N'row' ELSE N'header' END AS nvarchar(6)) AS PermitSource,
        CAST(CASE WHEN sp.PartState = 1 THEN 1 ELSE 0 END AS bit) AS IsPart,
        pp.PartNo, pp.DayFrom, pp.DayTo,
@@ -5055,7 +5055,7 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        CASE WHEN sp.PartState = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END AS PermitId,
        -- F13 p220 j5: the permit NUMBER as people know it (the entry's display, as the app names permits), not the
        -- registry code E000…; PermitId keeps the entry id.
-       COALESCE(NULLIF(JSON_VALUE(pe.DisplayL10n, N'$.en'), N''), pe.Code) AS PermitCode,
+       COALESCE(NULLIF(JSON_VALUE(CASE WHEN ISJSON(pe.DisplayL10n) = 1 THEN pe.DisplayL10n END, N'$.en'), N''), pe.Code) AS PermitCode,
        CAST(CASE WHEN rp.ColumnDefId IS NOT NULL THEN N'row' ELSE N'header' END AS nvarchar(6)) AS PermitSource,
        CAST(CASE WHEN sp.PartState = 1 THEN 1 ELSE 0 END AS bit) AS IsPart,
        pp.PartNo, pp.DayFrom, pp.DayTo,
@@ -5206,7 +5206,7 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        CASE WHEN sp.PartState = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END AS PermitId,
        -- F13 p220 j5: the permit NUMBER as people know it (the entry's display, as the app names permits), not the
        -- registry code E000…; PermitId keeps the entry id.
-       COALESCE(NULLIF(JSON_VALUE(pe.DisplayL10n, N'$.en'), N''), pe.Code) AS PermitCode,
+       COALESCE(NULLIF(JSON_VALUE(CASE WHEN ISJSON(pe.DisplayL10n) = 1 THEN pe.DisplayL10n END, N'$.en'), N''), pe.Code) AS PermitCode,
        CAST(CASE WHEN rp.ColumnDefId IS NOT NULL THEN N'row' ELSE N'header' END AS nvarchar(6)) AS PermitSource,
        CAST(CASE WHEN sp.PartState = 1 THEN 1 ELSE 0 END AS bit) AS IsPart,
        pp.PartNo, pp.DayFrom, pp.DayTo,
@@ -5358,12 +5358,14 @@ GO
 -- R-4 (аудит 2026-11): розшифрування Id для SSRS (rpt_reader бачить лише rpt.*): записи довідників, одиниці, підписи
 -- колонок опублікованих версій. Мови — ключі LocalizedText (en/ru/kz, як у сіді); логічно видалені записи довідників
 -- НЕ відсіюються (на них можуть посилатися старі комірки), а віддаються колонкою IsDeleted.
+-- F248: a name is asked whether it is JSON, here and in every view: a text that is none stops the whole statement, not one row. Such a name is empty,
+-- its code stands beside it (ReportNameJsonGuardTests).
 CREATE OR ALTER VIEW rpt.v_RegistryEntry
 AS
 SELECT e.Id AS EntryId, d.Code AS RegistryCode, e.Code AS EntryCode,
-       JSON_VALUE(e.DisplayL10n, N'$.en') AS Name_en,
-       JSON_VALUE(e.DisplayL10n, N'$.ru') AS Name_ru,
-       JSON_VALUE(e.DisplayL10n, N'$.kz') AS Name_kz,
+       JSON_VALUE(CASE WHEN ISJSON(e.DisplayL10n) = 1 THEN e.DisplayL10n END, N'$.en') AS Name_en,
+       JSON_VALUE(CASE WHEN ISJSON(e.DisplayL10n) = 1 THEN e.DisplayL10n END, N'$.ru') AS Name_ru,
+       JSON_VALUE(CASE WHEN ISJSON(e.DisplayL10n) = 1 THEN e.DisplayL10n END, N'$.kz') AS Name_kz,
        e.ParentEntryId, e.ValidFrom, e.ValidTo, e.IsActive, e.IsDeleted, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(64)) AS ProjectCode
   FROM dic.RegistryEntry AS e
   JOIN cfg.RegistryDef   AS d ON d.Id = e.RegistryDefId;
@@ -5371,20 +5373,24 @@ GO
 CREATE OR ALTER VIEW rpt.v_Unit
 AS
 SELECT u.Id AS UnitId, u.Code AS UnitCode,
-       JSON_VALUE(u.SymbolL10n, N'$.en') AS Symbol_en, JSON_VALUE(u.SymbolL10n, N'$.ru') AS Symbol_ru,
-       JSON_VALUE(u.SymbolL10n, N'$.kz') AS Symbol_kz,
-       JSON_VALUE(u.NameL10n, N'$.en') AS Name_en, JSON_VALUE(u.NameL10n, N'$.ru') AS Name_ru,
-       JSON_VALUE(u.NameL10n, N'$.kz') AS Name_kz, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(64)) AS ProjectCode
+       JSON_VALUE(CASE WHEN ISJSON(u.SymbolL10n) = 1 THEN u.SymbolL10n END, N'$.en') AS Symbol_en,
+       JSON_VALUE(CASE WHEN ISJSON(u.SymbolL10n) = 1 THEN u.SymbolL10n END, N'$.ru') AS Symbol_ru,
+       JSON_VALUE(CASE WHEN ISJSON(u.SymbolL10n) = 1 THEN u.SymbolL10n END, N'$.kz') AS Symbol_kz,
+       JSON_VALUE(CASE WHEN ISJSON(u.NameL10n) = 1 THEN u.NameL10n END, N'$.en') AS Name_en,
+       JSON_VALUE(CASE WHEN ISJSON(u.NameL10n) = 1 THEN u.NameL10n END, N'$.ru') AS Name_ru,
+       JSON_VALUE(CASE WHEN ISJSON(u.NameL10n) = 1 THEN u.NameL10n END, N'$.kz') AS Name_kz, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(64)) AS ProjectCode
   FROM uom.Unit AS u;
 GO
 CREATE OR ALTER VIEW rpt.v_TemplateColumn
 AS
 SELECT t.Code AS TemplateCode, tv.[Version] AS TemplateVersion, sd.Code AS SheetCode, td.Code AS TableCode,
        cd.Code AS ColumnCode, cd.DataType, cd.Ordinal, cd.LookupRegistryDefId, cd.UnitId,
-       JSON_VALUE(sd.NameL10n, N'$.en') AS SheetName_en, JSON_VALUE(sd.NameL10n, N'$.ru') AS SheetName_ru,
-       JSON_VALUE(sd.NameL10n, N'$.kz') AS SheetName_kz,
-       JSON_VALUE(cd.HeaderL10n, N'$.en') AS Header_en, JSON_VALUE(cd.HeaderL10n, N'$.ru') AS Header_ru,
-       JSON_VALUE(cd.HeaderL10n, N'$.kz') AS Header_kz,
+       JSON_VALUE(CASE WHEN ISJSON(sd.NameL10n) = 1 THEN sd.NameL10n END, N'$.en') AS SheetName_en,
+       JSON_VALUE(CASE WHEN ISJSON(sd.NameL10n) = 1 THEN sd.NameL10n END, N'$.ru') AS SheetName_ru,
+       JSON_VALUE(CASE WHEN ISJSON(sd.NameL10n) = 1 THEN sd.NameL10n END, N'$.kz') AS SheetName_kz,
+       JSON_VALUE(CASE WHEN ISJSON(cd.HeaderL10n) = 1 THEN cd.HeaderL10n END, N'$.en') AS Header_en,
+       JSON_VALUE(CASE WHEN ISJSON(cd.HeaderL10n) = 1 THEN cd.HeaderL10n END, N'$.ru') AS Header_ru,
+       JSON_VALUE(CASE WHEN ISJSON(cd.HeaderL10n) = 1 THEN cd.HeaderL10n END, N'$.kz') AS Header_kz,
        pr.Id AS ProjectId, pr.Code AS ProjectCode   -- рядок на проєкт, до якого привʼязано версію; NULL — версія без проєкту
   FROM cfg.ColumnDef       AS cd
   JOIN cfg.TableDef        AS td ON td.Id = cd.TableDefId AND td.IsDeleted = 0
@@ -5495,8 +5501,9 @@ GO
 CREATE OR ALTER VIEW rpt.v_Project
 AS
 SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
-       JSON_VALUE(p.NameL10n, N'$.en') AS Name_en, JSON_VALUE(p.NameL10n, N'$.ru') AS Name_ru,
-       JSON_VALUE(p.NameL10n, N'$.kz') AS Name_kz,
+       JSON_VALUE(CASE WHEN ISJSON(p.NameL10n) = 1 THEN p.NameL10n END, N'$.en') AS Name_en,
+       JSON_VALUE(CASE WHEN ISJSON(p.NameL10n) = 1 THEN p.NameL10n END, N'$.ru') AS Name_ru,
+       JSON_VALUE(CASE WHEN ISJSON(p.NameL10n) = 1 THEN p.NameL10n END, N'$.kz') AS Name_kz,
        p.[Year], p.PeriodStart, p.PeriodEnd, p.TimeZoneId,
        p.Status,
        CASE p.Status WHEN 0 THEN N'Draft' WHEN 1 THEN N'Active' WHEN 4 THEN N'Archived' END AS StatusName
@@ -5513,8 +5520,9 @@ GO
 CREATE OR ALTER VIEW rpt.v_Document
 AS
 SELECT d.Id AS DocumentId, d.BusinessKey AS DocumentKey,
-       JSON_VALUE(d.NameL10n, N'$.en') AS Name_en, JSON_VALUE(d.NameL10n, N'$.ru') AS Name_ru,
-       JSON_VALUE(d.NameL10n, N'$.kz') AS Name_kz,
+       JSON_VALUE(CASE WHEN ISJSON(d.NameL10n) = 1 THEN d.NameL10n END, N'$.en') AS Name_en,
+       JSON_VALUE(CASE WHEN ISJSON(d.NameL10n) = 1 THEN d.NameL10n END, N'$.ru') AS Name_ru,
+       JSON_VALUE(CASE WHEN ISJSON(d.NameL10n) = 1 THEN d.NameL10n END, N'$.kz') AS Name_kz,
        pr.Id AS ProjectId, pr.Code AS ProjectCode, t.Code AS TemplateCode, d.CreatedAt, d.ModifiedAt
   FROM doc.Document     AS d
   JOIN doc.Project      AS pr ON pr.Id = d.ProjectId
@@ -5523,8 +5531,9 @@ GO
 CREATE OR ALTER VIEW rpt.v_MethodologyVersion
 AS
 SELECT m.Id AS MethodologyId, m.Code AS MethodologyCode,
-       JSON_VALUE(m.NameL10n, N'$.en') AS Name_en, JSON_VALUE(m.NameL10n, N'$.ru') AS Name_ru,
-       JSON_VALUE(m.NameL10n, N'$.kz') AS Name_kz,
+       JSON_VALUE(CASE WHEN ISJSON(m.NameL10n) = 1 THEN m.NameL10n END, N'$.en') AS Name_en,
+       JSON_VALUE(CASE WHEN ISJSON(m.NameL10n) = 1 THEN m.NameL10n END, N'$.ru') AS Name_ru,
+       JSON_VALUE(CASE WHEN ISJSON(m.NameL10n) = 1 THEN m.NameL10n END, N'$.kz') AS Name_kz,
        m.[Group] AS MethodologyGroup, m.IsActive,
        mv.Id AS MethodologyVersionId, mv.[Version], mv.EffectiveFrom, mv.PublishedAt,
        mv.Status,
