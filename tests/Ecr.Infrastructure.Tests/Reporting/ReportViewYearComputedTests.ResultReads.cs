@@ -11,6 +11,9 @@ public sealed partial class ReportViewYearComputedTests
 {
     private const int ResultRows = 1500;
 
+    /// <summary>More results of every run of the other projects: with a small table the server may choose to scan it all.</summary>
+    private const int OtherResults = 20000;
+
     /// <summary>The results of a run are read once, not once for every methodology version that a binding allows. The rows stay the same.</summary>
     [Fact]
     [Trait("Requirement", "perf-report-view-own-run-join")]
@@ -31,12 +34,25 @@ public sealed partial class ReportViewYearComputedTests
     [Fact]
     [Trait("Requirement", "perf-report-view-own-run-join")]
     public Task Results_of_other_projects_are_not_read()
-        => ReadsStayAsync("with three more projects", async (v, _) =>
+        => ReadsStayAsync("with three more, larger projects", async (v, _) =>
         {
             for (var other = 0; other < 3; other++)
             {
-                await DocumentWithResultsAsync(v);
+                var (document, seed) = await DocumentWithResultsAsync(v);
+                await ExecuteAsync($"""
+                    INSERT INTO calc.CalculationResult
+                        (PeriodKey, Id, CalculationRunId, MethodologyVersionId, DocumentId, TableInstanceId, SourceRowKey, OutputCode, Value, UnitId, Kind)
+                    SELECT cr.PeriodKey, NEXT VALUE FOR calc.CalculationResultSeq, cr.CalculationRunId, cr.MethodologyVersionId, cr.DocumentId,
+                           cr.TableInstanceId, CONCAT(N'Y', n.[value]), cr.OutputCode, cr.Value, cr.UnitId, cr.Kind
+                      FROM calc.CalculationResult AS cr
+                     CROSS JOIN (SELECT TOP ({OtherResults}) ROW_NUMBER() OVER (ORDER BY a.object_id, a.column_id, b.object_id) AS [value]
+                                   FROM sys.all_columns AS a CROSS JOIN (SELECT TOP (50) object_id FROM sys.all_objects ORDER BY object_id) AS b
+                                  ORDER BY 1) AS n
+                     WHERE cr.DocumentId = {document} AND cr.CalculationRunId IN ({seed.Run903}, {seed.Run909}) AND cr.SourceRowKey = N'R1';
+                    """);
             }
+
+            await ExecuteAsync("UPDATE STATISTICS calc.CalculationResult WITH FULLSCAN;");
         });
 
     /// <summary>One document and its project are read, <paramref name="change"/> adds data that they don't need, and they are read again.</summary>
