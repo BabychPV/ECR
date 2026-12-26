@@ -197,7 +197,7 @@ internal sealed partial class SourceImpactAssessor(
     /// ✎ PERF-06b (<c>D-572</c>): місяці (1–12), які зміна джерела донесе до каскаду, і чому увесь рік (<c>null</c> місяців).
     /// </summary>
     /// <remarks>
-    /// Місячне джерело — свій місяць, a page for each month also the months edited on it (F104, <see cref="PageMonthsAsync"/>). Річне/квартальне: затвердження/повернення — увесь рік
+    /// Місячне джерело — свій місяць, a page for each month also the months edited on it or held by it (F104, F217, <see cref="PageMonthsAsync"/>). Річне/квартальне: затвердження/повернення — увесь рік
     /// (<see cref="Jobs.SourceApprovalChangeTrigger"/>: місяць лише в місячного); правка — місяці МІСЯЧНИХ колонок правки, якщо
     /// черга несе місяці (<see cref="ICalculationTrigger.CarriesSourceMonths"/>), прохід формул не змінить жодної іншої колонки
     /// (<see cref="WritesOtherColumnAsync"/>, інакше <c>SourceDocumentChangeHook.EditedMonthsAsync</c> місяців не дасть) і доказ
@@ -209,9 +209,10 @@ internal sealed partial class SourceImpactAssessor(
     {
         if (kind == PeriodKind.Monthly)
         {
-            return (change == SourceApprovalChange.Edited
-                ? await PageMonthsAsync(documentId, periodKey, editedMonths, ct).ConfigureAwait(false)
-                : [periodKey % 100], null);
+            // F217: an approval or a reopening shows or hides the whole page, whatever months were edited.
+            return (await PageMonthsAsync(
+                    documentId, periodKey, change == SourceApprovalChange.Edited ? editedMonths : null, ct)
+                .ConfigureAwait(false), null);
         }
 
         if (change != SourceApprovalChange.Edited)
@@ -252,16 +253,7 @@ internal sealed partial class SourceImpactAssessor(
         long documentId, int periodKey, IReadOnlyCollection<int>? editedMonths, CancellationToken ct)
     {
         var own = periodKey % 100;
-        var layouts = await (
-                from i in db.TableInstances.AsNoTracking()
-                where i.DocumentId == documentId && i.PeriodKeyValue == periodKey && i.SheetCopyId == null
-                join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
-                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
-                join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
-                select new { v.Layout, MonthColumns = db.ColumnDefs.Any(c => c.TableDefId == t.Id && c.IsMonthColumn && !c.IsDeleted) })
-            .Distinct()
-            .ToListAsync(ct).ConfigureAwait(false);
-        if (!layouts.Exists(l => Jobs.SourceDocumentChangeHook.HoldsOtherMonths(PeriodKind.Monthly, l.Layout, l.MonthColumns)))
+        if (!await Jobs.SourceDocumentChangeHook.HoldsOtherMonthsAsync(db, documentId, periodKey, ct).ConfigureAwait(false))
         {
             return [own];
         }

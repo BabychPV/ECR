@@ -110,14 +110,35 @@ public sealed partial class SourceApprovalChangeTrigger(
         var (monthly, projectId) = await DocumentFactsAsync(documentId, ct).ConfigureAwait(false);
 
         var verb = change == SourceApprovalChange.Approved ? "approved" : "reopened";
+        IReadOnlyList<int?> months = monthly ? await PageMonthsAsync(documentId, periodKey, given: null, ct).ConfigureAwait(false) : [null];
         foreach (var binding in matching)
         {
-            await EnqueueAsync(
-                    binding, periodKey / 100, monthly ? periodKey % 100 : null,
-                    string.Create(CultureInfo.InvariantCulture, $"{binding.Describe}: {periodKey} {verb}"),
-                    userId, ct, approvedOverride, projectId, approvedDropped)
-                .ConfigureAwait(false);
+            foreach (var month in months)
+            {
+                await EnqueueAsync(
+                        binding, periodKey / 100, month,
+                        string.Create(CultureInfo.InvariantCulture, $"{binding.Describe}: {periodKey} {verb}"),
+                        userId, ct, approvedOverride, projectId, approvedDropped)
+                    .ConfigureAwait(false);
+            }
         }
+    }
+
+    /// <summary>
+    /// F217: the months whose readers a page of a monthly source is for: its own, those it holds numbers of, and the given ones. All twelve are
+    /// one job for the year (<c>null</c>).
+    /// </summary>
+    private async Task<IReadOnlyList<int?>> PageMonthsAsync(
+        long documentId, int periodKey, IReadOnlyList<int>? given, CancellationToken ct)
+    {
+        var months = new SortedSet<int>(given ?? []) { periodKey % 100 };
+        if (await SourceDocumentChangeHook.HoldsOtherMonthsAsync(db, documentId, periodKey, ct).ConfigureAwait(false))
+        {
+            months.UnionWith(
+                (await SourceDocumentChangeHook.HeldMonthsAsync(db, [(documentId, periodKey)], ct).ConfigureAwait(false))[(documentId, periodKey)]);
+        }
+
+        return months.Count >= 12 ? [null] : [.. months.Select(m => (int?)m)];
     }
 
     /// <inheritdoc />
@@ -148,7 +169,7 @@ public sealed partial class SourceApprovalChangeTrigger(
 
         // ✎ Річне/квартальне джерело з місяцями, які показала оцінка впливу (людина підтверджувала саме їх), — задача на місяць.
         IReadOnlyList<int?> months = monthly
-            ? [periodKey % 100]
+            ? await PageMonthsAsync(documentId, periodKey, cascadeMonths, ct).ConfigureAwait(false)
             : cascadeMonths is { Count: > 0 } known ? [.. known.Distinct().Order().Select(m => (int?)m)] : [null];
         foreach (var binding in matching)
         {
