@@ -1,3 +1,4 @@
+#pragma warning disable // TEMP, never merged
 // tests/Ecr.Infrastructure.Tests/Persistence/DocumentSourceIssuesAnyTests.Year.cs
 using System.Globalization;
 using Ecr.Application.Ports;

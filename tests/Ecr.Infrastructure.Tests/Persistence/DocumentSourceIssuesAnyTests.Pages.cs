@@ -1,3 +1,4 @@
+#pragma warning disable // TEMP, never merged
 // tests/Ecr.Infrastructure.Tests/Persistence/DocumentSourceIssuesAnyTests.Pages.cs
 using System.Globalization;
 using Ecr.Domain.Entities.Calculations;
