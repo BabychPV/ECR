@@ -107,8 +107,7 @@ public sealed class GetSubmissionTargetHandler(
     IScriptRuntimeStore? scriptRuntime = null,
     IRowStore? rowStore = null,
     IPeriodStore? periodStates = null,
-    IMonthColumnRouter? monthRouter = null,
-    IUiStringCatalog? uiStrings = null)
+    IMonthColumnRouter? monthRouter = null)
 {
     /// <summary>Право — читання документа (<c>Document.View</c>).</summary>
     public const string Permission = ListDocumentsHandler.Permission;
@@ -265,20 +264,13 @@ public sealed class GetSubmissionTargetHandler(
 
             // The mark stands on the first table this reader may see; when all are closed, it says only that something is in the way.
             var readable = shared.ReadScope?.InPeriod(PeriodKey.Parse(period.PeriodKey));
-            var said = Validation.HiddenValidationIssues.ForViewer(
-                    found.Where(m => tables.Contains(m.TableDefId)),
-                    m => readable is null || Validation.HiddenValidationIssues.CanSee(readable, m))
-                .FirstOrDefault();
-
-            // The page shows this text as it is, so it is in the language of the reader. The catalogue lives in memory: no command per month.
-            if (said is not null && uiStrings is not null)
+            result.Add(period with
             {
-                var language = currentUser.Language;
-                said = Validation.ValidationMessageTemplates.Localize(
-                    said, language, await uiStrings.GetAsync(language, ct).ConfigureAwait(false));
-            }
-
-            result.Add(period with { OutOfDate = said });
+                OutOfDate = Validation.HiddenValidationIssues.ForViewer(
+                        found.Where(m => tables.Contains(m.TableDefId)),
+                        m => readable is null || Validation.HiddenValidationIssues.CanSee(readable, m))
+                    .FirstOrDefault(),
+            });
         }
 
         return result;
