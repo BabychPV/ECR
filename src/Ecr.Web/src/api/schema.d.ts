@@ -63071,13 +63071,13 @@ export interface components {
         };
         /** @description ✎ B80 N4 (R3.2): проблема документа-джерела для місяця документа-споживача. */
         SourceIssueDto: {
-            /** @description Names of the approved sheets that hold the older numbers (only `SourceChangedAfterApproval`); `null` — the row is about the month as a whole. */
-            approvedSheets?: null | components["schemas"]["LocalizedText"][];
             /**
              * Format: date-time
              * @description Коли затверджено місяць споживача (UTC, найраніший аркуш); `null` — не затверджено.
              */
             approvedAt: null | string;
+            /** @description Names of the approved sheets that hold the older numbers (only `SourceChangedAfterApproval`); `null` — the row is about the month as a whole. */
+            approvedSheets?: null | components["schemas"]["LocalizedText"][];
             /**
              * @description `SourceMonthNotApproved` — місяць споживача не затверджено, а місяць джерела не затверджено (подання й
              *             затвердження заблоковано, `sourceMonthNotApproved`); `SourceChangedAfterApproval` — місяць споживача

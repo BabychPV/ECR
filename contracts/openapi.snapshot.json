@@ -43809,6 +43809,14 @@
       "SourceIssueDto": {
         "description": "✎ B80 N4 (R3.2): проблема документа-джерела для місяця документа-споживача.",
         "properties": {
+          "approvedAt": {
+            "description": "Коли затверджено місяць споживача (UTC, найраніший аркуш); `null` — не затверджено.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "approvedSheets": {
             "description": "Names of the approved sheets that hold the older numbers (only `SourceChangedAfterApproval`); `null` — the row is about the month as a whole.",
             "items": {
@@ -43817,14 +43825,6 @@
             "type": [
               "null",
               "array"
-            ]
-          },
-          "approvedAt": {
-            "description": "Коли затверджено місяць споживача (UTC, найраніший аркуш); `null` — не затверджено.",
-            "format": "date-time",
-            "type": [
-              "null",
-              "string"
             ]
           },
           "kind": {
