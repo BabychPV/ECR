@@ -111,6 +111,14 @@ public sealed class TemplateRegistryUsesTests
                 (f.MessageKey, f.MessageParams!.ContainsKey("registry"))));
     }
 
+    [Fact]
+    public void Path_through_a_reference_to_a_registry_that_is_switched_off_is_not_judged()
+    {
+        var (version, definitions) = Arrange("REGFIELD([Fuel], 'GROUP.RATE')");
+
+        Assert.Empty(FormulaAttributeCheck.Run(version, new RealFormulaEngine(), [.. definitions.Where(d => d.Code != "GRP")]));
+    }
+
     /// <summary>F218: the active rules of a live table are looked at too, by the code of the rule.</summary>
     [Theory]
     [InlineData(true, "S1 / T1 / R1")]
