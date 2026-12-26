@@ -250,7 +250,8 @@ function EntryForm({
 
   // F158: before a changed value of an existing entry is saved - which formulas and scripts read it.
   const changed = entry === null ? [] : Object.keys(entryBody(registry, entry, initial, { code, display, values }).values);
-  const checked = useSaveWithReaders(registry.code, changed, () => upsert.mutate());
+  const canSave = !readOnly && code.trim().length > 0 && hasAnyText(display);
+  const checked = useSaveWithReaders(registry.code, changed, canSave && !upsert.isPending, () => upsert.mutate());
 
   // ⚠ `FR-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
   const upsertLoading = usePendingLoading(upsert.isPending || checked.asking);
@@ -338,12 +339,9 @@ function EntryForm({
           {t('common.cancel')}
         </Button>
         <Button
-          disabled={readOnly || code.trim().length === 0 || !hasAnyText(display)}
+          disabled={!canSave}
           loading={upsertLoading}
-          onClick={() => {
-            if (upsert.isPending) return;
-            checked.request();
-          }}
+          onClick={checked.request}
         >
           {t('common.save')}
         </Button>
