@@ -1,5 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/LastWriteOfTheYearNumberTests.cs
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
@@ -65,5 +66,66 @@ public sealed class LastWriteOfTheYearNumberTests(SqlServerFixture sql)
             .LastWriteAsync(doc.DocumentId, doc.TableDefId, rowKey, column, [asked, January], CancellationToken.None);
 
         Assert.Equal((origin, "9"), (write?.Origin, write?.NewValue));
+    }
+
+    /// <summary>
+    /// The number of the year came from a later month, which kept copies before. The entry of that month says who wrote it, also when the panel is opened
+    /// in January, which has none, or has only the clearing from before. A cell that is empty now has no author but the one who emptied it.
+    /// </summary>
+    /// <param name="entries">Month, who (P - a person, S - the source), number (- emptied); in the order they were written.</param>
+    /// <param name="holds">January holds a number now.</param>
+    /// <param name="origin">Who wrote what the cell shows; <c>null</c> - the journal does not know.</param>
+    /// <param name="value">What was written.</param>
+    /// <remarks>Mutations: read only the month of the panel and that of the number; do not look whether the cell holds a number.</remarks>
+    [Theory]
+    [InlineData("5S7", true, "Integration", "7")]
+    [InlineData("3P8 5S7", true, "Integration", "7")]
+    [InlineData("5S7 1P-", true, "Integration", "7")]
+    [InlineData("5P7 1P-", true, "UserEdit", "7")]
+    [InlineData("5P7 1P-", false, "UserEdit", null)]
+    [InlineData("5P7", false, null, null)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F232")]
+    public async Task The_panel_names_the_entry_of_a_later_month_when_the_first_one_has_no_number_of_its_own(
+        string entries, bool holds, string? origin, string? value)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        const int march = 202603;
+        const int may = 202605;
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(January, columnCount: 2, rowCount: 1, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 1);
+        var rows = new Dictionary<int, long>
+        {
+            [January] = doc.RowIds[0],
+            [march] = (await builder.AddPeriodInstanceAsync(doc, new PeriodKey(march))).RowIds[0],
+            [may] = (await builder.AddPeriodInstanceAsync(doc, new PeriodKey(may))).RowIds[0],
+        };
+        await using var db = builder.CreateContext();
+        var user = await CellSourceBindingTestKit.AnyUserIdAsync(db);
+        var rowKey = await CellSourceBindingTestKit.RowKeyAsync(db, doc, 0);
+        var column = doc.ColumnDefIds[1];
+        db.CellValues.Add(new CellValue(
+            new CellAddress(doc.PeriodKey, doc.RowIds[0], column), doc.TableDefId, holds ? new CellValueData { ValueNumeric = 7m } : CellValueData.Empty));
+        await db.SaveChangesAsync();
+        var hour = 0;
+        foreach (var entry in entries.Split(' '))
+        {
+            var month = January - 1 + (entry[0] - '0');
+            var written = entry[2] == '-' ? null : entry[2..];
+            hour++;
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue,
+                                            ChangedByUserId, Origin, IsLateEdit, IsOutOfWindow)
+                VALUES ({new DateTime(2026, 11, 2, hour, 0, 0, DateTimeKind.Utc)}, {month}, {doc.DocumentId}, {rows[month]}, {rowKey}, {column},
+                        N'1', {written}, {user}, {(entry[1] == 'P' ? "UserEdit" : "Integration")}, 0, 0)
+                """);
+        }
+
+        // The months of the year, the one that keeps the number last.
+        var write = await new CellSourceStore(db, Substitute.For<IUnitCatalog>())
+            .LastWriteAsync(doc.DocumentId, doc.TableDefId, rowKey, column, [march, may, January], CancellationToken.None);
+
+        Assert.Equal((origin, value), (write?.Origin, write?.NewValue));
     }
 }
