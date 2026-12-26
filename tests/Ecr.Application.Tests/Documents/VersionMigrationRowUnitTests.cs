@@ -57,10 +57,10 @@ public sealed class VersionMigrationRowUnitTests
 
     private static VersionMigrationPlan PlanOf(int? before, int? after, bool limitsBefore = false, bool limitsAfter = false)
     {
-        var (from, columnId, rowId) = Version(1, 100, before);
-        var (to, _, _) = Version(2, 200, after);
+        var (older, columnId, rowId) = Version(1, 100, before);
+        var (newer, _, _) = Version(2, 200, after);
         return VersionMigrationPlanner.Plan(
-            from with { EnforcesUnitLimits = limitsBefore }, to with { EnforcesUnitLimits = limitsAfter },
+            older with { EnforcesUnitLimits = limitsBefore }, newer with { EnforcesUnitLimits = limitsAfter },
             [new VersionMigrationCellUsage(columnId, rowId, 8)], new Dictionary<int, long>(), renames: null);
     }
 
