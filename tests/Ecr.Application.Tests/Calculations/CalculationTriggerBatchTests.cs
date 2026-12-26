@@ -14,7 +14,7 @@ using Xunit;
 namespace Ecr.Application.Tests.Calculations;
 
 /// <summary>
-/// ✎ integ-calc-trigger-batch (AC-1, AC-R): пакетна постановка <see cref="CalculationTrigger.RequestManyAsync"/> ставить РІВНО те
+/// ✎ integ-calc-trigger-batch (AC-1, AC-R): пакетна постановка <see cref="CalculationTrigger.RequestManyAsync(IReadOnlyCollection{CalculationTarget}, CascadeOrigins, CancellationToken)"/> ставить РІВНО те
 /// саме, що старий поштучний шлях (<see cref="OldPath"/> — копія коду з origin/main 99930f519 дослівно) для кожної пари пакета:
 /// ті самі цілі, ті самі payload, і нічого понад. Дані — випадкові, але відтворювані (зерно — параметр теорії): стан періоду
 /// (немає, Scheduled, Open, Grace, Closed), вікно проєкту, архів, склад, копії аркушів і стани аркушів (немає, чернетка, подано,

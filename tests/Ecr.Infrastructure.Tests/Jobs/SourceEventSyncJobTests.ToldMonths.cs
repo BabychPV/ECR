@@ -21,6 +21,8 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 public sealed partial class SourceEventSyncJobTests
 {
     private static readonly int[] JanuaryAndOctober = [1, 10];
+    private static readonly int[] PageOnly = [0];
+    private static readonly int[] PageAndOctober = [0, 10];
 
     /// <summary>The page of January has a column of October, and the event brings a number for it.</summary>
     /// <remarks>MUTATION: ask without months in <c>SourceEventSyncJob.RequestMonthAsync</c> - red, one job for the year (0).</remarks>
@@ -70,6 +72,23 @@ public sealed partial class SourceEventSyncJobTests
         {
             await PurgeQueueAsync();
         }
+    }
+
+    /// <summary>A job that clears cells names their months; a column without a month names none, and without cleared cells nothing is read.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F104")]
+    public async Task Cleared_cells_name_their_months()
+    {
+        await using var stand = await ArrangeAsync();
+        await ExecuteAsync($"UPDATE cfg.ColumnDef SET IsMonthColumn = 1, MonthNumber = 10 WHERE Id = {stand.VolumeColumn}");
+        await using var db = sql.CreateContext();
+
+        Assert.Equal(PageAndOctober, await SourceDocumentChangeHook.MonthsTakenAsync(db, [stand.VolumeColumn, stand.NameColumn], CancellationToken.None));
+        using var counter = new SqlClientCommandCounter();
+        Assert.Equal(PageOnly, await SourceDocumentChangeHook.MonthsTakenAsync(db, [], CancellationToken.None));
+        Assert.Equal(0, counter.Tally.Snapshot().Total);
     }
 
     /// <summary>The number of the event belongs to October, and other documents read this one.</summary>

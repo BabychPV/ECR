@@ -20,7 +20,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 
 /// <summary>
 /// ✎ integ-calc-trigger-batch (AC-1, AC-2, AC-R) на СПРАВЖНІХ сховищах: пакетна постановка
-/// (<see cref="CalculationTrigger.RequestManyAsync"/>) ставить ті самі задачі, що поштучна, а звернень до SQL робить стільки ж на
+/// (<see cref="CalculationTrigger.RequestManyAsync(IReadOnlyCollection{CalculationTarget}, CascadeOrigins, CancellationToken)"/>) ставить ті самі задачі, що поштучна, а звернень до SQL робить стільки ж на
 /// 1, 10 і 100 документів пакета (поштучно — ≈ 4 на документ). Документи — копії одного ланцюга (<c>INSERT … SELECT</c>), склад
 /// аркушів із копіями (RS), частина документів затверджена повністю (B79: задачі немає), частина — подана.
 /// </summary>

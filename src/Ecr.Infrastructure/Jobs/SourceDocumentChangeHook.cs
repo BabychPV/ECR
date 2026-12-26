@@ -172,6 +172,35 @@ public sealed partial class SourceDocumentChangeHook(
     /// </summary>
     internal const int OtherMonths = 0;
 
+    /// <summary>F104: the months of a write that has taken no number away: whatever it has changed is still on the page.</summary>
+    internal static readonly int[] NothingTaken = [OtherMonths];
+
+    /// <summary>
+    /// F104: the months of a write that has cleared cells or removed rows with them: of what is gone the page itself no longer tells the month.
+    /// One command, and none without such columns.
+    /// </summary>
+    /// <param name="db">Database.</param>
+    /// <param name="columns">Columns a value was taken from.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal static async Task<int[]> MonthsTakenAsync(EcrDbContext db, IReadOnlyCollection<int> columns, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(columns);
+        if (columns.Count == 0)
+        {
+            return NothingTaken;
+        }
+
+        var ids = columns.Distinct().ToList();
+        var months = await db.ColumnDefs.AsNoTracking()
+            .Where(c => ids.Contains(c.Id) && c.IsMonthColumn && c.MonthNumber != null)
+            .Select(c => (int)c.MonthNumber!.Value)
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return [OtherMonths, .. months.Order()];
+    }
+
     /// <inheritdoc />
     public bool QueueingFailed { get; private set; }
 
