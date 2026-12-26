@@ -977,10 +977,10 @@
  * ⚠ A browser without `scroll-state` queries (before Chrome and Edge 133, Firefox) draws the header as before.
  */
 @supports (container-type: scroll-state) {
-  :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line > .ecr-header-name:has(> :only-child),
-  :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-required) > :first-child,
-  :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name > span:has(> .ecr-header-required) > :first-child,
-  :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-month-status) > :first-child > :first-child {
+  :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line > .ecr-header-name:has(> :only-child:not(.ecr-header-ends)),
+  :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-required) > :first-child:not(.ecr-header-ends),
+  :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name > span:has(> .ecr-header-required) > :first-child:not(.ecr-header-ends),
+  :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-month-status) > :first-child > :first-child:not(.ecr-header-ends) {
     --ecr-name-lines: 2;
 
     container-type: scroll-state;
@@ -990,15 +990,15 @@
     padding-block-end: 0.15em;
   }
 
-  :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-month-status):not(:last-child) > :first-child > :first-child,
-  :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line:has(> .ecr-header-late) > .ecr-header-name:has(> :only-child) {
+  :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-month-status):not(:last-child) > :first-child > :first-child:not(.ecr-header-ends),
+  :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line:has(> .ecr-header-late) > .ecr-header-name:has(> :only-child:not(.ecr-header-ends)) {
     --ecr-name-lines: 1;
 
     max-height: 1.25em;
   }
 
   @container scroll-state(scrollable: block-end) {
-    :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> :only-child)::before,
+    :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> :only-child:not(.ecr-header-ends))::before,
     :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name span::before {
       content: '';
       float: left;
