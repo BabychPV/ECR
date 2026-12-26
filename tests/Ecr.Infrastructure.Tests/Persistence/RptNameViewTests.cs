@@ -2,8 +2,10 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Ecr.Domain.Enums;
+using Ecr.Infrastructure.Reporting;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
@@ -293,6 +295,9 @@ public sealed class RptNameViewTests(RptNameWorld world) : IClassFixture<RptName
         var leftOut = LinkNames(row[3]);
         Assert.NotEmpty(leftOut);
         Assert.Empty(leftOut.Intersect(await world.ColumnsAsync(row[1]["rpt.".Length..])));
+
+        var version = int.Parse(Assert.Single(await world.RowsAsync("SELECT v.Id FROM cfg.TemplateVersion AS v JOIN cfg.Template AS t ON t.Id = v.TemplateId WHERE t.Code = N'TNV'")), CultureInfo.InvariantCulture);
+        Assert.Contains(await world.LogOfGenerationAsync(version), line => line.Contains(row[1], StringComparison.Ordinal) && LinkNames(line).Contains(leftOut[0]));
     }
 
     /// <summary>The names of links in the text of a warning; the last one may be cut.</summary>
@@ -314,6 +319,8 @@ public sealed class RptNameViewTests(RptNameWorld world) : IClassFixture<RptName
         try
         {
             Assert.Equal(["DSL|DSL", "GAS|Gas en"], await world.RowsAsync(names));
+            Assert.Equal(["DSL|DSL", "GAS|Gas en"], await world.RowsAsync("SELECT _EntryCode, _Name_en FROM rpt.reg_FTNA ORDER BY _EntryCode"));
+            Assert.Equal(["DSL", "Gas en"], await world.RowsAsync("SELECT DISTINCT FUEL_Name_ru FROM rpt.v_TNA_S_A ORDER BY FUEL_Name_ru"));
             Assert.Equal(
                 ["D1TNA|{\"en\":\"Sheet's en\",\"ru\":\"Sheet ru\"}", "D2TNA|{\"en\":\"Sheet's en\",\"kz\":\"Own kz\",\"ru\":\"Sheet ru\"}"],
                 await world.RowsAsync("""
@@ -394,6 +401,49 @@ public sealed class RptNameViewTests(RptNameWorld world) : IClassFixture<RptName
         }
 
         Assert.Equal(before, await world.ColumnsAsync("v_TNA_S_A"));
+    }
+
+    /// <summary>
+    /// The code beside a link and the unit beside a number keep their names in a registry view and in a header view: with the languages code and
+    /// unitid the names of A and B would be A_Name_code and B_Name_unitid, and A_Name has its A_Name_Code, B_Name its B_Name_UnitId.
+    /// </summary>
+    [Fact]
+    public async Task The_code_and_the_unit_beside_a_field_keep_their_names()
+    {
+        await world.ExecuteAsync($$"""
+            DECLARE @t datetime2 = '2026-01-10', @v int, @reg int;
+            INSERT INTO cfg.RegistryDef (Code, NameL10n) VALUES (N'FCODE', N'{}');
+            SET @reg = SCOPE_IDENTITY();
+            INSERT INTO cfg.RegistryFieldDef (RegistryDefId, Code, NameL10n, DataType, Ordinal, RefRegistryDefId)
+            VALUES (@reg, N'A', N'{}', {{(int)CellDataType.Lookup}}, 1, @reg), (@reg, N'A_Name', N'{}', {{(int)CellDataType.Lookup}}, 2, @reg),
+                   (@reg, N'B', N'{}', {{(int)CellDataType.Lookup}}, 3, @reg), (@reg, N'B_Name', N'{}', {{(int)CellDataType.Unit}}, 4, NULL);
+            INSERT INTO cfg.Template (Code, NameL10n, CreatedAt, CreatedByUserId) VALUES (N'TNC', N'{}', @t, 1);
+            INSERT INTO cfg.TemplateVersion (TemplateId, Version, Status, CreatedAt, CreatedByUserId) VALUES (SCOPE_IDENTITY(), N'1', 0, @t, 1);
+            SET @v = SCOPE_IDENTITY();
+            INSERT INTO cfg.HeaderFieldDef (TemplateVersionId, Code, LabelL10n, Ordinal, DataType, LookupRegistryDefId)
+            VALUES (@v, N'A', N'{}', 1, {{(int)CellDataType.Lookup}}, @reg), (@v, N'A_Name', N'{}', 2, {{(int)CellDataType.Lookup}}, @reg),
+                   (@v, N'B', N'{}', 3, {{(int)CellDataType.Lookup}}, @reg), (@v, N'B_Name', N'{}', 4, {{(int)CellDataType.Unit}}, NULL);
+            UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = @t, PublishedByUserId = 1 WHERE Id = @v;
+            INSERT INTO sys_ecr.Language (Code, NameNative, Ordinal, IsDefault, IsActive) VALUES (N'code', N'Invented A', 7, 0, 1), (N'unitid', N'Invented B', 8, 0, 1);
+            """);
+        try
+        {
+            Assert.Equal(["reg_FCODE|Created|"], await world.RowsAsync("EXEC rpt.usp_GenerateRegistryViews @RegistryCode = N'FCODE'"));
+            Assert.Equal(["hdr_TNC|Created|"], await world.RowsAsync(
+                "DECLARE @id int = (SELECT Id FROM cfg.Template WHERE Code = N'TNC'); EXEC rpt.usp_GenerateHeaderViews @TemplateId = @id;"));
+            foreach (var view in new[] { "reg_FCODE", "hdr_TNC" })
+            {
+                var columns = await world.ColumnsAsync(view);
+                Assert.Contains("A_Name_Code", columns);
+                Assert.Contains("B_Name_UnitId", columns);
+                Assert.Contains("A_Name_Name_code", columns);
+                Assert.Contains("B_Name_ru", columns);
+            }
+        }
+        finally
+        {
+            await world.ExecuteAsync("DELETE FROM sys_ecr.Language WHERE Code IN (N'code', N'unitid');");
+        }
     }
 
     /// <summary>
@@ -491,6 +541,28 @@ public sealed class RptNameWorld : IAsyncLifetime
         }
 
         return rows;
+    }
+
+    /// <summary>What the application writes to its log when it makes the views of a version.</summary>
+    internal async Task<List<string>> LogOfGenerationAsync(int templateVersionId)
+    {
+        var log = new Lines();
+        await using var db = _database!.CreateContext();
+        await new ReportViewGenerator(db, logger: log).GenerateAsync(templateVersionId, CancellationToken.None);
+        return log.All;
+    }
+
+    private sealed class Lines : ILogger<ReportViewGenerator>
+    {
+        public List<string> All { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => All.Add(formatter(state, exception));
     }
 
     /// <summary>The count a query gives, the rows all steps of its plan read together, and the tables they are read from.</summary>

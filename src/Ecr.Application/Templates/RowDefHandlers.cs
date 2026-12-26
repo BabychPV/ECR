@@ -41,7 +41,8 @@ public sealed class SaveRowDefHandler(
     IAccessDecisionService access,
     Common.ICurrentUser currentUser,
     IStyleCatalog? styles = null,
-    IRegistryStore? registries = null)
+    IRegistryStore? registries = null,
+    IUnitCatalog? units = null)
 {
     /// <summary>Право на редагування структури версії (`02-contracts.md` §9).</summary>
     public const string Permission = "Template.Edit";
@@ -160,6 +161,11 @@ public sealed class SaveRowDefHandler(
                         ["field"] = nameof(RowDef.StyleId),
                     });
             }
+        }
+
+        if (units is not null && command.UnitId is { } unitId and not 0 && existing?.UnitId != unitId)
+        {
+            await RequireKnownUnitAsync(units, unitId, label.Labelled(code), code, ct).ConfigureAwait(false);
         }
 
         var hasDocuments = await store.HasDocumentsAsync(templateVersionId, ct).ConfigureAwait(false);
@@ -405,6 +411,35 @@ public sealed class SaveRowDefHandler(
         {
             row.SetMonthNumber(month == 0 ? null : month);
         }
+
+        // The unit: 0 removes it, null keeps it.
+        if (command.UnitId is { } unit)
+        {
+            row.SetUnit(unit == 0 ? null : unit);
+        }
+    }
+
+    /// <summary>F82: the unit of a row comes from the body of the request; a wrong id is refused in words, not by the foreign key.</summary>
+    private static async Task RequireKnownUnitAsync(
+        IUnitCatalog units, int unitId, LocalizedText rowName, string code, CancellationToken ct)
+    {
+        var catalogue = await units.GetAsync(ct).ConfigureAwait(false);
+        if (catalogue.Units.Values.Any(u => u.Id == unitId))
+        {
+            return;
+        }
+
+        var id = unitId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        throw new BusinessRuleException(
+            ErrorCodes.TemplateInvalid,
+            $"Row {code}: the catalogue has no unit {id}.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-TMPL-0422.unknownRowUnit",
+                ["rowKey"] = code,
+                ["rowName"] = rowName,
+                ["unitId"] = id,
+            });
     }
 
     /// <summary>Складає DTO рядка для відповіді.</summary>
@@ -421,7 +456,8 @@ public sealed class SaveRowDefHandler(
             row.ExportAliases.Count == 0 ? null : row.ExportAliases,
             row.CalculationRole,
             row.CalculationTarget,
-            row.MonthNumber);
+            row.MonthNumber,
+            row.UnitId);
     }
 
     /// <summary>Стан рядка для аудиту.</summary>
@@ -470,6 +506,11 @@ public sealed class SaveRowDefHandler(
             state["MonthNumber"] = month;
         }
 
+        if (row.UnitId is { } unitId)
+        {
+            state["UnitId"] = unitId;
+        }
+
         return System.Text.Json.JsonSerializer.Serialize(state);
     }
 }
@@ -501,6 +542,7 @@ public sealed class SaveRowDefHandler(
 /// <param name="CalculationRole">✎ no-hardcode PR11: роль рядка в розрахунку місячних колонок; <c>null</c> — не чіпати.</param>
 /// <param name="CalculationTarget">Short formula target of a calculated row; <c>""</c> - remove; <c>null</c> - keep.</param>
 /// <param name="MonthNumber">Month of the row in a year table with months in rows (1-12); 0 - remove; <c>null</c> - keep.</param>
+/// <param name="UnitId">Unit of the numbers of the row, for its cells in columns without a unit; 0 - remove; <c>null</c> - keep.</param>
 public sealed record SaveRowDefCommand(
     IReadOnlyDictionary<string, string> LabelL10n,
     int? Ordinal,
@@ -513,7 +555,8 @@ public sealed record SaveRowDefCommand(
     IReadOnlyDictionary<string, int>? ExportAliases = null,
     RowCalculationRole? CalculationRole = null,
     string? CalculationTarget = null,
-    byte? MonthNumber = null);
+    byte? MonthNumber = null,
+    int? UnitId = null);
 
 /// <summary>Рядок у відповіді на запис/читання через цей обробник.</summary>
 /// <remarks>
@@ -535,7 +578,8 @@ public sealed record RowDefDto(
     IReadOnlyDictionary<string, int>? ExportAliases = null,
     RowCalculationRole CalculationRole = RowCalculationRole.None,
     string? CalculationTarget = null,
-    byte? MonthNumber = null);
+    byte? MonthNumber = null,
+    int? UnitId = null);
 
 /// <summary>
 /// Прибирає рядок із таблиці версії-чернетки — м'яко (<c>ФВ-7.6</c>).

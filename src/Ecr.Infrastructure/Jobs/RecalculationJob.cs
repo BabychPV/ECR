@@ -506,6 +506,8 @@ public sealed partial class RecalculationJob(
     /// anew or its document is calculated. Otherwise one mark would make every later run one of the document.
     /// A changed registry is marked once for the month, at the first table that reads it (<see cref="RegistryMonthMarks"/>): that is no mark of one
     /// sheet, and it counts for this sheet too. So does the new name of this very sheet: what reads the name on other sheets has no mark of its own.
+    /// A month the year is done with (<see cref="RecalculationRequest.ChainDone"/>) is not calculated again and doesn't count: its own step marks the sheets
+    /// that read it.
     /// </summary>
     internal static async Task<bool> OtherSheetIsMarkedAsync(
         EcrDbContext db, int projectId, RecalculationRequest request, int sheetDefId, CancellationToken ct)
@@ -518,7 +520,12 @@ public sealed partial class RecalculationJob(
         };
         // One list with the writer (OutOfDateMarks): an origin that is written is read here.
         var origins = string.Join(", ", OutOfDateMarks.Origins.Select((_, i) => "{" + (5 + i).ToString(CultureInfo.InvariantCulture) + "}"));
-        object[] arguments = [request.DocumentId, first, last, sheetDefId, projectId, .. OutOfDateMarks.Origins];
+        var done = "{" + (5 + OutOfDateMarks.Origins.Count).ToString(CultureInfo.InvariantCulture) + "}";
+        object[] arguments =
+        [
+            request.DocumentId, first, last, sheetDefId, projectId, .. OutOfDateMarks.Origins,
+            JsonSerializer.Serialize(request.ChainDone ?? []),
+        ];
         return await db.Database
             .SqlQuery<int>(FormattableStringFactory.Create($$"""
                 SELECT COUNT(*) AS Value
@@ -526,6 +533,7 @@ public sealed partial class RecalculationJob(
                           FROM aud.RowChange AS rc
                           JOIN cfg.TableDef AS t ON t.Id = rc.TableDefId
                          WHERE rc.DocumentId = {0} AND rc.PeriodKey BETWEEN {1} AND {2} AND rc.TableRowId = 0 AND rc.[Action] = 3
+                           AND rc.PeriodKey NOT IN (SELECT CAST(d.[value] AS int) FROM OPENJSON({{done}}) AS d)
                            AND rc.Origin IN ({{origins}})
                            AND (t.SheetDefId <> {3} OR rc.Origin IN (N'{{CellChangeOrigins.RegistryChanged}}', N'{{CellChangeOrigins.SheetNameChanged}}'))
                          GROUP BY rc.PeriodKey) AS m
@@ -1632,6 +1640,10 @@ public sealed partial class RecalculationJob(
                                         if (attemptOutputs.ChangedColumns.Count > 0)
                                         {
                                             stepFormulasChanged = true;
+                                            await MarkSheetsBehindAsync(
+                                                    request, period, attemptOutputs.ChangedColumns, chain,
+                                                    YearInMemoryOf(chainScope, request, period), token)
+                                                .ConfigureAwait(false);
                                         }
                                     }
 
@@ -1773,6 +1785,8 @@ public sealed partial class RecalculationJob(
                     if (outputs.ChangedColumns.Count > 0)
                     {
                         stepFormulasChanged = true;
+                        await MarkSheetsBehindAsync(request, period, outputs.ChangedColumns, chain, YearInMemoryOf(chainScope, request, period), ct)
+                            .ConfigureAwait(false);
                     }
 
                     await FormulasWrittenAsync(request, period, outputs, submittedChanges, chain, yearVersions, ct).ConfigureAwait(false);
@@ -2133,12 +2147,18 @@ public sealed partial class RecalculationJob(
             // ✎ PERF-06b (D-572): місяці правки річного/квартального джерела — лише з доказом, що його методології й формули не
             // переносять зміну в інші місяці; сумнів — увесь рік.
             IReadOnlyDictionary<long, int[]> completed = scopeByDocument;
-            if (request is { SourceMonths.Length: > 0, PeriodKey: { } autoPeriod }
-                && await SourceKeepsMonthsAsync(request.DocumentId, ct).ConfigureAwait(false))
+            if (request is { SourceMonths.Length: > 0, PeriodKey: { } autoPeriod })
             {
+                var known = new Dictionary<int, IReadOnlySet<int>>
+                {
+                    [autoPeriod] = request.SourceMonths.Where(m => m != SourceDocumentChangeHook.OtherMonths).ToHashSet(),
+                };
+                var proven = !request.SourceMonths.Contains(SourceDocumentChangeHook.OtherMonths)
+                    && await SourceKeepsMonthsAsync(request.DocumentId, ct).ConfigureAwait(false);
                 var withMonths = new ChangedPeriodsDictionary
                 {
-                    SourceMonths = new Dictionary<int, IReadOnlySet<int>> { [autoPeriod] = request.SourceMonths.ToHashSet() },
+                    SourceMonths = proven ? known : null,
+                    SomeSourceMonths = proven ? null : known,
                 };
                 foreach (var (doc, periods) in scopeByDocument)
                 {
@@ -2152,6 +2172,14 @@ public sealed partial class RecalculationJob(
             if (request.PersonEdit || _coversPersonEdit)
             {
                 completed = FromPersonEdit(completed);
+            }
+
+            // F104: asked for by a write that does not say its months, or merged with one.
+            if (request is { RecalculateSubmitted: true, PeriodKey: not null, SourceHop: 0, SourceMonths: not { Length: > 0 }, TriggeredByUserId: null })
+            {
+                var asked = AsChanged(completed);
+                asked.SourceMonthsUnknown = true;
+                completed = asked;
             }
 
             await completionHook.OnSucceededAsync(completed, request.SourceHop, ct).ConfigureAwait(false);
@@ -2335,13 +2363,19 @@ public sealed partial class RecalculationJob(
     /// <summary>The completed periods for the hook, marked as a person's change.</summary>
     private static ChangedPeriodsDictionary FromPersonEdit(IReadOnlyDictionary<long, int[]> completed)
     {
+        var marked = AsChanged(completed);
+        marked.PersonEdit = true;
+        return marked;
+    }
+
+    private static ChangedPeriodsDictionary AsChanged(IReadOnlyDictionary<long, int[]> completed)
+    {
         if (completed is ChangedPeriodsDictionary known)
         {
-            known.PersonEdit = true;
             return known;
         }
 
-        var marked = new ChangedPeriodsDictionary { PersonEdit = true };
+        var marked = new ChangedPeriodsDictionary();
         foreach (var (document, periods) in completed)
         {
             marked[document] = periods;
@@ -3461,19 +3495,9 @@ public sealed partial class RecalculationJob(
         long documentId, int period, HashSet<(int TableDefId, int ColumnDefId)> changed, SubmittedSheetChanges marks,
         CancellationToken ct)
     {
-        var tableIds = changed.Select(c => c.TableDefId).Distinct().ToList();
-        var scopes = await db.TableInstances
-            .AsNoTracking()
-            .Where(i => i.DocumentId == documentId && i.PeriodKeyValue == period && tableIds.Contains(i.TableDefId))
-            .Join(db.TableDefs, i => i.TableDefId, td => td.Id, (i, td) => new { td.SheetDefId, i.SheetCopyId })
-            .Distinct()
-            .OrderBy(s => s.SheetDefId).ThenBy(s => s.SheetCopyId)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-
-        foreach (var scope in scopes)
+        foreach (var scope in await SubmittedSheetRecalcLog.InputClosedScopesAsync(db, documentId, period, changed, ct).ConfigureAwait(false))
         {
-            marks.AddInputClosed(documentId, period, scope.SheetDefId, scope.SheetCopyId);
+            marks.AddInputClosed(documentId, period, scope.SheetDefId, scope.SheetCopyId, scope.OnlyYearTotal);
         }
     }
 
@@ -3515,7 +3539,8 @@ public sealed partial class RecalculationJob(
                 .WriteAsync(
                     db, audit, clock, documentId, periodKey,
                     [.. group.Select(c => (c.SheetDefId, c.SheetCopyId)).Where(s => !decided.Contains(s))], ct,
-                    changedByUserId: request.TriggeredByUserId ?? 0, source: source, inputClosed: true)
+                    changedByUserId: request.TriggeredByUserId ?? 0, source: source, inputClosed: true,
+                    onlyYearTotal: group.Where(c => c.OnlyYearTotal).Select(c => (c.SheetDefId, c.SheetCopyId)).ToHashSet())
                 .ConfigureAwait(false);
         }
 

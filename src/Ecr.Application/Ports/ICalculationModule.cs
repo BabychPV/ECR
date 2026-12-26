@@ -198,6 +198,12 @@ public sealed record CalculationBindingContext(
     /// кінця періоду прив'язки; <c>null</c> — версія <c>STREAMVALUE</c> не кличе або сховища потоків немає.
     /// </summary>
     public Ecr.Expressions.Evaluation.IReferenceStreamLookup? ReferenceStreams { get; init; }
+
+    /// <summary>
+    /// What <see cref="Registries"/> went through so that the reads of a wrong gas composition are noted; a snapshot that a row takes on a date
+    /// of its own goes through it too. <c>null</c> - nobody listens.
+    /// </summary>
+    public Func<Ecr.Expressions.Evaluation.IRegistrySnapshot, Ecr.Expressions.Evaluation.IRegistrySnapshot>? WatchRegistries { get; init; }
 }
 
 /// <summary>
@@ -318,6 +324,38 @@ public sealed class RegistrySnapshotCache(DateTime? registryAsOfUtc)
         catch
         {
             _registryIds.TryRemove(new KeyValuePair<string, Lazy<Task<IReadOnlyList<int>>>>(key, entry));
+            throw;
+        }
+    }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<Task<GasRegistriesWithSumCheck?>>> _gasRegistries =
+        new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The registries of gas composition and the allowed deviation of the sum: one command for a run, or for the whole recalculation job;
+    /// <c>null</c> - this installation has none.
+    /// </summary>
+    /// <param name="store">Reader of the branch that asks.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<GasRegistriesWithSumCheck?> GasRegistriesAsync(IGasCompositionStore store, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+
+        const string key = "gasRegistriesWithSumCheck";
+        if (CalculationJobCache.Current is { } job)
+        {
+            return await job.GetOrAddAsync(key, () => store.FindRegistriesWithSumCheckAsync(ct), ct).ConfigureAwait(false);
+        }
+
+        var entry = _gasRegistries.GetOrAdd(
+            key, _ => new Lazy<Task<GasRegistriesWithSumCheck?>>(() => store.FindRegistriesWithSumCheckAsync(ct)));
+        try
+        {
+            return await entry.Value.ConfigureAwait(false);
+        }
+        catch
+        {
+            _gasRegistries.TryRemove(new KeyValuePair<string, Lazy<Task<GasRegistriesWithSumCheck?>>>(key, entry));
             throw;
         }
     }

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type JSX, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, Menu, Text, UnstyledButton } from '@mantine/core';
+import type { InputClosedMark } from './sheetCopies/sheetGroups';
 import { useDocumentMenuItems } from './documentMenuItems';
 import { exportFormatOptions, type ExportFormat } from '@/features/export/exportFormat';
 import { decisionLabel, periodLabel, RecalculateKbd, submitLabel, useSheetActions, type SheetActionsModel } from '@/features/workflow/SheetActions';
@@ -77,6 +78,8 @@ interface DocumentActionBarProps {
   readonly recalculatedAfterSubmission?: boolean;
   /** ✎ recalc-window: the draft was recalculated in a month closed for input — a mark next to the banner and a hint in the calculation chip. */
   readonly recalculatedAfterInputClosed?: boolean;
+  /** The same for every closed month of the year, with what changed in it: the mark of the month on the screen is shown. */
+  readonly inputClosedMarks?: readonly InputClosedMark[];
   /** Acceptance 08.11 (i1): action of the closed-period banner — «Reopen … for this document…». */
   readonly periodAction?: JSX.Element | null;
   /** ✎ LAND-YEAR L7a: a «year» document — the lock banner says «Year YYYY» instead of the anchor month. */
@@ -129,6 +132,7 @@ export function DocumentActionBar({
   calculationsStale = false,
   recalculatedAfterSubmission = false,
   recalculatedAfterInputClosed = false,
+  inputClosedMarks = [],
   validate,
   documentItems,
   status,
@@ -539,9 +543,12 @@ export function DocumentActionBar({
   const nextWaiting = nextWaitingOf([...waiting.keys()], month.selected);
   const recalculatedShown =
     recalculatedAfterSubmission && shownStatus === 'Submitted' && (!month.active || shownMonth === periodKey);
-  // The card says "recalculated after input closed" about the month the page stands on. In a document of a year that is its first month, so
-  // over another month - an open one too - it would be a false alarm that no submission of that month takes away.
-  const inputClosedShown = recalculatedAfterInputClosed && (month.active ? shownMonth === periodKey : !yearLayout || !actionsPending);
+  // The mark belongs to its month: over another one - an open one too - it would be a false alarm that no submission of that month takes away.
+  // The flag of the card is about the month the page stands on (in a document of a year, its first month).
+  const markedMonth = month.active ? shownMonth : !yearLayout || !actionsPending ? periodKey : null;
+  const inputClosedMark: InputClosedMark | null =
+    inputClosedMarks.find((mark) => mark.periodKey === markedMonth) ??
+    (recalculatedAfterInputClosed && markedMonth === periodKey ? { periodKey, kind: null, causePeriodKey: null } : null);
   const sourceChangedShown = shownMonth !== null && shownStatus === 'Approved' && sourceChangedMonths.includes(shownMonth);
   const earlierPeriod = eff.submit !== null && !eff.submit.checking ? eff.submit.earlierPeriodKey : null;
   // ✎ doc-head-a2 (review L): «Submit <month> first» — only when that month can be submitted: it is among the server's options AND its
@@ -574,7 +581,7 @@ export function DocumentActionBar({
               monthTarget={factTarget}
               chosenMonth={chosenMonth}
               canDecide={actions.approve !== null || actions.reject !== null}
-              recalculatedAfterInputClosed={inputClosedShown}
+              inputClosedMark={inputClosedMark}
               periodAction={periodAction}
               yearLayout={yearLayout}
             />
@@ -590,7 +597,8 @@ export function DocumentActionBar({
                 card={{ resultsStale: resultsStale ?? null, resultsStaleSince: resultsStaleSince ?? null }}
                 issues={calcIssues}
                 issuesPending={calcIssuesPending}
-                recalculatedAfterInputClosed={inputClosedShown}
+                // A mark that says what changed needs no second sentence of the same in the chip.
+                recalculatedAfterInputClosed={inputClosedMark !== null && inputClosedMark.kind === null}
                 quiet
                 local={{
                   running: actions.recalculate?.running === true && actions.recalculate.queued !== true,
@@ -726,7 +734,7 @@ export function DocumentActionBar({
           monthTarget={yearLayout ? actions.monthBanner : undefined}
           chosenMonth={chosenMonth}
           canDecide={actions.approve !== null || actions.reject !== null}
-          recalculatedAfterInputClosed={inputClosedShown}
+          inputClosedMark={inputClosedMark}
           periodAction={periodAction}
           yearLayout={yearLayout}
         />

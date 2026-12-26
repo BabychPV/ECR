@@ -85,7 +85,46 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
             GasCompositionRules.SumCheckOf(
                 cases[0].Code,
                 composition.Code,
-                cases.Where(c => c.RuleCode != null).Select(c => ((string Code, string? ParametersJson))(c.RuleCode!, c.ParametersJson))));
+                cases.Where(c => c.RuleCode != null).Select(c => ((string Code, string? ParametersJson))(c.RuleCode!, c.ParametersJson))),
+            composition.Code);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<GasCaseName>> ListCaseNamesAsync(IReadOnlyCollection<long> caseEntryIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(caseEntryIds);
+        var ids = caseEntryIds.Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var found = await (
+                from e in db.RegistryEntries.AsNoTracking()
+                where ids.Contains(e.Id)
+                join d in db.RegistryDefs.AsNoTracking() on e.RegistryDefId equals d.Id
+                where d.SystemRole == FlertCompositionSchema.CaseRole
+                select new
+                {
+                    e.Id,
+                    e.Code,
+                    e.ValidFrom,
+                    Name = (from v in db.RegistryValues
+                            join f in db.RegistryFieldDefs on v.RegistryFieldDefId equals f.Id
+                            where v.RegistryEntryId == e.Id && f.Code == FlertCompositionSchema.CaseName
+                            select v.ValueString).FirstOrDefault(),
+                    Stream = (from link in db.RegistryValues
+                              join f in db.RegistryFieldDefs on link.RegistryFieldDefId equals f.Id
+                              where link.RegistryEntryId == e.Id && f.Code == FlertCompositionSchema.CaseStream
+                              join v in db.RegistryValues on link.ValueRefEntryId equals (long?)v.RegistryEntryId
+                              join of in db.RegistryFieldDefs on v.RegistryFieldDefId equals of.Id
+                              where of.Code == FlertCompositionSchema.StreamName
+                              select v.ValueString).FirstOrDefault(),
+                })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return [.. found.Select(e => new GasCaseName(
+            e.Id, string.IsNullOrWhiteSpace(e.Stream) ? null : e.Stream, string.IsNullOrWhiteSpace(e.Name) ? e.Code : e.Name, e.ValidFrom))];
     }
 
     /// <inheritdoc />

@@ -97,27 +97,25 @@ public sealed partial class DocumentSourceIssuesAnyTests
         var among = await PagesAsync();
 
         Assert.True(
-            among - alone <= Allowed,
-            string.Create(CultureInfo.InvariantCulture, $"pages of 12 approved months: alone {alone}, with {Neighbours} other documents {among}"));
+            among.Pages - alone.Pages <= Allowed,
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"pages of 12 approved months: alone {alone.Pages}, with {Neighbours} other documents {among.Pages}\n{SessionPages.Compare(alone.Of, among.Of)}"));
 
-        async Task<long> PagesAsync()
+        async Task<(long Pages, SessionPages Of)> PagesAsync()
         {
-            await using var db = sql.CreateContext();
+            var ofStatements = new SessionPages();
+            await using var db = sql.CreateContext(ofStatements);
             db.Database.SetCommandTimeout(300);
             await db.Database.OpenConnectionAsync();
             var graph = await FrozenGraphAsync(db);
 
             // The first call compiles the plans and fills the caches, the second one is the price.
             Assert.Equal(expected, (await new DocumentSourceIssues(db, graph).ListAsync(w.World.Land.DocumentId, Year, CancellationToken.None)).Count);
-            var before = await SoFarAsync(db);
+            ofStatements.Start(db.Database.GetDbConnection());
             await new DocumentSourceIssues(db, graph).ListAsync(w.World.Land.DocumentId, Year, CancellationToken.None);
-            return await SoFarAsync(db) - before;
+            return (ofStatements.Stop(), ofStatements);
         }
-
-        static async Task<long> SoFarAsync(EcrDbContext db)
-            => (await db.Database
-                .SqlQueryRaw<long>("SELECT s.logical_reads AS Value FROM sys.dm_exec_sessions AS s WHERE s.session_id = @@SPID")
-                .ToListAsync()).Single();
     }
 
     /// <summary>

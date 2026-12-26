@@ -474,8 +474,8 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
         await RunAsync(stand, source, trigger: trigger);
 
         // Дві події січня — один виклик; лютий — свій.
-        await trigger.Received(1).RequestAsync(stand.DocumentId, new PeriodKey(202601), Arg.Any<CancellationToken>());
-        await trigger.Received(1).RequestAsync(stand.DocumentId, new PeriodKey(202602), Arg.Any<CancellationToken>());
+        await trigger.Received(1).RequestAsync(stand.DocumentId, new PeriodKey(202601), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>());
+        await trigger.Received(1).RequestAsync(stand.DocumentId, new PeriodKey(202602), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>());
         Assert.Equal(2, trigger.ReceivedCalls().Count());
 
         // Повтор без змін: нуль записаного - нуль викликів.
@@ -513,7 +513,7 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
         // Рядок уже в базі (закомічено патчером), зв'язку немає — і перерахунок усе одно поставлено.
         Assert.Single(await RowsAsync(stand));
         Assert.Empty(await LinksAsync(stand));
-        await trigger.Received(1).RequestAsync(stand.DocumentId, new PeriodKey(202601), Arg.Any<CancellationToken>());
+        await trigger.Received(1).RequestAsync(stand.DocumentId, new PeriodKey(202601), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>());
     }
 
     /// <remarks>
@@ -529,7 +529,7 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
     {
         await using var stand = await ArrangeAsync();
         var trigger = Substitute.For<ICalculationTrigger>();
-        trigger.RequestAsync(Arg.Any<long>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+        trigger.RequestAsync(Arg.Any<long>(), Arg.Any<PeriodKey>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns<Task>(_ => throw new InvalidOperationException("recalc-enqueue-failure"));
         var logger = new CollectingLogger();
         var source = new FakeEventSource(Ev("E1", Start, End));
@@ -562,7 +562,7 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
     {
         await using var stand = await ArrangeAsync();
         var trigger = Substitute.For<ICalculationTrigger>();
-        trigger.RequestAsync(Arg.Any<long>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+        trigger.RequestAsync(Arg.Any<long>(), Arg.Any<PeriodKey>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns<Task>(_ => throw new InvalidOperationException("recalc-enqueue-failure"));
         var logger = new CollectingLogger();
 
@@ -586,7 +586,7 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
         await RunAsync(stand, new FakeEventSource(Ev("E1", Start, End)), trigger: trigger, logger: logger);
 
         Assert.Single(await LinksAsync(stand));
-        await trigger.Received(1).RequestAsync(stand.DocumentId, new PeriodKey(202601), Arg.Any<CancellationToken>());
+        await trigger.Received(1).RequestAsync(stand.DocumentId, new PeriodKey(202601), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>());
         Assert.Empty(logger.Entries);
     }
 
@@ -616,7 +616,7 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
         Assert.Equal(["EF-E2"], (await RowsAsync(stand)).Select(r => r.RowKey));
         Assert.Equal(["E2"], (await LinksAsync(stand)).Select(l => l.SourceEventId));
         Assert.Empty(await CellsAsync(stand, "EF-E1"));
-        await trigger.Received(1).RequestAsync(stand.DocumentId, new PeriodKey(202601), Arg.Any<CancellationToken>());
+        await trigger.Received(1).RequestAsync(stand.DocumentId, new PeriodKey(202601), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>());
 
         // T3: повтор без змін — нуль змін і нуль перерахунків.
         trigger.ClearReceivedCalls();
@@ -650,7 +650,7 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
 
         var trigger = Substitute.For<ICalculationTrigger>();
         trigger.EnlistsInCallerTransaction.Returns(true);
-        trigger.RequestAsync(Arg.Any<long>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+        trigger.RequestAsync(Arg.Any<long>(), Arg.Any<PeriodKey>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException<string?>(new InvalidOperationException("черга недоступна")));
 
         source.Result = new SourceEventResult([Ev("E2", Start.AddHours(1), End.AddHours(1))], false, null);
@@ -686,7 +686,7 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
         await RunAsync(stand, source, trigger: trigger);
 
         Assert.Equal(["EF-E2"], (await RowsAsync(stand)).Select(r => r.RowKey));
-        await trigger.Received(1).RequestAsync(stand.DocumentId, new PeriodKey(202601), Arg.Any<CancellationToken>());
+        await trigger.Received(1).RequestAsync(stand.DocumentId, new PeriodKey(202601), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>());
         Assert.Single(trigger.ReceivedCalls(), c => c.GetMethodInfo().Name == nameof(ICalculationTrigger.RequestAsync));
     }
 
@@ -885,7 +885,7 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
         await RunAsync(stand, source, trigger: trigger);
 
         Assert.Equal(["EF-E3"], (await RowsAsync(stand)).Select(r => r.RowKey));
-        await trigger.Received(1).RequestAsync(stand.DocumentId, new PeriodKey(202601), Arg.Any<CancellationToken>());
+        await trigger.Received(1).RequestAsync(stand.DocumentId, new PeriodKey(202601), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>());
         // F2-04: читання `EnlistsInCallerTransaction` — теж «виклик» підробки; рахуємо лише постановки.
         Assert.Single(trigger.ReceivedCalls(), c => c.GetMethodInfo().Name == nameof(ICalculationTrigger.RequestAsync));
     }

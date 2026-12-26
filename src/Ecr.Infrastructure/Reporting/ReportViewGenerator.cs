@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Reporting/ReportViewGenerator.cs
+using System.Text.RegularExpressions;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Infrastructure.Persistence;
@@ -133,9 +134,8 @@ public sealed partial class ReportViewGenerator(
             {
                 try
                 {
-                    await db.Database.ExecuteSqlRawAsync(
+                    var made = db.Database.SqlQueryRaw<VersionView>(
                         "EXEC rpt.usp_GenerateTemplateViews @TemplateVersionId, @MonthRouting, @OnlyIfChanged, @DdlTotalBudgetMs = @DdlTotalBudgetMs",
-                        [
                             new SqlParameter("@TemplateVersionId", System.Data.SqlDbType.Int)
                             {
                                 Value = (object?)templateVersionId ?? DBNull.Value,
@@ -147,9 +147,14 @@ public sealed partial class ReportViewGenerator(
                             {
                                 // One version: a longer limit is time for the work, not for the readers in the way.
                                 Value = DdlBudgetFor(templateVersionId is null || !background ? db.Database.GetCommandTimeout() : RoutedGenerationTimeoutSeconds),
-                            },
-                        ],
-                        ct).ConfigureAwait(false);
+                            });
+                    await foreach (var view in made.AsAsyncEnumerable().WithCancellation(ct).ConfigureAwait(false))
+                    {
+                        if (view.Warning is not null && logger is not null)
+                        {
+                            LogVersionViewWarning(logger, view.ViewName, view.Warning);
+                        }
+                    }
                 }
                 catch (SqlException ex)
                 {
@@ -394,7 +399,16 @@ public sealed partial class ReportViewGenerator(
     internal static string? TooWide(string? warning)
         => warning is null || !warning.StartsWith(TooWidePrefix, StringComparison.Ordinal)
             ? null
-            : warning[TooWidePrefix.Length..].Split("; type conflict across versions", 2)[0];
+            : SaidBeside().Split(warning[TooWidePrefix.Length..], 2)[0];
+
+    /// <summary>Where the procedure goes on to something else about the same view: columns of several types, or names it had no room for.</summary>
+    [GeneratedRegex("; (?:type conflict across versions|[0-9]+ names of links, sheets or rows left out)", RegexOptions.CultureInvariant)]
+    private static partial Regex SaidBeside();
+
+    /// <summary>A row of <c>rpt.usp_GenerateTemplateViews</c>.</summary>
+    /// <param name="ViewName">The view, with its schema.</param>
+    /// <param name="Warning">What it had to leave out; <c>null</c> - nothing.</param>
+    private sealed record VersionView(string ViewName, string? Warning);
 
     /// <summary>
     /// ✎ B126: очікування замка шаблону (<c>@LockTimeoutMs</c>) для виклику з версією — половина стелі команди (друга половина —
@@ -413,6 +427,11 @@ public sealed partial class ReportViewGenerator(
         Level = LogLevel.Warning,
         Message = "ReportViewGenerator: стабільна вʼюха rpt.{ViewName}: {Warning}.")]
     private static partial void LogStableWarning(ILogger logger, string viewName, string warning);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "ReportViewGenerator: the view {ViewName} is made, but not all fitted: {Warning}.")]
+    private static partial void LogVersionViewWarning(ILogger logger, string viewName, string warning);
 
     [LoggerMessage(
         Level = LogLevel.Warning,

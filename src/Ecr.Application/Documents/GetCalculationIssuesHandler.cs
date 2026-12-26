@@ -45,7 +45,10 @@ public sealed class GetCalculationIssuesHandler(
     // Values of sources that wait for an approved period; `null` - factories of tests.
     Waiting.WaitingIssues? waiting = null,
     // months-by-data: names of the months for the messages; `null` (old tests) - no months by the name in a column code.
-    IUiStringCatalog? texts = null)
+    IUiStringCatalog? texts = null,
+
+    // Names of the wrong gas compositions; `null` - factories of tests.
+    IGasCompositionStore? compositions = null)
 {
     private readonly CalculationIssueHints? hints =
         rowStore is null || cellStore is null || metadata is null || periods is null || methodologies is null
@@ -117,6 +120,7 @@ public sealed class GetCalculationIssuesHandler(
                 WaitingValues = view.IsValid && waiting is not null
                     ? await waiting.ListAsync(profile, documentId, [periodKey], sheetCopyId, ct).ConfigureAwait(false)
                     : null,
+                Compositions = await CompositionIssues.NamedAsync(compositions, profile, single.Compositions, ct).ConfigureAwait(false),
             };
         }
 
@@ -144,13 +148,17 @@ public sealed class GetCalculationIssuesHandler(
         var tables = parts.Where(p => p.Tables is not null).SelectMany(p => p.Tables!)
             .DistinctBy(t => (t.TableCode, t.SheetCopyId))
             .ToList();
+        var wrongCompositions = parts.SelectMany(p => p.Compositions ?? []).ToList();
         return new CalculationIssuesDto(
             [.. parts.SelectMany(p => p.Items)],
             tables.Count == 0 ? null : tables,
             errors.Count == 0 ? null : [.. errors.Take(CalculationIssuesDto.MaxFormulaErrors)],
             errors.Count == 0 ? null : parts.Sum(p => p.FormulaErrorTotal ?? 0),
             await SourceIssuesAsync(profile, documentId, months, ct).ConfigureAwait(false),
-            waiting is null ? null : await waiting.ListAsync(profile, documentId, months, sheetCopyId, ct).ConfigureAwait(false));
+            waiting is null ? null : await waiting.ListAsync(profile, documentId, months, sheetCopyId, ct).ConfigureAwait(false),
+            wrongCompositions.Count == 0
+                ? null
+                : await CompositionIssues.NamedAsync(compositions, profile, wrongCompositions, ct).ConfigureAwait(false));
     }
 
     /// <summary>
@@ -486,7 +494,8 @@ public sealed class GetCalculationIssuesHandler(
             return scope.CanReadColumn(columnId);
         }
 
-        var visible = VisibleOf(rows, readable);
+        var seen = VisibleOf(rows, readable);
+        var visible = seen.Where(r => r.Kind != ICalculationIssueStore.CompositionSum).ToList();
 
         // ⚡ b31: перший прохід «за рік» — лише збір (адреси комірок, правила); відповіді не будує.
         if (shared is { CollectOnly: true })
@@ -559,7 +568,8 @@ public sealed class GetCalculationIssuesHandler(
             ],
             built.Tables.Count == 0 ? null : built.Tables,
             formulaErrorItems,
-            formulaErrorItems is null ? null : visibleErrorCount);
+            formulaErrorItems is null ? null : visibleErrorCount,
+            Compositions: CompositionIssues.OfMonth(seen.Where(r => r.Kind == ICalculationIssueStore.CompositionSum), periodKey));
     }
 
     /// <summary>

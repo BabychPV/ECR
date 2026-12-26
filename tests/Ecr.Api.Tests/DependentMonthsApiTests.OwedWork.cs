@@ -128,18 +128,18 @@ public sealed partial class DependentMonthsApiTests
             return await command.ExecuteNonQueryAsync().ConfigureAwait(false);
         }
 
-        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var work = new StandingFormulas(Listens: true);
         using (var app = Boot(
                    services =>
                    {
-                       services.AddSingleton(started);
+                       services.AddSingleton(work);
                        services.AddScoped<IFormulaRecalculationJob, StandingFormulaJob>();
                    },
                    databaseQueue))
         {
             using var writer = await SignInAsync(app, s.Writer).ConfigureAwait(false);
             _ = await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(writer, s, (Fuel, 77m))).ConfigureAwait(false);
-            await started.Task.WaitAsync(TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+            await work.Started.Task.WaitAsync(TimeSpan.FromMinutes(1)).ConfigureAwait(false);
             Assert.True(
                 await RunAsync($"SELECT * INTO {kept} FROM itg.JobProgress WHERE DocumentId = @doc AND [State] = 'Running'").ConfigureAwait(false) == 1,
                 "One job should run while the process is killed.");

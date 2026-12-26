@@ -36,7 +36,8 @@ public sealed record MigrationRangeStat(string Stage, string Kind, int Index, in
 /// </remarks>
 public sealed partial class DocumentVersionMigrationStore(
     EcrDbContext db,
-    Microsoft.Extensions.Logging.ILogger<DocumentVersionMigrationStore>? logger = null) : IDocumentVersionMigrationStore
+    Microsoft.Extensions.Logging.ILogger<DocumentVersionMigrationStore>? logger = null,
+    IMonthColumnRouter? monthRouter = null) : IDocumentVersionMigrationStore
 {
     /// <summary>N-3: скільки рядків змінює одна пачкова команда (нові рядки, результати валідації).</summary>
     public const int BatchRows = 5_000;

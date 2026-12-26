@@ -86,7 +86,7 @@ public sealed partial class DocumentVersionMigrationTests
             foreach (var document in documents)
             {
                 Assert.All(await PendingAsync(app, document, months).ConfigureAwait(true), r => Assert.Equal(CascadePendingReason.OwnRecalculation, r));
-                var active = Assert.Single(await ActiveAsync(app, document).ConfigureAwait(true));
+                var active = Assert.Single(await ActiveAsync(app, document, months[0] / 100).ConfigureAwait(true));
                 Assert.Equal(job.JobId, active.JobId);
             }
 
@@ -302,11 +302,11 @@ public sealed partial class DocumentVersionMigrationTests
         return reasons;
     }
 
-    private static async Task<IReadOnlyList<ActiveRecalculationFact>> ActiveAsync(EcrApiFactory app, long documentId)
+    private static async Task<IReadOnlyList<ActiveRecalculationFact>> ActiveAsync(EcrApiFactory app, long documentId, int year)
     {
         await using var scope = app.Services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<IDocumentCalcStatusStore>()
-            .ActiveAsync(documentId, CancellationToken.None).ConfigureAwait(false);
+            .ActiveAsync(documentId, year, CancellationToken.None).ConfigureAwait(false);
     }
 
     private async Task<IReadOnlyList<JobProgress>> MonthsJobsAsync(Scenario s, bool live)

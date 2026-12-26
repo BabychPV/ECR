@@ -49,7 +49,8 @@ public sealed class RegistryDataChangedAtCommitTests(SqlServerFixture sql)
             },
             CancellationToken.None);
 
-        var expected = Start.AddSeconds(5);
+        // The end of the millisecond: a run that started in it has not read the change (JournalOrder.OfRegistry).
+        var expected = Start.AddSeconds(5).AddMilliseconds(1);
         Assert.Equal(expected, await ChangedAtAsync(id));
 
         // Відстежуваний екземпляр — у тому самому стані, що й рядок, і без позначки «змінено».
@@ -73,7 +74,7 @@ public sealed class RegistryDataChangedAtCommitTests(SqlServerFixture sql)
         def.BumpDataRevision();
         await new UnitOfWork(db, clock).SaveChangesAsync(CancellationToken.None);
 
-        Assert.Equal(Start, await ChangedAtAsync(id));
+        Assert.Equal(Start.AddMilliseconds(1), await ChangedAtAsync(id));
     }
 
     private async Task<int> CreateAsync()
