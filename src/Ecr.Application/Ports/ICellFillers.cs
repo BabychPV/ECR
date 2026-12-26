@@ -36,9 +36,21 @@ public sealed record SharedCell(string Column, string? RowKey, IReadOnlyList<Cel
 /// <summary>
 /// Below a person exactly one machine writes a cell. Who sets up a second one is refused; the pairs from before that stay as they are.
 /// </summary>
-/// <remarks>Read without a lock: two people who set up two different writers in the same moment both pass.</remarks>
+/// <remarks>
+/// <see cref="FindAsync"/> reads without a lock. Who saves a filler takes <see cref="HoldAsync"/> in its transaction first and asks after it: of two people
+/// in the same moment the second one waits and then sees what the first one has saved.
+/// </remarks>
 public interface ICellFillers
 {
+    /// <summary>
+    /// Until the end of the open transaction nobody else sets up a filler in the table of these columns. ⛔ Order: the row of the template version first
+    /// (a formula), then this one; the sources take only this one. Two commands.
+    /// </summary>
+    /// <param name="columnDefIds">Columns of one table.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <exception cref="Errors.ConcurrencyConflictException">Waited too long; nothing is saved.</exception>
+    public Task HoldAsync(IReadOnlyCollection<int> columnDefIds, CancellationToken ct);
+
     /// <summary>What fills the cells already, one line per column and kind. One command.</summary>
     /// <param name="columnDefIds">Columns.</param>
     /// <param name="rowKey">
@@ -49,7 +61,7 @@ public interface ICellFillers
     public Task<IReadOnlyList<CellFiller>> FindAsync(IReadOnlyCollection<int> columnDefIds, string? rowKey, CancellationToken ct);
 
     /// <summary>
-    /// Cells one source entity fills together with something else: pairs from before the check, and of two people in the same moment.
+    /// Cells one source entity fills together with something else: pairs from before the check.
     /// Paused mappings and windows are left out, they write nothing now. One command.
     /// </summary>
     /// <param name="sourceEntityId">Source entity.</param>

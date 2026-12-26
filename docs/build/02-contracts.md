@@ -4870,6 +4870,9 @@ event mapping), one command. Asked by `POST entity-field-maps` (with `targetRowK
 `POST cell-bindings` and by a new formula of a row or a cell. The second one is refused with `409 ECR-INT-0409` (`cellFilledBy*`,
 `columnFilledBy*`); pairs set up before go on. A total beside rows with time windows is no conflict.
 
+`HoldAsync(columnDefIds)`: one filler at a time in the table of these columns, until the end of the transaction. Everybody who saves a filler
+takes it first and calls `FindAsync` after it, in the same transaction: of two people in the same moment the second one is refused.
+
 `SharedOfSourceAsync(sourceEntityId)`: the cells one source fills together with something else, one command. `CollectionJob` asks it once per
 run and writes one warning with the count and the first few cells.
 

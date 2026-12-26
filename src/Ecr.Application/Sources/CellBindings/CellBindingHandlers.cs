@@ -285,6 +285,8 @@ public sealed class CreateCellBindingsHandler(
         var kept = 0;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
+            // Asked once more, now under the lock: somebody may have set up another filler since the answer above.
+            await CellFillerRefusals.HoldFreeAsync(fillers, columnIds, rowKey, static _ => true, innerCt).ConfigureAwait(false);
             if (newMap is not null)
             {
                 map = await sources.AddFieldMapAsync(newMap, innerCt).ConfigureAwait(false);
