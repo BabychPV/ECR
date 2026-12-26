@@ -1,6 +1,6 @@
 ﻿import type { JSX } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MantineProvider } from '@mantine/core';
 import { Notifications, notifications } from '@mantine/notifications';
@@ -387,6 +387,15 @@ async function ready(): Promise<void> {
   );
 }
 
+/** C10: why the button is off - what a reader hears from it; it stays in the tab order. `null` - the button is on. */
+function offReason(name: string): string | null {
+  const button = document.querySelector<HTMLButtonElement>(`[data-${name}]`);
+  if (button?.getAttribute('aria-disabled') !== 'true') return null;
+  expect(button.disabled).toBe(false);
+
+  return (button.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
+}
+
 beforeEach(() => {
   notifications.cleanQueue();
   notifications.clean();
@@ -507,7 +516,9 @@ describe('BE-24 крок 2: чернетка опису довідника в к
 
       // ⛔ Поверх нерозв'язаного конфлікту не зберігаємо: та сама версія дала
       // б ту саму відмову.
-      expect(document.querySelector('[data-save-draft]')?.hasAttribute('disabled')).toBe(true);
+      expect(offReason('save-draft')).toContain('registries.saveOff.conflict');
+      expect(offReason('publish-definition')).toContain('registries.saveOff.conflict');
+      expect(offReason('discard-draft')).toContain('registries.saveOff.conflict');
 
       const before = state.calls.filter((call) => call.startsWith('GET ') && call.includes('/definition/draft')).length;
 
@@ -842,4 +853,47 @@ describe('BE-24 крок 2: чернетка опису довідника в к
     },
     SlowEnvTimeout,
   );
+
+  describe('C10: a button that is off says why and what to do', () => {
+    async function openRules(): Promise<ReturnType<typeof respond>> {
+      const state = respond({ hasDraft: false });
+      showPage();
+      await ready();
+      await waitFor(() => expect(document.querySelector('[data-save-and-publish]')).not.toBeNull(), { timeout: SlowEnvTimeout });
+
+      return state;
+    }
+
+    it('nothing is changed yet; a click sends nothing', async () => {
+      const state = await openRules();
+
+      await waitFor(() => expect(offReason('save-draft')).toContain('registries.saveOff.unchanged'), { timeout: PromptTimeout });
+      expect(offReason('save-and-publish')).toContain('registries.saveOff.unchanged');
+      fireEvent.click(document.querySelector('[data-save-draft]') as HTMLElement);
+      fireEvent.click(document.querySelector('[data-save-and-publish]') as HTMLElement);
+      expect(screen.queryByTestId('confirm-verb')).toBeNull();
+      expect(state.calls.filter((call) => !call.startsWith('GET '))).toEqual([]);
+    }, SlowEnvTimeout);
+
+    it('something is changed: the reason is missing, and with it the buttons are on', async () => {
+      await openRules();
+      await userEvent.click(screen.getByRole('tab', { name: '⟦registries.tabRules⟧' }));
+      fireEvent.change(await screen.findByDisplayValue('[Value] > 1'), { target: { value: '[Value] > 2' } });
+
+      await waitFor(() => expect(offReason('save-draft')).toContain('registries.saveOff.reason'), { timeout: PromptTimeout });
+      fireEvent.change(reasonInput(), { target: { value: 'New limit' } });
+      await waitFor(() => expect(offReason('save-draft')).toBeNull(), { timeout: PromptTimeout });
+      expect(offReason('save-and-publish')).toBeNull();
+    }, SlowEnvTimeout);
+
+    it('a rule is not filled in: named before the reason', async () => {
+      await openRules();
+      await userEvent.click(screen.getByRole('tab', { name: '⟦registries.tabRules⟧' }));
+      fireEvent.change(await screen.findByDisplayValue('[Value] > 1'), { target: { value: '' } });
+
+      await waitFor(() => expect(offReason('save-draft')).toContain('registries.saveOff.incomplete'), { timeout: PromptTimeout });
+      fireEvent.change(reasonInput(), { target: { value: 'New limit' } });
+      await waitFor(() => expect(offReason('save-and-publish')).toContain('registries.saveOff.incomplete'), { timeout: PromptTimeout });
+    }, SlowEnvTimeout);
+  });
 });
