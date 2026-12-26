@@ -24,6 +24,7 @@ import {
   hasRuleMessage,
   isFieldComplete,
   isTolerance,
+  saysWhatIsWrong,
   hasLostParameters,
   sumRuleParameters,
   withTolerance,
@@ -746,7 +747,17 @@ export function RegistryRules({
             <TextInput
               size="xs"
               label={t('registries.rules.message')}
-              description={t('registries.rules.messageHint')}
+              description={
+                <>
+                  {t('registries.rules.messageHint')}
+                  {/* A saved rule without a message: the save is not stopped, so it is no error of the field. */}
+                  {canEdit && hasRuleMessage(rule) && !saysWhatIsWrong(rule) && (
+                    <Text span display="block" size="xs" c="var(--ecr-warning)">
+                      {t('registries.rules.messageRequired')}
+                    </Text>
+                  )}
+                </>
+              }
               placeholder={localized({ values: rule.otherMessages ?? null })}
               value={rule.message}
               disabled={!canEdit}

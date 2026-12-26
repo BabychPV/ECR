@@ -3,11 +3,11 @@ import type { components } from '@/api/schema';
 import type { RegistryRuleDto } from '@/api/types';
 import {
   EditableFieldDataTypes,
+  otherLanguages,
   sumRuleParameters,
   toDraft,
   type FieldDataType,
   type FieldDraft,
-  type OtherLanguages,
   type RuleDraft,
 } from './definition';
 import { compositionFromSave } from './rc816/composition';
@@ -215,12 +215,6 @@ function localizedText(text: LocalizedText | undefined, language: string): strin
   return text?.values?.[language] ?? '';
 }
 
-/** The texts in the other languages; `undefined` - there are none. */
-function otherLanguages(text: LocalizedText | undefined, language: string): OtherLanguages | undefined {
-  const others = Object.entries(text?.values ?? {}).filter(([key, value]) => key !== language && value.trim() !== '');
-  return others.length === 0 ? undefined : Object.fromEntries(others);
-}
-
 function fieldDataType(value: string): FieldDataType {
   return (EditableFieldDataTypes as readonly string[]).includes(value)
     ? (value as FieldDataType)
@@ -254,7 +248,7 @@ export function draftRules(draft: RegistryDraftDto, language: string, published:
     expression: rule.expression,
     severity: rule.severity,
     message: localizedText(rule.messageL10n, language),
-    otherMessages: otherLanguages(rule.messageL10n, language),
+    otherMessages: otherLanguages(rule.messageL10n?.values, language),
     isActive: rule.isActive,
     parametersJson: rule.parametersJson ?? stored(rule),
   }));
@@ -277,7 +271,7 @@ export function draftNewFields(draft: RegistryDraftDto, language: string): Field
     .map((field) => ({
       code: field.code,
       name: localizedText(field.nameL10n, language),
-      otherNames: otherLanguages(field.nameL10n, language),
+      otherNames: otherLanguages(field.nameL10n?.values, language),
       dataType: fieldDataType(field.dataType),
       isRequired: field.isRequired,
       isKey: field.isKey,

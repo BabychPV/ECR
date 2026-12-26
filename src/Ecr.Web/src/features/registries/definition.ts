@@ -33,6 +33,12 @@ export const EditableFieldDataTypes = [
 /** What a saved draft has in the languages the screen is not shown in. */
 export type OtherLanguages = Readonly<Record<string, string>>;
 
+/** The texts in the languages other than the one of the screen; `undefined` - there are none. */
+export function otherLanguages(values: OtherLanguages | null | undefined, language: string): OtherLanguages | undefined {
+  const others = Object.entries(values ?? {}).filter(([key, value]) => key !== language && value.trim() !== '');
+  return others.length === 0 ? undefined : Object.fromEntries(others);
+}
+
 /** Value type of a new registry field. */
 export type FieldDataType = (typeof EditableFieldDataTypes)[number];
 
@@ -104,6 +110,7 @@ export function toDraft(rule: RegistryRuleDto, language: string): RuleDraft {
     expression: rule.expression,
     severity: rule.severity,
     message: rule.messageL10n.values?.[language] ?? '',
+    otherMessages: otherLanguages(rule.messageL10n.values, language),
     isActive: rule.isActive,
     parametersJson: rule.parametersJson,
   };
@@ -194,12 +201,17 @@ export function isTolerance(text: string): boolean {
   return normalizeDecimal(text)?.startsWith('-') === false;
 }
 
+/** Whether the rule says anything, in any language. */
+export function saysWhatIsWrong(draft: RuleDraft): boolean {
+  return draft.message.trim() !== '' || draft.otherMessages !== undefined;
+}
+
 /**
  * Whether the rule may be saved with the message it has. A new one must say something: an empty message leaves the person in front of a refusal
- * that names nothing. Rules that were saved without one stay as they are.
+ * that names nothing. Rules that were saved without one can be saved again; the form marks them ({@link saysWhatIsWrong}).
  */
 export function hasRuleMessage(draft: RuleDraft): boolean {
-  return draft.id !== null || draft.message.trim() !== '' || draft.otherMessages !== undefined;
+  return draft.id !== null || saysWhatIsWrong(draft);
 }
 
 /** Whether the rule is ready to save: it can fire, and it says what is wrong. */
