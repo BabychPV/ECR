@@ -10,7 +10,7 @@ import { NoLocalFlags } from '../cellState';
 import { DocumentGrid, gridColumns } from '../DocumentGrid';
 import { columnTotals, totalsRow, TotalsRowKey, type ColumnTotal } from '../gridTotals';
 import { selectionStats, wholeColumnStats } from '../selectionStats';
-import { ShownSum } from '../statusSums';
+import { SelectionSums, ShownSum } from '../statusSums';
 
 /**
  * F193: the template can switch off the total under a column. The place under it is empty and says why; a selection still has its sum,
@@ -171,5 +171,24 @@ describe('F193: the total of a column is switched off in the template', () => {
 
     expect(selectionStats(input)?.sum).toBe('1.5');
     expect(wholeColumnStats(input, new Map([['DENS', { sum: '700', count: 900 }]]))?.sum).toBe('700');
+  });
+
+  it('a long table with all its rows loaded: the whole column selected still has a sum', () => {
+    const view = mixed();
+    const source = {
+      slice: view,
+      columns: [{ prop: 'MASS' }, { prop: 'DENS' }],
+      rows: view.rows.map((item) => ({ __rowKey: item.rowKey, ...item.cells })),
+      range: { fromColumn: 1, toColumn: 1, fromRow: 0, toRow: 1 } as NonNullable<Parameters<typeof selectionStats>[0]['range']>,
+    };
+    render(
+      <MantineProvider>
+        <SelectionSums source={source} totals={columnTotals(view)} totalsNote={null}>
+          nothing
+        </SelectionSums>
+      </MantineProvider>,
+    );
+
+    expect(screen.getByTestId('grid-status-sum').textContent).toMatch(/1.5/);
   });
 });
