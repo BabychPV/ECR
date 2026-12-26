@@ -138,6 +138,7 @@ public sealed class IntegrationManualCellsAuditSeekTests(SqlServerFixture sql, I
         command.Parameters.Add("@table", System.Data.SqlDbType.Int).Value = doc.TableDefId;
         command.Parameters.Add("@yearFrom", System.Data.SqlDbType.Int).Value = (doc.PeriodKey.Year * 100) + 1;
         command.Parameters.Add("@yearTo", System.Data.SqlDbType.Int).Value = (doc.PeriodKey.Year * 100) + 99;
+        command.Parameters.Add("@renamed", System.Data.SqlDbType.NVarChar, -1).Value = "[]";
 
         var keys = new List<string>();
         var plans = new List<string>();
@@ -155,9 +156,8 @@ public sealed class IntegrationManualCellsAuditSeekTests(SqlServerFixture sql, I
                     {
                         plans.Add(reader.GetString(0));
                     }
-                    else if (reader.FieldCount == 1 || (!reader.IsDBNull(6) && reader.GetInt64(6) == reader.GetInt64(4)))
+                    else if (reader.FieldCount == 1 || reader.GetBoolean(2))
                     {
-                        // The queries of the patcher answer every entry of a person; held is the cell whose newest entry (LastId) is his value (TypedId).
                         keys.Add(reader.GetString(0));
                     }
                 }
