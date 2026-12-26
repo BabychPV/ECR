@@ -1520,7 +1520,7 @@ public sealed class RowStore(
         if (monthRouter is not { Enabled: true }
             || await monthRouter.GetDocumentAsync(documentId, periodKey, ct).ConfigureAwait(false) is not { } document
             || await monthRouter.AnchorOfAsync(document.ProjectId, periodKey.Year, ct).ConfigureAwait(false) is not { } anchor
-            || (anchor == periodKey && approvedRowMark is null))
+            || anchor == periodKey)
         {
             return 0;
         }
