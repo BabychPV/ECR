@@ -604,6 +604,8 @@ public sealed partial class PublishTemplateVersionHandler(
                 .. TemplateRegistryUses.FieldReadsOfVersion(version, formulaEngine, shapes),
                 .. bound.Select(b => (b.Reader, (IReadOnlyList<RegistryFieldRead>)[new RegistryFieldRead(b.RegistryCode, [b.FieldCode])])),
             ],
+            access,
+            currentUser.UserId,
             ct,
             hold: hold).ConfigureAwait(false);
     }

@@ -649,7 +649,7 @@ public sealed class PublishMethodologyHandler(
         var reads = await retiredReaders.ImporterReadsAsync(reaching, shapes, from, ct).ConfigureAwait(false);
         await Registries.Retirement.RetiredFieldGuard
             // No rows here: the lock of retirements is held, and a second batch of rows could cross another publication's.
-            .RefuseAsync(registryStore, _ => reads, ct, hold: false).ConfigureAwait(false);
+            .RefuseAsync(registryStore, _ => reads, access, currentUser.UserId, ct, hold: false).ConfigureAwait(false);
     }
 
     /// <summary>

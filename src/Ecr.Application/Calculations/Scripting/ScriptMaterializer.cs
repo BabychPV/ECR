@@ -1,9 +1,11 @@
 // src/Ecr.Application/Calculations/Scripting/ScriptMaterializer.cs
 using System.Globalization;
 using Ecr.Application.Calculations.RegistryReads;
+using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Registries.Retirement;
+using Ecr.Application.Security;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Services;
@@ -55,7 +57,9 @@ public sealed class ScriptMaterializer(
     ICalculationBindingStore bindings,
     IRegistryStore? registries = null,
     IRegistryUseStore? registryUses = null,
-    MonthColumnCodes? monthCodes = null)
+    MonthColumnCodes? monthCodes = null,
+    IAccessDecisionService? access = null,
+    ICurrentUser? currentUser = null)
 {
     private readonly MonthColumnCodes _monthCodes = monthCodes ?? MonthColumnCodes.Default;
 
@@ -453,6 +457,8 @@ public sealed class ScriptMaterializer(
                         RegistryReadScopeBuilder.Of(script), columns, shapes, script.IsLibrary, shapes.Codes),
                     .. sourceReads]),
             ],
+            access,
+            currentUser?.UserId,
             ct,
             hold: hold).ConfigureAwait(false);
     }

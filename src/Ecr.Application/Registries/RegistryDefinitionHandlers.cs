@@ -821,7 +821,7 @@ public sealed class SaveRegistryDefinitionHandler(
                     ])),
         ];
         return readers.Exists(r => r.Reads.Count > 0)
-            ? Retirement.RetiredFieldGuard.RefuseAsync(registries, _ => readers, ct, definition)
+            ? Retirement.RetiredFieldGuard.RefuseAsync(registries, _ => readers, access, currentUser.UserId, ct, definition)
             : Task.CompletedTask;
     }
 
