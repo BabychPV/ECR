@@ -432,11 +432,11 @@ internal static partial class ApprovedReadsMark
         """;
 
     /// <summary>
-    /// For every approved sheet the first cell of an earlier month, or of another sheet of its own month, among the newest records, whose value is not the one of the first record
-    /// after the approval: the reading stops at the first hit. If the calculation the approval stands for wrote the cell itself, what it wrote is
-    /// compared, not what was before it (<see cref="CalculationMark"/>). Then the sheets whose window was too small to say. The journal is read for the
-    /// window only: where the window holds every record after an approval, the first one of a cell is in it; where it doesn't, the sheet is
-    /// named by the second part anyway.
+    /// For every approved sheet the earliest changed cell of an earlier month, or of another sheet of its own month, among the newest records: its value
+    /// is not the one of the first record after the approval. The earliest, since the page says since when the numbers are old. If the calculation
+    /// the approval stands for wrote the cell itself, what it wrote is compared, not what was before it (<see cref="CalculationMark"/>). Then the
+    /// sheets whose window was too small to say. The journal is read for the window only: where the window holds every record after an approval, the
+    /// first one of a cell is in it; where it doesn't, the sheet is named by the second part anyway.
     /// </summary>
     private const string DiffersSelectSql =
         """
@@ -461,6 +461,7 @@ internal static partial class ApprovedReadsMark
         """
         + "\n" + LateRowSql + "\n"
         + """
+                ORDER BY v.Since
                ) AS h
         UNION ALL
         SELECT t.N, t.Since
