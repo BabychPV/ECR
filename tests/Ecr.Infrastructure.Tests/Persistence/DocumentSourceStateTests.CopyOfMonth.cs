@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/DocumentSourceStateTests.CopyOfMonth.cs
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
@@ -27,6 +28,20 @@ public sealed partial class DocumentSourceStateTests
     {
         var w = await ArrangeAsync(recordRun: false);
         var versionId = w.World.Source.TemplateVersionId;
+
+        // The panel is about approved months; an open one is asked for by the submission, which it refuses.
+        async Task<IReadOnlyList<SourceIssueRow>> MarksAsync()
+        {
+            if (approved)
+            {
+                return await ListAsync(w);
+            }
+
+            await using var context = sql.CreateContext();
+            return await new DocumentSourceMonthGate(context, DependencyGraphTestKit.Provider(context))
+                .ListOutdatedMonthsAsync(w.World.Land.DocumentId, [March], CancellationToken.None);
+        }
+
         try
         {
             await using var db = sql.CreateContext();
@@ -61,7 +76,7 @@ public sealed partial class DocumentSourceStateTests
                     sql, w.World.Land.DocumentId, w.World.Land.SheetDefId, March, Approved.AddHours(-1), Approved);
             }
 
-            Assert.Empty(await ListAsync(w));
+            Assert.Empty(await MarksAsync());
 
             await db.Database.ExecuteSqlAsync($"""
                 UPDATE doc.CellValue SET ValueNumeric = 2.5 WHERE PeriodKey = {January} AND TableRowId = {row} AND ColumnDefId = {column};
@@ -73,7 +88,7 @@ public sealed partial class DocumentSourceStateTests
                 db, new CalculationResultStore(db, new TestClock(DateTime.UtcNow)), new SourceDocumentCompositionCache());
             var read = (await reader.GetAsync(w.World.Source.ProjectId, code, March / 100, CancellationToken.None))!.Values;
             Assert.Equal(ownNumber ? 7.5m : 2.5m, Assert.Single(read, v => v.Month == 3 && v.Row == "CH4").Value);
-            Assert.Equal(expected, (await ListAsync(w)).Count == 1);
+            Assert.Equal(expected, (await MarksAsync()).Count == 1);
         }
         finally
         {
