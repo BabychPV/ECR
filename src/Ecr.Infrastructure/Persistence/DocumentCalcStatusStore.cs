@@ -6,6 +6,7 @@ using Ecr.Domain.Entities.Integration;
 using Ecr.Infrastructure.Jobs;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Ecr.Infrastructure.Persistence;
 
@@ -23,7 +24,7 @@ namespace Ecr.Infrastructure.Persistence;
 public sealed class DocumentCalcStatusStore(
     EcrDbContext db,
     Domain.Services.MonthColumnCodes? monthCodes = null,
-    Microsoft.Extensions.Caching.Memory.IMemoryCache? cache = null,
+    IMemoryCache? cache = null,
     IMetadataCache? metadata = null,
     IColumnRenameMap? columnRenames = null,
     IMonthColumnRouter? router = null) : IDocumentCalcStatusStore
