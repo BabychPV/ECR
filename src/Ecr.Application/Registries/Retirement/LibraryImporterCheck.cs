@@ -1,4 +1,5 @@
 using System.Globalization;
+using Ecr.Application.Calculations;
 using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Errors;
 using Ecr.Application.Localization;
