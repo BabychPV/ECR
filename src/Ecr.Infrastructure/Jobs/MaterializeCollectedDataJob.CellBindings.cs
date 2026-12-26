@@ -5,7 +5,6 @@ using System.Text.Json;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Sources;
-using Ecr.Application.Sources.CellBindings;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Integration;
@@ -175,20 +174,12 @@ public sealed partial class MaterializeCollectedDataJob
     /// before the job of a later month stored its answer (<c>@readAt</c>) does not put an older month back. An older month that answers
     /// because the source has taken the later points back is read after that, so it is stored.
     /// </para>
-    /// <para>
-    /// F123: the binding marks the numbers of people it finds (<see cref="FieldMapConversionStore.KeepHumanCellsSql"/>). It does not see a save
-    /// that is committed after it, nor a year in the archive. So the first value of a binding in an instance looks once more: a cell whose newest
-    /// entry in the journal is a number of a person gets the same mark. From then on the mark alone decides. The value and the marks are one
-    /// transaction, or a run that ends between them would never look again. A run that stores no first value reads nothing for this.
-    /// </para>
     /// </remarks>
-    internal const string SyncCellsSql = $"""
+    internal const string SyncCellsSql = """
         SET NOCOUNT ON;
-        SET XACT_ABORT ON;
-        DECLARE @changed TABLE (TableInstanceId bigint NOT NULL, PeriodKey int NOT NULL, BindingId int NOT NULL, IsFirst bit NOT NULL,
+        DECLARE @changed TABLE (TableInstanceId bigint NOT NULL, PeriodKey int NOT NULL, BindingId int NOT NULL,
                                 PRIMARY KEY (TableInstanceId, PeriodKey, BindingId));
-        {FieldMapConversionStore.FoundTableSql}
-        BEGIN TRANSACTION;
+
         MERGE ext.CellSourceValue WITH (HOLDLOCK) AS t
         USING (SELECT i.Id AS TableInstanceId, f.PeriodKey, f.BindingId, f.Value, f.PercentGood, f.PointCount,
                       f.WindowStartUtc, f.WindowEndUtc, f.OfYear
@@ -217,48 +208,7 @@ public sealed partial class MaterializeCollectedDataJob
                          WindowStartUtc, WindowEndUtc, FoldedAt)
                  VALUES (s.TableInstanceId, s.PeriodKey, s.BindingId, s.Value, s.PercentGood, s.PointCount,
                          s.WindowStartUtc, s.WindowEndUtc, COALESCE(@now, SYSUTCDATETIME()))
-        OUTPUT inserted.TableInstanceId, inserted.PeriodKey, inserted.BindingId, CASE WHEN $action = N'INSERT' THEN 1 ELSE 0 END
-          INTO @changed (TableInstanceId, PeriodKey, BindingId, IsFirst);
-
-        IF EXISTS (SELECT 1 FROM @changed WHERE IsFirst = 1)
-        BEGIN
-            -- The journal of all months counts where the table keeps a cell once a year (FieldMapConversionStore.HumanCellsSql, @asked.KeptOnce).
-            INSERT @found (BindingId, ColumnDefId, RowKey, Code, PeriodKey, TableRowId, TableInstanceId, DocumentId, TableDefId, FromKey, ToKey, Marked)
-            SELECT b.Id, b.ColumnDefId, b.RowKey, cd.Code, r.PeriodKey, r.Id, i.Id, i.DocumentId, i.TableDefId,
-                   CASE WHEN y.KeptOnce = 1 THEN i.PeriodKey / 100 * 100 + 1 ELSE i.PeriodKey END,
-                   CASE WHEN y.KeptOnce = 1 THEN i.PeriodKey / 100 * 100 + 99 ELSE i.PeriodKey END,
-                   0
-              FROM @changed AS c
-              JOIN ext.CellSourceBinding AS b ON b.Id = c.BindingId
-              JOIN cfg.ColumnDef AS cd ON cd.Id = b.ColumnDefId
-              JOIN doc.TableInstance AS i ON i.PeriodKey = c.PeriodKey AND i.Id = c.TableInstanceId
-              JOIN doc.TableRow AS r
-                ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = b.RowKey AND r.IsDeleted = 0
-              JOIN doc.CellValue AS v
-                ON v.PeriodKey = r.PeriodKey AND v.TableRowId = r.Id AND v.ColumnDefId = b.ColumnDefId AND v.IsEmpty = 0 AND v.IsCalculated = 0
-             CROSS JOIN (SELECT CASE WHEN EXISTS (
-                                    SELECT 1
-                                      FROM cfg.TableDef AS td
-                                      JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
-                                      JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
-                                      JOIN doc.Project AS j ON j.Id = @project AND j.PeriodKind = 0
-                                     WHERE td.Id = @tableDef
-                                       AND ((tv.Layout = 1 AND td.LayoutKind IN (0, 3)) OR (@allVersions = 1 AND td.LayoutKind = 0)))
-                                THEN 1 ELSE 0 END AS KeptOnce) AS y
-             WHERE c.IsFirst = 1
-               AND NOT EXISTS (SELECT 1 FROM doc.CellFormulaOverride AS o
-                                WHERE o.PeriodKey = r.PeriodKey AND o.TableRowId = r.Id AND o.ColumnDefId = b.ColumnDefId)
-            OPTION (RECOMPILE);
-
-            {FieldMapConversionStore.JudgeFoundSql}
-
-            INSERT INTO doc.CellFormulaOverride
-                (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetByUserId, SetAt, SourceKind, BindingId)
-            SELECT f.PeriodKey, f.TableRowId, f.ColumnDefId, f.TableInstanceId, @reason, b.CreatedByUserId, COALESCE(@now, SYSUTCDATETIME()), 1, f.BindingId
-              FROM @found AS f
-              JOIN ext.CellSourceBinding AS b ON b.Id = f.BindingId;
-        END;
-        COMMIT TRANSACTION;
+        OUTPUT inserted.TableInstanceId, inserted.PeriodKey, inserted.BindingId INTO @changed;
 
         SELECT i.Id AS TableInstanceId, i.PeriodKey, s.BindingId,
                CAST(CASE WHEN o.TableRowId IS NULL THEN 0 ELSE 1 END AS bit) AS Overridden,
@@ -790,11 +740,9 @@ public sealed partial class MaterializeCollectedDataJob
         var started = new SqlParameter("@readAt", SqlDbType.DateTime2) { Value = (object?)readAt ?? DBNull.Value };
         var table = new SqlParameter("@tableDef", SqlDbType.Int) { Value = tableDefId };
         var project = new SqlParameter("@project", SqlDbType.Int) { Value = task.ProjectId };
-        var allVersions = new SqlParameter("@allVersions", SqlDbType.Bit) { Value = monthRouter?.AllVersions ?? false };
-        var reason = new SqlParameter("@reason", SqlDbType.NVarChar, 1000) { Value = CreateCellBindingsHandler.ManualReason };
 
         var rows = await db.Database
-            .SqlQueryRaw<BindingCellToWrite>(SyncCellsSql, foldsJson, cellsJson, foldedAt, started, table, project, allVersions, reason)
+            .SqlQueryRaw<BindingCellToWrite>(SyncCellsSql, foldsJson, cellsJson, foldedAt, started, table, project)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
