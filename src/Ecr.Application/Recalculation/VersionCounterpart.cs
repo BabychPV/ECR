@@ -50,8 +50,8 @@ public sealed record VersionCounterpart(int TableDefId, IReadOnlyDictionary<int,
 
         // The move renamed the table: any of its columns in the kept map tells which one it is now.
         target ??= source.Table.Columns
-            .Select(c => forward.TryGetValue(c.Id, out var n) || backward.TryGetValue(c.Id, out n) ? n : (int?)null)
-            .Where(n => n is not null && to.ColumnsById.ContainsKey(n.Value))
+            .Select(c => Kept(c.Id, to.ColumnsById.ContainsKey))
+            .Where(n => n is not null)
             .Select(n => to.ColumnsById[n!.Value].TableDefId)
             .Distinct()
             .Select(id => to.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == id && !t.IsDeleted))
@@ -69,15 +69,30 @@ public sealed record VersionCounterpart(int TableDefId, IReadOnlyDictionary<int,
             {
                 map[column.Id] = same;
             }
-            else if ((forward.TryGetValue(column.Id, out var renamed)
-                      && to.ColumnsById.TryGetValue(renamed, out var asNew) && asNew.TableDefId == target.Id)
-                     || (backward.TryGetValue(column.Id, out renamed)
-                         && to.ColumnsById.TryGetValue(renamed, out asNew) && asNew.TableDefId == target.Id))
+            else if (Kept(column.Id, id => to.ColumnsById.TryGetValue(id, out var asNew) && asNew.TableDefId == target.Id) is { } renamed)
             {
                 map[column.Id] = renamed;
             }
         }
 
         return new VersionCounterpart(target.Id, map);
+
+        // From version to version, first to the newer ones: there may have been several moves between the two.
+        int? Kept(int columnId, Func<int, bool> isThere)
+        {
+            foreach (var step in new[] { forward, backward })
+            {
+                var seen = new HashSet<int> { columnId };
+                for (var at = columnId; step.TryGetValue(at, out var next) && seen.Add(next); at = next)
+                {
+                    if (isThere(next))
+                    {
+                        return next;
+                    }
+                }
+            }
+
+            return null;
+        }
     }
 }
