@@ -207,6 +207,14 @@ async function liveRefresh(client: QueryClient): Promise<void> {
   await act(() => client.invalidateQueries({ queryKey: ['table-slice'] }));
 }
 
+const lastRowOf = (url: string): number => {
+  const query = new URLSearchParams(url.slice(url.indexOf('?')));
+  return Number(query.get('from')) + Number(query.get('count')) - 1;
+};
+
+/** The two pages the grid reads ahead by itself may still be asked for after a click. */
+const readAhead = (url: string): boolean => Number(/[?&]from=(\d+)/.exec(url)?.[1] ?? 0) >= 50 && lastRowOf(url) <= 149;
+
 describe('a long table: manual values right after opening', () => {
   it('the counter and the filter are over the whole table, one request each, no page in between is read', async () => {
     await open();
@@ -219,7 +227,7 @@ describe('a long table: manual values right after opening', () => {
     await waitFor(() => expect(shownRows()).toEqual(['R4', 'R1980']));
     await wait(100);
     expect(asked.filter((url) => url.startsWith('query'))).toHaveLength(1);
-    expect(asked.filter((url) => url.startsWith('rows?'))).toEqual([]);
+    expect(asked.filter((url) => url.startsWith('rows?') && !readAhead(url))).toEqual([]);
 
     click('[data-manual-only-toggle]');
     await waitFor(() => expect(screen.getByTestId('revogrid-stub').dataset.rows).toBe('2000'));
@@ -384,10 +392,6 @@ describe('a long table: restoring the formula in a selection that reaches rows n
   const unsaved = (): string[] => [...pendingSlice(1, Period).values()].map((edit) => `${edit.rowKey}=${String(edit.value)}`).sort();
   const saved = (): string[] =>
     (sent as { rowKey: string; cells: { value: unknown }[] }[]).map((row) => `${row.rowKey}=${String(row.cells[0]?.value)}`).sort();
-  const lastRowOf = (url: string): number => {
-    const query = new URLSearchParams(url.slice(url.indexOf('?')));
-    return Number(query.get('from')) + Number(query.get('count')) - 1;
-  };
   /** ⚠ The grid reads two pages ahead by itself (rows 50 to 149): only rows behind them are certain not to be loaded. */
   async function select(fromRow: number, toRow: number): Promise<void> {
     act(() => publishSelection(1, Period, { fromRow, toRow, fromColumn: 0, toColumn: 0 }));
@@ -464,8 +468,6 @@ describe('a long table: restoring the formula in a selection that reaches rows n
     asked = [];
     fireEvent.click(button() as HTMLElement);
     await waitFor(() => expect(saved()).toEqual(['R4=null', 'R7=null']));
-    // The two pages the grid reads ahead by itself may still be asked for after the click.
-    const readAhead = (url: string): boolean => Number(/[?&]from=(\d+)/.exec(url)?.[1] ?? 0) >= 50 && lastRowOf(url) <= 149;
     expect(asked.filter((url) => url.startsWith('rows') && !readAhead(url))).toEqual([]);
   });
 });
