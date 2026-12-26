@@ -113,6 +113,8 @@ namespace Ecr.Application.Documents.VersionMigration;
 /// параметри <c>requested</c>, <c>effective</c>); ✎ B2 L2: <c>headerFieldsLostForAllPeriods</c> (ключ
 /// <c>documents.migrateWarnHeaderFieldsLost</c>) — поля шапки, яких немає в новій версії, втратять значення для ВСІХ
 /// періодів, і до X теж; <c>null</c> — немає.
+/// F183: <c>typedNumbersNotRecognised</c> (<c>documents.migrateWarnTypedNotRecognised</c>) - the items of the kind <c>TypedNotRecognised</c> name columns
+/// with typed numbers that a later load of a source may replace.
 /// </param>
 /// <param name="LockedOverridesLost">
 /// ✎ V-7 (рішення PO 11.11): скільки ручних значень замість формул (D-461), яких формула цільової версії не дозволяє,
@@ -2141,17 +2143,17 @@ public sealed class MigrateDocumentVersionHandler(
             .ThenBy(i => i.Path, StringComparer.Ordinal)
             .ToList();
 
+        // F183: before the rest the typed numbers the next load may replace. It refuses nothing: the person can type them again after the move.
+        var typed = nameTypedNumbers
+            ? await TypedNotRecognisedAsync(projectId, from, to, sourceVersionId, target.Id, plan, ct).ConfigureAwait(false)
+            : [];
+        ordered.InsertRange(0, typed);
+
         // First of all what a submitted or approved month would show differently: it decides whether to return the month to work.
         ordered.InsertRange(0, (changes?.Columns ?? []).Select(c => new VersionMigrationItem(
             c.Path, LockedMonthValueKind, ChangeClass.Presentation, c.Months))
             .Concat(differentBindings.Select(d => d.Item).Where(i => changedPaths.Contains(i.Path)))
             .Concat(changes?.Notices ?? []));
-
-        // F183: before them the typed numbers the next load may replace. It refuses nothing: the person can type them again after the move.
-        var typed = nameTypedNumbers
-            ? await TypedNotRecognisedAsync(projectId, from, to, sourceVersionId, target.Id, plan, ct).ConfigureAwait(false)
-            : [];
-        ordered.InsertRange(0, typed);
         IReadOnlyList<VersionMigrationWarning>? warnings = typed.Count == 0
             ? range.Warnings
             : [.. range.Warnings ?? [], new VersionMigrationWarning(TypedNotRecognisedWarning, "documents.migrateWarnTypedNotRecognised")];

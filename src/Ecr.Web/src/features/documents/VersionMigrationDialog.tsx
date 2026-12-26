@@ -571,7 +571,7 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
       )}
 
       {(report.warnings ?? []).some((w) => w.code === 'typedNumbersNotRecognised') && (
-        // F183: after the move the next load may replace numbers a person typed - the columns are the first items of the list.
+        // F183: after the move a load of a source may replace numbers a person typed - the list names the columns by their kind.
         <Alert color="statusWarning" data-migrate-warn-typed="">
           {t('documents.migrateWarnTypedNotRecognised')}
         </Alert>
