@@ -138,7 +138,10 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.InRange(await MarksWrittenAsync(world), marks, marks + 1); // At most the mark February writes for March, which is calculated.
     }
 
-    /// <summary>A number that is the same after rounding as it is stored is no change: nothing is marked and January gets no pass.</summary>
+    /// <summary>
+    /// A number that is the same after rounding as it is stored is no change: nothing is marked, and no pass is followed by another one. The press of
+    /// one month always wakes its readers, also with the numbers of before (<c>MarksSinglePeriod</c>): January, which depends on February, is among them.
+    /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -158,9 +161,14 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         var marks = await MarksWrittenAsync(world);
 
         await SetInputAsync(world, month: 3, 10.0000000001m);
-        var passes = await PressYearAsync(world, minutes: 10, month: 3);
+        await using var harness = new Harness(sql.ConnectionString, Now.AddMinutes(10), running: true);
+        await harness.RefreshRegistryAsync();
+        await harness.RunAsync(world, Period(3));
+        List<int> ofThePress = [.. harness.Passes.Select(p => p.PeriodKey!.Value)];
 
-        Assert.DoesNotContain(Period(1), passes);
+        // Otherwise the test would say nothing: February was calculated, and it had something to compare.
+        Assert.Contains(Period(2), ofThePress);
+        Assert.Equal(ofThePress, await harness.DrainAsync());
         Assert.Equal(marks, await MarksWrittenAsync(world));
         Assert.Empty(await StaleMonthsAsync(world));
     }
