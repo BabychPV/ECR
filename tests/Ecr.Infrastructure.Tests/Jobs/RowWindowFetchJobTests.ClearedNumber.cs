@@ -512,8 +512,11 @@ public sealed partial class RowWindowFetchJobTests
 
         var queued = jobs.ReceivedCalls().SelectMany(c => c.GetArguments()).OfType<RowWindowFetchRequest>().ToList();
         Assert.Single(queued, r => r.TableInstanceId == stand.InstanceId);
-        var told = Assert.Single(progress.ReceivedCalls().SelectMany(c => c.GetArguments()).OfType<Dictionary<string, string>>());
-        Assert.Equal(queued.Count.ToString(CultureInfo.InvariantCulture), told["instances"]);
+        // The key and its numbers reach the port as one text.
+        var message = Assert.Single(progress.ReceivedCalls().SelectMany(c => c.GetArguments()).OfType<string>());
+        Assert.True(JobProgressMessageCodec.TryDecode(message, out var told));
+        Assert.Equal("jobs.rowWindowRefetchDone", told.Key);
+        Assert.Equal(queued.Count.ToString(CultureInfo.InvariantCulture), told.Params?["instances"]);
     }
 
     /// <summary>The window went on when it was read: such a table has always been asked again.</summary>
