@@ -56,8 +56,7 @@ public sealed class CellSourceYearNumberApiTests(SqlServerFixture sql)
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {body} {app.ErrorsText}");
         using var json = JsonDocument.Parse(body);
         var fold = json.RootElement.GetProperty("sources")[0].GetProperty("fold");
-        Assert.Equal(
-            keptOnce ? ("Integration", "7") : (null, null),
-            (fold.GetProperty("storedOrigin").GetString(), fold.GetProperty("storedValue").GetString()));
+        Assert.Equal(keptOnce ? "Integration" : null, fold.GetProperty("storedOrigin").GetString());
+        Assert.Equal(keptOnce ? "7" : null, fold.GetProperty("storedValue").GetString());
     }
 }
