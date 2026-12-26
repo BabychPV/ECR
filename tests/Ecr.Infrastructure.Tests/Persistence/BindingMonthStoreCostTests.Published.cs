@@ -53,6 +53,7 @@ public sealed partial class BindingMonthStoreCostTests
             await NameTemplatesAsync();
             await PricesAsync(chain, methodologyId, documents: 1); // The first time the plans are made, and that reads pages too.
             var one = await PricesAsync(chain, methodologyId, documents: 1);
+            var headerOfOne = await HeaderTablesAsync(chain);
             await WhoWaitsForThePublicationAsync(chain, documents: 1);
             for (var portion = 0; portion < 9; portion++)
             {
@@ -63,6 +64,7 @@ public sealed partial class BindingMonthStoreCostTests
             await NameTemplatesAsync();
             await PricesAsync(chain, methodologyId, documents: 1_000); // As above: after 12,000 new months the statistics are made again, once.
             var thousand = await PricesAsync(chain, methodologyId, documents: 1_000);
+            var headerOfThousand = await HeaderTablesAsync(chain);
             await WhoWaitsForThePublicationAsync(chain, documents: 1_000);
 
             foreach (var (name, price) in one)
@@ -76,15 +78,51 @@ public sealed partial class BindingMonthStoreCostTests
             Assert.All(one.Where(p => p.Key != Marks), p => Assert.Equal(p.Value.Commands, thousand[p.Key].Commands));
             Assert.Equal((MonthsOfYear * 1_000 / OutOfDateMarks.PortionSize) - 1, thousand[Marks].Commands - one[Marks].Commands);
 
-            // A document is changed or opened: the others cost it nothing but a deeper index in each of its two statements. Measured for the header
-            // change: 385 pages of tables with 1 document, 467 with 1,000, 527 with 3,000 (aud.RowChange and calc.CalculationRun, by seeks). The other
-            // 1,100 to 1,200 pages are the plan, made at each change (RECOMPILE): they do not grow, but differ by a hundred from one time to the next.
-            Assert.All(new[] { Header, Failure }, name => Assert.InRange(thousand[name].Pages, 1, one[name].Pages + (2 * MonthsOfYear * DeeperIndexes)));
+            // A header change, by table: the others cost it a deeper index and nothing more. In the whole number above a walk through the runs of each month
+            // (78 pages more) would not be seen: about 1,100 pages of it are the plan, made at each change (RECOMPILE), a hundred more or less each time.
+            output.WriteLine($"{Header}, tables: 1 document {Shown(headerOfOne)}; 1,000 documents {Shown(headerOfThousand)}");
+            Assert.All(headerOfThousand, t => Assert.True(
+                t.Value <= headerOfOne.GetValueOrDefault(t.Key) + DeeperBy(t.Key),
+                $"{t.Key}: 1 document {headerOfOne.GetValueOrDefault(t.Key)} pages, 1,000 documents {t.Value}, {DeeperBy(t.Key)} more allowed"));
+
+            // The last failure of a year does grow: it walks once through the current runs of the project in the year, 12,000 of them on about 65 pages.
+            // Twice would be 130.
+            Assert.InRange(thousand[Failure].Pages, 1, one[Failure].Pages + 100);
         }
         finally
         {
             await RemoveYearsAsync(chain);
         }
+    }
+
+    private static string Shown(IReadOnlyDictionary<string, long> tables) => string.Join(", ", tables.Select(t => $"{t.Key} {t.Value}"));
+
+    /// <summary>Pages that a header change may read more in a table when its index has one level more: one for each place it looks up in twelve months.</summary>
+    private static long DeeperBy(string table) => table switch
+    {
+        "CalculationRun" => (4 * MonthsOfYear) + 1, // The document's run and that of the project, by the order of the journal and by the mark; the runs going on.
+        "RowChange" => 5 * MonthsOfYear, // An entry in the table and one in its index, each with a level more and now and then a page that is split.
+        "TableInstance" => 2 * MonthsOfYear, // The sheets of the document and the first table of each.
+        _ => MonthsOfYear,
+    };
+
+    /// <summary>What the change of the header of the newest document reads, by table.</summary>
+    private async Task<Dictionary<string, long>> HeaderTablesAsync(TestDocument chain)
+    {
+        long document;
+        await using (var find = sql.CreateContext())
+        {
+            document = await find.Documents.Where(d => d.ProjectId == chain.ProjectId).MaxAsync(d => d.Id);
+        }
+
+        var year = chain.PeriodKey.Value / 100;
+        var (_, reads) = await TablesAsync(db => new ReaderMonthMarks(
+                db, new SystemClock(), Substitute.For<ITemplateLayoutRegistry>(), new ScriptRuntimeStore(db), null)
+            .OnHeaderChangedAsync(
+                document, chain.ProjectId, [.. Enumerable.Range((year * 100) + 1, MonthsOfYear)], CancellationToken.None));
+        Assert.Contains(reads, r => r is { Table: "CalculationRun", Pages: > 0 });
+        Assert.Contains(reads, r => r is { Table: "RowChange", Pages: > 0 });
+        return reads.ToDictionary(r => r.Table, r => r.Pages);
     }
 
     private const string Marks = "publication: marks";

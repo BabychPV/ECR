@@ -283,6 +283,13 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
     /// <summary>The commands of <paramref name="read"/>, sent again to see their pages.</summary>
     private async Task<(int Commands, long Pages, string Detail)> PagesAsync(Func<EcrDbContext, Task> read)
     {
+        var (commands, reads) = await TablesAsync(read);
+        return (commands, reads.Sum(r => r.Pages), string.Join(", ", reads.Select(r => $"{r.Table} {r.Pages}")));
+    }
+
+    /// <summary>The same by table, the most read first. What the server reads to make a plan or its statistics is not in it.</summary>
+    private async Task<(int Commands, List<(string Table, long Pages)> Reads)> TablesAsync(Func<EcrDbContext, Task> read)
+    {
         var recorder = new Recorder();
         await using (var db = new EcrDbContext(
             new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(recorder).Options))
@@ -313,7 +320,7 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
             .GroupBy(m => m.Groups[1].Value)
             .Select(g => (Table: g.Key, Pages: g.Sum(m => long.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture))))
             .OrderByDescending(r => r.Pages).ToList();
-        return (recorder.Commands.Count, reads.Sum(r => r.Pages), string.Join(", ", reads.Select(r => $"{r.Table} {r.Pages}")));
+        return (recorder.Commands.Count, reads);
     }
 
     /// <summary>The tables of the plan that was really used, with the way each is read.</summary>
@@ -507,7 +514,7 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
         public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
-            Commands.Add((command.CommandText, []));
+            Commands.Add((command.CommandText, [.. command.Parameters.Cast<SqlParameter>().Select(p => (SqlParameter)((ICloneable)p).Clone())]));
             return ValueTask.FromResult(result);
         }
     }
