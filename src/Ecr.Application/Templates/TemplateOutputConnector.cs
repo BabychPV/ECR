@@ -110,6 +110,8 @@ public sealed class TemplateOutputConnector(
 
         var documents = years.Select(y => y.DocumentId).Distinct().ToList();
 
+        // Before the calculated months are listed: a first calculation that ends after that is found as one that went on.
+        var asked = clock.UtcNow;
         var months = new Dictionary<(long DocumentId, int PeriodKey), int>();
         foreach (var methodologyId in plan.Connected.Select(c => c.Fits[0].Methodology.MethodologyId).Distinct().Order())
         {
@@ -133,14 +135,17 @@ public sealed class TemplateOutputConnector(
                         g.Key.DocumentId, g.Key.Year, [.. g.Select(m => m.Key.PeriodKey).Order()], g.Min(m => m.Value)))),
             ],
             ct).ConfigureAwait(false);
-        if (bindingMonths is null || months.Count == 0)
+        if (bindingMonths is null)
         {
             return;
         }
 
-        var tables = plan.Connected.Select(c => c.Column.TableDefId).Distinct().Order().ToList();
-        var marked = (await bindingMonths.ListCalculatedAsync(tables, ct).ConfigureAwait(false))
-            .Where(m => months.ContainsKey((m.DocumentId, m.PeriodKey))).ToList();
+        var tables = TablesOf(plan);
+        var going = await GoingInReachAsync(bindingMonths, plan, tables, years, asked, clock.UtcNow, ct).ConfigureAwait(false);
+        var calculatedMonths = months.Count == 0
+            ? []
+            : (await bindingMonths.ListCalculatedAsync(tables, ct).ConfigureAwait(false)).Where(m => months.ContainsKey((m.DocumentId, m.PeriodKey)));
+        var marked = calculatedMonths.Concat(going).DistinctBy(m => (m.DocumentId, m.PeriodKey)).ToList();
         if (marked.Count > 0)
         {
             await bindingMonths.MarkAsync(tables, marked, ct).ConfigureAwait(false);
@@ -149,11 +154,11 @@ public sealed class TemplateOutputConnector(
 
     /// <summary>
     /// After the commit: a month that was being calculated during the publication may have been read with the bindings from before, so its new columns can be
-    /// empty. It is marked, also when it was never calculated before: then it was not among the months of <see cref="QueueAsync"/>.
+    /// empty. <see cref="QueueAsync"/> has marked the calculations it saw; one that began between it and the commit is marked here.
     /// </summary>
     /// <remarks>
-    /// ⚠ Limits, as in <see cref="OverlappingRunMark"/>: the mark is lost if the process stops between the commit and here, and a run that had read the new
-    /// bindings already is marked too, then the month is calculated once more. One command when nothing ran.
+    /// ⚠ Limits, as in <see cref="OverlappingRunMark"/>: the mark of a run that began in the last moments of the publication is lost if the process stops between
+    /// the commit and here, and a run that had read the new bindings already is marked too, then the month is calculated once more. One command when nothing ran.
     /// </remarks>
     /// <param name="plan">Plan of the publication.</param>
     /// <param name="since">Before the publication began.</param>
@@ -167,24 +172,36 @@ public sealed class TemplateOutputConnector(
             return;
         }
 
-        var tables = plan.Connected.Select(c => c.Column.TableDefId).Distinct().Order().ToList();
-        var months = await bindingMonths.ListCalculatedDuringAsync(tables, since, until, ct).ConfigureAwait(false);
-        if (months.Count == 0)
-        {
-            return;
-        }
-
-        var years = (await store.ListDocumentYearsAsync(plan.TemplateVersionId, ct).ConfigureAwait(false)).ToHashSet();
-        var methodologies = plan.Connected.Select(c => c.Fits[0].Methodology.MethodologyId).ToHashSet();
-        var own = plan.Versions.Where(v => methodologies.Contains(v.MethodologyId)).GroupBy(v => v.MethodologyId).Select(g => g.ToList()).ToList();
-        var reached = months
-            .Where(m => years.Contains(new DocumentYear(m.DocumentId, m.PeriodKey / 100))
-                        && own.Exists(versions => PublishedScripts.InForce(versions, m.PeriodEnd) is not null))
-            .ToList();
+        var tables = TablesOf(plan);
+        var reached = await GoingInReachAsync(bindingMonths, plan, tables, years: null, since, until, ct).ConfigureAwait(false);
         if (reached.Count > 0)
         {
             await bindingMonths.MarkAsync(tables, reached, ct).ConfigureAwait(false);
         }
+    }
+
+    private static List<int> TablesOf(TemplateConnectionPlan plan)
+        => [.. plan.Connected.Select(c => c.Column.TableDefId).Distinct().Order()];
+
+    /// <summary>The months that were being calculated then and get results of the plan. One command when nothing ran.</summary>
+    private async Task<IReadOnlyList<CalculatedTableMonth>> GoingInReachAsync(
+        IBindingMonthStore marks, TemplateConnectionPlan plan, List<int> tables, HashSet<DocumentYear>? years, DateTime since, DateTime until,
+        CancellationToken ct)
+    {
+        var months = await marks.ListCalculatedDuringAsync(tables, since, until, ct).ConfigureAwait(false);
+        if (months.Count == 0)
+        {
+            return [];
+        }
+
+        years ??= [.. await store.ListDocumentYearsAsync(plan.TemplateVersionId, ct).ConfigureAwait(false)];
+        var connected = plan.Connected.Select(c => c.Fits[0].Methodology.MethodologyId).ToHashSet();
+        var own = plan.Versions.Where(v => connected.Contains(v.MethodologyId)).GroupBy(v => v.MethodologyId).Select(g => g.ToList()).ToList();
+        return
+        [
+            .. months.Where(m => years.Contains(new DocumentYear(m.DocumentId, m.PeriodKey / 100))
+                                 && own.Exists(versions => PublishedScripts.InForce(versions, m.PeriodEnd) is not null)),
+        ];
     }
 
     /// <summary>Every pair of a column and a result that belongs to it by the rule of the publication of a methodology.</summary>
