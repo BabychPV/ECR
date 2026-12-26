@@ -130,7 +130,7 @@ public sealed class ReportArchiveBranchTests
         Assert.DoesNotContain("doc.", storedPassage, StringComparison.Ordinal);
         return (live, stored);
 
-        static (string Rest, string Passage) Cut(string part, string from)
+        static (string Others, string Passage) Cut(string part, string from)
         {
             const string To = " AS BaseId) AS bs\n";
             var start = part.IndexOf(from, StringComparison.Ordinal);
