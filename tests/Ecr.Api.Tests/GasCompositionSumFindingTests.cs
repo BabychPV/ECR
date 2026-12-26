@@ -148,6 +148,33 @@ public sealed class GasCompositionSumFindingTests(SqlServerFixture sql)
         });
     }
 
+    /// <summary>The description of a registry says of which sum the limit is read: the form shows it nowhere else.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "D-195")]
+    public async Task The_registry_says_of_which_sum_the_limit_of_an_incomplete_sum_is_read()
+    {
+        using var app = new EcrApiFactory(sql);
+        using var editor = await SignedInAsync(app);
+        string cases, composition;
+        await using (var db = Context())
+        {
+            cases = await db.RegistryDefs.Where(d => d.SystemRole == FlertCompositionSchema.CaseRole).Select(d => d.Code).SingleAsync();
+            composition = await db.RegistryDefs.Where(d => d.SystemRole == FlertCompositionSchema.CompositionRole).Select(d => d.Code).SingleAsync();
+        }
+
+        var ofCases = await DefinitionAsync(cases);
+        Assert.True(ofCases.TryGetProperty("incompleteSum", out var sum), "the description does not say it");
+        Assert.Equal(
+            (composition, FlertCompositionSchema.RowMolPct, 100m),
+            (sum.GetProperty("child").GetString(), sum.GetProperty("field").GetString(), Dec(sum.GetProperty("target"))));
+        Assert.Equal(JsonValueKind.Null, (await DefinitionAsync(composition)).GetProperty("incompleteSum").ValueKind);
+
+        async Task<JsonElement> DefinitionAsync(string code)
+            => await OkAsync(await editor.GetAsync(new Uri($"/api/v1/registries/{code}/definition", UriKind.Relative)), app);
+    }
+
     /// <summary>Runs the body with the given tolerance in the rule of the case registry and puts the rule back.</summary>
     private async Task WithToleranceAsync(decimal tolerance, bool isActive, Func<Task> body, int? limit = null)
     {
@@ -283,6 +310,7 @@ public sealed class GasCompositionSumFindingTests(SqlServerFixture sql)
             await db.SaveChangesAsync();
             db.RolePermissions.Add(new RolePermission(role.Id, "GasComposition.View"));
             db.RolePermissions.Add(new RolePermission(role.Id, "GasComposition.Edit"));
+            db.RolePermissions.Add(new RolePermission(role.Id, "Registry.View"));
             db.RoleAssignments.Add(new RoleAssignment(role.Id, user.Id, principalSid: null));
             await db.SaveChangesAsync();
         }

@@ -19498,6 +19498,30 @@
         ],
         "type": "object"
       },
+      "IncompleteSumDto": {
+        "description": "The sum of parts of which a check reads the limit of an incomplete sum. A rule over another sum has no use for the limit.",
+        "properties": {
+          "child": {
+            "description": "Code of the registry of the parts.",
+            "type": "string"
+          },
+          "field": {
+            "description": "Field that is added up.",
+            "type": "string"
+          },
+          "target": {
+            "description": "The sum the rule asks for.",
+            "format": "decimal",
+            "type": "string"
+          }
+        },
+        "required": [
+          "child",
+          "field",
+          "target"
+        ],
+        "type": "object"
+      },
       "InputClosedMark": {
         "description": "\"Recalculated after input closed\": the month, and what happened in it.",
         "properties": {
@@ -32790,6 +32814,17 @@
             "description": "Ідентифікатор довідника.",
             "format": "int32",
             "type": "integer"
+          },
+          "incompleteSum": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/IncompleteSumDto",
+                "description": "The sum of which a check reads the parameter `incompleteBelow` of a rule; `null` - of none."
+              }
+            ]
           },
           "isTemporal": {
             "description": "Чи мають записи вікно чинності.",

@@ -202,6 +202,15 @@ export function isIncompleteBelow({ incompleteBelow, target }: SumRuleParameters
   return limit !== null && Number(limit) > 0 && Number(limit) < Number(target);
 }
 
+/** The sum of which a check reads the limit of an incomplete sum, as the server says it; `null` - of none. */
+export type IncompleteSum = NonNullable<RegistryDefinitionDto['incompleteSum']> | null;
+
+/** Whether a check reads the limit of this rule: it adds up what the server names. The codes are compared as there, without regard to case. */
+export function readsIncompleteBelow({ child, field, target }: SumRuleParameters, limitOf: IncompleteSum): boolean {
+  const same = (one: string, other: string): boolean => one.trim().toUpperCase() === other.toUpperCase();
+  return limitOf !== null && same(child, limitOf.child) && same(field, limitOf.field) && Number(target) === Number(limitOf.target);
+}
+
 /** The rule with another tolerance. As text, not a number: `0.0` on the way to `0.05` must not become `0`; the server reads both. */
 export function withTolerance(rule: RuleDraft, typed: string): RuleDraft {
   return { ...rule, parametersJson: JSON.stringify({ ...parametersOf(rule), tolerance: serverText(typed) }) };
