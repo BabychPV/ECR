@@ -96,19 +96,25 @@ GO
 -- The rules stand here once, for the table views of both generators and for the long views.
 -- A total - a row with a number worked out from OTHER rows of the same table and period (cfg.FormulaDependency): added to them it counts twice.
 -- A row worked out from its own cells only is none.
--- Joined as a set, one line a row (GROUP BY): a report that does not ask for the kind does not read it, one that does reads the formulas once.
--- Asked for each row (EXISTS), a report of all documents went through the formulas for every cell: more than five minutes instead of 0.3 s.
+-- Joined as a set, one line a row (its key): a report that does not ask for the kind does not read it, one that expects many cells reads the formulas once.
+-- Where the server expects few cells (new documents, old statistics) it asks for each cell instead. That must stay cheap: the formula of a row is
+-- searched by IX_FormulaDef_Row, and EXISTS stops at the first other row it reads. Read to the end, with some hundreds of dependencies a total, such
+-- a SELECT * took 16 minutes on 258 thousand cells. Not a function with a body: the server fills one for every report, also when nobody asks for the
+-- kind. A database that already has one of that kind loses it first, CREATE OR ALTER cannot change the kind of a function.
+IF OBJECT_ID(N'rpt.fn_TotalRows', N'TF') IS NOT NULL
+    DROP FUNCTION rpt.fn_TotalRows;
+GO
 CREATE OR ALTER FUNCTION rpt.fn_TotalRows ()
 RETURNS TABLE
 AS
 RETURN
-SELECT f.RowDefId
-  FROM cfg.FormulaDef AS f
-  JOIN cfg.RowDef AS o ON o.Id = f.RowDefId
-  JOIN cfg.FormulaDependency AS dp ON dp.FormulaDefId = f.Id
- WHERE f.IsDeleted = 0 AND dp.SourceKind = 0 AND dp.DependsOnKind = 0 AND dp.TableDefId = o.TableDefId AND COALESCE(dp.PeriodOffset, 0) = 0
-   AND (dp.RowKey <> o.RowKey OR (dp.RowKey IS NULL AND dp.FilterJson IS NOT NULL))
- GROUP BY f.RowDefId;
+SELECT o.Id AS RowDefId
+  FROM cfg.RowDef AS o
+ WHERE EXISTS (SELECT 1
+                 FROM cfg.FormulaDef AS f
+                 JOIN cfg.FormulaDependency AS dp ON dp.FormulaDefId = f.Id
+                WHERE f.RowDefId = o.Id AND f.IsDeleted = 0 AND dp.SourceKind = 0 AND dp.DependsOnKind = 0 AND dp.TableDefId = o.TableDefId
+                  AND COALESCE(dp.PeriodOffset, 0) = 0 AND (dp.RowKey <> o.RowKey OR (dp.RowKey IS NULL AND dp.FilterJson IS NOT NULL)));
 GO
 
 -- The month of a row without one of its own: that of the nearest row above it (RowMonths in C#). 90 steps: a recursion of more than 100 fails.

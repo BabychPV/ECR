@@ -8,8 +8,8 @@ using Xunit;
 namespace Ecr.Infrastructure.Tests.Reporting;
 
 /// <summary>
-/// The kind of a row asks which rows are totals (<c>rpt.fn_TotalRows</c>). The formulas are read once for a report, however many cells it shows, and
-/// not at all by a report that does not ask for the kind.
+/// The kind of a row asks which rows are totals (<c>rpt.fn_TotalRows</c>). A cell costs a short search at most, never all dependencies of its row, and
+/// a report that does not ask for the kind reads no formulas at all.
 /// </summary>
 /// <remarks>
 /// On 388 thousand dependencies and 258 thousand cells <c>SELECT *</c> took 16 minutes. The size of the settings alone does not show it: with fresh
@@ -31,10 +31,15 @@ public sealed class RptTotalRowsCostTests(RptTotalRowsWorld world) : IClassFixtu
         { "rpt.v_TOTAL_S_A_v1", "_RowKind", "_DocumentKey", "Q" },
     };
 
-    /// <summary>One cell and a thousand cost the same readings of the formulas; every second row is a total.</summary>
+    /// <summary>
+    /// Every second row is a total. Not "as many readings for one cell as for a thousand": only a function with a body gives that, and the server fills
+    /// such a function for every report, also for one that does not ask for the kind (the last test). So where few cells are expected the question
+    /// is asked for each cell, and what is held here is its price: the formula of the row, found by its index and never by going through all
+    /// formulas, and the first dependency on another row.
+    /// </summary>
     [Theory]
     [MemberData(nameof(Views))]
-    public async Task The_formulas_are_read_once_however_many_cells_a_report_shows(string view, string kind, string key, string columns)
+    public async Task A_cell_costs_a_short_search_where_the_server_expects_few_cells(string view, string kind, string key, string columns)
     {
         Assert.NotEmpty(columns);
         Assert.Equal("1|0", await world.ScalarAsync($"SELECT CONCAT(COUNT(*), N'|', SUM(IIF({kind} = N'Total', 1, 0))) FROM {view} WHERE {key} = N'ONE'"));
@@ -43,7 +48,26 @@ public sealed class RptTotalRowsCostTests(RptTotalRowsWorld world) : IClassFixtu
         var one = await world.FormulasAsync($"SELECT * FROM {view} WHERE {key} = N'ONE'");
         var thousand = await world.FormulasAsync($"SELECT * FROM {view} WHERE {key} = N'THOUSAND'");
 
-        Assert.True(thousand.Runs <= one.Runs && thousand.Rows <= one.Rows, $"{view}: one cell {one}, a thousand {thousand}");
+        Assert.True(thousand.ByRow > 0, $"SELECT * FROM {view}: the formula of a row is not searched by IX_FormulaDef_Row. {thousand}");
+        Assert.True(thousand.Rows - one.Rows <= 2 * 1000, $"{view}: one cell {one}, a thousand {thousand}");
+    }
+
+    /// <summary>With fresh statistics many cells are expected: the formulas are gone through once at most, as before, not again for a branch or a cell.</summary>
+    [Theory]
+    [MemberData(nameof(Views))]
+    public async Task The_formulas_are_gone_through_once_at_most_where_the_server_expects_many_cells(string view, string kind, string key, string columns)
+    {
+        Assert.NotEmpty(kind + columns);
+        await world.ExpectManyCellsAsync();
+        try
+        {
+            var thousand = await world.FormulasAsync($"SELECT * FROM {view} WHERE {key} = N'THOUSAND'");
+            Assert.True(thousand.Rows <= RptTotalRowsWorld.Dependencies + 10_000, $"{view}: {thousand}");
+        }
+        finally
+        {
+            await world.ExpectFewCellsAsync();
+        }
     }
 
     /// <summary>A report without the kind reads no formulas for it: the server leaves the set out.</summary>
@@ -72,12 +96,22 @@ public sealed class RptTotalRowsWorld : IAsyncLifetime
         await _database.InitializeAsync();
         await ExecuteAsync(World);
         await ExecuteAsync("EXEC rpt.usp_GenerateTemplateViews @MonthRouting = 0; EXEC rpt.usp_GenerateStableViews @MonthRouting = 0;");
-        await ExecuteAsync("""
-            UPDATE STATISTICS cfg.FormulaDef; UPDATE STATISTICS cfg.FormulaDependency; UPDATE STATISTICS cfg.RowDef;
+        await ExecuteAsync("UPDATE STATISTICS cfg.FormulaDef; UPDATE STATISTICS cfg.FormulaDependency; UPDATE STATISTICS cfg.RowDef;");
+        await ExpectFewCellsAsync();
+    }
+
+    internal Task ExpectFewCellsAsync()
+        => ExecuteAsync("""
             UPDATE STATISTICS doc.TableInstance WITH ROWCOUNT = 1, PAGECOUNT = 1; UPDATE STATISTICS doc.TableRow WITH ROWCOUNT = 1, PAGECOUNT = 1;
             UPDATE STATISTICS doc.CellValue WITH ROWCOUNT = 1, PAGECOUNT = 1;
             """);
-    }
+
+    internal Task ExpectManyCellsAsync()
+        => ExecuteAsync("""
+            DBCC UPDATEUSAGE (0, N'doc.TableInstance') WITH COUNT_ROWS, NO_INFOMSGS; DBCC UPDATEUSAGE (0, N'doc.TableRow') WITH COUNT_ROWS, NO_INFOMSGS;
+            DBCC UPDATEUSAGE (0, N'doc.CellValue') WITH COUNT_ROWS, NO_INFOMSGS;
+            UPDATE STATISTICS doc.TableInstance; UPDATE STATISTICS doc.TableRow; UPDATE STATISTICS doc.CellValue;
+            """);
 
     /// <inheritdoc />
     public Task DisposeAsync() => _database?.DisposeAsync() ?? Task.CompletedTask;
@@ -93,17 +127,17 @@ public sealed class RptTotalRowsWorld : IAsyncLifetime
     }
 
     /// <summary>
-    /// How often the steps over the formulas and their dependencies ran, how many of their rows they read, and how often the function was filled (a
-    /// function with a body is a step of the plan, an inline one is not).
+    /// How often the steps over the formulas and their dependencies ran, how many of their rows they read, how often the formula of a row was searched
+    /// by IX_FormulaDef_Row, and how often the function was filled (a function with a body is a step of the plan, an inline one is not).
     /// </summary>
-    internal async Task<(long Runs, long Rows, long Functions)> FormulasAsync(string query)
+    internal async Task<(long Runs, long Rows, long ByRow, long Functions)> FormulasAsync(string query)
     {
         await using var connection = new SqlConnection(_database!.ConnectionString);
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandTimeout = 300;
-        command.CommandText = $"SET STATISTICS XML ON; {query};";
-        long runs = 0, rows = 0, functions = 0;
+        command.CommandText = $"SET STATISTICS XML ON; {query} OPTION (RECOMPILE);";
+        long runs = 0, rows = 0, byRow = 0, functions = 0;
         await using var reader = await command.ExecuteReaderAsync();
         do
         {
@@ -116,7 +150,8 @@ public sealed class RptTotalRowsWorld : IAsyncLifetime
 
                 foreach (var step in XDocument.Parse(text).Descendants().Where(e => e.Name.LocalName == "RelOp"))
                 {
-                    var table = (string?)step.Elements().SelectMany(e => e.Elements()).FirstOrDefault(e => e.Name.LocalName == "Object")?.Attribute("Table");
+                    var source = step.Elements().SelectMany(e => e.Elements()).FirstOrDefault(e => e.Name.LocalName == "Object");
+                    var table = (string?)source?.Attribute("Table");
                     var threads = step.Elements().Where(e => e.Name.LocalName == "RunTimeInformation").Elements().ToList();
                     if ((string?)step.Attribute("LogicalOp") == "Table-valued function" && table == "[fn_TotalRows]")
                     {
@@ -124,7 +159,9 @@ public sealed class RptTotalRowsWorld : IAsyncLifetime
                     }
                     else if (table is "[FormulaDef]" or "[FormulaDependency]")
                     {
-                        runs += threads.Sum(t => (long?)t.Attribute("ActualExecutions") ?? 0);
+                        var ran = threads.Sum(t => (long?)t.Attribute("ActualExecutions") ?? 0);
+                        runs += ran;
+                        byRow += (string?)source!.Attribute("Index") == "[IX_FormulaDef_Row]" && (string?)step.Attribute("PhysicalOp") == "Index Seek" ? ran : 0;
                         rows += threads.Sum(t => Math.Max((long?)t.Attribute("ActualRowsRead") ?? 0, (long?)t.Attribute("ActualRows") ?? 0));
                     }
                 }
@@ -132,7 +169,7 @@ public sealed class RptTotalRowsWorld : IAsyncLifetime
         }
         while (await reader.NextResultAsync());
 
-        return (runs, rows, functions);
+        return (runs, rows, byRow, functions);
     }
 
     private async Task ExecuteAsync(string text)
