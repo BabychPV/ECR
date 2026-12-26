@@ -46,6 +46,32 @@ public sealed partial class DocumentCellsByPermitViewTests
         }
     }
 
+    /// <summary>A manual number in place of the formula's is still the number of a formula column: parts of the earlier one do not stand for it.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F200")]
+    public async Task A_manual_number_over_a_divided_formula_is_whole_live_and_in_the_archive()
+    {
+        var kit = await CalculatedAsync();
+        await DivideAsync(kit, "R1", 4m, 6m);
+        await NumberAsync(kit, "R1", 20m);
+        await ExecuteAsync($"UPDATE doc.CellValue SET IsCalculated = 0 WHERE ColumnDefId = {kit.Col["CALC"]};");
+        string[] whole = [$"{kit.B}|0||20|0|OutOfDate"];
+
+        Assert.Equal(whole, await CalcAsync(kit, "R1"));
+        try
+        {
+            await CopyToArchiveAsync(kit);
+            await RemoveLiveAsync(kit);
+            Assert.Equal(whole, await CalcAsync(kit, "R1"));
+        }
+        finally
+        {
+            await RemoveArchivedAsync(kit);
+        }
+    }
+
     /// <summary>A part is missing: the calculated number stays whole. The month is not shared (R2): old parts mean nothing.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]

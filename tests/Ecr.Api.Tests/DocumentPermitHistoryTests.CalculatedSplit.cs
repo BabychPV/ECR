@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
@@ -107,6 +108,64 @@ public sealed partial class DocumentPermitHistoryTests
         Assert.Equal(12m, await CellAsync(s).ConfigureAwait(true));
         using var undo = await UndoRowAsync(client, s).ConfigureAwait(true);
         Assert.Equal(HttpStatusCode.OK, undo.StatusCode);
+    }
+
+    /// <summary>A person puts 20 in place of the formula's 12: the parts 5 + 7 are out of date and said to be, new parts have to give 20.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F200")]
+    public async Task A_manual_number_over_a_divided_formula_asks_for_a_new_division()
+    {
+        var s = await ArrangeCalculatedAsync().ConfigureAwait(true);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            var formula = new FormulaDef(s.Document!.TableDefId, FormulaScope.Column, "12", ExpressionDialect.Template);
+            formula.AssignColumn(s.DataColumnId);
+            formula.SetAllowManualOverride(true);
+            db.FormulaDefs.Add(formula);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        await ExecAsync(
+            "INSERT INTO sec.RolePermission (RoleId, PermissionCode) SELECT RoleId, N'Document.OverrideFormula' FROM sec.RoleAssignment WHERE UserId = @id;",
+            s.UserId).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+        await ShareJanuaryAsync(client, s, app).ConfigureAwait(true);
+        using (var divided = await SplitAsync(client, s, 5m, 7m).ConfigureAwait(true))
+        {
+            Assert.True(divided.StatusCode == HttpStatusCode.OK, $"{await divided.Content.ReadAsStringAsync().ConfigureAwait(true)}\n{app.ErrorsText}");
+        }
+
+        using (var manual = await client.PatchAsJsonAsync(
+                   new Uri($"/api/v1/documents/{s.Document.DocumentId.ToString(CultureInfo.InvariantCulture)}/cells", UriKind.Relative),
+                   new
+                   {
+                       tableInstanceId = s.Document.TableInstanceId,
+                       periodKey = 202601,
+                       origin = "UserEdit",
+                       rows = new[]
+                       {
+                           new
+                           {
+                               rowKey = s.RowKey,
+                               baseVersion = await RowVersionAsync(s).ConfigureAwait(true),
+                               cells = new object[] { new { columnCode = s.DataColumnCode, value = "20", overrideReason = "Measured by hand" } },
+                           },
+                       },
+                   }).ConfigureAwait(true))
+        {
+            Assert.True(manual.StatusCode == HttpStatusCode.OK, $"{await manual.Content.ReadAsStringAsync().ConfigureAwait(true)}\n{app.ErrorsText}");
+        }
+
+        Assert.Equal(20m, await CellAsync(s).ConfigureAwait(true));
+        Assert.Equal((false, true, "5,7"), await HistoryCellAsync(client, s).ConfigureAwait(true));
+        Assert.Contains(await FindingsAsync(client, s).ConfigureAwait(true), f => f.Rule == PartsRule && f.Column == s.DataColumnCode);
+
+        using var again = await SplitAsync(client, s, 8m, 12m).ConfigureAwait(true);
+        Assert.True(again.StatusCode == HttpStatusCode.OK, $"{await again.Content.ReadAsStringAsync().ConfigureAwait(true)}\n{app.ErrorsText}");
+        Assert.Equal((true, true, "8,12"), await HistoryCellAsync(client, s).ConfigureAwait(true));
+        Assert.Equal(20m, await CellAsync(s).ConfigureAwait(true));
     }
 
     /// <summary>What an approved month shows is not changed, and who may only read divides nothing.</summary>
