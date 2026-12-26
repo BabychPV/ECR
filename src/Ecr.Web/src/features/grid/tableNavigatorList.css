@@ -96,7 +96,9 @@
 
 .ecr-tnav-no {
   flex: none;
-  width: 30px;
+  /* The longest number of the list (`treeNumberWidth.ts`); the gap before the name is the `gap` of the row. */
+  width: calc(var(--ecr-tnav-no-ch, 6) * 1ch);
+  white-space: nowrap;
   font: 400 calc(12px * var(--ecr-fs, 1))/1 var(--mantine-font-family-monospace);
   color: var(--ecr-muted);
 }
