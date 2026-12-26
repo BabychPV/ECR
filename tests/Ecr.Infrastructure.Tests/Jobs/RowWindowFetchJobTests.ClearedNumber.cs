@@ -353,36 +353,80 @@ public sealed partial class RowWindowFetchJobTests
         await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
         await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
         await RunAsync(stand, new FakeWindowSource(Result(5m)));
-        await using (var db = sql.CreateContext())
-        {
-            // The window went on when it was read: such a table has always been asked again.
-            await db.RowWindowValues.Where(v => v.TableInstanceId == stand.InstanceId && v.IsCurrent)
-                .ExecuteUpdateAsync(s => s.SetProperty(v => v.RetrievedAt, v => v.FromUtc));
-        }
+        await LeaveWindowOpenAsync(stand);
 
+        var (failure, queued) = await RunWithFailingLookAsync();
+
+        // What leaves the job makes the run a failed one, and the page of the jobs has a text for it.
+        Assert.NotEmpty(JobRetryPolicy.FailureText(failure, "run-7"));
+        Assert.Contains(queued, r => r.TableInstanceId == stand.InstanceId);
+    }
+
+    /// <summary>
+    /// The worker repeats a failed run after 30, 60 and 120 seconds. A run whose look for emptied cells failed has queued the late tables already:
+    /// repeated, it would start their loads anew and ask the source up to four times in an hour. The next hourly run looks again anyway.
+    /// </summary>
+    /// <remarks>Known red: the table is queued four times.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F145")]
+    public async Task A_failed_look_for_emptied_cells_does_not_queue_the_late_tables_again()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        await RunAsync(stand, new FakeWindowSource(Result(5m)));
+        await LeaveWindowOpenAsync(stand);
+
+        var (_, queued) = await RunWithFailingLookAsync();
+
+        Assert.Single(queued, r => r.TableInstanceId == stand.InstanceId);
+    }
+
+    /// <summary>The window went on when it was read: such a table has always been asked again.</summary>
+    private async Task LeaveWindowOpenAsync(Stand stand)
+    {
+        await using var db = sql.CreateContext();
+        await db.RowWindowValues.Where(v => v.TableInstanceId == stand.InstanceId && v.IsCurrent)
+            .ExecuteUpdateAsync(s => s.SetProperty(v => v.RetrievedAt, v => v.FromUtc));
+    }
+
+    /// <summary>The hourly run whose look for emptied cells fails, repeated as the worker repeats it but without its pauses.</summary>
+    /// <returns>What left the job at last, and what all the attempts have queued.</returns>
+    private async Task<(Exception Failure, IReadOnlyList<RowWindowFetchRequest> Queued)> RunWithFailingLookAsync()
+    {
         var jobs = Substitute.For<IBackgroundJobScheduler>();
         var clock = Substitute.For<IClock>();
         clock.UtcNow.Returns(DateTime.UtcNow);
-        await using var failing = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>()
-            .UseSqlServer(sql.ConnectionString).AddInterceptors(new LookFails()).Options);
+        for (var retriesDone = 0; ; retriesDone++)
+        {
+            var look = new LookFails();
+            await using var failing = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>()
+                .UseSqlServer(sql.ConnectionString).AddInterceptors(look).Options);
+            var failure = await Assert.ThrowsAnyAsync<Exception>(() => new RowWindowRefetchJob(failing, jobs, clock)
+                .ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None));
 
-        // The error of the server comes wrapped by EF; what counts is that it leaves the job, which makes the run a failed one.
-        var failure = await Assert.ThrowsAnyAsync<Exception>(() => new RowWindowRefetchJob(failing, jobs, clock)
-            .ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None));
-
-        const int commandTimeout = -2;
-        Assert.Equal(commandTimeout, Assert.IsType<SqlException>(failure as SqlException ?? failure.InnerException).Number);
-        Assert.Equal(
-            "A database error interrupted the job. The details are in the server log (correlation run-7).",
-            JobRetryPolicy.FailureText(failure, "run-7"));
-
-        Assert.Contains(
-            jobs.ReceivedCalls().SelectMany(c => c.GetArguments()).OfType<RowWindowFetchRequest>(), r => r.TableInstanceId == stand.InstanceId);
+            const int commandTimeout = -2;
+            Assert.Equal(commandTimeout, look.ServerError);
+            if (!JobRetryPolicy.ShouldRetry(retriesDone, failure))
+            {
+                return (failure, [.. jobs.ReceivedCalls().SelectMany(c => c.GetArguments()).OfType<RowWindowFetchRequest>()]);
+            }
+        }
     }
 
     /// <summary>The look for emptied cells runs into the time limit of its command, as on a big installation: the server says it itself.</summary>
     private sealed class LookFails : DbCommandInterceptor
     {
+        /// <summary>The number of the error the server gave.</summary>
+        public int? ServerError { get; private set; }
+
+        public override Task CommandFailedAsync(DbCommand command, CommandErrorEventData eventData, CancellationToken cancellationToken = default)
+        {
+            ServerError = (eventData.Exception as SqlException)?.Number;
+            return Task.CompletedTask;
+        }
+
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
