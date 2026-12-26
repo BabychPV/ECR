@@ -52,6 +52,33 @@ public sealed class ChangedColumnsBigJournalTests(SqlServerFixture sql)
         Assert.True(pages <= allowed, $"{pages} pages");
     }
 
+    /// <summary>
+    /// Three edits soon after the run, then other documents for a month, then a calculation that writes many entries at once: the edits are few and the
+    /// written cells lie together, so neither makes the journal between them be read.
+    /// </summary>
+    /// <remarks>MUTATION: one count or one pair of times for entered values and computed cells together - red.</remarks>
+    [Fact]
+    public async Task Edits_long_before_many_written_cells_do_not_cost_what_others_wrote_between()
+    {
+        await using var db = sql.CreateContext();
+        db.Database.SetCommandTimeout(300);
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await AddAsync(db, Document, 24_000, 11, CellChangeOrigins.Recalculation, RunAt.AddDays(-4), stepSeconds: 5);
+        var seen = await LastAsync(db);
+        await AddAsync(db, Document, 3, 13, CellChangeOrigins.UserEdit, RunAt.AddMinutes(1));
+        await AddAsync(db, Document + 1, 50_000, 14, CellChangeOrigins.UserEdit, RunAt.AddMinutes(5), stepSeconds: 50);
+        await AddAsync(db, Document, 150, 15, CellChangeOrigins.Recalculation, RunAt.AddDays(31));
+        await db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS aud.CellChange;");
+
+        await AskAsync(db, seen, seen);
+        var before = await PagesAsync(db);
+        var columns = await AskAsync(db, seen, seen);
+        var pages = await PagesAsync(db) - before;
+
+        Assert.Equal([13, 15], columns.Order());
+        Assert.True(pages <= 200, $"{pages} pages");
+    }
+
     /// <summary>The same columns whether few entries are looked up or many are read by time.</summary>
     /// <remarks>MUTATION: any of the three conditions left out, or a bound of the times taken from the wrong entries - red.</remarks>
     [Theory]
