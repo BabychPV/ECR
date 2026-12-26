@@ -1407,6 +1407,23 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
             .ConfigureAwait(false);
 
     /// <inheritdoc />
+    public async Task<TemplateVersionName?> FindWithMonthColumnsAsync(IReadOnlyCollection<int> versionIds, CancellationToken ct)
+        => await (
+                from v in db.TemplateVersions.AsNoTracking()
+                join t in db.Templates.AsNoTracking() on v.TemplateId equals t.Id
+                where versionIds.Contains(v.Id)
+                      && (from sheet in db.SheetDefs
+                          join table in db.TableDefs on sheet.Id equals table.SheetDefId
+                          join column in db.ColumnDefs on table.Id equals column.TableDefId
+                          where sheet.TemplateVersionId == v.Id && column.IsMonthColumn
+                                && !sheet.IsDeleted && !table.IsDeleted && !column.IsDeleted
+                          select column.Id).Any()
+                orderby v.Id
+                select new TemplateVersionName(v.Id, t.Code, v.Version))
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <inheritdoc />
     public async Task<int> ReplaceFormulaDependenciesAsync(
         int templateVersionId,
         IReadOnlyList<FormulaDependency> dependencies,

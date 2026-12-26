@@ -717,6 +717,10 @@ public sealed class CreateProjectHandler(
         var additional = await AdditionalTemplatesAsync(
             version, templateVersionId, additionalTemplateVersionIds, periodKind, ct).ConfigureAwait(false);
 
+        // F250: quarters and periods of the project's own have no place for columns of single months.
+        await MonthColumnGuard.EnsureFitsAsync(
+            templateStore, periodKind, [templateVersionId, .. additional.Select(a => a.Id)], ct).ConfigureAwait(false);
+
         // ✎ project-window (етап 2, план §5.1): прапорець шаблону `YearEditWindow` — лише типове правило при приєднанні
         // (`ProjectTemplate.DefaultRuleKind`). Без сховища шаблонів (прямий конструктор у тестах) — «як у проєкті».
         var yearWindowTemplates = new HashSet<int>();

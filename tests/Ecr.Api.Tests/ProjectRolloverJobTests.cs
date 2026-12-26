@@ -227,6 +227,41 @@ public sealed class ProjectRolloverJobTests(SqlServerFixture sql)
             .ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
     }
 
+    /// <summary>
+    /// F250: the nightly door. A project of quarters with columns for single months gets no draft of the next year; the reason is written once, with
+    /// the template, and the project itself is left alone.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F250")]
+    public async Task No_next_year_for_a_project_of_quarters_with_month_columns_and_the_reason_is_written_once()
+    {
+        var s = await ArrangeAsync(enabled: true, leadDays: 45);
+        await ExecuteAsync($"""
+            INSERT INTO doc.ProjectTemplate (ProjectId, TemplateId, CurrentTemplateVersionId, RuleKind)
+            SELECT p.Id, v.TemplateId, v.Id, 0 FROM doc.Project p JOIN cfg.TemplateVersion v ON v.Id = p.TemplateVersionId
+             WHERE p.Id = {s.ProjectId} AND NOT EXISTS (SELECT 1 FROM doc.ProjectTemplate x WHERE x.ProjectId = p.Id);
+            UPDATE doc.Project SET PeriodKind = {(byte)PeriodKind.Quarterly} WHERE Id = {s.ProjectId};
+            UPDATE c SET IsMonthColumn = 1, MonthNumber = 1
+              FROM cfg.ColumnDef c
+             WHERE c.Id = (SELECT MAX(l.Id) FROM cfg.ColumnDef l JOIN cfg.TableDef t ON t.Id = l.TableDefId JOIN cfg.SheetDef sh ON sh.Id = t.SheetDefId
+                             JOIN doc.Project p ON p.TemplateVersionId = sh.TemplateVersionId WHERE p.Id = {s.ProjectId});
+            """);
+        await using var provider = Provider(new TestClock(DueUtc), s.ProjectId);
+
+        await RunAsync(provider);
+        await RunAsync(provider);
+
+        Assert.Equal(0L, await ScalarAsync($"SELECT COUNT(*) FROM doc.Project WHERE PredecessorProjectId = {s.ProjectId}"));
+        Assert.Equal(1L, await ScalarAsync($"""
+            SELECT COUNT(*) FROM doc.ProjectRollover
+             WHERE PredecessorProjectId = {s.ProjectId} AND Status = {(byte)ProjectRolloverStatus.Failed} AND SuccessorProjectId IS NULL
+               AND Message LIKE N'%projects.rollover.message.monthColumnsNeedMonths%'
+            """));
+        Assert.Equal(1L, await RunsAsync(s.ProjectId, "refused"));
+        Assert.Equal(1L, await ScalarAsync($"SELECT COUNT(*) FROM doc.Project WHERE Id = {s.ProjectId} AND Status = {(byte)ProjectStatus.Active}"));
+    }
+
     /// <summary>Рядків журналу завдання, де в розділі <paramref name="section"/> першим стоїть цей проєкт.</summary>
     private Task<long> RunsAsync(int projectId, string section)
         => ScalarAsync(

@@ -198,6 +198,33 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         Assert.Equal([202602], await NotedAsync(builder, document));
     }
 
+    /// <summary>
+    /// F231: the present run of quarter 2 does not say what it calculated (a run of before the record, or a pass over the readers of another
+    /// document). It can't be given the quarters, so the press plans the quarter, as it does after a run of one sheet, and its new run records them.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "F231")]
+    public async Task A_press_calculates_a_quarter_whose_last_run_does_not_say_what_it_calculated()
+    {
+        _withGraph = true;
+        var (builder, document) = await ArrangeAsync();
+        await ConsumerReadsSourceAsync(builder, document, "month");
+        await RecordQuartersAsBeforeAsync(builder, document);
+        await using (var db = Sql.CreateContext())
+        {
+            Assert.Equal(1, await db.Database.ExecuteSqlAsync($"""
+                UPDATE calc.CalculationRun
+                   SET FullAsOfUtc = DATEADD(DAY, -1, StartedAt), ModulesProfileJson = JSON_MODIFY(ModulesProfileJson, '$.inputsScope', NULL)
+                 WHERE DocumentId = {document.DocumentId} AND PeriodKey = 202602 AND Status = N'Current'
+                """));
+        }
+
+        Assert.Equal([202602], await PlannedAsync(builder, document));
+
+        // Quarter 3 is not calculated and loses its note at once; that of quarter 2 stays until it is.
+        Assert.Equal([202602], await NotedAsync(builder, document));
+    }
+
     /// <summary>The quarters 2 and 3 a press for the whole document plans; no step of it is run.</summary>
     private async Task<List<int>> PlannedAsync(TestDocumentBuilder builder, TestDocument document)
     {

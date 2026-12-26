@@ -465,10 +465,17 @@ public sealed partial class RecalculationJob
             }
 
             // A month whose run left out what the press calculates is still ahead of the press: its step records the state, or nothing does.
-            await KeepQuartersAsync(
+            // One whose run does not say what it calculated can't be given the quarters: it is calculated, and its new run records them.
+            var unsaid = await KeepQuartersAsync(
                     documentId,
                     [.. open.Where(m => leftOut?.Contains(m) != true && oldQuarters?.ContainsKey(m) == true).Select(m => oldQuarters![m])], ct)
                 .ConfigureAwait(false);
+            flagged.UnionWith(unsaid);
+            open = [.. open.Where(m => !unsaid.Contains(m))];
+            if (open.Count == 0)
+            {
+                return flagged;
+            }
         }
 
         // (5) Читач результатів місяця-власника (скрипт, колонка Calculated з чужим власником) з новішим прогоном власника —
@@ -1093,11 +1100,12 @@ public sealed partial class RecalculationJob
     /// otherwise only the sheets it calculated. A sheet that is approved has kept its numbers, and its note comes back when it is returned.
     /// </summary>
     /// <remarks>At most three commands, whatever the number of runs; none when no run has quarters under the old numbers.</remarks>
-    private async Task KeepQuartersAsync(long documentId, List<QuarterRecord> runs, CancellationToken ct)
+    /// <returns>The periods whose run does not say what it calculated: nothing was written, only a new run removes the note.</returns>
+    private async Task<List<int>> KeepQuartersAsync(long documentId, List<QuarterRecord> runs, CancellationToken ct)
     {
         if (runs.Count == 0)
         {
-            return;
+            return [];
         }
 
         var ids = runs.ConvertAll(r => r.Id);
@@ -1127,6 +1135,7 @@ public sealed partial class RecalculationJob
                 .ConfigureAwait(false))
             .ConvertAll(s => (s.Period, Sheet: (s.SheetDefId, s.SheetCopyId)));
 
+        var unsaid = runs.Where(r => !full.Contains(r.Id) && !openOnly.Contains(r.Id)).Select(r => r.Period).ToList();
         var kept = new List<KeptState>();
         foreach (var run in runs)
         {
@@ -1144,7 +1153,7 @@ public sealed partial class RecalculationJob
 
         if (kept.Count == 0)
         {
-            return;
+            return unsaid;
         }
 
         var asked = System.Text.Json.JsonSerializer.Serialize(kept);
@@ -1157,6 +1166,7 @@ public sealed partial class RecalculationJob
              WHERE r.Status = N'Current'
             """,
             ct).ConfigureAwait(false);
+        return unsaid;
     }
 
     /// <summary>
