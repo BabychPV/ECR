@@ -1782,28 +1782,34 @@ export function useSheetActions({
   const neverCalculated =
     submitPeriod !== null && target?.periods.find((period) => period.periodKey === submitPeriod)?.neverCalculated === true;
   const recalculatesTarget = submitPeriod === periodKey || (yearLayout && !dataLocked);
+  // Why the button on this screen does not calculate the month to submit, and the way that does; `null` - it does.
+  const otherWayToRecalculate =
+    submitPeriod === null
+      ? null
+      : !hasRecalculateRight
+        ? t('workflow.submitNeverCalculated.ask')
+        : narrow
+          ? t('workflow.submitNeverCalculated.narrow')
+          : !recalculatesTarget
+            ? t('workflow.submitNeverCalculated.open', { period: periodLabel(submitPeriod) })
+            : dataLocked
+              ? t('workflow.recalculateLocked')
+              : recalcBlockedReason;
   const neverCalculatedReason = !neverCalculated
     ? null
     : [
         t('workflow.submitNeverCalculated', { period: periodLabel(submitPeriod) }),
-        !hasRecalculateRight
-          ? t('workflow.submitNeverCalculated.ask')
-          : narrow
-            ? t('workflow.submitNeverCalculated.narrow')
-            : !recalculatesTarget
-              ? t('workflow.submitNeverCalculated.open', { period: periodLabel(submitPeriod) })
-              : dataLocked
-                ? t('workflow.recalculateLocked')
-                : (recalcBlockedReason ?? t('workflow.submitNeverCalculated.recalculate')),
+        otherWayToRecalculate ?? t('workflow.submitNeverCalculated.recalculate'),
       ].join(' ');
   // A number of the sheet is older than what it is made of: the text of the refusal comes with the target, already in the reader's language.
+  // It says to press Recalculate, so it is not shown where that button calculates another month or is not there.
   const outOfDate = neverCalculated ? null : (target?.periods.find((period) => period.periodKey === submitPeriod)?.outOfDate ?? null);
   const ownResultsOld = outOfDate?.messageKey === 'err.ECR-SUB-4221.staleMethodologyResults';
   const outOfDateReason =
     outOfDate === null || submitPeriod === null
       ? null
-      : ownResultsOld && !recalculatesTarget
-        ? `${outOfDate.message} ${t('workflow.submitNeverCalculated.open', { period: periodLabel(submitPeriod) })}`
+      : ownResultsOld && otherWayToRecalculate !== null
+        ? `${t('workflow.submitResultsOld', { period: periodLabel(submitPeriod) })} ${otherWayToRecalculate}`
         : outOfDate.message;
   const submitBlockedReason =
     submitPeriod === null
