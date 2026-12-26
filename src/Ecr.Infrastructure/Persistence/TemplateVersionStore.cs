@@ -1862,6 +1862,7 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
             [("ColumnDef", "IsHidden")] = Bit(columnScope, "IsHidden"),
             [("ColumnDef", "StyleId")] = Int(columnScope, "StyleId"),
             [("ColumnDef", "WidthPx")] = Int(columnScope, "WidthPx"),
+            [("ColumnDef", "ShowTotal")] = Bit(columnScope, "ShowTotal"),
             [("ColumnDef", "HeaderGroupId")] = Int(columnScope, "HeaderGroupId"),
             [("RowDef", "LabelL10n")] = Text(rowScope, "LabelL10n"),
             [("RowDef", "Ordinal")] = Int(rowScope, "Ordinal"),

@@ -96,6 +96,9 @@ export interface ColumnDraft {
   readonly isRequired: boolean;
   readonly isReadOnly: boolean;
   readonly isHidden: boolean;
+
+  /** F193: whether the page shows the total under the column. */
+  readonly showTotal: boolean;
   readonly precision: number | null;
   readonly scale: number | null;
   readonly defaultValue: string;
@@ -155,6 +158,7 @@ export function emptyColumnDraft(nextOrdinal: number): ColumnDraft {
     isRequired: false,
     isReadOnly: false,
     isHidden: false,
+    showTotal: true,
     precision: null,
     scale: null,
     defaultValue: '',
@@ -186,6 +190,7 @@ export function columnDraftOf(full: ColumnDefDto): ColumnDraft {
     isRequired: full.isRequired,
     isReadOnly: full.isReadOnly,
     isHidden: full.isHidden,
+    showTotal: full.showTotal !== false,
     precision: full.precision,
     scale: full.scale,
     defaultValue: full.defaultValue ?? '',
@@ -315,6 +320,7 @@ export function columnBody(draft: ColumnDraft): SaveColumnDefRequest {
     isRequired: draft.isRequired,
     isReadOnly: draft.isReadOnly,
     isHidden: draft.isHidden,
+    showTotal: draft.showTotal,
     precision: draft.precision,
     scale: draft.scale,
     defaultValue: draft.defaultValue.trim().length === 0 ? null : draft.defaultValue.trim(),
