@@ -140,7 +140,8 @@ public static class LateRows
         return new PageRows(late.Count == 0 ? live : Without(live, late), live.Count, late, cells);
     }
 
-    /// <summary>The late columns of one table as its page shows them. One command, in every document: a sheet with a page per month has them too.</summary>
+    /// <summary>The late columns of one table as its page shows them. One command, and none where the
+    /// instance says that no approval has any (<see cref="TableInstanceRef.HasLateColumns"/>): so it is in almost every document.</summary>
     /// <param name="rows">Rows.</param>
     /// <param name="table">Table.</param>
     /// <param name="instance">Its instance; a copy of a sheet has an approval of its own.</param>
@@ -151,6 +152,11 @@ public static class LateRows
         ArgumentNullException.ThrowIfNull(instance);
 
         var period = new PeriodKey(instance.PeriodKey);
+        if (instance.HasLateColumns == false)
+        {
+            return LateCells.Of(table, period, []);
+        }
+
         return LateCells.Of(
             table, period, await rows.GetLateColumnsAsync([instance.TableInstanceId], period, LateRowsOf.Page, ct).ConfigureAwait(false));
     }

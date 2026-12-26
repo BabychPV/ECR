@@ -164,6 +164,43 @@ public sealed class LateColumnReaderTests(SqlServerFixture sql)
         Assert.Empty(await LateAsync(w, LateRowsOf.Month, Feb));
     }
 
+    /// <summary>
+    /// The page of a table and the fill counters ask for the late columns only where an approval of the year has some: elsewhere no command
+    /// goes out for them. A mark of another month counts too, the page of a year goes by all its months.
+    /// </summary>
+    /// <remarks>MUTATION: compare the approval with the month of the instance instead of its year - the page of January loses the mark of February.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "D17")]
+    public async Task A_document_without_late_columns_sends_no_command_for_them()
+    {
+        var w = await ArrangeAsync(TemplateLayout.YearWithMonthColumns, TableLayoutKind.MonthsInColumns);
+        var (none, page, fill) = await PageOfJanuaryAsync();
+        Assert.False(none);
+        Assert.Equal(0, page.Commands);
+        Assert.Empty(page.Columns);
+
+        await MarkAsync(w, w.Document.ColumnDefIds[1], DocumentStatus.Approved, Feb);
+
+        var (some, marked, markedFill) = await PageOfJanuaryAsync();
+        Assert.True(some);
+        Assert.Equal(1, marked.Commands);
+        Assert.Equal([Feb], Assert.Single(marked.Columns).Months);
+        Assert.Equal(fill + 1, markedFill);
+
+        async Task<(bool? Has, (int Commands, IReadOnlyList<LateColumn> Columns) Page, int Fill)> PageOfJanuaryAsync()
+        {
+            await using var db = w.Builder.CreateContext();
+            var rows = new RowStore(db, new BulkCellLoader(sql.ConnectionString, 1000), new TestClock(Now));
+            var instance = await rows.ResolveTableInstanceAsync(w.Instances[Jan], default);
+            IReadOnlyList<LateColumn> columns = [];
+            var commands = await CommandsAsync(async () => columns = (await LateRows.CellsOfPageAsync(rows, null!, instance, default)).Columns);
+            return (instance.HasLateColumns, (commands, columns),
+                await CommandsAsync(() => new TableFillStore(db).GetFillCountsAsync(w.Document.DocumentId, new PeriodKey(Jan), [], default)));
+        }
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private sealed record World(TestDocumentBuilder Builder, TestDocument Document, IReadOnlyDictionary<int, long> Instances);

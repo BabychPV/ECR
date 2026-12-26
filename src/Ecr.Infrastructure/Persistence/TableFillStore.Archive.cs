@@ -16,7 +16,8 @@ public sealed partial class TableFillStore
 {
     /// <summary>Rows by table: the branch for a month of the archive in the statement of the live counts. <c>{0}</c> document, <c>{1}</c> month.</summary>
     private const string ArchivedRowCounts = """
-        SELECT t.TableDefId, COUNT(*) AS [RowCount], MAX(t.Id) AS TableInstanceId, CAST(1 AS bit) AS IsArchived
+        SELECT t.TableDefId, COUNT(*) AS [RowCount], MAX(t.Id) AS TableInstanceId, CAST(1 AS bit) AS IsArchived,
+               CAST(1 AS bit) AS HasLateColumns
         FROM arc.TableInstance t
         JOIN arc.TableRow r ON r.PeriodKey = {1} AND r.TableInstanceId = t.Id AND r.IsDeleted = 0
         WHERE t.SheetCopyId IS NULL AND t.DocumentId = {0} AND t.PeriodKey = {1}
