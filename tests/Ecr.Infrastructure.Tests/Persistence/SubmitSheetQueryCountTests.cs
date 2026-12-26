@@ -115,6 +115,12 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
         "WITH a AS (SELECT j.D, d.ProjectId, j.Periods",
     ];
 
+    /// <summary>
+    /// The question whether a registry is being saved (<c>RegistrySaves.FreeAtAsync</c>): one command in a short transaction of its own, over before
+    /// the submission takes its first lock. It is counted inside a transaction, but not under the exclusive lock the ceilings are for.
+    /// </summary>
+    private const string RegistryMoment = "SET LOCK_TIMEOUT 0;";
+
     private static readonly AsyncLocal<StrongBox<bool>?> Measuring = new();
 
     private static int _counter;
@@ -168,9 +174,13 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
         Assert.Contains("ecr:f5-cascade-gate */ DECLARE @t", largeDetail, StringComparison.Ordinal); // розширений шлях
 
         var ceiling = requiredInputs ? MaxCommandsRequiredInputs : bindLastTable ? MaxCommandsBound : MaxCommandsUnbound;
+        Assert.Equal(1, CountOf(largeDetail, RegistryMoment));
         Assert.True(
-            largeLocked <= ceiling,
-            $"Submission: {largeLocked} commands inside the transaction, ceiling {ceiling}.\n{largeDetail}");
+            largeDetail.IndexOf(RegistryMoment, StringComparison.Ordinal) < largeDetail.IndexOf("sp_getapplock", StringComparison.Ordinal),
+            $"The registries are asked after the submission took a lock: their saves would wait until it ends.\n{largeDetail}");
+        Assert.True(
+            largeLocked - 1 <= ceiling,
+            $"Submission: {largeLocked - 1} commands inside the transaction, ceiling {ceiling}.\n{largeDetail}");
         Assert.True(
             largeCount - largeLocked == CommandsBeforeLocks.Length && Array.TrueForAll(CommandsBeforeLocks, c => CountOf(largeDetail, c) == 1),
             $"Submission: {largeCount - largeLocked} commands before the transaction, expected these: {string.Join("; ", CommandsBeforeLocks)}.\n{largeDetail}");
@@ -478,7 +488,8 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
             new RegistryStore(db),
             new AuditWriter(db),
             cascadeGate: NonConsumerCascadeGate(db),
-            requiredInputs: requiredInputs ? new Ecr.Application.Documents.RequiredInputs.RequiredInputsScanner(methodologies, new PeriodStore(db)) : null);
+            requiredInputs: requiredInputs ? new Ecr.Application.Documents.RequiredInputs.RequiredInputsScanner(methodologies, new PeriodStore(db)) : null,
+            registrySaves: new RegistrySaves(db, clock));
     }
 
     /// <summary>
