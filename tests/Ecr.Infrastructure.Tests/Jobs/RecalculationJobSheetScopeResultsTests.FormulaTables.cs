@@ -456,8 +456,59 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
         Assert.Equal(ModuleProfile.DocumentInputsScope, await ScopeOfRunAsync(arranged));
     }
 
-    /// <summary>Does something once, before the job looks whether a registry is being written: the last thing before it takes its start.</summary>
-    private sealed class BeforeTheStart(Func<Task> act) : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    /// <summary>
+    /// The mark of the first sheet is written before a run of the second one takes its start, and committed only when that run waits for the open changes
+    /// of the document. The run has not seen the mark when it asked for one, and it is newer than the mark: it must not end it without the first sheet.
+    /// </summary>
+    /// <remarks>The run may be put off and tried again, as the queue does it; the result is what counts.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "sweep-B1")]
+    public async Task A_mark_committed_while_a_run_of_another_sheet_waits_for_open_changes_makes_it_a_run_of_the_document()
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m);
+        await using var saving = arranged.Builder.CreateContext();
+        await using var transaction = await saving.Database.BeginTransactionAsync();
+        var marked = 0;
+        var committed = false;
+        var open = new BeforeTheStart(async () => marked = await OutOfDateMarks.MarkAsync(
+            saving, new TestClock(Now.AddMinutes(1)), arranged.Document.ProjectId,
+            [new(arranged.Document.DocumentId, arranged.Document.PeriodKey.Value, arranged.Document.SheetDefId)],
+            CellChangeOrigins.HeaderChanged, CancellationToken.None));
+        var release = new BeforeTheStart(
+            async () =>
+            {
+                await transaction.CommitAsync();
+                committed = true;
+            },
+            "@joFree");
+        var options = new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(open, release).Options;
+        var request = SheetRequest(arranged, arranged.SecondSheetId);
+
+        await using (var first = new EcrDbContext(options))
+        {
+            try
+            {
+                await RunJobAsync(arranged, request, label: 2_000m, at: Now.AddMinutes(2), context: first);
+            }
+            catch (JobDeferredException)
+            {
+                await RunJobAsync(arranged, request, label: 2_000m, at: Now.AddMinutes(3));
+            }
+        }
+
+        Assert.Equal(1, marked);
+        Assert.True(committed, "The run has not looked for open changes of the document.");
+        Assert.Equal(ModuleProfile.DocumentInputsScope, await ScopeOfRunAsync(arranged));
+    }
+
+    /// <summary>
+    /// Does something once, before the job sends the command with the text; without one, before it looks whether a registry is being written: the last
+    /// thing before it takes its start.
+    /// </summary>
+    private sealed class BeforeTheStart(Func<Task> act, string text = "WITH (REPEATABLEREAD, FORCESEEK)") : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
     {
         private bool _done;
 
@@ -465,7 +516,7 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
             System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
             Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result, CancellationToken cancellationToken = default)
         {
-            if (!_done && command.CommandText.Contains("WITH (REPEATABLEREAD, FORCESEEK)", StringComparison.Ordinal))
+            if (!_done && command.CommandText.Contains(text, StringComparison.Ordinal))
             {
                 _done = true;
                 await act();
