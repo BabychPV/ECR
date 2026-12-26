@@ -55,8 +55,10 @@ public sealed partial class ReportViewGeneratorTests(SqlServerFixture sql)
                 ("_SheetCopyOrdinal", "smallint"), ("_SheetDisplayName", "nvarchar"),
                 // B138: режим погодження версії і позначка «перераховано після подання» — останніми колонками.
                 ("_WorkflowMode", "tinyint"), ("_RecalculatedAfterSubmission", "tinyint"),
-                // P5 (project-window §10.4): позначка архівної гілки — остання.
+                // P5 (project-window §10.4): позначка архівної гілки.
                 ("_IsArchived", "bit"),
+                // F161: what the template says about a fixed row, behind everything a report may already use; the rows here have English names.
+                ("_RowParentKey", "nvarchar"), ("_RowMonth", "tinyint"), ("_RowKind", "nvarchar"), ("_RowName_en", "nvarchar"),
             ],
             await ColumnsAsync(view));
 

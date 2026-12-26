@@ -405,7 +405,7 @@ public sealed class ReportViewLandShapeTests(ITestOutputHelper output) : IAsyncL
 
     private sealed record PlanFacts(
         int NestedLoops, int HashMatches, long DocRunSeekExecutions, long InstanceSeekExecutions, long TableRowSeekExecutions,
-        int CalculationResultPartitions, (long Rows, long Months) LateRowLookups);
+        int CalculationResultPartitions, (long Rows, long Months) LateRowLookups, long FixedRowLookups);
 
     private static PlanFacts Facts(System.Xml.Linq.XDocument plan)
     {
@@ -427,7 +427,9 @@ public sealed class ReportViewLandShapeTests(ITestOutputHelper output) : IAsyncL
                            && o.Elements(sp + "IndexScan").Elements(sp + "Object").Any(x => (string?)x.Attribute("Table") == "[CalculationResult]"))
                 .SelectMany(o => o.Descendants(sp + "PartitionsAccessed"))
                 .Select(p => (int?)p.Attribute("PartitionCount") ?? 0).DefaultIfEmpty(0).Max(),
-            (Lookups("[TableRow]", "[lr]"), Lookups("[Period]", "[f]")));
+            (Lookups("[TableRow]", "[lr]"), Lookups("[Period]", "[f]")),
+            ops.Where(o => o.Elements().Elements(sp + "Object").Any(x => (string?)x.Attribute("Table") == "[RowDef]")).Sum(o =>
+                o.Elements(sp + "RunTimeInformation").Elements(sp + "RunTimeCountersPerThread").Sum(c => (long)c.Attribute("ActualExecutions")!)));
 
         // The tables of rpt.fn_LateRow by their aliases there; not found is an error, not a zero.
         long Lookups(string table, string alias)
@@ -582,7 +584,11 @@ public sealed class ReportViewLandShapeTests(ITestOutputHelper output) : IAsyncL
             // ✎ batch 19: 52 or 53 with the numbers in blocks - the server takes a loop where it had a hash join, to the sheet of an instance. That
             // sheet is read once an instance, not once a row: 0 pages without copies of sheets, with them 2.7 % of all pages (8 documents), 2.5 %
             // (24 documents) and 1.5 % (60 columns); read after the rows it was 14 %. The pages are checked above, this is the shape only.
-            Assert.True(onFacts.NestedLoops <= 53, report);
+            // ✎ F161: 69 with the columns of a fixed row (its parent, month, kind and names), 52 without them. The loops
+            // stand inside the set of the fixed rows of the table, which is read once and not for each row of the view: that is the next check.
+            Assert.True(onFacts.NestedLoops <= 70, report);
+            // Two parts, hot and archived; in each the rows of the table once and the row above each of them. For each row of the view it was 1 152.
+            Assert.True(onFacts.FixedRowLookups <= 2 * (1 + RowsPerInstance), report);
 
             // They are free without an approval: the check looks nothing up, however many rows the view has.
             Assert.Equal((0L, 0L), onFacts.LateRowLookups);
