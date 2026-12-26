@@ -242,9 +242,11 @@ public sealed partial class MonthMirrorRowsApiTests
     /// <param name="collected">What changes later is a collected value and not a typed one.</param>
     /// <param name="text">Another formula, from the text of the months and that of the number of entries of the registry.</param>
     /// <param name="stored">The number January has already, before anything is typed.</param>
+    /// <param name="changedAfterSubmission">January is submitted, not approved, and its number changes after that: the sheet says so.</param>
     private Task OnSharedNumberAsync(
         int[] approved, bool total, int expected, bool registry, Func<Scenario, EcrApiFactory, HttpClient, YearlyPage, Task> change,
-        bool factor = false, bool? marks = null, bool collected = false, Func<string, string, string>? text = null, decimal? stored = null)
+        bool factor = false, bool? marks = null, bool collected = false, Func<string, string, string>? text = null, decimal? stored = null,
+        bool changedAfterSubmission = false)
         => OnYearlyPageAsync(
             [],
             async (s, app, client, page) =>
@@ -304,7 +306,7 @@ public sealed partial class MonthMirrorRowsApiTests
                 Assert.True(shown == expected, $"{seen}Expected {expected}. {await StateAsync(s).ConfigureAwait(false)}");
 
                 // A number that stays says so in the Issues panel, any other one says nothing; the approved month is never "calculated again".
-                Assert.False(marked, seen);
+                Assert.True(marked == changedAfterSubmission, seen);
                 Assert.True((marks ?? (approved.Length > 0 && expected == 10)) == (entries.Count > 0), seen);
                 Assert.All(entries, e => Assert.Equal(FormulaError.YearApprovedCode, e.Code));
             },

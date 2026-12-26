@@ -62,7 +62,8 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
         List<long> archivedHeaders = periodKey is { } archivedKey
             ? await ArchivedEntryUsage.HeaderDocumentsAsync(db, permitId, archivedKey, ct).ConfigureAwait(false)
             : [];
-        var archivedPlaces = await ArchivedEntryUsage.CountPlacesAsync(db, permitId, projects, periodKey, tables, ct).ConfigureAwait(false);
+        var archived = await ArchivedEntryUsage.PlacesAsync(db, permitId, projects, periodKey, tables, take, ct).ConfigureAwait(false);
+        var archivedPlaces = archived.Documents;
 
         // Шапка: поле Lookup документа з дозволом. Періоду в шапки немає - з фільтром періоду беруться документи, що мають у ньому таблиці.
         var headerQuery =
@@ -202,9 +203,9 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
             .OrderBy(x => x.DocumentId).ThenBy(x => x.PeriodKey).ThenBy(x => x.SheetCode).ThenBy(x => x.TableCode)
             .ThenBy(x => x.RowOrdinal).ThenBy(x => x.RowKey).ThenBy(x => x.FieldCode)
             .Take(take).ToListAsync(ct).ConfigureAwait(false);
-        if (archivedPlaces.Exists(a => !a.IsPart))
+        var places = archived.First.Where(a => !a.IsPart).ToList();
+        if (places.Count > 0)
         {
-            var places = await ArchivedEntryUsage.ListPlacesAsync(db, permitId, projects, periodKey, tables, parts: false, take, ct).ConfigureAwait(false);
             var tableIds = places.Select(a => a.TableDefId).Distinct().ToList();
             var columnIds = places.Select(a => a.ColumnDefId).Distinct().ToList();
             var placeTables = await (from table in db.TableDefs.AsNoTracking()
@@ -241,24 +242,20 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
                 .OrderBy(x => x.DocumentId).ThenBy(x => x.PeriodKey).ThenBy(x => x.ValidFrom).ThenBy(x => x.Id)
                 .Take(take).ToListAsync(ct).ConfigureAwait(false))
             .ToList();
-        if (archivedPlaces.Exists(a => a.IsPart))
+        history.AddRange(archived.First.Where(a => a.IsPart).Select(a => new
         {
-            history.AddRange((await ArchivedEntryUsage.ListPlacesAsync(db, permitId, projects, periodKey, tables, parts: true, take, ct).ConfigureAwait(false))
-                .Select(a => new
-                {
-                    a.Id,
-                    a.DocumentId,
-                    a.DocumentKey,
-                    a.ProjectId,
-                    a.ProjectCode,
-                    PeriodKey = (int?)a.PeriodKey,
-                    HeaderFieldDefId = (int?)null,
-                    TableDefId = (int?)a.TableDefId,
-                    RowKey = (string?)a.RowKey,
-                    ColumnDefId = (int?)a.ColumnDefId,
-                    ValidFrom = a.ValidFrom!.Value,
-                }));
-        }
+            a.Id,
+            a.DocumentId,
+            a.DocumentKey,
+            a.ProjectId,
+            a.ProjectCode,
+            PeriodKey = (int?)a.PeriodKey,
+            HeaderFieldDefId = (int?)null,
+            TableDefId = (int?)a.TableDefId,
+            RowKey = (string?)a.RowKey,
+            ColumnDefId = (int?)a.ColumnDefId,
+            ValidFrom = a.ValidFrom!.Value,
+        }));
 
         var historyFieldIds = history.Where(x => x.HeaderFieldDefId != null).Select(x => x.HeaderFieldDefId!.Value).Distinct().ToList();
         var historyColumnIds = history.Where(x => x.ColumnDefId != null).Select(x => x.ColumnDefId!.Value).Distinct().ToList();

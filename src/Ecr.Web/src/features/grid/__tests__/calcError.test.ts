@@ -23,6 +23,7 @@ describe('calcError (C-1)', () => {
     expect(calcErrorCause('#DIV/0')).toBe('⟦grid.calcError.cause.divideByZero⟧');
     expect(calcErrorCause('#REF')).toBe('⟦grid.calcError.cause.badReference⟧');
     expect(calcErrorCause('#BUDGET')).toBe('⟦grid.calcError.cause.budget⟧');
+    expect(calcErrorCause('#FORMULA')).toBe('⟦grid.calcError.cause.unreadable⟧');
     expect(calcErrorCause('#XYZ')).toContain('grid.calcError.cause.other');
   });
 

@@ -102,19 +102,13 @@ public sealed partial class NightlyDependentDocumentsTests
             return [.. more.Select(d => like with { DocumentId = d.Id })];
         }
 
-        /// <summary>The decision for the document of the world, then for the others, with one memory as in one night.</summary>
-        public async Task<List<NightlyReason?>> ReasonsAsync(IReadOnlyList<TestDocument> others)
-        {
-            var reasons = new List<NightlyReason?>();
-            var memory = new NightlyDependenceMemory();
-            foreach (var one in others.Prepend(document))
-            {
-                reasons.Add(await NightlyInputChangeQuery.FirstChangeAsync(
-                    db, new NightlyInputProbe(one.ProjectId, one.DocumentId, Since, [one.TemplateVersionId], []), CancellationToken.None, memory));
-            }
-
-            return reasons;
-        }
+        /// <summary>The answers for the document of the world, then for the others, as in one night.</summary>
+        public Task<IReadOnlyList<NightlyReason?>> ReasonsAsync(IReadOnlyList<TestDocument> others)
+            => NightlyPassChanges.FirstChangesAsync(
+                db,
+                [.. others.Prepend(document).Select(
+                    one => new NightlyInputProbe(one.ProjectId, one.DocumentId, Since, [one.TemplateVersionId], []))],
+                CancellationToken.None);
 
         /// <summary>Pages read by this session so far.</summary>
         public async Task<long> LogicalReadsAsync()

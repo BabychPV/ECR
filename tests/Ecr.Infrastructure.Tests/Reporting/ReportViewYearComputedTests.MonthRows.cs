@@ -129,6 +129,93 @@ public sealed partial class ReportViewYearComputedTests
         }
     }
 
+    /// <summary>
+    /// F71: something typed in another month of a year table, before the year was kept in one place. The page shows the value of the month that
+    /// owns the cell, and the long view has it once, under that month (area-f-owner-month-once). A copy of the sheet, a project not kept by
+    /// months and an older layout keep what was typed.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "fx-year-table-typed-leftover-in-long-view")]
+    [InlineData(1, "1 209901 R1 3; 2 209903 R2 8; quarter 9")]
+    [InlineData(0, "1 209901 R1 3; 1 209903 R1 5; 1 209903 R2 7; 2 209903 R2 8; quarter 9")]
+    public async Task The_long_view_shows_a_typed_cell_of_another_month_as_the_page_does(int layout, string expected)
+    {
+        try
+        {
+            var (templateId, _) = await NewTemplateAsync();
+            var v = await AddRowMonthVersionAsync(templateId, rowMonths: false);
+            await SetLayoutAsync(v.VersionId, layout);
+            var monthly = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
+            var quarterly = await NewDocumentAsync(v.VersionId, PeriodKind.Quarterly);
+            long copyId;
+            await using (var db = _sql.CreateContext())
+            {
+                var original = new DocumentSheet(monthly, await db.TableDefs.Where(t => t.Id == v.TableId).Select(t => t.SheetDefId).FirstAsync());
+                db.DocumentSheets.Add(original);
+                await db.SaveChangesAsync();
+                var copy = original.CreateCopy(2);
+                db.DocumentSheets.Add(copy);
+                await db.SaveChangesAsync();
+                copyId = copy.Id;
+            }
+
+            var january = await InstanceAsync(monthly, 209901, v.TableId);
+            var march = await InstanceAsync(monthly, 209903, v.TableId);
+            var copied = await InstanceAsync(monthly, 209903, v.TableId, copyId);
+            var quarter = await InstanceAsync(quarterly, 209903, v.TableId);
+            await ExecuteAsync($"""
+                INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated)
+                VALUES (209901, {january.R1}, {v.Cols["TYPED"]}, {v.TableId}, 3, 0),
+                       (209903, {march.R1}, {v.Cols["TYPED"]}, {v.TableId}, 5, 0),
+                       (209903, {march.R2}, {v.Cols["TYPED"]}, {v.TableId}, 7, 0),
+                       (209903, {copied.R2}, {v.Cols["TYPED"]}, {v.TableId}, 8, 0),
+                       (209903, {quarter.R2}, {v.Cols["TYPED"]}, {v.TableId}, 9, 0)
+                """);
+
+            var shown = (await QueryAsync(
+                    "SELECT SheetCopyOrdinal, PeriodKey, RowKey, CAST(ValueNumeric AS decimal(34, 16)) FROM rpt.v_DocumentCells "
+                    + $"WHERE DocumentId = {monthly} ORDER BY 1, 2, 3"))
+                .Select(r => string.Create(CultureInfo.InvariantCulture, $"{r[0]} {r[1]} {r[2]} {(decimal?)r[3]:0.#}"))
+                .ToList();
+            var other = Assert.Single(await QueryAsync($"SELECT ValueNumeric FROM rpt.v_DocumentCells WHERE DocumentId = {quarterly}"));
+            shown.Add(string.Create(CultureInfo.InvariantCulture, $"quarter {(decimal?)other[0]:0.#}"));
+            Assert.Equal(expected, string.Join("; ", shown));
+        }
+        finally
+        {
+            await CleanupAsync();
+        }
+    }
+
+    /// <summary>F71: the same for a month column; what is typed for September in the instance of March is not the September of the page.</summary>
+    [Fact]
+    [Trait("Requirement", "fx-year-table-typed-leftover-in-long-view")]
+    public async Task The_long_view_shows_a_typed_month_column_from_its_own_month()
+    {
+        try
+        {
+            var (templateId, _) = await NewTemplateAsync();
+            var v = await AddMixedVersionAsync(templateId);
+            await SetLayoutAsync(v.VersionId, 1);
+            var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
+            var march = await InstanceAsync(doc, 209903, v.TableId);
+            var september = await InstanceAsync(doc, 209909, v.TableId);
+            await ExecuteAsync($"""
+                INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated)
+                VALUES (209903, {march.R1}, {v.Cols["PLAIN_M09"]}, {v.TableId}, 5, 0),
+                       (209909, {september.R1}, {v.Cols["PLAIN_M09"]}, {v.TableId}, 6, 0)
+                """);
+
+            var shown = (await QueryAsync($"SELECT PeriodKey, ValueNumeric FROM rpt.v_DocumentCells WHERE DocumentId = {doc} ORDER BY 1"))
+                .Select(r => string.Create(CultureInfo.InvariantCulture, $"{r[0]} {(decimal?)r[1]:0.#}"));
+            Assert.Equal("209909 6", string.Join("; ", shown));
+        }
+        finally
+        {
+            await CleanupAsync();
+        }
+    }
+
     private async Task<Version> AddRowMonthVersionAsync(int templateId, bool rowMonths)
     {
         await using var db = _sql.CreateContext();

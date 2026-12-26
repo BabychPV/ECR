@@ -64,5 +64,8 @@ describe('F85: the texts', () => {
     expect(text('documents.issuesMoreInDocumentHint', lang)).toContain('{months}');
     const button = { en: '«Validate»', ru: '«Проверить»', kz: '«Тексеру»' }[lang] as string;
     expect(text('documents.issuesWithoutSource', lang)).toContain(button);
+    // F107: the server marks the number also when a month has results and was never checked, so the hint can't claim a last check.
+    const neverChecked = { en: 'has not been checked yet', ru: 'ещё не проверялся', kz: 'әлі тексерілмеген' }[lang] as string;
+    expect(text('documents.issuesWithoutSource', lang)).toContain(neverChecked);
   });
 });

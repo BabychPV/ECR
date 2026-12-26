@@ -70,6 +70,22 @@ public interface ICellSourceStore
     /// <param name="ct">Скасування.</param>
     public Task<CellBindingState?> BindingAsync(
         long tableInstanceId, int periodKey, int tableDefId, int columnDefId, string rowKey, CancellationToken ct);
+
+    /// <summary>The original table instance of the document in a month that keeps a cell of another month; <c>null</c> - there is none yet.</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="tableDefId">Table of the template.</param>
+    /// <param name="periodKey">The month that keeps the cell.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<long?> OwnerInstanceAsync(long documentId, int tableDefId, int periodKey, CancellationToken ct);
+
+    /// <summary>The last reading of the time window of the row for this cell, by a mapping and a source that are on; none - <c>null</c>.</summary>
+    /// <param name="tableInstanceId">Table.</param>
+    /// <param name="periodKey">Month.</param>
+    /// <param name="columnDefId">Column.</param>
+    /// <param name="rowKey">Row.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<CellWindowRead?> WindowReadAsync(
+        long tableInstanceId, int periodKey, int columnDefId, string rowKey, CancellationToken ct);
 }
 
 /// <summary>✎ D-603: прив'язка комірки до PI з її станом у документі.</summary>
@@ -180,6 +196,12 @@ public sealed record CellSourceMap(
     bool IsStep = false,
     int? SourceUnitId = null,
     int? TargetUnitId = null);
+
+/// <summary>A reading of the time window of a row.</summary>
+/// <param name="RetrievedAt">When the source was asked (UTC).</param>
+/// <param name="Failed">The source did not answer.</param>
+/// <param name="NoData">The source answered that it has no data.</param>
+public sealed record CellWindowRead(DateTime RetrievedAt, bool Failed, bool NoData = false);
 
 /// <summary>Період документа.</summary>
 /// <param name="PeriodStart">Перший день.</param>

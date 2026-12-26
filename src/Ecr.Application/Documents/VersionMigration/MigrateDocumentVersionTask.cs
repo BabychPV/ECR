@@ -55,7 +55,11 @@ public sealed record MigrateDocumentVersionTask(
 /// <param name="MappingsUnmapped">D-1: активних мапінгів без відповідника (завжди 0 у виконаному переносі: вони відмовляють).</param>
 public sealed record VersionMigrationRunResult(
     string ToVersion, int DocumentCount, long TransferredValues, bool AlreadyMigrated,
-    int MappingsRemapped = 0, int MappingsUnmapped = 0);
+    int MappingsRemapped = 0, int MappingsUnmapped = 0)
+{
+    /// <summary>F183: the columns with typed numbers the next load may replace; <c>null</c> - none.</summary>
+    public IReadOnlyList<string>? TypedNotRecognised { get; init; }
+}
 
 /// <summary>Стадії переносу, які сховище називає приймачу прогресу.</summary>
 public static class VersionMigrationStages

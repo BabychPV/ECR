@@ -279,6 +279,40 @@ public sealed class SourceMonthChangeSqlTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// Whether a changed table has a month column is asked once per table, not once per month of the consumer, also when the server estimates
+    /// by its older rules (a setting of the database, which an administrator may switch on). A database of its own because of the setting.
+    /// </summary>
+    /// <remarks>Red before the repair: the server put that question behind the join with the months, so each month read all columns again.</remarks>
+    [Fact]
+    public async Task Months_of_the_consumer_do_not_repeat_the_question_about_the_columns_of_a_table()
+    {
+        var ct = CancellationToken.None;
+        var own = SqlServerFixture.WithOwnDatabase("_srcmonthlegacy");
+        await own.InitializeAsync();
+        try
+        {
+            var source = await new TestDocumentBuilder(own.ConnectionString).BuildAsync(columnCount: 40, ct: ct);
+            await using var db = own.CreateContext();
+            await CellChangesAsync(
+                db, source.DocumentId, Anchor, [.. Enumerable.Range(0, 60).Select(i => source.ColumnDefIds[i % 40])], CellChangeOrigins.UserEdit, At, ct);
+            await db.Database.ExecuteSqlRawAsync("ALTER DATABASE SCOPED CONFIGURATION SET LEGACY_CARDINALITY_ESTIMATION = ON", ct);
+            (int P, DateTime Since, long Document, int? Covering, int? Anchor)[] rows =
+                [.. Enumerable.Range(1, 12).Select(m => (202600 + m, At.AddMinutes(-m), source.DocumentId, (int?)-2, (int?)Anchor))];
+            await db.Database.OpenConnectionAsync(ct);
+
+            var one = await PagesAsync(db, rows[..1], ct);
+            var twelve = await PagesAsync(db, rows, ct);
+
+            // A month more is the document looked up twice, two or three pages each.
+            Assert.True(twelve - one <= 6 * 11, $"{one} pages for one month, {twelve} for twelve");
+        }
+        finally
+        {
+            await own.DisposeAsync();
+        }
+    }
+
+    /// <summary>
     /// Records of other documents add nothing, even when the server takes the tables for empty ones: then it preferred reading a whole
     /// table to a seek, once per asked month. A database of its own, because the statistics are set by hand.
     /// </summary>

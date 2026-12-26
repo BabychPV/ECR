@@ -72,8 +72,7 @@ public sealed class CalculationInputBuilder(
         if (!reusable && defaults is not null)
         {
             // ✎ C-5: аргумент `@Col` незаповненої комірки — дефолт колонки, як у правилі й формулах (02b §6.3).
-            slice = (await defaults.ForVersionAsync(instance.TemplateVersionId, ct).ConfigureAwait(false))
-                .Complete(slice, instance.TableDefId, rowIds, instancePeriod);
+            slice = await InputDefaults.CompleteAsync(defaults, rows, reads, instance, slice, rowIds, ct).ConfigureAwait(false);
         }
 
         var byRow = slice

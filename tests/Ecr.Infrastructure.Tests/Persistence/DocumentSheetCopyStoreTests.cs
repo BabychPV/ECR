@@ -92,10 +92,12 @@ public sealed class DocumentSheetCopyStoreTests(SqlServerFixture sql)
                 "{}", new byte[32], Now, 1, copy2));
             await db.SaveChangesAsync();
 
-            // R4: a hidden row of each approval; the key between them has no cascade.
+            // R4: a hidden row and a late column of each approval; the keys between them have no cascade.
             await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO wf.ApprovedHiddenRow (ApprovalStateId, TableRowId)
                 SELECT Id, SheetCopyId FROM wf.ApprovalState WHERE DocumentId = {chain.DocumentId};
+                INSERT INTO wf.ApprovedLateColumn (ApprovalStateId, ColumnDefId)
+                SELECT Id, 987654 FROM wf.ApprovalState WHERE DocumentId = {chain.DocumentId};
                 """);
         }
 
@@ -146,6 +148,8 @@ public sealed class DocumentSheetCopyStoreTests(SqlServerFixture sql)
         Assert.False(await check.ApprovedHiddenRows.AnyAsync(h => h.TableRowId == copy2 && !check.ApprovalStates.Any(s => s.Id == h.ApprovalStateId)));
         Assert.Equal(1, await check.ApprovedHiddenRows.CountAsync(
             h => check.ApprovalStates.Any(s => s.Id == h.ApprovalStateId && s.DocumentId == chain.DocumentId)));
+        Assert.Equal(1, await check.ApprovedLateColumns.CountAsync(
+            c => check.ApprovalStates.Any(s => s.Id == c.ApprovalStateId && s.DocumentId == chain.DocumentId)));
         Assert.True(await check.ApprovalStates.AnyAsync(s => s.DocumentId == chain.DocumentId && s.SheetCopyId == copy3));
         Assert.False(await check.ApprovalEvents.AnyAsync(e => e.DocumentId == chain.DocumentId && e.SheetCopyId == copy2));
 

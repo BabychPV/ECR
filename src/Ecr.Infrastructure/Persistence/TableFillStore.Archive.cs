@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
 
-/// <summary>The same counts for a month that lies in the archive: one statement for each of the live ones.</summary>
+/// <summary>The same counts for a month that lies in the archive.</summary>
 /// <remarks>
 /// Whether a month is the archive's: <see cref="ArchivedDocumentMonth"/>. The cells are compressed by column and a scan of the
 /// month reads three columns of them. The index by row (IX_arc_CellValue_Row) does not have <c>IsCalculated</c>, so a seek per row looks every
@@ -14,23 +14,27 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 public sealed partial class TableFillStore
 {
-    /// <summary>Rows by table; nothing when the month is live and just empty.</summary>
-    private Task<List<TableRowCountRow>> ArchivedRowCountsAsync(long documentId, int key, CancellationToken ct)
-        => db.Database
-            .SqlQueryRaw<TableRowCountRow>(
-                "IF NOT EXISTS (" + ArchivedDocumentMonth.Question + ")\n" + """
-                SELECT TOP (0) 0 AS TableDefId, 0 AS [RowCount], CAST(0 AS bigint) AS TableInstanceId;
-                ELSE
-                SELECT t.TableDefId, COUNT(*) AS [RowCount], MAX(t.Id) AS TableInstanceId
-                FROM arc.TableInstance t
-                JOIN arc.TableRow r ON r.PeriodKey = {1} AND r.TableInstanceId = t.Id AND r.IsDeleted = 0
-                WHERE t.SheetCopyId IS NULL AND t.DocumentId = {0} AND t.PeriodKey = {1}
-                GROUP BY t.TableDefId
-                OPTION (RECOMPILE);
-                """,
-                documentId,
-                key)
-            .ToListAsync(ct);
+    /// <summary>
+    /// Whether an approval of the document in the year has late columns: the last column of both branches. Approvals stay where they are when the
+    /// year goes to the archive, so there it is the same question and the same answer.
+    /// </summary>
+    private const string HasLateColumns = """
+        CAST(CASE WHEN EXISTS (SELECT 1 FROM wf.ApprovalState AS a JOIN wf.ApprovedLateColumn AS m ON m.ApprovalStateId = a.Id
+                                WHERE a.DocumentId = {0} AND a.PeriodKey >= {1} / 100 * 100 AND a.PeriodKey < {1} / 100 * 100 + 100)
+                  THEN 1 ELSE 0 END AS bit) AS HasLateColumns
+        """;
+
+    /// <summary>Rows by table: the branch for a month of the archive in the statement of the live counts. <c>{0}</c> document, <c>{1}</c> month.</summary>
+    private const string ArchivedRowCounts = """
+        SELECT t.TableDefId, COUNT(*) AS [RowCount], MAX(t.Id) AS TableInstanceId, CAST(1 AS bit) AS IsArchived,
+        """ + "\n" + HasLateColumns + """
+
+        FROM arc.TableInstance t
+        JOIN arc.TableRow r ON r.PeriodKey = {1} AND r.TableInstanceId = t.Id AND r.IsDeleted = 0
+        WHERE t.SheetCopyId IS NULL AND t.DocumentId = {0} AND t.PeriodKey = {1}
+        GROUP BY t.TableDefId
+        OPTION (RECOMPILE);
+        """;
 
     /// <summary>Entered cells by table and column, without the rows that are later than the approval.</summary>
     private Task<List<ColumnFillRow>> ArchivedFillAsync(long documentId, int key, string lateJson, CancellationToken ct)

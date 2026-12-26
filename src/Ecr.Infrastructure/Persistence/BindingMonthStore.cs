@@ -142,7 +142,15 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
         """;
 
     /// <inheritdoc />
-    public async Task MarkAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct)
+    public Task MarkAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct)
+        => MarkAsync(tableDefIds, months, CellChangeOrigins.CalculationSettings, ct);
+
+    /// <inheritdoc />
+    public Task MarkPublishedAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct)
+        => MarkAsync(tableDefIds, months, CellChangeOrigins.MethodologyPublished, ct);
+
+    private async Task MarkAsync(
+        IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, string origin, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(tableDefIds);
         ArgumentNullException.ThrowIfNull(months);
@@ -160,7 +168,7 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
                 .MarkAsync(
                     db, clock ?? new SystemClock(), project.Key,
                     [.. project.SelectMany(m => sheets.Select(s => new OutOfDateMarks.SheetMonth(m.DocumentId, m.PeriodKey, s)))],
-                    CellChangeOrigins.CalculationSettings, ct)
+                    origin, ct)
                 .ConfigureAwait(false);
         }
     }
@@ -227,12 +235,18 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
     /// <inheritdoc />
     /// <remarks>
     /// Which results a month shows: a column of the whole year has those of the first month, a month column only those of its own month. A month
-    /// column whose code is that of the output shows it without the binding. A column of the year keeps its number while a month of it is approved.
+    /// column whose code is that of the output shows it without the binding. Switched on or off: all rows, if the methodology fills another column;
+    /// another condition: the rows that meet only one of the two. A column of the year keeps its number while a month of it is approved.
     /// </remarks>
     public async Task<IReadOnlyList<SubmittedSheetNumbers>> NoteSubmittedAsync(BindingNumbersQuestion change, DateTime now, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(change);
 
+        var ofRow = change.Conditions is null ? string.Empty : $"AND ({MeetsBefore}) <> ({MeetsAfter})";
+        var ofTable = change.Conditions is null
+            ? "AND EXISTS (SELECT 1 FROM cfg.CalculationBinding AS o WHERE o.TableDefId = {0} AND o.MethodologyId = {2} AND o.IsActive = 1 "
+              + "AND NOT (o.ColumnDefId = {1} AND o.OutputCode = {3}))"
+            : string.Empty;
         var sheets = await db.Database
             .SqlQuery<SubmittedSheetNumbers>(FormattableStringFactory.Create($$"""
                 SELECT a.DocumentId, a.PeriodKey, a.SheetDefId, a.SheetCopyId, sd.Code AS SheetCode, sd.TemplateVersionId, n.Numbers
@@ -254,19 +268,18 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
                                 JOIN doc.TableInstance AS ti
                                   ON ti.Id = cr.TableInstanceId AND ti.PeriodKey = cr.PeriodKey AND ti.TableDefId = {0}
                                  AND ISNULL(ti.SheetCopyId, 0) = ISNULL(a.SheetCopyId, 0)
-                               WHERE v.MethodologyId = {2} AND cr.OutputCode = {3}) AS n
+                               WHERE v.MethodologyId = {2} AND cr.OutputCode = {3} {{ofRow}}) AS n
                  WHERE td.Id = {0} AND n.Numbers > 0
                    AND {{NoSnapshot("a.PeriodKey")}}
-                   AND EXISTS (SELECT 1 FROM cfg.CalculationBinding AS o
-                                WHERE o.TableDefId = {0} AND o.MethodologyId = {2} AND o.IsActive = 1
-                                  AND NOT (o.ColumnDefId = {1} AND o.OutputCode = {3}))
+                   {{ofTable}}
                    AND NOT (col.IsMonthColumn = 1 AND (col.Code = {3} OR (yr.IsOne = 1 AND col.MonthNumber <> a.PeriodKey % 100)))
                    AND NOT (yr.IsOne = 1 AND col.IsMonthColumn = 0
                             AND EXISTS (SELECT 1 FROM wf.ApprovalState AS held
                                          WHERE held.DocumentId = a.DocumentId AND held.SheetDefId = a.SheetDefId AND held.SheetCopyId IS NULL
                                            AND held.Status = 2
                                            AND held.PeriodKey BETWEEN a.PeriodKey / 100 * 100 + 1 AND a.PeriodKey / 100 * 100 + 99))
-                """, change.TableDefId, change.ColumnDefId, change.MethodologyId, change.OutputCode))
+                """, change.TableDefId, change.ColumnDefId, change.MethodologyId, change.OutputCode,
+                BindingCondition.Pairs(change.Conditions?.Before) ?? "[]", BindingCondition.Pairs(change.Conditions?.After) ?? "[]"))
             .OrderBy(s => s.DocumentId).ThenBy(s => s.PeriodKey).ThenBy(s => s.SheetCopyId)
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -314,6 +327,13 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
     private static readonly string CurrentResults = CurrentResultsOf("a");
 
     private static readonly string ResultsOfFirstMonth = CurrentResultsOf("ym");
+
+    private static readonly string MeetsBefore = Meets("{4}");
+
+    private static readonly string MeetsAfter = Meets("{5}");
+
+    private static string Meets(string pairs)
+        => $"CASE WHEN {BindingCondition.Holds(pairs, "{0}", "a.DocumentId", "src.PeriodKey", "ISNULL(a.SheetCopyId, 0)", "cr.SourceRowKey")} THEN 1 ELSE 0 END";
 
     /// <summary>Results of the current runs of the month of <paramref name="month"/> (<c>DocumentId</c>, <c>PeriodKey</c>).</summary>
     private static string CurrentResultsOf(string month) => $"""

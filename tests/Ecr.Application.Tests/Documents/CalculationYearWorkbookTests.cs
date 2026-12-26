@@ -59,6 +59,43 @@ public sealed class CalculationYearWorkbookTests
         Assert.Equal("0.7", rows[0][11]);
     }
 
+    /// <summary>
+    /// A month approved before the column was added is named next to the total, so nobody takes the sum for that of the whole year. The other
+    /// output has the column in every month: its cell stays empty.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Requirement", "fx-common-column-added-mid-year")]
+    public void The_total_names_the_months_approved_before_the_column_was_added()
+    {
+        var view = View();
+        view = view with { Rows = [view.Rows[0] with { States = "vvlnnnnnnnnl" }, view.Rows[1]] };
+
+        var results = CalculationYearWorkbook.Sheets(view, new CalculationYearExportSpec(2026, "pivot", null), "en")[0];
+
+        Assert.Equal(9 + 12 + 3, results.Columns.Count);
+        Assert.Equal("2", results.Rows[0][22]);
+        Assert.Equal("2026-03, 2026-12", results.Rows[0][23]);
+        Assert.Null(results.Rows[1][23]);
+    }
+
+    /// <summary>The long list has a line of its own for such a month, without a number and with the reason, instead of no line at all.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Requirement", "fx-common-column-added-mid-year")]
+    public void The_long_list_names_the_months_approved_before_the_column_was_added()
+    {
+        var view = View();
+        view = view with { Rows = [view.Rows[0] with { States = "vvlnnnnnnnnn" }] };
+
+        var results = CalculationYearWorkbook.Sheets(view, new CalculationYearExportSpec(2026, ExportCalculationYearHandler.Long, null), "en")[0];
+
+        var line = Assert.Single(results.Rows, r => r[9] == "2026-03");
+        Assert.Null(line[11]);
+        Assert.Equal("Approved before the column was added", line[12]);
+        Assert.All(results.Rows.Where(r => r[9] != "2026-03"), r => Assert.Null(r[12]));
+    }
+
     [Theory]
     [InlineData("Mass", true)]
     [InlineData("Energy", true)]

@@ -21,13 +21,16 @@ public sealed partial class MonthMirrorRowsApiTests
     /// approved with does: November reads October.
     /// </summary>
     /// <param name="withValue">The row comes with a value of the year, as a pasted row or one of a source event does.</param>
+    /// <param name="byIndex">The script names October by the number of the month, <c>row.MV[10]</c>, and not by the code of its column.</param>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "approved-month-late-row")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task A_row_added_on_the_page_of_the_year_does_not_call_the_approved_months_out_of_date(bool withValue)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public Task A_row_added_on_the_page_of_the_year_does_not_call_the_approved_months_out_of_date(bool withValue, bool byIndex)
         => OnYearlyPageAsync(
             [1, 11],
             async (s, app, client, page) =>
@@ -47,7 +50,36 @@ public sealed partial class MonthMirrorRowsApiTests
                     "5 is typed for October into a row that November was approved with, and November reads October; called out of date: "
                     + (marked.Count == 0 ? "none" : string.Join(", ", marked)));
             },
-            beforeStart: s => AddReaderAsync(s, "PLAIN", 10));
+            beforeStart: s => AddReaderAsync(s, "PLAIN", "M10", byIndex ? "MV" : null));
+
+    /// <summary>
+    /// The template got the October column after January and November were approved. A value typed into it is no part of what November was approved
+    /// with, so nothing calls November out of date. Without the pair (approval, column) the same value does.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-common-column-added-mid-year")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task A_value_in_a_column_added_after_the_approval_does_not_call_the_month_out_of_date(bool byIndex)
+        => OnYearlyPageAsync(
+            [1, 11],
+            async (s, app, client, page) =>
+            {
+                await MarkLateAsync(s, "M10", 1, 11).ConfigureAwait(true);
+                var approved = await RowOnPageAsync(client, page, s.RowKey).ConfigureAwait(true);
+                await ExpectAsync(app, HttpStatusCode.OK, page.PatchSeenRowAsync(client, approved, ("M10", "5"))).ConfigureAwait(true);
+                Assert.DoesNotContain(202611, await ApprovedMarksAsync(s).ConfigureAwait(true));
+
+                await using (var db = s.Builder.CreateContext())
+                {
+                    await db.ApprovedLateColumns.ExecuteDeleteAsync().ConfigureAwait(true);
+                }
+
+                Assert.Contains(202611, await ApprovedMarksAsync(s).ConfigureAwait(true));
+            },
+            beforeStart: s => AddReaderAsync(s, "PLAIN", "M10", byIndex ? "MV" : null));
 
     private static async Task<List<int>> ApprovedMarksAsync(Scenario s)
     {
@@ -56,24 +88,30 @@ public sealed partial class MonthMirrorRowsApiTests
         return [.. marked.Select(m => m.PeriodKey)];
     }
 
-    /// <summary>
-    /// A column of the year with the sum of a column of the year and the value of a month, <c>row.MV[10]</c>: the template links the name to the
-    /// month column. The reads are recorded as the publication does.
-    /// </summary>
-    private static async Task AddReaderAsync(Scenario s, string ofYear, byte month)
+    /// <summary>A column of the year with the sum of what the script reads, and the reads as the publication records them.</summary>
+    /// <param name="s">Scenario.</param>
+    /// <param name="ofYear">Column of the year.</param>
+    /// <param name="ofMonth">Month column: <c>M10</c>.</param>
+    /// <param name="link">The name the template links the month column to; the script then reads it by the number of the month.</param>
+    private static async Task AddReaderAsync(Scenario s, string ofYear, string ofMonth, string? link)
     {
-        const string name = "MV";
         static LocalizedText Name(string text) => new(new Dictionary<string, string> { ["en"] = text });
 
         await using var db = s.Builder.CreateContext();
         var table = await db.TableDefs.Where(t => t.Id == s.Doc.TableDefId).Select(t => t.Code).SingleAsync().ConfigureAwait(false);
-        var text = $"rows from {table};\noutput Q: kg = row.{s.ColumnCodes[ofYear]} + row.{name}[{month}];";
+        var month = byte.Parse(ofMonth.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture);
+        var text = $"rows from {table};\noutput Q: kg = row.{s.ColumnCodes[ofYear]} + row.{(link is null ? s.ColumnCodes[ofMonth] : $"{link}[{month}]")};";
         var compiled = ScriptCompiler.Compile(text, new ScriptCompileOptions(NumericMode.Strict, IsLibrary: false, null));
         Assert.True(compiled.IsSuccess, string.Join("; ", compiled.Diagnostics.Select(d => d.Message)));
 
         var column = new ColumnDef(s.Doc.TableDefId, EcrCode.Create("QREAD"), Name("Q"), 91, CellDataType.Calculated);
         var methodology = new Methodology(EcrCode.Create($"LR{Guid.NewGuid():N}"[..14].ToUpperInvariant()), Name("late rows"));
-        db.AddRange(column, methodology, new MonthInputAlias(s.Doc.TableDefId, name, month, s.ColumnIds[$"M{month}"]));
+        db.AddRange(column, methodology);
+        if (link is not null)
+        {
+            db.MonthInputAliases.Add(new MonthInputAlias(s.Doc.TableDefId, link, month, s.ColumnIds[ofMonth]));
+        }
+
         await db.SaveChangesAsync().ConfigureAwait(false);
 
         var version = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, 1, Now, MethodologyEngine.Script);

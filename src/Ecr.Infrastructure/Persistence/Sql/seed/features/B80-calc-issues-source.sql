@@ -53,8 +53,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'document.calcIssues.source.changed.hint', N'kz', N'Бекітілген ай автоматты түрде қайта есептелмейді. Сандарды тексеріңіз; дереккөз деректерін қолдану үшін айды жұмысқа қайтарып, қайта есептеңіз немесе әкімшіден тәуелді құжаттарды бекітілгендерімен бірге қайта есептеуді сұраңыз.'),
     (N'documents.sourceChanged', N'ru', N'Источник изменён'),
     (N'documents.sourceChanged', N'kz', N'Дереккөз өзгерді'),
-    (N'documents.sourceChangedHint', N'ru', N'Документ-источник изменился после утверждения: {months}. Утверждённые месяцы автоматически не пересчитываются — проверьте их; верните в работу и пересчитайте или пересчитайте зависимые вместе с утверждёнными.'),
-    (N'documents.sourceChangedHint', N'kz', N'Бастапқы құжат бекітуден кейін өзгерді: {months}. Бекітілген айлар автоматты түрде қайта есептелмейді — оларды тексеріңіз; жұмысқа қайтарып қайта есептеңіз немесе тәуелділерді бекітілгендерімен бірге қайта есептеңіз.')
+    (N'documents.sourceChangedHint', N'ru', N'Документ-источник изменился после утверждения: {months}. Утверждённые листы автоматически не пересчитываются — проверьте их; верните в работу и пересчитайте или пересчитайте зависимые вместе с утверждёнными.'),
+    (N'documents.sourceChangedHint', N'kz', N'Бастапқы құжат бекітуден кейін өзгерді: {months}. Бекітілген парақтар автоматты түрде қайта есептелмейді — оларды тексеріңіз; жұмысқа қайтарып қайта есептеңіз немесе тәуелділерді бекітілгендерімен бірге қайта есептеңіз.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -67,7 +67,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'document.calcIssues.source.sourceChangedAt', N'en', N'Source changed:', 1),
     (N'document.calcIssues.source.changed.hint', N'en', N'An approved month is not recalculated automatically. Review the numbers; to apply the source data, reopen this month and recalculate it, or ask an administrator to recalculate the dependent documents including approved ones.', 1),
     (N'documents.sourceChanged', N'en', N'Source changed', 1),
-    (N'documents.sourceChangedHint', N'en', N'The source document changed after approval: {months}. Approved months are not recalculated automatically — review them; reopen and recalculate, or recalculate the dependents including approved ones.', 1)
+    (N'documents.sourceChangedHint', N'en', N'The source document changed after approval: {months}. Approved sheets are not recalculated automatically — review them; reopen and recalculate, or recalculate the dependents including approved ones.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

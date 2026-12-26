@@ -1,3 +1,4 @@
+import { overrideReasonText } from '@/features/piData/overrideReason';
 import { t } from '@/shared/i18n';
 import { formatDateTime, formatNumber } from '@/shared/format';
 import type { TableSliceDto } from '@/api/types';
@@ -62,7 +63,7 @@ export function piSourceHint(source: PiSourceCell): string {
 /** Hint of a manual cell instead of PI: "Manual value instead of PI: reason, who, when". */
 export function piManualHint(cell: FormulaManualCell): string {
   return t('grid.pi.manualHint', {
-    reason: cell.reason,
+    reason: overrideReasonText(cell.reason),
     author: cell.setBy ?? t('grid.formulaOverride.unknownAuthor'),
     when: formatDateTime(cell.setAt),
   });

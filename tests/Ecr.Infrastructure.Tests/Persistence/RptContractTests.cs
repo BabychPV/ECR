@@ -79,7 +79,7 @@ public sealed class RptContractTests(SqlServerFixture sql)
     /// <summary>
     /// Контракт довгої вʼюхи <c>rpt.v_DocumentCells</c>: імена колонок за порядком. Колонки лише ДОДАЮТЬСЯ і лише в кінець
     /// (правило стабільних вʼюх rpt): B138 додала <c>_WorkflowMode</c> (tinyint, режим погодження версії шаблону рядка)
-    /// після <c>IsArchived</c> (R-1), а за нею <c>_RecalculatedAfterSubmission</c> (tinyint, людина 16.11) — останньою.
+    /// після <c>IsArchived</c> (R-1), а за нею <c>_RecalculatedAfterSubmission</c> (tinyint, людина 16.11), а за нею чотири колонки рядка (F161).
     /// </summary>
     private static readonly string[] DocumentCells =
     [
@@ -88,6 +88,7 @@ public sealed class RptContractTests(SqlServerFixture sql)
         "ValueString", "ValueNumeric", "ValueDate", "ValueBool", "ValueRegistryEntryId", "ValueUnitId", "ValueUnitCode",
         "ColumnUnitCode", "IsCalculated", "Status", "SheetCopyOrdinal", "SheetDisplayName", "IsArchived", "_WorkflowMode",
         "_RecalculatedAfterSubmission",
+        "RowNameL10n", "RowParentKey", "RowMonth", "RowKind", // F161: of a fixed row, NULL for a row the user added
     ];
 
     [Fact]
@@ -100,10 +101,32 @@ public sealed class RptContractTests(SqlServerFixture sql)
 
         Assert.Equal(DocumentCells, actual.Select(c => c.Name));
 
-        // B138: дві останні колонки — режим погодження версії (cfg.TemplateVersion.WorkflowMode) і позначка «перераховано
+        // B138: дві колонки перед колонками F161 — режим погодження версії (cfg.TemplateVersion.WorkflowMode) і позначка «перераховано
         // після подання»; обидві tinyint NOT NULL.
-        Assert.Equal(("_WorkflowMode", "tinyint", 1, false), actual[^2]);
-        Assert.Equal(("_RecalculatedAfterSubmission", "tinyint", 1, false), actual[^1]);
+        Assert.Equal(("_WorkflowMode", "tinyint", 1, false), actual[^6]);
+        Assert.Equal(("_RecalculatedAfterSubmission", "tinyint", 1, false), actual[^5]);
+        Assert.Equal(("RowNameL10n", "nvarchar", -1, true), actual[^4]);
+        Assert.Equal(("RowParentKey", "nvarchar", 200, true), actual[^3]);
+        Assert.Equal(("RowMonth", "tinyint", 1, true), actual[^2]);
+        Assert.Equal(("RowKind", "nvarchar", 20, true), actual[^1]);
+    }
+
+    /// <summary>The by-permit view: columns are only added, and only at the end.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F161")]
+    public async Task The_by_permit_view_gets_new_columns_at_the_end_only()
+    {
+        var actual = await ColumnsAsync("rpt", "v_DocumentCellsByPermit");
+
+        Assert.Equal(
+            [
+                "ProjectId", "ProjectCode", "DocumentId", "DocumentKey", "PeriodKey", "SheetCode", "SheetCopyOrdinal", "TableCode", "RowId", "RowKey",
+                "ColumnCode", "MonthNumber", "PermitId", "PermitCode", "PermitSource", "IsPart", "PartNo", "DayFrom", "DayTo", "ValueNumeric",
+                "IsCalculated", "Status", "IsArchived", "RowNameL10n", "RowParentKey", "RowMonth", "RowKind", "PermitEntryCode", "PermitNumber",
+            ],
+            actual.Select(c => c.Name));
     }
 
     private async Task<IReadOnlyList<(string Name, string Type, int MaxLength, bool IsNullable)>> ColumnsAsync(

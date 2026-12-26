@@ -19,7 +19,9 @@ namespace Ecr.Application.Documents.EditAssignments;
 /// <item><b>Кому:</b> активний користувач, який сам зможе керувати документом — за РОЛЯМИ бачить проєкт із
 /// <c>Document.View</c> і рівнем ≥ <c>Write</c>. Інакше власник, що не може керувати власним документом, — 422
 /// <c>documentOwnerInvalid</c> тим самим текстом, що й для відсутнього (без розкриття існування облікового запису).</item>
-/// <item><b>Блокування:</b> рядок документа під <c>UPDLOCK</c> у транзакції — дві одночасні передачі не перезапишуть одна одну мовчки.</item>
+/// <item><b>Locks:</b> the structure of the document (shared), the states of its sheets, the row of the document (<c>UPDLOCK</c>): two changes at
+/// once don't overwrite each other silently. The save of a header takes the states before the document as well. A deletion of the document takes them
+/// the other way round, but it holds the structure alone, so the two meet there. Any other order is a deadlock.</item>
 /// <item><b>✎ BL-3 (аудит, fail-closed):</b> поки хоч один аркуш документа ПОДАНО, власника не змінюють — 409
 /// <c>documentOwnerTransferSubmitted</c>. У режимі власника затверджує власник без маршруту (P-1129-ACCESS-QZ), тож передача
 /// поданого документа собі чи автору подання давала затвердження в обхід того, хто мав погоджувати. Спершу завершити
@@ -32,7 +34,8 @@ public sealed class TransferDocumentOwnerHandler(
     IUnitOfWork uow,
     IAuditWriter audit,
     Common.ICurrentUser currentUser,
-    Domain.Abstractions.IClock clock)
+    Domain.Abstractions.IClock clock,
+    ISheetEditGate structureGate)
 {
     /// <summary>✎ BL-3: ключ відмови передачі власника документа з поданими аркушами.</summary>
     public const string SubmittedMessageKey = "err.ECR-DOC-0409.documentOwnerTransferSubmitted";
@@ -86,8 +89,15 @@ public sealed class TransferDocumentOwnerHandler(
 
         await EditAssignmentAccess.InTransactionAsync(uow, async innerCt =>
         {
+            if (await structureGate.EnterStructureAsync(documentId, exclusive: false, innerCt).ConfigureAwait(false) is null)
+            {
+                throw EditAssignmentAccess.NotFound(documentId);
+            }
+
             await store.LimitLockWaitAsync(innerCt).ConfigureAwait(false);
 
+            // ✎ BL-3: під блокуванням станів аркушів — подання не проскочить між перевіркою і зміною власника.
+            var submitted = await store.CountSubmittedSheetsForOwnerChangeAsync(documentId, innerCt).ConfigureAwait(false);
             var tracked = await store.FindDocumentForOwnerChangeAsync(documentId, innerCt).ConfigureAwait(false)
                           ?? throw EditAssignmentAccess.NotFound(documentId);
 
@@ -97,8 +107,6 @@ public sealed class TransferDocumentOwnerHandler(
                 throw EditAssignmentAccess.Stale(string.Empty);
             }
 
-            // ✎ BL-3: під блокуванням документа й станів аркушів — подання не проскочить між перевіркою і зміною власника.
-            var submitted = await store.CountSubmittedSheetsForOwnerChangeAsync(documentId, innerCt).ConfigureAwait(false);
             if (submitted > 0)
             {
                 throw new ConcurrencyConflictException(

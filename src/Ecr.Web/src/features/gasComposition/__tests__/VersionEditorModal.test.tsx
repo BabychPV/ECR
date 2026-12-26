@@ -5,14 +5,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { loadCatalog } from '@/shared/i18n';
 import { Catalog } from '@/test/__tests__/a11yFixtures';
 import { testTheme } from '@/test/render';
-import type { GasComponent, GasVersion } from '../api';
+import type { GasComponent, GasSumCheck, GasVersion } from '../api';
 import { VersionEditorModal, type VersionEditorTarget } from '../VersionEditorModal';
 
 /**
- * Gas composition version editor (D-NEW): live Σ, confirmation of Σ outside 100 ± 0.5, a "Previous" column with change marks and
+ * Gas composition version editor (D-NEW): live Σ, a sum off 100 % is a finding and not a refusal, a "Previous" column with change marks and
  * `decimal` values as full-precision strings — an unchanged FLERT value goes to the server as the same string.
  *
- * ⛔ Proof: remove `(!off || accept)` from `canSave` → "Σ outside tolerance…" is red (the button is available without confirmation);
+ * ⛔ Proof: add `!off` to `canSave` → "a sum off 100 %…" is red (the button is not available);
  * return `Number(...)` into `parse` → "unchanged values…" is red (`0.0169820827685202` → `0.0169820827685202` only
  * by chance; `97.1234567890123456` is rounded to `97.12345678901235`).
  */
@@ -55,11 +55,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function show(target: VersionEditorTarget, onSaved = vi.fn()): ReturnType<typeof vi.fn> {
+const Check: GasSumCheck = { registryCode: 'CASES', ruleCode: 'PARTS_SUM', tolerance: '0.5' };
+
+function show(target: VersionEditorTarget, onSaved = vi.fn(), sumCheck: GasSumCheck = Check): ReturnType<typeof vi.fn> {
   render(
     <MantineProvider theme={testTheme}>
       <QueryClientProvider client={new QueryClient()}>
-        <VersionEditorModal streamId={5} target={target} components={Components} onClose={vi.fn()} onSaved={onSaved} />
+        <VersionEditorModal streamId={5} target={target} components={Components} sumCheck={sumCheck} onClose={vi.fn()} onSaved={onSaved} />
       </QueryClientProvider>
     </MantineProvider>,
   );
@@ -85,7 +87,7 @@ describe('D-NEW: редактор версії складу газу', () => {
     expect(input('CN1_2')).toBeTruthy();
   });
 
-  it('Σ поза допуском блокує збереження до підтвердження, а підтвердження шле acceptSumDeviation', async () => {
+  it('a sum off 100 % is a finding: the text says so and the version is saved without a confirmation', async () => {
     const calls: unknown[] = [];
     vi.stubGlobal(
       'fetch',
@@ -99,23 +101,46 @@ describe('D-NEW: редактор версії складу газу', () => {
     const previous = version(1, '2022-01-01', null, [['Methane', '97'], ['Ethane', '3']]);
     const onSaved = show({ kind: 'new', caseName: '370 Winter', copyFrom: previous });
 
-    expect(screen.getByTestId('gas-sum').textContent).toContain('100');
-    expect(saveButton().disabled).toBe(false);
-
     fireEvent.change(input('Methane'), { target: { value: '90' } });
     expect(screen.getByTestId('gas-sum').textContent).toContain('93');
-    expect(saveButton().disabled).toBe(true);
-
-    fireEvent.click(screen.getByRole('checkbox', { name: /93/ }));
     expect(saveButton().disabled).toBe(false);
+    expect(screen.queryByRole('checkbox', { name: /93/ })).toBeNull();
+    expect(screen.getByTestId('gas-sum-text').textContent).toBe(
+      Catalog['gasComposition.editor.sumOff']!.replace('{diff}', '7').replace('{tolerance}', '0.5').replace('{rule}', 'PARTS_SUM'),
+    );
     fireEvent.click(saveButton());
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
-    expect(calls[0]).toMatchObject({ caseName: '370 Winter', acceptSumDeviation: true });
+    expect(calls[0]).toMatchObject({ caseName: '370 Winter' });
     expect((calls[0] as { components: unknown[] }).components).toEqual([
       { code: 'Methane', molPct: '90' },
       { code: 'Ethane', molPct: '3' },
     ]);
+  });
+
+  it('a version without components is saved without a confirmation too', () => {
+    const previous = version(1, '2022-01-01', null, []);
+    show({ kind: 'new', caseName: '370 Winter', copyFrom: previous });
+
+    expect(saveButton().disabled).toBe(false);
+    expect(screen.getByTestId('gas-sum-text').textContent).toBe(Catalog['gasComposition.editor.sumEmpty']);
+  });
+
+  it('the allowed deviation is the one of the rule; without a rule the text says that nothing is compared', () => {
+    const wide = version(1, '2022-01-01', null, [['Methane', '97']]);
+    show({ kind: 'new', caseName: 'A', copyFrom: wide }, vi.fn(), { ...Check, tolerance: '3' });
+    expect(screen.getByTestId('gas-sum-text').textContent).toBe(Catalog['gasComposition.editor.sumOk']!.replace('{tolerance}', '3'));
+    cleanup();
+
+    show({ kind: 'new', caseName: 'A', copyFrom: wide }, vi.fn(), { registryCode: 'CASES', ruleCode: null, tolerance: null });
+    expect(screen.getByTestId('gas-sum-text').textContent).toBe(Catalog['gasComposition.sumNotChecked']!.replace('{registry}', 'CASES'));
+    cleanup();
+
+    // The rule is there, but its tolerance is not a number.
+    show({ kind: 'new', caseName: 'A', copyFrom: wide }, vi.fn(), { registryCode: 'CASES', ruleCode: 'SUM', tolerance: null });
+    expect(screen.getByTestId('gas-sum-text').textContent).toBe(
+      Catalog['gasComposition.sumBadTolerance']!.replace('{registry}', 'CASES').replace('{rule}', 'SUM'),
+    );
   });
 
   it('колонка «Попередня» і позначка зміненого компонента', () => {

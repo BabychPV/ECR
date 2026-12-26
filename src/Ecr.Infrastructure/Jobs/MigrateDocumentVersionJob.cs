@@ -78,20 +78,58 @@ public sealed class MigrateDocumentVersionJob(
 
         // ⚠ Результат — у повідомленні прогресу (структурований конверт, мовою читача при GET /jobs):
         // окремого поля результату в `JobStatus` немає й додавати його для всіх задач заради однієї не треба.
-        await progress
-            .ReportKeyAsync(
-                100,
-                "jobs.migrateDone",
-                new Dictionary<string, string>(StringComparer.Ordinal)
+        var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["version"] = report.ToVersion,
+            ["documents"] = report.DocumentCount.ToString(CultureInfo.InvariantCulture),
+            ["values"] = report.TransferredValues.ToString(CultureInfo.InvariantCulture),
+        };
+        if (report.TypedNotRecognised is { } typed)
+        {
+            // F183: the preview is closed by now, or nobody has looked at one: the result itself names the columns.
+            await progress.ReportAsync(100, TypedMessage(parameters, typed), ct).ConfigureAwait(false);
+            return;
+        }
+
+        parameters["mappingsRemapped"] = report.MappingsRemapped.ToString(CultureInfo.InvariantCulture);
+        parameters["mappingsUnmapped"] = report.MappingsUnmapped.ToString(CultureInfo.InvariantCulture);
+        await progress.ReportKeyAsync(100, "jobs.migrateDone", parameters, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The result that names the columns. When not all of them fit into the message, it names the first ones whole, says how many there are and where the
+    /// full list is: a code cut in the middle would be another column.
+    /// </summary>
+    internal static string TypedMessage(IReadOnlyDictionary<string, string> parameters, IReadOnlyList<string> columns)
+    {
+        var all = Message("jobs.migrateDoneTyped", string.Join(", ", columns));
+        if (columns.Count > 0 && all.Length <= JobProgressMessageCodec.MaxEncodedLength)
+        {
+            return all;
+        }
+
+        var best = Message("jobs.migrateDoneTypedMore", "\u2014");
+        for (var shown = 1; shown < columns.Count; shown++)
+        {
+            var longer = Message("jobs.migrateDoneTypedMore", string.Join(", ", columns.Take(shown)));
+            if (longer.Length > JobProgressMessageCodec.MaxEncodedLength)
+            {
+                break;
+            }
+
+            best = longer;
+        }
+
+        return best;
+
+        string Message(string key, string named)
+            => JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(
+                key,
+                new Dictionary<string, string>(parameters, StringComparer.Ordinal)
                 {
-                    ["version"] = report.ToVersion,
-                    ["documents"] = report.DocumentCount.ToString(CultureInfo.InvariantCulture),
-                    ["values"] = report.TransferredValues.ToString(CultureInfo.InvariantCulture),
-                    ["mappingsRemapped"] = report.MappingsRemapped.ToString(CultureInfo.InvariantCulture),
-                    ["mappingsUnmapped"] = report.MappingsUnmapped.ToString(CultureInfo.InvariantCulture),
-                },
-                ct)
-            .ConfigureAwait(false);
+                    ["count"] = columns.Count.ToString(CultureInfo.InvariantCulture),
+                    ["columns"] = named,
+                }));
     }
 
     /// <summary>Пише прогрес окремим скоупом і не частіше за інтервал, окрім зміни стадії.</summary>

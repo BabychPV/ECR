@@ -541,6 +541,7 @@ public sealed class WorkflowStore(
         return db.Database.ExecuteSqlAsync(
             $"""
             DECLARE @state bigint = {state.Id}, @period int = {state.PeriodKey};
+            DELETE FROM wf.ApprovedLateColumn WHERE ApprovalStateId = @state;
             IF EXISTS (SELECT 1 FROM wf.ApprovedHiddenRow WHERE ApprovalStateId = @state)
             BEGIN
                 DECLARE @first int = (SELECT MIN(p.PeriodKey) FROM doc.Period p JOIN doc.Document d ON d.ProjectId = p.ProjectId
@@ -654,6 +655,7 @@ public sealed class WorkflowStore(
                 s.SheetDefId,
                 s.PeriodKey,
                 s.SubmittedAt,
+                Approved = s.Status == Domain.Enums.DocumentStatus.Approved,
                 Facts = db.SubmissionSnapshots
                     .Where(p => p.DocumentId == s.DocumentId && p.SheetDefId == s.SheetDefId && p.PeriodKey == s.PeriodKey
                                 && p.SheetCopyId == s.SheetCopyId && p.SubmittedAt == s.SubmittedAt)
@@ -667,7 +669,7 @@ public sealed class WorkflowStore(
         return rows.Where(s => s.SubmittedAt is not null)
             .ToDictionary(
                 s => (s.SheetDefId, s.PeriodKey),
-                s => new SubmissionMoments(SubmissionReadAt.Parse(s.Facts) ?? Utc(s.SubmittedAt!.Value), Utc(s.SubmittedAt!.Value)));
+                s => new SubmissionMoments(SubmissionReadAt.Parse(s.Facts) ?? Utc(s.SubmittedAt!.Value), Utc(s.SubmittedAt!.Value), s.Approved));
 
         static DateTime Utc(DateTime at) => DateTime.SpecifyKind(at, DateTimeKind.Utc);
     }
@@ -706,6 +708,7 @@ public sealed class WorkflowStore(
                 select new
                 {
                     p.Id,
+                    d.TemplateId,
                     p.Status,
                     p.IsArchiving,
                     p.PeriodKind,
@@ -813,7 +816,11 @@ public sealed class WorkflowStore(
                     status?.SubmittedByUserId,
                     status?.CurrentStepId,
                     neverCalculated.Contains(p.PeriodKeyValue))),
-            ]);
+            ])
+        {
+            ProjectId = project.Id,
+            TemplateId = project.TemplateId,
+        };
     }
 
     /// <inheritdoc />

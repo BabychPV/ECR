@@ -64,7 +64,7 @@ function show(detail: GasStreamDetail, onChanged = vi.fn()): ReturnType<typeof v
   render(
     <MantineProvider theme={testTheme}>
       <QueryClientProvider client={new QueryClient()}>
-        <StreamDetailBody stream={detail} components={[]} onChanged={onChanged} />
+        <StreamDetailBody stream={detail} components={[]} sumCheck={{ registryCode: 'CASES', ruleCode: 'PARTS_SUM', tolerance: '0.5' }} onChanged={onChanged} />
       </QueryClientProvider>
     </MantineProvider>,
   );
@@ -94,6 +94,18 @@ describe('D-NEW: шторка потоку', () => {
 
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     expect(calls).toContain('DELETE /api/v1/gas-composition/versions/2');
+  });
+
+  it('a version off 100 % carries its mark after saving, also in a closed month, where nothing can be changed', () => {
+    const off = { ...version(1, '2022-01-01', '2026-03-01', [{ period: '2025-03', reason: 'approved' }]), sum: '95' };
+    show(stream([off, version(2, '2026-03-01', null)]));
+
+    const rows = screen.getAllByTestId('gas-version-row');
+    const closed = rows.find((r) => r.getAttribute('data-from') === '2022-01-01')!;
+    const good = rows.find((r) => r.getAttribute('data-from') === '2026-03-01')!;
+    expect(within(closed).getByTestId('gas-version-off').textContent).toBe(Catalog['gasComposition.statDeviating']);
+    expect(within(closed).queryByRole('button', { name: Catalog['gasComposition.edit']! })).toBeNull();
+    expect(within(good).queryByTestId('gas-version-off')).toBeNull();
   });
 
   it('замкнена версія: позначка з періодами, «Open» замість «Edit», без «Delete»', () => {

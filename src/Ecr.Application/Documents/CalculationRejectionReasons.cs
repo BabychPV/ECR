@@ -71,6 +71,10 @@ internal sealed record CalculationRejectionColumn(string Code, LocalizedText Nam
 /// звернень до бази (таблиця «місяці в колонках» — зрізом AN-164b); інакше на таблицю +1 запит екземплярів року і по
 /// 1 запиту рядків на період-власник (≤ 13), а зріз AN-164b не читається (план Q-17 його заміняє).
 /// </para>
+/// <para>
+/// LIMIT: a months-in-columns table without that plan (a sheet copy; a version without the year layout) reads its whole slice, one statement
+/// for each such table with refused rows and each month. In the answer for a year these reads are not shared between the months.
+/// </para>
 /// </remarks>
 internal sealed class CalculationRejectionReasons(
     IRowStore rowStore,
@@ -84,6 +88,9 @@ internal sealed class CalculationRejectionReasons(
     IMonthColumnRouter? monthRouter = null,
     IUiStringCatalog? texts = null)
 {
+    /// <summary>Arguments of the category rules for one answer: the caller of several months keeps it for all of them.</summary>
+    public RuleArguments NewArguments() => new(methodologies, formulaEngine);
+
     /// <summary>Скільки відхилених рядків читається одним зверненням до комірок (рядки × колонки таблиці).</summary>
     internal const int ReadChunkRows = 200;
 
@@ -99,6 +106,7 @@ internal sealed class CalculationRejectionReasons(
     /// </param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="cache">b27: читання, спільні для місяців однієї відповіді «за рік»; <c>null</c> — свій на виклик.</param>
+    /// <param name="arguments">Arguments of the category rules, shared by the months of one answer; <c>null</c> - of this call.</param>
     /// <returns>(TableDefId, RowKey, MethodologyId) → причина; немає ключа — причину не виведено.</returns>
     public async Task<IReadOnlyDictionary<(int TableDefId, string RowKey, int? MethodologyId), CalculationRejectionReason>>
         BuildAsync(
@@ -109,9 +117,11 @@ internal sealed class CalculationRejectionReasons(
             Func<int, bool> canReadColumn,
             Func<PeriodKey, int, bool> canReadColumnInOwner,
             CancellationToken ct,
-            CalculationReasonsReadCache? cache = null)
+            CalculationReasonsReadCache? cache = null,
+            RuleArguments? arguments = null)
     {
         cache ??= new CalculationReasonsReadCache();
+        arguments ??= NewArguments();
         var result = new Dictionary<(int, string, int?), CalculationRejectionReason>();
         if (rejected.Count == 0)
         {
@@ -150,7 +160,6 @@ internal sealed class CalculationRejectionReasons(
                 g => g.OrderByDescending(v => new MethodologyVersionKey(v.EffectiveFrom, v.Version, v.Id), MethodologyVersionKey.Currency)
                     .First().Id);
 
-        var argumentsOf = new Dictionary<(int Version, bool AllFormulas), IReadOnlySet<string>>();
         var ruleKeysOf = new Dictionary<IReadOnlyList<CompiledMethodologyRule>, HashSet<string>>(ReferenceEqualityComparer.Instance);
         var rulesOf = cache.Rules;
 
@@ -168,6 +177,12 @@ internal sealed class CalculationRejectionReasons(
             {
                 resolved.Add((issue, versionId, instance, rowId));
             }
+        }
+
+        // Named before anything is read: the texts of all these versions come together, at the first row that needs one.
+        foreach (var (issue, versionId, _, _) in resolved)
+        {
+            arguments.Want(versionId, bounds.PeriodEnd, issue.Kind == ICalculationIssueStore.MissingInputs);
         }
 
         var tablesOf = new Dictionary<int, TableDef?>();
@@ -205,6 +220,11 @@ internal sealed class CalculationRejectionReasons(
             // немає (роутер вимкнено/відсутній, копія аркуша, період перегляду — сам власник) — тоді, як і досі.
             if (owners is null && groupTable.LayoutKind == TableLayoutKind.MonthsInColumns)
             {
+                if (cache.CollectOnly)
+                {
+                    continue; // the pass that only collects shows no values: the slice is read once, by the pass that answers
+                }
+
                 var wanted = group.Select(r => r.RowId).ToHashSet();
                 foreach (var record in await cellStore.ReadSliceAsync(first.Instance.TableInstanceId, period, ct)
                              .ConfigureAwait(false))
@@ -289,7 +309,7 @@ internal sealed class CalculationRejectionReasons(
         // ⚡ Структура таблиці й джерела формул обчислюваних колонок — раз на таблицю, не на кожну з ~1000 проблем.
         var shapeOf = new Dictionary<int, (List<ColumnDef> Columns, Dictionary<string, ColumnDef> ByCode)>();
         var sourcesOf = new Dictionary<(int Table, int Column, int? Formula), List<ColumnDef>>();
-        var formulasOf = new Dictionary<int, ILookup<int?, FormulaDef>>();
+        var formulasOf = new Dictionary<int, TableFormulas>();
         IReadOnlyDictionary<(long TableInstanceId, string RowKey, int? MethodologyId), IReadOnlyList<string>>? runArguments = null;
 
         // AN-164b: місячна колонка іншого місяця, ніж період, людині не потрібна — прогін її не читав.
@@ -402,23 +422,9 @@ internal sealed class CalculationRejectionReasons(
                 fromRun = runArguments.GetValueOrDefault((instance.TableInstanceId, issue.RowKey, issue.MethodologyId));
             }
 
-            IEnumerable<string> arguments;
-            if (fromRun is not null)
-            {
-                arguments = fromRun;
-            }
-            else
-            {
-                if (!argumentsOf.TryGetValue((versionId, allFormulas), out var guessed))
-                {
-                    guessed = await RuleArgumentsAsync(versionId, bounds.PeriodEnd, allFormulas, ct).ConfigureAwait(false);
-                    argumentsOf[(versionId, allFormulas)] = guessed;
-                }
-
-                arguments = guessed;
-            }
-
-            var argumentList = arguments.ToList();
+            List<string> argumentList = fromRun is not null
+                ? [.. fromRun]
+                : [.. await arguments.OfAsync(versionId, bounds.PeriodEnd, allFormulas, ct).ConfigureAwait(false)];
             var named = new List<ColumnDef>();
             var inputs = new List<string>();
             Collect(onlyEmpty: true, nonColumnInputs: fromRun is not null);
@@ -480,12 +486,12 @@ internal sealed class CalculationRejectionReasons(
                     // Обчислювана колонка: людина заповнює джерела її формули. Джерела вже заповнені — колонка
                     // порахується наступним перерахунком, називати нічого (сама вона лише для читання). Місячні джерела —
                     // лише місяця періоду: формула шаблону бере один із 12 (doc 96 @202610: «Running hours per month» ×12).
-                    if (!formulasOf.TryGetValue(table.Id, out var byColumn))
+                    if (!formulasOf.TryGetValue(table.Id, out var ofTable))
                     {
-                        formulasOf[table.Id] = byColumn = table.Formulas.Where(f => !f.IsDeleted).ToLookup(f => f.ColumnDefId);
+                        formulasOf[table.Id] = ofTable = TableFormulas.Of(table);
                     }
 
-                    var formula = FormulaOfCell(table, byColumn, issue.RowKey, column);
+                    var formula = ofTable.OfCell(issue.RowKey, column);
                     if (!sourcesOf.TryGetValue((table.Id, column.Id, formula?.Id), out var sources))
                     {
                         sources = [.. TemplateSources(formula, column, byCode)];
@@ -785,87 +791,30 @@ internal sealed class CalculationRejectionReasons(
             routesComputed ? foreign.Where(f => f.OwnerComputes).Select(f => f.Column.Id).ToHashSet() : []);
     }
 
-    /// <summary>
-    /// Аргументи <c>@Code</c> правила категорії версії разом із формулами, до яких воно веде; з
-    /// <paramref name="allFormulas"/> (AN-164, <see cref="ICalculationIssueStore.MissingInputs"/>) — усіх формул версії.
-    /// </summary>
-    private async Task<IReadOnlySet<string>> RuleArgumentsAsync(
-        int versionId, DateOnly onDate, bool allFormulas, CancellationToken ct)
+    /// <summary>The live formulas of a table by the cell they write: the rows are read once, not for each formula and issue.</summary>
+    /// <param name="Cells">Formulas of a cell or a row, by the key of the row; without a column - of the whole row.</param>
+    /// <param name="Columns">Formulas of a column.</param>
+    private sealed record TableFormulas(ILookup<(string RowKey, int? Column), FormulaDef> Cells, ILookup<int?, FormulaDef> Columns)
     {
-        var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var rule = allFormulas ? null : await methodologies.GetCategoryRuleAsync(versionId, ct).ConfigureAwait(false);
-        if (!allFormulas && string.IsNullOrWhiteSpace(rule))
+        public static TableFormulas Of(TableDef table)
         {
-            return found;
+            var live = table.Formulas.Where(f => !f.IsDeleted).ToList();
+            var keys = Recalculation.FormulaOutputs.RowKeysOf(table);
+            return new TableFormulas(
+                live.Where(f => f.Scope != FormulaScope.Column && f.RowDefId is { } row && keys.ContainsKey(row))
+                    .ToLookup(f => (keys[f.RowDefId!.Value], f.ColumnDefId)),
+                live.Where(f => f.Scope == FormulaScope.Column).ToLookup(f => f.ColumnDefId));
         }
 
-        var own = await methodologies.GetFormulasAsync(versionId, ct).ConfigureAwait(false);
-        var formulas = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var formula in own)
-        {
-            formulas.TryAdd(formula.Code, formula.Expression);
-        }
-
-        // Власна формула перекриває бібліотечну з тим самим кодом (так розв'язує `!Name` і модуль).
-        foreach (var library in await methodologies.GetLibraryContentsAsync(versionId, onDate, ct).ConfigureAwait(false))
-        {
-            foreach (var formula in library.Formulas)
-            {
-                formulas.TryAdd(formula.Code, formula.Expression);
-            }
-        }
-
-        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var pending = new Stack<string>();
-        if (allFormulas)
-        {
-            foreach (var formula in own)
-            {
-                visited.Add(formula.Code);
-                pending.Push(formula.Expression);
-            }
-        }
-        else
-        {
-            pending.Push(rule!);
-        }
-
-        while (pending.Count > 0)
-        {
-            if (formulaEngine.Parse(pending.Pop(), ExpressionDialect.Methodology).Expression?.Root is not { } root)
-            {
-                continue;
-            }
-
-            foreach (var symbol in Symbols(root))
-            {
-                if (symbol.Kind == SymbolKind.Argument)
-                {
-                    found.Add(symbol.Name);
-                }
-                else if (symbol.Kind == SymbolKind.Formula
-                         && visited.Add(symbol.Name)
-                         && formulas.TryGetValue(symbol.Name, out var expression))
-                {
-                    pending.Push(expression);
-                }
-            }
-        }
-
-        return found;
-    }
-
-    /// <summary>The formula that writes the cell: of the cell or of the row, otherwise of the column; the publication refuses two for one cell.</summary>
-    /// <param name="table">Table.</param>
-    /// <param name="byColumn">Its live formulas by column; those of a row without a column are under <c>null</c>.</param>
-    /// <param name="rowKey">Row.</param>
-    /// <param name="column">Column.</param>
-    private static FormulaDef? FormulaOfCell(TableDef table, ILookup<int?, FormulaDef> byColumn, string rowKey, ColumnDef column)
-    {
-        var ofRows = column.DataType is CellDataType.Calculated or CellDataType.Lookup or CellDataType.Unit ? [] : byColumn[null];
-        return byColumn[column.Id].Concat(ofRows)
-                   .FirstOrDefault(f => f.Scope != FormulaScope.Column && Recalculation.FormulaOutputs.RowKeyOf(table, f) == rowKey)
-               ?? byColumn[column.Id].FirstOrDefault(f => f.Scope == FormulaScope.Column);
+        /// <summary>The formula that writes the cell: of the cell or of the row, otherwise of the column; the publication refuses two for one cell.</summary>
+        /// <param name="rowKey">Row.</param>
+        /// <param name="column">Column.</param>
+        public FormulaDef? OfCell(string rowKey, ColumnDef column)
+            => Cells[(rowKey, column.Id)].FirstOrDefault()
+               ?? (column.DataType is CellDataType.Calculated or CellDataType.Lookup or CellDataType.Unit
+                   ? null
+                   : Cells[(rowKey, null)].FirstOrDefault())
+               ?? Columns[column.Id].FirstOrDefault();
     }
 
     /// <summary>Колонки цього рядка, з яких рахується обчислювана колонка шаблону (посилання <c>[Code]</c> її формули).</summary>
@@ -891,7 +840,7 @@ internal sealed class CalculationRejectionReasons(
         }
     }
 
-    private static IEnumerable<SymbolReferenceNode> Symbols(AstNode node) => Nodes(node).OfType<SymbolReferenceNode>();
+    internal static IEnumerable<SymbolReferenceNode> Symbols(AstNode node) => Nodes(node).OfType<SymbolReferenceNode>();
 
     /// <summary>Усі вузли дерева в порядку обходу.</summary>
     private static IEnumerable<AstNode> Nodes(AstNode node)

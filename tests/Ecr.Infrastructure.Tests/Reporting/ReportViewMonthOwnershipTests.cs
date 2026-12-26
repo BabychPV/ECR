@@ -531,7 +531,7 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
     /// таблиці на комірку) - це ціна заміни IN-списків, а не кратність читання даних, яку стереже межа нижче; тому мапа
     /// рахується окремо (у звіті), а межа - по doc.*.
     /// </remarks>
-    private sealed record Measure(long Reads, long CpuMs, long MapReads = 0, long CellReads = 0);
+    private sealed record Measure(long Reads, long CpuMs, long MapReads = 0, long CellReads = 0, string ByTable = "", long FixedRowReads = 0, long WorktableReads = 0);
 
     /// <summary>
     /// Вимірює запит: один прогрів (план у кеші), далі 3 заміри - читання останнього, CPU - мінімум (стійко до шуму).
@@ -542,6 +542,7 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
         long mapReads = 0;
         long cellReads = 0;
         long cpu = 0;
+        var byTable = new SortedDictionary<string, long>(StringComparer.Ordinal);
         await using var connection = new SqlConnection(sql.ConnectionString);
         connection.InfoMessage += (_, e) =>
         {
@@ -549,6 +550,7 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
                          e.Message, "Table '([^']+)'\\. Scan count \\d+, logical reads (\\d+)"))
             {
                 var value = long.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
+                byTable[m.Groups[1].Value] = byTable.GetValueOrDefault(m.Groups[1].Value) + value;
                 if (m.Groups[1].Value == "ViewSlot")
                 {
                     mapReads += value;
@@ -583,6 +585,7 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
             mapReads = 0;
             cellReads = 0;
             cpu = 0;
+            byTable.Clear();
             await using var command = connection.CreateCommand();
             command.CommandText = query;
             command.CommandTimeout = 600;
@@ -606,7 +609,8 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
             }
         }
 
-        return new Measure(lastReads, best, lastMapReads, lastCellReads);
+        return new Measure(lastReads, best, lastMapReads, lastCellReads, string.Join(", ", byTable.Where(t => t.Value > 0).Select(t => $"{t.Key}={t.Value}")),
+            byTable.GetValueOrDefault("RowDef"), byTable.GetValueOrDefault("Worktable"));
     }
 
     /// <summary>
@@ -708,14 +712,25 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
         long CellLimit(Measure off) => off.CellReads * ((2 * shown) + owners) / shown;
 
         // Everything else is keys: the document of a shown row; the instance, document, year and rows of an owner month. Three pages a key.
-        long OtherLimit(Measure off) => off.Reads - off.CellReads + (3 * (shown + (4 * instances)));
+        long OtherLimit(Measure off) => Other(off) + (3 * (shown + (4 * instances)));
+        static long Other(Measure m) => m.Reads - m.CellReads - m.FixedRowReads - m.WorktableReads;
+
+        // F161: the fixed row of a shown row and the row above it, by their keys, four pages at most. Two more for the kind of the row: rpt.fn_TotalRows
+        // looks the same row up by its key once more, to ask whether its formula reads other rows (before, it went through the formulas instead).
+        // A straight line, measured with 40 and with 4,000 rows, and only a report that asks for the kind pays it.
+        // The server keeps the answer of each lookup in a worktable, eight pages a row, beside the two of the approval. A straight line too:
+        // ReportViewLandShapeTests has the test with 300 rows.
+        var fixedRowLimit = 6 * shown;
+        var worktableLimit = 12 * shown;
 
         foreach (var (name, on, off) in new[] { ("8 columns", onEight, offEight), ("SELECT *", onStar, offStar) })
         {
-            var report = $"{name}: ON {on} OFF {off}; limits: cells {CellLimit(off)}, other {OtherLimit(off)}";
+            var report = $"{name}: ON {on} OFF {off}; limits: cells {CellLimit(off)}, other {OtherLimit(off)}, fixed rows {fixedRowLimit}, worktable {worktableLimit}";
             Assert.True(off.CellReads >= shown, report);
             Assert.True(on.CellReads <= CellLimit(off), report);
-            Assert.True(on.Reads - on.CellReads <= OtherLimit(off), report);
+            Assert.True(Other(on) <= OtherLimit(off), report);
+            Assert.True(on.FixedRowReads <= fixedRowLimit && off.FixedRowReads <= fixedRowLimit, report);
+            Assert.True(on.WorktableReads <= worktableLimit, report);
         }
 
         var control = await MeasureAsync($"""
@@ -1287,8 +1302,9 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
             var types = await ViewColumnTypesAsync(f.View);
             Assert.Contains(types, t => t.StartsWith(f.Derived + ":decimal:", StringComparison.Ordinal));
             // RS: дві службові колонки копій (_SheetCopyOrdinal, _SheetDisplayName) — після колонок шаблону; B138: за ними _WorkflowMode
-            // і _RecalculatedAfterSubmission; P5: остання - _IsArchived.
-            Assert.StartsWith(text + ":nvarchar:", types[^6], StringComparison.Ordinal);
+            // і _RecalculatedAfterSubmission; P5: _IsArchived; F161: колонки рядка. Тож місце рахується від першої службової, а не з кінця.
+            var service = types.ToList().FindIndex(t => t.StartsWith("_SheetCopyOrdinal:", StringComparison.Ordinal));
+            Assert.StartsWith(text + ":nvarchar:", types[service - 1], StringComparison.Ordinal);
             Assert.Single(types, t => t.Contains("_Text:", StringComparison.Ordinal));
         }
     }

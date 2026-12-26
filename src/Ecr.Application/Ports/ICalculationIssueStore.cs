@@ -191,6 +191,9 @@ public sealed record CalculationIssueRow(
     /// The column of a <see cref="ICalculationIssueStore.YearResultHeld"/> (also <see cref="ICalculationIssueStore.YearResultMissing"/>, <see cref="ICalculationIssueStore.YearResultOutdated"/>) entry; <c>null</c> - another kind, or no such column now.
     /// </summary>
     public CalculationIssueColumn? HeldColumn { get; init; }
+
+    /// <summary>All rows of a <see cref="ICalculationIssueStore.YearResultMissing"/> that have no number; <c>null</c> - not such an entry.</summary>
+    public IReadOnlyList<string>? RowKeys { get; init; }
 }
 
 /// <summary>A column named by an entry.</summary>

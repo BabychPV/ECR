@@ -2,6 +2,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
@@ -84,11 +85,17 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         List<Cost> one = [.. await tests.CostsAsync(1), .. await tests.CostsOfAnApprovedSheetAsync(1)];
         List<Cost> all = [.. await tests.CostsAsync(documents), .. await tests.CostsOfAnApprovedSheetAsync(documents)];
 
+        // F151: each measurement leaves a project in the database and the next one reads a little more for it, whatever its own size: one document measured
+        // after 200 read more pages than the 200 did. So one document is measured again after the many, and only that measurement is what the many are compared with: the age of the
+        // database is not taken for the price of a document.
+        List<Cost> oneAgain = [.. await tests.CostsAsync(1), .. await tests.CostsOfAnApprovedSheetAsync(1)];
+
         Print(1, one);
         Print(documents, all);
-        var setups = one.Concat(all).SelectMany(c => c.Statements.Where(s => s.Text.Contains(SetupPart, StringComparison.Ordinal))
+        Print(1, oneAgain);
+        var setups = one.Concat(all).Concat(oneAgain).SelectMany(c => c.Statements.Where(s => s.Text.Contains(SetupPart, StringComparison.Ordinal))
             .Select(s => (c.Name, s.Pages))).ToList();
-        Assert.True(setups.Count >= 8, $"four runs, with 1 and with {documents} documents, asked for the setup {setups.Count} times");
+        Assert.True(setups.Count >= 12, $"four runs, with 1, with {documents} and with 1 document again, asked for the setup {setups.Count} times");
         Assert.All(setups, s => Assert.True(
             s.Pages <= PagesOfTheSetupWithItsPlan,
             $"{s.Name}: the setup of one document cost {s.Pages} pages, allowed {PagesOfTheSetupWithItsPlan}: it reads what belongs to others"));
@@ -101,9 +108,54 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
                 all[i].Commands.Count <= one[i].Commands.Count,
                 $"{one[i].Name}: {one[i].Commands.Count} commands with 1 document, {all[i].Commands.Count} with {documents}\n"
                 + string.Join("\n--\n", all[i].Commands));
-            var allowed = one[i].Pages + PagesOfChance + ((documents - 1L) * one[i].PagesPerDocument);
+            var allowed = oneAgain[i].Pages + PagesOfChance + ((documents - 1L) * one[i].PagesPerDocument);
             Assert.True(
-                all[i].Pages <= allowed, $"{one[i].Name}: {one[i].Pages} pages with 1 document, {all[i].Pages} with {documents}, allowed {allowed}");
+                all[i].Pages <= allowed,
+                $"{one[i].Name}: {one[i].Pages} pages with 1 document, {all[i].Pages} with {documents}, {oneAgain[i].Pages} with 1 again, allowed {allowed}");
+        }
+    }
+
+    /// <summary>
+    /// The server's own usage report ran in the test database during a measurement and cost 2,235 pages. Counted is what this process sent, whatever
+    /// the name of its application (each host has its own) and however old its connection is.
+    /// Mutations: no condition on the client in the event session - red, the foreign text is there; a condition on the application name - red, one
+    /// of the own texts is missing.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-readers-documents-cost")]
+    public async Task A_statement_of_another_program_is_not_counted()
+    {
+        const string first = "SELECT COUNT_BIG(*) AS OwnFirst FROM sys.all_objects";
+        const string second = "SELECT COUNT_BIG(*) AS OwnSecond FROM sys.all_objects";
+        await using var before = new SqlConnection(sql.ConnectionString); // Open before the measurement starts, like one of the pool.
+        await before.OpenAsync();
+        await using var host = new SqlConnection(
+            new SqlConnectionStringBuilder(sql.ConnectionString) { ApplicationName = "Another host of the test" }.ConnectionString);
+        // A client on another machine: a test cannot give itself another process id.
+        await using var foreign = new SqlConnection(
+            new SqlConnectionStringBuilder(sql.ConnectionString) { WorkstationID = "NOT-THE-TEST", ApplicationName = "Usage report" }.ConnectionString);
+
+        var cost = await CostOfAsync("own statements beside a foreign one", 0, async () =>
+        {
+            await RunAsync(before, first);
+            await RunAsync(foreign, "SELECT COUNT_BIG(*) AS ForeignReport FROM sys.all_columns");
+            await RunAsync(host, second);
+        });
+
+        Assert.Equal([first, second], cost.Statements.Select(s => s.Text).Order(StringComparer.Ordinal));
+
+        static async Task RunAsync(SqlConnection connection, string text)
+        {
+            if (connection.State != System.Data.ConnectionState.Open)
+            {
+                await connection.OpenAsync();
+            }
+
+            await using var command = connection.CreateCommand();
+            command.CommandText = text;
+            await command.ExecuteScalarAsync();
         }
     }
 
@@ -140,6 +192,23 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
                 Assert.Equal(documents, marked.Count);
             }));
         }
+
+        string key;
+        await using (var db = world.Builder.CreateContext())
+        {
+            var code = Code("IN", 2);
+            key = (await db.ColumnDefs.Where(c => c.TableDefId == world.Doc.TableDefId && c.Code == code).Select(c => c.Id).SingleAsync())
+                .ToString(CultureInfo.InvariantCulture);
+        }
+
+        var conditions = new ChangedCondition("{}", JsonSerializer.Serialize(new Dictionary<string, string> { [key] = "no such value" }));
+        costs.Add(await CostOfAsync("save of another condition, marks of submitted months", 150, async () =>
+        {
+            await using var db = world.Builder.CreateContext();
+            var marked = await new BindingMonthStore(db)
+                .NoteSubmittedAsync(question with { Conditions = conditions }, Now.AddMinutes(6), CancellationToken.None);
+            Assert.Equal(documents, marked.Count);
+        }));
 
         costs.Add(await CostOfAsync("run of February of one document, after the switch", 20, () => press.RunAsync(world, Period(2))));
         Assert.Contains(costs[^1].Commands, c => c.Contains("AS told", StringComparison.Ordinal));
@@ -233,7 +302,10 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             CultureInfo.InvariantCulture, $"{commands,8} | {statements.Sum(s => s.Pages),10} | {cpu,9:F1} | {milliseconds,9} | {name}"));
     }
 
-    /// <summary>Commands from the client, pages and processor time from an event session of the server.</summary>
+    /// <summary>
+    /// Commands from the client, pages and processor time from an event session of the server: only of statements this process sent
+    /// (<see cref="StartWatchingAsync"/>).
+    /// </summary>
     private async Task<Cost> CostOfAsync(string name, int pagesPerDocument, Func<Task> action)
     {
         var session = "ecr_cost_" + Guid.NewGuid().ToString("N");
@@ -263,13 +335,20 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         return new Cost(name, pagesPerDocument, [.. seen], await StopWatchingAsync(session), clock.ElapsedMilliseconds);
     }
 
+    /// <remarks>
+    /// The process is named the way the server sees it: by the computer and the process id of this very connection. All pools and hosts of the test
+    /// share them; the application name differs between the hosts. A child process of a worker would not be counted; no measured step starts one.
+    /// </remarks>
     private async Task StartWatchingAsync(string session)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandText = $"""
-            DECLARE @where nvarchar(100) = CONCAT(N' (WHERE sqlserver.database_id = ', DB_ID(), N')');
+            DECLARE @where nvarchar(1000) = (
+                SELECT CONCAT(N' (WHERE sqlserver.database_id = ', DB_ID(), N' AND sqlserver.client_pid = ', me.host_process_id,
+                              N' AND sqlserver.client_hostname = N', QUOTENAME(me.host_name, N''''), N')')
+                  FROM sys.dm_exec_sessions AS me WHERE me.session_id = @@SPID);
             DECLARE @create nvarchar(max) = N'CREATE EVENT SESSION [{session}] ON SERVER ADD EVENT sqlserver.rpc_completed' + @where
                 + N', ADD EVENT sqlserver.sql_batch_completed' + @where
                 + N' ADD TARGET package0.event_file (SET filename = N''{session}.xel'', max_file_size = 64)'

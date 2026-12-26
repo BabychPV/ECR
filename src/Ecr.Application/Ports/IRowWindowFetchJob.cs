@@ -41,8 +41,8 @@ public sealed record RowWindowFetchRequest(long TableInstanceId, int PeriodKey)
     public DateTime? TriedSince { get; init; }
 
     /// <summary>
-    /// For a caller that goes on until the values are in: a number that met a row being changed is read again although this pass has read it,
-    /// when that was before this moment.
+    /// For a caller that goes on until the values are in, and for a job that goes on with a pass: a number that met a row being changed is read again
+    /// although this pass has read it, when that was before this moment.
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public DateTime? ConflictsSince { get; init; }

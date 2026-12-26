@@ -5,6 +5,7 @@ using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Application.Sources.CellBindings;
 using Ecr.Domain.Entities.Integration;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Integration.RawData;
@@ -48,6 +49,7 @@ namespace Ecr.Application.Integration.RawData;
 /// <param name="events">
 /// D-465: події PI (Event Frames) — комірка рядка події (<c>EF-…</c>); <c>null</c> — лише тести без подій.
 /// </param>
+/// <param name="periods">States of the months for the document; <c>null</c> — only tests.</param>
 public sealed class CellSourceHandler(
     IRowStore rows,
     IMetadataCache metadata,
@@ -57,7 +59,8 @@ public sealed class CellSourceHandler(
     IAccessDecisionService access,
     ICurrentUser currentUser,
     IMonthColumnRouter? monthRouter = null,
-    ISourceEventViewStore? events = null)
+    ISourceEventViewStore? events = null,
+    IPeriodStore? periods = null)
 {
     /// <summary>Префікс ключа рядка події джерела (§4.7.4, крок 2) — лише такі рядки питають зв'язки подій.</summary>
     public const string EventRowKeyPrefix = "EF-";
@@ -170,6 +173,7 @@ public sealed class CellSourceHandler(
             RangeToUtc = cell.Range?.EndUtc,
             RangeIsCustom = cell.RangeIsCustom,
             Binding = cell.Binding,
+            EmptyWindow = cell.EmptyWindow,
             SourcesPart = ListPart.Open(MaxMaps, cell.Maps.Count > MaxMaps),
             EventSourcesPart = ListPart.Open(eventSources.Count, moreEvents),
         };
@@ -258,6 +262,30 @@ public sealed class CellSourceHandler(
 
         return new CellFoldView(
             fold.State.ToString(), fold.Value, fold.PercentGood, stored, last?.Origin, last?.ChangedAt, comparison.ToString());
+    }
+
+    /// <summary>The number of the time window comes back into a cell that a person emptied.</summary>
+    public const string WindowComesBack = "ComesBack";
+
+    /// <summary>The source has not answered since: the cell stays empty and the source is asked again.</summary>
+    public const string WindowStillAsked = "StillAsked";
+
+    /// <summary>What becomes of a cell of a time window that a person emptied; <c>null</c> - nothing is waited for.</summary>
+    /// <param name="read">The last reading of the window.</param>
+    /// <param name="last">The newest entry in the journal of the cell.</param>
+    public static string? EmptyWindowOf(CellWindowRead read, CellLastWrite? last)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        if (last is null || !Documents.CellChangeOrigins.IsHuman(last.Origin) || !string.IsNullOrEmpty(last.NewValue))
+        {
+            return null;
+        }
+
+        // The answer that came after the clearing is final, also when the source had no data.
+        // Cleared after a reading without data: it is asked once more, but there is no number to promise.
+        return read.Failed ? WindowStillAsked
+            : read.RetrievedAt >= last.ChangedAt ? null
+            : read.NoData ? WindowStillAsked : WindowComesBack;
     }
 
     private static decimal Round(decimal value, int? scale)
@@ -396,6 +424,25 @@ public sealed class CellSourceHandler(
         }
     }
 
+    /// <summary>The window of a binding for a month of a project by months.</summary>
+    private static Domain.Entities.Documents.Period.UtcRange? WindowIn(
+        int year, int month, Domain.ValueObjects.CellWindowSpec spec, TimeZoneInfo zone)
+        => Domain.Services.CellWindowRule.Resolve(new DateOnly(year, 1, 1), new DateOnly(year, 12, 31), month, spec, zone);
+
+    /// <summary>The month that gave a number of the whole year, by the window it was read for; <c>null</c> - nothing was read yet.</summary>
+    private static int? MonthOf(CellSourceValueState? value, int year, Domain.ValueObjects.CellWindowSpec spec, TimeZoneInfo zone)
+    {
+        for (var month = 12; value is not null && month > 0; month--)
+        {
+            if (WindowIn(year, month, spec, zone) is { } range && range.StartUtc == value.WindowStartUtc)
+            {
+                return month;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>✎ D-603: блок прив'язки у відповіді — вікно в поясі проєкту й UTC, значення PI, позначка ручного значення.</summary>
     private static CellBindingView BindingView(
         CellBindingState binding,
@@ -495,33 +542,74 @@ public sealed class CellSourceHandler(
         var window = Domain.Entities.Documents.Period.FoldBounds(
             own.PeriodStart, own.PeriodEnd, month, SiteTimeZone.Create(own.TimeZoneId).ToTimeZoneInfo());
 
-        if (window is null && owner is { } ownerPeriod
-            && await store.PeriodAsync(documentId, ownerPeriod.Value, ct).ConfigureAwait(false) is { } other)
+        var other = owner is { } ownerPeriod
+            ? await store.PeriodAsync(documentId, ownerPeriod.Value, ct).ConfigureAwait(false)
+            : null;
+        if (window is null && owner is { } foldedIn && other is not null)
         {
-            windowPeriod = ownerPeriod.Value;
+            windowPeriod = foldedIn.Value;
             window = Domain.Entities.Documents.Period.FoldBounds(
                 other.PeriodStart, other.PeriodEnd, month, SiteTimeZone.Create(other.TimeZoneId).ToTimeZoneInfo());
         }
 
         // 7a. ✎ D-603: прив'язка комірки до PI — вікно ПРИВ'ЯЗКИ (те саме `CellWindowRule.Resolve`, що в синку), а мапінг-якір —
         //     джерело комірки зі згорткою прив'язки. Як у синку: лише оригінал (копія аркуша прив'язок не має), лише місячна
-        //     колонка, таблиці Q-17 не прив'язуються. Один запит на прив'язку, значення PI й позначку (без N+1).
+        //     колонка. Один запит на прив'язку, значення PI й позначку (без N+1). A cell of another month: all of it lies in that
+        //     month, so its instance is asked for first (one more command; no instance yet - no value and no mark).
+        //     pi-binding-year: a year table also has bound cells without a month column; their month is that of the row, or the one that
+        //     gave the number of the year.
         CellBindingView? bindingView = null;
-        if (instance.SheetCopyId is null && owner is null && month is not null
+        var keptIn = other ?? own;
+        var keptKey = other is null ? instance.PeriodKey : owner!.Value.Value;
+        var ofYear = !column.IsMonthColumn && !column.IsComputed && monthRouter is { Enabled: true } && monthRouter.AppliesToTable(table);
+        if (instance.SheetCopyId is null && (month is not null || ofYear)
             && await store
-                .BindingAsync(tableInstanceId, instance.PeriodKey, instance.TableDefId, columnDefId, rowKey, ct)
+                .BindingAsync(
+                    other is null
+                        ? tableInstanceId
+                        : await store.OwnerInstanceAsync(documentId, instance.TableDefId, keptKey, ct).ConfigureAwait(false) ?? 0,
+                    keptKey, instance.TableDefId, columnDefId, rowKey, ct)
                 .ConfigureAwait(false) is { } binding)
         {
-            var zone = SiteTimeZone.Create(own.TimeZoneId);
+            var zone = SiteTimeZone.Create(keptIn.TimeZoneId);
             var spec = SpecOf(binding);
-            windowPeriod = instance.PeriodKey;
-            window = Domain.Services.CellWindowRule.Resolve(own.PeriodStart, own.PeriodEnd, month, spec, zone.ToTimeZoneInfo());
+            windowPeriod = keptKey;
+            var tz = zone.ToTimeZoneInfo();
+            int? closedMonth = null;
+            month ??= ofYear ? Domain.Entities.Configuration.RowMonths.Of(snapshot, table.Id, rowKey) : null;
+            if (ofYear && await monthRouter!.GetDocumentAsync(documentId, period, ct).ConfigureAwait(false) is not null)
+            {
+                closedMonth = month is null
+                    ? await ClosedMonthAsync(documentId, keptKey, binding, column.Scale, ct).ConfigureAwait(false)
+                    : null;
+                month ??= MonthOf(binding.Value, period.Year, spec, tz);
+                windowPeriod = month is { } read ? (period.Year * 100) + read : windowPeriod;
+                window = month is null ? window : WindowIn(period.Year, month.Value, spec, tz);
+            }
+            else
+            {
+                window = Domain.Services.CellWindowRule.Resolve(keptIn.PeriodStart, keptIn.PeriodEnd, month, spec, tz);
+            }
+
             if (maps.All(map => map.MapId != binding.Map.MapId))
             {
                 maps = [.. maps, binding.Map];
             }
 
-            bindingView = BindingView(binding, spec, window, zone);
+            bindingView = BindingView(binding, spec, window, zone) with { ClosedMonth = closedMonth };
+        }
+
+        // 7b. F145: a number of a time window of its row. Asked only for a cell that nothing else fills: one command, two when it is there.
+        string? emptyWindow = null;
+        if (maps.Count == 0 && bindingView is null && instance.SheetCopyId is null
+            && column.DataType is CellDataType.Decimal or CellDataType.Int
+            && await store.WindowReadAsync(tableInstanceId, instance.PeriodKey, columnDefId, rowKey, ct).ConfigureAwait(false) is { } windowRead)
+        {
+            var written = await store
+                .LastWriteAsync(
+                    documentId, instance.TableDefId, rowKey, columnDefId, [instance.PeriodKey, owner?.Value ?? instance.PeriodKey], ct)
+                .ConfigureAwait(false);
+            emptyWindow = EmptyWindowOf(windowRead, written);
         }
 
         // 8. Що записано в комірці: останній запис журналу змін — в екземплярі й (Q-17) у періоді-власнику.
@@ -547,7 +635,23 @@ public sealed class CellSourceHandler(
             Range = range,
             RangeIsCustom = custom,
             Binding = bindingView,
+            EmptyWindow = emptyWindow,
         };
+    }
+
+    /// <summary>
+    /// The closed month that keeps a number of the whole year while the cell does not show the number of PI (D-462: a closed month is not
+    /// written into); <c>null</c> - the cell is right, a person holds it, or the month is not closed. Asked only when they differ.
+    /// </summary>
+    private async Task<int?> ClosedMonthAsync(long documentId, int keptIn, CellBindingState binding, int? scale, CancellationToken ct)
+    {
+        if (periods is null || binding.Override is not null || binding.Value?.Value is not { } ofPi
+            || (binding.CellValue is { } inCell && Round(inCell, scale) == Round(ofPi, scale)))
+        {
+            return null;
+        }
+
+        return await periods.FindPeriodStateAsync(documentId, keptIn, ct).ConfigureAwait(false) == PeriodState.Closed ? keptIn : null;
     }
 
     /// <summary>Q-17: період-власник колонки, якщо таблиця маршрутизована й колонка чужа; інакше <c>null</c>.</summary>
@@ -588,6 +692,9 @@ public sealed class CellSourceHandler(
 
         /// <summary>✎ D-603: прив'язка комірки; <c>null</c> — немає.</summary>
         public CellBindingView? Binding { get; init; }
+
+        /// <summary>As <see cref="CellSourceView.EmptyWindow"/>.</summary>
+        public string? EmptyWindow { get; init; }
     }
 }
 
@@ -625,6 +732,9 @@ public sealed record CellSourceView(
 
     /// <summary>✎ D-603: прив'язка комірки до PI; <c>null</c> — комірка не прив'язана.</summary>
     public CellBindingView? Binding { get; init; }
+
+    /// <summary>A cell of a row window that a person emptied: <c>ComesBack</c> - the next load writes its number, <c>StillAsked</c> - the source has not answered; else <c>null</c>.</summary>
+    public string? EmptyWindow { get; init; }
 }
 
 /// <summary>✎ D-603: прив'язка комірки до PI у «Звідки це значення».</summary>
@@ -660,7 +770,13 @@ public sealed record CellBindingView(
     int? PointCount,
     DateTime? FoldedAt,
     decimal? CellValue,
-    CellPiOverrideView? Override);
+    CellPiOverrideView? Override)
+{
+    /// <summary>
+    /// Month that keeps this number of the whole year and is closed, so the value of PI did not come into the cell; <c>null</c> — nothing holds it back.
+    /// </summary>
+    public int? ClosedMonth { get; init; }
+}
 
 /// <summary>✎ D-603: позначка ручного значення замість PI (<c>doc.CellFormulaOverride</c>, вид PI).</summary>
 /// <param name="Value">Ручне значення (число в комірці).</param>

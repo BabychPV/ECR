@@ -67,7 +67,7 @@ describe('«Склад газу»: тост видалення називає п
         }
         if (url.endsWith('/api/v1/gas-composition/streams/11') && init?.method === 'DELETE') return json({ failedYears: [], queuedYears: [2026, 2027] });
         if (url.endsWith('/api/v1/gas-composition/streams')) {
-          return json({ streams: [Stream], canEdit: true, canImport: false, import: { available: false, lastRun: null } });
+          return json({ streams: [Stream], canEdit: true, canImport: false, import: { available: false, lastRun: null }, sumCheck: null });
         }
         if (url.endsWith('/api/v1/gas-composition/streams/11')) return json(Detail);
         if (url.endsWith('/api/v1/gas-composition/components')) return json([]);

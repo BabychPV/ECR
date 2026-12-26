@@ -160,6 +160,10 @@ function outOfDateHint(origin: string | null | undefined): string {
       return t('inspector.resultsOutOfDateMethodologyHint');
     case 'CalculationSettings':
       return t('inspector.resultsOutOfDateSettingsHint');
+    case 'HeaderChanged':
+      return t('inspector.resultsOutOfDateHeaderHint');
+    case 'SheetNameChanged':
+      return t('inspector.resultsOutOfDateSheetNameHint');
     case 'ReadByOtherMonth':
       return t('inspector.resultsOutOfDateOtherMonthHint');
     case 'RegistryChanged':

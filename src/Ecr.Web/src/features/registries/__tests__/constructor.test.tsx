@@ -463,6 +463,18 @@ describe('Збереження опису довідника', () => {
     expect(request.reason).toBe('причина');
   });
 
+  it('the parameters of a rule go back as they came: the form does not show them, and null would erase them', () => {
+    const parametersJson = '{"template":"childSum","child":"PART","field":"SHARE","target":100,"tolerance":0.5}';
+    const definition: RegistryDefinitionDto = {
+      ...Definition,
+      rules: Definition.rules.map((rule, index) => (index === 0 ? { ...rule, parametersJson } : rule)),
+    };
+
+    const request = buildSaveRequest(definition, definition.rules.map((rule) => toDraft(rule, 'en')), [], 'reason', 'en');
+
+    expect(request.rules.map((rule) => rule.parametersJson)).toEqual([parametersJson, null]);
+  });
+
   it('нове правило надсилається без ідентифікатора, наявне — зі своїм', () => {
     // ⚠ Сервер розрізняє створення і правку саме за `id`. Вигаданий
     // ідентифікатор означав би правку ЧУЖОГО правила.

@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Ecr.TestKit;
 using Xunit;
 
@@ -30,7 +29,7 @@ public sealed class ReportArchiveBranchTests
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Finding", "R-1")]
-    [InlineData("rpt.v_DocumentCells", new[] { "doc.CellValue ", "doc.TableRow ", "doc.TableInstance " }, 2)]
+    [InlineData("rpt.v_DocumentCells", new[] { "doc.CellValue ", "doc.TableRow ", "doc.TableInstance " })]
     [InlineData(
         "rpt.v_DocumentCellsByPermit",
         new[] { "doc.CellValue ", "doc.TableRow ", "doc.TableInstance ", "doc.CellPermitPart " })]
@@ -38,7 +37,7 @@ public sealed class ReportArchiveBranchTests
     [InlineData(
         "rpt.v_CalculationRowStatus",
         new[] { "doc.TableRow ", "doc.TableInstance ", "calc.CalculationRun=>arc.v_CalcRunEff" })]
-    public void Архівна_гілка_вʼюхи_дослівно_повторює_гарячу(string view, string[] archivedTables, int parts = 1)
+    public void Архівна_гілка_вʼюхи_дослівно_повторює_гарячу(string view, string[] archivedTables)
     {
         var sql = Sql();
         var head = $"CREATE OR ALTER VIEW {view}\nAS\n";
@@ -49,31 +48,45 @@ public sealed class ReportArchiveBranchTests
         var body = sql[start..end];
 
         var branches = body.Split("\nUNION ALL\n");
-        Assert.Equal(parts * 2, branches.Length);
-        for (var part = 0; part < parts; part++)
+        // Two parts, live and archived: a cell is in exactly one of them, so nothing is counted twice. F60 (area-f-late-column): whatever follows them
+        // starts from the values the first month leaves out (columns added after its approval), and both parts before it leave exactly these out.
+        var lateParts = branches[2..];
+        Assert.Equal(view switch { "rpt.v_DocumentCells" => 1, "rpt.v_DocumentCellsByPermit" => 2, _ => 0 }, lateParts.Length);
+        Assert.All(lateParts, part => Assert.Matches(@"\nFROM rpt\.fn_LateYear(Cells|Values)\(\) AS ", part));
+        if (lateParts.Length > 0)
         {
-            var last = part == parts - 1;
-            Assert.Equal(last, branches[(part * 2) + 1].EndsWith(';'));
-            AssertRepeats(branches[part * 2], last ? branches[(part * 2) + 1][..^1] : branches[(part * 2) + 1], archivedTables);
+            Assert.All(branches[..2], part => Assert.Contains("NOT EXISTS (SELECT 1 FROM rpt.fn_LateColumns() AS lc WHERE", part, StringComparison.Ordinal));
         }
 
-        if (parts == 2)
+        Assert.EndsWith(";", branches[^1], StringComparison.Ordinal);
+        branches[^1] = branches[^1][..^1];
+        AssertRepeats(branches[0], branches[1], archivedTables);
+        if (lateParts.Length == 2)
         {
-            // fx-one-cell-two-numbers: a cell is in exactly one part - the condition of the copies, negated in the first part.
-            var copies = Regex.Match(branches[2], @"\nWHERE (?<c>cv\.IsCalculated = 1.*?)\n  AND cv\.IsEmpty = 0", RegexOptions.Singleline).Groups["c"].Value;
-            Assert.NotEmpty(copies);
-            Assert.Contains($"\nWHERE NOT ({copies})\n  AND cv.IsEmpty = 0", branches[0], StringComparison.Ordinal);
+            AssertRepeats(branches[2], branches[3], ["doc.CellValue ", "doc.TableRow ", "doc.TableInstance ", "doc.CellPermitPart "],
+                "JOIN doc.Project            AS p  ON p.Id = mv.ProjectId\n", "\n  AND mv.IsArchived = 0", "\n  AND mv.IsArchived = 1");
         }
     }
 
     private static void AssertRepeats(string hot, string archived, string[] archivedTables)
+        => AssertRepeats(
+            hot, archived, archivedTables,
+            "LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.PeriodKey = ti.PeriodKey\n", NotArchived, Archived);
+
+    /// <param name="hot">The part that reads the live tables.</param>
+    /// <param name="archived">The part that reads the archive.</param>
+    /// <param name="archivedTables">The tables that move into the archive.</param>
+    /// <param name="source">The line of the live part that says where the archived months come from. The late columns bring their own answer (F60).</param>
+    /// <param name="notArchived">How the live part ends.</param>
+    /// <param name="isArchived">How the archived part ends.</param>
+    private static void AssertRepeats(string hot, string archived, string[] archivedTables, string source, string notArchived, string isArchived)
     {
         Assert.Contains("CAST(0 AS bit) AS IsArchived", hot, StringComparison.Ordinal);
 
-        Assert.EndsWith(NotArchived, hot, StringComparison.Ordinal);
-        Assert.Contains("LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.PeriodKey = ti.PeriodKey\n", hot, StringComparison.Ordinal);
+        Assert.EndsWith(notArchived, hot, StringComparison.Ordinal);
+        Assert.Contains(source, hot, StringComparison.Ordinal);
 
-        var expected = hot[..^NotArchived.Length];
+        var expected = hot[..^notArchived.Length];
         foreach (var (from, to) in archivedTables.Select(Mapping))
         {
             Assert.Contains(from, hot, StringComparison.Ordinal);
@@ -83,12 +96,12 @@ public sealed class ReportArchiveBranchTests
         // The rule of late rows is told in which table the row lies.
         expected = expected.Replace("CAST(0 AS bit) AS IsArchived", "CAST(1 AS bit) AS IsArchived", StringComparison.Ordinal)
                        .Replace("rpt.fn_LateRow(0, ", "rpt.fn_LateRow(1, ", StringComparison.Ordinal)
-                   + Archived;
+                   + isArchived;
 
         Assert.Equal(expected, archived);
 
         // Таблиці, що архівуються, у гарячій гілці — лише з doc.*, в архівній — лише з arc.* (де лежить місяць, каже rpt.fn_ArchivedMonths).
-        var archive = archived[..^Archived.Length];
+        var archive = archived[..^isArchived.Length];
         foreach (var (from, _) in archivedTables.Select(Mapping))
         {
             Assert.DoesNotContain(from, archive, StringComparison.Ordinal);

@@ -352,8 +352,10 @@ public sealed class ColumnDefaultSet
     /// <param name="tableDefId">Таблиця версії.</param>
     /// <param name="rowIds">Ключ рядка → <c>TableRow.Id</c>.</param>
     /// <param name="period">Період зрізу.</param>
+    /// <param name="without">Columns the month was approved without: they take no default.</param>
     public IReadOnlyList<CellRecord> Complete(
-        IReadOnlyList<CellRecord> cells, int tableDefId, IReadOnlyDictionary<string, long> rowIds, PeriodKey period)
+        IReadOnlyList<CellRecord> cells, int tableDefId, IReadOnlyDictionary<string, long> rowIds, PeriodKey period,
+        IReadOnlySet<int>? without = null)
     {
         ArgumentNullException.ThrowIfNull(cells);
         ArgumentNullException.ThrowIfNull(rowIds);
@@ -368,7 +370,7 @@ public sealed class ColumnDefaultSet
         {
             foreach (var (columnDefId, value) in OfRow(tableDefId, rowKey))
             {
-                if (!present.Contains((rowId, columnDefId)))
+                if (!present.Contains((rowId, columnDefId)) && without?.Contains(columnDefId) is not true)
                 {
                     result.Add(new CellRecord(new CellAddress(period, rowId, columnDefId), tableDefId, value));
                 }

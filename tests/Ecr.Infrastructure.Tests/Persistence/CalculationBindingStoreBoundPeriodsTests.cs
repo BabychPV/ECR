@@ -140,6 +140,7 @@ public sealed class CalculationBindingStoreBoundPeriodsTests(SqlServerFixture sq
 
         foreach (var library in new[] { direct, deep })
         {
+            Assert.Equal([doc.TableDefId], await store.ListReachedTablesAsync(library, CancellationToken.None));
             var periods = await store.ListBoundDocumentPeriodsAsync(library, new DateOnly(2026, 1, 1), null, CancellationToken.None);
             Assert.Equal([202601, 202602], periods.Where(p => p.DocumentId == doc.DocumentId).Select(p => p.PeriodKey));
         }

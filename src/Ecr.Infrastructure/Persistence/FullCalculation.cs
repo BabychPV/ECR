@@ -70,6 +70,70 @@ internal static class FullCalculation
              WHERE sm.[key] = CAST({sheetDefId} AS nvarchar(12)) AND sm.[type] = 1)
            """;
 
+    /// <summary>
+    /// SQL expression: every change up to this moment is in the numbers of the open sheets of the month (<see cref="NumbersSince.Whole"/>), <c>NULL</c> - the
+    /// run has not recorded it: it was full, or from before the record. ⚠ Says nothing about an approved sheet, <see cref="Since"/> does.
+    /// </summary>
+    /// <remarks>⛔ Private: what counts without the record is said here, in <see cref="OpenSheetsSince"/> and <see cref="OpenSheetsSinceOrAssumed"/>.</remarks>
+    /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
+    private static string RecordedOfOpenSheets(string run)
+        => $"TRY_CONVERT(datetime2(3), JSON_VALUE(CASE WHEN ISJSON({run}.ModulesProfileJson) = 1 THEN {run}.ModulesProfileJson END, "
+           + $"'$.{NumbersSince.ProfileKey}.{NumbersSince.WholeKey}'), 126)";
+
+    /// <summary>
+    /// Strict, SQL: since when the numbers of the open sheets hold every change, also in what they read of each other. A run without the record says it as
+    /// <see cref="Since"/>, <c>NULL</c> - not known. <see cref="HeldSince"/> is the same in memory.
+    /// </summary>
+    /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
+    public static string OpenSheetsSince(string run) => $"COALESCE({RecordedOfOpenSheets(run)}, {Since(run)})";
+
+    /// <summary>Lenient, SQL: as <see cref="OpenSheetsSince"/>, but a run without the record says it as <see cref="SinceOrAssumed"/>, so it always has a moment.</summary>
+    /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
+    public static string OpenSheetsSinceOrAssumed(string run) => $"COALESCE({RecordedOfOpenSheets(run)}, {SinceOrAssumed(run)})";
+
+    /// <summary>SQL condition: after this run an open sheet may hold what another one held before it. Without the record only a run of one sheet says so.</summary>
+    /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
+    public static string LeavesOpenSheetsBehind(string run) => $"({IsOfOneSheet(run)} OR {RecordedOfOpenSheets(run)} < {run}.StartedAt)";
+
+    /// <summary>SQL expression, <c>bit</c>: the run was asked for the document (1) or for one sheet (0); <c>NULL</c> - it recorded neither.</summary>
+    /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
+    public static string IsOfDocument(string run)
+        => $"CASE WHEN {Scope(run)} = {WholeDocument} THEN CAST(1 AS bit) WHEN {IsOfOneSheet(run)} THEN CAST(0 AS bit) END";
+
+    /// <summary>
+    /// SQL expression: the start of the last run that calculated the formulas of the sheet (<see cref="NumbersSince.Of"/>), <c>NULL</c> - the run has not
+    /// recorded it. Of the original only: a copy may have been approved when the original was not.
+    /// </summary>
+    /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
+    /// <param name="sheetDefId">Sheet as it is written in the statement.</param>
+    public static string RecordedOfFormulas(string run, string sheetDefId)
+        => $"""
+           (SELECT TOP (1) TRY_CONVERT(datetime2(3), ns.[value], 126)
+              FROM OPENJSON(CASE WHEN ISJSON({run}.ModulesProfileJson) = 1
+                                 THEN JSON_QUERY({run}.ModulesProfileJson, '$.{NumbersSince.ProfileKey}') END) AS ns
+             WHERE ns.[key] IN (CAST({sheetDefId} AS nvarchar(12)), N'{NumbersSince.DocumentKey}') AND ns.[value] IS NOT NULL
+             ORDER BY CASE WHEN ns.[key] = N'{NumbersSince.DocumentKey}' THEN 1 ELSE 0 END)
+           """;
+
+    /// <summary>
+    /// SQL expression: when the sheet was calculated before a month of the approved sheet was approved (<see cref="NumbersBeforeApproval"/>), <c>NULL</c> -
+    /// the run has not taken it over.
+    /// </summary>
+    /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
+    /// <param name="approvedSheet">Sheet with the approved month as it is written in the statement.</param>
+    /// <param name="sheetDefId">Sheet as it is written in the statement.</param>
+    public static string RecordedBeforeApproval(string run, string approvedSheet, string sheetDefId)
+        => $"""
+           (SELECT TOP (1) TRY_CONVERT(datetime2(3), bn.[value], 126)
+              FROM OPENJSON(CASE WHEN ISJSON({run}.ModulesProfileJson) = 1
+                                 THEN JSON_QUERY({run}.ModulesProfileJson, '$.{NumbersBeforeApproval.ProfileKey}') END) AS bg
+             CROSS APPLY OPENJSON(bg.[value], '$.{NumbersBeforeApproval.SheetsKey}') AS bs
+             CROSS APPLY OPENJSON(bg.[value], '$.{NumbersBeforeApproval.NumbersKey}') AS bn
+             WHERE bs.[value] = CAST({approvedSheet} AS nvarchar(12))
+               AND bn.[key] IN (CAST({sheetDefId} AS nvarchar(12)), N'{NumbersSince.DocumentKey}')
+             ORDER BY CASE WHEN bn.[key] = N'{NumbersSince.DocumentKey}' THEN 1 ELSE 0 END)
+           """;
+
     /// <summary>SQL condition: the run is known to have calculated everything. ⚠ Not met by a run from before the column.</summary>
     /// <param name="run">As in <see cref="Since"/>.</param>
     public static string IsKnownFull(string run) => $"{run}.FullAsOfUtc = {run}.StartedAt";
@@ -80,6 +144,31 @@ internal static class FullCalculation
     /// <param name="profileJson">Its profile.</param>
     public static bool ByItself(DateTime startedAt, DateTime? fullAsOf, string? profileJson)
         => fullAsOf == startedAt && ModuleProfile.ReadInputsScope(profileJson) == ModuleProfile.DocumentInputsScope;
+
+    /// <summary>
+    /// In memory: since when the numbers hold every change after a run that calculated only a part of the month - those of the open sheets
+    /// (<see cref="OpenSheetsSince"/>) or of one sheet (<see cref="RecordedOfFormulas"/>). Without the record since the last full run,
+    /// <c>null</c> - not known.
+    /// </summary>
+    /// <param name="fullAsOf">Since when it vouches for the month, as stored.</param>
+    /// <param name="profileJson">Its profile.</param>
+    /// <param name="sheetDefId">The sheet; <c>null</c> - the open sheets together.</param>
+    public static DateTime? HeldSince(DateTime? fullAsOf, string? profileJson, int? sheetDefId)
+    {
+        var recorded = NumbersSince.Read(profileJson);
+        return (sheetDefId is { } sheet ? recorded?.Of(sheet) : recorded?.Whole) ?? fullAsOf;
+    }
+
+    /// <summary>
+    /// SQL expression: a profile with only the scope and the record of the numbers, <c>NULL</c> - none. A source that has it as <c>ModulesProfileJson</c> says
+    /// the same as the run in <see cref="SinceOfSheet"/>, <see cref="OpenSheetsSinceOrAssumed"/> and <see cref="RecordedOfFormulas"/>, without the whole profile.
+    /// </summary>
+    /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
+    public static string ShortProfile(string run) => $"""
+        CASE WHEN ISJSON({run}.ModulesProfileJson) = 1
+             THEN CONCAT(NCHAR(123), N'"inputsScope":"', STRING_ESCAPE(JSON_VALUE({run}.ModulesProfileJson, '$.inputsScope'), 'json'),
+                         N'","{NumbersSince.ProfileKey}":', COALESCE(JSON_QUERY({run}.ModulesProfileJson, '$.{NumbersSince.ProfileKey}'), N'null'), NCHAR(125)) END
+        """;
 
     private const string WholeDocument = $"N'{ModuleProfile.DocumentInputsScope}'";
 

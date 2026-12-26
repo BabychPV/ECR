@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -94,21 +95,118 @@ public sealed partial class DocumentStaleResultsStoreTests
         }
     }
 
-    /// <summary>A new project: every document has a table and its own run without results; a formula reads a changed registry.</summary>
-    private static async Task<long[]> FormulaMonthAsync(TestDocumentBuilder builder, EcrDbContext db, int period)
+    /// <summary>
+    /// Two registries changed between the moment of the month and the start of its last run, and three tables read both, so for every table and registry the
+    /// question is what that run and the ones before it calculated. Half of the documents have the sheet approved, with its numbers of before the change: only
+    /// these are named. The profile of a run, over 8 KB here, is parsed for its record once per document, table and registry at most: six times.
+    /// </summary>
+    /// <param name="reader">As in the test before.</param>
+    [Theory]
+    [InlineData("map")]
+    [InlineData("page")]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-old-number-approved-other-reader")]
+    public async Task The_record_of_a_run_is_read_once_per_document_table_and_changed_registry(string reader)
+    {
+        const int Period = 202509, Tables = 3, Registries = 2;
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        await using var db = builder.CreateContext();
+        await OtherDocumentsAsync(builder, db);
+        await StatisticsAsync("WITH FULLSCAN, NORECOMPUTE");
+        try
+        {
+            var documents = await FormulaMonthAsync(builder, db, Period, Tables, Registries);
+            long[] approved = [.. documents.Where((_, i) => i % 2 == 0)];
+            await CalculatedAfterTheChangeAsync(db, documents, approved, Period);
+
+            var capture = new TextCapture("cfg.FormulaDef");
+            await using var captured = CapturingContext(capture);
+            long[] asked = reader == "page" ? [.. documents.Take(100)] : documents;
+            var rows = reader == "page"
+                ? await StaleResultsByIdsQuery.Documents(captured, Period, asked).ToListAsync()
+                : await StaleResultsByIdsQuery.PeriodDocuments(captured, Period).ToListAsync();
+            Assert.Equal(approved.Intersect(asked).Order(), rows.Select(r => r.DocumentId).Where(documents.Contains).Distinct().Order());
+
+            var command = Assert.Single(capture.Commands);
+            var withRun = await db.CalculationRuns.CountAsync(r => r.PeriodKey == Period && r.Status == "Current");
+            var read = reader == "page" ? asked.Length : withRun;
+            var lines = read * Tables * Registries;
+            var uses = await db.RegistryUses.CountAsync();
+            var pairs = lines + (reader == "page" ? asked.Length * (await db.RegistryDefs.CountAsync() + uses) : uses);
+            var projects = reader == "page" ? 0 : await db.Projects.CountAsync();
+            var over = await OverLimitAsync(command with { Text = command.Text + "\nOPTION (RECOMPILE)" }, read, pairs, projects);
+            Assert.True(over.Count == 0, $"{read} documents, {pairs} pairs with a registry, over the limit:\n{string.Join('\n', over)}\nall:\n{_operators}");
+
+            // The record of FullCalculation.RecordedOfFormulas is the only JSON these statements open. The plan names the function, never its alias.
+            var parsed = Regex.Matches(_operators, @"\[OPENJSON_\w+\].* executions (\d+)").Select(m => long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).ToList();
+            Assert.True(parsed.Count > 0, $"The record is not in the plan:\n{_operators}");
+            Assert.True(parsed.Sum() <= lines, $"The record is read {parsed.Sum()} times for {read} documents, {lines} lines:\n{_operators}");
+        }
+        finally
+        {
+            await StatisticsAsync(string.Empty);
+        }
+    }
+
+    /// <summary>
+    /// The runs of the month become runs of the document from after the change, in a month that never counts as full. The sheet of <paramref name="approved"/>
+    /// was left out of them.
+    /// </summary>
+    private static async Task CalculatedAfterTheChangeAsync(EcrDbContext db, long[] documents, long[] approved, int period)
+    {
+        static string At(int minutes) => Now.AddMinutes(minutes).ToString("yyyy-MM-ddTHH:mm:ss.fff", CultureInfo.InvariantCulture);
+        var first = documents[0];
+        var sheet = await db.Database.SqlQuery<int>($"""
+            SELECT DISTINCT td.SheetDefId AS [Value]
+              FROM doc.TableInstance AS ti JOIN cfg.TableDef AS td ON td.Id = ti.TableDefId
+             WHERE ti.DocumentId = {first} AND ti.PeriodKey = {period}
+            """).SingleAsync();
+        var modules = string.Join(',', Enumerable.Range(101, 200).Select(i => $"{{\"code\":\"MODULE_{i}\",\"version\":\"1.0\",\"rows\":100}}"));
+        Assert.True(modules.Length > 8_192);
+        var all = $$$"""{"modules":[{{{modules}}}],"inputsScope":"doc","numbersSince":{"document":"{{{At(120)}}}","whole":"{{{At(120)}}}"}}""";
+        var without = $$$"""{"modules":[{{{modules}}}],"inputsScope":"doc","numbersSince":{"document":"{{{At(120)}}}","whole":"{{{At(120)}}}","{{{sheet}}}":"{{{At(0)}}}"}}""";
+        var (ofAll, ofApproved) = (System.Text.Json.JsonSerializer.Serialize(documents), System.Text.Json.JsonSerializer.Serialize(approved));
+        await db.Database.ExecuteSqlAsync($"""
+            UPDATE r
+               SET StartedAt = {Now.AddHours(2)}, FinishedAt = {Now.AddHours(2).AddMinutes(1)}, FullAsOfUtc = {Now},
+                   ModulesProfileJson = CASE WHEN r.DocumentId IN (SELECT CAST(a.value AS bigint) FROM OPENJSON({ofApproved}) AS a) THEN {without} ELSE {all} END
+              FROM calc.CalculationRun AS r
+             WHERE r.PeriodKey = {period} AND r.DocumentId IN (SELECT CAST(j.value AS bigint) FROM OPENJSON({ofAll}) AS j);
+            INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedAt, ApprovedByUserId)
+            SELECT CAST(j.value AS bigint), {sheet}, {period}, 2, {Now.AddMinutes(30)}, 1
+              FROM OPENJSON({ofApproved}) AS j;
+            """);
+    }
+
+    /// <summary>
+    /// A new project: every document has the tables and its own run without results; a formula of each table reads the registries, which are all changed.
+    /// </summary>
+    private static async Task<long[]> FormulaMonthAsync(TestDocumentBuilder builder, EcrDbContext db, int period, int tables = 1, int registries = 1)
     {
         var chain = await builder.BuildAsync(periodKey: period, ct: CancellationToken.None);
         var version = await VersionAsync(db);
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
 
-        var registry = new RegistryDef(EcrCode.Create($"NP{tag}"), Name("Registry"), isTemporal: false);
-        registry.MarkDataChanged(Now.AddHours(1));
-        db.RegistryDefs.Add(registry);
-        var formula = new FormulaDef(chain.TableDefId, FormulaScope.Column, $"REGCOUNT('NP{tag}')", ExpressionDialect.Template);
-        formula.AssignColumn(chain.ColumnDefIds[1]);
-        db.FormulaDefs.Add(formula);
+        string[] codes = [.. Enumerable.Range(0, registries).Select(i => $"NP{tag}{i}")];
+        List<RegistryDef> changed = [.. codes.Select(code => new RegistryDef(EcrCode.Create(code), Name("Registry"), isTemporal: false))];
+        changed.ForEach(r => r.MarkDataChanged(Now.AddHours(1)));
+        db.RegistryDefs.AddRange(changed);
+        var tableIds = new List<int>();
+        var formulas = new List<FormulaDef>();
+        for (var i = 0; i < tables; i++)
+        {
+            var table = i == 0 ? chain : await builder.AddTableAsync(chain, TableLayoutKind.PerPeriodInstance, monthColumns: 0, ct: CancellationToken.None);
+            var text = string.Join(" + ", codes.Select(code => $"REGCOUNT('{code}')"));
+            var formula = new FormulaDef(table.TableDefId, FormulaScope.Column, text, ExpressionDialect.Template);
+            formula.AssignColumn(table.ColumnDefIds[1]);
+            tableIds.Add(table.TableDefId);
+            formulas.Add(formula);
+        }
+
+        db.FormulaDefs.AddRange(formulas);
         await db.SaveChangesAsync(CancellationToken.None);
-        db.RegistryUses.Add(RegistryUse.ForTemplateFormula(formula.Id, registry.Id, null));
+        db.RegistryUses.AddRange(formulas.SelectMany(f => changed.Select(r => RegistryUse.ForTemplateFormula(f.Id, r.Id, null))));
         await db.SaveChangesAsync(CancellationToken.None);
 
         var documents = new long[NewProjectDocuments];
@@ -120,8 +218,9 @@ public sealed partial class DocumentStaleResultsStoreTests
 
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
-            SELECT {period}, NEXT VALUE FOR doc.TableInstanceSeq, CAST(j.value AS bigint), {chain.TableDefId}, {Now}, {Now}
+            SELECT {period}, NEXT VALUE FOR doc.TableInstanceSeq, CAST(j.value AS bigint), CAST(t.value AS int), {Now}, {Now}
               FROM OPENJSON({System.Text.Json.JsonSerializer.Serialize(documents)}) AS j
+             CROSS JOIN OPENJSON({System.Text.Json.JsonSerializer.Serialize(tableIds)}) AS t
             """);
         return documents;
     }

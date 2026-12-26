@@ -4,7 +4,6 @@ using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
-using Ecr.Domain.Services;
 using Ecr.Infrastructure.Jobs;
 using Microsoft.EntityFrameworkCore;
 
@@ -55,30 +54,35 @@ public sealed class ChangedInputStore(EcrDbContext db) : IChangedInputStore
          WHERE x.N = 1
         """;
 
+    /// <remarks>
+    /// ⛔ The versions of the results come first, each once: the order of the joins is as written (<see cref="StaleFormulaRegistries.ChangedReaders"/>), and
+    /// joined to the results the uses of a version would be read again for every result.
+    /// </remarks>
     private static readonly string RegistriesSql = $$"""
         SELECT rd.Id AS Id, rd.DataChangedAt AS ChangedAt
-          FROM cfg.RegistryDef AS rd
-         WHERE rd.Id IN (
-               SELECT u.RegistryDefId
-                 FROM doc.Document AS d
-                CROSS APPLY (SELECT TOP (1) cur.Id, COALESCE(cur.InputsAsOfUtc, cur.StartedAt) AS AsOf
-                               FROM calc.CalculationRun AS cur WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey)))
-                              WHERE cur.ProjectId = d.ProjectId AND cur.PeriodKey = {1} AND cur.Status = N'Current'
-                                AND (cur.DocumentId IS NULL OR cur.DocumentId = d.Id)
-                                AND EXISTS (SELECT 1 FROM calc.CalculationResult AS has WITH (FORCESEEK, INDEX (IX_CalculationResult_DocRun))
-                                             WHERE has.PeriodKey = {1} AND has.DocumentId = d.Id AND has.CalculationRunId = cur.Id)
-                              ORDER BY cur.Id DESC) AS run
-                 JOIN calc.CalculationResult AS cr WITH (FORCESEEK, INDEX (IX_CalculationResult_DocRun))
-                   ON cr.PeriodKey = {1} AND cr.DocumentId = d.Id AND cr.CalculationRunId = run.Id
-                 JOIN calc.MethodologyVersion AS mv ON mv.Id = cr.MethodologyVersionId
-                 JOIN doc.TableInstance AS ti ON ti.PeriodKey = cr.PeriodKey AND ti.Id = cr.TableInstanceId AND ti.SheetCopyId IS NULL
-                 JOIN cfg.RegistryUse AS u ON u.SourceKind = 1 AND u.SourceId = cr.MethodologyVersionId
-                 JOIN cfg.RegistryDef AS changed ON changed.Id = u.RegistryDefId AND changed.DataChangedAt > run.AsOf
-                WHERE d.Id = {0}
-                  AND mv.MethodologyId IN (SELECT CAST(j.value AS int) FROM OPENJSON({2}) AS j)
-                  AND ti.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({3}) AS j)
+          FROM (SELECT u.RegistryDefId AS Id
+                 FROM (SELECT DISTINCT cr.MethodologyVersionId AS VersionId, run.AsOf AS AsOf
+                         FROM doc.Document AS d
+                        CROSS APPLY (SELECT TOP (1) cur.Id, COALESCE(cur.InputsAsOfUtc, cur.StartedAt) AS AsOf
+                                       FROM calc.CalculationRun AS cur WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey)))
+                                      WHERE cur.ProjectId = d.ProjectId AND cur.PeriodKey = {1} AND cur.Status = N'Current'
+                                        AND (cur.DocumentId IS NULL OR cur.DocumentId = d.Id)
+                                        AND EXISTS (SELECT 1 FROM calc.CalculationResult AS has WITH (FORCESEEK, INDEX (IX_CalculationResult_DocRun))
+                                                     WHERE has.PeriodKey = {1} AND has.DocumentId = d.Id AND has.CalculationRunId = cur.Id)
+                                      ORDER BY cur.Id DESC) AS run
+                         JOIN calc.CalculationResult AS cr WITH (FORCESEEK, INDEX (IX_CalculationResult_DocRun))
+                           ON cr.PeriodKey = {1} AND cr.DocumentId = d.Id AND cr.CalculationRunId = run.Id
+                         JOIN calc.MethodologyVersion AS mv ON mv.Id = cr.MethodologyVersionId
+                         JOIN doc.TableInstance AS ti ON ti.PeriodKey = cr.PeriodKey AND ti.Id = cr.TableInstanceId AND ti.SheetCopyId IS NULL
+                        WHERE d.Id = {0}
+                          AND mv.MethodologyId IN (SELECT CAST(j.value AS int) FROM OPENJSON({2}) AS j)
+                          AND ti.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({3}) AS j)) AS calculated
+                 JOIN cfg.RegistryUse AS u ON u.SourceKind = 1 AND u.SourceId = calculated.VersionId
+                 JOIN cfg.RegistryDef AS changed ON changed.Id = u.RegistryDefId AND changed.DataChangedAt > calculated.AsOf
                 UNION ALL
-                {{StaleFormulaRegistries.OfTables("{0}", "{1}", "{4}")}})
+                {{StaleFormulaRegistries.OfTables("{0}", "{1}", "{4}")}}) AS found
+          JOIN cfg.RegistryDef AS rd ON rd.Id = found.Id
+         GROUP BY rd.Id, rd.DataChangedAt
         """;
 
     /// <inheritdoc />
@@ -189,7 +193,7 @@ public sealed class ChangedInputStore(EcrDbContext db) : IChangedInputStore
             var names = new ChangedNames();
             if (column.IsMonthColumn)
             {
-                names.MonthBases.UnionWith(MonthColumnNames.Of(snapshot, column.TableDefId).NamesOf(column));
+                names.AddMonth(snapshot, column, byTable: false);
             }
             else
             {

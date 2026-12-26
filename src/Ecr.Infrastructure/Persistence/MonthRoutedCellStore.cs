@@ -896,7 +896,7 @@ public sealed class MonthRoutedCellStore(
 
                 if (calculatedAt.TryGetValue((viewRowId, cell.ColumnDefId), out var own))
                 {
-                    if (CarriesValue(own.Value, foreign.Column.DataType))
+                    if (own.Value.CarriesValueOf(foreign.Column.DataType))
                     {
                         continue;
                     }
@@ -1150,17 +1150,6 @@ public sealed class MonthRoutedCellStore(
                    IsCalculated = cell.IsCalculated,
                };
     }
-
-    /// <summary>Чи несе обчислена комірка значення у слоті типу колонки (так само, як COALESCE у вʼюсі).</summary>
-    private static bool CarriesValue(CellValueData v, CellDataType type) => type switch
-    {
-        CellDataType.String => v.ValueString is not null,
-        CellDataType.Bool => v.ValueBool is not null,
-        CellDataType.Date => v.ValueDate is not null,
-        CellDataType.Lookup => v.ValueRegistryEntryId is not null,
-        CellDataType.Unit => v.ValueUnitId is not null,
-        _ => v.ValueNumeric is not null,
-    };
 
     /// <summary>
     /// Введені комірки власників для записів плану: без сесії — один запит на документ (як і було); у сесії

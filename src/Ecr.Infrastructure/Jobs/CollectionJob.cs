@@ -6,6 +6,8 @@ using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Integration;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Ecr.Infrastructure.Jobs;
 
@@ -24,7 +26,7 @@ namespace Ecr.Infrastructure.Jobs;
 /// відрізнити його від справного джерела, яке просто мовчить, не міг ніхто.
 /// </para>
 /// </remarks>
-public sealed class CollectionJob(
+public sealed partial class CollectionJob(
     ICollectionRunner runner,
     EcrDbContext db,
     IBackgroundJobScheduler jobs,
@@ -32,8 +34,37 @@ public sealed class CollectionJob(
     INotificationOutbox outbox,
     Integration.OutboxDispatcher dispatcher,
     IRegistrySyncJob registrySync,
-    IRowStore? rowStore = null) : ICollectionJob
+    IRowStore? rowStore = null,
+    ICellFillers? fillers = null,
+    ILogger<CollectionJob>? logger = null) : ICollectionJob
 {
+    /// <summary>How many of the shared cells the line of the log names; it always tells the whole count.</summary>
+    private const int SharedCellsNamed = 5;
+
+    private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "CollectionJob: source entity {SourceEntityId}: {Count} cells are filled by more than one machine, their numbers replace each other: {Cells}. Leave one for each cell")]
+    private static partial void LogSharedCells(ILogger logger, int sourceEntityId, int count, string cells);
+
+    /// <summary>New pairs are refused where they are set up; those from before that go on, and the log says so once per run.</summary>
+    private async Task NameSharedCellsAsync(int sourceEntityId, CancellationToken ct)
+    {
+        if (fillers is null)
+        {
+            return;
+        }
+
+        var shared = await fillers.SharedOfSourceAsync(sourceEntityId, ct).ConfigureAwait(false);
+        if (shared.Count > 0)
+        {
+            var named = shared.Take(SharedCellsNamed).Select(c => $"{c.Column}/{c.RowKey ?? "*"} ({string.Join(", ", c.Kinds)})");
+            LogSharedCells(
+                _logger, sourceEntityId, shared.Count, string.Join("; ", named) + (shared.Count > SharedCellsNamed ? "; ..." : string.Empty));
+        }
+    }
+
     /// <summary>Код задачі в черзі.</summary>
     public static string Code => "collection";
 
@@ -121,6 +152,8 @@ public sealed class CollectionJob(
                 return;
             }
         }
+
+        await NameSharedCellsAsync(request.SourceEntityId, ct).ConfigureAwait(false);
 
         // ⛔ Сутність, прив'язана до довідника, — не часовий ряд (ФВ-8.11, S5):
         // її атрибути — поточні значення полів записів, і збирати їх у

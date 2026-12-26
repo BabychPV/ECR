@@ -107,8 +107,10 @@ public sealed class RptDocumentCellsSheetNameTests(SqlServerFixture sql, ITestOu
         output.WriteLine(raw.ToString());
         output.WriteLine($"cells={names.Count} DocumentSheet scans={scans} reads={reads} gsnJoins={joins}");
 
-        // Hot and archived, each in two parts (fx-one-cell-two-numbers: stored cells, computed copies of other months): one join per part.
-        Assert.Equal(4, joins);
+        // Hot and archived: one join per part. The two parts with computed copies of other months are gone: every value stands once, under the
+        // month that owns it (area-f-owner-month-once). The third part is new (F60, area-f-late-column): the numbers of a column added after a month was
+        // approved, under the first month that has it. Its names are joined as a set too, and without such columns it reads no sheet names at all.
+        Assert.Equal(3, joins);
         Assert.DoesNotContain("FROM doc.DocumentSheet AS g WHERE g.DocumentId = d.Id", text, StringComparison.Ordinal);
         Assert.Equal(docs.Count, names.Count);
         var sheetNames = new Dictionary<int, string>();

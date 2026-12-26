@@ -128,3 +128,22 @@ describe('PSS-18: кеш моделі рядків сітки', () => {
     expect(build(data, new Map([[cellKey('r:2', 'C1'), 'x']]))[1]).toBe(second[1]);
   });
 });
+
+describe('F147: groups of rows closed for input are shown open', () => {
+  it('a heading and the rows under it are in the grid, in the order of the table, also when no cell of them may be typed into', () => {
+    const base = slice();
+    const kinds = ['Group', 'Item', 'Item', 'Group', 'Item'];
+    const closed: TableSliceDto = {
+      ...base,
+      columns: base.columns.map((item) => ({ ...item, isReadOnly: true })),
+      rows: base.rows.slice(0, kinds.length).map((row, index) => ({ ...row, rowKind: kinds[index] ?? 'Item' })),
+      cellPermissions: Object.fromEntries(
+        base.rows.slice(0, kinds.length).flatMap((row) => base.columns.map((item) => [cellKey(row.rowKey, item.code), 'Read'])),
+      ) as TableSliceDto['cellPermissions'],
+    };
+    const keys = closed.rows.map((row) => row.rowKey);
+
+    expect(gridRows(closed).map((row) => row.__rowKey)).toEqual(keys);
+    expect(createGridRowsCache()(closed).map((row) => row.__rowKey)).toEqual(keys);
+  });
+});

@@ -106,13 +106,13 @@ public sealed partial class DenyLeakGuardTests
     private static readonly Dictionary<string, (int Count, string Why)> Reviewed = new(StringComparer.Ordinal)
     {
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs | текст | c.Column.Code"] =
-            (8, "fx-integration-approved-month: the address \"row:column\", without a value, of a cell the integration did not write; a key inside the batch and a line of the coverage journal of the integration (as KeptManual). No person's request gets it: the writer is the system user of a job"),
+            (9, "fx-integration-approved-month: the address \"row:column\", without a value, of a cell the integration did not write; a key inside the batch and a line of the coverage journal of the integration (as KeptManual). No person's request gets it: the writer is the system user of a job. The ninth: a cell of a year table the plan already knows to have no row of its own month, a lookup in the same set"),
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs | текст | c.ColumnCode"] =
             (1, "the same: the cells of a write that kept losing the race"),
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs | текст | code"] =
-            (2, "the same: cells that wait for a confirmation or belong to an approved month"),
+            (3, "the same: cells that wait for a confirmation or belong to an approved month. The third: the key by which the last entry of a person is looked up, compared and never shown"),
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs | текст | column.Code"] =
-            (4, "the same address, as the key of a planned cell"),
+            (6, "the same address, as the key of a planned cell. The sixth: the same set of cells without a row of their own month"),
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs | текст | s.SheetCode"] =
             (1, "fx-integration-approved-month: the sheet whose approved month holds a value of a source back, for the coverage journal of the integration (its readers see the collected values as well); not a refusal to a person"),
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs | текст | target.PeriodKey.Value"] =
@@ -196,6 +196,8 @@ public sealed partial class DenyLeakGuardTests
         ["src/Ecr.Application/Workflow/SubmitBlockChecks.cs | деталь sheetCode | source.Code"] =
             (1, "the sheet that has to be calculated first: named only after CanReadSheet of the month, otherwise the text has no name"),
         ["src/Ecr.Application/Workflow/SubmitBlockChecks.cs | деталь sheetName | source.NameL10n"] = (1, "the name of the same sheet"),
+        ["src/Ecr.Application/Workflow/SubmitBlockChecks.cs | деталь month | SourceCascadePendingCheck.MonthsText([periodKey])"] =
+            (2, "the month the person submits: a key of a period, no column and no value"),
         ["src/Ecr.Application/Workflow/SubmitBlockChecks.cs | деталь months | SourceCascadePendingCheck.MonthsText(months)"] =
             (1, "year and number of the months to be recalculated, no sheet and no value; only when the person sees every one of them (DocumentSheetVisibility.SeesMonth), otherwise the refusal names none"),
         ["src/Ecr.Application/Workflow/OutOfDateApproval.cs | текст | r.Code"] =

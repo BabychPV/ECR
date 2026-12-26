@@ -96,6 +96,34 @@ public sealed partial class RecalcOutboxTests
     }
 
     /// <summary>
+    /// F99: the attempt that queued the job did not fail, a person stopped the service. Counted as failed, it made the submission say
+    /// "could not be started (failed attempts: 1)". Attempts that did fail before stay counted, and so does a process that broke off.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 0, 0)]
+    [InlineData(true, 2, 2)]
+    [InlineData(false, 0, 1)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-memory-queue-lost-on-restart")]
+    public async Task Stopping_the_service_is_no_failed_attempt(bool stopped, int failedBefore, int counted)
+    {
+        await ClearAsync();
+        var clock = new TestClock(Start);
+        await using var db = Context();
+        var outbox = Outbox(db, clock, enlist: false, new CountingHandler());
+        var job = await JobAsync<IRegistryImpactRecalculationJob>(db, clock.UtcNow, "src-t1", null);
+        await StoreAsync(db, outbox, [], "a");
+        await db.RecalcOutbox.ExecuteUpdateAsync(set => set.SetProperty(o => o.Attempts, failedBefore));
+        clock.Advance(RecalcOutbox.CallerGrace);
+        Assert.Equal(1, await outbox.DispatchOnceAsync(CancellationToken.None));
+
+        await Lost(db, outbox, clock).StoreAsync(Only(db, job), ending: stopped, CancellationToken.None);
+
+        Assert.Equal(1, await CountAsync("DispatchedAt IS NULL"));
+        Assert.Equal(1, await CountAsync($"DispatchedAt IS NULL AND Attempts = {counted}"));
+    }
+
+    /// <summary>
     /// A recalculation that ends its process each time is tried less and less often: between two attempts the service is up, and a person
     /// can sign in.
     /// </summary>

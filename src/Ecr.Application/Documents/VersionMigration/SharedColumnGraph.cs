@@ -123,6 +123,31 @@ internal sealed class SharedColumnGraph
         => _columns.TryGetValue(columnDefId, out var column) ? _readerSheets.ReaderSheets(column.TableDefId, columnDefId) : new HashSet<int>();
 
     /// <summary>
+    /// Shared columns and the other sheets that read them with <paramref name="late"/> columns alone. An approval of such a sheet is older
+    /// than all its readers, so it never covered the value they read (<see cref="ReaderSheets"/> protects what it did cover).
+    /// </summary>
+    /// <param name="late">Columns added after the approvals.</param>
+    public IEnumerable<(int ColumnDefId, int SheetDefId)> ReadByLateAlone(IReadOnlySet<int> late)
+    {
+        foreach (var (source, readers) in _readers)
+        {
+            if (late.Contains(source) || !_columns.TryGetValue(source, out var column) || column.IsMonth || !readers.Any(late.Contains))
+            {
+                continue;
+            }
+
+            var sheets = ReaderSheets(source);
+            foreach (var sheet in readers.Where(r => r > 0).GroupBy(r => _columns[r].SheetDefId))
+            {
+                if (sheet.Key != column.SheetDefId && sheets.Contains(sheet.Key) && sheet.All(late.Contains))
+                {
+                    yield return (source, sheet.Key);
+                }
+            }
+        }
+    }
+
+    /// <summary>
     /// Shared columns, no totals, that the recalculation writes anew when <paramref name="sources"/> change; the sources themselves
     /// are not in the result. A column nobody writes stops the way.
     /// </summary>

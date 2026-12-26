@@ -336,7 +336,7 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
                         ELSE doc.fn_TemplateVersionOf(d.ProjectId, d.TemplateId, x.PeriodKey) END AS TemplateVersionId,
                    x.PeriodKey, x.SheetCopyId,
                    x.HasFormulaErrors,
-                   d.ProjectId, d.CreatedByUserId AS DocumentOwnerUserId
+                   d.ProjectId, d.CreatedByUserId AS DocumentOwnerUserId, CAST(NULL AS bit) AS HasLateColumns
               FROM (SELECT ti.Id AS TableInstanceId, ti.DocumentId, ti.TableDefId, ti.PeriodKey, ti.SheetCopyId,
                            -- ✎ C-1: той самий прапорець, що й у RowStore (EXISTS у calc.FormulaError).
                            CAST(CASE WHEN EXISTS (SELECT 1

@@ -58,13 +58,23 @@ public sealed class StatusNumberingTests
         Assert.Contains($"WHERE a.Status = {(byte)DocumentStatus.Submitted}\n", function.Replace("\r\n", "\n", StringComparison.Ordinal), StringComparison.Ordinal);
         sql = sql.Remove(start, end - start);
 
+        // F60 (area-f-late-column): the second and last named exception, rpt.fn_LateColumns - the columns an approval IN FORCE leaves out. It is no filter
+        // of rows by status: a number nobody approved must not stand in an approved month.
+        const string lateHead = "CREATE OR ALTER FUNCTION rpt.fn_LateColumns ()";
+        start = sql.IndexOf(lateHead, StringComparison.Ordinal);
+        Assert.True(start >= 0, "rpt.fn_LateColumns is not found.");
+        end = sql.IndexOf("\nGO", start, StringComparison.Ordinal);
+        Assert.Contains($"WHERE a.Status = {(byte)DocumentStatus.Approved} AND ", sql[start..end], StringComparison.Ordinal);
+        sql = sql.Remove(start, end - start);
+
         // Сирі вʼюхи не фільтрують за статусом: він лише колонка (довга й широка).
         Assert.DoesNotContain("a.Status IN", sql, StringComparison.Ordinal);
         Assert.DoesNotContain("a.Status =", sql, StringComparison.Ordinal);
         // довга, широка (_vN), широка стабільна (RPT-STABLE) і «за дозволом» (j5, rpt.v_DocumentCellsByPermit) вʼюхи:
         // статус - колонка в кожній (довга й «за дозволом» — двома гілками, гарячою й архівною, R-1; текст стабільної
         // збирається з однієї голови, тож у файлі вона одна)
-        // fx-one-cell-two-numbers: the long view has two parts more (computed copies of other months) - the same expression, no new numbering.
-        Assert.Equal(8, System.Text.RegularExpressions.Regex.Count(sql, @"COALESCE\(a\.Status, 0\)"));
+        // area-f-owner-month-once: the two parts of the long view with computed copies of other months are gone, so six.
+        // F60 (area-f-late-column): the values the first month leaves out, one more part of the long view and two of the one by permit, so nine.
+        Assert.Equal(9, System.Text.RegularExpressions.Regex.Count(sql, @"COALESCE\(a\.Status, 0\)"));
     }
 }

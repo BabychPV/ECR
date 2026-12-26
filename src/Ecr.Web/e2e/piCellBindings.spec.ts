@@ -92,7 +92,7 @@ test.describe('PI bindings', () => {
     });
   }
 
-  test('PI bindings: yearly layout (months in columns) — an explanation instead of an action', async ({ page }) => {
+  test('PI bindings: yearly layout (months in columns) — bound as any other table', async ({ page }) => {
     test.slow();
     await signIn(page);
     const draft = await draftTemplate(page.request, 'MonthsInColumns', true);
@@ -102,14 +102,12 @@ test.describe('PI bindings', () => {
         await page.request.get(`/api/v1/tables/${String(draft.tableId)}/cell-binding-support`),
         'binding support',
       );
-      expect(support).toMatchObject({ bindable: false, reasonKey: 'piBinding.routedTable' });
+      expect(support).toMatchObject({ bindable: true, reasonKey: null });
 
       await page.goto(`${draft.href}&tab=pi`);
-      const notice = page.getByTestId('pi-bindings-not-supported');
-      await expect(notice).toBeVisible({ timeout: 60_000 });
-      await expect(notice).not.toContainText('piBinding.');
-      await expect(page.getByTestId('pi-bindings-bind-row')).toHaveCount(0);
-      await shot(page, 'routed', 1366);
+      await expect(page.getByTestId('pi-bindings-bind-row').first()).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByTestId('pi-bindings-not-supported')).toHaveCount(0);
+      await shot(page, 'year', 1366);
     } finally {
       await page.request.delete(`/api/v1/template-versions/${String(draft.versionId)}`);
     }
@@ -226,8 +224,8 @@ async function draftTemplate(request: APIRequestContext, layoutKind: string, yea
         nameL10n: { en: 'Flares' },
         ordinal: 0,
         layoutKind,
-        rowMode: year ? 'Dynamic' : 'Fixed',
-        maxDynamicRows: year ? 50 : null,
+        rowMode: 'Fixed',
+        maxDynamicRows: null,
       },
     }),
     'table',
@@ -257,14 +255,13 @@ async function draftTemplate(request: APIRequestContext, layoutKind: string, yea
       `column M${String(m)}`,
     );
   }
-  if (!year) {
-    await ok(
-      await request.put(`${base}/tables/${String(table.id)}/rows/R1`, {
-        data: { labelL10n: { en: 'Flare 1' }, ordinal: 1, rowKind: 'Item', parentRowKey: null, isReadOnly: false },
-      }),
-      'row',
-    );
-  }
+  // The tab offers "Bind to PI" on the rows of the template, so the year layout has one too.
+  await ok(
+    await request.put(`${base}/tables/${String(table.id)}/rows/R1`, {
+      data: { labelL10n: { en: 'Flare 1' }, ordinal: 1, rowKind: 'Item', parentRowKey: null, isReadOnly: false },
+    }),
+    'row',
+  );
 
   return {
     versionId: version.versionId,

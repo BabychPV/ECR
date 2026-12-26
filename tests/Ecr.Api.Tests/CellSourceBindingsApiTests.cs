@@ -3,16 +3,21 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -226,6 +231,95 @@ public sealed class CellSourceBindingsApiTests(SqlServerFixture sql)
         Assert.Equal("err.ECR-REQ-0422.cellWindowPreviewYear", (await JsonAsync(badYear)).GetProperty("messageKey").GetString());
     }
 
+    /// <summary>
+    /// A row that a person added in one document cannot be bound: the binding is of the template, so the collection would add the row to every
+    /// other document as well.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-603")]
+    public async Task Row_added_in_one_document_does_not_come_to_the_others_by_a_binding()
+    {
+        await using var stand = await ArrangeAsync();
+        const string added = "ADDED_HERE";
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        await builder.OpenPeriodAsync(stand.Doc);
+        var other = await SecondDocumentAsync(stand.Doc);
+        await AddRowAsync(stand.Doc, added);
+        using var app = new EcrApiFactory(sql);
+        using var manager = await SignedInAsync(app, ["Integration.Manage"], stand.ProjectId, GrantLevel.Manage);
+        var body = new
+        {
+            rowKey = added,
+            columnDefIds = new[] { stand.Months[0] },
+            sourceEntityId = stand.EntityId,
+            sourceField = stand.Field,
+            aggregation = "Sum",
+            isStep = false,
+            window = (object?)null,
+            dryRun = false,
+        };
+
+        var answer = await manager.PostAsJsonAsync(Bindings, body);
+        var january = new DateTime(2025, 12, 31, 19, 0, 0, DateTimeKind.Utc);
+        await PointsAsync(stand, january.AddDays(3));
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IMaterializeCollectedDataJob>().ExecuteAsync(
+                new MaterializeTask(
+                    stand.EntityId, stand.ProjectId, stand.Doc.DocumentId, stand.Doc.TableInstanceId, stand.Doc.PeriodKey.Value,
+                    january, january.AddDays(31)),
+                Substitute.For<IJobProgress>(),
+                CancellationToken.None);
+        }
+
+        Assert.True(
+            await ScalarAsync($"SELECT COUNT(*) FROM doc.TableRow WHERE PeriodKey = {stand.Doc.PeriodKey.Value} AND TableInstanceId = {other}") == 0,
+            "The collection has added the row of one document to the other document.");
+        var refusal = await JsonAsync(answer);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, answer.StatusCode);
+        Assert.Equal("err.ECR-INT-0422.bindingDocumentRow", refusal.GetProperty("messageKey").GetString());
+        Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM ext.CellSourceBinding WHERE TableDefId = {stand.TableDefId}"));
+    }
+
+    /// <summary>One more document of the project with an empty instance of the table; returns the instance.</summary>
+    private async Task<long> SecondDocumentAsync(TestDocument doc)
+    {
+        var at = new DateTime(2026, 1, 15, 10, 0, 0, DateTimeKind.Utc);
+        await using var db = NewDb();
+        var document = new Document(doc.ProjectId, $"DOC{Guid.NewGuid():N}"[..20], 1, at);
+        db.Documents.Add(document);
+        await db.SaveChangesAsync();
+        var id = await new BulkCellLoader(sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
+        db.TableInstances.Add(new TableInstance(doc.PeriodKey, id, document.Id, doc.TableDefId, at));
+        await db.SaveChangesAsync();
+        return id;
+    }
+
+    /// <summary>A row as a person adds it: it has a key of its own and is not in the template.</summary>
+    private async Task AddRowAsync(TestDocument doc, string rowKey)
+    {
+        var id = await new BulkCellLoader(sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableRowSeq", 1, CancellationToken.None);
+        await using var db = NewDb();
+        db.TableRows.Add(new TableRow(
+            doc.PeriodKey, id, doc.TableInstanceId, RowKey.Create(rowKey), 1, new DateTime(2026, 1, 15, 10, 0, 0, DateTimeKind.Utc)));
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>Ten collected points of the tag, one per hour.</summary>
+    private async Task PointsAsync(Stand stand, DateTime fromUtc)
+    {
+        await using var db = NewDb();
+        var store = new CollectionStore(db, new TestClock(fromUtc.AddDays(40)));
+        var run = await store.StartRunAsync(stand.EntityId, fromUtc, fromUtc.AddHours(10), false, null, CancellationToken.None);
+        await store.UpsertRawPointsAsync(
+            run,
+            stand.EntityId,
+            [.. Enumerable.Range(0, 10).Select(h => new SourceDataPoint(stand.Field, fromUtc.AddHours(h), 2m, null, null, "Good"))],
+            CancellationToken.None);
+    }
+
     // ── запити ────────────────────────────────────────────────────────────────
 
     private static object Body(
@@ -259,6 +353,7 @@ public sealed class CellSourceBindingsApiTests(SqlServerFixture sql)
     // ── стенд ────────────────────────────────────────────────────────────────
 
     private sealed record Stand(
+        TestDocument Doc,
         int ProjectId,
         int TableDefId,
         int[] Months,
@@ -277,7 +372,7 @@ public sealed class CellSourceBindingsApiTests(SqlServerFixture sql)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(
-            periodKey: 202601, columnCount: 2, rowCount: 0, rowMode: TableRowMode.Dynamic, monthColumns: 12, ct: CancellationToken.None);
+            periodKey: 202601, columnCount: 2, rowCount: 0, rowMode: TableRowMode.Mixed, monthColumns: 12, ct: CancellationToken.None);
 
         await using var db = builder.CreateContext();
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
@@ -302,7 +397,13 @@ public sealed class CellSourceBindingsApiTests(SqlServerFixture sql)
         db.EntityFieldMaps.Add(legacy);
         await db.SaveChangesAsync(CancellationToken.None);
 
+        // The rows that are bound here are rows of the template.
+        string[] templateRows = [$"ROW_{tag}", legacyRow, "R_OTHER"];
+        db.RowDefs.AddRange(templateRows.Select((key, i) => new RowDef(doc.TableDefId, RowKey.Create(key), i + 1, Name(key), RowKind.Item)));
+        await db.SaveChangesAsync(CancellationToken.None);
+
         return new Stand(
+            doc,
             doc.ProjectId,
             doc.TableDefId,
             [.. doc.MonthColumnDefIds],
@@ -315,6 +416,9 @@ public sealed class CellSourceBindingsApiTests(SqlServerFixture sql)
             async () =>
             {
                 // База спільна: прибрати прив'язки й мапінги стенда, сутність і джерело вимкнути.
+                await ExecuteAsync(
+                    "DELETE v FROM ext.CellSourceValue AS v JOIN ext.CellSourceBinding AS b ON b.Id = v.BindingId "
+                    + $"WHERE b.TableDefId = {doc.TableDefId}");
                 await ExecuteAsync($"DELETE FROM ext.CellSourceBinding WHERE TableDefId = {doc.TableDefId}");
                 await ExecuteAsync($"DELETE FROM ext.EntityFieldMap WHERE SourceEntityId = {entity.Id}");
                 await ExecuteAsync($"UPDATE ext.SourceEntity SET IsActive = 0 WHERE Id = {entity.Id}");

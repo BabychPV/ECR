@@ -26,7 +26,8 @@ public sealed class UpdateSourceEventMapHandler(
     IUnitOfWork uow,
     IAuditWriter audit,
     IClock clock,
-    Permits.Groups.ILookupTargetResolver? groups = null)
+    Permits.Groups.ILookupTargetResolver? groups = null,
+    ICellFillers? fillers = null)
 {
     /// <summary>Операція в журналі структурних змін.</summary>
     public const string AuditOperation = "UpdateSourceEventMap";
@@ -77,6 +78,13 @@ public sealed class UpdateSourceEventMapHandler(
         // Спершу перевірка (без змін у мапінгу), потім позначка старих полів до видалення, потім заміна:
         // відмова домену не лишає відстежених полів без власника.
         map.EnsureFieldsAcceptable(specs);
+
+        // Only the columns that are new here: a pair from before the check can still be paused or corrected.
+        var known = map.Fields.Select(f => f.TargetColumnDefId).ToHashSet();
+        await CellFillerRefusals.RequireFreeAsync(
+            fillers,
+            [.. command.Fields.Select(f => f.TargetColumnDefId).Where(c => !known.Contains(c)).Distinct()],
+            rowKey: null, static k => k == CellFillerKind.RowWindow, ct).ConfigureAwait(false);
         map.SetVolumeMode(command.VolumeMode);
         map.SetFilter(command.FilterAttribute, command.FilterScope, command.FilterValue);
         store.ReleaseFields(map);

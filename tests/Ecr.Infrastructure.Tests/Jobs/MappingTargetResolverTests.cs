@@ -1,10 +1,12 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/MappingTargetResolverTests.cs
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
@@ -107,6 +109,71 @@ public sealed class MappingTargetResolverTests(SqlServerFixture sql)
         // Чужий шаблон з тими самими кодами (інший документ будівника має свої коди — перевіряємо, що пар з ним немає).
         var other = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(columnCount: 1, rowCount: 1);
         Assert.DoesNotContain(set, p => p.TableDefId == other.TableDefId);
+    }
+
+    /// <summary>
+    /// F183: v2 has a new column under the code the renamed one gave up. A mapping made on v1 writes into the renamed column of v2, not into the new one,
+    /// and a mapping of the new column writes nowhere in v1.
+    /// </summary>
+    /// <remarks>Mutation: ask for the same path first - the number of the source goes into the wrong column.</remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F183")]
+    public async Task A_new_column_under_the_old_code_does_not_take_the_numbers_of_the_renamed_one()
+    {
+        var w = await ArrangeAsync();
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var added = new ColumnDef(w.V2Table, EcrCode.Create(w.Codes["C2"]), Name("new"), 9, CellDataType.Decimal);
+        db.ColumnDefs.Add(added);
+        await db.SaveChangesAsync();
+        var old = w.Doc.ColumnDefIds[1];
+
+        var newer = await new MappingTargetResolver(db).MapColumnsAsync([old], w.V2Table, w.Doc.DocumentId, CancellationToken.None);
+        var older = await new MappingTargetResolver(db).MapColumnsAsync([w.V2["C2X"], added.Id], w.Doc.TableDefId, w.Doc.DocumentId, CancellationToken.None);
+
+        Assert.Equal((w.V2["C2X"], old), (newer[old].ColumnDefId, older[w.V2["C2X"]].ColumnDefId));
+        Assert.False(older.ContainsKey(added.Id));
+    }
+
+    /// <summary>
+    /// F183: one project has renamed C2 to C2X; another one kept C2, and its early months stand on the first version. The window map names C2 of the second
+    /// version, so an edit of C2 on the first one asks the source again, whatever the first project did.
+    /// </summary>
+    /// <remarks>Mutation: let the renames of all projects decide - the edit queues nothing.</remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F183")]
+    public async Task A_rename_of_one_project_does_not_hide_the_window_column_of_another()
+    {
+        var w = await ArrangeAsync();
+        var other = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(columnCount: 1, rowCount: 1);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var kept = new ColumnDef(w.V2Table, EcrCode.Create(w.Codes["C2"]), Name("kept"), 9, CellDataType.Date);
+        db.ColumnDefs.Add(kept);
+        db.ProjectTemplateVersions.AddRange(
+            new ProjectTemplateVersion(other.ProjectId, w.Doc.TemplateId, 202601, w.Doc.TemplateVersionId),
+            new ProjectTemplateVersion(other.ProjectId, w.Doc.TemplateId, 202606, w.V2Version));
+        await db.SaveChangesAsync();
+        var unit = await db.Units.OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO ext.RowWindowMap (TableDefId, TargetColumnDefId, StartColumnDefId, EndColumnDefId, Summary, TargetUnitId)
+            VALUES ({w.V2Table}, {w.V2["C4"]}, {kept.Id}, {w.V2["C3"]}, 0, {unit})
+            """);
+        try
+        {
+            var services = new ServiceCollection();
+            services.AddScoped(_ => new TestDocumentBuilder(sql.ConnectionString).CreateContext());
+            await using var provider = services.BuildServiceProvider();
+            var index = new RowWindowColumnIndex(provider.GetRequiredService<IServiceScopeFactory>(), new TestClock(Now));
+
+            var columns = await index.WindowColumnsAsync(w.Doc.TableDefId, CancellationToken.None);
+
+            Assert.Equal(new[] { w.Doc.ColumnDefIds[1], w.Doc.ColumnDefIds[2] }.Order(), columns.Order());
+        }
+        finally
+        {
+            await db.RowWindowMaps.Where(m => m.TableDefId == w.V2Table).ExecuteDeleteAsync();
+        }
     }
 
     /// <summary>Світ тесту: v1 (документ будівника) і v2 того самого шаблону з перейменуваннями.</summary>

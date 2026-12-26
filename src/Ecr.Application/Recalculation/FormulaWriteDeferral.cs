@@ -215,6 +215,9 @@ public sealed class FormulaWriteDeferral : IDisposable
 /// </summary>
 public sealed class FormulaWriteOutputs
 {
+    /// <summary>Start of the calculation that writes; the records of its cells say so (<see cref="Calculations.CalculationMark"/>). <c>null</c> - not known.</summary>
+    public DateTime? StartedAt { get; init; }
+
     /// <summary>Changed (table, column) pairs - for readers of other periods.</summary>
     public HashSet<(int TableDefId, int ColumnDefId)> ChangedColumns { get; } = [];
 

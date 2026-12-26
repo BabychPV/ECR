@@ -227,6 +227,16 @@ public interface IRegistryStore
         IReadOnlyCollection<long> registryEntryIds, CancellationToken ct);
 
     /// <summary>
+    /// The same references, entry by entry: which entries of the set are in use, and by what. One question for the whole set, because each question
+    /// scans the archive.
+    /// </summary>
+    /// <param name="registryEntryIds">Entries that are deleted together.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Only the entries something outside the set refers to; their numbers add up to <see cref="CountReferencesFromOutsideAsync"/>.</returns>
+    public Task<IReadOnlyDictionary<long, RegistryEntryReferences>> CountReferencesByEntryAsync(
+        IReadOnlyCollection<long> registryEntryIds, CancellationToken ct);
+
+    /// <summary>
     /// «Де вживається» перед ФІЗИЧНИМ видаленням запису (purge, NAE restore/purge): усі сліди id запису поза рядками, якими
     /// він володіє сам, — за видами (<see cref="RegistryEntryHardReferences"/>). Порожньо — видаляти можна.
     /// </summary>
@@ -337,10 +347,12 @@ public interface IRegistryStore
     /// </remarks>
     /// <param name="registryDefId">Довідник-власник полів.</param>
     /// <param name="fieldCodes">Коди полів, чия ціль змінюється.</param>
+    /// <param name="switchedOffRuleIds">Rules that the same save switches off: they do not count. A rule that is already off never counts.</param>
     /// <param name="take">Скільки назв повернути в переліку; повна кількість — у <c>Total</c>.</param>
     /// <param name="ct">Токен скасування.</param>
     public Task<Common.UsageResponse> FindFieldChainConsumersAsync(
-        int registryDefId, IReadOnlyCollection<string> fieldCodes, int take, CancellationToken ct);
+        int registryDefId, IReadOnlyCollection<string> fieldCodes, IReadOnlyCollection<int> switchedOffRuleIds, int take,
+        CancellationToken ct);
 
     /// <summary>Додає запис; ідентифікатор з'являється після збереження.</summary>
     public void Add(RegistryEntry entry);
@@ -532,6 +544,16 @@ public sealed record RegistryEntryReferences(
 {
     /// <summary>Посилань немає.</summary>
     public static RegistryEntryReferences None { get; } = new(0, 0, 0, 0, 0, 0, 0);
+
+    /// <summary>These references and the others, kind by kind.</summary>
+    /// <param name="other">The others.</param>
+    public RegistryEntryReferences Plus(RegistryEntryReferences other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        return new(
+            Cells + other.Cells, HeaderValues + other.HeaderValues, RegistryValues + other.RegistryValues, ChildEntries + other.ChildEntries,
+            Links + other.Links, MethodologyConstants + other.MethodologyConstants, MethodologySubstances + other.MethodologySubstances);
+    }
 
     /// <summary>Усього посилань.</summary>
     public int Total =>

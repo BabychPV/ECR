@@ -114,6 +114,7 @@ describe('calculationIssuesPanelModel: причини джерела (B80 N4)', 
       approvedAt: null,
       // ✎ F5-R: рядок ApprovedOnly — моменту зміни даних джерела немає.
       sourceChangedAt: null,
+      approvedSheets: [],
     });
   });
 
@@ -156,7 +157,23 @@ describe('calculationIssuesPanelModel: причини джерела (B80 N4)', 
       sourceApprovedAt: null,
       approvedAt: '2026-04-02T08:00:00Z',
       sourceChangedAt: null,
+      approvedSheets: [],
     });
+  });
+
+  it('months of the same approved sheets are one cause, a month with another sheet is a cause of its own', () => {
+    const changed = (monthNumber: number, name?: string) =>
+      source({
+        kind: 'SourceChangedAfterApproval',
+        monthNumber,
+        sourcePeriodKey: 202600 + monthNumber,
+        sourceChangedAt: '2026-04-05T11:00:00Z',
+        ...(name === undefined ? {} : { approvedSheets: [{ values: { en: name } }] }),
+      });
+
+    const causes = buildIssueCauses(rows([changed(1, 'Sheet A'), changed(2, 'Sheet A'), changed(3, 'Sheet B'), changed(4)]), []);
+
+    expect(causes.map((cause) => [cause.source?.approvedSheets, cause.count])).toEqual([[['Sheet A'], 2], [['Sheet B'], 1], [[], 1]]);
   });
 
   it('видиме і приховане джерело одного виду — дві причини, посилання лише у видимої', () => {

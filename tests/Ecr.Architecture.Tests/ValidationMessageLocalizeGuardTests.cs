@@ -23,6 +23,9 @@ public sealed class ValidationMessageLocalizeGuardTests
 
     private const string Consumer = "src/Ecr.Application/Documents/GetValidationResultHandler.cs";
 
+    /// <summary>The reason of a blocked submission, shown before the click: it hides first and translates after that, too.</summary>
+    private const string SubmissionTarget = "src/Ecr.Application/Workflow/GetSubmissionTargetHandler.cs";
+
     private const string Call = "ValidationMessageTemplates.Localize(";
 
     private const string Filter = "HiddenValidationIssues.ForViewer(";
@@ -48,26 +51,28 @@ public sealed class ValidationMessageLocalizeGuardTests
             .Order(StringComparer.Ordinal)
             .ToList();
 
-        Assert.Equal([Consumer], callers);
+        Assert.Equal([Consumer, SubmissionTarget], callers);
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(Consumer)]
+    [InlineData(SubmissionTarget)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Architecture)]
     [Trait(TestCategories.Check, TestCategories.Static)]
     [Trait("Finding", "AN-47")]
-    public void Localize_у_обробнику_стоїть_після_маскування_прихованого()
+    public void Localize_у_обробнику_стоїть_після_маскування_прихованого(string consumer)
     {
-        var code = Code(SourceTree.Production().Single(f => f.Path == Consumer));
+        var code = Code(SourceTree.Production().Single(f => f.Path == consumer));
 
         var filter = code.IndexOf(Filter, StringComparison.Ordinal);
         var firstCall = code.IndexOf(Call, StringComparison.Ordinal);
 
-        Assert.True(filter >= 0, $"У {Consumer} зник виклик {Filter}: маскування прихованого перед локалізацією обов'язкове.");
-        Assert.True(firstCall >= 0, $"У {Consumer} зник виклик {Call}: сторож нічого б не охороняв.");
+        Assert.True(filter >= 0, $"У {consumer} зник виклик {Filter}: маскування прихованого перед локалізацією обов'язкове.");
+        Assert.True(firstCall >= 0, $"У {consumer} зник виклик {Call}: сторож нічого б не охороняв.");
         Assert.True(
             filter < firstCall,
-            $"У {Consumer} {Call} стоїть ДО {Filter}: значення прихованих джерел (Params) потрапили б у текст читача.");
+            $"У {consumer} {Call} стоїть ДО {Filter}: значення прихованих джерел (Params) потрапили б у текст читача.");
 
         // Друга половина: жодного виклику локалізації до фільтра, навіть другого.
         var calls = new List<int>();

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Ecr.Application.Errors;
 using Ecr.Application.Integration;
@@ -93,6 +94,7 @@ public sealed partial class FormulaRecalculationJob(
             {
                 item.AddSource(new CrossPeriodSource(sourcePeriod, sourceTable, cell.ColumnDefId, cell.OwnerInput == true));
                 item.Hops = Math.Max(item.Hops, cell.Hops ?? 0);
+                item.ReaderPasses = ReaderPassHistory.Union(item.ReaderPasses, cell.ReaderPasses);
                 continue;
             }
 
@@ -162,6 +164,8 @@ public sealed partial class FormulaRecalculationJob(
         await using var documentLock =
             await RecalculationDocumentLock.AcquireAsync(db, documentId, busyWait, ct, [.. work.Keys]).ConfigureAwait(false);
 
+        var readerPasses = new SortedDictionary<int, int[]?>(); // Months to calculate again, with the passes that led there.
+        IReadOnlyList<int> monthsInCircle = [];
         int written = 0;
         var writtenPeriods = new SortedSet<int>();
         var passedPeriods = new SortedSet<int>(); // Worked out by this job, whether or not a number changed.
@@ -205,6 +209,9 @@ public sealed partial class FormulaRecalculationJob(
                 var inputColumns = new HashSet<(int TableDefId, int ColumnDefId)>();
                 var periodWritten = 0;
 
+                // What changed in the originals, one set for each view of the edit: copies of other sheets read it.
+                var originals = new List<HashSet<(int TableDefId, int ColumnDefId)>>();
+
                 // ✎ B79 (правило людини 07.11: «пропускати лише погоджені; подані — з позначкою»): каскад пише й ПОДАНІ
                 // аркуші періоду (затверджені — ніколи). Тут — подані аркуші, у які прогін справді записав (після коміту).
                 var submittedWritten = new HashSet<(int SheetDefId, long? CopyId)>();
@@ -223,11 +230,20 @@ public sealed partial class FormulaRecalculationJob(
                         foreach (var (instanceId, dirty) in await DirtyByScopeAsync(item, documentId, periodKey, shared, ct)
                                      .ConfigureAwait(false))
                         {
+                            var ofScope = new HashSet<(int TableDefId, int ColumnDefId)>();
                             periodWritten += await recalculation
                                 .RecalculateAsync(
-                                    instanceId, dirty, ct, changed, item.ApproverSheets, inputColumns, shared,
+                                    instanceId, dirty, ct, ofScope, item.ApproverSheets, inputColumns, shared,
                                     submittedWritten: submittedWritten, submittedYearWritten: submittedYearWritten)
                                 .ConfigureAwait(false);
+
+                            if ((await shared.InstancesAsync(documentId, periodKey, ct).ConfigureAwait(false))
+                                .Any(i => i.TableInstanceId == instanceId && i.SheetCopyId is null))
+                            {
+                                originals.Add(ofScope);
+                            }
+
+                            changed.UnionWith(ofScope);
                         }
                     }
 
@@ -272,6 +288,7 @@ public sealed partial class FormulaRecalculationJob(
                     deferral ??= new JobDeferredException(RecalculationDocumentLock.DeferDelay, busy.Message);
                     postponed.Add((slot, item));
                     db.ChangeTracker.Clear();
+                    await TellCommittedAsync().ConfigureAwait(false);
                     continue;
                 }
                 catch (Exception ex) when (RecalculationDocumentLock.IsLockWaitTimeout(ex))
@@ -282,6 +299,7 @@ public sealed partial class FormulaRecalculationJob(
                     deferral ??= RecalculationDocumentLock.LockWaitDeferral(ex, documentId);
                     postponed.Add((slot, item));
                     db.ChangeTracker.Clear();
+                    await TellCommittedAsync().ConfigureAwait(false);
                     continue;
                 }
 
@@ -302,60 +320,134 @@ public sealed partial class FormulaRecalculationJob(
                 periodColumns.UnionWith(changed.Select(c => c.ColumnDefId));
                 periodColumns.UnionWith(item.Dirty.Seeds.Select(s => s.ColumnDefId));
 
-                // ✎ B79: поданий аркуш, у який каскад записав, — запис журналу й позначка «перераховано після подання»
-                // (той самий механізм, що B63/B83: `SheetRecalc/RecalculatedAfterSubmission`, читає картка документа).
-                // Подані місяці року (не-місячне число) — тим самим записом, за своїм періодом; місяць самого прогону, уже
-                // названий у `submittedWritten`, удруге не пишеться.
-                var marks = submittedYearWritten
-                    .GroupBy(m => m.PeriodKey)
-                    .ToDictionary(g => g.Key, g => g.Select(m => (m.SheetDefId, CopyId: (long?)null)).ToHashSet());
-                if (submittedWritten.Count > 0)
-                {
-                    if (marks.TryGetValue(slot, out var own))
-                    {
-                        own.UnionWith(submittedWritten);
-                    }
-                    else
-                    {
-                        marks[slot] = submittedWritten;
-                    }
-                }
-
-                foreach (var (markPeriod, markSheets) in marks.OrderBy(m => m.Key))
-                {
-                    await SubmittedSheetRecalcLog
-                        .WriteAsync(db, audit, clock, documentId, markPeriod, markSheets, ct)
-                        .ConfigureAwait(false);
-                }
-
                 // ✎ recalc-window (план §6 п. 4): чернетки місяця, закритого для вводу, чиї числа змінив каскад.
                 await SubmittedSheetRecalcLog
                     .WriteInputClosedAsync(db, audit, clock, documentId, slot, inputClosedTables, ct)
                     .ConfigureAwait(false);
 
-                // WW-03: ланцюжок читачів — зміни цього прогону (насіння й похідні) йдуть в інші періоди року.
-                // L2: читачі дописуються в ЦЕЙ перелік (а не ставляться окремими задачами); без змін у записаному
-                // далі нічого не додається (ланцюжок завершується).
-                if (fanOut is not null && documentId != 0 && changed.Count > 0)
+                await TellAsync(changed, submittedWritten, submittedYearWritten).ConfigureAwait(false);
+
+                // fx-copy-reads-edited-sheet: what changed in an original is read by the copies of other sheets too. The original is committed and a
+                // job that starts again finds it unchanged, so the other months and the approvers have heard of it before the first copy is written.
+                foreach (var ofOriginal in originals)
                 {
-                    var readers = await fanOut
-                        .FindReadersAsync(
-                            documentId, periodKey, changed, onlyEarlierReaders: false, item.Hops + 1, ct, inputColumns, shared)
-                        .ConfigureAwait(false);
-
-                    foreach (var (reader, readerSources) in readers)
+                    var ofCopies = new HashSet<(int TableDefId, int ColumnDefId)>();
+                    var submittedCopies = new HashSet<(int SheetDefId, long? CopyId)>();
+                    ExceptionDispatchInfo? failure = null;
+                    try
                     {
-                        if (!work.TryGetValue(reader.Value, out var next))
+                        written += await recalculation
+                            .RecalculateCopiesReadingAsync(
+                                documentId, periodKey, ofOriginal, shared, ct, ofCopies, submittedCopies, OrLaterAsync)
+                            .ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
+                    {
+                        // The copies before the one that failed are committed: that is told first.
+                        failure = ExceptionDispatchInfo.Capture(ex);
+                        db.ChangeTracker.Clear();
+                    }
+
+                    periodColumns.UnionWith(ofCopies.Select(c => c.ColumnDefId));
+                    if (ofCopies.Count > 0)
+                    {
+                        writtenPeriods.Add(slot);
+                    }
+
+                    // A column of the original that changed as well has its readers already: they are worked out later, from the copies too.
+                    ofCopies.ExceptWith(changed);
+                    await TellAsync(ofCopies, submittedCopies, []).ConfigureAwait(false);
+                    changed.UnionWith(ofCopies);
+                    failure?.Throw();
+                }
+
+                // The month is put off, but the original or a copy may be committed before the busy one, and the next run finds it unchanged: that is
+                // told now. The typed cells are not: they come with the job again. A column of the pass that was rolled back may be among those told;
+                // its readers find nothing to change and hear of it again from the next run.
+                async Task TellCommittedAsync()
+                {
+                    changed.ExceptWith(inputColumns);
+                    if (changed.Count > 0)
+                    {
+                        writtenPeriods.Add(slot);
+                        if (!changedColumnsByPeriod.TryGetValue(slot, out var ofPeriod))
                         {
-                            work[reader.Value] = next = new PeriodWork();
+                            changedColumnsByPeriod[slot] = ofPeriod = [];
                         }
 
-                        foreach (var readerSource in readerSources)
-                        {
-                            next.AddSource(readerSource);
-                        }
+                        ofPeriod.UnionWith(changed.Select(c => c.ColumnDefId));
+                    }
 
-                        next.Hops = Math.Max(next.Hops, item.Hops + 1);
+                    await TellAsync(changed, submittedWritten, submittedYearWritten).ConfigureAwait(false);
+                }
+
+                // What the pass has committed is told: the marks of submitted sheets and the readers in other months, by a formula or by a script. Told
+                // for the copies and for a month that is put off as well: the next run finds their numbers unchanged and marks nobody.
+                async Task TellAsync(
+                    HashSet<(int TableDefId, int ColumnDefId)> columns, HashSet<(int SheetDefId, long? CopyId)> submitted,
+                    HashSet<(int PeriodKey, int SheetDefId)> submittedYear)
+                {
+                    // An edit is followed by the recalculation of every month it wrote (OnEditedAsync); nothing followed the formulas of a run.
+                    if (!ofEdit && readerMonths is not null)
+                    {
+                        foreach (var reader in await readerMonths.TakeMarkedByRunAsync(documentId, ct).ConfigureAwait(false))
+                        {
+                            writtenPeriods.Add(slot);
+                            readerPasses[reader] = ReaderPassHistory.Union(readerPasses.GetValueOrDefault(reader), item.ReaderPasses);
+                        }
+                    }
+
+                    // ✎ B79: поданий аркуш, у який каскад записав, — запис журналу й позначка «перераховано після подання»
+                    // (той самий механізм, що B63/B83: `SheetRecalc/RecalculatedAfterSubmission`, читає картка документа).
+                    // Подані місяці року (не-місячне число) — тим самим записом, за своїм періодом; місяць самого прогону, уже
+                    // названий у `submittedWritten`, удруге не пишеться.
+                    var marks = submittedYear
+                        .GroupBy(m => m.PeriodKey)
+                        .ToDictionary(g => g.Key, g => g.Select(m => (m.SheetDefId, CopyId: (long?)null)).ToHashSet());
+                    if (submitted.Count > 0)
+                    {
+                        if (marks.TryGetValue(slot, out var own))
+                        {
+                            own.UnionWith(submitted);
+                        }
+                        else
+                        {
+                            marks[slot] = submitted;
+                        }
+                    }
+
+                    foreach (var (markPeriod, markSheets) in marks.OrderBy(m => m.Key))
+                    {
+                        await SubmittedSheetRecalcLog
+                            .WriteAsync(db, audit, clock, documentId, markPeriod, markSheets, ct)
+                            .ConfigureAwait(false);
+                    }
+
+                    // WW-03: ланцюжок читачів — зміни цього прогону (насіння й похідні) йдуть в інші періоди року.
+                    // L2: читачі дописуються в ЦЕЙ перелік (а не ставляться окремими задачами); без змін у записаному
+                    // далі нічого не додається (ланцюжок завершується).
+                    if (fanOut is not null && documentId != 0 && columns.Count > 0)
+                    {
+                        var readers = await fanOut
+                            .FindReadersAsync(
+                                documentId, periodKey, columns, onlyEarlierReaders: false, item.Hops + 1, ct, inputColumns, shared)
+                            .ConfigureAwait(false);
+
+                        foreach (var (reader, readerSources) in readers)
+                        {
+                            if (!work.TryGetValue(reader.Value, out var next))
+                            {
+                                work[reader.Value] = next = new PeriodWork();
+                            }
+
+                            foreach (var readerSource in readerSources)
+                            {
+                                next.AddSource(readerSource);
+                            }
+
+                            next.Hops = Math.Max(next.Hops, item.Hops + 1);
+                            next.ReaderPasses = ReaderPassHistory.Union(next.ReaderPasses, item.ReaderPasses);
+                        }
                     }
                 }
             }
@@ -413,10 +505,39 @@ public sealed partial class FormulaRecalculationJob(
             throw;
         }
 
+        // A copy that is being submitted, or whose data are locked, holds up only itself: the job comes back and finds it from the typed cells
+        // again. Every other error goes on.
+        async Task<int> OrLaterAsync(Func<Task<int>> copy)
+        {
+            try
+            {
+                return await copy().ConfigureAwait(false);
+            }
+            catch (ConcurrencyConflictException busy) when (IsSheetBeingSubmitted(busy))
+            {
+                deferral ??= new JobDeferredException(RecalculationDocumentLock.DeferDelay, busy.Message);
+            }
+            catch (Exception ex) when (RecalculationDocumentLock.IsLockWaitTimeout(ex))
+            {
+                deferral ??= RecalculationDocumentLock.LockWaitDeferral(ex, documentId);
+            }
+
+            db.ChangeTracker.Clear();
+            return 0;
+        }
+
         // Tells the dependents of a source document about changed months; the numbers are committed by then.
         async Task AnnounceAsync(IEnumerable<int> periodKeys, CancellationToken token)
         {
             int[] changedPeriods = [.. periodKeys.Order()];
+
+            if (fanOut is not null && readerPasses.Count > 0)
+            {
+                monthsInCircle = await fanOut
+                    .EnqueueReaderPassesAsync(documentId, writtenPeriods.Min, readerPasses, token)
+                    .ConfigureAwait(false);
+            }
+
             if (completionHook is null || documentId == 0 || changedPeriods.Length == 0)
             {
                 return;
@@ -462,6 +583,12 @@ public sealed partial class FormulaRecalculationJob(
         // джерела, а споживачів — уже його успіх. Прохід лише з міжперіодних джерел (його ставить `CrossPeriodFanOut`, зокрема
         // сам `RecalculationJob`) — як у L2: власного перерахунку не ставить, тож петлі «перерахунок → формули → перерахунок» немає.
         await AnnounceAsync(writtenPeriods.Union(seedPeriods), ct).ConfigureAwait(false);
+        if (monthsInCircle.Count > 0)
+        {
+            summary = RecalculationJob.MonthsInCircleEnvelope(monthsInCircle, summary);
+            await progress.ReportAsync(100, JobProgressMessageCodec.Encode(summary), ct).ConfigureAwait(false);
+        }
+
         if (completionHook?.QueueingFailed == true)
         {
             await DependentsNotQueued
@@ -568,7 +695,7 @@ public sealed partial class FormulaRecalculationJob(
 
         foreach (var (slot, item) in pending.Where(p => p.Item.Sources.Count > 0))
         {
-            await fanOut.EnqueueSourcesAsync(documentId, new PeriodKey(slot), item.Sources, item.Hops, ofEdit, ct)
+            await fanOut.EnqueueSourcesAsync(documentId, new PeriodKey(slot), item.Sources, item.Hops, ofEdit, ct, item.ReaderPasses)
                 .ConfigureAwait(false);
         }
     }
@@ -608,6 +735,9 @@ public sealed partial class FormulaRecalculationJob(
         public long InstanceId { get; set; }
 
         public int Hops { get; set; }
+
+        /// <summary>The passes of reader months that led here (<see cref="ReaderPassHistory"/>).</summary>
+        public int[]? ReaderPasses { get; set; }
 
         public bool IsEmpty => Dirty.IsEmpty && Sources.Count == 0;
 
@@ -703,9 +833,13 @@ public sealed record FormulaRecalculationRequest(
 /// fx-common-column-freshness: a source ("a column changed in another month") found by the job of an edit, not by a full recalculation. Only
 /// such a job asks for the recalculation of months whose formulas were lost. The marks of the months do not depend on it.
 /// </param>
+/// <param name="ReaderPasses">
+/// fx-year-needs-no-second-press: the passes of reader months that led to the recalculation this comes from (<see cref="ReaderPassHistory"/>).
+/// </param>
 public sealed record DirtyCell(
     long RowId, int ColumnDefId, int? TableDefId = null, int? SourcePeriod = null, int? Hops = null,
     int? ApproverSheetDefId = null, bool? OwnerInput = null, int? PeriodKey = null, long? TableInstanceId = null,
     bool? AdminClosed = null,
     bool? HumanEdit = null,
-    bool? OfEdit = null);
+    bool? OfEdit = null,
+    int[]? ReaderPasses = null);

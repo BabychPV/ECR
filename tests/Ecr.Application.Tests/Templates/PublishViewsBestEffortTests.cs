@@ -46,7 +46,7 @@ public sealed class PublishViewsBestEffortTests(SqlServerFixture sql)
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-10.2")]
-    public async Task Таблиця_понад_250_колонок_публікацію_не_відкочує_а_повтор_після_виправлення_чистить_стан()
+    public async Task Таблиця_понад_250_колонок_публікацію_не_відкочує_а_виправлена_копія_версії_отримує_вʼюху()
     {
         var code = $"W{_tag}";
         var versionId = await ArrangeDraftAsync(code, "S", "T", columns: 251);
@@ -72,9 +72,44 @@ public sealed class PublishViewsBestEffortTests(SqlServerFixture sql)
         Assert.Contains(code, warning.Message, StringComparison.Ordinal);
         Assert.Contains("50422", warning.Message, StringComparison.Ordinal);
 
-        // Виправлення (колонок лишилось 250) і повтор — як старт чи EXEC процедури.
-        await ShrinkAsync(versionId);
+        // The structure of a published version is not changed, so its view stays missing. The repair is the product's own: clone the
+        // version, take the column out of the draft and publish the draft.
+        var repaired = await CloneAsync(versionId, "2");
+        await ShrinkAsync(repaired);
+        await PublishAsync(repaired, status, log);
 
+        Assert.Equal(versionId, Assert.Single(status.Snapshot()).TemplateVersionId);
+        Assert.Equal($"v_{code}_S_T_v2", Assert.Single(await ViewsLikeAsync(code)), ignoreCase: true);
+    }
+
+    /// <summary>
+    /// A repeat clears the failure of a published version once its cause is gone. The cause stands before the publication and is not in the
+    /// structure: a table has the name of the view.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-10.2")]
+    public async Task A_repeat_after_the_cause_is_gone_clears_the_failure_of_a_published_version()
+    {
+        var code = $"N{_tag}";
+        var versionId = await ArrangeDraftAsync(code, "S", "T", columns: 1);
+        var status = new ReportViewStatus();
+        await ScalarAsync($"CREATE TABLE rpt.[v_{code}_S_T_v1] (Id int NOT NULL);");
+        try
+        {
+            await PublishAsync(versionId, status, new CapturingLogger());
+
+            Assert.Equal((byte)TemplateVersionStatus.Published, await VersionStatusAsync(versionId));
+            Assert.Equal(versionId, Assert.Single(status.Snapshot()).TemplateVersionId);
+            Assert.Empty(await ViewsLikeAsync(code));
+        }
+        finally
+        {
+            await ScalarAsync($"DROP TABLE rpt.[v_{code}_S_T_v1];");
+        }
+
+        // As the start of the service or EXEC of the procedure does it.
         await using (var db = Context())
         {
             await new ReportViewGenerator(db, status).GenerateAsync(versionId, CancellationToken.None);
@@ -209,7 +244,13 @@ public sealed class PublishViewsBestEffortTests(SqlServerFixture sql)
         return await command.ExecuteScalarAsync();
     }
 
-    /// <summary>Зменшує таблицю версії до 250 колонок (для повтору генерації).</summary>
+    private async Task<int> CloneAsync(int sourceVersionId, string newVersion)
+    {
+        await using var db = Context();
+        return await new TemplateVersionStore(db).CloneAsync(sourceVersionId, newVersion, Actor, Now, CancellationToken.None);
+    }
+
+    /// <summary>Takes the 251st column out of a draft.</summary>
     private async Task ShrinkAsync(int versionId)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);

@@ -514,7 +514,8 @@ public sealed partial class RowWindowFetchJobTests(SqlServerFixture sql, ITestOu
             services.GetRequiredService<IntegrationActor>(),
             clock,
             recalculation: trigger,
-            coverage: services.GetRequiredService<ICoverageJournal>());
+            coverage: services.GetRequiredService<ICoverageJournal>(),
+            monthRouter: services.GetRequiredService<IMonthColumnRouter>());
 
         await job.ExecuteAsync(
             new RowWindowFetchRequest(stand.InstanceId, 202601), Substitute.For<IJobProgress>(), CancellationToken.None);
@@ -737,17 +738,27 @@ public sealed partial class RowWindowFetchJobTests(SqlServerFixture sql, ITestOu
     }
 
     private async Task<Stand> ArrangeAsync(
-        RowWindowSummaryKind summary, Func<UnitIds, (int Source, int Target)> units)
+        RowWindowSummaryKind summary, Func<UnitIds, (int Source, int Target)> units, int? monthOfTarget = null, TableLayoutKind? layout = null)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var chain = await builder.BuildAsync(
-            periodKey: 202601, columnCount: 2, rowCount: 0, rowMode: TableRowMode.Dynamic, ct: CancellationToken.None);
+            periodKey: 202601, columnCount: 2, rowCount: 0, rowMode: TableRowMode.Dynamic,
+            layoutKind: layout ?? (monthOfTarget is null ? TableLayoutKind.PerPeriodInstance : TableLayoutKind.MonthsInColumns),
+            monthColumns: monthOfTarget is null ? 0 : 12, ct: CancellationToken.None);
+        if (monthOfTarget is { } other)
+        {
+            await builder.AddPeriodAsync(chain, new PeriodKey(202600 + other));
+        }
 
         await using var db = builder.CreateContext();
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
 
         var january = await db.Periods.SingleAsync(p => p.ProjectId == chain.ProjectId && p.PeriodKeyValue == 202601);
         january.TransitionTo(PeriodState.Open, Now);
+        foreach (var later in await db.Periods.Where(p => p.ProjectId == chain.ProjectId && p.PeriodKeyValue > 202601).ToListAsync())
+        {
+            later.TransitionTo(PeriodState.Open, Now);
+        }
 
         var start = new ColumnDef(chain.TableDefId, EcrCode.Create($"RS_{tag}"), Name("Start"), 10, CellDataType.Date);
         var end = new ColumnDef(chain.TableDefId, EcrCode.Create($"RE_{tag}"), Name("End"), 11, CellDataType.Date);
@@ -767,7 +778,7 @@ public sealed partial class RowWindowFetchJobTests(SqlServerFixture sql, ITestOu
         var (sourceUnit, targetUnit) = units(new UnitIds(stdCubic.Id, perHour.Id));
 
         var columns = await db.ColumnDefs.AsNoTracking().Where(c => c.TableDefId == chain.TableDefId).ToDictionaryAsync(c => c.Id);
-        var volumeId = chain.ColumnDefIds[1];
+        var volumeId = monthOfTarget is { } month ? chain.MonthColumnDefIds[month - 1] : chain.ColumnDefIds[1];
 
         var map = RowWindowMap.Create(columns[volumeId], columns[start.Id], columns[end.Id], null, summary, isStep: false, targetUnit);
         db.RowWindowMaps.Add(map);
@@ -777,7 +788,7 @@ public sealed partial class RowWindowFetchJobTests(SqlServerFixture sql, ITestOu
 
         var roleId = await CreateWriterRoleAsync(db, chain.ProjectId);
         var humanId = await AddHumanAsync(db, roleId);
-        var provider = BuildProvider();
+        var provider = BuildProvider(yearLayout: monthOfTarget is not null);
 
         return new Stand(
             provider,
@@ -805,10 +816,11 @@ public sealed partial class RowWindowFetchJobTests(SqlServerFixture sql, ITestOu
 
     private sealed record UnitIds(int StdCubicId, int PerHourId);
 
-    private ServiceProvider BuildProvider()
+    private ServiceProvider BuildProvider(bool yearLayout = false)
     {
         var configuration = Substitute.For<IConfiguration>();
         configuration[Arg.Any<string>()].Returns((string?)null);
+        configuration[MonthColumnRouter.EnabledKey].Returns(yearLayout ? "true" : null);
         var connectionStrings = Substitute.For<IConfigurationSection>();
         connectionStrings["Ecr"].Returns(sql.ConnectionString);
         configuration.GetSection("ConnectionStrings").Returns(connectionStrings);

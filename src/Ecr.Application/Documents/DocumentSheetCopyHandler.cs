@@ -57,7 +57,11 @@ public sealed class DocumentSheetCopyHandler(
 
     // fx-memory-queue-pending: with the queue in memory the change stores what it makes old (`ChangeRecalculation`). `null` - only
     // handlers built by hand in tests.
-    IRecalcOutbox? outbox = null)
+    IRecalcOutbox? outbox = null,
+
+    // The months are marked with the change: a lost job does not leave numbers of the old name that look new. `null` - only
+    // handlers built by hand in tests.
+    IDocumentMonthMarks? marks = null)
 {
     /// <summary>Право на зміну складу документа.</summary>
     public const string Permission = "Document.Create";
@@ -285,6 +289,13 @@ public sealed class DocumentSheetCopyHandler(
                 },
                 ct)
             .ConfigureAwait(false);
+
+        // ⛔ Last: a calculation that began before this moment read the old name and does not take the mark away.
+        if (marks is not null && months.Count > 0)
+        {
+            await marks.OnSheetNameChangedAsync(documentId, projectId, [.. months.Select(m => (m.Period.Value, m.SheetDefId))], ct)
+                .ConfigureAwait(false);
+        }
     }
 
     private static Task AfterCommitAsync(Calculations.ChangeRecalculation? recalculation, CancellationToken ct)

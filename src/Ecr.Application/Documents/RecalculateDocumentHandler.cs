@@ -513,10 +513,12 @@ public sealed class RecalculateDocumentHandler(
     /// <param name="documentId">Document.</param>
     /// <param name="periodKey">Month on the screen.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <param name="year">The caller asks several months in one request; <c>null</c> - only this one.</param>
     internal static async Task<bool> MayRecalculateWholeAsync(
-        Security.IAccessDecisionService access, Security.AccessProfile profile, long documentId, PeriodKey periodKey, CancellationToken ct)
+        Security.IAccessDecisionService access, Security.AccessProfile profile, long documentId, PeriodKey periodKey, CancellationToken ct,
+        Issues.SheetsOfYear? year = null)
     {
-        var projectId = await access.DocumentProjectIdAsync(documentId, ct).ConfigureAwait(false);
+        var projectId = await ProjectIdAsync(access, documentId, year, ct).ConfigureAwait(false);
         if (!HasUnnarrowed(profile, projectId, PreemptPermission) || !HasUnnarrowed(profile, projectId, Permission))
         {
             return false;
@@ -528,8 +530,14 @@ public sealed class RecalculateDocumentHandler(
 
     /// <summary>Whether the person may recalculate one sheet they can open: what the button of the sheet asks for.</summary>
     internal static async Task<bool> MayRecalculateSheetAsync(
-        Security.IAccessDecisionService access, Security.AccessProfile profile, long documentId, CancellationToken ct)
-        => HasUnnarrowedRead(profile, await access.DocumentProjectIdAsync(documentId, ct).ConfigureAwait(false));
+        Security.IAccessDecisionService access, Security.AccessProfile profile, long documentId, CancellationToken ct,
+        Issues.SheetsOfYear? year = null)
+        => HasUnnarrowedRead(profile, await ProjectIdAsync(access, documentId, year, ct).ConfigureAwait(false));
+
+    /// <summary>The project of the document; a request that asks for many sheets and months (<paramref name="year"/>) asks for it once.</summary>
+    private static Task<int?> ProjectIdAsync(
+        Security.IAccessDecisionService access, long documentId, Issues.SheetsOfYear? year, CancellationToken ct)
+        => year?.ProjectIdAsync(ct) ?? access.DocumentProjectIdAsync(documentId, ct);
 
     private static bool HasUnnarrowedRead(Security.AccessProfile profile, int? projectId) => HasUnnarrowed(profile, projectId, Permission);
 

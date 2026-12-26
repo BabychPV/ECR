@@ -490,7 +490,8 @@ public sealed class CreateSourceEventMapHandler(
     // типового розкладу (прямі тести).
     ICollectionScheduleStore? schedules = null,
     Integration.CollectionScheduleApplier? applier = null,
-    Microsoft.Extensions.Logging.ILogger<CreateSourceEventMapHandler>? log = null)
+    Microsoft.Extensions.Logging.ILogger<CreateSourceEventMapHandler>? log = null,
+    ICellFillers? fillers = null)
 {
     /// <summary>Операція в журналі структурних змін.</summary>
     public const string AuditOperation = "CreateSourceEventMap";
@@ -581,6 +582,11 @@ public sealed class CreateSourceEventMapHandler(
             command.SourceEntityId, command.DocumentId, target.Table, built.Select(b => b.Spec), command.VolumeMode);
         map.SetFilter(command.FilterAttribute, command.FilterScope, command.FilterValue);
         SourceEventMapSupport.AddValues(map, built);
+
+        // Only the time windows fill the rows that events make; a mapping or a binding has a row of its own.
+        await CellFillerRefusals.RequireFreeAsync(
+            fillers, [.. map.Fields.Select(f => f.TargetColumnDefId)], rowKey: null, static k => k == CellFillerKind.RowWindow, ct)
+            .ConfigureAwait(false);
 
         SourceEventMap? created = null;
         CollectionSchedule? defaultSchedule = null;

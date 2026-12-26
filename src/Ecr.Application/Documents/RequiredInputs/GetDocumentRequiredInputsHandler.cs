@@ -16,7 +16,7 @@ namespace Ecr.Application.Documents.RequiredInputs;
 /// на версію шаблону (<see cref="RequiredInputsScanner.PlanManyAsync"/>: прив'язки одним зверненням, методології спільні),
 /// рядки — одним пакетним запитом, зрізи — лише таблиць, яких немає в спільній з таблицею пам'яті (<see cref="GetRequiredInputsHandler.CacheKey"/>),
 /// порціями по <see cref="SliceChunkTables"/>; відповідь — до <see cref="MaxDocumentCells"/> комірок; оцінка — у пам'яті тим самим сканером, що й таблиця
-/// (<see cref="RequiredInputsScanner.Scan(RequiredInputPlan, TableDef, IReadOnlyDictionary{int, ColumnDef}, IReadOnlyList{CellRecord}, IReadOnlyDictionary{string, long}, string?)"/>).
+/// (<see cref="RequiredInputsScanner.Scan(RequiredInputPlan, TableDef, IReadOnlyDictionary{int, ColumnDef}, IReadOnlyList{CellRecord}, IReadOnlyDictionary{string, long}, string?, IReadOnlySet{int}?)"/>).
 /// До цього клієнт ходив по таблиці (<c>GET …/tables/{id}/required-inputs</c>): doc 96 — ~83 запити на період, 996 на рік.
 /// <para>
 /// Доступ — як у таблиці: <c>Document.View</c>, документ видимий у періоді (інакше 404); таблиці, яких читач не бачить, —
@@ -94,7 +94,10 @@ public sealed class GetDocumentRequiredInputsHandler(
             ? new Dictionary<long, IReadOnlyList<RowState>>()
             : await rowStore.GetRowsBatchAsync(ids, period, ct).ConfigureAwait(false);
         // R4: without the rows added after the approval of the month; their tables do not go by the memory, which knows no approvals.
+        // Nor is the month asked for the columns the template got after it.
         var late = await rowStore.GetLateRowIdsAsync(ids, period, Security.LateRowsOf.Month, ct).ConfigureAwait(false);
+        var lateColumns = (await rowStore.GetLateColumnsAsync(ids, period, Security.LateRowsOf.Month, ct).ConfigureAwait(false))
+            .ToLookup(c => c.TableInstanceId);
 
         var scannedById = new Dictionary<long, List<Validation.ValidationMessage>>();
         var misses = new List<(TableInstanceRef Instance, TableDef Table, TemplateVersionSnapshot Snapshot, RequiredInputPlan Plan, IReadOnlyList<RowState> Rows, string? Key)>();
@@ -103,7 +106,7 @@ public sealed class GetDocumentRequiredInputsHandler(
             var id = instance.TableInstanceId;
             var rows = rowsByInstance.GetValueOrDefault(id) ?? [];
             var hasLate = late.Count > 0 && rows.Any(r => late.Contains(r.Id));
-            var key = memory is null || hasLate ? null : GetRequiredInputsHandler.CacheKey(id, rows.Select(r => r.RowVersion), currentUser.Language);
+            var key = memory is null || hasLate || lateColumns.Contains(id) ? null : GetRequiredInputsHandler.CacheKey(id, rows.Select(r => r.RowVersion), currentUser.Language);
             if (key is not null && memory!.TryGetValue(key, out List<Validation.ValidationMessage>? cached) && cached is not null)
             {
                 scannedById[id] = cached;
@@ -125,9 +128,11 @@ public sealed class GetDocumentRequiredInputsHandler(
             {
                 var id = instance.TableInstanceId;
                 var rowIds = rows.ToDictionary(r => r.RowKey, r => r.Id, StringComparer.Ordinal);
+                var lateCells = Security.LateCells.Of(table, period, [.. lateColumns[id]]);
                 var scanned = RequiredInputsScanner.Scan(
-                    plan, table, snapshot.ColumnsById, Security.LateRows.Without(cells.GetValueOrDefault(id) ?? [], late), rowIds,
-                    currentUser.Language);
+                    plan, table, snapshot.ColumnsById,
+                    lateCells.Empty(Security.LateRows.Without(cells.GetValueOrDefault(id) ?? [], late), rowIds), rowIds,
+                    currentUser.Language, lateCells.LeftOut);
                 scannedById[id] = scanned;
                 if (key is not null)
                 {

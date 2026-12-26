@@ -175,15 +175,19 @@ public sealed class PausedMappingCollectionPathTests(SqlServerFixture sql)
         }
     }
 
-    /// <summary>The screen of a source lists the columns that nothing fills. A column that a formula writes is not one of them.</summary>
+    /// <summary>
+    /// The screen of a source lists the columns that nothing fills. An input is not one of them when formulas write it in every row. With a formula in
+    /// one cell only it stays in the list: a person or a source fills the other rows (F97).
+    /// </summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "row-formula-readers")]
-    [InlineData(FormulaScope.Cell, false, true)]
+    [InlineData(FormulaScope.Cell, false, false)]
+    [InlineData(FormulaScope.Cell, true, true)]
     [InlineData(FormulaScope.Row, false, false)]
     [InlineData(FormulaScope.Row, true, true)]
-    public async Task A_column_written_by_formulas_of_cells_or_of_every_row_has_a_formula_in_the_preview(FormulaScope scope, bool everyRow, bool filled)
+    public async Task An_input_has_a_formula_in_the_preview_only_when_formulas_write_it_in_every_row(FormulaScope scope, bool everyRow, bool filled)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var chain = await builder.BuildAsync(ct: CancellationToken.None);

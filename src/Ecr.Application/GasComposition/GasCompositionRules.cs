@@ -1,6 +1,8 @@
 // src/Ecr.Application/GasComposition/GasCompositionRules.cs
 using System.Globalization;
 using Ecr.Application.Errors;
+using Ecr.Application.Registries.Flert;
+using Ecr.Application.Registries.Rules;
 using Ecr.Domain.Errors;
 using Ecr.Domain.ValueObjects;
 
@@ -87,8 +89,44 @@ public sealed record GasLockedPeriod(int PeriodKey, string Reason, DateOnly? Per
 /// </remarks>
 public static class GasCompositionRules
 {
-    /// <summary>Допуск Σ мол.% навколо 100 (той самий, що правило <c>SUM_100</c>).</summary>
-    public const decimal SumTolerance = 0.5m;
+    /// <summary>What the components of a complete composition add up to, mol %.</summary>
+    public const decimal FullSum = 100m;
+
+    /// <summary>
+    /// The check of the sum as the registry of cases describes it: its active rule "sum of the children" over the mol % of the composition
+    /// with the target 100. Several such rules - the strictest one; none - no tolerance, and nothing is compared: a number is not guessed.
+    /// </summary>
+    /// <param name="registryCode">Code of the registry of cases.</param>
+    /// <param name="compositionCode">Code of the registry of composition rows.</param>
+    /// <param name="rules">Active rules of the registry of cases: code and parameters.</param>
+    public static GasSumCheckDto SumCheckOf(
+        string registryCode, string compositionCode, IEnumerable<(string Code, string? ParametersJson)> rules)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+
+        // The same reading as the compiler of rules. A rule whose tolerance is not a number compares nothing, but is named.
+        return rules
+            .Where(r => AddsUpComposition(r.ParametersJson, compositionCode))
+            .Select(r => new GasSumCheckDto(registryCode, r.Code, RegistryRuleTemplates.Tolerance(r.ParametersJson)))
+            .OrderBy(r => r.Tolerance is null).ThenBy(r => r.Tolerance).ThenBy(r => r.RuleCode, StringComparer.Ordinal)
+            .FirstOrDefault() ?? new GasSumCheckDto(registryCode, null, null);
+    }
+
+    /// <summary>Whether a version is a finding: it has no composition, or its sum is further from 100 than allowed.</summary>
+    /// <param name="sum">Sum of mol %; 0 - no component (zeros are not stored).</param>
+    /// <param name="tolerance">Allowed deviation; <c>null</c> - the sum is not compared.</param>
+    public static bool Deviates(decimal sum, decimal? tolerance)
+        => sum == 0m || (tolerance is { } allowed && Math.Abs(sum - FullSum) > allowed);
+
+    private static bool AddsUpComposition(string? parametersJson, string compositionCode)
+        => string.Equals(RegistryRuleTemplates.TemplateOf(parametersJson), RegistryRuleTemplates.ChildSum, StringComparison.Ordinal)
+           && string.Equals(
+               RegistryRuleTemplates.Text(parametersJson, RegistryRuleTemplates.ChildParameter), compositionCode, StringComparison.OrdinalIgnoreCase)
+           && string.Equals(
+               RegistryRuleTemplates.Text(parametersJson, RegistryRuleTemplates.FieldParameter),
+               FlertCompositionSchema.RowMolPct,
+               StringComparison.OrdinalIgnoreCase)
+           && RegistryRuleTemplates.Number(parametersJson, RegistryRuleTemplates.TargetParameter) == FullSum;
 
     /// <summary>Ключ: дата дії — не 1-ше число місяця.</summary>
     public const string NotMonthStartKey = "err.ECR-REG-0422.gasCompositionMonthStart";

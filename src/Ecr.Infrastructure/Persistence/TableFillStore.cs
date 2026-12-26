@@ -64,13 +64,15 @@ public sealed partial class TableFillStore(
         // All three statements of this class start from the tables of the document and name their indexes, so that the server can't
         // start from the rows of a month, which belong to all documents.
         //
-        // A month of the archive answers nothing here, also when a part of it is live already: the next statement reads it there.
+        // A month of the archive is counted there, also when a part of it is live already: the same statement asks whose the month is.
         var rowCounts = await db.Database
             .SqlQueryRaw<TableRowCountRow>(
-                "IF EXISTS (" + ArchivedDocumentMonth.Question + ")\n" + """
-                SELECT TOP (0) 0 AS TableDefId, 0 AS [RowCount], CAST(0 AS bigint) AS TableInstanceId;
+                "IF EXISTS (" + ArchivedDocumentMonth.Question + ")\n" + ArchivedRowCounts + """
+
                 ELSE
-                SELECT t.TableDefId, COUNT(*) AS [RowCount], MAX(t.Id) AS TableInstanceId
+                SELECT t.TableDefId, COUNT(*) AS [RowCount], MAX(t.Id) AS TableInstanceId, CAST(0 AS bit) AS IsArchived,
+                """ + "\n" + HasLateColumns + """
+
                 FROM [doc].[TableInstance] t WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
                 JOIN [doc].[TableRow] r WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId)))
                   ON r.PeriodKey = {1} AND r.TableInstanceId = t.Id AND r.IsDeleted = 0
@@ -83,16 +85,12 @@ public sealed partial class TableFillStore(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        // Only a month without a live row to count asks further.
-        var archived = rowCounts.Count == 0;
-        if (archived)
+        if (rowCounts.Count == 0)
         {
-            rowCounts = await ArchivedRowCountsAsync(documentId, key, ct).ConfigureAwait(false);
-            if (rowCounts.Count == 0)
-            {
-                return [];
-            }
+            return [];
         }
+
+        var archived = rowCounts[0].IsArchived;
 
         // R4: the counters are those of the page: an approved month counts the rows it was approved with.
         var late = await LateRowReader
@@ -102,6 +100,17 @@ public sealed partial class TableFillStore(
         var lateIds = late.Select(r => r.RowId).ToList();
         var lateOf = late.GroupBy(r => r.TableInstanceId).ToDictionary(g => g.Key, g => g.Count());
         var lateJson = System.Text.Json.JsonSerializer.Serialize(lateIds);
+
+        // Nor does it count the columns the template got after the approval; the page of a year keeps them while a month is open. The first
+        // statement said whether an approval of the year has any at all: almost no document has, and those send no command for them.
+        IReadOnlyList<Application.Security.LateColumn> marked = rowCounts[0].HasLateColumns
+            ? await LateColumnReader
+                .OfInstancesAsync(db, [.. rowCounts.Select(r => r.TableInstanceId)], periodKey, Application.Security.LateRowsOf.Page, ct)
+                .ConfigureAwait(false)
+            : [];
+        var lateColumns = marked
+            .Where(c => c.IsLeftOut)
+            .ToLookup(c => c.TableDefId, c => c.ColumnDefId);
 
         // ── 2. Комірки: чисельник ────────────────────────────────────────
         // ⚠ `IsEmpty` НЕ фільтрується: явна порожнеча (`R-B4`) — це
@@ -131,7 +140,7 @@ public sealed partial class TableFillStore(
             .ToListAsync(ct))
             .ConfigureAwait(false);
 
-        var excluded = computedColumnDefIds.ToHashSet();
+        HashSet<int> excluded = [.. computedColumnDefIds, .. lateColumns.SelectMany(t => t)];
 
         // ── 2a. Q-17: комірки колонок чужих власників ─────────────────────
         // Введені значення місячного стовпця m / не-місячного стовпця живуть в екземплярі власника, а не перегляду.
@@ -157,7 +166,10 @@ public sealed partial class TableFillStore(
             .. rowCounts.Select(r => new TableFillCounts(
                 r.TableDefId,
                 r.RowCount - lateOf.GetValueOrDefault(r.TableInstanceId),
-                filledByTable.GetValueOrDefault(r.TableDefId))),
+                filledByTable.GetValueOrDefault(r.TableDefId))
+            {
+                LeftOutColumns = [.. lateColumns[r.TableDefId]],
+            }),
         ];
     }
 
@@ -302,7 +314,9 @@ public sealed partial class TableFillStore(
 /// <param name="TableDefId">Таблиця.</param>
 /// <param name="RowCount">Скільки живих рядків.</param>
 /// <param name="TableInstanceId">Table instance; an original has one per month.</param>
-public sealed record TableRowCountRow(int TableDefId, int RowCount, long TableInstanceId);
+/// <param name="IsArchived">The month is the archive's and its rows were counted there; the same for every table of a month.</param>
+/// <param name="HasLateColumns">An approval of the document in the year has late columns, asked for a month of the archive too; the same for every table.</param>
+public sealed record TableRowCountRow(int TableDefId, int RowCount, long TableInstanceId, bool IsArchived, bool HasLateColumns);
 
 /// <summary>✎ perf-live-doc96: рядок чисельника заповненості (введені комірки колонки).</summary>
 /// <param name="TableDefId">Таблиця.</param>

@@ -23,6 +23,7 @@ import { CalcResultsExport } from '@/features/calcResults/CalcResultsExport';
 import {
   CalcResultsGrid,
   monthStateText,
+  monthsWithoutColumnText,
   totalText,
   valueText,
   type ResultLabels,
@@ -31,6 +32,7 @@ import {
   documentHref,
   gridItems,
   latestRunMonth,
+  monthsWithoutColumn,
   pageCursors,
   resolvePage,
   runCounts,
@@ -267,6 +269,7 @@ export function CalculationResultsPage(): JSX.Element {
   const documentKey = documentQuery.data?.businessKey ?? `#${String(documentId)}`;
   const labels = useMemo(() => labelsOf(year), [year]);
   const items = gridItems(tables, loaded, collapsed, open);
+  const hasLateColumn = items.some((item) => item.kind === 'output' && monthsWithoutColumn(item.row).length > 0);
   const pickedMonth = data === undefined || !yearLayout ? null : (picked ?? latestRunMonth(data.months));
   const allRows = [...loaded.values()].flatMap((table) => table.rows);
 
@@ -408,6 +411,7 @@ export function CalculationResultsPage(): JSX.Element {
             <div className="ecr-cr-legend" data-testid="cr-legend">
               <span><i className="ecr-cr-sw ecr-cr-sw--stale" />{t('calcResults.legend.outOfDate')}</span>
               <span><i className="ecr-cr-sw ecr-cr-sw--none" />{t('calcResults.legend.noValue')}</span>
+              {hasLateColumn && <span><i className="ecr-cr-sw ecr-cr-sw--late" />{t('calcResults.legend.addedLater')}</span>}
               {yearLayout && <span><i className="ecr-cr-sw ecr-cr-sw--pick" />{t('calcResults.legend.picked')}</span>}
               <span>{t('calcResults.legend.additive')}</span>
               {view.freshnessHidden && <span>{t('calcResults.legend.freshnessHidden')}</span>}
@@ -487,6 +491,7 @@ function ValueDrawer({
   const unit = labels.unit(row);
   const methodology = row.methodology;
   const total = totalText(row);
+  const without = monthsWithoutColumnText(row, labels);
   const monthText = `${labels.month(month)} ${String(year)}`;
 
   return (
@@ -530,6 +535,7 @@ function ValueDrawer({
                 row.unit?.additive === true && total !== null
                   ? t('calcResults.drawer.yearTotalValue', { value: `${total} ${unit}`.trim(), n: row.monthsIncluded })
                   : t('calcResults.drawer.notAdditive'),
+              hint: without === null || row.unit?.additive !== true ? undefined : t('calcResults.totalWithoutHint', { months: without }),
             },
           ]}
         />

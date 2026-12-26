@@ -38,6 +38,12 @@ public interface IProjectPurgeStore
     /// </exception>
     public Task<ProjectPurgeResult> PurgeAsync(int projectId, IReadOnlyList<long> documentIds, CancellationToken ct);
 
+    /// <summary>Locks the project (<c>UPDLOCK</c>) to the end of the transaction: the first lock of a portion, before the structure of its documents.</summary>
+    /// <param name="projectId">Project; one that is gone locks nothing.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>The order of a move of the project to another version. The portion writes its progress into this row at its end.</remarks>
+    public Task LockProjectAsync(int projectId, CancellationToken ct);
+
     /// <summary>
     /// ✎ b29 (project-delete-large): лише документи порції — перша половина <see cref="PurgeAsync"/> (задачі, історія
     /// погодження, <see cref="IDocumentDeletionStore.DeleteAsync"/>), БЕЗ прогонів проєкту й рядка проєкту. Кличеться у

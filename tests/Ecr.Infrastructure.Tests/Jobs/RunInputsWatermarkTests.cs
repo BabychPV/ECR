@@ -216,7 +216,18 @@ public sealed class RunInputsWatermarkTests(SqlServerFixture sql)
         }
 
         Assert.Contains(log.Failures, f => f.Message == CleanupFails.Text);
-        Assert.Equal(0, await OpenTransactionsOfAsync(pool.ApplicationName));
+
+        // The connection is closed for good; the server ends the session, with its transaction, a moment later.
+        // One that went back to the pool keeps the transaction the whole time.
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        var open = await OpenTransactionsOfAsync(pool.ApplicationName);
+        while (open != 0 && waited.Elapsed < TimeSpan.FromSeconds(15))
+        {
+            await Task.Delay(50);
+            open = await OpenTransactionsOfAsync(pool.ApplicationName);
+        }
+
+        Assert.Equal(0, open);
     }
 
     private sealed class Lines : Microsoft.Extensions.Logging.ILogger

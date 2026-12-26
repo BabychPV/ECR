@@ -263,6 +263,50 @@ public sealed class PeriodSheetScopeTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// The state of the calculation names the sheets a document has in a month by the version of that month, one month or several asked: the formulas of the
+    /// month are of that version. An excluded sheet is not named, and a copy speaks through its original.
+    /// </summary>
+    /// <remarks>Mutation: the list as it is stored (<c>doc.DocumentSheet</c>) - the months before the move name the sheets of the new version.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-old-number-of-lost-formula-job")]
+    public async Task The_state_of_the_calculation_names_the_sheets_of_the_version_of_its_month()
+    {
+        var w = await ArrangeAsync();
+        await using var db = sql.CreateContext();
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var (_, version, _) = await TemplateAsync(db, "PSI" + tag);
+        var stranger = Sheet(db, version, "X" + tag);
+        await db.SaveChangesAsync();
+        var notMoved = new Document(w.ProjectId, "KEEPS" + tag, 1, Now); // On no version of the project: it keeps its own sheet.
+        notMoved.IncludeSheet(stranger.Id);
+        db.Documents.Add(notMoved);
+        await db.SaveChangesAsync();
+        var store = new MethodologyStore(db);
+        var document2 = w.DocumentIds.Single(id => id != w.Document1);
+
+        await ExpectAsync(w.Document1, old: [w.A1, w.B1, w.D1], since: [w.A2, w.C2], move: 202603);
+        await ExpectAsync(document2, old: [w.WA1], since: [w.WA2], move: 202604);
+        await ExpectAsync(notMoved.Id, old: [stranger.Id], since: [stranger.Id], move: 202603);
+
+        Assert.Equal(1, await db.DocumentSheets.Where(s => s.Id == w.RowC).ExecuteUpdateAsync(u => u.SetProperty(s => s.IsIncluded, false)));
+        await ExpectAsync(w.Document1, old: [w.A1, w.B1, w.D1], since: [w.A2], move: 202603);
+
+        async Task ExpectAsync(long document, int[] old, int[] since, int move)
+        {
+            var many = await store.GetCalculationFreshnessManyAsync(document, Periods, null, CancellationToken.None);
+            foreach (var period in Periods)
+            {
+                var expected = (period < move ? old : since).Order().ToList();
+                var one = await store.GetCalculationFreshnessAsync(document, period, null, CancellationToken.None);
+                Assert.Equal(expected, one.IncludedSheets!.Order());
+                Assert.Equal(expected, many[period].IncludedSheets!.Order());
+            }
+        }
+    }
+
     [Theory]
     [InlineData("docs")]
     [InlineData("@docs; DROP TABLE x")]

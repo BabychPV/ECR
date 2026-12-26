@@ -16,7 +16,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// лише щоб тест міг перевірити відмову на малій стелі; продукт іде через
 /// конструктор з одним параметром і бере <see cref="MaxChildren"/>.
 /// </param>
-public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethodologyStore, IApprovedResultBindings
+public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) : IMethodologyStore, IApprovedResultBindings
 {
     /// <summary>The newest publications of a methodology that one answer carries, each with the text of its differences.</summary>
     private const int MaxPublications = 500;
@@ -263,25 +263,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                 ct)
             .ConfigureAwait(false);
 
-        // ⚠ Deprecated теж бере участь: версія, виведена з обігу, лишається
-        // чинною для періодів, які вона рахувала, — так само, як у
-        // `Methodology.VersionOn`. Два різні правила вибору версії розійшлися б
-        // на першому ж перерахунку минулого періоду.
-        IReadOnlyList<LibraryVersion> versions = [.. allVersions.Where(v => v.EffectiveFrom <= onDate)];
-
-        // ⛔ Правило вибору — те саме, що в `Methodology.VersionOn` і
-        // `MethodologyResolver`, і задане воно один раз у домені. Тут стояло
-        // `OrderByDescending(v => v.EffectiveFrom).First()`, тобто третя копія
-        // того самого дефекту: за рівних дат вигравав перший рядок вибірки
-        // (`H-24d-4`).
-        var effective = versions
-            .GroupBy(v => v.MethodologyId)
-            .ToDictionary(
-                g => g.Key,
-                g => g.OrderByDescending(
-                        v => new MethodologyVersionKey(v.EffectiveFrom, v.Version, v.Id),
-                        MethodologyVersionKey.Currency)
-                      .First().Id);
+        var effective = EffectiveLibraries(allVersions, onDate);
 
         var versionIds = effective.Values.Order().ToList();
 
@@ -310,6 +292,30 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                 versionId,
                 versionId is { } id && byVersion.TryGetValue(id, out var codes) ? codes : []);
         })];
+    }
+
+    /// <summary>Which version of each library is in effect on the date; a library without one is absent.</summary>
+    private static Dictionary<int, int> EffectiveLibraries(IReadOnlyList<LibraryVersion> allVersions, DateOnly onDate)
+    {
+        // ⚠ Deprecated теж бере участь: версія, виведена з обігу, лишається
+        // чинною для періодів, які вона рахувала, — так само, як у
+        // `Methodology.VersionOn`. Два різні правила вибору версії розійшлися б
+        // на першому ж перерахунку минулого періоду.
+        IReadOnlyList<LibraryVersion> versions = [.. allVersions.Where(v => v.EffectiveFrom <= onDate)];
+
+        // ⛔ Правило вибору — те саме, що в `Methodology.VersionOn` і
+        // `MethodologyResolver`, і задане воно один раз у домені. Тут стояло
+        // `OrderByDescending(v => v.EffectiveFrom).First()`, тобто третя копія
+        // того самого дефекту: за рівних дат вигравав перший рядок вибірки
+        // (`H-24d-4`).
+        return versions
+            .GroupBy(v => v.MethodologyId)
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderByDescending(
+                        v => new MethodologyVersionKey(v.EffectiveFrom, v.Version, v.Id),
+                        MethodologyVersionKey.Currency)
+                      .First().Id);
     }
 
     /// <summary>Published/deprecated dated versions of the libraries, newest first.</summary>
@@ -1458,7 +1464,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             .SqlQuery<FreshnessRow>(FormattableStringFactory.Create($$"""
                 SELECT m.RunId AS RunId, m.StartedAt AS StartedAt, m.InputsAsOf AS InputsAsOf, m.CalculatedAt AS CalculatedAt,
                        CASE WHEN m.RunId IS NOT NULL AND m.LastInputAt > m.StartedAt THEN m.LastInputAt END AS InputsChangedAt,
-                       m.LastInputAt AS LastInputAt, m.SheetsJson AS SheetsJson, {{ApprovedSheets("{0}", "{1}")}} AS ApprovedSheets, {{IncludedSheets}} AS IncludedSheets,
+                       m.LastInputAt AS LastInputAt, m.SheetsJson AS SheetsJson, m.NumbersSinceJson AS NumbersSinceJson, m.RunOfDocument AS RunOfDocument, {{ApprovedSheets("{0}", "{1}")}} AS ApprovedSheets, {{PeriodSheetScope.SqlIncludedSheets("{0}", "{1}")}} AS IncludedSheets,
                        CASE WHEN {2} = CAST(1 AS bit) OR m.RunId IS NULL THEN 0 ELSE
                        (SELECT COUNT(*)
                           FROM (SELECT DISTINCT u.RegistryDefId AS RegistryDefId
@@ -1470,16 +1476,20 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                                   JOIN cfg.RegistryUse AS u ON u.SourceKind = 1 AND u.SourceId = mv.MethodologyVersionId) AS used
                           JOIN cfg.RegistryDef AS rd ON rd.Id = used.RegistryDefId
                          WHERE rd.DataChangedAt > m.InputsAsOf) END AS ChangedRegistries,
-                       CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.Json("{0}", "{1}")}} END AS FormulaRegistriesJson,
-                       CASE WHEN {2} = CAST(0 AS bit) AND m.RunId IS NULL THEN {{StaleFormulaRegistries.RunlessJson("{0}", "{1}")}} END AS RunlessRegistriesJson,
-                       CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.LostTables("{0}", "{1}")}} END AS LostTables,
-                       CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.BeforeSheetRunJson("{0}", "{1}")}} END AS BeforeSheetRunJson
-                  FROM (SELECT 1 AS One) AS o
+                       {{OfDocument(filterTables, StaleFormulaRegistries.Json("{0}", "{1}"))}} AS FormulaRegistriesJson,
+                       {{OfDocument(filterTables, $"CASE WHEN m.RunId IS NULL THEN {StaleFormulaRegistries.RunlessJson("{0}", "{1}")} END")}} AS RunlessRegistriesJson,
+                       {{OfDocument(filterTables, StaleFormulaRegistries.MarkedTables("{0}", "{1}", Application.Documents.CellChangeOrigins.FormulasNotWorkedOut))}} AS LostTables,
+                       {{OfDocument(filterTables, StaleFormulaRegistries.MarkedTables("{0}", "{1}", Application.Documents.CellChangeOrigins.SheetNameChanged))}} AS RenamedTables,
+                       {{OfDocument(filterTables, StaleFormulaRegistries.HeaderChangedAt("{0}", "{1}"), "datetime2")}} AS HeaderChangedAt,
+                       {{OfDocument(filterTables, StaleFormulaRegistries.BeforeSheetRunJson("{0}", "{1}"))}} AS BeforeSheetRunJson,
+                       {{MovedAfter(filterTables, "m", "{1}")}} AS MovedAfter
+                  FROM {{(filterTables ? "(SELECT 1 AS One)" : StaleFormulaRegistries.ChangedReaders("{0}", "(SELECT CAST({1} AS int) AS PeriodKey)"))}} AS changed
                  OUTER APPLY (
                       SELECT TOP (1)
                              CASE WHEN has.One = 1 THEN cur.Id END AS RunId, cur.StartedAt AS StartedAt,
                              COALESCE(cur.InputsAsOfUtc, cur.StartedAt) AS InputsAsOf,
                              CASE WHEN has.One = 1 THEN cur.FinishedAt END AS CalculatedAt, sheets.Json AS SheetsJson,
+                             sheets.NumbersSince AS NumbersSinceJson, sheets.OfDocument AS RunOfDocument, r.StartedAt AS Since,
                              (SELECT MAX(v.At) FROM (VALUES
                              {{LastInputChange("{1}", filterTables)}}
                              ) AS v (At)) AS LastInputAt
@@ -1502,6 +1512,13 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
+        if (rows[0].MovedAfter is { } since)
+        {
+            var before = await new ColumnPathMapper(db).InputsBeforeMoveAsync(documentId, [(periodKey, since)], tableDefIds!, ct).ConfigureAwait(false);
+            var at = before.Max(b => (DateTime?)b.At);
+            rows[0] = rows[0] with { LastInputAt = at, InputsChangedAt = rows[0].RunId is not null && at > rows[0].StartedAt ? at : null };
+        }
+
         // One line always: a document whose numbers come only from template formulas has no methodology run in it.
         var ofFormulas = FormulaRegistries(rows[0].FormulaRegistriesJson);
         if (rows[0].RunId is not { } runId)
@@ -1514,8 +1531,8 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
 
             return OfRun(
                 Freshness(null, null, [], ofFormulas),
-                rows[0].StartedAt, rows[0].LastInputAt, rows[0].SheetsJson, rows[0].ApprovedSheets, rows[0].IncludedSheets, rows[0].LostTables,
-                rows[0].BeforeSheetRunJson);
+                rows[0].StartedAt, rows[0].LastInputAt, rows[0].SheetsJson, rows[0].ApprovedSheets, rows[0].IncludedSheets, rows[0].LostTables, rows[0].RenamedTables, rows[0].HeaderChangedAt,
+                rows[0].BeforeSheetRunJson, rows[0].NumbersSinceJson, rows[0].RunOfDocument);
         }
 
         // RT-25 (ФВ-9.19): правка ДОВІДНИКА, який читає методологія цього документа, теж робить
@@ -1549,8 +1566,8 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         changed = [.. changed.Select(c => c with { ChangedAt = DateTime.SpecifyKind(c.ChangedAt, DateTimeKind.Utc) })];
         return OfRun(
             Freshness(rows[0].CalculatedAt, rows[0].InputsChangedAt, changed, ofFormulas),
-            rows[0].StartedAt, rows[0].LastInputAt, rows[0].SheetsJson, rows[0].ApprovedSheets, rows[0].IncludedSheets, rows[0].LostTables,
-            rows[0].BeforeSheetRunJson);
+            rows[0].StartedAt, rows[0].LastInputAt, rows[0].SheetsJson, rows[0].ApprovedSheets, rows[0].IncludedSheets, rows[0].LostTables, rows[0].RenamedTables, rows[0].HeaderChangedAt,
+            rows[0].BeforeSheetRunJson, rows[0].NumbersSinceJson, rows[0].RunOfDocument);
     }
 
     /// <inheritdoc />
@@ -1579,7 +1596,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                 SELECT p.PeriodKey AS PeriodKey,
                        x.RunId AS RunId, x.InputsAsOf AS InputsAsOf, x.CalculatedAt AS CalculatedAt,
                        CASE WHEN x.RunId IS NOT NULL AND x.LastInputAt > x.StartedAt THEN x.LastInputAt END AS InputsChangedAt,
-                       x.StartedAt AS StartedAt, x.LastInputAt AS LastInputAt, x.SheetsJson AS SheetsJson, {{ApprovedSheets("{0}", "p.PeriodKey")}} AS ApprovedSheets, {{IncludedSheets}} AS IncludedSheets,
+                       x.StartedAt AS StartedAt, x.LastInputAt AS LastInputAt, x.SheetsJson AS SheetsJson, x.NumbersSinceJson AS NumbersSinceJson, x.RunOfDocument AS RunOfDocument, {{ApprovedSheets("{0}", "p.PeriodKey")}} AS ApprovedSheets, {{PeriodSheetScope.SqlIncludedSheets("{0}", "p.PeriodKey")}} AS IncludedSheets,
                        CASE WHEN {2} = CAST(1 AS bit) OR x.RunId IS NULL THEN 0 ELSE
                        (SELECT COUNT(*)
                           FROM (SELECT DISTINCT u.RegistryDefId AS RegistryDefId
@@ -1591,16 +1608,21 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                                   JOIN cfg.RegistryUse AS u ON u.SourceKind = 1 AND u.SourceId = mv.MethodologyVersionId) AS used
                           JOIN cfg.RegistryDef AS rd ON rd.Id = used.RegistryDefId
                          WHERE rd.DataChangedAt > x.InputsAsOf) END AS ChangedRegistries,
-                       CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.Json("{0}", "p.PeriodKey")}} END AS FormulaRegistriesJson,
-                       CASE WHEN {2} = CAST(0 AS bit) AND x.RunId IS NULL THEN {{StaleFormulaRegistries.RunlessJson("{0}", "p.PeriodKey")}} END AS RunlessRegistriesJson,
-                       CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.LostTables("{0}", "p.PeriodKey")}} END AS LostTables,
-                       CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.BeforeSheetRunJson("{0}", "p.PeriodKey")}} END AS BeforeSheetRunJson
-                  FROM (SELECT CAST(j.value AS int) AS PeriodKey FROM OPENJSON({1}) AS j) AS p
+                       {{OfDocument(filterTables, StaleFormulaRegistries.Json("{0}", "p.PeriodKey"))}} AS FormulaRegistriesJson,
+                       {{OfDocument(filterTables, $"CASE WHEN x.RunId IS NULL THEN {StaleFormulaRegistries.RunlessJson("{0}", "p.PeriodKey")} END")}} AS RunlessRegistriesJson,
+                       {{OfDocument(filterTables, StaleFormulaRegistries.MarkedTables("{0}", "p.PeriodKey", Application.Documents.CellChangeOrigins.FormulasNotWorkedOut))}} AS LostTables,
+                       {{OfDocument(filterTables, StaleFormulaRegistries.MarkedTables("{0}", "p.PeriodKey", Application.Documents.CellChangeOrigins.SheetNameChanged))}} AS RenamedTables,
+                       {{OfDocument(filterTables, StaleFormulaRegistries.HeaderChangedAt("{0}", "p.PeriodKey"), "datetime2")}} AS HeaderChangedAt,
+                       {{OfDocument(filterTables, StaleFormulaRegistries.BeforeSheetRunJson("{0}", "p.PeriodKey"))}} AS BeforeSheetRunJson,
+                       {{MovedAfter(filterTables, "x", "p.PeriodKey")}} AS MovedAfter
+                  FROM {{(filterTables ? "(SELECT 1 AS One)" : StaleFormulaRegistries.ChangedReaders("{0}", "(SELECT CAST(q0.value AS int) AS PeriodKey FROM OPENJSON({1}) AS q0)"))}} AS changed
+                 CROSS JOIN (SELECT CAST(j.value AS int) AS PeriodKey FROM OPENJSON({1}) AS j) AS p
                  OUTER APPLY (
                        SELECT TOP (1)
                               CASE WHEN has.One = 1 THEN cur.Id END AS RunId, cur.StartedAt AS StartedAt,
                               COALESCE(cur.InputsAsOfUtc, cur.StartedAt) AS InputsAsOf,
                               CASE WHEN has.One = 1 THEN cur.FinishedAt END AS CalculatedAt, sheets.Json AS SheetsJson,
+                              sheets.NumbersSince AS NumbersSinceJson, sheets.OfDocument AS RunOfDocument, r.StartedAt AS Since,
                               (SELECT MAX(v.At) FROM (VALUES
                               {{LastInputChange("p.PeriodKey", filterTables)}}
                               ) AS v (At)) AS LastInputAt
@@ -1624,6 +1646,16 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             .Take(keys.Count)
             .ToListAsync(ct)
             .ConfigureAwait(false);
+
+        var moved = rows.Where(r => r.MovedAfter is not null).Select(r => (r.PeriodKey, r.MovedAfter!.Value)).ToList();
+        if (moved.Count > 0)
+        {
+            var before = (await new ColumnPathMapper(db).InputsBeforeMoveAsync(documentId, moved, tableDefIds!, ct).ConfigureAwait(false))
+                .GroupBy(b => b.PeriodKey).ToDictionary(g => g.Key, g => g.Max(b => b.At));
+            rows = [.. rows.Select(r => before.TryGetValue(r.PeriodKey, out var at)
+                ? r with { LastInputAt = at, InputsChangedAt = r.RunId is not null && at > r.StartedAt ? at : null }
+                : r)];
+        }
 
         // RT-25: довідники — лише для вікна «увесь документ», як у одноперіодному читанні; одним запитом на всі прогони,
         // ✎ perf-doc-card: only for the runs after which a registry changed; the first command has counted them.
@@ -1676,11 +1708,24 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
 
             var freshness = Freshness(
                 row.CalculatedAt, row.InputsChangedAt, registryByPeriod.GetValueOrDefault(row.PeriodKey) ?? [], ofFormulas);
-            result[row.PeriodKey] = OfRun(freshness, row.StartedAt, row.LastInputAt, row.SheetsJson, row.ApprovedSheets, row.IncludedSheets, row.LostTables,
-                row.BeforeSheetRunJson);
+            result[row.PeriodKey] = OfRun(freshness, row.StartedAt, row.LastInputAt, row.SheetsJson, row.ApprovedSheets, row.IncludedSheets, row.LostTables, row.RenamedTables, row.HeaderChangedAt,
+                row.BeforeSheetRunJson, row.NumbersSinceJson, row.RunOfDocument);
         }
 
         return result;
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> NoFormulaIsBehindAsync(long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(periodKeys);
+        var answer = await db.Database
+            .SqlQuery<int>(FormattableStringFactory.Create(
+                StaleFormulaRegistries.NothingBehind("{0}", "(SELECT CAST(q0.value AS int) AS PeriodKey FROM OPENJSON({1}) AS q0)"),
+                documentId, JsonSerializer.Serialize(periodKeys.Distinct().Order())))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return answer is [1];
     }
 
     /// <summary>Registries read by template formulas and changed after the run (<see cref="StaleFormulaRegistries.Json"/>).</summary>
@@ -1703,8 +1748,9 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         var tablesJson = JsonSerializer.Serialize(tableDefIds);
         var rows = await db.Database
             .SqlQuery<TableInputRow>($"""
-                SELECT x.TableDefId AS TableDefId, MAX(x.At) AS At
-                  FROM (SELECT cd.TableDefId, c.ChangedAt AS At
+                SELECT ISNULL(a.TableDefId, 0) AS TableDefId, MAX(x.At) AS At
+                  FROM (SELECT y.TableDefId, MAX(y.At) AS At FROM (
+                        SELECT cd.TableDefId, c.ChangedAt AS At
                           FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
                           JOIN cfg.ColumnDef AS cd ON cd.Id = c.ColumnDefId
                          WHERE c.DocumentId = {documentId} AND c.PeriodKey = {periodKey} AND c.ChangedAt > {since}
@@ -1713,18 +1759,89 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                         SELECT rc.TableDefId, rc.ChangedAt
                           FROM aud.RowChange AS rc WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
                          WHERE rc.DocumentId = {documentId} AND rc.PeriodKey = {periodKey} AND rc.ChangedAt > {since}
-                           AND rc.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')) AS x
-                 WHERE x.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({tablesJson}) AS j)
-                 GROUP BY x.TableDefId
+                           AND rc.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')) AS y
+                         GROUP BY y.TableDefId) AS x
+                  LEFT JOIN (SELECT DISTINCT CAST(j.value AS int) AS TableDefId FROM OPENJSON({tablesJson}) AS j) AS a ON a.TableDefId = x.TableDefId
+                 WHERE a.TableDefId IS NOT NULL
+                    OR EXISTS (SELECT 1
+                                 FROM cfg.TableDef AS t
+                                 JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+                                WHERE t.Id = x.TableDefId
+                                  AND s.TemplateVersionId NOT IN (SELECT s0.TemplateVersionId
+                                                                    FROM OPENJSON({tablesJson}) AS j0
+                                                                    JOIN cfg.TableDef AS t0 ON t0.Id = CAST(j0.value AS int)
+                                                                    JOIN cfg.SheetDef AS s0 ON s0.Id = t0.SheetDefId))
+                 GROUP BY ISNULL(a.TableDefId, 0)
                 """)
             .OrderBy(r => r.TableDefId)
-            .Take(tableDefIds.Count)
+            .Take(tableDefIds.Count + 1)
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        return rows.ToDictionary(r => r.TableDefId, r => DateTime.SpecifyKind(r.At, DateTimeKind.Utc));
+        var last = rows.Where(r => r.TableDefId != 0).ToDictionary(r => r.TableDefId, r => DateTime.SpecifyKind(r.At, DateTimeKind.Utc));
+
+        // Table 0: something was changed in a table of another version, before the month moved.
+        if (last.Count < rows.Count)
+        {
+            foreach (var (_, table, at) in await new ColumnPathMapper(db)
+                         .InputsBeforeMoveAsync(documentId, [(periodKey, since)], tableDefIds, ct).ConfigureAwait(false))
+            {
+                last[table] = last.TryGetValue(table, out var seen) && seen > at ? seen : at;
+            }
+        }
+
+        return last;
     }
 
     private sealed record TableInputRow(int TableDefId, DateTime At);
+
+    /// <summary>
+    /// A column of the freshness statements that is told of the whole document only. ⛔ Asked for the tables of a sheet it is not in the statement at all:
+    /// behind a condition on a parameter it was never read, but its plan was built and started each time, for a question that is asked for each sheet.
+    /// </summary>
+    /// <param name="filterTables">The statement is asked for some tables.</param>
+    /// <param name="column">SQL of the column.</param>
+    /// <param name="type">Its type.</param>
+    private static string OfDocument(bool filterTables, string column, string type = "nvarchar(max)")
+        => filterTables ? $"CAST(NULL AS {type})" : column;
+
+    /// <summary>
+    /// F175: since when to look for changes in tables of other versions, <c>NULL</c> - there are none. The journal keeps the ids of the version an entry was
+    /// written on, so after a move the changes before it are not found by the tables of today, and a sheet would pass for up to date.
+    /// </summary>
+    /// <remarks>
+    /// Asked only when nothing was found in the tables of today: what was written after the move is newer than what was written before it. ⛔ The move sets
+    /// <c>ModifiedAt</c> of each table it moves; without such a table the journal is not looked through once more.
+    /// </remarks>
+    /// <param name="filterTables">Only the tables of parameter 3; the whole document needs no such question, every entry counts.</param>
+    /// <param name="run">The run in the statement.</param>
+    /// <param name="period">The month in the statement.</param>
+    private static string MovedAfter(bool filterTables, string run, string period) => filterTables
+        ? $$"""
+            CASE WHEN {{run}}.LastInputAt IS NULL
+                  AND EXISTS (SELECT 1
+                                FROM doc.TableInstance AS ti
+                               WHERE ti.PeriodKey = {{period}} AND ti.DocumentId = {0} AND ti.ModifiedAt > {{run}}.Since
+                                 AND ti.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({3}) AS j))
+                  AND EXISTS (SELECT 1
+                                FROM (SELECT cd.TableDefId
+                                        FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
+                                        JOIN cfg.ColumnDef AS cd ON cd.Id = c.ColumnDefId
+                                       WHERE c.DocumentId = {0} AND c.PeriodKey = {{period}} AND c.ChangedAt > {{run}}.Since
+                                         AND c.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
+                                      UNION ALL
+                                      SELECT rc.TableDefId
+                                        FROM aud.RowChange AS rc WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
+                                       WHERE rc.DocumentId = {0} AND rc.PeriodKey = {{period}} AND rc.ChangedAt > {{run}}.Since
+                                         AND rc.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')) AS e
+                                JOIN cfg.TableDef AS t ON t.Id = e.TableDefId
+                                JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+                               WHERE s.TemplateVersionId NOT IN (SELECT s0.TemplateVersionId
+                                                                   FROM OPENJSON({3}) AS j0
+                                                                   JOIN cfg.TableDef AS t0 ON t0.Id = CAST(j0.value AS int)
+                                                                   JOIN cfg.SheetDef AS s0 ON s0.Id = t0.SheetDefId))
+                 THEN {{run}}.Since END
+            """
+        : "CAST(NULL AS datetime2)";
 
     /// <summary>
     /// The dates of the last cell and the last row changed after the run <c>r</c> began: two lines of a <c>VALUES</c>. Lines the
@@ -1786,19 +1903,27 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
 
     /// <summary>What the last run of the month says about single sheets (<see cref="CalculationFreshness.OfSheet"/>); without one it was never calculated.</summary>
     private static CalculationFreshness OfRun(CalculationFreshness freshness, DateTime? startedAt, DateTime? lastInputAt, string? sheetsJson, string? approvedSheets, string? includedSheets,
-        string? lostTables, string? beforeSheetRunJson)
+        string? lostTables, string? renamedTables, DateTime? headerChangedAt, string? beforeSheetRunJson, string? numbersSinceJson, bool? runOfDocument)
         => freshness with
         {
             NeverCalculated = startedAt is null,
             RunStartedAt = Utc(startedAt),
             LastInputAt = Utc(lastInputAt),
             Sheets = SheetMoments.ReadEntries(sheetsJson),
+            NumbersSince = NumbersSince.ReadEntries(numbersSinceJson),
+            RunOfDocument = runOfDocument,
             ApprovedSheets = Ids(approvedSheets) ?? [],
             IncludedSheets = Ids(includedSheets),
-            LostFormulaTables = (lostTables is null ? null : JsonSerializer.Deserialize<Dictionary<int, DateTime>>(lostTables))?
-                .ToDictionary(t => t.Key, t => DateTime.SpecifyKind(t.Value, DateTimeKind.Utc)) ?? [],
+            LostFormulaTables = MarkedTables(lostTables),
+            RenamedSheetTables = MarkedTables(renamedTables),
+            HeaderChangedAt = Utc(headerChangedAt),
             RegistriesBeforeSheetRun = [.. FormulaRegistries(beforeSheetRunJson).Select(r => r.Code).Order(StringComparer.Ordinal)],
         };
+
+    /// <summary>The marked tables and their moments (<see cref="StaleFormulaRegistries.MarkedTables"/>).</summary>
+    private static Dictionary<int, DateTime> MarkedTables(string? json)
+        => (json is null ? null : JsonSerializer.Deserialize<Dictionary<int, DateTime>>(json))?
+            .ToDictionary(t => t.Key, t => DateTime.SpecifyKind(t.Value, DateTimeKind.Utc)) ?? [];
 
     private static int[]? Ids(string? listed)
         => listed is null ? null : [.. listed.Split(',').Select(id => int.Parse(id, System.Globalization.CultureInfo.InvariantCulture))];
@@ -1811,7 +1936,10 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
     /// </summary>
     private static readonly string RunOfSheets = $"""
         CROSS APPLY (SELECT CASE WHEN {FullCalculation.IsKnownFull("cur")} OR ISJSON(cur.ModulesProfileJson) = 0 THEN NULL
-                                 ELSE JSON_QUERY(cur.ModulesProfileJson, '$.sheets') END AS Json) AS sheets
+                                 ELSE JSON_QUERY(cur.ModulesProfileJson, '$.sheets') END AS Json,
+                            CASE WHEN {FullCalculation.IsKnownFull("cur")} OR ISJSON(cur.ModulesProfileJson) = 0 THEN NULL
+                                 ELSE JSON_QUERY(cur.ModulesProfileJson, '$.{NumbersSince.ProfileKey}') END AS NumbersSince,
+                            CASE WHEN {FullCalculation.IsKnownFull("cur")} THEN NULL ELSE {FullCalculation.IsOfDocument("cur")} END AS OfDocument) AS sheets
         CROSS APPLY (SELECT {ApprovedSheets("d.Id", "cur.PeriodKey")} AS Ids) AS approved
         CROSS APPLY (SELECT COALESCE((SELECT MIN(TRY_CAST(e.value AS datetime2(3))) FROM OPENJSON(sheets.Json) AS e
                                             WHERE CONCAT(N',', approved.Ids, N',') NOT LIKE CONCAT(N'%,', e.[key], N',%')), cur.StartedAt) AS StartedAt) AS r
@@ -1827,17 +1955,11 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                   FOR XML PATH(N'')), 1, 1, N'')
         """;
 
-    /// <summary>The sheets of the document of parameter 0, also in a month without a run.</summary>
-    private const string IncludedSheets = """
-        STUFF((SELECT CONCAT(N',', ds.SheetDefId) FROM doc.DocumentSheet AS ds
-                WHERE ds.DocumentId = {0} AND ds.IsIncluded = 1 AND ds.CopyOfId IS NULL FOR XML PATH(N'')), 1, 1, N'')
-        """;
-
     /// <summary>✎ P-1204-ISSUES-ONE-SOURCE: рядок пакетного читання свіжості (період; прогону може не бути).</summary>
     public sealed record PeriodFreshnessRow(
         int PeriodKey, long? RunId, DateTime? StartedAt, DateTime? InputsAsOf, DateTime? CalculatedAt, DateTime? InputsChangedAt,
         DateTime? LastInputAt, string? SheetsJson, string? ApprovedSheets, string? IncludedSheets, int ChangedRegistries, string? FormulaRegistriesJson, string? RunlessRegistriesJson,
-        string? LostTables, string? BeforeSheetRunJson);
+        string? LostTables, string? RenamedTables, DateTime? HeaderChangedAt, string? BeforeSheetRunJson, string? NumbersSinceJson, bool? RunOfDocument, DateTime? MovedAfter);
 
     /// <summary>✎ P-1204-ISSUES-ONE-SOURCE: довідник, змінений після прогону періоду.</summary>
     public sealed record PeriodRegistryChangeRow(int PeriodKey, string Code, DateTime ChangedAt);
@@ -1923,7 +2045,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
     public sealed record FreshnessRow(
         long? RunId, DateTime? StartedAt, DateTime? InputsAsOf, DateTime? CalculatedAt, DateTime? InputsChangedAt,
         DateTime? LastInputAt, string? SheetsJson, string? ApprovedSheets, string? IncludedSheets, int ChangedRegistries, string? FormulaRegistriesJson, string? RunlessRegistriesJson,
-        string? LostTables, string? BeforeSheetRunJson);
+        string? LostTables, string? RenamedTables, DateTime? HeaderChangedAt, string? BeforeSheetRunJson, string? NumbersSinceJson, bool? RunOfDocument, DateTime? MovedAfter);
 
     /// <summary>Довідник, змінений після прогону (RT-25).</summary>
     public sealed record RegistryChangeRow(string Code, DateTime ChangedAt);

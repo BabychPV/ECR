@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -247,7 +248,7 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
         await CollectedPointAsync(stand);
         var before = await MapStateAsync(mapId);
         var twin = stand.SourceMonths[Array.IndexOf(stand.Months, before.Column)];
-        await ExecuteAsync($"UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE Id = {twin};");
+        await ExecuteAsync(FrozenStructure.RemoveColumns($"Id = {twin}"));
 
         using var discard = await admin.DeleteAsync(new Uri($"/api/v1/template-versions/{stand.DraftId}", UriKind.Relative));
         var body = await discard.Content.ReadAsStringAsync();
@@ -289,7 +290,7 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
         var secondBefore = await MapStateAsync(secondId);
         Assert.NotEqual(firstBefore.Column, secondBefore.Column);
         await ExecuteAsync(
-            $"UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE Id = {stand.SourceMonths[Array.IndexOf(stand.Months, secondBefore.Column)]};");
+            FrozenStructure.RemoveColumns($"Id = {stand.SourceMonths[Array.IndexOf(stand.Months, secondBefore.Column)]}"));
 
         using var discard = await admin.DeleteAsync(new Uri($"/api/v1/template-versions/{stand.DraftId}", UriKind.Relative));
         var body = await discard.Content.ReadAsStringAsync();
@@ -447,43 +448,45 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// AC-1 / AC-U: a yearly template (<c>YearWithMonthColumns</c> layout) — both "months in columns" and "instance per period"
-    /// cannot be bound, and the server says so BEFORE the form (<c>cell-binding-support</c>) with the same router that refuses
-    /// the write; the refusal title is its own, not "mapping is not in that state". A regular template's table can be bound.
+    /// pi-binding-year: month columns of a yearly template (<c>YearWithMonthColumns</c> layout) are bound as in a regular one, in
+    /// "months in columns" and in "instance per period", and the support answer the dialog asks for says so.
     /// </summary>
     /// <remarks>The layout registry is pinned to the test's version: the real one reads the shared database (B121).</remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Decision", "D-603")]
-    public async Task Yearly_layout_does_not_offer_binding_regular_one_does()
+    public async Task Month_columns_of_a_yearly_layout_are_bound_as_in_a_regular_one()
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var year = await builder.BuildAsync(
-            periodKey: 202601, columnCount: 2, rowCount: 0, rowMode: TableRowMode.Dynamic, monthColumns: 12,
+            periodKey: 202601, columnCount: 2, rowCount: 1, rowMode: TableRowMode.Fixed, monthColumns: 12,
             layoutKind: TableLayoutKind.MonthsInColumns, ct: CancellationToken.None);
         var perPeriod = await builder.AddTableAsync(year, TableLayoutKind.PerPeriodInstance, monthColumns: 12, rowCount: 1);
         var plain = await ArrangeAsync();
 
         using var app = new EcrApiFactory(sql) { LayoutRegistry = new PinnedYearRegistry(year.TemplateVersionId, year.SheetDefId) };
-        using var admin = await SystemHealthControllerTests.SignedInAsync(sql, app, Admin);
+        // Unlike the drafts of the other tests, this table is used by a project: a binding needs the Manage grant on it.
+        using var admin = await SystemHealthControllerTests.SignedInManagerAsync(sql, app, year.ProjectId, Admin);
 
         foreach (var tableId in new[] { year.TableDefId, perPeriod.TableDefId })
         {
             using var support = await admin.GetAsync(new Uri($"/api/v1/tables/{tableId}/cell-binding-support", UriKind.Relative));
             Assert.True(support.StatusCode == HttpStatusCode.OK, $"{support.StatusCode}: {app.ErrorsText}");
             var body = await JsonAsync(support);
-            Assert.False(body.GetProperty("bindable").GetBoolean());
-            Assert.Equal("piBinding.routedTable", body.GetProperty("reasonKey").GetString());
+            Assert.True(body.GetProperty("bindable").GetBoolean(), body.GetRawText());
+            Assert.Equal(JsonValueKind.Null, body.GetProperty("reasonKey").ValueKind);
         }
 
-        using var refused = await admin.PostAsJsonAsync(
+        await using var db = Db();
+        var row = await db.RowDefs.Where(r => r.TableDefId == year.TableDefId).Select(r => r.RowKeyValue).SingleAsync();
+        using var bound = await admin.PostAsJsonAsync(
             new Uri("/api/v1/cell-bindings", UriKind.Relative),
-            Body(plain with { DraftId = 0, TableDefId = year.TableDefId, Months = [.. year.MonthColumnDefIds] }) );
-        var refusal = await JsonAsync(refused);
-        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-        Assert.Equal("err.ECR-INT-0409.bindingRoutedTable", refusal.GetProperty("messageKey").GetString());
-        Assert.NotEqual("The mapping is not in that state", refusal.GetProperty("title").GetString());
+            Body(plain with { DraftId = 0, TableDefId = year.TableDefId, Months = [.. year.MonthColumnDefIds], Row = row }));
+        var made = await JsonAsync(bound);
+        Assert.True(bound.StatusCode == HttpStatusCode.Created, $"{bound.StatusCode}: {made.GetRawText()}\n{app.ErrorsText}");
+        Assert.Equal(12, made.GetProperty("bindings").GetArrayLength());
+        await ExecuteAsync($"DELETE FROM ext.CellSourceBinding WHERE TableDefId = {year.TableDefId}");
 
         using var ok = await admin.GetAsync(new Uri($"/api/v1/tables/{plain.TableDefId}/cell-binding-support", UriKind.Relative));
         var okBody = await JsonAsync(ok);
@@ -492,6 +495,43 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
 
         using var missing = await admin.GetAsync(new Uri("/api/v1/tables/999999999/cell-binding-support", UriKind.Relative));
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    /// <summary>
+    /// pi-binding-year: a table kept once a year has cells without a month column: of the month of their row, or of the whole year. They are
+    /// bound too; in an ordinary table such a column stays refused.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "pi-binding-year")]
+    public async Task A_cell_without_a_month_column_is_bound_in_a_yearly_layout_only()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var year = await builder.BuildAsync(
+            periodKey: 202601, columnCount: 2, rowCount: 1, rowMode: TableRowMode.Fixed, monthColumns: 0,
+            layoutKind: TableLayoutKind.PerPeriodInstance, ct: CancellationToken.None);
+        var ordinary = await ArrangeAsync();
+
+        using var app = new EcrApiFactory(sql) { LayoutRegistry = new PinnedYearRegistry(year.TemplateVersionId, year.SheetDefId) };
+        // Unlike the drafts of the other tests, this table is used by a project: a binding needs the Manage grant on it.
+        using var admin = await SystemHealthControllerTests.SignedInManagerAsync(sql, app, year.ProjectId, Admin);
+
+        await using var db = Db();
+        var row = await db.RowDefs.Where(r => r.TableDefId == year.TableDefId).Select(r => r.RowKeyValue).SingleAsync();
+        using var bound = await admin.PostAsJsonAsync(
+            new Uri("/api/v1/cell-bindings", UriKind.Relative),
+            Body(ordinary with { DraftId = 0, TableDefId = year.TableDefId, Months = [year.ColumnDefIds[1]], Row = row }));
+        var made = await JsonAsync(bound);
+        Assert.True(bound.StatusCode == HttpStatusCode.Created, $"{bound.StatusCode}: {made.GetRawText()}\n{app.ErrorsText}");
+        Assert.Equal(JsonValueKind.Null, Assert.Single(made.GetProperty("bindings").EnumerateArray()).GetProperty("monthNumber").ValueKind);
+        await ExecuteAsync($"DELETE FROM ext.CellSourceBinding WHERE TableDefId = {year.TableDefId}");
+
+        foreach (var (table, expected) in new[] { (year.TableDefId, true), (ordinary.TableDefId, false) })
+        {
+            using var support = await admin.GetAsync(new Uri($"/api/v1/tables/{table}/cell-binding-support", UriKind.Relative));
+            Assert.Equal(expected, (await JsonAsync(support)).GetProperty("yearCells").GetBoolean());
+        }
     }
 
     /// <summary>A layout registry with one yearly version (and its sheet) — for this test only.</summary>
@@ -554,10 +594,17 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(
-            periodKey: 202601, columnCount: 2, rowCount: 0, rowMode: TableRowMode.Dynamic, monthColumns: 12, ct: CancellationToken.None);
+            periodKey: 202601, columnCount: 2, rowCount: 0, rowMode: TableRowMode.Mixed, monthColumns: 12, ct: CancellationToken.None);
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
 
         await using var db = Db();
+
+        // The rows that are bound here are rows of the template.
+        string[] templateRows = [$"ROW_{tag}", $"ROW_{tag}_2"];
+        db.RowDefs.AddRange(templateRows.Select((key, i) => new RowDef(
+            doc.TableDefId, RowKey.Create(key), i + 1, new LocalizedText(new Dictionary<string, string> { ["en"] = key }), RowKind.Item)));
+        await db.SaveChangesAsync();
+
         var draftId = await new TemplateVersionStore(db).CloneAsync(
             doc.TemplateVersionId, $"7.{tag.GetHashCode() & 0xFFF}.0.1", 1,
             new DateTime(2026, 12, 19, 8, 0, 0, DateTimeKind.Utc), CancellationToken.None);

@@ -425,7 +425,7 @@ public sealed partial class MaterializeCellBindingTests(SqlServerFixture sql)
     }
 
     /// <summary>Контейнер як у проді (див. <c>MaterializeIntegrationActorTests</c>): застосунок + інфраструктура + автор задачі.</summary>
-    private ServiceProvider BuildProvider()
+    private ServiceProvider BuildProvider(Action<IServiceCollection>? change = null)
     {
         var configuration = Substitute.For<IConfiguration>();
         configuration[Arg.Any<string>()].Returns((string?)null);
@@ -442,6 +442,7 @@ public sealed partial class MaterializeCellBindingTests(SqlServerFixture sql)
 
         // ⚠ Черга перерахунку — підробка (Quartz у глобальному репозиторії, див. MaterializeIntegrationActorTests).
         services.AddScoped(_ => Substitute.For<IBackgroundJobScheduler>());
+        change?.Invoke(services);
         return services.BuildServiceProvider();
     }
 
@@ -554,10 +555,15 @@ public sealed partial class MaterializeCellBindingTests(SqlServerFixture sql)
 
         public int Month(int month) => chain.MonthColumnDefIds[month - 1];
 
-        public async Task<CellSourceBinding> BindAsync(int month, AggregationKind kind, CellWindowSpec window)
+        public string Field => @field;
+
+        public Task<CellSourceBinding> BindAsync(int month, AggregationKind kind, CellWindowSpec window)
+            => BindColumnAsync(Month(month), kind, window);
+
+        public async Task<CellSourceBinding> BindColumnAsync(int columnDefId, AggregationKind kind, CellWindowSpec window)
         {
             var binding = CellSourceBinding.Create(
-                mapId, chain.TableDefId, Month(month), rowKey, kind, isStep: false, window, allowManualOverride: true,
+                mapId, chain.TableDefId, columnDefId, rowKey, kind, isStep: false, window, allowManualOverride: true,
                 await CellSourceBindingTestKit.AnyUserIdAsync(db), AfterAll);
             db.CellSourceBindings.Add(binding);
             await db.SaveChangesAsync();
@@ -587,12 +593,16 @@ public sealed partial class MaterializeCellBindingTests(SqlServerFixture sql)
         }
 
         /// <summary>Ще один документ проєкту з екземпляром тієї самої таблиці й тим самим рядком.</summary>
-        public async Task AddDocumentAsync()
+        public async Task AddDocumentAsync(int months = 1)
         {
             var document = new Document(chain.ProjectId, $"DOC{Guid.NewGuid():N}"[..20], 1, AfterAll);
             db.Documents.Add(document);
             await db.SaveChangesAsync();
             Instances.Add(await InstanceAsync(document.Id, chain.PeriodKey));
+            for (var month = 2; month <= months; month++)
+            {
+                await InstanceAsync(document.Id, new PeriodKey(202600 + month));
+            }
         }
 
         /// <summary>Період 2027 (рік) з екземпляром таблиці того самого документа.</summary>
@@ -681,7 +691,7 @@ public sealed partial class MaterializeCellBindingTests(SqlServerFixture sql)
             await db.DisposeAsync();
         }
 
-        private async Task<long> InstanceAsync(long documentId, PeriodKey periodKey)
+        public async Task<long> InstanceAsync(long documentId, PeriodKey periodKey)
         {
             var loader = new BulkCellLoader(connectionString, 1000);
             var instanceId = await loader.ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);

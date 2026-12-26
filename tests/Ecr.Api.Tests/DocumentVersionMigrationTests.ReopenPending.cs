@@ -5,13 +5,16 @@ using System.Net.Http.Json;
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Application.Workflow;
+using Ecr.Domain.Entities.Integration;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Jobs;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using NSubstitute;
 using Xunit;
@@ -39,6 +42,7 @@ public sealed partial class DocumentVersionMigrationTests
     public async Task Returned_sheet_cannot_be_submitted_or_approved_until_the_queued_recalculation_ends(bool database)
     {
         var s = await ArrangeFormulaOnlyMigrationAsync().ConfigureAwait(true);
+        var left = await LeaveSilentRecalculationAsync().ConfigureAwait(true);
         using var app = QueueHost(database);
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
         var quartz = database
@@ -91,7 +95,25 @@ public sealed partial class DocumentVersionMigrationTests
             {
                 await quartz.Start().ConfigureAwait(true);
             }
+
+            await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+            await db.JobProgresses.Where(j => j.JobId == left).ExecuteDeleteAsync().ConfigureAwait(true);
         }
+    }
+
+    /// <summary>
+    /// A recalculation that an earlier test left queued and that has just become stale. The start of a host with the queue in memory then opens every
+    /// intent closed since it was queued, so also the one of the migration above: submit was refused with «failed attempts: 1».
+    /// </summary>
+    private async Task<string> LeaveSilentRecalculationAsync()
+    {
+        var jobId = $"silent-{Guid.NewGuid():N}";
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        await new JobProgressStore(db)
+            .QueueAsync(
+                jobId, typeof(IRecalculationJob).FullName!, DateTime.UtcNow - IJobProgressStore.StaleAfter - TimeSpan.FromMinutes(1), CancellationToken.None)
+            .ConfigureAwait(false);
+        return jobId;
     }
 
     /// <summary>
@@ -183,7 +205,10 @@ public sealed partial class DocumentVersionMigrationTests
         return s;
     }
 
-    /// <summary>A host with the real queue. In the database mode its worker is off: the job stays as the test sets it.</summary>
+    /// <summary>
+    /// A host with the real queue. In the database mode its worker is off: the job stays as the test sets it. In the other mode it does not store
+    /// the jobs of an ended process: that opens closed intents of all tests (<see cref="RecordedQueue"/>).
+    /// </summary>
     private EcrApiFactory QueueHost(bool database)
         => database
             ? new EcrApiFactory(sql)
@@ -192,7 +217,7 @@ public sealed partial class DocumentVersionMigrationTests
                 ExtraServices = services => services.Remove(services.Single(
                     d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(JobWorker))),
             }
-            : new EcrApiFactory(sql);
+            : new EcrApiFactory(sql) { ExtraServices = services => services.RemoveAll<LostRecalculations>() };
 
     /// <summary>Whether another connection already sees the opening (a row the transaction still holds is skipped). The changed column
     /// is read on purpose: an index without it holds no lock of the opening and would show the row.</summary>
@@ -226,11 +251,24 @@ public sealed partial class DocumentVersionMigrationTests
             .ConfigureAwait(false);
     }
 
-    private static async Task AssertPassesAsync(HttpClient client, Scenario s, string action, EcrApiFactory app)
+    private async Task AssertPassesAsync(HttpClient client, Scenario s, string action, EcrApiFactory app)
     {
         using var response = await SheetActionAsync(client, s, action).ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-        Assert.True(response.StatusCode == HttpStatusCode.NoContent, $"{action}: {response.StatusCode}: {body}\n{app.ErrorsText}");
+        if (response.StatusCode != HttpStatusCode.NoContent)
+        {
+            Assert.Fail($"{action}: {response.StatusCode}: {body}\n{app.ErrorsText}\n{await OpenIntentsAsync().ConfigureAwait(false)}");
+        }
+    }
+
+    /// <summary>The newest open intents of the database, of other tests too: the refusal names the id of the one that holds the sheet.</summary>
+    private async Task<string> OpenIntentsAsync()
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var intents = await db.Set<RecalcOutboxItem>().AsNoTracking()
+            .Where(i => i.DispatchedAt == null).OrderByDescending(i => i.Id).Take(20).ToListAsync().ConfigureAwait(false);
+        return $"Open intents at {DateTime.UtcNow:O}:\n" + string.Join('\n', intents.Select(i =>
+            $"{i.Id} {i.Kind} {i.DedupKey}, attempts {i.Attempts}, created {i.CreatedAt:O}, next {i.AvailableAt:O}, error: {i.LastError ?? "none"}"));
     }
 
     /// <summary>Submits or approves the sheet of the target version.</summary>

@@ -374,7 +374,7 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
                        t.PeriodKey, t.SheetCopyId,
                        -- ✎ C-1: архівний період стану помилок формул не має (затверджений аркуш помилок не тримає).
                        CAST(0 AS bit) AS HasFormulaErrors,
-                       d.ProjectId, d.CreatedByUserId AS DocumentOwnerUserId
+                       d.ProjectId, d.CreatedByUserId AS DocumentOwnerUserId, CAST(NULL AS bit) AS HasLateColumns
                 FROM arc.TableInstance t
                 JOIN doc.Document d ON d.Id = t.DocumentId
                 WHERE t.DocumentId = {documentId} AND t.PeriodKey = {periodKey.Value}
@@ -411,7 +411,7 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
                             ELSE doc.fn_TemplateVersionOf(d.ProjectId, d.TemplateId, t.PeriodKey) END AS TemplateVersionId,
                        t.PeriodKey, t.SheetCopyId,
                        CAST(0 AS bit) AS HasFormulaErrors,
-                       d.ProjectId, d.CreatedByUserId AS DocumentOwnerUserId
+                       d.ProjectId, d.CreatedByUserId AS DocumentOwnerUserId, CAST(NULL AS bit) AS HasLateColumns
                 FROM (SELECT a.Id, a.DocumentId, a.TableDefId, a.PeriodKey, a.SheetCopyId,
                              RANK() OVER (PARTITION BY a.Id ORDER BY a.PeriodKey) AS Nth
                         FROM (SELECT DISTINCT CAST(j.value AS bigint) AS Id FROM OPENJSON({idsJson}) AS j) AS asked

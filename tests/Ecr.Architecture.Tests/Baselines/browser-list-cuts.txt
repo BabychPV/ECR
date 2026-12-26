@@ -46,4 +46,5 @@ told|src/Ecr.Web/src/features/templates/TemplateConnections.tsx|LinesShown|2|the
 told|src/Ecr.Web/src/features/templates/tablePreviewModel.ts|MaxPreviewRows|1|the preview names the number of the rows left out
 told|src/Ecr.Web/src/features/workflow/SourceImpactModal.tsx|MAX_SHEET_BADGES|1|the number of the others stands after the sheets
 bounded|src/Ecr.Web/src/shared/ui/ComparedValue.tsx|LongFrom|1|a text, not a list; it ends with "..." and opens in full
+told|src/Ecr.Web/src/shared/ui/problemText.ts|MaxListed|1|the number of the others stands after the row keys, "(+3)"
 bounded|src/Ecr.Web/src/shared/ui/StatStrip/StatStrip.tsx|StatStripMaxItems|1|more figures than that are an error of the developer, refused in development

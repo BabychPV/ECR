@@ -27,6 +27,16 @@ public static class SubmissionSnapshotTranslation
         return code is null ? null : to.Sheets.FirstOrDefault(s => !s.IsDeleted && s.Code == code)?.Id;
     }
 
+    /// <summary>Columns of <paramref name="to"/> that <paramref name="from"/> has too, by the path of the codes.</summary>
+    /// <param name="from">Version the snapshot was taken in.</param>
+    /// <param name="to">Version of the document.</param>
+    public static IReadOnlySet<int> Counterparts(TemplateVersionSnapshot from, TemplateVersionSnapshot to)
+    {
+        ArgumentNullException.ThrowIfNull(from);
+        ArgumentNullException.ThrowIfNull(to);
+        return CodeMap(from, to).Values.ToHashSet();
+    }
+
     /// <summary>Комірки з колонками версії <paramref name="to"/>; колонка без відповідника лишається як є.</summary>
     /// <param name="cells">Комірки зрізу (колонки версії <paramref name="from"/>).</param>
     /// <param name="from">Версія, на якій знято зріз.</param>
@@ -58,9 +68,8 @@ public static class SubmissionSnapshotTranslation
     /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// Окремої мапи таблиць у схемі немає: перейменування таблиці зберігається парами ВСІХ її колонок. Кандидати — колонки
-    /// цільової версії, не зайняті жодною колонкою зрізу за кодами (нові або перейменовані); їхній
-    /// родовід (<see cref="IColumnPathMapper.LineageAsync"/>, транзитивно через версії) дає Id версії зрізу. Усі колонки
-    /// зрізу знайшлися за кодами (звичайний перенос) — жодного звернення до бази.
+    /// цільової версії; їхній родовід (<see cref="IColumnPathMapper.LineageAsync"/>, транзитивно через версії) дає Id версії зрізу.
+    /// Price: one command for a snapshot of another version, two when the project has renames.
     /// </remarks>
     public static async Task<IReadOnlyList<SubmissionPayloadCell>> CellsAsync(
         IReadOnlyList<SubmissionPayloadCell> cells,
@@ -79,27 +88,38 @@ public static class SubmissionSnapshotTranslation
         }
 
         var map = CodeMap(from, to);
-        if (paths is not null && cells.Any(c => !map.ContainsKey(c.Column)))
+        if (paths is not null)
         {
-            // ✎ B72 (M10): кандидат — колонка цільової версії, яку НЕ зайняла жодна колонка зрізу за кодами (включно з
-            // вилученою: CodeMap перебирає всі колонки `from`, як і до B72). Інакше вилучена колонка з тим самим шляхом
-            // (за кодом) і перейменоване джерело (за родоводом) зійшлися б в одному кандидаті.
+            // ⛔ F183: asked also when every column is found by its code. A code that was given up may stand on a new column, and the number would be
+            // shown there. Candidates: the columns of the sheets of the snapshot, and everywhere those no column has by its code.
+            var columns = cells.Select(c => c.Column).ToHashSet();
+            var sheets = from.Sheets
+                .Where(s => s.Tables.Any(t => t.Columns.Any(c => columns.Contains(c.Id))))
+                .Select(s => s.Code)
+                .ToHashSet(StringComparer.Ordinal);
             var occupied = map.Values.ToHashSet();
             var candidates = Paths(to, liveOnly: true)
+                .Where(p => sheets.Contains(p.Key.Sheet) || !occupied.Contains(p.Value))
                 .Select(p => p.Value)
-                .Where(id => !occupied.Contains(id))
                 .Order()
                 .ToList();
             if (candidates.Count > 0)
             {
-                // Джерела — УСІ колонки версії зрізу без відповідника за кодами (а не лише ті, що є в зрізі): однозначність
+                // Джерела — УСІ колонки версії зрізу (а не лише ті, що є в зрізі): однозначність
                 // пари не залежить від того, які комірки випадково потрапили в зріз.
-                var unmapped = from.Sheets.SelectMany(s => s.Tables).SelectMany(t => t.Columns)
-                    .Select(c => c.Id)
-                    .Where(id => !map.ContainsKey(id))
-                    .ToHashSet();
+                var sources = from.Sheets.SelectMany(s => s.Tables).SelectMany(t => t.Columns).Select(c => c.Id).ToHashSet();
                 var lineage = await paths.LineageAsync(candidates, documentId, ct).ConfigureAwait(false);
-                foreach (var (source, candidate) in UnambiguousPairs(candidates, lineage, unmapped))
+
+                // Same code, another column. Where the lineage names several, among them the one of the code, the code decides.
+                foreach (var source in map
+                             .Where(p => lineage.TryGetValue(p.Value, out var ids) && !ids.Contains(p.Key))
+                             .Select(p => p.Key)
+                             .ToList())
+                {
+                    map.Remove(source);
+                }
+
+                foreach (var (source, candidate) in UnambiguousPairs(candidates, lineage, sources))
                 {
                     map[source] = candidate;
                 }
@@ -111,7 +131,7 @@ public static class SubmissionSnapshotTranslation
 
     /// <summary>
     /// ✎ B72 (D1): лише ОДНОЗНАЧНІ пари «джерело → кандидат»: у кандидата рівно одне джерело серед
-    /// <paramref name="unmapped"/>, і це джерело — у родоводі рівно одного кандидата.
+    /// <paramref name="sources"/>, і це джерело — у родоводі рівно одного кандидата.
     /// </summary>
     /// <remarks>
     /// ⛔ Родовід документа після B127 бере пари лише його проєкту (<c>cfg.ColumnRenameProject</c>), але застарілі
@@ -123,11 +143,11 @@ public static class SubmissionSnapshotTranslation
     private static IEnumerable<(int Source, int Candidate)> UnambiguousPairs(
         IReadOnlyList<int> candidates,
         IReadOnlyDictionary<int, IReadOnlyList<int>> lineage,
-        IReadOnlySet<int> unmapped)
+        IReadOnlySet<int> sources)
     {
         var sourcesOf = candidates.Distinct().ToDictionary(
             c => c,
-            c => (lineage.GetValueOrDefault(c) ?? []).Where(unmapped.Contains).Distinct().ToList());
+            c => (lineage.GetValueOrDefault(c) ?? []).Where(sources.Contains).Distinct().ToList());
         var candidatesOf = sourcesOf
             .SelectMany(p => p.Value.Select(s => (Source: s, Candidate: p.Key)))
             .GroupBy(p => p.Source)

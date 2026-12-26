@@ -620,6 +620,8 @@ public static class ErrorCodes
     /// <item><c>err.ECR-SUB-4221.hiddenIssues</c> — блокувальні помилки лише в
     /// таблицях чи колонках під забороною читача (S6): знеособлено, без числа
     /// й адреси (<c>HiddenValidationIssues</c>);</item>
+    /// <item><c>err.ECR-SUB-4221.requiredAddedAfterSubmission</c> - approval: a required column the template got after the submission is
+    /// empty;</item>
     /// <item><c>err.ECR-SUB-4221.warningsNeedConfirmation</c> — попередження
     /// валідації без підтвердження подавача (<c>acknowledgeWarnings</c>, ФВ-5.19).</item>
     /// </list>

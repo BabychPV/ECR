@@ -43,6 +43,7 @@ export function RegistryDraftPanel({
   code,
   definitionVersion,
   request,
+  saveBlocked = null,
   reason,
   onReasonChange,
   onSaved,
@@ -61,6 +62,9 @@ export function RegistryDraftPanel({
 
   /** The full form state; `null` — the form is not ready to save yet. */
   readonly request: SaveRegistryDefinitionDto | null;
+
+  /** Why nothing may be saved or published now although the form is ready, and what to do; `null` - nothing stands in the way. */
+  readonly saveBlocked?: string | null;
 
   readonly reason: string;
   readonly onReasonChange: (value: string) => void;
@@ -184,7 +188,8 @@ export function RegistryDraftPanel({
    * is correct, the published description diverged, and the decision "publish despite this
    * or re-save first" belongs to the person, not the form.
    */
-  const blocked = conflict !== null && conflict.kind !== 'stale';
+  const inConflict = conflict !== null && conflict.kind !== 'stale';
+  const blocked = inConflict || saveBlocked !== null;
 
   const takeCurrent = (): void => {
     save.reset();
@@ -275,7 +280,7 @@ export function RegistryDraftPanel({
           {draft !== null && (
             <Button
               variant="default"
-              disabled={blocked}
+              disabled={inConflict}
               loading={discardLoading}
               onClick={() => setConfirm('discard')}
               data-discard-draft=""
@@ -297,6 +302,8 @@ export function RegistryDraftPanel({
           )}
         </Group>
       )}
+
+      {mayEdit && saveBlocked !== null && <Banner tone="warning" text={saveBlocked} testId="registry-save-blocked" />}
 
       {conflict !== null && <DraftConflictNote code={code} conflict={conflict} onTake={takeCurrent} />}
 

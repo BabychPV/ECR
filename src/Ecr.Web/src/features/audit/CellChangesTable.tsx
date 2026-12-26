@@ -92,6 +92,8 @@ const OriginIcons: Readonly<Record<string, string>> = {
   MethodologyPublished: 'M18 7V5H6l7 7-7 7h12v-2',
   CalculationSettings: 'M18 7V5H6l7 7-7 7h12v-2',
   ReadByOtherMonth: 'M18 7V5H6l7 7-7 7h12v-2',
+  HeaderChanged: 'M18 7V5H6l7 7-7 7h12v-2',
+  SheetNameChanged: 'M18 7V5H6l7 7-7 7h12v-2',
   RegistryChanged: 'M18 7V5H6l7 7-7 7h12v-2',
   // ✎ D-461: a manual value instead of a formula — the human edit pencil (the reason stands next to it in words);
   // restoring the formula — the recalculation sign. The catalog name says the rest.

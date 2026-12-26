@@ -7,6 +7,10 @@ namespace Ecr.Infrastructure.Persistence;
 /// Implementation of <see cref="IColumnRenameMap"/> over <c>cfg.ColumnRename</c>: read once per scope and project.
 /// ✎ B127: for a document only the pairs of its project (<c>cfg.ColumnRenameProject</c>) and obsolete global ones.
 /// </summary>
+/// <remarks>
+/// A move keeps only the columns it renamed. The versions between two renames of one column, and before and after them, are found by
+/// <see cref="LineageByMoves"/>, so the way from any version to any other can be followed.
+/// </remarks>
 public sealed class ColumnRenameMap(EcrDbContext db) : IColumnRenameMap
 {
     /// <summary>Maps by project; the key <c>-1</c> means all pairs (without a document).</summary>
@@ -33,25 +37,7 @@ public sealed class ColumnRenameMap(EcrDbContext db) : IColumnRenameMap
             return cached;
         }
 
-        var query = db.ColumnRenames.AsNoTracking();
-        if (projectId >= 0)
-        {
-            query = query.Where(r => r.IsLegacyGlobal
-                                     || db.ColumnRenameProjects.Any(p => p.FromColumnDefId == r.FromColumnDefId
-                                                                         && p.ToColumnDefId == r.ToColumnDefId
-                                                                         && p.ProjectId == projectId));
-        }
-
-        var rows = await query.OrderBy(r => r.FromColumnDefId).ThenBy(r => r.ToColumnDefId)
-            .ToListAsync(ct).ConfigureAwait(false);
-        var forward = new Dictionary<int, int>();
-        var backward = new Dictionary<int, int>();
-        foreach (var row in rows)
-        {
-            forward[row.FromColumnDefId] = row.ToColumnDefId;
-            backward[row.ToColumnDefId] = row.FromColumnDefId;
-        }
-
+        var (forward, backward) = (await new ColumnPathMapper(db).MovesAsync(documentId, ct).ConfigureAwait(false)).Chains();
         var loaded = ((IReadOnlyDictionary<int, int>)forward, (IReadOnlyDictionary<int, int>)backward);
         _loaded[projectId] = loaded;
         return loaded;

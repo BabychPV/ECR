@@ -55,6 +55,7 @@ import { isMissingColumns, isSliceEmpty } from './emptiness';
 import { columnWidth, fitRowLabelWidth, stepRowLabelWidth, wholeNumberMinWidth, widthsFromEvent } from './columnWidths';
 import { CopiedEntriesType, copiedEntries, copiedTextOf, unnamedColumnOf, type ListNames } from './listClipboard';
 import { createLookupCellEditor, lookupCellDisplay, NameOnItsWay } from './LookupCellEditor';
+import { lateColumnMark } from './lateColumn';
 import { entriesOfLevel, sharedLookupLevel } from './lookupLevel';
 import { unlistedIdsOf, unlistedLabelsOf, useUnlistedLookupDetails } from './unlistedLookupEntries';
 import { boolCellDisplay, createBoolCellEditor } from './BoolCellEditor';
@@ -90,9 +91,10 @@ import {
   type PiText,
 } from './piCells';
 import { calcErrorHint, calcErrorOf } from './calcError';
-import { useWaitingCells, waitingCellKey, waitingTableKey } from './waitingMarks';
+import { useEmptyYearCells, useWaitingCells, waitingCellKey, waitingTableKey } from './waitingMarks';
 import { sinceSubmissionCellKey, useSinceSubmissionCells, type SinceSubmissionCells } from './sinceSubmissionMarks';
 import { markOverrideReason, overrideReasonOf, previousOverrideReasonOf } from './overrideReasons';
+import { reasonToEdit } from '@/features/piData/overrideReason';
 import {
   publishTableAttention,
   requestAttentionFocus,
@@ -1984,9 +1986,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [serverQuery.failed, tableQuery.sort],
   );
   const markStale = staleRows.size > 0 ? queryEngine?.withStaleRowMark : undefined;
-  const waitingCells = useWaitingCells(
-    sheetCode === undefined || tableCode === undefined ? null : waitingTableKey(sheetCode, tableCode, sheetCopyId ?? null),
-  );
+  const marksKey = sheetCode === undefined || tableCode === undefined ? null : waitingTableKey(sheetCode, tableCode, sheetCopyId ?? null);
+  const waitingCells = useWaitingCells(marksKey);
+  const emptyYearCells = useEmptyYearCells(marksKey);
   const changedSince = useSinceSubmissionCells(tableCode);
   const plainColumns = useMemo(
     () =>
@@ -2017,6 +2019,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             groupCounts ?? NoGroupCounts,
             changedSince,
             waitingCells,
+            emptyYearCells,
           ),
     [
       data,
@@ -2042,6 +2045,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       sortDirs,
       groupCounts,
       waitingCells,
+      emptyYearCells,
       changedSince,
     ],
   );
@@ -2798,7 +2802,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         const confirmHint = confirmationOf(data, rowKey, column);
         setOverrideRequest({
           count: 1,
-          initialReason: manualCellOf(data, rowKey, columnCode)?.reason ?? '',
+          initialReason: reasonToEdit(manualCellOf(data, rowKey, columnCode)?.reason ?? ''),
           kind: overrideKindOf(data, [{ rowKey, columnCode }]),
           apply: (reason) => {
             markOverrideReason(tableInstanceId, periodKey, [{ rowKey, columnCode }], reason);
@@ -4579,6 +4583,8 @@ export function gridColumns(
   changedSince?: SinceSubmissionCells,
   // Cells whose source has another value than the approved one (`waitingMarks`).
   waitingCells: ReadonlySet<string> = new Set(),
+  // Cell → why it has no number of the year (`waitingMarks`).
+  emptyYearCells: ReadonlyMap<string, string> = new Map(),
 ): ColumnRegular[] {
   // ⚠ The type is declared EXPLICITLY, not inferred from `map`. Without it the lambdas
   // inside (`readonly`, `cellProperties`, `cellTemplate`) lose the
@@ -4601,6 +4607,9 @@ export function gridColumns(
       : column.isRequiredByMethodology
         ? t('grid.columnRequiredSomeRows')
         : null;
+    // A column added after a month was approved says so in its head, next to what it requires.
+    const late = lateColumnMark(column);
+    const headHint = [requiredHint, late?.hint].filter((part) => part !== null && part !== undefined).join(' ');
     const needsCount = needsHeader?.counts.get(column.code) ?? 0;
     const monthState = monthStatus.get(column.code) ?? null;
     const endsAt = ends.get(column.header);
@@ -4638,12 +4647,12 @@ export function gridColumns(
 
     const headerStyled = headerStyleProps(slice.headerStyle);
     const headerProperties =
-      requiredHint === null && !isNumeric && headerStyled === null && !decisionTarget && !sortDirs.has(column.code)
+      headHint === '' && !isNumeric && headerStyled === null && !decisionTarget && !sortDirs.has(column.code)
         ? null
         : {
             // ✎ fx-issues-counters-1215: `aria-required` — only for a template column (the whole column is required); a methodology column
             // says "for some of the rows" via the tooltip, without a "whole column required" attribute for the screen reader.
-            ...(requiredHint === null ? {} : column.isRequired ? { title: requiredHint, 'aria-required': 'true' } : { title: requiredHint }),
+            ...(headHint === '' ? {} : column.isRequired ? { title: headHint, 'aria-required': 'true' } : { title: headHint }),
             ...(isNumeric || headerStyled !== null || decisionTarget
               ? {
                   class: [
@@ -4706,7 +4715,7 @@ export function gridColumns(
       // hears "Name, Submitted". A column without a mark and without a unit stays an ordinary header.
       // ✎ DOCUX L2 (§4.3): the asterisk is a separate "value needed" colour sign (`aria-hidden`: the requirement is told to the screen reader by
       // the header's `aria-required` and the tooltip), next to it — the number of empty required cells of the column (a button — to the first).
-      ...(column.unitSymbol === null && monthState === null && !isRequired && endsAt === undefined
+      ...(column.unitSymbol === null && monthState === null && !isRequired && endsAt === undefined && late === null
         ? {}
         : {
             columnTemplate: (h) =>
@@ -4760,6 +4769,9 @@ export function gridColumns(
                       h('span', { class: 'ecr-header-sr' }, ', '),
                       h('span', { class: 'ecr-header-unit' }, column.unitSymbol),
                     ]),
+                ...(late === null
+                  ? []
+                  : [h('span', { class: 'ecr-header-sr' }, ', '), h('span', { class: 'ecr-header-late', 'data-late-column': column.code }, late.text)]),
               ]),
           }),
 
@@ -4953,9 +4965,11 @@ export function gridColumns(
         // ✎ C-1 (D-475): formula error / "not updated because of an error" — a marker ON TOP of the state (left line,
         // `cell-states.css`); reason and time — as text in `title`, not only by shape.
         const calcError = calcErrorOf(slice, rowKey, column.code);
+        // A row added after the first month of the year was approved has no number: the same line, and the words say which month holds it.
+        const emptyYearHint = calcError === null ? (emptyYearCells.get(waitingCellKey(rowKey, column.code)) ?? null) : null;
         const calcErrorClass =
-          calcError === null ? null : calcError.kind === 'Blocked' ? 'ecr-cell-calc-stale' : 'ecr-cell-calc-error';
-        const calcErrorHintText = calcError === null ? null : calcErrorHint(calcError);
+          emptyYearHint !== null || calcError?.kind === 'Blocked' ? 'ecr-cell-calc-stale' : calcError === null ? null : 'ecr-cell-calc-error';
+        const calcErrorHintText = calcError === null ? emptyYearHint : calcErrorHint(calcError);
 
         // The source has another value than the approved one: a corner on top of the state, the words in `title`.
         const sourceWaits = waitingCells.size > 0 && waitingCells.has(waitingCellKey(rowKey, column.code));

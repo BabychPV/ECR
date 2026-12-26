@@ -22,15 +22,18 @@ namespace Ecr.Infrastructure.Tests.Reporting;
 public sealed partial class ReportViewYearComputedTests
 {
     [Theory]
-    [InlineData(ReportDatasetSourceShape.Wide, "N_M09")]
-    [InlineData(ReportDatasetSourceShape.MonthRows, "N")]
+    [InlineData(ReportDatasetSourceShape.Wide, "N_M09", TableLayoutKind.MonthsInColumns)]
+    [InlineData(ReportDatasetSourceShape.MonthRows, "N", TableLayoutKind.MonthsInColumns)]
+    [InlineData(ReportDatasetSourceShape.Wide, "N_M09", TableLayoutKind.PerPeriodInstance)]
+    [InlineData(ReportDatasetSourceShape.MonthRows, "N", TableLayoutKind.PerPeriodInstance)]
     [Trait("Requirement", "rpt-shared-value-once")]
-    public async Task A_sum_over_a_data_set_counts_a_value_of_a_year_sheet_once(ReportDatasetSourceShape shape, string september)
+    public async Task A_sum_over_a_data_set_counts_a_value_of_a_year_sheet_once(
+        ReportDatasetSourceShape shape, string september, TableLayoutKind layoutKind)
     {
         try
         {
             var (templateId, tpl) = await NewTemplateAsync();
-            var v = await AddMixedVersionAsync(templateId);
+            var v = await AddMixedVersionAsync(templateId, layoutKind: layoutKind);
             await SetLayoutAsync(v.VersionId, 1);
             var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
             var rows = new Dictionary<int, long>();
@@ -49,9 +52,10 @@ public sealed partial class ReportViewYearComputedTests
             var view = await PublishDatasetAsync(tpl, shape, september);
 
             var sums = Assert.Single(await QueryAsync(
-                $"SELECT SUM([Shared]), SUM([September]) FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'"));
+                $"SELECT SUM([Shared]), SUM([September]), COUNT([Shared]) FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'"));
 
-            Assert.Equal((11m, 5m), ((decimal?)sums[0], (decimal?)sums[1]));
+            // The shared value stands in one row, not only its sum is right: an average or a count over the data set is right too.
+            Assert.Equal((11m, 5m, 1), ((decimal?)sums[0], (decimal?)sums[1], (int)sums[2]!));
         }
         finally
         {
@@ -124,13 +128,15 @@ public sealed partial class ReportViewYearComputedTests
     /// The row beside such a total keeps a value a person entered. It belongs to January and is approved with it, whatever September is: otherwise
     /// a report of approved numbers loses the row.
     /// </summary>
-    [Fact]
+    [Theory]
+    [InlineData(FormulaScope.Row)]
+    [InlineData(FormulaScope.Cell)] // the same with a formula of one cell
     [Trait("Requirement", "row-formula-readers")]
-    public async Task An_entered_shared_value_beside_a_total_of_a_row_has_the_status_of_its_month()
+    public async Task An_entered_shared_value_beside_a_total_of_a_row_has_the_status_of_its_month(FormulaScope scope)
     {
         try
         {
-            var (tpl, v, doc) = await YearSheetAsync(layout: 1, firstMonth: 1, sharedInR2: FormulaScope.Row);
+            var (tpl, v, doc) = await YearSheetAsync(layout: 1, firstMonth: 1, sharedInR2: scope);
             await AddCellAsync(doc, v.TableId, 209901, v.Cols["SHARED"], 7, calculated: true, rowKey: "R2");
             await StatesAsync(doc, v.TableId, (209901, 2), (209909, 0));
             var view = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, "PLAIN_M09");
@@ -461,17 +467,17 @@ public sealed partial class ReportViewYearComputedTests
 
     private async Task<string> PublishDatasetAsync(
         string template, ReportDatasetSourceShape shape, string september, string shared = "SHARED", int? from = null, int? to = null,
-        DatasetJoinSpec? join = null)
+        DatasetJoinSpec? join = null, DatasetJoinSpec? sharedFrom = null)
     {
         var code = "Once" + Guid.NewGuid().ToString("N")[..10];
         var source = new DatasetSourceSpec(
             null, template, "S", "T", shape, from, to, null, null, null,
             new Dictionary<string, DatasetMapSpec>
             {
-                ["Shared"] = new(ReportDatasetMapKind.Column, Column: shared),
+                ["Shared"] = new(ReportDatasetMapKind.Column, Column: shared, Join: sharedFrom?.Alias),
                 ["September"] = new(ReportDatasetMapKind.Column, Column: september, Join: join?.Alias),
             },
-            join is null ? null : [join]);
+            join is null ? null : sharedFrom is null ? [join] : [sharedFrom, join]);
         var spec = new ReportDatasetSpec(
             ReportDatasetSpec.CurrentSchema, code, new Dictionary<string, string> { ["en"] = code }, null, null,
             [new DatasetColumnSpec("Shared", ReportDatasetColumnKind.Number), new DatasetColumnSpec("September", ReportDatasetColumnKind.Number)],

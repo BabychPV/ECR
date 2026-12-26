@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Persistence/SourceEmptyMonths.cs
+using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Application.Registries;
@@ -11,6 +12,7 @@ using Ecr.Expressions.Evaluation;
 using Ecr.Expressions.Parsing;
 using Ecr.Infrastructure.DocumentDependencies;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Ecr.Infrastructure.Persistence;
 
@@ -56,6 +58,17 @@ public sealed class SourceEmptyMonths(
 {
     private static readonly Parser Parser = new();
 
+    /// <summary>Reads the empty months with the services of the application.</summary>
+    /// <param name="sp">Service provider.</param>
+    public static SourceEmptyMonths Create(IServiceProvider sp)
+    {
+        ArgumentNullException.ThrowIfNull(sp);
+        return new SourceEmptyMonths(
+            sp.GetRequiredService<EcrDbContext>(), sp.GetRequiredService<IDependencyGraphProvider>(),
+            sp.GetRequiredService<ICalculationResultStore>(), sp.GetService<SourceDocumentCompositionCache>(),
+            mentions: sp.GetService<FormulaMentionCache>(), monthCodes: sp.GetService<MonthColumnCodes>());
+    }
+
     /// <summary>Порожні місяці джерела для документа за періоди.</summary>
     /// <param name="documentId">Документ-споживач.</param>
     /// <param name="periodKeys">Періоди документа.</param>
@@ -71,21 +84,62 @@ public sealed class SourceEmptyMonths(
             return [];
         }
 
-        var months = await EmptyMonthsAsync(documentId, periodKeys, ct).ConfigureAwait(false);
+        var bindings = await DocumentSourceMonthGate
+            .ConsumerBindingsByPeriodAsync(db, graph, documentId, periodKeys, ct, includeAny: true).ConfigureAwait(false);
+        return (await FindAsync(new() { [documentId] = bindings }, ct).ConfigureAwait(false)).GetValueOrDefault(documentId) ?? [];
+    }
+
+    /// <summary>
+    /// The same for many documents, by the same rules. The number of commands does not depend on the number of documents, only on the
+    /// number of source documents they read; without an empty month in them nothing about the documents themselves is read.
+    /// </summary>
+    /// <param name="months">Document - its periods; the project has all of them.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Document - its empty months; a document without one is not in the answer.</returns>
+    internal async Task<Dictionary<long, IReadOnlyList<SourceEmptyMonthRow>>> ListOfDocumentsAsync(
+        IReadOnlyDictionary<long, IReadOnlyList<int>> months, CancellationToken ct)
+        => months.Count == 0 || (await graph.GetAsync(ct).ConfigureAwait(false)).TemplateDependencies.Count == 0
+            ? []
+            : await FindAsync(
+                    await DocumentSourceMonthGate.ConsumerBindingsOfDocumentsAsync(db, graph, months, ct).ConfigureAwait(false), ct)
+                .ConfigureAwait(false);
+
+    private async Task<Dictionary<long, IReadOnlyList<SourceEmptyMonthRow>>> FindAsync(
+        Dictionary<long, Dictionary<int, List<ConsumerBinding>>> bindings, CancellationToken ct)
+    {
+        var months = await EmptyMonthsAsync(bindings, ct).ConfigureAwait(false);
         if (months.Count == 0)
         {
             return [];
         }
 
-        var rows = await ConsumerRowsAsync(documentId, [.. months.Select(m => m.PeriodKey).Distinct()], ct).ConfigureAwait(false);
+        var rows = await ConsumerRowsAsync([.. months.Select(m => (m.DocumentId, m.PeriodKey)).Distinct()], ct).ConfigureAwait(false);
         if (rows.Count == 0)
         {
             return [];
         }
 
-        var mapping = await MappingAsync(
+        var texts = await MappingsAsync(
             [.. rows.SelectMany(r => r.Readers).Distinct()], [.. rows.Select(r => r.TableDefId).Distinct()], ct).ConfigureAwait(false);
+        var rowsOf = rows.ToLookup(r => r.DocumentId);
         var found = new List<(EmptyMonth Month, List<SourceEmptyMonthConsumerRow> Rows, string Kind)>();
+        foreach (var document in months.GroupBy(m => m.DocumentId).Where(d => rowsOf.Contains(d.Key)))
+        {
+            // Of the readers of this document alone: the texts another document is read by say nothing about it.
+            var own = rowsOf[document.Key].ToList();
+            Match([.. document], own, texts.Of(own.SelectMany(r => r.Readers).ToHashSet(), own.Select(r => r.TableDefId).ToHashSet()), found);
+        }
+
+        return (await WithSourceAsync(found, ct).ConfigureAwait(false))
+            .GroupBy(r => r.DocumentId)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<SourceEmptyMonthRow>)[.. g.Select(r => r.Row)]);
+    }
+
+    /// <summary>The empty months of one document that its rows read.</summary>
+    private static void Match(
+        List<EmptyMonth> months, List<ConsumerRow> rows, Mapping mapping,
+        List<(EmptyMonth Month, List<SourceEmptyMonthConsumerRow> Rows, string Kind)> found)
+    {
         foreach (var month in months)
         {
             var own = rows.Where(r => r.PeriodKey == month.PeriodKey).ToList();
@@ -122,21 +176,23 @@ public sealed class SourceEmptyMonths(
                 found.Add((month, Rows(unsure), ISourceIssueReader.SourceStreamAmbiguous));
             }
         }
-
-        return await WithSourceAsync(found, ct).ConfigureAwait(false);
     }
 
     /// <summary>Місяці періодів, чий потік джерела порожній.</summary>
-    private async Task<List<EmptyMonth>> EmptyMonthsAsync(long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    private async Task<List<EmptyMonth>> EmptyMonthsAsync(Dictionary<long, Dictionary<int, List<ConsumerBinding>>> bindings, CancellationToken ct)
     {
-        var bindings = await DocumentSourceMonthGate
-            .ConsumerBindingsByPeriodAsync(db, graph, documentId, periodKeys, ct, includeAny: true).ConfigureAwait(false);
         var compositions = new Dictionary<(int SourceTemplateId, int? ProjectId), IReadOnlyList<SourceDocumentEmptyMonth>>();
         var months = new List<EmptyMonth>();
 
         // perf-issues-year-panel-1s: only the years of the asked periods; the source documents of other years are not read.
-        var years = (From: periodKeys.Min() / 100, To: periodKeys.Max() / 100);
-        foreach (var (periodKey, links) in bindings.OrderBy(b => b.Key))
+        var asked = bindings.SelectMany(d => d.Value.Select(p => (DocumentId: d.Key, PeriodKey: p.Key, Links: p.Value))).OrderBy(p => p.PeriodKey).ToList();
+        if (asked.Count == 0)
+        {
+            return months;
+        }
+
+        var years = (From: asked[0].PeriodKey / 100, To: asked[^1].PeriodKey / 100);
+        foreach (var (documentId, periodKey, links) in asked)
         {
             foreach (var binding in links)
             {
@@ -154,7 +210,7 @@ public sealed class SourceEmptyMonths(
                     var streams = empty.Where(e => e.Year == year && e.Month == month).Select(e => e.Stream).ToList();
                     if (streams.Count > 0)
                     {
-                        months.Add(new EmptyMonth(periodKey, year, month, binding, streams));
+                        months.Add(new EmptyMonth(documentId, periodKey, year, month, binding, streams));
                     }
                 }
             }
@@ -167,28 +223,48 @@ public sealed class SourceEmptyMonths(
     /// Рядки документа за періоди, чий актуальний результат дала версія, що читає склад: тексти рядка (у річній розкладці —
     /// з усіх екземплярів року: статичні колонки живуть у місяці-якорі) і введені числа власного екземпляра.
     /// </summary>
-    private async Task<List<ConsumerRow>> ConsumerRowsAsync(long documentId, List<int> periods, CancellationToken ct)
+    private async Task<List<ConsumerRow>> ConsumerRowsAsync(List<(long DocumentId, int PeriodKey)> months, CancellationToken ct)
     {
-        var runs = await CurrentRunSelection.RunsOfDocumentAsync(db, documentId, ct).ConfigureAwait(false);
-        var runsByPeriod = periods.ToDictionary(
-            p => p, p => CurrentRunSelection.Effective(runs, documentId, p).Select(r => r.Id).ToHashSet());
-        var runIds = runsByPeriod.Values.SelectMany(r => r).Distinct().ToList();
-        var found = (await db.CalculationResults.AsNoTracking()
-                .Where(r => r.DocumentId == documentId && periods.Contains(r.PeriodKey) && runIds.Contains(r.CalculationRunId)
-                            && r.TableInstanceId != null && r.SourceRowKey != null)
-                .Select(r => new { r.PeriodKey, r.CalculationRunId, InstanceId = r.TableInstanceId!.Value, RowKey = r.SourceRowKey!, r.MethodologyVersionId })
-                .Distinct()
-                .ToListAsync(ct).ConfigureAwait(false))
-            .Where(r => runsByPeriod[r.PeriodKey].Contains(r.CalculationRunId))
-            .ToList();
-        var instanceIds = found.Select(r => r.InstanceId).Distinct().ToList();
-        var tables = await (
-                from i in db.TableInstances.AsNoTracking()
-                where i.DocumentId == documentId && periods.Contains(i.PeriodKeyValue) && instanceIds.Contains(i.Id)
-                join d in db.TableDefs.AsNoTracking() on i.TableDefId equals d.Id
-                join s in db.SheetDefs.AsNoTracking() on d.SheetDefId equals s.Id
-                join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
-                select new { i.Id, i.TableDefId, i.SheetCopyId, d.Code, YearLayout = v.Layout == TemplateLayout.YearWithMonthColumns })
+        var asked = JsonSerializer.Serialize(months.Select(m => new { d = m.DocumentId, p = m.PeriodKey }));
+
+        // The effective runs of a month (CurrentRunSelection.Effective): its own current run, else the one of the whole project. The numbers
+        // of a run are in its own month, so only runs of the asked month are looked for, each by the whole key of its index.
+        var found = await db.Database.SqlQuery<ResultRow>($"""
+                SELECT DISTINCT a.D AS DocumentId, a.P AS PeriodKey, x.TableInstanceId AS InstanceId, x.SourceRowKey AS RowKey, x.MethodologyVersionId
+                  FROM OPENJSON({asked}) WITH (D bigint '$.d', P int '$.p') AS a
+                 INNER LOOP JOIN doc.Document AS d WITH (FORCESEEK (PK_Document (Id))) ON d.Id = a.D
+                 CROSS APPLY (SELECT own.Id
+                                FROM calc.CalculationRun AS own WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                               WHERE own.Status = N'Current' AND own.ProjectId = d.ProjectId AND own.PeriodKey = a.P AND own.DocumentId = a.D
+                              UNION ALL
+                              SELECT whole.Id
+                                FROM calc.CalculationRun AS whole WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                               WHERE whole.Status = N'Current' AND whole.ProjectId = d.ProjectId AND whole.PeriodKey = a.P AND whole.DocumentId IS NULL
+                                 AND NOT EXISTS (SELECT 1
+                                                   FROM calc.CalculationRun AS own
+                                                        WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                                                  WHERE own.Status = N'Current' AND own.ProjectId = d.ProjectId AND own.PeriodKey = a.P
+                                                    AND own.DocumentId = a.D)) AS run
+                 INNER LOOP JOIN calc.CalculationResult AS x
+                       WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
+                       ON x.PeriodKey = a.P AND x.DocumentId = a.D AND x.CalculationRunId = run.Id
+                 WHERE x.TableInstanceId IS NOT NULL AND x.SourceRowKey IS NOT NULL
+                """)
+            .ToListAsync(ct).ConfigureAwait(false);
+        if (found.Count == 0)
+        {
+            return [];
+        }
+
+        var instances = JsonSerializer.Serialize(found.Select(r => (r.PeriodKey, r.InstanceId)).Distinct().Select(i => new { p = i.PeriodKey, i = i.InstanceId }));
+        var tables = await db.Database.SqlQuery<InstanceTable>($"""
+                SELECT i.Id, i.TableDefId, i.SheetCopyId, t.Code, CAST(CASE WHEN v.Layout = {(int)TemplateLayout.YearWithMonthColumns} THEN 1 ELSE 0 END AS bit) AS YearLayout
+                  FROM OPENJSON({instances}) WITH (P int '$.p', I bigint '$.i') AS a
+                 INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (PK_TableInstance (PeriodKey, Id))) ON i.PeriodKey = a.P AND i.Id = a.I
+                 INNER JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
+                 INNER JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+                 INNER JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
+                """)
             .ToDictionaryAsync(i => i.Id, ct).ConfigureAwait(false);
         var reads = await ReadersAsync(
                 [.. found.Select(r => r.MethodologyVersionId).Distinct()],
@@ -196,7 +272,7 @@ public sealed class SourceEmptyMonths(
             .ConfigureAwait(false);
         var wanted = found
             .Where(r => tables.TryGetValue(r.InstanceId, out var t) && reads.Contains((r.MethodologyVersionId, t.TableDefId)))
-            .Select(r => (r.PeriodKey, r.InstanceId, r.RowKey))
+            .Select(r => (r.DocumentId, r.PeriodKey, r.InstanceId, r.RowKey))
             .Distinct()
             .OrderBy(r => r.PeriodKey).ThenBy(r => r.InstanceId).ThenBy(r => r.RowKey, StringComparer.Ordinal)
             .ToList();
@@ -205,27 +281,35 @@ public sealed class SourceEmptyMonths(
             return [];
         }
 
-        var tableDefIds = wanted.Select(r => tables[r.InstanceId].TableDefId).Distinct().ToList();
-        var rowKeys = wanted.Select(r => r.RowKey).Distinct().ToList();
-        var firstKey = (periods.Min() / 100) * 100;
-        var lastKey = ((periods.Max() / 100) * 100) + 99;
-        var cells = await (
-                from i in db.TableInstances.AsNoTracking()
-                where i.DocumentId == documentId && i.PeriodKeyValue >= firstKey && i.PeriodKeyValue <= lastKey && tableDefIds.Contains(i.TableDefId)
-                join r in db.TableRows.AsNoTracking()
-                    on new { P = i.PeriodKeyValue, I = i.Id } equals new { P = r.PeriodKeyValue, I = r.TableInstanceId }
-                where !r.IsDeleted && rowKeys.Contains(r.RowKeyValue)
-                join c in db.CellValues.AsNoTracking()
-                    on new { P = r.PeriodKeyValue, R = r.Id } equals new { P = c.PeriodKeyValue, R = c.TableRowId }
-                where !c.IsEmpty
-                      && (c.ValueString != null || c.ValueRegistryEntryId != null || (c.ValueNumeric != null && !c.IsCalculated))
-                join col in db.ColumnDefs.AsNoTracking() on c.ColumnDefId equals col.Id
-                select new
-                {
-                    i.PeriodKeyValue, InstanceId = i.Id, i.TableDefId, i.SheetCopyId, r.RowKeyValue, c.ValueString, c.ValueRegistryEntryId,
-                    ColumnCode = col.Code,
-                    Entered = c.IsCalculated ? null : c.ValueNumeric, Month = col.IsMonthColumn ? col.MonthNumber : null,
-                })
+        // The cells of the wanted rows alone. In the year layout the static columns live in the first month, so all months of the year are read.
+        var rows = JsonSerializer.Serialize(wanted
+            .GroupBy(w => (w.DocumentId, tables[w.InstanceId].TableDefId, Year: w.PeriodKey / 100))
+            .Select(g => new
+            {
+                d = g.Key.DocumentId,
+                t = g.Key.TableDefId,
+                m = tables[g.First().InstanceId].YearLayout
+                    ? Enumerable.Range((g.Key.Year * 100) + 1, 12).Union(g.Select(w => w.PeriodKey))
+                    : g.Select(w => w.PeriodKey).Distinct(),
+                r = g.Select(w => w.RowKey).Distinct(),
+            }));
+        var cells = await db.Database.SqlQuery<CellRow>($"""
+                SELECT a.D AS DocumentId, i.PeriodKey, i.Id AS InstanceId, i.TableDefId, i.SheetCopyId, r.RowKey, c.ValueString,
+                       CAST(c.ValueRegistryEntryId AS bigint) AS ValueRegistryEntryId, col.Code AS ColumnCode, CASE WHEN c.IsCalculated = 0 THEN c.ValueNumeric END AS Entered,
+                       CASE WHEN col.IsMonthColumn = 1 THEN col.MonthNumber END AS Month
+                  FROM OPENJSON({rows}) WITH (D bigint '$.d', T int '$.t', Months nvarchar(max) '$.m' AS JSON, RowKeys nvarchar(max) '$.r' AS JSON) AS a
+                 CROSS APPLY OPENJSON(a.Months) AS m
+                 INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId, TableDefId)))
+                       ON i.PeriodKey = CAST(m.[value] AS int) AND i.DocumentId = a.D AND i.TableDefId = a.T
+                 CROSS APPLY OPENJSON(a.RowKeys) AS k
+                 INNER LOOP JOIN doc.TableRow AS r WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId, RowKey)))
+                       ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = CAST(k.[value] AS nvarchar(100)) AND r.IsDeleted = 0
+                 INNER LOOP JOIN doc.CellValue AS c WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId)))
+                       ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id
+                 INNER LOOP JOIN cfg.ColumnDef AS col ON col.Id = c.ColumnDefId
+                 WHERE c.IsEmpty = 0
+                   AND (c.ValueString IS NOT NULL OR c.ValueRegistryEntryId IS NOT NULL OR (c.ValueNumeric IS NOT NULL AND c.IsCalculated = 0))
+                """)
             .ToListAsync(ct).ConfigureAwait(false);
         var names = await NamesAsync([.. cells.Select(c => c.ValueRegistryEntryId).OfType<long>().Distinct()], ct).ConfigureAwait(false);
 
@@ -236,14 +320,14 @@ public sealed class SourceEmptyMonths(
             .ToDictionary(g => g.Key, g => g.Select(r => r.MethodologyVersionId).Distinct().ToList());
         var restricted = await RestrictedReadColumnsAsync([.. found.Select(r => r.MethodologyVersionId).Distinct()], ct).ConfigureAwait(false);
 
-        var byRow = cells.ToLookup(c => (c.TableDefId, c.SheetCopyId, c.RowKeyValue));
+        var byRow = cells.ToLookup(c => (c.DocumentId, c.TableDefId, c.SheetCopyId, c.RowKey));
         return
         [
             .. wanted.Select(w =>
             {
                 var table = tables[w.InstanceId];
-                var own = byRow[(table.TableDefId, table.SheetCopyId, w.RowKey)]
-                    .Where(c => c.PeriodKeyValue / 100 == w.PeriodKey / 100)
+                var own = byRow[(w.DocumentId, table.TableDefId, table.SheetCopyId, w.RowKey)]
+                    .Where(c => c.PeriodKey / 100 == w.PeriodKey / 100)
                     .ToList();
                 var textCells = own.Where(c => c.InstanceId == w.InstanceId || table.YearLayout).ToList();
                 var readers = versionsByRow[(w.PeriodKey, w.InstanceId, w.RowKey)]
@@ -260,7 +344,7 @@ public sealed class SourceEmptyMonths(
                 }
 
                 return new ConsumerRow(
-                    w.PeriodKey, w.InstanceId, table.TableDefId, table.Code, table.SheetCopyId, w.RowKey, readers,
+                    w.DocumentId, w.PeriodKey, w.InstanceId, table.TableDefId, table.Code, table.SheetCopyId, w.RowKey, readers,
                     [
                         .. textCells
                             .SelectMany(c => c.ValueRegistryEntryId is { } entry ? names[entry] : [c.ValueString])
@@ -437,7 +521,7 @@ public sealed class SourceEmptyMonths(
     /// ✎ no-hardcode PR5: відображення «текст → таблиця джерела» з AST читачів рядків — скриптів і формул версій методологій та
     /// формул шаблону таблиць рядків (<see cref="SourceTableMappings"/>); довідник R — його записи: ключ → поле F.
     /// </summary>
-    private async Task<Mapping> MappingAsync(List<int> versionIds, List<int> tableDefIds, CancellationToken ct)
+    private async Task<Mappings> MappingsAsync(List<int> versionIds, List<int> tableDefIds, CancellationToken ct)
     {
         var docValue = SourceDocumentForms.Name.ToUpperInvariant();
         var byVersion = new Dictionary<int, SourceTableMapping>();
@@ -485,11 +569,8 @@ public sealed class SourceEmptyMonths(
             .GroupBy(f => f.TableDefId)
             .ToDictionary(g => g.Key, g => SourceTableMappings.Of(g.Select(f => Parser.Parse(f.Expression, f.Dialect).Expression?.Root)));
 
-        var all = byVersion.OrderBy(v => v.Key).Select(v => v.Value).Concat(byTable.OrderBy(t => t.Key).Select(t => t.Value)).ToList();
-        var registries = all.SelectMany(m => m.Registries)
-            .DistinctBy(r => (r.Registry.ToUpperInvariant(), r.Field.ToUpperInvariant()))
-            .ToList();
-        var codes = registries.Select(r => r.Registry).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var codes = byVersion.Values.Concat(byTable.Values).SelectMany(m => m.Registries).Select(r => r.Registry)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var values = codes.Count == 0
             ? []
             : await (
@@ -503,35 +584,11 @@ public sealed class SourceEmptyMonths(
                     select new { Registry = d.Code, EntryId = e.Id, Field = f.Code, f.IsKey, v.ValueString })
                 .ToListAsync(ct).ConfigureAwait(false);
 
-        // Текст = значення єдиного ключового поля запису (REGFIND шукає за ключем); складений ключ — неоднозначно.
-        var registered = new List<KeyValuePair<string, string>>();
-        var unkeyed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var registry in registries)
-        {
-            var own = values.Where(v => string.Equals(v.Registry, registry.Registry, StringComparison.OrdinalIgnoreCase)).ToList();
-            if (own.Where(v => v.IsKey).Select(v => v.Field).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1)
-            {
-                unkeyed.Add(registry.Registry);
-                continue;
-            }
-
-            registered.AddRange(
-                from entry in own.GroupBy(v => v.EntryId).OrderBy(g => g.Key)
-                from key in entry.Where(v => v.IsKey)
-                from table in entry.Where(v => string.Equals(v.Field, registry.Field, StringComparison.OrdinalIgnoreCase))
-                select KeyValuePair.Create(key.ValueString!, table.ValueString!));
-        }
-
-        bool Ambiguous(SourceTableMapping m) => m.Ambiguous || m.Registries.Any(r => unkeyed.Contains(r.Registry));
-        return new Mapping(
-            registered,
-            [.. all.SelectMany(m => m.Pairs)],
-            [.. byVersion.Where(v => Ambiguous(v.Value)).Select(v => v.Key)],
-            [.. byTable.Where(t => Ambiguous(t.Value)).Select(t => t.Key)]);
+        return new Mappings(byVersion, byTable, [.. values.Select(v => new RegistryText(v.Registry, v.EntryId, v.Field, v.IsKey, v.ValueString!))]);
     }
 
     /// <summary>Документ-джерело кожного місяця — той, який обрав завантажувач (найбільший id за рік).</summary>
-    private async Task<IReadOnlyList<SourceEmptyMonthRow>> WithSourceAsync(
+    private async Task<List<(long DocumentId, SourceEmptyMonthRow Row)>> WithSourceAsync(
         List<(EmptyMonth Month, List<SourceEmptyMonthConsumerRow> Rows, string Kind)> found, CancellationToken ct)
     {
         var chosen = new Dictionary<(int SourceTemplateId, int? ProjectId, int Year), long?>();
@@ -559,17 +616,74 @@ public sealed class SourceEmptyMonths(
             .. found
                 .Select(f => (f.Month, f.Rows, f.Kind, Source: chosen[(f.Month.Binding.Id, f.Month.Binding.SourceProjectId, f.Month.Year)]))
                 .Where(f => f.Source is { } id && facts.ContainsKey(id))
-                .Select(f => new SourceEmptyMonthRow(
+                .Select(f => (f.Month.DocumentId, new SourceEmptyMonthRow(
                     f.Month.PeriodKey, f.Month.Month, (f.Month.Year * 100) + f.Month.Month, f.Source!.Value,
-                    facts[f.Source.Value].Code, facts[f.Source.Value].BusinessKey, f.Rows, f.Kind)),
+                    facts[f.Source.Value].Code, facts[f.Source.Value].BusinessKey, f.Rows, f.Kind))),
         ];
     }
 
-    private sealed record EmptyMonth(int PeriodKey, int Year, int Month, ConsumerBinding Binding, IReadOnlyList<string> Streams);
+    private sealed record EmptyMonth(long DocumentId, int PeriodKey, int Year, int Month, ConsumerBinding Binding, IReadOnlyList<string> Streams);
+
+    /// <summary>A row with a result of a methodology version.</summary>
+    private sealed record ResultRow(long DocumentId, int PeriodKey, long InstanceId, string RowKey, int MethodologyVersionId);
+
+    /// <summary>The table of an instance.</summary>
+    private sealed record InstanceTable(long Id, int TableDefId, long? SheetCopyId, string Code, bool YearLayout);
+
+    /// <summary>A text or an entered number of a row.</summary>
+    private sealed record CellRow(
+        long DocumentId, int PeriodKey, long InstanceId, int TableDefId, long? SheetCopyId, string RowKey, string? ValueString,
+        long? ValueRegistryEntryId, string ColumnCode, decimal? Entered, byte? Month);
+
+    /// <summary>A text value of an entry of a registry the readers look a table up in.</summary>
+    private sealed record RegistryText(string Registry, long EntryId, string Field, bool IsKey, string Value);
 
     private sealed record ConsumerRow(
-        int PeriodKey, long TableInstanceId, int TableDefId, string TableCode, long? SheetCopyId, string RowKey, IReadOnlyList<int> Readers,
+        long DocumentId, int PeriodKey, long TableInstanceId, int TableDefId, string TableCode, long? SheetCopyId, string RowKey, IReadOnlyList<int> Readers,
         IReadOnlyList<string?> Texts, IReadOnlyList<(int? Month, decimal Value)> Entered);
+
+    /// <summary>What the texts of the readers say, for any number of documents.</summary>
+    private sealed record Mappings(
+        Dictionary<int, SourceTableMapping> Versions, Dictionary<int, SourceTableMapping> Tables, IReadOnlyList<RegistryText> RegistryTexts)
+    {
+        /// <summary>What the readers of one document say.</summary>
+        public Mapping Of(HashSet<int> versionIds, HashSet<int> tableDefIds)
+        {
+            var registryTexts = RegistryTexts;
+            var byVersion = Versions.Where(v => versionIds.Contains(v.Key)).ToList();
+            var byTable = Tables.Where(t => tableDefIds.Contains(t.Key)).ToList();
+            var all = byVersion.OrderBy(v => v.Key).Select(v => v.Value).Concat(byTable.OrderBy(t => t.Key).Select(t => t.Value)).ToList();
+            var registries = all.SelectMany(m => m.Registries)
+                .DistinctBy(r => (r.Registry.ToUpperInvariant(), r.Field.ToUpperInvariant()))
+                .ToList();
+
+            // Текст = значення єдиного ключового поля запису (REGFIND шукає за ключем); складений ключ — неоднозначно.
+            var registered = new List<KeyValuePair<string, string>>();
+            var unkeyed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var registry in registries)
+            {
+                var own = registryTexts.Where(v => string.Equals(v.Registry, registry.Registry, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (own.Where(v => v.IsKey).Select(v => v.Field).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1)
+                {
+                    unkeyed.Add(registry.Registry);
+                    continue;
+                }
+
+                registered.AddRange(
+                    from entry in own.GroupBy(v => v.EntryId).OrderBy(g => g.Key)
+                    from key in entry.Where(v => v.IsKey)
+                    from table in entry.Where(v => string.Equals(v.Field, registry.Field, StringComparison.OrdinalIgnoreCase))
+                    select KeyValuePair.Create(key.Value, table.Value));
+            }
+
+            bool Ambiguous(SourceTableMapping m) => m.Ambiguous || m.Registries.Any(r => unkeyed.Contains(r.Registry));
+            return new Mapping(
+                registered,
+                [.. all.SelectMany(m => m.Pairs)],
+                [.. byVersion.Where(v => Ambiguous(v.Value)).Select(v => v.Key)],
+                [.. byTable.Where(t => Ambiguous(t.Value)).Select(t => t.Key)]);
+        }
+    }
 
     /// <summary>Відображення з AST: записи довідників, пари умов, версії й таблиці з неоднозначною умовою.</summary>
     private sealed record Mapping(

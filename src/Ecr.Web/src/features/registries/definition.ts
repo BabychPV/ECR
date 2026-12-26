@@ -5,6 +5,9 @@ import type {
   RegistryRuleSaveDto,
   SaveRegistryDefinitionDto,
 } from '@/api/types';
+import { normalizeDecimal } from '@/shared/format/decimal';
+import { expandExponentInput } from '@/shared/format/number';
+import { normalizeUserDecimal } from '@/shared/format/userDecimal';
 import { compositionSave, type CompositionDraft } from './rc816/composition';
 
 /**
@@ -75,6 +78,11 @@ export interface RuleDraft {
   readonly severity: string;
   readonly message: string;
   readonly isActive: boolean;
+  /**
+   * Parameters of the rule as the server returned them, sent back with every save: without them the save would erase what the rule is about
+   * (the field, the child registry, the allowed deviation). Those of a sum rule can be changed ({@link withSumParameters}).
+   */
+  readonly parametersJson?: string | null;
 }
 
 /**
@@ -92,7 +100,93 @@ export function toDraft(rule: RegistryRuleDto, language: string): RuleDraft {
     severity: rule.severity,
     message: rule.messageL10n.values?.[language] ?? '',
     isActive: rule.isActive,
+    parametersJson: rule.parametersJson,
   };
+}
+
+/** What a "sum of children" rule is made from; numbers as text, or what the person has typed. */
+export interface SumRuleParameters {
+  readonly child: string;
+  readonly field: string;
+  readonly target: string;
+  readonly tolerance: string;
+}
+
+function parametersOf(rule: RuleDraft): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(rule.parametersJson ?? 'null');
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The parameters of a rule whose condition the server writes itself (`RegistryRuleCompiler.PrepareAsync`); `null` - the condition is typed by a
+ * person. ⛔ The same test as on the server: a condition that is typed over there is replaced at the next save.
+ */
+export function sumRuleParameters(rule: RuleDraft): SumRuleParameters | null {
+  const parameters = rule.ruleKind === 'Expression' ? parametersOf(rule) : null;
+  if (parameters === null) return null;
+  const text = (name: string): string => {
+    const value = parameters[name];
+    if (typeof value === 'number') return expandExponentInput(String(value));
+    return typeof value === 'string' ? value : '';
+  };
+  if (text('template').trim() !== 'childSum') return null;
+
+  return {
+    child: text('child'),
+    field: text('field'),
+    target: text('target'),
+    // Without the parameter the server allows no deviation.
+    tolerance: 'tolerance' in parameters ? text('tolerance') : '0',
+  };
+}
+
+/** The open forms "Sum of the parts" by the place of the rule. The page keeps them: a tab that is left is unmounted. */
+export type SumForms = Readonly<Record<number, SumRuleParameters>>;
+
+/** The codes of the rules whose form is open (a rule without a code - its number in the list): their values are in no rule yet. */
+export function openSums(forms: SumForms, rules: readonly RuleDraft[]): string[] {
+  // A new rule may have become another kind meanwhile: its form is not shown, and must not block anything.
+  return rules.flatMap((rule, index) =>
+    forms[index] !== undefined && rule.ruleKind === 'Expression' ? [rule.code.trim() || String(index + 1)] : [],
+  );
+}
+
+/** The condition the server writes for a "sum of children" rule (`RegistryRuleTemplates.ChildSumExpression`); only to recognise it, not to read it. */
+const WrittenSum = /^ABS\(REGSUM\('[^']+', ROW\.\S+ = THIS, ROW\.\S+\) - .+\) <= .+ OR REGCOUNT\('[^']+', ROW\.\S+ = THIS\) = 0$/;
+
+/** Whether the rule was made from parameters and has lost them: a save on this screen used to erase them. */
+export function hasLostParameters(rule: RuleDraft): boolean {
+  return rule.ruleKind === 'Expression' && sumRuleParameters(rule) === null && WrittenSum.test(rule.expression.trim());
+}
+
+/** A typed number as the server reads it (`12,5` - `12.5`); what is not a number stays as typed. */
+export function serverText(typed: string): string {
+  const read = normalizeUserDecimal(typed);
+  return read.kind === 'number' ? read.text : typed;
+}
+
+/** The rule with other parameters; the server writes the condition from them. */
+export function withSumParameters(rule: RuleDraft, parameters: SumRuleParameters): RuleDraft {
+  return { ...rule, parametersJson: JSON.stringify({ ...parametersOf(rule), template: 'childSum', ...parameters }) };
+}
+
+/** The rule with another tolerance. As text, not a number: `0.0` on the way to `0.05` must not become `0`; the server reads both. */
+export function withTolerance(rule: RuleDraft, typed: string): RuleDraft {
+  return { ...rule, parametersJson: JSON.stringify({ ...parametersOf(rule), tolerance: serverText(typed) }) };
+}
+
+/** Whether the server reads the text as a number (`RegistryRuleTemplates.Number`): no comma and no exponent. */
+export function isTarget(text: string): boolean {
+  return normalizeDecimal(text) !== null;
+}
+
+/** The same, and not below zero: any other tolerance is refused at the save. */
+export function isTolerance(text: string): boolean {
+  return normalizeDecimal(text)?.startsWith('-') === false;
 }
 
 /**
@@ -106,9 +200,11 @@ export function toDraft(rule: RegistryRuleDto, language: string): RuleDraft {
  * @param draft The rule in the editing state.
  */
 export function isComplete(draft: RuleDraft): boolean {
+  const sum = sumRuleParameters(draft);
   return (
     draft.code.trim().length > 0
-    && draft.expression.trim().length > 0
+    // The condition of a sum rule is written by the server, also the first one.
+    && (sum === null ? draft.expression.trim().length > 0 : isTolerance(sum.tolerance))
     && (RuleKinds as readonly string[]).includes(draft.ruleKind)
     && (Severities as readonly string[]).includes(draft.severity)
   );
@@ -251,7 +347,7 @@ export function buildSaveRequest(
     expression: rule.expression.trim(),
     severity: rule.severity,
     messageL10n: { values: { [language]: rule.message } },
-    parametersJson: null,
+    parametersJson: rule.parametersJson ?? null,
     isActive: rule.isActive,
   }));
 

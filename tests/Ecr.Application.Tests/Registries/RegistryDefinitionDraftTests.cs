@@ -150,6 +150,42 @@ public sealed class RegistryDefinitionDraftTests
             Arg.Any<CancellationToken>());
     }
 
+    /// <summary>
+    /// The registry screen sends the message of a rule in the language of the screen only, and an empty text if the rule has none in it
+    /// (buildSaveRequest). It has no place to edit the messages, so a save must not touch what it did not send.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "сумма", "сумма")]
+    [InlineData(false, "", "сумма старая")]
+    [InlineData(true, "сумма", "сумма")]
+    [InlineData(true, "", "сумма старая")]
+    [Trait("Directive", "BE-24")]
+    public async Task A_save_in_one_language_keeps_the_message_of_a_rule_in_the_others(bool throughDraft, string sent, string expected)
+    {
+        var rule = new RegistryRuleDef(
+            RegistryId, EcrCode.Create("SUM"), RegistryRuleKind.Expression, "1 > 0", ValidationSeverity.Warning,
+            new LocalizedText(new Dictionary<string, string> { ["en"] = "sum", ["ru"] = "сумма старая" }));
+        SetId(rule, 7);
+        _registries.ListRulesAsync(RegistryId, Arg.Any<CancellationToken>()).Returns([rule]);
+        RegistryRuleSaveDto[] rules =
+        [
+            new(7, "SUM", "Expression", "1 > 0", "Warning", new LocalizedText(new Dictionary<string, string> { ["ru"] = sent }), null, true),
+        ];
+
+        if (throughDraft)
+        {
+            Draft("Number", baseVersion: 1, rules);
+            await Publish().HandleAsync("PERMIT", new(Convert.ToBase64String(Version1)), default);
+        }
+        else
+        {
+            await Apply().HandleAsync("PERMIT", new SaveRegistryDefinitionDto(DraftRequest("Number", null).Fields, rules, "why"), default, IfMatch1);
+        }
+
+        Assert.Equal("sum", rule.MessageL10n.Values.GetValueOrDefault("en"));
+        Assert.Equal(expected, rule.MessageL10n.Values.GetValueOrDefault("ru"));
+    }
+
     [Fact]
     [Trait("Directive", "BE-24")]
     public async Task Без_права_Registry_Publish_публікація_відхиляється()
@@ -286,12 +322,12 @@ public sealed class RegistryDefinitionDraftTests
     private DiscardRegistryDefinitionDraftHandler Discard()
         => new(_registries, _drafts, _uow, _audit, _access, _user, _clock);
 
-    private RegistryDefinitionDraft Draft(string name, int baseVersion)
+    private RegistryDefinitionDraft Draft(string name, int baseVersion, params RegistryRuleSaveDto[] rules)
     {
         var request = DraftRequest(name, null);
         var draft = new RegistryDefinitionDraft(
             RegistryId, baseVersion,
-            JsonSerializer.Serialize(new { request.Fields, request.Rules }, WebJson),
+            JsonSerializer.Serialize(new { request.Fields, Rules = rules }, WebJson),
             request.Reason, 9, Now);
         typeof(RegistryDefinitionDraft).GetProperty(nameof(RegistryDefinitionDraft.RowVersion))!.SetValue(draft, Version1);
         _drafts.FindAsync(RegistryId, Arg.Any<CancellationToken>()).Returns(draft);

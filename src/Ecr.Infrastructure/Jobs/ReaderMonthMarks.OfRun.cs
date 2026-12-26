@@ -1,4 +1,7 @@
 // src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.OfRun.cs
+using Ecr.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
 namespace Ecr.Infrastructure.Jobs;
 
 /// <summary>
@@ -8,8 +11,8 @@ namespace Ecr.Infrastructure.Jobs;
 /// <remarks>
 /// <para>
 /// Written in the transaction that makes the numbers current. A pass that reads the new numbers starts later and takes the mark away, as any
-/// run does. The pass of a reader marks its own readers the same way, and that is all: no pass follows it, so a chain of months ends with a
-/// mark that says to recalculate, not with a loop.
+/// run does. The pass of a reader marks its own readers the same way, and they get their passes (<see cref="TakeMarkedByRunAsync"/>). Months that read
+/// each other in a circle end with the mark, not with a loop (<see cref="ReaderPassHistory"/>).
 /// </para>
 /// <para>
 /// ⛔ Approved sheets are left out: whether an approved number would be another one today is decided by comparing states
@@ -41,6 +44,8 @@ public sealed partial class ReaderMonthMarks
 
     private readonly Dictionary<int, int> _versionsOfRun = [];
 
+    private readonly HashSet<(long DocumentId, int PeriodKey, int SheetDefId)> _markedByRun = [];
+
     private readonly Dictionary<(long DocumentId, int Year, int TemplateVersionId), bool> _resultsRead = [];
 
     /// <summary>Marks the months that read numbers a run has changed; call it in the transaction that makes the run current.</summary>
@@ -64,6 +69,34 @@ public sealed partial class ReaderMonthMarks
         {
             return await MarkReadersAsync(_pass!, columnDefIds.Select(c => (documentId, periodKey, c)), inputs: false, ct).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// The months of the document that the numbers of a run have marked since the last question, as far as a marked sheet is not approved.
+    /// One command, and none if nothing was marked.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal async Task<IReadOnlyList<int>> TakeMarkedByRunAsync(long documentId, CancellationToken ct)
+    {
+        var marked = _markedByRun.Where(m => m.DocumentId == documentId).Select(m => (m.PeriodKey, m.SheetDefId)).ToHashSet();
+        _markedByRun.RemoveWhere(m => m.DocumentId == documentId);
+        if (marked.Count == 0)
+        {
+            return [];
+        }
+
+        var months = marked.Select(m => m.PeriodKey).Distinct().ToList();
+        var approved = await db.ApprovalStates
+            .AsNoTracking()
+            .ExceptWorkflowNone(db)
+            .Where(a => a.DocumentId == documentId && months.Contains(a.PeriodKey) && a.SheetCopyId == null
+                        && a.Status == Domain.Enums.DocumentStatus.Approved)
+            .Select(a => new { a.PeriodKey, a.SheetDefId })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        marked.ExceptWith(approved.Select(a => (a.PeriodKey, a.SheetDefId)));
+        return [.. marked.Select(m => m.PeriodKey).Distinct().Order()];
     }
 
     /// <summary>

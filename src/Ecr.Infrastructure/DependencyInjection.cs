@@ -215,6 +215,7 @@ public static class DependencyInjection
         services.AddScoped<IAuditWriter, AuditWriter>();
         services.AddScoped<Jobs.FailedFormulaJobMarks>(); // the same for a job that ended without its result
         services.AddScoped<Jobs.ReaderMonthMarks>(); // fx-common-column-freshness: months that read a value of another month
+        services.AddScoped<IDocumentMonthMarks>(sp => sp.GetRequiredService<Jobs.ReaderMonthMarks>()); // F46: a changed header
         services.AddScoped<IRowChangeAudit, RowChangeAudit>();
         services.AddScoped<IWorkflowStore, WorkflowStore>();
         services.AddScoped<IApprovedContentStore, ApprovedContentStore>();
@@ -671,6 +672,7 @@ public static class DependencyInjection
         // ПРД-13: вимір бюджету перерахунку — і в Api, і в Ecr.Worker (обидва беруть це складання).
         services.AddSingleton(Jobs.RecalculationBudgetOptions.Read(configuration));
         services.AddSingleton<Jobs.RecalculationBudgetMonitor>();
+        services.AddScoped<IRegistrySaves, Persistence.RegistrySaves>();
         services.AddScoped<IRecalculationJob, Jobs.RecalculationJob>();
         services.AddScoped<Jobs.IRecalculationCompletionHook, Jobs.SourceDocumentChangeHook>(); // B179 L2: зміна джерела за Any (обидві задачі перерахунку)
         services.AddScoped<IRecalculationRevalidation, Jobs.RecalculationRevalidation>(); // P-1204-ISSUES-ONE-SOURCE (C2): тиха перевірка після перерахунку
@@ -874,6 +876,7 @@ public static class DependencyInjection
         services.AddScoped<IRowWindowMapStore, RowWindowMapStore>(); // HSE301 A1
         services.AddScoped<ICellSourceBindingStore, CellSourceBindingStore>(); // D-603
         services.AddScoped<IFieldMapConversionStore, FieldMapConversionStore>(); // D-603 крок 10
+        services.AddScoped<ICellFillers, CellFillers>();
         services.AddScoped<ICollectionScheduleStore, CollectionScheduleStore>();
         services.AddScoped<IDataSourceStore, DataSourceStore>();
         services.AddScoped<ICollectionRunReader, CollectionRunReader>();

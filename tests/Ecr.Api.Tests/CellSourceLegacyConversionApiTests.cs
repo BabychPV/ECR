@@ -123,6 +123,69 @@ public sealed class CellSourceLegacyConversionApiTests(SqlServerFixture sql)
         Assert.Equal(stand.MapPlain, Assert.Single(Rows(byVersion)).Id);
     }
 
+    /// <summary>
+    /// A cell filled by a mapping that has already brought numbers: the mapping can be neither bound over nor deleted, and a pause does not free
+    /// the cell. The refusal names the way that works, and that way is walked here to its end.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-603")]
+    [Trait("Requirement", "ФВ-12.10")]
+    public async Task The_refusal_to_bind_a_cell_of_a_mapping_with_data_names_the_way_that_works()
+    {
+        await using var stand = await ArrangeAsync();
+        using var app = new EcrApiFactory(sql);
+        using var manager = await SignedInAsync(app, ["Integration.Manage"], stand.ProjectId, GrantLevel.Manage);
+        await ExecuteAsync($"UPDATE ext.SourceEntity SET IsActive = 1 WHERE Id = {stand.EntityId}");
+        try
+        {
+            await CollectedPointAsync(stand);
+            var body = new
+            {
+                rowKey = stand.Row1,
+                columnDefIds = new[] { stand.M1 },
+                sourceEntityId = stand.EntityId,
+                sourceField = $"Another_{Guid.NewGuid():N}",
+                aggregation = "Sum",
+                isStep = false,
+                window = (object?)null,
+                dryRun = false,
+            };
+            var bindings = new Uri("/api/v1/cell-bindings", UriKind.Relative);
+            var map = new Uri($"/api/v1/entity-field-maps/{stand.MapM1}", UriKind.Relative);
+            var pause = new Uri($"/api/v1/entity-field-maps/{stand.MapM1}/pause", UriKind.Relative);
+
+            // Neither deleting nor pausing the mapping leads to the binding.
+            using var deleted = await manager.DeleteAsync(map);
+            Assert.Equal("err.ECR-INT-0409.mappingHasCollectedData", await KeyOfAsync(deleted));
+            using var paused = await manager.PostAsync(pause, content: null);
+            Assert.True(paused.IsSuccessStatusCode, $"{paused.StatusCode}: {app.ErrorsText}");
+            using var refused = await manager.PostAsJsonAsync(bindings, body);
+            var key = await KeyOfAsync(refused);
+            Assert.Equal("err.ECR-INT-0409.bindingTargetHasLegacyMap", key);
+
+            // The person reads what does: convert the mapping, then remove the binding made of it.
+            Assert.Contains("convert it to a binding and remove the binding", await TextAsync(key, "en"), StringComparison.Ordinal);
+            Assert.Contains("переведите его на привязку и удалите привязку", await TextAsync(key, "ru"), StringComparison.Ordinal);
+            Assert.Contains("байланысқа ауыстырып, байланысты жойыңыз", await TextAsync(key, "kz"), StringComparison.Ordinal);
+
+            // And that way ends with the cell bound to the other field.
+            var converted = await OkAsync(
+                app, manager, new { sourceEntityId = stand.EntityId, dryRun = false, fieldMapIds = new[] { stand.MapM1 } });
+            var binding = Assert.Single(Rows(converted)).BindingId;
+            Assert.NotNull(binding);
+            using var removed = await manager.DeleteAsync(new Uri($"/api/v1/cell-bindings/{binding}", UriKind.Relative));
+            Assert.True(removed.IsSuccessStatusCode, $"{removed.StatusCode}: {app.ErrorsText}");
+            using var bound = await manager.PostAsJsonAsync(bindings, body);
+            Assert.True(bound.IsSuccessStatusCode, $"{bound.StatusCode}: {await bound.Content.ReadAsStringAsync()}");
+        }
+        finally
+        {
+            await ExecuteAsync($"UPDATE ext.SourceEntity SET IsActive = 0 WHERE Id = {stand.EntityId}");
+        }
+    }
+
     // ── запити ────────────────────────────────────────────────────────────────
 
     private static object Entity(Stand stand, bool dryRun) => new { sourceEntityId = stand.EntityId, dryRun };
@@ -134,6 +197,37 @@ public sealed class CellSourceLegacyConversionApiTests(SqlServerFixture sql)
             r.GetProperty("messageKey").ValueKind == JsonValueKind.String ? r.GetProperty("messageKey").GetString()! : "",
             r.GetProperty("manualCells").GetInt32(),
             r.GetProperty("bindingId").ValueKind == JsonValueKind.Number ? r.GetProperty("bindingId").GetInt32() : (int?)null))];
+
+    private static async Task<string> KeyOfAsync(HttpResponseMessage response)
+    {
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == HttpStatusCode.Conflict, $"{response.StatusCode}: {text}");
+        return JsonDocument.Parse(text).RootElement.GetProperty("messageKey").GetString()!;
+    }
+
+    /// <summary>One collected point of the field that the mapping of the cell R1:M1 reads.</summary>
+    private async Task CollectedPointAsync(Stand stand)
+    {
+        var at = new DateTime(2026, 1, 15, 0, 0, 0, DateTimeKind.Utc);
+        await using var db = NewDb();
+        var run = new Ecr.Domain.Entities.Integration.CollectionRun(
+            stand.EntityId, at, at.AddDays(1), isCatchUp: false, triggeredByUserId: null, at);
+        db.CollectionRuns.Add(run);
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO ext.RawDataPoint (SourceEntityId, SourcePath, [Timestamp], ValueNumeric, ValueString, UnitId, Quality, RetrievedAt, CollectionRunId)
+            SELECT SourceEntityId, SourceField, '2026-01-15', 650, NULL, NULL, N'Good', '2026-01-15', {run.Id}
+              FROM ext.EntityFieldMap WHERE Id = {stand.MapM1};
+            """);
+    }
+
+    private async Task<string> TextAsync(string key, string language)
+    {
+        await using var db = NewDb();
+        return await db.Database
+            .SqlQuery<string>($"SELECT Value FROM sys_ecr.UiString WHERE [Key] = {key} AND LanguageCode = {language}")
+            .SingleAsync();
+    }
 
     private static async Task<JsonElement> OkAsync(EcrApiFactory app, HttpClient client, object body)
     {

@@ -413,8 +413,7 @@ public sealed class MethodologyResolver(
         // у входи (`Read` нижче → CalculationInputBuilder), тож зіставлення й аргументи не розходяться.
         if (defaults is not null)
         {
-            slice = (await defaults.ForVersionAsync(instance.TemplateVersionId, ct).ConfigureAwait(false))
-                .Complete(slice, instance.TableDefId, rowIds, period);
+            slice = await InputDefaults.CompleteAsync(defaults, rows, reads, instance, slice, rowIds, ct).ConfigureAwait(false);
         }
 
         return new TableRead(instance, period, rowIds, slice);

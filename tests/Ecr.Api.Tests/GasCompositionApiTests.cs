@@ -15,7 +15,7 @@ namespace Ecr.Api.Tests;
 
 /// <summary>
 /// Сторінка «Склад газу» (D-NEW, людина 24.11) через справжній HTTP-шлях: права, повний цикл потік → кейс → версії
-/// (вставка обрізає, перенесення тягне сусіда, видалення продовжує попередню), Σ із підтвердженням, журнал, заборона
+/// (вставка обрізає, перенесення тягне сусіда, видалення продовжує попередню), журнал, заборона
 /// загальних редакторів довідників, імпорт лише в порожню базу.
 /// </summary>
 /// <remarks>
@@ -99,17 +99,14 @@ public sealed class GasCompositionApiTests(SqlServerFixture sql)
         Assert.Equal(JsonValueKind.Null, v1.GetProperty("validTo").ValueKind);
         Assert.Equal(100m, Dec(v1.GetProperty("sum")));
 
-        // Не з 1-го числа — 422; Σ поза допуском без підтвердження — 422.
+        // Not from the 1st of a month - 422.
         using var midMonth = await editor.PostAsJsonAsync(Url($"streams/{streamEntryId}/versions"),
             Version("370 Winter", "2026-03-15", ("Methane", 100m)));
         await AssertProblemAsync(midMonth, HttpStatusCode.UnprocessableEntity, "err.ECR-REG-0422.gasCompositionMonthStart");
-        using var off = await editor.PostAsJsonAsync(Url($"streams/{streamEntryId}/versions"),
-            Version("370 Winter", "2026-07-01", ("Methane", 90m)));
-        await AssertProblemAsync(off, HttpStatusCode.UnprocessableEntity, "err.ECR-REG-0422.gasCompositionSumDeviation");
 
-        // Друга версія з 2026-07 (Σ = 90 підтверджено): перша обрізана до 2026-07.
+        // The second version from 2026-07 (its sum of 90 is a finding, not a refusal): the first one ends at 2026-07.
         var second = await OkAsync(await editor.PostAsJsonAsync(Url($"streams/{streamEntryId}/versions"),
-            Version("370 Winter", "2026-07-01", accept: true, ("Methane", 90m))), app);
+            Version("370 Winter", "2026-07-01", ("Methane", 90m))), app);
         versions = Versions(second, "370 Winter");
         Assert.Equal(2, versions.Count);
         Assert.Equal("2026-07-01", versions[0].GetProperty("validTo").GetString());
@@ -196,9 +193,6 @@ public sealed class GasCompositionApiTests(SqlServerFixture sql)
         => new { name, number = "T-1", isOnshore = true, isSour = false, isHmb = false, hmbDoc = (string?)null, group = 1, hidden = false };
 
     private static object Version(string caseName, string from, params (string Code, decimal Value)[] components)
-        => Version(caseName, from, accept: false, components);
-
-    private static object Version(string caseName, string from, bool accept, params (string Code, decimal Value)[] components)
         => new
         {
             caseName,
@@ -208,7 +202,6 @@ public sealed class GasCompositionApiTests(SqlServerFixture sql)
             mwHysys = (decimal?)null,
             z = (decimal?)null,
             components = components.Select(c => new { code = c.Code, molPct = c.Value }),
-            acceptSumDeviation = accept,
         };
 
     private static object Update(string from, params (string Code, decimal Value)[] components)
@@ -220,7 +213,6 @@ public sealed class GasCompositionApiTests(SqlServerFixture sql)
             mwHysys = (decimal?)null,
             z = (decimal?)null,
             components = components.Select(c => new { code = c.Code, molPct = c.Value }),
-            acceptSumDeviation = false,
         };
 
     private static List<JsonElement> Versions(JsonElement result, string caseName)

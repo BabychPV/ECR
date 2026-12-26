@@ -1,6 +1,9 @@
 // tests/Ecr.Api.Tests/ScriptOwnerPeriodReadersRunSqlTests.NumbersKept.cs
 using Ecr.Application.Calculations;
+using Ecr.Application.Workflow;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
@@ -102,6 +105,100 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.Equal("W02|150", await ReaderValueAsync(world, 2, "W02"));
         Assert.Equal(1, await NumbersRecordedAsync(world));
         Assert.Equal([Period(3)], await MarkedAsync(world));
+    }
+
+    /// <summary>
+    /// The year is calculated: February gets another number, and March reads it in the same calculation, which started before it wrote that down. An input
+    /// is typed, March is approved with the confirmation of old numbers, and the input is put back: March holds what it would hold today.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", ConfirmedOldNumbers)]
+    public async Task A_number_changed_by_the_confirmed_calculation_itself_marks_nothing()
+    {
+        var world = await ArrangeReadersAsync(Change.NewVersion, Library.None);
+        var started = await CalculateYearWithNewNumberAsync(world);
+        Assert.Equal("Z|60", await ReaderValueAsync(world, 3));
+        Assert.Equal(started, await StartOfNumbersAsync(world, 3));
+
+        await JournalAsync(world, month: 2, "30", "50", minutes: 15);
+        await ApproveWithOldNumbersAsync(world, 3, Now.AddMinutes(20), started);
+        Assert.Equal([Period(3)], await MarkedAsync(world));
+        await JournalAsync(world, month: 2, "50", "30", minutes: 25);
+        Assert.Empty(await MarkedAsync(world));
+
+        // A later calculation that changes the number marks March, and the one that brings it back takes the mark away.
+        await CalculateFebruaryAsync(50m, minutes: 30);
+        Assert.Equal([Period(3)], await MarkedAsync(world));
+        await CalculateFebruaryAsync(30m, minutes: 40);
+        Assert.Empty(await MarkedAsync(world));
+
+        async Task CalculateFebruaryAsync(decimal input, int minutes)
+        {
+            await SetInputAsync(world, month: 2, input);
+            await RunMonthAsync(world, 2, minutes);
+        }
+    }
+
+    /// <summary>In the same calculation of the year January came before February and still holds the old number: that is a change for it.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", ConfirmedOldNumbers)]
+    public async Task A_number_changed_later_in_the_confirmed_calculation_marks_the_month_before()
+    {
+        var world = await ArrangeReadersAsync(Change.NewVersion, Library.None);
+        var started = await CalculateYearWithNewNumberAsync(world);
+        Assert.Equal("Z|20", await ReaderValueAsync(world, 1));
+        Assert.Equal(started, await StartOfNumbersAsync(world, 1));
+
+        await ApproveWithOldNumbersAsync(world, 1, Now.AddMinutes(20), started);
+
+        Assert.Equal([Period(1)], await MarkedAsync(world));
+    }
+
+    private const string ConfirmedOldNumbers = "fx-approve-outdated-mark-stays";
+
+    /// <summary>
+    /// The input of February changes past the journal and the year is calculated in one go, without the queued pass of January. Another sheet is
+    /// approved: in a year without an approval no numbers are written down.
+    /// </summary>
+    /// <returns>The start of that calculation, before the record of the changed number.</returns>
+    private async Task<DateTime> CalculateYearWithNewNumberAsync(World world)
+    {
+        await CalculateYearAsync(world);
+        await ApproveOtherAsync(world, await AddSheetAsync(world), month: 1);
+        await SetInputAsync(world, month: 2, 30m);
+        await using var year = new Harness(sql.ConnectionString, Now.AddMinutes(10), running: true);
+        await year.RefreshRegistryAsync();
+        await year.RunAsync(world, periodKey: null);
+        Assert.NotEqual(0, await NumbersRecordedAsync(world));
+        return await StartOfNumbersAsync(world, 2);
+    }
+
+    /// <summary>When the calculation started that the present numbers of a month come from.</summary>
+    private static async Task<DateTime> StartOfNumbersAsync(World world, int month)
+    {
+        await using var db = world.Builder.CreateContext();
+        var started = await db.CalculationRuns.AsNoTracking()
+            .Where(r => r.DocumentId == world.Doc.DocumentId && r.PeriodKey == Period(month) && r.Status == CalculationRun.CurrentStatus)
+            .Select(r => r.StartedAt)
+            .SingleAsync();
+        return DateTime.SpecifyKind(started, DateTimeKind.Utc);
+    }
+
+    /// <summary>An approval with the confirmation that the numbers are old; <paramref name="calculatedAt"/>: <c>null</c> - never calculated.</summary>
+    private static async Task ApproveWithOldNumbersAsync(World world, int month, DateTime at, DateTime? calculatedAt)
+    {
+        await ApproveAsync(world, month, at);
+        await using var db = world.Builder.CreateContext();
+        var facts = new OutOfDateFacts(
+            "hash", calculatedAt is null ? OutOfDateFacts.NeverCalculated : OutOfDateFacts.Changed, calculatedAt, [], [], [], HiddenSheets: 0);
+        db.ApprovalEvents.Add(new ApprovalEvent(
+            world.Doc.DocumentId, world.Doc.SheetDefId, Period(month), DocumentStatus.Submitted, DocumentStatus.Approved, ApprovalAction.Approve,
+            byUserId: 6, at, OutOfDateRecord.Write(facts)));
+        await db.SaveChangesAsync();
     }
 
     /// <summary>Records of a month that nobody reads, each with another number.</summary>

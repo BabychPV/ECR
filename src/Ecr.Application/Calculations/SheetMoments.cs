@@ -139,5 +139,7 @@ public sealed class SheetMoments
     /// <summary>The current run a partial one follows.</summary>
     /// <param name="StartedAt">Its start.</param>
     /// <param name="ProfileJson">Its profile.</param>
-    public sealed record PreviousRun(DateTime StartedAt, string? ProfileJson);
+    /// <param name="Full">It is known to have calculated the whole month by itself.</param>
+    /// <param name="FinishedAt">Its end; <c>null</c> - not known.</param>
+    public sealed record PreviousRun(DateTime StartedAt, string? ProfileJson, bool Full = false, DateTime? FinishedAt = null);
 }

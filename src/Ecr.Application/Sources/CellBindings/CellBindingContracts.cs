@@ -138,12 +138,17 @@ public sealed record CellBindingColumnCheckDto(
 /// Підсумок КОЖНОЇ колонки запиту в його порядку: пробний запуск не зупиняється на першій відмові про колонку (формула,
 /// не місячна, не числова, мапінг поля, зайнята комірка), а збирає всі. Запис — усе або нічого, тож тут усі «ok».
 /// </param>
+/// <param name="ManualCells">
+/// Cells of these columns in all documents that hold a number a person entered, approved and closed months too. The numbers stay and are marked
+/// as manual; a trial run counts them, a write marks them.
+/// </param>
 public sealed record CreateCellBindingsResult(
     bool DryRun,
     CellBindingFieldMapDto FieldMap,
     IReadOnlyList<CellBindingDto> Bindings,
     CellWindowPreviewDto WindowPreview,
-    IReadOnlyList<CellBindingColumnCheckDto> Columns);
+    IReadOnlyList<CellBindingColumnCheckDto> Columns,
+    int ManualCells);
 
 /// <summary>Зміна прив'язки; комірка (колонка, рядок) і тег — її ключ і не змінюються.</summary>
 /// <param name="Aggregation">Згортка.</param>

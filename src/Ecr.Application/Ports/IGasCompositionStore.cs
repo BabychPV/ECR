@@ -14,6 +14,11 @@ public sealed record GasRegistryIds(int Stream, int Case, int Composition, int C
     public IReadOnlyList<int> All => [Stream, Case, Composition, Component];
 }
 
+/// <summary>The registries of gas composition and the check of the sum of the components.</summary>
+/// <param name="Ids">Registries.</param>
+/// <param name="SumCheck">Check of the sum.</param>
+public sealed record GasRegistriesWithSumCheck(GasRegistryIds Ids, GasSumCheckDto SumCheck);
+
 /// <summary>Потік, як його бачить сторінка.</summary>
 /// <param name="Id">Запис <c>STREAM</c>.</param>
 /// <param name="StreamId">Id потоку (FLERT <c>FlaringStream.ID</c>; на нього посилаються події PI).</param>
@@ -93,6 +98,13 @@ public interface IGasCompositionStore
     /// <summary>Id довідників і їхні коди; <c>null</c> — довідників ще немає (нічого не імпортовано й не створено).</summary>
     /// <param name="ct">Скасування.</param>
     public Task<GasRegistryIds?> FindRegistriesAsync(CancellationToken ct);
+
+    /// <summary>
+    /// The same together with the check of the sum that the registry of cases describes, in the same one command; <c>null</c> - the registries
+    /// are not there yet.
+    /// </summary>
+    /// <param name="ct">Cancellation.</param>
+    public Task<GasRegistriesWithSumCheck?> FindRegistriesWithSumCheckAsync(CancellationToken ct);
 
     /// <summary>Живі потоки.</summary>
     /// <param name="ids">Довідники.</param>

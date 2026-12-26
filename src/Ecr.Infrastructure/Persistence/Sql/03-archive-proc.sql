@@ -273,6 +273,21 @@ BEGIN
         THROW 50017, @exact, 1;
     END;
 
+    -- Step 2 takes these two keys away and gives them back. ALTER TABLE has one number (3727) for "it waited too long" and for "there is no such
+    -- key", so a missing one is told here, before the copy: later it would look like a table in use, for 30 minutes.
+    DECLARE @missingKeys nvarchar(200) =
+        CASE WHEN OBJECT_ID(N'doc.FK_CellValue_Row', N'F') IS NULL THEN N' FK_CellValue_Row (doc.CellValue)' ELSE N'' END
+        + CASE WHEN OBJECT_ID(N'doc.FK_TableRow_Instance', N'F') IS NULL THEN N' FK_TableRow_Instance (doc.TableRow)' ELSE N'' END;
+
+    IF @missingKeys <> N''
+    BEGIN
+        DECLARE @noKeys nvarchar(600) =
+            N'The database has lost a foreign key that the transfer needs:' + @missingKeys
+            + N'. Nothing was changed. Run EXEC arc.usp_RestoreArchiveConstraints, then start the transfer again.';
+
+        THROW 50023, @noKeys, 1;
+    END;
+
     ------------------------------------------------------------------------
     -- ЖУРНАЛ — на КОЖЕН зачеплений проєкт, а не лише на @ProjectId.
     --
@@ -778,10 +793,58 @@ BEGIN
     --    Sch-M: читачі, включно з SSRS, чекають. Вартість заміряти на DEV;
     --    за порогом 30 хв — двофазний варіант із `D-117`.
     ------------------------------------------------------------------------
-    BEGIN TRAN;
+    -- The locks first, and this procedure is the one that gives way. People go on working in the other years: a save has its row and then
+    -- wants its cell, the first opening of a month has the instance and then writes rows, so no order of whole tables fits both. Whoever
+    -- asks for a table meanwhile queues behind this wait. So each lock is waited for 1 second at most (six tables, about 6 seconds in an
+    -- attempt, shorter than the 15 seconds a cell save waits: `LockWaitGuard.LockTimeoutMs`), and after that or a deadlock everything is
+    -- given back, the others go on, and it is tried again after 5 seconds. Nothing is
+    -- changed or read before the last lock is there, and the copy of step 1 stays, so a repetition costs nothing. The end is 30 minutes: then
+    -- the run is `Failed` as after any other error.
+    --
+    -- The lock is Sch-M on all six, because TRUNCATE wants it: a reader (row versions, no row lock) passes a TABLOCKX, and TRUNCATE would then
+    -- wait for him without a limit. The keys give it on the cells, the rows and the instances. The other three have no key here: they get the
+    -- setting of LOCK_ESCALATION that they have already.
+    DECLARE @locksUntil datetime2(3) = DATEADD(MINUTE, 30, SYSUTCDATETIME()), @locked bit = 0;
 
-        ALTER TABLE doc.CellValue DROP CONSTRAINT FK_CellValue_Row;
-        ALTER TABLE doc.TableRow  DROP CONSTRAINT FK_TableRow_Instance;
+    WHILE @locked = 0
+    BEGIN
+        BEGIN TRY
+            SET DEADLOCK_PRIORITY LOW;
+            SET LOCK_TIMEOUT 1000;
+
+            BEGIN TRAN;
+
+            ALTER TABLE doc.CellValue DROP CONSTRAINT FK_CellValue_Row;
+            ALTER TABLE doc.TableRow  DROP CONSTRAINT FK_TableRow_Instance;
+
+            SET @sql = N'';
+            SELECT @sql += N'ALTER TABLE doc.' + QUOTENAME(t.name) + N' SET (LOCK_ESCALATION = '
+                         + t.lock_escalation_desc COLLATE DATABASE_DEFAULT + N'); '
+            FROM sys.tables AS t
+            WHERE t.object_id IN (OBJECT_ID(N'doc.CellPermitPart'), OBJECT_ID(N'doc.CellStyle'), OBJECT_ID(N'doc.CellFormulaOverride'));
+            EXEC sys.sp_executesql @sql;
+            SET @locked = 1;
+        END TRY
+        BEGIN CATCH
+            IF @@TRANCOUNT > 0 ROLLBACK;
+
+            -- The limit is not for what follows, nor for the record of a failure: that one must not end with a lock timeout itself.
+            SET LOCK_TIMEOUT -1;
+            SET DEADLOCK_PRIORITY NORMAL;
+
+            -- 3727: ALTER TABLE says "see previous errors" when it waited too long; only its last number is seen here.
+            IF ERROR_NUMBER() NOT IN (1205, 1222, 3727)
+                THROW;
+
+            IF SYSUTCDATETIME() > @locksUntil
+                THROW 50022, N'The tables of the documents were in use for 30 minutes, so the year was not taken out of them. Nothing is lost: the copy in the archive is complete, the year is still read from the documents. Start the transfer again when less is going on (reports, imports, calculations).', 1;
+
+            WAITFOR DELAY '00:00:05';
+        END CATCH;
+    END;
+
+    SET LOCK_TIMEOUT -1;
+    SET DEADLOCK_PRIORITY NORMAL;
 
         --------------------------------------------------------------------
         -- ЗАПОБІЖНИК 3. Повторна звірка В МОМЕНТ знищення.
@@ -1622,13 +1685,20 @@ BEGIN
         --    правка лише регістру інакше вважалася б «тотожною».
         --------------------------------------------------------------------
         BEGIN TRY
-            DECLARE @undo TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, PRIMARY KEY (PeriodKey, Id));
+            -- H10: RowCnt and MaxVersion - the rows as they were when they were found identical to the archive (every edit of a cell gives
+            -- its row a new version). TableVersion - the same for the table: a calculation writes its cells and then the table, not the rows.
+            DECLARE @undo TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, RowCnt bigint NOT NULL, MaxVersion bigint NOT NULL,
+                                 TableVersion bigint NOT NULL,
+                                 PRIMARY KEY (PeriodKey, Id));
             DECLARE @undoInst bigint = 0, @undoRows bigint = 0, @undoCells bigint = 0, @undoKept bigint = 0;
-            DECLARE @uPk int, @uId bigint;
+            DECLARE @uPk int, @uId bigint, @uCells bigint;
 
-            INSERT INTO @undo (PeriodKey, Id)
-            SELECT d.PeriodKey, d.Id
+            INSERT INTO @undo (PeriodKey, Id, RowCnt, MaxVersion, TableVersion)
+            SELECT d.PeriodKey, d.Id, seen.RowCnt, seen.MaxVersion, CAST(d.RowVersion AS bigint)
             FROM doc.TableInstance AS d
+            CROSS APPLY (SELECT COUNT_BIG(*) AS RowCnt, ISNULL(MAX(CAST(r.RowVersion AS bigint)), 0) AS MaxVersion
+                           FROM doc.TableRow AS r
+                          WHERE r.PeriodKey = d.PeriodKey AND r.TableInstanceId = d.Id) AS seen
             WHERE d.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey
               AND EXISTS (SELECT 1 FROM arc.TableInstance AS a
                            WHERE a.PeriodKey = d.PeriodKey AND a.Id = d.Id
@@ -1676,6 +1746,22 @@ BEGIN
                 IF @uId IS NULL BREAK;
 
                 BEGIN TRAN;
+                    -- H10: the rows first, in the order of every edit (NormalizedCellStore.ApplyAsync: the row, then its cells). Cells before
+                    -- rows was a deadlock with an edit that holds a row and goes on to its cells. What such an edit has saved stays.
+                    IF NOT EXISTS (
+                        SELECT 1
+                        FROM @undo AS u
+                        CROSS APPLY (SELECT COUNT_BIG(*) AS RowCnt, ISNULL(MAX(CAST(r.RowVersion AS bigint)), 0) AS MaxVersion
+                                       FROM doc.TableRow AS r WITH (UPDLOCK, HOLDLOCK)
+                                      WHERE r.PeriodKey = @uPk AND r.TableInstanceId = @uId) AS seen
+                        WHERE u.PeriodKey = @uPk AND u.Id = @uId AND u.RowCnt = seen.RowCnt AND u.MaxVersion = seen.MaxVersion)
+                    BEGIN
+                        COMMIT;
+                        SET @undoKept = @undoKept + 1;
+                        DELETE FROM @undo WHERE PeriodKey = @uPk AND Id = @uId;
+                        CONTINUE;
+                    END;
+
                     -- Debt «ar»: the instance's restored styles/overrides go too — only those with an identical
                     -- twin in arc.* (the archive is whole here), so nothing is lost.
                     DELETE s
@@ -1707,7 +1793,23 @@ BEGIN
                     FROM doc.CellValue AS c
                     JOIN doc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId
                     WHERE c.PeriodKey = @uPk AND r.PeriodKey = @uPk AND r.TableInstanceId = @uId;
-                    SET @undoCells = @undoCells + @@ROWCOUNT;
+                    SET @uCells = @@ROWCOUNT;
+
+                    -- After the cells, not before: a calculation has its cells and then wants the table, so the other order would be a deadlock.
+                    -- Whoever saved a cell before it was deleted here has saved the new version of the table with it.
+                    IF NOT EXISTS (
+                        SELECT 1
+                        FROM @undo AS u
+                        JOIN doc.TableInstance AS i WITH (UPDLOCK, HOLDLOCK) ON i.PeriodKey = u.PeriodKey AND i.Id = u.Id
+                        WHERE u.PeriodKey = @uPk AND u.Id = @uId AND CAST(i.RowVersion AS bigint) = u.TableVersion)
+                    BEGIN
+                        ROLLBACK;
+                        SET @undoKept = @undoKept + 1;
+                        DELETE FROM @undo WHERE PeriodKey = @uPk AND Id = @uId;
+                        CONTINUE;
+                    END;
+
+                    SET @undoCells = @undoCells + @uCells;
 
                     DELETE FROM doc.TableRow WHERE PeriodKey = @uPk AND TableInstanceId = @uId;
                     SET @undoRows = @undoRows + @@ROWCOUNT;

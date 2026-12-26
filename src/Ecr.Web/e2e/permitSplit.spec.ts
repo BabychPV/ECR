@@ -327,6 +327,34 @@ test.describe('Permit split:', () => {
     expect(validate.messages.some((m) => m.ruleCode === 'PERMIT-SPLIT'), 'PERMIT-SPLIT знято').toBe(false);
   });
 
+  // F86: before, the digit was written into the row below: a person saw a number there that they had typed for the shared month.
+  test('an arrow and a digit typed while the split window still loads go to no cell', async () => {
+    const page = await context.newPage();
+    let held = 0;
+    // Longer than the keys wait for an editor (1.5 s).
+    await page.route(/CellSplitDialogHost/, async (route) => {
+      held += 1;
+      await new Promise((resolve) => setTimeout(resolve, 4_000));
+      await route.continue();
+    });
+    const saved: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'PATCH') saved.push(request.url());
+    });
+    await openDocument(page, world);
+    const column = await gridColumn(page, MonthNames[world.month - 1]!);
+    const below = await dataCell(page, 1, column).textContent();
+    await dataCell(page, 0, column).dblclick();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.type('5');
+
+    await expect(page.getByRole('dialog')).toBeVisible({ timeout: 30_000 });
+    expect(held, 'the window came late').toBeGreaterThan(0);
+    await expect(page.getByText('Something you typed was not entered', { exact: false })).toBeVisible();
+    await expect(dataCell(page, 1, column)).toHaveText(below ?? '');
+    expect(saved).toEqual([]);
+  });
+
   test('j4: a gap between the permits is refused naming the days, with the two fixes', async () => {
     const page = await context.newPage();
     await openDocument(page, world);

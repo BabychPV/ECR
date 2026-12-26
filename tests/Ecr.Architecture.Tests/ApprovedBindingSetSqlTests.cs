@@ -42,16 +42,19 @@ public sealed class ApprovedBindingSetSqlTests
         => Assert.DoesNotContain(statement, c => c is '{' or '}');
 
     /// <summary>
-    /// The hidden rows of an approval have a foreign key without cascade: a place that deletes approvals and forgets them works until
-    /// the first such row exists, and then fails at the user.
+    /// The hidden rows and the late columns of an approval have a foreign key without cascade: a place that deletes approvals and
+    /// forgets them works until the first such record exists, and then fails at the user.
     /// </summary>
-    [Fact]
+    [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Architecture)]
-    public void Who_deletes_approvals_removes_their_hidden_rows_first()
+    [InlineData("ApprovedHiddenRow")]
+    [InlineData("ApprovedLateColumn")]
+    public void Who_deletes_approvals_removes_their_records_first(string record)
     {
+        // "await db.ApprovalStates": the approvals are what is deleted. Inside the condition of another delete they are only asked.
         var deletes = new Regex(
-            @"ApprovalStates\b[^;]*?\.ExecuteDelete|ApprovalStates\.Remove|DELETE\s+(?:FROM\s+wf\.ApprovalState\b|(?<a>\w+)\s+FROM\s+wf\.ApprovalState\s+(?:AS\s+)?\k<a>\b)",
+            @"await\s+\w+\.ApprovalStates\b[^;]*?\.ExecuteDelete|ApprovalStates\.Remove|DELETE\s+(?:FROM\s+wf\.ApprovalState\b|(?<a>\w+)\s+FROM\s+wf\.ApprovalState\s+(?:AS\s+)?\k<a>\b)",
             RegexOptions.None, TimeSpan.FromSeconds(5));
         var places = Directory.EnumerateFiles(Path.Combine(Root(), "src"), "*.*", SearchOption.AllDirectories)
             .Where(f => (f.EndsWith(".cs", StringComparison.Ordinal) || f.EndsWith(".sql", StringComparison.Ordinal))
@@ -61,9 +64,10 @@ public sealed class ApprovedBindingSetSqlTests
             .ToList();
 
         Assert.True(places.Count >= 3, $"Only {places.Count} places found: the search is broken.");
-        Assert.Empty(places
-            .Where(f => f.Text.IndexOf("ApprovedHiddenRow", StringComparison.Ordinal) is var at && (at < 0 || at > deletes.Match(f.Text).Index))
-            .Select(f => f.File));
+        var forgetful = places
+            .Where(f => f.Text.IndexOf(record, StringComparison.Ordinal) is var at && (at < 0 || at > deletes.Match(f.Text).Index))
+            .Select(f => f.File).ToList();
+        Assert.True(forgetful.Count == 0, $"Approvals are deleted before their {record}, or without it: {string.Join(", ", forgetful)}");
     }
 
     private static List<string> Lines(string text)

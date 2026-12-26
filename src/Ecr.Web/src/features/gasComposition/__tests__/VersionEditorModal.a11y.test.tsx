@@ -58,6 +58,7 @@ describe('VersionEditorModal — доступність', { timeout: 120_000 }, 
               streamId={1}
               target={{ kind: 'edit', caseName: 'ТК-7 (700-701) зима', version: Live, previous: undefined, readOnly: false }}
               components={Components}
+              sumCheck={{ registryCode: 'CASES', ruleCode: 'SUM', tolerance: '0.5' }}
               onClose={vi.fn()}
               onSaved={vi.fn()}
             />

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Localization;
@@ -54,6 +55,22 @@ public static class MessageNames
     private const char LanguageMark = '@';
 
     private const string FirstLanguage = "en";
+
+    /// <summary>How many items of a list a sentence names; the others are counted.</summary>
+    public const int MaxListed = 20;
+
+    /// <summary>
+    /// A list as a part of a sentence: the first <see cref="MaxListed"/> items and the number of the others (<c>A, B … (+3)</c>).
+    /// </summary>
+    /// <param name="items">Items as the person knows them.</param>
+    /// <param name="total">How many there are when <paramref name="items"/> is already a part of them; <c>null</c> - these are all.</param>
+    public static string Listed(IReadOnlyCollection<string> items, int? total = null)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        var more = Math.Max(total ?? 0, items.Count) - Math.Min(items.Count, MaxListed);
+        return string.Join(", ", items.Take(MaxListed))
+               + (more > 0 ? string.Create(CultureInfo.InvariantCulture, $" … (+{more})") : string.Empty);
+    }
 
     /// <summary>A sentence part built in each language the names have, e.g. a list of sheets with their months.</summary>
     /// <param name="names">Names in the sentence part.</param>
@@ -124,6 +141,10 @@ public static class MessageNames
             else if (value is LocalizedText name)
             {
                 Store(stored, key, name);
+            }
+            else if (RowKeyText.ListOf(key, value) is { } rows)
+            {
+                stored[key] = rows;
             }
         }
 

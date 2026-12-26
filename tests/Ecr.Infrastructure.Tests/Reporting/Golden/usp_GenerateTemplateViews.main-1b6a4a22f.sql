@@ -1,5 +1,5 @@
 -- GOLDEN: rpt.usp_GenerateTemplateViews from origin/main 1b6a4a22f (per-column loop, before the set-based rewrite),
--- unchanged except the name and the change of the view texts since (R4: bindings of an approved sheet month). Reference for ReportViewGenerationWorkTests (AC-4): the set-based procedure must give byte-identical views.
+-- unchanged except the name and the change of the view texts since (R4: bindings of an approved sheet month; an empty owner month stays empty). Reference for ReportViewGenerationWorkTests (AC-4): the set-based procedure must give byte-identical views.
 CREATE OR ALTER PROCEDURE rpt.usp_GenerateTemplateViews_GoldenMain1221
     @TemplateVersionId int = NULL,
     @MonthRouting bit = 0,
@@ -354,7 +354,8 @@ N' AND a.PeriodKey = ti.PeriodKey
                 -- комірок екземпляра).
                 IF @rcCol = 1
                     SET @rcSlots = @rcSlots + N',' + CAST(@n AS nvarchar(10));
-                ELSE
+                -- area-f-owner-month-once: in a year layout an entered column has none either, see below.
+                ELSE IF @rc = 0
                     SET @scAggS = @scAggS + N', ' + CASE WHEN @colType = 3
                         THEN N'MAX(CAST(CASE WHEN m.Slot = ' + CAST(@n AS nvarchar(10)) + N' THEN x.' + @raw1 + N' END AS tinyint))'
                         ELSE N'MAX(CASE WHEN m.Slot = ' + CAST(@n AS nvarchar(10)) + N' THEN x.' + @raw1 + N' END)' END
@@ -386,9 +387,10 @@ N' AND a.PeriodKey = ti.PeriodKey
                                   + N'fam.v' + CAST(@n AS nvarchar(10)) + N', pc.v' + CAST(@n AS nvarchar(10)) + N')';
                     -- fx-one-cell-two-numbers, changed on purpose 12.2026, here in the old per-column form: in a year layout an entered column shows the
                     -- number of the month that owns it; a copy of the sheet is never the owner ("OR @rc = 1" at SheetCopyId below).
+                    -- area-f-owner-month-once, changed on purpose 12.2026: if the owner is empty the column is empty. Before, an old number that lay in the
+                    -- opened month came back, and a sum over the year counted a number which no page shows.
                     IF @rc = 1
-                        SET @valueCol = N'CASE WHEN ' + @owner + N' THEN COALESCE(fam.v' + CAST(@n AS nvarchar(10)) + N', CASE WHEN sc.cv'
-                                      + CAST(@n AS nvarchar(10)) + N' IS NULL THEN pc.v' + CAST(@n AS nvarchar(10)) + N' END) ELSE pc.v'
+                        SET @valueCol = N'CASE WHEN ' + @owner + N' THEN fam.v' + CAST(@n AS nvarchar(10)) + N' ELSE pc.v'
                                       + CAST(@n AS nvarchar(10)) + N' END';
                     IF @colType = 3
                         SET @valueCol = N'CAST(' + @valueCol + N' AS bit)';

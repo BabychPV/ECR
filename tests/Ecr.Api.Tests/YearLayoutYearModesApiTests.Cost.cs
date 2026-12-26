@@ -19,7 +19,7 @@ public sealed partial class YearLayoutYearModesApiTests
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    [InlineData("rule", 30)]
+    [InlineData("rule", 0)]
     [InlineData("step", 0)]
     [InlineData("check", 40)]
     public async Task Commands_of_a_year_answer_for_two_and_twelve_months(string what, int tenMoreMonths)

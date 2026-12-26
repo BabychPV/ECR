@@ -61,8 +61,8 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
         TestDocumentBuilder Builder,
         TestDocument Doc,
         IReadOnlyDictionary<int, long> Instances,
-        IReadOnlyDictionary<int, long> Rows,
-        IReadOnlyDictionary<int, int> InputColumns,
+        Dictionary<int, long> Rows,
+        Dictionary<int, int> InputColumns,
         string TableCode);
 
     [Fact]
@@ -441,6 +441,29 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
         Assert.Equal([Period(1), Period(3)], await MarkedAsync(world));
     }
 
+    /// <summary>The table of the month becomes that of a copy of the sheet, and the copy is approved.</summary>
+    private static async Task ApproveCopyAsync(World world, int month)
+    {
+        await using var db = world.Builder.CreateContext();
+        (await db.SheetDefs.SingleAsync(s => s.Id == world.Doc.SheetDefId)).SetCopyable(true);
+        if (!await db.DocumentSheets.AnyAsync(s => s.DocumentId == world.Doc.DocumentId && s.SheetDefId == world.Doc.SheetDefId))
+        {
+            db.DocumentSheets.Add(new DocumentSheet(world.Doc.DocumentId, world.Doc.SheetDefId));
+        }
+
+        await db.SaveChangesAsync();
+        var copy = (await new DocumentSheetCopyStore(db)
+            .AddCopyAsync(world.Doc.DocumentId, world.Doc.SheetDefId, CancellationToken.None)).SheetCopyId;
+        var instance = world.Instances[month];
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE doc.TableInstance SET SheetCopyId = {copy} WHERE PeriodKey = {Period(month)} AND Id = {instance}");
+        var state = new ApprovalState(world.Doc.DocumentId, world.Doc.SheetDefId, Period(month), copy);
+        state.Submit(userId: 5, Now);
+        state.Approve(userId: 6, Now);
+        db.ApprovalStates.Add(state);
+        await db.SaveChangesAsync();
+    }
+
     /// <summary>The approved sheet of the month is a copy: it is marked by its own approval.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
@@ -449,26 +472,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
     public async Task An_approved_copy_of_a_sheet_is_marked()
     {
         var world = await ArrangeAsync();
-        await using (var db = world.Builder.CreateContext())
-        {
-            (await db.SheetDefs.SingleAsync(s => s.Id == world.Doc.SheetDefId)).SetCopyable(true);
-            if (!await db.DocumentSheets.AnyAsync(s => s.DocumentId == world.Doc.DocumentId && s.SheetDefId == world.Doc.SheetDefId))
-            {
-                db.DocumentSheets.Add(new DocumentSheet(world.Doc.DocumentId, world.Doc.SheetDefId));
-            }
-
-            await db.SaveChangesAsync();
-            var copy = (await new DocumentSheetCopyStore(db)
-                .AddCopyAsync(world.Doc.DocumentId, world.Doc.SheetDefId, CancellationToken.None)).SheetCopyId;
-            var instance = world.Instances[3];
-            await db.Database.ExecuteSqlAsync(
-                $"UPDATE doc.TableInstance SET SheetCopyId = {copy} WHERE PeriodKey = {Period(3)} AND Id = {instance}");
-            var state = new ApprovalState(world.Doc.DocumentId, world.Doc.SheetDefId, Period(3), copy);
-            state.Submit(userId: 5, Now);
-            state.Approve(userId: 6, Now);
-            db.ApprovalStates.Add(state);
-            await db.SaveChangesAsync();
-        }
+        await ApproveCopyAsync(world, 3);
 
         Assert.Empty(await MarkedAsync(world));
         await JournalAsync(world, month: 2, "10", "11", minutes: 1);
@@ -522,6 +526,10 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
     }
 
     /// <summary>A kept answer costs a look at the newest record of each earlier month, also of a month that has none.</summary>
+    /// <remarks>
+    /// The first call after the records were written is named, not measured: the server renews the statistics of the journal with it, once for the
+    /// database (7,000 pages after 50,000 records, 460 with the renewal switched off).
+    /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -543,7 +551,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
         // The same ceiling at six times the journal of others: it does not grow with them.
         Assert.True(
             small is > 0 and <= 300 && large <= 300,
-            $"reads of the journal for a kept answer: {small} next to 10,000 records of another document, {large} next to 60,000 "
+            $"pages read for a kept answer: {small} next to 10,000 records of another document, {large} next to 60,000 "
             + $"(the first call after the records were written: {smallFirst}, {largeFirst})");
     }
 
@@ -1064,6 +1072,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
     {
         private readonly ServiceProvider _provider;
         private readonly TestClock _clock;
+        private readonly Queue<object?> _formulas = [];
 
         public Harness(string connectionString, DateTime now, bool running = false)
         {
@@ -1079,8 +1088,18 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
                     // Coalesced: одна задача на ціль; нова постановка заміняє ту, що чекає.
                     var target = call.ArgAt<string>(0);
                     var request = (RecalculationRequest)call.ArgAt<object?>(1)!;
-                    Queue[target] = request;
+                    // The one that waits keeps its place, and the history of the passes is merged, as both queues do it.
+                    Queue[target] = Queue.TryGetValue(target, out var waiting)
+                        ? request with { ReaderPasses = ReaderPassHistory.Union(waiting.ReaderPasses, request.ReaderPasses) }
+                        : request;
                     return Task.FromResult("job-" + target);
+                });
+            scheduler.EnqueueCoalescedAsync<IFormulaRecalculationJob>(
+                    Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<CancellationToken>(), Arg.Any<int?>())
+                .Returns(call =>
+                {
+                    _formulas.Enqueue(call.ArgAt<object?>(1));
+                    return Task.FromResult("formulas-" + call.ArgAt<string>(0));
                 });
 
             var services = new ServiceCollection();
@@ -1093,9 +1112,13 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
             services.AddSingleton<Ecr.Domain.Abstractions.IClock>(running ? new RunningClock(_clock) : _clock);
             services.AddSingleton(scheduler);
             _provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = false });
+            StandaloneQuartz.DetachLog();
         }
 
-        public Dictionary<string, RecalculationRequest> Queue { get; } = [];
+        public OrderedDictionary<string, RecalculationRequest> Queue { get; } = [];
+
+        /// <summary>What the jobs have reported.</summary>
+        public List<string> Messages { get; } = [];
 
         /// <summary>Поставлені проходи (ціль → завдання).</summary>
         public ICollection<RecalculationRequest> Passes => Queue.Values;
@@ -1120,7 +1143,29 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
                     DocumentId: world.Doc.DocumentId,
                     PeriodKey: periodKey,
                     TriggeredByUserId: 7),
-                new NoOpProgress(),
+                new Said(Messages),
+                CancellationToken.None);
+        }
+
+        /// <summary>What the return of an approved sheet does with the rows of its month (<c>ReopenDocumentHandler</c>).</summary>
+        public async Task ReturnAsync(World world, int sheetDefId, int month, DateTime at)
+        {
+            await using var scope = _provider.CreateAsyncScope();
+            var services = scope.ServiceProvider;
+            var db = services.GetRequiredService<EcrDbContext>();
+            var period = Period(month);
+            await services.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync(
+                async ct =>
+                {
+                    var state = await db.ApprovalStates.SingleAsync(
+                        a => a.DocumentId == world.Doc.DocumentId && a.SheetDefId == sheetDefId && a.PeriodKey == period, ct);
+                    var mark = state.ApprovedRowMark;
+                    state.Reopen(6, "correction", at);
+                    await db.SaveChangesAsync(ct);
+                    await services.GetRequiredService<IWorkflowStore>().ShowHiddenRowsAsync(state, ct);
+                    await services.GetRequiredService<IRowStore>()
+                        .AddMissingRowsOfYearAsync(world.Doc.DocumentId, sheetDefId, Key(month), mark, 6, at, null, ct);
+                },
                 CancellationToken.None);
         }
 
@@ -1169,17 +1214,66 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
                     await using var scope = _provider.CreateAsyncScope();
                     var job = scope.ServiceProvider.GetRequiredService<IRecalculationJob>();
                     _clock.Advance(TimeSpan.FromSeconds(1)); // One after the other, as in the queue: a run counts from its start.
-                    await job.ExecuteAsync(request, new NoOpProgress(), CancellationToken.None);
+                    await job.ExecuteAsync(request, new Said(Messages), CancellationToken.None);
                 }
             }
         }
 
-        public async ValueTask DisposeAsync() => await _provider.DisposeAsync();
+        /// <summary>Runs the jobs of formulas that a recalculation has put in the queue, with the real job.</summary>
+        public async Task RunFormulasAsync()
+        {
+            while (_formulas.TryDequeue(out var payload))
+            {
+                await using var scope = _provider.CreateAsyncScope();
+                _clock.Advance(TimeSpan.FromSeconds(1));
+                await scope.ServiceProvider.GetRequiredService<IFormulaRecalculationJob>()
+                    .ExecuteAsync(payload, new Said(Messages), CancellationToken.None);
+            }
+        }
+
+        /// <summary>Runs everything that waits, and what that puts in the queue; an endless queue fails here.</summary>
+        /// <returns>The months of the passes, in their order.</returns>
+        public async Task<List<int>> DrainAsync()
+        {
+            var months = new List<int>();
+            await RunFormulasAsync();
+            while (Queue.Count > 0)
+            {
+                Assert.True(months.Count < 100, "The queue does not end: " + string.Join(", ", months));
+                var (target, request) = Queue.First();
+                Queue.Remove(target);
+                months.Add(request.PeriodKey!.Value);
+                await using (var scope = _provider.CreateAsyncScope())
+                {
+                    _clock.Advance(TimeSpan.FromSeconds(1));
+                    await scope.ServiceProvider.GetRequiredService<IRecalculationJob>()
+                        .ExecuteAsync(request, new Said(Messages), CancellationToken.None);
+                }
+
+                await RunFormulasAsync();
+            }
+
+            return months;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await _provider.DisposeAsync();
+            StandaloneQuartz.DetachLog();
+        }
     }
 
-    private sealed class NoOpProgress : IJobProgress
+    private sealed class Said(List<string> messages) : IJobProgress
     {
-        public Task ReportAsync(int percent, string? message, CancellationToken ct) => Task.CompletedTask;
+        public Task ReportAsync(int percent, string? message, CancellationToken ct)
+        {
+            if (message is not null)
+            {
+                messages.Add(message);
+            }
+
+            return Task.CompletedTask;
+        }
     }
 
     private static string Code(string prefix, int month) => prefix + "_M" + month.ToString("00", CultureInfo.InvariantCulture);

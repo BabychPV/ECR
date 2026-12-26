@@ -948,6 +948,27 @@
   line-height: 1.1;
 }
 
+/*
+ * A column added after a month was approved: a line of its own under the name (`lateColumn.ts`), the whole text is in the hint.
+ * The name has one line then, so the lines fit the head.
+ */
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-late {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--mantine-color-statusWarning-text);
+  font-size: calc(11px * var(--ecr-fs, 1));
+  font-weight: 600;
+  line-height: 1.1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line:has(> .ecr-header-late) > .ecr-header-name {
+  max-height: 1.1em;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+
 /* Comma between name and unit - for the screen reader only ("Name, unit"). */
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-sr {
   position: absolute;

@@ -4032,6 +4032,16 @@
             "description": "Публічний ключ рядка.",
             "type": "string"
           },
+          "rowKeys": {
+            "description": "Only for `YearResultMissing` - every row that has no number of the year; otherwise `null`.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "rowNumber": {
             "description": "Номер рядка, з 1, у порядку створення.",
             "format": "int32",
@@ -4807,7 +4817,7 @@
             "type": "string"
           },
           "states": {
-            "description": "12 літер: `v` — значення є; `a` — у місяці є прогін, а цього числа немає (рядка не було, вхід\nпорожній або методологія не дала виходу); `n` — у місяці немає прогону або місяць не відкрито.",
+            "description": "12 літер: `v` — значення є; `a` — у місяці є прогін, а цього числа немає (рядка не було, вхід\nпорожній або методологія не дала виходу); `n` — у місяці немає прогону або місяць не відкрито;\n`l` - the month was approved before the column was added, so it has no number and the total does without it.",
             "type": "string"
           },
           "substance": {
@@ -6001,7 +6011,7 @@
             "type": "boolean"
           },
           "reasonKey": {
-            "description": "Explanation key when it is not (`piBinding.routedTable`); `null` when it is.",
+            "description": "Explanation key when it is not; `null` when it is.",
             "type": [
               "null",
               "string"
@@ -6010,12 +6020,17 @@
           "table": {
             "description": "Table code — the `{table}` placeholder of the explanation.",
             "type": "string"
+          },
+          "yearCells": {
+            "description": "The table is kept once a year: a cell without a month column can be bound too. Its number is that of the month of the row; a row without a month takes the newest month with data.",
+            "type": "boolean"
           }
         },
         "required": [
           "bindable",
           "reasonKey",
-          "table"
+          "table",
+          "yearCells"
         ],
         "type": "object"
       },
@@ -6041,6 +6056,14 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "closedMonth": {
+            "description": "Month that keeps this number of the whole year and is closed, so the value of PI did not come into the cell; `null` — nothing holds it back.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
             ]
           },
           "foldedAt": {
@@ -7055,6 +7078,13 @@
                 "$ref": "#/components/schemas/CellBindingView",
                 "description": "✎ D-603: прив'язка комірки до PI; `null` — комірка не прив'язана."
               }
+            ]
+          },
+          "emptyWindow": {
+            "description": "A cell of a row window that a person emptied: `ComesBack` - the next load writes its number, `StillAsked` - the source has not answered; else `null`.",
+            "type": [
+              "null",
+              "string"
             ]
           },
           "eventSources": {
@@ -8887,6 +8917,17 @@
       "ColumnDto": {
         "description": "Опис колонки для клієнта.",
         "properties": {
+          "addedAfterApprovalOf": {
+            "description": "Approved months this column is no part of: the template got it after their approval; null - none.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "calculatedBy": {
             "items": {
               "$ref": "#/components/schemas/ColumnMethodologyDto"
@@ -8933,6 +8974,10 @@
           "id": {
             "format": "int32",
             "type": "integer"
+          },
+          "isLeftOut": {
+            "description": "The column is empty here for that reason; false with months named - the page of a year shows the value of the open ones.",
+            "type": "boolean"
           },
           "isReadOnly": {
             "type": "boolean"
@@ -10402,6 +10447,11 @@
             "$ref": "#/components/schemas/CellBindingFieldMapDto",
             "description": "Мапінг-якір збору."
           },
+          "manualCells": {
+            "description": "Cells of these columns in all documents that hold a number a person entered, approved and closed months too. The numbers stay and are marked\nas manual; a trial run counts them, a write marks them.",
+            "format": "int32",
+            "type": "integer"
+          },
           "windowPreview": {
             "$ref": "#/components/schemas/CellWindowPreviewDto",
             "description": "Межі вікна на рік першого проєкту таблиці (поточний рік у поясі проєкту)."
@@ -10412,7 +10462,8 @@
           "fieldMap",
           "bindings",
           "windowPreview",
-          "columns"
+          "columns",
+          "manualCells"
         ],
         "type": "object"
       },
@@ -15041,7 +15092,7 @@
             "type": "integer"
           },
           "warnings": {
-            "description": "Попередження (не відмови): `effectiveFromShiftedToJanuary` (ключ `documents.migrateWarnEffectiveFromJanuary`,\nпараметри `requested`, `effective`); ✎ B2 L2: `headerFieldsLostForAllPeriods` (ключ\n`documents.migrateWarnHeaderFieldsLost`) — поля шапки, яких немає в новій версії, втратять значення для ВСІХ\nперіодів, і до X теж; `null` — немає.",
+            "description": "Попередження (не відмови): `effectiveFromShiftedToJanuary` (ключ `documents.migrateWarnEffectiveFromJanuary`,\nпараметри `requested`, `effective`); ✎ B2 L2: `headerFieldsLostForAllPeriods` (ключ\n`documents.migrateWarnHeaderFieldsLost`) — поля шапки, яких немає в новій версії, втратять значення для ВСІХ\nперіодів, і до X теж; `null` — немає.\nF183: `typedNumbersNotRecognised` (`documents.migrateWarnTypedNotRecognised`) - the items of the kind `TypedNotRecognised` name columns\nwith typed numbers that a later load of a source may replace.",
             "items": {
               "$ref": "#/components/schemas/VersionMigrationWarning"
             },
@@ -17287,13 +17338,25 @@
               "$ref": "#/components/schemas/GasStreamListItemDto"
             },
             "type": "array"
+          },
+          "sumCheck": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/GasSumCheckDto",
+                "description": "How the sum of the components is compared with 100 %; `null` - there are no registries of gas composition yet."
+              }
+            ]
           }
         },
         "required": [
           "streams",
           "canEdit",
           "canImport",
-          "import"
+          "import",
+          "sumCheck"
         ],
         "type": "object"
       },
@@ -17306,7 +17369,7 @@
             "type": "integer"
           },
           "deviatingVersions": {
-            "description": "Версій, у яких Σ поза 100 ± 0.5 (зокрема без складу).",
+            "description": "Versions whose sum is further from 100 % than the rule allows, or that have no composition.",
             "format": "int32",
             "type": "integer"
           },
@@ -17340,7 +17403,7 @@
             ]
           },
           "lowSumVersions": {
-            "description": "Версій, у яких 0 &lt; Σ &lt; 90 % (у FLERT — 7 кейсів): найімовірніше неповний склад.",
+            "description": "Those of them with 0 &lt; Σ &lt; 90 %: most likely an incomplete composition.",
             "format": "int32",
             "type": "integer"
           },
@@ -17447,13 +17510,39 @@
         ],
         "type": "object"
       },
+      "GasSumCheckDto": {
+        "description": "The comparison of the sum of the components with 100 %, as the rule of the registry of cases sets it.",
+        "properties": {
+          "registryCode": {
+            "description": "Code of the registry of cases that holds the rule.",
+            "type": "string"
+          },
+          "ruleCode": {
+            "description": "Code of the rule; `null` - no active rule adds up the components.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "tolerance": {
+            "description": "Allowed deviation from 100, mol %; `null` - the sum is not compared: no rule, or the tolerance of the named one is not a number.",
+            "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "registryCode",
+          "ruleCode",
+          "tolerance"
+        ],
+        "type": "object"
+      },
       "GasVersionCreateRequest": {
         "description": "Нова версія кейсу (або перша версія нового кейсу).",
         "properties": {
-          "acceptSumDeviation": {
-            "description": "Підтвердження Σ поза 100 ± 0.5.",
-            "type": "boolean"
-          },
           "caseName": {
             "description": "Кейс.",
             "type": "string"
@@ -17510,8 +17599,7 @@
           "densityOp",
           "mwHysys",
           "z",
-          "components",
-          "acceptSumDeviation"
+          "components"
         ],
         "type": "object"
       },
@@ -17644,10 +17732,6 @@
       "GasVersionUpdateRequest": {
         "description": "Зміна версії.",
         "properties": {
-          "acceptSumDeviation": {
-            "description": "Підтвердження Σ поза 100 ± 0.5.",
-            "type": "boolean"
-          },
           "components": {
             "description": "Компоненти (повний склад версії).",
             "items": {
@@ -17699,8 +17783,7 @@
           "densityOp",
           "mwHysys",
           "z",
-          "components",
-          "acceptSumDeviation"
+          "components"
         ],
         "type": "object"
       },
@@ -43734,6 +43817,16 @@
               "string"
             ]
           },
+          "approvedSheets": {
+            "description": "Names of the approved sheets that hold the older numbers (only `SourceChangedAfterApproval`); `null` — the row is about the month as a whole.",
+            "items": {
+              "$ref": "#/components/schemas/LocalizedText"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "kind": {
             "description": "`SourceMonthNotApproved` — місяць споживача не затверджено, а місяць джерела не затверджено (подання й\n        затвердження заблоковано, `sourceMonthNotApproved`); `SourceChangedAfterApproval` — місяць споживача\n        затверджено, а місяць джерела зараз не затверджено або затверджено пізніше за споживача (консервативно: і тоді,\n        коли числа ті самі). ✎ land-gas-silent-zero: `SourceMonthEmpty` — у джерелі за місяць введено самі нулі (складу газу\n        немає), а рядки (`Rows`) пораховано на ньому; подання не блокує. ✎ no-hardcode PR5: `SourceStreamAmbiguous` — те саме,\n        але формула рядка обирає таблицю джерела умовою, з якої потік за текстом рядка однозначно не виводиться: названо рядок і\n        всі порожні потоки місяця; подання не блокує.",
             "type": "string"
@@ -44572,6 +44665,17 @@
             "default": false,
             "description": "The sheet has calculated results and was never calculated for this month: the submission is refused (neverCalculated) until somebody recalculates it.",
             "type": "boolean"
+          },
+          "outOfDate": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ValidationMessage",
+                "description": "What the submission is refused with because a number of the sheet is older than what it is made of: the same finding as \"Check\" gives.\nAsked for the month the button submits and the month on screen; `null` - nothing, or another month (the submission says it)."
+              }
+            ]
           },
           "periodKey": {
             "description": "Ключ періоду.",
@@ -51327,6 +51431,105 @@
         ],
         "type": "object"
       },
+      "ValidationMessage": {
+        "description": "Повідомлення валідації.",
+        "properties": {
+          "blocksSave": {
+            "description": "Чи блокує збереження. `true` **лише** для коміркового `Error` (R-B3).",
+            "type": "boolean"
+          },
+          "columnCode": {
+            "description": "Колонка; `null` — рівень рядка і вище.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "columnHeader": {
+            "description": "✎ D-584: заголовок колонки ColumnCode мовою читача (ValidationColumnHeaders) — лише у\nвідповіді клієнту; у збережений підсумок не пишеться (`null`).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "message": {
+            "description": "Локалізований текст.",
+            "type": "string"
+          },
+          "messageKey": {
+            "description": "Ключ каталогу `sys_ecr.UiString` (ValidationMessageTemplates) для повідомлень двигуна\n(Check, структурні, зламане правило): читання підставляє Params у шаблон МОВОЮ ЧИТАЧА\n(T2-07 / T3-03 / T4-06). `null` — старий збережений результат або текст правила (його мови несе\n`MessageL10n`): тоді працює Message як є.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "methodologies": {
+            "description": "✎ 25.11 (банер обов'язкових колонок): коди методологій, яким потрібна колонка ColumnCode\nрядка (`ECR-CALC-0437`) — одне повідомлення на (рядок, колонку), а не на кожну методологію. Клієнт зводить\nїх по колонці між рядками й будує текст мовою інтерфейсу. `null` — для решти повідомлень.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Підстановки шаблону (значення вже текстом за інваріантною культурою). ⛔ Містять значення джерела Check:\nназовні НЕ віддаються (DTO несе лише текст), а повідомлення, приховане за `HiddenValidationIssues.CanSee`,\nдо локалізації не доходить.",
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "rowKey": {
+            "description": "Рядок; `null` — рівень таблиці або документа.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ruleCode": {
+            "description": "Код правила з `cfg.ValidationRule`.",
+            "type": "string"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/ValidationSeverity",
+            "description": "Рівень."
+          },
+          "sourceColumnCode": {
+            "description": "Колонка джерела зв'язку Check; `null` — лише рівень таблиці.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceTableDefId": {
+            "description": "Таблиця ДРУГОЇ сторони зв'язку Check (джерело); текст містить її значення, тож читач без права на неї\nне бачить повідомлення (T1-01). `null` — повідомлення однобічне.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "tableDefId": {
+            "description": "Таблиця.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "severity",
+          "ruleCode",
+          "message",
+          "tableDefId",
+          "rowKey",
+          "columnCode",
+          "blocksSave"
+        ],
+        "type": "object"
+      },
       "ValidationMessageDto": {
         "description": "Повідомлення валідації.",
         "properties": {
@@ -57244,7 +57447,7 @@
     },
     "/api/v1/cell-bindings": {
       "post": {
-        "description": "`201` (пробний запуск — `200`); `409 ECR-INT-0409` (`bindingTargetIsFormula`,\n`bindingTargetHasLegacyMap`, `bindingRoutedTable`, `bindingCellTaken`); `422 ECR-INT-0422`\n(`bindingNotMonthColumn`, `bindingTargetNotNumeric`, `bindingColumnsNotOneTable`, `cellWindow.*`).",
+        "description": "`201` (пробний запуск — `200`); `409 ECR-INT-0409` (`bindingTargetIsFormula`,\n`bindingTargetHasLegacyMap`, `bindingCellTaken`); `422 ECR-INT-0422`\n(`bindingNotMonthColumn`, `bindingTargetNotNumeric`, `bindingColumnsNotOneTable`, `cellWindow.*`).",
         "requestBody": {
           "content": {
             "application/*+json": {

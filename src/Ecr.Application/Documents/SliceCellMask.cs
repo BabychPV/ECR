@@ -19,11 +19,13 @@ internal sealed class SliceCellMask
     /// <param name="rowKeyById">Rows of the answer.</param>
     /// <param name="columns">Columns of the answer (not deleted, not hidden, readable): id and code.</param>
     /// <param name="ownerBlocked">Columns whose owner month is outside the reader's scope.</param>
+    /// <param name="late">Columns added after the approval of the month: their marks and colours are as little of the month as their values.</param>
     public SliceCellMask(
-        IReadOnlyDictionary<long, string> rowKeyById, IEnumerable<(int Id, string Code)> columns, IReadOnlySet<int> ownerBlocked)
+        IReadOnlyDictionary<long, string> rowKeyById, IEnumerable<(int Id, string Code)> columns, IReadOnlySet<int> ownerBlocked,
+        Security.LateCells? late = null)
     {
         _rowKeyById = rowKeyById;
-        _codeById = columns.Where(c => !ownerBlocked.Contains(c.Id)).ToDictionary(c => c.Id, c => c.Code);
+        _codeById = columns.Where(c => !ownerBlocked.Contains(c.Id) && late?.LeftOut.Contains(c.Id) is not true).ToDictionary(c => c.Id, c => c.Code);
     }
 
     /// <summary>Codes of the columns whose cells the reader may see, by column id.</summary>

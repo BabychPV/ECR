@@ -98,7 +98,8 @@ public sealed partial class ReportViewWorkflowModeTests : IAsyncLifetime
 
     /// <summary>
     /// Колонки лише додаються і лише в кінець: попередня остання колонка виду вʼюх, за нею <c>_WorkflowMode</c>, за нею
-    /// <c>_RecalculatedAfterSubmission</c> (людина 16.11). Окремий випадок на кожен вид вʼюх (версійна, стабільна, довга).
+    /// <c>_RecalculatedAfterSubmission</c> (людина 16.11), за ними - лише колонки рядка (F161). Окремий випадок на кожен вид вʼюх (версійна,
+    /// стабільна, довга).
     /// </summary>
     [Theory]
     [InlineData("versioned", false)]
@@ -120,6 +121,11 @@ public sealed partial class ReportViewWorkflowModeTests : IAsyncLifetime
         {
             var columns = await ColumnsAsync(view);
             Assert.True(columns.Count > 3, $"rpt.{view}: вʼюхи немає");
+
+            // F161: the columns of the fixed row were added later, so they stand behind these; none of them may stand further in front.
+            static bool OfRow(string name) => name.TrimStart('_') is "RowParentKey" or "RowMonth" or "RowKind" || name.TrimStart('_').StartsWith("RowName", StringComparison.Ordinal);
+            columns = columns.Take(columns.Count - columns.AsEnumerable().Reverse().TakeWhile(c => OfRow(c.Name)).Count()).ToList();
+            Assert.DoesNotContain(columns, c => OfRow(c.Name));
             if (kind == "versioned")
             {
                 // P5 (project-window §10.4): у _vN за ними - позначка архівної гілки, останньою.

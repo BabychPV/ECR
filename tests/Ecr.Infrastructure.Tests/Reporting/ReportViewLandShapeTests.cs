@@ -405,7 +405,7 @@ public sealed class ReportViewLandShapeTests(ITestOutputHelper output) : IAsyncL
 
     private sealed record PlanFacts(
         int NestedLoops, int HashMatches, long DocRunSeekExecutions, long InstanceSeekExecutions, long TableRowSeekExecutions,
-        int CalculationResultPartitions, (long Rows, long Months) LateRowLookups);
+        int CalculationResultPartitions, (long Rows, long Months) LateRowLookups, long FixedRowLookups);
 
     private static PlanFacts Facts(System.Xml.Linq.XDocument plan)
     {
@@ -427,7 +427,9 @@ public sealed class ReportViewLandShapeTests(ITestOutputHelper output) : IAsyncL
                            && o.Elements(sp + "IndexScan").Elements(sp + "Object").Any(x => (string?)x.Attribute("Table") == "[CalculationResult]"))
                 .SelectMany(o => o.Descendants(sp + "PartitionsAccessed"))
                 .Select(p => (int?)p.Attribute("PartitionCount") ?? 0).DefaultIfEmpty(0).Max(),
-            (Lookups("[TableRow]", "[lr]"), Lookups("[Period]", "[f]")));
+            (Lookups("[TableRow]", "[lr]"), Lookups("[Period]", "[f]")),
+            ops.Where(o => o.Elements().Elements(sp + "Object").Any(x => (string?)x.Attribute("Table") == "[RowDef]")).Sum(o =>
+                o.Elements(sp + "RunTimeInformation").Elements(sp + "RunTimeCountersPerThread").Sum(c => (long)c.Attribute("ActualExecutions")!)));
 
         // The tables of rpt.fn_LateRow by their aliases there; not found is an error, not a zero.
         long Lookups(string table, string alias)
@@ -582,7 +584,11 @@ public sealed class ReportViewLandShapeTests(ITestOutputHelper output) : IAsyncL
             // ✎ batch 19: 52 or 53 with the numbers in blocks - the server takes a loop where it had a hash join, to the sheet of an instance. That
             // sheet is read once an instance, not once a row: 0 pages without copies of sheets, with them 2.7 % of all pages (8 documents), 2.5 %
             // (24 documents) and 1.5 % (60 columns); read after the rows it was 14 %. The pages are checked above, this is the shape only.
-            Assert.True(onFacts.NestedLoops <= 53, report);
+            // ✎ F161: 69 with the columns of a fixed row (its parent, month, kind and names), 52 without them: seventeen loops of lookups by key.
+            // What they cost is the next check and the test of the fixed rows below.
+            Assert.True(onFacts.NestedLoops <= 70, report);
+            // For a row of the view: the fixed row in the index of its key, the fixed row itself (a small table is read in one go), the row above it.
+            Assert.True(onFacts.FixedRowLookups <= 3L * s.Rows, report);
 
             // They are free without an approval: the check looks nothing up, however many rows the view has.
             Assert.Equal((0L, 0L), onFacts.LateRowLookups);
@@ -599,6 +605,57 @@ public sealed class ReportViewLandShapeTests(ITestOutputHelper output) : IAsyncL
         {
             await CleanupAsync(s);
         }
+    }
+
+    /// <summary>
+    /// F161: the columns of a fixed row cost a straight line, and only the report that asks for them pays. The table has 300 rows on purpose:
+    /// read as a set they looked cheaper with 6 rows (21 pages instead of 3 456), but the server spooled the set and went through all of it for
+    /// each row of the view - 4.3 million rows for 14 400, slower than the lookups.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-10.2")]
+    public async Task The_columns_of_a_fixed_row_cost_a_straight_line_and_only_the_report_that_asks()
+    {
+        const int fixedRows = 300;
+        const int months = 12;
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(202601, columnCount: 3, rowCount: fixedRows,
+            layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: months);
+        await using (var db = sql.CreateContext())
+        {
+            var version = await db.TemplateVersions.SingleAsync(v => v.Id == doc.TemplateVersionId);
+            version.Publish(publishedByUserId: 1, Now);
+            await db.SaveChangesAsync();
+        }
+
+        for (var m = 2; m <= months; m++)
+        {
+            await builder.AddPeriodInstanceAsync(doc, new PeriodKey(202600 + m));
+        }
+
+        await UpdateStatisticsAsync();
+        var s = new Shape(doc, await ViewNameAsync(doc), months, months * fixedRows);
+        await GenerateAsync(s, routing: false);
+
+        System.Xml.Linq.XNamespace sp = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
+        var plan = await PlanAsync($"SELECT * FROM rpt.[{s.View}]");
+        var spools = plan.Descendants(sp + "RelOp")
+            .Where(o => ((string?)o.Attribute("PhysicalOp") ?? "").Contains("Spool", StringComparison.Ordinal))
+            .Select(o => o.Elements(sp + "RunTimeInformation").Elements(sp + "RunTimeCountersPerThread").Sum(c => (long)c.Attribute("ActualRows")!))
+            .ToList();
+        var lookups = Facts(plan).FixedRowLookups;
+        var own = await MeasureAsync($"SELECT _RowKey, _RowOrdinal, _PeriodKey INTO #x FROM rpt.[{s.View}]");
+        var report = $"rows={s.Rows}: lookups {lookups}, rows out of spools [{string.Join(',', spools)}]; own columns {own.Rows} rows, scans {string.Join(',', own.Scans.Keys)}";
+        output.WriteLine(report);
+
+        Assert.True(lookups >= 1, report);
+        Assert.True(lookups <= 3L * s.Rows, report);   // the index of its key, the row itself, the row above it
+        Assert.All(spools, rows => Assert.True(rows <= 2L * s.Rows, report));
+        Assert.Equal(s.Rows, own.Rows);
+        Assert.Contains("TableRow", own.Scans.Keys);
+        Assert.DoesNotContain("RowDef", own.Scans.Keys);
     }
 
     /// <summary>

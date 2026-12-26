@@ -2200,6 +2200,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("RowDefId")
+                        .HasDatabaseName("IX_FormulaDef_Row")
+                        .HasFilter("[RowDefId] IS NOT NULL");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("RowDefId"), new[] { "TableDefId", "IsDeleted" });
+
                     b.HasIndex("TableDefId")
                         .HasDatabaseName("IX_FormulaDef_Table");
 
@@ -2293,12 +2299,16 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.ToTable("FormulaDependency", "cfg", t =>
                         {
+                            t.HasTrigger("TR_FormulaDependency_Immutable");
+
                             t.HasCheckConstraint("CK_FDep_Source", "(SourceKind = 0 AND FormulaDefId IS NOT NULL) OR (SourceKind = 1 AND BindingId IS NOT NULL) OR (SourceKind = 2 AND MethodologyVersionId IS NOT NULL AND DependsOnKind = 6 AND SourceTableKind IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_FDep_SourceDocument", "(DependsOnKind = 6 AND SourceTemplateId IS NOT NULL) OR (DependsOnKind <> 6 AND SourceTemplateId IS NULL)");
 
                             t.HasCheckConstraint("CK_FDep_SourceRead", "(SourceTableKind IS NULL AND SourceTableDefId IS NULL AND SourceRegistryDefId IS NULL AND SourceRegistryField IS NULL) OR (DependsOnKind = 6 AND ((SourceTableKind = 0 AND SourceTableDefId IS NULL AND SourceRegistryDefId IS NULL AND SourceRegistryField IS NULL) OR (SourceTableKind = 1 AND SourceTableDefId IS NOT NULL AND SourceRegistryDefId IS NULL AND SourceRegistryField IS NULL) OR (SourceTableKind = 2 AND SourceTableDefId IS NULL AND SourceRegistryDefId IS NOT NULL AND SourceRegistryField IS NOT NULL)))");
                         });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Configuration.HeaderFieldDef", b =>
@@ -3429,7 +3439,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("UQ_SheetDef");
 
-                    b.ToTable("SheetDef", "cfg");
+                    b.ToTable("SheetDef", "cfg", t =>
+                        {
+                            t.HasTrigger("TR_SheetDef_Immutable");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Configuration.SheetGroupRule", b =>
@@ -3594,8 +3609,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.ToTable("TableDef", "cfg", t =>
                         {
+                            t.HasTrigger("TR_TableDef_Immutable");
+
                             t.HasCheckConstraint("CK_TableDef_MaxRows", "RowMode = 0 OR MaxDynamicRows IS NULL OR MaxDynamicRows > 0");
                         });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Configuration.TableRelationDef", b =>
@@ -9021,6 +9040,19 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.ToTable("ApprovedHiddenRow", "wf");
                 });
 
+            modelBuilder.Entity("Ecr.Domain.Entities.Workflow.ApprovedLateColumn", b =>
+                {
+                    b.Property<long>("ApprovalStateId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("ColumnDefId")
+                        .HasColumnType("int");
+
+                    b.HasKey("ApprovalStateId", "ColumnDefId");
+
+                    b.ToTable("ApprovedLateColumn", "wf");
+                });
+
             modelBuilder.Entity("Ecr.Domain.Entities.Workflow.SubmissionSnapshot", b =>
                 {
                     b.Property<long>("Id")
@@ -11510,6 +11542,16 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("FK_ApprHiddenRow_State");
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.Workflow.ApprovedLateColumn", b =>
+                {
+                    b.HasOne("Ecr.Domain.Entities.Workflow.ApprovalState", null)
+                        .WithMany()
+                        .HasForeignKey("ApprovalStateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ApprLateColumn_State");
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Workflow.SubmissionSnapshot", b =>

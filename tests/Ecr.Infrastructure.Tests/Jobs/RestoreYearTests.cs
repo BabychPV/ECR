@@ -17,7 +17,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// періоді зробив би асерти на кількостях залежними від порядку тестів.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class RestoreYearTests(SqlServerFixture sql)
+public sealed partial class RestoreYearTests(SqlServerFixture sql)
 {
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]

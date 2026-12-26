@@ -84,6 +84,9 @@ function causeTitle(cause: IssueCause): string {
     case 'sourceNotApproved':
       return t('document.calcIssues.source.notApproved.title', { months: namesOf(cause.subjects, 4) });
     case 'sourceChanged':
+      if (cause.source !== undefined && cause.source.approvedSheets.length > 0) {
+        return t('document.calcIssues.source.changedSheet.title', { months: namesOf(cause.subjects, 4), sheets: cause.source.approvedSheets.join(', ') });
+      }
       // ✎ F5-R (D-570): the Any link — the source's DATA changed (not its approval).
       return (cause.source?.sourceChangedAt ?? null) !== null
         ? t('document.calcIssues.source.changedData.title', { months: namesOf(cause.subjects, 4) })
@@ -328,7 +331,9 @@ export function CalculationIssuesPanel({
                 {/* ✎ F5-R (D-570, P-1122-4): what to do — review, return to work or recalculate "with approved" (B80 N5). */}
                 {cause.kind === 'sourceChanged' && (
                   <Text size="xs" data-testid="document-calc-issue-source-hint">
-                    {t('document.calcIssues.source.changed.hint')}
+                    {source !== undefined && source.approvedSheets.length > 0
+                      ? t('document.calcIssues.source.changedSheet.hint')
+                      : t('document.calcIssues.source.changed.hint')}
                   </Text>
                 )}
                 {cause.kind === 'sourceDocument' && sourceOpenState === 'notFound' && (

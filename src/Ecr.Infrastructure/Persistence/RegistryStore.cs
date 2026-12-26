@@ -2,6 +2,8 @@ using System.Globalization;
 using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Common;
 using Ecr.Application.Ports;
+using Ecr.Application.Registries.Retirement;
+using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Enums;
@@ -11,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>Реалізація <see cref="IRegistryStore"/> над <see cref="EcrDbContext"/>.</summary>
-public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
+public sealed class RegistryStore(EcrDbContext db, IClock? clock = null) : IRegistryStore
 {
     /// <summary>Скільки кодів чи ідентифікаторів іде в один пакетний запит.</summary>
     private const int LookupChunkSize = 1000;
@@ -198,6 +200,7 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
             where column.LookupRegistryDefId != null && !column.IsDeleted
             join table in db.TableDefs.AsNoTracking() on column.TableDefId equals table.Id
             join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
+            where !table.IsDeleted && !sheet.IsDeleted
             join version in db.TemplateVersions.AsNoTracking() on sheet.TemplateVersionId equals version.Id
             group column by new { RegistryDefId = column.LookupRegistryDefId!.Value, version.TemplateId } into g
             select new { g.Key.RegistryDefId, g.Key.TemplateId, Columns = g.Count() })
@@ -401,7 +404,7 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
         // ⛔ C-13: історія дозволів (j) тримає запис так само, як комірка (див. purge у FindHardReferencesAsync).
         cells += await db.PermitSegments.CountAsync(s => s.RegistryEntryId == registryEntryId, ct).ConfigureAwait(false)
                  + await db.CellPermitParts.CountAsync(p => p.RegistryEntryId == registryEntryId, ct).ConfigureAwait(false)
-                 + await ArchivedEntryUsage.CountAsync(db, [registryEntryId], ct).ConfigureAwait(false);
+                 + (await ArchivedEntryUsage.CountAsync(db, [registryEntryId], ct).ConfigureAwait(false)).Sum(e => e.Places);
 
         return new RegistryEntryReferences(cells, headers, values, children, links, constants, substances);
     }
@@ -417,59 +420,87 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
     {
         ArgumentNullException.ThrowIfNull(registryEntryIds);
 
+        // The sum of the answers by entry: one set of rules says what a reference from outside is.
+        return (await CountReferencesByEntryAsync(registryEntryIds, ct).ConfigureAwait(false)).Values
+            .Aggregate(RegistryEntryReferences.None, (sum, one) => sum.Plus(one));
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<long, RegistryEntryReferences>> CountReferencesByEntryAsync(
+        IReadOnlyCollection<long> registryEntryIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(registryEntryIds);
+
+        var found = new Dictionary<long, RegistryEntryReferences>();
         if (registryEntryIds.Count == 0)
         {
-            return RegistryEntryReferences.None;
+            return found;
         }
 
         var ids = registryEntryIds.Distinct().ToList();
 
-        var cells = await db.CellValues
-            .CountAsync(c => c.ValueRegistryEntryId != null && ids.Contains(c.ValueRegistryEntryId.Value), ct)
-            .ConfigureAwait(false);
+        async Task AddAsync(IQueryable<long> referred, Func<int, RegistryEntryReferences> kind)
+        {
+            foreach (var one in await referred.GroupBy(id => id).Select(g => new { g.Key, Count = g.Count() })
+                         .ToListAsync(ct).ConfigureAwait(false))
+            {
+                found[one.Key] = found.GetValueOrDefault(one.Key, RegistryEntryReferences.None).Plus(kind(one.Count));
+            }
+        }
 
-        var headers = await db.DocumentHeaderValues
-            .CountAsync(h => h.ValueRegistryEntryId != null && ids.Contains(h.ValueRegistryEntryId.Value), ct)
-            .ConfigureAwait(false);
+        var none = RegistryEntryReferences.None;
+        await AddAsync(
+            db.CellValues.Where(c => c.ValueRegistryEntryId != null && ids.Contains(c.ValueRegistryEntryId.Value))
+                .Select(c => c.ValueRegistryEntryId!.Value),
+            n => none with { Cells = n }).ConfigureAwait(false);
+        await AddAsync(
+            db.DocumentHeaderValues.Where(h => h.ValueRegistryEntryId != null && ids.Contains(h.ValueRegistryEntryId.Value))
+                .Select(h => h.ValueRegistryEntryId!.Value),
+            n => none with { HeaderValues = n }).ConfigureAwait(false);
 
         // ⛔ Саме тут частини композиції перестають блокувати видалення батька: їхнє значення
         // поля композиції посилається на батька, але власник значення — у наборі.
-        var values = await (
-                from value in db.RegistryValues.AsNoTracking()
-                join owner in db.RegistryEntries.AsNoTracking() on value.RegistryEntryId equals owner.Id
-                where value.ValueRefEntryId != null
-                      && ids.Contains(value.ValueRefEntryId.Value)
-                      && !ids.Contains(owner.Id)
-                      && !owner.IsDeleted
-                select value.Id)
-            .CountAsync(ct).ConfigureAwait(false);
+        await AddAsync(
+            from value in db.RegistryValues.AsNoTracking()
+            join owner in db.RegistryEntries.AsNoTracking() on value.RegistryEntryId equals owner.Id
+            where value.ValueRefEntryId != null
+                  && ids.Contains(value.ValueRefEntryId.Value)
+                  && !ids.Contains(owner.Id)
+                  && !owner.IsDeleted
+            select value.ValueRefEntryId!.Value,
+            n => none with { RegistryValues = n }).ConfigureAwait(false);
+        await AddAsync(
+            db.RegistryEntries
+                .Where(e => e.ParentEntryId != null && ids.Contains(e.ParentEntryId.Value) && !ids.Contains(e.Id) && !e.IsDeleted)
+                .Select(e => e.ParentEntryId!.Value),
+            n => none with { ChildEntries = n }).ConfigureAwait(false);
 
-        var children = await db.RegistryEntries
-            .CountAsync(
-                e => e.ParentEntryId != null && ids.Contains(e.ParentEntryId.Value) && !ids.Contains(e.Id) && !e.IsDeleted,
-                ct)
-            .ConfigureAwait(false);
-
-        var links = await db.RegistryEntryLinks
-            .CountAsync(
-                l => (ids.Contains(l.LeftEntryId) || ids.Contains(l.RightEntryId))
-                     && !(ids.Contains(l.LeftEntryId) && ids.Contains(l.RightEntryId)),
-                ct)
-            .ConfigureAwait(false);
-
-        var constants = await db.MethodologyConstants
-            .CountAsync(c => c.SubstanceEntryId != null && ids.Contains(c.SubstanceEntryId.Value), ct)
-            .ConfigureAwait(false);
-
-        var substances = await db.MethodologySubstances
-            .CountAsync(m => ids.Contains(m.SubstanceEntryId), ct).ConfigureAwait(false);
+        // A link inside the set goes with it. One end in the set: the link counts for that end.
+        await AddAsync(
+            db.RegistryEntryLinks.Where(l => ids.Contains(l.LeftEntryId) && !ids.Contains(l.RightEntryId)).Select(l => l.LeftEntryId)
+                .Concat(db.RegistryEntryLinks.Where(l => ids.Contains(l.RightEntryId) && !ids.Contains(l.LeftEntryId)).Select(l => l.RightEntryId)),
+            n => none with { Links = n }).ConfigureAwait(false);
+        await AddAsync(
+            db.MethodologyConstants.Where(c => c.SubstanceEntryId != null && ids.Contains(c.SubstanceEntryId.Value))
+                .Select(c => c.SubstanceEntryId!.Value),
+            n => none with { MethodologyConstants = n }).ConfigureAwait(false);
+        await AddAsync(
+            db.MethodologySubstances.Where(m => ids.Contains(m.SubstanceEntryId)).Select(m => m.SubstanceEntryId),
+            n => none with { MethodologySubstances = n }).ConfigureAwait(false);
 
         // ⛔ C-13: історія дозволів (j) — як комірки (сегменти й частини документа набору не належать).
-        cells += await db.PermitSegments.CountAsync(s => ids.Contains(s.RegistryEntryId), ct).ConfigureAwait(false)
-                 + await db.CellPermitParts.CountAsync(p => ids.Contains(p.RegistryEntryId), ct).ConfigureAwait(false)
-                 + await ArchivedEntryUsage.CountAsync(db, ids, ct).ConfigureAwait(false);
+        await AddAsync(
+            db.PermitSegments.Where(s => ids.Contains(s.RegistryEntryId)).Select(s => s.RegistryEntryId),
+            n => none with { Cells = n }).ConfigureAwait(false);
+        await AddAsync(
+            db.CellPermitParts.Where(p => ids.Contains(p.RegistryEntryId)).Select(p => p.RegistryEntryId),
+            n => none with { Cells = n }).ConfigureAwait(false);
+        foreach (var one in await ArchivedEntryUsage.CountAsync(db, ids, ct).ConfigureAwait(false))
+        {
+            found[one.EntryId] = found.GetValueOrDefault(one.EntryId, none).Plus(none with { Cells = one.Places });
+        }
 
-        return new RegistryEntryReferences(cells, headers, values, children, links, constants, substances);
+        return found;
     }
 
     /// <summary>Мітка запиту «комірки з id запису» перед purge — за нею тест знаходить план у кеші (seek, не скан).</summary>
@@ -797,9 +828,10 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
         await AddAsync(
             UsageKinds.TemplateColumn,
             from column in db.ColumnDefs.AsNoTracking()
-            where column.LookupRegistryDefId == registryDefId
+            where column.LookupRegistryDefId == registryDefId && !column.IsDeleted
             join table in db.TableDefs.AsNoTracking() on column.TableDefId equals table.Id
             join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
+            where !table.IsDeleted && !sheet.IsDeleted
             join version in db.TemplateVersions.AsNoTracking()
                 on sheet.TemplateVersionId equals version.Id
             orderby column.Id
@@ -808,6 +840,21 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
                 table.Code + "." + column.Code,
                 "/admin/templates/" + version.TemplateId + "/versions/" + version.Id,
                 column.HeaderL10n,
+                null))
+            .ConfigureAwait(false);
+
+        await AddAsync(
+            UsageKinds.TemplateHeaderField,
+            from field in db.HeaderFieldDefs.AsNoTracking()
+            where field.LookupRegistryDefId == registryDefId && !field.IsDeleted
+            join version in db.TemplateVersions.AsNoTracking() on field.TemplateVersionId equals version.Id
+            join template in db.Templates.AsNoTracking() on version.TemplateId equals template.Id
+            orderby field.Id
+            select new UsageHit(
+                field.Id,
+                template.Code + "." + field.Code,
+                "/admin/templates/" + version.TemplateId + "/versions/" + version.Id,
+                field.LabelL10n,
                 null))
             .ConfigureAwait(false);
 
@@ -1070,9 +1117,11 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
 
     /// <inheritdoc />
     public async Task<UsageResponse> FindFieldChainConsumersAsync(
-        int registryDefId, IReadOnlyCollection<string> fieldCodes, int take, CancellationToken ct)
+        int registryDefId, IReadOnlyCollection<string> fieldCodes, IReadOnlyCollection<int> switchedOffRuleIds, int take,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(fieldCodes);
+        ArgumentNullException.ThrowIfNull(switchedOffRuleIds);
 
         if (fieldCodes.Count == 0)
         {
@@ -1097,12 +1146,19 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
 
         var items = new List<UsageItemDto>();
 
-        var ruleIds = hits.Where(h => h.SourceKind == 2).Select(h => h.SourceId).ToList();
+        // The same versions count as for the retirement of a field: those that a month not approved yet takes, and the newest published.
+        var readers = new RegistryFieldReaderStore(db);
+        var months = hits.Exists(h => h.SourceKind != RegistryUse.RegistryRuleSource)
+            ? await readers.ListUnapprovedMonthsAsync((clock ?? new SystemClock()).UtcNow, ct).ConfigureAwait(false)
+            : [];
+
+        var ruleIds = hits.Where(h => h.SourceKind == 2).Select(h => h.SourceId).Except(switchedOffRuleIds).ToList();
         if (ruleIds.Count > 0)
         {
             var rules = await (
                     from rule in db.RegistryRuleDefs.AsNoTracking()
-                    where ruleIds.Contains(rule.Id)
+                    // A rule that is off checks nothing; switched on again, it is compiled against the target of that time.
+                    where ruleIds.Contains(rule.Id) && rule.IsActive
                     join owner in db.RegistryDefs.AsNoTracking() on rule.RegistryDefId equals owner.Id
                     orderby owner.Code, rule.Code
                     select new { rule.Id, Owner = owner.Code, Rule = rule.Code })
@@ -1120,10 +1176,13 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
         var formulaIds = hits.Where(h => h.SourceKind == 0).Select(h => h.SourceId).ToList();
         if (formulaIds.Count > 0)
         {
+            var current = (await readers.ListCurrentTemplateVersionsAsync(months, ct).ConfigureAwait(false)).Keys.ToList();
             var formulas = await (
                     from formula in db.FormulaDefs.AsNoTracking()
-                    where formulaIds.Contains(formula.Id)
+                    where formulaIds.Contains(formula.Id) && !formula.IsDeleted
                     join table in db.TableDefs.AsNoTracking() on formula.TableDefId equals table.Id
+                    join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
+                    where !table.IsDeleted && !sheet.IsDeleted && current.Contains(sheet.TemplateVersionId)
                     orderby table.Code, formula.Id
                     select new { formula.Id, Table = table.Code })
                 .ToListAsync(ct).ConfigureAwait(false);
@@ -1137,7 +1196,12 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
         var methodologyHits = hits.Where(h => h.SourceKind == 1).ToList();
         if (methodologyHits.Count > 0)
         {
-            var versionIds = methodologyHits.Select(h => h.SourceId).Distinct().ToList();
+            var current = CurrentMethodologyVersions
+                .Of(
+                    await readers.ListMethodologyVersionsAsync([registryDefId], ct).ConfigureAwait(false),
+                    [.. months.Select(m => m.Start)])
+                .Select(v => v.Version.Id).ToHashSet();
+            var versionIds = methodologyHits.Select(h => h.SourceId).Where(current.Contains).Distinct().ToList();
             var versions = await (
                     from version in db.MethodologyVersions.AsNoTracking()
                     where versionIds.Contains(version.Id)

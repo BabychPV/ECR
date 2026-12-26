@@ -22,26 +22,42 @@ internal static class ArchivedEntryUsage
     /// <summary>How many cells (<c>IsPart</c> false) or parts of a month of a document name the entry.</summary>
     internal sealed record DocumentPlaces(bool IsPart, long DocumentId, int Places);
 
-    /// <summary>A cell or a part of a month with the entry; <c>ValidFrom</c> is the first day of the part.</summary>
+    /// <summary>
+    /// A cell or a part of a month with the entry; <c>ValidFrom</c> is the first day of the part. <c>Number</c> is its place in the page of its
+    /// kind, <c>InDocument</c> among those of its document, <c>Places</c> how many the document has.
+    /// </summary>
     internal sealed record Place(
         bool IsPart, long Id, long DocumentId, string DocumentKey, int ProjectId, string ProjectCode, int PeriodKey, int TableDefId,
-        string SheetCode, string TableCode, string RowKey, int Ordinal, int ColumnDefId, string FieldCode, DateOnly? ValidFrom);
+        string SheetCode, string TableCode, string RowKey, int Ordinal, int ColumnDefId, string FieldCode, DateOnly? ValidFrom,
+        long Number, long InDocument, int Places);
+
+    /// <summary>Where the archive uses an entry: the numbers by document, and the first places of each kind in the order of the page of a permit.</summary>
+    internal sealed record EntryPlaces(IReadOnlyList<DocumentPlaces> Documents, IReadOnlyList<Place> First);
+
+    /// <summary>An entry and how many values of the archive name it.</summary>
+    internal sealed record EntryCount(long EntryId, int Places);
 
     /// <summary>A permit of the history of a row in an archived month in which it is in force and the row stands.</summary>
     internal sealed record SegmentMonth(int SegmentId, int PeriodKey);
 
-    /// <summary>Values in the archive that name one of the entries, deleted rows included: they hold the entry as a live cell does.</summary>
-    public static Task<int> CountAsync(EcrDbContext db, IReadOnlyCollection<long> entryIds, CancellationToken ct)
+    /// <summary>
+    /// Values in the archive that name each of the entries, deleted rows included: they hold the entry as a live cell does. An entry that nothing
+    /// names is not in the answer.
+    /// </summary>
+    public static Task<List<EntryCount>> CountAsync(EcrDbContext db, IReadOnlyCollection<long> entryIds, CancellationToken ct)
         => db.Database
-            .SqlQuery<int>($"""
-                SELECT CAST(ISNULL(SUM(n), 0) AS int) AS Value
-                  FROM (SELECT COUNT_BIG(*) AS n FROM arc.CellValue AS c
+            .SqlQuery<EntryCount>($"""
+                SELECT CAST(used.EntryId AS bigint) AS EntryId, CAST(SUM(used.n) AS int) AS Places
+                  FROM (SELECT c.ValueRegistryEntryId AS EntryId, COUNT_BIG(*) AS n FROM arc.CellValue AS c
                          WHERE c.ValueRegistryEntryId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({JsonSerializer.Serialize(entryIds)}) AS j)
+                         GROUP BY c.ValueRegistryEntryId
                          UNION ALL
-                        SELECT COUNT_BIG(*) FROM arc.CellPermitPart AS p
-                         WHERE p.RegistryEntryId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({JsonSerializer.Serialize(entryIds)}) AS j)) AS used
+                        SELECT p.RegistryEntryId, COUNT_BIG(*) FROM arc.CellPermitPart AS p
+                         WHERE p.RegistryEntryId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({JsonSerializer.Serialize(entryIds)}) AS j)
+                         GROUP BY p.RegistryEntryId) AS used
+                 GROUP BY used.EntryId
                 """)
-            .SingleAsync(ct);
+            .ToListAsync(ct);
 
     /// <summary>
     /// Whether the table of the instance <c>i</c> holds a column: the pairs follow, then the column. The history of a document has the ids of
@@ -107,34 +123,42 @@ internal static class ArchivedEntryUsage
            AND ({2} IS NULL OR d.ProjectId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({2}) AS j))
         """;
 
-    /// <summary>The documents of the places of an entry, with the number of places.</summary>
-    public static Task<List<DocumentPlaces>> CountPlacesAsync(
-        EcrDbContext db, long entryId, IReadOnlyCollection<int>? projects, int? periodKey, string tables, CancellationToken ct)
-        => db.Database
-            .SqlQuery<DocumentPlaces>(FormattableStringFactory.Create(
-                $"SELECT u.IsPart, u.DocumentId, COUNT(*) AS Places FROM {Places} GROUP BY u.IsPart, u.DocumentId OPTION (RECOMPILE)",
-                tables, entryId, Json(projects), periodKey))
-            .ToListAsync(ct);
+    /// <summary>The order of the page of a permit, inside one document.</summary>
+    private const string InDocumentOrder =
+        "u.PeriodKey, u.ValidFrom, CASE WHEN u.IsPart = 1 THEN u.Id END, sd.Code, td.Code, u.Ordinal, u.RowKey, cd.Code, u.Id";
 
-    /// <summary>The first places of one kind, in the order of the page of a permit.</summary>
-    public static Task<List<Place>> ListPlacesAsync(
-        EcrDbContext db, long entryId, IReadOnlyCollection<int>? projects, int? periodKey, string tables, bool parts, int take, CancellationToken ct)
-        => db.Database
+    /// <summary>
+    /// The places of an entry, all from one question: the scan of the compressed cells is the price, so the numbers and the first places are not
+    /// asked for separately. The answer has the first <paramref name="take"/> places of each kind and one row for each document.
+    /// </summary>
+    public static async Task<EntryPlaces> PlacesAsync(
+        EcrDbContext db, long entryId, IReadOnlyCollection<int>? projects, int? periodKey, string tables, int take, CancellationToken ct)
+    {
+        var rows = await db.Database
             .SqlQuery<Place>(FormattableStringFactory.Create(
                 $$"""
-                SELECT TOP ({4}) u.IsPart, u.Id, u.DocumentId, d.BusinessKey AS DocumentKey, d.ProjectId, pr.Code AS ProjectCode, u.PeriodKey,
-                       u.TableDefId, sd.Code AS SheetCode, td.Code AS TableCode, u.RowKey, u.Ordinal, u.ColumnDefId, cd.Code AS FieldCode, u.ValidFrom
-                  FROM {{Places}}
-                  JOIN doc.Project AS pr ON pr.Id = d.ProjectId
-                  JOIN cfg.TableDef AS td ON td.Id = u.TableDefId
-                  JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
-                  JOIN cfg.ColumnDef AS cd ON cd.Id = u.ColumnDefId
-                 WHERE u.IsPart = {5}
-                 ORDER BY u.DocumentId, u.PeriodKey, u.ValidFrom, CASE WHEN u.IsPart = 1 THEN u.Id END, sd.Code, td.Code, u.Ordinal, u.RowKey, cd.Code, u.Id
+                SELECT p.*
+                  FROM (SELECT u.IsPart, u.Id, u.DocumentId, d.BusinessKey AS DocumentKey, d.ProjectId, pr.Code AS ProjectCode, u.PeriodKey, u.TableDefId,
+                               sd.Code AS SheetCode, td.Code AS TableCode, u.RowKey, u.Ordinal, u.ColumnDefId, cd.Code AS FieldCode, u.ValidFrom,
+                               ROW_NUMBER() OVER (PARTITION BY u.IsPart ORDER BY u.DocumentId, {{InDocumentOrder}}) AS Number,
+                               ROW_NUMBER() OVER (PARTITION BY u.IsPart, u.DocumentId ORDER BY {{InDocumentOrder}}) AS InDocument,
+                               COUNT(*) OVER (PARTITION BY u.IsPart, u.DocumentId) AS Places
+                          FROM {{Places}}
+                          JOIN doc.Project AS pr ON pr.Id = d.ProjectId
+                          JOIN cfg.TableDef AS td ON td.Id = u.TableDefId
+                          JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
+                          JOIN cfg.ColumnDef AS cd ON cd.Id = u.ColumnDefId) AS p
+                 WHERE p.Number <= {4} OR p.InDocument = 1
                 OPTION (RECOMPILE)
                 """,
-                tables, entryId, Json(projects), periodKey, take, parts))
-            .ToListAsync(ct);
+                tables, entryId, Json(projects), periodKey, take))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return new EntryPlaces(
+            [.. rows.Where(p => p.InDocument == 1).Select(p => new DocumentPlaces(p.IsPart, p.DocumentId, p.Places))],
+            [.. rows.Where(p => p.Number <= take).OrderBy(p => p.Number)]);
+    }
 
     /// <summary>The archived months of the permits of the history of rows.</summary>
     public static Task<List<SegmentMonth>> SegmentMonthsAsync(

@@ -14,7 +14,7 @@ namespace Ecr.Infrastructure.Persistence;
 internal static partial class ApprovedReadsMark
 {
     /// <summary>
-    /// Whether an approved sheet reads a column of another sheet: the rule of the comparison itself, so a run writes down exactly the numbers that
+    /// Whether an approved sheet reads a column of another sheet: the rule of the comparison itself, so a run writes down the numbers that
     /// the comparison will look for. One for a job: a version is read once.
     /// </summary>
     /// <param name="db">Context.</param>
@@ -23,31 +23,36 @@ internal static partial class ApprovedReadsMark
     {
         private readonly ScriptRuntimeStore _runtime = new(db);
         private readonly Dictionary<int, VersionReads> _versions = [];
-        private readonly Dictionary<(int SheetDefId, int ColumnDefId), bool> _answers = [];
+        private readonly Dictionary<(int SheetDefId, int Month, int ColumnDefId), bool> _answers = [];
         private IReadOnlyList<MethodologyEdge>? _edges;
 
         /// <summary>Whether a methodology of the sheet reads the column, itself or through others; <c>false</c> - the column is its own.</summary>
         /// <param name="templateVersionId">Template version of the sheet.</param>
         /// <param name="sheetDefId">The approved sheet.</param>
+        /// <param name="periodKey">The approved month.</param>
         /// <param name="tableDefId">Table of the column.</param>
         /// <param name="columnDefId">Column.</param>
         /// <param name="ct">Cancellation token.</param>
-        public async Task<bool> ReadsAsync(int templateVersionId, int sheetDefId, int tableDefId, int columnDefId, CancellationToken ct)
+        public async Task<bool> ReadsAsync(
+            int templateVersionId, int sheetDefId, int periodKey, int tableDefId, int columnDefId, CancellationToken ct)
         {
-            if (_answers.TryGetValue((sheetDefId, columnDefId), out var known))
+            var month = new Domain.ValueObjects.PeriodKey(periodKey).Sequence;
+            if (_answers.TryGetValue((sheetDefId, month, columnDefId), out var known))
             {
                 return known;
             }
 
+            _edges ??= await _runtime.GetDependencyEdgesAsync(ct).ConfigureAwait(false);
             if (!_versions.TryGetValue(templateVersionId, out var version))
             {
-                _versions[templateVersionId] = version = await VersionAsync(db, templateVersionId, monthCodes, ct).ConfigureAwait(false);
+                // For the documents of a job together, so no document: a number too many is written down, and the comparison asks for the document.
+                _versions[templateVersionId] = version =
+                    await VersionAsync(db, templateVersionId, documentId: null, monthCodes, _edges, ct).ConfigureAwait(false);
             }
 
-            _edges ??= await _runtime.GetDependencyEdgesAsync(ct).ConfigureAwait(false);
-            return _answers[(sheetDefId, columnDefId)] =
+            return _answers[(sheetDefId, month, columnDefId)] =
                 version.Tables.Exists(t => t.Id == tableDefId && t.SheetDefId != sheetDefId)
-                && await ReadsChangedAsync(_runtime, _edges, version, sheetDefId, [columnDefId], ct).ConfigureAwait(false);
+                && await ReadsChangedAsync(_runtime, _edges, version, sheetDefId, month, [columnDefId], ct).ConfigureAwait(false);
         }
     }
 

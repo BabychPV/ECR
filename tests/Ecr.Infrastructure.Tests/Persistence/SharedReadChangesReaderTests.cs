@@ -597,6 +597,49 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
         Assert.Equal(unknown, (await FindAsync(doc)).Unknown);
     }
 
+    /// <summary>
+    /// The month was calculated again after the approval. That calculation says nothing about the approved number, but it hands on when the sheets were
+    /// calculated before the approval of a month of the sheet of the number. The registry changed an hour before the approval.
+    /// </summary>
+    /// <param name="calculated">Minutes from the approval to the calculation that is handed on.</param>
+    /// <param name="ofOther">What is handed on belongs to the approval of another sheet.</param>
+    /// <param name="other">A second sheet takes part: minutes to its own calculation, <c>0</c> - not known.</param>
+    /// <param name="changed">Whether the formula is named.</param>
+    [Theory]
+    [Trait("Requirement", "F130")]
+    [InlineData(-30, false, null, false)]
+    [InlineData(-70, false, null, true)]
+    [InlineData(-2, false, null, true)]
+    [InlineData(-30, true, null, true)]
+    [InlineData(-30, false, -40, false)]
+    [InlineData(-30, false, -70, true)]
+    [InlineData(-30, false, 0, true)]
+    public async Task The_calculation_before_the_approval_counts_after_later_calculations(int calculated, bool ofOther, int? other, bool changed)
+    {
+        var doc = await _builder.BuildAsync(Period);
+        var formula = 1_260_000_000 + doc.TableDefId;
+        await RegistryAsync(formula, Approved.AddMinutes(-60));
+        var second = doc.SheetDefId + 1;
+        var ofSecond = other switch
+        {
+            null => string.Empty,
+            0 => $",\"{second}\":false",
+            { } minutes => $",\"{second}\":\"{Text(minutes)}\"",
+        };
+        await RunAsync(
+            doc, Approved.AddMinutes(30), "doc",
+            more: $",\"numbersBeforeApproval\":[{{\"sheets\":[{(ofOther ? second : doc.SheetDefId)}],"
+                  + $"\"numbers\":{{\"document\":\"{Text(calculated)}\",\"whole\":\"{Text(calculated)}\"{ofSecond}}}}}]");
+
+        SharedReadSheet[] sheets = other is null ? [new(doc.SheetDefId, null)] : [new(doc.SheetDefId, null), new(second, null)];
+        var found = await FindAsync(doc, columns: [], formulas: [formula], sheets: sheets);
+
+        Assert.False(found.Unknown);
+        Assert.Equal(changed ? [formula] : [], found.Formulas);
+
+        static string Text(int minutes) => Approved.AddMinutes(minutes).ToString("yyyy-MM-ddTHH:mm:ss.fff", CultureInfo.InvariantCulture);
+    }
+
     /// <summary>After a move to another version the older records have the column ids of the earlier one.</summary>
     [Fact]
     public async Task A_record_under_the_ids_of_an_earlier_version_is_the_same_cell()
@@ -644,13 +687,13 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
         IReadOnlyList<SharedReadSheet> sheets, bool far)
         => new(documentId, Period, Approved, entered, calculated, formulas, sheets[0].SheetDefId, sheets, far);
 
-    private async Task RunAsync(TestDocument doc, DateTime startedAt, string scope, (int SheetDefId, DateTime At)? recorded = null)
+    private async Task RunAsync(TestDocument doc, DateTime startedAt, string scope, (int SheetDefId, DateTime At)? recorded = null, string more = "")
     {
         await using var db = _builder.CreateContext();
         var sheets = recorded is { } moment
             ? string.Create(CultureInfo.InvariantCulture, $",\"sheets\":{{\"{moment.SheetDefId}\":\"{moment.At:yyyy-MM-ddTHH:mm:ss.fff}\"}}")
             : string.Empty;
-        var profile = "{\"inputsScope\":\"" + scope + "\"" + sheets + "}";
+        var profile = "{\"inputsScope\":\"" + scope + "\"" + sheets + more + "}";
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt, ModulesProfileJson)
             SELECT d.ProjectId, {Period}, d.Id, N'Current', {startedAt}, {startedAt}, {profile} FROM doc.Document AS d WHERE d.Id = {doc.DocumentId}

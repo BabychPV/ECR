@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/CrossPeriodFanOutTests.cs
+using System.Data.Common;
 using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
@@ -9,6 +10,7 @@ using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using NSubstitute;
 using Xunit;
 
@@ -24,9 +26,11 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// Постановка — <c>EnqueueCoalescedAsync</c> (НЕ <c>EnqueueExclusive</c>: той витісняє задачу, що виконується).
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class CrossPeriodFanOutTests(SqlServerFixture sql)
+public sealed partial class CrossPeriodFanOutTests(SqlServerFixture sql)
 {
-    private const int Version = 1;
+    /// <summary>The version of the document in the database: the search asks there which versions the months of the year stand on.</summary>
+    private int Version { get; set; }
+
     private const int ColumnDefId = 9001;
 
     private readonly IRowStore _rows = Substitute.For<IRowStore>();
@@ -275,7 +279,73 @@ public sealed class CrossPeriodFanOutTests(SqlServerFixture sql)
 
     // ── L1: вузький набір читачів (метадані відомі) ───────────────────────
 
-    private const int OtherVersion = 2;
+    private int OtherVersion { get; set; } = -2;
+
+    private int ThirdVersion { get; set; } = -3;
+
+    /// <summary>The months from this one on stand on a copy of the version, in the database: the tables and the scale of the project.</summary>
+    private static async Task<int> MoveMonthsAsync(TestDocumentBuilder builder, TestDocument document, int from)
+    {
+        await using var db = builder.CreateContext();
+        var version = await new TemplateVersionStore(db).CloneAsync(
+            document.TemplateVersionId, FormattableString.Invariant($"7.{Guid.NewGuid().GetHashCode() & 0xFFFFFF}.0.1"), 1, DateTime.UtcNow,
+            CancellationToken.None);
+        var code = await db.TableDefs.Where(t => t.Id == document.TableDefId).Select(t => t.Code).SingleAsync();
+        var table = await db.TableDefs
+            .Where(t => t.Code == code && db.SheetDefs.Any(s => s.Id == t.SheetDefId && s.TemplateVersionId == version))
+            .Select(t => t.Id)
+            .SingleAsync();
+        var first = 202600 + from;
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE doc.TableInstance SET TableDefId = {table} WHERE DocumentId = {document.DocumentId} AND PeriodKey >= {first}");
+
+        // As the move does it, in the transaction of the tables: the scale of the project says from which month on the version applies.
+        var templateId = await db.TemplateVersions.Where(v => v.Id == document.TemplateVersionId).Select(v => v.TemplateId).SingleAsync();
+        if (!await db.ProjectTemplateVersions.AnyAsync(v => v.ProjectId == document.ProjectId && v.TemplateId == templateId))
+        {
+            db.ProjectTemplateVersions.Add(new ProjectTemplateVersion(document.ProjectId, templateId, 202601, document.TemplateVersionId));
+        }
+
+        db.ProjectTemplateVersions.Add(new ProjectTemplateVersion(document.ProjectId, templateId, first, version));
+        await db.SaveChangesAsync();
+        return version;
+    }
+
+    /// <summary>All months but the first one stand on another version: the same codes, other ids, the same formula.</summary>
+    /// <param name="document">Document.</param>
+    /// <param name="tableOfFirstMonth">Table of the first month.</param>
+    /// <param name="kind">Kind of the dependency.</param>
+    /// <param name="offset">Its month.</param>
+    /// <param name="third">The months from August on stand on a third version.</param>
+    private (TableDef Table, ColumnDef Column) ArrangeOtherVersion(
+        TestDocument document, int tableOfFirstMonth, byte kind, short offset, bool third = false)
+    {
+        var tableOfThird = third ? ArrangeVersion(ThirdVersion, firstId: 901, kind, offset).Table.Id : 0;
+        var (table, column) = ArrangeVersion(OtherVersion, firstId: 501, kind, offset);
+        _rows.GetTableInstancesAsync(document.DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(call => (IReadOnlyList<TableInstanceRef>)
+            [
+                call.ArgAt<PeriodKey>(1).Value switch
+                {
+                    202601 => new TableInstanceRef(1, document.DocumentId, tableOfFirstMonth, Version, 202601),
+                    >= 202608 and var period when third => new TableInstanceRef(3, document.DocumentId, tableOfThird, ThirdVersion, period),
+                    var period => new TableInstanceRef(2, document.DocumentId, table.Id, OtherVersion, period),
+                },
+            ]);
+        return (table, column);
+    }
+
+    private (TableDef Table, ColumnDef Column) ArrangeVersion(int version, int firstId, byte kind, short offset)
+    {
+        var other = new TemplateBuilder { TemplateVersionId = version, NextId = firstId };
+        var table = other.Table(other.Sheet("S"), "T1");
+        var column = other.Column(table, "C1");
+        var formula = other.Formula(table, "[C1] * 2");
+        _versions.ListFormulaDependenciesAsync(version, Arg.Any<CancellationToken>()).Returns(
+            [FormulaDependency.ForFormula(formula.Id, kind, table.Id, "R1", column.Id, null, offset, 0)]);
+        _metadata!.GetAsync(version, Arg.Any<CancellationToken>()).Returns(other.Build());
+        return (table, column);
+    }
 
     /// <summary>Шаблон з однією формулою «[C1] * 2» у таблиці T1; залежності й екземпляри — на розсуд тесту.</summary>
     private (TemplateBuilder Template, TableDef Table, ColumnDef Column, FormulaDef Formula) ArrangeNarrow(
@@ -433,6 +503,133 @@ public sealed class CrossPeriodFanOutTests(SqlServerFixture sql)
         Assert.Equal(0, count);
     }
 
+    /// <summary>
+    /// The month that reads stands on another version of the template: the same sheet, table and column have other ids there. It is calculated again, and
+    /// its job gets the ids of its own version, because it looks for its formulas by them.
+    /// </summary>
+    /// <remarks>Mutation: the changed columns keep the ids of the month they were changed in - no job, the number stays old and nobody says so.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-readers-on-another-version")]
+    public async Task A_month_on_another_template_version_that_reads_the_change_is_calculated_again()
+    {
+        var (document, builder) = await ArrangeAsync();
+        var (_, table, column, _) = ArrangeNarrow(document, kind: 3, offset: -1, tableOfPeriod: _ => 0);
+        OtherVersion = await MoveMonthsAsync(builder, document, from: 2);
+        var (otherTable, otherColumn) = ArrangeOtherVersion(document, table.Id, kind: 3, offset: -1);
+
+        await using var db = builder.CreateContext();
+        var count = await Narrow(db).EnqueueReadersAsync(
+            document.DocumentId, new PeriodKey(202601), [(table.Id, column.Id)],
+            onlyEarlierReaders: false, hops: 1, CancellationToken.None);
+
+        Assert.Equal(1, count);
+        using var json = JsonDocument.Parse(Assert.Single(_enqueued).PayloadJson);
+        var cell = Assert.Single(json.RootElement.GetProperty("Cells").EnumerateArray().ToList());
+        Assert.Equal(
+            (otherTable.Id, otherColumn.Id, 1, 202602),
+            (cell.GetProperty("TableDefId").GetInt32(), cell.GetProperty("ColumnDefId").GetInt32(),
+                cell.GetProperty("SourcePeriod").GetInt32(), cell.GetProperty("PeriodKey").GetInt32()));
+    }
+
+    /// <summary>Only the later version has a formula over the months: the month with the change knows nothing of it, and its reader is calculated all the same.</summary>
+    /// <remarks>Mutation: the readers are looked for in the formulas of the month with the change alone - no job, and the number stays old.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-readers-on-another-version")]
+    public async Task A_formula_over_months_that_only_the_other_version_has_is_calculated_again()
+    {
+        var (document, builder) = await ArrangeAsync();
+        var (_, table, column, _) = ArrangeNarrow(document, kind: 0, offset: 0, tableOfPeriod: _ => 0);
+        OtherVersion = await MoveMonthsAsync(builder, document, from: 2);
+        var (otherTable, otherColumn) = ArrangeOtherVersion(document, table.Id, kind: 3, offset: -1);
+
+        await using var db = builder.CreateContext();
+        var count = await Narrow(db).EnqueueReadersAsync(
+            document.DocumentId, new PeriodKey(202601), [(table.Id, column.Id)],
+            onlyEarlierReaders: false, hops: 1, CancellationToken.None);
+
+        Assert.Equal(1, count);
+        using var json = JsonDocument.Parse(Assert.Single(_enqueued).PayloadJson);
+        var cell = Assert.Single(json.RootElement.GetProperty("Cells").EnumerateArray().ToList());
+        Assert.Equal(
+            (otherTable.Id, otherColumn.Id, 202602),
+            (cell.GetProperty("TableDefId").GetInt32(), cell.GetProperty("ColumnDefId").GetInt32(), cell.GetProperty("PeriodKey").GetInt32()));
+    }
+
+    /// <summary>
+    /// The kept renames are read once, however many months read the change and on however many versions they stand, and not at all while the whole year
+    /// stands on one. Which versions there are is one command in every case.
+    /// </summary>
+    [Theory]
+    [InlineData(1, 2, 1)]
+    [InlineData(11, 2, 1)]
+    [InlineData(11, 3, 1)]
+    [InlineData(11, 1, 0)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-readers-on-another-version")]
+    public async Task The_renames_are_read_once_for_all_months_and_only_with_two_versions(int months, int onVersions, int reads)
+    {
+        var (document, builder) = await ArrangeAsync();
+        var (_, table, column, _) = ArrangeNarrow(document, kind: 5, offset: 1, tableOfPeriod: _ => 0);
+        ArrangeAllPeriodsHave(document, table.Id);
+        var commands = new ReadingCommands();
+        await using var db = new EcrDbContext(
+            new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(commands).Options);
+        var loader = new BulkCellLoader(sql.ConnectionString, 1000);
+        for (var month = 4; month <= 12; month++)
+        {
+            var key = new PeriodKey(202600 + month);
+            db.Periods.Add(new Period(document.ProjectId, key, (byte)month, new DateOnly(2026, month, 1), new DateOnly(2026, month, 28)));
+            db.TableInstances.Add(new TableInstance(
+                key, await loader.ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None), document.DocumentId, document.TableDefId, DateTime.UtcNow));
+        }
+
+        await db.SaveChangesAsync();
+        if (onVersions > 1)
+        {
+            OtherVersion = await MoveMonthsAsync(builder, document, from: 2);
+            ThirdVersion = onVersions > 2 ? await MoveMonthsAsync(builder, document, from: 8) : ThirdVersion;
+            _ = ArrangeOtherVersion(document, table.Id, kind: 5, offset: 1, third: onVersions > 2);
+        }
+
+        for (var month = 2; month <= 12; month++)
+        {
+            _periods.FindPeriodStateAsync(document.DocumentId, 202600 + month, Arg.Any<CancellationToken>())
+                .Returns(month <= months + 1 ? PeriodState.Open : PeriodState.Closed);
+        }
+
+        IReadOnlyDictionary<int, int> none = new Dictionary<int, int>();
+        var renames = Substitute.For<IColumnRenameMap>();
+        renames.GetAsync(Arg.Any<long?>(), Arg.Any<CancellationToken>()).Returns((none, none));
+        var before = commands.Count;
+
+        var count = await new CrossPeriodFanOut(_rows, _versions, _periods, _jobs, db, null, _metadata, renames).EnqueueReadersAsync(
+            document.DocumentId, new PeriodKey(202601), [(table.Id, column.Id)],
+            onlyEarlierReaders: false, hops: 1, CancellationToken.None);
+
+        Assert.Equal(months, count);
+        _ = renames.Received(reads).GetAsync(document.DocumentId, Arg.Any<CancellationToken>());
+        Assert.Equal(1, commands.Count - before);
+    }
+
+    private sealed class ReadingCommands : DbCommandInterceptor
+    {
+        private int _count;
+
+        public int Count => Volatile.Read(ref _count);
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _count);
+            return ValueTask.FromResult(result);
+        }
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -566,6 +763,7 @@ public sealed class CrossPeriodFanOutTests(SqlServerFixture sql)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var document = await builder.BuildAsync();
+        Version = document.TemplateVersionId;
 
         await using var setup = builder.CreateContext();
         var loader = new BulkCellLoader(sql.ConnectionString, 1000);

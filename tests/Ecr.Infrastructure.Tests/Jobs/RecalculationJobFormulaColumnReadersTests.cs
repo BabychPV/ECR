@@ -5,6 +5,7 @@ using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Expressions.Evaluation;
@@ -171,6 +172,114 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
             .Select(request => request.PeriodKey!.Value % 100)
             .Order();
         Assert.Equal(formula ? NeighbourMonths : [], queued);
+    }
+
+    /// <summary>
+    /// A script that names the formula column of February by its code (<c>row.F_M02</c>) takes the number of February in every month it is
+    /// calculated in. Every methodology is calculated in every month; the number of one that fills a column of a single month is shown in that month
+    /// only, unless another methodology takes it or a column of another month has the code of one of its outputs. With a table per month, and in a
+    /// copy of the sheet, each month shows its own number in every month column, so there it counts in every month.
+    /// </summary>
+    /// <remarks>
+    /// The job reads the layout from the database, not from the registry. The cases with a table per month hold the rule alone: in the application
+    /// the registry says the same as the database, and such a document has no passes for other months.
+    /// </remarks>
+    /// <param name="writes">The month whose column the script fills; 0 - a column of the year.</param>
+    /// <param name="others">Who else has its number in other months: a methodology of the year that depends on it, a column by its code, a copy of the sheet.</param>
+    /// <param name="passes">The months that are calculated again after February.</param>
+    /// <param name="layout">Layout of the version in the database.</param>
+    [Theory]
+    [Trait("Requirement", "fx-approved-month-later-input")]
+    [InlineData(0, "nobody", new[] { 1, 3 })]
+    [InlineData(3, "nobody", new[] { 3 })]
+    [InlineData(2, "nobody", new int[0])]
+    [InlineData(3, "nobody", new[] { 1, 3 }, TemplateLayout.PerMonthCopies)]
+    [InlineData(2, "nobody", new[] { 1, 3 }, TemplateLayout.PerMonthCopies)]
+    [InlineData(3, "copy", new[] { 1, 3 })]
+    [InlineData(1, "methodology", new[] { 1, 3 })]
+    [InlineData(2, "methodology", new[] { 1, 3 })]
+    [InlineData(1, "column", new[] { 1, 3 })]
+    public async Task A_reader_of_a_month_column_by_its_code_is_run_again(
+        int writes, string others, int[] passes, TemplateLayout layout = TemplateLayout.YearWithMonthColumns)
+    {
+        ArgumentNullException.ThrowIfNull(passes);
+        var world = await ArrangeAsync(Reader.OwnByCode, layout: layout);
+        if (writes != 0)
+        {
+            await using var db = world.Builder.CreateContext();
+            var filled = await db.ColumnDefs
+                .Where(c => c.TableDefId == world.Doc.TableDefId && c.MonthNumber == writes)
+                .Select(c => c.Id)
+                .SingleAsync();
+            await db.ColumnDefs.Where(c => c.Id == filled).ExecuteUpdateAsync(s => s.SetProperty(c => c.DataType, CellDataType.Calculated));
+            await db.CalculationBindings.Where(b => b.MethodologyId == world.MethodologyId)
+                .ExecuteUpdateAsync(s => s.SetProperty(b => b.ColumnDefId, filled));
+            if (others == "methodology")
+            {
+                var second = new Methodology(EcrCode.Create("F7D_" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()), Name("of the year"));
+                db.Methodologies.Add(second);
+                await db.SaveChangesAsync();
+                var version = new MethodologyVersion(second.Id, "1.0", CalculationLevel.Configuration, 1, Now, MethodologyEngine.Formulas);
+                version.Publish(2, "test", new DateOnly(Year, 1, 1), testsPassed: true, Now);
+                db.AddRange(
+                    version, new MethodologyDependency(second.Id, world.MethodologyId),
+                    new CalculationBinding(
+                        world.Doc.TableDefId, world.Doc.ColumnDefIds.First(id => !world.Doc.MonthColumnDefIds.Contains(id)), second.Id, "Y", "{}"));
+                await db.SaveChangesAsync();
+            }
+
+            if (others == "copy")
+            {
+                var original = new DocumentSheet(world.Doc.DocumentId, world.Doc.SheetDefId);
+                db.DocumentSheets.Add(original);
+                await db.SaveChangesAsync();
+                db.DocumentSheets.Add(original.CreateCopy(2));
+                await db.SaveChangesAsync();
+            }
+
+            if (others == "column")
+            {
+                var unit = await db.Units.OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
+                db.MethodologyOutputs.Add(new MethodologyOutput(world.VersionId, EcrCode.Create($"{world.Field}_M03"), unit, 2));
+                await db.SaveChangesAsync();
+            }
+        }
+
+        var scheduler = Substitute.For<IBackgroundJobScheduler>();
+        await RunAsync(world, scheduler, new Runner(), Request(world, Period(2)));
+
+        var queued = scheduler.ReceivedCalls()
+            .SelectMany(call => call.GetArguments().OfType<RecalculationRequest>())
+            .Where(request => request.ForeignOwnerPass)
+            .Select(request => request.PeriodKey!.Value % 100)
+            .Order()
+            .ToList();
+        Assert.True(
+            queued.SequenceEqual(passes),
+            $"The formula column of month 2 has a new number, and a script reads it by its code "
+            + $"(fills month {writes}, taken in other months by {others}, {layout}); months calculated again: "
+            + $"{(queued.Count == 0 ? "none" : string.Join(", ", queued))}, expected {(passes.Length == 0 ? "none" : string.Join(", ", passes))}");
+    }
+
+    /// <summary>A month column counts as read when the script names its code, whether or not it reads anything by the number of a month.</summary>
+    /// <param name="field">The recorded field.</param>
+    /// <param name="otherMonths">The record says that it is read for another month.</param>
+    /// <param name="reads">Whether the column of October is read.</param>
+    [Theory]
+    [Trait("Requirement", "fx-approved-month-later-input")]
+    [InlineData("GAS_M10", false, true)]
+    [InlineData("gas_m10", false, true)]
+    [InlineData("GAS_M11", false, false)]
+    [InlineData("GAS", false, false)] // the column of the month that is calculated
+    [InlineData("GAS", true, true)]
+    public void A_month_column_is_read_by_its_code(string field, bool otherMonths, bool reads)
+    {
+        var october = new ColumnDef(1, EcrCode.Create("GAS_M10"), Name("GAS"), 1, CellDataType.Decimal);
+        october.SetMonth(true, 10);
+        var fields = new RecalculationJob.ScriptFieldReads(
+            false, new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase) { [field] = otherMonths });
+
+        Assert.Equal(reads, fields.ReadsForeign(october, ["GAS"]));
     }
 
     /// <summary>ms-bindings-month-metadata: the reader of another month is found by the links of the template, not by the codes.</summary>
@@ -508,6 +617,7 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
         BoundFormulas,
         OwnOtherMonths,
         OwnOwnMonth,
+        OwnByCode,
         OwnLegacy,
     }
 
@@ -566,7 +676,8 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
     /// Документ річної розкладки, періоди 1–3: місячні колонки M1..M12 — <c>Formula</c>, звичайна колонка — <c>Calculated</c>
     /// (вихід методології-читача).
     /// </summary>
-    private async Task<World> ArrangeAsync(Reader reader, MonthNames names = MonthNames.ByCode)
+    private async Task<World> ArrangeAsync(
+        Reader reader, MonthNames names = MonthNames.ByCode, TemplateLayout layout = TemplateLayout.YearWithMonthColumns)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(
@@ -577,6 +688,9 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
         }
 
         await using var db = builder.CreateContext();
+
+        // In the database too: the registry of Job() alone would leave a version with a table per month, which has other rules.
+        await db.TemplateVersions.Where(v => v.Id == doc.TemplateVersionId).ExecuteUpdateAsync(s => s.SetProperty(v => v.Layout, layout));
         foreach (var month in new[] { 1, 2, 3 })
         {
             var period = await db.Periods.SingleAsync(p => p.ProjectId == doc.ProjectId && p.PeriodKeyValue == Period(month));
@@ -615,7 +729,8 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
             reader == Reader.BoundFormulas ? MethodologyEngine.Formulas : MethodologyEngine.Script);
         if (reader != Reader.BoundFormulas)
         {
-            version.SetScript($"rows from T1; var a = row.{field}[period.Month]; output Z : t = a;", [1]);
+            var read = reader == Reader.OwnByCode ? $"{field}_M02" : $"{field}[period.Month]";
+            version.SetScript($"rows from T1; var a = row.{read}; output Z : t = a;", [1]);
         }
 
         version.Publish(2, "test", new DateOnly(Year, 1, 1), testsPassed: true, Now);
@@ -628,7 +743,7 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
         }
 
         // ✎ D-568: перелік полів записано (як при публікації) — крім версії «до D-568».
-        if (reader is Reader.Alias or Reader.OwnOtherMonths or Reader.OwnOwnMonth)
+        if (reader is Reader.Alias or Reader.OwnOtherMonths or Reader.OwnOwnMonth or Reader.OwnByCode)
         {
             db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, MethodologyReadField.RecordedMarker, otherMonths: false));
         }
@@ -638,7 +753,14 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
             db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, field, otherMonths: reader == Reader.OwnOtherMonths));
         }
 
+        if (reader == Reader.OwnByCode)
+        {
+            db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, $"{field}_M02", otherMonths: false));
+        }
+
         db.CalculationBindings.Add(new CalculationBinding(doc.TableDefId, output, methodology.Id, "Z", "{}"));
+        db.MethodologyOutputs.Add(new MethodologyOutput(
+            version.Id, EcrCode.Create("Z"), await db.Units.OrderBy(u => u.Id).Select(u => u.Id).FirstAsync(), 1));
         await db.SaveChangesAsync();
 
         return new World(builder, doc, version.Id, field, methodology.Id);

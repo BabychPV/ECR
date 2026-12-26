@@ -1,0 +1,629 @@
+// tests/Ecr.Infrastructure.Tests/Jobs/RowWindowFetchJobTests.ClearedNumber.cs
+using System.Data.Common;
+using System.Globalization;
+using Ecr.Application.Documents.Dto;
+using Ecr.Application.Integration.RawData;
+using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.External;
+using Ecr.Domain.Entities.Workflow;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Jobs;
+
+/// <summary>F145: a person empties a cell that the time window of its row fills. The next load brings the number of the source again.</summary>
+public sealed partial class RowWindowFetchJobTests
+{
+    /// <summary>
+    /// The window has been read to its end, so nobody would ask for it again; the emptied cell is asked for once. A number the person typed
+    /// before does not hold the cell either: an empty cell holds nothing.
+    /// </summary>
+    /// <param name="typedBefore">The person typed a number over the one of the source first.</param>
+    /// <param name="monthOfTarget">The column belongs to this month, so the cell lies in another month than the row.</param>
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    [InlineData(false, 2)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F145")]
+    public async Task A_cell_a_person_emptied_gets_the_number_of_its_window_again(bool typedBefore, int? monthOfTarget)
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId), monthOfTarget);
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        var source = new FakeWindowSource(Result(5m));
+        await RunAsync(stand, source);
+        Assert.Equal(5m, await NumberAsync(stand));
+        if (typedBefore)
+        {
+            await HumanWriteAsync(stand, "R1", new PatchCell(stand.VolumeCode, 42m));
+            await RunAsync(stand, source, now: Now.AddMinutes(30));
+            Assert.Equal(42m, await NumberAsync(stand));
+        }
+
+        await HumanWriteAsync(stand, "R1", Emptied(stand, seen: typedBefore ? 42m : 5m));
+        Assert.Null(await NumberAsync(stand));
+        await RunAsync(stand, source, now: Now.AddHours(1));
+        Assert.Equal(5m, await NumberAsync(stand));
+
+        var asked = source.Requests.Count;
+        await RunAsync(stand, source, now: Now.AddHours(2));
+        Assert.Equal(asked, source.Requests.Count);
+    }
+
+    /// <summary>The month that keeps the emptied cell is approved: the source is not asked and the cell stays as it was approved.</summary>
+    /// <remarks>A guard: green before the repair as well.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F145")]
+    public async Task An_emptied_cell_of_an_approved_month_stays_empty()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        var source = new FakeWindowSource(Result(5m));
+        await RunAsync(stand, source);
+        await HumanWriteAsync(stand, "R1", new PatchCell(stand.VolumeCode, null));
+        await ApproveJanuaryAsync(stand);
+
+        await RunAsync(stand, source, now: Now.AddHours(1));
+
+        Assert.Null(await NumberAsync(stand));
+        Assert.Single(source.Requests);
+        Assert.Equal(RowWindowValueStatus.Fetched, Assert.Single(await ValuesAsync(stand), v => v.IsCurrent).Status);
+    }
+
+    /// <summary>Nothing else is waiting in the table: the hourly job has to find it because of the emptied cell, and once it is filled no more.</summary>
+    /// <param name="monthOfTarget">The column belongs to this month, so the cell lies in another month than the row.</param>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(2)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F145")]
+    public async Task The_hourly_job_finds_the_table_of_an_emptied_cell(int? monthOfTarget)
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId), monthOfTarget);
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        var source = new FakeWindowSource(Result(5m));
+        await RunAsync(stand, source);
+        Assert.False(await IsQueuedHourlyAsync(stand));
+
+        await HumanWriteAsync(stand, "R1", Emptied(stand, seen: 5m));
+        Assert.True(await IsQueuedHourlyAsync(stand));
+
+        await RunAsync(stand, source, now: DateTime.UtcNow.AddSeconds(1));
+        Assert.False(await IsQueuedHourlyAsync(stand));
+    }
+
+    /// <summary>
+    /// The first load after the clearing meets a source that does not answer. The window ended long ago, so nothing but the emptied cell would ask
+    /// again: the table stays in the hourly run, and the load after the failure brings the number.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F145")]
+    public async Task An_emptied_cell_waits_for_its_number_while_the_source_does_not_answer()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        var down = false;
+        var source = new FakeWindowSource(Result(5m)) { Fail = _ => down };
+        await RunAsync(stand, source);
+        await HumanWriteAsync(stand, "R1", new PatchCell(stand.VolumeCode, null));
+
+        down = true;
+        await RunAsync(stand, source, now: DateTime.UtcNow.AddSeconds(1));
+        Assert.Equal(RowWindowValueStatus.SourceError, Assert.Single(await ValuesAsync(stand), v => v.IsCurrent).Status);
+        Assert.Equal(2, source.Requests.Count);
+        Assert.True(await IsQueuedHourlyAsync(stand));
+        Assert.True((await WindowReadAsync(stand))?.Failed);
+
+        down = false;
+        await RunAsync(stand, source, now: DateTime.UtcNow.AddHours(2));
+        Assert.Equal(5m, await NumberAsync(stand));
+        Assert.False(await IsQueuedHourlyAsync(stand));
+        Assert.False((await WindowReadAsync(stand))?.Failed);
+    }
+
+    /// <summary>The cell emptied as the page does it: with the number seen there, which a cell kept in another month cannot do without.</summary>
+    private static PatchCell Emptied(Stand stand, decimal seen) => new(stand.VolumeCode, null, Expected: new ExpectedCellValue(seen));
+
+    /// <summary>What the page of the cell knows about the last reading of its window.</summary>
+    private async Task<CellWindowRead?> WindowReadAsync(Stand stand)
+    {
+        var current = Assert.Single(await ValuesAsync(stand), v => v.IsCurrent);
+        await using var db = sql.CreateContext();
+        return await new CellSourceStore(db, new UnitCatalog(db))
+            .WindowReadAsync(stand.InstanceId, current.PeriodKey, current.ColumnDefId, "R1", CancellationToken.None);
+    }
+
+    /// <summary>The mapping of the row windows is switched off after the clearing: no load can fill the cell, so the hourly run leaves it out.</summary>
+    /// <remarks>A guard: green before the repair as well.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F145")]
+    public async Task The_hourly_job_leaves_out_an_emptied_cell_whose_mapping_is_off()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        await RunAsync(stand, new FakeWindowSource(Result(5m)));
+        await HumanWriteAsync(stand, "R1", new PatchCell(stand.VolumeCode, null));
+        Assert.True(await IsQueuedHourlyAsync(stand));
+
+        await using var db = sql.CreateContext();
+        var maps = db.RowWindowValues.Where(v => v.TableInstanceId == stand.InstanceId).Select(v => v.RowWindowMapId);
+        await db.RowWindowMaps.Where(m => maps.Contains(m.Id)).ExecuteUpdateAsync(s => s.SetProperty(m => m.IsActive, false));
+        Assert.False(await IsQueuedHourlyAsync(stand));
+    }
+
+    /// <summary>
+    /// The mapping belongs to another version of the template and starts its window at a column this version has not: the load passes the table by,
+    /// the record never becomes younger than the clearing, and the hourly run would come back for ever.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F145")]
+    public async Task The_hourly_job_leaves_out_a_table_that_has_not_the_columns_of_the_mapping()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await using var other = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        await RunAsync(stand, new FakeWindowSource(Result(5m)));
+        await HumanWriteAsync(stand, "R1", new PatchCell(stand.VolumeCode, null));
+        Assert.True(await IsQueuedHourlyAsync(stand));
+
+        await using var db = sql.CreateContext();
+        var foreign = await db.RowWindowMaps.AsNoTracking().SingleAsync(m => m.StartColumnDefId == other.StartColumn);
+        await db.RowWindowValues.Where(v => v.TableInstanceId == stand.InstanceId)
+            .ExecuteUpdateAsync(s => s.SetProperty(v => v.RowWindowMapId, foreign.Id));
+
+        Assert.False(await IsQueuedHourlyAsync(stand));
+    }
+
+    /// <summary>
+    /// The source refuses every time. A pass asks it once for each emptied cell, however many portions it has, and comes to its end; the next
+    /// pass asks once more.
+    /// </summary>
+    /// <remarks>Mutation: let the emptied cells in without a look at the start of the pass - the pass begins with the first rows for ever.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F145")]
+    public async Task A_source_that_keeps_failing_is_asked_once_in_a_pass_for_an_emptied_cell()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        const int rows = 3;
+        for (var n = 0; n < rows; n++)
+        {
+            await AddRowAsync(stand, $"R{n + 1}", LocalStart.AddHours(-n), LocalEnd.AddHours(-n));
+        }
+
+        var down = false;
+        var source = new FakeWindowSource(Result(5m)) { Fail = _ => down };
+        await RunAsync(stand, source);
+        for (var n = 0; n < rows; n++)
+        {
+            await HumanWriteAsync(stand, $"R{n + 1}", new PatchCell(stand.VolumeCode, null));
+        }
+
+        down = true;
+        // Whole milliseconds, as the job takes its start: that is all the record of a reading keeps.
+        var now = DateTime.UtcNow;
+        now = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMillisecond));
+        foreach (var began in new[] { now.AddSeconds(5), now.AddHours(1) })
+        {
+            source.Requests.Clear();
+            var portions = 0;
+            while (portions < 6 && await PortionAsync(stand, source, began, began.AddSeconds(portions)) > 0)
+            {
+                portions++;
+            }
+
+            Assert.Equal(rows, source.Requests.Count);
+            Assert.Equal(rows, source.Requests.Select(r => r.FromUtc).Distinct().Count());
+        }
+
+        Assert.True(await IsQueuedHourlyAsync(stand));
+    }
+
+    /// <summary>
+    /// In a table with a copy for each month the cell of a row lies in its own month. The hourly look at all tables stays away from the entries of
+    /// the other months: people write thousands of them, and there are eleven such months for each one looked at.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F145")]
+    public async Task The_hourly_look_does_not_read_the_entries_of_another_month_of_an_ordinary_table()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        await RunAsync(stand, new FakeWindowSource(Result(5m)));
+        await HumanWriteAsync(stand, "R1", new PatchCell(stand.VolumeCode, null));
+
+        await using var db = sql.CreateContext();
+        const int february = 202602;
+        db.Periods.Add(new Period(stand.ProjectId, new PeriodKey(february), 2, new DateOnly(2026, 2, 1), new DateOnly(2026, 2, 28)));
+        await db.SaveChangesAsync();
+        await db.Periods.Where(p => p.ProjectId == stand.ProjectId && p.PeriodKeyValue == february)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.State, PeriodState.Open));
+        var table = await db.TableInstances.Where(i => i.Id == stand.InstanceId).Select(i => i.TableDefId).SingleAsync();
+        var instance = await new BulkCellLoader(sql.ConnectionString, 1).ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
+        db.TableInstances.Add(new TableInstance(new PeriodKey(february), instance, stand.DocumentId, table, Now));
+        await db.SaveChangesAsync();
+
+        var before = await LookAsync(db);
+        const int entries = 3_000;
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin, IsLateEdit)
+            SELECT TOP (@entries) SYSUTCDATETIME(), @period, @document, 1, N'R1', @column, NULL, N'1', @human, N'UserEdit', 0
+              FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b;
+            """,
+            new SqlParameter("@entries", entries),
+            new SqlParameter("@period", february),
+            new SqlParameter("@document", stand.DocumentId),
+            new SqlParameter("@column", stand.VolumeColumn),
+            new SqlParameter("@human", stand.HumanId));
+        var after = await LookAsync(db);
+
+        output.WriteLine($"without entries of February: {before}; with {entries}: {after}");
+        Assert.Equal(before.Commands, after.Commands);
+        Assert.True(after.Pages - before.Pages < entries / 10, $"{entries} entries of another month cost {after.Pages - before.Pages} pages");
+    }
+
+    /// <summary>
+    /// People write hundreds of numbers a month into the other tables of the document. The hourly look costs what the empty cells of windows cost,
+    /// not what people write.
+    /// </summary>
+    /// <remarks>Known red: every entry of a person in the month was read to see whether it empties a cell, about three pages each.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F145")]
+    public async Task The_hourly_look_does_not_pay_for_what_people_enter_in_other_tables()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        await RunAsync(stand, new FakeWindowSource(Result(5m)));
+        await using var db = sql.CreateContext();
+
+        var before = await LookAsync(db);
+        const int entries = 3_000;
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin, IsLateEdit)
+            SELECT TOP (@entries) SYSUTCDATETIME(), 202601, @document, 1, N'R1', @column, NULL, N'1', @human, N'UserEdit', 0
+              FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b;
+            """,
+            new SqlParameter("@entries", entries),
+            new SqlParameter("@document", stand.DocumentId),
+            new SqlParameter("@column", stand.VolumeColumn),
+            new SqlParameter("@human", stand.HumanId));
+        var after = await LookAsync(db);
+
+        output.WriteLine($"without entries of people: {before}; with {entries}: {after}");
+        Assert.Equal(before.Commands, after.Commands);
+        Assert.True(after.Pages - before.Pages < entries / 10, $"{entries} entries in other tables cost {after.Pages - before.Pages} pages");
+    }
+
+    /// <summary>
+    /// A template of the year keeps a static table, or one with the months in rows, apart for each month, a column of May too: only tables with
+    /// months in columns and with a copy per period go to the month of the column. The emptied cell lies in the month of its window.
+    /// </summary>
+    /// <remarks>Known red: the look went to May, where the table has no such cell.</remarks>
+    [Theory]
+    [InlineData(TableLayoutKind.Static)]
+    [InlineData(TableLayoutKind.MonthsInRows)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F145")]
+    public async Task The_hourly_job_finds_an_emptied_cell_of_a_year_template_in_a_table_that_is_kept_each_month(TableLayoutKind layout)
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId), 5, layout);
+        await using (var db = sql.CreateContext())
+        {
+            var version = await db.TableInstances.Where(i => i.Id == stand.InstanceId)
+                .Join(db.TableDefs, i => i.TableDefId, t => t.Id, (_, t) => t.SheetDefId)
+                .Join(db.SheetDefs, id => id, s => s.Id, (_, s) => s.TemplateVersionId).SingleAsync();
+            await db.TemplateVersions.Where(v => v.Id == version)
+                .ExecuteUpdateAsync(s => s.SetProperty(v => v.Layout, TemplateLayout.YearWithMonthColumns));
+        }
+
+        await stand.Provider.GetRequiredService<ITemplateLayoutRegistry>().RefreshAsync(CancellationToken.None);
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        await RunAsync(stand, new FakeWindowSource(Result(5m)));
+        Assert.Equal(5m, await NumberAsync(stand));
+        Assert.False(await IsQueuedHourlyAsync(stand));
+
+        await HumanWriteAsync(stand, "R1", Emptied(stand, seen: 5m));
+
+        Assert.True(await IsQueuedHourlyAsync(stand));
+    }
+
+    /// <summary>
+    /// The project starts in March: a number of the whole year is kept there, not in January. A person emptied it in March; the window was read in April.
+    /// </summary>
+    /// <remarks>A guard, green from the start. Mutation: take month 1 of the year as the first one instead of the first in the calendar.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F145")]
+    public async Task The_hourly_look_finds_an_emptied_number_of_the_year_in_a_project_that_starts_in_March()
+    {
+        const int march = 202603;
+        const int april = 202604;
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var chain = await builder.BuildAsync(
+            periodKey: march, columnCount: 2, rowCount: 1, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12, ct: CancellationToken.None);
+        var second = await builder.AddPeriodInstanceAsync(chain, new PeriodKey(april));
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+
+        await using var db = sql.CreateContext();
+        await db.Periods.Where(p => p.ProjectId == chain.ProjectId).ExecuteUpdateAsync(s => s.SetProperty(p => p.State, PeriodState.Open));
+        await db.TemplateVersions.Where(v => v.Id == chain.TemplateVersionId)
+            .ExecuteUpdateAsync(s => s.SetProperty(v => v.Layout, TemplateLayout.YearWithMonthColumns));
+
+        // The table gets a mapping of its own; the source is that of the stand, which switches it off again.
+        var target = chain.ColumnDefIds[1];
+        var start = new ColumnDef(chain.TableDefId, EcrCode.Create($"MS_{chain.TableDefId}"), Name("Start"), 20, CellDataType.Date);
+        var end = new ColumnDef(chain.TableDefId, EcrCode.Create($"ME_{chain.TableDefId}"), Name("End"), 21, CellDataType.Date);
+        db.ColumnDefs.AddRange(start, end);
+        await db.SaveChangesAsync();
+        var map = RowWindowMap.Create(
+            await db.ColumnDefs.AsNoTracking().SingleAsync(c => c.Id == target), start, end, null, RowWindowSummaryKind.Average, isStep: false, stand.StdCubicId);
+        db.RowWindowMaps.Add(map);
+        await db.SaveChangesAsync();
+        map.AddSource(null, stand.SourceEntityId, "tag.year", stand.StdCubicId);
+        var read = new DateTime(2026, 4, 10, 0, 0, 0, DateTimeKind.Utc);
+        db.RowWindowValues.Add(new RowWindowValue(
+            april, second.TableInstanceId, second.RowKeys[0], target, map.Id, stand.SourceEntityId, "tag.year",
+            read.AddDays(-2), read.AddDays(-1), RowWindowSummaryKind.Average, stand.StdCubicId, read));
+        await db.SaveChangesAsync();
+        var sought = new EmptiedWindowCells.Table(second.TableInstanceId, april);
+        Assert.DoesNotContain(sought, await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, CancellationToken.None));
+
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin, IsLateEdit)
+            VALUES (@at, @period, @document, @row, @key, @column, N'5', NULL, @human, N'UserEdit', 0);
+            """,
+            new SqlParameter("@at", read.AddDays(1)),
+            new SqlParameter("@period", march),
+            new SqlParameter("@document", chain.DocumentId),
+            new SqlParameter("@row", chain.RowIds[0]),
+            new SqlParameter("@key", second.RowKeys[0]),
+            new SqlParameter("@column", target),
+            new SqlParameter("@human", stand.HumanId));
+        try
+        {
+            Assert.Contains(sought, await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, CancellationToken.None));
+        }
+        finally
+        {
+            await db.RowWindowMaps.Where(m => m.Id == map.Id).ExecuteUpdateAsync(s => s.SetProperty(m => m.IsActive, false));
+        }
+    }
+
+    /// <summary>The row is deleted in the month of its record and lives on in the month that keeps the cell: no load reads it any more.</summary>
+    /// <remarks>Known red: the hourly run asked for such a table for ever.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F145")]
+    public async Task The_hourly_job_leaves_out_an_emptied_cell_whose_row_is_deleted_in_the_month_of_its_window()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId), 2);
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        await RunAsync(stand, new FakeWindowSource(Result(5m)));
+        await HumanWriteAsync(stand, "R1", Emptied(stand, seen: 5m));
+        Assert.True(await IsQueuedHourlyAsync(stand));
+
+        await using var db = sql.CreateContext();
+        await db.TableRows.Where(r => r.TableInstanceId == stand.InstanceId && r.PeriodKeyValue == 202601)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.IsDeleted, true));
+
+        Assert.False(await IsQueuedHourlyAsync(stand));
+    }
+
+    /// <summary>The look for emptied cells fails, for instance by its time limit: the tables that wait for late data are in the queue already.</summary>
+    /// <remarks>Known red: nothing was put into the queue before the look had ended.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F145")]
+    public async Task A_look_for_emptied_cells_that_fails_does_not_keep_the_other_tables_out_of_the_queue()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        await RunAsync(stand, new FakeWindowSource(Result(5m)));
+        await LeaveWindowOpenAsync(stand);
+
+        var (failure, queued) = await RunWithFailingLookAsync();
+
+        Assert.Contains(queued, r => r.TableInstanceId == stand.InstanceId);
+
+        // What leaves the job makes the run a failed one, and the page of the jobs says in the language of the reader what was done and what was not.
+        Assert.True(JobProgressMessageCodec.TryDecode(JobRetryPolicy.FailureText(failure, "run-7"), out var text));
+        Assert.Equal("err.ECR-JOB-0409.emptiedLookTimedOut", text.Key);
+        Assert.Equal(queued.Count.ToString(CultureInfo.InvariantCulture), text.Params?["tables"]);
+    }
+
+    /// <summary>
+    /// The worker repeats a failed run after 30, 60 and 120 seconds. A run whose look for emptied cells failed has queued the late tables already:
+    /// repeated, it would start their loads anew and ask the source up to four times in an hour. The next hourly run looks again anyway.
+    /// </summary>
+    /// <remarks>Known red: the table is queued four times.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F145")]
+    public async Task A_failed_look_for_emptied_cells_does_not_queue_the_late_tables_again()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        await RunAsync(stand, new FakeWindowSource(Result(5m)));
+        await LeaveWindowOpenAsync(stand);
+
+        var (_, queued) = await RunWithFailingLookAsync();
+
+        Assert.Single(queued, r => r.TableInstanceId == stand.InstanceId);
+    }
+
+    /// <summary>A table that waits for late data and holds an emptied cell as well is queued once, and the run counts it once.</summary>
+    /// <remarks>A guard, green from the start. Mutation: queue the tables of the look without leaving out the late ones.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F145")]
+    public async Task A_table_that_is_late_and_has_an_emptied_cell_is_queued_and_counted_once()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        await RunAsync(stand, new FakeWindowSource(Result(5m)));
+        await HumanWriteAsync(stand, "R1", new PatchCell(stand.VolumeCode, null));
+        await LeaveWindowOpenAsync(stand);
+        await using var db = sql.CreateContext();
+        Assert.Contains(
+            await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, CancellationToken.None),
+            t => t.TableInstanceId == stand.InstanceId);
+
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        var clock = Substitute.For<IClock>();
+        clock.UtcNow.Returns(DateTime.UtcNow);
+        var progress = Substitute.For<IJobProgress>();
+        await new RowWindowRefetchJob(db, jobs, clock).ExecuteAsync(null, progress, CancellationToken.None);
+
+        var queued = jobs.ReceivedCalls().SelectMany(c => c.GetArguments()).OfType<RowWindowFetchRequest>().ToList();
+        Assert.Single(queued, r => r.TableInstanceId == stand.InstanceId);
+        // The key and its numbers reach the port as one text.
+        var message = Assert.Single(progress.ReceivedCalls().SelectMany(c => c.GetArguments()).OfType<string>());
+        Assert.True(JobProgressMessageCodec.TryDecode(message, out var told));
+        Assert.Equal("jobs.rowWindowRefetchDone", told.Key);
+        Assert.Equal(queued.Count.ToString(CultureInfo.InvariantCulture), told.Params?["instances"]);
+    }
+
+    /// <summary>The window went on when it was read: such a table has always been asked again.</summary>
+    private async Task LeaveWindowOpenAsync(Stand stand)
+    {
+        await using var db = sql.CreateContext();
+        await db.RowWindowValues.Where(v => v.TableInstanceId == stand.InstanceId && v.IsCurrent)
+            .ExecuteUpdateAsync(s => s.SetProperty(v => v.RetrievedAt, v => v.FromUtc));
+    }
+
+    /// <summary>The hourly run whose look for emptied cells fails, repeated as the worker repeats it but without its pauses.</summary>
+    /// <returns>What left the job at last, and what all the attempts have queued.</returns>
+    private async Task<(Exception Failure, IReadOnlyList<RowWindowFetchRequest> Queued)> RunWithFailingLookAsync()
+    {
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        var clock = Substitute.For<IClock>();
+        clock.UtcNow.Returns(DateTime.UtcNow);
+        for (var retriesDone = 0; ; retriesDone++)
+        {
+            var look = new LookFails();
+            await using var failing = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>()
+                .UseSqlServer(sql.ConnectionString).AddInterceptors(look).Options);
+            var failure = await Assert.ThrowsAnyAsync<Exception>(() => new RowWindowRefetchJob(failing, jobs, clock)
+                .ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None));
+
+            const int commandTimeout = -2;
+            Assert.Equal(commandTimeout, look.ServerError);
+            if (!JobRetryPolicy.ShouldRetry(retriesDone, failure))
+            {
+                return (failure, [.. jobs.ReceivedCalls().SelectMany(c => c.GetArguments()).OfType<RowWindowFetchRequest>()]);
+            }
+        }
+    }
+
+    /// <summary>The look for emptied cells runs into the time limit of its command, as on a big installation: the server says it itself.</summary>
+    private sealed class LookFails : DbCommandInterceptor
+    {
+        /// <summary>The number of the error the server gave.</summary>
+        public int? ServerError { get; private set; }
+
+        public override Task CommandFailedAsync(DbCommand command, CommandErrorEventData eventData, CancellationToken cancellationToken = default)
+        {
+            ServerError = (eventData.Exception as SqlException)?.Number;
+            return Task.CompletedTask;
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("INTO #tables", StringComparison.Ordinal))
+            {
+                command.CommandText = "WAITFOR DELAY '00:01:00'; SELECT 1;";
+                command.CommandTimeout = 1;
+            }
+
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    private static async Task<ConnectionCost> LookAsync(EcrDbContext db)
+    {
+        _ = await EmptiedWindowCells.TablesAsync(db, false, 1, CancellationToken.None); // compiles the statement
+        return await ConnectionCost.OfAsync(db, () => EmptiedWindowCells.TablesAsync(db, false, 1, CancellationToken.None));
+    }
+
+    /// <summary>One portion of one row; returns how many sources still have rows to be read.</summary>
+    private static async Task<int> PortionAsync(Stand stand, FakeWindowSource source, DateTime began, DateTime now)
+    {
+        await using var scope = stand.Provider.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var clock = Substitute.For<IClock>();
+        clock.UtcNow.Returns(now);
+        var job = new RowWindowFetchJob(
+            services.GetRequiredService<EcrDbContext>(), [source], services.GetRequiredService<ICellPatcher>(),
+            services.GetRequiredService<IntegrationActor>(), clock)
+        { RowsPerRun = 1 };
+        return (await job.FetchPortionAsync(
+            new RowWindowFetchRequest(stand.InstanceId, 202601), began, Substitute.For<IJobProgress>(), CancellationToken.None)).Count;
+    }
+
+    private async Task<bool> IsQueuedHourlyAsync(Stand stand)
+    {
+        await using var db = sql.CreateContext();
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        var clock = Substitute.For<IClock>();
+        clock.UtcNow.Returns(DateTime.UtcNow);
+        await using var scope = stand.Provider.CreateAsyncScope();
+        var router = scope.ServiceProvider.GetRequiredService<IMonthColumnRouter>();
+        await new RowWindowRefetchJob(db, jobs, clock, router).ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+        return jobs.ReceivedCalls().SelectMany(c => c.GetArguments()).OfType<RowWindowFetchRequest>().Any(r => r.TableInstanceId == stand.InstanceId);
+    }
+
+    private async Task<decimal?> NumberAsync(Stand stand)
+    {
+        await using var db = sql.CreateContext();
+        return await db.CellValues.AsNoTracking().Where(c => c.ColumnDefId == stand.VolumeColumn).Select(c => c.ValueNumeric).SingleOrDefaultAsync();
+    }
+
+    private async Task ApproveJanuaryAsync(Stand stand)
+    {
+        await using var db = sql.CreateContext();
+        var sheet = await db.TableInstances.Where(i => i.PeriodKeyValue == 202601 && i.Id == stand.InstanceId)
+            .Join(db.TableDefs, i => i.TableDefId, t => t.Id, (_, t) => t.SheetDefId).SingleAsync();
+        var january = new ApprovalState(stand.DocumentId, sheet, 202601);
+        january.Submit(userId: 1, Now);
+        january.Approve(userId: 1, Now);
+        db.ApprovalStates.Add(january);
+        await db.SaveChangesAsync();
+    }
+}

@@ -9,8 +9,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Jobs;
 
 /// <summary>
-/// fx-nightly-dependent-docs: does a document depend on a registry or a methodology that changed? Asked only when
-/// <see cref="NightlyInputChangeQuery"/> has found such a change, so an ordinary night pays nothing for it.
+/// fx-nightly-dependent-docs: the registries and methodologies documents depend on. Asked only when <see cref="NightlyPassChanges"/> has found
+/// such a change, so an ordinary night pays nothing for it.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -29,306 +29,277 @@ namespace Ecr.Infrastructure.Jobs;
 /// older rule or not finished), a version of the document failed there, was given up or is a draft, a journal record names no registry.
 /// Rules of a registry (<c>SourceKind = 2</c>) are not followed: they only check an entry when it is saved and give no value to a calculation.
 /// </para>
+/// <para>
+/// F27: read for many documents together, and every step is one statement whatever the number of documents, templates and libraries. It is
+/// read again every night: a use that appears after the read (a publication, a binding) leaves a record of its own.
+/// </para>
 /// </remarks>
 internal static class NightlyChangeDependence
 {
-    /// <summary>The first change since the moment that concerns the document; <c>null</c> - none of them does.</summary>
+    /// <summary>What every document depends on, in the order of the probes.</summary>
     /// <param name="db">Context.</param>
-    /// <param name="probe">Document and moment.</param>
-    /// <param name="since">Moment, UTC.</param>
-    /// <param name="memory">What the other documents of the night have already read.</param>
+    /// <param name="probes">Documents.</param>
+    /// <param name="withRegistries">A registry has changed; otherwise the registries are not read and are not known.</param>
     /// <param name="ct">Cancellation token.</param>
-    public static async Task<NightlyReason?> ReasonAsync(
-        EcrDbContext db, NightlyInputProbe probe, DateTime since, NightlyDependenceMemory memory, CancellationToken ct)
+    public static async Task<IReadOnlyList<NightlyDependence>> ReadAsync(
+        EcrDbContext db, IReadOnlyList<NightlyInputProbe> probes, bool withRegistries, CancellationToken ct)
     {
-        var changes = await ChangesAsync(db, since, ct).ConfigureAwait(false);
-        if (changes.Count == 0)
+        var ofSources = await SourceVersionsAsync(db, probes, ct).ConfigureAwait(false);
+        var versionsOf = probes
+            .Select(p => p.TemplateVersionIds.Concat(p.SourceDocumentIds.SelectMany(id => ofSources[id])).Distinct().Order().ToList())
+            .ToList();
+        var bound = await BoundAsync(db, [.. versionsOf.SelectMany(v => v).Distinct()], ct).ConfigureAwait(false);
+        var calculated = await CalculatedByAsync(db, probes, ct).ConfigureAwait(false);
+        var edges = await EdgesAsync(db, ct).ConfigureAwait(false);
+
+        // Documents of one template with the same methodologies depend on the same things.
+        var scopes = new Dictionary<string, Scope>(StringComparer.Ordinal);
+        var scopeOf = new List<Scope>(probes.Count);
+        for (var i = 0; i < probes.Count; i++)
         {
-            return null;
+            var results = probes[i].SourceDocumentIds.Prepend(probes[i].DocumentId).SelectMany(id => calculated[id]).Distinct().Order().ToList();
+            var key = string.Join(',', versionsOf[i].Append(0).Concat(results).Select(id => id.ToString(CultureInfo.InvariantCulture)));
+            if (!scopes.TryGetValue(key, out var scope))
+            {
+                var starts = versionsOf[i].SelectMany(v => bound[v]).Select(b => b.MethodologyId).Concat(results);
+                scopes[key] = scope = new Scope(versionsOf[i], Reached(starts, edges));
+            }
+
+            scopeOf.Add(scope);
         }
 
-        var scope = await memory.ScopeAsync(Key([.. probe.TemplateVersionIds, 0, .. probe.SourceDocumentIds]), token => ScopeAsync(db, probe, token), ct)
-            .ConfigureAwait(false);
-        var starts = scope.Bound.Union(await CalculatedByAsync(db, probe, ct).ConfigureAwait(false)).Order().ToList();
-        var key = Key([.. scope.Tables.Order(), 0, .. starts]);
-        var methodologies = await memory.MethodologiesAsync(key, token => ReachedAsync(db, starts, token), ct).ConfigureAwait(false);
-        var registries = changes.Exists(c => c.Kind != MethodologyChange)
-            ? await memory.RegistriesAsync(key, token => RegistriesAsync(db, scope, methodologies, token), ct).ConfigureAwait(false)
-            : [];
-        bool Concerns(Change change)
-            => change.Id is not { } id || (change.Kind == MethodologyChange ? methodologies.Contains(id) : registries?.Contains(id) ?? true);
-
-        return changes.Where(Concerns).Select(c => (NightlyReason?)c.Kind).Min();
-    }
-
-    private const int MethodologyChange = (int)NightlyReason.Publication;
-
-    private static string Key(IEnumerable<long> ids)
-        => string.Join(',', ids.Select(id => id.ToString(CultureInfo.InvariantCulture)));
-
-    /// <summary>
-    /// Changed registries and methodologies, each with the reason it gives. No id - the record names none that can be found (a purged entry,
-    /// a version that is gone, a change of several registries). An import is one record without an entry, an unlinked key is gone: there the
-    /// registry code is in the text of the record.
-    /// </summary>
-    private static async Task<List<Change>> ChangesAsync(EcrDbContext db, DateTime since, CancellationToken ct)
-    {
-        var (definition, entry, externalKey) = (
-            NightlyInputChangeQuery.RegistryStructureEntityTypes[0], NightlyInputChangeQuery.RegistryStructureEntityTypes[1],
-            NightlyInputChangeQuery.RegistryStructureEntityTypes[2]);
-        var version = NightlyInputChangeQuery.PublicationEntityTypes[1];
-        var (data, publication, journal) = ((int)NightlyReason.Registry, MethodologyChange, (int)NightlyReason.Configuration);
-        return await db.Database
-            .SqlQuery<Change>($"""
-                /* ecr:nightly-changed-globals */
-                SELECT {data} AS Kind, rd.Id AS Id
-                  FROM cfg.RegistryDef AS rd
-                 WHERE rd.DataChangedAt >= {since}
-                UNION
-                SELECT {publication}, v.MethodologyId
-                  FROM aud.PublicationEvent AS pe
-                  LEFT JOIN calc.MethodologyVersion AS v ON v.Id = pe.EntityId
-                 WHERE pe.ChangedAt >= {since} AND pe.EntityType = {version}
-                UNION
-                SELECT {journal}, COALESCE(
-                         CASE WHEN sc.EntityType = {definition} THEN NULLIF(sc.EntityId, 0) END,
-                         CASE WHEN sc.EntityType = {entry}
-                              THEN (SELECT e.RegistryDefId FROM dic.RegistryEntry AS e WHERE e.Id = sc.EntityId) END,
-                         CASE WHEN sc.EntityType = {externalKey}
-                              THEN (SELECT e.RegistryDefId FROM dic.RegistryExternalKey AS k
-                                      JOIN dic.RegistryEntry AS e ON e.Id = k.RegistryEntryId WHERE k.Id = sc.EntityId) END,
-                         (SELECT rd.Id FROM cfg.RegistryDef AS rd WHERE rd.Code = named.Code))
-                  FROM aud.StructureChange AS sc
-                 CROSS APPLY (SELECT CASE WHEN ISJSON(sc.NewJson) = 1 THEN sc.NewJson WHEN ISJSON(sc.OldJson) = 1 THEN sc.OldJson END AS Text) AS j
-                 CROSS APPLY (SELECT COALESCE(JSON_VALUE(j.Text, '$.registryCode'), JSON_VALUE(j.Text, '$.registry')) COLLATE DATABASE_DEFAULT AS Code) AS named
-                 WHERE sc.ChangedAt >= {since} AND sc.TemplateVersionId = 0 AND sc.EntityType IN ({definition}, {entry}, {externalKey})
-                """)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+        var registries = withRegistries
+            ? await RegistriesAsync(db, [.. scopes.Values], bound, ct).ConfigureAwait(false)
+            : new Dictionary<Scope, HashSet<int>?>();
+        return [.. scopeOf.Select(s => new NightlyDependence(s.Methodologies, registries.GetValueOrDefault(s)))];
     }
 
     /// <summary>
-    /// Template versions of the document and of the documents it reads, their tables and the methodologies bound to them. A source that
-    /// itself reads another document is not followed: when it is recalculated, its new run wakes this document.
+    /// Template versions of the documents the documents read. A source that itself reads another document is not followed: when it is
+    /// recalculated, its new run wakes this document.
     /// </summary>
-    private static async Task<NightlyDependenceScope> ScopeAsync(EcrDbContext db, NightlyInputProbe probe, CancellationToken ct)
+    private static async Task<ILookup<long, int>> SourceVersionsAsync(
+        EcrDbContext db, IReadOnlyList<NightlyInputProbe> probes, CancellationToken ct)
     {
-        var sources = probe.SourceDocumentIds;
-        List<int> versions = [.. probe.TemplateVersionIds];
-        if (sources.Length > 0)
+        var sources = probes.SelectMany(p => p.SourceDocumentIds).Distinct().ToList();
+        if (sources.Count == 0)
         {
-            var ofSources = await (
-                    from d in db.Documents.AsNoTracking()
-                    where sources.Contains(d.Id)
-                    from p in db.Periods.AsNoTracking().Where(p => p.ProjectId == d.ProjectId)
-                    from i in db.TableInstances.AsNoTracking().Where(i => i.PeriodKeyValue == p.PeriodKeyValue && i.DocumentId == d.Id)
-                    join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
-                    join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
-                    select s.TemplateVersionId)
-                .Distinct().ToListAsync(ct).ConfigureAwait(false);
-            versions = [.. versions.Union(ofSources)];
+            return Array.Empty<(long DocumentId, int VersionId)>().ToLookup(x => x.DocumentId, x => x.VersionId);
         }
 
-        var tables = await db.TableDefs.AsNoTracking()
-            .Where(t => db.SheetDefs.Any(s => s.Id == t.SheetDefId && versions.Contains(s.TemplateVersionId)))
-            .Select(t => t.Id).ToListAsync(ct).ConfigureAwait(false);
-
-        // An inactive binding counts too: it may have been switched off after the last run.
-        var bound = await db.CalculationBindings.AsNoTracking()
-            .Where(b => tables.Contains(b.TableDefId)).Select(b => b.MethodologyId).Distinct().ToListAsync(ct).ConfigureAwait(false);
-        return new NightlyDependenceScope(versions, tables, bound);
-    }
-
-    /// <summary>Methodologies that gave the current results of the document and of the documents it reads.</summary>
-    private static Task<List<int>> CalculatedByAsync(EcrDbContext db, NightlyInputProbe probe, CancellationToken ct)
-    {
-        long[] documents = [probe.DocumentId, .. probe.SourceDocumentIds];
-        return (
+        var rows = await (
                 from d in db.Documents.AsNoTracking()
-                where documents.Contains(d.Id)
+                where EF.Parameter(sources).Contains(d.Id)
+                from p in db.Periods.AsNoTracking().Where(p => p.ProjectId == d.ProjectId)
+                from i in db.TableInstances.AsNoTracking().Where(i => i.PeriodKeyValue == p.PeriodKeyValue && i.DocumentId == d.Id)
+                join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
+                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+                select new { DocumentId = d.Id, s.TemplateVersionId })
+            .Distinct().ToListAsync(ct).ConfigureAwait(false);
+        return rows.ToLookup(x => x.DocumentId, x => x.TemplateVersionId);
+    }
+
+    /// <summary>
+    /// Tables of the template versions with the methodologies bound to them. An inactive binding counts too: it may have been switched off
+    /// after the last run.
+    /// </summary>
+    private static async Task<ILookup<int, Bound>> BoundAsync(EcrDbContext db, List<int> templateVersions, CancellationToken ct)
+        => (await (
+                    from b in db.CalculationBindings.AsNoTracking()
+                    join t in db.TableDefs.AsNoTracking() on b.TableDefId equals t.Id
+                    join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+                    where EF.Parameter(templateVersions).Contains(s.TemplateVersionId)
+                    select new { s.TemplateVersionId, b.TableDefId, b.MethodologyId })
+                .Distinct().ToListAsync(ct).ConfigureAwait(false))
+            .ToLookup(x => x.TemplateVersionId, x => new Bound(x.TableDefId, x.MethodologyId));
+
+    /// <summary>Methodologies that gave the current results of the documents and of the documents they read.</summary>
+    private static async Task<ILookup<long, int>> CalculatedByAsync(
+        EcrDbContext db, IReadOnlyList<NightlyInputProbe> probes, CancellationToken ct)
+    {
+        var documents = probes.SelectMany(p => p.SourceDocumentIds.Prepend(p.DocumentId)).Distinct().ToList();
+        var rows = await (
+                from d in db.Documents.AsNoTracking()
+                where EF.Parameter(documents).Contains(d.Id)
                 join run in db.CalculationRuns.AsNoTracking() on d.ProjectId equals run.ProjectId
                 where run.Status == CalculationRun.CurrentStatus && (run.DocumentId == d.Id || run.DocumentId == null)
                 from result in db.CalculationResults.AsNoTracking()
                     .Where(r => r.PeriodKey == run.PeriodKey && r.DocumentId == d.Id && r.CalculationRunId == run.Id)
                 join version in db.MethodologyVersions.AsNoTracking() on result.MethodologyVersionId equals version.Id
-                select version.MethodologyId)
-            .Distinct().ToListAsync(ct);
+                select new { DocumentId = d.Id, version.MethodologyId })
+            .Distinct().ToListAsync(ct).ConfigureAwait(false);
+        return rows.ToLookup(x => x.DocumentId, x => x.MethodologyId);
     }
 
-    /// <summary>The methodologies with the libraries they import and the ones whose results they read, at any depth.</summary>
-    private static async Task<HashSet<int>> ReachedAsync(EcrDbContext db, List<int> starts, CancellationToken ct)
-    {
-        var found = starts.ToHashSet();
-        for (var frontier = starts; frontier.Count > 0;)
-        {
-            var step = frontier;
-            var next = await (
+    /// <summary>All steps from a methodology to a library it imports or to one whose results it reads: two short tables, read whole.</summary>
+    private static async Task<ILookup<int, int>> EdgesAsync(EcrDbContext db, CancellationToken ct)
+        => (await (
                     from import in db.MethodologyImports.AsNoTracking()
                     join version in db.MethodologyVersions.AsNoTracking() on import.MethodologyVersionId equals version.Id
-                    where step.Contains(version.MethodologyId) && version.Status != TemplateVersionStatus.Draft
-                    select import.ImportedMethodologyId)
+                    where version.Status != TemplateVersionStatus.Draft
+                    select new { From = version.MethodologyId, To = import.ImportedMethodologyId })
                 .Union(db.MethodologyDependencies.AsNoTracking()
-                    .Where(d => step.Contains(d.FromMethodologyId)).Select(d => d.ToMethodologyId))
-                .ToListAsync(ct).ConfigureAwait(false);
-            frontier = [.. next.Where(found.Add)];
+                    .Select(d => new { From = d.FromMethodologyId, To = d.ToMethodologyId }))
+                .ToListAsync(ct).ConfigureAwait(false))
+            .ToLookup(x => x.From, x => x.To);
+
+    /// <summary>The starts with everything the steps lead to, at any depth.</summary>
+    private static HashSet<int> Reached(IEnumerable<int> starts, ILookup<int, int> edges)
+    {
+        var found = starts.ToHashSet();
+        for (var frontier = found.ToList(); frontier.Count > 0;)
+        {
+            frontier = [.. frontier.SelectMany(id => edges[id]).Where(found.Add)];
         }
 
         return found;
     }
 
-    /// <summary>Registries the documents read; <c>null</c> - not known.</summary>
-    private static async Task<HashSet<int>?> RegistriesAsync(
-        EcrDbContext db, NightlyDependenceScope scope, HashSet<int> methodologies, CancellationToken ct)
+    /// <summary>Registries the documents of every scope read; <c>null</c> - not known.</summary>
+    private static async Task<Dictionary<Scope, HashSet<int>?>> RegistriesAsync(
+        EcrDbContext db, List<Scope> scopes, ILookup<int, Bound> bound, CancellationToken ct)
     {
-        var (templateVersions, tables, _) = scope;
-        var ids = methodologies.ToList();
-        var versions = await db.MethodologyVersions.AsNoTracking()
-            .Where(v => ids.Contains(v.MethodologyId) && v.Status != TemplateVersionStatus.Draft)
-            .Select(v => v.Id).ToListAsync(ct).ConfigureAwait(false);
-        if (!await AreKnownAsync(db, templateVersions, versions, ct).ConfigureAwait(false))
-        {
-            return null;
-        }
+        var methodologies = scopes.SelectMany(s => s.Methodologies).Distinct().ToList();
+        var versionsOf = (await db.MethodologyVersions.AsNoTracking()
+                .Where(v => EF.Parameter(methodologies).Contains(v.MethodologyId) && v.Status != TemplateVersionStatus.Draft)
+                .Select(v => new { v.MethodologyId, v.Id }).ToListAsync(ct).ConfigureAwait(false))
+            .ToLookup(v => v.MethodologyId, v => v.Id);
+        var versions = versionsOf.SelectMany(v => v).ToList();
+        var templateVersions = scopes.SelectMany(s => s.TemplateVersions).Distinct().ToList();
 
-        var recorded = await db.RegistryUses.AsNoTracking()
-            .Where(u => (u.SourceKind == RegistryUse.MethodologyVersionSource && versions.Contains(u.SourceId))
-                        || (u.SourceKind == RegistryUse.TemplateFormulaSource
-                            && db.FormulaDefs.Any(f => f.Id == u.SourceId && !f.IsDeleted && tables.Contains(f.TableDefId))))
-            .Select(u => u.RegistryDefId).Distinct().ToListAsync(ct).ConfigureAwait(false);
-        var implied = await db.Database
-            .SqlQueryRaw<ImpliedUse>(
-                $"SELECT i.MethodologyVersionId, i.RegistryDefId FROM {MethodologyImplicitRegistryUses.PublishedVersionsSql}")
-            .Where(i => versions.Contains(i.MethodologyVersionId))
-            .Select(i => i.RegistryDefId).Distinct().ToListAsync(ct).ConfigureAwait(false);
-        var lookups = await LookupRegistriesAsync(db, tables, ids, versions, ct).ConfigureAwait(false);
-        return await WithReferencesAsync(db, [.. recorded, .. implied, .. lookups], ct).ConfigureAwait(false);
+        var state = await RegistryUseCompletionState.ReadAsync(db, RegistryUseCompletionState.Key, ct).ConfigureAwait(false);
+        var drafts = (await db.TemplateVersions.AsNoTracking()
+            .Where(v => EF.Parameter(templateVersions).Contains(v.Id) && v.Status == TemplateVersionStatus.Draft)
+            .Select(v => v.Id).ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
+
+        var ofFormulas = (await (
+                    from use in db.RegistryUses.AsNoTracking()
+                    join f in db.FormulaDefs.AsNoTracking() on use.SourceId equals f.Id
+                    join t in db.TableDefs.AsNoTracking() on f.TableDefId equals t.Id
+                    join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+                    where use.SourceKind == RegistryUse.TemplateFormulaSource && !f.IsDeleted
+                          && EF.Parameter(templateVersions).Contains(s.TemplateVersionId)
+                    select new { s.TemplateVersionId, use.RegistryDefId })
+                .Distinct().ToListAsync(ct).ConfigureAwait(false))
+            .ToLookup(x => x.TemplateVersionId, x => x.RegistryDefId);
+        var ofMethodologies = (await db.RegistryUses.AsNoTracking()
+                .Where(u => u.SourceKind == RegistryUse.MethodologyVersionSource && EF.Parameter(versions).Contains(u.SourceId))
+                .Select(u => new { u.SourceId, u.RegistryDefId }).Distinct().ToListAsync(ct).ConfigureAwait(false))
+            .ToLookup(x => x.SourceId, x => x.RegistryDefId);
+        var implied = (await db.Database
+                .SqlQueryRaw<ImpliedUse>(
+                    $"SELECT i.MethodologyVersionId, i.RegistryDefId FROM {MethodologyImplicitRegistryUses.PublishedVersionsSql}")
+                .Where(i => EF.Parameter(versions).Contains(i.MethodologyVersionId))
+                .Select(i => new { i.MethodologyVersionId, i.RegistryDefId }).Distinct().ToListAsync(ct).ConfigureAwait(false))
+            .ToLookup(i => i.MethodologyVersionId, i => i.RegistryDefId);
+        var fieldReaders = await FieldReadersAsync(db, versions, ct).ConfigureAwait(false);
+        var lookups = await LookupColumnsAsync(db, templateVersions, ct).ConfigureAwait(false);
+        var references = await ReferencesAsync(db, ct).ConfigureAwait(false);
+
+        return scopes.ToDictionary(scope => scope, scope =>
+        {
+            var used = scope.Methodologies.SelectMany(m => versionsOf[m]).ToHashSet();
+            return IsKnown(state, scope, used, drafts)
+                ? Reached(
+                    scope.TemplateVersions.SelectMany(v => ofFormulas[v])
+                        .Concat(used.SelectMany(v => ofMethodologies[v].Concat(implied[v])))
+                        .Concat(LookupRegistries(scope, bound, lookups, used.Overlaps(fieldReaders))),
+                    references)
+                : null;
+        });
     }
 
-    /// <summary>The uses of every one of these versions are worked out.</summary>
-    private static async Task<bool> AreKnownAsync(
-        EcrDbContext db, List<int> templateVersions, List<int> methodologyVersions, CancellationToken ct)
+    /// <summary>The uses of every version of the scope are worked out.</summary>
+    private static bool IsKnown(RegistryUseCompletionState? state, Scope scope, HashSet<int> methodologyVersions, HashSet<int> drafts)
     {
         static IEnumerable<int> Unread(RegistryUseCompletionPart part) => part.Failed.Concat(part.GivenUp.Keys);
 
-        var state = await RegistryUseCompletionState.ReadAsync(db, RegistryUseCompletionState.Key, ct).ConfigureAwait(false);
         return state is { Done: true, Revision: RegistryUseCompletionBackfill.CurrentRevision }
-               && !Unread(state.Templates).Intersect(templateVersions).Any()
-               && !Unread(state.Methodologies).Concat(Unread(state.Libraries)).Intersect(methodologyVersions).Any()
-               && !await db.TemplateVersions.AsNoTracking()
-                   .AnyAsync(v => templateVersions.Contains(v.Id) && v.Status == TemplateVersionStatus.Draft, ct).ConfigureAwait(false);
+               && !Unread(state.Templates).Intersect(scope.TemplateVersions).Any()
+               && !methodologyVersions.Overlaps(Unread(state.Methodologies).Concat(Unread(state.Libraries)))
+               && !drafts.Overlaps(scope.TemplateVersions);
     }
 
-    /// <summary>
-    /// Registries of the lookup columns of the bound tables: a table can be bound after the publication, and then the record does not have its
-    /// columns until the job after the change has run. Only if a text can read a field of an entry; a default value is an entry code and
-    /// counts always.
-    /// </summary>
-    private static async Task<List<int>> LookupRegistriesAsync(
-        EcrDbContext db, IReadOnlyList<int> tables, List<int> methodologies, List<int> versions, CancellationToken ct)
+    /// <summary>Methodology versions with a text that can read a field of an entry the value of a cell names.</summary>
+    private static async Task<HashSet<int>> FieldReadersAsync(EcrDbContext db, List<int> versions, CancellationToken ct)
     {
         const string field = "%REGFIELD%";
         const string binary = MethodologyRegistryEdges.BinaryCollation;
-        var reads = await db.MethodologyVersions.AsNoTracking()
-                        .AnyAsync(v => versions.Contains(v.Id) && v.ScriptText != null
-                                       && EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(v.ScriptText), binary), field), ct)
-                        .ConfigureAwait(false)
-                    || await db.MethodologyFormulas.AsNoTracking()
-                        .AnyAsync(f => versions.Contains(f.MethodologyVersionId)
-                                       && EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(f.Expression), binary), field), ct)
-                        .ConfigureAwait(false)
-                    || await db.MethodologyCategoryRules.AsNoTracking()
-                        .AnyAsync(r => versions.Contains(r.MethodologyVersionId)
-                                       && EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(r.Expression), binary), field), ct)
-                        .ConfigureAwait(false);
-        return await (
-                from column in db.ColumnDefs.AsNoTracking()
-                where tables.Contains(column.TableDefId) && !column.IsDeleted && column.LookupRegistryDefId != null
-                      && db.CalculationBindings.Any(b => b.TableDefId == column.TableDefId && methodologies.Contains(b.MethodologyId))
-                      && (reads || (column.DefaultValue != null && column.DefaultValue != "")
-                          || db.RowDefs.Any(r => r.TableDefId == column.TableDefId && r.CellDefaultsJson != null))
-                select column.LookupRegistryDefId!.Value)
-            .Distinct().ToListAsync(ct).ConfigureAwait(false);
+        return [.. await db.MethodologyVersions.AsNoTracking()
+            .Where(v => EF.Parameter(versions).Contains(v.Id) && v.ScriptText != null
+                        && EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(v.ScriptText), binary), field))
+            .Select(v => v.Id)
+            .Union(db.MethodologyFormulas.AsNoTracking()
+                .Where(f => EF.Parameter(versions).Contains(f.MethodologyVersionId)
+                            && EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(f.Expression), binary), field))
+                .Select(f => f.MethodologyVersionId))
+            .Union(db.MethodologyCategoryRules.AsNoTracking()
+                .Where(r => EF.Parameter(versions).Contains(r.MethodologyVersionId)
+                            && EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(r.Expression), binary), field))
+                .Select(r => r.MethodologyVersionId))
+            .ToListAsync(ct).ConfigureAwait(false)];
     }
 
-    /// <summary>
-    /// The registries with everything their fields refer to, at any depth, as the run loads them: a field can get its target, and a registry
-    /// its owner, after the publication that recorded the uses.
-    /// </summary>
-    private static async Task<HashSet<int>> WithReferencesAsync(EcrDbContext db, HashSet<int> registries, CancellationToken ct)
-    {
-        if (registries.Count == 0)
-        {
-            return registries;
-        }
+    /// <summary>The lookup columns of the template versions; a default value of the column or of a row is an entry code.</summary>
+    private static async Task<ILookup<int, LookupColumn>> LookupColumnsAsync(EcrDbContext db, List<int> templateVersions, CancellationToken ct)
+        => (await (
+                    from column in db.ColumnDefs.AsNoTracking()
+                    join t in db.TableDefs.AsNoTracking() on column.TableDefId equals t.Id
+                    join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+                    where EF.Parameter(templateVersions).Contains(s.TemplateVersionId) && !column.IsDeleted && column.LookupRegistryDefId != null
+                    select new
+                    {
+                        column.TableDefId,
+                        RegistryDefId = column.LookupRegistryDefId!.Value,
+                        HasDefault = (column.DefaultValue != null && column.DefaultValue != "")
+                                     || db.RowDefs.Any(r => r.TableDefId == column.TableDefId && r.CellDefaultsJson != null),
+                    })
+                .Distinct().ToListAsync(ct).ConfigureAwait(false))
+            .ToLookup(x => x.TableDefId, x => new LookupColumn(x.RegistryDefId, x.HasDefault));
 
-        var edges = (await db.RegistryFieldDefs.AsNoTracking()
+    /// <summary>
+    /// Registries of the lookup columns of the bound tables: a table can be bound after the publication, and then the record does not have its
+    /// columns until the job after the change has run. Only if a text can read a field of an entry; a default value counts always.
+    /// </summary>
+    private static IEnumerable<int> LookupRegistries(
+        Scope scope, ILookup<int, Bound> bound, ILookup<int, LookupColumn> lookups, bool readsFields)
+        => scope.TemplateVersions.SelectMany(v => bound[v])
+            .Where(b => scope.Methodologies.Contains(b.MethodologyId))
+            .Select(b => b.TableDefId).Distinct()
+            .SelectMany(table => lookups[table])
+            .Where(column => readsFields || column.HasDefault)
+            .Select(column => column.RegistryDefId);
+
+    /// <summary>
+    /// From a registry to the ones its fields refer to, as the run loads them: a field can get its target, and a registry its owner, after the
+    /// publication that recorded the uses.
+    /// </summary>
+    private static async Task<ILookup<int, int>> ReferencesAsync(EcrDbContext db, CancellationToken ct)
+        => (await db.RegistryFieldDefs.AsNoTracking()
                 .Where(f => f.RefRegistryDefId != null)
                 .Select(f => new { f.RegistryDefId, Target = f.RefRegistryDefId!.Value })
                 .Distinct().ToListAsync(ct).ConfigureAwait(false))
             .ToLookup(e => e.RegistryDefId, e => e.Target);
-        for (var frontier = registries.ToList(); frontier.Count > 0;)
-        {
-            frontier = [.. frontier.SelectMany(id => edges[id]).Where(registries.Add)];
-        }
 
-        return registries;
+    /// <summary>Template versions of a document and of its sources, and every methodology that calculates it, with their libraries.</summary>
+    private sealed class Scope(List<int> templateVersions, HashSet<int> methodologies)
+    {
+        public List<int> TemplateVersions { get; } = templateVersions;
+
+        public HashSet<int> Methodologies { get; } = methodologies;
     }
 
-    /// <summary>A changed registry or methodology.</summary>
-    /// <param name="Kind">The <see cref="NightlyReason"/> it gives.</param>
-    /// <param name="Id">Its id; <c>null</c> - not known.</param>
-    private sealed record Change(int Kind, int? Id);
+    /// <summary>A table and a methodology bound to it.</summary>
+    private readonly record struct Bound(int TableDefId, int MethodologyId);
+
+    /// <summary>The registry of a lookup column.</summary>
+    private readonly record struct LookupColumn(int RegistryDefId, bool HasDefault);
 
     /// <summary>A row of <see cref="MethodologyImplicitRegistryUses.PublishedVersionsSql"/>.</summary>
     private sealed record ImpliedUse(int MethodologyVersionId, int RegistryDefId);
 }
 
-/// <summary>Template versions of a document and of its sources, their tables and the methodologies bound to them.</summary>
-internal sealed record NightlyDependenceScope(List<int> TemplateVersions, IReadOnlyList<int> Tables, IReadOnlyList<int> Bound);
-
-/// <summary>
-/// What the documents of one night share: documents of one template with the same methodologies read the same registries. It lives as long as
-/// the decisions of one project and year and is limited in size.
-/// </summary>
-/// <remarks>
-/// ⛔ Only what a document depends on is kept, never what has changed: that is read for every document anew. A use that appears after it was
-/// kept (a publication, a binding) leaves a record of its own, which wakes the document this night or the next one.
-/// </remarks>
-internal sealed class NightlyDependenceMemory
-{
-    /// <summary>Above it everything is forgotten and read again; a project has a few templates.</summary>
-    internal const int MaxEntries = 64;
-
-    private readonly Dictionary<string, NightlyDependenceScope> _scopes = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, HashSet<int>> _methodologies = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, HashSet<int>?> _registries = new(StringComparer.Ordinal);
-
-    /// <summary>Tables and bound methodologies of a set of template versions and sources.</summary>
-    public Task<NightlyDependenceScope> ScopeAsync(string key, Func<CancellationToken, Task<NightlyDependenceScope>> read, CancellationToken ct)
-        => GetAsync(_scopes, key, read, ct);
-
-    /// <summary>Methodologies reached from a set of them.</summary>
-    public Task<HashSet<int>> MethodologiesAsync(string key, Func<CancellationToken, Task<HashSet<int>>> read, CancellationToken ct)
-        => GetAsync(_methodologies, key, read, ct);
-
-    /// <summary>Registries read by tables and methodologies; <c>null</c> - not known.</summary>
-    public Task<HashSet<int>?> RegistriesAsync(string key, Func<CancellationToken, Task<HashSet<int>?>> read, CancellationToken ct)
-        => GetAsync(_registries, key, read, ct);
-
-    private static async Task<T> GetAsync<T>(Dictionary<string, T> kept, string key, Func<CancellationToken, Task<T>> read, CancellationToken ct)
-    {
-        if (kept.TryGetValue(key, out var known))
-        {
-            return known;
-        }
-
-        var value = await read(ct).ConfigureAwait(false);
-        if (kept.Count >= MaxEntries)
-        {
-            kept.Clear();
-        }
-
-        kept[key] = value;
-        return value;
-    }
-}
+/// <summary>What a document depends on.</summary>
+/// <param name="Methodologies">Methodologies that calculate it, with their libraries and the ones whose results they read.</param>
+/// <param name="Registries">Registries it reads; <c>null</c> - not known.</param>
+internal sealed record NightlyDependence(HashSet<int> Methodologies, HashSet<int>? Registries);

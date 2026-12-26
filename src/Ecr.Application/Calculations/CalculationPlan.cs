@@ -134,6 +134,8 @@ public sealed class ModuleProfile
     private bool _traceFactKnown;
     private string? _inputsScope;
     private SheetMoments? _sheets;
+    private NumbersSince? _numbersSince;
+    private NumbersBeforeApproval? _numbersBeforeApproval;
 
     /// <summary>Ключ <c>inputsScope</c> профілю: прогін перерахував усі не затверджені прив'язки періоду документа.</summary>
     public const string DocumentInputsScope = "doc";
@@ -166,6 +168,14 @@ public sealed class ModuleProfile
     /// <summary>A partial run: since when the numbers of each sheet hold what was entered.</summary>
     /// <param name="sheets">The moments.</param>
     public void RecordSheets(SheetMoments sheets) => _sheets = sheets;
+
+    /// <summary>A partial run: since when the sheets hold their own numbers and those of each other.</summary>
+    /// <param name="numbers">The moments.</param>
+    public void RecordNumbersSince(NumbersSince numbers) => _numbersSince = numbers;
+
+    /// <summary>A run of the first month of a year: when the sheets were calculated before a month of theirs was approved.</summary>
+    /// <param name="numbers">The moments.</param>
+    public void RecordNumbersBeforeApproval(NumbersBeforeApproval numbers) => _numbersBeforeApproval = numbers;
 
     /// <summary>Which columns of the month got other numbers, run by run; set before the run becomes current.</summary>
     public MonthNumbersHistory? NumbersHistory { get; set; }
@@ -564,6 +574,16 @@ public sealed class ModuleProfile
         if (_sheets is not null)
         {
             root[SheetMoments.ProfileKey] = _sheets.ToProfile();
+        }
+
+        if (_numbersSince is not null)
+        {
+            root[NumbersSince.ProfileKey] = _numbersSince.ToProfile();
+        }
+
+        if (_numbersBeforeApproval is not null)
+        {
+            root[NumbersBeforeApproval.ProfileKey] = _numbersBeforeApproval.ToProfile();
         }
 
         if (NumbersHistory is { } numbers)

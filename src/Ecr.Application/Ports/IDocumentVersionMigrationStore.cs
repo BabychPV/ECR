@@ -348,6 +348,37 @@ public interface IDocumentVersionMigrationStore
         => Task.FromResult<IReadOnlyList<VersionMigrationHiddenValue>>([]);
 
     /// <summary>
+    /// F183: the kept renames of the project in the template of a version, and every column, in all versions, that stands under a path one of them or one
+    /// of <paramref name="columnIds"/> mentions. Two empty lists - nothing was renamed, and no column was asked for.
+    /// </summary>
+    /// <param name="projectId">Project.</param>
+    /// <param name="versionId">The version the project is on.</param>
+    /// <param name="columnIds">Columns the move renames or puts into other ones.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<ColumnHistory> ReadColumnHistoryAsync(int projectId, int versionId, IReadOnlyCollection<int> columnIds, CancellationToken ct)
+        => Task.FromResult(new ColumnHistory([], []));
+
+    /// <summary>F183: the cells that the two versions connect to a source: the binding and its mapping are both switched on, as the load wants it.</summary>
+    /// <param name="sourceVersionId">The version before the move.</param>
+    /// <param name="targetVersionId">The version after it.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<IReadOnlyList<CellBindingOfVersion>> ListCellBindingsAsync(int sourceVersionId, int targetVersionId, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<CellBindingOfVersion>>([]);
+
+    /// <summary>
+    /// F183: how many cells hold a number of a person whose entry in the journal would no longer say so after the move, or that nothing holds any more
+    /// because the new version connects the cell to a source, by the column of the source version.
+    /// </summary>
+    /// <param name="projectId">Project.</param>
+    /// <param name="fromPeriodKey">The first month of the move.</param>
+    /// <param name="entries">The columns the entries may name; one with several targets is given once for each.</param>
+    /// <param name="bound">The cells the new version connects; one with the mark of a manual value is safe.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<IReadOnlyDictionary<int, long>> CountTypedNumbersInDoubtAsync(
+        int projectId, int fromPeriodKey, IReadOnlyCollection<TypedNumberEntry> entries, IReadOnlyCollection<NewlyBoundCell> bound, CancellationToken ct)
+        => Task.FromResult<IReadOnlyDictionary<int, long>>(new Dictionary<int, long>());
+
+    /// <summary>
     /// ✎ LAND-YEAR L3 (B-static): що зробить крок «немісячне значення → якір року» переходу на рік. Для кожної комірки
     /// колонки з <see cref="VersionMigrationPlan.AnchorColumns"/>, якої немає в якорі (найменший період року календаря
     /// проєкту, у межах переносу), — значення місяців того самого документа, таблиці й рядка (за <c>RowKey</c>): згодні —

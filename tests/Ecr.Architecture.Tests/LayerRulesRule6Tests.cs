@@ -25,6 +25,10 @@ public sealed class LayerRulesRule6Tests
     [InlineData("method Take", "var rows = await db.Rows.OrderBy(r => r.Id).Take(50).ToListAsync(ct);", false)]
     [InlineData("whole table", "var rows = await db.Rows.ToListAsync(ct);", true)]
     [InlineData("whole table, raw SQL without a filter", "var rows = await db.Database.SqlQuery<Row>($\"\"\"\n    SELECT Id\n    FROM doc.Row\n    \"\"\").ToListAsync(ct);", true)]
+    [InlineData("a filter before an anonymous object with a query inside", "var rows = await db.Rows\n    .Where(r => r.DocumentId == id)\n    .Select(r => new\n    {\n        r.Id,\n        HasCells = db.Cells.Any(c => c.RowId == r.Id),\n    })\n    .ToListAsync(ct);", false)]
+    [InlineData("query syntax: a filter before an anonymous object", "var rows = await (from r in db.Rows\n    where r.DocumentId == id\n    select new\n    {\n        r.Id,\n    })\n    .ToListAsync(ct);", false)]
+    [InlineData("an anonymous object without a filter", "var rows = await db.Rows\n    .Select(r => new\n    {\n        r.Id,\n    })\n    .ToListAsync(ct);", true)]
+    [InlineData("a filter of the statement before does not count", "var one = db.Rows.Where(r => r.Id == id).Select(r => new { r.Id });\nvar rows = await db.Rows.ToListAsync(ct);", true)]
     [InlineData("word containing where is not a filter", "var rows = await db.Rows.Select(r => r.Somewhere).ToListAsync(ct);", true)]
     public void Правило_6_межу_розпізнано_незалежно_від_регістру(string name, string statement, bool unbounded)
     {

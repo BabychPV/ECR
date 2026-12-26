@@ -285,6 +285,24 @@ public sealed partial class SeedTranslationTests
         }
     }
 
+    /// <summary>
+    /// What an approval and a calculation write into the journal of structure changes is said in words on the Audit page, in all three languages: the
+    /// page shows an operation without a text as split English words.
+    /// </summary>
+    [Theory]
+    [InlineData("audit.operationLabel." + Ecr.Application.Workflow.ApprovedNumbersRecord.Operation)]
+    [InlineData("audit.operationLabel.NumbersChanged")] // MonthNumbers.Operation, internal.
+    [InlineData("audit.entityLabel." + Ecr.Application.Calculations.RecalculationSkips.AuditEntityType)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void The_operations_of_approved_numbers_have_a_label_in_three_languages(string key)
+    {
+        var text = SeedText();
+
+        Assert.True(CatalogRows(text).ContainsKey(key), $"{key} en: not in {SeedFile}.");
+        Assert.DoesNotContain(TranslationLanguages, lang => !TranslationRows(text).Any(t => t.Key == key && t.Lang == lang));
+    }
+
     private static string SeedText()
         => SeedSql.Text;
 

@@ -30,7 +30,56 @@ public sealed record SourceIssueRow(
     string SourceDocumentKey,
     DateTime? SourceApprovedAt,
     DateTime? ApprovedAt,
-    DateTime? SourceChangedAt = null);
+    DateTime? SourceChangedAt = null)
+{
+    /// <summary>
+    /// The numbers of the source are not those an approved sheet was calculated from (a link in the state <c>Any</c>);
+    /// <see cref="SourceChangedAt"/> may be unknown. Such a row says nothing about the approval of the source and blocks nothing.
+    /// </summary>
+    public bool DataChanged { get; init; }
+
+    /// <summary>
+    /// The approved sheets of the consumer that hold the older numbers, when the month as a whole is not approved or its sheets were
+    /// calculated apart; <c>null</c> - the row is about the whole month. The caller names only sheets the reader may see.
+    /// </summary>
+    public IReadOnlyList<SourceIssueSheet>? ApprovedSheets { get; init; }
+
+    /// <summary>
+    /// The rows this one was joined from, one for each source with its own sheets and moments; <c>null</c> - there is one source. The
+    /// panel shows these, so that no source hides another one.
+    /// </summary>
+    public IReadOnlyList<SourceIssueRow>? PerSource { get; init; }
+
+    /// <summary>
+    /// Rows of one kind about one month, as one row of the panel: the source of the first, the sheets of all (<c>null</c> - one of them is
+    /// about the month as a whole) and the earliest of their approvals.
+    /// </summary>
+    /// <param name="rows">At least one row, each about one source.</param>
+    public static SourceIssueRow Join(IReadOnlyList<SourceIssueRow> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        return rows.Count == 1
+            ? rows[0]
+            : rows[0] with
+            {
+                ApprovedAt = rows.Min(r => r.ApprovedAt),
+                ApprovedSheets = rows.Any(r => r.ApprovedSheets is null)
+                    ? null
+                    : [.. rows.SelectMany(r => r.ApprovedSheets!).DistinctBy(s => s.SheetDefId)],
+                PerSource = rows,
+            };
+    }
+}
+
+/// <summary>An approved sheet whose source changed since.</summary>
+/// <param name="SheetDefId">Sheet (visibility).</param>
+/// <param name="NameL10n">Its name.</param>
+public sealed record SourceIssueSheet(int SheetDefId, Ecr.Domain.ValueObjects.LocalizedText NameL10n);
+
+/// <summary>A period of a document whose source changed after an approval, for the document list.</summary>
+/// <param name="PeriodKey">Period of the document.</param>
+/// <param name="ApprovedSheetIds">The approved sheets it is about; <c>null</c> - the month as a whole.</param>
+public sealed record SourceChangedPeriod(int PeriodKey, IReadOnlyList<int>? ApprovedSheetIds);
 
 /// <summary>✎ land-gas-silent-zero: місяць документа-споживача, порахований на місяці джерела без складу.</summary>
 /// <param name="PeriodKey">Період документа-споживача.</param>
@@ -160,9 +209,9 @@ public interface ISourceIssueReader
     /// рядки <see cref="SourceChangedAfterApproval"/> будь-якого стану зв'язки, ті самі, що в
     /// <see cref="ListSourceIssuesAsync"/>.
     /// </summary>
-    /// <param name="approved">Документ → періоди, де документ затверджено (решту не перевіряти).</param>
+    /// <param name="approved">Document - its periods where at least one sheet may be approved (the others need not be asked about).</param>
     /// <param name="ct">Токен скасування.</param>
     /// <returns>Документ → такі періоди за зростанням; документа без них у словнику немає.</returns>
-    public Task<IReadOnlyDictionary<long, IReadOnlyList<int>>> ListSourceChangedPeriodsAsync(
+    public Task<IReadOnlyDictionary<long, IReadOnlyList<SourceChangedPeriod>>> ListSourceChangedPeriodsAsync(
         IReadOnlyDictionary<long, IReadOnlyList<int>> approved, CancellationToken ct);
 }

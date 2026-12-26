@@ -144,6 +144,11 @@ public sealed partial class ApprovedContentFreezeScriptTests
     /// A hidden row had calculated numbers: a calculated cell, a result and a status of the current run. Reports read none of them any
     /// more, and all of them again when the row is shown.
     /// </summary>
+    /// <remarks>
+    /// area-f-owner-month-once: the calculated cell stands in a column of November. It used to stand in a column common to the year, whose number
+    /// belongs to January: the report had a line of it in November without a number (January held none), and now has no such line. That a common number is not lost
+    /// is asked here as well: it stands once, under January, whatever is hidden in November.
+    /// </remarks>
     [Fact]
     public async Task Reports_leave_out_the_calculated_numbers_of_a_hidden_row()
     {
@@ -151,13 +156,24 @@ public sealed partial class ApprovedContentFreezeScriptTests
         var old = await AddRowAsync(y, "OLD", journalled: -2);
         var late = await AddRowAsync(y, "LATE", journalled: 1);
         await ApproveYearAsync(y, ApprovedAt);
+        await ExecuteAsync($"UPDATE cfg.ColumnDef SET IsMonthColumn = 1, MonthNumber = {LaterMonth % 100} WHERE Id = {y.ColumnDefIds[0]};");
         await CalculateAsync(y, old.InMonth, late.InMonth);
+        // A number common to the year, kept in January, and old copies of it in November.
+        await ExecuteAsync($"""
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated)
+            SELECT PeriodKey, Id, {y.ColumnDefIds[1]}, {y.TableDefId}, CASE PeriodKey WHEN {FirstMonth} THEN 7 ELSE 9 END, 1 FROM doc.TableRow
+             WHERE (PeriodKey = {FirstMonth} AND Id IN ({old.InFirstMonth}, {late.InFirstMonth}))
+                OR (PeriodKey = {LaterMonth} AND Id IN ({old.InMonth}, {late.InMonth}));
+            """);
+        string[] common = [$"{FirstMonth} LATE 7", $"{FirstMonth} OLD 7"];
+        Assert.Equal(common, await CommonNumbersAsync(y));
         Assert.Equal(["LATE cell", "LATE result", "LATE status", "OLD cell", "OLD result", "OLD status"], await ReportedAsync(y));
 
         await RunAsync("Apply", TokenOf(await RunAsync("DryRun", "")));
 
         Assert.Equal([late.InMonth], await HiddenAsync(y));
         Assert.Equal(["OLD cell", "OLD result", "OLD status"], await ReportedAsync(y));
+        Assert.Equal(common, await CommonNumbersAsync(y));
         await ReportReaderSeesOneRowAsync(y);
 
         await using (var db = sql.CreateContext())
@@ -335,6 +351,18 @@ public sealed partial class ApprovedContentFreezeScriptTests
             UNION ALL SELECT SourceRowKey + N' result' FROM rpt.v_CalculationResult WHERE DocumentId = {y.DocumentId} AND PeriodKey = {LaterMonth}
             UNION ALL SELECT RowKey + N' status' FROM rpt.v_CalculationRowStatus WHERE DocumentId = {y.DocumentId} AND PeriodKey = {LaterMonth}
             ORDER BY Value
+            """).ToListAsync();
+    }
+
+    /// <summary>What the report has for the column common to the year, in any month.</summary>
+    private async Task<List<string>> CommonNumbersAsync(TestDocument y)
+    {
+        await using var db = sql.CreateContext();
+        return await db.Database.SqlQuery<string>($"""
+            SELECT CONCAT(c.PeriodKey, N' ', c.RowKey, N' ', CAST(c.ValueNumeric AS int)) AS Value
+              FROM rpt.v_DocumentCells AS c
+             WHERE c.DocumentId = {y.DocumentId} AND c.ColumnCode = (SELECT cd.Code FROM cfg.ColumnDef AS cd WHERE cd.Id = {y.ColumnDefIds[1]})
+             ORDER BY Value
             """).ToListAsync();
     }
 

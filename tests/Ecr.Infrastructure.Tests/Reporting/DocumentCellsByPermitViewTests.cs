@@ -278,6 +278,57 @@ public sealed class DocumentCellsByPermitViewTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// F71: in a year layout something typed in February beside the year's value of January is not on the page; the view by permit has the
+    /// year's value once, in January, also when the leftover was divided between two permits. An older layout keeps what was typed.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-year-table-typed-leftover-in-long-view")]
+    [InlineData(1, "202601 7")]
+    [InlineData(0, "202601 7; 202602 1; 202602 2")]
+    public async Task A_value_of_the_year_is_counted_once_beside_a_leftover_of_another_month(int layout, string expected)
+    {
+        const int february = 202602;
+        var kit = await BuildAsync(Guid.NewGuid().ToString("N")[..8].ToUpperInvariant());
+        var january = await RowAsync(kit, kit.T, "R6", 6);
+        await CellAsync(kit.T, january, kit.Col["PERMIT"], permit: kit.A);
+        await CellAsync(kit.T, january, kit.Col["Q"], 7);
+        await SegmentAsync(kit, kit.T, "R6", new DateOnly(2026, 2, 15), kit.B);
+        await PartsAsync(
+            kit, kit.T, "R6", kit.Col["Q"], february,
+            (kit.A, new DateOnly(2026, 2, 1), new DateOnly(2026, 2, 14), 1m), (kit.B, new DateOnly(2026, 2, 15), new DateOnly(2026, 2, 28), 2m));
+
+        var loader = new BulkCellLoader(sql.ConnectionString, 1000);
+        var instanceId = await loader.ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
+        var rowId = await loader.ReserveIdsAsync("doc.TableRowSeq", 1, CancellationToken.None);
+        await using (var db = sql.CreateContext())
+        {
+            db.TableInstances.Add(new TableInstance(new PeriodKey(february), instanceId, kit.DocumentId, kit.T, Now));
+            db.TableRows.Add(new TableRow(new PeriodKey(february), rowId, instanceId, RowKey.Create("R6"), 6, Now));
+            await db.SaveChangesAsync();
+        }
+
+        await using (var connection = new SqlConnection(sql.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText =
+                "INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated) "
+                + $"VALUES ({february}, {rowId}, {kit.Col["Q"]}, {kit.T}, 3, 0); "
+                + $"UPDATE v SET Layout = {layout} FROM cfg.TemplateVersion AS v JOIN cfg.SheetDef AS s ON s.TemplateVersionId = v.Id "
+                + $"JOIN cfg.TableDef AS t ON t.SheetDefId = s.Id WHERE t.Id = {kit.T};";
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var shown = (await QueryAsync(
+                "SELECT PeriodKey, ValueNumeric FROM rpt.v_DocumentCellsByPermit "
+                + $"WHERE DocumentId = {kit.DocumentId} AND ColumnCode = N'Q' ORDER BY PeriodKey, PartNo"))
+            .Select(r => string.Create(CultureInfo.InvariantCulture, $"{r[0]} {Convert.ToDecimal(r[1], CultureInfo.InvariantCulture):0.#}"));
+        Assert.Equal(expected, string.Join("; ", shown));
+    }
+
+    /// <summary>
     /// C-10 (аудит 2026-11, рішення PO 11.11): у квартальному проєкті колонка БЕЗ місяця ділиться за періодом комірки, а не
     /// за «місяцем» із <c>PeriodKey.Sequence</c>: зміна дозволу 15.02 усередині Q1 (202601 = 01.01–31.03) ділить комірку Q1,
     /// частини лежать за ключем <c>PeriodKey</c> комірки (202601); зміна 15.05 (поза кварталом) не ділить, дозвіл — чинний
@@ -467,6 +518,57 @@ public sealed class DocumentCellsByPermitViewTests(SqlServerFixture sql)
         Assert.Equal(
             [$"R1|2|A{tag}|4|row", $"R1|3|A{tag}|5.5|row", $"R1|3|B{tag}|6.5|row", $"R1|4|B{tag}|7|row", $"R2|3|A{tag}|2|row"],
             rows);
+    }
+
+    /// <summary>
+    /// Two templates with permits of their own: a report names the permit of a number by the code of its entry and by the number written in the field
+    /// with the role <c>permit.number</c>, whatever that field is called; without one by its code, as <c>rpt.v_Permit</c> does. Both are those of
+    /// today, also in a month that was approved before the permit was renumbered. <c>PermitCode</c> stays what it was: the name.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "F161")]
+    public async Task A_report_shows_the_code_and_the_number_the_permit_has_today()
+    {
+        foreach (var (field, number, renumbered) in new[] { ("INVENTED_NO", "XQ-17/4", "XQ-18/1"), ("OTHER_NAME", "77", "78") })
+        {
+            var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+            var kit = await BuildAsync(tag);
+            foreach (var (key, ordinal, permit) in new[] { ("R1", 1, kit.A), ("R2", 2, kit.B) })
+            {
+                var row = await RowAsync(kit, kit.T, key, ordinal);
+                await CellAsync(kit.T, row, kit.Col["PERMIT"], permit: permit);
+                await CellAsync(kit.T, row, kit.Col["M03"], 2m);
+            }
+
+            await using var db = sql.CreateContext();
+            var registryId = await db.RegistryEntries.Where(e => e.Id == kit.A).Select(e => e.RegistryDefId).SingleAsync();
+            foreach (var (code, ordinal, role, value) in new[] { (field, 1, "permit.number", number), ("INVENTED_NOTE", 2, (string?)null, "a note") })
+            {
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO cfg.RegistryFieldDef (RegistryDefId, Code, NameL10n, DataType, Ordinal, IsRequired, IsKey, SystemRole)
+                    VALUES ({registryId}, {code}, {"{\"en\":\"Invented\"}"}, {(byte)CellDataType.String}, {ordinal}, 0, 0, {role});
+                    INSERT INTO dic.RegistryValue (RegistryEntryId, RegistryFieldDefId, ValueString) VALUES ({kit.A}, SCOPE_IDENTITY(), {value});
+                    """);
+            }
+
+            Assert.Equal([$"R1 A A{tag} {number}", $"R2 B B{tag} B{tag}"], await ShownAsync());
+
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status)
+                SELECT {kit.DocumentId}, SheetDefId, {Period}, 2 FROM cfg.TableDef WHERE Id = {kit.T};
+                UPDATE v SET ValueString = {renumbered}
+                  FROM dic.RegistryValue AS v JOIN cfg.RegistryFieldDef AS f ON f.Id = v.RegistryFieldDefId
+                 WHERE v.RegistryEntryId = {kit.A} AND f.Code = {field};
+                """);
+
+            Assert.Equal([$"R1 A A{tag} {renumbered}", $"R2 B B{tag} B{tag}"], await ShownAsync(status: 2));
+
+            async Task<IEnumerable<string>> ShownAsync(int status = 0)
+                => (await QueryAsync($"""
+                    SELECT RowKey, PermitCode, PermitEntryCode, PermitNumber FROM rpt.v_DocumentCellsByPermit
+                     WHERE DocumentId = {kit.DocumentId} AND Status = {status} ORDER BY RowKey
+                    """)).Select(r => string.Join(' ', r));
+        }
     }
 
     /// <summary>

@@ -518,10 +518,13 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
         await db.DocumentIndexValues.Where(v => v.DocumentId == documentId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
         await db.ValidationResults.Where(v => v.DocumentId == documentId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
         await db.DocumentHeaderValues.Where(v => v.DocumentId == documentId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
-        // R4: the hidden rows of an approval go before it (foreign key without cascade).
-        await db.ApprovedHiddenRows
-            .Where(h => db.ApprovalStates.Any(s => s.Id == h.ApprovalStateId && s.DocumentId == documentId))
-            .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        // R4: the hidden rows and the late columns of an approval go before it (foreign keys without cascade), in one command.
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            DELETE h FROM wf.ApprovedHiddenRow AS h JOIN wf.ApprovalState AS s ON s.Id = h.ApprovalStateId WHERE s.DocumentId = {documentId};
+            DELETE c FROM wf.ApprovedLateColumn AS c JOIN wf.ApprovalState AS s ON s.Id = c.ApprovalStateId WHERE s.DocumentId = {documentId};
+            """,
+            ct).ConfigureAwait(false);
         await db.ApprovalStates.Where(s => s.DocumentId == documentId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
 
         // EA-C (аудит P2): рядок документа — під UPDLOCK ДО видалення передач. Створення/зміна передачі бере
