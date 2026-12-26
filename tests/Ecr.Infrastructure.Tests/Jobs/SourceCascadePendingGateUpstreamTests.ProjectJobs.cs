@@ -148,7 +148,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
             // Which step of which statement is the dear one, while the server knows about the queue what it knew when it was measured.
             if (waiting > 1 && pages > measured.First(m => m.Waiting == 1).Pages + 60)
             {
-                dear += $" | dear with {waiting}, {(fresh ? "fresh" : "old")}: {(await ReadsOfLastAsync()).Text}";
+                dear += $" | dear with {waiting}, {(fresh ? "fresh" : "old")}: {_lastTables}: {(await ReadsOfLastAsync()).Text}";
             }
         }
 

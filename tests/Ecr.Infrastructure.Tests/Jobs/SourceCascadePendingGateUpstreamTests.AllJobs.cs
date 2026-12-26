@@ -289,7 +289,15 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
     /// <summary>The commands of the last <see cref="PriceAsync"/>, to be executed again by <see cref="ReadsOfLastAsync"/>.</summary>
     private List<(string Text, SqlParameter[] Parameters)> _lastCommands = [];
 
+    /// <summary>What the last <see cref="PriceAsync"/> read: pages of each table in the cheapest try, and of the session in every try.</summary>
+    private string _lastTables = string.Empty;
+
     /// <summary>Pages and commands of the question with the queue in the database.</summary>
+    /// <remarks>
+    /// The pages are those of <c>SET STATISTICS IO</c>: of every table the statements read, work tables too, which the steps of a plan do not
+    /// show. The pages of the session also hold what the server reads for itself to compile a statement and to renew statistics; that depends
+    /// on the moment, not on the statement, so they are only told.
+    /// </remarks>
     private async Task<(int Commands, long Pages)> PriceAsync(TestDocument document, (int Template, long Document)? chosen = null, int? template = null)
     {
         var source = chosen?.Template ?? template ?? document.TemplateId + 7_000_000;
@@ -297,6 +305,17 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
         await using var db = new EcrDbContext(
             new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(counter).Options);
         await db.Database.OpenConnectionAsync();
+        var read = new Dictionary<string, long>(StringComparer.Ordinal);
+        ((SqlConnection)db.Database.GetDbConnection()).InfoMessage += (_, e) =>
+        {
+            foreach (var line in e.Message.Split('\n').Where(l => l.StartsWith("Table '", StringComparison.Ordinal)))
+            {
+                var table = line.Split('\'')[1];
+                read[table] = read.GetValueOrDefault(table) + System.Text.RegularExpressions.Regex.Matches(line, @"logical reads (\d+)")
+                    .Sum(m => long.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
+            }
+        };
+        await db.Database.ExecuteSqlRawAsync("SET LANGUAGE us_english;");
         var graph = Substitute.For<IDependencyGraphProvider>();
         graph.GetAsync(Arg.Any<CancellationToken>()).Returns(new Ecr.Application.DocumentDependencies.DependencyGraphSnapshot(
             "price", [], [],
@@ -311,18 +330,29 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
                 new Dictionary<(int Binding, int Year), long> { [(-source, document.PeriodKey.Value / 100)] = c.Document }),
         };
         var (pages, commands) = (long.MaxValue, 0);
+        var sessions = new List<long>();
         for (var i = 0; i < 3; i++)
         {
-            // The least of three: a compilation that falls into one of them reads pages of its own.
+            // The least of three: the plan may change between them.
             var before = await SessionAsync();
+            await db.Database.ExecuteSqlRawAsync("SET STATISTICS IO ON;");
+            read.Clear();
             counter.Count = 0;
             counter.Commands.Clear();
             Assert.Equal(CascadePendingReason.None, await gate.GetPendingReasonAsync(document.DocumentId, document.PeriodKey.Value, CancellationToken.None));
             commands = counter.Count;
             _lastCommands = [.. counter.Commands];
-            pages = Math.Min(pages, await SessionAsync() - before);
+            var (tables, all) = (string.Join(", ", read.Where(r => r.Value > 0).OrderByDescending(r => r.Value).Select(r => $"{r.Key} {r.Value}")), read.Values.Sum());
+            Assert.True(all > 0, "The server told no pages: the question was not measured.");
+            await db.Database.ExecuteSqlRawAsync("SET STATISTICS IO OFF;");
+            sessions.Add(await SessionAsync() - before);
+            if (all < pages)
+            {
+                (pages, _lastTables) = (all, tables);
+            }
         }
 
+        _lastTables += $" (pages of the session: {string.Join(", ", sessions)})";
         return (commands, pages);
 
         Task<long> SessionAsync() => db.Database
