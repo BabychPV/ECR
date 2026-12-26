@@ -45,10 +45,12 @@ internal static partial class ApprovedReadsMark
 
     /// <summary>
     /// An approved sheet of a month that has a methodology. What people change counts after <paramref name="Since"/>, what a calculation writes after
-    /// <paramref name="CalculationsSince"/> (<see cref="ApprovedNumbersMoment"/>).
+    /// <paramref name="CalculationsSince"/> (<see cref="ApprovedNumbersMoment"/>). A column newer than <paramref name="NumbersAt"/>, when it was
+    /// approved or calculated again after that, is not in it; <c>null</c> - not known.
     /// </summary>
     internal sealed record Target(
-        int PeriodKey, int SheetDefId, long? SheetCopyId, int TemplateVersionId, DateTime Since, DateTime CalculationsSince, bool OtherMonths);
+        int PeriodKey, int SheetDefId, long? SheetCopyId, int TemplateVersionId, DateTime Since, DateTime CalculationsSince, bool OtherMonths,
+        DateTime? NumbersAt);
 
     /// <summary>The last recalculation of an approved sheet, or all records of one kind since the first approval together.</summary>
     internal sealed record Recorded(string CorrelationId, DateTime At, long Records, long Newest);
@@ -403,7 +405,8 @@ internal static partial class ApprovedReadsMark
                                 c.TableDefId == b.TableDefId && c.Code == f.FieldCode && c.IsMonthColumn && !c.IsDeleted
                                 && c.MonthNumber > a.Approval.PeriodKey % 100))
                             || db.MethodologyReadTables.Any(r => r.MethodologyVersionId == v.Id)
-                            || db.MethodologyImports.Any(i => i.MethodologyVersionId == v.Id))))))
+                            || db.MethodologyImports.Any(i => i.MethodologyVersionId == v.Id)))),
+                a.Approval.ApprovedAt))
             .ToListAsync(ct)
             .ConfigureAwait(false);
         if (approved.Count == 0)
@@ -436,7 +439,7 @@ internal static partial class ApprovedReadsMark
                 .Select(t => again.TryGetValue(
                                  RecalculationSkips.AuditCorrelation(documentId, t.SheetDefId, t.PeriodKey, t.SheetCopyId), out var at)
                              && at > t.CalculationsSince
-                    ? t with { Since = at, CalculationsSince = at }
+                    ? t with { Since = at, CalculationsSince = at, NumbersAt = at > t.NumbersAt ? at : t.NumbersAt }
                     : t)
                 .OrderBy(t => t.PeriodKey)
                 .ThenBy(t => t.SheetDefId)
@@ -553,7 +556,7 @@ internal static partial class ApprovedReadsMark
             ? []
             : await YearApprovalsAsync(db, documentId, targets, ct).ConfigureAwait(false);
         var lateColumns = written.Count == 0 && numbers.Count == 0
-            ? []
+            ? new LateColumns([])
             : await LateColumnsAsync(db, documentId, targets, ct).ConfigureAwait(false);
         var lastMonths = targets.GroupBy(t => t.PeriodKey / 100).Select(y => y.Max(t => t.PeriodKey)).ToHashSet();
         var readsLast = false;
@@ -620,7 +623,7 @@ internal static partial class ApprovedReadsMark
             foreach (var (column, sameMonth, otherRows) in read)
             {
                 var own = same.In(target.TemplateVersionId, column);
-                if (lateColumns.Contains((target.PeriodKey, own)))
+                if (lateColumns.IsOlder(target, own))
                 {
                     continue;
                 }
