@@ -13,7 +13,7 @@ public sealed class QuartzMomentGuardTests
 {
     /// <summary>A moment given to a trigger that is not from the one place.</summary>
     private static readonly Regex Other = new(
-        @"\.(StartAt|EndAt)\(\s*(?!QuartzMoment\.After\()", RegexOptions.CultureInvariant);
+        @"\.(StartAt|EndAt)\((?!\s*QuartzMoment\.After\()", RegexOptions.CultureInvariant);
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
