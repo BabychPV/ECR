@@ -847,8 +847,7 @@ public sealed partial class JobWorker(
 
         var lease = new LeaseWatch();
 
-        using var interrupted = new OffThreadCancellation(stopping, claim.JobId, logger);
-        var jobCancel = interrupted.Source;
+        using var jobCancel = CancellationTokenSource.CreateLinkedTokenSource(stopping);
         using var renewStop = new CancellationTokenSource();
         var renew = RenewLoopAsync(claim, lease, jobCancel, renewStop.Token);
 
