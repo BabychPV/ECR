@@ -66,6 +66,20 @@ public interface IFieldMapConversionStore
     /// <returns>Binding → how many numbers of people stay, those marked before included.</returns>
     public Task<IReadOnlyDictionary<int, int>> KeepHumanCellsAsManualAsync(
         IReadOnlyCollection<ConvertedCellTarget> cells, string reason, int userId, DateTime at, CancellationToken ct);
+
+    /// <summary>
+    /// F190: <see cref="KeepHumanCellsAsManualAsync"/> after a move of one project to a version that binds these cells: only in its documents, not in a
+    /// submitted or approved month, and with the entries people made under the former columns.
+    /// </summary>
+    /// <param name="projectId">Project.</param>
+    /// <param name="cells">Targets only the new version binds.</param>
+    /// <param name="reason">System reason of the mark.</param>
+    /// <param name="userId">Who moves.</param>
+    /// <param name="at">When (UTC, from <c>IClock</c>).</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Binding → how many numbers of people stay, those marked before included.</returns>
+    public Task<IReadOnlyDictionary<int, int>> KeepHumanCellsOfProjectAsync(
+        int projectId, IReadOnlyCollection<ConvertedCellTarget> cells, string reason, int userId, DateTime at, CancellationToken ct);
 }
 
 /// <summary>Conversion bounds: exactly one of three.</summary>

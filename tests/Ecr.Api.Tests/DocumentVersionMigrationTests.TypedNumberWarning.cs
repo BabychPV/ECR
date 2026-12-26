@@ -205,25 +205,28 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>
-    /// The new version connects a cell with a typed number to PI. Nothing holds the number there, so the preview names its column. A cell that is
-    /// connected on the present version already, and one with the mark of a manual value, are not named: the move changes nothing for them. A binding
-    /// whose mapping is switched off loads nothing, so it counts as none on either side.
+    /// The new version connects a cell with a typed number to PI. The move marks the number as manual (F190), but not in a submitted or approved month:
+    /// there the preview names its column. A cell that is connected on the present version already, and one with the mark of a manual value, are not
+    /// named: the move changes nothing for them. A binding whose mapping is switched off loads nothing, so it counts as none on either side.
     /// </summary>
+    /// <param name="state">The month: 0 - in work, 1 - submitted, 2 - approved.</param>
     /// <param name="before">The binding of the present version: <c>null</c> - none, else whether its mapping is on.</param>
     /// <param name="after">Whether the mapping of the new version is on.</param>
     /// <param name="manual">The cell has the mark of a manual value.</param>
     /// <param name="named">The preview names the column.</param>
     /// <remarks>Mutations: do not read the bindings of the new version - the preview says only that the number is moved; ask only the binding, not its mapping.</remarks>
     [Theory]
-    [InlineData(null, true, false, true)]
-    [InlineData(true, true, false, false)]
-    [InlineData(null, true, true, false)]
-    [InlineData(false, true, false, true)]
-    [InlineData(null, false, false, false)]
+    [InlineData(0, null, true, false, false)]
+    [InlineData(1, null, true, false, true)]
+    [InlineData(2, null, true, false, true)]
+    [InlineData(2, true, true, false, false)]
+    [InlineData(2, null, true, true, false)]
+    [InlineData(2, false, true, false, true)]
+    [InlineData(2, null, false, false, false)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "F183")]
-    public async Task The_preview_names_the_column_that_the_new_version_connects_to_a_source(bool? before, bool after, bool manual, bool named)
+    public async Task The_preview_names_the_column_that_the_new_version_connects_to_a_source_in_a_submitted_month(int state, bool? before, bool after, bool manual, bool named)
     {
         const int September = 209909;
         var y = await ArrangeYearAsync(targetMonths: 12).ConfigureAwait(true);
@@ -236,6 +239,11 @@ public sealed partial class DocumentVersionMigrationTests
             if (before is { } on)
             {
                 db.CellSourceBindings.Add(Bound(await AddMappingAsync(column, on).ConfigureAwait(true), y.Doc.TableDefId, column));
+            }
+
+            if (state > 0)
+            {
+                db.ApprovalStates.Add(StateOf(y, y.Doc.SheetDefId, September, approved: state == 2));
             }
 
             if (manual)

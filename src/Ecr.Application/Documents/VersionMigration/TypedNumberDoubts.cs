@@ -30,7 +30,9 @@ public sealed record TypedNumberEntry(int EntryColumnId, int SourceColumnId, int
 /// <param name="VersionId">The version.</param>
 /// <param name="ColumnDefId">Its column.</param>
 /// <param name="RowKey">Row.</param>
-public sealed record CellBindingOfVersion(int VersionId, int ColumnDefId, string RowKey);
+/// <param name="BindingId">The binding.</param>
+/// <param name="TableDefId">Table of the column.</param>
+public sealed record CellBindingOfVersion(int VersionId, int ColumnDefId, string RowKey, int BindingId = 0, int TableDefId = 0);
 
 /// <summary>A cell the target version connects to a source and the source version does not.</summary>
 /// <param name="SourceColumnId">The column of the source version its number stands in.</param>
@@ -130,19 +132,29 @@ public static class TypedNumberDoubts
     public static IReadOnlyList<NewlyBoundCell> NewlyBound(
         IReadOnlyList<CellBindingOfVersion> bindings, VersionMigrationPlan plan, int targetVersionId)
     {
+        return [.. NewlyBoundPairs(bindings, plan, targetVersionId).Select(p => p.Cell).Distinct()];
+    }
+
+    /// <summary>The bindings of the target version that fill cells no source filled before the move.</summary>
+    /// <param name="bindings">The active bindings of both versions.</param>
+    /// <param name="plan">Pairs of columns.</param>
+    /// <param name="targetVersionId">The version the project moves to.</param>
+    public static IReadOnlyList<CellBindingOfVersion> NewBindings(
+        IReadOnlyList<CellBindingOfVersion> bindings, VersionMigrationPlan plan, int targetVersionId)
+        => [.. NewlyBoundPairs(bindings, plan, targetVersionId).Select(p => p.Binding).Distinct()];
+
+    private static IEnumerable<(CellBindingOfVersion Binding, NewlyBoundCell Cell)> NewlyBoundPairs(
+        IReadOnlyList<CellBindingOfVersion> bindings, VersionMigrationPlan plan, int targetVersionId)
+    {
         ArgumentNullException.ThrowIfNull(bindings);
         ArgumentNullException.ThrowIfNull(plan);
         var before = bindings.Where(b => b.VersionId != targetVersionId).Select(b => (b.ColumnDefId, b.RowKey.ToUpperInvariant())).ToHashSet();
         var sources = plan.Columns.Select(c => (c.TargetColumnDefId, c.SourceColumnDefId, Month: (int?)null))
             .Concat(plan.MonthColumns.Select(c => (c.TargetColumnDefId, c.SourceColumnDefId, Month: (int?)c.MonthNumber)))
             .ToLookup(c => c.TargetColumnDefId);
-        return
-        [
-            .. bindings.Where(b => b.VersionId == targetVersionId)
-                .SelectMany(b => sources[b.ColumnDefId].Select(s => new NewlyBoundCell(s.SourceColumnDefId, b.RowKey, s.Month)))
-                .Where(c => !before.Contains((c.SourceColumnId, c.RowKey.ToUpperInvariant())))
-                .Distinct(),
-        ];
+        return bindings.Where(b => b.VersionId == targetVersionId)
+            .SelectMany(b => sources[b.ColumnDefId].Select(s => (Binding: b, Cell: new NewlyBoundCell(s.SourceColumnDefId, b.RowKey, s.Month))))
+            .Where(p => !before.Contains((p.Cell.SourceColumnId, p.Cell.RowKey.ToUpperInvariant())));
     }
 
     /// <summary>The columns of all versions, joined by renames and by equal codes.</summary>

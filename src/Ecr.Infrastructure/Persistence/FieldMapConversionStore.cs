@@ -35,6 +35,10 @@ public sealed class FieldMapConversionStore(EcrDbContext db, IMonthColumnRouter?
     /// two servers differ. The column is known by its CODE: after a move to another template version the history stands under the former column. The
     /// journal of a row is read once for all its columns: <c>IX_CellChange_Cell (DocumentId, TableRowId)</c>, then one entry per cell by its key.
     /// </para>
+    /// <para>
+    /// F190: after a move of one project (<c>@projectId</c>) only its documents count, the entries of its former columns count under the code of today
+    /// as in the patcher (<c>@renamed</c>, <see cref="EntriesUnderCodesOfToday"/>), and a submitted or approved month is left as it is.
+    /// </para>
     /// </remarks>
     internal const string HumanCellsSql = $"""
         SET NOCOUNT ON;
@@ -60,6 +64,10 @@ public sealed class FieldMapConversionStore(EcrDbContext db, IMonthColumnRouter?
               JOIN doc.Project AS j ON j.Id = p.ProjectId AND j.PeriodKind = 0
              GROUP BY p.ProjectId, p.PeriodKey / 100;
 
+        DECLARE @name TABLE (ColumnDefId int NOT NULL, Code nvarchar(200) NULL, Doubt bit NOT NULL, [Month] int NULL, INDEX IX_name CLUSTERED (ColumnDefId));
+        INSERT @name (ColumnDefId, Code, Doubt, [Month])
+        SELECT k.c, k.n, k.d, k.m FROM OPENJSON(@renamed) WITH (c int, n nvarchar(200), d bit, m int) AS k;
+
         DECLARE @found TABLE (BindingId int NOT NULL, ColumnDefId int NOT NULL, RowKey nvarchar(100) NOT NULL, Code nvarchar(200) NOT NULL,
                               PeriodKey int NOT NULL, TableRowId bigint NOT NULL, TableInstanceId bigint NOT NULL,
                               DocumentId bigint NOT NULL, TableDefId int NOT NULL, FromKey int NOT NULL, ToKey int NOT NULL, Marked bit NOT NULL,
@@ -81,19 +89,33 @@ public sealed class FieldMapConversionStore(EcrDbContext db, IMonthColumnRouter?
            AND v.IsEmpty = 0 AND v.IsCalculated = 0
           LEFT JOIN doc.CellFormulaOverride AS o
             ON o.PeriodKey = r.PeriodKey AND o.TableRowId = r.Id AND o.ColumnDefId = a.ColumnDefId
-         WHERE y.Yr IS NULL
+         WHERE (@projectId IS NULL
+                OR (EXISTS (SELECT 1 FROM doc.Document AS own WHERE own.Id = i.DocumentId AND own.ProjectId = @projectId)
+                    -- DocumentStatus.Submitted = 1, Approved = 2; WorkflowMode.SubmitApprove = 0: without approval an old state holds nothing.
+                    AND NOT EXISTS (SELECT 1
+                                      FROM cfg.TableDef AS st
+                                      JOIN cfg.SheetDef AS ss ON ss.Id = st.SheetDefId
+                                      JOIN cfg.TemplateVersion AS sv ON sv.Id = ss.TemplateVersionId AND sv.WorkflowMode = 0
+                                      JOIN wf.ApprovalState AS held ON held.SheetDefId = ss.Id
+                                     WHERE st.Id = i.TableDefId AND held.DocumentId = i.DocumentId
+                                       AND (held.PeriodKey = i.PeriodKey OR (y.Yr IS NOT NULL AND a.IsMonth = 0 AND held.PeriodKey / 100 = y.Yr))
+                                       AND held.SheetCopyId IS NULL AND held.Status IN (1, 2))))
+           AND (y.Yr IS NULL
             OR (a.IsMonth = 0 AND i.PeriodKey = y.FirstKey)
             OR (a.IsMonth = 1 AND (i.PeriodKey % 100 = a.MonthNumber
                                    OR NOT EXISTS (SELECT 1 FROM doc.Period AS m
-                                                   WHERE m.ProjectId = d.ProjectId AND m.PeriodKey = y.Yr * 100 + a.MonthNumber)))
+                                                   WHERE m.ProjectId = d.ProjectId AND m.PeriodKey = y.Yr * 100 + a.MonthNumber))))
         OPTION (RECOMPILE);
 
         DECLARE @typed TABLE (DocumentId bigint NOT NULL, TableDefId int NOT NULL, RowKey nvarchar(100) NOT NULL, FromKey int NOT NULL,
                               Code nvarchar(200) NOT NULL, INDEX IX_typed CLUSTERED (DocumentId, TableDefId, RowKey, FromKey));
         INSERT @typed (DocumentId, TableDefId, RowKey, FromKey, Code)
         SELECT n.DocumentId, n.TableDefId, n.RowKey, n.FromKey, n.Code
-          FROM (SELECT f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, known.Code, r.PeriodKey, ch.ChangedAt, ch.Id,
-                       ROW_NUMBER() OVER (PARTITION BY f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, known.Code ORDER BY ch.Id DESC) AS Nth
+          FROM (SELECT f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, x.Code, r.PeriodKey, ch.ChangedAt, ch.Id, x.Doubt,
+                       ROW_NUMBER() OVER (PARTITION BY f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, x.Code, x.Doubt,
+                                                       CASE WHEN x.Doubt = 1 THEN ch.ColumnDefId END ORDER BY ch.Id DESC) AS Nth,
+                       SUM(CASE WHEN x.Doubt = 0 THEN 1 ELSE 0 END) OVER (PARTITION BY f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, x.Code
+                                                                                ORDER BY ch.Id DESC ROWS UNBOUNDED PRECEDING) AS CertainSince
                   FROM (SELECT DISTINCT DocumentId, TableDefId, RowKey, FromKey, ToKey FROM @found WHERE Marked = 0) AS f
                   JOIN doc.TableInstance AS i
                     ON i.DocumentId = f.DocumentId AND i.TableDefId = f.TableDefId AND i.SheetCopyId IS NULL
@@ -101,10 +123,13 @@ public sealed class FieldMapConversionStore(EcrDbContext db, IMonthColumnRouter?
                   JOIN doc.TableRow AS r
                     ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = f.RowKey
                   JOIN aud.CellChange AS ch ON ch.DocumentId = f.DocumentId AND ch.TableRowId = r.Id
-                  JOIN cfg.ColumnDef AS known ON known.Id = ch.ColumnDefId) AS n
+                  JOIN cfg.ColumnDef AS known ON known.Id = ch.ColumnDefId
+                  LEFT JOIN @name AS k ON k.ColumnDefId = ch.ColumnDefId AND (k.[Month] IS NULL OR k.[Month] = r.PeriodKey % 100)
+                 CROSS APPLY (SELECT known.Code, CAST(0 AS bit) AS Doubt WHERE k.ColumnDefId IS NULL
+                              UNION ALL SELECT k.Code, k.Doubt WHERE k.Code IS NOT NULL) AS x) AS n
           JOIN aud.CellChange AS lc
             ON lc.ChangedAt = n.ChangedAt AND lc.Id = n.Id AND lc.PeriodKey = n.PeriodKey
-         WHERE n.Nth = 1 AND lc.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND DATALENGTH(lc.NewValue) > 0
+         WHERE n.Nth = 1 AND (n.Doubt = 0 OR n.CertainSince = 0) AND lc.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND DATALENGTH(lc.NewValue) > 0
         OPTION (RECOMPILE);
 
         DELETE f
@@ -235,7 +260,7 @@ public sealed class FieldMapConversionStore(EcrDbContext db, IMonthColumnRouter?
         }
 
         var rows = await db.Database
-            .SqlQueryRaw<HumanCellCount>(CountHumanCellsSql, CellsParameter(cells), AllVersionsParameter())
+            .SqlQueryRaw<HumanCellCount>(CountHumanCellsSql, [CellsParameter(cells), AllVersionsParameter(), .. ScopeParameters(null, EntriesUnderCodesOfToday.None)])
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -243,8 +268,41 @@ public sealed class FieldMapConversionStore(EcrDbContext db, IMonthColumnRouter?
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<int, int>> KeepHumanCellsAsManualAsync(
+    public Task<IReadOnlyDictionary<int, int>> KeepHumanCellsAsManualAsync(
         IReadOnlyCollection<ConvertedCellTarget> cells, string reason, int userId, DateTime at, CancellationToken ct)
+        => KeepAsync(cells, null, EntriesUnderCodesOfToday.None, reason, userId, at, ct);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<int, int>> KeepHumanCellsOfProjectAsync(
+        int projectId, IReadOnlyCollection<ConvertedCellTarget> cells, string reason, int userId, DateTime at, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(cells);
+        var tables = cells.Select(c => c.TableDefId).Distinct().ToList();
+        var document = await db.Documents.AsNoTracking().Where(d => d.ProjectId == projectId).MinAsync(d => (long?)d.Id, ct).ConfigureAwait(false);
+        if (tables.Count == 0 || document is not { } documentId)
+        {
+            return new Dictionary<int, int>();
+        }
+
+        var today = (await db.ColumnDefs.AsNoTracking().Where(c => tables.Contains(c.TableDefId) && !c.IsDeleted)
+                .Select(c => new { c.Id, c.Code, c.IsMonthColumn, c.MonthNumber }).ToListAsync(ct).ConfigureAwait(false))
+            .ToDictionary(c => c.Id, c => new ColumnOfToday(c.Code, c.IsMonthColumn ? c.MonthNumber : null));
+        var renamed = await new EntriesUnderCodesOfToday(db).OfTablesAsync(projectId, documentId, tables, today, ct).ConfigureAwait(false);
+        // One command for all documents, as the other commands of the move: 60,000 typed cells take about a minute, the common limit.
+        var previousTimeout = db.Database.GetCommandTimeout();
+        db.Database.SetCommandTimeout(DocumentVersionMigrationStore.ApplyCommandTimeoutSeconds);
+        try
+        {
+            return await KeepAsync(cells, projectId, renamed, reason, userId, at, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            db.Database.SetCommandTimeout(previousTimeout);
+        }
+    }
+
+    private async Task<IReadOnlyDictionary<int, int>> KeepAsync(
+        IReadOnlyCollection<ConvertedCellTarget> cells, int? projectId, string renamed, string reason, int userId, DateTime at, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(cells);
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
@@ -260,7 +318,9 @@ public sealed class FieldMapConversionStore(EcrDbContext db, IMonthColumnRouter?
                 AllVersionsParameter(),
                 new SqlParameter("@reason", SqlDbType.NVarChar, 1000) { Value = reason },
                 new SqlParameter("@user", SqlDbType.Int) { Value = userId },
-                new SqlParameter("@at", SqlDbType.DateTime2) { Value = at })
+                new SqlParameter("@at", SqlDbType.DateTime2) { Value = at },
+                ScopeParameters(projectId, renamed)[0],
+                ScopeParameters(projectId, renamed)[1])
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -270,6 +330,12 @@ public sealed class FieldMapConversionStore(EcrDbContext db, IMonthColumnRouter?
     /// <summary>The setting that keeps the "months in columns" tables of every version once a year.</summary>
     private SqlParameter AllVersionsParameter()
         => new("@allVersions", SqlDbType.Bit) { Value = months?.AllVersions ?? false };
+
+    private static SqlParameter[] ScopeParameters(int? projectId, string renamed) =>
+    [
+        new("@projectId", SqlDbType.Int) { Value = (object?)projectId ?? DBNull.Value },
+        new("@renamed", SqlDbType.NVarChar, -1) { Value = renamed },
+    ];
 
     private static SqlParameter CellsParameter(IReadOnlyCollection<ConvertedCellTarget> cells)
         => new("@cells", SqlDbType.NVarChar, -1)
