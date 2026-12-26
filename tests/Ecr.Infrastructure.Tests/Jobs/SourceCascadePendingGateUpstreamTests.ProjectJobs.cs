@@ -107,6 +107,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
         await db.SaveChangesAsync();
         var mark = $"wait-{Guid.NewGuid():N}"[..20];
         var measured = new List<(int Waiting, bool Fresh, int Commands, long Pages)>();
+        var dear = string.Empty;
         try
         {
             foreach (var waiting in new[] { 0, 1, 50, 200, 1000 })
@@ -130,6 +131,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
 
             var numbers = string.Join("; ", measured.Select(m => $"{m.Waiting} wait, {(m.Fresh ? "fresh" : "old")}: {m.Commands} commands, {m.Pages} pages"));
             var one = measured.First(m => m.Waiting == 1);
+            numbers += dear;
             Assert.All(measured.Where(m => m.Waiting > 0), m => Assert.True(m.Commands == one.Commands && m.Pages <= one.Pages + 60, numbers));
             Assert.True(waitingAreSources || measured.All(m => m.Commands == 1 && m.Pages <= measured[0].Pages + 60), numbers);
         }
@@ -142,6 +144,12 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
         {
             var (commands, pages) = await PriceAsync(w.Source, chosen);
             measured.Add((waiting, fresh, commands, pages));
+
+            // Which step of which statement is the dear one, while the server knows about the queue what it knew when it was measured.
+            if (waiting > 1 && pages > measured.First(m => m.Waiting == 1).Pages + 60)
+            {
+                dear += $" | dear with {waiting}, {(fresh ? "fresh" : "old")}: {(await ReadsOfLastAsync()).Text}";
+            }
         }
 
         Task StatisticsAsync() => db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS itg.JobProgress WITH FULLSCAN; UPDATE STATISTICS doc.Document;");
