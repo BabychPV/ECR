@@ -94,6 +94,30 @@ public sealed class UL01UnitLimitsMigrationTests(SqlServerFixture sql)
         Assert.Equal("on", await TextAsync(cs, "SELECT IIF(is_disabled = 0, 'on', 'off') FROM sys.triggers WHERE name = N'TR_RowDef_Immutable'"));
     }
 
+    /// <summary>
+    /// A runner of the script that goes on after an error must not reach the DROPs: what is kept is then the only copy.
+    /// Mutation: take <c>SET XACT_ABORT ON</c> out of <see cref="UnitLimitsMigrationSql.TakeBack"/> - "0" copies are left.
+    /// </summary>
+    [Fact]
+    public async Task What_cannot_be_taken_back_stays_kept()
+    {
+        var cs = await CreateDatabaseAsync("_UL01K");
+        await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(cs).Options);
+        await db.GetService<IMigrator>().MigrateAsync(db.Database.GetMigrations().Single(m => m.EndsWith("_UL01UnitLimits", StringComparison.Ordinal)));
+        await db.Database.ExecuteSqlRawAsync("""
+            ALTER TABLE uom.Unit NOCHECK CONSTRAINT ALL;
+            ALTER TABLE uom.Unit CHECK CONSTRAINT CK_Unit_Limits;
+            INSERT INTO uom.Unit (Code, SymbolL10n, NameL10n, DimensionId) VALUES (N'own_unit', N'x', N'x', 1);
+            """);
+        await db.Database.ExecuteSqlRawAsync(UnitLimitsMigrationSql.Keep);
+        await db.Database.ExecuteSqlRawAsync("UPDATE cfg.KeptUnitLimit SET MinValue = 5, MaxValue = 1;");
+
+        var refused = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlRawAsync(UnitLimitsMigrationSql.TakeBack));
+
+        Assert.Equal(547, refused.Number);
+        Assert.Equal("3", await TextAsync(cs, "SELECT CAST(COUNT(*) AS varchar(9)) FROM sys.tables WHERE name LIKE N'KeptUnit%' OR name = N'KeptRowUnit'"));
+    }
+
     private async Task<string> CreateDatabaseAsync(string suffix)
     {
         var builder = new SqlConnectionStringBuilder(sql.ConnectionString);
