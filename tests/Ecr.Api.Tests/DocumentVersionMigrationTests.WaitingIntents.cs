@@ -51,10 +51,17 @@ public sealed partial class DocumentVersionMigrationTests
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var before = await db.RecalcOutbox.MaxAsync(i => (long?)i.Id).ConfigureAwait(true) ?? 0;
+        var documentBefore = await db.Documents.MaxAsync(d => (long?)d.Id).ConfigureAwait(true) ?? 0;
         await З_місяця_подія_джерела_до_X_лягає_в_таблицю_старої_версії_а_від_X_нової_без_дублів().ConfigureAwait(true);
-        var left = await db.RecalcOutbox.AsNoTracking().Where(i => i.Id > before && i.DispatchedAt == null)
+        var waiting = await db.RecalcOutbox.AsNoTracking().Where(i => i.Id > before && i.DispatchedAt == null)
             .Select(i => new { i.Id, i.PayloadJson }).ToListAsync().ConfigureAwait(true);
-        Assert.Equal(2, left.Count);
+
+        // F176: the database is shared, so a host may store an intent of an older document meanwhile. Two are its own, one for each month.
+        var documents = await db.Documents.Where(d => d.Id > documentBefore).Select(d => d.Id).ToListAsync().ConfigureAwait(true);
+        var left = waiting.FindAll(i => documents.Exists(d => i.PayloadJson.Contains($"\"documentId\":{d},", StringComparison.Ordinal)));
+        Assert.True(
+            left.Count == 2,
+            $"Documents {string.Join(", ", documents)}: {left.Count} waiting intents instead of 2; all that wait: {string.Join(" ", waiting.Select(i => i.PayloadJson))}");
 
         var s = await ArrangeRemovedRowAsync().ConfigureAwait(true);
         var plan = new FailFirstEnqueue.Plan(typeof(IRecalculationJob), documentId: s.Doc.DocumentId);
