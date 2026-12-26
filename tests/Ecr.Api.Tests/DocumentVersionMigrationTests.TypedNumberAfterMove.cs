@@ -114,7 +114,7 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    private static object? RenamesOf(Target target, Scenario s) => target switch
+    private static object[]? RenamesOf(Target target, Scenario s) => target switch
     {
         Target.ColumnRenamed => ColumnOnlyRenames(s),
         Target.TableAndColumnRenamed => new object[]
