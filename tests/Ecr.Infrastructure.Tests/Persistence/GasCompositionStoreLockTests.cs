@@ -263,7 +263,8 @@ public sealed class GasCompositionStoreLockTests(SqlServerFixture sql, Xunit.Abs
         var reads = cost.Reads - warm;
         output.WriteLine($"documents {documents}: commands {cost.Commands - 1}, logical reads {reads}");
         Assert.True(reads > 0, "The reads were not measured.");
-        Assert.Equal(2, cost.Commands);
+        // Twice: the tables with such a formula, whether their documents are few, the documents.
+        Assert.Equal(6, cost.Commands);
 
         await store.ListLockedPeriodsAsync(f.Ids, CancellationToken.None);
         warm = cost.Reads;
@@ -339,7 +340,7 @@ public sealed class GasCompositionStoreLockTests(SqlServerFixture sql, Xunit.Abs
         var locked = await new GasCompositionStore(read).ListLockedPeriodsAsync(f.Ids, CancellationToken.None);
 
         output.WriteLine($"commands {cost.Commands}, logical reads {cost.Reads}");
-        Assert.Equal(1, cost.Commands);
+        Assert.Equal(3, cost.Commands);
         Assert.Equal(reason is null ? [] : [(f.PeriodKey, reason)], locked.Select(p => (p.PeriodKey, p.Reason)));
     }
 
