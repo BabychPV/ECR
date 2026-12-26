@@ -204,6 +204,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             services.AddSingleton<Ecr.Domain.Abstractions.IClock>(new RunningClock(_clock));
             services.ConfigureDbContext<EcrDbContext>(o => o.AddInterceptors(_stop));
             _provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = false });
+            StandaloneQuartz.DetachLog();
         }
 
         /// <summary>Whether the stop asked for has happened.</summary>
@@ -271,7 +272,11 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             return ran;
         }
 
-        public async ValueTask DisposeAsync() => await _provider.DisposeAsync();
+        public async ValueTask DisposeAsync()
+        {
+            await _provider.DisposeAsync();
+            StandaloneQuartz.DetachLog();
+        }
 
         private async Task<ClaimedJob?> ClaimAsync()
         {

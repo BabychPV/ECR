@@ -1112,6 +1112,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
             services.AddSingleton<Ecr.Domain.Abstractions.IClock>(running ? new RunningClock(_clock) : _clock);
             services.AddSingleton(scheduler);
             _provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = false });
+            StandaloneQuartz.DetachLog();
         }
 
         public OrderedDictionary<string, RecalculationRequest> Queue { get; } = [];
@@ -1255,7 +1256,11 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
             return months;
         }
 
-        public async ValueTask DisposeAsync() => await _provider.DisposeAsync();
+        public async ValueTask DisposeAsync()
+        {
+            await _provider.DisposeAsync();
+            StandaloneQuartz.DetachLog();
+        }
     }
 
     private sealed class Said(List<string> messages) : IJobProgress

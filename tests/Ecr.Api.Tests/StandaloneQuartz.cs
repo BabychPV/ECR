@@ -38,7 +38,7 @@ internal static class StandaloneQuartz
     /// <param name="namePrefix">Префікс імені інстанса планувальника.</param>
     public static StdSchedulerFactory Factory(string namePrefix)
     {
-        LogContext.SetCurrentLogProvider(NullLoggerFactory.Instance);
+        DetachLog();
 
         return new StdSchedulerFactory(new System.Collections.Specialized.NameValueCollection
         {
@@ -46,4 +46,14 @@ internal static class StandaloneQuartz
             ["quartz.threadPool.threadCount"] = "1",
         });
     }
+
+    /// <summary>
+    /// The log of Quartz no longer belongs to a host of an earlier test, whose logger factory is disposed. Every container of a test that is
+    /// built without <c>StartupSequence</c> calls it before it resolves the scheduler, and once more when it is disposed.
+    /// </summary>
+    /// <remarks>
+    /// The product needs no such call: a process has one host, <c>StartupSequence</c> gives Quartz the factory of that host before anything
+    /// else (<c>QuartzLogging.UseHost</c>), and the factory lives until the process ends.
+    /// </remarks>
+    public static void DetachLog() => LogContext.SetCurrentLogProvider(NullLoggerFactory.Instance);
 }
