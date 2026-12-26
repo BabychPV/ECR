@@ -5,6 +5,7 @@ using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Expressions.Evaluation;
@@ -176,23 +177,33 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
     /// <summary>
     /// A script that names the formula column of February by its code (<c>row.F_M02</c>) takes the number of February in every month it is
     /// calculated in. Every methodology is calculated in every month; the number of one that fills a column of a single month is shown in that month
-    /// only, unless another methodology takes it or a column of another month has the code of one of its outputs.
+    /// only, unless another methodology takes it or a column of another month has the code of one of its outputs. With a table per month, and in a
+    /// copy of the sheet, each month shows its own number in every month column, so there it counts in every month.
     /// </summary>
+    /// <remarks>
+    /// The job reads the layout from the database, not from the registry. The cases with a table per month hold the rule alone: in the application
+    /// the registry says the same as the database, and such a document has no passes for other months.
+    /// </remarks>
     /// <param name="writes">The month whose column the script fills; 0 - a column of the year.</param>
-    /// <param name="others">Who else has its number in other months: a methodology of the year that depends on it, or a column by its code.</param>
+    /// <param name="others">Who else has its number in other months: a methodology of the year that depends on it, a column by its code, a copy of the sheet.</param>
     /// <param name="passes">The months that are calculated again after February.</param>
+    /// <param name="layout">Layout of the version in the database.</param>
     [Theory]
     [Trait("Requirement", "fx-approved-month-later-input")]
     [InlineData(0, "nobody", new[] { 1, 3 })]
     [InlineData(3, "nobody", new[] { 3 })]
     [InlineData(2, "nobody", new int[0])]
+    [InlineData(3, "nobody", new[] { 1, 3 }, TemplateLayout.PerMonthCopies)]
+    [InlineData(2, "nobody", new[] { 1, 3 }, TemplateLayout.PerMonthCopies)]
+    [InlineData(3, "copy", new[] { 1, 3 })]
     [InlineData(1, "methodology", new[] { 1, 3 })]
     [InlineData(2, "methodology", new[] { 1, 3 })]
     [InlineData(1, "column", new[] { 1, 3 })]
-    public async Task A_reader_of_a_month_column_by_its_code_is_run_again(int writes, string others, int[] passes)
+    public async Task A_reader_of_a_month_column_by_its_code_is_run_again(
+        int writes, string others, int[] passes, TemplateLayout layout = TemplateLayout.YearWithMonthColumns)
     {
         ArgumentNullException.ThrowIfNull(passes);
-        var world = await ArrangeAsync(Reader.OwnByCode);
+        var world = await ArrangeAsync(Reader.OwnByCode, layout: layout);
         if (writes != 0)
         {
             await using var db = world.Builder.CreateContext();
@@ -217,6 +228,15 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
                 await db.SaveChangesAsync();
             }
 
+            if (others == "copy")
+            {
+                var original = new DocumentSheet(world.Doc.DocumentId, world.Doc.SheetDefId);
+                db.DocumentSheets.Add(original);
+                await db.SaveChangesAsync();
+                db.DocumentSheets.Add(original.CreateCopy(2));
+                await db.SaveChangesAsync();
+            }
+
             if (others == "column")
             {
                 var unit = await db.Units.OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
@@ -237,7 +257,7 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
         Assert.True(
             queued.SequenceEqual(passes),
             $"The formula column of month 2 has a new number, and a script reads it by its code "
-            + $"(fills month {writes}, taken in other months by {others}); months calculated again: "
+            + $"(fills month {writes}, taken in other months by {others}, {layout}); months calculated again: "
             + $"{(queued.Count == 0 ? "none" : string.Join(", ", queued))}, expected {(passes.Length == 0 ? "none" : string.Join(", ", passes))}");
     }
 
@@ -656,7 +676,8 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
     /// Документ річної розкладки, періоди 1–3: місячні колонки M1..M12 — <c>Formula</c>, звичайна колонка — <c>Calculated</c>
     /// (вихід методології-читача).
     /// </summary>
-    private async Task<World> ArrangeAsync(Reader reader, MonthNames names = MonthNames.ByCode)
+    private async Task<World> ArrangeAsync(
+        Reader reader, MonthNames names = MonthNames.ByCode, TemplateLayout layout = TemplateLayout.YearWithMonthColumns)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(
@@ -667,6 +688,9 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
         }
 
         await using var db = builder.CreateContext();
+
+        // In the database too: the registry of Job() alone would leave a version with a table per month, which has other rules.
+        await db.TemplateVersions.Where(v => v.Id == doc.TemplateVersionId).ExecuteUpdateAsync(s => s.SetProperty(v => v.Layout, layout));
         foreach (var month in new[] { 1, 2, 3 })
         {
             var period = await db.Periods.SingleAsync(p => p.ProjectId == doc.ProjectId && p.PeriodKeyValue == Period(month));
