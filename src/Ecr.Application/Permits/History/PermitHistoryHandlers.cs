@@ -655,7 +655,9 @@ public sealed class GetPermitHistoryHandler(
                         var byColumn = rowCells.ToDictionary(c => c.Address.ColumnDefId, c => c.Value);
                         if (keyOf.GetValueOrDefault(rowCells.Key) is not { } rowKey
                             || !PermitHistoryReader.SplitUnits(table, period, bounds, headerSpans)
-                                .Any(u => PermitHistoryReader.DataCellsInUnit(table, period, byColumn, new HashSet<int>(), u).Count > 0))
+                                .Any(u => PermitHistoryReader.DataCellsInUnit(table, period, byColumn, new HashSet<int>(), u).Count > 0
+                                          || PermitHistoryReader.NumericColumnsInUnit(table, period, u)
+                                              .Any(c => byColumn.TryGetValue(c.Id, out var v) && v.IsCalculated)))
                         {
                             continue;
                         }
@@ -679,6 +681,13 @@ public sealed class GetPermitHistoryHandler(
             .Distinct()
             .ToList();
         var parts = await store.PartsAsync(documentId, months, ct).ConfigureAwait(false);
+
+        // F200: a row that relies on the header is listed for what it can divide: a number, or parts of an earlier one (a zero alone is neither).
+        var withParts = parts.Select(p => (p.TableDefId, p.SheetCopyId, p.RowKey, p.PeriodKeyValue)).ToHashSet();
+        rowTargets.RemoveAll(r => r.Column is null && !PermitHistoryReader.SplitUnits(r.Table, r.Period, r.Bounds, r.Spans)
+            .Any(u => PermitHistoryReader.DataCellsInUnit(r.Table, r.Period, r.Cells, new HashSet<int>(), u).Count > 0
+                      || PermitHistoryReader.CalculatedCellsInUnit(r.Table, r.Period, r.Cells, u).Count > 0
+                      || withParts.Contains((r.Table.Id, r.SheetCopyId, r.RowKey, u.PartKey))));
 
         var headerDtos = headerItems
             .OrderBy(h => h.Field.Code, StringComparer.Ordinal)

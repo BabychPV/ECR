@@ -63,6 +63,9 @@ public static class ValidationMessageTemplates
     /// <summary>Feature (j) j3: a month shared by two permits of the row holds one value — must be split; blocks Submit.</summary>
     public const string PermitSplitNeeded = "validation.permit.splitNeeded";
 
+    /// <summary>F200: the parts of a calculated number no longer give it; a Warning, the report counts the number whole.</summary>
+    public const string PermitPartsOutOfDate = "validation.permit.partsOutOfDate";
+
     /// <summary>✎ C-1 (D-475): власна помилка формули комірки — блокує подання.</summary>
     public const string FormulaError = "validation.formula.error";
 
@@ -246,6 +249,10 @@ public static class ValidationMessageTemplates
             "{month} ({column}): the month is shared by permits {permits}, but holds one value. Split the month — enter the part for each permit; Submit is blocked until then.",
             "{month} ({column}): месяц разделён между разрешениями {permits}, но введено одно значение. Разделите месяц — введите часть для каждого разрешения; до этого подача заблокирована.",
             "{month} ({column}): ай {permits} рұқсаттары арасында бөлінген, бірақ бір мән енгізілген. Айды бөліңіз — әр рұқсат үшін бөлікті енгізіңіз; оған дейін тапсыру бұғатталған."),
+        [PermitPartsOutOfDate] = (
+            "{month} ({column}): the calculated number was divided between permits, and then it changed: the parts give {entered}, the number is {calculated}. The report counts it whole to {permit}, in force at the end of the month. Open the cell and divide the number again.",
+            "{month} ({column}): вычисленное число разделили между разрешениями, а потом оно изменилось: части дают {entered}, число равно {calculated}. Отчёт целиком учитывает его для {permit}, действующего в конце месяца. Откройте ячейку и разделите число заново.",
+            "{month} ({column}): есептелген сан рұқсаттар арасында бөлінген, кейін ол өзгерді: бөліктер {entered} береді, сан {calculated} тең. Есеп оны ай соңында жарамды {permit} рұқсатына толығымен есептейді. Ұяшықты ашып, санды қайта бөліңіз."),
         [PermitPartialMonth] = (
             "Permit {permit} (column \"{column}\") is valid only {days} in month {month}: the values of that month are accepted, but the permit covers those days only.",
             "Разрешение {permit} (колонка «{column}») действует только {days} в месяце {month}: значения этого месяца приняты, но разрешение покрывает только эти дни.",

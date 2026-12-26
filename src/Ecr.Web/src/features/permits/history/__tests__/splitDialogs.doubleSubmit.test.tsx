@@ -93,7 +93,7 @@ function airRow(rowKey: string, total: string) {
     rowKey,
     columnCode: 'PermitNo',
     permitSource: 'header',
-    splitMonths: [{ ...month, columnCodes: ['Feb'], cells: [{ columnCode: 'Feb', total, parts: [null, null], isSplit: false }] }],
+    splitMonths: [{ ...month, columnCodes: ['Feb'], cells: [{ columnCode: 'Feb', total, parts: [null, null], isSplit: false, isCalculated: false }] }],
   });
 }
 

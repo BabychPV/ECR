@@ -45899,7 +45899,12 @@ export interface components {
         CellSplitValueDto: {
             /** @description The month column. */
             columnCode: string;
-            /** @description Every part holds a value (the cell no longer blocks Submit). */
+            /**
+             * @description F200: the number is calculated. It may be divided and never blocks Submit; its parts without `IsSplit` are out of date.
+             * @default false
+             */
+            isCalculated: boolean;
+            /** @description Every part holds a value (the cell no longer blocks Submit). F200: the parts of a calculated number must also give it. */
             isSplit: boolean;
             /** @description Entered part values by part number (A, B, …); `null` — not entered. */
             parts: unknown[];

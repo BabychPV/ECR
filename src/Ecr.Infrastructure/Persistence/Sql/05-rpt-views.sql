@@ -4709,9 +4709,9 @@ SELECT CASE WHEN @NowVersionId = @VersionId THEN @TableDefId
                    WHERE s.TemplateVersionId = @NowVersionId AND s.Code = @SheetCode) END AS TableDefId;
 GO
 
--- F171: rpt.v_DocumentNumbersByPermit adds the numbers of template formulas (type 6) to the rule below; they are never divided. A number common to
--- the year stands once here too, under the month that owns it. ColumnKind and ColumnMonth as in rpt.v_DocumentCells: months, what is made of them
--- and the rest are not added together. Results of methodologies are not cells: rpt.v_CalculationResult has their permit.
+-- F171: rpt.v_DocumentNumbersByPermit adds the numbers of template formulas (type 6) to the rule below; they are divided only
+-- by the parts a person entered, while those give the number (F200, PartState). A number common to the year stands once here too, under the month that
+-- owns it. ColumnKind and ColumnMonth as in rpt.v_DocumentCells: months, what is made of them and the rest are not added together. Results of methodologies are not cells: rpt.v_CalculationResult has their permit.
 -- ══ (j5) rpt.v_DocumentCellsByPermit — числові комірки ЗА ДОЗВОЛОМ-ВЛАСНИКОМ (функція (j), людина 08.11) ═════════════════
 -- Сирі дані для SSRS «факт за дозволом»: рядок вʼюхи = (комірка, дозвіл, якому зараховано її значення). Без агрегацій.
 -- Лише числові (Int=1, Decimal=2) непорожні комірки таблиць, що мають колонку дозволу рядка (Lookup на опублікований тип
@@ -4739,14 +4739,14 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        sd.Code AS SheetCode, CAST(COALESCE(dsh.CopyOrdinal, 1) AS smallint) AS SheetCopyOrdinal, td.Code AS TableCode,
        r.Id AS RowId, r.RowKey,
        cd.Code AS ColumnCode, cd.MonthNumber,
-       CASE WHEN sp.IsSplit = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END AS PermitId,
+       CASE WHEN sp.PartState = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END AS PermitId,
        -- F13 p220 j5: the permit NUMBER as people know it (the entry's display, as the app names permits), not the
        -- registry code E000…; PermitId keeps the entry id.
        COALESCE(NULLIF(JSON_VALUE(pe.DisplayL10n, N'$.en'), N''), pe.Code) AS PermitCode,
        CAST(CASE WHEN rp.ColumnDefId IS NOT NULL THEN N'row' ELSE N'header' END AS nvarchar(6)) AS PermitSource,
-       CAST(COALESCE(sp.IsSplit, 0) AS bit) AS IsPart,
+       CAST(CASE WHEN sp.PartState = 1 THEN 1 ELSE 0 END AS bit) AS IsPart,
        pp.PartNo, pp.DayFrom, pp.DayTo,
-       CASE WHEN sp.IsSplit = 1 THEN pp.ValueNumeric ELSE cv.ValueNumeric END AS ValueNumeric,
+       CASE WHEN sp.PartState = 1 THEN pp.ValueNumeric ELSE cv.ValueNumeric END AS ValueNumeric,
        cv.IsCalculated,
        CAST(COALESCE(a.Status, 0) AS tinyint) AS Status,
        CAST(0 AS bit) AS IsArchived,
@@ -4760,7 +4760,8 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        COALESCE((SELECT pno.PermitNumber FROM rpt.fn_PermitNumber(pe.Id) AS pno), pe.Code) AS PermitNumber,
        cd.DataType, COALESCE(own.Names, sd.NameL10n) AS SheetNameL10n,
        CASE WHEN cd.IsMonthColumn = 1 THEN cd.MonthNumber END AS ColumnMonth,
-       ck.Kind AS ColumnKind
+       ck.Kind AS ColumnKind,
+       CASE sp.PartState WHEN 1 THEN N'Valid' WHEN 2 THEN N'OutOfDate' ELSE N'None' END AS PartState
 FROM doc.CellValue          AS cv
 JOIN doc.TableRow           AS r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId AND r.IsDeleted = 0
 JOIN doc.TableInstance      AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
@@ -4848,14 +4849,17 @@ CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NOT NULL
                     WHERE s.DocumentId = d.Id AND s.HeaderFieldDefId = hp.HeaderFieldDefId AND s.ValidFrom <= dt.AsOf
                     ORDER BY s.ValidFrom DESC) END AS RegistryEntryId) AS sg
 -- Поділ: дозволів у місяці = 1 + змін історії з датою всередині місяця (зміна з 1-го місяць не ділить); комірку поділено,
--- коли кожна з цих частин має значення (як `PermitHistoryReader.IsSplit`). Обчислені комірки не діляться.
-OUTER APPLY (SELECT CASE WHEN cv.IsCalculated = 0 AND mo.MonthStart IS NOT NULL AND x.Spans >= 2
-                          AND (SELECT COUNT(q.ValueNumeric)
+-- коли кожна з цих частин має значення (як `PermitHistoryReader.IsSplit`).
+-- F200: the parts of a calculated number divide it only while they give it exactly (`PermitHistoryReader.IsDivided`); else they are out of date and
+-- the number goes whole to the permit of the last day. PartState: 1 - divided, 2 - out of date, 0 - neither. One reading of the parts, as before.
+OUTER APPLY (SELECT CASE WHEN mo.MonthStart IS NOT NULL AND x.Spans >= 2
+                         THEN (SELECT CASE WHEN COUNT(q.ValueNumeric) = x.Spans AND (cv.IsCalculated = 0 OR SUM(q.ValueNumeric) = cv.ValueNumeric) THEN 1
+                                           WHEN COUNT(q.ValueNumeric) > 0 AND cv.IsCalculated = 1 THEN 2 ELSE 0 END
                                  FROM doc.CellPermitPart AS q
                                 WHERE q.PeriodKey = dt.MonthKey AND q.DocumentId = d.Id AND q.TableDefId = td.Id
                                   AND (q.SheetCopyId = ti.SheetCopyId OR (q.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
-                                  AND q.RowKey = r.RowKey AND q.ColumnDefId = cv.ColumnDefId AND q.PartNo <= x.Spans) = x.Spans
-                         THEN 1 ELSE 0 END AS IsSplit, x.Spans
+                                  AND q.RowKey = r.RowKey AND q.ColumnDefId = cv.ColumnDefId AND q.PartNo <= x.Spans)
+                         ELSE 0 END AS PartState, x.Spans
                FROM (SELECT 1 + CASE WHEN rp.ColumnDefId IS NOT NULL
                             THEN (SELECT COUNT(*) FROM doc.PermitSegment AS s
                                    WHERE s.DocumentId = d.Id AND s.TableDefId = nt.TableDefId AND s.ColumnDefId = rp.NowColumnId AND s.RowKey = r.RowKey
@@ -4866,10 +4870,10 @@ OUTER APPLY (SELECT CASE WHEN cv.IsCalculated = 0 AND mo.MonthStart IS NOT NULL 
 -- Частини поділеної комірки (для неподіленої — один порожній рядок OUTER APPLY: комірка цілою).
 OUTER APPLY (SELECT q.PartNo, q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNumeric
                FROM doc.CellPermitPart AS q
-              WHERE sp.IsSplit = 1 AND q.PeriodKey = dt.MonthKey AND q.DocumentId = d.Id AND q.TableDefId = td.Id
+              WHERE sp.PartState = 1 AND q.PeriodKey = dt.MonthKey AND q.DocumentId = d.Id AND q.TableDefId = td.Id
                 AND (q.SheetCopyId = ti.SheetCopyId OR (q.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
                 AND q.RowKey = r.RowKey AND q.ColumnDefId = cv.ColumnDefId AND q.PartNo <= sp.Spans) AS pp
-LEFT JOIN dic.RegistryEntry AS pe ON pe.Id = CASE WHEN sp.IsSplit = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END
+LEFT JOIN dic.RegistryEntry AS pe ON pe.Id = CASE WHEN sp.PartState = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END
 LEFT JOIN cfg.RowDef          AS rwd ON rwd.TableDefId = ti.TableDefId AND rwd.RowKey = r.RowKey
 LEFT JOIN rpt.fn_TotalRows() AS tot ON tot.RowDefId = rwd.Id
 LEFT JOIN rpt.ColumnKind AS ck ON ck.ColumnDefId = cd.Id
@@ -4888,14 +4892,14 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        sd.Code AS SheetCode, CAST(COALESCE(dsh.CopyOrdinal, 1) AS smallint) AS SheetCopyOrdinal, td.Code AS TableCode,
        r.Id AS RowId, r.RowKey,
        cd.Code AS ColumnCode, cd.MonthNumber,
-       CASE WHEN sp.IsSplit = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END AS PermitId,
+       CASE WHEN sp.PartState = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END AS PermitId,
        -- F13 p220 j5: the permit NUMBER as people know it (the entry's display, as the app names permits), not the
        -- registry code E000…; PermitId keeps the entry id.
        COALESCE(NULLIF(JSON_VALUE(pe.DisplayL10n, N'$.en'), N''), pe.Code) AS PermitCode,
        CAST(CASE WHEN rp.ColumnDefId IS NOT NULL THEN N'row' ELSE N'header' END AS nvarchar(6)) AS PermitSource,
-       CAST(COALESCE(sp.IsSplit, 0) AS bit) AS IsPart,
+       CAST(CASE WHEN sp.PartState = 1 THEN 1 ELSE 0 END AS bit) AS IsPart,
        pp.PartNo, pp.DayFrom, pp.DayTo,
-       CASE WHEN sp.IsSplit = 1 THEN pp.ValueNumeric ELSE cv.ValueNumeric END AS ValueNumeric,
+       CASE WHEN sp.PartState = 1 THEN pp.ValueNumeric ELSE cv.ValueNumeric END AS ValueNumeric,
        cv.IsCalculated,
        CAST(COALESCE(a.Status, 0) AS tinyint) AS Status,
        CAST(1 AS bit) AS IsArchived,
@@ -4909,7 +4913,8 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        COALESCE((SELECT pno.PermitNumber FROM rpt.fn_PermitNumber(pe.Id) AS pno), pe.Code) AS PermitNumber,
        cd.DataType, COALESCE(own.Names, sd.NameL10n) AS SheetNameL10n,
        CASE WHEN cd.IsMonthColumn = 1 THEN cd.MonthNumber END AS ColumnMonth,
-       ck.Kind AS ColumnKind
+       ck.Kind AS ColumnKind,
+       CASE sp.PartState WHEN 1 THEN N'Valid' WHEN 2 THEN N'OutOfDate' ELSE N'None' END AS PartState
 FROM arc.CellValue          AS cv
 JOIN arc.TableRow           AS r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId AND r.IsDeleted = 0
 JOIN arc.TableInstance      AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
@@ -4991,14 +4996,17 @@ CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NOT NULL
                     WHERE s.DocumentId = d.Id AND s.HeaderFieldDefId = hp.HeaderFieldDefId AND s.ValidFrom <= dt.AsOf
                     ORDER BY s.ValidFrom DESC) END AS RegistryEntryId) AS sg
 -- Поділ: дозволів у місяці = 1 + змін історії з датою всередині місяця (зміна з 1-го місяць не ділить); комірку поділено,
--- коли кожна з цих частин має значення (як `PermitHistoryReader.IsSplit`). Обчислені комірки не діляться.
-OUTER APPLY (SELECT CASE WHEN cv.IsCalculated = 0 AND mo.MonthStart IS NOT NULL AND x.Spans >= 2
-                          AND (SELECT COUNT(q.ValueNumeric)
+-- коли кожна з цих частин має значення (як `PermitHistoryReader.IsSplit`).
+-- F200: the parts of a calculated number divide it only while they give it exactly (`PermitHistoryReader.IsDivided`); else they are out of date and
+-- the number goes whole to the permit of the last day. PartState: 1 - divided, 2 - out of date, 0 - neither. One reading of the parts, as before.
+OUTER APPLY (SELECT CASE WHEN mo.MonthStart IS NOT NULL AND x.Spans >= 2
+                         THEN (SELECT CASE WHEN COUNT(q.ValueNumeric) = x.Spans AND (cv.IsCalculated = 0 OR SUM(q.ValueNumeric) = cv.ValueNumeric) THEN 1
+                                           WHEN COUNT(q.ValueNumeric) > 0 AND cv.IsCalculated = 1 THEN 2 ELSE 0 END
                                  FROM arc.CellPermitPart AS q
                                 WHERE q.PeriodKey = dt.MonthKey AND q.DocumentId = d.Id AND q.TableDefId = td.Id
                                   AND (q.SheetCopyId = ti.SheetCopyId OR (q.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
-                                  AND q.RowKey = r.RowKey AND q.ColumnDefId = cv.ColumnDefId AND q.PartNo <= x.Spans) = x.Spans
-                         THEN 1 ELSE 0 END AS IsSplit, x.Spans
+                                  AND q.RowKey = r.RowKey AND q.ColumnDefId = cv.ColumnDefId AND q.PartNo <= x.Spans)
+                         ELSE 0 END AS PartState, x.Spans
                FROM (SELECT 1 + CASE WHEN rp.ColumnDefId IS NOT NULL
                             THEN (SELECT COUNT(*) FROM doc.PermitSegment AS s
                                    WHERE s.DocumentId = d.Id AND s.TableDefId = nt.TableDefId AND s.ColumnDefId = rp.NowColumnId AND s.RowKey = r.RowKey
@@ -5009,10 +5017,10 @@ OUTER APPLY (SELECT CASE WHEN cv.IsCalculated = 0 AND mo.MonthStart IS NOT NULL 
 -- Частини поділеної комірки (для неподіленої — один порожній рядок OUTER APPLY: комірка цілою).
 OUTER APPLY (SELECT q.PartNo, q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNumeric
                FROM arc.CellPermitPart AS q
-              WHERE sp.IsSplit = 1 AND q.PeriodKey = dt.MonthKey AND q.DocumentId = d.Id AND q.TableDefId = td.Id
+              WHERE sp.PartState = 1 AND q.PeriodKey = dt.MonthKey AND q.DocumentId = d.Id AND q.TableDefId = td.Id
                 AND (q.SheetCopyId = ti.SheetCopyId OR (q.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
                 AND q.RowKey = r.RowKey AND q.ColumnDefId = cv.ColumnDefId AND q.PartNo <= sp.Spans) AS pp
-LEFT JOIN dic.RegistryEntry AS pe ON pe.Id = CASE WHEN sp.IsSplit = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END
+LEFT JOIN dic.RegistryEntry AS pe ON pe.Id = CASE WHEN sp.PartState = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END
 LEFT JOIN cfg.RowDef          AS rwd ON rwd.TableDefId = ti.TableDefId AND rwd.RowKey = r.RowKey
 LEFT JOIN rpt.fn_TotalRows() AS tot ON tot.RowDefId = rwd.Id
 LEFT JOIN rpt.ColumnKind AS ck ON ck.ColumnDefId = cd.Id
@@ -5032,14 +5040,14 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        sd.Code AS SheetCode, CAST(COALESCE(dsh.CopyOrdinal, 1) AS smallint) AS SheetCopyOrdinal, td.Code AS TableCode,
        r.Id AS RowId, r.RowKey,
        cd.Code AS ColumnCode, cd.MonthNumber,
-       CASE WHEN sp.IsSplit = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END AS PermitId,
+       CASE WHEN sp.PartState = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END AS PermitId,
        -- F13 p220 j5: the permit NUMBER as people know it (the entry's display, as the app names permits), not the
        -- registry code E000…; PermitId keeps the entry id.
        COALESCE(NULLIF(JSON_VALUE(pe.DisplayL10n, N'$.en'), N''), pe.Code) AS PermitCode,
        CAST(CASE WHEN rp.ColumnDefId IS NOT NULL THEN N'row' ELSE N'header' END AS nvarchar(6)) AS PermitSource,
-       CAST(COALESCE(sp.IsSplit, 0) AS bit) AS IsPart,
+       CAST(CASE WHEN sp.PartState = 1 THEN 1 ELSE 0 END AS bit) AS IsPart,
        pp.PartNo, pp.DayFrom, pp.DayTo,
-       CASE WHEN sp.IsSplit = 1 THEN pp.ValueNumeric ELSE cv.ValueNumeric END AS ValueNumeric,
+       CASE WHEN sp.PartState = 1 THEN pp.ValueNumeric ELSE cv.ValueNumeric END AS ValueNumeric,
        cv.IsCalculated,
        CAST(COALESCE(a.Status, 0) AS tinyint) AS Status,
        CAST(0 AS bit) AS IsArchived,
@@ -5053,7 +5061,8 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        COALESCE((SELECT pno.PermitNumber FROM rpt.fn_PermitNumber(pe.Id) AS pno), pe.Code) AS PermitNumber,
        cd.DataType, COALESCE(own.Names, sd.NameL10n) AS SheetNameL10n,
        CASE WHEN cd.IsMonthColumn = 1 THEN cd.MonthNumber END AS ColumnMonth,
-       ck.Kind AS ColumnKind
+       ck.Kind AS ColumnKind,
+       CASE sp.PartState WHEN 1 THEN N'Valid' WHEN 2 THEN N'OutOfDate' ELSE N'None' END AS PartState
 FROM rpt.fn_LateYearValues() AS mv
 JOIN doc.TableInstance      AS ti ON ti.PeriodKey = mv.PeriodKey AND ti.DocumentId = mv.DocumentId AND ti.TableDefId = mv.TableDefId AND ti.SheetCopyId IS NULL
 JOIN doc.TableRow           AS r  ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0
@@ -5141,14 +5150,17 @@ CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NOT NULL
                     WHERE s.DocumentId = d.Id AND s.HeaderFieldDefId = hp.HeaderFieldDefId AND s.ValidFrom <= dt.AsOf
                     ORDER BY s.ValidFrom DESC) END AS RegistryEntryId) AS sg
 -- Поділ: дозволів у місяці = 1 + змін історії з датою всередині місяця (зміна з 1-го місяць не ділить); комірку поділено,
--- коли кожна з цих частин має значення (як `PermitHistoryReader.IsSplit`). Обчислені комірки не діляться.
-OUTER APPLY (SELECT CASE WHEN cv.IsCalculated = 0 AND mo.MonthStart IS NOT NULL AND x.Spans >= 2
-                          AND (SELECT COUNT(q.ValueNumeric)
+-- коли кожна з цих частин має значення (як `PermitHistoryReader.IsSplit`).
+-- F200: the parts of a calculated number divide it only while they give it exactly (`PermitHistoryReader.IsDivided`); else they are out of date and
+-- the number goes whole to the permit of the last day. PartState: 1 - divided, 2 - out of date, 0 - neither. One reading of the parts, as before.
+OUTER APPLY (SELECT CASE WHEN mo.MonthStart IS NOT NULL AND x.Spans >= 2
+                         THEN (SELECT CASE WHEN COUNT(q.ValueNumeric) = x.Spans AND (cv.IsCalculated = 0 OR SUM(q.ValueNumeric) = cv.ValueNumeric) THEN 1
+                                           WHEN COUNT(q.ValueNumeric) > 0 AND cv.IsCalculated = 1 THEN 2 ELSE 0 END
                                  FROM doc.CellPermitPart AS q
                                 WHERE q.PeriodKey = dt.MonthKey AND q.DocumentId = d.Id AND q.TableDefId = td.Id
                                   AND (q.SheetCopyId = ti.SheetCopyId OR (q.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
-                                  AND q.RowKey = r.RowKey AND q.ColumnDefId = cv.ColumnDefId AND q.PartNo <= x.Spans) = x.Spans
-                         THEN 1 ELSE 0 END AS IsSplit, x.Spans
+                                  AND q.RowKey = r.RowKey AND q.ColumnDefId = cv.ColumnDefId AND q.PartNo <= x.Spans)
+                         ELSE 0 END AS PartState, x.Spans
                FROM (SELECT 1 + CASE WHEN rp.ColumnDefId IS NOT NULL
                             THEN (SELECT COUNT(*) FROM doc.PermitSegment AS s
                                    WHERE s.DocumentId = d.Id AND s.TableDefId = nt.TableDefId AND s.ColumnDefId = rp.NowColumnId AND s.RowKey = r.RowKey
@@ -5159,10 +5171,10 @@ OUTER APPLY (SELECT CASE WHEN cv.IsCalculated = 0 AND mo.MonthStart IS NOT NULL 
 -- Частини поділеної комірки (для неподіленої — один порожній рядок OUTER APPLY: комірка цілою).
 OUTER APPLY (SELECT q.PartNo, q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNumeric
                FROM doc.CellPermitPart AS q
-              WHERE sp.IsSplit = 1 AND q.PeriodKey = dt.MonthKey AND q.DocumentId = d.Id AND q.TableDefId = td.Id
+              WHERE sp.PartState = 1 AND q.PeriodKey = dt.MonthKey AND q.DocumentId = d.Id AND q.TableDefId = td.Id
                 AND (q.SheetCopyId = ti.SheetCopyId OR (q.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
                 AND q.RowKey = r.RowKey AND q.ColumnDefId = cv.ColumnDefId AND q.PartNo <= sp.Spans) AS pp
-LEFT JOIN dic.RegistryEntry AS pe ON pe.Id = CASE WHEN sp.IsSplit = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END
+LEFT JOIN dic.RegistryEntry AS pe ON pe.Id = CASE WHEN sp.PartState = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END
 LEFT JOIN cfg.RowDef          AS rwd ON rwd.TableDefId = ti.TableDefId AND rwd.RowKey = r.RowKey
 LEFT JOIN rpt.fn_TotalRows() AS tot ON tot.RowDefId = rwd.Id
 LEFT JOIN rpt.ColumnKind AS ck ON ck.ColumnDefId = cd.Id
@@ -5178,14 +5190,14 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        sd.Code AS SheetCode, CAST(COALESCE(dsh.CopyOrdinal, 1) AS smallint) AS SheetCopyOrdinal, td.Code AS TableCode,
        r.Id AS RowId, r.RowKey,
        cd.Code AS ColumnCode, cd.MonthNumber,
-       CASE WHEN sp.IsSplit = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END AS PermitId,
+       CASE WHEN sp.PartState = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END AS PermitId,
        -- F13 p220 j5: the permit NUMBER as people know it (the entry's display, as the app names permits), not the
        -- registry code E000…; PermitId keeps the entry id.
        COALESCE(NULLIF(JSON_VALUE(pe.DisplayL10n, N'$.en'), N''), pe.Code) AS PermitCode,
        CAST(CASE WHEN rp.ColumnDefId IS NOT NULL THEN N'row' ELSE N'header' END AS nvarchar(6)) AS PermitSource,
-       CAST(COALESCE(sp.IsSplit, 0) AS bit) AS IsPart,
+       CAST(CASE WHEN sp.PartState = 1 THEN 1 ELSE 0 END AS bit) AS IsPart,
        pp.PartNo, pp.DayFrom, pp.DayTo,
-       CASE WHEN sp.IsSplit = 1 THEN pp.ValueNumeric ELSE cv.ValueNumeric END AS ValueNumeric,
+       CASE WHEN sp.PartState = 1 THEN pp.ValueNumeric ELSE cv.ValueNumeric END AS ValueNumeric,
        cv.IsCalculated,
        CAST(COALESCE(a.Status, 0) AS tinyint) AS Status,
        CAST(1 AS bit) AS IsArchived,
@@ -5199,7 +5211,8 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        COALESCE((SELECT pno.PermitNumber FROM rpt.fn_PermitNumber(pe.Id) AS pno), pe.Code) AS PermitNumber,
        cd.DataType, COALESCE(own.Names, sd.NameL10n) AS SheetNameL10n,
        CASE WHEN cd.IsMonthColumn = 1 THEN cd.MonthNumber END AS ColumnMonth,
-       ck.Kind AS ColumnKind
+       ck.Kind AS ColumnKind,
+       CASE sp.PartState WHEN 1 THEN N'Valid' WHEN 2 THEN N'OutOfDate' ELSE N'None' END AS PartState
 FROM rpt.fn_LateYearValues() AS mv
 JOIN arc.TableInstance      AS ti ON ti.PeriodKey = mv.PeriodKey AND ti.DocumentId = mv.DocumentId AND ti.TableDefId = mv.TableDefId AND ti.SheetCopyId IS NULL
 JOIN arc.TableRow           AS r  ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0
@@ -5281,14 +5294,17 @@ CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NOT NULL
                     WHERE s.DocumentId = d.Id AND s.HeaderFieldDefId = hp.HeaderFieldDefId AND s.ValidFrom <= dt.AsOf
                     ORDER BY s.ValidFrom DESC) END AS RegistryEntryId) AS sg
 -- Поділ: дозволів у місяці = 1 + змін історії з датою всередині місяця (зміна з 1-го місяць не ділить); комірку поділено,
--- коли кожна з цих частин має значення (як `PermitHistoryReader.IsSplit`). Обчислені комірки не діляться.
-OUTER APPLY (SELECT CASE WHEN cv.IsCalculated = 0 AND mo.MonthStart IS NOT NULL AND x.Spans >= 2
-                          AND (SELECT COUNT(q.ValueNumeric)
+-- коли кожна з цих частин має значення (як `PermitHistoryReader.IsSplit`).
+-- F200: the parts of a calculated number divide it only while they give it exactly (`PermitHistoryReader.IsDivided`); else they are out of date and
+-- the number goes whole to the permit of the last day. PartState: 1 - divided, 2 - out of date, 0 - neither. One reading of the parts, as before.
+OUTER APPLY (SELECT CASE WHEN mo.MonthStart IS NOT NULL AND x.Spans >= 2
+                         THEN (SELECT CASE WHEN COUNT(q.ValueNumeric) = x.Spans AND (cv.IsCalculated = 0 OR SUM(q.ValueNumeric) = cv.ValueNumeric) THEN 1
+                                           WHEN COUNT(q.ValueNumeric) > 0 AND cv.IsCalculated = 1 THEN 2 ELSE 0 END
                                  FROM arc.CellPermitPart AS q
                                 WHERE q.PeriodKey = dt.MonthKey AND q.DocumentId = d.Id AND q.TableDefId = td.Id
                                   AND (q.SheetCopyId = ti.SheetCopyId OR (q.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
-                                  AND q.RowKey = r.RowKey AND q.ColumnDefId = cv.ColumnDefId AND q.PartNo <= x.Spans) = x.Spans
-                         THEN 1 ELSE 0 END AS IsSplit, x.Spans
+                                  AND q.RowKey = r.RowKey AND q.ColumnDefId = cv.ColumnDefId AND q.PartNo <= x.Spans)
+                         ELSE 0 END AS PartState, x.Spans
                FROM (SELECT 1 + CASE WHEN rp.ColumnDefId IS NOT NULL
                             THEN (SELECT COUNT(*) FROM doc.PermitSegment AS s
                                    WHERE s.DocumentId = d.Id AND s.TableDefId = nt.TableDefId AND s.ColumnDefId = rp.NowColumnId AND s.RowKey = r.RowKey
@@ -5299,10 +5315,10 @@ OUTER APPLY (SELECT CASE WHEN cv.IsCalculated = 0 AND mo.MonthStart IS NOT NULL 
 -- Частини поділеної комірки (для неподіленої — один порожній рядок OUTER APPLY: комірка цілою).
 OUTER APPLY (SELECT q.PartNo, q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNumeric
                FROM arc.CellPermitPart AS q
-              WHERE sp.IsSplit = 1 AND q.PeriodKey = dt.MonthKey AND q.DocumentId = d.Id AND q.TableDefId = td.Id
+              WHERE sp.PartState = 1 AND q.PeriodKey = dt.MonthKey AND q.DocumentId = d.Id AND q.TableDefId = td.Id
                 AND (q.SheetCopyId = ti.SheetCopyId OR (q.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
                 AND q.RowKey = r.RowKey AND q.ColumnDefId = cv.ColumnDefId AND q.PartNo <= sp.Spans) AS pp
-LEFT JOIN dic.RegistryEntry AS pe ON pe.Id = CASE WHEN sp.IsSplit = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END
+LEFT JOIN dic.RegistryEntry AS pe ON pe.Id = CASE WHEN sp.PartState = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END
 LEFT JOIN cfg.RowDef          AS rwd ON rwd.TableDefId = ti.TableDefId AND rwd.RowKey = r.RowKey
 LEFT JOIN rpt.fn_TotalRows() AS tot ON tot.RowDefId = rwd.Id
 LEFT JOIN rpt.ColumnKind AS ck ON ck.ColumnDefId = cd.Id

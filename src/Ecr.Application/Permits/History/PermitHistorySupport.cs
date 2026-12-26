@@ -461,6 +461,7 @@ internal static class PermitHistoryReader
         var split = new List<SplitMonthDto>();
         var pendingCount = 0;
         var anyHidden = false;
+        var numbers = row.Table.Columns.ToDictionary(c => c.Id, c => (Value: row.Cells.GetValueOrDefault(c.Id), IsCalculated: IsCalculated(c, row.Cells)));
         foreach (var unit in SplitUnits(row.Table, row.Period, row.Bounds, row.Spans))
         {
             var monthKey = unit.PartKey;
@@ -478,7 +479,8 @@ internal static class PermitHistoryReader
                 .GroupBy(p => p.ColumnDefId)
                 .ToDictionary(g => g.Key, g => g.ToList());
             var done = rowParts
-                .Where(g => IsSplit(g.Value, spans.Count))
+                .Where(g => numbers.TryGetValue(g.Key, out var n)
+                            && (n.IsCalculated ? IsDivided(g.Value, spans.Count, n.Value) : IsSplit(g.Value, spans.Count)))
                 .Select(g => g.Key)
                 .ToHashSet();
             var pending = DataCellsInUnit(row.Table, row.Period, row.Cells, new HashSet<int> { row.PermitColumnId }, unit)
@@ -491,9 +493,10 @@ internal static class PermitHistoryReader
             List<ColumnDef> cellColumns = monthColumns.Count > 0
                 ? [.. monthColumns.Where(c => row.Period.Year == unit.First.Year && c.MonthNumber == unit.First.Month)]
                 : row.Table.Columns
-                    .Where(c => !c.IsDeleted && c.DataType is CellDataType.Decimal or CellDataType.Int && c.Id != row.PermitColumnId
+                    .Where(c => !c.IsDeleted && c.DataType is CellDataType.Decimal or CellDataType.Int or CellDataType.Formula && c.Id != row.PermitColumnId
                                 && (rowParts.ContainsKey(c.Id)
-                                    || DataCellsInUnit(row.Table, row.Period, row.Cells, new HashSet<int>(), unit).Any(d => d.Id == c.Id)))
+                                    || DataCellsInUnit(row.Table, row.Period, row.Cells, new HashSet<int>(), unit).Any(d => d.Id == c.Id)
+                                    || CalculatedCellsInUnit(row.Table, row.Period, row.Cells, unit).Any(d => d.Id == c.Id)))
                     .ToList();
             anyHidden |= pending.Concat(cellColumns).Any(c => !readable.CanReadColumn(c.Id));
             var cellValues = cellColumns
@@ -504,7 +507,8 @@ internal static class PermitHistoryReader
                     [.. Enumerable.Range(1, spans.Count).Select(n => rowParts.TryGetValue(c.Id, out var ps)
                         ? ps.FirstOrDefault(p => p.PartNo == n)?.ValueNumeric
                         : null)],
-                    done.Contains(c.Id)))
+                    done.Contains(c.Id),
+                    numbers[c.Id].IsCalculated))
                 .ToList();
             List<string> pendingCodes = [.. pending.Where(c => readable.CanReadColumn(c.Id)).Select(c => c.Code)];
             split.Add(new SplitMonthDto(unit.First, pendingCodes, spans, cellValues, unit.IsSingleMonth ? null : unit.Last));
@@ -579,10 +583,65 @@ internal static class PermitHistoryReader
                                          && cells.TryGetValue(c.Id, out var v) && PermitMonthCoverage.HasData(v) && v.ValueNumeric is not null)];
     }
 
+    /// <summary>F200: the calculated numbers of the row in the unit; a zero is nothing to divide (formulas over empty cells give it in every month).</summary>
+    /// <param name="table">Table.</param>
+    /// <param name="period">Period of the cells.</param>
+    /// <param name="cells">Cells of the row.</param>
+    /// <param name="unit">The shared unit.</param>
+    public static IReadOnlyList<ColumnDef> CalculatedCellsInUnit(
+        TableDef table, PeriodKey period, IReadOnlyDictionary<int, CellValueData> cells, PermitSplitUnit unit)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        ArgumentNullException.ThrowIfNull(unit);
+        return [.. NumericColumnsInUnit(table, period, unit).Where(c => cells.TryGetValue(c.Id, out var v)
+                                                                        && PermitMonthCoverage.HasCalculatedData(v) && v.ValueNumeric is not null)];
+    }
+
+    /// <summary>F200: the columns a calculated number of the unit may stand in, whether it stands there now or not.</summary>
+    /// <param name="table">Table.</param>
+    /// <param name="period">Period of the cells.</param>
+    /// <param name="unit">The shared unit.</param>
+    public static IEnumerable<ColumnDef> NumericColumnsInUnit(TableDef table, PeriodKey period, PermitSplitUnit unit)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        ArgumentNullException.ThrowIfNull(unit);
+        var monthColumns = PermitMonthCoverage.MonthColumns(table);
+        return monthColumns.Count > 0
+            ? monthColumns.Where(c => period.Year == unit.First.Year && c.MonthNumber == unit.First.Month)
+            : unit.PartKey == period.Value
+                ? table.Columns.Where(c => !c.IsDeleted && c.DataType is CellDataType.Decimal or CellDataType.Int or CellDataType.Formula)
+                : [];
+    }
+
+    /// <summary>F200: a number the person does not enter: that of a formula column, or a calculated one in any other column.</summary>
+    /// <param name="column">Column.</param>
+    /// <param name="cells">Cells of the row.</param>
+    public static bool IsCalculated(ColumnDef column, IReadOnlyDictionary<int, CellValueData> cells)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        ArgumentNullException.ThrowIfNull(cells);
+        return cells.TryGetValue(column.Id, out var v) && !v.IsEmpty ? v.IsCalculated : column.DataType == CellDataType.Formula;
+    }
+
+    /// <summary>
+    /// F200: a calculated number is divided while every part is entered and they give it exactly, as <c>rpt.v_DocumentNumbersByPermit</c> has it. The
+    /// state is not stored: when the number changes the parts are out of date, when it returns they hold again.
+    /// </summary>
+    /// <param name="parts">Stored parts of the cell.</param>
+    /// <param name="partCount">Permits of the unit.</param>
+    /// <param name="value">The number as it is now.</param>
+    public static bool IsDivided(IReadOnlyCollection<CellPermitPart> parts, int partCount, CellValueData? value)
+        => value is { IsEmpty: false, ValueNumeric: { } number } && IsSplit(parts, partCount)
+           && parts.Where(p => p.PartNo <= partCount).Sum(p => p.ValueNumeric ?? 0m) == number;
+
     /// <summary>A cell is split when every one of its <paramref name="partCount"/> parts holds a value.</summary>
     public static bool IsSplit(IReadOnlyCollection<CellPermitPart> parts, int partCount)
         => parts.Count >= partCount && parts.Where(p => p.PartNo <= partCount).All(p => p.ValueNumeric is not null)
            && parts.Count(p => p.PartNo <= partCount) == partCount;
+
+    /// <summary>A number for a text: without the zeros the store adds.</summary>
+    /// <param name="number">Number; <c>null</c> - none.</param>
+    public static string Shown(decimal? number) => number?.ToString("0.################", CultureInfo.InvariantCulture) ?? "—";
 
     private static string Name(IReadOnlyDictionary<long, RegistryEntry> entries, long id, string? language)
         => entries.TryGetValue(id, out var e) ? PatchCellsHandler.PermitName(e, language) : id.ToString(CultureInfo.InvariantCulture);
