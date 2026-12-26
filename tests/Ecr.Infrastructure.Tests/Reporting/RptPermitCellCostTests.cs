@@ -1,0 +1,199 @@
+using System.Globalization;
+using System.Xml.Linq;
+using Ecr.Domain.Enums;
+using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Reporting;
+
+/// <summary>
+/// <c>rpt.v_DocumentCellsByPermit</c> takes the permit of a cell from the permit column of its row, and where the row has none, from the row with the
+/// same key in another month of the year. Each step of it is a search by a key: the price of a shown cell does not grow with the other documents.
+/// </summary>
+/// <remarks>
+/// As one join of instance, row and cell the server chose the order over the whole view and went through the instances and rows of all documents for each
+/// cell: 3.3 million pages for 9,600 cells. The documents beside the asked ones are here for that.
+/// </remarks>
+[Collection("SqlServer")]
+[Trait(TestCategories.Category, TestCategories.Integration)]
+[Trait(TestCategories.Stage, TestCategories.Stage5)]
+[Trait("Requirement", "F208")]
+public sealed class RptPermitCellCostTests(RptPermitCellWorld world) : IClassFixture<RptPermitCellWorld>
+{
+    /// <summary>The cell, its row, the instance of the row, and the permit cell of the same row.</summary>
+    private const int OwnSearches = 4;
+
+    /// <summary>In each month of the year: the instance, the row by its key, the rest of that row, and its permit cell.</summary>
+    private const int YearSearches = 4 * RptPermitCellWorld.Months;
+
+    /// <summary>One shown row against a thousand: the difference is searches by a key only, each as deep as the deepest index.</summary>
+    [Theory]
+    [InlineData("THOUSAND", OwnSearches, true)]
+    [InlineData("THOUSAND", OwnSearches, false)]
+    [InlineData("YEAR", OwnSearches + YearSearches, true)]
+    public async Task The_permit_of_a_cell_costs_searches_by_a_key(string document, int searches, bool expectsFewCells)
+    {
+        Assert.Equal("1|1", await CountsAsync("ONE"));
+        Assert.Equal("1000|1000", await CountsAsync(document));
+
+        await world.ExpectAsync(expectsFewCells);
+        var one = await world.PagesAsync(Report("ONE"));
+        var thousand = await world.PagesAsync(Report(document));
+
+        var limit = 1000L * searches * await world.IndexDepthAsync();
+        Assert.True(one > 0 && thousand - one <= limit, $"{document}: one row {one} pages, a thousand {thousand}; the limit of the difference is {limit}");
+    }
+
+    private Task<string?> CountsAsync(string document)
+        => world.ScalarAsync($"SELECT CONCAT(COUNT(*), N'|', COUNT(PermitId)) FROM rpt.v_DocumentCellsByPermit WHERE DocumentKey = N'{document}' AND PeriodKey = 202601");
+
+    private static string Report(string document) => $"SELECT * FROM rpt.v_DocumentCellsByPermit WHERE DocumentKey = N'{document}' AND PeriodKey = 202601";
+}
+
+/// <summary>
+/// A year of a table with a permit column. ONE and THOUSAND have the permit in each row; YEAR has it in June only, so each row of January is looked for
+/// in the other months. A hundred documents stand beside them.
+/// </summary>
+public sealed class RptPermitCellWorld : IAsyncLifetime
+{
+    internal const int Months = 12;
+
+    private SqlServerFixture? _database;
+
+    /// <inheritdoc />
+    public async Task InitializeAsync()
+    {
+        _database = SqlServerFixture.WithOwnDatabase("_permitcell");
+        await _database.InitializeAsync();
+        await ExecuteAsync(World);
+    }
+
+    /// <inheritdoc />
+    public Task DisposeAsync() => _database?.DisposeAsync() ?? Task.CompletedTask;
+
+    /// <summary>Fresh statistics, or tables that say they hold one row: old statistics lead the server to the same mistake.</summary>
+    internal async Task ExpectAsync(bool fewCells)
+    {
+        foreach (var table in new[] { "doc.TableInstance", "doc.TableRow", "doc.CellValue" })
+        {
+            await ExecuteAsync(fewCells
+                ? $"UPDATE STATISTICS {table} WITH ROWCOUNT = 1, PAGECOUNT = 1;"
+                : $"DBCC UPDATEUSAGE (0, N'{table}') WITH COUNT_ROWS, NO_INFOMSGS; UPDATE STATISTICS {table} WITH FULLSCAN;");
+        }
+    }
+
+    internal async Task<string?> ScalarAsync(string query)
+    {
+        await using var connection = new SqlConnection(_database!.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = query;
+        command.CommandTimeout = 300;
+        return Convert.ToString(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>The levels of the deepest index of the three tables: the pages of one search at most.</summary>
+    internal async Task<int> IndexDepthAsync()
+        => int.Parse(
+            (await ScalarAsync("""
+                SELECT MAX(s.index_depth) FROM (VALUES (N'doc.TableInstance'), (N'doc.TableRow'), (N'doc.CellValue')) AS t (Name)
+                 CROSS APPLY sys.dm_db_index_physical_stats(DB_ID(), OBJECT_ID(t.Name), NULL, NULL, 'LIMITED') AS s
+                """))!,
+            CultureInfo.InvariantCulture);
+
+    /// <summary>The pages of doc.TableInstance, doc.TableRow and doc.CellValue that the steps of the plan read.</summary>
+    internal async Task<long> PagesAsync(string query)
+    {
+        await using var connection = new SqlConnection(_database!.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 300;
+        command.CommandText = $"SET STATISTICS XML ON; {query} OPTION (RECOMPILE);";
+        long pages = 0;
+        await using var reader = await command.ExecuteReaderAsync();
+        do
+        {
+            while (await reader.ReadAsync())
+            {
+                if (reader.FieldCount > 1 || reader.GetValue(0) is not string text || !text.StartsWith("<ShowPlanXML", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                foreach (var step in XDocument.Parse(text).Descendants().Where(e => e.Name.LocalName == "RelOp"))
+                {
+                    var source = step.Elements().SelectMany(e => e.Elements()).FirstOrDefault(e => e.Name.LocalName == "Object");
+                    if ((string?)source?.Attribute("Schema") == "[doc]" && (string?)source!.Attribute("Table") is ("[TableInstance]" or "[TableRow]" or "[CellValue]"))
+                    {
+                        pages += step.Elements().Where(e => e.Name.LocalName == "RunTimeInformation").Elements()
+                            .Sum(t => (long?)t.Attribute("ActualLogicalReads") ?? 0);
+                    }
+                }
+            }
+        }
+        while (await reader.NextResultAsync());
+
+        return pages;
+    }
+
+    private async Task ExecuteAsync(string text)
+    {
+        await using var connection = new SqlConnection(_database!.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = text;
+        command.CommandTimeout = 300;
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private static readonly string World = $$"""
+        SET NOCOUNT ON; SET XACT_ABORT ON;
+        DECLARE @t datetime2 = '2026-01-10', @v int, @s int, @a int, @reg int, @q int, @c int, @p int, @e int;
+        IF NOT EXISTS (SELECT 1 FROM doc.PeriodPolicy) INSERT INTO doc.PeriodPolicy (Code) VALUES (N'PERMITCOST');
+        SELECT TOP (1000) IDENTITY(int, 1, 1) AS No INTO #n FROM sys.all_columns;
+        INSERT INTO cfg.RegistryDef (Code, NameL10n) VALUES (N'PERMITCOST', N'{}');
+        SET @reg = SCOPE_IDENTITY();
+        INSERT INTO cfg.PermitTypeDef (Code, NameL10n, Category, HeaderRegistryDefId, Status, PublishedAt, PublishedByUserId)
+        VALUES (N'PERMITCOST', N'{}', 1, @reg, 1, @t, 1);
+        INSERT INTO dic.RegistryEntry (RegistryDefId, Code, DisplayL10n, CreatedAt, CreatedByUserId) VALUES (@reg, N'PERMIT-1', N'{}', @t, 1);
+        SET @e = SCOPE_IDENTITY();
+        INSERT INTO cfg.Template (Code, NameL10n, CreatedAt, CreatedByUserId) VALUES (N'PERMITCOST', N'{}', @t, 1);
+        INSERT INTO cfg.TemplateVersion (TemplateId, Version, Status, CreatedAt, CreatedByUserId) VALUES (SCOPE_IDENTITY(), N'1', 0, @t, 1);
+        SET @v = SCOPE_IDENTITY();
+        INSERT INTO cfg.SheetDef (TemplateVersionId, Code, NameL10n, Ordinal) VALUES (@v, N'S', N'{}', 1);
+        SET @s = SCOPE_IDENTITY();
+        INSERT INTO cfg.TableDef (SheetDefId, Code, NameL10n, Ordinal, LayoutKind, RowMode) VALUES (@s, N'A', N'{}', 1, 0, 0);
+        SET @a = SCOPE_IDENTITY();
+        INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType) VALUES (@a, N'Q', N'{}', 1, {{(int)CellDataType.Decimal}});
+        SET @q = SCOPE_IDENTITY();
+        INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType, LookupRegistryDefId)
+        VALUES (@a, N'PERMIT', N'{}', 2, {{(int)CellDataType.Lookup}}, @reg);
+        SET @c = SCOPE_IDENTITY();
+        INSERT INTO cfg.RowDef (TableDefId, RowKey, Ordinal, LabelL10n, RowKind) SELECT @a, CONCAT(N'R', No), No, N'{}', {{(int)RowKind.Item}} FROM #n;
+        UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = @t, PublishedByUserId = 1 WHERE Id = @v;
+
+        INSERT INTO doc.Project (Code, NameL10n, PeriodStart, PeriodEnd, TemplateVersionId, PeriodKind, PeriodPolicyId, TimeZoneId, Status)
+        VALUES (N'PERMITCOST', N'{}', '20260101', '20261231', @v, 0, (SELECT MIN(Id) FROM doc.PeriodPolicy), N'Asia/Atyrau', 1);
+        SET @p = SCOPE_IDENTITY();
+        INSERT INTO doc.Period (ProjectId, PeriodKey, Sequence, PeriodStart, PeriodEnd, State, ComputedOpenAt, ComputedGraceAt, ComputedCloseAt, StateChangedAt)
+        SELECT @p, 202600 + No, No, DATEFROMPARTS(2026, No, 1), EOMONTH(DATEFROMPARTS(2026, No, 1)), 0, @t, @t, @t, @t FROM #n WHERE No <= {{Months}};
+
+        -- ONE and THOUSAND have their permit in the row; YEAR has it only in June, so each row of January is looked for in the year. 100 documents beside them.
+        SELECT CASE No WHEN 1 THEN N'ONE' WHEN 2 THEN N'THOUSAND' WHEN 3 THEN N'YEAR' ELSE CONCAT(N'OTHER', No) END AS DocKey,
+               CASE No WHEN 1 THEN 1 WHEN 2 THEN 1000 WHEN 3 THEN 1000 ELSE 20 END AS RowCnt
+          INTO #docs FROM #n WHERE No <= 103;
+        INSERT INTO doc.Document (ProjectId, BusinessKey, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId) SELECT @p, DocKey, @t, 1, @t, 1 FROM #docs;
+        SELECT NEXT VALUE FOR doc.TableInstanceSeq AS Id, 202600 + m.No AS PeriodKey, d.Id AS DocumentId, k.DocKey, k.RowCnt
+          INTO #i FROM doc.Document AS d JOIN #docs AS k ON k.DocKey = d.BusinessKey JOIN #n AS m ON m.No <= {{Months}} WHERE d.ProjectId = @p;
+        INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt) SELECT PeriodKey, Id, DocumentId, @a, @t, @t FROM #i;
+        INSERT INTO doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, ModifiedAt)
+        SELECT i.PeriodKey, NEXT VALUE FOR doc.TableRowSeq, i.Id, rd.RowKey, rd.Id, rd.Ordinal, @t
+          FROM #i AS i JOIN cfg.RowDef AS rd ON rd.TableDefId = @a AND rd.Ordinal <= i.RowCnt;
+        INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsEmpty)
+        SELECT r.PeriodKey, r.Id, @q, @a, r.Ordinal, 0 FROM doc.TableRow AS r JOIN #i AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId;
+        INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueRegistryEntryId, IsEmpty)
+        SELECT r.PeriodKey, r.Id, @c, @a, @e, 0 FROM doc.TableRow AS r JOIN #i AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+         WHERE i.DocKey <> N'YEAR' OR i.PeriodKey = 202606;
+        """;
+}
