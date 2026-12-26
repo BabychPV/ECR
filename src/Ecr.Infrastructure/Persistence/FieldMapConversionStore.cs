@@ -67,11 +67,11 @@ public sealed partial class FieldMapConversionStore(
 
         -- The former columns of each project whose code does not say which column they are today (EntriesUnderCodesOfToday).
         DECLARE @name TABLE (ProjectId int NOT NULL, ColumnDefId int NOT NULL, Code nvarchar(200) NULL, Doubt bit NOT NULL, [Month] int NULL,
-                             INDEX IX_name CLUSTERED (ColumnDefId));
-        INSERT @name (ProjectId, ColumnDefId, Code, Doubt, [Month])
-        SELECT p.p, k.c, k.n, k.d, k.m
+                             {EntriesUnderCodesOfToday.StayTableSql}, INDEX IX_name CLUSTERED (ColumnDefId));
+        INSERT @name (ProjectId, ColumnDefId, Code, Doubt, [Month], Visit, FromTime, ToTime, FirstKey, LastKey)
+        SELECT p.p, j.c, j.n, j.d, j.m, {EntriesUnderCodesOfToday.StayValuesSql}
           FROM OPENJSON(@renamed) WITH (p int '$.p', e nvarchar(max) '$.e' AS JSON) AS p
-         CROSS APPLY OPENJSON(p.e) WITH (c int '$.c', n nvarchar(200) '$.n', d bit '$.d', m int '$.m') AS k;
+         CROSS APPLY OPENJSON(p.e) WITH (c int '$.c', n nvarchar(200) '$.n', d bit '$.d', m int '$.m', {EntriesUnderCodesOfToday.StayColumnsSql}) AS j;
 
         DECLARE @found TABLE (BindingId int NOT NULL, ColumnDefId int NOT NULL, RowKey nvarchar(100) NOT NULL, Code nvarchar(200) NOT NULL,
                               PeriodKey int NOT NULL, TableRowId bigint NOT NULL, TableInstanceId bigint NOT NULL,
@@ -111,25 +111,25 @@ public sealed partial class FieldMapConversionStore(
         SELECT n.DocumentId, n.TableDefId, n.RowKey, n.FromKey, n.Code, kept.PeriodKey AS KeptKey, x.IsTyped,
                ROW_NUMBER() OVER (PARTITION BY n.DocumentId, n.TableDefId, n.RowKey, n.FromKey, n.Code, kept.PeriodKey
                                   ORDER BY x.HasNumber DESC, CASE WHEN n.PeriodKey = kept.PeriodKey THEN 1 ELSE 0 END DESC, n.PeriodKey DESC, n.Doubt DESC) AS Place
-          FROM (SELECT f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, nm.Code, r.PeriodKey, ch.ChangedAt, ch.Id, nm.Doubt,
+          FROM (SELECT f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, nm.Code, r.PeriodKey, c.ChangedAt, c.Id, nm.Doubt,
                        ROW_NUMBER() OVER (PARTITION BY f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, nm.Code, r.PeriodKey, nm.Doubt,
-                                                       CASE WHEN nm.Doubt = 1 THEN ch.ColumnDefId END ORDER BY ch.Id DESC) AS Nth,
+                                                       CASE WHEN nm.Doubt = 1 THEN c.ColumnDefId END, CASE WHEN nm.Doubt = 1 THEN b.Visit END ORDER BY c.Id DESC) AS Nth,
                        SUM(CASE WHEN nm.Doubt = 0 THEN 1 ELSE 0 END) OVER (PARTITION BY f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, nm.Code, r.PeriodKey
-                                                                                ORDER BY ch.Id DESC ROWS UNBOUNDED PRECEDING) AS CertainSince
+                                                                                ORDER BY c.Id DESC ROWS UNBOUNDED PRECEDING) AS CertainSince
                   FROM (SELECT DISTINCT DocumentId, TableDefId, RowKey, FromKey, ToKey FROM @found WHERE Marked = 0) AS f
                   JOIN doc.TableInstance AS i
                     ON i.DocumentId = f.DocumentId AND i.TableDefId = f.TableDefId AND i.SheetCopyId IS NULL
                    AND i.PeriodKey BETWEEN f.FromKey AND f.ToKey
                   JOIN doc.TableRow AS r
                     ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = f.RowKey
-                  JOIN aud.CellChange AS ch ON ch.DocumentId = f.DocumentId AND ch.TableRowId = r.Id
-                  JOIN cfg.ColumnDef AS known ON known.Id = ch.ColumnDefId
+                  JOIN aud.CellChange AS c ON c.DocumentId = f.DocumentId AND c.TableRowId = r.Id
+                  JOIN cfg.ColumnDef AS known ON known.Id = c.ColumnDefId
                   JOIN doc.Document AS od ON od.Id = f.DocumentId
-                  LEFT JOIN @name AS k
-                    ON k.ProjectId = od.ProjectId AND k.ColumnDefId = ch.ColumnDefId AND (k.[Month] IS NULL OR k.[Month] = r.PeriodKey % 100)
-                 CROSS APPLY (SELECT known.Code, 0 AS Doubt WHERE k.ColumnDefId IS NULL
+                  LEFT JOIN @name AS b
+                    ON b.ProjectId = od.ProjectId AND {EntriesUnderCodesOfToday.CoversSql} AND (b.[Month] IS NULL OR b.[Month] = r.PeriodKey % 100)
+                 CROSS APPLY (SELECT known.Code, 0 AS Doubt WHERE b.ColumnDefId IS NULL
                               UNION ALL
-                              SELECT k.Code, CAST(k.Doubt AS int) WHERE k.Code IS NOT NULL) AS nm) AS n
+                              SELECT b.Code, CAST(b.Doubt AS int) WHERE b.Code IS NOT NULL) AS nm) AS n
           JOIN @found AS kept
             ON kept.DocumentId = n.DocumentId AND kept.TableDefId = n.TableDefId AND kept.RowKey = n.RowKey AND kept.FromKey = n.FromKey
            AND kept.Code = n.Code AND kept.Marked = 0 AND (kept.IsMonth = 0 OR kept.PeriodKey = n.PeriodKey)

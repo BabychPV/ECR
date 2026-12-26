@@ -51,6 +51,7 @@ public sealed partial class NightlyGlobalStructureTypesTests
         ["ext.DataSource"] = "з'єднання з джерелом (адреса, транспорт): не дані",
         ["ext.SourceEventLink"] = "видалення рядка синком подій: синк торкається документа — гілка «документ»",
         ["Project"] = "project-window: суворі правила потоків (ChangeStreamEnforcement) — які прив'язки потоків дозволені, чисел не змінює; вікно проєкту (ChangeWindow) і власник (ChangeOwner) — переходи станів періодів ловить гілка doc.Period.StateChangedAt; власник чисел не змінює",
+        ["Project.VersionPath"] = "F187: which column became which in a finished move; read by the load of the source, the move queues its own calculations",
         ["SheetPeriodWaiver"] = "project-window §10.2: «не подається» (Waive/Revoke) — чи чекати аркуш для готовності року й кампанії; чисел не змінює",
         ["CalcSubjectPeriod"] = "project-window §7.6: повернення погодженого місяця потоку (Reopen) — стан місяця розрахунку без документа; числа змінить лише наступна синхронізація й прогін самого суб'єкта, не нічний перерахунок документів",
         ["CalcSubjectSourceProject"] = "project-window: проєкт-джерело документів розрахунку без документа на рік (Set/Remove) — входи суб'єкта; його періоди ставить у чергу прохід штампів входів (CalcSubjectCompositionSweep), не нічний перерахунок документів",

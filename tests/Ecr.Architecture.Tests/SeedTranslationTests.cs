@@ -290,6 +290,8 @@ public sealed partial class SeedTranslationTests
     /// page shows an operation without a text as split English words.
     /// </summary>
     [Theory]
+    [InlineData("audit.operationLabel." + Ecr.Application.Documents.VersionMigration.VersionPathRecord.Operation)]
+    [InlineData("audit.entityLabel." + Ecr.Application.Documents.VersionMigration.VersionPathRecord.EntityType)]
     [InlineData("audit.operationLabel." + Ecr.Application.Workflow.ApprovedNumbersRecord.Operation)]
     [InlineData("audit.operationLabel.NumbersChanged")] // MonthNumbers.Operation, internal.
     [InlineData("audit.entityLabel." + Ecr.Application.Calculations.RecalculationSkips.AuditEntityType)]
