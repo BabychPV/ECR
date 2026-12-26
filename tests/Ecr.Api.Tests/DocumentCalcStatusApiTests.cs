@@ -497,12 +497,69 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
             var all = await StatusAsync(whole, s.Document.DocumentId, Anchor).ConfigureAwait(true);
             Assert.Equal(2, all.GetProperty("activeJobs").GetArrayLength());
             Assert.Equal(failedId, all.GetProperty("lastFailure").GetProperty("jobId").GetString());
+
+            // F199: only the job of September is left. The server refuses to submit January because of it, so the role is told that a calculation
+            // is owed, but not which one, whose it is and of what month.
+            await using (var db = s.Builder.CreateContext())
+            {
+                await db.JobProgresses.Where(p => p.JobId == january).ExecuteDeleteAsync().ConfigureAwait(true);
+            }
+
+            var left = await StatusAsync(limited, s.Document.DocumentId, Anchor).ConfigureAwait(true);
+            var owed = Assert.Single(left.GetProperty("activeJobs").EnumerateArray());
+            Assert.Equal(("owed", "owed"), (owed.GetProperty("jobId").GetString(), owed.GetProperty("kind").GetString()));
+            Assert.Equal(JsonValueKind.Null, owed.GetProperty("currentPeriodKey").ValueKind);
+            Assert.Equal(JsonValueKind.Null, owed.GetProperty("startedByDisplayName").ValueKind);
+            Assert.DoesNotContain(september, left.GetRawText(), StringComparison.Ordinal);
+            var seen = await StatusAsync(whole, s.Document.DocumentId, Anchor).ConfigureAwait(true);
+            Assert.Equal(september, Assert.Single(seen.GetProperty("activeJobs").EnumerateArray()).GetProperty("jobId").GetString());
         }
         finally
         {
             await using var db = s.Builder.CreateContext();
             await db.JobProgresses.Where(p => p.JobId == january || p.JobId == september || p.JobId == failedId || p.JobId == olderId)
                 .ExecuteDeleteAsync().ConfigureAwait(true);
+            await ReleaseAsync(s).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
+    /// F199: a job of formulas is told only in the year of its cells, as the gate of submission holds it. The state disables Submit and Approve
+    /// by the jobs it names, so a job of the last year would stop this year although the server lets it through.
+    /// </summary>
+    [Theory]
+    [InlineData(202512, false)]
+    [InlineData(202503, false)]
+    [InlineData(Month, true)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-owed-calculation")]
+    public async Task Formulas_of_an_edit_are_told_in_their_year_only(int edited, bool told)
+    {
+        var s = await ArrangeAsync(yearLayout: false).ConfigureAwait(true);
+        var id = $"IFormulaRecalculationJob~doc{Num(s.Document.DocumentId)}-formula-u{Num(s.UserId)}~{Guid.NewGuid():N}";
+        try
+        {
+            await using (var db = s.Builder.CreateContext())
+            {
+                var job = new JobProgress(id, JobListKinds.FormulaRecalculationJobCode, DateTime.UtcNow, s.UserId);
+                job.Queue(DateTime.UtcNow, "corr", s.Document.DocumentId);
+                db.JobProgresses.Add(job);
+                await db.SaveChangesAsync().ConfigureAwait(true);
+                var payload = string.Create(CultureInfo.InvariantCulture, $"{{\"periodKey\":{edited},\"cells\":[{{\"periodKey\":{edited}}}]}}");
+                await db.JobProgresses.Where(p => p.JobId == id)
+                    .ExecuteUpdateAsync(u => u.SetProperty(p => p.Payload, payload)).ConfigureAwait(true);
+            }
+
+            using var app = new EcrApiFactory(sql);
+            using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+            var status = await StatusAsync(client, s.Document.DocumentId, Anchor).ConfigureAwait(true);
+            string[] expected = told ? [id] : [];
+            Assert.Equal(expected, status.GetProperty("activeJobs").EnumerateArray().Select(j => j.GetProperty("jobId").GetString()));
+        }
+        finally
+        {
+            await using var db = s.Builder.CreateContext();
+            await db.JobProgresses.Where(p => p.JobId == id).ExecuteDeleteAsync().ConfigureAwait(true);
             await ReleaseAsync(s).ConfigureAwait(true);
         }
     }

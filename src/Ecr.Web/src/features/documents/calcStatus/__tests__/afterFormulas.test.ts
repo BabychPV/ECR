@@ -20,6 +20,8 @@ describe('F80: only other months are left', () => {
     ['a year run with more months to go', [job(202604, { stepDone: 3, stepTotal: 12 })], false],
     ['a year run in its last month', [job(202612, { stepDone: 11, stepTotal: 12 })], true],
     ['no job', [], false],
+    ['the formulas of an edit in another month: they reach this one too', [job(202604, { kind: 'formulas' })], false],
+    ['the same beside a run of another month', [job(202604), job(202604, { kind: 'formulas' })], false],
   ])('%s', (_, jobs, expected) => {
     expect(onlyOtherMonths(jobs, March)).toBe(expected);
   });
@@ -39,6 +41,18 @@ describe('F80: «Recalculated» is said only by an answer that knows it', () => 
     ['a job in an old answer is still a job', status([job(March)]), false, false, 'calculating'],
     ['a limited reader is not told about staleness', status([], { resultsStale: null }), true, false, 'done'],
     ['nothing is left', status([]), true, false, 'done'],
+  ] as const)('%s', (_, server, known, reading, expected) => {
+    expect(afterFormulasOf(server, March, known, reading)).toBe(expected);
+  });
+});
+
+describe('F199: a calculation owed without a job', () => {
+  const owed = job(null, { jobId: 'owed', kind: 'owed', state: 'Queued' });
+  it.each([
+    ['alone: it is still to come, nothing is being calculated', status([owed]), true, false, 'owed'],
+    ['the results are out of date: that is what to act on', status([owed], { resultsStale: true }), true, false, 'stale'],
+    ['beside a run', status([owed, job(March)]), true, false, 'calculating'],
+    ['an answer from before the end of the formulas', status([owed]), false, true, 'checking'],
   ] as const)('%s', (_, server, known, reading, expected) => {
     expect(afterFormulasOf(server, March, known, reading)).toBe(expected);
   });

@@ -59,6 +59,8 @@ describe('refreshStaleness', () => {
     [{ resultsStale: false, activeJobs: [], staleMonths: [] }, true],
     [{ resultsStale: true, activeJobs: [], staleMonths: [] }, false],
     [{ resultsStale: false, activeJobs: [{ state: 'Queued' }], staleMonths: [] }, false],
+    // F199: owed without a job is asked about every 15 s, so an edit must not wait for that.
+    [{ resultsStale: false, activeJobs: [{ jobId: 'owed', kind: 'owed', state: 'Queued' }], staleMonths: [] }, true],
   ])('картка вже застаріла, calc-status %j — calc-status перечитується: %s', (status, expected) => {
     const client = clientWith({ resultsStale: true });
     client.setQueryData(['document', 7, 202609, 'calc-status'], status);
