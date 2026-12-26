@@ -7,6 +7,7 @@ import {
   toDraft,
   type FieldDataType,
   type FieldDraft,
+  type OtherLanguages,
   type RuleDraft,
 } from './definition';
 import { compositionFromSave } from './rc816/composition';
@@ -214,6 +215,12 @@ function localizedText(text: LocalizedText | undefined, language: string): strin
   return text?.values?.[language] ?? '';
 }
 
+/** The texts in the other languages; `undefined` - there are none. */
+function otherLanguages(text: LocalizedText | undefined, language: string): OtherLanguages | undefined {
+  const others = Object.entries(text?.values ?? {}).filter(([key, value]) => key !== language && value.trim() !== '');
+  return others.length === 0 ? undefined : Object.fromEntries(others);
+}
+
 function fieldDataType(value: string): FieldDataType {
   return (EditableFieldDataTypes as readonly string[]).includes(value)
     ? (value as FieldDataType)
@@ -269,6 +276,7 @@ export function draftNewFields(draft: RegistryDraftDto, language: string): Field
     .map((field) => ({
       code: field.code,
       name: localizedText(field.nameL10n, language),
+      otherNames: otherLanguages(field.nameL10n, language),
       dataType: fieldDataType(field.dataType),
       isRequired: field.isRequired,
       isKey: field.isKey,

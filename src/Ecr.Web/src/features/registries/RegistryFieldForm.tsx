@@ -2,9 +2,11 @@ import type { JSX } from 'react';
 import { Button, Checkbox, Group, Paper, Select, Stack, Text, TextInput } from '@mantine/core';
 import type { RegistryDefinitionDto } from '@/api/types';
 import { t } from '@/shared/i18n';
+import { localized } from '@/shared/i18n/localized';
 import {
   EditableFieldDataTypes,
   NumericFieldTypes,
+  hasFieldName,
   type FieldDataType,
   type FieldDraft,
 } from './definition';
@@ -110,7 +112,8 @@ export function RegistryFieldForm({
           description={t('registries.fieldForm.nameHint')}
           disabled={!canEdit}
           value={draft.name}
-          error={canEdit && draft.name.trim() === '' ? t('registries.fieldForm.errName') : undefined}
+          placeholder={localized({ values: draft.otherNames ?? null })}
+          error={canEdit && !hasFieldName(draft) ? t('registries.fieldForm.errName') : undefined}
           onChange={(event) => onChange({ ...draft, name: event.currentTarget.value })}
         />
 

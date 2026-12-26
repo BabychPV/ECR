@@ -30,6 +30,9 @@ export const EditableFieldDataTypes = [
   'Unit',
 ] as const;
 
+/** What a saved draft has in the languages the screen is not shown in. */
+export type OtherLanguages = Readonly<Record<string, string>>;
+
 /** Value type of a new registry field. */
 export type FieldDataType = (typeof EditableFieldDataTypes)[number];
 
@@ -270,6 +273,14 @@ export function draftLinkEdits(
 }
 
 /**
+ * The text typed on the screen together with what the draft already has in the other languages: the server stores the request as it comes, and
+ * a language that is not sent is lost. An empty text is not sent when another language has one.
+ */
+function withOtherLanguages(text: string, language: string, others: OtherLanguages | undefined): { values: Record<string, string> } {
+  return { values: text.trim() === '' && others !== undefined ? { ...others } : { ...others, [language]: text } };
+}
+
+/**
  * Builds the save-description request.
  *
  * ⛔ EXISTING fields go **unchanged** — the constructor shows them, not edits them.
@@ -322,7 +333,7 @@ export function buildSaveRequest(
   const addedFields: RegistryFieldSaveDto[] = newFields.map((draft, index) => ({
     id: null,
     code: draft.code.trim(),
-    nameL10n: { values: { [language]: draft.name.trim() } },
+    nameL10n: withOtherLanguages(draft.name.trim(), language, draft.otherNames),
     dataType: draft.dataType,
     ordinal: existingFields.length + index + 1,
 
@@ -381,7 +392,7 @@ export function emptyRule(ruleKind: RuleKind): RuleDraft {
  * ⚠ `isRequired` is available only while the registry has no live entries
  * (server: `newFieldsMayBeRequired`); otherwise `isFieldComplete(…, false)` blocks saving.
  *
- * ⚠ `name` is a string in ONE language (the interface language), not the full
+ * ⚠ `name` is a string in ONE language (the interface language; the others are in `otherNames`), not the full
  * `LocalizedText` — the same simplified approach already adopted here for
  * `RuleDraft.message`. Full multilingual input (`LocalizedInput`,
  * `templates/ColumnEditor.tsx`) makes sense in a separate full-page form;
@@ -391,6 +402,8 @@ export function emptyRule(ruleKind: RuleKind): RuleDraft {
 export interface FieldDraft extends CompositionDraft {
   readonly code: string;
   readonly name: string;
+  /** The names in the other languages, from the saved draft; they go back with every save. */
+  readonly otherNames?: OtherLanguages | undefined;
   readonly dataType: FieldDataType;
   readonly isRequired: boolean;
   readonly isKey: boolean;
@@ -417,6 +430,11 @@ export function emptyField(dataType: FieldDataType = 'String'): FieldDraft {
   };
 }
 
+/** Whether the new field has a name in any language: one is enough, as everywhere else. */
+export function hasFieldName(draft: FieldDraft): boolean {
+  return draft.name.trim() !== '' || draft.otherNames !== undefined;
+}
+
 /**
  * Whether the new field is ready to save.
  *
@@ -432,7 +450,7 @@ export function isFieldComplete(draft: FieldDraft, mayBeRequired = true): boolea
   return (
     draft.code.trim().length > 0
     && (mayBeRequired || !draft.isRequired)
-    && draft.name.trim().length > 0
+    && hasFieldName(draft)
     && (EditableFieldDataTypes as readonly string[]).includes(draft.dataType)
     && (draft.dataType !== 'Lookup' || draft.lookupRegistryDefId !== null)
   );
