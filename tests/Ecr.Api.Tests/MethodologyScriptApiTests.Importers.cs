@@ -40,13 +40,18 @@ public sealed partial class MethodologyScriptApiTests
         Assert.Equal("err.ECR-REG-0422.retireRead", problem.RootElement.GetProperty("messageKey").GetString());
     }
 
-    [Fact]
+    [Theory]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task A_library_edition_that_makes_an_importer_read_a_retired_field_is_not_published()
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_library_edition_that_makes_an_importer_read_a_retired_field_is_not_published(bool seesRegistry)
     {
         using var app = new EcrApiFactory(sql);
         var (administrator, _) = await SignInAsync(app, RegistryAdministrator).ConfigureAwait(true);
-        var (publisher, _) = await SignInAsync(app, ["Calculation.View", "Calculation.Publish"]).ConfigureAwait(true);
+        string[] permissions = seesRegistry
+            ? ["Calculation.View", "Calculation.Publish", "Registry.View"]
+            : ["Calculation.View", "Calculation.Publish"];
+        var (publisher, _) = await SignInAsync(app, permissions).ConfigureAwait(true);
         var seeded = await SeedImporterAsync().ConfigureAwait(true);
         var draft = await SeedEditionAsync(seeded, "2.0", "P2", effectiveFrom: null).ConfigureAwait(true);
 
@@ -60,7 +65,10 @@ public sealed partial class MethodologyScriptApiTests
             new { changeReason = "next edition", effectiveFrom = "2099-03-01" }).ConfigureAwait(true);
         using var problem = await JsonAsync(response, HttpStatusCode.UnprocessableEntity).ConfigureAwait(true);
 
-        Assert.Equal("err.ECR-REG-0422.publishReadsRetired", problem.RootElement.GetProperty("messageKey").GetString());
+        Assert.Equal(
+            "err.ECR-REG-0422.publishReadsRetired" + (seesRegistry ? string.Empty : "Hidden"),
+            problem.RootElement.GetProperty("messageKey").GetString());
+        Assert.Equal(seesRegistry, problem.RootElement.GetRawText().Contains(seeded.Target, StringComparison.Ordinal));
     }
 
     /// <summary>The retirement has looked at the readers and hasn't committed yet: now the edition is published.</summary>
@@ -72,7 +80,7 @@ public sealed partial class MethodologyScriptApiTests
         using var app = new EcrApiFactory(sql);
         using var racing = app.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddScoped(_ => audit)));
         var (administrator, _) = await SignInAsync(racing, RegistryAdministrator).ConfigureAwait(true);
-        var (publisher, _) = await SignInAsync(racing, ["Calculation.View", "Calculation.Publish"]).ConfigureAwait(true);
+        var (publisher, _) = await SignInAsync(racing, ["Calculation.View", "Calculation.Publish", "Registry.View"]).ConfigureAwait(true);
         var seeded = await SeedImporterAsync().ConfigureAwait(true);
         var draft = await SeedEditionAsync(seeded, "2.0", "P2", effectiveFrom: null).ConfigureAwait(true);
         Task<HttpResponseMessage>? rival = null;

@@ -70,9 +70,12 @@ public sealed partial class RegistryFieldRetirementSqlTests(SqlServerFixture sql
             .AnyAsync(f => f.RegistryDefId == registry.Id && f.RetiredAt != null));
     }
 
-    [Fact]
+    /// <summary>The refusal names the registry only to a publisher who may see it.</summary>
+    [Theory]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task A_publication_that_reads_a_retired_field_is_refused()
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_publication_that_reads_a_retired_field_is_refused(bool seesRegistry)
     {
         var registry = await SeedRegistryAsync(entries: 1);
         await using (var db = Context())
@@ -84,9 +87,13 @@ public sealed partial class RegistryFieldRetirementSqlTests(SqlServerFixture sql
         var versionId = await SeedDraftAsync(registry);
 
         var refused = await Assert.ThrowsAsync<BusinessRuleException>(
-            () => PublishAsync(versionId, Substitute.For<IAuditWriter>()));
+            () => PublishAsync(versionId, Substitute.For<IAuditWriter>(), seesRegistry));
 
-        Assert.Equal("err.ECR-REG-0422.publishReadsRetired", refused.Details!["messageKey"]);
+        Assert.Equal(
+            "err.ECR-REG-0422.publishReadsRetired" + (seesRegistry ? string.Empty : "Hidden"), refused.Details!["messageKey"]);
+        Assert.Equal("Area", refused.Details["fieldCode"]);
+        Assert.Equal(seesRegistry, refused.Details.ContainsKey("registryCode"));
+        Assert.Equal(seesRegistry, refused.Message.Contains(registry.Code, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -204,14 +211,15 @@ public sealed partial class RegistryFieldRetirementSqlTests(SqlServerFixture sql
         return new GetRetiredFieldReadsHandler(new RegistryStore(db), store, readers, access, user);
     }
 
-    private async Task PublishAsync(int versionId, IAuditWriter audit)
+    private async Task PublishAsync(int versionId, IAuditWriter audit, bool seesRegistry = true)
     {
+        var access = seesRegistry ? Access("Template.Publish", "Registry.View") : Access("Template.Publish");
         var (user, clock) = Actors();
         await using var db = Context();
         using var memory = new MemoryCache(new MemoryCacheOptions());
         await new PublishTemplateVersionHandler(
             new Repository<TemplateVersion, int>(db), new TemplateVersionStore(db), new RealFormulaEngine(), new CalculationBindingStore(db),
-            new MetadataCache(memory, db), new UnitCatalog(db), Access("Template.Publish"), user, audit, new UnitOfWork(db, clock, user),
+            new MetadataCache(memory, db), new UnitCatalog(db), access, user, audit, new UnitOfWork(db, clock, user),
             clock, new Ecr.Infrastructure.Reporting.ReportViewGenerator(db),
             registries: new RegistryStore(db), registryUses: new RegistryUseStore(db),
             fieldReaders: new RegistryFieldReaderStore(db))

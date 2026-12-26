@@ -62,7 +62,9 @@ public sealed partial class RegistryFieldRetirementSqlTests
             () => unitOfWork.ExecuteInTransactionAsync(
                 ct => materializer.WriteRegistryUsesAsync(versionId, methodologyId, compiled.Script!, ct), CancellationToken.None));
 
-        Assert.Equal("err.ECR-REG-0422.publishReadsRetired", refused.Details!["messageKey"]);
+        // Nobody is signed in here, so nobody is known to see the registry.
+        Assert.Equal("err.ECR-REG-0422.publishReadsRetiredHidden", refused.Details!["messageKey"]);
+        Assert.DoesNotContain(registry.Code, refused.Message, StringComparison.Ordinal);
     }
 
     [Fact]

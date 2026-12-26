@@ -625,6 +625,63 @@ public sealed class RegistryDefinitionTests
         Assert.Equal("err.ECR-REG-0422.publishMayReadRetired", error.Details?["messageKey"]);
     }
 
+    /// <summary>A computed name may reach another registry: neither it nor its field is named to who may not see it.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_retired_field_of_another_registry_is_named_only_to_who_may_see_it(bool sees)
+    {
+        AddField(_substances, 51, "Hazard", CellDataType.String, ordinal: 1);
+        _substances.Fields.Single(f => f.Id == 51).Retire(9, Now);
+        DenySubstances(!sees);
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(SaveComputedRuleAsync);
+
+        Assert.Equal("err.ECR-REG-0422.publishMayReadRetired" + (sees ? string.Empty : "Hidden"), error.Details!["messageKey"]);
+        Assert.Equal("PERMIT.Computed", error.Details["reader"]);
+        var told = error.Message + " " + string.Join(' ', error.Details.Values);
+        Assert.Equal(sees, told.Contains("SUBSTANCE", StringComparison.Ordinal));
+        Assert.Equal(sees, told.Contains("Hazard", StringComparison.Ordinal));
+    }
+
+    /// <summary>The same for the refusal when another registry was changed in the meantime.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Another_registry_changed_in_the_meantime_is_named_only_to_who_may_see_it(bool sees)
+    {
+        _registries.LockDefinitionIsStaleAsync(SubstancesId, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(true);
+        DenySubstances(!sees);
+
+        var error = await Assert.ThrowsAsync<ConcurrencyConflictException>(SaveComputedRuleAsync);
+
+        Assert.Equal("err.ECR-REG-0409.definitionChanged" + (sees ? string.Empty : "Hidden"), error.Details!["messageKey"]);
+        var told = error.Message + " " + string.Join(' ', error.Details.Values);
+        Assert.Equal(sees, told.Contains("SUBSTANCE", StringComparison.Ordinal));
+    }
+
+    private Task SaveComputedRuleAsync()
+    {
+        var rules = Request().Rules.ToList();
+        rules.Add(new RegistryRuleSaveDto(
+            null, "Computed", "Expression", "REGFIELD(THIS, REGFIELD(THIS, 'Number')) <> ''", "Error", Text("m"), null, true));
+        return new SaveRegistryDefinitionHandler(
+            _registries, _uow, _audit, _access, _user, _clock, _units, _keys,
+            new Ecr.Application.Registries.Keys.RegistryKeyService(_keys, _uow),
+            new Ecr.Application.Registries.Rules.RegistryRuleCompiler(new Ecr.Expressions.Parsing.Parser()))
+            .HandleAsync("PERMIT", Request(rules: rules), default, "\"1\"");
+    }
+
+    private void DenySubstances(bool deny)
+    {
+        var builder = new AccessBuilder { UserId = 9 }
+            .Permission("Registry.View").Permission("Registry.EditDefinition").Permission("Registry.Publish");
+        _access.BuildProfileAsync(9, Arg.Any<CancellationToken>())
+            .Returns((deny ? builder.Deny(ResourceKind.Registry, SubstancesId) : builder).Build());
+    }
+
     private SaveRegistryDefinitionHandler Saves()
         => new(_registries, _uow, _audit, _access, _user, _clock, _units, _keys,
             new Ecr.Application.Registries.Keys.RegistryKeyService(_keys, _uow));
