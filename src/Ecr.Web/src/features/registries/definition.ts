@@ -30,6 +30,15 @@ export const EditableFieldDataTypes = [
   'Unit',
 ] as const;
 
+/** What a saved draft has in the languages the screen is not shown in. */
+export type OtherLanguages = Readonly<Record<string, string>>;
+
+/** The texts in the languages other than the one of the screen; `undefined` - there are none. */
+export function otherLanguages(values: OtherLanguages | null | undefined, language: string): OtherLanguages | undefined {
+  const others = Object.entries(values ?? {}).filter(([key, value]) => key !== language && value.trim() !== '');
+  return others.length === 0 ? undefined : Object.fromEntries(others);
+}
+
 /** Value type of a new registry field. */
 export type FieldDataType = (typeof EditableFieldDataTypes)[number];
 
@@ -76,7 +85,9 @@ export interface RuleDraft {
   readonly ruleKind: string;
   readonly expression: string;
   readonly severity: string;
+  /** What the person who breaks the rule sees, in the language of the screen; the others are in `otherMessages`. */
   readonly message: string;
+  readonly otherMessages?: OtherLanguages | undefined;
   readonly isActive: boolean;
   /**
    * Parameters of the rule as the server returned them, sent back with every save: without them the save would erase what the rule is about
@@ -99,6 +110,7 @@ export function toDraft(rule: RegistryRuleDto, language: string): RuleDraft {
     expression: rule.expression,
     severity: rule.severity,
     message: rule.messageL10n.values?.[language] ?? '',
+    otherMessages: otherLanguages(rule.messageL10n.values, language),
     isActive: rule.isActive,
     parametersJson: rule.parametersJson,
   };
@@ -205,8 +217,26 @@ export function isTolerance(text: string): boolean {
   return normalizeDecimal(text)?.startsWith('-') === false;
 }
 
+/** Whether the rule says anything, in any language. */
+export function saysWhatIsWrong(draft: RuleDraft): boolean {
+  return draft.message.trim() !== '' || draft.otherMessages !== undefined;
+}
+
 /**
- * Whether the rule is ready to save.
+ * Whether the rule may be saved with the message it has. A new one must say something: an empty message leaves the person in front of a refusal
+ * that names nothing. Rules that were saved without one can be saved again; the form marks them ({@link saysWhatIsWrong}).
+ */
+export function hasRuleMessage(draft: RuleDraft): boolean {
+  return draft.id !== null || saysWhatIsWrong(draft);
+}
+
+/** Whether the rule is ready to save: it can fire, and it says what is wrong. */
+export function isComplete(draft: RuleDraft): boolean {
+  return canFire(draft) && hasRuleMessage(draft);
+}
+
+/**
+ * Whether the rule has everything it needs to fire.
  *
  * ⛔ An empty predicate is not "a rule without a condition" but a rule that will never
  * fire and will look configured. The server rejects it
@@ -215,7 +245,7 @@ export function isTolerance(text: string): boolean {
  *
  * @param draft The rule in the editing state.
  */
-export function isComplete(draft: RuleDraft): boolean {
+export function canFire(draft: RuleDraft): boolean {
   const sum = sumRuleParameters(draft);
   return (
     draft.code.trim().length > 0
@@ -286,6 +316,14 @@ export function draftLinkEdits(
 }
 
 /**
+ * The text typed on the screen together with what the draft already has in the other languages: the server stores the request as it comes, and
+ * a language that is not sent is lost. An empty text is not sent when another language has one.
+ */
+function withOtherLanguages(text: string, language: string, others: OtherLanguages | undefined): { values: Record<string, string> } {
+  return { values: text.trim() === '' && others !== undefined ? { ...others } : { ...others, [language]: text } };
+}
+
+/**
  * Builds the save-description request.
  *
  * ⛔ EXISTING fields go **unchanged** — the constructor shows them, not edits them.
@@ -338,7 +376,7 @@ export function buildSaveRequest(
   const addedFields: RegistryFieldSaveDto[] = newFields.map((draft, index) => ({
     id: null,
     code: draft.code.trim(),
-    nameL10n: { values: { [language]: draft.name.trim() } },
+    nameL10n: withOtherLanguages(draft.name.trim(), language, draft.otherNames),
     dataType: draft.dataType,
     ordinal: existingFields.length + index + 1,
 
@@ -362,7 +400,7 @@ export function buildSaveRequest(
     ruleKind: rule.ruleKind,
     expression: rule.expression.trim(),
     severity: rule.severity,
-    messageL10n: { values: { [language]: rule.message } },
+    messageL10n: withOtherLanguages(rule.message, language, rule.otherMessages),
     parametersJson: rule.parametersJson ?? null,
     isActive: rule.isActive,
   }));
@@ -397,7 +435,7 @@ export function emptyRule(ruleKind: RuleKind): RuleDraft {
  * ⚠ `isRequired` is available only while the registry has no live entries
  * (server: `newFieldsMayBeRequired`); otherwise `isFieldComplete(…, false)` blocks saving.
  *
- * ⚠ `name` is a string in ONE language (the interface language), not the full
+ * ⚠ `name` is a string in ONE language (the interface language; the others are in `otherNames`), not the full
  * `LocalizedText` — the same simplified approach already adopted here for
  * `RuleDraft.message`. Full multilingual input (`LocalizedInput`,
  * `templates/ColumnEditor.tsx`) makes sense in a separate full-page form;
@@ -407,6 +445,8 @@ export function emptyRule(ruleKind: RuleKind): RuleDraft {
 export interface FieldDraft extends CompositionDraft {
   readonly code: string;
   readonly name: string;
+  /** The names in the other languages, from the saved draft; they go back with every save. */
+  readonly otherNames?: OtherLanguages | undefined;
   readonly dataType: FieldDataType;
   readonly isRequired: boolean;
   readonly isKey: boolean;
@@ -433,6 +473,11 @@ export function emptyField(dataType: FieldDataType = 'String'): FieldDraft {
   };
 }
 
+/** Whether the new field has a name in any language: one is enough, as everywhere else. */
+export function hasFieldName(draft: FieldDraft): boolean {
+  return draft.name.trim() !== '' || draft.otherNames !== undefined;
+}
+
 /**
  * Whether the new field is ready to save.
  *
@@ -448,7 +493,7 @@ export function isFieldComplete(draft: FieldDraft, mayBeRequired = true): boolea
   return (
     draft.code.trim().length > 0
     && (mayBeRequired || !draft.isRequired)
-    && draft.name.trim().length > 0
+    && hasFieldName(draft)
     && (EditableFieldDataTypes as readonly string[]).includes(draft.dataType)
     && (draft.dataType !== 'Lookup' || draft.lookupRegistryDefId !== null)
   );

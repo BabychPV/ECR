@@ -189,7 +189,7 @@ describe('choosing what a rule adds up', () => {
   });
 
   it('a new rule gets its parameters from the definitions and can be saved without a condition', async () => {
-    render(<Stand rule={{ ...emptyRule('Expression'), code: 'SUM' }} />);
+    render(<Stand rule={{ ...emptyRule('Expression'), code: 'SUM', message: 'Correct the shares.' }} />);
     fireEvent.click(chooser());
     await screen.findByRole('textbox', { name: /registries\.rules\.child⟧$/ });
     await chooseOption(box('child'), /PART/);

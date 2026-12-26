@@ -21,6 +21,7 @@ public sealed partial class ReportGuideSumsTests : IAsyncLifetime
     {
         ["total-rows"] = ["202601 | 30", "202602 | 32"],
         ["sheet-copies"] = ["Air emissions 1 | 2 | 30", "Air emissions 2 | 0 | 5"],
+        ["join-copies"] = ["BOILER_1 | 1 | 10 | 30", "BOILER_1 | 2 | 5 | 5", "BOILER_2 | 1 | 20 | 30"],
         ["column-names"] = ["202601 | Nitrogen oxides | t | 30", "202602 | Nitrogen oxides | t | 32"],
         ["units"] = ["202601 | Diesel | t | 3", "202601 | Petrol | kg | 500", "202602 | Diesel | t | 2"],
         ["empty-rows"] = ["202601 | 1 | 4", "202602 | 2 | 35"],
@@ -63,6 +64,23 @@ public sealed partial class ReportGuideSumsTests : IAsyncLifetime
         }
 
         Assert.True(wrong.Count == 0, string.Join("\n", wrong));
+    }
+
+    /// <summary>
+    /// The editor of data sets joins another table by the document and the period; the keys are the author's. A copy of the sheet has the same row
+    /// keys, so the text beside the keys must name the column that tells the copies apart, or the rows are doubled.
+    /// </summary>
+    [Theory]
+    [InlineData("en")]
+    [InlineData("ru")]
+    [InlineData("kz")]
+    public async Task The_text_beside_the_keys_of_a_join_names_the_copy_of_the_sheet(string language)
+    {
+        var text = Assert.Single(await ReadAsync(
+            $"SELECT Value FROM sys_ecr.UiString WHERE [Key] = N'reportDatasets.joins.templateTableHint' AND LanguageCode = N'{language}'"));
+
+        Assert.Contains("_RowKey", text, StringComparison.Ordinal);
+        Assert.Contains("_SheetCopyOrdinal", text, StringComparison.Ordinal);
     }
 
     /// <summary>The examples of the page: a mark with the name, the query, and the table of the answer.</summary>
