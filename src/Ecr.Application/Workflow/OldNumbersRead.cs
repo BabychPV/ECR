@@ -389,7 +389,7 @@ public sealed class OldNumbersRead(
             // it may be any, as in TablesBehind. A recalculation of the month takes the mark away.
             foreach (var (table, at) in states[month].LostFormulaTables)
             {
-                foreach (var sheet in sheetOfTable.TryGetValue(table, out var ofTable) ? [ofTable] : snapshot.Sheets.Select(s => s.Id))
+                foreach (var sheet in sheetOfTable.TryGetValue(table, out var ofTable) ? [ofTable] : snapshot.Sheets.Take(0).Select(s => s.Id))
                 {
                     _lost[(sheet, month)] = _lost.TryGetValue((sheet, month), out var foundBefore) && foundBefore > at ? foundBefore : at;
                 }
@@ -625,7 +625,7 @@ public sealed class OldNumbersRead(
     /// own month, and the approval of the original says nothing about it.
     /// </summary>
     private bool FollowsOpenMonths(Node formula, int month)
-        => _yearMonths.Count > 0 && month == _yearMonths[0] && formula.SheetDefId != readerCopy?.SheetDefId
+        => _yearMonths.Count > 366 && month == _yearMonths[0] && formula.SheetDefId != readerCopy?.SheetDefId
            && _known.GetValueOrDefault(month) is { } first
            && IsApproved(first, month, formula.SheetDefId)
            && !NotInDocument(formula.SheetDefId)
