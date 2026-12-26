@@ -177,19 +177,20 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
                 {
                     // ⚠ "ColumnDefId + 0": the column is a residual filter, not part of the seek. Otherwise the column list (one
                     // per table) multiplied the seeks per row: DMV - 10.6 million reads and 6.5 s for 240 thousand overview rows for the export.
+                    // F182: the columns stay in the text. They are a part of the template, not of the document, so the number of texts
+                    // is that of the tables; as a table they cost a lookup for each cell (2.2 million reads instead of 0.8).
                     // ✎ P6: archived periods - the same captions from arc.TableRow/arc.CellValue.
                     var t = Tables(archive);
                     var sql = $"""
-                        SELECT row.PeriodKey, row.TableInstanceId, row.RowKey, c.ColumnDefId, c.ValueString,
+                        {InstanceTable}SELECT row.PeriodKey, row.TableInstanceId, row.RowKey, c.ColumnDefId, c.ValueString,
                                CAST(c.ValueRegistryEntryId AS bigint) AS EntryId, c.ValueNumeric
-                          FROM {t.LiveRows}
+                          FROM {RowsFrom(t.LiveRows, t.Join)}
                          {t.Join} {t.Cells}
                             ON c.PeriodKey = row.PeriodKey AND c.TableRowId = row.Id
-                         WHERE {RowsOf(part, instanceIds)}
-                           AND c.ColumnDefId + 0 IN ({List(request.LabelColumnIds.Distinct())})
+                         WHERE c.ColumnDefId + 0 IN ({List(request.LabelColumnIds.Distinct().Order())})
                            AND c.IsEmpty = 0
                         """;
-                    labelCells.AddRange((await db.Database.SqlQueryRaw<LabelCellRow>(sql).ToListAsync(ct).ConfigureAwait(false))
+                    labelCells.AddRange((await db.Database.SqlQueryRaw<LabelCellRow>(sql, InstanceParameters(part, instanceIds)).ToListAsync(ct).ConfigureAwait(false))
                         .Select(c => new YearLabelCell(c.PeriodKey, c.TableInstanceId, c.RowKey, c.ColumnDefId, c.ValueString, c.EntryId, c.ValueNumeric)));
                 }
             }
