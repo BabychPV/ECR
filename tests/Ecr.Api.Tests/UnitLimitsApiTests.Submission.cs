@@ -1,6 +1,8 @@
 // tests/Ecr.Api.Tests/UnitLimitsApiTests.Submission.cs
 using System.Net;
+using System.Text.Json;
 using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
@@ -29,6 +31,65 @@ public sealed partial class UnitLimitsApiTests
         var text = message.GetProperty("message").GetString();
         Assert.StartsWith(start, text, StringComparison.Ordinal);
         Assert.EndsWith(end, text, StringComparison.Ordinal);
+    }
+
+    /// <summary>Nobody can correct the number of such a cell in the document: the refusal says who can, instead of "correct the value".</summary>
+    [Theory]
+    [InlineData("column", "en", "allowed is 0 – 100. This cell can't be edited in the document: correct the number in its source, or ask the template administrator to check the cell, its unit and the limits of the unit.")]
+    [InlineData("row", "ru", "допустимо 0 – 100. Эту ячейку нельзя изменить в документе: исправьте число в источнике или попросите администратора шаблона проверить ячейку, её единицу и границы единицы.")]
+    [InlineData("source", "kz", "рұқсат етілгені: 0 – 100. Бұл ұяшықты құжатта өзгерту мүмкін емес: санды дереккөзде түзетіңіз немесе үлгі әкімшісінен ұяшықты, оның бірлігін және бірлік шектерін тексеруді сұраңыз.")]
+    public async Task A_cell_nobody_can_edit_names_who_can_correct_it(string locked, string language, string end)
+    {
+        var s = await ArrangeAsync(share: 1000m, density: 870m).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var (tableId, shareId) = (s.Doc.TableDefId, s.Doc.ColumnDefIds[1]);
+        if (locked == "column")
+        {
+            await db.ColumnDefs.Where(c => c.Id == shareId).ExecuteUpdateAsync(u => u.SetProperty(c => c.IsReadOnly, true)).ConfigureAwait(true);
+        }
+        else if (locked == "row")
+        {
+            await db.RowDefs.Where(r => r.TableDefId == tableId).ExecuteUpdateAsync(u => u.SetProperty(r => r.IsReadOnly, true)).ConfigureAwait(true);
+        }
+        else
+        {
+            await BindToSourceAsync(db, s).ConfigureAwait(true);
+        }
+
+        await using var session = await OpenAsync(s).ConfigureAwait(true);
+        using var answer = await session.PostAsync(HttpStatusCode.UnprocessableEntity, "submit", Sheet(s.Doc), language).ConfigureAwait(true);
+        Assert.EndsWith(end, OnlyTextOf(answer), StringComparison.Ordinal);
+
+        // The check stores its finding: whoever reads it later reads the same.
+        (await session.PostAsync(HttpStatusCode.OK, "validate", new { periodKey = January }).ConfigureAwait(true)).Dispose();
+        using var read = await session.GetAsync($"validation?periodKey={January}", language).ConfigureAwait(true);
+        Assert.EndsWith(end, OnlyTextOf(read), StringComparison.Ordinal);
+    }
+
+    private static string? OnlyTextOf(JsonDocument answer)
+        => Assert.Single(answer.RootElement.GetProperty("messages").EnumerateArray()).GetProperty("message").GetString();
+
+    /// <summary>The share of the first row comes from a source, and nobody may put a number of his own in its place.</summary>
+    private static async Task BindToSourceAsync(Ecr.Infrastructure.Persistence.EcrDbContext db, Scenario s)
+    {
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var source = new DataSource(EcrCode.Create($"ULSRC{tag}"), Name("Unit limits"), ExternalTransport.PiWebApi, "https://example.test", "secret");
+        db.DataSources.Add(source);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+
+        // Not active: an active one without a collection is a fault for the health check of other tests.
+        var entity = new SourceEntity(source.Id, $"UlTag{tag}", RegistrySourceKind.External);
+        entity.Deactivate();
+        db.SourceEntities.Add(entity);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        var map = EntityFieldMap.ToColumn(entity.Id, $"Share_{tag}", s.Doc.ColumnDefIds[1]);
+        db.EntityFieldMaps.Add(map);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        var author = await db.Users.Where(u => u.UserName == s.User).Select(u => u.Id).SingleAsync().ConfigureAwait(false);
+        db.CellSourceBindings.Add(CellSourceBinding.Create(
+            map.Id, s.Doc.TableDefId, s.Doc.ColumnDefIds[1], s.RowKey, AggregationKind.Sum, isStep: false, CellWindowSpec.CalendarMonth,
+            allowManualOverride: false, author, Now));
+        await db.SaveChangesAsync().ConfigureAwait(false);
     }
 
     /// <summary>A copy of the sheet is refused because of its own numbers; the original beside it goes, and the other way round.</summary>
