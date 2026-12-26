@@ -195,6 +195,8 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.Empty(await MarkedOverVersionsAsync(world));
 
         // The approval of April has the column: it has no pair, and the one of March says nothing of it, although both are of one moment.
+        // April gets its own table first: an approval of a month without a table of the sheet has no number that could be out of date.
+        await world.Builder.AddPeriodInstanceAsync(world.Doc, Key(4));
         await ApproveAsync(world, 4);
         await CellAsync(world, 3, column, null, "7", minutes: 1);
         Assert.Equal([Period(4)], await MarkedOverVersionsAsync(world));
