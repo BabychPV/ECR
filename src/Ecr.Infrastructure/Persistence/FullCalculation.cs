@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using Ecr.Application.Calculations;
+using Ecr.Application.Documents;
 using Ecr.Domain.Entities.Calculations;
 using Microsoft.EntityFrameworkCore;
 
@@ -206,7 +207,11 @@ internal static class FullCalculation
         => db.Database.SqlQuery<RunRecord>(FormattableStringFactory.Create(
             $$"""
             SELECT r.Id AS RunId, {{Scope("r")}} AS Scope,
-                   CASE WHEN ISJSON(r.ModulesProfileJson) = 1 THEN JSON_QUERY(r.ModulesProfileJson, '$.{{NumbersSince.ProfileKey}}') END AS Numbers
+                   CASE WHEN ISJSON(r.ModulesProfileJson) = 1 THEN JSON_QUERY(r.ModulesProfileJson, '$.{{NumbersSince.ProfileKey}}') END AS Numbers,
+                   CAST(CASE WHEN {{IsOfOneSheet("r")}}
+                                  AND EXISTS (SELECT 1 FROM aud.RowChange AS m WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
+                                               WHERE m.DocumentId = r.DocumentId AND m.PeriodKey = r.PeriodKey AND m.ChangedAt >= r.StartedAt
+                                                 AND m.Origin = N'{{CellChangeOrigins.FormulasNotWorkedOut}}') THEN 1 ELSE 0 END AS bit) AS ReaderIsBehind
               FROM calc.CalculationRun AS r
             """));
 
@@ -225,16 +230,24 @@ internal static class FullCalculation
         public string? Numbers { get; init; }
 
         /// <summary>
-        /// Whether the formulas of the sheet were calculated since a change that is older than the run. The record says it of the original, and it knows
+        /// The run calculated one sheet, and a sheet of the month that reads it holds the numbers of before (<c>ReaderMonthMarks</c>): the month has to be
+        /// calculated, whichever sheet reads the registry itself. Any later run of the month ends it, as it ends the mark.
+        /// </summary>
+        public bool ReaderIsBehind { get; init; }
+
+        /// <summary>
+        /// Whether the formulas of the sheet were calculated since a change that is older than the run, and no reader is behind.
+        /// The record says it of the original, and it knows
         /// that of an approved one only the copies were calculated. Of a copy, and of a run without the record, only the scope is known.
         /// </summary>
         /// <param name="sheetDefId">Sheet.</param>
         /// <param name="copy">The numbers are those of a copy of the sheet.</param>
         /// <param name="changedAt">Moment of the change.</param>
         public bool Calculated(int sheetDefId, bool copy, DateTime? changedAt)
-            => !copy && Numbers is not null && (_parsed ??= NumbersSince.ReadEntries(Numbers)) is { } numbers
-                ? numbers.Of(sheetDefId) >= changedAt
-                : string.Equals(Scope, ModuleProfile.OneSheet + sheetDefId.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            => !ReaderIsBehind
+               && (!copy && Numbers is not null && (_parsed ??= NumbersSince.ReadEntries(Numbers)) is { } numbers
+                   ? numbers.Of(sheetDefId) >= changedAt
+                   : string.Equals(Scope, ModuleProfile.OneSheet + sheetDefId.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal));
     }
 
     /// <summary>A current run and since when its month counts as calculated.</summary>

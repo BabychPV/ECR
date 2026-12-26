@@ -81,6 +81,27 @@ public sealed partial class RecalculationJob
         return [.. kept.Select(c => c.ColumnDefId)];
     }
 
+    /// <summary>
+    /// F216: marks the sheets that read the changed formulas of the one sheet the run has calculated (<see cref="ReaderMonthMarks.OnSheetCalculatedAloneAsync"/>).
+    /// A run of the document calculates them itself: no question then, and none if no formula has another number.
+    /// </summary>
+    /// <param name="request">Request of the job, as it was calculated.</param>
+    /// <param name="period">Month of the run.</param>
+    /// <param name="formulas">Columns whose formulas the run changed.</param>
+    /// <param name="year">The year in memory the run is a step of.</param>
+    /// <param name="ct">Cancellation token.</param>
+    private async Task MarkSheetsBehindAsync(
+        RecalculationRequest request, int period, HashSet<(int TableDefId, int ColumnDefId)> formulas, ReaderMonthMarks.YearInMemory? year,
+        CancellationToken ct)
+    {
+        if (readerMonths is not null && formulas.Count > 0 && request is { SheetDefId: { } sheet, DocumentId: > 0 })
+        {
+            await readerMonths
+                .OnSheetCalculatedAloneAsync(request.DocumentId, period, sheet, [.. formulas.Select(f => f.ColumnDefId)], year, ct)
+                .ConfigureAwait(false);
+        }
+    }
+
     /// <summary>The results of a document that the run takes over.</summary>
     private static HashSet<(long Instance, int MethodologyId)> TakenOver(IReadOnlyList<SheetGuard> guards, long documentId, int period)
         => [.. guards.Where(g => g.DocumentId == documentId).SelectMany(g => g.Plan.TakenOver(period))];
