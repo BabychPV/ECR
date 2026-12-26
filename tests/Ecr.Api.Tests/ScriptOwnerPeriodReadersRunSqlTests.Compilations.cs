@@ -1,6 +1,7 @@
 // tests/Ecr.Api.Tests/ScriptOwnerPeriodReadersRunSqlTests.Compilations.cs
 using System.Diagnostics;
 using System.Globalization;
+using System.Xml.Linq;
 using Ecr.Application.Ports;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -59,6 +60,64 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.True(measured.Later.Length == 0, measured.Text);
         Assert.True(measured.EntriesAtTheEnd == measured.EntriesAfterWarmUp, measured.Text);
     }
+
+    /// <summary>
+    /// The runs come from a parameter, so the server does not know how many there are. Its plan must still look for the numbers of each
+    /// (period, document, run) in the index: with a free plan a year of a large document reads the numbers of all its past runs.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F182")]
+    public async Task The_numbers_of_the_year_are_looked_for_by_run()
+    {
+        var world = await ArrangeAsync();
+        await SetInputAsync(world, month: 2, 10m);
+        await using var harness = NewHarness();
+        await harness.RefreshRegistryAsync();
+        await harness.RunAsync(world, null);
+        await harness.DrainAsync();
+        foreach (var (aggregate, slice) in new[] { (true, false), (false, false), (false, true) })
+        {
+            var facts = await harness.UseAsync(s => s.GetRequiredService<ICalculationYearReader>().ReadYearAsync(
+                new CalculationYearReadRequest(
+                    world.Doc.DocumentId, [Period(1), Period(2), Period(3)], [world.Instances[1], world.Instances[2]], [], IncludeRows: false,
+                    SliceResults: slice, Aggregate: aggregate),
+                CancellationToken.None));
+            Assert.NotEmpty(facts.Runs);
+        }
+
+        await using var db = world.Builder.CreateContext();
+        var plans = await db.Database.SqlQueryRaw<PlanOf>("""
+            SELECT t.[text] AS [Text], p.query_plan AS [Plan]
+              FROM (SELECT DISTINCT s.plan_handle FROM sys.dm_exec_query_stats AS s) AS q
+             CROSS APPLY sys.dm_exec_sql_text(q.plan_handle) AS t
+             CROSS APPLY sys.dm_exec_text_query_plan(q.plan_handle, DEFAULT, DEFAULT) AS p
+             CROSS APPLY sys.dm_exec_plan_attributes(q.plan_handle) AS a
+             WHERE a.attribute = 'dbid' AND CAST(a.[value] AS int) = DB_ID()
+               AND t.[text] LIKE '%@k AS k%calc.CalculationResult AS r%' AND t.[text] NOT LIKE '%dm_exec_plan_attributes%'
+            """).ToListAsync();
+        var distinct = plans.DistinctBy(p => p.Text).ToList();
+        Assert.True(distinct.Count == 5, $"{distinct.Count} texts, not 5 (keys, all numbers, numbers of a page, lines, numbers without an instance):\n{string.Join("\n---\n", distinct.Select(p => p.Text))}");
+        Assert.All(distinct, p => Assert.Contains("INNER LOOP JOIN calc.CalculationResult", p.Text, StringComparison.Ordinal));
+        foreach (var plan in plans)
+        {
+            var reads = XDocument.Parse(plan.Plan).Descendants()
+                .Where(e => e.Name.LocalName == "IndexScan" && e.Elements().Any(o => o.Name.LocalName == "Object" && (string?)o.Attribute("Table") == "[CalculationResult]"))
+                .ToList();
+            Assert.NotEmpty(reads);
+            Assert.All(reads, read =>
+            {
+                Assert.Equal("[IX_CalculationResult_DocRun]", (string?)read.Elements().First(o => o.Name.LocalName == "Object").Attribute("Index"));
+                var sought = read.Descendants().Where(e => e.Name.LocalName == "RangeColumns").Descendants()
+                    .Where(e => e.Name.LocalName == "ColumnReference").Select(e => (string?)e.Attribute("Column")).ToList();
+                Assert.Contains("CalculationRunId", sought);
+                Assert.Contains("PeriodKey", sought);
+            });
+        }
+    }
+
+    private sealed record PlanOf(string Text, string Plan);
 
     /// <summary>The recorder itself: a number in the text is a new query each time, a parameter is not.</summary>
     [Fact]
