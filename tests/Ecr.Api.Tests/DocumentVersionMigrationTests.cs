@@ -478,7 +478,7 @@ public sealed partial class DocumentVersionMigrationTests(SqlServerFixture sql)
         return $"v{version}|t{instance}|s{string.Join(",", sheets)}|{string.Join(";", cells)}|{string.Join(";", rows)}";
     }
 
-    private static async Task<HttpClient> SignedInAsync(EcrApiFactory app, string userName)
+    internal static async Task<HttpClient> SignedInAsync(EcrApiFactory app, string userName)
     {
         var client = app.CreateClient();
         var login = await client.PostAsJsonAsync(

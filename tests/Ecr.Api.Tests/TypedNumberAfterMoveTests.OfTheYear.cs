@@ -1,4 +1,4 @@
-// tests/Ecr.Api.Tests/DocumentVersionMigrationTests.TypedNumberOfTheYear.cs
+// tests/Ecr.Api.Tests/TypedNumberAfterMoveTests.OfTheYear.cs
 using System.Net;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.External;
@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Xunit;
+using static Ecr.Api.Tests.DocumentVersionMigrationTests;
 
 namespace Ecr.Api.Tests;
 
@@ -16,7 +17,7 @@ namespace Ecr.Api.Tests;
 /// A column that all months share had a copy in each month before the move. The move keeps the number of the first month. What was written into the copy
 /// of a later month, and when, says nothing about it.
 /// </summary>
-public sealed partial class DocumentVersionMigrationTests
+public sealed partial class TypedNumberAfterMoveTests
 {
     /// <param name="bound">The new version binds the cell (then only the mark holds it), or a mapping fills it.</param>
     /// <remarks>Mutation: take the last entry of all months of the year, in the rule of the load or in that of the mark - 12 instead of 7.</remarks>
@@ -30,13 +31,13 @@ public sealed partial class DocumentVersionMigrationTests
     {
         const int January = 209901;
         const int May = 209905;
-        var y = await ArrangeYearAsync(targetMonths: 12).ConfigureAwait(true);
+        var y = await _move.ArrangeYearAsync(targetMonths: 12).ConfigureAwait(true);
         int? entityId = null;
         try
         {
             var row = y.Row1ByPeriod[January];
             var shared = y.Doc.ColumnDefIds[1];
-            var mapId = await AddMappingAsync(y.TargetC2, rowKey: bound ? null : y.Row1Key).ConfigureAwait(true);
+            var mapId = await _move.AddMappingAsync(y.TargetC2, rowKey: bound ? null : y.Row1Key).ConfigureAwait(true);
             await using (var db = y.Builder.CreateContext())
             {
                 entityId = await db.EntityFieldMaps.AsNoTracking().Where(m => m.Id == mapId).Select(m => m.SourceEntityId).SingleAsync().ConfigureAwait(true);
@@ -59,7 +60,7 @@ public sealed partial class DocumentVersionMigrationTests
                     """).ConfigureAwait(true);
             }
 
-            using var app = CreateYearApp();
+            using var app = _move.CreateYearApp();
             using var client = await SignedInAsync(app, y.UserName).ConfigureAwait(true);
             using var moved = await PostYearAsync(client, y, dryRun: false).ConfigureAwait(true);
             var body = await moved.Content.ReadAsStringAsync().ConfigureAwait(true);

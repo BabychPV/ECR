@@ -1,4 +1,4 @@
-// tests/Ecr.Api.Tests/DocumentVersionMigrationTests.TypedNumberYearLayout.cs
+// tests/Ecr.Api.Tests/TypedNumberAfterMoveTests.cs
 using System.Net;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Documents;
@@ -11,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Xunit;
+using static Ecr.Api.Tests.DocumentVersionMigrationTests;
 
 namespace Ecr.Api.Tests;
 
@@ -21,8 +22,12 @@ namespace Ecr.Api.Tests;
 /// <remarks>
 /// The real move over HTTP and the real materialization. The journal keeps the id of the column F, and the load knows an entry by the code of its column.
 /// </remarks>
-public sealed partial class DocumentVersionMigrationTests
+[Collection("SqlServer")]
+public sealed partial class TypedNumberAfterMoveTests(SqlServerFixture sql)
 {
+    /// <summary>The scenario of a move to a year layout and its application.</summary>
+    private readonly DocumentVersionMigrationTests _move = new(sql);
+
     /// <param name="way">
     /// What happens beside the number typed in March. <c>cut</c>: the event of the move is kept, but its text ends in the middle, so nobody knows any more
     /// where the months went. <c>source</c>: the source had written into the cell after the person. <c>cleared</c>: the person had emptied it again.
@@ -44,7 +49,7 @@ public sealed partial class DocumentVersionMigrationTests
         string way, int expected, string origin)
     {
         const int March = 209903;
-        var y = await ArrangeYearAsync(targetMonths: 12, EnteredByMonth).ConfigureAwait(true);
+        var y = await _move.ArrangeYearAsync(targetMonths: 12, EnteredByMonth).ConfigureAwait(true);
         int? entityId = null;
         try
         {
@@ -62,7 +67,7 @@ public sealed partial class DocumentVersionMigrationTests
                 await db.CellValues.Where(c => c.PeriodKeyValue == March && c.TableRowId == row && c.ColumnDefId == y.SourceF).ExecuteDeleteAsync().ConfigureAwait(true);
             }
 
-            using var app = CreateYearApp();
+            using var app = _move.CreateYearApp();
             using var client = await SignedInAsync(app, y.UserName).ConfigureAwait(true);
             using var moved = await PostYearAsync(client, y, dryRun: false).ConfigureAwait(true);
             var body = await moved.Content.ReadAsStringAsync().ConfigureAwait(true);
@@ -99,7 +104,7 @@ public sealed partial class DocumentVersionMigrationTests
             }
 
             // The source of the month is connected to the column of the month: the one of F has no place in the new version.
-            var mapId = await AddMappingAsync(column, rowKey: y.Row1Key).ConfigureAwait(true);
+            var mapId = await _move.AddMappingAsync(column, rowKey: y.Row1Key).ConfigureAwait(true);
             await using (var db = y.Builder.CreateContext())
             {
                 entityId = await db.EntityFieldMaps.AsNoTracking().Where(m => m.Id == mapId).Select(m => m.SourceEntityId).SingleAsync().ConfigureAwait(true);

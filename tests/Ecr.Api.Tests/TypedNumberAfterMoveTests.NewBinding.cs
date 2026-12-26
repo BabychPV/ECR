@@ -1,4 +1,4 @@
-// tests/Ecr.Api.Tests/DocumentVersionMigrationTests.TypedNumberNewBinding.cs
+// tests/Ecr.Api.Tests/TypedNumberAfterMoveTests.NewBinding.cs
 using System.Net;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Documents;
@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Xunit;
+using static Ecr.Api.Tests.DocumentVersionMigrationTests;
 
 namespace Ecr.Api.Tests;
 
@@ -18,7 +19,7 @@ namespace Ecr.Api.Tests;
 /// binding stays (<c>CreateCellBindingHandler</c> marks it as manual), and a move to a version with the binding must not lose it either.
 /// </summary>
 /// <remarks>The real move over HTTP and the real materialization. Only the mark of a manual value holds a bound cell: the move sets it.</remarks>
-public sealed partial class DocumentVersionMigrationTests
+public sealed partial class TypedNumberAfterMoveTests
 {
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -27,13 +28,13 @@ public sealed partial class DocumentVersionMigrationTests
     public async Task A_typed_number_stays_when_the_new_version_binds_its_cell_to_the_source()
     {
         const int September = 209909;
-        var y = await ArrangeYearAsync(targetMonths: 12).ConfigureAwait(true);
+        var y = await _move.ArrangeYearAsync(targetMonths: 12).ConfigureAwait(true);
         int? entityId = null;
         try
         {
             var row = y.Row1ByPeriod[September];
             var typedInto = y.Doc.MonthColumnDefIds[8];
-            var mapId = await AddMappingAsync(y.TargetM9).ConfigureAwait(true);
+            var mapId = await _move.AddMappingAsync(y.TargetM9).ConfigureAwait(true);
             await using (var db = y.Builder.CreateContext())
             {
                 entityId = await db.EntityFieldMaps.AsNoTracking().Where(m => m.Id == mapId).Select(m => m.SourceEntityId).SingleAsync().ConfigureAwait(true);
@@ -49,7 +50,7 @@ public sealed partial class DocumentVersionMigrationTests
                     """).ConfigureAwait(true);
             }
 
-            using var app = CreateYearApp();
+            using var app = _move.CreateYearApp();
             using var client = await SignedInAsync(app, y.UserName).ConfigureAwait(true);
             using var moved = await PostYearAsync(client, y, dryRun: false).ConfigureAwait(true);
             var body = await moved.Content.ReadAsStringAsync().ConfigureAwait(true);
@@ -100,7 +101,7 @@ public sealed partial class DocumentVersionMigrationTests
     {
         const int September = 209909;
         const int October = 209910;
-        var y = await ArrangeYearAsync(targetMonths: 12, EnteredByMonth).ConfigureAwait(true);
+        var y = await _move.ArrangeYearAsync(targetMonths: 12, EnteredByMonth).ConfigureAwait(true);
         try
         {
             await TypedInMarchAsync(y, y.Row1ByPeriod[209903]).ConfigureAwait(true);   // F is an entered column
@@ -109,7 +110,7 @@ public sealed partial class DocumentVersionMigrationTests
             foreach (var (month, target) in new[] { (September, y.TargetFMonths[9]), (October, y.TargetFMonths[10]) })
             {
                 db.CellSourceBindings.Add(CellSourceBinding.Create(
-                    await AddMappingAsync(target).ConfigureAwait(true), y.TargetTableDefId, target, y.Row1Key, AggregationKind.Sum, isStep: false,
+                    await _move.AddMappingAsync(target).ConfigureAwait(true), y.TargetTableDefId, target, y.Row1Key, AggregationKind.Sum, isStep: false,
                     CellWindowSpec.CalendarMonth, allowManualOverride: true, y.UserId, DateTime.UtcNow));
                 await db.Database.ExecuteSqlAsync($"""
                     INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue,
@@ -121,7 +122,7 @@ public sealed partial class DocumentVersionMigrationTests
 
             await db.SaveChangesAsync().ConfigureAwait(true);
 
-            using var app = CreateYearApp();
+            using var app = _move.CreateYearApp();
             using var client = await SignedInAsync(app, y.UserName).ConfigureAwait(true);
             using var moved = await PostYearAsync(client, y, dryRun: false).ConfigureAwait(true);
             var body = await moved.Content.ReadAsStringAsync().ConfigureAwait(true);
