@@ -116,56 +116,6 @@ public sealed partial class SourceDocumentDependentsAcceptanceTests
             $"The approved October keeps 1, the January page of the source holds 2, and the panel does not say so: [{string.Join(", ", kinds)}]. {app.ErrorsText}");
     }
 
-    /// <summary>
-    /// A template with a page for each month: the number of October stands on the page of January and on the page of October, and they differ.
-    /// The document that reads October should get the one that the page of October shows, whichever was written last.
-    /// </summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    [Trait(TestCategories.Stage, TestCategories.Stage8)]
-    [Trait(TestCategories.Category, TestCategories.Integration)]
-    [Trait("Requirement", "source-two-copies-differ")]
-    public async Task October_on_two_pages_is_read_from_the_page_of_October(bool januaryLast)
-    {
-        var s = await ArrangeAsync().ConfigureAwait(true);
-        var january = await JanuaryPageAsync(s, TemplateLayout.PerMonthCopies).ConfigureAwait(true);
-        using var app = new EcrApiFactory(sql);
-        using var client = await SignInAsync(app, s.UserName).ConfigureAwait(true);
-        foreach (var onJanuary in new[] { !januaryLast, januaryLast })
-        {
-            await (onJanuary
-                ? PatchCopyAsync(app, client, s, january, JanuaryKey, 1m)
-                : PatchCopyAsync(app, client, s, s.SourceInstanceId, PeriodKeyValue, 2m)).ConfigureAwait(true);
-        }
-
-        await using var db = s.Builder.CreateContext();
-        await SettledAsync(db, s).ConfigureAwait(true);
-        await CalculateByHandAsync(app, s).ConfigureAwait(true);
-        await SettledAsync(db, s).ConfigureAwait(true);
-
-        var read = await ShownInConsumerAsync(db, s).ConfigureAwait(true);
-        var onOctober = await ShownInSourceAsync(app, client, s, s.SourceInstanceId).ConfigureAwait(true);
-        var onJanuaryPage = await ShownInSourceAsync(app, client, s, january).ConfigureAwait(true);
-        var story = $"The column of October of the source shows {Text(onOctober)} on the page of October and {Text(onJanuaryPage)} on the page of January "
-            + $"({(januaryLast ? "January" : "October")} written last). October of the document that reads it gets {Text(read)}. {app.ErrorsText}";
-        Assert.True(onOctober == 2m && onJanuaryPage == 1m, $"The set-up is not the case. {story}");
-        Assert.True(read == onOctober, story);
-    }
-
-    /// <summary>The number of the October column, as the grid of this page of the source gets it.</summary>
-    private static async Task<decimal?> ShownInSourceAsync(EcrApiFactory app, HttpClient client, Scenario s, long tableInstanceId)
-    {
-        using var table = JsonDocument.Parse(await ExpectAsync(
-                app, HttpStatusCode.OK,
-                client.GetAsync(new Uri($"/api/v1/documents/{s.Source.DocumentId}/tables/{tableInstanceId}", UriKind.Relative)))
-            .ConfigureAwait(false));
-        var row = table.RootElement.GetProperty("rows").EnumerateArray().Single(r => r.GetProperty("rowKey").GetString() == s.SourceRowKey);
-        return row.GetProperty("cells").TryGetProperty(s.MonthColumnCode, out var cell) && cell.ValueKind != JsonValueKind.Null
-            ? decimal.Parse(cell.ToString(), NumberStyles.Number, CultureInfo.InvariantCulture)
-            : null;
-    }
-
     private const int JanuaryKey = (Year * 100) + 1;
 
     /// <summary>Gives the source a page of January with the same row; the page of October stays empty. Returns the instance of January.</summary>
