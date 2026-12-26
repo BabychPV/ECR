@@ -257,8 +257,10 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     {
         const int Ceiling = 1; // Set from the first counted run.
         var world = await WithTwelveMonthsAsync(await ArrangeEmptyAsync(TemplateLayout.YearWithMonthColumns));
-        await PublishRecordedAsync(world, "M03", Code("X", 3), "row.IN[3]", " * 2", library: false);
-        _ = await AddFormulaColumnAsync(world, "TOTAL", null, $"[{Code("X", 3)}] * 1", await ColumnIdAsync(world, Code("X", 3)));
+
+        // Formulas all the way: a template formula never reads the result of a methodology (D-69).
+        var march = await AddFormulaColumnAsync(world, "F", 3, $"[{Code("IN", 3)}] * 2", world.InputColumns[3]);
+        _ = await AddFormulaColumnAsync(world, "TOTAL", null, $"[{Code("F", 3)}] * 1", march);
         await PublishRecordedAsync(world, "Z", "ZRES", "row.TOTAL", string.Empty, library: false);
         await SetInputAsync(world, month: 3, 10m);
         await PressYearAsync(world, minutes: 0);
@@ -292,7 +294,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.Equal("Z|60", await ReaderValueAsync(world, 1));
         Assert.Equal("Z|60", await ReaderValueAsync(world, 12));
         Assert.Empty(await StaleMonthsAsync(world));
-        Assert.Equal(passes.Distinct().Count(), passes.Count);
+        Assert.True(passes.Distinct().Count() == passes.Count, string.Join(", ", passes));
         Assert.Empty(await PressYearAsync(world, minutes: 30));
         Assert.True(seen.Count <= Ceiling, $"{passes.Count} passes, {seen.Count} commands");
     }
