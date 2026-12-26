@@ -4,7 +4,7 @@ SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'err.ECR-CALC-0409.recalcStateChanged', N'ru', N'Пока документ {documentId} пересчитывался, лист был подан или период {periodKey} закрыт. Новые результаты не применены, актуальными остаются прежние; пересчёт повторится с новым состоянием.'),
     (N'err.ECR-CALC-0409.recalcStateChanged', N'kz', N'{documentId} құжаты қайта есептеліп жатқанда парақ тапсырылды немесе {periodKey} кезеңі жабылды. Жаңа нәтижелер қолданылмады, алдыңғылары өзекті болып қалады; қайта есептеу жаңа күймен қайталанады.'),
-    -- F243: the same during a submission or an approval, which nobody repeats but the person. kz: working translation, to be checked by the terminologist.
+    -- F243: the same during a submission or an approval, which nobody repeats but the person.
     (N'err.ECR-CALC-0409.sheetsChangedMeanwhile', N'ru', N'Пока этот лист подавался или утверждался, другой лист или другой месяц документа подали, утвердили или вернули в работу. Ничего не сохранено. Повторите действие: числа рассчитаются с новым состоянием.'),
     (N'err.ECR-CALC-0409.sheetsChangedMeanwhile', N'kz', N'Осы парақ тапсырылып немесе бекітіліп жатқанда құжаттың басқа парағы немесе басқа айы тапсырылды, бекітілді не жұмысқа қайтарылды. Ештеңе сақталған жоқ. Әрекетті қайталаңыз: сандар жаңа күймен есептеледі.')
        ) AS v ([Key], Lang, Val)
