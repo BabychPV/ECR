@@ -474,6 +474,11 @@ public sealed class OldNumbersRead(
                 renewedAt = ofYear;
             }
 
+            if (renewedAt is null && !followsOpenMonths && since is { } unseen && IsApproved(states[month], month, formula.SheetDefId))
+            {
+                renewedAt = MayHoldSince((formula.SheetDefId, month), unseen);
+            }
+
             // An approved sheet keeps its number, but one calculated after the change and before the approval is new, and its readers may hold the old one.
             if (!followsOpenMonths && LeftOut(states.GetValueOrDefault(month), month, formula.SheetDefId)
                 && (renewedAt is null || !IsApproved(states[month], month, formula.SheetDefId)))
@@ -560,6 +565,15 @@ public sealed class OldNumbersRead(
             : _known.GetValueOrDefault(sheet.Month)?.FormulasHoldSince(sheet.SheetDefId, at, recorded: !ofSource);
         return run is not null && !(submitted < run) ? run : submitted;
     }
+
+    /// <summary>
+    /// For an approved sheet submitted after that moment while a registry was being saved: whether the change is in its numbers is not known. Nobody can
+    /// calculate them any more, so its readers are what can be made right: once calculated after the submission they agree with it either way.
+    /// </summary>
+    private DateTime? MayHoldSince((int SheetDefId, int Month) sheet, DateTime at)
+        => _submitted.TryGetValue(sheet, out var submission) && submission.ReadAt == SubmissionReadAt.BeforeAnyChange && submission.SubmittedAt >= at
+            ? submission.SubmittedAt
+            : null;
 
     /// <summary>The number of the sheet is calculated with what was new at that moment.</summary>
     private bool HasSeen((int SheetDefId, int Month) sheet, DateTime at) => NewSince(sheet, at) is not null;

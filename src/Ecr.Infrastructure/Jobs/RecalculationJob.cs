@@ -1169,6 +1169,17 @@ public sealed partial class RecalculationJob(
                             JournalOrder.Resource(request.DocumentId))
                         { ExhaustedKey = JobDeferral.SaveStillOpenKey };
                     }
+
+                    // The same question as after the start: a mark that was still being saved then is committed now. What this run has left out for its one
+                    // sheet can't be made up for here, so it begins again; then the first question sees the mark, and this one isn't asked any more.
+                    if (request.SheetDefId is { } stillOnly
+                        && await OtherSheetIsMarkedAsync(db, projectId, request, stillOnly, ct).ConfigureAwait(false))
+                    {
+                        await DropRunsAsync(periodRuns, ct).ConfigureAwait(false);
+                        throw new JobDeferredException(
+                            RecalculationDocumentLock.DeferDelay,
+                            "Another sheet of the document was marked as out of date while the recalculation was waiting; it begins again with the whole document.");
+                    }
                 }
 
                 IReadOnlyList<int> methodologyScope = periods;
