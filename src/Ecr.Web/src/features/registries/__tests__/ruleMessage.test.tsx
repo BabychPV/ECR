@@ -3,16 +3,17 @@ import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
-import type { RegistryDefinitionDto } from '@/api/types';
+import type { RegistryDefinitionDto, RegistryRuleDto } from '@/api/types';
 import { RegistryRules } from '../RegistryConstructor';
-import { buildSaveRequest, emptyRule, isComplete, type RuleDraft } from '../definition';
+import { buildSaveRequest, emptyRule, isComplete, toDraft, type RuleDraft } from '../definition';
 import { draftRules } from '../registryDraft';
 
 /**
  * What a rule says is the only thing the person who breaks it sees. The screen had no field for it, so a rule made here said nothing.
  *
  * Mutations: take the field out of the form - red "typed"; do not ask a new rule for a message - red "not ready"; ask an old rule for it -
- * red "control"; leave `otherMessages` out of `draftRules` - red "another language".
+ * red "saved without one"; leave `otherMessages` out of `draftRules` - red "another language"; out of `toDraft` - red "only in another language";
+ * do not mark a saved rule - red "saved without one".
  */
 const Definition = { id: 1, code: 'REG', fields: [], relations: [], rules: [], mappings: [] } as unknown as RegistryDefinitionDto;
 const New: RuleDraft = { ...emptyRule('Expression'), code: 'POSITIVE', expression: '[VALUE] > 0' };
@@ -50,10 +51,29 @@ describe('the message of a rule', () => {
     expect(screen.queryByText(/registries\.ruleIncomplete/)).toBeNull();
   });
 
-  it('control: a rule that was saved without one can still be saved, and nobody edits it without the right', () => {
-    render(<Stand rule={{ ...New, id: 7 }} canEdit={false} />);
+  it('a rule that was saved without one is marked, and can still be saved', () => {
+    render(<Stand rule={{ ...New, id: 7 }} />);
 
     expect(isComplete(current)).toBe(true);
+    expect(screen.getByText(/registries\.rules\.messageRequired/)).toBeDefined();
+    expect(message().getAttribute('aria-invalid')).not.toBe('true');
+
+    fireEvent.change(message(), { target: { value: 'Enter a value above zero.' } });
+    expect(screen.queryByText(/registries\.rules\.messageRequired/)).toBeNull();
+  });
+
+  it('a saved rule with a message only in another language is not marked, shows that text and keeps it', () => {
+    const saved = { ...New, id: 7, messageL10n: { values: { ru: 'Second' } } } as unknown as RegistryRuleDto;
+    render(<Stand rule={toDraft(saved, 'en')} />);
+
+    expect(screen.queryByText(/registries\.rules\.messageRequired/)).toBeNull();
+    expect(message().placeholder).toBe('Second');
+    expect(sent(current)).toEqual({ values: { ru: 'Second' } });
+  });
+
+  it('nobody edits it without the right, and there is nothing to mark', () => {
+    render(<Stand rule={{ ...New, id: 7 }} canEdit={false} />);
+
     expect(message().disabled).toBe(true);
     expect(screen.queryByText(/registries\.rules\.messageRequired/)).toBeNull();
   });
