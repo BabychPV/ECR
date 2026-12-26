@@ -35,7 +35,7 @@ public sealed partial class ReaderMonthMarksTests
         Assert.Equal([Mar], await OutOfDateAsync(s));
     }
 
-    /// <summary>Both versions have the formula. The submission of March asks by the tables March has: the mark has to name one of them.</summary>
+    /// <summary>Both versions have the formula. The submission of March looks for the marked tables on the sheet that March has: the mark has to name one of them.</summary>
     /// <param name="moved">March stands on the next version.</param>
     [Theory]
     [InlineData(false)]
@@ -55,7 +55,7 @@ public sealed partial class ReaderMonthMarksTests
 
         Assert.Equal([Mar], await OutOfDateAsync(s));
         await using var db = s.Builder.CreateContext();
-        var march = await new MethodologyStore(db).GetCalculationFreshnessAsync(s.Doc.DocumentId, Mar, [table], CancellationToken.None);
+        var march = await new MethodologyStore(db).GetCalculationFreshnessAsync(s.Doc.DocumentId, Mar, tableDefIds: null, CancellationToken.None);
         Assert.Equal([table], march.LostFormulaTables.Keys);
     }
 
