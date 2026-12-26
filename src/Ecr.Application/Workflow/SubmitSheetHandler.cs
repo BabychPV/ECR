@@ -292,7 +292,7 @@ public sealed class SubmitSheetHandler(
                     .ConfigureAwait(false);
 
                 // The queue comes last in the transaction, as in a save.
-                if (oldNumbers is not null && jobs is { EnlistsInCallerTransaction: true })
+                if (oldNumbers is not null && documentId < 0 && jobs is { EnlistsInCallerTransaction: true })
                 {
                     await oldNumbers.EnqueueAsync(jobs, documentId, innerCt).ConfigureAwait(false);
                 }
