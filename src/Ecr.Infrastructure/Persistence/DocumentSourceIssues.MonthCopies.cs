@@ -7,7 +7,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// The part of a source fingerprint that covers the numbers of a month kept outside the instance of that month. In a yearly layout with
 /// a column per month the source reader (<see cref="SourceDocumentCompositionReader.OwnerFirst"/>) takes March from the instance of March
 /// and, where that has no number, from another one: a year that was moved as one document has all its months in the first instance. The
-/// fingerprint of March covered only the instance of March, so a change of such a number woke nobody (H04).
+/// fingerprint of March covered only the instance of March, so a change of such a number woke nobody (H04). With a page for each month the
+/// pages have all month columns too, and the reader takes the first number it finds, so January's may be the one of March as well (F104).
 /// </summary>
 internal sealed partial class DocumentSourceIssues
 {
@@ -20,7 +21,7 @@ internal sealed partial class DocumentSourceIssues
     /// </summary>
     /// <remarks>
     /// Read are the cells of the first instance of the year only: that is where the numbers of a moved year are, and the grid writes
-    /// each month to its own instance. A number counts only while the month itself has none for the same row and column.
+    /// each month to its own instance. In a yearly layout a number counts only while the month itself has none for the same row and column.
     /// </remarks>
     internal static readonly string MonthCopiesSql = string.Create(
         System.Globalization.CultureInfo.InvariantCulture,
@@ -32,7 +33,7 @@ internal sealed partial class DocumentSourceIssues
                   FROM (SELECT DISTINCT s.D, s.P / 100 AS Y FROM s) AS y
                   JOIN doc.Document AS d ON d.Id = y.D
                   JOIN doc.Project AS p ON p.Id = d.ProjectId AND p.PeriodKind = {(byte)PeriodKind.Monthly}
-                 WHERE EXISTS (SELECT 1 FROM t WHERE t.D = y.D AND EXISTS ({YearLayoutTable}))) AS routed
+                 WHERE EXISTS (SELECT 1 FROM t WHERE t.D = y.D AND EXISTS ({MonthColumnsTable}))) AS routed
                ON routed.D = s.D AND routed.Y = s.P / 100
           LEFT HASH JOIN
                (SELECT x.D, x.Y, x.MonthNumber, COUNT_BIG(*) AS Cnt,
@@ -42,7 +43,8 @@ internal sealed partial class DocumentSourceIssues
                           FROM (SELECT DISTINCT s.D, s.P / 100 AS Y FROM s) AS y
                          INNER LOOP JOIN doc.Document AS d ON d.Id = y.D
                          INNER LOOP JOIN doc.Project AS p ON p.Id = d.ProjectId AND p.PeriodKind = {(byte)PeriodKind.Monthly}
-                         INNER LOOP JOIN t ON t.D = y.D AND EXISTS ({YearLayoutTable})
+                         INNER LOOP JOIN t ON t.D = y.D AND EXISTS ({MonthColumnsTable})
+                         CROSS APPLY (SELECT CASE WHEN EXISTS ({YearLayoutTable}) THEN 1 ELSE 0 END AS Routed) AS l
                          CROSS APPLY (SELECT TOP (1) i.PeriodKey, i.Id
                                         FROM (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11), (12)) AS n (N)
                                        INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId, TableDefId)))
@@ -62,7 +64,7 @@ internal sealed partial class DocumentSourceIssues
                                             INNER LOOP JOIN doc.CellValue AS oc WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId, ColumnDefId)))
                                                   ON oc.PeriodKey = o.PeriodKey AND oc.TableRowId = o.Id AND oc.ColumnDefId = c.ColumnDefId
                                             WHERE oi.PeriodKey = y.Y * 100 + cd.MonthNumber AND oi.DocumentId = y.D AND oi.TableDefId = t.T
-                                              AND oi.SheetCopyId IS NULL AND oc.ValueNumeric IS NOT NULL AND oc.IsEmpty = 0)) AS x
+                                              AND l.Routed = 1 AND oi.SheetCopyId IS NULL AND oc.ValueNumeric IS NOT NULL AND oc.IsEmpty = 0)) AS x
                  CROSS APPLY (SELECT HASHBYTES('SHA2_256', CONCAT(x.T, N'|', x.RowKey, N'|', x.ColumnDefId, N'|',
                                                                   CONVERT(nvarchar(80), x.ValueNumeric))) AS H) AS h
                  GROUP BY x.D, x.Y, x.MonthNumber) AS m
@@ -72,15 +74,22 @@ internal sealed partial class DocumentSourceIssues
     /// <summary>The whole statement of the fingerprints. Stands after <see cref="MonthCopiesSql"/>: fields are set in the order of the file.</summary>
     private static readonly string FingerprintsSql = SourceFingerprintSql + "\n" + MonthCopiesSql;
 
-    /// <summary>Whether table <c>t.T</c> has a yearly layout with month columns.</summary>
+    /// <summary>Whether table <c>t.T</c> has month columns.</summary>
+    private const string MonthColumnsTable =
+        """
+        SELECT 1
+          FROM cfg.ColumnDef AS mc WITH (FORCESEEK)
+         WHERE mc.TableDefId = t.T AND mc.IsMonthColumn = 1 AND mc.IsDeleted = 0 AND mc.MonthNumber IS NOT NULL
+        """;
+
+    /// <summary>Whether table <c>t.T</c> belongs to a template version with a yearly layout.</summary>
     private const string YearLayoutTable =
         """
         SELECT 1
           FROM cfg.TableDef AS td WITH (FORCESEEK)
          INNER LOOP JOIN cfg.SheetDef AS sd WITH (FORCESEEK) ON sd.Id = td.SheetDefId
          INNER LOOP JOIN cfg.TemplateVersion AS tv WITH (FORCESEEK) ON tv.Id = sd.TemplateVersionId AND tv.Layout = 1 -- YearWithMonthColumns
-         WHERE td.Id = t.T AND EXISTS (SELECT 1 FROM cfg.ColumnDef AS mc WITH (FORCESEEK)
-                                        WHERE mc.TableDefId = td.Id AND mc.IsMonthColumn = 1 AND mc.IsDeleted = 0 AND mc.MonthNumber IS NOT NULL)
+         WHERE td.Id = t.T
         """;
 
     /// <summary>

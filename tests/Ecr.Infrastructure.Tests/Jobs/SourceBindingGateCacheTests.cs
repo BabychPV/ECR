@@ -10,7 +10,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 
 /// <summary>
 /// B179 L2 perf («perf max», FormulaJobFixedCostTests 21 &gt; 20): ЗОНД звернень хука джерела з теплим кешем воріт —
-/// задача формул НЕ-джерела не звертається до бази (0), документа-джерела — одне звернення (екземпляри оригіналу).
+/// задача формул НЕ-джерела не звертається до бази (0), документа-джерела — два (екземпляри оригіналу; місяці сторінки, F104).
 /// </summary>
 /// <remarks>Детерміновано: лічильник команд контексту хука, без таймінгу; періоди 2099xx.</remarks>
 [Collection("SqlServer")]
@@ -21,13 +21,13 @@ public sealed class SourceBindingGateCacheTests(SqlServerFixture sql) : DbJobQue
 {
     private const int Month = 10;
 
-    /// <summary>Не-джерело — 0 звернень і нічого в черзі; джерело — рівно 1 звернення і одна батьківська задача.</summary>
+    /// <summary>Не-джерело — 0 звернень і нічого в черзі; джерело — рівно 2 звернення і одна батьківська задача.</summary>
     /// <remarks>
     /// Мутація: у хуку читати ворота з бази щоразу (<c>SourceBindingGate.LoadAsync</c> замість <c>gateCache.GetAsync</c>)
     /// — не-джерело дає ≥ 1 звернення, червоний.
     /// </remarks>
     [Fact]
-    public async Task Теплі_ворота_не_джерело_0_звернень_джерело_1()
+    public async Task Теплі_ворота_не_джерело_0_звернень_джерело_2()
     {
         var world = new SourceDependencyWorld(Sql);
         var (registryId, _) = world.Link();
@@ -44,9 +44,10 @@ public sealed class SourceBindingGateCacheTests(SqlServerFixture sql) : DbJobQue
         Assert.True(strangerCommands.Matching(string.Empty).Count == 0, strangerCommands.Format());
         Assert.Empty(await ParentRowsAsync(bindingId));
 
+        // F104: the second command asks which other months the page holds: a run that does not know them cannot tell without it.
         var sourceCommands = new CommandRecorder();
         await RunAsync(cache, source, sourceCommands);
-        Assert.True(sourceCommands.Matching(string.Empty).Count == 1, sourceCommands.Format());
+        Assert.True(sourceCommands.Matching(string.Empty).Count == 2, sourceCommands.Format());
         Assert.Single(await ParentRowsAsync(bindingId));
     }
 

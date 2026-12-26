@@ -197,7 +197,7 @@ internal sealed partial class SourceImpactAssessor(
     /// ✎ PERF-06b (<c>D-572</c>): місяці (1–12), які зміна джерела донесе до каскаду, і чому увесь рік (<c>null</c> місяців).
     /// </summary>
     /// <remarks>
-    /// Місячне джерело — свій місяць (хук і тригер ставлять задачу місяця). Річне/квартальне: затвердження/повернення — увесь рік
+    /// Місячне джерело — свій місяць, a page for each month also the months edited on it (F104, <see cref="PageMonthsAsync"/>). Річне/квартальне: затвердження/повернення — увесь рік
     /// (<see cref="Jobs.SourceApprovalChangeTrigger"/>: місяць лише в місячного); правка — місяці МІСЯЧНИХ колонок правки, якщо
     /// черга несе місяці (<see cref="ICalculationTrigger.CarriesSourceMonths"/>), прохід формул не змінить жодної іншої колонки
     /// (<see cref="WritesOtherColumnAsync"/>, інакше <c>SourceDocumentChangeHook.EditedMonthsAsync</c> місяців не дасть) і доказ
@@ -209,7 +209,9 @@ internal sealed partial class SourceImpactAssessor(
     {
         if (kind == PeriodKind.Monthly)
         {
-            return ([periodKey % 100], null);
+            return (change == SourceApprovalChange.Edited
+                ? await PageMonthsAsync(documentId, periodKey, editedMonths, ct).ConfigureAwait(false)
+                : [periodKey % 100], null);
         }
 
         if (change != SourceApprovalChange.Edited)
@@ -239,6 +241,38 @@ internal sealed partial class SourceImpactAssessor(
         }
 
         return ([.. editedMonths.Distinct().Order()], null);
+    }
+
+    /// <summary>
+    /// F104: the months an edit of a page of a monthly source reaches, as <see cref="Jobs.SourceDocumentChangeHook"/> tells them: the month of the
+    /// page and those of the edited columns; when these are not known, or the source carries a month into another one, every month the page holds.
+    /// </summary>
+    private async Task<IReadOnlyList<int>> PageMonthsAsync(
+        long documentId, int periodKey, IReadOnlyCollection<int>? editedMonths, CancellationToken ct)
+    {
+        var own = periodKey % 100;
+        var layouts = await (
+                from i in db.TableInstances.AsNoTracking()
+                where i.DocumentId == documentId && i.PeriodKeyValue == periodKey && i.SheetCopyId == null
+                join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
+                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+                join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
+                select v.Layout)
+            .Distinct()
+            .ToListAsync(ct).ConfigureAwait(false);
+        if (!layouts.Exists(l => Jobs.SourceDocumentChangeHook.HoldsOtherMonths(PeriodKind.Monthly, l)))
+        {
+            return [own];
+        }
+
+        var known = editedMonths is { Count: > 0 } && editedMonths.All(m => m is >= 1 and <= 12)
+            && trigger?.CarriesSourceMonths == true && planner is not null
+            && !await WritesOtherColumnAsync(documentId, periodKey, editedMonths, ct).ConfigureAwait(false)
+            && await planner.SourceKeepsMonthsAsync(documentId, ct).ConfigureAwait(false);
+        var months = known
+            ? editedMonths!
+            : (await Jobs.SourceDocumentChangeHook.HeldMonthsAsync(db, [(documentId, periodKey)], ct).ConfigureAwait(false))[(documentId, periodKey)];
+        return [.. months.Append(own).Distinct().Order()];
     }
 
     /// <summary>

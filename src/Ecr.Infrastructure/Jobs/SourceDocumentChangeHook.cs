@@ -146,7 +146,9 @@ public sealed partial class SourceDocumentChangeHook(
     ICalculationTrigger? sourceRecalculation = null,
     ILogger<SourceDocumentChangeHook>? logger = null,
     // B179 L2 (perf): у DI завжди є (singleton); без нього (ручна збірка в тестах) ворота читаються з бази щоразу.
-    SourceBindingGateCache? gateCache = null) : IRecalculationCompletionHook, IOwnRecalculationClaims
+    SourceBindingGateCache? gateCache = null,
+    // F104: which month a changed column holds, without a command: the job has read the structure already. Without it the database is asked.
+    IMetadataCache? metadata = null) : IRecalculationCompletionHook, IOwnRecalculationClaims
 {
     /// <summary>Pauses before the queueing is repeated: a short outage of the database or the scheduler.</summary>
     private static readonly TimeSpan[] RetryDelays =
@@ -256,12 +258,14 @@ public sealed partial class SourceDocumentChangeHook(
                 where templates.Contains(v.TemplateId)
                 join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
                 join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
-                select new { i.DocumentId, i.PeriodKeyValue, v.TemplateId, p.PeriodKind, d.ProjectId })
+                select new { i.DocumentId, i.PeriodKeyValue, v.TemplateId, p.PeriodKind, v.Layout, d.ProjectId })
             .Distinct()
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
         var matched = found.Where(f => periodsByDocument[f.DocumentId].Contains(f.PeriodKeyValue)).ToList();
+
+        var changedColumns = (periodsByDocument as ChangedPeriodsDictionary)?.ChangedColumns;
 
         // B179 L2b: правка джерела — спершу ВЛАСНИЙ перерахунок документа за період (злита ціль), споживачі — після
         // його успіху. Лишаються лише періоди, де тригер відмовив (затверджено все, закритий, архів): там одразу як у L2.
@@ -272,8 +276,9 @@ public sealed partial class SourceDocumentChangeHook(
             // ✎ PERF-06b live: Quartz теж зливає місяці (QuartzSourceMonths) — CarriesSourceMonths, а не злиття періодів.
             var editedMonths = sourceRecalculation.CarriesSourceMonths
                 ? await EditedMonthsAsync(
-                        matched.Where(f => f.PeriodKind != PeriodKind.Monthly).Select(f => (f.DocumentId, f.PeriodKeyValue, f.PeriodKind)),
-                        (periodsByDocument as ChangedPeriodsDictionary)?.ChangedColumns, ct)
+                        matched.Where(f => f.PeriodKind != PeriodKind.Monthly || HoldsOtherMonths(f.PeriodKind, f.Layout))
+                            .Select(f => (f.DocumentId, f.PeriodKeyValue, f.PeriodKind)),
+                        changedColumns, versions, ct)
                     .ConfigureAwait(false)
                 : new Dictionary<(long DocumentId, int PeriodKey), int[]>();
 
@@ -307,6 +312,11 @@ public sealed partial class SourceDocumentChangeHook(
         // ✎ PERF-06b (D-572): місяці, які довів власний перерахунок річного/квартального джерела (шлях RecalculationJob).
         var provenMonths = cellsEdited ? null : (periodsByDocument as ChangedPeriodsDictionary)?.SourceMonths;
 
+        var pages = await PageMonthsAsync(
+                matched.Where(f => HoldsOtherMonths(f.PeriodKind, f.Layout)).Select(f => (f.DocumentId, f.PeriodKeyValue)).Distinct().ToList(),
+                provenMonths, changedColumns, versions, ct)
+            .ConfigureAwait(false);
+
         // ✎ hse400-direct-ref P2: ціль — джерело (зв'язка чи пряме посилання), рік, місяць; пряме — і ПРОЄКТ документа-джерела
         // (споживачі лише цього проєкту, P-1130-HSE400-PROJ).
         var targets = new SortedSet<(int EdgeKey, int Year, int Month, int ProjectId)>();
@@ -316,7 +326,7 @@ public sealed partial class SourceDocumentChangeHook(
             // ✎ PERF-06b (D-572): річний/квартальний — місяці, доведені `-auto` джерела (у межах місяців періоду), кожен
             // своєю задачею зв'язки; каскад споживача зливає їх об'єднанням. Не доведено — увесь рік, як доти.
             int[] months = f.PeriodKind == PeriodKind.Monthly
-                ? [f.PeriodKeyValue % 100]
+                ? pages.GetValueOrDefault((f.DocumentId, f.PeriodKeyValue)) ?? [f.PeriodKeyValue % 100]
                 : OwnedProvenMonths(f.PeriodKind, f.PeriodKeyValue, provenMonths) ?? [0];
             foreach (var link in links.Where(l => l.SourceTemplateId == f.TemplateId))
             {
@@ -364,14 +374,133 @@ public sealed partial class SourceDocumentChangeHook(
     }
 
     /// <summary>
+    /// F104: whether a page of a month can hold numbers of other months that the readers take. In a monthly template with a page for each month
+    /// every page has all month columns, and October may stand on the page of January; in a yearly layout a number is written to the instance of
+    /// its own month, and that one is calculated.
+    /// </summary>
+    /// <param name="kind">Length of the periods of the project.</param>
+    /// <param name="layout">Layout of the template version.</param>
+    internal static bool HoldsOtherMonths(PeriodKind kind, TemplateLayout layout)
+        => kind == PeriodKind.Monthly && layout == TemplateLayout.PerMonthCopies;
+
+    /// <summary>
+    /// F104: the months a change of a page reaches, always with the month of the page: those the own calculation has proven, else those of the
+    /// changed columns, else every other month the page has a cell for (<see cref="HeldMonthsAsync"/>).
+    /// </summary>
+    private async Task<Dictionary<(long DocumentId, int PeriodKey), int[]>> PageMonthsAsync(
+        List<(long DocumentId, int PeriodKey)> pages,
+        IReadOnlyDictionary<int, IReadOnlySet<int>>? proven,
+        IReadOnlyDictionary<int, IReadOnlySet<int>>? changedColumns,
+        IReadOnlySet<int>? versions,
+        CancellationToken ct)
+    {
+        if (pages.Count == 0)
+        {
+            return [];
+        }
+
+        var result = await EditedMonthsAsync(
+                pages.Where(p => proven?.ContainsKey(p.PeriodKey) != true).Select(p => (p.DocumentId, p.PeriodKey, PeriodKind.Monthly)),
+                changedColumns, versions, ct)
+            .ConfigureAwait(false);
+        foreach (var page in pages)
+        {
+            if (proven?.GetValueOrDefault(page.PeriodKey) is { Count: > 0 } months)
+            {
+                result[page] = [.. months.Append(page.PeriodKey % 100).Distinct().Order()];
+            }
+        }
+
+        var unknown = pages.Where(p => !result.ContainsKey(p)).ToList();
+        if (unknown.Count > 0)
+        {
+            var held = await HeldMonthsAsync(db, unknown, ct).ConfigureAwait(false);
+            foreach (var page in unknown)
+            {
+                result[page] = [.. held[page].Append(page.PeriodKey % 100).Distinct().Order()];
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// F104: the months, other than its own, that a page has a cell for, whatever the cell holds: a cleared one and one of a deleted row count
+    /// too, since the change may be just that. One command for any number of pages; it reads the cells of these pages only.
+    /// </summary>
+    /// <param name="db">Database.</param>
+    /// <param name="pages">Document and period.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Each page with its months; empty - it holds its own month only.</returns>
+    internal static async Task<ILookup<(long DocumentId, int PeriodKey), int>> HeldMonthsAsync(
+        EcrDbContext db, IReadOnlyCollection<(long DocumentId, int PeriodKey)> pages, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        var asked = System.Text.Json.JsonSerializer.Serialize(pages.Select(p => new { d = p.DocumentId, p = p.PeriodKey }));
+        var held = await db.Database.SqlQuery<HeldMonth>($"""
+                SELECT DISTINCT a.D AS DocumentId, a.P AS PeriodKey, CAST(cd.MonthNumber AS int) AS MonthNumber
+                  FROM (SELECT DISTINCT j.D, j.P, x.ColumnDefId
+                          FROM OPENJSON({asked}) WITH (D bigint '$.d', P int '$.p') AS j
+                         INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                               ON i.PeriodKey = j.P AND i.DocumentId = j.D AND i.SheetCopyId IS NULL
+                         INNER LOOP JOIN doc.TableRow AS r WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId)))
+                               ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
+                         INNER LOOP JOIN doc.CellValue AS x WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId)))
+                               ON x.PeriodKey = r.PeriodKey AND x.TableRowId = r.Id) AS a
+                 INNER JOIN cfg.ColumnDef AS cd ON cd.Id = a.ColumnDefId
+                 WHERE cd.IsMonthColumn = 1 AND cd.IsDeleted = 0 AND cd.MonthNumber <> a.P % 100
+                """)
+            .ToListAsync(ct).ConfigureAwait(false);
+        return held.ToLookup(h => (h.DocumentId, h.PeriodKey), h => h.MonthNumber);
+    }
+
+    /// <summary>A month a page has a cell for.</summary>
+    private sealed record HeldMonth(long DocumentId, int PeriodKey, int MonthNumber);
+
+    /// <summary>The changed columns with their months: from the structure the job has read, or one command.</summary>
+    private async Task<Dictionary<int, (bool IsMonth, int? Month)>> ColumnMonthsAsync(
+        List<int> ids, IReadOnlySet<int>? versions, CancellationToken ct)
+    {
+        if (metadata is not null && versions is not null)
+        {
+            var known = new Dictionary<int, (bool IsMonth, int? Month)>();
+            foreach (var version in versions)
+            {
+                var columns = (await metadata.GetAsync(version, ct).ConfigureAwait(false)).ColumnsById;
+                foreach (var id in ids)
+                {
+                    if (columns.TryGetValue(id, out var column))
+                    {
+                        known[id] = (column.IsMonthColumn, column.MonthNumber);
+                    }
+                }
+            }
+
+            if (ids.TrueForAll(known.ContainsKey))
+            {
+                return known;
+            }
+        }
+
+        return (await db.ColumnDefs.AsNoTracking()
+                .Where(c => ids.Contains(c.Id))
+                .Select(c => new { c.Id, c.IsMonthColumn, c.MonthNumber })
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .ToDictionary(c => c.Id, c => (c.IsMonthColumn, (int?)c.MonthNumber));
+    }
+
+    /// <summary>
     /// ✎ PERF-06b (<c>D-572</c>): місяці правки за (документ, період) річного/квартального джерела — коли КОЖНА колонка, яку
     /// змінив прохід формул у періоді (насіння й похідні), місячна (<c>IsMonthColumn</c> з номером) і в межах місяців періоду.
     /// Не-місячна колонка (рядок видалено — сіються всі колонки), невідома колонка чи колонок немає — періоду в результаті
     /// немає (увесь рік). Одне звернення до бази — лише коли є такі періоди й відомі колонки.
+    /// F104: a page of a monthly source may change any month, and its own month is always among the answer.
     /// </summary>
     private async Task<Dictionary<(long DocumentId, int PeriodKey), int[]>> EditedMonthsAsync(
         IEnumerable<(long DocumentId, int PeriodKey, PeriodKind Kind)> periods,
         IReadOnlyDictionary<int, IReadOnlySet<int>>? changedColumns,
+        IReadOnlySet<int>? versions,
         CancellationToken ct)
     {
         var result = new Dictionary<(long, int), int[]>();
@@ -382,20 +511,17 @@ public sealed partial class SourceDocumentChangeHook(
         }
 
         var ids = wanted.SelectMany(p => changedColumns![p.PeriodKey]).Distinct().ToList();
-        var columns = await db.ColumnDefs.AsNoTracking()
-            .Where(c => ids.Contains(c.Id))
-            .Select(c => new { c.Id, c.IsMonthColumn, c.MonthNumber })
-            .ToDictionaryAsync(c => c.Id, ct)
-            .ConfigureAwait(false);
+        var columns = await ColumnMonthsAsync(ids, versions, ct).ConfigureAwait(false);
 
         foreach (var (documentId, periodKey, kind) in wanted)
         {
-            var owned = DocumentSourceGate.OwnedMonths(kind, periodKey % 100).ToHashSet();
+            var monthly = kind == PeriodKind.Monthly;
+            var owned = (monthly ? Enumerable.Range(1, 12) : DocumentSourceGate.OwnedMonths(kind, periodKey % 100)).ToHashSet();
             var months = new SortedSet<int>();
             var known = true;
             foreach (var id in changedColumns![periodKey])
             {
-                if (columns.TryGetValue(id, out var column) && column.IsMonthColumn && column.MonthNumber is { } m && owned.Contains(m))
+                if (columns.TryGetValue(id, out var column) && column.IsMonth && column.Month is { } m && owned.Contains(m))
                 {
                     months.Add(m);
                 }
@@ -408,6 +534,11 @@ public sealed partial class SourceDocumentChangeHook(
 
             if (known && months.Count > 0)
             {
+                if (monthly)
+                {
+                    months.Add(periodKey % 100);
+                }
+
                 result[(documentId, periodKey)] = [.. months];
             }
         }
