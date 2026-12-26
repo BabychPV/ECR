@@ -25,6 +25,6 @@
 - A month that is submitted or approved right after an edit takes the new number of the whole year with it; other submitted months get the mark "recalculated after submission". If another month of the same sheet is being submitted, approved or changed at that moment, the step waits for it, 3 seconds at most (`Database:SheetOtherMonthsTimeoutSeconds`), and then names the busy month.
 - "Recalculated after submission" is now given only when a number that the submitted month shows itself has changed. A result that is stored for a month but shown by no column of it (raw view `rpt.v_CalculationResult`, results panel) can change in a submitted month without a mark.
 - Known limits:
-  - A script that reads another month by the column's own code (`row.GAS_M10`) is not followed yet: a change of that month marks nothing. Write such a read with the number of the month: `row.GAS[10]`.
-  - A row that was added after the approval may mark an approved month that never had it, when a value is typed into one of its month columns that the methodology reads. The approved number is not affected.
+  - Until batch 21, a script that reads another month by the column's own code (`row.GAS_M10`) is not followed: a change of that month marks nothing. Since batch 21 it is followed like `row.GAS[10]`.
+  - Until batch 21, a row that was added after the approval may mark an approved month that never had it, when a value is typed into one of its month columns that the methodology reads. The approved number is not affected. Since batch 21 there is no such mark.
 - No migration, no new rights.
