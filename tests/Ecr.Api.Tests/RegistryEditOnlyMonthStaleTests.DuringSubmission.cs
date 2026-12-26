@@ -3,6 +3,7 @@ using System.Data.Common;
 using System.Net;
 using System.Reflection;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
@@ -79,7 +80,7 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
     [Trait("Requirement", "fx-old-number-submission-moment")]
     public async Task A_registry_save_that_is_not_committed_yet_leaves_the_number_old()
     {
-        var s = await ArrangeAsync(rowCount: 1).ConfigureAwait(true);
+        var s = await ArrangeAsync(rowCount: 1, extra: ["Calculation.Recalculate"]).ConfigureAwait(true);
         var b = await AddReaderSheetAsync(s).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
         using var author = await SignInAsync(app, s.UserName).ConfigureAwait(true);
@@ -96,6 +97,71 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
 
         var refusal = await ExpectAsync(app, HttpStatusCode.UnprocessableEntity, SubmitAsync(submitter, s, b.SheetDefId)).ConfigureAwait(true);
         Assert.Contains("ECR-SUB-4221", refusal, StringComparison.Ordinal);
+
+        // What the refusal asks for is enough, although the sheet with the old number is submitted already.
+        await SubmitAfterRecalculationAsync(app, author, submitter, s, s, b).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// The sheet is submitted after its registry has changed, so its number is new. If another registry is being saved in that moment, the submission has
+    /// no moment of its own and the reader is held all the same: one recalculation too many, never an old number. The recalculation lets the person through.
+    /// </summary>
+    /// <param name="otherIsSaved">Another registry that a formula reads is being saved during the submission.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-old-number-submission-moment")]
+    public async Task A_save_of_another_registry_during_the_submission_costs_one_recalculation(bool otherIsSaved)
+    {
+        var s = await ArrangeAsync(rowCount: 1, extra: ["Calculation.Recalculate"]).ConfigureAwait(true);
+        var b = await AddReaderSheetAsync(s).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
+        using var author = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+        using var submitter = await SignInAsync(app, await PersonAsync(s, GrantLevel.Submit).ConfigureAwait(true)).ConfigureAwait(true);
+        await PublishReaderAsync(app, author, s, b).ConfigureAwait(true);
+        await PatchAsync(app, author, s, 0, s.InputCode, Input).ConfigureAwait(true);
+        await ExpectOutAsync(app, s, b, OutWithOneEntry).ConfigureAwait(true);
+        await AddEntryAsync(s, "E2").ConfigureAwait(true);
+        await ChangeRegistryAsync(s).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+
+        async Task SubmitSourceAsync()
+            => _ = await ExpectAsync(app, HttpStatusCode.NoContent, SubmitAsync(submitter, s, s.Document.SheetDefId)).ConfigureAwait(false);
+        await (otherIsSaved ? WhileAnotherRegistryIsSavedAsync(s, SubmitSourceAsync) : SubmitSourceAsync()).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+
+        if (!otherIsSaved)
+        {
+            _ = await ExpectAsync(app, HttpStatusCode.NoContent, SubmitAsync(submitter, s, b.SheetDefId)).ConfigureAwait(true);
+            Assert.Equal(OutWithTwoEntries, await OutAsync(s, b).ConfigureAwait(true));
+            return;
+        }
+
+        var refusal = await ExpectAsync(app, HttpStatusCode.UnprocessableEntity, SubmitAsync(submitter, s, b.SheetDefId)).ConfigureAwait(true);
+        Assert.Contains("ECR-SUB-4221", refusal, StringComparison.Ordinal);
+        await SubmitAfterRecalculationAsync(app, author, submitter, s, s, b).ConfigureAwait(true);
+    }
+
+    /// <summary>Another registry that some formula reads is written and not committed while <paramref name="action"/> runs.</summary>
+    private static async Task WhileAnotherRegistryIsSavedAsync(Scenario s, Func<Task> action)
+    {
+        await using var db = s.Builder.CreateContext();
+        var other = new RegistryDef(EcrCode.Create($"RO{Guid.NewGuid():N}"[..12].ToUpperInvariant()), Name("Other registry"), isTemporal: false);
+        db.RegistryDefs.Add(other);
+        _ = await db.SaveChangesAsync().ConfigureAwait(false);
+        db.RegistryUses.Add(RegistryUse.ForTemplateFormula(int.MaxValue - other.Id, other.Id, null));
+        _ = await db.SaveChangesAsync().ConfigureAwait(false);
+        await using (var save = await db.Database.BeginTransactionAsync().ConfigureAwait(false))
+        {
+            Assert.Equal(1, await db.RegistryDefs.Where(r => r.Id == other.Id)
+                .ExecuteUpdateAsync(u => u.SetProperty(r => r.DataRevision, r => r.DataRevision + 1)).ConfigureAwait(false));
+            await action().ConfigureAwait(false);
+            await save.CommitAsync().ConfigureAwait(false);
+        }
+
+        _ = await db.RegistryUses.Where(u => u.RegistryDefId == other.Id).ExecuteDeleteAsync().ConfigureAwait(false);
     }
 
     /// <summary>Saves an entry as the program does; <paramref name="beforeCommit"/> runs when all is written, the moment of the change too.</summary>
