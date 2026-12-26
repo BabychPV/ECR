@@ -88,6 +88,28 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.Contains(Period(3), await OutOfDateMonthsAsync(world));
     }
 
+    /// <summary>The setting is off: with a page per month the edit concerns its own month and nothing else, as before.</summary>
+    /// <param name="common">The column belongs to no month; otherwise it is the one of February.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F180")]
+    public async Task Without_the_routing_an_edit_concerns_its_own_month_only(bool common)
+    {
+        var (world, column, month) = await RoutedAsync(TemplateLayout.PerMonthCopies, common);
+        await using var harness = new Harness(sql.ConnectionString, Now);
+        await harness.RunAsync(world, Period(3));
+
+        await PutAsync(world, column, world.Rows[month], month, 7m);
+        await using var edit = new Harness(sql.ConnectionString, Now.AddMinutes(10));
+        Assert.Equal([Period(month)], await AskedAsync(edit, world, column, month));
+        await edit.MarkReadersOfEditAsync(world with { InputColumns = new Dictionary<int, int> { [month] = column } }, month);
+
+        Assert.DoesNotContain(Period(3), await OutOfDateMonthsAsync(world));
+    }
+
     /// <summary>ZRES takes one column: the one of February, or one of no month, kept in January. It holds 5.</summary>
     private async Task<(World World, int Column, int Month)> RoutedAsync(TemplateLayout layout, bool common)
     {
