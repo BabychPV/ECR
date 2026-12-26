@@ -188,6 +188,50 @@ public sealed partial class MaterializeCellBindingTests
         Assert.Equal([(202601, column, 5m)], await NumbersAsync(stand));
     }
 
+    /// <summary>
+    /// A person saves a number; before the save is committed an administrator binds the cell. Neither knows of the other: the binding does not see
+    /// the number, the save does not know of the binding, so the number has no mark. The first number of PI does not replace it.
+    /// </summary>
+    /// <remarks>
+    /// The binding runs inside the first call the save makes in its own transaction, after its plan. Mutation: take the look at the journal out of
+    /// <c>MaterializeCollectedDataJob.SyncCellsSql</c> - 744.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F123")]
+    public async Task A_number_saved_while_its_cell_was_being_bound_stays()
+    {
+        var stand = await YearLayoutStandAsync(yearLayout: true, documents: 1, months: 3);
+        await using var cleanup = stand;
+        var (db, chain, column) = (stand.Db, stand.Chain, stand.Chain.ColumnDefIds[1]);
+        var meanwhile = new Meanwhile();
+        await using var provider = await YearProviderAsync(s => Interrupt<ICellStore>(s, nameof(ICellStore.LimitLockWaitAsync), meanwhile));
+        var person = await AdministratorAsync(stand);
+        var code = await db.ColumnDefs.Where(c => c.Id == column).Select(c => c.Code).SingleAsync();
+        var told = (Trial: -1, Kept: -1);
+        meanwhile.Next = async () => told = await FilledFromPiAsync(stand, provider, column, stand.Field, convert: false);
+
+        await AsPersonAsync(provider, person, async services =>
+        {
+            var row = Assert.Single(await services.GetRequiredService<IRowStore>()
+                .GetRowsAsync(chain.TableInstanceId, chain.PeriodKey, CancellationToken.None));
+            await services.GetRequiredService<PatchCellsHandler>().HandleAsync(
+                new PatchCellsRequest(
+                    chain.TableInstanceId, chain.PeriodKey.Value, CellChangeOrigins.UserEdit,
+                    [new PatchRow(row.RowKey, row.RowVersion, [new PatchCell(code, 5m, Expected: new ExpectedCellValue(null))])]),
+                CancellationToken.None);
+        });
+        Assert.Equal((1, (0, 0)), (meanwhile.Ran, told));
+        Assert.Equal([(202601, column, 5m)], await NumbersAsync(stand));
+
+        await stand.PointsAsync(Local2026.AddMonths(2), 31 * 24, _ => 1m);
+        await RunMonthAsync(provider, stand, 3);
+
+        Assert.Equal([(202601, column, 5m)], await NumbersAsync(stand));
+        Assert.Equal(1, await db.CellFormulaOverrides.CountAsync(o => o.ColumnDefId == column));
+    }
+
     /// <summary>Binds the cell or converts its mapping, the trial first.</summary>
     /// <returns>How many numbers of people the trial and then the real request say will stay.</returns>
     private static async Task<(int Trial, int Kept)> FilledFromPiAsync(
