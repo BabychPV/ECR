@@ -872,8 +872,9 @@ AS
 BEGIN
     -- Binary comparison: the marks are of one case. By the rules of the database the same replacements took ten times as long (template of 86 tables: 10 s, not 1).
     IF @Archive = 1
-        RETURN REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(@Text COLLATE Latin1_General_BIN2,
+        RETURN REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(@Text COLLATE Latin1_General_BIN2,
                    N' WITH (FORCESEEK (1 (PeriodKey, TableRowId)))', N''),
+                   N' WITH (FORCESEEK)', N''),
                    N'rpt.fn_LateRow(0,', N'rpt.fn_LateRow(1,'),
                    N'doc.TableInstance', N'arc.TableInstance'),
                    N'doc.TableRow', N'arc.TableRow'),
@@ -2213,6 +2214,8 @@ OUTER APPLY (SELECT ' + STUFF(@plainAgg, 1, 2, N'') + N' FROM doc.CellValue AS x
             -- Mo = 0 - якір року), колонку вибирає слот fm.n.
             -- Q-17.slotmap: мапа fm - рядки rpt.ViewSlot цієї вʼюхи з Mo IS NOT NULL (замість inline VALUES; та сама умова власника).
             SET @extra = @extra + 1;   -- fm (rpt.ViewSlot)
+            -- F252: both seeks are forced, here and in the stable view. The server takes the average rows of an instance in the whole database for ours:
+            -- where other tables are large it read every row and cell of the database once, to keep the few of this table.
             SET @ownerRows = N'
 LEFT HASH JOIN (' + @famHead + N'SELECT c.ProjectId, c.DocumentId, c.Yr, c.RowKey' + @famAgg + N'
                   FROM rpt.ViewSlot AS fm
@@ -2223,8 +2226,8 @@ LEFT HASH JOIN (' + @famHead + N'SELECT c.ProjectId, c.DocumentId, c.Yr, c.RowKe
                                      LEFT JOIN (SELECT ProjectId, PeriodKey / 100 AS Yr, MIN(PeriodKey) AS AnchorKey
                                                   FROM doc.Period GROUP BY ProjectId, PeriodKey / 100) AS pa
                                             ON pa.ProjectId = od.ProjectId AND pa.Yr = oi.PeriodKey / 100
-                                     JOIN doc.TableRow AS ow ON ow.PeriodKey = oi.PeriodKey AND ow.TableInstanceId = oi.Id AND ow.IsDeleted = 0
-                                     JOIN doc.CellValue AS x ON x.PeriodKey = ow.PeriodKey AND x.TableRowId = ow.Id
+                                     JOIN doc.TableRow AS ow WITH (FORCESEEK) ON ow.PeriodKey = oi.PeriodKey AND ow.TableInstanceId = oi.Id AND ow.IsDeleted = 0
+                                     JOIN doc.CellValue AS x WITH (FORCESEEK (1 (PeriodKey, TableRowId))) ON x.PeriodKey = ow.PeriodKey AND x.TableRowId = ow.Id
                                     WHERE oi.TableDefId = ' + CAST(@id AS nvarchar(10))
                 -- ✎ L5: з маршрутизованими обчислюваними власник - лише ОРИГІНАЛ аркуша (MonthRoutedCellStore: OriginalOnly), рядки копії
                 -- з тим самим RowKey не змішуються з ним у MAX. Без них текст як до L5. fx-one-cell-two-numbers: the same for a year layout
@@ -3899,8 +3902,8 @@ LEFT HASH JOIN (' + @famHead + N'SELECT c.ProjectId, c.DocumentId, c.Yr, c.RowKe
                                      LEFT JOIN (SELECT ProjectId, PeriodKey / 100 AS Yr, MIN(PeriodKey) AS AnchorKey
                                                   FROM doc.Period GROUP BY ProjectId, PeriodKey / 100) AS pa
                                             ON pa.ProjectId = od.ProjectId AND pa.Yr = oi.PeriodKey / 100
-                                     JOIN doc.TableRow AS ow ON ow.PeriodKey = oi.PeriodKey AND ow.TableInstanceId = oi.Id AND ow.IsDeleted = 0
-                                     JOIN doc.CellValue AS x ON x.PeriodKey = ow.PeriodKey AND x.TableRowId = ow.Id
+                                     JOIN doc.TableRow AS ow WITH (FORCESEEK) ON ow.PeriodKey = oi.PeriodKey AND ow.TableInstanceId = oi.Id AND ow.IsDeleted = 0
+                                     JOIN doc.CellValue AS x WITH (FORCESEEK (1 (PeriodKey, TableRowId))) ON x.PeriodKey = ow.PeriodKey AND x.TableRowId = ow.Id
                                     WHERE oi.TableDefId IN (' + @tids + N')'
                     -- ✎ L5: with routed computed columns the owner is the sheet ORIGINAL only (API: OriginalOnly); otherwise as before.
                     -- fx-one-cell-two-numbers: the same for a year layout with entered columns only (@rcTids: tables of such versions).
