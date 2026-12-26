@@ -56,7 +56,7 @@ internal sealed class OwnerCellsAtCommit : IDisposable
          OUTER APPLY (SELECT TOP (1) e.Id, e.NewValue
                         FROM aud.CellChange AS e
                        WHERE c.SeenEntryId IS NOT NULL AND e.DocumentId = c.DocumentId AND e.TableRowId = r.Id
-                         AND e.ColumnDefId = c.ColumnDefId AND e.ChangedAt > DATEADD(minute, -{ClockToleranceMinutes}, SYSUTCDATETIME())
+                         AND e.ColumnDefId = c.ColumnDefId AND e.ChangedAt > DATEADD(second, -@back, SYSUTCDATETIME())
                          AND e.PeriodKey = r.PeriodKey AND e.Id > c.SeenEntryId AND e.Origin IN ({CellChangeOrigins.HumanOriginsSql})
                        ORDER BY e.Id DESC) AS newest
          OUTER APPLY (SELECT newest.Id WHERE DATALENGTH(newest.NewValue) > 0) AS typed
@@ -64,15 +64,16 @@ internal sealed class OwnerCellsAtCommit : IDisposable
         """;
 
     /// <summary>
-    /// How far back the look at the journal goes. It covers the time from the plan to the commit and the difference between the clocks of the
-    /// servers; an entry that is older was there for the plan to see.
+    /// How far back the look at the journal goes beyond the plan: the difference between the clocks of the servers. An entry that is older was there for the
+    /// plan to see.
     /// </summary>
-    private const string ClockToleranceMinutes = "60";
+    private static readonly TimeSpan ClockTolerance = TimeSpan.FromMinutes(60);
 
     private readonly EcrDbContext _db;
     private readonly List<Cell> _cells;
+    private readonly Func<TimeSpan> _sincePlan;
 
-    private OwnerCellsAtCommit(EcrDbContext db, List<Cell> cells) => (_db, _cells) = (db, cells);
+    private OwnerCellsAtCommit(EcrDbContext db, List<Cell> cells, Func<TimeSpan> sincePlan) => (_db, _cells, _sincePlan) = (db, cells, sincePlan);
 
     /// <summary>A cell of the write by the month that keeps it.</summary>
     /// <param name="WrittenFrom">Table instance of the month it is written from: the writer knows the table by it.</param>
@@ -91,7 +92,8 @@ internal sealed class OwnerCellsAtCommit : IDisposable
     /// <summary>Until the result is disposed, every commit of the context looks at these cells first; <c>null</c> - there are none.</summary>
     /// <param name="db">Context of the write.</param>
     /// <param name="cells">The cells.</param>
-    public static OwnerCellsAtCommit? Begin(EcrDbContext db, IEnumerable<Cell> cells)
+    /// <param name="sincePlan">The time since the plan began to read the journal, however long the write has waited.</param>
+    public static OwnerCellsAtCommit? Begin(EcrDbContext db, IEnumerable<Cell> cells, Func<TimeSpan> sincePlan)
     {
         List<Cell> asked = [.. cells];
         if (asked.Count == 0)
@@ -99,7 +101,7 @@ internal sealed class OwnerCellsAtCommit : IDisposable
             return null;
         }
 
-        var check = new OwnerCellsAtCommit(db, asked);
+        var check = new OwnerCellsAtCommit(db, asked, sincePlan);
         Active.AddOrUpdate(db, check);
         return check;
     }
@@ -131,7 +133,8 @@ internal sealed class OwnerCellsAtCommit : IDisposable
                 s = c.WindowStartUtc?.ToString("yyyy-MM-dd'T'HH:mm:ss.fff", CultureInfo.InvariantCulture),
             })),
         };
-        var taken = await _db.Database.SqlQueryRaw<Taken>(TakenSql, json).ToListAsync(ct).ConfigureAwait(false);
+        var back = new SqlParameter("@back", SqlDbType.Int) { Value = (int)Math.Ceiling((ClockTolerance + _sincePlan()).TotalSeconds) };
+        var taken = await _db.Database.SqlQueryRaw<Taken>(TakenSql, json, back).ToListAsync(ct).ConfigureAwait(false);
         if (taken.Count > 0)
         {
             throw new TakenException([.. taken.Select(t => (_cells[t.N], t.Typed))]);
