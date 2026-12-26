@@ -40,18 +40,23 @@ public sealed partial class UnitLimitsApiTests
     }
 
     /// <summary>
-    /// A row without a month belongs to every month. January is submitted, then the shared number gets wrong: December is refused because
-    /// of it, and the check still counts it once, in the first month.
+    /// A row without a month belongs to every month: a wrong number in it refuses each submission, so the check of a month says so too, also
+    /// when January was submitted before the number got wrong. The whole year names it once, with the first month that is not submitted.
     /// </summary>
-    [Fact]
-    public async Task A_number_shared_by_the_year_is_checked_at_every_submission()
+    [Theory]
+    [InlineData(false, January)]
+    [InlineData(true, December)]
+    public async Task A_number_shared_by_the_year_is_found_by_the_check_of_each_month_as_by_its_submission(bool januarySubmitted, int reported)
     {
         var year = await ArrangeYearRowsAsync(january: 42m, december: 42m, always: 42m).ConfigureAwait(true);
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         try
         {
             await using var session = await OpenAsync(year.Doc.DocumentId, year.User).ConfigureAwait(true);
-            (await session.PostAsync(HttpStatusCode.NoContent, "submit", Sheet(year.Doc)).ConfigureAwait(true)).Dispose();
+            if (januarySubmitted)
+            {
+                (await session.PostAsync(HttpStatusCode.NoContent, "submit", Sheet(year.Doc)).ConfigureAwait(true)).Dispose();
+            }
 
             var shared = year.Doc.RowIds[2];
             Assert.Equal(1, await db.CellValues.Where(c => c.PeriodKeyValue == January && c.TableRowId == shared)
@@ -60,8 +65,13 @@ public sealed partial class UnitLimitsApiTests
             using var refused = await session.PostAsync(
                 HttpStatusCode.UnprocessableEntity, "submit", Sheet(year.Doc, period: December)).ConfigureAwait(true);
             Assert.Equal([$"{year.Rows[2]}.{year.Share}"], PlacesOf(refused));
-            Assert.Equal([$"{year.Rows[2]}.{year.Share}"], await FoundInAsync(session, January).ConfigureAwait(true));
-            Assert.Empty(await FoundInAsync(session, December).ConfigureAwait(true));
+            Assert.Equal(PlacesOf(refused), await FoundInAsync(session, December).ConfigureAwait(true));
+            Assert.Equal(PlacesOf(refused), await FoundInAsync(session, January).ConfigureAwait(true));
+
+            using var ofYear = await session.GetAsync($"validation?periodKey={January}&year=true", "en").ConfigureAwait(true);
+            var found = Assert.Single(
+                ofYear.RootElement.GetProperty("messages").EnumerateArray(), m => m.GetProperty("ruleCode").GetString() == RuleCode);
+            Assert.Equal(reported, found.GetProperty("periodKey").GetInt32());
         }
         finally
         {
