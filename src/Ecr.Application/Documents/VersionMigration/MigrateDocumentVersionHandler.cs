@@ -1357,7 +1357,7 @@ public sealed class MigrateDocumentVersionHandler(
             }
 
             await store.CompleteAsync(projectId, target.Id, plan, onStep, BeforeCellsAsync, innerCt).ConfigureAwait(false);
-            await KeepTypedNumbersAsync(projectId, current, target.Id, plan, profile.UserId, innerCt).ConfigureAwait(false);
+            await KeepTypedNumbersAsync(projectId, current, target.Id, plan, planned.YearTransition, profile.UserId, innerCt).ConfigureAwait(false);
 
             // An empty removed row is not journalled, but a formula may count it: its month is queued together with the journalled ones.
             rowChanges = migrationStart is { } start
@@ -2279,10 +2279,11 @@ public sealed class MigrateDocumentVersionHandler(
 
     /// <summary>
     /// F190: a number typed into a cell that only the new version connects to a source stays, as when a cell is connected by hand (D-603): the move marks
-    /// it as manual. One command says whether there is such a cell; the numbers of all documents are marked in one.
+    /// it as manual. One command says whether there is such a cell; the numbers of all documents are marked in one. ⛔ In the transaction of the move:
+    /// after it a load may write at once, and a mark that failed would be lost without a trace.
     /// </summary>
     private async Task KeepTypedNumbersAsync(
-        int projectId, int sourceVersionId, int targetVersionId, VersionMigrationPlan plan, int userId, CancellationToken ct)
+        int projectId, int sourceVersionId, int targetVersionId, VersionMigrationPlan plan, bool yearTransition, int userId, CancellationToken ct)
     {
         if (humanCells is null)
         {
@@ -2294,8 +2295,8 @@ public sealed class MigrateDocumentVersionHandler(
         if (bound.Count > 0)
         {
             await humanCells.KeepHumanCellsOfProjectAsync(
-                projectId, [.. bound.Select(b => new ConvertedCellTarget(b.BindingId, b.TableDefId, b.ColumnDefId, b.RowKey))],
-                Sources.CellBindings.CreateCellBindingsHandler.ManualReason, userId, clock.UtcNow, ct).ConfigureAwait(false);
+                projectId, sourceVersionId, [.. bound.Select(b => new ConvertedCellTarget(b.BindingId, b.TableDefId, b.ColumnDefId, b.RowKey))],
+                yearTransition ? plan.MonthColumns : null, Sources.CellBindings.CreateCellBindingsHandler.ManualReason, userId, clock.UtcNow, ct).ConfigureAwait(false);
         }
     }
 

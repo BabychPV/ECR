@@ -77,7 +77,10 @@ public sealed partial class IntegrationCellPatcher(
     Application.Documents.Waiting.WaitingValueRecorder? waiting = null,
     // The intent to recalculate the written documents, in the transaction of the write (RecalcIntentsAtCommit); `null` - a direct
     // constructor in tests.
-    IRecalcOutbox? outbox = null) : ICellPatcher
+    IRecalcOutbox? outbox = null,
+
+    // The moves to months in columns, remembered between the loads. `null` (a direct constructor in tests) - each patcher reads them.
+    Caching.MonthMoveMemory? moves = null) : ICellPatcher
 {
     /// <summary>Intents of the writes whose recalculation the caller has not queued yet.</summary>
     private List<RecalcIntentTicket> _stored = [];
@@ -1848,7 +1851,7 @@ public sealed partial class IntegrationCellPatcher(
         public static HumanEntries None() => new(new HashSet<string>(StringComparer.Ordinal), new Dictionary<string, long>(StringComparer.Ordinal));
     }
 
-    private readonly EntriesUnderCodesOfToday _entries = new(db);
+    private readonly EntriesUnderCodesOfToday _entries = new(db, moves);
 
     /// <summary>The columns of the other versions with another code today, by project and table (<c>@renamed</c>); lives as long as the patcher.</summary>
     private readonly Dictionary<(int ProjectId, int TableDefId), string> _renamed = [];

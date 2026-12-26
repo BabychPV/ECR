@@ -4,6 +4,7 @@ using System.Text.Json;
 using Ecr.Application.Documents.VersionMigration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Services;
+using Ecr.Infrastructure.Caching;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,7 +18,7 @@ internal sealed record ColumnOfToday(string Code, int? Month);
 /// <summary>
 /// Under which column of today the entries of the journal count that were written on another version of the template: by the kept renames
 /// (<see cref="ColumnPathMapper"/>, F183) and, after a move from "a copy for each month" to months in columns, by the month of the entry (F188). Lives as
-/// long as its owner and asks for the moves of a project once.
+/// long as its owner; the moves of a project are remembered beyond it (<see cref="MonthMoveMemory"/>).
 /// </summary>
 /// <remarks>
 /// The move keeps its map (old column, month, new column) in its own security event, in the transaction that switches the version. The table has no
@@ -25,7 +26,12 @@ internal sealed record ColumnOfToday(string Code, int? Month);
 /// it cannot be older. ⛔ When there is no such event, or its text cannot be read, nobody knows which column a number was typed into. Then it is
 /// held where it may stand: rather kept than replaced without a word.
 /// </remarks>
-internal sealed class EntriesUnderCodesOfToday(EcrDbContext db)
+/// <param name="db">Context.</param>
+/// <param name="memory">Answers kept for the process; <c>null</c> - only for this instance.</param>
+/// <param name="versionId">The version of the template whose remembered answer counts; <c>null</c> - that of the asked tables.</param>
+/// <param name="known">The moves, when the caller knows them.</param>
+internal sealed class EntriesUnderCodesOfToday(
+    EcrDbContext db, MonthMoveMemory? memory = null, int? versionId = null, IReadOnlyList<MonthMove>? known = null)
 {
     internal const string None = "[]";
 
@@ -58,8 +64,13 @@ internal sealed class EntriesUnderCodesOfToday(EcrDbContext db)
                          JOIN cfg.TemplateVersion AS t ON t.Id = TRY_CONVERT(int, JSON_VALUE(m.DetailsJson, '$.toVersionId')) AND t.Layout = 1);
         """;
 
+    /// <summary>The map of a move that is not committed yet, in the form of the event.</summary>
+    /// <param name="columns">Its pairs.</param>
+    internal static IReadOnlyList<MonthMove> MovesOf(IReadOnlyCollection<VersionMigrationMonthColumn> columns)
+        => [new MonthMove(0, 0, 0), .. columns.Select(c => new MonthMove(c.SourceColumnDefId, c.MonthNumber, c.TargetColumnDefId))];
+
     private readonly ColumnPathMapper _paths = new(db);
-    private readonly Dictionary<int, List<MonthMoveRow>> _moves = [];
+    private readonly Dictionary<int, IReadOnlyList<MonthMove>> _moves = [];
 
     /// <summary>The columns of other versions whose code does not say which column they are today, as the <c>@renamed</c> of the queries of the journal.</summary>
     /// <param name="projectId">Project.</param>
@@ -106,7 +117,7 @@ internal sealed class EntriesUnderCodesOfToday(EcrDbContext db)
             return [];
         }
 
-        var moves = await MovesAsync(projectId, ct).ConfigureAwait(false);
+        var moves = known ?? await MovesAsync(projectId, tableIds, ct).ConfigureAwait(false);
         if (moves.Count == 0)
         {
             return await WithoutMapAsync(documentId, tableIds, months, today, lineage, ct).ConfigureAwait(false);
@@ -166,17 +177,30 @@ internal sealed class EntriesUnderCodesOfToday(EcrDbContext db)
         ];
     }
 
-    private async Task<List<MonthMoveRow>> MovesAsync(int projectId, CancellationToken ct)
+    /// <summary>The moves of a project. On the same version of the template it has the same ones: each move to months in columns changes the version.</summary>
+    private async Task<IReadOnlyList<MonthMove>> MovesAsync(int projectId, IReadOnlyCollection<int> tableIds, CancellationToken ct)
     {
-        if (!_moves.TryGetValue(projectId, out var moves))
+        if (_moves.TryGetValue(projectId, out var moves))
         {
-            _moves[projectId] = moves = await db.Database
-                .SqlQueryRaw<MonthMoveRow>(MonthMovesSql, new SqlParameter("@projectId", SqlDbType.Int) { Value = projectId })
-                .ToListAsync(ct)
-                .ConfigureAwait(false);
+            return moves;
         }
 
-        return moves;
+        var version = memory is null ? 0 : versionId ?? await (
+            from t in db.TableDefs.AsNoTracking()
+            join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+            where tableIds.Contains(t.Id)
+            select s.TemplateVersionId).FirstAsync(ct).ConfigureAwait(false);
+        moves = memory?.Find(projectId, version);
+        if (moves is null)
+        {
+            moves = await db.Database
+                .SqlQueryRaw<MonthMove>(MonthMovesSql, new SqlParameter("@projectId", SqlDbType.Int) { Value = projectId })
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+            memory?.Keep(projectId, version, moves);
+        }
+
+        return _moves[projectId] = moves;
     }
 
     /// <summary>A former column whose entries of a month belong to a column of today.</summary>
@@ -185,10 +209,4 @@ internal sealed class EntriesUnderCodesOfToday(EcrDbContext db)
     /// <param name="Column">The month column of today.</param>
     /// <param name="Doubt">It is not certain.</param>
     internal sealed record EntryOfMonth(int Id, int Month, int Column, bool Doubt);
-
-    /// <summary>A row of <see cref="MonthMovesSql"/>.</summary>
-    /// <param name="ColumnDefId">Column before the move; <c>0</c> - there was a move.</param>
-    /// <param name="Month">Month.</param>
-    /// <param name="MonthColumnId">Its column after the move.</param>
-    internal sealed record MonthMoveRow(int ColumnDefId, int Month, int MonthColumnId);
 }

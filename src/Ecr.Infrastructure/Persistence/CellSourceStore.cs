@@ -17,7 +17,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// migration <c>D463RawDataReadIndexes</c>). The cell entry is opened by all document users, so
 /// a scan of the coverage journal (millions of intervals per year) on every inspector open is unacceptable.
 /// </remarks>
-public sealed class CellSourceStore(EcrDbContext db, Ecr.Application.Ports.IUnitCatalog units) : ICellSourceStore
+public sealed class CellSourceStore(
+    EcrDbContext db, Ecr.Application.Ports.IUnitCatalog units, Caching.MonthMoveMemory? moves = null) : ICellSourceStore
 {
     /// <summary>Coverage journal events about the data of one tag for the period, newest first (<see cref="CellSourceHandler.Concerns"/>).</summary>
     /// <remarks>The index holds everything the conditions read: the events of the source in one month are looked through in it until enough of
@@ -179,7 +180,7 @@ public sealed class CellSourceStore(EcrDbContext db, Ecr.Application.Ports.IUnit
         var lineage = await new ColumnPathMapper(db).LineageInDoubtAsync(today.Keys.ToList(), documentId, ct).ConfigureAwait(false);
         return
         [
-            .. (await new EntriesUnderCodesOfToday(db).OfMonthsAsync(projectId, documentId, [tableDefId], today, lineage.ByColumn, ct).ConfigureAwait(false))
+            .. (await new EntriesUnderCodesOfToday(db, moves).OfMonthsAsync(projectId, documentId, [tableDefId], today, lineage.ByColumn, ct).ConfigureAwait(false))
                 .Where(e => e.Column == columnDefId),
         ];
     }

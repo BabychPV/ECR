@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/EntriesUnderCodesOfTodayTests.cs
+using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -38,6 +39,25 @@ public sealed class EntriesUnderCodesOfTodayTests(SqlServerFixture sql)
         await EventAsync(s, """[{"o":%F,"m":3,"n":%4}]""");
         Assert.Equal(4, (await OfMonthsAsync(entries, s)).Count);
         Assert.Equal(6, (await OfMonthsAsync(new EntriesUnderCodesOfToday(db), s)).Count);
+    }
+
+    /// <summary>The answer of a project is remembered for the version its tables are on, and for no other.</summary>
+    /// <remarks>Mutation: remember it under the project alone.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F188")]
+    public async Task The_moves_are_remembered_for_the_version_of_the_project()
+    {
+        var s = await ArrangeAsync();
+        await using var db = s.Db;
+        using var memory = new MonthMoveMemory();
+        await EventAsync(s, """[{"o":%F,"m":3,"n":%3}]""");
+        Assert.Equal(2, (await OfMonthsAsync(new EntriesUnderCodesOfToday(db, memory), s)).Count);
+
+        await EventAsync(s, """[{"o":%F,"m":4,"n":%4}]""");
+        Assert.Equal(2, (await OfMonthsAsync(new EntriesUnderCodesOfToday(db, memory), s)).Count);
+        Assert.Equal(4, (await OfMonthsAsync(new EntriesUnderCodesOfToday(db, memory, versionId: s.Doc.TemplateVersionId), s)).Count);
     }
 
     /// <summary>No event says where the months went, or its text is cut: the same columns by the usual code, and every one of them in doubt.</summary>
