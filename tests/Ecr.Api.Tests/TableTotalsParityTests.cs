@@ -191,7 +191,10 @@ public sealed class TableTotalsParityTests(PagingDatabase database, ITestOutputH
                 || t.Contains("ConditionalFormatRule", StringComparison.Ordinal) || t.Contains("StyleDef", StringComparison.Ordinal)
                 || t.Contains("PeriodAccessRuleDef", StringComparison.Ordinal)
                 // The bindings of an approved month are its results (R4), read with the present ones; the rights of the sheet are not.
-                || (t.Contains("ApprovalState", StringComparison.Ordinal) && !t.Contains("cfg.CalculationBinding", StringComparison.Ordinal)));
+                // The table asks in its own command whether an approval of the year has late columns: the sums leave them out.
+                || (t.Contains("ApprovalState", StringComparison.Ordinal) && !t.Contains("cfg.CalculationBinding", StringComparison.Ordinal)
+                    && !IsLateColumnQuestion(t)));
+            Assert.Single(texts, IsLateColumnQuestion);
         }
 
         Assert.Equal(counts[0], counts[1]);
@@ -200,6 +203,9 @@ public sealed class TableTotalsParityTests(PagingDatabase database, ITestOutputH
         // session reads counted here).
         Assert.InRange(counts[0], 1, 41);
     }
+
+    private static bool IsLateColumnQuestion(string text)
+        => text.Contains("[TableInstance]", StringComparison.Ordinal) && text.Contains("[ApprovedLateColumn]", StringComparison.Ordinal);
 
     private static readonly AsyncLocal<bool> Measuring = new();
 

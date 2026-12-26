@@ -1,5 +1,7 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/ReaderMonthMarksTests.cs
 using System.Data.Common;
+using System.Globalization;
+using System.Text.RegularExpressions;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
@@ -10,6 +12,7 @@ using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Caching.Memory;
@@ -320,6 +323,9 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
         var ofTwo = await CostAsync(two, two.Common, marks: true);
         var first = await CostAsync(year, year.Common, marks: true);
         Assert.Equal(Enumerable.Range(Feb, 11), await MarkedAsync(year));
+        await FillCatalogueAsync(two);
+        await CostAsync(year, year.Common, marks: true); // The first one after it pays for the plans.
+        await CostAsync(two, two.Common, marks: true);
         var again = await CostAsync(year, year.Common, marks: true);
         Assert.Equal(11, (await MarkedAsync(year)).Count);
         var againOfTwo = await CostAsync(two, two.Common, marks: true);
@@ -339,7 +345,60 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
 
         // Every sheet has its mark: the one statement that finds this out is the last one.
         Assert.Equal(first.Commands - 1, again.Commands);
-        Assert.True(again.Pages <= againOfTwo.Pages * 1.5, numbers); // The waiting jobs are looked for once, not per month and sheet.
+
+        Assert.True(again.Pages <= againOfTwo.Pages * 1.5, numbers);
+
+        // The waiting jobs are looked for once, not per month and sheet: by their table alone, the total has room for a small one read twelve times.
+        await QueueAsync(many, "Succeeded"); // An empty table has no pages, however often it is read.
+        var jobsOfYear = await PagesOfJobsAsync(year);
+        var jobsOfTwo = await PagesOfJobsAsync(two);
+        output.WriteLine($"Pages of itg.JobProgress: 12 months {jobsOfYear}, 2 months {jobsOfTwo}.");
+        Assert.True(jobsOfTwo > 0, "The table of the jobs was not read.");
+        Assert.Equal(jobsOfTwo, jobsOfYear);
+    }
+
+    /// <summary>
+    /// A plan compiled with the few table definitions of a new test database reads the journal once per definition and month (about 40 pages for each
+    /// month); with 20 or more definitions, as in a filled catalogue, it seeks the document and the month (2 pages). So the plans are compiled again.
+    /// </summary>
+    private static async Task FillCatalogueAsync(Scenario s)
+    {
+        await using var db = s.Builder.CreateContext();
+        var sheetId = await db.TableDefs.Where(t => t.Id == s.Doc.TableDefId).Select(t => t.SheetDefId).SingleAsync();
+        db.TableDefs.AddRange(Enumerable.Range(1, 50).Select(i => new TableDef(
+            sheetId, EcrCode.Create($"FILLER{i}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "t" }), 100 + i, TableLayoutKind.Static, TableRowMode.Fixed)));
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlRawAsync("ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE");
+    }
+
+    /// <summary>
+    /// Pages of <c>itg.JobProgress</c> in the statement that finds the sheets to mark: taken from an edit as the product sends it and run again
+    /// with <c>STATISTICS IO</c> and a plan of its own.
+    /// </summary>
+    private async Task<long> PagesOfJobsAsync(Scenario s)
+    {
+        var counter = new Counter();
+        await using (var db = new EcrDbContext(
+                         new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(counter).Options))
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await WriteAsync(db, s, s.Common, CellChangeOrigins.UserEdit, EditAt, marks: true);
+            await transaction.RollbackAsync();
+        }
+
+        var (text, parameters) = Assert.Single(counter.OfJobs);
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        var messages = new List<string>();
+        connection.InfoMessage += (_, e) => messages.Add(e.Message);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"SET LANGUAGE us_english; SET STATISTICS IO ON;\n{text}\nOPTION (RECOMPILE);";
+        command.Parameters.AddRange(parameters);
+        await command.ExecuteNonQueryAsync(); // The messages come only without a reader.
+
+        return Regex
+            .Matches(string.Join('\n', messages), @"Table 'JobProgress'\. Scan count \d+, logical reads (\d+)", RegexOptions.None, TimeSpan.FromSeconds(5))
+            .Sum(m => long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture));
     }
 
     /// <summary>A person types into a month again and again: only the first edit asks what kind of column it is.</summary>
@@ -561,10 +620,18 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
     {
         public int Count { get; set; }
 
+        /// <summary>The statements that read the jobs.</summary>
+        public List<(string Text, object[] Parameters)> OfJobs { get; } = [];
+
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
             Count++;
+            if (command.CommandText.Contains("itg.JobProgress", StringComparison.Ordinal))
+            {
+                OfJobs.Add((command.CommandText, [.. command.Parameters.Cast<ICloneable>().Select(p => p.Clone())]));
+            }
+
             return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
         }
 
