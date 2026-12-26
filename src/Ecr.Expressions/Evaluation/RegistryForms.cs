@@ -222,7 +222,15 @@ public static class RegistryForms
         }
 
         var found = snapshot.FindByPrimaryKey(code, parts);
-        return found is { Count: 0 } ? ExpressionValue.NotFound(new RegistryMiss(code, parts)) : Single(found);
+        if (found is not { Count: 0 })
+        {
+            return Single(found);
+        }
+
+        // A search inside a search keeps the short text: the key was read from a registry, and only the searched one is named by the error.
+        return args.Skip(1).Any(part => ReadsRow(part, orRegistry: true))
+            ? ExpressionValue.Error(ExpressionErrors.NotAvailable)
+            : ExpressionValue.NotFound(new RegistryMiss(code, parts));
     }
 
     /// <summary>
@@ -554,7 +562,9 @@ public static class RegistryForms
     /// ⛔ Невідомий вид вузла — «читає»: помилитися в бік повного перегляду
     /// коштує бюджету, в інший бік — хибної відповіді.
     /// </remarks>
-    private static bool ReadsRow(AstNode root)
+    /// <param name="root">Expression.</param>
+    /// <param name="orRegistry">Also <c>true</c> for a call of any registry function.</param>
+    private static bool ReadsRow(AstNode root, bool orRegistry = false)
     {
         var pending = new Stack<AstNode>();
         pending.Push(root);
@@ -589,6 +599,9 @@ public static class RegistryForms
                     pending.Push(conditional.WhenTrue);
                     pending.Push(conditional.WhenFalse);
                     break;
+
+                case FunctionNode search when orRegistry && MethodologyNames.Contains(search.Name.ToUpperInvariant()):
+                    return true;
 
                 case FunctionNode function:
                     var own = RowScopeNames.Contains(function.Name) ? Math.Min(1, function.Arguments.Count) : function.Arguments.Count;
