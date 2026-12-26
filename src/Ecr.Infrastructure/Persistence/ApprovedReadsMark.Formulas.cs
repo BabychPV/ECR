@@ -41,7 +41,8 @@ internal static partial class ApprovedReadsMark
         DECLARE @named TABLE (RowSet int NOT NULL, RowKey nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (RowSet, RowKey));
         INSERT INTO @named (RowSet, RowKey)
         SELECT DISTINCT S, K COLLATE DATABASE_DEFAULT FROM OPENJSON(@formulaRows) WITH (S int, K nvarchar(100));
-        """;
+        """
+        + ColumnsReadSql + "@f" + ColumnsReadEndSql;
 
     /// <summary>
     /// As <see cref="DiffersSelectSql"/>, for the formulas: only the months they read, and only the rows. A row that is gone counts, nothing tells
@@ -53,33 +54,31 @@ internal static partial class ApprovedReadsMark
         SELECT t.N, h.Since
           FROM @t AS t
          CROSS APPLY (
-               SELECT TOP (1) f.ChangedAt AS Since
-                 FROM @n AS v
-                 JOIN @f AS k ON k.N = t.N AND k.ColumnDefId = v.ColumnDefId
-                 JOIN cfg.ColumnDef AS d ON d.Id = v.ColumnDefId
+               SELECT TOP (1) v.Since
+                 FROM @f AS k
+                INNER HASH JOIN
         """
-        + "\n" + FirstRecordSql + "\n"
+        + "\n" + ChangedCellsSql + "\n"
         + """
-                WHERE v.PeriodKey / 100 = t.PeriodKey / 100 AND v.ChangedAt > t.Since AND k.Months & POWER(2, v.PeriodKey % 100) <> 0
+                WHERE k.N = t.N AND v.PeriodKey / 100 = t.PeriodKey / 100 AND k.Months & POWER(2, v.PeriodKey % 100) <> 0
                   AND NOT EXISTS (SELECT 1
-                                    FROM doc.TableRow AS r
-                                    JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+                                    FROM doc.TableRow AS r WITH (FORCESEEK)
+                                    JOIN doc.TableInstance AS i WITH (FORCESEEK) ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
                                    WHERE r.PeriodKey = v.PeriodKey AND r.Id = v.TableRowId
                                      AND (ISNULL(i.SheetCopyId, 0) <> k.SheetCopyId
                                           OR (k.RowSet IS NOT NULL
                                               AND NOT EXISTS (SELECT 1 FROM @named AS x WHERE x.RowSet = k.RowSet AND x.RowKey = r.RowKey))))
         """
-        + "\n" + LateRowSql + "\n" + OtherValueSql
+        + "\n" + LateRowSql + "\n"
         + """
                ) AS h
         UNION ALL
         SELECT t.N, t.Since
           FROM @t AS t
           JOIN @f AS k ON k.N = t.N AND k.ColumnDefId = 0
-         WHERE EXISTS (SELECT 1 FROM @w AS w
-                        WHERE w.PeriodKey / 100 = t.PeriodKey / 100 AND k.Months & POWER(2, w.PeriodKey % 100) <> 0
-                        GROUP BY w.PeriodKey
-                       HAVING COUNT(*) > @rows AND MIN(w.ChangedAt) > t.CalculationsSince)
+         WHERE EXISTS (SELECT 1 FROM @o AS o
+                        WHERE o.PeriodKey / 100 = t.PeriodKey / 100 AND k.Months & POWER(2, o.PeriodKey % 100) <> 0
+                          AND o.Oldest > t.CalculationsSince)
         """;
 
     /// <summary>
