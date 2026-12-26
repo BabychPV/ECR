@@ -77,6 +77,62 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql)
                 """));
     }
 
+    /// <summary>
+    /// A name the document gave in one language only stands in that language; in the others the sheet keeps the name of the template, and an
+    /// empty name is no name.
+    /// </summary>
+    [Fact]
+    public async Task A_sheet_renamed_in_one_language_keeps_the_template_name_in_the_others()
+    {
+        var doc = await FirstAsync(LivePeriod);
+        await ExecuteAsync($$"""UPDATE doc.DocumentSheet SET NameOverrideL10n = N'{"xb":"Only \"b\"","xc":""}' WHERE DocumentId = {{doc.DocumentId}} AND CopyOfId IS NULL""");
+
+        foreach (var (language, name) in new[] { ("xa", "Template sheet xa"), ("xb", "Only \"b\""), ("xc", "Template sheet xc") })
+        {
+            Assert.Equal([.. FirstPlaces.Select(p => p.Split('|')[1] == "-" ? "-" : name)], (await PlacesAsync(doc.DocumentId, language)).Select(p => p.Split('|')[1]));
+        }
+    }
+
+    /// <summary>
+    /// A template without approval never says "approved": the mode of its version tells a report to take its results as they are, as in
+    /// rpt.v_DocumentCells. A result whose place is not known has no mode either.
+    /// </summary>
+    [Fact]
+    public async Task Results_of_a_template_without_approval_are_told_by_the_mode()
+    {
+        var first = await FirstAsync(LivePeriod);
+        var second = await SecondAsync(LivePeriod);
+        await ExecuteAsync($"UPDATE cfg.TemplateVersion SET WorkflowMode = 1 WHERE Id = {second.TemplateVersionId}");
+
+        var both = $"FROM rpt.v_CalculationResult AS r WHERE r.DocumentId IN ({first.DocumentId}, {second.DocumentId})";
+        Assert.Equal(
+            ["7|0|1", "10|2|0", "20|2|0", "30|1|0", "40|1|0", "50||"],
+            await TextsAsync($"SELECT CONCAT(CAST(r.Value AS int), N'|', r.Status, N'|', r._WorkflowMode) {both} ORDER BY r.Value"));
+        Assert.Equal(
+            ["7", "10", "20"],
+            await TextsAsync($"SELECT CAST(CAST(r.Value AS int) AS nvarchar(20)) {both} AND (r.Status = 2 OR r._WorkflowMode = 1) ORDER BY r.Value"));
+    }
+
+    /// <summary>The document goes over to the next version within the year: each month has the names and the mode of its own version.</summary>
+    [Fact]
+    public async Task Each_month_has_the_names_of_the_version_it_was_made_with()
+    {
+        var doc = await SecondAsync(LivePeriod);
+        var next = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: LivePeriod + 1, rowCount: 1);
+        await NameAsync(next, "Newer sheet", "Newer table", "Newer row");
+        await ExecuteAsync($"""
+            UPDATE cfg.TemplateVersion SET TemplateId = {doc.TemplateId}, Version = N'next', WorkflowMode = 1 WHERE Id = {next.TemplateVersionId};
+            UPDATE doc.TableInstance SET DocumentId = {doc.DocumentId} WHERE PeriodKey = {LivePeriod + 1} AND Id = {next.TableInstanceId};
+            """);
+        await ResultsAsync(doc with { PeriodKey = next.PeriodKey }, (8, $"{next.TableInstanceId}", "NULL"));
+
+        Assert.Equal(
+            ["7|Other sheet xb|Other table xb|Other row xb|1|0|-", "8|Newer sheet xb|Newer table xb|Newer row xb|1|0|-"], await PlacesAsync(doc.DocumentId, "xb"));
+        Assert.Equal(
+            ["7|0", "8|1"],
+            await TextsAsync($"SELECT CONCAT(CAST(r.Value AS int), N'|', r._WorkflowMode) FROM rpt.v_CalculationResult AS r WHERE r.DocumentId = {doc.DocumentId} ORDER BY r.Value"));
+    }
+
     /// <summary>Green before the new columns too: it holds that none of them doubles a result or drops one.</summary>
     [Fact]
     public async Task Every_result_is_there_exactly_once()
@@ -130,7 +186,8 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql)
     /// </summary>
     /// <remarks>
     /// What is measured is the rows the server reads, not the pages: a name looked up by reading every row of the table grows with the square, while
-    /// its pages (few, or read once and kept) and the time of a small report still look like a straight line.
+    /// its pages (few, or read once and kept) and the time of a small report still look like a straight line. One document is not independent of its neighbours: with the new columns the
+    /// server may read all rows of doc.DocumentSheet and pages of other documents' table instances; that part does not depend on the results asked for.
     /// </remarks>
     [Fact]
     public async Task The_price_grows_in_a_straight_line_and_the_earlier_columns_do_not_pay()
@@ -138,8 +195,8 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql)
         const string earlier = "ResultId, ProjectId, ProjectCode, DocumentId, DocumentKey, PeriodKey, MethodologyId, MethodologyCode, MethodologyVersionId, "
             + "MethodologyVersion, OutputCode, SourceRowKey, SubstanceEntryId, Value, UnitId, UnitCode, Kind, KindName, CalculationRunId, RunFinishedAt";
         const string all = earlier + ", TableInstanceId, SheetCode, SheetNameL10n, TableCode, TableNameL10n, SheetCopyOrdinal, Status, RowNameL10n, "
-            + "SubstanceCode, SubstanceNameL10n, IsArchived";
-        string[] added = ["TableInstance", "TableDef", "SheetDef", "DocumentSheet", "ApprovalState", "RowDef", "RegistryEntry"];
+            + "SubstanceCode, SubstanceNameL10n, IsArchived, _WorkflowMode";
+        string[] added = ["TableInstance", "TableDef", "SheetDef", "DocumentSheet", "ApprovalState", "RowDef", "RegistryEntry", "TemplateVersion"];
 
         long? smaller = null;
         var size = 0;
