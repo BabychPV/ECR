@@ -55,6 +55,7 @@ public sealed partial class NightlyGlobalStructureTypesTests
         ["CalcSubjectPeriod"] = "project-window §7.6: повернення погодженого місяця потоку (Reopen) — стан місяця розрахунку без документа; числа змінить лише наступна синхронізація й прогін самого суб'єкта, не нічний перерахунок документів",
         ["CalcSubjectSourceProject"] = "project-window: проєкт-джерело документів розрахунку без документа на рік (Set/Remove) — входи суб'єкта; його періоди ставить у чергу прохід штампів входів (CalcSubjectCompositionSweep), не нічний перерахунок документів",
         ["ProjectTemplate"] = "project-window: правило шаблону в проєкті (SetRule) — коли дозволено правку, а не що рахувати; правки доходять гілкою правок комірок",
+        ["Project.VersionMove"] = "F191: a finished move to another template version, for the history of its documents; the move queues its own calculations",
         ["calc.Methodology"] = "D-565: прапор «трасувати проміжні кроки» (SetTraceSteps) — чи пишуться кроки трейсу; чисел не змінює",
     };
 

@@ -298,3 +298,4 @@ batch|src/Ecr.Infrastructure/Security/AccessDecisionService.cs|Take(Participatio
 batch|src/Ecr.Infrastructure/Security/LoginAttemptRetention.cs|TOP(Batch)|1|a batch; the next pass or chunk goes on
 batch|src/Ecr.Infrastructure/Security/SessionRevocations.cs|TOP(500)|1|a batch; the next pass or chunk goes on
 batch|src/Ecr.Infrastructure/Startup/MetadataWarmup.cs|Take(MaxVersions)|1|warm-up of a cache; what is not warmed is read on demand
+told|src/Ecr.Application/Documents/VersionMigration/VersionMoveRecord.cs|Take(MaxColumns)|1|the record keeps the whole count and the history says that others are not named; the security event of the move keeps all

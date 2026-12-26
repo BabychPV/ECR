@@ -52,6 +52,7 @@ export async function openDocument(page: Page, world: DocumentWorld, language: L
     if (own === '/workflow/history') {
       return world.submittedBy === undefined ? [] : months.map((key) => ({ id: key, sheetCode: 'S1', sheetDefId: 1, sheetCopyId: null, periodKey: key, fromState: 'Draft', toState: 'Submitted', approvedBySubmitter: false, action: 'Submit', at: day(key, true), byDisplayName: world.submittedBy, byUserName: 'person', reason: null, stepOrdinal: null }));
     }
+    if (own === '/version-moves') return { moves: [], olderOmitted: false };
     if (own === '/recall') return { canRecall: true };
     if (/^\/tables\/[^/]+\/messages$/.test(own) && world.discussion === true) {
       return { canModerate: false, canWrite: true, hasMoreBefore: false, lastMessageId: 0, lastReadMessageId: 0, messages: [], revision: 0 };

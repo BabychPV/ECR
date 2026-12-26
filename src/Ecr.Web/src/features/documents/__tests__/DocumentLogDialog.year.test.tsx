@@ -19,6 +19,10 @@ function mount(year: boolean | undefined): void {
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       urls.push(String(input));
+      if (String(input).includes('/version-moves')) {
+        return new Response(JSON.stringify({ moves: [], olderOmitted: false }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+
       return new Response(
         JSON.stringify([
           {

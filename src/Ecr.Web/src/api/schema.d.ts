@@ -13917,6 +13917,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{id}/version-moves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * F191: moves of the project of the document to other versions of the template, newest first: who, when, from what to what, and the columns
+         *     whose typed numbers the next load of a source may replace. Right `Document.View`; only columns the reader may see are named.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Period: only moves that touched it. */
+                    periodKey?: number;
+                    /** @description A document of the year layout: moves that touched any month of the year of the period. */
+                    year?: boolean;
+                };
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DocumentVersionMovesDto"];
+                        "text/json": components["schemas"]["DocumentVersionMovesDto"];
+                        "text/plain": components["schemas"]["DocumentVersionMovesDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{id}/versions": {
         parameters: {
             query?: never;
@@ -49673,6 +49733,39 @@ export interface components {
             projectId: number;
             /** @description Опубліковані версії того самого шаблону, крім поточної, від новішої. */
             targets: components["schemas"]["TemplateVersionSummary"][];
+        };
+        /** @description One move of the project of the document to another version of the template (F191). */
+        DocumentVersionMoveDto: {
+            /**
+             * Format: date-time
+             * @description When, UTC.
+             */
+            at: string;
+            /** @description Who moved it; `#id` when the user is no longer there. */
+            byDisplayName: string;
+            /**
+             * Format: int32
+             * @description The first month that moved; `null` - the whole project.
+             */
+            fromPeriodKey: null | number;
+            /** @description Number of the version before. */
+            fromVersion: string;
+            /** @description Number of the version after. */
+            toVersion: string;
+            /**
+             * @description Columns with numbers people typed that the next load of a source may replace, as the move knew them: `SHEET.TABLE.COLUMN`, "old → new" where
+             *     the move changed the code. They are those of all documents of the project. Only columns the reader may see.
+             */
+            typedColumns: string[];
+            /** @description There were others: the record has a limit, or it cannot be told whether the reader may see them. */
+            typedColumnsOmitted: boolean;
+        };
+        /** @description Moves of the project of the document to other versions of the template, newest first (F191). */
+        DocumentVersionMovesDto: {
+            /** @description The moves; empty - none since the system began to keep them. */
+            moves: components["schemas"]["DocumentVersionMoveDto"][];
+            /** @description The project has older moves that are not here. */
+            olderOmitted: boolean;
         };
         /** @description Роки видимих читачеві проєктів — варіанти фільтра «Year» переліку документів. */
         DocumentYearsResponse: {
