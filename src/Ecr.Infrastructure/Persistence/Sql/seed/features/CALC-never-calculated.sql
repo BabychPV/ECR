@@ -24,7 +24,9 @@ SELECT v.[Key], v.Lang, v.Val
     (N'inspector.issues.why.staleSource', N'kz', N'Парақ басқа парақтың ескірген нәтижелерін пайдаланады; тек осы парақты қайта есептеу оларды жаңартпайды.'),
     (N'inspector.issues.why.neverCalculated', N'ru', N'Этот месяц ещё ни разу не рассчитывался; пересчитайте, иначе лист не подать.'),
     (N'inspector.issues.why.neverCalculated', N'kz', N'Бұл ай әлі бірде-бір рет есептелмеген; қайта есептеңіз, әйтпесе парақты тапсыру мүмкін емес.'),
+    (N'workflow.submitResultsOld', N'ru', N'{period} пока нельзя подать: результаты листа устарели.'),
     (N'workflow.submitNeverCalculated', N'ru', N'{period} пока нельзя подать: лист ещё ни разу не рассчитывался за этот месяц, поэтому в нём нет результатов по введённым данным.'),
+    (N'workflow.submitResultsOld', N'kz', N'{period} айын әзірге тапсыруға болмайды: парақтың нәтижелері ескірген.'),
     (N'workflow.submitNeverCalculated', N'kz', N'{period} айын әзірге тапсыруға болмайды: парақ осы ай үшін әлі бірде-бір рет есептелмеген, сондықтан енгізілген деректер бойынша нәтиже жоқ.'),
     (N'workflow.submitNeverCalculated.recalculate', N'ru', N'Нажмите «Пересчитать» и дождитесь окончания: кнопка станет доступной сама.'),
     (N'workflow.submitNeverCalculated.recalculate', N'kz', N'«Қайта есептеу» батырмасын басып, аяқталуын күтіңіз: батырма өздігінен қолжетімді болады.'),
@@ -58,6 +60,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'inspector.issues.why.staleSourceMonths', N'en', N'The sheet uses numbers of other months that are out of date; recalculating this month alone does not refresh them.', 1),
     (N'inspector.issues.why.staleSource', N'en', N'The sheet uses results of another sheet that are out of date; recalculating this sheet alone does not refresh them.', 1),
     (N'inspector.issues.why.neverCalculated', N'en', N'This month was never calculated; recalculate it, otherwise the sheet cannot be submitted.', 1),
+    (N'workflow.submitResultsOld', N'en', N'{period} can''t be submitted yet: the results of the sheet are out of date.', 1),
     (N'workflow.submitNeverCalculated', N'en', N'{period} can''t be submitted yet: the sheet was never calculated for this month, so it has no results for the data entered.', 1),
     (N'workflow.submitNeverCalculated.recalculate', N'en', N'Press Recalculate and wait until it ends: the button becomes available by itself.', 1),
     (N'workflow.submitNeverCalculated.open', N'en', N'Open {period}, press Recalculate and wait until it ends.', 1),
@@ -121,13 +124,13 @@ SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
      N'Парақты тапсыруға болмайды: ол құжаттың басқа парақтарының нәтижелерін пайдаланады, ал олар ескірген немесе әлі есептелмеген. Қайта есептелетін ай: {month}. Тек осы парақты қайта есептеу көмектеспейді: осы жобада «Қайта есептеуді іске қосу» құқығы бар және барлық парақты көретін әріптесіңізден «Бүкіл құжатты қайта есептеу» әрекетін таңдауды сұраңыз, содан кейін парақты қайта тапсырыңыз.'),
     (N'err.ECR-SUB-4221.staleMethodologyResults', N'en',
      N'The sheet cannot be submitted: its results are out of date — the inputs of the document or its template version changed after the calculation run. Recalculate before submitting.',
-     N'The sheet cannot be submitted: its results are out of date — the inputs of the document or its template version changed after the calculation run. Month to recalculate: {month}. Press Recalculate, wait until it ends, then submit again. If you may not recalculate, ask a colleague who has the permission "Run a recalculation" in this project.'),
+     N'The sheet cannot be submitted: its results are out of date — the inputs of the document or its template version changed after the calculation run. Month to recalculate: {month}. Press Recalculate, wait until it ends, then submit again. If you have no right to recalculate, ask someone who may view the whole project to press Recalculate.'),
     (N'err.ECR-SUB-4221.staleMethodologyResults', N'ru',
      N'Лист нельзя подать: результаты устарели — входные данные документа или версия его шаблона изменились после запуска расчёта. Выполните пересчёт перед подачей.',
-     N'Лист нельзя подать: результаты устарели — входные данные документа или версия его шаблона изменились после запуска расчёта. Месяц для пересчёта: {month}. Нажмите «Пересчитать», дождитесь окончания и подайте лист снова. Если у вас нет права на пересчёт, попросите коллегу, у которого в этом проекте есть право «Запуск пересчёта».'),
+     N'Лист нельзя подать: результаты устарели — входные данные документа или версия его шаблона изменились после запуска расчёта. Месяц для пересчёта: {month}. Нажмите «Пересчитать», дождитесь окончания и подайте лист снова. Если у вас нет права на пересчёт, попросите того, кому доступен для просмотра весь проект, нажать «Пересчитать».'),
     (N'err.ECR-SUB-4221.staleMethodologyResults', N'kz',
      N'Парақты тапсыруға болмайды: нәтижелер ескірген — құжаттың кіріс мәндері немесе үлгісінің нұсқасы есептеу іске қосылғаннан кейін өзгерді. Тапсыру алдында қайта есептеңіз.',
-     N'Парақты тапсыруға болмайды: нәтижелер ескірген — құжаттың кіріс мәндері немесе үлгісінің нұсқасы есептеу іске қосылғаннан кейін өзгерді. Қайта есептелетін ай: {month}. «Қайта есептеу» батырмасын басып, аяқталуын күтіңіз де, парақты қайта тапсырыңыз. Қайта есептеу құқығыңыз болмаса, осы жобада «Қайта есептеуді іске қосу» құқығы бар әріптесіңізден сұраңыз.')
+     N'Парақты тапсыруға болмайды: нәтижелер ескірген — құжаттың кіріс мәндері немесе үлгісінің нұсқасы есептеу іске қосылғаннан кейін өзгерді. Қайта есептелетін ай: {month}. «Қайта есептеу» батырмасын басып, аяқталуын күтіңіз де, парақты қайта тапсырыңыз. Қайта есептеу құқығыңыз болмаса, бүкіл жобаны көре алатын адамнан «Қайта есептеу» батырмасын басуды сұраңыз.')
        ) AS v ([Key], Lang, OldVal, NewVal)
 OPTION (RECOMPILE);
 GO
