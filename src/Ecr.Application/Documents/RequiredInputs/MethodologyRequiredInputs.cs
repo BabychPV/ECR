@@ -509,7 +509,7 @@ public sealed class MethodologyRequiredInputs(
         IReadOnlyList<int> methodologyIds, DateOnly onDate, int templateVersionId, int tableDefId, CancellationToken ct,
         TableDef? derivedFor = null,
         IReadOnlySet<int>? tableColumns = null,
-        int? derivedMonth = null,
+        IReadOnlyCollection<int>? derivedMonths = null,
         TemplateVersionSnapshot? snapshot = null)
     {
         // ✎ Рішення координатора 27.11: вимога (заведена чи виведена), чия колонка — НЕ в цій таблиці (методологія прив'язана
@@ -572,7 +572,7 @@ public sealed class MethodologyRequiredInputs(
         var undetermined = new HashSet<(int Version, int Column)>();
         var derived = derivedFor is null
             ? new Dictionary<int, IReadOnlyList<int>>()
-            : await DerivedColumnsAsync(withRules, derivedFor, ct, derivedMonth, snapshot, monthResolved, unconditional, guards, undetermined).ConfigureAwait(false);
+            : await DerivedColumnsAsync(withRules, derivedFor, ct, derivedMonths, snapshot, monthResolved, unconditional, guards, undetermined).ConfigureAwait(false);
 
         // ✎ integ-ms-script-rules: поле, чию ознаку/умову ще не дозаписано (до старту), — як доти: версія з правилами, ВИВЕДЕНИМИ з
         // умови скрипта, лише попереджає, мігрована з правилами людини — Block (не послаблюємо мовчки).
@@ -686,11 +686,10 @@ public sealed class MethodologyRequiredInputs(
     /// <param name="versionIds">Версії методологій.</param>
     /// <param name="table">Таблиця версії шаблону.</param>
     /// <param name="ct">Токен скасування.</param>
-    /// <param name="month">
-    /// ✎ A6b (людина 29.11: «чому система не каже, що це обов'язкові поля»): місяць періоду 1..12 — поле скрипта річної
-    /// розкладки (<c>Land_Measure_QuantLiquid</c>) зіставляється з колонкою МІСЯЦЯ ПЕРІОДУ (<c>…_M10</c>, псевдонім
-    /// <c>cfg.MonthInputAlias</c>) тим самим розв'язувачем, що й причини «Missing input» (<see cref="MonthInputColumns"/>);
-    /// <c>null</c> — лише точний код (як доти).
+    /// <param name="months">
+    /// The months of the period (<see cref="MonthInputColumns.MonthsOf"/>), three for a quarter: a field of the script without a column of its own
+    /// code stands for its column in each of them (<c>…_M10</c>, a link of <c>cfg.MonthInputAlias</c>), found as for the reasons of a missing input
+    /// (<see cref="MonthInputColumns"/>); <c>null</c> - only the exact code.
     /// </param>
     /// <param name="snapshot">Знімок версії шаблону (псевдоніми місячних входів); <c>null</c> — лише правило суфікса.</param>
     /// <param name="monthResolved">✎ P-1129-MONTHWARN: сюди додаються (версія, колонка), знайдені ЛИШЕ через місячний розв'язувач (точне
@@ -703,7 +702,7 @@ public sealed class MethodologyRequiredInputs(
     /// </param>
     internal async Task<Dictionary<int, IReadOnlyList<int>>> DerivedColumnsAsync(
         IReadOnlyCollection<int> versionIds, TableDef table, CancellationToken ct,
-        int? month = null, TemplateVersionSnapshot? snapshot = null, ISet<(int Version, int Column)>? monthResolved = null,
+        IReadOnlyCollection<int>? months = null, TemplateVersionSnapshot? snapshot = null, ISet<(int Version, int Column)>? monthResolved = null,
         ISet<(int Version, int Column)>? unconditional = null,
         IDictionary<(int Version, int Column), RequiredInputGuard>? guards = null,
         ISet<(int Version, int Column)>? undetermined = null)
@@ -724,10 +723,14 @@ public sealed class MethodologyRequiredInputs(
             .Where(c => !c.IsDeleted && !c.IsComputed && !c.IsReadOnly && !formulaColumns.Contains(c.Id))
             .GroupBy(c => c.Code, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
-        (int? Id, bool ByMonth) ColumnOf(string code)
+        var ofPeriod = months ?? [];
+        int? InMonth(string code, int month) => MonthInputColumns.Resolve(snapshot, table.Id, code, month, inputColumns)?.Id;
+
+        // Month - the one the column was found for; null: the column has the code of the field.
+        List<(int Id, int? Month)> ColumnsOf(string code)
             => inputColumns.TryGetValue(code, out var exact)
-                ? (exact.Id, false)
-                : (month is { } m ? MonthInputColumns.Resolve(snapshot, table.Id, code, m, inputColumns)?.Id : null, true);
+                ? [(exact.Id, null)]
+                : [.. ofPeriod.Select(m => (Id: InMonth(code, m), Month: m)).Where(c => c.Id is not null).Select(c => (c.Id!.Value, (int?)c.Month))];
         foreach (var version in (await MemoAsync("reads", versionIds, () => methodologies.GetReadFieldsOfVersionsAsync(versionIds, ct), NarrowReads).ConfigureAwait(false))
                      .GroupBy(f => f.MethodologyVersionId))
         {
@@ -738,24 +741,45 @@ public sealed class MethodologyRequiredInputs(
 
             var found = version
                 .Where(f => f.FieldCode.Length > 0 && !f.OtherMonths)
-                .Select(f => (Column: ColumnOf(f.FieldCode), Required: f.IsConditional == false, f.Guard,
-                    Undetermined: f.IsConditional is null || (f.IsConditional == true && f.Guard is null)))
-                .Where(f => f.Column.Id is not null)
+                .SelectMany(f => ColumnsOf(f.FieldCode).Select(c => (Column: c, Required: f.IsConditional == false, f.Guard,
+                    Undetermined: f.IsConditional is null || (f.IsConditional == true && f.Guard is null))))
                 .ToList();
             foreach (var field in found.Where(f => f.Undetermined))
             {
-                undetermined?.Add((version.Key, field.Column.Id!.Value));
+                undetermined?.Add((version.Key, field.Column.Id));
             }
 
             if (guards is not null
                 && Ecr.Scripting.BranchGuard.Parse(version.FirstOrDefault(f => f.FieldCode.Length == 0)?.Guard) is { } conditions)
             {
-                var bound = conditions.Bind(code => ColumnOf(code) is { Id: { } id } ? (id, KindOf(table.Columns.FirstOrDefault(c => c.Id == id))) : null);
+                // A condition is about one month. A column of a month goes by the conditions of its own month; one column of a longer period has no
+                // such month, so a condition that reads month columns leaves it without a guard: it is asked for, and refuses nothing.
+                var boundOf = new Dictionary<int, Ecr.Scripting.BranchGuard.BoundBranchGuard?>();
+                Ecr.Scripting.BranchGuard.BoundBranchGuard? BoundIn(int? columnMonth)
+                {
+                    var month = columnMonth ?? (ofPeriod.Count == 1 ? ofPeriod.First() : 0);
+                    if (boundOf.TryGetValue(month, out var known))
+                    {
+                        return known;
+                    }
+
+                    var differs = false;
+                    var bound = conditions.Bind(code =>
+                    {
+                        var own = inputColumns.GetValueOrDefault(code);
+                        differs |= month == 0 && own is null && ColumnsOf(code).Count > 0;
+                        return (own?.Id ?? (month == 0 ? null : InMonth(code, month))) is { } id
+                            ? (id, KindOf(table.Columns.FirstOrDefault(c => c.Id == id)))
+                            : null;
+                    });
+                    return boundOf[month] = differs ? null : bound;
+                }
+
                 foreach (var field in found.Where(f => !f.Required && f.Guard is not null))
                 {
-                    if (Ecr.Scripting.BranchGuard.ParsePaths(field.Guard) is { } paths)
+                    if (Ecr.Scripting.BranchGuard.ParsePaths(field.Guard) is { } paths && BoundIn(field.Column.Month) is { } bound)
                     {
-                        guards[(version.Key, field.Column.Id!.Value)] = new RequiredInputGuard(bound, paths);
+                        guards[(version.Key, field.Column.Id)] = new RequiredInputGuard(bound, paths);
                     }
                 }
             }
@@ -764,13 +788,13 @@ public sealed class MethodologyRequiredInputs(
             // кандидат на Block; null (до дозапису) і «лише в гілці» — попередження.
             foreach (var required in found.Where(f => f.Required))
             {
-                unconditional?.Add((version.Key, required.Column.Id!.Value));
+                unconditional?.Add((version.Key, required.Column.Id));
             }
-            var columns = found.Select(f => f.Column.Id!.Value).Distinct().Order().ToList();
-            var exactIds = found.Where(f => !f.Column.ByMonth).Select(f => f.Column.Id!.Value).ToHashSet();
-            foreach (var byMonth in found.Where(f => f.Column.ByMonth && !exactIds.Contains(f.Column.Id!.Value)))
+            var columns = found.Select(f => f.Column.Id).Distinct().Order().ToList();
+            var exactIds = found.Where(f => f.Column.Month is null).Select(f => f.Column.Id).ToHashSet();
+            foreach (var byMonth in found.Where(f => f.Column.Month is not null && !exactIds.Contains(f.Column.Id)))
             {
-                monthResolved?.Add((version.Key, byMonth.Column.Id!.Value));
+                monthResolved?.Add((version.Key, byMonth.Column.Id));
             }
             if (columns.Count > 0)
             {
