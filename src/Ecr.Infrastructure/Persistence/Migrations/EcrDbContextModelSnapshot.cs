@@ -99,6 +99,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
 
+                    b.Property<int?>("ShadowOfId")
+                        .HasColumnType("int");
+
                     b.Property<int?>("SourceEntityId")
                         .HasColumnType("int");
 
@@ -135,6 +138,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("UX_CalcSubject_Code");
 
+                    b.HasIndex("ShadowOfId")
+                        .HasDatabaseName("IX_CalcSubject_ShadowOf")
+                        .HasFilter("[ShadowOfId] IS NOT NULL");
+
                     b.HasIndex("SourceEntityId")
                         .HasDatabaseName("IX_CalcSubject_SourceEntity")
                         .HasFilter("[SourceEntityId] IS NOT NULL");
@@ -144,6 +151,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_CalcSubject_Grain", "[Grain] IN (1, 2, 3)");
 
                             t.HasCheckConstraint("CK_CalcSubject_Methodology", "[MethodologyId] IS NOT NULL OR [SourceEntityId] IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_CalcSubject_ShadowOf", "[ShadowOfId] <> [Id]");
 
                             t.HasCheckConstraint("CK_CalcSubject_Stream", "[SourceEntityId] IS NULL OR [EventIdColumn] IS NOT NULL");
 
@@ -9178,6 +9187,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasForeignKey("MethodologyId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("FK_CalcSubject_Methodology");
+
+                    b.HasOne("Ecr.Domain.Entities.Calculations.CalcSubject", null)
+                        .WithMany()
+                        .HasForeignKey("ShadowOfId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_CalcSubject_ShadowOf");
 
                     b.HasOne("Ecr.Domain.Entities.External.SourceEntity", null)
                         .WithMany()
