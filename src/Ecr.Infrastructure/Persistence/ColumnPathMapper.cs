@@ -145,8 +145,16 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
     /// <c>OPTION (HASH JOIN)</c>: a live copy, document 96 (15 147 Ids → 125 263 rows) takes 0.52 s versus 1.03 s with nested loops.
     /// A small list (a single cell inspector) stays with lookups: a hash would read the catalogs in full.
     /// </summary>
-    internal static string LineageSqlFor(int count)
-        => count > HashJoinThreshold ? LineageSql + "\nOPTION (HASH JOIN)" : LineageSql;
+    /// <param name="count">How many Ids.</param>
+    /// <param name="ofSources">The Ids are the sources of renames: <see cref="UpToTheSource"/>.</param>
+    internal static string LineageSqlFor(int count, bool ofSources = false)
+        => LineageSql + (ofSources ? UpToTheSource : string.Empty) + (count > HashJoinThreshold ? "\nOPTION (HASH JOIN)" : string.Empty);
+
+    /// <summary>
+    /// ⛔ F175: the source of a rename has left its code with the move, so its path counts only up to its own version. A later version may have a NEW
+    /// column (or table) under that code, and the entries of that one are not entries of the renamed.
+    /// </summary>
+    private const string UpToTheSource = "\n WHERE v2.Id <= v.Id";
 
     /// <inheritdoc />
     /// <remarks>
@@ -169,11 +177,11 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
         var frontier = result.Keys.ToDictionary(id => id, id => new HashSet<int> { id });
         // Ends by itself: a source goes on to the next round only when it is new to its owner, so a loop in the renames does not
         // repeat. A limit on the rounds cut a long chain, and the oldest versions of a column were not found.
-        while (frontier.Count > 0)
+        for (var ofSources = false; frontier.Count > 0; ofSources = true)
         {
             var json = "[" + string.Join(",", frontier.Keys.Select(v => v.ToString(CultureInfo.InvariantCulture))) + "]";
             var rows = await db.Database
-                .SqlQueryRaw<LineageRow>(LineageSqlFor(frontier.Count), IdsParameter(json), ProjectParameter(projectId))
+                .SqlQueryRaw<LineageRow>(LineageSqlFor(frontier.Count, ofSources), IdsParameter(json), ProjectParameter(projectId))
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
 
@@ -248,11 +256,11 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
         var frontier = result.Keys.ToDictionary(id => id, id => new HashSet<int> { id });
         // Ends by itself: a source goes on to the next round only when it is new to its owner, so a loop in the renames does not
         // repeat. A limit on the rounds cut a long chain, and the oldest versions of a column were not found.
-        while (frontier.Count > 0)
+        for (var ofSources = false; frontier.Count > 0; ofSources = true)
         {
             var json = "[" + string.Join(",", frontier.Keys.Select(v => v.ToString(CultureInfo.InvariantCulture))) + "]";
             var rows = await db.Database
-                .SqlQueryRaw<LineageRow>(TableLineageSql, IdsParameter(json), ProjectParameter(projectId))
+                .SqlQueryRaw<LineageRow>(TableLineageSql + (ofSources ? UpToTheSource : string.Empty), IdsParameter(json), ProjectParameter(projectId))
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
 

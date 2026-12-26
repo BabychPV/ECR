@@ -1687,7 +1687,8 @@ public sealed partial class IntegrationCellPatcher(
 
     /// <summary>
     /// One line for each cell a person has written; the last two say on which versions of the table he did. <c>@renamed</c>: the columns of
-    /// other versions that have another code today, mostly none.
+    /// other versions that have another code today, mostly none. Under the code it had then such a column speaks only where its own last entry is a
+    /// number a person typed: the code may belong to another column now, and what the source wrote or a person emptied there is none of its entries.
     /// </summary>
     private const string CellsOfPeopleSql = """
         SELECT lc.RowKey, x.Code, CAST(CASE WHEN MAX(lc.TypedId) = MAX(lc.LastId) THEN 1 ELSE 0 END AS bit) AS Held, MAX(lc.HumanId) AS HumanId,
@@ -1696,7 +1697,7 @@ public sealed partial class IntegrationCellPatcher(
           FROM last_change AS lc
           JOIN cfg.ColumnDef AS cd ON cd.Id = lc.ColumnDefId
           LEFT JOIN OPENJSON(@renamed) WITH (ColumnDefId int '$.c', Code nvarchar(200) '$.n') AS k ON k.ColumnDefId = lc.ColumnDefId
-         CROSS APPLY (SELECT cd.Code UNION SELECT k.Code WHERE k.Code IS NOT NULL) AS x
+         CROSS APPLY (SELECT cd.Code WHERE k.Code IS NULL OR lc.TypedId = lc.LastId UNION SELECT k.Code WHERE k.Code IS NOT NULL) AS x
          GROUP BY lc.RowKey, x.Code
         HAVING MAX(lc.HumanId) IS NOT NULL;
         """;
@@ -1825,8 +1826,8 @@ public sealed partial class IntegrationCellPatcher(
     /// </summary>
     /// <remarks>
     /// The renames are looked up once for each table of a project, and only when a person has written on another version; the journal of that one
-    /// instance is then read again if there are any. The code of that time counts as well: where a new column has taken it, both are held, because a
-    /// number of a person is rather kept than lost.
+    /// instance is then read again if there are any. A typed number counts under the code of that time as well: where a new column has taken it, both
+    /// are held, because a number of a person is rather kept than lost.
     /// </remarks>
     private async Task<HumanEntries> UnderCodesOfTodayAsync(Target target, Func<string, Task<HumanEntries>> read, CancellationToken ct)
     {
