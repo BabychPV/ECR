@@ -7,6 +7,7 @@ import { badgeLook } from '@/shared/ui/StatusBadge';
 import { DisabledReason } from '@/features/common/DisabledReason';
 import { useDrawnTables } from '@/features/grid/drawnTables';
 import { requestIssuesTab } from '../notices/useOpenStatus';
+import { approvedMonthNotes } from './approvedMonthNotes';
 import {
   calcStatusOf,
   NoPreviousMonths,
@@ -57,10 +58,8 @@ interface CalcStatusChipProps {
 const short = (periodKey: number): string => formatMonthName(periodKey % 100).slice(0, 3);
 
 /** Help about stale months that cannot be recalculated (Q3) — keys as literals. */
-function lockedNote(reason: LockedReason, months: string): string {
+function lockedNote(reason: Exclude<LockedReason, 'approved'>, months: string): string {
   switch (reason) {
-    case 'approved':
-      return t('calcStatus.approvedMonths', { months });
     case 'notOpen':
       return t('calcStatus.notOpenMonths', { months });
     case 'archived':
@@ -81,8 +80,10 @@ interface LockedNote {
 function notesOf(view: CalcStatusView): LockedNote[] {
   const reasons: LockedReason[] = ['closed', 'notOpen', 'approved', 'archived'];
   return reasons.flatMap((reason) => {
-    const months = view.lockedMonths.filter((month) => month.reason === reason).map((month) => short(month.periodKey));
-    return months.length === 0 ? [] : [{ id: 'locked' as const, text: lockedNote(reason, months.join(', ')), hint: reason === 'approved' ? t('calcStatus.approvedMonthsHint') : undefined }];
+    const locked = view.lockedMonths.filter((month) => month.reason === reason);
+    if (reason === 'approved') return approvedMonthNotes(locked, short).map(({ text, hint }) => ({ id: 'locked' as const, text, hint }));
+    const months = locked.map((month) => short(month.periodKey));
+    return months.length === 0 ? [] : [{ id: 'locked' as const, text: lockedNote(reason, months.join(', ')), hint: undefined }];
   });
 }
 

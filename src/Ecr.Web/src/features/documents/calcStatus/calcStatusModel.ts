@@ -65,12 +65,15 @@ export type CalcStatus =
   | { readonly kind: 'upToDate'; readonly at: string | null }
   | { readonly kind: 'unknown' };
 
+/** F12: what has changed since the approval of a month; absent — nothing is known, or the reader may not see methodologies. */
+export type ApprovedCause = components['schemas']['ApprovedMonthCauseDto'];
+
 export type LockedReason = 'closed' | 'notOpen' | 'approved' | 'archived';
 
 export interface CalcStatusView {
   readonly status: CalcStatus;
   /** Stale months that cannot be recalculated — a GREY note (Q3), not a warning. */
-  readonly lockedMonths: readonly { readonly periodKey: number; readonly reason: LockedReason }[];
+  readonly lockedMonths: readonly { readonly periodKey: number; readonly reason: LockedReason; readonly cause: ApprovedCause | null }[];
   /** There is a task to watch (polling every 3 s). */
   readonly active: boolean;
   /** The month waits for a calculation that has no job yet (`OwedKind`), whatever `status` says first. */
@@ -235,7 +238,7 @@ export function calcStatusOf(server: DocumentCalcStatus | undefined, card: CardS
   const months = server?.staleMonths ?? [];
   const lockedMonths = months
     .filter((month) => !month.recalculable)
-    .map((month) => ({ periodKey: month.periodKey, reason: lockedReasonOf(month.lockedReason) }));
+    .map((month) => ({ periodKey: month.periodKey, reason: lockedReasonOf(month.lockedReason), cause: month.cause ?? null }));
   const job = pickJob(namedJobs(server?.activeJobs));
   const owed = (server?.activeJobs ?? []).some((candidate) => candidate.kind === OwedKind);
   const resultsStale = server === undefined ? card.resultsStale : server.resultsStale;

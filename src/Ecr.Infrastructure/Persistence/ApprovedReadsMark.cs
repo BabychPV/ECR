@@ -42,7 +42,10 @@ internal static partial class ApprovedReadsMark
     private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(10);
 
     /// <summary>A marked month with the moment of a change that still stands.</summary>
-    internal sealed record Live(int PeriodKey, DateTime Since);
+    /// <param name="Versions">Methodologies with another version than at the approval, when the mark is about versions; else it is about data.</param>
+    /// <param name="Cause">Of a month with all its marks: what they say together.</param>
+    internal sealed record Live(
+        int PeriodKey, DateTime Since, IReadOnlyList<ApprovedVersionChange>? Versions = null, ApprovedReadsCause? Cause = null);
 
     /// <summary>
     /// An approved sheet of a month that has a methodology, or a formula that reads another month. What people change counts after
@@ -659,9 +662,9 @@ internal static partial class ApprovedReadsMark
         {
             var target = targets[n];
             var version = versions[target.TemplateVersionId];
-            if (newVersions?.Of(target, version) is { } published)
+            if (newVersions?.Of(target, version) is { Count: > 0 } changed)
             {
-                marks.Add(new Live(target.PeriodKey, published));
+                marks.Add(new Live(target.PeriodKey, changed.Min(c => c.PublishedAt), changed));
             }
 
             if (await RowsReadAsync(db, runtime, edges, version, target, rows, approvals, rowReads, ct).ConfigureAwait(false)
@@ -772,7 +775,7 @@ internal static partial class ApprovedReadsMark
             [
                 .. marks
                     .GroupBy(m => m.PeriodKey)
-                    .Select(g => new Live(g.Key, g.Min(m => m.Since)))
+                    .Select(g => new Live(g.Key, g.Min(m => m.Since), Cause: CauseOf([.. g])))
                     .OrderBy(m => m.PeriodKey),
             ],
             readsLast,

@@ -85,7 +85,7 @@ public sealed class DocumentStaleMonths(
                     archived,
                     window,
                     sheets is not null && AllApproved(sheets.GetValueOrDefault(m.PeriodKey) ?? [], included, copies));
-                return new CalcStaleMonthDto(m.PeriodKey, m.Since, reason is null, reason);
+                return new CalcStaleMonthDto(m.PeriodKey, m.Since, reason is null, reason, ApprovedMonthCauseDto.Of(m.Cause));
             }),
         ];
     }

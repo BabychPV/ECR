@@ -73,7 +73,7 @@ public sealed class DocumentCalcStatusStore(
             .. (await ApprovedReadsMark
                     .LiveAsync(db, documentId, monthCodes ?? Domain.Services.MonthColumnCodes.Default, cache, metadata, columnRenames, router, ct)
                     .ConfigureAwait(false))
-                .Select(m => new StaleMonthFact(m.PeriodKey, DateTime.SpecifyKind(m.Since, DateTimeKind.Utc))),
+                .Select(m => new StaleMonthFact(m.PeriodKey, DateTime.SpecifyKind(m.Since, DateTimeKind.Utc), m.Cause)),
         ];
 
     /// <inheritdoc />

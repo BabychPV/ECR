@@ -67,6 +67,23 @@ describe('F14: approved months whose inputs have changed are in Issues', () => {
     expect(issueTotals(result.current, null)).toMatchObject({ document: 2, documentErrors: 0 });
   });
 
+  // F12. Mutation: the cause not read in `approvedMonthIssues` - red.
+  it('says what has changed in the words of the header, months with another cause apart', () => {
+    const gas = { methodologyId: 3, code: 'GAS', nameL10n: { values: { en: 'Gas flaring' } }, approvedVersion: '1.0', version: '2.0', publishedAt: '2026-04-01T09:00:00Z' };
+    const { result } = mount([
+      { ...month(202601, 'approved'), cause: { dataChanged: false, versions: [gas], versionCount: 1 } },
+      { ...month(202602, 'approved'), cause: { dataChanged: true, versions: [], versionCount: 0 } },
+      { ...month(202603, 'approved'), cause: { dataChanged: false, versions: [gas], versionCount: 1 } },
+    ]);
+
+    expect(result.current.items.map((item) => item.periods)).toEqual([[202601, 202603], [202602]]);
+    expect(new Set(result.current.items.map((item) => item.id)).size).toBe(2);
+    expect(result.current.items[0]?.problem).toContain('calcStatus.approvedMonthsVersions');
+    expect(result.current.items[0]?.why).toMatch(/calcStatus\.approvedVersion \(.*name=Gas flaring/);
+    expect(result.current.items[1]?.problem).toContain('calcStatus.approvedMonthsData');
+    expect(issueTotals(result.current, null)).toMatchObject({ document: 3, documentErrors: 0 });
+  });
+
   it('other stale months are not in it', () => {
     const { result } = mount([month(202601, null), month(202602, 'closed'), month(202603, 'notOpen')]);
 

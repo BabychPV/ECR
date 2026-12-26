@@ -1750,6 +1750,76 @@
         ],
         "type": "object"
       },
+      "ApprovedMonthCauseDto": {
+        "description": "What has changed since the approval of a month.",
+        "properties": {
+          "dataChanged": {
+            "description": "Data that the calculations of the month may use has changed.",
+            "type": "boolean"
+          },
+          "versionCount": {
+            "description": "How many there are in all.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "versions": {
+            "description": "Methodologies and libraries another version of which is valid for the month now, by code; the first five.",
+            "items": {
+              "$ref": "#/components/schemas/ApprovedMonthVersionDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "dataChanged",
+          "versions",
+          "versionCount"
+        ],
+        "type": "object"
+      },
+      "ApprovedMonthVersionDto": {
+        "description": "A methodology or library that would calculate an approved month with another version today.",
+        "properties": {
+          "approvedVersion": {
+            "description": "The version valid for the month at the approval; `null` - none was.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "code": {
+            "description": "Its code.",
+            "type": "string"
+          },
+          "methodologyId": {
+            "description": "Methodology or library.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "nameL10n": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Its name."
+          },
+          "publishedAt": {
+            "description": "When that version was published, UTC.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "description": "The version valid for the month now.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "methodologyId",
+          "code",
+          "nameL10n",
+          "approvedVersion",
+          "version",
+          "publishedAt"
+        ],
+        "type": "object"
+      },
       "ApproverEditAvailabilityDto": {
         "description": "Чи може поточний користувач вирішувати щодо поданого аркуша (Approve/Reject).",
         "properties": {
@@ -2790,6 +2860,17 @@
       "CalcStaleMonthDto": {
         "description": "Застарілий місяць документа.",
         "properties": {
+          "cause": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ApprovedMonthCauseDto",
+                "description": "What has changed since the approval of the month; `null` - no approved month, or the reader may not see methodologies."
+              }
+            ]
+          },
           "lockedReason": {
             "description": "Чому не перерахує (CalcLockedReasons): `closed`, `notOpen`, `approved`, `archived`;\n`null` — bool CalcStaleMonthDto.Recalculable.",
             "type": [

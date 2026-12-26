@@ -9224,3 +9224,10 @@ reopened, or a person leaves the approved one.
 - Names follow the reader's rights: without `Calculation.View`, or when the registry is denied, a remark is only counted and the refusal is
   `err.ECR-REG-0422.libraryReadsRetiredHidden` with `library` alone.
 - No new fields in the answer, no migration.
+
+## ✎ 2026-12-26 What has changed since the approval of a month (F12)
+
+- `GET …/calc-status`: `staleMonths[].cause: { dataChanged, versions: [{ methodologyId, code, nameL10n, approvedVersion, version, publishedAt }], versionCount } | null`.
+  At most five versions, by code; `versionCount` counts all. `approvedVersion = null` - no version was valid for the month at the approval.
+- `null` for a month that is not marked as approved and for a reader without `Calculation.View`.
+- Nothing is stored and there is no command more: the names come with the versions that were read before.

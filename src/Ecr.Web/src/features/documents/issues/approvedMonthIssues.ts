@@ -1,31 +1,29 @@
 import { formatPeriodKey } from '@/shared/format';
-import { t } from '@/shared/i18n';
+import { approvedMonthNotes } from '../calcStatus/approvedMonthNotes';
 import type { DocumentCalcStatus } from '../calcStatus/calcStatusModel';
 import type { IssueItem } from './documentIssuesModel';
 
 /**
  * F14: approved months that keep their numbers although data or a methodology version they may read has changed since. The words are those of the
- * header, so both say the same. ⚠ A month that is also closed is named by the server as closed, and is not here.
+ * header, so both say the same; months with another cause (F12) are an entry of their own.
+ * ⚠ A month that is also closed is named by the server as closed, and is not here.
  */
 export function approvedMonthIssues(status: DocumentCalcStatus | undefined): readonly IssueItem[] {
   // An answer without the expected shape names nothing, as in the header.
   const stale = status?.staleMonths;
-  const months = (Array.isArray(stale) ? stale : [])
-    .filter((month) => month.lockedReason === 'approved')
-    .map((month) => month.periodKey);
-  if (months.length === 0) return [];
+  const approved = (Array.isArray(stale) ? stale : []).filter((month) => month.lockedReason === 'approved');
 
-  return [
-    {
-      id: 'approved-months',
+  return approvedMonthNotes(approved, formatPeriodKey).map(
+    ({ months, text, hint }, index): IssueItem => ({
+      id: index === 0 ? 'approved-months' : `approved-months-${months.join('-')}`,
       sheetKey: null,
       sheetName: '',
       sheetKeys: [],
       kind: 'source',
       severity: 'warning',
-      problem: t('calcStatus.approvedMonths', { months: months.map((key) => formatPeriodKey(key)).join(', ') }),
+      problem: text,
       where: '',
-      why: t('calcStatus.approvedMonthsHint'),
+      why: hint,
       count: months.length,
       unit: 'months',
       atLeast: false,
@@ -41,6 +39,6 @@ export function approvedMonthIssues(status: DocumentCalcStatus | undefined): rea
       periods: months,
       focusKeys: [],
       order: 0,
-    },
-  ];
+    }),
+  );
 }

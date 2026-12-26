@@ -266,6 +266,48 @@ describe('CalcStatusChip', () => {
     expect(screen.queryByTestId('calc-status-action')).toBeNull();
   });
 
+  // F12. Mutations: the cause not read - red in all four; the months not grouped by cause - red in the last; `versionCount` not compared - red in "more".
+  describe('an approved month says what has changed since', () => {
+    const gas = { methodologyId: 3, code: 'GAS', nameL10n: { values: { en: 'Gas flaring' } }, approvedVersion: '1.0', version: '2.0', publishedAt: '2026-04-01T09:00:00Z' };
+    const approved = (periodKey: number, cause: NonNullable<DocumentCalcStatus['staleMonths'][number]['cause']>) =>
+      ({ periodKey, since: '2026-04-01T09:00:00Z', recalculable: false, lockedReason: 'approved', cause });
+    const notes = async (...staleMonths: DocumentCalcStatus['staleMonths']): Promise<string[]> => {
+      show([dto({ staleMonths })]);
+      await waitFor(() => expect(kind()).toBe('upToDate'));
+      return screen.getAllByTestId('calc-status-locked').map((note) => note.textContent ?? '');
+    };
+
+    it('another version: the methodology, both versions, since when, what to do; not a word of data', async () => {
+      const [note] = await notes(approved(202603, { dataChanged: false, versions: [gas], versionCount: 1 }));
+      expect(note).toContain('calcStatus.approvedMonthsVersions');
+      expect(note).toMatch(/calcStatus\.approvedVersion \(.*name=Gas flaring.*from=1\.0.*to=2\.0.*date=.*2026/);
+      expect(note).toContain('calcStatus.approvedMonthsNext');
+      expect(note).not.toContain('calcStatus.approvedVersionsMore');
+      expect(note).not.toContain('calcStatus.approvedMonthsData');
+    });
+
+    it('data only: no version is mentioned', async () => {
+      const [note] = await notes(approved(202603, { dataChanged: true, versions: [], versionCount: 0 }));
+      expect(note).toContain('calcStatus.approvedMonthsData');
+      expect(note).toContain('calcStatus.approvedMonthsNext');
+      expect(note).not.toContain('ersion');
+    });
+
+    it('both, more versions than are named, and one that was not valid at the approval', async () => {
+      const [note] = await notes(approved(202603, { dataChanged: true, versions: [gas, { ...gas, methodologyId: 4, code: 'LIB', nameL10n: { values: {} }, approvedVersion: null }], versionCount: 7 }));
+      expect(note).toContain('calcStatus.approvedMonthsBoth');
+      expect(note).toMatch(/calcStatus\.approvedVersionFirst \(.*name=LIB.*to=2\.0/);
+      expect(note).toMatch(/calcStatus\.approvedVersionsMore \(count=5\)/);
+    });
+
+    it('months with the same cause are one note, another cause is another one', async () => {
+      const version = { dataChanged: false, versions: [gas], versionCount: 1 };
+      const said = await notes(approved(202601, version), approved(202602, version), approved(202603, { dataChanged: true, versions: [], versionCount: 0 }));
+      expect(said).toHaveLength(2);
+      expect(said[0]).toMatch(/calcStatus\.approvedMonthsVersions \(months=[^,)]+, [^,)]+\)/);
+    });
+  });
+
   // ✎ doc-head-a2 (вада 7 «нормальне кричить»): у шапці (`quiet`) актуальний розрахунок без проблем — нічого; застаріло — чип на місці.
   it('quiet: «Calculated» без проблем не показується; застаріло — показується', async () => {
     show([dto({})], Idle, vi.fn(), false, false, false, true);
