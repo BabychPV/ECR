@@ -5138,6 +5138,10 @@ GO
 -- звірки зі знімком), тож джерело — «чинні» arc.v_CalcResultEff / arc.v_CalcRunEff (12-archive-tables.sql): період із маркером
 -- знімка — arc.*, інакше живі calc.*, як і в архівних гілках згенерованих вʼюх. Колонки й рядки живого періоду ті самі;
 -- RunFinishedAt — з calc.CalculationRun (прогони не переносяться).
+-- F169: where a result stands (columns at the end). The instance of the table the run read gives the table, the sheet, its copy and the approval of
+-- exactly that sheet: SheetCopyOrdinal and Status as in rpt.v_DocumentCells, the names in every language of the template. A result written before the
+-- instance was stored (D-401) has none of it, Status included: NULL means "not known", never "a draft".
+-- Every added join finds one row at most, and the server can see it (a key or a grouping): it leaves out the joins of columns a report does not ask for.
 CREATE OR ALTER VIEW rpt.v_CalculationResult
 AS
 SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, d.BusinessKey AS DocumentKey,
@@ -5145,7 +5149,16 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
        cr.OutputCode, cr.SourceRowKey, cr.SubstanceEntryId, cr.Value, cr.UnitId, u.Code AS UnitCode,
        cr.Kind,
        CASE cr.Kind WHEN 0 THEN N'Output' WHEN 1 THEN N'Intermediate' END AS KindName,
-       cr.CalculationRunId, hr.FinishedAt AS RunFinishedAt
+       cr.CalculationRunId, hr.FinishedAt AS RunFinishedAt,
+       cr.TableInstanceId,
+       sd.Code AS SheetCode, COALESCE(gsn.NameOverrideL10n, sd.NameL10n) AS SheetNameL10n,
+       td.Code AS TableCode, td.NameL10n AS TableNameL10n,
+       CASE WHEN td.Id IS NOT NULL THEN CAST(COALESCE(dsh.CopyOrdinal, 1) AS smallint) END AS SheetCopyOrdinal,
+       CASE WHEN td.Id IS NOT NULL THEN CAST(COALESCE(a.Status, 0) AS tinyint) END AS Status,
+       rwd.LabelL10n AS RowNameL10n,
+       sub.Code AS SubstanceCode, sub.DisplayL10n AS SubstanceNameL10n,
+       CAST(CASE WHEN EXISTS (SELECT 1 FROM rpt.fn_ArchivedMonths() AS am WHERE am.ProjectId = run.ProjectId AND am.PeriodKey = cr.PeriodKey)
+                 THEN 1 ELSE 0 END AS bit) AS IsArchived
   FROM arc.v_CalcResultEff     AS cr
   JOIN arc.v_CalcRunEff        AS run ON run.Id = cr.CalculationRunId AND run.Status = N'Current'
   LEFT JOIN calc.CalculationRun AS hr ON hr.Id = cr.CalculationRunId
@@ -5154,6 +5167,22 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
   JOIN calc.MethodologyVersion AS mv  ON mv.Id = cr.MethodologyVersionId
   JOIN calc.Methodology        AS m   ON m.Id = mv.MethodologyId
   JOIN uom.Unit                AS u   ON u.Id = cr.UnitId
+  LEFT JOIN doc.TableInstance  AS ti  ON ti.PeriodKey = cr.PeriodKey AND ti.Id = cr.TableInstanceId
+  -- The same instance in the archive; a month under way between the two stands in both, with the same table and copy.
+  LEFT JOIN (SELECT x.PeriodKey, x.Id, MAX(x.TableDefId) AS TableDefId, MAX(x.SheetCopyId) AS SheetCopyId
+               FROM arc.TableInstance AS x GROUP BY x.PeriodKey, x.Id) AS ta ON ta.PeriodKey = cr.PeriodKey AND ta.Id = cr.TableInstanceId
+  LEFT JOIN cfg.TableDef       AS td  ON td.Id = COALESCE(ti.TableDefId, ta.TableDefId)
+  LEFT JOIN cfg.SheetDef       AS sd  ON sd.Id = td.SheetDefId
+  LEFT JOIN doc.DocumentSheet  AS dsh ON dsh.Id = COALESCE(ti.SheetCopyId, ta.SheetCopyId)
+  LEFT JOIN (SELECT g.DocumentId, g.SheetDefId, MAX(g.NameOverrideL10n) AS NameOverrideL10n
+               FROM doc.DocumentSheet AS g WHERE g.CopyOfId IS NULL GROUP BY g.DocumentId, g.SheetDefId) AS gsn
+         ON gsn.DocumentId = cr.DocumentId AND gsn.SheetDefId = td.SheetDefId
+  LEFT JOIN (SELECT s.DocumentId, s.SheetDefId, s.PeriodKey, ISNULL(s.SheetCopyId, 0) AS SheetCopyKey, MAX(s.Status) AS Status
+               FROM wf.ApprovalState AS s GROUP BY s.DocumentId, s.SheetDefId, s.PeriodKey, ISNULL(s.SheetCopyId, 0)) AS a
+         ON a.DocumentId = cr.DocumentId AND a.SheetDefId = td.SheetDefId AND a.PeriodKey = cr.PeriodKey
+        AND a.SheetCopyKey = COALESCE(ti.SheetCopyId, ta.SheetCopyId, 0)
+  LEFT JOIN cfg.RowDef         AS rwd ON rwd.TableDefId = td.Id AND rwd.RowKey = cr.SourceRowKey
+  LEFT JOIN dic.RegistryEntry  AS sub ON sub.Id = cr.SubstanceEntryId
  -- R4: a row hidden in an approved month is no part of it, and neither are its numbers; shown again, it has them back.
  WHERE NOT EXISTS (SELECT 1 FROM rpt.fn_HiddenRows() AS h
                     WHERE h.PeriodKey = cr.PeriodKey AND h.TableInstanceId = cr.TableInstanceId AND h.RowKey = cr.SourceRowKey);

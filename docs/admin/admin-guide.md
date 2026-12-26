@@ -1475,6 +1475,8 @@ SELECT r.PeriodKey, r.MethodologyCode, r.OutputCode, r.UnitCode, SUM(r.Value) AS
   FROM rpt.v_CalculationResult AS r
  WHERE r.PeriodKey BETWEEN 202601 AND 202612 AND r.ProjectCode = N'PLANT_A'
    AND r.Kind = 0                    -- без проміжних кроків
+   AND r.Status = 2                  -- лише затверджені аркуші
+   AND r.SheetCopyOrdinal = 1        -- лише оригінал аркуша
  GROUP BY r.PeriodKey, r.MethodologyCode, r.OutputCode, r.UnitCode
  ORDER BY r.PeriodKey, r.MethodologyCode, r.OutputCode;
 ```
@@ -1484,5 +1486,13 @@ SELECT r.PeriodKey, r.MethodologyCode, r.OutputCode, r.UnitCode, SUM(r.Value) AS
 | 202601 | BOILER_NOX | NOX_KG | kg | 2000 |
 | 202601 | BOILER_NOX | NOX_T | t | 2 |
 
-Статусу аркуша, таблиці й копії аркуша ця вʼюха не має. Не поєднуйте її з `rpt.v_DocumentCells` за самим `SourceRowKey`: такий ключ може бути в
-кількох таблицях і копіях, і число повториться.
+Де стоїть результат, кажуть останні колонки вʼюхи: `SheetCode`, `TableCode`, `SheetCopyOrdinal` (1 - оригінал, 2 і далі - копії), `Status` саме цього
+аркуша чи копії, `IsArchived`. Назви `SheetNameL10n`, `TableNameL10n`, `RowNameL10n` і `SubstanceNameL10n` містять усі мови разом; одну мову дає
+`JSON_VALUE(r.TableNameL10n, '$.en')`. Мова, додана пізніше, читається так само.
+
+Ключ рядка `SourceRowKey` може бути в кількох таблицях і копіях. Щоб поєднати результати з `rpt.v_DocumentCells`, беріть разом `DocumentId`,
+`PeriodKey`, `SheetCode`, `TableCode`, `SheetCopyOrdinal` і ключ рядка, інакше число повториться. На рядок `v_DocumentCells` має кілька комірок, тож
+обмежте її ще й однією `ColumnCode`.
+
+У давніх результатах, порахованих до того, як система почала запамʼятовувати таблицю, ці колонки порожні, і `Status` теж. Порожньо означає «невідомо», а
+не «чернетка»; умова `Status = 2` такі результати пропускає. Після нового розрахунку місяця колонки заповнюються.
