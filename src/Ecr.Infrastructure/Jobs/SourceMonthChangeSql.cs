@@ -29,6 +29,8 @@ namespace Ecr.Infrastructure.Jobs;
 /// <para>
 /// The journal of rows is read once per document too. Asked for each month, it cost a seek in every partition of the journal for each of
 /// them: 12 months read 356 pages with one record of another document, 828 with 100,000. The hash join keeps that order.
+/// So it does for the changes of the anchor: with the older cardinality estimation the server put the question about the month columns
+/// behind the join with the months, and the columns of the table were read for each of them (12 months: 1,403 pages, now 504).
 /// </para>
 /// </remarks>
 internal static class SourceMonthChangeSql
@@ -89,8 +91,7 @@ internal static class SourceMonthChangeSql
                 ON m.D = x.D AND m.K IN (0, -2) AND x.LastAt >= m.Since
             UNION
             SELECT m.P
-              FROM OPENJSON({3}) WITH (P int, Since datetime2(7), D bigint, K int, A int) AS m
-              JOIN (SELECT g.D, g.K, g.A, t.LastAt
+              FROM (SELECT g.D, g.K, g.A, t.LastAt
                       FROM (SELECT v.D, v.K, v.A, MIN(v.Since) AS Since
                               FROM OPENJSON({3}) WITH (P int, Since datetime2(7), D bigint, K int, A int) AS v
                               JOIN doc.Document AS sd ON sd.Id = v.D
@@ -107,7 +108,8 @@ internal static class SourceMonthChangeSql
                                    GROUP BY cd.TableDefId) AS t
                      WHERE EXISTS (SELECT 1 FROM cfg.ColumnDef AS mc WITH (FORCESEEK)
                                     WHERE mc.TableDefId = t.TableDefId AND mc.IsMonthColumn = 1 AND mc.IsDeleted = 0)) AS x
-                ON x.D = m.D AND x.K = m.K AND x.A = m.A AND x.LastAt >= m.Since
+             INNER HASH JOIN OPENJSON({3}) WITH (P int, Since datetime2(7), D bigint, K int, A int) AS m
+                ON m.D = x.D AND m.K = x.K AND m.A = x.A AND x.LastAt >= m.Since
             """;
         return FormattableStringFactory.Create(
             Sql, CellChangeOrigins.Recalculation, CellChangeOrigins.CalcError, CellChangeOrigins.CalcErrorResolved, asked,

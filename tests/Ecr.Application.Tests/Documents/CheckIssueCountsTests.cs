@@ -53,6 +53,22 @@ public sealed class CheckIssueCountsTests
     }
 
     /// <summary>
+    /// The refusal "the source has changed since" is counted with the sheets, and the note says so: the list takes it off when it counts anew.
+    /// It stands before the state: the end of the note is what the list looks for.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    public void Note_tells_how_many_findings_say_that_the_source_has_changed()
+    {
+        var counts = CheckIssueCounts.Of(
+            [Finding("ECR-SUB-4221", 0, null) with { MessageKey = "err.ECR-SUB-4221.sourceDataChanged" }], SheetOfTable, new CheckSourceNote(2, "AB12", 77));
+
+        Assert.Equal(1, Assert.Single(counts.Sheets).Errors);
+        Assert.StartsWith(
+            "[" + CheckIssueCounts.SavedStart + "\"src\":{\"o\":1,\"n\":2,\"st\":\"AB12\",\"run\":77},", counts.AddTo("[]"), StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// A check made while a recalculation is awaited does not count what the recalculation will clear. If that recalculation fails, its
     /// number is too small and nothing would say so: such a check never gives the list an exact number.
     /// </summary>

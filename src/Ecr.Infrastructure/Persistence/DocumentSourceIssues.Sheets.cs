@@ -24,6 +24,10 @@ internal sealed partial class DocumentSourceIssues
     private Dictionary<long, List<SheetApproval>>? preparedApprovals;
     private Dictionary<long, Dictionary<int, List<ConsumerBinding>>>? preparedBindings;
 
+    /// <summary>With drafts of many documents: the months that have sheet copies, and the months whose sheets are read together.</summary>
+    private HashSet<(long DocumentId, int PeriodKey)>? preparedCopies;
+    private List<(long DocumentId, int PeriodKey)>? preparedDrafts;
+
     /// <summary>Approval state of the original of a sheet for a month.</summary>
     private sealed record SheetApproval(long Id, long DocumentId, int PeriodKey, int SheetDefId, DocumentStatus Status, DateTime? ApprovedAt)
     {
@@ -65,6 +69,65 @@ internal sealed partial class DocumentSourceIssues
             ],
             ct).ConfigureAwait(false);
         return documents;
+    }
+
+    /// <summary>
+    /// <see cref="ListAsync"/> with <c>drafts</c> for many documents: what they need is read together, so a document costs no command of
+    /// its own; a source document does, once for all documents that read it. One instance answers one such question.
+    /// </summary>
+    /// <param name="months">Document - its periods; the project has all of them.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Document - its months calculated from source data that has changed since.</returns>
+    public async Task<Dictionary<long, List<SourceIssueRow>>> ListDraftsAsync(
+        IReadOnlyDictionary<long, IReadOnlyList<int>> months, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(months);
+        var result = new Dictionary<long, List<SourceIssueRow>>();
+        if (months.Count == 0 || !(await BindingKindsAsync(ct).ConfigureAwait(false)).Any)
+        {
+            return result;
+        }
+
+        var asked = months.SelectMany(m => m.Value.Select(p => (m.Key, p))).ToHashSet();
+        preparedApprovals = (await ReadApprovalsAsync([.. months.Keys], [.. asked.Select(a => a.p).Distinct()], ct).ConfigureAwait(false))
+            .Where(s => asked.Contains((s.DocumentId, s.PeriodKey)))
+            .GroupBy(s => s.DocumentId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+        preparedBindings = await DocumentSourceMonthGate.ConsumerBindingsOfDocumentsAsync(db, graph, months, ct).ConfigureAwait(false);
+        preparedCopies = await MonthsWithCopiesAsync(asked, ct).ConfigureAwait(false);
+        await LoadRecordedAsync(asked, ct).ConfigureAwait(false);
+        preparedDrafts = [.. asked.Where(m => seen[m].Known is not null)];
+
+        foreach (var (documentId, periods) in months)
+        {
+            var rows = (await ListAsync(documentId, periods, ct, drafts: true).ConfigureAwait(false)).ConvertAll(f => f.Row);
+            if (rows.Count > 0)
+            {
+                result[documentId] = rows;
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>A document in a month.</summary>
+    private sealed record DocumentMonth(long DocumentId, int PeriodKey);
+
+    private async Task<HashSet<(long DocumentId, int PeriodKey)>> MonthsWithCopiesAsync(
+        IReadOnlyCollection<(long DocumentId, int PeriodKey)> months, CancellationToken ct)
+    {
+        var asked = PeriodsByDocument(months);
+        return (await db.Database.SqlQuery<DocumentMonth>($"""
+                SELECT a.D AS DocumentId, i.PeriodKey
+                  FROM OPENJSON({asked}) WITH (D bigint '$.d', Periods nvarchar(max) '$.p' AS JSON) AS a
+                 CROSS APPLY OPENJSON(a.Periods) AS p
+                 CROSS APPLY (SELECT TOP (1) x.PeriodKey
+                                FROM doc.TableInstance AS x WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                               WHERE x.PeriodKey = CAST(p.[value] AS int) AND x.DocumentId = a.D AND x.SheetCopyId IS NOT NULL) AS i
+                """)
+            .ToListAsync(ct).ConfigureAwait(false))
+            .Select(m => (m.DocumentId, m.PeriodKey))
+            .ToHashSet();
     }
 
     /// <summary>Approvals of the document for the periods: read before for all documents of the list, or now.</summary>
