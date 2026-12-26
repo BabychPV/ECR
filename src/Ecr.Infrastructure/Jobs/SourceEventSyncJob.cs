@@ -88,6 +88,9 @@ public sealed partial class SourceEventSyncJob(
     /// <summary>Stored by the removals of this run; closed when their recalculation is queued.</summary>
     private readonly List<RecalcIntentTicket> _removalIntents = [];
 
+    /// <summary>F104: columns whose values went with the removed rows, by document and month of the rows, until the recalculation is queued.</summary>
+    private readonly HashSet<(long DocumentId, int PeriodKey, int ColumnDefId)> _taken = [];
+
     // Of ONE run, as the state below: null - the source had nothing waiting when the run began.
     private long? _mark;
 
@@ -1438,6 +1441,7 @@ public sealed partial class SourceEventSyncJob(
         var refused = new List<CoverageEvent>();
         var requested = new HashSet<int>();
         IReadOnlyList<RecalcIntentTicket> held = [];
+        HashSet<(long DocumentId, int PeriodKey, int ColumnDefId)> removed = [];
 
         await new UnitOfWork(db, clock).ExecuteInTransactionAsync(
             async innerCt =>
@@ -1447,6 +1451,7 @@ public sealed partial class SourceEventSyncJob(
                 refused.Clear();
                 requested.Clear();
                 held = [];
+                removed = [];
 
                 var connection = (Microsoft.Data.SqlClient.SqlConnection)db.Database.GetDbConnection();
                 var tx = (Microsoft.Data.SqlClient.SqlTransaction)db.Database.CurrentTransaction!.GetDbTransaction();
@@ -1517,6 +1522,8 @@ public sealed partial class SourceEventSyncJob(
                     deleted.Add(item);
                 }
 
+                removed = emptied;
+
                 // The journal of a removed row is of its month only. Its common columns belonged to the whole year.
                 if (readerMonths is not null)
                 {
@@ -1530,7 +1537,7 @@ public sealed partial class SourceEventSyncJob(
                 {
                     foreach (var periodKey in deleted.Select(d => d.State.PeriodKey!.Value).Distinct().Order())
                     {
-                        await recalculation.RequestAsync(map.DocumentId, new PeriodKey(periodKey), innerCt).ConfigureAwait(false);
+                        await RequestMonthAsync(recalculation, map.DocumentId, periodKey, removed, innerCt).ConfigureAwait(false);
                         requested.Add(periodKey);
                     }
                 }
@@ -1553,6 +1560,7 @@ public sealed partial class SourceEventSyncJob(
         totals.RemovalSkipped += skipped;
         events.AddRange(refused);
         requestedInTransaction.UnionWith(requested);
+        _taken.UnionWith(removed);
         _removalIntents.AddRange(held);
 
         foreach (var item in deleted)
@@ -2124,8 +2132,21 @@ public sealed partial class SourceEventSyncJob(
         // F2-04: періоди, для яких перерахунок уже поставлено в транзакції видалення, — не дублюємо.
         foreach (var periodKey in appliedPeriods.Where(k => !alreadyRequested.Contains(k)).Order())
         {
-            await recalculation.RequestAsync(documentId, new PeriodKey(periodKey), ct).ConfigureAwait(false);
+            await RequestMonthAsync(recalculation, documentId, periodKey, _taken, ct).ConfigureAwait(false);
         }
+
+        _taken.RemoveWhere(t => t.DocumentId == documentId);
+    }
+
+    /// <summary>F104: the events only write; what the removed rows had is named by its months.</summary>
+    private async Task RequestMonthAsync(
+        ICalculationTrigger trigger, long documentId, int periodKey,
+        HashSet<(long DocumentId, int PeriodKey, int ColumnDefId)> taken, CancellationToken ct)
+    {
+        var months = await SourceDocumentChangeHook
+            .MonthsTakenAsync(db, [.. taken.Where(t => t.DocumentId == documentId && t.PeriodKey == periodKey).Select(t => t.ColumnDefId)], ct)
+            .ConfigureAwait(false);
+        await trigger.RequestAsync(documentId, new PeriodKey(periodKey), months, ct).ConfigureAwait(false);
     }
 
     private void ApplyItem(
