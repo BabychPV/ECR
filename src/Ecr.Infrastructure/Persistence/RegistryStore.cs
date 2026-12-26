@@ -1135,13 +1135,12 @@ public sealed class RegistryStore(EcrDbContext db, IClock? clock = null) : IRegi
             ? await readers.ListUnapprovedMonthsAsync((clock ?? new SystemClock()).UtcNow, ct).ConfigureAwait(false)
             : [];
 
-        var ruleIds = hits.Where(h => h.SourceKind == 2).Select(h => h.SourceId).Except(switchedOffRuleIds).ToList();
+        var ruleIds = hits.Where(h => h.SourceKind == 2).Select(h => h.SourceId).ToList();
         if (ruleIds.Count > 0)
         {
             var rules = await (
                     from rule in db.RegistryRuleDefs.AsNoTracking()
-                    // A rule that is off checks nothing; switched on again, it is compiled against the target of that time.
-                    where ruleIds.Contains(rule.Id) && rule.IsActive
+                    where ruleIds.Contains(rule.Id)
                     join owner in db.RegistryDefs.AsNoTracking() on rule.RegistryDefId equals owner.Id
                     orderby owner.Code, rule.Code
                     select new { rule.Id, Owner = owner.Code, Rule = rule.Code })
