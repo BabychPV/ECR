@@ -102,9 +102,18 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
     /// (<c>cfg.ColumnRenameProject</c>, a lookup by PK) or it is an obsolete global one (written before B127, the project is unknown).
     /// <c>@projectId</c> = NULL means all pairs (a lineage without a document).
     /// </summary>
+    /// <remarks>
+    /// ✎ D17: the project is found by the same command (<see cref="ProjectOfDocument"/>), not by one of its own before every lineage. An
+    /// unknown document is <c>0</c> (only obsolete global pairs), not "all": the boundary is not widened by a caller's error.
+    /// </remarks>
     private const string RenameInScope =
         "(@projectId IS NULL OR r.IsLegacyGlobal = 1 OR EXISTS (SELECT 1 FROM cfg.ColumnRenameProject AS rp "
         + "WHERE rp.FromColumnDefId = r.FromColumnDefId AND rp.ToColumnDefId = r.ToColumnDefId AND rp.ProjectId = @projectId))";
+
+    /// <summary>The start of both lineage commands: the project of <c>@documentId</c>.</summary>
+    private const string ProjectOfDocument =
+        "DECLARE @projectId int = CASE WHEN @documentId IS NULL THEN NULL "
+        + "ELSE ISNULL((SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = @documentId), 0) END;";
 
     /// <summary>
     /// V-4: ONE query per round: the path of each named column and the Ids of the same path in all versions of its template,
@@ -121,6 +130,7 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
     // gave a plan that on the Land document (15 147 visible columns × 8+ template versions = 125 263 output rows) took 1.7 s
     // on a live copy; with a variable it takes 0.8–1.0 s. ⚠ SqlQueryRaw without further LINQ composition: the batch goes as is.
     internal const string LineageSql = $"""
+        {ProjectOfDocument}
         DECLARE @src TABLE (Id int NOT NULL PRIMARY KEY);
         INSERT INTO @src (Id) SELECT DISTINCT CAST([value] AS int) FROM OPENJSON(@ids);
         SELECT c.Id AS SourceId, c2.Id AS LinkedId, r.FromColumnDefId AS RenamedFromId
@@ -157,7 +167,6 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
         IReadOnlyCollection<int> columnIds, long? documentId, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(columnIds);
-        var projectId = await ProjectOfAsync(documentId, ct).ConfigureAwait(false);
 
         var result = new Dictionary<int, HashSet<int>>();
         foreach (var id in columnIds)
@@ -173,7 +182,7 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
         {
             var json = "[" + string.Join(",", frontier.Keys.Select(v => v.ToString(CultureInfo.InvariantCulture))) + "]";
             var rows = await db.Database
-                .SqlQueryRaw<LineageRow>(LineageSqlFor(frontier.Count), IdsParameter(json), ProjectParameter(projectId))
+                .SqlQueryRaw<LineageRow>(LineageSqlFor(frontier.Count), IdsParameter(json), DocumentParameter(documentId))
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
 
@@ -212,6 +221,7 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
     /// <c>UQ_ColumnDef</c> (by <c>TableDefId</c>) and <c>IX_ColumnRename_To</c>.
     /// </remarks>
     private const string TableLineageSql = $"""
+        {ProjectOfDocument}
         SELECT t.Id AS SourceId, t2.Id AS LinkedId, rf.FromTableId AS RenamedFromId
           FROM OPENJSON(@ids) AS j
           JOIN cfg.TableDef AS t ON t.Id = CAST(j.[value] AS int)
@@ -237,7 +247,6 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
         IReadOnlyCollection<int> tableIds, long? documentId, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(tableIds);
-        var projectId = await ProjectOfAsync(documentId, ct).ConfigureAwait(false);
 
         var result = new Dictionary<int, HashSet<int>>();
         foreach (var id in tableIds)
@@ -252,7 +261,7 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
         {
             var json = "[" + string.Join(",", frontier.Keys.Select(v => v.ToString(CultureInfo.InvariantCulture))) + "]";
             var rows = await db.Database
-                .SqlQueryRaw<LineageRow>(TableLineageSql, IdsParameter(json), ProjectParameter(projectId))
+                .SqlQueryRaw<LineageRow>(TableLineageSql, IdsParameter(json), DocumentParameter(documentId))
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
 
@@ -280,29 +289,10 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
         return result.ToDictionary(p => p.Key, p => (IReadOnlyList<int>)[.. p.Value.Order()]);
     }
 
-    /// <summary>
-    /// ✎ B127: the document's project for <see cref="RenameInScope"/>; <c>null</c> means without a document (all pairs). An unknown document is
-    /// <c>0</c> (only obsolete global pairs), not "all": the boundary is not widened by a caller's error.
-    /// </summary>
-    private async Task<int?> ProjectOfAsync(long? documentId, CancellationToken ct)
-    {
-        if (documentId is not { } id)
-        {
-            return null;
-        }
-
-        var project = await db.Documents.AsNoTracking()
-            .Where(d => d.Id == id)
-            .Select(d => (int?)d.ProjectId)
-            .FirstOrDefaultAsync(ct)
-            .ConfigureAwait(false);
-        return project ?? 0;
-    }
-
     private static SqlParameter IdsParameter(string json) => new("@ids", SqlDbType.NVarChar, -1) { Value = json };
 
-    private static SqlParameter ProjectParameter(int? projectId)
-        => new("@projectId", SqlDbType.Int) { Value = projectId is { } p ? p : DBNull.Value };
+    private static SqlParameter DocumentParameter(long? documentId)
+        => new("@documentId", SqlDbType.BigInt) { Value = documentId is { } id ? id : DBNull.Value };
 
     /// <summary>A row of <see cref="LineageSql"/>; the column names are the property names.</summary>
     /// <param name="SourceId">The named (or expanded) column.</param>
