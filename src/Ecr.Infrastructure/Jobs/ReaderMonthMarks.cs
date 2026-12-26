@@ -46,11 +46,7 @@ public sealed partial class ReaderMonthMarks(
 
     private sealed record ColumnOfVersion(int Id, int TemplateVersionId);
 
-    /// <param name="ProjectId">Project of the document.</param>
-    /// <param name="PeriodKey">Month.</param>
-    /// <param name="SheetDefId">Sheet.</param>
-    /// <param name="IsMarked">It has a mark that says it all; no other is written.</param>
-    private sealed record ReaderSheet(int ProjectId, int PeriodKey, int SheetDefId, bool IsMarked);
+    private sealed record UnmarkedSheet(int ProjectId, int PeriodKey, int SheetDefId);
 
     private EditPass? _pass;
 
@@ -341,14 +337,12 @@ public sealed partial class ReaderMonthMarks(
             methodologies = (await scripts.GetReaderClosureAsync([.. methodologies], ct).ConfigureAwait(false)).ToHashSet();
         }
 
-        var found = await ReaderSheetsAsync(documentId, from, to, except, readers.TablesOf(methodologies), ct).ConfigureAwait(false);
+        var missing = await UnmarkedAsync(documentId, from, to, except, readers.TablesOf(methodologies), ct).ConfigureAwait(false);
+        missing.RemoveAll(m => marked?.Add((m.PeriodKey, m.SheetDefId)) == false);
         if (_pass?.Run is not null)
         {
-            // Also a sheet that is marked already: its pass may be lost, and it reads another number again.
-            _markedByRun.UnionWith(found.Select(m => (documentId, m.PeriodKey, m.SheetDefId)));
+            _markedByRun.UnionWith(missing.Select(m => (documentId, m.PeriodKey, m.SheetDefId)));
         }
-
-        var missing = found.FindAll(m => !m.IsMarked && marked?.Add((m.PeriodKey, m.SheetDefId)) != false);
 
         var year = _pass?.Run?.Year;
         foreach (var part in missing.GroupBy(m => year?.Done.Contains(m.PeriodKey) == false).ToList())
@@ -364,8 +358,7 @@ public sealed partial class ReaderMonthMarks(
 
     /// <summary>
     /// The sheets of the tables in the months that have a current run (a month never calculated has nothing to be out of date) and no such
-    /// mark since it: one mark says it all, a hundred edits of a column don't write a hundred. For the numbers of a run also the sheets that have the
-    /// mark (<see cref="ReaderSheet.IsMarked"/>): their months get a pass too.
+    /// mark since it: one mark says it all, a hundred edits of a column don't write a hundred.
     /// </summary>
     /// <remarks>
     /// ⛔ A mark counts only while no calculation waits or runs. A run counts from its start, but its row appears later: a mark older than a run
@@ -378,10 +371,10 @@ public sealed partial class ReaderMonthMarks(
     /// Every other waiting job once made each edit write all its marks again.
     /// </para>
     /// </remarks>
-    private async Task<List<ReaderSheet>> ReaderSheetsAsync(
+    private async Task<List<UnmarkedSheet>> UnmarkedAsync(
         long documentId, int from, int to, IReadOnlySet<int> except, IReadOnlySet<int> tableDefIds, CancellationToken ct)
         => await db.Database
-            .SqlQuery<ReaderSheet>(FormattableStringFactory.Create(
+            .SqlQuery<UnmarkedSheet>(FormattableStringFactory.Create(
                 """
                 WITH Months AS (
                     SELECT d.ProjectId, r.PeriodKey, MAX(r.StartedAt) AS StartedAt
@@ -391,7 +384,7 @@ public sealed partial class ReaderMonthMarks(
                        AND (r.DocumentId = d.Id OR r.DocumentId IS NULL)
                      WHERE d.Id = {2} AND r.PeriodKey NOT IN (SELECT CAST(e.[value] AS int) FROM OPENJSON({3}) AS e)
                      GROUP BY d.ProjectId, r.PeriodKey)
-                SELECT m.ProjectId AS ProjectId, m.PeriodKey AS PeriodKey, s.SheetDefId AS SheetDefId, CAST(s.Marked AS bit) AS IsMarked
+                SELECT m.ProjectId AS ProjectId, m.PeriodKey AS PeriodKey, s.SheetDefId AS SheetDefId
                   FROM (SELECT COUNT(*) AS Waiting
                           FROM itg.JobProgress AS w
                          WHERE w.State IN ('Queued', 'Running') AND w.JobCode = {6} AND w.JobId <> {9}
@@ -404,23 +397,19 @@ public sealed partial class ReaderMonthMarks(
                                                         OR TRY_CAST(CASE WHEN ISJSON(w.Payload) = 1 THEN JSON_VALUE(w.Payload, '$.projectId') END AS int)
                                                            = own.ProjectId))))) AS jobs
                  CROSS JOIN Months AS m
-                 CROSS APPLY (SELECT k.SheetDefId, MAX(k.Marked) AS Marked
-                                FROM (SELECT t.SheetDefId, 1 AS Asked, 0 AS Marked
-                                        FROM OPENJSON({4}) AS j
-                                        JOIN cfg.TableDef AS t ON t.Id = CAST(j.[value] AS int)
-                                      UNION ALL
-                                      SELECT t.SheetDefId, 0, 1
-                                        FROM aud.RowChange AS rc
-                                        JOIN cfg.TableDef AS t ON t.Id = rc.TableDefId
-                                       WHERE jobs.Waiting = 0 AND rc.DocumentId = {2} AND rc.PeriodKey = m.PeriodKey AND rc.ChangedAt > m.StartedAt
-                                         AND rc.Origin = {5}) AS k
-                               GROUP BY k.SheetDefId
-                              HAVING MAX(k.Asked) = 1 AND (MAX(k.Marked) = 0 OR {10} = CAST(1 AS bit))) AS s
+                 CROSS APPLY (SELECT t.SheetDefId
+                                FROM OPENJSON({4}) AS j
+                                JOIN cfg.TableDef AS t ON t.Id = CAST(j.[value] AS int)
+                              EXCEPT
+                              SELECT t.SheetDefId
+                                FROM aud.RowChange AS rc
+                                JOIN cfg.TableDef AS t ON t.Id = rc.TableDefId
+                               WHERE jobs.Waiting = 0 AND rc.DocumentId = {2} AND rc.PeriodKey = m.PeriodKey AND rc.ChangedAt > m.StartedAt
+                                 AND rc.Origin = {5}) AS s
                 """,
                 from, to, documentId, JsonSerializer.Serialize(except), JsonSerializer.Serialize(tableDefIds),
                 CellChangeOrigins.ReadByOtherMonth, JobListKinds.RecalculationJobCode,
-                ProjectMonthsJobs.ProjectPrefix, DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>("doc"), _pass?.Run?.JobId ?? string.Empty,
-                _pass?.Run is not null))
+                ProjectMonthsJobs.ProjectPrefix, DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>("doc"), _pass?.Run?.JobId ?? string.Empty))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
