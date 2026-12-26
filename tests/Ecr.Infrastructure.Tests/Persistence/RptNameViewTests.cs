@@ -327,6 +327,23 @@ public sealed class RptNameViewTests(RptNameWorld world) : IClassFixture<RptName
                     SELECT d.BusinessKey, o.Names FROM rpt.fn_OwnSheetNames() AS o JOIN doc.Document AS d ON d.Id = o.DocumentId
                      WHERE d.BusinessKey LIKE N'D_TNA' ORDER BY d.BusinessKey
                     """));
+            // A document whose own names are lost shows those of the template, in every language, and all its rows.
+            foreach (var view in Views.Where(v => v.StartsWith("v_TNA", StringComparison.Ordinal)))
+            {
+                Assert.Equal(
+                    ["1|Sheet's en|Sheet's en|Sheet ru|Sheet's en 1|14", "2|Sheet's en|Sheet's en|Sheet ru|Sheet's en 2|14"],
+                    await world.RowsAsync($"""
+                        SELECT _SheetCopyOrdinal, _SheetName_en, _SheetName_kz, _SheetName_ru, _SheetDisplayName, CAST(SUM(Q) AS int) FROM rpt.{view} WHERE _ProjectCode = N'P1TNA'
+                         GROUP BY _SheetCopyOrdinal, _SheetName_en, _SheetName_kz, _SheetName_ru, _SheetDisplayName ORDER BY _SheetCopyOrdinal
+                        """));
+            }
+
+            Assert.Equal(
+                ["Sheet's en 1|14", "Sheet's en 2|14"],
+                await world.RowsAsync("""
+                    SELECT SheetDisplayName, CAST(SUM(ValueNumeric) AS int) FROM rpt.v_DocumentCells WHERE ProjectCode = N'P1TNA' AND ColumnCode = N'Q'
+                     GROUP BY SheetDisplayName ORDER BY SheetDisplayName
+                    """));
         }
         finally
         {
@@ -337,6 +354,102 @@ public sealed class RptNameViewTests(RptNameWorld world) : IClassFixture<RptName
         }
 
         Assert.Equal(before, await world.RowsAsync(names));
+    }
+
+    /// <summary>The same in the texts of the template: the sheet is called by its code, the row of the broken label has no name, and the views are made.</summary>
+    /// <remarks>All in one transaction that is given up: a published template cannot be repaired, and the other tests read every document of this database.</remarks>
+    [Fact]
+    public async Task A_sheet_or_a_label_of_the_template_that_is_no_json_costs_one_name_and_not_the_views()
+    {
+        var rows = await world.RowsAsync($$"""
+            SET NOCOUNT ON;
+            BEGIN TRANSACTION;
+            DECLARE @t datetime2 = '2026-01-10', @v int, @s int, @a int, @p int, @d bigint;
+            INSERT INTO cfg.Template (Code, NameL10n, CreatedAt, CreatedByUserId) VALUES (N'TNJ', N'{}', @t, 1);
+            INSERT INTO cfg.TemplateVersion (TemplateId, Version, Status, CreatedAt, CreatedByUserId) VALUES (SCOPE_IDENTITY(), N'1', 0, @t, 1);
+            SET @v = SCOPE_IDENTITY();
+            INSERT INTO cfg.SheetDef (TemplateVersionId, Code, NameL10n, Ordinal) VALUES (@v, N'S', N'no json', 1);
+            SET @s = SCOPE_IDENTITY();
+            INSERT INTO cfg.TableDef (SheetDefId, Code, NameL10n, Ordinal, LayoutKind, RowMode) VALUES (@s, N'A', N'{}', 1, 0, 0);
+            SET @a = SCOPE_IDENTITY();
+            INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType) VALUES (@a, N'N', N'{}', 1, {{(int)CellDataType.Decimal}});
+            INSERT INTO cfg.RowDef (TableDefId, RowKey, Ordinal, LabelL10n, RowKind)
+            VALUES (@a, N'R1', 1, N'{"en":"Row en"}', {{(int)RowKind.Item}}), (@a, N'R2', 2, N'no json', {{(int)RowKind.Item}});
+            UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = @t, PublishedByUserId = 1 WHERE Id = @v;
+            INSERT INTO doc.Project (Code, NameL10n, PeriodStart, PeriodEnd, TemplateVersionId, PeriodKind, PeriodPolicyId, TimeZoneId, Status)
+            VALUES (N'PTNJ', N'{}', '20260101', '20261231', @v, 0, (SELECT MIN(Id) FROM doc.PeriodPolicy), N'Asia/Atyrau', 1);
+            SET @p = SCOPE_IDENTITY();
+            INSERT INTO doc.Period (ProjectId, PeriodKey, Sequence, PeriodStart, PeriodEnd, State, ComputedOpenAt, ComputedGraceAt, ComputedCloseAt, StateChangedAt)
+            VALUES (@p, 202601, 1, '20260101', '20260131', 0, @t, @t, @t, @t);
+            INSERT INTO doc.Document (ProjectId, BusinessKey, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId) VALUES (@p, N'DTNJ', @t, 1, @t, 1);
+            SET @d = SCOPE_IDENTITY();
+            INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt) VALUES (202601, NEXT VALUE FOR doc.TableInstanceSeq, @d, @a, @t, @t);
+            INSERT INTO doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, ModifiedAt)
+            SELECT 202601, NEXT VALUE FOR doc.TableRowSeq, ti.Id, rd.RowKey, rd.Id, rd.Ordinal, @t FROM doc.TableInstance AS ti JOIN cfg.RowDef AS rd ON rd.TableDefId = @a WHERE ti.DocumentId = @d;
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsEmpty)
+            SELECT 202601, r.Id, c.Id, @a, r.Ordinal, 0 FROM doc.TableRow AS r JOIN doc.TableInstance AS ti ON ti.Id = r.TableInstanceId JOIN cfg.ColumnDef AS c ON c.TableDefId = @a WHERE ti.DocumentId = @d;
+            EXEC rpt.usp_GenerateTemplateViews @TemplateVersionId = @v, @MonthRouting = 0;
+            EXEC rpt.usp_GenerateStableViews @TemplateVersionId = @v, @MonthRouting = 0;
+            SELECT N'version', _RowKey, _RowName_en, _SheetName_en, _SheetDisplayName, CAST(N AS int) FROM rpt.v_TNJ_S_A_v1
+            UNION ALL
+            SELECT N'stable', _RowKey, _RowName_en, _SheetName_en, _SheetDisplayName, CAST(N AS int) FROM rpt.v_TNJ_S_A
+            UNION ALL
+            SELECT N'cells', RowKey, NULL, NULL, SheetDisplayName, CAST(ValueNumeric AS int) FROM rpt.v_DocumentCells WHERE ProjectCode = N'PTNJ'
+             ORDER BY 1, 2;
+            ROLLBACK TRANSACTION;
+            """);
+
+        Assert.Equal(
+            [
+                "cells|R1|||S|1", "cells|R2|||S|2", "stable|R1|Row en|S|S|1", "stable|R2||S|S|2", "version|R1|Row en|S|S|1", "version|R2||S|S|2",
+            ],
+            rows.Where(line => !line.Contains("|Created|", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// One table is too wide for a view: the error tells of it, and what the views of the other tables had to leave out is in the log all the same, for the
+    /// views of the version and for the stable ones.
+    /// </summary>
+    [Fact]
+    public async Task What_the_other_tables_left_out_is_told_although_one_table_fails()
+    {
+        var version = int.Parse(Assert.Single(await world.RowsAsync($$"""
+            SET NOCOUNT ON;
+            DECLARE @t datetime2 = '2026-01-10', @v int, @s int, @a int, @b int, @reg int = (SELECT Id FROM cfg.RegistryDef WHERE Code = N'FTNA');
+            INSERT INTO cfg.Template (Code, NameL10n, CreatedAt, CreatedByUserId) VALUES (N'TNX', N'{}', @t, 1);
+            INSERT INTO cfg.TemplateVersion (TemplateId, Version, Status, CreatedAt, CreatedByUserId) VALUES (SCOPE_IDENTITY(), N'1', 0, @t, 1);
+            SET @v = SCOPE_IDENTITY();
+            INSERT INTO cfg.SheetDef (TemplateVersionId, Code, NameL10n, Ordinal) VALUES (@v, N'S', N'{}', 1);
+            SET @s = SCOPE_IDENTITY();
+            INSERT INTO cfg.TableDef (SheetDefId, Code, NameL10n, Ordinal, LayoutKind, RowMode) VALUES (@s, N'A', N'{}', 1, 0, 0);
+            SET @a = SCOPE_IDENTITY();
+            INSERT INTO cfg.TableDef (SheetDefId, Code, NameL10n, Ordinal, LayoutKind, RowMode) VALUES (@s, N'B', N'{}', 2, 0, 0);
+            SET @b = SCOPE_IDENTITY();
+            WITH x AS (SELECT TOP (1001) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS No FROM sys.all_columns)
+            INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType, LookupRegistryDefId)
+            SELECT @a, CONCAT(N'L', x.No), N'{}', x.No, {{(int)CellDataType.Lookup}}, @reg FROM x WHERE x.No <= 215
+            UNION ALL
+            SELECT @b, CONCAT(N'H', x.No), N'{}', x.No, {{(int)CellDataType.Decimal}}, NULL FROM x;
+            UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = @t, PublishedByUserId = 1 WHERE Id = @v;
+            SELECT @v;
+            """)), CultureInfo.InvariantCulture);
+        try
+        {
+            var (log, error) = await world.FailedGenerationAsync(version);
+
+            Assert.Equal(50422, error.Number);
+            foreach (var view in new[] { "v_TNX_S_A_v1", "v_TNX_S_A" })
+            {
+                var line = Assert.Single(log, l => Regex.IsMatch(l, view + "(?![A-Za-z0-9_])") && LinkNames(l).Count > 0);
+                Assert.Empty(LinkNames(line).Intersect(await world.ColumnsAsync(view)));
+                Assert.NotEmpty(await world.ColumnsAsync(view));
+            }
+        }
+        finally
+        {
+            // Not published any more: the runs over all templates in the other tests would fail at the wide table.
+            await world.ExecuteAsync($"UPDATE cfg.TemplateVersion SET Status = 0, PublishedAt = NULL, PublishedByUserId = NULL WHERE Id = {version}");
+        }
     }
 
     /// <summary>
@@ -520,7 +633,7 @@ public sealed class RptNameWorld : IAsyncLifetime
     /// <inheritdoc />
     public Task DisposeAsync() => _database?.DisposeAsync() ?? Task.CompletedTask;
 
-    /// <summary>The rows of a query, the values of each joined with a bar.</summary>
+    /// <summary>The rows of a query, the values of each joined with a bar; of several queries in one text all rows, so that an error behind the first is not lost.</summary>
     internal async Task<List<string>> RowsAsync(string query)
     {
         await using var connection = new SqlConnection(_database!.ConnectionString);
@@ -530,15 +643,19 @@ public sealed class RptNameWorld : IAsyncLifetime
         command.CommandTimeout = 300;
         var rows = new List<string>();
         await using var reader = await command.ExecuteReaderAsync();
-        while (await reader.ReadAsync())
+        do
         {
-            rows.Add(string.Join('|', Enumerable.Range(0, reader.FieldCount).Select(i => reader.GetValue(i) switch
+            while (await reader.ReadAsync())
             {
-                DBNull => string.Empty,
-                bool flag => flag ? "1" : "0",
-                var value => Convert.ToString(value, CultureInfo.InvariantCulture),
-            })));
+                rows.Add(string.Join('|', Enumerable.Range(0, reader.FieldCount).Select(i => reader.GetValue(i) switch
+                {
+                    DBNull => string.Empty,
+                    bool flag => flag ? "1" : "0",
+                    var value => Convert.ToString(value, CultureInfo.InvariantCulture),
+                })));
+            }
         }
+        while (await reader.NextResultAsync());
 
         return rows;
     }
@@ -550,6 +667,15 @@ public sealed class RptNameWorld : IAsyncLifetime
         await using var db = _database!.CreateContext();
         await new ReportViewGenerator(db, logger: log).GenerateAsync(templateVersionId, CancellationToken.None);
         return log.All;
+    }
+
+    /// <summary>The log and the error of a generation that cannot make every view.</summary>
+    internal async Task<(List<string> Log, SqlException Error)> FailedGenerationAsync(int templateVersionId)
+    {
+        var log = new Lines();
+        await using var db = _database!.CreateContext();
+        var error = await Assert.ThrowsAsync<SqlException>(() => new ReportViewGenerator(db, logger: log).GenerateAsync(templateVersionId, CancellationToken.None));
+        return (log.All, error);
     }
 
     private sealed class Lines : ILogger<ReportViewGenerator>

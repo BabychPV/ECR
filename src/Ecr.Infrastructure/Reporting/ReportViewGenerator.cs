@@ -315,7 +315,7 @@ public sealed partial class ReportViewGenerator(
                 }
             }
 
-            // An error behind the rows is not lost.
+            // The procedure gives its rows first and then the error: a table that fails does not hide what the others left out.
             _ = await reader.NextResultAsync(ct).ConfigureAwait(false);
         }
         finally
@@ -417,7 +417,7 @@ public sealed partial class ReportViewGenerator(
                 }
             }
 
-            // The procedure gives its rows first and then the error that names the tables readers held (BlockedError): the error is behind them.
+            // The procedure gives its rows first and then the error (a table that cannot be made, a name taken twice, or readers in the way).
             _ = await reader.NextResultAsync(ct).ConfigureAwait(false);
         }
         finally
