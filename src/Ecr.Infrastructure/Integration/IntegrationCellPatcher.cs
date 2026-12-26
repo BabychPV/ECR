@@ -933,9 +933,13 @@ public sealed partial class IntegrationCellPatcher(
             await PlanStepAsync(target, async () =>
                 manual[target] = target.Cells.All(c => c.Governed)
                     ? HumanEntries.None()
-                    : target.Routing is not null
-                        ? await ManualCellsRoutedAsync(target.DocumentId, target.Routing.Table.Id, target.PeriodKey, ct).ConfigureAwait(false)
-                        : await ManualCellsAsync(target.DocumentId, target.TableInstanceId, target.PeriodKey, ct).ConfigureAwait(false))
+                    : await ByCodesOfTodayAsync(
+                            target,
+                            target.Routing is not null
+                                ? await ManualCellsRoutedAsync(target.DocumentId, target.Routing.Table.Id, target.PeriodKey, ct).ConfigureAwait(false)
+                                : await ManualCellsAsync(target.DocumentId, target.TableInstanceId, target.PeriodKey, ct).ConfigureAwait(false),
+                            ct)
+                        .ConfigureAwait(false))
                 .ConfigureAwait(false);
         }
 
@@ -1695,25 +1699,30 @@ public sealed partial class IntegrationCellPatcher(
     /// <para>
     /// F145: a cell a person emptied (<c>NewValue</c> NULL or an empty text) is not held: the next load writes the number of the source again.
     /// F109: the last entry is the one with the highest <c>Id</c>. Entries of one cell get their numbers one after another, because their writers
-    /// wait for the row; the clocks of two servers may differ. The column is known by its CODE: a new version of the template gives it another id.
+    /// wait for the row; the clocks of two servers may differ. One line for each id of a column: a new version of
+    /// the template gives it another one, and <see cref="ByCodesOfTodayAsync"/> puts the lines of one column together. Lines without a person come only
+    /// from a row whose person wrote on another version: the newest entry may be there.
     /// </para>
     /// </remarks>
     public const string ManualCellsSql = $"""
         WITH last_change AS (
-            SELECT c.RowKey, cd.Code, MAX(c.Id) AS LastId, MAX(CASE WHEN c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) THEN c.Id END) AS HumanId,
+            SELECT c.RowKey, c.ColumnDefId, MAX(c.Id) AS LastId, MAX(CASE WHEN c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) THEN c.Id END) AS HumanId,
                    MAX(CASE WHEN c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND DATALENGTH(c.NewValue) > 0 THEN c.Id END) AS TypedId
               FROM doc.TableRow AS r
               JOIN aud.CellChange AS c
                 ON c.DocumentId = @document
                AND c.TableRowId = r.Id
                AND c.PeriodKey = r.PeriodKey
-              JOIN cfg.ColumnDef AS cd ON cd.Id = c.ColumnDefId
              WHERE r.PeriodKey = @period AND r.TableInstanceId = @instance
-             GROUP BY c.RowKey, cd.Code
+             GROUP BY c.RowKey, c.ColumnDefId
         )
-        SELECT lc.RowKey, lc.Code, CAST(CASE WHEN lc.TypedId = lc.LastId THEN 1 ELSE 0 END AS bit) AS Held, lc.HumanId
-          FROM last_change AS lc
-         WHERE lc.HumanId IS NOT NULL;
+        SELECT x.RowKey, x.ColumnDefId, x.Code, x.TableDefId, x.LastId, x.HumanId, x.TypedId
+          FROM (SELECT lc.RowKey, lc.ColumnDefId, cd.Code, cd.TableDefId, lc.LastId, lc.HumanId, lc.TypedId,
+                       MIN(CASE WHEN lc.HumanId IS NOT NULL THEN cd.TableDefId END) OVER (PARTITION BY lc.RowKey) AS FirstTable,
+                       MAX(CASE WHEN lc.HumanId IS NOT NULL THEN cd.TableDefId END) OVER (PARTITION BY lc.RowKey) AS LastTable
+                  FROM last_change AS lc
+                  JOIN cfg.ColumnDef AS cd ON cd.Id = lc.ColumnDefId) AS x
+         WHERE x.HumanId IS NOT NULL OR x.FirstTable <> x.TableDefId OR x.LastTable <> x.TableDefId;
         """;
 
     /// <summary>
@@ -1726,7 +1735,7 @@ public sealed partial class IntegrationCellPatcher(
     /// </remarks>
     public const string ManualCellsRoutedSql = $"""
         WITH last_change AS (
-            SELECT c.RowKey, cd.Code, MAX(c.Id) AS LastId, MAX(CASE WHEN c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) THEN c.Id END) AS HumanId,
+            SELECT c.RowKey, c.ColumnDefId, MAX(c.Id) AS LastId, MAX(CASE WHEN c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) THEN c.Id END) AS HumanId,
                    MAX(CASE WHEN c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND DATALENGTH(c.NewValue) > 0 THEN c.Id END) AS TypedId
               FROM doc.TableInstance AS i
               JOIN doc.TableRow AS r
@@ -1735,18 +1744,21 @@ public sealed partial class IntegrationCellPatcher(
                 ON c.DocumentId = @document
                AND c.TableRowId = r.Id
                AND c.PeriodKey = r.PeriodKey
-              JOIN cfg.ColumnDef AS cd ON cd.Id = c.ColumnDefId
              WHERE i.DocumentId = @document AND i.TableDefId = @table
                AND i.PeriodKey BETWEEN @yearFrom AND @yearTo
-             GROUP BY c.RowKey, cd.Code
+             GROUP BY c.RowKey, c.ColumnDefId
         )
-        SELECT lc.RowKey, lc.Code, CAST(CASE WHEN lc.TypedId = lc.LastId THEN 1 ELSE 0 END AS bit) AS Held, lc.HumanId
-          FROM last_change AS lc
-         WHERE lc.HumanId IS NOT NULL;
+        SELECT x.RowKey, x.ColumnDefId, x.Code, x.TableDefId, x.LastId, x.HumanId, x.TypedId
+          FROM (SELECT lc.RowKey, lc.ColumnDefId, cd.Code, cd.TableDefId, lc.LastId, lc.HumanId, lc.TypedId,
+                       MIN(CASE WHEN lc.HumanId IS NOT NULL THEN cd.TableDefId END) OVER (PARTITION BY lc.RowKey) AS FirstTable,
+                       MAX(CASE WHEN lc.HumanId IS NOT NULL THEN cd.TableDefId END) OVER (PARTITION BY lc.RowKey) AS LastTable
+                  FROM last_change AS lc
+                  JOIN cfg.ColumnDef AS cd ON cd.Id = lc.ColumnDefId) AS x
+         WHERE x.HumanId IS NOT NULL OR x.FirstTable <> x.TableDefId OR x.LastTable <> x.TableDefId;
         """;
 
     /// <summary>Cells of a table with Q-17 routing whose last change was made by a human (D-462).</summary>
-    private Task<HumanEntries> ManualCellsRoutedAsync(
+    private Task<List<JournalLine>> ManualCellsRoutedAsync(
         long documentId, int tableDefId, PeriodKey periodKey, CancellationToken ct)
         => ReadManualAsync(
             ManualCellsRoutedSql,
@@ -1773,7 +1785,7 @@ public sealed partial class IntegrationCellPatcher(
     /// ⚠ The LAST change of each cell is taken, not any: a cell could
     /// first be filled by hand and then deliberately handed over to the integration.
     /// </remarks>
-    private Task<HumanEntries> ManualCellsAsync(
+    private Task<List<JournalLine>> ManualCellsAsync(
         long documentId, long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
         => ReadManualAsync(
             ManualCellsSql,
@@ -1793,12 +1805,100 @@ public sealed partial class IntegrationCellPatcher(
         public static HumanEntries None() => new(new HashSet<string>(StringComparer.Ordinal), new Dictionary<string, long>(StringComparer.Ordinal));
     }
 
-    /// <summary>Executes the "human edits" query on its own connection: <c>rowKey:columnCode</c>.</summary>
+    /// <summary>What the journal says of a cell under one id of its column.</summary>
+    /// <param name="RowKey">Row.</param>
+    /// <param name="ColumnDefId">Column as the journal knows it: that of the version the entry was written on.</param>
+    /// <param name="Code">Its code there.</param>
+    /// <param name="TableDefId">Its table.</param>
+    /// <param name="LastId">The newest entry.</param>
+    /// <param name="HumanId">The newest entry of a person; <c>null</c> - none.</param>
+    /// <param name="TypedId">The newest entry of a person that holds a value; <c>null</c> - none.</param>
+    private sealed record JournalLine(
+        string RowKey, int ColumnDefId, string Code, int TableDefId, long LastId, long? HumanId, long? TypedId);
+
+    /// <summary>The codes of today by the ids the columns have in the other versions, for a table of a project; lives as long as the patcher.</summary>
+    private readonly Dictionary<(int ProjectId, int TableDefId), Dictionary<int, HashSet<string>>> _formerColumns = [];
+
+    /// <summary>
+    /// The lines of the journal under the codes the columns have today. A move to another version of the template does not touch the journal: an entry
+    /// from before keeps the id of the former column, and the column may have another code since (<c>cfg.ColumnRename</c>).
+    /// </summary>
+    /// <remarks>
+    /// The former ids are read once for each table of a project, and only when the journal has an entry from another version. The code of
+    /// that time counts as well. An id that belongs to two columns of today (a column renamed, and a new one under its former code) counts for both:
+    /// a number of a person is rather kept than lost.
+    /// </remarks>
+    private async Task<HumanEntries> ByCodesOfTodayAsync(Target target, List<JournalLine> lines, CancellationToken ct)
+    {
+        var entries = HumanEntries.None();
+        if (!lines.Exists(l => l.HumanId is not null))
+        {
+            return entries;
+        }
+
+        Dictionary<int, HashSet<string>>? former = null;
+        if (lines.Exists(l => l.TableDefId != target.TableDefId)
+            && !_formerColumns.TryGetValue((target.ProjectId, target.TableDefId), out former))
+        {
+            former = [];
+            var lineage = await new ColumnPathMapper(db).LineageAsync(target.ColumnById.Keys, target.DocumentId, ct).ConfigureAwait(false);
+            foreach (var (today, ids) in lineage)
+            {
+                foreach (var id in ids)
+                {
+                    if (!former.TryGetValue(id, out var codes))
+                    {
+                        former[id] = codes = new HashSet<string>(StringComparer.Ordinal);
+                    }
+
+                    codes.Add(target.ColumnById[today].Code);
+                }
+            }
+
+            _formerColumns[(target.ProjectId, target.TableDefId)] = former;
+        }
+
+        var byCell = new Dictionary<string, List<JournalLine>>(StringComparer.Ordinal);
+        foreach (var line in lines)
+        {
+            IEnumerable<string> codes = line.TableDefId != target.TableDefId && former?.GetValueOrDefault(line.ColumnDefId) is { } known
+                ? known.Append(line.Code).Distinct(StringComparer.Ordinal)
+                : [line.Code];
+            foreach (var code in codes)
+            {
+                var address = $"{line.RowKey}:{code}";
+                if (!byCell.TryGetValue(address, out var ofCell))
+                {
+                    byCell[address] = ofCell = [];
+                }
+
+                ofCell.Add(line);
+            }
+        }
+
+        foreach (var (address, cell) in byCell)
+        {
+            if (cell.Max(l => l.HumanId) is not { } human)
+            {
+                continue;
+            }
+
+            entries.Last[address] = human;
+            if (cell.Max(l => l.TypedId) == cell.Max(l => l.LastId))
+            {
+                entries.Held.Add(address);
+            }
+        }
+
+        return entries;
+    }
+
+    /// <summary>Executes the "human edits" query on its own connection.</summary>
     /// <remarks>⚠ One place for opening the connection for both queries (guard <c>OutboundConnectionPolicyTests</c>).</remarks>
-    private async Task<HumanEntries> ReadManualAsync(
+    private async Task<List<JournalLine>> ReadManualAsync(
         string sql, Action<Microsoft.Data.SqlClient.SqlParameterCollection> bind, CancellationToken ct)
     {
-        var manual = HumanEntries.None();
+        var lines = new List<JournalLine>();
 
         await using var connection = new Microsoft.Data.SqlClient.SqlConnection(
             db.Database.GetConnectionString());
@@ -1813,15 +1913,13 @@ public sealed partial class IntegrationCellPatcher(
 
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            var address = $"{reader.GetString(0)}:{reader.GetString(1)}";
-            manual.Last[address] = reader.GetInt64(3);
-            if (reader.GetBoolean(2))
-            {
-                manual.Held.Add(address);
-            }
+            lines.Add(new JournalLine(
+                reader.GetString(0), reader.GetInt32(1), reader.GetString(2), reader.GetInt32(3), reader.GetInt64(4),
+                await reader.IsDBNullAsync(5, ct).ConfigureAwait(false) ? null : reader.GetInt64(5),
+                await reader.IsDBNullAsync(6, ct).ConfigureAwait(false) ? null : reader.GetInt64(6)));
         }
 
-        return manual;
+        return lines;
     }
 }
 

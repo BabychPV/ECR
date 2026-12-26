@@ -155,8 +155,9 @@ public sealed class IntegrationManualCellsAuditSeekTests(SqlServerFixture sql, I
                     {
                         plans.Add(reader.GetString(0));
                     }
-                    else
+                    else if (reader.FieldCount == 1 || (!reader.IsDBNull(6) && reader.GetInt64(6) == reader.GetInt64(4)))
                     {
+                        // The queries of the patcher answer every entry of a person; held is the cell whose newest entry (LastId) is his value (TypedId).
                         keys.Add(reader.GetString(0));
                     }
                 }
