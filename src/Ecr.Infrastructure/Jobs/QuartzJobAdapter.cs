@@ -58,7 +58,7 @@ public sealed partial class QuartzJobAdapter(
 
         // The service stops: its running jobs get their cancellation once, and one that starts now would get none. Its row stays as it is,
         // and the next start does with it what it does with every job that was still waiting.
-        if (QuartzJobScheduler.IsStopping(context.Scheduler))
+        if (QuartzJobScheduler.IsStopping(context.Scheduler) && jobId.Length == 0)
         {
             LogNotStartedWhileStopping(logger, jobId, typeName ?? "—");
             return;
