@@ -208,6 +208,47 @@ public sealed class OutdatedResultsPriceTests(OutdatedResultsDatabase database, 
             await db.Documents.Where(d => page.Contains(d.Id) && narrowed.Contains(d.Id)).OrderBy(d => d.Id).Select(d => d.Id).ToListAsync());
     }
 
+    /// <summary>
+    /// Every entry that counts without a run is in the map of the month and in its list: a registry, a lost job of formulas, the header, the name of a
+    /// sheet. The statement for named documents names the same ones.
+    /// </summary>
+    /// <remarks>Mutation: ask for one origin in <c>StaleFormulaRegistries.RunlessOfMonth</c>.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "outdated-results-old-statistics")]
+    public async Task Every_entry_that_counts_without_a_run_is_in_the_map_and_in_the_list_of_the_month()
+    {
+        const int Period = 202607;
+        var builder = new TestDocumentBuilder(database.ConnectionString);
+        await using var db = builder.CreateContext();
+        db.Database.SetCommandTimeout(300);
+        var chain = await builder.BuildAsync(periodKey: Period, ct: CancellationToken.None);
+        string[] origins =
+        [
+            CellChangeOrigins.RegistryChanged, CellChangeOrigins.FormulasNotWorkedOut, CellChangeOrigins.HeaderChanged,
+            CellChangeOrigins.SheetNameChanged,
+        ];
+        var expected = new List<StaleDocumentRow>();
+        var calculated = new List<long>();
+        for (var i = 0; i < origins.Length; i++)
+        {
+            var marked = await DocumentAsync(db, chain, $"ORIGIN-{i}");
+            await MarkAsync(db, marked, Period, Now.AddHours(i), origins[i]);
+            expected.Add(new StaleDocumentRow(marked, Now.AddHours(i)));
+
+            var later = await DocumentAsync(db, chain, $"ORIGIN-{i}-RUN");
+            await MarkAsync(db, later, Period, Now.AddHours(i), origins[i]);
+            await RunAsync(db, chain, Period, later, "Superseded", Now.AddHours(i + 1));
+            calculated.Add(later);
+        }
+
+        long[] all = [.. expected.Select(r => r.DocumentId), .. calculated];
+        Assert.Equal(expected, Sorted(await StaleResultsByIdsQuery.Documents(db, Period, all).ToListAsync()));
+        Assert.Equal(expected, Sorted(await StaleResultsByIdsQuery.PeriodDocuments(db, Period).ToListAsync()));
+        Assert.Equal(expected, Sorted(await StaleResultsQuery.Documents(db, Period).ToListAsync()));
+    }
+
     private static List<StaleDocumentRow> Sorted(List<StaleDocumentRow> rows) => [.. rows.OrderBy(r => r.DocumentId)];
 
     /// <summary>The marks as both statements looked for them before the change, word for word: from every document there is. Kept only here.</summary>
