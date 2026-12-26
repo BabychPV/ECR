@@ -751,7 +751,7 @@ public sealed partial class JobWorker(
         }
 
         // The clean-up is long statements as well: the stop must not wait for one.
-        using var interrupted = new OffThreadCancellation(stopping, jobId, logger);
+        using var interrupted = new OffThreadCancellation(jobId, logger, stopping);
         var outside = Interlocked.Increment(ref cleanupsOutsidePlaces) <= options.MaxConcurrency;
         try
         {
@@ -847,7 +847,7 @@ public sealed partial class JobWorker(
 
         var lease = new LeaseWatch();
 
-        using var interrupted = new OffThreadCancellation(stopping, claim.JobId, logger);
+        using var interrupted = new OffThreadCancellation(claim.JobId, logger, stopping);
         var jobCancel = interrupted.Source;
         using var renewStop = new CancellationTokenSource();
         var renew = RenewLoopAsync(claim, lease, jobCancel, renewStop.Token);

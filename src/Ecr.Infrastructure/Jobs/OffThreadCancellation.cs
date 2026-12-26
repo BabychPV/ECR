@@ -18,10 +18,10 @@ internal sealed partial class OffThreadCancellation : IDisposable
     private readonly CancellationTokenRegistration registration;
 
     /// <summary>Follows a token.</summary>
-    /// <param name="followed">The token of the host or of Quartz.</param>
     /// <param name="jobId">The job, for the log.</param>
     /// <param name="logger">Log.</param>
-    public OffThreadCancellation(CancellationToken followed, string jobId, ILogger logger)
+    /// <param name="followed">The token of the host or of Quartz.</param>
+    public OffThreadCancellation(string jobId, ILogger logger, CancellationToken followed)
     {
         this.logger = logger;
         this.jobId = jobId;

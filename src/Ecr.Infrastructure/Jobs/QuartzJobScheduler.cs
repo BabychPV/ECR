@@ -1468,7 +1468,7 @@ public sealed partial class QuartzJobScheduler(
         if (!instance.IsShutdown)
         {
             // The mark first: a trigger that has fired already is seen by the interrupt, or it sees the mark.
-            instance.Context.Put(StoppingKey, true);
+            instance.Context[StoppingKey] = true;
             await instance.Standby(ct).ConfigureAwait(false);
         }
     }

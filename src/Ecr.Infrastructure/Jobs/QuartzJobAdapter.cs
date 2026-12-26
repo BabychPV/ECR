@@ -65,7 +65,7 @@ public sealed partial class QuartzJobAdapter(
         }
 
         // What this method itself asks of the database: short statements, but the stop must not wait for one either.
-        using var stop = new OffThreadCancellation(context.CancellationToken, jobId, logger);
+        using var stop = new OffThreadCancellation(jobId, logger, context.CancellationToken);
 
         // ⚠ O1: задача злиття (IFormulaRecalculationJob) несе актуальне тіло в
         // QuartzPayloadMerges — з масивами постановок, злитих, поки вона чекала.
@@ -243,7 +243,7 @@ public sealed partial class QuartzJobAdapter(
         // свій на `Interrupt` (скасування на цьому інстансі, зупинка хоста), а
         // цей додатково скасовує биття серця, коли рядок закрили ЗЗОВНІ —
         // скасуванням з іншого інстанса.
-        using var interrupted = new OffThreadCancellation(context.CancellationToken, jobId, logger);
+        using var interrupted = new OffThreadCancellation(jobId, logger, context.CancellationToken);
         var jobCancel = interrupted.Source;
 
         // ⛔ Биття серця на весь час виконання. Прибирання покинутих
