@@ -70,8 +70,8 @@ public sealed class CompositionReadsTests
     [InlineData("95", "95")]
     [InlineData("99.1234567", "99.123457")]
     [InlineData("0", "0")]
-    [InlineData("-79228162514264337593543950335", "-7.9228163E+28")]
-    public void Stored_sum_fits_its_column_and_is_read_back(string sum, string stored)
+    [InlineData("-79228162514264337593543950335", "-7.9228163E+28", false)]
+    public void Stored_sum_fits_its_column_and_is_read_back(string sum, string stored, bool fits = true)
     {
         var read = new CompositionRead(
             new RejectedRow(10, 1, string.Empty), Low, decimal.Parse(sum, System.Globalization.CultureInfo.InvariantCulture));
@@ -86,7 +86,12 @@ public sealed class CompositionReadsTests
             StepCode: issue.StepCode, ErrorCode: issue.ErrorCode, AffectedCount: issue.AffectedCount);
         var found = Assert.Single(CompositionIssues.OfMonth([row], 202601)!);
         Assert.Equal(Low, found.CaseEntryId);
-        Assert.Equal(decimal.Parse(stored, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture), found.Sum);
+
+        // The smallest decimal rounded to eight digits is below it: the composition is named without its sum.
+        decimal? back = fits
+            ? decimal.Parse(stored, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture)
+            : null;
+        Assert.Equal(back, found.Sum);
     }
 
     private static GasRegistriesWithSumCheck Registries(decimal tolerance)
