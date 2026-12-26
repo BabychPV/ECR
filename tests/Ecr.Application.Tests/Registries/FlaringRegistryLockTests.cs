@@ -114,6 +114,17 @@ public sealed class FlaringRegistryLockTests
             _split, [FlaringRegistryEdit.Insert(new ValidityWindow(new DateOnly(2026, 3, 1), new DateOnly(2026, 4, 1)))], default);
     }
 
+    /// <summary>F245: a refusal names the period it is about. The second quarter is not February, and nobody can reopen a February it does not have.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Finding", "F245")]
+    public void The_second_quarter_is_not_called_February()
+    {
+        var quarter = new GasLockedPeriod(202602, GasLockedPeriod.Closed, new DateOnly(2026, 4, 1), new DateOnly(2026, 6, 30));
+
+        Assert.NotEqual("2026-02", quarter.Label);
+    }
+
     /// <summary>C4(b): перевіряється і СТАРЕ вікно — звуження версії, що читалась у замкненому місяці, теж 409.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
