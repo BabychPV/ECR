@@ -49,12 +49,7 @@ public sealed partial class CrossSheetFormulaRecalculationTests
                     new Uri($"/api/v1/template-versions/{s.VersionId}/tables/{s.Document.TableDefId}/formulas/column/{column.Id}", UriKind.Relative),
                     new { dialect = "Template", expression = $"IF(SHEETNAME() = 'Renamed', 2, 1) * [{s.InputColumn}]" }))
             .ConfigureAwait(true);
-        foreach (var (output, row) in new[] { (s.Out1ColumnId, s.RowKeys[0]), (s.Out2ColumnId, s.RowKeys[1]) })
-        {
-            var formula = $"[{s.SheetA}].[{s.TableA}].[{row}].[{column.Code}] * 2";
-            await ExpectAsync(app, HttpStatusCode.OK, SaveFormulaAsync(client, s, output, formula)).ConfigureAwait(true);
-        }
-
+        await SheetBReadsAsync(app, client, s, column.Code.Value).ConfigureAwait(true);
         await ExpectAsync(app, HttpStatusCode.OK, PublishAsync(client, s.VersionId)).ConfigureAwait(true);
         await PatchAsync(app, client, s, (s.RowKeys[0], 10m), (s.RowKeys[1], 0m)).ConfigureAwait(true);
         await ExpectSheetBAsync(app, client, s, out1: 20m, out2: 0m).ConfigureAwait(true);
@@ -86,7 +81,10 @@ public sealed partial class CrossSheetFormulaRecalculationTests
         Assert.True(after == HttpStatusCode.NoContent, $"After a calculation that succeeded: {(int)after} {answer}\n{app.ErrorsText}");
     }
 
-    /// <summary>No formula of sheet A shows its name: after a renaming nothing is calculated and nothing is marked, in a month with a run too.</summary>
+    /// <summary>
+    /// No formula of sheet A shows its name, and sheet B reads a formula of it: after a renaming nothing is calculated and nothing is marked, in a month
+    /// with a run too.
+    /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -104,10 +102,12 @@ public sealed partial class CrossSheetFormulaRecalculationTests
                     new Uri($"/api/v1/template-versions/{s.VersionId}/tables/{s.Document.TableDefId}/formulas/column/{column.Id}", UriKind.Relative),
                     new { dialect = "Template", expression = $"2 * [{s.InputColumn}]" }))
             .ConfigureAwait(true);
+        await SheetBReadsAsync(app, client, s, column.Code.Value).ConfigureAwait(true);
         await ExpectAsync(app, HttpStatusCode.OK, PublishAsync(client, s.VersionId)).ConfigureAwait(true);
         await PatchAsync(app, client, s, (s.RowKeys[0], 10m), (s.RowKeys[1], 0m)).ConfigureAwait(true);
         await CalculateMonthAsync(app, client, s).ConfigureAwait(true);
         Assert.True(await HasRunAsync(s).ConfigureAwait(true), "precondition: the month has a run");
+        await ExpectSheetBAsync(app, client, s, out1: 40m, out2: 0m).ConfigureAwait(true);
 
         var before = await JobsAsync(s).ConfigureAwait(true);
         await PutNameAsync(app, client, s).ConfigureAwait(true);
@@ -135,6 +135,16 @@ public sealed partial class CrossSheetFormulaRecalculationTests
         db.RolePermissions.Add(new RolePermission(role, "Calculation.Recalculate"));
         db.RolePermissions.Add(new RolePermission(role, "Document.Create"));
         await db.SaveChangesAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>Both columns of sheet B are twice the column <paramref name="read"/> of sheet A.</summary>
+    private static async Task SheetBReadsAsync(EcrApiFactory app, HttpClient client, Scenario s, string read)
+    {
+        foreach (var (output, row) in new[] { (s.Out1ColumnId, s.RowKeys[0]), (s.Out2ColumnId, s.RowKeys[1]) })
+        {
+            var formula = $"[{s.SheetA}].[{s.TableA}].[{row}].[{read}] * 2";
+            await ExpectAsync(app, HttpStatusCode.OK, SaveFormulaAsync(client, s, output, formula)).ConfigureAwait(false);
+        }
     }
 
     private static async Task CalculateMonthAsync(EcrApiFactory app, HttpClient client, Scenario s)
