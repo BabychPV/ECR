@@ -49,6 +49,35 @@ public sealed class TypedNumbersInDoubtSqlTests(SqlServerFixture sql)
         Assert.Equal(named ? 1L : 0L, await CountAsync(db, doc));
     }
 
+    /// <summary>
+    /// The number is certainly typed, and a later entry says that the cell was emptied: it was another cell, but the load takes the emptying for the last
+    /// word and writes over the number. A later number of the source in doubt says nothing about this cell.
+    /// </summary>
+    [Theory]
+    [InlineData(2, null, CellChangeOrigins.UserEdit, 1L)]
+    [InlineData(2, "7", Integration, 0L)]
+    [InlineData(4, null, CellChangeOrigins.UserEdit, 0L)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F183")]
+    public async Task A_typed_number_a_later_emptying_seems_to_remove_is_counted(int hoursAgo, string? value, string origin, long expected)
+    {
+        var (db, doc) = await ArrangeAsync();
+        await using var context = db;
+        if (hoursAgo > 3)
+        {
+            await JournalAsync(db, doc, doc.ColumnDefIds[2], origin, value, hoursAgo);
+        }
+
+        await JournalAsync(db, doc, doc.ColumnDefIds[1], CellChangeOrigins.UserEdit, "42", hoursAgo: 3);
+        if (hoursAgo < 3)
+        {
+            await JournalAsync(db, doc, doc.ColumnDefIds[2], origin, value, hoursAgo);
+        }
+
+        Assert.Equal(expected, await CountAsync(db, doc));
+    }
+
     /// <summary>The entry in doubt says that a person emptied the cell, or that the source wrote: no typed number is at risk.</summary>
     [Theory]
     [InlineData(CellChangeOrigins.UserEdit, null)]

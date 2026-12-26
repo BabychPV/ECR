@@ -90,6 +90,49 @@ public sealed partial class DocumentVersionMigrationTests
             await ReportAsync(client, s with { TargetVersionId = s.Doc.TemplateVersionId }, dryRun: true, renamesBack).ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// The move runs as a job and nobody looks at a preview: the result of the job names the column and says what to do, and the journal keeps it.
+    /// </summary>
+    /// <remarks>Mutation: always <c>jobs.migrateDone</c> - the result does not name the column.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F183")]
+    public async Task The_result_of_the_job_names_the_typed_numbers_at_risk()
+    {
+        var s = await ArrangeAsync(Target.ColumnRenamed, extraPermission: "Document.View", periodKey: 209909).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        await PublishFirstAsync(db, s).ConfigureAwait(true);
+        var (version, _, underTheOldCode) = await ThirdVersionAsync(db, s, renamedAgain: false).ConfigureAwait(true);
+        var third = s with { TargetVersionId = version };
+        var back = s with { TargetVersionId = s.Doc.TemplateVersionId };
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+        await ReportAsync(client, third, dryRun: false, renames: null).ConfigureAwait(true);
+        await TypedAsync(db, s, underTheOldCode).ConfigureAwait(true);
+        await ReportAsync(client, back, dryRun: false, renames: null).ConfigureAwait(true);
+        await ReportAsync(client, s, dryRun: false, ColumnOnlyRenames(s)).ConfigureAwait(true);
+
+        var accepted = await PostAsyncJob(client, third, "Safe").ConfigureAwait(true);
+        var body = await accepted.Content.ReadAsStringAsync().ConfigureAwait(true);
+        Assert.True(accepted.StatusCode == HttpStatusCode.Accepted, $"{accepted.StatusCode}: {body} {app.ErrorsText}");
+        var job = await WaitJobAsync(client, JsonDocument.Parse(body).RootElement.GetProperty("jobId").GetString()!, app).ConfigureAwait(true);
+
+        Assert.True(job.GetProperty("state").GetString() == "Succeeded", $"{job.GetRawText()} {app.ErrorsText}");
+        var column = $"{s.Doc.SheetCode}.{s.TargetTableCode}.C2X_{s.Tag}";
+        var message = job.GetProperty("message").GetString();
+        Assert.Contains(column, message, StringComparison.Ordinal);
+        Assert.Contains("type its number again", message, StringComparison.Ordinal);
+
+        var details = await db.Database
+            .SqlQuery<string>($"SELECT ISNULL(DetailsJson, N'') AS Value FROM aud.SecurityEvent WHERE EventType = N'DocumentVersionMigrated' AND ChangedByUserId = {s.UserId}")
+            .ToListAsync().ConfigureAwait(true);
+        var kept = Assert.Single(
+            details.Select(d => JsonDocument.Parse(d).RootElement.GetProperty("typedNotRecognised")), t => t.ValueKind == JsonValueKind.Array);
+        Assert.Equal(column, Assert.Single(kept.EnumerateArray()).GetString());
+    }
+
     private static void AssertNothingNamed(JsonElement report)
     {
         Assert.Equal(JsonValueKind.Null, report.GetProperty("warnings").ValueKind);

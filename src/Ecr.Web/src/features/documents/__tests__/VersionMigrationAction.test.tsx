@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { DocumentSummary } from '@/api/types';
 import { useVersionMigrationAction } from '@/features/documents/VersionMigrationAction';
 import type { VersionMigrationReport } from '@/features/documents/versionMigrationApi';
-import { showDone } from '@/shared/ui/notify';
+import { showDone, showWarning } from '@/shared/ui/notify';
 import { testTheme } from '@/test/render';
 
 /**
@@ -19,6 +19,7 @@ import { testTheme } from '@/test/render';
 vi.mock('@/shared/ui/notify', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/ui/notify')>()),
   showDone: vi.fn(),
+  showWarning: vi.fn(),
 }));
 
 const DocumentId = 42;
@@ -207,6 +208,7 @@ async function openAndPickTarget(): Promise<void> {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.mocked(showDone).mockClear();
+  vi.mocked(showWarning).mockClear();
 });
 
 describe('useVersionMigrationAction', () => {
@@ -320,6 +322,29 @@ describe('useVersionMigrationAction', () => {
     await waitFor(() => expect(vi.mocked(showDone)).toHaveBeenCalledTimes(1), { timeout: 5000 });
     expect(vi.mocked(showDone)).toHaveBeenCalledWith('Migrated to version 2.0: documents 3, values moved 10');
     expect(invalidate).toHaveBeenCalled();
+  });
+
+  // F183. Mutation: always `showDone` - red: the result that asks for work would be gone in a few seconds.
+  it('the result of a move that puts typed numbers at risk stays on the page, also after the dialog was closed', async () => {
+    show(
+      ['Template.Edit'],
+      report({ warnings: [{ code: 'typedNumbersNotRecognised', messageKey: 'documents.migrateWarnTypedNotRecognised' }] }),
+    );
+    jobStates = [jobStatus({ state: 'Running', percent: 41, message: 'Moving cell values' }), jobStatus({ message: 'Typed numbers: S1.T1.C8' })];
+    await openAndPickTarget();
+
+    fireEvent.click(screen.getByTestId('migrate-dry-run'));
+    await screen.findByText('⟦documents.migrateCanApply⟧');
+    await waitFor(() => expect((screen.getByTestId('migrate-apply') as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByTestId('migrate-apply'));
+    await waitFor(() => expect(document.querySelector('[data-migrate-progress]')).not.toBeNull());
+    fireEvent.click(screen.getByText('⟦common.cancel⟧'));
+
+    await waitFor(
+      () => expect(vi.mocked(showWarning)).toHaveBeenCalledWith('Typed numbers: S1.T1.C8', 'migration-IMigrateDocumentVersionJob-abc'),
+      { timeout: 5000 },
+    );
+    expect(vi.mocked(showDone)).not.toHaveBeenCalled();
   });
 
   it('D-2: задача Failed - причина в діалозі, тосту немає, перенос можна повторити', async () => {
