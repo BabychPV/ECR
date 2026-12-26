@@ -587,8 +587,8 @@ public sealed class ReportViewLandShapeTests(ITestOutputHelper output) : IAsyncL
             // ✎ F161: 69 with the columns of a fixed row (its parent, month, kind and names), 52 without them: seventeen loops of lookups by key.
             // What they cost is the next check and the test of the fixed rows below.
             Assert.True(onFacts.NestedLoops <= 70, report);
-            // The fixed row and the row above it, once each for a row of the view.
-            Assert.True(onFacts.FixedRowLookups <= 2L * s.Rows, report);
+            // For a row of the view: the fixed row in the index of its key, the fixed row itself (a small table is read in one go), the row above it.
+            Assert.True(onFacts.FixedRowLookups <= 3L * s.Rows, report);
 
             // They are free without an approval: the check looks nothing up, however many rows the view has.
             Assert.Equal((0L, 0L), onFacts.LateRowLookups);
@@ -651,7 +651,7 @@ public sealed class ReportViewLandShapeTests(ITestOutputHelper output) : IAsyncL
         output.WriteLine(report);
 
         Assert.True(lookups >= 1, report);
-        Assert.True(lookups <= 2L * s.Rows, report);
+        Assert.True(lookups <= 3L * s.Rows, report);   // the index of its key, the row itself, the row above it
         Assert.All(spools, rows => Assert.True(rows <= 2L * s.Rows, report));
         Assert.Equal(s.Rows, own.Rows);
         Assert.Contains("TableRow", own.Scans.Keys);
