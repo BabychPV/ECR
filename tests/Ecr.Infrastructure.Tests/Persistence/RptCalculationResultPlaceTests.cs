@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Dictionaries;
@@ -104,6 +106,15 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql)
             Assert.Equal(["0"], await TextsAsync($"SELECT CAST(COUNT(*) AS nvarchar(20)) FROM doc.TableInstance WHERE PeriodKey = {ArchivedPeriod}"));
             Assert.Equal(FirstPlaces, await PlacesAsync(doc.DocumentId, "xc"));
             Assert.Equal(["1"], await ArchivedMarksAsync(doc.DocumentId));
+
+            // A return that was cut off leaves the tables in both places: still each result once.
+            await ExecuteAsync($"""
+                INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId)
+                SELECT PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId
+                  FROM arc.TableInstance WHERE PeriodKey = {ArchivedPeriod} AND DocumentId = {doc.DocumentId}
+                """);
+            Assert.Equal(FirstPlaces, await PlacesAsync(doc.DocumentId, "xc"));
+            Assert.Equal(["1"], await ArchivedMarksAsync(doc.DocumentId));
         }
         finally
         {
@@ -112,6 +123,44 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql)
 
         Assert.Equal(FirstPlaces, await PlacesAsync(doc.DocumentId, "xc"));
         Assert.Equal(["0"], await ArchivedMarksAsync(doc.DocumentId));
+    }
+
+    /// <summary>
+    /// A report that asks for the earlier columns only does not pay for the new ones, and all columns cost the same for each row at any size.
+    /// </summary>
+    /// <remarks>
+    /// What is measured is the rows the server reads, not the pages: a name looked up by reading every row of the table grows with the square, while
+    /// its pages (few, or read once and kept) and the time of a small report still look like a straight line.
+    /// </remarks>
+    [Fact]
+    public async Task The_price_grows_in_a_straight_line_and_the_earlier_columns_do_not_pay()
+    {
+        const string earlier = "ResultId, ProjectId, ProjectCode, DocumentId, DocumentKey, PeriodKey, MethodologyId, MethodologyCode, MethodologyVersionId, "
+            + "MethodologyVersion, OutputCode, SourceRowKey, SubstanceEntryId, Value, UnitId, UnitCode, Kind, KindName, CalculationRunId, RunFinishedAt";
+        const string all = earlier + ", TableInstanceId, SheetCode, SheetNameL10n, TableCode, TableNameL10n, SheetCopyOrdinal, Status, RowNameL10n, "
+            + "SubstanceCode, SubstanceNameL10n, IsArchived";
+        string[] added = ["TableInstance", "TableDef", "SheetDef", "DocumentSheet", "ApprovalState", "RowDef", "RegistryEntry"];
+
+        long? smaller = null;
+        var size = 0;
+        foreach (var rows in new[] { 6, 300, 1000 })
+        {
+            var doc = await FirstAsync(LivePeriod);
+            await GrowAsync(doc, rows);
+
+            var (tables, _) = await CostAsync(earlier, doc.DocumentId, rows);
+            Assert.Contains("CalculationResult", tables);
+            Assert.Empty(tables.Intersect(added, StringComparer.Ordinal));
+
+            var (_, read) = await CostAsync(all, doc.DocumentId, rows);
+            Assert.True(read > rows, $"{rows} results: {read} rows read");
+            if (smaller is { } less)
+            {
+                Assert.True(read - less <= 100L * (rows - size), $"{size} results: {less} rows read, {rows} results: {read}");
+            }
+
+            (smaller, size) = (read, rows);
+        }
     }
 
     private static LocalizedText Named(string name)
@@ -216,6 +265,67 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql)
                         {substance}, N'OUT', {value}, {unitId}, @instance);
                 """);
         }
+    }
+
+    /// <summary>Exactly <paramref name="rows"/> results with an instance: each table of the sheet and of its copy gets rows of its own.</summary>
+    private Task GrowAsync(TestDocument doc, int rows)
+        => ExecuteAsync($"""
+            SELECT TOP ({(rows + 3) / 4}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS No INTO #n FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b;
+            INSERT INTO cfg.RowDef (TableDefId, RowKey, Ordinal, LabelL10n, RowKind)
+            SELECT td.Id, CONCAT(N'N', n.No), 1000 + n.No, (SELECT CONCAT(N'Row ', n.No) AS xb FOR JSON PATH, WITHOUT_ARRAY_WRAPPER), {(int)RowKind.Item}
+              FROM cfg.TableDef AS td CROSS JOIN #n AS n WHERE td.SheetDefId = {doc.SheetDefId};
+            SELECT TOP (1) * INTO #sample FROM calc.CalculationResult
+             WHERE PeriodKey = {doc.PeriodKey.Value} AND DocumentId = {doc.DocumentId} AND SubstanceEntryId IS NOT NULL;
+            DELETE FROM calc.CalculationResult WHERE PeriodKey = {doc.PeriodKey.Value} AND DocumentId = {doc.DocumentId};
+            INSERT INTO calc.CalculationResult
+                (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, SourceRowKey, SubstanceEntryId, OutputCode, Value, UnitId, TableInstanceId)
+            SELECT NEXT VALUE FOR calc.CalculationResultSeq, s.CalculationRunId, s.MethodologyVersionId, s.PeriodKey, s.DocumentId, CONCAT(N'N', p.No),
+                   s.SubstanceEntryId, s.OutputCode, p.No, s.UnitId, p.Id
+              FROM #sample AS s
+             CROSS JOIN (SELECT TOP ({rows}) ti.Id, n.No FROM doc.TableInstance AS ti CROSS JOIN #n AS n
+                          WHERE ti.PeriodKey = {doc.PeriodKey.Value} AND ti.DocumentId = {doc.DocumentId} ORDER BY n.No, ti.Id) AS p;
+            UPDATE STATISTICS calc.CalculationResult;
+            UPDATE STATISTICS cfg.RowDef;
+            """);
+
+    /// <summary>The tables a report with the given columns reads and the rows all steps of its plan read together.</summary>
+    private async Task<(HashSet<string> Tables, long Read)> CostAsync(string columns, long documentId, int rows)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        var tables = new HashSet<string>(StringComparer.Ordinal);
+        connection.InfoMessage += (_, message) =>
+        {
+            foreach (Match table in Regex.Matches(message.Message, "'([^']+)'[^\\n]*?logical reads "))
+            {
+                tables.Add(table.Groups[1].Value);
+            }
+        };
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 300;
+        command.CommandText = $"""
+            SET STATISTICS IO, XML ON;
+            SELECT COUNT(*), SUM(CAST(CHECKSUM({columns}) AS bigint)) FROM rpt.v_CalculationResult WHERE DocumentId = {documentId};
+            """;
+        var read = 0L;
+        await using var reader = await command.ExecuteReaderAsync();
+        do
+        {
+            while (await reader.ReadAsync())
+            {
+                if (reader.FieldCount > 1)
+                {
+                    Assert.Equal(rows, reader.GetInt32(0));
+                    continue;
+                }
+
+                read += XDocument.Parse(reader.GetString(0)).Descendants().Where(e => e.Name.LocalName == "RunTimeCountersPerThread")
+                    .Sum(e => Math.Max((long?)e.Attribute("ActualRowsRead") ?? 0, (long?)e.Attribute("ActualRows") ?? 0));
+            }
+        }
+        while (await reader.NextResultAsync());
+
+        return (tables, read);
     }
 
     /// <summary>Value, sheet, table, row, copy, state and substance of each result, the names in one language as a report takes them.</summary>
