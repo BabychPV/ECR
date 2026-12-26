@@ -53,6 +53,55 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
     }
 
     /// <summary>
+    /// The registry changes and the sheets are calculated one after another. The list "what to recalculate" follows the marks: a sheet that has been
+    /// calculated since the change is not offered again after a run of the other one.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "H16")]
+    public async Task A_sheet_calculated_since_the_change_is_not_offered_again_after_a_run_of_another_one()
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        var registry = await AddFormulaOfSecondSheetAsync(arranged);
+        var second = await AddFormulaOfFirstSheetAsync(arranged, registry);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m);
+
+        await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(1));
+        Assert.Equal(new[] { arranged.Document.TableDefId, second }.Order(), await OfferedAsMarkedAsync(arranged, registry));
+
+        await RunJobAsync(arranged, SheetRequest(arranged, arranged.Document.SheetDefId), label: 2_000m, at: Now.AddMinutes(2));
+        Assert.Equal([second], await OfferedAsMarkedAsync(arranged, registry));
+
+        await RunJobAsync(arranged, SheetRequest(arranged, arranged.SecondSheetId), label: 3_000m, at: Now.AddMinutes(3));
+        Assert.Empty(await OfferedAsMarkedAsync(arranged, registry));
+
+        await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(4));
+        Assert.Equal(new[] { arranged.Document.TableDefId, second }.Order(), await OfferedAsMarkedAsync(arranged, registry));
+    }
+
+    /// <summary>
+    /// The second sheet is approved when the registry changes, so no run of the month counts as full any more. A run of the document has calculated the
+    /// first sheet all the same: only the approved one is still named, in the list as in the marks.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "H16")]
+    public async Task A_run_of_the_document_beside_an_approved_sheet_takes_the_open_one_off_the_list()
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        var registry = await AddFormulaOfSecondSheetAsync(arranged);
+        var second = await AddFormulaOfFirstSheetAsync(arranged, registry);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m);
+        await SubmitSecondSheetAsync(arranged);
+        await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(1));
+
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 2_000m, at: Now.AddMinutes(2));
+        Assert.Equal([second], await OfferedAsMarkedAsync(arranged, registry));
+    }
+
+    /// <summary>
     /// Only the second sheet reads the registry, and it alone is recalculated after the change. No table is left out and no mark is shown, but what reads
     /// that sheet elsewhere holds the numbers of before: that is told beside the marks, until the document is calculated or nothing of the month is open.
     /// </summary>
@@ -523,6 +572,28 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
 
     private static async Task<IReadOnlyList<ChangedFormulaRegistry>> FormulaRegistriesAsync(Arranged arranged)
         => (await FreshnessAsync(arranged)).FormulaRegistries;
+
+    /// <summary>The tables the list "what to recalculate" offers for the document, by their ids; the marks of the month name the same ones.</summary>
+    private static async Task<IReadOnlyList<int>> OfferedAsMarkedAsync(Arranged arranged, string registry)
+    {
+        await using var db = arranged.Builder.CreateContext();
+        var id = await db.RegistryDefs.Where(r => r.Code == registry).Select(r => r.Id).SingleAsync();
+        var offered = (await new RegistryImpactStore(db).ListImpactedForDocumentsAsync(id, [arranged.Document.DocumentId], CancellationToken.None))
+            .Where(r => r.PeriodKey == arranged.Document.PeriodKey.Value && r.FormulaTable is not null)
+            .Select(r => r.FormulaTable!)
+            .ToList();
+        int[] sheets = [arranged.Document.SheetDefId, arranged.SecondSheetId];
+        var tables = await (
+                from table in db.TableDefs
+                where sheets.Contains(table.SheetDefId)
+                join sheet in db.SheetDefs on table.SheetDefId equals sheet.Id
+                select new { table.Id, Name = sheet.Code + "." + table.Code })
+            .ToListAsync();
+        var ids = tables.Where(t => offered.Contains(t.Name)).Select(t => t.Id).Order().ToList();
+        Assert.Equal((await FormulaRegistriesAsync(arranged)).Select(r => r.TableDefId).Order(), ids);
+        Assert.Equal(offered.Count, ids.Count);
+        return ids;
+    }
 
     private static async Task<IReadOnlyList<string>> BeforeSheetRunAsync(Arranged arranged)
         => (await FreshnessAsync(arranged)).RegistriesBeforeSheetRun;
