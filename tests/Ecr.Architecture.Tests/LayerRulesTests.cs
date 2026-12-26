@@ -171,6 +171,10 @@ public sealed class LayerRulesTests
     /// </summary>
     private static readonly (string Path, string Read, int Count)[] ReadWhole =
     [
+        // The published versions of one template that have a column more than the one just published. A version left out would keep a view that shows a
+        // number the approved month does not have (F60).
+        ("src/Ecr.Infrastructure/Reporting/ReportViewGenerator.cs", "SqlQuery<int>", 1),
+
         // Names of the month columns that were read by key just above: twelve a table and version. A name left out would be offered to a second value.
         ("src/Ecr.Infrastructure/Persistence/ReportDatasetStore.cs", "SqlQuery<MonthNameRow>", 1),
 
