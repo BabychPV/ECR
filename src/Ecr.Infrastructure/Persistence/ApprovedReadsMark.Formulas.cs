@@ -172,6 +172,7 @@ internal static partial class ApprovedReadsMark
         + "\n" + TypedSql
         + "\n" + LateRowSql + "\n"
         + """
+                ORDER BY v.Since
                ) AS h
         UNION ALL
         SELECT t.N, t.Since
