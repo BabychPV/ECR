@@ -143,9 +143,17 @@ public sealed partial class DocumentSourceIssuesAnyTests
         await db.Database.OpenConnectionAsync();
         var graph = await FrozenGraphAsync(db);
         Assert.Equal(named, (await new DocumentSourceMonthGate(db, graph).ListSourceChangedPeriodsAsync(Asked(documents), CancellationToken.None)).Count);
-        var before = await SoFarAsync();
-        await new DocumentSourceMonthGate(db, graph).ListSourceChangedPeriodsAsync(Asked(documents), CancellationToken.None);
-        return await SoFarAsync() - before;
+
+        // The session also counts what the server reads for itself when it makes a plan again: the lowest of three is the list alone.
+        var pages = long.MaxValue;
+        for (var time = 0; time < 3; time++)
+        {
+            var before = await SoFarAsync();
+            await new DocumentSourceMonthGate(db, graph).ListSourceChangedPeriodsAsync(Asked(documents), CancellationToken.None);
+            pages = Math.Min(pages, await SoFarAsync() - before);
+        }
+
+        return pages;
 
         async Task<long> SoFarAsync()
             => (await db.Database
