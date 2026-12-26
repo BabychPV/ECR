@@ -237,7 +237,7 @@ internal sealed class MethodologyReaders
         {
             // ⛔ Not the tables alone: in a document with a copy of the sheet a month column counts in every month (MonthColumnReads.OnlyMonthOf).
             var own = OfDocument(bindings, tables[key]);
-            var same = string.Join(',', own.Select(b => (b.TableDefId, b.HasCopy)).Distinct().Order());
+            var same = string.Join(',', own.Select(b => b.TableDefId).Distinct().Order());
             if (!ofTables.TryGetValue(same, out var readers))
             {
                 ofTables[same] = readers = await OfBindingsAsync(db, own, ct).ConfigureAwait(false);
