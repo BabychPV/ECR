@@ -710,6 +710,9 @@ public sealed partial class RecalculationJob(
                     request.DocumentId, request.PeriodKey is { } lockedPeriod ? [lockedPeriod] : null, ct)
                 .ConfigureAwait(false);
 
+        // F201: on which versions the year stands, asked once by the months of this job.
+        var yearVersions = chainScope?.YearVersions ?? [];
+
         // ✎ C-02a: очікування лока документа може бути довгим — документ могли видалити за цей час; перевірка ще раз
         // ПЕРЕД першим записом прогону (INSERT calc.CalculationRun).
         if (request.DocumentId > 0 && chainScope is null
@@ -1232,7 +1235,7 @@ public sealed partial class RecalculationJob(
 
                 var stepChanged = chain || MarksSinglePeriod(request, chain) ? new Dictionary<int, HashSet<(int TableDefId, int ColumnDefId)>>() : null;
                 var cells = await FormulasAsync(
-                        docRequest, periods, submittedChanges, ct, stepChanged, WakesLaterReaders(docRequest, chain))
+                        docRequest, periods, submittedChanges, yearVersions, ct, stepChanged, WakesLaterReaders(docRequest, chain))
                     .ConfigureAwait(false);
 
                 // ✎ PERF-01 (D-564a, огляд H1): план вужчий за рік — пізніші місяці, що читають обчислені числа цього кроку
@@ -1723,7 +1726,7 @@ public sealed partial class RecalculationJob(
                         if (formulaOutputs is not null)
                         {
                             deferredFormulas!.Committed(period);
-                            await FormulasWrittenAsync(request, period, formulaOutputs, submittedChanges, chain, ct)
+                            await FormulasWrittenAsync(request, period, formulaOutputs, submittedChanges, chain, yearVersions, ct)
                                 .ConfigureAwait(false);
                         }
 
@@ -1772,7 +1775,7 @@ public sealed partial class RecalculationJob(
                         stepFormulasChanged = true;
                     }
 
-                    await FormulasWrittenAsync(request, period, outputs, submittedChanges, chain, ct).ConfigureAwait(false);
+                    await FormulasWrittenAsync(request, period, outputs, submittedChanges, chain, yearVersions, ct).ConfigureAwait(false);
                 }
             }
 
@@ -3786,12 +3789,13 @@ public sealed partial class RecalculationJob(
     /// <param name="request">Завдання перерахунку.</param>
     /// <param name="periods">Періоди в скоупі запису, за зростанням.</param>
     /// <param name="submittedChanges">✎ B79: куди скласти подані аркуші, де записано змінену комірку формули.</param>
+    /// <param name="yearVersions">What this job has read of the versions of its years.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="changedOut">✎ PERF-01: куди скласти змінені колонки за періодом (дописування читачів у план ланцюжка).</param>
     /// <param name="wakeLaterReaders">✎ PERF-06b: будити й пізніших читачів (<see cref="WakesLaterReaders"/>).</param>
     private async Task<int> FormulasAsync(
         RecalculationRequest request, IReadOnlyList<int> periods, SubmittedSheetChanges submittedChanges,
-        CancellationToken ct,
+        Dictionary<ValueTuple<long, int>, IReadOnlyList<int?>> yearVersions, CancellationToken ct,
         Dictionary<int, HashSet<(int TableDefId, int ColumnDefId)>>? changedOut = null,
         bool wakeLaterReaders = false)
     {
@@ -3859,7 +3863,7 @@ public sealed partial class RecalculationJob(
                     await fanOut
                         .EnqueueReadersAsync(
                             request.DocumentId, new PeriodKey(period), changed, onlyEarlierReaders: !wakeLaterReaders, hops: 1, ct,
-                            readerPasses: request.ReaderPasses)
+                            readerPasses: request.ReaderPasses, yearVersions: yearVersions)
                         .ConfigureAwait(false);
                 }
             }
@@ -3878,10 +3882,11 @@ public sealed partial class RecalculationJob(
     /// <param name="outputs">What the write produced.</param>
     /// <param name="submittedChanges">The run's submitted-sheet changes.</param>
     /// <param name="chain">The run is a chain step of the database queue.</param>
+    /// <param name="yearVersions">What this job has read of the versions of its years.</param>
     /// <param name="ct">Cancellation token.</param>
     private async Task FormulasWrittenAsync(
         RecalculationRequest request, int period, FormulaWriteOutputs outputs, SubmittedSheetChanges submittedChanges,
-        bool chain, CancellationToken ct)
+        bool chain, Dictionary<ValueTuple<long, int>, IReadOnlyList<int?>> yearVersions, CancellationToken ct)
     {
         submittedChanges.AddRange(request.DocumentId, period, outputs.SubmittedWritten);
         foreach (var (month, sheetDefId) in outputs.SubmittedYearWritten)
@@ -3905,7 +3910,8 @@ public sealed partial class RecalculationJob(
             await fanOut
                 .EnqueueReadersAsync(
                     request.DocumentId, new PeriodKey(period), outputs.ChangedColumns,
-                    onlyEarlierReaders: !WakesLaterReaders(request, chain), hops: 1, ct, readerPasses: request.ReaderPasses)
+                    onlyEarlierReaders: !WakesLaterReaders(request, chain), hops: 1, ct, readerPasses: request.ReaderPasses,
+                    yearVersions: yearVersions)
                 .ConfigureAwait(false);
         }
     }
