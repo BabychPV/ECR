@@ -30,12 +30,38 @@ public sealed class VersionMigrationRowUnitTests
     [InlineData(Percent)]
     public void The_same_unit_is_no_change(int? unit) => Assert.Empty(PlanOf(unit, unit).Items);
 
-    private static VersionMigrationPlan PlanOf(int? before, int? after)
+    /// <summary>
+    /// The old version only warns about a number its unit can't carry, the new one stops the submission: the report of the move says so, once
+    /// and without a count, and the move goes on in both modes.
+    /// </summary>
+    [Theory]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    public void A_version_that_starts_to_refuse_wrong_numbers_is_named(bool before, bool after, bool named)
+    {
+        var plan = PlanOf(Percent, Percent, before, after);
+
+        Assert.Equal(named ? 1 : 0, plan.Items.Count);
+        Assert.All(
+            plan.Items,
+            i => Assert.Equal(("UnitLimitsEnforced", "Lab", ChangeClass.Presentation, 0L), (i.Kind, i.Path, i.ChangeClass, i.Values)));
+        Assert.Empty(plan.RefusalsFor(VersionMigrationMode.Safe));
+        Assert.Empty(plan.RefusalsFor(VersionMigrationMode.Presentation));
+    }
+
+    /// <summary>Without a unit there is nothing to refuse.</summary>
+    [Fact]
+    public void A_version_without_units_says_nothing() => Assert.Empty(PlanOf(null, null, limitsBefore: false, limitsAfter: true).Items);
+
+    private static VersionMigrationPlan PlanOf(int? before, int? after, bool limitsBefore = false, bool limitsAfter = false)
     {
         var (from, columnId, rowId) = Version(1, 100, before);
         var (to, _, _) = Version(2, 200, after);
         return VersionMigrationPlanner.Plan(
-            from, to, [new VersionMigrationCellUsage(columnId, rowId, 8)], new Dictionary<int, long>(), renames: null);
+            from with { EnforcesUnitLimits = limitsBefore }, to with { EnforcesUnitLimits = limitsAfter },
+            [new VersionMigrationCellUsage(columnId, rowId, 8)], new Dictionary<int, long>(), renames: null);
     }
 
     private static (Ecr.Domain.Entities.Configuration.TemplateVersionSnapshot Snapshot, int ColumnId, int RowId) Version(int id, int firstId, int? unit)
