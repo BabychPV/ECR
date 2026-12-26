@@ -276,6 +276,7 @@ public sealed partial class PatchCellsHandler(
                 // ✎ D-461: комірки формул — «ручне значення» (з причиною) чи «повернути формулу».
                 item.Changes = await PlanFormulaOverridesAsync(item.Request, item.Context, changes, ct).ConfigureAwait(false);
                 item.Context.ClearedOnly = ClearedOnlyRows(item.Request, item.Context, item.Changes);
+                EnforceRowLimit(item.Context);
                 item.RequiredInputMessages = await EnforceRequiredInputsAsync(
                         item.Context, item.Changes, item.Request.Origin, ct, memo)
                     .ConfigureAwait(false);
@@ -1551,19 +1552,6 @@ public sealed partial class PatchCellsHandler(
             }
         }
 
-        // ⛔ Та сама знахідка Q-148: `MaxDynamicRows` перевіряв лише
-        // `CreateRowHandler`, і той самий стелю можна було обійти пакетним
-        // записом через PATCH.
-        //
-        // ⚠ Тут — лише ШВИДКИЙ шлях (без транзакції, під RCSI). Гарантію дає
-        // повторна перевірка під винятковим блокуванням аркуша
-        // (<see cref="EnsureRowLimitUnderLockAsync"/>, `C3b`).
-        if (creations.Count > 0 && table.AllowsDynamicRows && table.MaxDynamicRows is { } maxRows
-            && context.RowIds.Count + creations.Count > maxRows)
-        {
-            throw DynamicRowLimitExceeded(table, context.RowIds.Count, creations.Count, maxRows);
-        }
-
         var duplicates = creations.Where(r => context.Versions.ContainsKey(r.RowKey)).Select(r => r.RowKey).ToList();
         if (duplicates.Count > 0)
         {
@@ -1575,6 +1563,23 @@ public sealed partial class PatchCellsHandler(
                     ["messageKey"] = "err.ECR-ROW-0409.rowKeysExist",
                     ["rowKeys"] = duplicates,
                 });
+        }
+    }
+
+    /// <summary>The limit of rows of the table, for the rows the write really creates.</summary>
+    /// <remarks>F110: after <see cref="ClearedOnlyRows"/> is known: a clearing in a full table adds no row.</remarks>
+    private static void EnforceRowLimit(RequestContext context)
+    {
+        // ⛔ Та сама знахідка Q-148: `MaxDynamicRows` перевіряв лише
+        // `CreateRowHandler`, і той самий стелю можна було обійти пакетним
+        // записом через PATCH.
+        //
+        // ⚠ Тут — лише ШВИДКИЙ шлях (без транзакції, під RCSI). Гарантію дає
+        // повторна перевірка під винятковим блокуванням аркуша
+        // (<see cref="EnsureRowLimitUnderLockAsync"/>, `C3b`).
+        if (CreatesRowsUnderCeiling(context))
+        {
+            CheckRowLimit(context, context.RowIds.Count);
         }
     }
 

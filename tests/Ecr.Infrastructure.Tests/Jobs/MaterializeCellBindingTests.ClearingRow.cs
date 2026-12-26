@@ -1,4 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/MaterializeCellBindingTests.ClearingRow.cs
+using System.Reflection;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Entities.Documents;
@@ -10,6 +12,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Tests.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
@@ -126,6 +129,45 @@ public sealed partial class MaterializeCellBindingTests
         Assert.Equal(0, await stand.Db.CellPermitParts.AsNoTracking().CountAsync(p => p.DocumentId == stand.Chain.DocumentId));
     }
 
+    /// <summary>March holds as many rows as its table may have. A clearing adds none, so the limit does not hold it back.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "clearing-creates-no-row")]
+    public async Task A_number_is_taken_back_when_March_has_no_place_for_a_row()
+    {
+        var (stand, _) = await TakenBackAsync();
+        await using var cleanup = stand;
+        var table = stand.Chain.TableDefId;
+        await stand.Db.TableDefs.Where(t => t.Id == table).ExecuteUpdateAsync(s => s
+            .SetProperty(t => t.RowMode, TableRowMode.Dynamic)
+            .SetProperty(t => t.MaxDynamicRows, (int?)1));
+        await using var provider = await YearProviderAsync();
+        await AddOtherRowOfMarchAsync(provider, stand);
+        await RunMonthAsync(provider, stand, 3);
+
+        Assert.DoesNotContain(await NumbersAsync(stand), n => n.Value is not null);
+        Assert.Equal(1, await RowsOfMarchAsync(stand));
+    }
+
+    /// <summary>A clearing adds no row to any month, so nobody who works in another month of the year has to wait for it.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "clearing-creates-no-row")]
+    public async Task A_number_taken_back_locks_no_month_for_new_rows()
+    {
+        var (stand, _) = await TakenBackAsync();
+        await using var cleanup = stand;
+        var seen = new List<IReadOnlySet<SheetPeriod>>();
+        await using var provider = await YearProviderAsync(s => RecordRowLocks(s, seen));
+        await RunMonthAsync(provider, stand, 3);
+
+        Assert.DoesNotContain(await NumbersAsync(stand), n => n.Value is not null);
+        Assert.NotEmpty(seen);
+        Assert.Equal([], seen.SelectMany(s => s).Select(s => s.PeriodKey).Distinct().Order());
+    }
+
     /// <summary>A permit in the header of the document, changed in the middle of March, and the number of March in two parts.</summary>
     private static async Task SplitBetweenPermitsAsync(Stand stand, int column)
     {
@@ -190,6 +232,56 @@ public sealed partial class MaterializeCellBindingTests
         state.Approve(userId: 1, AfterAll);
         stand.Db.ApprovalStates.Add(state);
         await stand.Db.SaveChangesAsync();
+    }
+
+    private static async Task AddOtherRowOfMarchAsync(ServiceProvider provider, Stand stand)
+    {
+        var document = stand.Chain.DocumentId;
+        var march = await stand.Db.TableInstances.AsNoTracking()
+            .Where(i => i.DocumentId == document && i.PeriodKeyValue == 202603).Select(i => i.Id).SingleAsync();
+        await using var scope = provider.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<IRowStore>()
+            .CreateRowsAsync(march, new PeriodKey(202603), [RowKey.Create("OTHER")], ordinal: 2, CancellationToken.None);
+    }
+
+    /// <summary>Notes which months a write of the integration locks exclusively, for new rows.</summary>
+    private static void RecordRowLocks(IServiceCollection services, List<IReadOnlySet<SheetPeriod>> seen)
+    {
+        var registered = services.Last(d => d.ServiceType == typeof(ISheetEditGate));
+        services.AddScoped(sp =>
+        {
+            var proxy = DispatchProxy.Create<ISheetEditGate, RowLocksSeen>();
+            ((RowLocksSeen)(object)proxy).Set(
+                registered.ImplementationFactory?.Invoke(sp) ?? ActivatorUtilities.CreateInstance(sp, registered.ImplementationType!), seen);
+            return proxy;
+        });
+    }
+
+    /// <summary>Must not be sealed or private: the proxy of the runtime derives from it.</summary>
+    public class RowLocksSeen : DispatchProxy
+    {
+        private object _inner = null!;
+        private List<IReadOnlySet<SheetPeriod>> _seen = null!;
+
+        internal void Set(object inner, List<IReadOnlySet<SheetPeriod>> seen) => (_inner, _seen) = (inner, seen);
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod!.Name == nameof(ISheetEditGate.EnterSheetsWithRowsAsync))
+            {
+                _seen.Add((IReadOnlySet<SheetPeriod>)args![2]!);
+            }
+
+            try
+            {
+                return targetMethod.Invoke(_inner, args);
+            }
+            catch (TargetInvocationException ex) when (ex.InnerException is { } cause)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(cause);
+                throw;
+            }
+        }
     }
 
     private static Task<int> RowsOfMarchAsync(Stand stand)

@@ -269,7 +269,7 @@ public sealed partial class PatchCellsHandler
         context.MirrorInstances = null;
         context.MirrorAnchor = null;
 
-        if (context.Creations.Count == 0 || monthRouter is not { Enabled: true } || context.Instance.SheetCopyId is not null
+        if (RowsToCreate(context).Count == 0 || monthRouter is not { Enabled: true } || context.Instance.SheetCopyId is not null
             || !monthRouter.AppliesToTable(context.Table)
             || await monthRouter.GetDocumentAsync(context.Instance.DocumentId, ct).ConfigureAwait(false) is not { } document
             || await monthRouter.AnchorOfAsync(document.ProjectId, context.PeriodKey.Year, ct).ConfigureAwait(false) is not { } anchor)
@@ -336,7 +336,7 @@ public sealed partial class PatchCellsHandler
     /// </remarks>
     private void EnsureNewRowsShown(RequestContext context, DocumentStatus status)
     {
-        if (context.Creations.Count > 0 && context.MirrorInstances is not null && status == DocumentStatus.Approved
+        if (context.MirrorInstances is not null && status == DocumentStatus.Approved
             && !IsYearly(context))
         {
             throw NewRowsOfApprovedMonth(context);
@@ -385,8 +385,8 @@ public sealed partial class PatchCellsHandler
             {
                 ["messageKey"] = "err.ECR-ACCS-0403.addRowsMonthApproved",
                 ["month"] = month,
-                ["count"] = context.Creations.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ["rowKeys"] = string.Join(", ", context.Creations.Take(MaxConflictDetails).Select(r => r.RowKey)),
+                ["count"] = RowsToCreate(context).Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["rowKeys"] = string.Join(", ", RowsToCreate(context).Take(MaxConflictDetails).Select(r => r.RowKey)),
             });
     }
 
