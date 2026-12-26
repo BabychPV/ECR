@@ -193,7 +193,7 @@ public sealed partial class PageOpenCommandsTests(SqlServerFixture sql)
         user.SetPassword(new PasswordHasher().Hash(Password));
         db.Users.Add(user);
         await db.SaveChangesAsync().ConfigureAwait(false);
-        foreach (var permission in new[] { "Document.View", "Methodology.View", "Registry.View" })
+        foreach (var permission in new[] { "Document.View", "Calculation.View", "Registry.View" })
         {
             db.RolePermissions.Add(new RolePermission(role.Id, permission));
         }
