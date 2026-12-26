@@ -210,7 +210,7 @@ public sealed partial class MonthMirrorRowsApiTests
 
                 async Task<(int Commands, long Pages, string Text)> CheckAsync(int documents)
                 {
-                    var before = await PagesAsync(s).ConfigureAwait(false);
+                    using var pages = new SessionPages(Measuring, sql.ConnectionString);
                     var text = string.Empty;
                     var seen = await MeasureAsync(async () =>
                     {
@@ -220,21 +220,9 @@ public sealed partial class MonthMirrorRowsApiTests
                     var report = JsonDocument.Parse(text).RootElement;
                     Assert.False(report.GetProperty("canApply").GetBoolean(), text);
                     Assert.Equal(documents, report.GetProperty("documentCount").GetInt32());
-                    return (seen.Total, await PagesAsync(s).ConfigureAwait(false) - before, seen.Format());
+                    return (seen.Total, pages.Read, seen.Format());
                 }
             });
-
-    /// <summary>Pages the sessions of this process have read in this database: the server and other programs may have sessions there too.</summary>
-    private static async Task<long> PagesAsync(Scenario s)
-    {
-        await using var db = s.Builder.CreateContext();
-        return (await db.Database.SqlQueryRaw<long>("""
-            SELECT ISNULL(SUM(s.logical_reads), 0) AS Value
-              FROM sys.dm_exec_sessions AS me
-              JOIN sys.dm_exec_sessions AS s ON s.host_process_id = me.host_process_id AND s.host_name = me.host_name
-             WHERE me.session_id = @@SPID AND s.database_id = DB_ID() AND s.session_id <> @@SPID
-            """).ToListAsync().ConfigureAwait(false)).Single();
-    }
 
     /// <summary>
     /// More documents of the project with the number in January, January to March approved like those of the first document: with the bindings of

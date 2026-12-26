@@ -227,7 +227,7 @@ public sealed partial class MonthMirrorRowsApiTests
         {
             // The state alone decides; that the return also deletes the pair is proven where the return is (LateColumnReaderTests).
             await db.Database.ExecuteSqlAsync(
-                $"UPDATE wf.ApprovalState SET Status = 0 WHERE DocumentId = {s.Doc.DocumentId} AND PeriodKey = {Jan}").ConfigureAwait(true);
+                $"UPDATE wf.ApprovalState SET Status = 0, ApprovedBindingSetId = NULL, ApprovedRowMark = NULL WHERE DocumentId = {s.Doc.DocumentId} AND PeriodKey = {Jan}").ConfigureAwait(true);
         }
 
         using var returned = await TableRowsPagingApiTests.GetAsync(client, january).ConfigureAwait(true);

@@ -213,7 +213,7 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>
-    /// The calculation that writes a number of the year: approved months cost nothing for a total, one command more at the most where the formula
+    /// The calculation that writes a number of the year: approved months cost nothing for a total, two commands more at the most where the formula
     /// reads something else too, and eleven of them cost what one does.
     /// </summary>
     [Fact]
@@ -233,12 +233,15 @@ public sealed partial class MonthMirrorRowsApiTests
         // alone take 1,360 pages of the catalogue of tempdb, whatever the document holds.
         const int OneQuestion = 1_800;
         const int EachMonth = 20;
+
+        // Which columns were added after the approvals (an approval without the column holds no number of it), and what changed since them.
+        const int Questions = 2;
         Assert.True(total.All(p => p.Commands <= total[0].Commands), $"A total asks more with approved months. {seen}");
         Assert.True(factor[0].Commands <= total[0].Commands + 1, $"Another kind of formula asks more than one command. {seen}");
-        Assert.True(factor.All(p => p.Commands <= factor[0].Commands + 1), $"Approved months ask more than one command. {seen}");
-        Assert.True(factor[2].Commands <= factor[1].Commands, $"Eleven months ask more than one. {seen}");
+        Assert.True(factor.All(p => p.Commands <= factor[0].Commands + Questions), $"Approved months ask more than two commands. {seen}");
+        Assert.True(factor[2].Commands <= factor[1].Commands, $"Eleven months ask more than one month does. {seen}");
         Assert.True(total.All(p => p.Pages <= total[0].Pages + MorePages), $"A total reads more with approved months. {seen}");
-        Assert.True(factor[1].Pages <= factor[0].Pages + OneQuestion, $"The question of an approved month reads more than its limit. {seen}");
+        Assert.True(factor[1].Pages <= factor[0].Pages + OneQuestion, $"The questions of an approved month read more than their limit. {seen}");
         Assert.True(factor[2].Pages <= factor[1].Pages + (10 * EachMonth), $"The question is asked for each month again. {seen}");
 
         static string Text(List<(int Commands, long Pages)> price)
@@ -266,8 +269,8 @@ public sealed partial class MonthMirrorRowsApiTests
         Assert.True(new[] { none, one, twelve }.All(p => p.Commands <= MoveCheckCommands), $"{seen}\n{twelve.Text}");
         Assert.True(twelve.Commands <= one.Commands, $"{seen}\n--- one:\n{one.Text}\n--- twelve:\n{twelve.Text}");
 
-        // The pages are those of all sessions of the database, so there is some room for a job that runs meanwhile.
-        Assert.True(twelve.Pages <= one.Pages + 500, seen);
+        // The pages are those of the sessions of the check itself. Eleven months more are eleven states and what was kept with their approvals.
+        Assert.True(none.Pages > 0 && one.Pages > 0 && twelve.Pages <= one.Pages + 500, seen);
     }
 
     /// <summary>The cheapest of three calculations with no, one and eleven approved months; October changes each time, so the number is written.</summary>
@@ -342,9 +345,9 @@ public sealed partial class MonthMirrorRowsApiTests
                 await CheckAsync().ConfigureAwait(false);   // fills the caches of the versions
                 for (var i = 0; i < 3; i++)
                 {
-                    var before = await PagesAsync(s).ConfigureAwait(false);
+                    using var pages = new SessionPages(Measuring, sql.ConnectionString);
                     var commands = await MeasureAsync(CheckAsync).ConfigureAwait(false);
-                    seen.Add((commands.Total, await PagesAsync(s).ConfigureAwait(false) - before, commands.Format()));
+                    seen.Add((commands.Total, pages.Read, commands.Format()));
                 }
 
                 async Task CheckAsync()

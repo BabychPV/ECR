@@ -14,7 +14,10 @@ public sealed partial class MonthMirrorRowsApiTests
     /// calculations came after the approval. If the registry changed after that calculation, the approver saw an older number, and it stays.
     /// </summary>
     /// <param name="calculations">Calculations of everything after the approval.</param>
-    /// <param name="januaryAgain">January is submitted after the approval of February; otherwise never.</param>
+    /// <param name="januaryAgain">
+    /// January is submitted after the approval of February; otherwise never. Its number goes from 10 to 12 after that submission, and who approves
+    /// January is told so.
+    /// </param>
     /// <param name="registryMinutes">When the registry changed: minutes before now.</param>
     /// <param name="expected">What January shows in the end.</param>
     [Theory]
@@ -61,5 +64,5 @@ public sealed partial class MonthMirrorRowsApiTests
 
                 await TypeAsync(app, client, page, ("M10", "7")).ConfigureAwait(false);
             },
-            factor: true);
+            factor: true, changedAfterSubmission: januaryAgain);
 }
