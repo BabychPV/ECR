@@ -138,8 +138,8 @@ public sealed partial class DocumentStaleResultsStoreTests
             var over = await OverLimitAsync(command with { Text = command.Text + "\nOPTION (RECOMPILE)" }, read, pairs, projects);
             Assert.True(over.Count == 0, $"{read} documents, {pairs} pairs with a registry, over the limit:\n{string.Join('\n', over)}\nall:\n{_operators}");
 
-            // `ns` is the alias of the record in FullCalculation.RecordedOfFormulas.
-            var parsed = Regex.Matches(_operators, @"\[ns\]: .* executions (\d+)").Select(m => long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).ToList();
+            // The record of FullCalculation.RecordedOfFormulas is the only JSON these statements open. The plan names the function, never its alias.
+            var parsed = Regex.Matches(_operators, @"\[OPENJSON_\w+\].* executions (\d+)").Select(m => long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).ToList();
             Assert.True(parsed.Count > 0, $"The record is not in the plan:\n{_operators}");
             Assert.True(parsed.Sum() <= lines, $"The record is read {parsed.Sum()} times for {read} documents, {lines} lines:\n{_operators}");
         }

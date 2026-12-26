@@ -28,44 +28,95 @@ public sealed partial class YearLayoutYearModesApiTests
     /// <summary>How fresh the numbers are is asked once for the document and once for a sheet, whether one month is read or twelve.</summary>
     /// <remarks>
     /// Edited: every sheet asks with its own tables. Registries changed: five of the six sheets read old formulas of the sheet before and are refused for
-    /// that, so only the first one asks. Before the repair it was a question for each sheet and month, and one more for each month: 85 and 25.
+    /// that, so only the first one asks. One month asks once more then: its formulas read other months of the year too, and which of those are behind has to
+    /// be known; the request of the year has them already. Before the repair it was a question for each sheet and month, and one more for each month: 85 and 25.
     /// </remarks>
     /// <param name="state">What happened after the run.</param>
-    /// <param name="questions">Questions about freshness.</param>
+    /// <param name="ofMonth">Questions about freshness for one month.</param>
+    /// <param name="ofYear">Questions about freshness for the year.</param>
     [Theory]
-    [InlineData(Edited, 1 + CostSheets)]
-    [InlineData(RegistriesChanged, 1 + 1)]
+    [InlineData(Edited, 1 + CostSheets, 1 + CostSheets)]
+    [InlineData(RegistriesChanged, 1 + 1 + 1, 1 + 1)]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "perf-validation-of-a-year")]
-    public Task Freshness_is_asked_as_often_for_twelve_months_as_for_one(string state, int questions)
+    public Task Freshness_is_asked_as_often_for_twelve_months_as_for_one(string state, int ofMonth, int ofYear)
         => WithCommandsAsync(state, (month, year) =>
         {
-            Assert.Equal(questions, month.Count(AsksFreshness));
-            Assert.Equal(questions, year.Count(AsksFreshness));
+            Assert.Equal((ofMonth, ofYear), (month.Count(AsksFreshness), year.Count(AsksFreshness)));
+
+            // The small question about the other months: of one month only, the year has read them all.
+            Assert.Equal((1, 0), (month.Count(AsksOtherMonths), year.Count(AsksOtherMonths)));
             return Task.CompletedTask;
         });
 
     /// <summary>
-    /// Pages of the one statement that asks all twelve months at once, after sixty registries changed. The formulas of the tables of the document are read
-    /// once for a month: 3,200 pages in all on a copy of the schema. Read again for every registry they were 25,500, and one more part of the statement
-    /// that does so adds as many, so half of the difference is far above the one and far below the other.
+    /// Pages of all questions about freshness of one request, of a month and of a year, also when the server takes every table for one page with one row:
+    /// what it estimates must not decide how it reads.
     /// </summary>
-    [Fact]
+    /// <remarks>
+    /// On a copy of the schema with 32,000 uses of registries by other templates, a month after an edit: 810 pages, 3 of 4 of them for the six sheets, and a
+    /// year 8,100. A statement of the year alone read 24,400, also for the one month: each use of each formula was looked up by its key in each month. With
+    /// twice the numbers a month has room, and one such lookup of 684 uses (2,000 pages) has none.
+    /// </remarks>
+    /// <param name="state">What happened after the run.</param>
+    /// <param name="wrongEstimate">The server is told that the tables are empty.</param>
+    [Theory]
+    [InlineData(Edited, false)]
+    [InlineData(Edited, true)]
+    [InlineData(RegistriesChanged, false)]
+    [InlineData(RegistriesChanged, true)]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "perf-validation-of-a-year")]
-    public Task Changed_registries_do_not_read_the_formulas_of_the_document_again_each()
-        => WithCommandsAsync(RegistriesChanged, async (_, year) =>
+    public Task Questions_about_freshness_read_few_pages_whatever_the_server_estimates(string state, bool wrongEstimate)
+        => WithCommandsAsync(state, async (month, year) =>
         {
-            const long Allowed = 11_000;
-            var ofMonths = year.Where(c => AsksFreshness(c) && c.CommandText.Contains("AS PeriodKey", StringComparison.Ordinal)).Take(1).ToList();
-            var (reads, replayed, _) = await PagedOpenLoadKit.LogicalReadsAsync(sql.ConnectionString, ofMonths).ConfigureAwait(false);
-            var numbers = PagedOpenLoadKit.FormatReads(reads);
-            output.WriteLine(numbers);
-            Assert.Equal(1, replayed);
-            Assert.True(reads.Values.Sum() <= Allowed, numbers);
+            // Registries changed: the month asks for the state of the whole year, once.
+            var allowedOfMonth = state == Edited ? 1_800 : 6_000;
+            const long AllowedOfYear = 12_000;
+            try
+            {
+                await EstimatesAsync(wrongEstimate ? "UPDATE STATISTICS {0} WITH ROWCOUNT = 1, PAGECOUNT = 1;" : null).ConfigureAwait(false);
+                var (ofMonth, ofYear) = (await PagesAsync(month).ConfigureAwait(false), await PagesAsync(year).ConfigureAwait(false));
+                var numbers = $"month {ofMonth.Pages}: {ofMonth.Text}\nyear {ofYear.Pages}: {ofYear.Text}";
+                output.WriteLine(numbers);
+                Assert.True(ofMonth.Pages <= allowedOfMonth && ofYear.Pages <= AllowedOfYear, numbers);
+            }
+            finally
+            {
+                if (wrongEstimate)
+                {
+                    await EstimatesAsync("DBCC UPDATEUSAGE (0, '{0}') WITH COUNT_ROWS, NO_INFOMSGS;").ConfigureAwait(false);
+                }
+            }
         });
+
+    private async Task<(long Pages, string Text)> PagesAsync(List<SqlCommand> commands)
+    {
+        var questions = commands.Where(c => AsksFreshness(c) || AsksOtherMonths(c)).ToList();
+        var (reads, replayed, _) = await PagedOpenLoadKit.LogicalReadsAsync(sql.ConnectionString, questions).ConfigureAwait(false);
+        Assert.Equal(questions.Count, replayed);
+        return (reads.Values.Sum(), PagedOpenLoadKit.FormatReads(reads));
+    }
+
+    /// <summary>One statement for each table whose size decides the plan; the plans made before are forgotten.</summary>
+    private async Task EstimatesAsync(string? statement)
+    {
+        string[] tables =
+            ["cfg.RegistryUse", "cfg.FormulaDef", "cfg.RegistryDef", "cfg.SheetDef", "calc.CalculationRun", "aud.RowChange", "doc.TableInstance"];
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync().ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 300;
+#pragma warning disable CA2100 // Constants of the test.
+        command.CommandText = string.Join('\n', statement is null ? [] : tables.Select(t => statement.Replace("{0}", t, StringComparison.Ordinal)))
+                              + "\nALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE;";
+#pragma warning restore CA2100
+        await command.ExecuteNonQueryAsync().ConfigureAwait(false);
+    }
+
+    private static bool AsksOtherMonths(SqlCommand command) => command.CommandText.Contains("CASE WHEN changed.Json IS NULL", StringComparison.Ordinal);
 
     /// <summary>
     /// The project of the document is asked once for the year and once for the right to see each month. The text of a refusal asks whether the person may
@@ -87,7 +138,10 @@ public sealed partial class YearLayoutYearModesApiTests
     private static bool AsksProject(SqlCommand command)
         => Regex.IsMatch(command.CommandText, @"^\s*SELECT TOP\(1\) \[d\]\.\[ProjectId\]\s+FROM \[doc\]\.\[Document\]", RegexOptions.CultureInvariant);
 
-    /// <summary>The commands of the findings of January and of those of the year; both answers name the same number of refused sheets for a month.</summary>
+    /// <summary>
+    /// The commands of the findings of January and of those of the year. The year names as many refused sheets as its months asked one by one: January holds
+    /// the numbers of the whole year itself, so it need not be refused as often as the others.
+    /// </summary>
     private async Task WithCommandsAsync(string state, Func<List<SqlCommand>, List<SqlCommand>, Task> check)
     {
         var s = await ArrangeAsync().ConfigureAwait(false);
@@ -97,10 +151,16 @@ public sealed partial class YearLayoutYearModesApiTests
             using var app = CreateApp(RequestCommands.TemplateWindow);
             using var client = await SignInAsync(app, await AddUserAsync(s, Jan, Jan + 11).ConfigureAwait(false)).ConfigureAwait(false);
             var url = $"/api/v1/documents/{s.Doc.DocumentId}/validation?periodKey={Jan}";
-            var month = Refused(await GetJsonAsync(app, client, url).ConfigureAwait(false));
+            var months = new List<int>();
+            for (var month = 0; month < 12; month++)
+            {
+                months.Add(Refused(await GetJsonAsync(
+                    app, client, $"/api/v1/documents/{s.Doc.DocumentId}/validation?periodKey={Jan + month}").ConfigureAwait(false)));
+            }
+
             var year = Refused(await GetJsonAsync(app, client, url + "&year=true").ConfigureAwait(false));
-            Assert.True(month > 0, "a sheet is refused");
-            Assert.Equal(12 * month, year);
+            Assert.All(months, refused => Assert.True(refused > 0, "a sheet is refused"));
+            Assert.Equal(months.Sum(), year);
 
             await check(
                 await CommandsAsync(client, url).ConfigureAwait(false),
