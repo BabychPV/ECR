@@ -13,7 +13,8 @@ namespace Ecr.Infrastructure.Tests.Reporting;
 /// </summary>
 /// <remarks>
 /// As one join of instance, row and cell the server chose the order over the whole view and went through the instances and rows of all documents for each
-/// cell: 3.3 million pages for 9,600 cells. The documents beside the asked ones are here for that.
+/// cell: 3.3 million pages for 9,600 cells. The documents beside the asked ones are here for that. F221: the changes of the permit were looked for with
+/// an OR of row and header, which read all changes of all documents twice for each cell; they are counted too.
 /// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -21,8 +22,8 @@ namespace Ecr.Infrastructure.Tests.Reporting;
 [Trait("Requirement", "F208")]
 public sealed class RptPermitCellCostTests(RptPermitCellWorld world) : IClassFixture<RptPermitCellWorld>
 {
-    /// <summary>The cell, its row, the instance of the row, and the permit cell of the same row.</summary>
-    private const int OwnSearches = 4;
+    /// <summary>The cell, its row, the instance of the row, the permit cell of the same row, and three times the changes of its permit (F221).</summary>
+    private const int OwnSearches = 7;
 
     /// <summary>In each month of the year: the instance, the row by its key, the rest of that row, and its permit cell.</summary>
     private const int YearSearches = 4 * RptPermitCellWorld.Months;
@@ -41,8 +42,8 @@ public sealed class RptPermitCellCostTests(RptPermitCellWorld world) : IClassFix
         Assert.Equal("1000|1000", await CountsAsync(document));
 
         await world.ExpectAsync(expectsFewCells);
-        var one = await world.PagesAsync(Report("ONE"));
-        var thousand = await world.PagesAsync(Report(document));
+        var one = await world.PagesAsync(Report("ONE"), withChanges: true);
+        var thousand = await world.PagesAsync(Report(document), withChanges: true);
 
         var limit = 1000L * searches * await world.IndexDepthAsync();
         Assert.True(one > 0 && thousand - one <= limit, $"{document}: one row {one} pages, a thousand {thousand}; the limit of the difference is {limit}");
