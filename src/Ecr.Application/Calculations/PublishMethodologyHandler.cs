@@ -625,31 +625,28 @@ public sealed class PublishMethodologyHandler(
             .ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// The importers of a library, judged with the edition that is being published (F53): none may come to read a retired field.
-    /// Costs one read of the definitions while nothing is retired.
-    /// </summary>
-    private async Task RefuseImportersOfRetiredFieldsAsync(DateOnly from, CancellationToken ct)
+    /// <summary>What the edition of a library leaves wrong in its importers, in the answer and in the record of the publication (F95a, F95b).</summary>
+    private async Task<MethodologyPublicationDiff> WithImporterRemarksAsync(
+        MethodologyPublicationDiff diff, string library, IReadOnlyList<Registries.Retirement.ImporterRemark> remarks, int userId, CancellationToken ct)
     {
-        if (registryStore is null || retiredReaders is null)
+        if (remarks.Count == 0)
         {
-            return;
+            return diff;
         }
 
-        var definitions = (await registryStore.ListDefinitionsAsync(ct).ConfigureAwait(false)).ToDictionary(d => d.Id);
-        var retired = definitions.Values.Where(d => d.Fields.Any(f => f.IsRetired)).Select(d => d.Id).ToList();
-        if (retired.Count == 0)
+        var strings = uiCatalog is null
+            ? null
+            : await uiCatalog.GetAsync(currentUser.Language, ct).ConfigureAwait(false);
+        var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
+        return diff with
         {
-            return;
-        }
-
-        var shapes = RegistryShapeCatalog.From([.. definitions.Values], new Dictionary<int, IReadOnlyList<RegistryKeyDef>>());
-        var reaching = definitions.Keys
-            .Where(id => retired.Exists(r => Registries.Retirement.RegistryFieldReads.MayReach(id, r, definitions))).ToList();
-        var reads = await retiredReaders.ImporterReadsAsync(reaching, shapes, from, ct).ConfigureAwait(false);
-        await Registries.Retirement.RetiredFieldGuard
-            // No rows here: the lock of retirements is held, and a second batch of rows could cross another publication's.
-            .RefuseAsync(registryStore, _ => reads, ct, hold: false).ConfigureAwait(false);
+            Warnings =
+            [
+                .. diff.Warnings ?? [],
+                .. Registries.Retirement.LibraryImporterCheck.Texts(
+                    strings, library, remarks, Security.PermissionCheck.IsGranted(profile, "Calculation.View")),
+            ],
+        };
     }
 
     /// <summary>
@@ -1987,6 +1984,10 @@ public sealed class PublishMethodologyHandler(
                     await holdRetiredFields(token).ConfigureAwait(false);
                 }
 
+                var importers = methodology.Kind == MethodologyKind.Library && registryStore is not null && retiredReaders is not null
+                    ? await Registries.Retirement.LibraryImporterCheck
+                        .BeginAsync(retiredReaders, registryStore, methodology.Id, methodology.Code, from, token).ConfigureAwait(false)
+                    : null;
                 methodology.PublishVersion(version, userId, changeReason, from, greenTest, clock.UtcNow);
 
                 // ⚠ Граф читає лише ОПУБЛІКОВАНІ версії методологій: перевірка циклу — після того, як версія стала
@@ -1994,9 +1995,10 @@ public sealed class PublishMethodologyHandler(
                 await uow.SaveChangesAsync(token).ConfigureAwait(false);
                 await Templates.DependencyCyclePublishCheck
                     .RefuseMethodologiesAsync(dependencyGraph, [methodology.Id], onCycle, token).ConfigureAwait(false);
-                if (methodology.Kind == MethodologyKind.Library)
+                if (importers is not null)
                 {
-                    await RefuseImportersOfRetiredFieldsAsync(from, token).ConfigureAwait(false);
+                    diff = await WithImporterRemarksAsync(
+                        diff, methodology.Code, await importers.EndAsync(token).ConfigureAwait(false), userId, token).ConfigureAwait(false);
                 }
 
                 await audit.WritePublicationEventAsync(

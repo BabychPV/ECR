@@ -9196,3 +9196,14 @@ reopened, or a person leaves the approved one.
 - The package of a template has `showTotal: false` for such a column and no field otherwise. A package without the field shows the total; an older
   build refuses a package that has it.
 - The way back of CT01 prints the columns whose total was switched off, then drops the setting: the older build shows every total again.
+
+## A library edition and the methodologies that import it (batch 23, F95a, F95b)
+
+- `POST /api/v1/methodologies/{id}/versions/{versionId}/publish` for a library compares its importers before and after the edition: only those that count
+  now (the newest published version, and versions that a month not yet approved takes), directly or through other libraries, on the days of this edition.
+- Refused only when with this edition an importer would read a retired field that it did not read before:
+  `422 ECR-REG-0422`, `messageKey = err.ECR-REG-0422.libraryReadsRetired`, details `library`, `reader`, `fieldCode`, `registryCode`. Until now the refusal
+  was `publishReadsRetired`/`publishMayReadRetired` and named any importer of any library.
+- Otherwise published, and `warnings` (texts, as before) names an importer that read a retired field already and one that cannot be calculated now, with the
+  reason: the first 10, the rest as a number. Without `Calculation.View` only the number. The same texts are in the record of the publication.
+- No new fields in the answer, no migration.

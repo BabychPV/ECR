@@ -96,6 +96,13 @@ public interface IRegistryFieldReaderStore
     /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<DateOnly>> ListLibraryDatesAsync(CancellationToken ct);
 
+    /// <summary>
+    /// Published and deprecated versions whose script or formulas import the methodology, directly or through other libraries, in one command.
+    /// </summary>
+    /// <param name="libraryMethodologyId">Library.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlySet<int>> ListImporterVersionsAsync(int libraryMethodologyId, CancellationToken ct);
+
     /// <summary>Methodologies with a binding to a table of these template versions.</summary>
     /// <param name="templateVersionIds">Versions.</param>
     /// <param name="ct">Cancellation token.</param>
