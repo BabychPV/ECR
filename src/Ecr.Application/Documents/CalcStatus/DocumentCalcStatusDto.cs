@@ -65,7 +65,7 @@ public sealed record CalcStaleMonthDto(int PeriodKey, DateTime? Since, bool Reca
 /// <param name="Kind">
 /// Звідки задача (<see cref="CalcJobKinds"/>): <c>manual</c> — кнопка людини, <c>auto</c> — автоперерахунок після правки чи
 /// збору даних, <c>cascade</c> — залежні від джерела чи довідника, <c>scheduled</c> — нічний розклад, перерахунок проєкту,
-/// правка шапки.
+/// правка шапки, <c>owed</c> - a calculation that has no job of the document yet.
 /// </param>
 /// <param name="Percent">Прогрес 0..100.</param>
 /// <param name="QueuePosition">Місце в черзі перерахунку (D-564c); <c>null</c> — виконується чи черга без позицій (Quartz).</param>
@@ -131,6 +131,12 @@ public static class CalcJobKinds
 
     /// <summary>Нічний розклад, перерахунок проєкту, правка шапки, перенос версії — без людини-автора.</summary>
     public const string Scheduled = "scheduled";
+
+    /// <summary>
+    /// F199: the month waits for a calculation (<see cref="ISourceCascadePendingGate"/> refuses to submit it), and no job of the document can be
+    /// named: a stored recalculation, a job of the project or of a source. <see cref="CalcActiveJobDto.JobId"/> is this word, not a job.
+    /// </summary>
+    public const string Owed = "owed";
 
     /// <summary>Вид за ключем цілі черги й автором задачі.</summary>
     /// <param name="targetKey">

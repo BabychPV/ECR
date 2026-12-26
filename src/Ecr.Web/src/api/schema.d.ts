@@ -43709,7 +43709,7 @@ export interface components {
             /**
              * @description Звідки задача (CalcJobKinds): `manual` — кнопка людини, `auto` — автоперерахунок після правки чи
              *     збору даних, `cascade` — залежні від джерела чи довідника, `scheduled` — нічний розклад, перерахунок проєкту,
-             *     правка шапки.
+             *     правка шапки, `owed` - a calculation that has no job of the document yet.
              */
             kind: string;
             /** @description Задачу поставив сам читач. */

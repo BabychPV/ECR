@@ -114,7 +114,7 @@ public sealed partial class PageOpenCommandsTests(SqlServerFixture sql)
             ($"{d}/tables/status?periodKey={Period}", 8),
             ($"{d}/header", 8),
             ($"{d}/validation?periodKey={Period}", 3),
-            ($"{d}/calc-status?periodKey={Period}", 10),
+            ($"{d}/calc-status?periodKey={Period}", 11), // F199: the last one asks the gate whether a calculation is owed
             ($"{d}/calculation-run?periodKey={Period}", 3),
             ($"{d}/workflow/history?periodKey={Period}", 3),
             ($"{d}/submission-targets/compact?periodKey={Period}", 2),

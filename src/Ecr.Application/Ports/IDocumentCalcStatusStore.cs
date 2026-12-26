@@ -26,7 +26,10 @@ public interface IDocumentCalcStatusStore
     /// <returns>Every such month once, with the first change (UTC).</returns>
     public Task<IReadOnlyList<StaleMonthFact>> ApprovedReadsChangedAsync(long documentId, CancellationToken ct);
 
-    /// <summary>Перерахунки документа (<c>IRecalculationJob</c>) у станах <c>Queued</c>/<c>Running</c>.</summary>
+    /// <summary>
+    /// The queued and running jobs that calculate the document: its recalculations, the formulas of an edit, the jobs of its project that name
+    /// it. What is owed without such a job is known by <see cref="ISourceCascadePendingGate"/> alone.
+    /// </summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<ActiveRecalculationFact>> ActiveAsync(long documentId, CancellationToken ct);

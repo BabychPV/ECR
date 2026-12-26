@@ -27,6 +27,10 @@ namespace Ecr.Application.Documents.CalcStatus;
 /// (<c>IX_JobProgress_State_UpdatedAt</c>, лише <c>Failed</c>). Стани періодів і аркушів — лише коли є застарілий місяць.
 /// Клієнт опитує цей ресурс, поки є задача в черзі чи в роботі.
 /// </para>
+/// <para>
+/// F199: which calculations are owed is decided in one place, the gate of submission. When no job can be named, it is asked: the screen never
+/// says "calculated" about a month the server refuses to submit because its calculation is still owed.
+/// </para>
 /// </remarks>
 public sealed class GetDocumentCalcStatusHandler(
     IAccessDecisionService access,
@@ -41,7 +45,8 @@ public sealed class GetDocumentCalcStatusHandler(
     IMemoryCache? cache = null,
     // ✎ B2 L0 (A-1): шаблон документа для шкали пари (проєкт, шаблон); без нього (тести) — основний шаблон проєкту.
     IDocumentStore? documents = null,
-    ISourceRefreshStore? refreshes = null)
+    ISourceRefreshStore? refreshes = null,
+    ISourceCascadePendingGate? gate = null)
 {
     /// <summary>
     /// ✎ Огляд M7: скільки живе кеш частини «застарілість + провал». Ключ несе склад живих задач документа (JobId і стан) і
@@ -123,6 +128,12 @@ public sealed class GetDocumentCalcStatusHandler(
                 StartedByDisplayName: hidden ? null : job.CreatedByDisplayName));
         }
 
+        if (active.Count == 0 && await IsOwedAsync(documentId, key.Value, ct).ConfigureAwait(false))
+        {
+            active.Add(new CalcActiveJobDto(
+                CalcJobKinds.Owed, "Queued", CalcJobKinds.Owed, 0, null, null, null, null, null, null, null, Own: false, StartedByDisplayName: null));
+        }
+
         var refresh = refreshes is null ? null : await RefreshAsync(documentId, key.Value, year is not null, hidden, ct).ConfigureAwait(false);
         return new DocumentCalcStatusDto(
             documentId,
@@ -142,6 +153,15 @@ public sealed class GetDocumentCalcStatusHandler(
                     Own: me is not null && failure.CreatedByUserId == me),
             refresh);
     }
+
+    /// <summary>
+    /// Whether the gate holds the month for a calculation. A refresh from the sources is told by <see cref="DocumentCalcStatusDto.SourceRefresh"/>;
+    /// a stored recalculation that could not be read for too long holds nothing.
+    /// </summary>
+    private async Task<bool> IsOwedAsync(long documentId, int periodKey, CancellationToken ct)
+        => gate is not null
+           && await gate.GetPendingReasonAsync(documentId, periodKey, ct).ConfigureAwait(false)
+               is not (CascadePendingReason.None or CascadePendingReason.NotQueuedOverdue or CascadePendingReason.SourceRefresh);
 
     /// <summary>The refresh from the sources of the month on the screen: everybody who has the sheet open sees that approval waits for it.</summary>
     private async Task<SourceRefreshStateDto?> RefreshAsync(

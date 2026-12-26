@@ -13,6 +13,16 @@ import type { DrawnTable } from '@/features/grid/drawnTables';
 export type DocumentCalcStatus = components['schemas']['DocumentCalcStatusDto'];
 export type CalcActiveJob = components['schemas']['CalcActiveJobDto'];
 
+/**
+ * F199: `CalcJobKinds.Owed` of the server - a calculation the month waits for, without a job of the document to name. It can wait for hours
+ * (the publish of a methodology that cannot be queued), so nothing here waits for its end as for the end of a run.
+ */
+export const OwedKind = 'owed';
+
+/** The jobs of the answer that can be followed. */
+export const namedJobs = <T,>(jobs: readonly T[] | undefined): readonly T[] =>
+  (jobs ?? []).filter((job) => (job as { readonly kind?: string } | null)?.kind !== OwedKind);
+
 /** Fallback from the document card (before the `calc-status` response). */
 export interface CardStaleness {
   readonly resultsStale: boolean | null;

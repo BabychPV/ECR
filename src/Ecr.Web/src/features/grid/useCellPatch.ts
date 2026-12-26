@@ -19,6 +19,7 @@ import { noteSettleRead, runEndAlreadyRead } from './sliceReadMarks';
 import { noteSliceRead } from './sliceReadTime';
 import { whenRefreshIssues } from '@/features/calculationIssues/refreshIssuesPiece';
 import { isYearLayout } from '@/features/documents/yearLayout';
+import { namedJobs } from '@/features/documents/calcStatus/calcStatusModel';
 import { askCalcStatusAgain, followedAutoRuns, markRecalcSeenAfterSave, setCalcStatusIfNotNewer, setCalcStatusOfEndedJob } from '@/features/documents/calcStatus/useDocumentCalcStatus';
 import { noteJobFollowed } from '@/features/documents/calcStatus/followedJobs';
 import { lastSavedAtOf } from '@/features/documents/issues/savedEdits';
@@ -188,7 +189,7 @@ export function settleRecalculation(
     const known = writtenPeriods !== undefined && writtenPeriods !== null && writtenPeriods.length > 0;
     // Unaccounted older jobs (olderPending) know about the edit's period only that it might have changed.
     const periods = known ? pagePeriodsOf(queryClient, documentId, periodKey, olderPending ? [...writtenPeriods, periodKey] : writtenPeriods) : [periodKey];
-    const runAhead = methodologyRunAhead(queryClient, documentId, periodKey);
+    const runAhead = methodologyRunAhead(queryClient, documentId, periodKey, jobId);
     const registeredAt = jobRegisteredAt.get(jobId) ?? null;
     // ✎ integ-fx-grid-requests AC-2: a methodology run that started AFTER this job was queued has already finished and re-read the slices
     // of the same period (`useDocumentIssues`) — the same requests are not needed a second time (neither slices nor lists).
@@ -219,13 +220,18 @@ export function settleRecalculation(
 
 /**
  * ✎ integ-fx-grid-freshness AC-1: whether the page follows a document calculation run that is still ahead (`calc-status` in the cache
- * has jobs, and someone is observing the request — the chip polls it while jobs exist, and `useDocumentIssues` catches the end).
+ * has jobs besides the one that has just `ended`, and someone is observing the request — the chip polls it while jobs exist, and `useDocumentIssues` catches the end).
  */
-export function methodologyRunAhead(queryClient: QueryClient, documentId: number, periodKey: number): boolean {
+export function methodologyRunAhead(queryClient: QueryClient, documentId: number, periodKey: number, ended: string | null = null): boolean {
   const query = queryClient.getQueryCache().find({ queryKey: ['document', documentId, periodKey, 'calc-status'], exact: true });
   const jobs = (query?.state.data as { activeJobs?: unknown } | undefined)?.activeJobs;
 
-  return query !== undefined && query.isActive() && Array.isArray(jobs) && jobs.length > 0;
+  return (
+    query !== undefined &&
+    query.isActive() &&
+    Array.isArray(jobs) &&
+    namedJobs(jobs as readonly { readonly jobId?: string }[]).some((job) => ended === null || job.jobId !== ended)
+  );
 }
 
 /** How many times the background follower asks about a job (2 s * 60 = 2 min). */
@@ -348,6 +354,8 @@ export function followRecalculation(
   const endFollowed = noteJobFollowed(documentId);
   void (async () => {
     let polledJob = follower.jobId;
+    /** F199: `calc-status` names the job of the edit too; while `settle` waits for it, the chip need not ask (`followedAutoRuns`). */
+    let ownEntry: string | null = null;
     let settled = false;
     /** ✎ fx-cell-commit-3-requests: what the last `settle` brought (for job `jobId`). */
     const lastFresh: { current: { jobId: string; fresh: SettleFresh; statusTaken: boolean } | null } = { current: null };
@@ -361,6 +369,7 @@ export function followRecalculation(
         // ⚠ Only when hidden: otherwise the first request goes synchronously with the follower's start, as before.
         if (isHidden()) await untilVisible();
         if (follower.jobId !== polledJob) {
+          if (ownEntry === polledJob) followedAutoRuns.delete(polledJob);
           polledJob = follower.jobId;
           attempt = 0;
           queuedStreak = 0;
@@ -370,6 +379,10 @@ export function followRecalculation(
         if (!lastQueued) attempt += 1;
         const current = polledJob;
         const settle = follower.settle;
+        if (settle && !followedAutoRuns.has(current)) {
+          followedAutoRuns.add(current);
+          ownEntry = current;
+        }
         const followedSave = follower.savedAt;
         const askedAt = Date.now();
         const job = await queryClient.fetchQuery({

@@ -71,7 +71,7 @@ public sealed class DocumentCalcStatusStore(
     /// <inheritdoc />
     public async Task<IReadOnlyList<ActiveRecalculationFact>> ActiveAsync(long documentId, CancellationToken ct)
     {
-        var code = Application.Ports.JobListKinds.RecalculationJobCode;
+        var (code, formulas) = (JobListKinds.RecalculationJobCode, JobListKinds.FormulaRecalculationJobCode);
 
         // First the jobs of the project that name the document, then its own: a job that hands over in between is seen there.
         var named = (await db.Database
@@ -79,7 +79,7 @@ public sealed class DocumentCalcStatusStore(
                 .ToListAsync(ct).ConfigureAwait(false))
             .ToLookup(m => m.JobId, m => m.PeriodKey);
         var live = db.JobProgresses.AsNoTracking().Where(p => p.State == Queued || p.State == Running);
-        var jobs = live.Where(p => p.DocumentId == documentId && p.JobCode == code);
+        var jobs = live.Where(p => p.DocumentId == documentId && (p.JobCode == code || p.JobCode == formulas));
         if (named.Count > 0)
         {
             // One read of both, so that MaxActive is the ceiling of the whole answer; each side keeps its own index.
@@ -144,8 +144,8 @@ public sealed class DocumentCalcStatusStore(
     [
         new SqlParameter("@doc", documentId),
         new SqlParameter("@since", System.Data.SqlDbType.DateTime2) { Value = sinceUtc },
-        new SqlParameter("@code", Application.Ports.JobListKinds.RecalculationJobCode),
-        new SqlParameter("@formulas", typeof(IFormulaRecalculationJob).FullName!),
+        new SqlParameter("@code", JobListKinds.RecalculationJobCode),
+        new SqlParameter("@formulas", JobListKinds.FormulaRecalculationJobCode),
     ];
 
     private static List<RecalculationFailureFact> FactsOf(List<FailedRow> rows)
