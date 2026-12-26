@@ -144,7 +144,10 @@ public sealed class ModuleProfile
     /// <param name="sheetDefId">Аркуш області.</param>
     /// <returns>Значення ключа.</returns>
     public static string SheetInputsScope(int sheetDefId)
-        => "sheet:" + sheetDefId.ToString(CultureInfo.InvariantCulture);
+        => OneSheet + sheetDefId.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>Start of the scope of a run of one sheet; the id of the sheet follows.</summary>
+    public const string OneSheet = "sheet:";
 
     /// <summary>
     /// ✎ integ-recalc-chain (AC-1, B79): що прогін ПЕРЕРАХУВАВ у періоді документа — <see cref="DocumentInputsScope"/> (усе, крім

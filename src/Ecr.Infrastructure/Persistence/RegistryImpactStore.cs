@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Persistence/RegistryImpactStore.cs
+using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
@@ -406,8 +407,10 @@ public sealed class RegistryImpactStore(
         // A recalculation makes its run current even in a document without methodologies, so a recalculated month leaves the list. The moment
         // is that of the mark (FullCalculation): a run of one sheet did not calculate the others, and older results a full run took over
         // for an approved sheet are results of methodologies, not of formulas. The sheet such a run did calculate leaves the list, as it
-        // loses its mark (StaleFormulaRegistries.NotCalculatedSince).
+        // loses its mark (StaleFormulaRegistries.NotCalculatedSince). What the runs before it calculated is in its record: without it a run of one
+        // sheet offered the sheet calculated just before it again.
         var full = FullCalculation.Moments(db);
+        var formulas = FullCalculation.FormulaMoments(db);
         var byFormula = await (
                 from read in FormulaReaders(db, [registryDefId])
                 join month in months on new { Id = read.DocumentId, read.PeriodKey } equals new { month.Id, month.PeriodKey }
@@ -415,7 +418,11 @@ public sealed class RegistryImpactStore(
                 where anyRun || !full.Any(run => run.ProjectId == month.ProjectId && run.PeriodKey == month.PeriodKey
                                                  && (run.DocumentId == month.Id || run.DocumentId == null)
                                                  && (run.Since >= changedAt
-                                                     || (run.StartedAt >= changedAt && run.Scope == FullCalculation.OneSheet + table.SheetDefId)))
+                                                     || (run.StartedAt >= changedAt
+                                                         && (run.Scope == ModuleProfile.OneSheet + table.SheetDefId
+                                                             || (read.SheetCopyId == null
+                                                                 && formulas.Any(f => f.RunId == run.Id && f.SheetDefId == table.SheetDefId
+                                                                                      && f.Since >= changedAt))))))
                 join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
                 select new { month.Id, month.BusinessKey, month.ProjectId, month.PeriodKey, month.State, Sheet = sheet.Code, Table = table.Code })
             .Distinct()
