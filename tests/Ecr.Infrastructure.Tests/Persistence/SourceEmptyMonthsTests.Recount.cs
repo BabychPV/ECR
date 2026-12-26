@@ -71,6 +71,9 @@ public sealed partial class SourceEmptyMonthsTests
         documents.AddRange(await CopyLandAsync(w, 50));
         await SetSourceAsync(w, 0m);
 
+        // The state of a source is kept for the whole process. A cache filled by the tests before this one does not keep the state of this
+        // source at once: then only the first question asks for it, one command more.
+        DocumentSourceIssues.ClearStateCache();
         await CommandsAsync(w, documents[..2]); // compiles the queries
         var one = await CommandsAsync(w, documents[..1]);
         var page = await CommandsAsync(w, documents[..50]);
