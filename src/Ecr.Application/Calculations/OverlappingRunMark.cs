@@ -8,17 +8,37 @@ namespace Ecr.Application.Calculations;
 /// </summary>
 /// <remarks>
 /// ⚠ Limits. The second mark is written after the commit of the change: it is lost if the process stops in between. The run may also have
-/// read the new settings: then the month is calculated once more. A publication of a methodology marks the calculations it sees going on
-/// before it commits, so there only one that began after that can lose its mark.
+/// read the new settings: then the month is calculated once more. The calculations that a change sees going on are marked before it commits
+/// (<see cref="ListReachedAsync"/>), so only one that began after that can lose its mark.
 /// </remarks>
 internal static class OverlappingRunMark
 {
+    /// <summary>
+    /// Months of the tables that are calculated, or were being calculated since the change (a first calculation too: it may have read the settings from before).
+    /// </summary>
+    /// <param name="months">Runs and months of the tables.</param>
+    /// <param name="tables">Tables whose numbers the change can alter.</param>
+    /// <param name="since">Moment of the change.</param>
+    /// <param name="until">Now.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>One line per document and month, ordered by document and month.</returns>
+    public static async Task<IEnumerable<CalculatedTableMonth>> ListReachedAsync(
+        IBindingMonthStore months, IReadOnlyCollection<int> tables, DateTime since, DateTime until, CancellationToken ct)
+    {
+        // First the calculations that go on: one that ends between the two questions is among the calculated months then.
+        var going = await months.ListCalculatedDuringAsync(tables, since, until, ct).ConfigureAwait(false);
+        return (await months.ListCalculatedAsync(tables, ct).ConfigureAwait(false))
+            .Concat(going)
+            .DistinctBy(m => (m.DocumentId, m.PeriodKey))
+            .OrderBy(m => m.DocumentId).ThenBy(m => m.PeriodKey);
+    }
+
     /// <summary>Looks for such a calculation after the commit and marks its months again.</summary>
     /// <param name="months">Runs and months of the tables.</param>
     /// <param name="tables">Tables whose numbers the change can alter.</param>
     /// <param name="changedAt">Moment of the change, taken before its months were listed.</param>
     /// <param name="marked">Months marked with the change; empty - no entry was written, whatever was listed.</param>
-    /// <param name="relistAsync">The calculated months the change reaches now.</param>
+    /// <param name="relistAsync">The months the change reaches now.</param>
     /// <param name="published">The change is a publication: the mark names it.</param>
     /// <returns>The months listed again when they were marked; <c>null</c> - there was no such calculation.</returns>
     public static async Task<IReadOnlyList<CalculatedTableMonth>?> WriteAsync(

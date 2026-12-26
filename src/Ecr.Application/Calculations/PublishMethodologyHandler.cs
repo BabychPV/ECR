@@ -2106,12 +2106,7 @@ public sealed class PublishMethodologyHandler(
             return [];
         }
 
-        // First the calculations that go on: one that ends between the two questions is among the calculated months then.
-        var going = await bindingMonths.ListCalculatedDuringAsync(tables, since, clock.UtcNow, ct).ConfigureAwait(false);
-        var months = (await bindingMonths.ListCalculatedAsync(tables, ct).ConfigureAwait(false))
-            .Concat(going)
-            .DistinctBy(m => (m.DocumentId, m.PeriodKey))
-            .OrderBy(m => m.DocumentId).ThenBy(m => m.PeriodKey)
+        var months = (await OverlappingRunMark.ListReachedAsync(bindingMonths, tables, since, clock.UtcNow, ct).ConfigureAwait(false))
             .Where(m => ReferenceEquals(methodology.VersionOn(m.PeriodEnd), version))
             .ToList();
         if (months.Count == 0 || recalculation is null)
