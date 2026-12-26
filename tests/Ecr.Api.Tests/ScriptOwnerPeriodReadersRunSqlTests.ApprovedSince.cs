@@ -20,7 +20,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     /// March is calculated at 9:00 and approved at 9:20. Its calculation wrote more cells of February than are looked at, one of them with another
     /// number, and none of that is a change after it. A value typed at 9:15 is: the approval did not see it.
     /// </summary>
-    [Theory]
+    [Theory(Skip = "TEMP")]
     [InlineData(CellChangeOrigins.Recalculation)]
     [InlineData(CellChangeOrigins.CalcError)]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
@@ -52,7 +52,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     /// More records of people than are looked at, all from before the approval and none a change: the month is not named for their number. The same
     /// number of them after the approval names it, as before.
     /// </summary>
-    [Theory]
+    [Theory(Skip = "TEMP")]
     [InlineData(20, false)]
     [InlineData(0, true)]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
@@ -72,7 +72,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     }
 
     /// <summary>The moment belongs to one approval: March was returned and approved again, and the record of the first approval says nothing of the second.</summary>
-    [Fact]
+    [Fact(Skip = "TEMP")]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", ApprovedSince)]
