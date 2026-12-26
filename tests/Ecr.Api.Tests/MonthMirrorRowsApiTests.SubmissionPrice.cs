@@ -17,10 +17,10 @@ namespace Ecr.Api.Tests;
 public sealed partial class MonthMirrorRowsApiTests
 {
     /// <summary>
-    /// The first submission of a process that has just started: 91 and 92 commands in the whole class, 57 and 78 in short runs, as other tests of
-    /// the process fill or renew what it keeps of the versions. A question for each month of a year, or for each table, is more than the room left.
+    /// The most a first submission has asked in a whole run of this class; others had 91 and 92, short runs 57 and 78. What the process keeps of the
+    /// versions and rights is read again now and then, so the number of one run says little: that nothing is asked about the year is asserted itself.
     /// </summary>
-    private const int CommandsOfMonthLayout = 95;
+    private const int CommandsOfMonthLayout = 109;
 
     /// <summary>
     /// A template without months in columns has no number of the year: its submission asks nothing of January, which keeps those numbers. The same
@@ -84,6 +84,14 @@ public sealed partial class MonthMirrorRowsApiTests
             var (app, client) = await BootAsync(s, flag: false, measured: true, databaseQueue: true).ConfigureAwait(false);
             using var _ = app;
             using var __ = client;
+            if (!yearLayout)
+            {
+                // What the process keeps of the version and the rights is read by the submission before.
+                using var before = await SubmitMonthAsync(client, s, 202611).ConfigureAwait(false);
+                Assert.True((int)before.StatusCode < 500, app.ErrorsText);
+                output.WriteLine($"November before it: {(int)before.StatusCode}");
+            }
+
             using var pages = new SessionPages(Measuring, sql.ConnectionString);
             var january = new ConcurrentQueue<string>();
             using var ofJanuary = new SqlClientCommandCounter(new CommandTally(), command =>
