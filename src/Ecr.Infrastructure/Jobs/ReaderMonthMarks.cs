@@ -124,8 +124,8 @@ public sealed partial class ReaderMonthMarks(
                 $"""
                 SELECT c.Id AS Id, c.Code AS Code, t.Code AS TableCode,
                        CAST(IIF(c.IsMonthColumn = 0
-                                AND (v.Layout = {(byte)TemplateLayout.YearWithMonthColumns}
-                                     OR ({everyVersion} = 1 AND t.LayoutKind = {(byte)TableLayoutKind.MonthsInColumns}
+                                AND ({(byte)TemplateLayout.YearWithMonthColumns} = v.Layout
+                                     OR ({everyVersion} = 1 AND {(byte)TableLayoutKind.MonthsInColumns} = t.LayoutKind
                                          AND c.DataType NOT IN ({(byte)CellDataType.Formula}, {(byte)CellDataType.Calculated}))), 1, 0) AS bit) AS IsCommon,
                        CAST(IIF(v.Layout = {(byte)TemplateLayout.YearWithMonthColumns}, 1, 0) AS bit) AS OfYearVersion,
                        CAST(IIF(v.Status = {(byte)TemplateVersionStatus.Draft}, 0, 1) AS bit) AS Frozen

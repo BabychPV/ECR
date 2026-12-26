@@ -1,7 +1,9 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/ReaderMonthMarksTests.Routing.cs
 using System.Text.Json;
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
+using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
