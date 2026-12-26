@@ -240,7 +240,7 @@ public sealed partial class MaterializeCellBindingTests
     /// year comes back and its month is opened again; the first number of PI does not replace the typed one.
     /// </summary>
     /// <remarks>
-    /// September 2028 is used by no other test of the archive: the transfer takes the whole partition. Mutation: as in
+    /// September 2028 is used by no other test: the transfer takes the whole partition, and its borders are made here. Mutation: as in
     /// <see cref="A_number_saved_while_its_cell_was_being_bound_stays"/>.
     /// </remarks>
     [Fact]
@@ -250,6 +250,7 @@ public sealed partial class MaterializeCellBindingTests
     public async Task A_number_of_an_archived_year_stays_when_its_cell_is_bound_meanwhile()
     {
         const int period = 202809;
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, period, period);
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var chain = await builder.BuildAsync(period, columnCount: 2, rowCount: 1, monthColumns: 12);
         var stand = await StandAsync(builder, chain, builder.CreateContext(), PeriodState.Open);
