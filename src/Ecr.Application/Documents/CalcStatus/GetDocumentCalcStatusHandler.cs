@@ -213,7 +213,7 @@ public sealed class GetDocumentCalcStatusHandler(
 
         var floor = clock.UtcNow - FailureWindow;
         // F46: in a year layout a failure belongs to its month, a newer calculation of another month does not take it away.
-        var failures = year is { } ofYear
+        var failures = year is { } ofYear && ofYear < 0
             ? await store.LastFailuresOfYearAsync(documentId, projectId, ofYear, floor, ct).ConfigureAwait(false)
             : await store
                 .LastFailuresAsync(documentId, calculatedAt is { } at && at > floor ? at : floor, ct)
