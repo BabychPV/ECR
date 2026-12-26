@@ -225,7 +225,10 @@ public sealed partial class MonthMirrorRowsApiTests
     {
         var total = await PriceOfCalculationAsync(factor: false).ConfigureAwait(true);
         var factor = await PriceOfCalculationAsync(factor: true).ConfigureAwait(true);
-        var seen = $"total: {Text(total)}; total * factor: {Text(factor)}";
+        var (versions, versionPages) = await VersionsOfTheDatabaseAsync().ConfigureAwait(true);
+        var seen = string.Create(
+            CultureInfo.InvariantCulture,
+            $"total: {Text(total)}; total * factor: {Text(factor)}; cfg.TemplateVersion: versions={versions} pages={versionPages}");
         output.WriteLine("SHARED-PRICE " + seen);
 
         // What the one command more may cost: SharedReadChangesReaderTests allows the same for a question with no records. Its six table variables
@@ -234,7 +237,9 @@ public sealed partial class MonthMirrorRowsApiTests
 
         // An approved month is one state more in the commands that read the states of the document, with the version of that month: 4 pages in a
         // total alone in its database, 9 beside the data of 300 tests. Another kind of formula reads the whole states once more: 14 pages.
-        const int EachMonth = 20;
+        // F206: the server may look for the version of an approved month by reading cfg.TemplateVersion whole, once for each such month. How many
+        // versions there are depends on the classes that ran in this database before, not on the document.
+        var eachMonth = 20 + versionPages;
 
         // Which columns were added after the approvals (an approval without the column holds no number of it), and what changed since them.
         const int Questions = 2;
@@ -242,12 +247,12 @@ public sealed partial class MonthMirrorRowsApiTests
         Assert.True(factor[0].Commands <= total[0].Commands + 1, $"Another kind of formula asks more than one command. {seen}");
         Assert.True(factor.All(p => p.Commands <= factor[0].Commands + Questions), $"Approved months ask more than two commands. {seen}");
         Assert.True(factor[2].Commands <= factor[1].Commands, $"Eleven months ask more than one month does. {seen}");
-        Assert.True(total.All(p => p.Pages <= total[0].Pages + (11 * EachMonth)), $"A total reads more with approved months. {seen}");
+        Assert.True(total.All(p => p.Pages <= total[0].Pages + (11 * eachMonth)), $"A total reads more with approved months. {seen}");
         Assert.True(factor[1].Pages <= factor[0].Pages + OneQuestion, $"The questions of an approved month read more than their limit. {seen}");
 
         // What the ten months cost a total is not a price of the questions.
         var ownMonths = total[2].Pages - total[1].Pages;
-        Assert.True(factor[2].Pages <= factor[1].Pages + ownMonths + (10 * EachMonth), $"The question is asked for each month again. {seen}");
+        Assert.True(factor[2].Pages <= factor[1].Pages + ownMonths + (10 * eachMonth), $"The question is asked for each month again. {seen}");
 
         static string Text(List<(int Commands, long Pages)> price)
             => string.Create(
@@ -461,6 +466,20 @@ public sealed partial class MonthMirrorRowsApiTests
             new Uri($"/api/v1/documents/{s.Doc.DocumentId}/migrate-version", UriKind.Relative),
             new { targetVersionId, mode = "Safe", dryRun = false, range = "FromMonth", fromPeriodKey = 202604 }).ConfigureAwait(false);
         return (move.StatusCode, await move.Content.ReadAsStringAsync().ConfigureAwait(false));
+    }
+
+    /// <summary>The template versions of the database, and the pages of the table that holds them.</summary>
+    private async Task<(long Versions, long Pages)> VersionsOfTheDatabaseAsync()
+    {
+        await using var db = sql.CreateContext();
+        var versions = await db.TemplateVersions.LongCountAsync().ConfigureAwait(false);
+        var pages = await db.Database.SqlQueryRaw<long>(
+                """
+                SELECT SUM(in_row_used_page_count) AS Value
+                  FROM sys.dm_db_partition_stats WHERE object_id = OBJECT_ID(N'cfg.TemplateVersion') AND index_id IN (0, 1)
+                """)
+            .SingleAsync().ConfigureAwait(false);
+        return (versions, pages);
     }
 
     /// <summary>Pages the session of the connection has read.</summary>
