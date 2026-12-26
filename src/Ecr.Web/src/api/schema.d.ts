@@ -30114,6 +30114,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/registries/{code}/value-readers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Which formulas and scripts read the values about to be changed. Right `Registry.EditData` or the grant `Write`. */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Codes of the fields with a changed value. */
+                    field?: string[];
+                };
+                header?: never;
+                path: {
+                    /** @description Registry code. */
+                    code: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RegistryValueReadersDto"];
+                        "text/json": components["schemas"]["RegistryValueReadersDto"];
+                        "text/plain": components["schemas"]["RegistryValueReadersDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/report-datasets": {
         parameters: {
             query?: never;
@@ -59104,6 +59159,23 @@ export interface components {
              * @description First NOT valid day (exclusive).
              */
             validTo: null | string;
+        };
+        /** @description Which formulas and scripts read the values a person is about to change. */
+        RegistryValueReadersDto: {
+            /** @description The first ones, the certain before the others; empty without the names. */
+            items: components["schemas"]["UsageItemDto"][];
+            /**
+             * Format: int32
+             * @description How many of them may read these values: it cannot be told from their text.
+             */
+            mayRead: number;
+            /** @description The names are given; only to a person who may see where the registry is used. */
+            namesShown: boolean;
+            /**
+             * Format: int32
+             * @description All of them.
+             */
+            total: number;
         };
         /** @description Запит «прибрати запис проєкту-джерела року». */
         RemoveCalcSubjectSourceYearRequest: {

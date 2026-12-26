@@ -59,6 +59,15 @@ public interface IRegistryFieldReaderStore
         IReadOnlyDictionary<int, string> methodologyVersions, IReadOnlyDictionary<int, string> templateVersions,
         CancellationToken ct);
 
+    /// <summary>
+    /// Formulas of methodology versions and active registry rules that name the registry as a whole: by <c>REGFIND</c>, or over all records.
+    /// </summary>
+    /// <param name="registryDefId">Registry.</param>
+    /// <param name="methodologyVersions">Versions that are current, each with what is added to its name.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<UsageItemDto>> ListRecordedWholeUsesAsync(
+        int registryDefId, IReadOnlyDictionary<int, string> methodologyVersions, CancellationToken ct);
+
     /// <summary>Active rules of active registries whose text calls <c>REGFIELD</c>, with the code of their registry.</summary>
     /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<(string OwnerCode, Domain.Entities.Configuration.RegistryRuleDef Rule)>> ListFieldRulesAsync(

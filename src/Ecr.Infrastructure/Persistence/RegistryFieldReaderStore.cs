@@ -273,6 +273,42 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<UsageItemDto>> ListRecordedWholeUsesAsync(
+        int registryDefId, IReadOnlyDictionary<int, string> methodologyVersions, CancellationToken ct)
+    {
+        var ids = methodologyVersions.Keys.ToList();
+        var methodology = await (
+                from use in db.RegistryUses.AsNoTracking()
+                where use.SourceKind == RegistryUse.MethodologyVersionSource && use.RegistryDefId == registryDefId && use.FieldPath == null
+                      && !use.FormulaCode!.StartsWith(RegistryReadReasons.Mark) && ids.Contains(use.SourceId)
+                join version in db.MethodologyVersions.AsNoTracking() on use.SourceId equals version.Id
+                where version.Engine != MethodologyEngine.Script // a script is read from its text
+                join owner in db.Methodologies.AsNoTracking() on version.MethodologyId equals owner.Id
+                select new { use.FormulaCode, version.Id, version.MethodologyId, version.Version, owner.Code })
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        var rules = await (
+                from use in db.RegistryUses.AsNoTracking()
+                where use.SourceKind == RegistryUse.RegistryRuleSource && use.RegistryDefId == registryDefId && use.FieldPath == null
+                join rule in db.RegistryRuleDefs.AsNoTracking() on use.SourceId equals rule.Id
+                where rule.IsActive
+                join owner in db.RegistryDefs.AsNoTracking() on rule.RegistryDefId equals owner.Id
+                where owner.IsActive
+                select new { rule.Id, Owner = owner.Code, Rule = rule.Code })
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        return
+        [
+            .. methodology.Select(m => new UsageItemDto(
+                UsageKinds.MethodologyFormula, Text(m.Id) + ":" + m.FormulaCode,
+                $"{m.Code} v{m.Version}.{m.FormulaCode}" + methodologyVersions[m.Id],
+                "/admin/methodologies/" + Text(m.MethodologyId) + "/versions")),
+            .. rules.Select(r => new UsageItemDto(
+                UsageKinds.RegistryRule, Text(r.Id), r.Owner + "." + r.Rule, "/admin/registries/" + r.Owner + "/definition")),
+        ];
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<(string OwnerCode, RegistryRuleDef Rule)>> ListFieldRulesAsync(CancellationToken ct)
     {
         var rules = await (
