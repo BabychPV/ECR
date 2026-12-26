@@ -28,27 +28,34 @@ public sealed partial class YearLayoutYearModesApiTests
     /// <summary>How fresh the numbers are is asked once for the document and once for a sheet, whether one month is read or twelve.</summary>
     /// <remarks>
     /// Edited: every sheet asks with its own tables. Registries changed: five of the six sheets read old formulas of the sheet before and are refused for
-    /// that, so only the first one asks. One month asks once more then: its formulas read other months of the year too, and which of those are behind has to
-    /// be known; the request of the year has them already. Before the repair it was a question for each sheet and month, and one more for each month: 85 and 25.
+    /// that, so only the first one asks. The formulas fill columns of the year, which January keeps: January has no other month to ask about, and February
+    /// asks once more, about January (F186); the request of the year has them already. Before the repairs it was a question for each sheet and month, and one
+    /// more for each month: 85 and 25.
     /// </remarks>
     /// <param name="state">What happened after the run.</param>
-    /// <param name="ofMonth">Questions about freshness for one month.</param>
+    /// <param name="month">The month that is asked, 0 - January.</param>
+    /// <param name="ofMonth">Questions about freshness for that month.</param>
     /// <param name="ofYear">Questions about freshness for the year.</param>
     [Theory]
-    [InlineData(Edited, 1 + CostSheets, 1 + CostSheets)]
-    [InlineData(RegistriesChanged, 1 + 1 + 1, 1 + 1)]
+    [InlineData(Edited, 0, 1 + CostSheets, 1 + CostSheets)]
+    [InlineData(Edited, 1, 1 + CostSheets, 1 + CostSheets)]
+    [InlineData(RegistriesChanged, 0, 1 + 1, 1 + 1)]
+    [InlineData(RegistriesChanged, 1, 1 + 1 + 1, 1 + 1)]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "perf-validation-of-a-year")]
-    public Task Freshness_is_asked_as_often_for_twelve_months_as_for_one(string state, int ofMonth, int ofYear)
-        => WithCommandsAsync(state, (month, year) =>
-        {
-            Assert.Equal((ofMonth, ofYear), (month.Count(AsksFreshness), year.Count(AsksFreshness)));
+    public Task Freshness_is_asked_as_often_for_twelve_months_as_for_one(string state, int month, int ofMonth, int ofYear)
+        => WithCommandsAsync(
+            state,
+            (one, year) =>
+            {
+                Assert.Equal((ofMonth, ofYear), (one.Count(AsksFreshness), year.Count(AsksFreshness)));
 
-            // The small question about the other months: of one month only, the year has read them all.
-            Assert.Equal((1, 0), (month.Count(AsksOtherMonths), year.Count(AsksOtherMonths)));
-            return Task.CompletedTask;
-        });
+                // The small question about other months: only of a month that shows numbers of another one. The year has read them all.
+                Assert.Equal((month == 0 ? 0 : 1, 0), (one.Count(AsksOtherMonths), year.Count(AsksOtherMonths)));
+                return Task.CompletedTask;
+            },
+            month);
 
     /// <summary>
     /// Pages of all questions about freshness of one request, of a month and of a year, also when the server takes every table for one page with one row:
@@ -61,21 +68,24 @@ public sealed partial class YearLayoutYearModesApiTests
     /// </remarks>
     /// <param name="state">What happened after the run.</param>
     /// <param name="wrongEstimate">The server is told that the tables are empty.</param>
+    /// <param name="asked">The month that is asked, 0 - January.</param>
     [Theory]
-    [InlineData(Edited, false)]
-    [InlineData(Edited, true)]
-    [InlineData(RegistriesChanged, false)]
-    [InlineData(RegistriesChanged, true)]
+    [InlineData(Edited, false, 0)]
+    [InlineData(Edited, true, 0)]
+    [InlineData(RegistriesChanged, false, 0)]
+    [InlineData(RegistriesChanged, true, 0)]
+    [InlineData(RegistriesChanged, false, 1)]
+    [InlineData(RegistriesChanged, true, 1)]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "perf-validation-of-a-year")]
-    public Task Questions_about_freshness_read_few_pages_whatever_the_server_estimates(string state, bool wrongEstimate)
+    public Task Questions_about_freshness_read_few_pages_whatever_the_server_estimates(string state, bool wrongEstimate, int asked)
         => WithCommandsAsync(state, async (month, year) =>
         {
-            // Registries changed: the month asks for the state of the whole year, once, because a formula of the month may read an old number of any other
-            // month. That is about 170 pages for each of the twelve months. A registry that changed adds two pages to each of three questions, not to each
-            // month, and the number of its changed records adds none.
-            var allowedOfMonth = state == Edited ? 1_800 : 6_000;
+            // Registries changed: January, which keeps the numbers of the year, asks about itself alone; February asks for the state of the two, once. It was
+            // that of twelve months, about 170 pages each (F186). A registry that changed adds two pages to each question, not to each month, and the number
+            // of its changed records adds none.
+            var allowedOfMonth = asked == 0 ? 1_800 : 2_600;
             const long AllowedOfYear = 12_000;
             try
             {
@@ -92,7 +102,7 @@ public sealed partial class YearLayoutYearModesApiTests
                     await EstimatesAsync("DBCC UPDATEUSAGE (0, '{0}') WITH COUNT_ROWS, NO_INFOMSGS;").ConfigureAwait(false);
                 }
             }
-        });
+        }, asked);
 
     private async Task<(long Pages, string Text)> PagesAsync(List<SqlCommand> commands)
     {
@@ -144,7 +154,10 @@ public sealed partial class YearLayoutYearModesApiTests
     /// The commands of the findings of January and of those of the year. The year names as many refused sheets as its months asked one by one: January holds
     /// the numbers of the whole year itself, so it need not be refused as often as the others.
     /// </summary>
-    private async Task WithCommandsAsync(string state, Func<List<SqlCommand>, List<SqlCommand>, Task> check)
+    /// <param name="state">What happened after the run.</param>
+    /// <param name="check">Gets the commands of the month and those of the year.</param>
+    /// <param name="ofMonth">The month whose commands are taken, 0 - January.</param>
+    private async Task WithCommandsAsync(string state, Func<List<SqlCommand>, List<SqlCommand>, Task> check, int ofMonth = 0)
     {
         var s = await ArrangeAsync().ConfigureAwait(false);
         try
@@ -165,7 +178,8 @@ public sealed partial class YearLayoutYearModesApiTests
             Assert.Equal(months.Sum(), year);
 
             await check(
-                await CommandsAsync(client, url).ConfigureAwait(false),
+                await CommandsAsync(
+                    client, $"/api/v1/documents/{s.Doc.DocumentId}/validation?periodKey={Jan + ofMonth}").ConfigureAwait(false),
                 await CommandsAsync(client, url + "&year=true").ConfigureAwait(false)).ConfigureAwait(false);
         }
         finally

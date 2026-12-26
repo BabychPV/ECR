@@ -310,6 +310,57 @@ public sealed class OldNumbersReadYearLayoutTests
         Assert.Empty(_methodologies.ReceivedCalls());
     }
 
+    /// <summary>
+    /// After a registry has changed every month of the year is behind. Only those that keep a number the sheets of the asked month hold, or one it is made
+    /// of, can make it old: the state of the others is not read.
+    /// </summary>
+    /// <param name="month">The month that is asked.</param>
+    /// <param name="asked">The months whose state is read; empty - the caller has the only one.</param>
+    /// <remarks>Mutation: all months of the year are asked again - both cases red.</remarks>
+    [Theory]
+    [InlineData(March, new[] { January, February, March })]
+    [InlineData(January, new int[0])]
+    [Trait("Requirement", "F186")]
+    public async Task Only_the_months_whose_numbers_are_read_are_asked(int month, int[] asked)
+    {
+        Reads(_b.M03, _a.M02);
+        Reads(_b.Sum, _a.Sum);
+        foreach (var changed in Enumerable.Range(January, 12))
+        {
+            _months[changed] = Changed(_a);
+        }
+
+        Assert.Equal([January], await BehindAsync(_b.Sheet, month));
+
+        var read = _methodologies.ReceivedCalls().Select(c => c.GetArguments()[1]).Cast<IReadOnlyCollection<int>>().ToList();
+        Assert.Equal(asked.Length == 0 ? 0 : 2, read.Count);
+        Assert.All(read, months => Assert.Equal(asked, months.Order()));
+    }
+
+    /// <summary>
+    /// SUM of A is made of February and kept by the approved January. That January and February are approved does not end it while a later month is open:
+    /// the other months are asked then, and only then.
+    /// </summary>
+    /// <param name="approved">The last approved month of the sheet.</param>
+    /// <param name="old">Whether the total is old.</param>
+    /// <remarks>Mutation: the months that were not asked count as open - the second case red; as approved - the first one.</remarks>
+    [Theory]
+    [InlineData(202611, true)]
+    [InlineData(202612, false)]
+    [Trait("Requirement", "F186")]
+    public async Task A_total_of_an_approved_first_month_asks_whether_any_other_month_is_open(int approved, bool old)
+    {
+        Reads(_a.Sum, _a.M02);
+        Reads(_b.M01, _a.Sum);
+        foreach (var month in Enumerable.Range(January, approved - January + 1))
+        {
+            _months[month] = (month == January ? Lost(_a) : Fresh()) with { ApprovedSheets = [_a.Sheet] };
+        }
+
+        int[] behind = old ? [January] : [];
+        Assert.Equal(behind, await BehindAsync(_b.Sheet, January));
+    }
+
     private static CalculationFreshness Fresh() => new(null, null);
 
     private static CalculationFreshness Lost(SheetOfYear sheet) => LostTable(sheet.Sum.Table);
