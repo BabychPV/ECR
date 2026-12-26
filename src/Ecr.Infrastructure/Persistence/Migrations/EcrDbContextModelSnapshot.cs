@@ -1925,6 +1925,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<byte?>("Scale")
                         .HasColumnType("tinyint");
 
+                    b.Property<bool?>("ShowTotal")
+                        .HasColumnType("bit");
+
                     b.Property<int?>("StyleId")
                         .HasColumnType("int");
 

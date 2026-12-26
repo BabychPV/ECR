@@ -191,6 +191,7 @@ public sealed class ColumnDefConfiguration : IEntityTypeConfiguration<ColumnDef>
         builder.Property(x => x.IsDeleted).HasDefaultValue(false, "DF_ColumnDef_Del");
         builder.LocalizedText(x => x.HeaderL10n);
         builder.Ignore(x => x.IsComputed);
+        builder.Ignore(x => x.ShowsTotal);
 
         builder.HasIndex(x => new { x.TableDefId, x.Code })
                .IsUnique().HasDatabaseName("UQ_ColumnDef");
