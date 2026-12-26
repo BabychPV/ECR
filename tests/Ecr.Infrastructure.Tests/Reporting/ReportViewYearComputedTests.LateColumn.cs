@@ -120,6 +120,28 @@ public sealed partial class ReportViewYearComputedTests
         }
     }
 
+    /// <summary>Two joined tables, the second one with one row a year and a late column: the data set shows the number of the open month.</summary>
+    [Fact]
+    [Trait("Requirement", "area-f-late-column")]
+    public async Task The_second_of_two_joined_tables_gives_the_number_of_a_column_added_later()
+    {
+        try
+        {
+            var world = await LateWorldAsync(1, TableLayoutKind.PerPeriodInstance, 1, withOther: true);
+            await LateStatesAsync(world, (209901, Approved));
+
+            var view = await PublishDatasetAsync(
+                world.Template, ReportDatasetSourceShape.Wide, "ADDED", "OTHER", join: JoinedTable("late", "S", "T"), sharedFrom: JoinedTable("other", "S", "O"));
+
+            Assert.Equal("209901 8 100", Texts(await QueryAsync(
+                $"SELECT _PeriodKey, [Shared], [September] FROM rpt.[{view}] WHERE _DocumentId = {world.Doc} AND _RowKey = N'R1'")));
+        }
+        finally
+        {
+            await LateCleanupAsync();
+        }
+    }
+
     /// <summary>Every month of the year was approved without the column: no month shows it.</summary>
     [Fact]
     [Trait("Requirement", "area-f-late-column")]
@@ -186,7 +208,8 @@ public sealed partial class ReportViewYearComputedTests
     /// SHARED and 100 in ADDED of January, a permit in its header. The views are made as after a publication: for the version published last.
     /// </summary>
     private async Task<LateWorld> LateWorldAsync(
-        byte layout, TableLayoutKind kind, int months, WorkflowMode workflow = WorkflowMode.SubmitApprove, bool dropped = false)
+        byte layout, TableLayoutKind kind, int months, WorkflowMode workflow = WorkflowMode.SubmitApprove, bool dropped = false,
+        bool withOther = false)
     {
         var (templateId, tpl) = await NewTemplateAsync();
         var first = await PublishedAsync("1", dropped);
@@ -201,11 +224,17 @@ public sealed partial class ReportViewYearComputedTests
         await AddHeaderPermitAsync(v.VersionId, doc);
         await AddCellAsync(doc, v.TableId, 209901, v.Cols["SHARED"], 7, calculated: false);
         await AddCellAsync(doc, v.TableId, 209901, v.Cols["ADDED"], 100, calculated: false);
+        if (withOther)
+        {
+            await InstanceAsync(doc, 209901, v.OtherTableId);
+            await AddCellAsync(doc, v.OtherTableId, 209901, v.Cols["OTHER"], 8, calculated: false);
+        }
+
         return new LateWorld(tpl, v, doc, dropped ? "1" : "2");
 
         async Task<Version> PublishedAsync(string number, bool withAdded)
         {
-            var version = await AddLateVersionAsync(templateId, number, kind, withAdded);
+            var version = await AddLateVersionAsync(templateId, number, kind, withAdded, withOther);
             await SetLayoutAsync(version.VersionId, layout);
             await ExecuteAsync($"UPDATE cfg.TemplateVersion SET WorkflowMode = {(byte)workflow} WHERE Id = {version.VersionId}");
             await using var db = _sql.CreateContext();
@@ -216,7 +245,7 @@ public sealed partial class ReportViewYearComputedTests
         }
     }
 
-    private async Task<Version> AddLateVersionAsync(int templateId, string number, TableLayoutKind kind, bool withAdded)
+    private async Task<Version> AddLateVersionAsync(int templateId, string number, TableLayoutKind kind, bool withAdded, bool withOther = false)
     {
         await using var db = _sql.CreateContext();
         var version = new TemplateVersion(templateId, number, 1, Now);
@@ -242,11 +271,19 @@ public sealed partial class ReportViewYearComputedTests
             columns.Add(new ColumnDef(table.Id, EcrCode.Create("ADDED"), Name("ADDED"), 3, CellDataType.Decimal));
         }
 
+        var other = new TableDef(sheet.Id, EcrCode.Create("O"), Name("O"), 2, kind, TableRowMode.Fixed);
+        if (withOther)
+        {
+            db.TableDefs.Add(other);
+            await db.SaveChangesAsync();
+            columns.Add(new ColumnDef(other.Id, EcrCode.Create("OTHER"), Name("OTHER"), 1, CellDataType.Decimal));
+        }
+
         db.ColumnDefs.AddRange(columns);
         await db.SaveChangesAsync();
         version.Publish(1, Now);
         await db.SaveChangesAsync();
-        return new Version(version.Id, table.Id, columns.ToDictionary(c => c.Code, c => c.Id, StringComparer.Ordinal));
+        return new Version(version.Id, table.Id, columns.ToDictionary(c => c.Code, c => c.Id, StringComparer.Ordinal)) { OtherTableId = other.Id };
     }
 
     private Task LateStatesAsync(LateWorld world, params (int Period, int Status)[] states)
