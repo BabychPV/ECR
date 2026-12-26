@@ -110,7 +110,9 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
         "SELECT [t].[TableDefId], [t].[SheetCopyId]",
         "SourceStateChangedAt",
         "SELECT [a].[Id], [a].[PeriodKey], [a].[Status], [a].[ApprovedAt]",
-        "SELECT [d].[Id] AS [Consumer]",
+
+        // The recorded state of the run of the month, own SQL since the marks are read for many documents at once: still one command.
+        "WITH a AS (SELECT j.D, d.ProjectId, j.Periods",
     ];
 
     private static readonly AsyncLocal<StrongBox<bool>?> Measuring = new();

@@ -189,7 +189,8 @@ public sealed partial class RegistryUseSearchTests
             var numbers = $"searched: {searchedPages} pages, {searchedCpu} ms, {searchedCommands} commands; with the record: {pages} pages, {cpu} ms, {commandsNow} commands";
             output.WriteLine(numbers);
 
-            // 60 KB are at least 7 pages of 8 KB.
+            // 60 KB are at least 7 pages of 8 KB. Red once with 61189 pages against 61186: the ids stood in an IN list, and over some tens of them
+            // the server compares the texts of all versions before it looks at the ids (620 such scripts: 46060 pages for 620 ids, 45949 for 420).
             Assert.True(searchedPages - pages >= Scripts * 7, numbers);
             Assert.Equal(searchedCommands, commandsNow);
         }
