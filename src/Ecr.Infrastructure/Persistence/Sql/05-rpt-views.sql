@@ -282,13 +282,15 @@ GO
 
 
 -- F170: the name of the record (@Kind 5) or of the unit (7) whose key is @Value, in one language: that language, else the default one, else the code.
+-- Text that is no JSON is no name: that record shows its code, and the view is read.
 CREATE OR ALTER FUNCTION rpt.fn_LinkNameSql (@Kind tinyint, @Value nvarchar(max), @Language nvarchar(8), @DefaultLanguage nvarchar(8))
 RETURNS nvarchar(max)
 AS
 BEGIN
     DECLARE @names nvarchar(20) = CASE @Kind WHEN 5 THEN N'nm.DisplayL10n' WHEN 7 THEN N'nm.NameL10n' END;
-    RETURN N'(SELECT COALESCE(NULLIF(JSON_VALUE(' + @names + N', N''$."' + @Language + N'"''), N''''), '
-           + CASE WHEN @DefaultLanguage IS NULL OR @DefaultLanguage = @Language THEN N'' ELSE N'NULLIF(JSON_VALUE(' + @names + N', N''$."' + @DefaultLanguage + N'"''), N''''), ' END
+    DECLARE @json nvarchar(100) = N'CASE WHEN ISJSON(' + @names + N') = 1 THEN ' + @names + N' END';
+    RETURN N'(SELECT COALESCE(NULLIF(JSON_VALUE(' + @json + N', N''$."' + @Language + N'"''), N''''), '
+           + CASE WHEN @DefaultLanguage IS NULL OR @DefaultLanguage = @Language THEN N'' ELSE N'NULLIF(JSON_VALUE(' + @json + N', N''$."' + @DefaultLanguage + N'"''), N''''), ' END
            + N'nm.Code) FROM ' + CASE @Kind WHEN 5 THEN N'dic.RegistryEntry' ELSE N'uom.Unit' END + N' AS nm WHERE nm.Id = ' + @Value + N')';
 END;
 GO
@@ -1819,7 +1821,7 @@ BEGIN
                            ON dep.referencing_id = OBJECT_ID(N'rpt.' + QUOTENAME(tt.ViewName), N'V') AND dep.referenced_id = OBJECT_ID(N'rpt.ViewSlot', N'U')
                         WHERE NOT EXISTS (SELECT 1 FROM rpt.ViewSlot AS vs WHERE vs.ViewName = tt.ViewName))
     BEGIN
-        SELECT CAST(0 AS int) AS TableDefId, CAST(N'' AS nvarchar(400)) AS ViewName, CAST(N'Skipped' AS nvarchar(16)) AS Action;
+        SELECT CAST(0 AS int) AS TableDefId, CAST(N'' AS nvarchar(400)) AS ViewName, CAST(N'Skipped' AS nvarchar(16)) AS Action, CAST(NULL AS nvarchar(1500)) AS Warning;
         RETURN;
     END
 
