@@ -91,6 +91,18 @@ public sealed class CalcSubjectStreamService(
     /// <summary>✎ project-window (етап 4, §7.3): проєкти прив'язок потоку в різних часових поясах.</summary>
     public const string ProjectTimeZoneKey = "err.ECR-CALC-0409.calcSubjectStreamProjectTimeZone";
 
+    /// <summary>F198: a stream cannot be a shadow of itself.</summary>
+    public const string ShadowOfItselfKey = "err.ECR-CALC-0422.calcSubjectShadowOfItself";
+
+    /// <summary>F198: the chosen calculation is itself a shadow.</summary>
+    public const string ShadowOfShadowKey = "err.ECR-CALC-0422.calcSubjectShadowOfShadow";
+
+    /// <summary>F198: the stream has a shadow, so it cannot become one.</summary>
+    public const string ShadowHasShadowKey = "err.ECR-CALC-0422.calcSubjectShadowHasShadow";
+
+    /// <summary>F198: the chosen calculation does not exist or is deleted.</summary>
+    public const string ShadowBaseMissingKey = "err.ECR-CALC-0422.calcSubjectShadowBaseMissing";
+
     /// <summary>Sources of a Permit view column: the matching fields of <c>rpt.usp_GenerateCalcSubjectViews</c> (Kind 3).</summary>
     private static readonly HashSet<string> PermitViewSources = new(
         ["PermitNumber", "PermitValidFrom", "PermitValidTo", "PermitLabel", "PermitFlagField", "PermitUnknown", "PermitFormValue"],
@@ -721,6 +733,8 @@ public sealed class CalcSubjectStreamService(
 /// <param name="Projects">Звʼязки з проєктами.</param>
 /// <param name="Query">Запит рядків потоку: один SELECT з межами <c>@PeriodStart</c>/<c>@PeriodEnd</c>, зберігається в <c>calc.CalcSubject.SourceQuery</c>; <c>null</c> — типовий запит вʼюхи (fx-calc-streams-live AC-1).</param>
 /// <param name="QueryOverridden">Лише читання: запит перевизначено ключем налаштувань сервера <c>Sql:CalcSubject:&lt;код&gt;</c> — синк читає його, а не <c>Query</c> (огляд #1118 LOW-3).</param>
+/// <param name="ShadowOfId">The calculation this stream repeats only to compare the numbers; none - an ordinary stream.</param>
+/// <param name="ShadowOfCode">Read only: the code of that calculation.</param>
 public sealed record CalcSubjectStreamDto(
     int? Id,
     string Code,
@@ -749,7 +763,9 @@ public sealed record CalcSubjectStreamDto(
     IReadOnlyList<CalcSubjectViewColumnDto> ViewColumns,
     IReadOnlyList<CalcSubjectProjectLinkDto> Projects,
     string? Query = null,
-    bool QueryOverridden = false);
+    bool QueryOverridden = false,
+    int? ShadowOfId = null,
+    string? ShadowOfCode = null);
 
 /// <summary>Слот.</summary>
 /// <param name="Name">Ім'я.</param>

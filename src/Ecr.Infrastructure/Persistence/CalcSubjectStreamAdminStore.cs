@@ -36,6 +36,10 @@ public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSync
         var filters = await db.CalcSubjectProjectFilters.AsNoTracking().Where(x => x.CalcSubjectId == subjectId)
             .OrderBy(x => x.ProjectId).ThenBy(x => x.Ordinal).ToListAsync(ct).ConfigureAwait(false);
 
+        var shadowOf = s.ShadowOfId is null
+            ? null
+            : await db.CalcSubjects.AsNoTracking().Where(x => x.Id == s.ShadowOfId).Select(x => x.Code).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+
         return new CalcSubjectStreamDto(
             s.Id, s.Code, s.Name, s.DataSourceId, stream.SourceEntityId, s.KeyColumns(), s.DateColumn, s.MethodologyId, s.Grain.ToString(), s.IsActive,
             stream.EventIdColumn, stream.ModifiedColumn, stream.RangeColumn, stream.ScheduleCron, stream.PermitFormColumn, stream.PermitTypeCode,
@@ -47,7 +51,9 @@ public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSync
             [.. links.Select(l => new CalcSubjectProjectLinkDto(
                 l.ProjectId, l.OffsetBeforeDays, l.OffsetAfterDays,
                 [.. filters.Where(f => f.ProjectId == l.ProjectId).Select(f => new CalcSubjectRuleDto(f.Column, f.Op.ToString(), f.Value))]))],
-            string.IsNullOrWhiteSpace(s.SourceQuery) ? null : s.SourceQuery);
+            string.IsNullOrWhiteSpace(s.SourceQuery) ? null : s.SourceQuery,
+            ShadowOfId: s.ShadowOfId,
+            ShadowOfCode: shadowOf);
     }
 
     /// <inheritdoc />
@@ -71,6 +77,7 @@ public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSync
 
             // First in the transaction, before any write: the retirement of a field locks the registry and then reads the rules.
             await RefuseRetiredFlagsAsync(config, ct).ConfigureAwait(false);
+            await RefuseWrongShadowAsync(subjectId, config, ct).ConfigureAwait(false);
             CalcSubject subject;
             if (subjectId is { } id)
             {
@@ -92,6 +99,7 @@ public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSync
                 db.CalcSubjects.Add(subject);
             }
 
+            subject.SetShadowOf(config.ShadowOfId);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
             var sid = subject.Id;
             short n = 0;
@@ -163,6 +171,61 @@ public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSync
                 });
         }
     }
+
+    /// <summary>
+    /// F198: a stream is not its own shadow, and a shadow has no shadow. Both calculations are locked first: of two saves that would make a chain
+    /// together, the second one sees the first.
+    /// </summary>
+    private async Task RefuseWrongShadowAsync(int? subjectId, CalcSubjectStreamDto config, CancellationToken ct)
+    {
+        if (config.ShadowOfId is not { } baseId)
+        {
+            return;
+        }
+
+        if (baseId == subjectId)
+        {
+            throw WrongShadow(CalcSubjectStreamService.ShadowOfItselfKey, config, null);
+        }
+
+        var self = subjectId ?? 0;
+        _ = await db.Database
+            .SqlQuery<int>($"SELECT Id AS Value FROM calc.CalcSubject WITH (UPDLOCK, HOLDLOCK) WHERE Id IN ({self}, {baseId})")
+            .ToListAsync(ct).ConfigureAwait(false);
+        var compared = await db.CalcSubjects.AsNoTracking().Where(s => s.Id == baseId)
+            .Select(s => new { s.Code, s.ShadowOfId, s.DeletedAt }).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+
+        // A shadow whose calculation went to the trash later stays a shadow: its other settings can still be saved.
+        if (compared is null
+            || (compared.DeletedAt is not null
+                && !await db.CalcSubjects.AnyAsync(s => s.Id == self && s.ShadowOfId == baseId, ct).ConfigureAwait(false)))
+        {
+            throw WrongShadow(CalcSubjectStreamService.ShadowBaseMissingKey, config, compared?.Code);
+        }
+
+        if (compared.ShadowOfId is not null)
+        {
+            throw WrongShadow(CalcSubjectStreamService.ShadowOfShadowKey, config, compared.Code);
+        }
+
+        if (await db.CalcSubjects.AsNoTracking().Where(s => s.ShadowOfId == self).OrderBy(s => s.Code).Select(s => s.Code)
+                .FirstOrDefaultAsync(ct).ConfigureAwait(false) is { } shadow)
+        {
+            throw WrongShadow(CalcSubjectStreamService.ShadowHasShadowKey, config, shadow);
+        }
+    }
+
+    private static BusinessRuleException WrongShadow(string messageKey, CalcSubjectStreamDto config, string? other)
+        => new(
+            "ECR-CALC-0422",
+            $"Stream {config.Code} cannot be marked as a shadow ({messageKey}, {other}).",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = messageKey,
+                ["field"] = "shadowOfId",
+                ["code"] = config.Code,
+                ["other"] = other,
+            });
 
     private async Task DeletePartsAsync(int id, CancellationToken ct)
     {

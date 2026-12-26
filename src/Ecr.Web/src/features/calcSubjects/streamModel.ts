@@ -47,6 +47,7 @@ export function emptyStream(): CalcSubjectStream {
     rangeColumn: null,
     rowMethodologies: [],
     scheduleCron: null,
+    shadowOfId: null,
     slots: [],
     sourceEntityId: 0,
     unpackColumnPattern: null,

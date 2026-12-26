@@ -43836,6 +43836,8 @@ export interface components {
             methodologyId: null | number;
             /** @description Назва. */
             name: string;
+            /** @description The code of the calculation this one is a shadow of: it only compares the numbers; none - an ordinary calculation. */
+            shadowOfCode?: null | string;
         };
         /** @description Перелік суб'єктів і права поточного користувача. */
         CalcSubjectListDto: {
@@ -44169,6 +44171,13 @@ export interface components {
             rowMethodologies: components["schemas"]["CalcSubjectRuleDto"][];
             /** @description Розклад синку. */
             scheduleCron: null | string;
+            /** @description Read only: the code of that calculation. */
+            shadowOfCode?: null | string;
+            /**
+             * Format: int32
+             * @description The calculation this stream repeats only to compare the numbers; none - an ordinary stream.
+             */
+            shadowOfId?: null | number;
             /** @description Слоти. */
             slots: components["schemas"]["CalcSubjectSlotDto"][];
             /**

@@ -78,14 +78,19 @@ BEGIN
     DECLARE @code nvarchar(128), @body nvarchar(max), @ds int, @ent int, @met int, @mcode nvarchar(128), @why nvarchar(2000) = NULL,
             @id int, @before nvarchar(max), @after nvarchar(max), @grain tinyint, @unpack tinyint,
             @target nvarchar(128), @shadowOf nvarchar(128) = NULL, @query nvarchar(max), @links bit, @note nvarchar(400) = NULL,
-            @shadowProject int = NULL;
+            @shadowProject int = NULL, @shadowOfId int = NULL, @shadows int = 0;
     SELECT @code = LTRIM(RTRIM(Code)), @body = Body, @mcode = Methodology, @query = Query FROM @s WHERE Ordinal = @ord;
     SET @links = CASE WHEN JSON_QUERY(@body, N'$.projects') IS NOT NULL THEN 1 ELSE 0 END;
 
     -- ✎ AC-3: ціль запису. Shadow не чіпає старий суб'єкт (не потік) — потік іде в <code>_PI.
     SET @target = @code;
     IF @Mode = N'Shadow' AND EXISTS (SELECT 1 FROM calc.CalcSubject WHERE Code = @code AND SourceEntityId IS NULL)
-        SELECT @shadowOf = @code, @target = CONCAT(@code, N'_PI');
+    BEGIN
+        -- F198: the shadow is found by its mark (ShadowOfId), whatever its code is; only a new one gets the name <code>_PI.
+        SELECT @shadowOf = @code, @shadowOfId = (SELECT Id FROM calc.CalcSubject WHERE Code = @code);
+        SET @shadows = (SELECT COUNT(*) FROM calc.CalcSubject WHERE ShadowOfId = @shadowOfId);
+        SET @target = COALESCE((SELECT MIN(Code) FROM calc.CalcSubject WHERE ShadowOfId = @shadowOfId), CONCAT(@code, N'_PI'));
+    END
     -- ✎ fx-shadow-stream-binding: тінь рахує ту саму методологію, що й старий суб'єкт, — і з тим самим проєктом DOCVALUE.
     IF @shadowOf IS NOT NULL
         SET @shadowProject = (SELECT SourceProjectId FROM calc.CalcSubject WHERE Code = @shadowOf);
@@ -100,8 +105,12 @@ BEGIN
     SET @why = CASE
         WHEN @code IS NULL OR @code = N'' THEN N'code is empty'
         -- ✎ огляд #1118 MED: X_PI поруч із X — тіньовий потік (поза звітами й погодженням); каталог не займає цей код сам.
-        WHEN RIGHT(@code, 3) = N'_PI' AND EXISTS (SELECT 1 FROM calc.CalcSubject WHERE Code + N'_PI' = @code)
-             THEN CONCAT(N'code ', @code, N' is reserved for the PI shadow of ', LEFT(@code, LEN(@code) - 3))
+        WHEN EXISTS (SELECT 1 FROM calc.CalcSubject WHERE Code = @code AND ShadowOfId IS NOT NULL)
+             THEN (SELECT CONCAT(N'code ', @code, N' is reserved for the PI shadow of ', b.Code)
+                     FROM calc.CalcSubject AS c JOIN calc.CalcSubject AS b ON b.Id = c.ShadowOfId WHERE c.Code = @code)
+        WHEN @shadows > 1 THEN CONCAT(@code, N' has several shadows: keep one and clear "Shadow of" of the others')
+        WHEN @shadowOf IS NOT NULL AND EXISTS (SELECT 1 FROM calc.CalcSubject WHERE Code = @target AND (ShadowOfId IS NULL OR ShadowOfId <> @shadowOfId))
+             THEN CONCAT(N'stream ', @target, N' exists and is not marked as the shadow of ', @code, N': set its "Shadow of" first')
         WHEN @ds IS NULL THEN N'data source not found'
         WHEN @ent IS NULL THEN N'source entity not found in the data source'
         WHEN @mcode IS NOT NULL AND @met IS NULL THEN CONCAT(N'methodology ', @mcode, N' not found')
@@ -256,12 +265,12 @@ BEGIN
             IsActive = COALESCE(s.IsActive, 1),
             SourceProjectId = CASE WHEN @shadowOf IS NOT NULL AND t.SourceProjectId IS NULL THEN @shadowProject ELSE t.SourceProjectId END
         WHEN NOT MATCHED THEN INSERT (
-            Code, Name, DataSourceId, SourceQuery, RowKeyColumns, DateColumn, MethodologyId, Grain, SourceProjectId, IsActive,
+            Code, Name, DataSourceId, SourceQuery, RowKeyColumns, DateColumn, MethodologyId, Grain, SourceProjectId, ShadowOfId, IsActive,
             EventIdColumn, ModifiedColumn, PermitFormColumn, PermitTypeCode, RangeColumn, ScheduleCron, SourceEntityId,
             UnpackColumnPattern, UnpackDropWithoutSeparator, UnpackKeySlots, UnpackKind, UnpackSeparator)
         VALUES (
             @target, CASE WHEN @shadowOf IS NULL THEN s.Name ELSE LEFT(CONCAT(s.Name, N' (PI shadow)'), 200) END, @ds,
-            COALESCE(@query, N''), s.KeyColumns, s.DateColumn, @met, @grain, @shadowProject, COALESCE(s.IsActive, 1),
+            COALESCE(@query, N''), s.KeyColumns, s.DateColumn, @met, @grain, @shadowProject, @shadowOfId, COALESCE(s.IsActive, 1),
             s.EventIdColumn, s.ModifiedColumn, s.PermitFormColumn, s.PermitTypeCode, s.RangeColumn, s.ScheduleCron, @ent,
             s.UnpackColumnPattern, COALESCE(s.UnpackDropWithoutSeparator, 0), s.UnpackKeySlots, @unpack, s.UnpackSeparator);
 
@@ -337,9 +346,12 @@ BEGIN
         -- ✎ AC-3: Switch — старий суб'єкт став потоком; тіньовий <code>_PI більше не рахується.
         IF @Mode = N'Switch'
         BEGIN
-            UPDATE calc.CalcSubject SET IsActive = 0 WHERE Code = CONCAT(@code, N'_PI') AND IsActive = 1;
-            IF @@ROWCOUNT > 0
-                SET @note = CONCAT(N'shadow ', @code, N'_PI deactivated');
+            DECLARE @off TABLE (Code nvarchar(64) NOT NULL);
+            DELETE FROM @off;
+            UPDATE calc.CalcSubject SET IsActive = 0 OUTPUT inserted.Code INTO @off WHERE ShadowOfId = @id AND IsActive = 1;
+            IF EXISTS (SELECT 1 FROM @off)
+                SET @note = LEFT(STUFF((SELECT CONCAT(N', shadow ', Code, N' deactivated') FROM @off ORDER BY Code
+                                           FOR XML PATH(''), TYPE).value(N'.', N'nvarchar(max)'), 1, 2, N''), 400);
         END
         ELSE IF @shadowOf IS NOT NULL
             SET @note = CONCAT(N'shadow of ', @shadowOf, N' (not touched); switch with -Mode Switch after green parity');
@@ -367,7 +379,7 @@ BEGIN
     END
 
     SELECT @ds = NULL, @ent = NULL, @met = NULL, @id = NULL, @grain = NULL, @unpack = NULL, @shadowOf = NULL, @note = NULL, @why = NULL,
-           @shadowProject = NULL;
+           @shadowProject = NULL, @shadowOfId = NULL, @shadows = 0;
     SET @ord = (SELECT MIN(Ordinal) FROM @s WHERE Ordinal > @ord);
 END
 

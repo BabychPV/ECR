@@ -1,4 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Reporting/CalcSubjectRowViewTests.Shadow.cs
+using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
+using Ecr.Application.Errors;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
@@ -14,10 +16,6 @@ public sealed partial class CalcSubjectRowViewTests
     /// F198: a shadow stream (it calculates beside another stream, only to compare the numbers) is known by what it was set up as, not by the
     /// ending of its code. One whose code ends otherwise must stay out of the reports too, or its volumes are counted twice.
     /// </summary>
-    /// <remarks>
-    /// The mark is <c>calc.CalcSubject.ShadowOfId</c>. Until the migration adds it nobody can say that this stream is a shadow, and it stands
-    /// in every place the test names: that is the red of today.
-    /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -37,6 +35,43 @@ public sealed partial class CalcSubjectRowViewTests
         => Assert.Equal(
             ["the list of streams", "the sources of a dataset", "rpt.cs_*", "rpt.v_CalcSubjectRow", "rpt.v_FlaringResults"],
             await ReportedInAsync("_PI", isShadow: false));
+
+    /// <summary>F198: a stream is not its own shadow, and a shadow has no shadow, whichever of the two is saved last.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "CALC-PI-AC-4")]
+    public async Task A_stream_is_not_its_own_shadow_and_a_shadow_has_no_shadow()
+    {
+        var first = (await ArrangeAsync(withMethodology: true)).SubjectId;
+        await using var db = Context();
+        var store = new CalcSubjectStreamAdminStore(db, new CalcSubjectSyncStore(db, new CalcSubjectStore(db, null!)));
+        var stream = (await store.LoadAsync(first, default))!;
+        Task<int> SaveNewAsync(string name, int? shadowOf)
+            => store.SaveAsync(null, stream with { Id = null, Code = $"{name}_{_tag}", ShadowOfId = shadowOf }, default);
+
+        async Task RefusedAsync(string key, Func<Task> save)
+        {
+            var refused = await Assert.ThrowsAsync<BusinessRuleException>(save);
+            Assert.Equal((key, "shadowOfId"), (refused.Details!["messageKey"], refused.Details["field"]));
+        }
+
+        var shadow = await SaveNewAsync("CHECK", first);
+        var ordinary = await SaveNewAsync("ORDINARY", null);
+        var saved = (await store.LoadAsync(shadow, default))!;
+        Assert.Equal((first, stream.Code), (saved.ShadowOfId, saved.ShadowOfCode));
+
+        await RefusedAsync(CalcSubjectStreamService.ShadowOfItselfKey, () => store.SaveAsync(first, stream with { ShadowOfId = first }, default));
+        await RefusedAsync(CalcSubjectStreamService.ShadowOfShadowKey, () => SaveNewAsync("SECOND", shadow));
+        await RefusedAsync(CalcSubjectStreamService.ShadowHasShadowKey, () => store.SaveAsync(first, stream with { ShadowOfId = ordinary }, default));
+        await RefusedAsync(CalcSubjectStreamService.ShadowBaseMissingKey, () => SaveNewAsync("LOST", int.MaxValue));
+        Assert.Null((await store.LoadAsync(first, default))!.ShadowOfId);
+
+        // The mark is taken off as it was put on; the database itself refuses a stream that is its own shadow.
+        await store.SaveAsync(shadow, saved with { ShadowOfId = null }, default);
+        Assert.Null((await store.LoadAsync(shadow, default))!.ShadowOfId);
+        await Assert.ThrowsAnyAsync<Exception>(() => ExecAsync($"UPDATE calc.CalcSubject SET ShadowOfId = Id WHERE Id = {shadow};"));
+    }
 
     /// <summary>The places that show the stream <c>X + ending</c> as an ordinary one while the stream <c>X</c> stands beside it.</summary>
     private async Task<List<string>> ReportedInAsync(string ending, bool isShadow)
@@ -58,10 +93,7 @@ public sealed partial class CalcSubjectRowViewTests
         await ExecAsync($"UPDATE calc.CalcSubject SET Code = N'{code}' WHERE Id = {kit.SubjectId};");
         if (isShadow)
         {
-            await ExecAsync($"""
-                IF COL_LENGTH(N'calc.CalcSubject', N'ShadowOfId') IS NOT NULL
-                    EXEC (N'UPDATE calc.CalcSubject SET ShadowOfId = {baseId} WHERE Id = {kit.SubjectId};');
-                """);
+            await ExecAsync($"UPDATE calc.CalcSubject SET ShadowOfId = {baseId} WHERE Id = {kit.SubjectId};");
         }
 
         await GenerateAsync(kit.SubjectId);

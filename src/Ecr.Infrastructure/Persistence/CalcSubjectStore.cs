@@ -1373,7 +1373,7 @@ public sealed class CalcSubjectStore(
            from m in ms.DefaultIfEmpty()
            select new SubjectRow(
                s, d.Code, d.Transport, m != null ? m.Code : string.Empty,
-               db.CalcSubjects.Any(b => s.Code == b.Code + CalcSubject.ShadowSuffix));
+               db.CalcSubjects.Where(b => b.Id == s.ShadowOfId).Select(b => b.Code).FirstOrDefault());
 
     private static CalcSubjectInfo Info(SubjectRow row)
         => new(
@@ -1393,7 +1393,8 @@ public sealed class CalcSubjectStore(
             row.Subject.IsActive)
         {
             SourceEntityId = row.Subject.SourceEntityId,
-            IsShadow = row.IsShadow,
+            ShadowOfId = row.Subject.ShadowOfId,
+            ShadowOfCode = row.ShadowOfCode,
         };
 
     private static CalcSubjectPeriodInfo Info(CalcSubjectPeriod p)
@@ -1401,5 +1402,5 @@ public sealed class CalcSubjectStore(
             p.CompositionStamp);
 
     private sealed record SubjectRow(
-        CalcSubject Subject, string DataSourceCode, Domain.Enums.ExternalTransport Transport, string MethodologyCode, bool IsShadow);
+        CalcSubject Subject, string DataSourceCode, Domain.Enums.ExternalTransport Transport, string MethodologyCode, string? ShadowOfCode);
 }

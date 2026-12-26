@@ -159,6 +159,42 @@ public sealed class CalcStreamCatalogTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// F198: the catalog finds the shadow by its mark, so one with another code is written again and switched off as before. A stream that only
+    /// has the name of a shadow is neither overwritten nor switched off.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "CALC-STREAMS-LIVE-AC-3")]
+    public async Task The_catalog_knows_a_shadow_by_its_mark_and_not_by_its_code()
+    {
+        var catalog = await ArrangeAsync();
+        _ = await ApplyAsync(catalog);
+        var renamed = Code("UNITS_CHECK");
+        await using (var db = Context())
+        {
+            var units = await db.CalcSubjects.AsNoTracking().SingleAsync(s => s.Code == Code("EX_UNITS"));
+            Assert.Equal(units.Id, (await db.CalcSubjects.AsNoTracking().SingleAsync(s => s.Code == Shadow("EX_UNITS"))).ShadowOfId);
+            await db.CalcSubjects.Where(s => s.Code == Shadow("EX_UNITS")).ExecuteUpdateAsync(x => x.SetProperty(s => s.Code, renamed));
+        }
+
+        var again = await ApplyAsync(catalog);
+        Assert.Equal("Unchanged", again[renamed].Action);
+        Assert.False(again.ContainsKey(Shadow("EX_UNITS")));
+
+        await using (var db = Context())
+        {
+            await db.CalcSubjects.Where(s => s.Code == renamed)
+                .ExecuteUpdateAsync(x => x.SetProperty(s => s.Code, Shadow("EX_UNITS")).SetProperty(s => s.ShadowOfId, (int?)null));
+        }
+
+        var refused = (await ApplyAsync(catalog))[Shadow("EX_UNITS")];
+        Assert.Equal("Skipped", refused.Action);
+        Assert.Contains("is not marked as the shadow of", refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("deactivated", (await ApplyAsync(catalog, "Switch"))[Code("EX_UNITS")].Message ?? string.Empty, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// ✎ fx-shadow-stream-binding (AC-0, живий випадок b64): тінь <c>FLERT_INT_FG_PI</c>/<c>FLERT_CONT_FG_PI</c> записано з
     /// порожнім <c>SourceProjectId</c> — DOCVALUE("HSE400", …) без проєкту порожній, і кожен рядок відхилено
     /// <c>hse400_composition_missing</c>, хоча старий суб'єкт (SourceProjectId = 1) рахує. Тінь бере проєкт старого суб'єкта;

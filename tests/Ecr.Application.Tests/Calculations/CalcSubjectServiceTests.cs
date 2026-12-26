@@ -99,11 +99,12 @@ public sealed class CalcSubjectServiceTests
     public async Task Погодження_тіньового_потоку_409_і_нічого_не_пише()
     {
         var (service, store, _) = Create(Everything());
-        store.FindAsync(1, Arg.Any<CancellationToken>()).Returns(Subject with { Code = Subject.Code + "_PI", IsShadow = true });
+        store.FindAsync(1, Arg.Any<CancellationToken>()).Returns(Subject with { Code = "STREAM_CHECK", ShadowOfId = 2, ShadowOfCode = Subject.Code });
 
         var refused = await Assert.ThrowsAsync<BusinessRuleException>(() => service.ApproveAsync(1, 209803, default));
 
         Assert.Equal(CalcSubjectService.ShadowNotApprovableKey, refused.Details!["messageKey"]);
+        Assert.Equal(Subject.Code, refused.Details!["shadowOf"]);
         await store.DidNotReceiveWithAnyArgs().ApproveAsync(default, default, default, default, default);
     }
 
