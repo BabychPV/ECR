@@ -37,7 +37,7 @@ public sealed partial class DocumentCellsByPermitViewTests
             await CopyToArchiveAsync(kit);
             await RemoveLiveAsync(kit);
             Assert.Equal(divided, await CalcAsync(kit, "R1"));
-            await ExecuteAsync($"UPDATE arc.CellValue SET ValueNumeric = 12 WHERE ColumnDefId = {kit.Col["CALC"]} AND ValueNumeric = 10;");
+            await QueryAsync($"UPDATE arc.CellValue SET ValueNumeric = 12 WHERE ColumnDefId = {kit.Col["CALC"]} AND ValueNumeric = 10;");
             Assert.Equal(whole, await CalcAsync(kit, "R1"));
         }
         finally
@@ -56,7 +56,7 @@ public sealed partial class DocumentCellsByPermitViewTests
         var kit = await CalculatedAsync();
         await DivideAsync(kit, "R1", 4m, 6m);
         await NumberAsync(kit, "R1", 20m);
-        await ExecuteAsync($"UPDATE doc.CellValue SET IsCalculated = 0 WHERE ColumnDefId = {kit.Col["CALC"]};");
+        await QueryAsync($"UPDATE doc.CellValue SET IsCalculated = 0 WHERE ColumnDefId = {kit.Col["CALC"]};");
         string[] whole = [$"{kit.B}|0||20|0|OutOfDate"];
 
         Assert.Equal(whole, await CalcAsync(kit, "R1"));
@@ -103,10 +103,10 @@ public sealed partial class DocumentCellsByPermitViewTests
         Assert.Equal(divided, await TypedAsync("v_DocumentCellsByPermit"));
         Assert.Equal(divided, await TypedAsync("v_DocumentNumbersByPermit"));
 
-        await ExecuteAsync($"UPDATE doc.CellValue SET ValueNumeric = 9 WHERE ColumnDefId = {kit.Col["Q"]};");
+        await QueryAsync($"UPDATE doc.CellValue SET ValueNumeric = 9 WHERE ColumnDefId = {kit.Col["Q"]};");
         Assert.Equal(divided, await TypedAsync("v_DocumentCellsByPermit"));
 
-        await ExecuteAsync($"UPDATE doc.CellPermitPart SET ValueNumeric = NULL WHERE ColumnDefId = {kit.Col["Q"]} AND PartNo = 2;");
+        await QueryAsync($"UPDATE doc.CellPermitPart SET ValueNumeric = NULL WHERE ColumnDefId = {kit.Col["Q"]} AND PartNo = 2;");
         Assert.Equal([$"{kit.B}|0||9|0"], await TypedAsync("v_DocumentCellsByPermit"));
         Assert.Equal(["None"], await LinesAsync($"SELECT PartState FROM rpt.v_DocumentNumbersByPermit WHERE DocumentId = {kit.DocumentId} AND ColumnCode = N'Q'"));
     }
@@ -116,7 +116,7 @@ public sealed partial class DocumentCellsByPermitViewTests
             (kit.A, new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 14), a), (kit.B, new DateOnly(2026, 1, 15), new DateOnly(2026, 1, 31), b));
 
     private Task NumberAsync(Kit kit, string rowKey, decimal value)
-        => ExecuteAsync($"""
+        => QueryAsync($"""
             UPDATE c SET ValueNumeric = {value} FROM doc.CellValue AS c JOIN doc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId
              WHERE c.ColumnDefId = {kit.Col["CALC"]} AND r.RowKey = N'{rowKey}';
             """);
