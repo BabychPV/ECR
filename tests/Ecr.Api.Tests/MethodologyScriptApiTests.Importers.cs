@@ -60,7 +60,7 @@ public sealed partial class MethodologyScriptApiTests
             new { changeReason = "next edition", effectiveFrom = "2099-03-01" }).ConfigureAwait(true);
         using var problem = await JsonAsync(response, HttpStatusCode.UnprocessableEntity).ConfigureAwait(true);
 
-        Assert.Equal("err.ECR-REG-0422.publishReadsRetired", problem.RootElement.GetProperty("messageKey").GetString());
+        Assert.Equal("err.ECR-REG-0422.libraryReadsRetired", problem.RootElement.GetProperty("messageKey").GetString());
     }
 
     /// <summary>The retirement has looked at the readers and hasn't committed yet: now the edition is published.</summary>
@@ -91,7 +91,7 @@ public sealed partial class MethodologyScriptApiTests
             Assert.NotNull(rival);
             using var response = await rival.ConfigureAwait(true);
             using var problem = await JsonAsync(response, HttpStatusCode.UnprocessableEntity).ConfigureAwait(true);
-            Assert.Equal("err.ECR-REG-0422.publishReadsRetired", problem.RootElement.GetProperty("messageKey").GetString());
+            Assert.Equal("err.ECR-REG-0422.libraryReadsRetired", problem.RootElement.GetProperty("messageKey").GetString());
         }
         finally
         {
