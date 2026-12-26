@@ -407,6 +407,43 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
     /// </summary>
     private const string ResultSeek = "WITH (FORCESEEK, INDEX(IX_CalculationResult_DocRun))";
 
+    /// <summary>
+    /// F182: the (period, run) pairs of a group, read once from the parameters <c>@periods</c> and <c>@runs</c> into a small table with
+    /// a primary key. It is the first part of the SAME command.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ No id in the query text. Every recalculation makes a new run id, so a text with ids was a new text for each job: EF compiled
+    /// the query again, kept it in its cache (about 24 generated methods for each), and SQL Server compiled a new plan as well.
+    /// ⛔ And no <c>IN</c> over the parameters: the pairs DRIVE the read by a forced LOOP join, so the seek by (PeriodKey, DocumentId,
+    /// CalculationRunId, Kind) stays whatever the estimate says. A direct join with <c>OPENJSON</c> kept the seek too, but its guess of
+    /// 50 × 50 pairs asked for 376 MB of memory on a document with 240 thousand numbers; the table asks for 22 MB.
+    /// </remarks>
+    private const string RunTable = """
+        DECLARE @k TABLE (PeriodKey int NOT NULL, RunId bigint NOT NULL, PRIMARY KEY (PeriodKey, RunId));
+        INSERT INTO @k (PeriodKey, RunId)
+        SELECT p.[value], r.[value] FROM OPENJSON(@periods) AS p CROSS JOIN OPENJSON(@runs) AS r;
+
+        """;
+
+    /// <summary>
+    /// The outputs of the document in the runs of the group, after <see cref="RunTable"/>. The archive has no seek index: there the
+    /// small table is the build side of a HASH join, also with an estimate of one row.
+    /// </summary>
+    private static string OutputsFrom(RunGroup group)
+        => $"""
+            @k AS k
+             {(group.Snapshot ? "INNER HASH JOIN" : "INNER LOOP JOIN")} {ResultsOf(group, seek: true)}
+                ON r.PeriodKey = k.PeriodKey AND r.DocumentId = @documentId AND r.CalculationRunId = k.RunId
+               AND r.Kind = {((int)CalculationResultKind.Output).ToString(CultureInfo.InvariantCulture)}
+            """;
+
+    private static object[] RunParameters(long documentId, RunGroup group)
+        => [new SqlParameter("@documentId", documentId), Json("@periods", List(group.Keys.Distinct())), Json("@runs", List(group.Runs.Distinct()))];
+
+    /// <summary>A list of ids as ONE parameter; always <c>nvarchar(max)</c>, or each length would have a plan of its own.</summary>
+    private static SqlParameter Json(string name, string list)
+        => new(name, System.Data.SqlDbType.NVarChar, -1) { Value = $"[{list}]" };
+
     private static string RowsOf(IEnumerable<int> keys, IEnumerable<long> instanceIds)
         => $"row.PeriodKey IN ({List(keys)}) AND row.TableInstanceId IN ({List(instanceIds)}) AND row.IsDeleted = 0";
 
@@ -485,7 +522,7 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
     }
 
     /// <summary>
-    /// Number keys of the document (aggregate, without values). ⚠ Raw SQL with literal lists, not LINQ: EF's parameterized
+    /// Number keys of the document (aggregate, without values). ⚠ Raw SQL driven by <see cref="RunTable"/>, not LINQ: EF's parameterized
     /// <c>IN (@p…)</c> gave a seek by PeriodKey only over ALL partitions, with DocumentId as a residual filter (CRY01).
     /// </summary>
     private async Task<List<YearKeyRow>> KeyRowsAsync(
@@ -495,13 +532,12 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         foreach (var group in groups)
         {
             var sql = $"""
-                SELECT r.PeriodKey, r.CalculationRunId, r.TableInstanceId, r.MethodologyVersionId, r.OutputCode, COUNT(*) AS Count
-                  FROM {ResultsOf(group)}
-                 WHERE {OutputsOf(group.Keys, group.Runs)}
+                {RunTable}SELECT r.PeriodKey, r.CalculationRunId, r.TableInstanceId, r.MethodologyVersionId, r.OutputCode, COUNT(*) AS Count
+                  FROM {OutputsFrom(group)}
                  GROUP BY r.PeriodKey, r.CalculationRunId, r.TableInstanceId, r.MethodologyVersionId, r.OutputCode
                 """;
             keyRows.AddRange(await db.Database
-                .SqlQueryRaw<YearKeyRow>(sql, new SqlParameter("@documentId", documentId))
+                .SqlQueryRaw<YearKeyRow>(sql, RunParameters(documentId, group))
                 .ToListAsync(ct)
                 .ConfigureAwait(false));
         }
