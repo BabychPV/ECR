@@ -5404,10 +5404,10 @@ SELECT CAST(s.Kind AS nvarchar(20)) AS Kind, CAST(s.Value AS tinyint) AS Value, 
         (N'Version', 2, N'Deprecated', N'status.version.Deprecated'),
         (N'RowKind', 0, N'Group', N'enum.rowKind.Group'), (N'RowKind', 1, N'Item', N'enum.rowKind.Item'),
         (N'RowKind', 2, N'Balance', N'enum.rowKind.Balance'), (N'RowKind', 3, N'Note', N'enum.rowKind.Note'),
-        (N'RowKind', 4, N'Header', N'enum.rowKind.Header'), (N'RowKind', NULL, N'Total', N'status.rowKind.Total'),
-        (N'ResultKind', 0, N'Output', N'status.resultKind.Output'), (N'ResultKind', 1, N'Intermediate', N'status.resultKind.Intermediate'),
-        (N'ColumnKind', NULL, N'Month', N'status.columnKind.Month'), (N'ColumnKind', NULL, N'YearOfMonths', N'status.columnKind.YearOfMonths'),
-        (N'ColumnKind', NULL, N'Common', N'status.columnKind.Common')) AS s (Kind, Value, Code, TextKey)
+        (N'RowKind', 4, N'Header', N'enum.rowKind.Header'), (N'RowKind', NULL, N'Total', N'enum.rowKind.Total'),
+        (N'ResultKind', 0, N'Output', N'enum.resultKind.Output'), (N'ResultKind', 1, N'Intermediate', N'enum.resultKind.Intermediate'),
+        (N'ColumnKind', NULL, N'Month', N'enum.columnKind.Month'), (N'ColumnKind', NULL, N'YearOfMonths', N'enum.columnKind.YearOfMonths'),
+        (N'ColumnKind', NULL, N'Common', N'enum.columnKind.Common')) AS s (Kind, Value, Code, TextKey)
   JOIN rpt.fn_Languages() AS l ON l.IsActive = 1
   LEFT JOIN sys_ecr.UiString AS own ON own.[Key] = s.TextKey AND own.LanguageCode = l.Language
   LEFT JOIN sys_ecr.UiString AS def ON def.[Key] = s.TextKey AND def.LanguageCode = l.DefaultLanguage;
