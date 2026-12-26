@@ -1,5 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/RowWindowFetchJobTests.ClearedNumber.cs
 using System.Data.Common;
+using System.Globalization;
 using Ecr.Application.Documents.Dto;
 using Ecr.Application.Integration.RawData;
 using Ecr.Application.Ports;
@@ -357,9 +358,12 @@ public sealed partial class RowWindowFetchJobTests
 
         var (failure, queued) = await RunWithFailingLookAsync();
 
-        // What leaves the job makes the run a failed one, and the page of the jobs has a text for it.
-        Assert.NotEmpty(JobRetryPolicy.FailureText(failure, "run-7"));
         Assert.Contains(queued, r => r.TableInstanceId == stand.InstanceId);
+
+        // What leaves the job makes the run a failed one, and the page of the jobs says in the language of the reader what was done and what was not.
+        Assert.True(JobProgressMessageCodec.TryDecode(JobRetryPolicy.FailureText(failure, "run-7"), out var text));
+        Assert.Equal("err.ECR-JOB-0409.emptiedLookTimedOut", text.Key);
+        Assert.Equal(queued.Count.ToString(CultureInfo.InvariantCulture), text.Params?["tables"]);
     }
 
     /// <summary>
