@@ -43,7 +43,12 @@ public sealed partial class PageOpenCommandsTests(SqlServerFixture sql)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var (first, others) = await SeedAsync(builder, documents, approved).ConfigureAwait(true);
-        using var app = new EcrApiFactory(sql, stampCacheSeconds: 300, revisionWindow: TimeSpan.FromMinutes(30));
+
+        // A template of the year layout left by another test turns the router of month columns on for every document: one command more on nine requests.
+        using var app = new EcrApiFactory(sql, stampCacheSeconds: 300, revisionWindow: TimeSpan.FromMinutes(30))
+        {
+            LayoutRegistry = EmptyLayoutRegistry.Instance,
+        };
         using var client = await SignInAsync(app, first.ProjectId).ConfigureAwait(true);
         var methodology = await ApprovedMethodologyAsync().ConfigureAwait(true);
 
@@ -114,7 +119,7 @@ public sealed partial class PageOpenCommandsTests(SqlServerFixture sql)
             ($"{d}/tables/status?periodKey={Period}", 8),
             ($"{d}/header", 8),
             ($"{d}/validation?periodKey={Period}", 3),
-            ($"{d}/calc-status?periodKey={Period}", 10),
+            ($"{d}/calc-status?periodKey={Period}", 11), // F199: the last one asks the gate whether a calculation is owed
             ($"{d}/calculation-run?periodKey={Period}", 3),
             ($"{d}/workflow/history?periodKey={Period}", 3),
             ($"{d}/submission-targets/compact?periodKey={Period}", 2),

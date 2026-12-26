@@ -407,6 +407,132 @@ describe('✎ perf phase 2: слідкувач правки чекає зада�
   });
 });
 
+describe('F199: the formulas of another edit of the same person are followed too', () => {
+  const job = (jobId: string, kind: string, state = 'Queued', own = true) => ({ jobId, kind, state, own });
+  const stateWith = (...activeJobs: unknown[]) => ({ calculatedAt: null, resultsStale: false, activeJobs, staleMonths: [] });
+
+  /** Answers `…/settle` job by job and returns the ids in the order they were asked about; a job without an answer never ends. */
+  function stubSettle(answers: Record<string, { state: string; calcStatus: unknown }>): string[] {
+    const asked: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const id = decodeURIComponent(/\/jobs\/([^/?]+)/.exec(String(input))?.[1] ?? '');
+        asked.push(id);
+        const answer = answers[id];
+        if (answer === undefined) return new Promise<Response>(() => undefined);
+        return new Response(
+          JSON.stringify({ job: { jobId: id, state: answer.state, writtenCount: 1, writtenPeriods: [202609] }, calcStatus: answer.calcStatus }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }),
+    );
+    return asked;
+  }
+
+  // ⛔ Mutation: follow only the kind `auto` - the second job is never asked about, and its numbers wait for the next poll.
+  it('the job has ended and formulas of the same person are still queued: they are asked about next', async () => {
+    const asked = stubSettle({ 'own#1': { state: 'Succeeded', calcStatus: stateWith(job('own#2', 'formulas')) } });
+
+    followRecalculation(clientWithSlices(), 'own#1', 61, 202609, { settle: true });
+
+    await vi.waitFor(() => expect(asked).toEqual(['own#1', 'own#2']));
+  });
+
+  it('formulas of somebody else are left to the state of the document', async () => {
+    const asked = stubSettle({ 'own#3': { state: 'Succeeded', calcStatus: stateWith(job('other#1', 'formulas', 'Queued', false)) } });
+
+    followRecalculation(clientWithSlices(), 'own#3', 62, 202609, { settle: true });
+
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    await vi.waitFor(() => expect(isFollowedJob('own#3')).toBe(false));
+    expect(asked).toEqual(['own#3']);
+  });
+
+  // ⛔ Mutation: follow the formulas while the asked job still runs - two live jobs send the page to and fro without a pause.
+  it('two live jobs: the page stays with the one it asks about', async () => {
+    const asked = stubSettle({
+      'own#4': { state: 'Queued', calcStatus: stateWith(job('own#4', 'formulas'), job('own#5', 'formulas')) },
+      'own#5': { state: 'Queued', calcStatus: stateWith(job('own#4', 'formulas'), job('own#5', 'formulas')) },
+    });
+
+    followRecalculation(clientWithSlices(), 'own#4', 63, 202609, { settle: true });
+
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(asked).toEqual(['own#4']);
+  });
+
+  /** Two months of one document: the job of September ends while the one of October is still followed for October, which ends when told to. */
+  function twoMonths(documentId: number, first: string, second: string, firstWrote: readonly number[]) {
+    let end: () => void = () => undefined;
+    const secondEnds = new Promise<void>((resolve) => { end = resolve; });
+    const answer = (jobId: string, writtenPeriods: readonly number[], calcStatus: unknown): Response =>
+      new Response(JSON.stringify({ job: { jobId, state: 'Succeeded', writtenCount: 1, writtenPeriods }, calcStatus }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (decodeURIComponent(String(input)).includes(`/jobs/${first}/`)) return answer(first, firstWrote, stateWith(job(second, 'formulas')));
+        await secondEnds;
+        return answer(second, [202610], stateWith());
+      }),
+    );
+    const client = clientWithSlices();
+    followRecalculation(client, second, documentId, 202610, { settle: true });
+    followRecalculation(client, first, documentId, 202609, { settle: true });
+    return { client, end };
+  }
+
+  // ⛔ Mutation: follow the next job before the ended one is settled - September keeps the numbers from before its own calculation.
+  it('each month re-reads what its own job wrote, although the job of the other month is still running', async () => {
+    const { client, end } = twoMonths(71, 'own#71', 'own#72', [202609]);
+
+    await vi.waitFor(() => expect(isFollowedJob('own#71')).toBe(false));
+    end();
+
+    await vi.waitFor(() => expect(stale(client, foreignPeriod)).toBe(true));
+    expect(stale(client, other), 'the slice of September').toBe(true);
+  });
+
+  // ⛔ Mutation: ask again for the month of the follower only - the chip of September shows the ended job until the page is opened anew.
+  it('the state of the other month that names the ended job is asked again', async () => {
+    const { client, end } = twoMonths(72, 'own#73', 'own#74', [202609]);
+    const september = ['document', 72, 202609, 'calc-status'];
+
+    await vi.waitFor(() => expect(client.getQueryData(september)).toMatchObject({ activeJobs: [{ jobId: 'own#74' }] }));
+    expect(stale(client, september)).toBe(false);
+    end();
+
+    await vi.waitFor(() => expect(stale(client, september)).toBe(true));
+  });
+
+  it('the other months that the first job wrote are re-read too, when the page goes on to the next job', async () => {
+    const client = clientWithSlices();
+    const answers: Record<string, unknown> = {
+      'own#75': { job: { jobId: 'own#75', state: 'Succeeded', writtenCount: 1, writtenPeriods: [202609, 202610] }, calcStatus: stateWith(job('own#76', 'formulas')) },
+      'own#76': { job: { jobId: 'own#76', state: 'Succeeded', writtenCount: 1, writtenPeriods: [202609] }, calcStatus: stateWith() },
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        new Response(JSON.stringify(answers[decodeURIComponent(/\/jobs\/([^/?]+)/.exec(String(input))?.[1] ?? '')]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })),
+    );
+
+    followRecalculation(client, 'own#75', 73, 202609, { settle: true });
+
+    await vi.waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(isFollowedJob('own#76')).toBe(false));
+    expect(stale(client, other)).toBe(true);
+    expect(stale(client, foreignPeriod), 'the slice of October').toBe(true);
+  });
+});
+
 describe('✎ огляд #1078: settle — відкладання в черзі, позначка лише свого збереження, порядок знімків', () => {
   // ⛔ Mutation: return `if (settle && Date.now() - askedAt >= 1_000) continue;` (without `!lastQueued`) — the second request goes out at once.
   it('задача в черзі: наступний …/settle не раніше ніж за ~2 с, навіть якщо сервер чекав', async () => {

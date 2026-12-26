@@ -121,6 +121,11 @@ describe('methodologyRunAhead — «хтось опитує»', () => {
     const unsubscribe = live.subscribe(() => undefined);
 
     expect(methodologyRunAhead(client, 7, 202609)).toBe(true);
+
+    // F199: the job of the edit itself that has just ended, and a calculation owed without a job, are no run whose end is seen.
+    client.setQueryData(['document', 7, 202609, 'calc-status'], { activeJobs: [{ jobId: 'edit', kind: 'auto' }, { jobId: 'owed', kind: 'owed' }] });
+    expect(methodologyRunAhead(client, 7, 202609, 'edit')).toBe(false);
+    expect(methodologyRunAhead(client, 7, 202609, 'other')).toBe(true);
     unsubscribe();
   });
 });

@@ -455,6 +455,9 @@ public static class JobListKinds
     /// <summary>Повний код маркера перерахунку (<c>JobProgress.JobCode</c>).</summary>
     public static readonly string RecalculationJobCode = typeof(IRecalculationJob).FullName!;
 
+    /// <summary>The same for the formulas of an edit.</summary>
+    public static readonly string FormulaRecalculationJobCode = typeof(IFormulaRecalculationJob).FullName!;
+
     /// <summary>
     /// Префікс цілі перерахунку проєкту: <c>IRecalculationJob~project{id}-</c>. Черга в базі пише його в
     /// <c>TargetKey</c>, Quartz — на початок <c>JobId</c>.

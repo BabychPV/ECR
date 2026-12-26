@@ -2661,7 +2661,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "Звідки задача (CalcJobKinds): `manual` — кнопка людини, `auto` — автоперерахунок після правки чи\nзбору даних, `cascade` — залежні від джерела чи довідника, `scheduled` — нічний розклад, перерахунок проєкту,\nправка шапки.",
+            "description": "Звідки задача (CalcJobKinds): `manual` — кнопка людини, `auto` — автоперерахунок після правки чи\nзбору даних, `cascade` — залежні від джерела чи довідника, `scheduled` — нічний розклад, перерахунок проєкту,\nправка шапки, `formulas` - the formulas of an edit, `owed` - a calculation that has no job of the document yet.",
             "type": "string"
           },
           "own": {

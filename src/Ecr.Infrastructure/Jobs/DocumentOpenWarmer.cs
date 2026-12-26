@@ -416,9 +416,13 @@ public sealed partial class DocumentOpenWarmer(IServiceScopeFactory scopes, ILog
     {
         var store = sp.GetRequiredService<IDocumentCalcStatusStore>();
         _ = await store.StaleMonthsAsync(NoId, NoId, NoPeriod, null, ct).ConfigureAwait(false);
-        _ = await store.ActiveAsync(NoId, ct).ConfigureAwait(false);
+        _ = await store.ActiveAsync(NoId, NoPeriod / 100, ct).ConfigureAwait(false);
         _ = await store.CalculatedAtAsync(NoId, NoId, [NoPeriod], ct).ConfigureAwait(false);
         _ = await store.LastFailuresAsync(NoId, DateTime.UnixEpoch, ct).ConfigureAwait(false);
+        if (sp.GetService<ISourceCascadePendingGate>() is { } gate)
+        {
+            _ = await gate.GetPendingReasonAsync(NoId, NoPeriod, ct).ConfigureAwait(false);
+        }
     }
 
     /// <summary>Виклик гарячого відкриття, довший за цей поріг, пишеться в журнал окремим рядком.</summary>
