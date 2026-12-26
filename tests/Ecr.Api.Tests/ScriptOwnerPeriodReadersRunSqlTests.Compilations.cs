@@ -20,6 +20,8 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     /// <summary>After these rounds every kind of round below was run twice.</summary>
     private const int CompilationWarmUp = 12;
 
+    private static readonly bool[] WithAndWithoutValues = [true, false];
+
     /// <summary>Each round has a document of its own, a changed number, another month and new runs; the kinds of rounds repeat every six.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
@@ -42,7 +44,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     {
         var measured = await CompilationsAsync(async (harness, world) =>
         {
-            foreach (var aggregate in new[] { true, false })
+            foreach (var aggregate in WithAndWithoutValues)
             {
                 var facts = await harness.UseAsync(s => s.GetRequiredService<ICalculationYearReader>().ReadYearAsync(
                     new CalculationYearReadRequest(
@@ -69,8 +71,10 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         for (var i = 1; i <= 4; i++)
         {
             recorder.Round = i;
+#pragma warning disable EF1003 // The joined text is what this test is about; the number is its own.
             await harness.UseAsync(s => s.GetRequiredService<EcrDbContext>().Database
                 .SqlQueryRaw<int>("SELECT " + (182_000 + i).ToString(CultureInfo.InvariantCulture) + " AS Value").ToListAsync());
+#pragma warning restore EF1003
             await harness.UseAsync(s => s.GetRequiredService<EcrDbContext>().Database
                 .SqlQueryRaw<int>("SELECT {0} AS Value", 182_000 + i).ToListAsync());
         }

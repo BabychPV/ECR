@@ -16,7 +16,8 @@ namespace Ecr.Worker.Tests;
 
 /// <summary>
 /// F182: a worker child kept about three compiled methods more after every round of jobs. Here the worker of a child takes one job after the
-/// other from the queue, each for another project and document: after the first ones nothing may be compiled anew.
+/// other from the queue, two for each document, each document of another project: after the first ones nothing may be compiled anew.
+/// The second job of a document asks four queries more, about the results of the first.
 /// </summary>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -54,7 +55,7 @@ public sealed class ChildQueryCompilationTests(SqlServerFixture sql, ITestOutput
             for (var round = 0; round < Rounds; round++)
             {
                 recorder.Round = round + 1;
-                var jobId = await EnqueueAsync<IRecalculationJob>(RecalcOf(documents[round % documents.Count]));
+                var jobId = await EnqueueAsync<IRecalculationJob>(RecalcOf(documents[round / 2]));
                 await WaitForStateAsync(jobId, "Succeeded");
                 await using var scope = host.CreateAsyncScope();
                 entries.Add(EfCompilationRecorder.CacheEntries(scope.ServiceProvider.GetRequiredService<EcrDbContext>()));
