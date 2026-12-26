@@ -314,10 +314,12 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
                                                        && s.SheetCopyId == null && s.Status == DocumentStatus.Approved),
             };
 
-        // A formula of a template leaves no result of a run: its months are found by its tables, as in Dependents. The approval is that of the
+        var readers = await RegistryImpactStore.FormulaReadersAsync(db, registryIds, ct).ConfigureAwait(false);
+
+        // A formula of a template leaves no result of a run: its months are found by its tables, as in DependentsAsync. The approval is that of the
         // sheet with the formula, or of its copy, which has the formulas too: another approved sheet keeps its number whatever the list says.
         var byFormula =
-            from read in RegistryImpactStore.FormulaReaders(db, registryIds)
+            from read in readers
             join table in db.TableDefs.AsNoTracking() on read.TableDefId equals table.Id
             join document in db.Documents.AsNoTracking() on read.DocumentId equals document.Id
             join period in db.Periods.AsNoTracking()
@@ -357,7 +359,7 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
     public async Task<IReadOnlyDictionary<int, IReadOnlyList<int>>> ListDependentYearsAsync(GasRegistryIds ids, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(ids);
-        var rows = await Dependents(ids)
+        var rows = await (await DependentsAsync(ids, ct).ConfigureAwait(false))
             .Select(r => new { r.RegistryDefId, r.PeriodKey })
             .Distinct()
             .ToListAsync(ct)
@@ -372,12 +374,12 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
     public async Task<IReadOnlyList<GasDependentDocument>> ListDependentDocumentsAsync(GasRegistryIds ids, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(ids);
-        var rows = await Dependents(ids).ToListAsync(ct).ConfigureAwait(false);
+        var rows = await (await DependentsAsync(ids, ct).ConfigureAwait(false)).ToListAsync(ct).ConfigureAwait(false);
         return [.. rows.Select(r => new GasDependentDocument(r.RegistryDefId, r.ProjectId, r.DocumentId, r.PeriodKey))];
     }
 
     /// <summary>Open and grace months of documents calculated from a list of the gas composition: by a methodology or by a template formula.</summary>
-    private IQueryable<DependentRow> Dependents(GasRegistryIds ids)
+    private async Task<IQueryable<DependentRow>> DependentsAsync(GasRegistryIds ids, CancellationToken ct)
     {
         var registryIds = ids.All.ToList();
         var byMethodology =
@@ -387,7 +389,7 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
             join run in db.CalculationRuns.AsNoTracking() on result.CalculationRunId equals run.Id
             where run.Status == CalculationRun.CurrentStatus
             select new { use.RegistryDefId, result.DocumentId, result.PeriodKey };
-        var byFormula = RegistryImpactStore.FormulaReaders(db, registryIds)
+        var byFormula = (await RegistryImpactStore.FormulaReadersAsync(db, registryIds, ct).ConfigureAwait(false))
             .Select(r => new { r.RegistryDefId, DocumentId = (long?)r.DocumentId, r.PeriodKey });
         return from read in byMethodology.Union(byFormula)
                join document in db.Documents.AsNoTracking() on read.DocumentId equals document.Id
@@ -400,7 +402,7 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
                };
     }
 
-    /// <summary>Row of <see cref="Dependents"/>: property names, so EF translates what is composed over it.</summary>
+    /// <summary>Row of <see cref="DependentsAsync"/>: property names, so EF translates what is composed over it.</summary>
     private sealed class DependentRow
     {
         public int RegistryDefId { get; init; }

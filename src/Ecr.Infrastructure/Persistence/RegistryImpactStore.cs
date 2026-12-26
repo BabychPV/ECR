@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Persistence/RegistryImpactStore.cs
+using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
@@ -27,7 +28,7 @@ public sealed class RegistryImpactStore(
     /// (<c>Status = Current</c>) дав результат за версією методології, а ребра версії
     /// (<c>cfg.RegistryUse</c>, <c>SourceKind = 1</c>) кажуть, що ця версія читає довідник.
     /// A formula of the TEMPLATE (<c>SourceKind = 0</c>) leaves no result there: its documents are found by their tables
-    /// (<see cref="FormulaReaders"/>), and such a month is affected until a run of the document that began after the change is current.
+    /// (<see cref="FormulaReadersAsync"/>), and such a month is affected until a run of the document that began after the change is current.
     /// <para>
     /// The list offers only what a recalculation would do: open months, and closed ones while the project window is open
     /// (<see cref="IPeriodStore.ListProjectsInRecalculationWindowAsync"/>) or while the month is reopened for the document.
@@ -71,7 +72,7 @@ public sealed class RegistryImpactStore(
         foreach (var ids in documentIds.Distinct().Order().Chunk(IdPortions.Size))
         {
             rows.AddRange(await OfferedAsync(
-                    registryDefId, db.Documents.AsNoTracking().Where(d => ids.Contains(d.Id)), inWindow, ct)
+                    registryDefId, db.Documents.AsNoTracking().Where(d => ids.Contains(d.Id)), inWindow, ct, named: true)
                 .ConfigureAwait(false));
         }
 
@@ -80,9 +81,10 @@ public sealed class RegistryImpactStore(
 
     /// <summary>The affected months that a recalculation would cover, of the given documents.</summary>
     private async Task<IEnumerable<RegistryImpactRow>> OfferedAsync(
-        int registryDefId, IQueryable<Ecr.Domain.Entities.Documents.Document> documents, IReadOnlyList<int> inWindow, CancellationToken ct)
+        int registryDefId, IQueryable<Ecr.Domain.Entities.Documents.Document> documents, IReadOnlyList<int> inWindow, CancellationToken ct,
+        bool named = false)
     {
-        var rows = await QueryAsync(registryDefId, documents, ct, inWindow: inWindow).ConfigureAwait(false);
+        var rows = await QueryAsync(registryDefId, documents, ct, inWindow: inWindow, named: named).ConfigureAwait(false);
 
         // The months with every sheet approved go BEFORE the limit: nobody recalculates them, and closed months are mostly approved, so
         // they would fill the list. The rows are read without a limit for that; sorting them costs the same with and without it.
@@ -113,7 +115,7 @@ public sealed class RegistryImpactStore(
         foreach (var ids in documentIds.Distinct().Order().Chunk(IdPortions.Size))
         {
             rows.AddRange(await QueryAsync(
-                    registryDefId, db.Documents.AsNoTracking().Where(d => ids.Contains(d.Id)), ct, anyState: true)
+                    registryDefId, db.Documents.AsNoTracking().Where(d => ids.Contains(d.Id)), ct, anyState: true, named: true)
                 .ConfigureAwait(false));
         }
 
@@ -135,7 +137,8 @@ public sealed class RegistryImpactStore(
     {
         ArgumentNullException.ThrowIfNull(documentIds);
         var ids = documentIds.Distinct().ToList();
-        return QueryAsync(registryDefId, db.Documents.AsNoTracking().Where(d => ids.Contains(d.Id)), ct, (year * 100, (year * 100) + 99));
+        return QueryAsync(
+            registryDefId, db.Documents.AsNoTracking().Where(d => ids.Contains(d.Id)), ct, (year * 100, (year * 100) + 99), named: true);
     }
 
     /// <inheritdoc />
@@ -347,13 +350,15 @@ public sealed class RegistryImpactStore(
     /// </param>
     /// <param name="anyState">Periods of every state: the caller applies the rule itself.</param>
     /// <param name="inWindow">Projects whose closed months may be recalculated.</param>
+    /// <param name="named">The documents are given by their ids: the server looks up their tables by itself, nothing is asked first.</param>
     private async Task<IReadOnlyList<RegistryImpactRow>> QueryAsync(
         int registryDefId,
         IQueryable<Ecr.Domain.Entities.Documents.Document> documents,
         CancellationToken ct,
         (int From, int To)? sourcePeriods = null,
         bool anyState = false,
-        IReadOnlyList<int>? inWindow = null)
+        IReadOnlyList<int>? inWindow = null,
+        bool named = false)
     {
         var anyRun = sourcePeriods is not null;
         var changedAt = anyRun
@@ -409,8 +414,11 @@ public sealed class RegistryImpactStore(
         // loses its mark (StaleFormulaRegistries.NotCalculatedSince): what the runs have recorded is read below, once for a run.
         var full = FullCalculation.Moments(db);
         var later = full.Where(run => run.StartedAt >= changedAt);
+        var ofFormulas = named
+            ? FormulaReaders(db, [registryDefId], byDocument: null)
+            : await FormulaReadersAsync(db, [registryDefId], ct).ConfigureAwait(false);
         var readers = await (
-                from read in FormulaReaders(db, [registryDefId])
+                from read in ofFormulas
                 join month in months on new { Id = read.DocumentId, read.PeriodKey } equals new { month.Id, month.PeriodKey }
                 join table in db.TableDefs.AsNoTracking() on read.TableDefId equals table.Id
                 where anyRun || !full.Any(run => run.ProjectId == month.ProjectId && run.PeriodKey == month.PeriodKey
@@ -457,11 +465,46 @@ public sealed class RegistryImpactStore(
     /// The one answer to "who reads these reference lists by a formula of its template": the tables with such a formula, in every month of a
     /// document that has them. Opening a month creates all its tables, so a month that only shows a value kept in another month is there too.
     /// </summary>
+    /// <remarks>
+    /// No index of the instances starts with the table: the documents concerned are looked up while they are few, otherwise the index is read
+    /// once (<see cref="BindingMonthStore.FewDocumentsAsync"/>). A row may come twice: every caller is distinct.
+    /// </remarks>
     /// <param name="db">The context.</param>
     /// <param name="registryDefIds">Reference lists.</param>
-    internal static IQueryable<FormulaReader> FormulaReaders(EcrDbContext db, IReadOnlyCollection<int> registryDefIds)
+    /// <param name="ct">Cancellation.</param>
+    internal static async Task<IQueryable<FormulaReader>> FormulaReadersAsync(
+        EcrDbContext db, IReadOnlyCollection<int> registryDefIds, CancellationToken ct)
     {
         var ids = registryDefIds.ToList();
+        var asked = await (
+                from use in db.RegistryUses.AsNoTracking()
+                where use.SourceKind == RegistryUse.TemplateFormulaSource && ids.Contains(use.RegistryDefId)
+                join formula in db.FormulaDefs.AsNoTracking() on use.SourceId equals formula.Id
+                where !formula.IsDeleted
+                select formula.TableDefId)
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var few = asked.Count == 0
+                  || await BindingMonthStore.FewDocumentsAsync(db, asked, ct, LookedUpPagesPerMonth).ConfigureAwait(false);
+        return FormulaReaders(db, ids, few ? asked : null);
+    }
+
+    /// <summary>
+    /// Pages of a document in one of its months when it is looked up: its tables, period and run. Measured with 500 documents concerned among 2,500:
+    /// 363 pages a document in the list of affected months, 75 in that of a gas composition.
+    /// </summary>
+    private const int LookedUpPagesPerMonth = 30;
+
+    /// <summary>The same answer both ways.</summary>
+    /// <param name="db">The context.</param>
+    /// <param name="ids">Reference lists.</param>
+    /// <param name="byDocument">The tables with such a formula, to look up the documents concerned; <c>null</c> - read the index of all instances.</param>
+    internal static IQueryable<FormulaReader> FormulaReaders(EcrDbContext db, List<int> ids, IReadOnlyCollection<int>? byDocument)
+    {
+        IQueryable<Ecr.Domain.Entities.Documents.TableInstance> instances = byDocument is null
+            ? db.TableInstances
+            : db.TableInstances.FromSqlRaw(BindingMonthStore.InstancesOfTables, JsonSerializer.Serialize(byDocument));
         var tables = (
                 from use in db.RegistryUses.AsNoTracking()
                 where use.SourceKind == RegistryUse.TemplateFormulaSource && ids.Contains(use.RegistryDefId)
@@ -470,7 +513,7 @@ public sealed class RegistryImpactStore(
                 select new { use.RegistryDefId, formula.TableDefId })
             .Distinct();
         return from table in tables
-               join instance in db.TableInstances.AsNoTracking() on table.TableDefId equals instance.TableDefId
+               join instance in instances.AsNoTracking() on table.TableDefId equals instance.TableDefId
                select new FormulaReader
                {
                    RegistryDefId = table.RegistryDefId, TableDefId = table.TableDefId, DocumentId = instance.DocumentId,
@@ -478,7 +521,7 @@ public sealed class RegistryImpactStore(
                };
     }
 
-    /// <summary>Row of <see cref="FormulaReaders"/>: property names, so EF translates what is composed over it.</summary>
+    /// <summary>Row of <see cref="FormulaReadersAsync"/>: property names, so EF translates what is composed over it.</summary>
     internal sealed class FormulaReader
     {
         public int RegistryDefId { get; init; }

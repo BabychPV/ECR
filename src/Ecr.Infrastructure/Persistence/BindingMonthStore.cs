@@ -23,7 +23,7 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
     public async Task<IReadOnlyList<CalculatedTableMonth>> ListCalculatedAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
         => tableDefIds.Count == 0
             ? []
-            : await ListCalculatedAsync(tableDefIds, await FewDocumentsAsync(tableDefIds, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+            : await ListCalculatedAsync(tableDefIds, await FewDocumentsAsync(db, tableDefIds, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
 
     /// <summary>The same answer both ways.</summary>
     /// <param name="tableDefIds">Tables.</param>
@@ -66,20 +66,25 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
     }
 
     /// <summary>
-    /// Whether looking up the documents concerned is cheaper than reading the index of all instances. A document costs about four pages in
-    /// each of its twelve months, a page of the index holds about 180 instances; the number of instances comes from the metadata. The count
-    /// stops at the first document that is too many.
+    /// Whether looking up the documents concerned is cheaper than reading the index of all instances. A document costs some pages in each of
+    /// its twelve months, a page of the index holds about 180 instances; the number of instances comes from the metadata. The count stops at the
+    /// first document that is too many.
     /// </summary>
-    private async Task<bool> FewDocumentsAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
+    /// <param name="db">Context.</param>
+    /// <param name="tableDefIds">Tables.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <param name="pagesPerMonth">What a document costs in a month: about four pages for its tables alone, more where the statement asks further.</param>
+    internal static async Task<bool> FewDocumentsAsync(
+        EcrDbContext db, IReadOnlyCollection<int> tableDefIds, CancellationToken ct, int pagesPerMonth = 4)
         => await db.Database
             .SqlQuery<int>(FormattableStringFactory.Create($$"""
                 SELECT CASE WHEN (SELECT COUNT_BIG(*)
                                     FROM (SELECT TOP (few.Documents + 1) own.Id FROM {{ConcernedDocuments}}) AS counted) <= few.Documents
                             THEN 1 ELSE 0 END AS Value
-                  FROM (SELECT ISNULL(SUM(p.rows), 0) / (12 * 4 * 180) AS Documents
+                  FROM (SELECT ISNULL(SUM(p.rows), 0) / (12 * {1} * 180) AS Documents
                           FROM sys.partitions AS p
                          WHERE p.object_id = OBJECT_ID(N'doc.TableInstance') AND p.index_id IN (0, 1)) AS few
-                """, JsonSerializer.Serialize(tableDefIds)))
+                """, JsonSerializer.Serialize(tableDefIds), pagesPerMonth))
             .SingleAsync(ct)
             .ConfigureAwait(false) == 1;
 
@@ -110,7 +115,7 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
     /// The projects with a version of the asked tables, now or in earlier months, with its template. The version of a project without a line of
     /// its template stands in the project itself.
     /// </summary>
-    private const string AskedProjects = $"""
+    internal const string AskedProjects = $"""
         (SELECT DISTINCT has.ProjectId AS ProjectId, v.TemplateId AS TemplateId
            FROM (SELECT DISTINCT tv.Id AS Id, tv.TemplateId AS TemplateId FROM {AskedTables}) AS v
           CROSS APPLY (SELECT p.Id AS ProjectId FROM doc.Project AS p WHERE p.TemplateVersionId = v.Id
@@ -126,6 +131,7 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
     /// Documents of the asked templates in these projects. A document that names no template is of the main template of its project (the start of
     /// the application writes it in), so it is looked up too.
     /// </summary>
+    /// <remarks>The join hint fixes the order of the whole statement; what is composed further has its own text (<see cref="InstancesOfTables"/>).</remarks>
     private const string ConcernedDocuments = $"""
         {AskedProjects} AS asked
           INNER LOOP JOIN doc.Document AS own WITH (FORCESEEK (UQ_Document (ProjectId)))
@@ -139,6 +145,28 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
           INNER LOOP JOIN doc.Period AS op ON op.ProjectId = own.ProjectId
           INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
              ON i.PeriodKey = op.PeriodKey AND i.DocumentId = own.Id)
+        """;
+
+    /// <summary>
+    /// The instances of the asked tables (<c>{0}</c>, ids as JSON), looked up by the documents concerned: for a query composed over it. A document
+    /// without a template of its own may come twice, when its project has two of the asked templates: the caller is distinct.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Each TOP is above every possible number of rows and leaves nothing out: it keeps the look-up apart from the rest of the statement. As
+    /// plain joins the server refused the statement (8622) as soon as the asked tables were a condition here; a join hint would fix the order of the
+    /// composed part too.
+    /// </remarks>
+    internal const string InstancesOfTables = $"""
+        SELECT i.*
+          FROM {AskedProjects} AS asked
+         CROSS APPLY (SELECT TOP (2147483647) own.Id
+                        FROM doc.Document AS own WITH (FORCESEEK (UQ_Document (ProjectId)))
+                       WHERE own.ProjectId = asked.ProjectId AND (own.TemplateId = asked.TemplateId OR own.TemplateId IS NULL)) AS o
+          JOIN doc.Period AS op ON op.ProjectId = asked.ProjectId
+         CROSS APPLY (SELECT TOP (2147483647) ti.*
+                        FROM doc.TableInstance AS ti WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                       WHERE ti.PeriodKey = op.PeriodKey AND ti.DocumentId = o.Id
+                         AND ti.TableDefId IN (SELECT CAST(a.[value] AS int) FROM OPENJSON({0}) AS a)) AS i
         """;
 
     /// <inheritdoc />
