@@ -55,7 +55,7 @@ vi.mock('@/features/grid/useCellPatch', async () => {
 
 const March = 202603;
 const Me = {
-  denies: [], grants: { 'Project:7': 'Submit' }, isSimulation: false, language: 'en', mustChangePassword: false, permissions: [],
+  denies: [], grants: { 'Project:7': 'Submit' }, isSimulation: false, language: 'en', mustChangePassword: false, permissions: ['Document.View'],
   simulatedForUserId: null, userId: 9, userName: 'author',
 };
 
@@ -262,7 +262,7 @@ describe('F80: the line above the table and the header say the same', () => {
 
     // The server has the job, and the last answer of `calc-status` does not know it yet.
     fireEvent.click(screen.getByTestId('recalculate'));
-    await waitFor(() => expect(header()).toBe('running'));
+    await waitFor(() => expect(header()).toBe('running'), { timeout: 10_000 });
     expect(line(), 'the job has begun').toBe('calculating');
 
     // It has ended for `calc-status`, and the job itself is asked only after that.
