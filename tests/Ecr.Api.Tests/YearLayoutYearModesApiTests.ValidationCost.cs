@@ -72,7 +72,9 @@ public sealed partial class YearLayoutYearModesApiTests
     public Task Questions_about_freshness_read_few_pages_whatever_the_server_estimates(string state, bool wrongEstimate)
         => WithCommandsAsync(state, async (month, year) =>
         {
-            // Registries changed: the month asks for the state of the whole year, once.
+            // Registries changed: the month asks for the state of the whole year, once, because a formula of the month may read an old number of any other
+            // month. That is about 170 pages for each of the twelve months. A registry that changed adds two pages to each of three questions, not to each
+            // month, and the number of its changed records adds none.
             var allowedOfMonth = state == Edited ? 1_800 : 6_000;
             const long AllowedOfYear = 12_000;
             try

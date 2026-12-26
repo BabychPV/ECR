@@ -84,7 +84,7 @@ internal static class StaleFormulaRegistries
     /// <param name="period">As in <see cref="BranchOfMonth"/>.</param>
     public static string BranchOfDocuments(string documents, string period) => $"""
         SELECT x.DocumentId AS DocumentId, rd.DataChangedAt AS At
-          FROM {ChangedOf(documents, period, RegistryOfUse)}
+          FROM {ChangedOf(documents, period)}
         """;
 
     /// <summary>
@@ -130,13 +130,18 @@ internal static class StaleFormulaRegistries
             FOR JSON PATH)
         """;
 
-    /// <summary>The ids (<c>RegistryDefId</c>) of all such registries that the formulas of some tables of the document read.</summary>
+    /// <summary>
+    /// The ids (<c>RegistryDefId</c>) of all such registries that the formulas of some tables of the document read. ⚠ <see cref="ChangedReaders"/> fixes the
+    /// order of the joins of the whole statement this is written in.
+    /// </summary>
     /// <param name="document">As in <see cref="Json"/>.</param>
     /// <param name="period">As in <see cref="Json"/>.</param>
     /// <param name="tables">Parameter with the ids of the tables as JSON.</param>
     public static string OfTables(string document, string period, string tables) => $"""
         SELECT rd.Id AS RegistryDefId
-          FROM {ChangedOf(One(document), period)}
+          FROM {ChangedReaders(document, $"(SELECT CAST({period} AS int) AS PeriodKey)")} AS changed
+         CROSS APPLY {ReadersInMonth(document, period)}
+         WHERE {NotCalculatedSince("rd.DataChangedAt", "x", "reads", period, HeldRun)}
            AND reads.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({tables}) AS j)
         """;
 
@@ -191,12 +196,9 @@ internal static class StaleFormulaRegistries
             AND {NoRunSince("header", $"(SELECT hd.ProjectId FROM doc.Document AS hd WHERE hd.Id = {document})", document, period)})
         """;
 
-    /// <summary>The registries for some tables of one document: all of them once.</summary>
-    private const string AllRegistries = "TOP (2147483647) c.Id AS Id, c.Code AS Code, c.DataChangedAt AS DataChangedAt FROM cfg.RegistryDef AS c";
-
     /// <summary>
-    /// The registries for a page of documents: each use looks up its own by the key. ⛔ With <see cref="AllRegistries"/> the server estimates one row for a
-    /// project newer than the statistics and reads the whole table again for each use of each document.
+    /// The registries for a page of documents: each use looks up its own by the key. ⛔ Read as a whole behind a <c>TOP</c>, the server estimates one row for
+    /// a project newer than the statistics and reads the whole table again for each use of each document.
     /// </summary>
     private const string RegistryOfUse = "c.Id AS Id, c.Code AS Code, c.DataChangedAt AS DataChangedAt FROM cfg.RegistryDef AS c WITH (FORCESEEK)";
 
@@ -212,8 +214,8 @@ internal static class StaleFormulaRegistries
         "(SELECT held.Id AS Id, held.StartedAt AS StartedAt, held.FinishedAt AS FinishedAt, held.ModulesProfileJson AS ModulesProfileJson)";
 
     /// <summary>The lines of <see cref="ReadersOfChanged"/> whose table has not been calculated since. It ends with a condition: an <c>AND</c> may follow.</summary>
-    private static string ChangedOf(string documents, string period, string registries = AllRegistries) => $"""
-        {ReadersOfChanged(documents, period, registries)}
+    private static string ChangedOf(string documents, string period) => $"""
+        {ReadersOfChanged(documents, period)}
          WHERE {NotCalculatedSince("rd.DataChangedAt", "x", "reads", period, HeldRun)}
         """;
 
@@ -303,13 +305,12 @@ internal static class StaleFormulaRegistries
     /// </remarks>
     /// <param name="documents">As in <see cref="BranchOfDocuments"/>.</param>
     /// <param name="period">As in <see cref="BranchOfDocuments"/>.</param>
-    /// <param name="registries"><see cref="AllRegistries"/> or <see cref="RegistryOfUse"/>.</param>
-    private static string ReadersOfChanged(string documents, string period, string registries) => $"""
+    private static string ReadersOfChanged(string documents, string period) => $"""
         {Months(NewestRuns(documents, period), $"WHERE EXISTS (SELECT 1 FROM cfg.RegistryDef AS newer WHERE newer.DataChangedAt > {FullCalculation.SinceOrAssumed("r")})")} AS x
          CROSS APPLY {Held} AS held
          CROSS APPLY (SELECT DISTINCT TOP (2147483647) ch.Id AS RegistryDefId, ch.Code AS Code, ch.DataChangedAt AS DataChangedAt,
                              td.SheetDefId AS SheetDefId, ti.TableDefId AS TableDefId, ti.SheetCopyId AS SheetCopyId
-                        FROM (SELECT {registries}
+                        FROM (SELECT {RegistryOfUse}
                                WHERE c.DataChangedAt > x.Since) AS ch
                         JOIN cfg.RegistryUse AS u ON u.RegistryDefId = ch.Id AND u.SourceKind = 0
                         JOIN cfg.FormulaDef AS f WITH (INDEX(IX_FormulaDef_Table)) ON f.Id = u.SourceId AND f.IsDeleted = 0
