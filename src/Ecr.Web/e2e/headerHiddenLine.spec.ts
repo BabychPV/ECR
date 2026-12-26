@@ -73,7 +73,7 @@ const Kinds: readonly Kind[] = ['', 'required', 'required+count'].flatMap((need)
 
           return (
             `<span class="ecr-header-name">${inner}</span>` +
-            (unit === '' ? '' : `${sr}<span class="ecr-header-unit">t</span>`) +
+            (unit === '' ? '' : `${sr}<span class="ecr-header-unit">10³ m³</span>`) +
             (late === '' ? '' : `${sr}<span class="ecr-header-late">Added after the approval</span>`)
           );
         },
@@ -252,7 +252,9 @@ for (const fontSize of [12, 14]) {
             // The end stays whole, the start gives way to it: next to a counter in a narrow column down to nothing.
             const giveWay = element.classList.contains('ecr-header-start') && header.querySelector('.ecr-header-required-count') !== null;
             const wide = giveWay ? 0 : element.classList.contains('ecr-header-end') ? own.width - 1 : Math.min(own.width - 1, 12);
-            const seen = line !== undefined && bottom - top >= (ring ? height - 0.5 : height * 0.9) && right - left >= wide;
+            // A unit cut by its ellipsis is another unit.
+            const cut = element.classList.contains('ecr-header-unit') && element.scrollWidth > element.clientWidth;
+            const seen = !cut && line !== undefined && bottom - top >= (ring ? height - 0.5 : height * 0.9) && right - left >= wide;
 
             return seen ? [] : [`${header.dataset['who'] ?? ''} ${element.className}: ${(right - left).toFixed(0)} x ${(bottom - top).toFixed(1)} of ${own.width.toFixed(0)} x ${height.toFixed(1)} px`];
           }),
