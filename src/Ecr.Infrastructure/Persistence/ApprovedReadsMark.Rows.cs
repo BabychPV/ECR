@@ -153,17 +153,35 @@ internal static partial class ApprovedReadsMark
             : null;
 
     /// <summary>
-    /// The columns that the approved months do not have (<see cref="LateColumnRule"/>): a value in one of them is no part of what was approved. As
-    /// with the rows only where one value serves the whole year: with a table per month the value of January is another cell.
+    /// The columns that approvals of the document do not have (<see cref="LateColumnRule"/>). As with the rows only where one value serves the whole
+    /// year: with a table per month the value of January is another cell.
     /// </summary>
-    private static async Task<HashSet<(int PeriodKey, int ColumnDefId)>> LateColumnsAsync(
-        EcrDbContext db, long documentId, List<Target> targets, CancellationToken ct)
-        => (await LateColumnReader
-                .OfMonthsAsync(db, documentId, [.. targets.Select(t => t.PeriodKey).Distinct()], ct)
-                .ConfigureAwait(false))
-            .Where(c => c.IsOncePerYear)
-            .Select(c => (c.PeriodKey, c.ColumnDefId))
-            .ToHashSet();
+    private static async Task<LateColumns> LateColumnsAsync(EcrDbContext db, long documentId, List<Target> targets, CancellationToken ct)
+        => new(await LateColumnReader
+            .OfApprovalsAsync(db, documentId, [.. targets.Select(t => t.PeriodKey).Distinct()], ct)
+            .ConfigureAwait(false));
+
+    /// <summary>Which approved sheets are older than a column: a value in it is no part of what was approved.</summary>
+    /// <remarks>
+    /// The move that adds the column writes a pair for the approvals of its sheet and of the sheets with a formula that reads it, not for one whose
+    /// script reads it. That one is judged by the moments: the column is newer than every approval that has a pair with it, so it is newer than an
+    /// approval that is no later. ⚠ Everything else counts as having the column: a mark too many can be answered, one that is missing is not seen.
+    /// </remarks>
+    private sealed class LateColumns(IReadOnlyList<LateColumnReader.LateColumnOfApproval> pairs)
+    {
+        private readonly HashSet<(int PeriodKey, int SheetDefId, int ColumnDefId)> own =
+            [.. pairs.Select(p => (p.PeriodKey, p.SheetDefId, p.ColumnDefId))];
+
+        /// <summary>The latest known approval without the column.</summary>
+        private readonly Dictionary<int, DateTime> newerThan = pairs
+            .Where(p => p.ApprovedAt is not null)
+            .GroupBy(p => p.ColumnDefId)
+            .ToDictionary(p => p.Key, p => p.Max(x => x.ApprovedAt!.Value));
+
+        public bool IsOlder(Target target, int columnDefId)
+            => (target.SheetCopyId is null && own.Contains((target.PeriodKey, target.SheetDefId, columnDefId)))
+               || (target.NumbersAt is { } at && newerThan.TryGetValue(columnDefId, out var approved) && at <= approved);
+    }
 
     private static Task<List<RowsChanged>> RowsAsync(EcrDbContext db, long documentId, List<Target> targets, CancellationToken ct)
         => db.Database
