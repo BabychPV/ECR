@@ -94,18 +94,21 @@ public sealed partial class ReaderMonthMarks
     /// what they read before: they are marked, until a run that calculates them. Call it in the transaction of the numbers, if they have one.
     /// </summary>
     /// <remarks>
-    /// The sheet itself is not marked: it has its numbers, and in another month it is calculated by the next step of the year or by the job that
-    /// <see cref="CrossPeriodFanOut"/> asks for. An approved sheet is marked as well: its number stays, and the run of the document that ends the mark says
-    /// whether it would be another one today. One question for a month of the run, however many cells it wrote; none if no number changed.
+    /// Another month is marked only if it comes later and the run is a step of a year. The numbers a month reads of a later one, and after a run of one month
+    /// of any other, are worked out by the job that <see cref="CrossPeriodFanOut"/> asks for. That job is no run and would leave the mark there for good.
+    /// The sheet itself is not marked: it has its numbers, and in a later month it is calculated by its own step of the year. An approved sheet is marked
+    /// as well: its number stays, and the run of the document that ends the mark says whether it would be another one today. One question for a month
+    /// of the run, however many cells it wrote; none if no number changed.
     /// </remarks>
     /// <param name="documentId">Document.</param>
     /// <param name="periodKey">Month of the run.</param>
     /// <param name="sheetDefId">The sheet.</param>
     /// <param name="columnDefIds">Columns of formulas with other numbers.</param>
+    /// <param name="laterMonths">Nobody asks for the later months that read the numbers (<see cref="RecalculationJob.WakesLaterReaders"/> is false).</param>
     /// <param name="year">The year in memory the run is a step of; <c>null</c> - it has a start of its own.</param>
     /// <param name="ct">Cancellation token.</param>
     internal async Task OnSheetCalculatedAloneAsync(
-        long documentId, int periodKey, int sheetDefId, IReadOnlyCollection<int> columnDefIds, YearInMemory? year, CancellationToken ct)
+        long documentId, int periodKey, int sheetDefId, IReadOnlyCollection<int> columnDefIds, bool laterMonths, YearInMemory? year, CancellationToken ct)
     {
         if (metadata is null || columnDefIds.Count == 0)
         {
@@ -115,6 +118,7 @@ public sealed partial class ReaderMonthMarks
         var sheets = await SheetsBehindAsync(
                 documentId, periodKey / 100, [.. columnDefIds.Select(c => (periodKey, c))], sources: [], sheetDefId, ct)
             .ConfigureAwait(false);
+        sheets.RemoveWhere(s => s.PeriodKey < periodKey || (s.PeriodKey > periodKey && !laterMonths));
 
         // A month of a year in memory that has not had its turn: its run started before now, so the mark has to be older (YearInMemory).
         foreach (var part in sheets.GroupBy(s => year?.Done.Contains(s.PeriodKey) == false).ToList())

@@ -88,16 +88,18 @@ public sealed partial class RecalculationJob
     /// <param name="request">Request of the job, as it was calculated.</param>
     /// <param name="period">Month of the run.</param>
     /// <param name="formulas">Columns whose formulas the run changed.</param>
+    /// <param name="chain">The run is a step of a chain of the queue in the database.</param>
     /// <param name="year">The year in memory the run is a step of.</param>
     /// <param name="ct">Cancellation token.</param>
     private async Task MarkSheetsBehindAsync(
-        RecalculationRequest request, int period, HashSet<(int TableDefId, int ColumnDefId)> formulas, ReaderMonthMarks.YearInMemory? year,
-        CancellationToken ct)
+        RecalculationRequest request, int period, HashSet<(int TableDefId, int ColumnDefId)> formulas, bool chain,
+        ReaderMonthMarks.YearInMemory? year, CancellationToken ct)
     {
         if (readerMonths is not null && formulas.Count > 0 && request is { SheetDefId: { } sheet, DocumentId: > 0 })
         {
             await readerMonths
-                .OnSheetCalculatedAloneAsync(request.DocumentId, period, sheet, [.. formulas.Select(f => f.ColumnDefId)], year, ct)
+                .OnSheetCalculatedAloneAsync(
+                    request.DocumentId, period, sheet, [.. formulas.Select(f => f.ColumnDefId)], laterMonths: !WakesLaterReaders(request, chain), year, ct)
                 .ConfigureAwait(false);
         }
     }

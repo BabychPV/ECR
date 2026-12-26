@@ -7,10 +7,12 @@ using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
@@ -74,6 +76,52 @@ public sealed class OtherSheetMarkAfterPartialRunTests(SqlServerFixture sql)
         Assert.True(await RecalculationJob.OtherSheetIsMarkedAsync(db, document.ProjectId, step, document.SheetDefId, CancellationToken.None));
         Assert.False(await RecalculationJob.OtherSheetIsMarkedAsync(
             db, document.ProjectId, step with { ChainDone = [document.PeriodKey.Value] }, document.SheetDefId, CancellationToken.None));
+    }
+
+    /// <summary>
+    /// Sheet B reads sheet A of its own month, of the month before and of the month after. Sheet A of February has new numbers. A run of February alone marks
+    /// B in February: the other months get the numbers from the job of the formulas that follows. A step of a year marks March too: nobody asks for the later
+    /// months there. January reads a later month, so it gets the job in both cases.
+    /// </summary>
+    /// <remarks>Mutation: mark every month that reads the numbers - both cases are red.</remarks>
+    [Theory]
+    [InlineData(false, new[] { 202602 })]
+    [InlineData(true, new[] { 202602, 202603 })]
+    [Trait("Requirement", "F216")]
+    public async Task Another_month_is_marked_only_when_no_job_follows_for_it(bool stepOfYear, int[] marked)
+    {
+        var document = await _builder.BuildAsync(periodKey: 202602);
+        await _builder.AddPeriodInstanceAsync(document, new PeriodKey(202601));
+        await _builder.AddPeriodInstanceAsync(document, new PeriodKey(202603));
+        var sheetB = await SecondSheetAsync(document);
+        await using var db = _builder.CreateContext();
+        var table = await db.TableDefs.Where(t => t.SheetDefId == sheetB).Select(t => t.Id).SingleAsync();
+        var column = new ColumnDef(table, EcrCode.Create("OUT"), Text("OUT"), 1, CellDataType.Formula);
+        db.ColumnDefs.Add(column);
+        await db.SaveChangesAsync();
+        var formula = new FormulaDef(table, FormulaScope.Column, "1", ExpressionDialect.Template);
+        formula.AssignColumn(column.Id);
+        db.FormulaDefs.Add(formula);
+        await db.SaveChangesAsync();
+        var ofSheetA = document.ColumnDefIds[1];
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO cfg.FormulaDependency (SourceKind, FormulaDefId, DependsOnKind, TableDefId, ColumnDefId, PeriodOffset, SortOrder)
+            VALUES (0, {formula.Id}, 0, {document.TableDefId}, {ofSheetA}, NULL, 1),
+                   (0, {formula.Id}, 3, {document.TableDefId}, {ofSheetA}, -1, 2),
+                   (0, {formula.Id}, 3, {document.TableDefId}, {ofSheetA}, 1, 3);
+            """);
+
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        await new ReaderMonthMarks(db, new TestClock(DateTime.UtcNow), metadata: new MetadataCache(memory, db)).OnSheetCalculatedAloneAsync(
+            document.DocumentId, 202602, document.SheetDefId, [ofSheetA], laterMonths: stepOfYear, year: null, CancellationToken.None);
+
+        var found = await db.Database.SqlQuery<int>($"""
+            SELECT m.PeriodKey AS Value
+              FROM aud.RowChange AS m
+              JOIN cfg.TableDef AS t ON t.Id = m.TableDefId
+             WHERE m.DocumentId = {document.DocumentId} AND m.Origin = {CellChangeOrigins.FormulasNotWorkedOut} AND t.SheetDefId = {sheetB}
+            """).ToListAsync();
+        Assert.Equal(marked, found.Order());
     }
 
     private static Task<bool> WidenedAsync(EcrDbContext db, TestDocument document)

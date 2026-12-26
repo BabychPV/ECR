@@ -1641,7 +1641,8 @@ public sealed partial class RecalculationJob(
                                         {
                                             stepFormulasChanged = true;
                                             await MarkSheetsBehindAsync(
-                                                    request, period, attemptOutputs.ChangedColumns, YearInMemoryOf(chainScope, request, period), token)
+                                                    request, period, attemptOutputs.ChangedColumns, chain,
+                                                    YearInMemoryOf(chainScope, request, period), token)
                                                 .ConfigureAwait(false);
                                         }
                                     }
@@ -1784,7 +1785,7 @@ public sealed partial class RecalculationJob(
                     if (outputs.ChangedColumns.Count > 0)
                     {
                         stepFormulasChanged = true;
-                        await MarkSheetsBehindAsync(request, period, outputs.ChangedColumns, YearInMemoryOf(chainScope, request, period), ct)
+                        await MarkSheetsBehindAsync(request, period, outputs.ChangedColumns, chain, YearInMemoryOf(chainScope, request, period), ct)
                             .ConfigureAwait(false);
                     }
 
