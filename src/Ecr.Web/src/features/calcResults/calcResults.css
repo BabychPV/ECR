@@ -20,7 +20,9 @@
 .ecr-cr-sw--none { background: var(--ecr-sunken); }
 .ecr-cr-sw--late,
 .ecr-cr-v--late {
-  background: repeating-linear-gradient(135deg, var(--ecr-sunken) 0 4px, var(--ecr-border) 4px 5px);
+  background: var(--ecr-sunken);
+  outline: 1px dashed var(--ecr-faint);
+  outline-offset: -3px;
 }
 .ecr-cr-sw--pick { background: var(--ecr-accent-soft); border-color: var(--ecr-accent); }
 
