@@ -208,6 +208,7 @@ public sealed partial class ReaderMonthMarks
                 {
                     HashSet<int> readers = graph.OfYear ? [read.Month]
                         : ofEveryMonth && edge is { Kind: SameCell, PeriodOffset: null or 0 } ? months
+                        : ofEveryMonth ? [.. months.Where(m => CrossPeriodReaders.ReadsKeptOncePerYear(edge.Kind, edge.PeriodOffset, m % 100, read.Month % 100))]
                         : MonthsOf(edge, read.Month, months);
                     foreach (var month in readers)
                     {

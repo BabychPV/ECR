@@ -70,15 +70,18 @@ public sealed partial class ReaderMonthMarksTests
 
     /// <summary>
     /// The job of the formulas is lost after an edit of a common column, kept in January. The formula of every month reads it from there, so each of
-    /// them has the old number; without the setting only January does.
+    /// them has the old number; without the setting only January does. Through the month before, every month but January reads it; without the setting
+    /// only February does.
     /// </summary>
     [Theory]
     [Trait("Finding", "F180")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_lost_job_marks_the_formulas_of_the_months_that_read_a_routed_column(bool routing)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task A_lost_job_marks_the_formulas_of_the_months_that_read_a_routed_column(bool routing, bool throughMonthBefore)
     {
-        var s = await FormulasOnlyAsync(kind: 0, offset: null);
+        var s = throughMonthBefore ? await FormulasOnlyAsync(kind: 3, offset: -1) : await FormulasOnlyAsync(kind: 0, offset: null);
         await using (var db = s.Builder.CreateContext())
         {
             using var memory = new MemoryCache(new MemoryCacheOptions());
@@ -94,7 +97,8 @@ public sealed partial class ReaderMonthMarksTests
                 CancellationToken.None);
         }
 
-        Assert.Equal(routing ? [Jan, Feb, Mar] : [Jan], await OutOfDateAsync(s));
+        int[] expected = throughMonthBefore ? (routing ? [Feb, Mar] : [Feb]) : routing ? [Jan, Feb, Mar] : [Jan];
+        Assert.Equal(expected, await OutOfDateAsync(s));
     }
 
     /// <summary>

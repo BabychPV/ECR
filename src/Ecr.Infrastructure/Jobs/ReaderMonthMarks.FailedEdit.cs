@@ -207,7 +207,7 @@ public sealed partial class ReaderMonthMarks
                where edge.ReadTableDefId == source.TableDefId
                      && (edge.ReadColumnDefId is null || edge.ReadColumnDefId == source.ColumnDefId)
                      && (source.OwnerInput
-                         ? edge.Kind == SameCell && edge.PeriodOffset is null or 0 && reader != source.SourceSequence
+                         ? CrossPeriodReaders.ReadsKeptOncePerYear(edge.Kind, edge.PeriodOffset, reader, source.SourceSequence)
                          : (edge.Kind == OtherPeriod && edge.PeriodOffset is { } offset && offset != 0 && reader + offset == source.SourceSequence)
                            || (edge.Kind == FixedPeriod && edge.PeriodOffset == source.SourceSequence && reader != source.SourceSequence))
                from written in WrittenBy(edge, columnsOfTable)
