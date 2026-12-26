@@ -551,12 +551,13 @@ BEGIN
         ' + REPLACE(n.Unpack, N'{0}', N'MAX(CASE WHEN ' + n.Cond + N' THEN ' + REPLACE(n.Pack, N'{0}', N'w.' + QUOTENAME(n.Name)) + N' END)')
                                           + N' AS ' + QUOTENAME(n.Name)
                                      FROM @col AS n WHERE n.Blk IS NULL ORDER BY n.Id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)');
-    -- F60: for every such column whether the first month shows it (_f) and the lowest status of the months that do (_l): the row takes that status when
-    -- the first month leaves the number out, so it is never "approved" because of a month approved without it.
+    -- F60: for every such column whether the first month shows it (_f) and the status of the first month that does (_l, behind the key of that month): the
+    -- row takes that status when the first month leaves the number out, so it is never "approved" because of a month approved without it, and the
+    -- months after that one change nothing, as in the long view (rpt.fn_LateYearValues, ShownIn).
     DECLARE @lateTake nvarchar(max) = (SELECT CONCAT(N',
-        MAX(CASE WHEN p.IsFirst = 1 AND ', n.HasValue, N' THEN 1 END) AS [_f', n.Id, N'], MIN(CASE WHEN p.IsYear = 1 AND ', n.HasValue, N' THEN ', @rank, N' END) AS [_l', n.Id, N']')
+        MAX(CASE WHEN p.IsFirst = 1 AND ', n.HasValue, N' THEN 1 END) AS [_f', n.Id, N'], MIN(CASE WHEN p.IsYear = 1 AND ', n.HasValue, N' THEN w.[_PeriodKey] * 10 + ', @rank, N' END) AS [_l', n.Id, N']')
                                          FROM @col AS n WHERE n.IsLate = 1 ORDER BY n.Id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)');
-    DECLARE @lateRank nvarchar(max) = (SELECT CONCAT(N', (CASE WHEN a.[_f', n.Id, N'] IS NULL THEN a.[_l', n.Id, N'] END)')
+    DECLARE @lateRank nvarchar(max) = (SELECT CONCAT(N', (CASE WHEN a.[_f', n.Id, N'] IS NULL THEN a.[_l', n.Id, N'] % 10 END)')
                                          FROM @col AS n WHERE n.IsLate = 1 ORDER BY n.Id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)');
     DECLARE @blocks nvarchar(max) = (SELECT CONCAT(N',
         MAX(CASE WHEN ', g.Cond, N' THEN w.[_b', g.Blk, @tok, N'] END) AS [_y', g.No, N']')

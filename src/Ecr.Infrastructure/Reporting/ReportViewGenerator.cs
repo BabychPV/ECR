@@ -48,9 +48,22 @@ public sealed partial class ReportViewGenerator(
     /// <remarks>
     /// A step of the job (<see cref="Infrastructure.Jobs.ReportViewsJob"/>): what is current already isn't made again (the run over all templates at the start and
     /// the job of a template often follow each other), and there is time for the largest template, because nobody waits for the answer.
+    /// F60: a version that has a column this one does not have is made again as well: from now on a document can be approved without that column and
+    /// moved there. Views that ask for the column already are left as they are.
     /// </remarks>
-    public Task GenerateVersionViewsAsync(int templateVersionId, CancellationToken ct)
-        => RunAsync(templateVersionId, templateViews: true, stableViews: false, stableTemplateId: null, onlyIfChanged: true, ct, background: true);
+    public async Task GenerateVersionViewsAsync(int templateVersionId, CancellationToken ct)
+    {
+        await RunAsync(templateVersionId, templateViews: true, stableViews: false, stableTemplateId: null, onlyIfChanged: true, ct, background: true)
+            .ConfigureAwait(false);
+        var others = await db.Database.SqlQuery<int>($"SELECT TemplateVersionId AS Value FROM rpt.fn_VersionsWithMoreColumns({templateVersionId})")
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        foreach (var other in others.Order())
+        {
+            await RunAsync(other, templateViews: true, stableViews: false, stableTemplateId: null, onlyIfChanged: true, ct, background: true)
+                .ConfigureAwait(false);
+        }
+    }
 
     /// <inheritdoc />
     /// <remarks>As <see cref="GenerateVersionViewsAsync"/>.</remarks>

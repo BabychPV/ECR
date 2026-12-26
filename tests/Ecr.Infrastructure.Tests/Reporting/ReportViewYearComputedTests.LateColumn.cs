@@ -5,6 +5,7 @@ using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.ReportDatasets;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Reporting;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Reporting;
@@ -75,6 +76,30 @@ public sealed partial class ReportViewYearComputedTests
         }
     }
 
+    /// <summary>
+    /// The number is shown under the first month that has it, so the row of the year has the status of THAT month: what happens to the months after it
+    /// says nothing about the number. A report that asks for approved rows must not lose the year because April is still open.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "area-f-late-column")]
+    [InlineData(Approved, 0, 2)]
+    [InlineData(0, Approved, 0)]
+    public async Task The_row_of_the_year_has_the_status_of_the_first_month_that_shows_the_number(int march, int april, int expected)
+    {
+        try
+        {
+            var world = await LateWorldAsync(1, TableLayoutKind.MonthsInColumns, 4);
+            await LateStatesAsync(world, [209901, 209902], (209901, Approved), (209902, Approved), (209903, march), (209904, april));
+
+            AssertLate($"209903 100 of {expected}", await LongRowsAsync(world));
+            Assert.Equal($"209901 7 100 of {expected}", await YearRowAsync(world));
+        }
+        finally
+        {
+            await LateCleanupAsync();
+        }
+    }
+
     /// <summary>A year table with one row a year has no row of an open month: its table view is empty until January is returned.</summary>
     [Fact]
     [Trait("Requirement", "area-f-late-column")]
@@ -115,17 +140,42 @@ public sealed partial class ReportViewYearComputedTests
         }
     }
 
-    private sealed record LateWorld(string Template, Version New, long Doc);
+    /// <summary>
+    /// The column is in version 1 and not in version 2; the document was approved on 2 and moved back to 1. The order of the versions says nothing about
+    /// the way a document went, so the views of version 1 ask too, as soon as version 2 is published.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "area-f-late-column")]
+    public async Task A_document_moved_back_to_a_version_with_the_column_hides_it_in_the_approved_month()
+    {
+        try
+        {
+            var world = await LateWorldAsync(0, TableLayoutKind.PerPeriodInstance, 2, dropped: true);
+            await AddCellAsync(world.Doc, world.New.TableId, 209902, world.New.Cols["ADDED"], 100, calculated: false);
+            await LateStatesAsync(world, (209901, Approved));
 
-    /// <summary>Two versions of a table, the second with ADDED; a document on the second, 7 in SHARED and 100 in ADDED of January, a permit in its header.</summary>
-    private async Task<LateWorld> LateWorldAsync(byte layout, TableLayoutKind kind, int months, WorkflowMode workflow = WorkflowMode.SubmitApprove)
+            AssertLate("209901 ; 209902 100", await TableViewsAsync(world, dataset: true), await LongViewsAsync(world, "209901, 209902"));
+        }
+        finally
+        {
+            await LateCleanupAsync();
+        }
+    }
+
+    /// <param name="Number">The version the document is on.</param>
+    private sealed record LateWorld(string Template, Version New, long Doc, string Number);
+
+    /// <summary>
+    /// Two versions of a table, one with ADDED - the second, or the first when a later version <paramref name="dropped"/> it; a document on that one, 7 in
+    /// SHARED and 100 in ADDED of January, a permit in its header. The views are made as after a publication: for the version published last.
+    /// </summary>
+    private async Task<LateWorld> LateWorldAsync(
+        byte layout, TableLayoutKind kind, int months, WorkflowMode workflow = WorkflowMode.SubmitApprove, bool dropped = false)
     {
         var (templateId, tpl) = await NewTemplateAsync();
-        var older = await AddLateVersionAsync(templateId, "1", kind, withAdded: false);
-        var v = await AddLateVersionAsync(templateId, "2", kind, withAdded: true);
-        await SetLayoutAsync(older.VersionId, layout);
-        await SetLayoutAsync(v.VersionId, layout);
-        await ExecuteAsync($"UPDATE cfg.TemplateVersion SET WorkflowMode = {(byte)workflow} WHERE Id IN ({older.VersionId}, {v.VersionId})");
+        var first = await PublishedAsync("1", dropped);
+        var second = await PublishedAsync("2", !dropped);
+        var v = dropped ? first : second;
         var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
         for (var month = 1; month <= months; month++)
         {
@@ -135,9 +185,19 @@ public sealed partial class ReportViewYearComputedTests
         await AddHeaderPermitAsync(v.VersionId, doc);
         await AddCellAsync(doc, v.TableId, 209901, v.Cols["SHARED"], 7, calculated: false);
         await AddCellAsync(doc, v.TableId, 209901, v.Cols["ADDED"], 100, calculated: false);
-        await GenerateAsync(older.VersionId, routing: false);
-        await GenerateAsync(v.VersionId, routing: false);
-        return new LateWorld(tpl, v, doc);
+        return new LateWorld(tpl, v, doc, dropped ? "1" : "2");
+
+        async Task<Version> PublishedAsync(string number, bool withAdded)
+        {
+            var version = await AddLateVersionAsync(templateId, number, kind, withAdded);
+            await SetLayoutAsync(version.VersionId, layout);
+            await ExecuteAsync($"UPDATE cfg.TemplateVersion SET WorkflowMode = {(byte)workflow} WHERE Id = {version.VersionId}");
+            await using var db = _sql.CreateContext();
+            var generator = new ReportViewGenerator(db);
+            await generator.GenerateVersionViewsAsync(version.VersionId, default);
+            await generator.GenerateStableViewsAsync(templateId, version.VersionId, default);
+            return version;
+        }
     }
 
     private async Task<Version> AddLateVersionAsync(int templateId, string number, TableLayoutKind kind, bool withAdded)
@@ -205,7 +265,7 @@ public sealed partial class ReportViewYearComputedTests
     private async Task<List<(string Name, string Shown)>> TableViewsAsync(LateWorld world, bool dataset)
     {
         var stable = Sanitize($"v_{world.Template}_S_T");
-        var views = new List<(string Name, string View, string Column)> { ("view of the version", stable + "_v2", "ADDED"), ("stable view", stable, "ADDED") };
+        var views = new List<(string Name, string View, string Column)> { ("view of the version", $"{stable}_v{world.Number}", "ADDED"), ("stable view", stable, "ADDED") };
         if (dataset)
         {
             views.Add(("data set", await PublishDatasetAsync(world.Template, ReportDatasetSourceShape.Wide, "ADDED"), "September"));

@@ -202,8 +202,9 @@ SELECT mv.DocumentId, mv.PeriodKey, mv.ShownIn, mv.TableDefId, mv.ColumnDefId, C
   JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.PeriodKey = ti.PeriodKey;
 GO
 
--- F60: the columns of a table, not of one month, that an earlier version of the template does not have. Only these can be missing in an approval, so only for them a
--- table view asks; a template with one version has none, and its views stay as they were.
+-- F60: the columns of a table, not of one month, that another published version of the template does not have, earlier or later: a document can be approved on that
+-- one and moved to this one, whatever the order of the two. Only these can be missing in an approval, so only for them a table view asks; which approval leaves one
+-- out, only wf.ApprovedLateColumn says. A template with one version has none, and its views stay as they were.
 CREATE OR ALTER FUNCTION rpt.fn_ColumnsAddedLater (@TableDefId int)
 RETURNS TABLE
 AS
@@ -215,11 +216,29 @@ SELECT cd.Id AS ColumnDefId, cd.Code
   JOIN cfg.ColumnDef AS cd ON cd.TableDefId = td.Id AND cd.IsDeleted = 0 AND cd.IsMonthColumn = 0
  WHERE td.Id = @TableDefId
    AND EXISTS (SELECT 1 FROM cfg.TemplateVersion AS e
-                WHERE e.TemplateId = tv.TemplateId AND e.Id < tv.Id AND e.Status IN (1, 2)
+                WHERE e.TemplateId = tv.TemplateId AND e.Id <> tv.Id AND e.Status IN (1, 2)
                   AND NOT EXISTS (SELECT 1 FROM cfg.SheetDef AS es
                                     JOIN cfg.TableDef AS et ON et.SheetDefId = es.Id AND et.Code = td.Code AND et.IsDeleted = 0
                                     JOIN cfg.ColumnDef AS ec ON ec.TableDefId = et.Id AND ec.Code = cd.Code AND ec.IsDeleted = 0
                                    WHERE es.TemplateVersionId = e.Id AND es.Code = sd.Code AND es.IsDeleted = 0));
+GO
+
+-- F60: the other published versions of the template with a column, not of one month, that this version does not have.
+CREATE OR ALTER FUNCTION rpt.fn_VersionsWithMoreColumns (@TemplateVersionId int)
+RETURNS TABLE
+AS
+RETURN
+SELECT DISTINCT tv.Id AS TemplateVersionId
+  FROM cfg.TemplateVersion AS me
+  JOIN cfg.TemplateVersion AS tv ON tv.TemplateId = me.TemplateId AND tv.Id <> me.Id AND tv.Status IN (1, 2) AND tv.WorkflowMode <> 1
+  JOIN cfg.SheetDef AS sd ON sd.TemplateVersionId = tv.Id AND sd.IsDeleted = 0
+  JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id AND td.IsDeleted = 0
+  JOIN cfg.ColumnDef AS cd ON cd.TableDefId = td.Id AND cd.IsDeleted = 0 AND cd.IsMonthColumn = 0
+ WHERE me.Id = @TemplateVersionId
+   AND NOT EXISTS (SELECT 1 FROM cfg.SheetDef AS es
+                     JOIN cfg.TableDef AS et ON et.SheetDefId = es.Id AND et.Code = td.Code AND et.IsDeleted = 0
+                     JOIN cfg.ColumnDef AS ec ON ec.TableDefId = et.Id AND ec.Code = cd.Code AND ec.IsDeleted = 0
+                    WHERE es.TemplateVersionId = me.Id AND es.Code = sd.Code AND es.IsDeleted = 0);
 GO
 
 -- F60: one column of the list of a table view (",<new line> expression AS [Code]"), empty where @Mark is not. A text that is empty stays so.
@@ -678,9 +697,11 @@ v AS (
            CONVERT(varchar(64), HASHBYTES('SHA2_256', CONCAT(
                N'tpl=', CAST((SELECT t.Id AS i, t.Code AS c, tv.Id AS v, tv.[Version] AS n, tv.Layout AS l, tv.WorkflowMode AS w
                                 FROM cfg.Template AS t WHERE t.Id = tv.TemplateId FOR XML RAW(N'r'), TYPE) AS nvarchar(max)),
-               -- F60: the versions a column can have been added after (rpt.fn_ColumnsAddedLater).
-               N';ev=', CAST((SELECT e.Id AS i FROM cfg.TemplateVersion AS e
-                               WHERE e.TemplateId = tv.TemplateId AND e.Id < tv.Id AND e.Status IN (1, 2) ORDER BY e.Id FOR XML RAW(N'r'), TYPE) AS nvarchar(max)),
+               -- F60: the columns another version does not have (rpt.fn_ColumnsAddedLater); a new version that has them all changes nothing here.
+               N';ev=', CAST((SELECT n.ColumnDefId AS i
+                                FROM cfg.SheetDef AS sd JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id CROSS APPLY rpt.fn_ColumnsAddedLater(td.Id) AS n
+                               WHERE sd.TemplateVersionId = tv.Id AND sd.IsDeleted = 0 AND td.IsDeleted = 0
+                               ORDER BY n.ColumnDefId FOR XML RAW(N'r'), TYPE) AS nvarchar(max)),
                N';sh=', CAST((SELECT sd.Id AS i, sd.Code AS c, JSON_VALUE(sd.NameL10n, N'$.en') AS e
                                 FROM cfg.SheetDef AS sd WHERE sd.TemplateVersionId = tv.Id AND sd.IsDeleted = 0
                                ORDER BY sd.Id FOR XML RAW(N'r'), TYPE) AS nvarchar(max)),
