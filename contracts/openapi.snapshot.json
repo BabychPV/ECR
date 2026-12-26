@@ -15092,7 +15092,7 @@
             "type": "integer"
           },
           "warnings": {
-            "description": "Попередження (не відмови): `effectiveFromShiftedToJanuary` (ключ `documents.migrateWarnEffectiveFromJanuary`,\nпараметри `requested`, `effective`); ✎ B2 L2: `headerFieldsLostForAllPeriods` (ключ\n`documents.migrateWarnHeaderFieldsLost`) — поля шапки, яких немає в новій версії, втратять значення для ВСІХ\nперіодів, і до X теж; `null` — немає.",
+            "description": "Попередження (не відмови): `effectiveFromShiftedToJanuary` (ключ `documents.migrateWarnEffectiveFromJanuary`,\nпараметри `requested`, `effective`); ✎ B2 L2: `headerFieldsLostForAllPeriods` (ключ\n`documents.migrateWarnHeaderFieldsLost`) — поля шапки, яких немає в новій версії, втратять значення для ВСІХ\nперіодів, і до X теж; `null` — немає.\nF183: `typedNumbersNotRecognised` (`documents.migrateWarnTypedNotRecognised`) - the items of the kind `TypedNotRecognised` name columns\nwith typed numbers that a later load of a source may replace.",
             "items": {
               "$ref": "#/components/schemas/VersionMigrationWarning"
             },

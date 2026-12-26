@@ -49643,6 +49643,8 @@ export interface components {
              *     параметри `requested`, `effective`); ✎ B2 L2: `headerFieldsLostForAllPeriods` (ключ
              *     `documents.migrateWarnHeaderFieldsLost`) — поля шапки, яких немає в новій версії, втратять значення для ВСІХ
              *     періодів, і до X теж; `null` — немає.
+             *     F183: `typedNumbersNotRecognised` (`documents.migrateWarnTypedNotRecognised`) - the items of the kind `TypedNotRecognised` name columns
+             *     with typed numbers that a later load of a source may replace.
              */
             warnings?: null | components["schemas"]["VersionMigrationWarning"][];
         };

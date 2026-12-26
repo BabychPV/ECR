@@ -48,21 +48,31 @@ public sealed partial class DocumentVersionMigrationStore
         """;
 
     /// <summary>
-    /// The cells whose last certain entry is older than a typed number that is in doubt. Only a cell that holds something counts: a number the project has
-    /// left behind on another version can no longer be lost.
+    /// The cells with a typed number that no certain entry has replaced by a later number, and that the load may not know as typed: the entry is in doubt, or
+    /// a later one says that the cell was emptied. This cell holds a number, so another one was emptied; the load cannot see that. A number the project has
+    /// left behind on another version can no longer be lost: the cell has to hold something. Also a typed number in a cell that the new version connects
+    /// to a source (<c>@bindings</c>): there only the mark of a manual value holds a number.
     /// </summary>
     /// <remarks>
     /// The last entry of a column is the one with the highest <c>Id</c>, as in <c>IntegrationCellPatcher.ManualCellsSql</c>. The index of the journal is
-    /// read once for each document, and only a last entry that is in doubt and newer than the certain ones is looked up in the table. The cell is
-    /// looked for in both versions: a move that was interrupted has put a part of the rows into the other one.
+    /// read once for each document; the last entries are looked up in the table only for a cell with one in doubt or with several. ⛔ The time of
+    /// an entry has the type of the journal, which is divided by it: with another precision every look-up opens all months. Who wrote an entry
+    /// is read from the second index first, once for each document: a cell only the source has written needs no look-up. The number is
+    /// looked for in both versions, by month in the column of each: a move that was interrupted has put a part of the rows into the other one.
     /// </remarks>
     internal const string TypedNumbersInDoubtSql = $"""
-        DECLARE @entry TABLE (EntryId int NOT NULL, SourceId int NOT NULL, TargetId int NULL, InDoubt bit NOT NULL, PRIMARY KEY (EntryId, SourceId));
-        INSERT INTO @entry (EntryId, SourceId, TargetId, InDoubt)
+        DECLARE @asked TABLE (EntryId int NOT NULL, SourceId int NOT NULL, TargetId int NULL, InDoubt bit NOT NULL);
+        INSERT INTO @asked (EntryId, SourceId, TargetId, InDoubt)
         SELECT e.j, e.s, e.t, e.d FROM OPENJSON(@entries) WITH (j int, s int, t int, d bit) AS e;
+        DECLARE @entry TABLE (EntryId int NOT NULL, SourceId int NOT NULL, InDoubt bit NOT NULL, PRIMARY KEY (EntryId, SourceId));
+        INSERT INTO @entry (EntryId, SourceId, InDoubt) SELECT EntryId, SourceId, MAX(CAST(InDoubt AS int)) FROM @asked GROUP BY EntryId, SourceId;
+        DECLARE @place TABLE (SourceId int NOT NULL, ColumnDefId int NOT NULL, PRIMARY KEY (SourceId, ColumnDefId));
+        INSERT INTO @place (SourceId, ColumnDefId) SELECT SourceId, SourceId FROM @asked UNION SELECT SourceId, TargetId FROM @asked WHERE TargetId IS NOT NULL;
+        DECLARE @bound TABLE (SourceId int NOT NULL, RowKey nvarchar(100) NOT NULL, MonthNumber int NULL, INDEX IX_bound CLUSTERED (SourceId, RowKey));
+        INSERT INTO @bound (SourceId, RowKey, MonthNumber) SELECT b.s, b.r, b.m FROM OPENJSON(@bindings) WITH (s int, r nvarchar(100), m int) AS b;
         DECLARE @column TABLE (Id int NOT NULL PRIMARY KEY);
         INSERT INTO @column (Id) SELECT DISTINCT EntryId FROM @entry;
-        DECLARE @last TABLE (RowId bigint NOT NULL, ColumnDefId int NOT NULL, LastId bigint NOT NULL, ChangedAt datetime2(7) NOT NULL,
+        DECLARE @last TABLE (RowId bigint NOT NULL, ColumnDefId int NOT NULL, LastId bigint NOT NULL, ChangedAt datetime2(3) NOT NULL,
                              PRIMARY KEY (RowId, ColumnDefId));
         INSERT INTO @last (RowId, ColumnDefId, LastId, ChangedAt)
         SELECT k.TableRowId, k.ColumnDefId, k.Id, k.ChangedAt
@@ -75,25 +85,56 @@ public sealed partial class DocumentVersionMigrationStore
                    AND (@templateId IS NULL OR d.TemplateId = @templateId OR (d.TemplateId IS NULL AND @isPrimary = 1))) AS k
          WHERE k.Place = 1
         OPTION (RECOMPILE);
-        DECLARE @open TABLE (RowId bigint NOT NULL, SourceId int NOT NULL, TargetId int NULL, LastId bigint NOT NULL, ChangedAt datetime2(7) NOT NULL,
-                             PRIMARY KEY (RowId, SourceId, LastId));
-        INSERT INTO @open (RowId, SourceId, TargetId, LastId, ChangedAt)
-        SELECT n.RowId, n.SourceId, n.TargetId, n.LastId, n.ChangedAt
-          FROM (SELECT l.RowId, e.SourceId, e.TargetId, e.InDoubt, l.LastId, l.ChangedAt,
-                       MAX(CASE WHEN e.InDoubt = 0 THEN l.LastId ELSE 0 END) OVER (PARTITION BY l.RowId, e.SourceId) AS CertainId
+        DECLARE @cell TABLE (RowId bigint NOT NULL, SourceId int NOT NULL, LastId bigint NOT NULL, ChangedAt datetime2(3) NOT NULL,
+                             InDoubt bit NOT NULL, PRIMARY KEY (RowId, SourceId, LastId));
+        INSERT INTO @cell (RowId, SourceId, LastId, ChangedAt, InDoubt)
+        SELECT k.RowId, k.SourceId, k.LastId, k.ChangedAt, k.InDoubt
+          FROM (SELECT l.RowId, e.SourceId, l.LastId, l.ChangedAt, e.InDoubt,
+                       MAX(CASE WHEN e.InDoubt = 1 THEN 1 ELSE 0 END) OVER (PARTITION BY l.RowId, e.SourceId) AS AnyDoubt,
+                       COUNT(*) OVER (PARTITION BY l.RowId, e.SourceId) AS Entries
                   FROM @last AS l
-                  JOIN @entry AS e ON e.EntryId = l.ColumnDefId) AS n
-         WHERE n.InDoubt = 1 AND n.LastId > n.CertainId
+                 INNER HASH JOIN @entry AS e ON e.EntryId = l.ColumnDefId) AS k
+         WHERE k.AnyDoubt = 1 OR k.Entries > 1 OR EXISTS (SELECT 1 FROM @bound AS b WHERE b.SourceId = k.SourceId)
+        OPTION (RECOMPILE);
+        DECLARE @person TABLE (RowId bigint NOT NULL, SourceId int NOT NULL, PRIMARY KEY (RowId, SourceId));
+        IF EXISTS (SELECT 1 FROM @cell)
+            INSERT INTO @person (RowId, SourceId)
+            SELECT DISTINCT k.RowId, k.SourceId
+              FROM doc.Document AS d
+             INNER LOOP JOIN aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId))) ON c.DocumentId = d.Id
+             INNER HASH JOIN @cell AS k ON k.LastId = c.Id
+             WHERE d.ProjectId = @projectId AND c.PeriodKey >= @fromPeriodKey AND c.Origin IN ({CellChangeOrigins.HumanOriginsSql})
+               AND (@templateId IS NULL OR d.TemplateId = @templateId OR (d.TemplateId IS NULL AND @isPrimary = 1))
+            OPTION (RECOMPILE);
+        DECLARE @said TABLE (RowId bigint NOT NULL, SourceId int NOT NULL, LastId bigint NOT NULL, PeriodKey int NOT NULL,
+                             InDoubt bit NOT NULL, IsNumber bit NOT NULL, IsTyped bit NOT NULL, PRIMARY KEY (RowId, SourceId, LastId));
+        INSERT INTO @said (RowId, SourceId, LastId, PeriodKey, InDoubt, IsNumber, IsTyped)
+        SELECT k.RowId, k.SourceId, k.LastId, c.PeriodKey, k.InDoubt, IIF(DATALENGTH(c.NewValue) > 0, 1, 0),
+               IIF(DATALENGTH(c.NewValue) > 0 AND c.Origin IN ({CellChangeOrigins.HumanOriginsSql}), 1, 0)
+          FROM @person AS p
+         INNER HASH JOIN @cell AS k ON k.RowId = p.RowId AND k.SourceId = p.SourceId
+         INNER LOOP JOIN aud.CellChange AS c ON c.ChangedAt = k.ChangedAt AND c.Id = k.LastId
+         WHERE c.PeriodKey >= @fromPeriodKey
         OPTION (RECOMPILE);
         SELECT n.SourceId AS ColumnDefId, COUNT_BIG(*) AS Numbers
           FROM (SELECT DISTINCT o.RowId, o.SourceId
-                  FROM @open AS o
-                 INNER LOOP JOIN aud.CellChange AS c ON c.ChangedAt = o.ChangedAt AND c.Id = o.LastId
-                 WHERE c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND DATALENGTH(c.NewValue) > 0 AND c.PeriodKey >= @fromPeriodKey
-                   AND EXISTS (SELECT 1 FROM doc.TableRow AS r WHERE r.PeriodKey = c.PeriodKey AND r.Id = o.RowId AND r.IsDeleted = 0)
-                   AND EXISTS (SELECT 1 FROM doc.CellValue AS v
-                                WHERE v.PeriodKey = c.PeriodKey AND v.TableRowId = o.RowId AND v.ColumnDefId IN (o.SourceId, o.TargetId)
-                                  AND v.IsEmpty = 0)) AS n
+                  FROM (SELECT s.RowId, s.SourceId, s.PeriodKey, s.LastId, s.InDoubt, s.IsTyped,
+                               MAX(CASE WHEN s.InDoubt = 0 AND s.IsNumber = 1 THEN s.LastId END) OVER (PARTITION BY s.RowId, s.SourceId) AS NumberId,
+                               MAX(CASE WHEN s.IsNumber = 0 THEN s.LastId END) OVER (PARTITION BY s.RowId, s.SourceId) AS EmptiedId
+                          FROM @said AS s) AS o
+                 WHERE o.IsTyped = 1 AND o.LastId >= ISNULL(o.NumberId, 0)
+                   AND EXISTS (SELECT 1 FROM doc.TableRow AS r
+                                WHERE r.PeriodKey = o.PeriodKey AND r.Id = o.RowId AND r.IsDeleted = 0
+                                  AND (o.InDoubt = 1 OR o.EmptiedId > o.LastId
+                                       OR (EXISTS (SELECT 1 FROM @bound AS b
+                                                    WHERE b.SourceId = o.SourceId AND b.RowKey = r.RowKey
+                                                      AND (b.MonthNumber IS NULL OR b.MonthNumber = o.PeriodKey % 100))
+                                           AND NOT EXISTS (SELECT 1 FROM @place AS m
+                                                             JOIN doc.CellFormulaOverride AS f ON f.ColumnDefId = m.ColumnDefId
+                                                            WHERE m.SourceId = o.SourceId AND f.PeriodKey = o.PeriodKey AND f.TableRowId = o.RowId))))
+                   AND EXISTS (SELECT 1 FROM @place AS p
+                                 JOIN doc.CellValue AS v ON v.ColumnDefId = p.ColumnDefId
+                                WHERE p.SourceId = o.SourceId AND v.PeriodKey = o.PeriodKey AND v.TableRowId = o.RowId AND v.IsEmpty = 0)) AS n
          GROUP BY n.SourceId
         OPTION (RECOMPILE);
         """;
@@ -121,10 +162,22 @@ public sealed partial class DocumentVersionMigrationStore
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<CellBindingOfVersion>> ListCellBindingsAsync(int sourceVersionId, int targetVersionId, CancellationToken ct)
+        => await (
+                from b in db.CellSourceBindings.AsNoTracking()
+                join t in db.TableDefs.AsNoTracking() on b.TableDefId equals t.Id
+                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+                where b.IsActive && (s.TemplateVersionId == sourceVersionId || s.TemplateVersionId == targetVersionId)
+                select new CellBindingOfVersion(s.TemplateVersionId, b.ColumnDefId, b.RowKey))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<int, long>> CountTypedNumbersInDoubtAsync(
-        int projectId, int fromPeriodKey, IReadOnlyCollection<TypedNumberEntry> entries, CancellationToken ct)
+        int projectId, int fromPeriodKey, IReadOnlyCollection<TypedNumberEntry> entries, IReadOnlyCollection<NewlyBoundCell> bound, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(entries);
+        ArgumentNullException.ThrowIfNull(bound);
         if (entries.Count == 0)
         {
             return new Dictionary<int, long>();
@@ -139,6 +192,10 @@ public sealed partial class DocumentVersionMigrationStore
                 new SqlParameter("@projectId", projectId),
                 new SqlParameter("@fromPeriodKey", fromPeriodKey),
                 new SqlParameter("@entries", System.Data.SqlDbType.NVarChar, -1) { Value = asked },
+                new SqlParameter("@bindings", System.Data.SqlDbType.NVarChar, -1)
+                {
+                    Value = JsonSerializer.Serialize(bound.Select(b => new { s = b.SourceColumnId, r = b.RowKey, m = b.Month })),
+                },
                 TemplateParameter(),
                 PrimaryParameter())
             .ToListAsync(ct)

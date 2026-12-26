@@ -61,6 +61,15 @@ describe('auditDetailsText', () => {
     expect(auditDetails(null).pairs).toStrictEqual([]);
   });
 
+  // F183. Mutation: remove the name of its own - red (`Typed not recognised` says nothing to a person).
+  it('a move names the columns with typed numbers at risk in the words of the preview, and only when there are any', () => {
+    expect(auditDetails('{"documents":3,"typedNotRecognised":["S1.T1.C8","S1.T1.C9"]}').pairs).toStrictEqual([
+      { name: 'Documents', value: '3' },
+      { name: '⟦documents.migrateKindTypedNotRecognised⟧', value: 'S1.T1.C8, S1.T1.C9' },
+    ]);
+    expect(auditDetails('{"documents":3,"typedNotRecognised":null}').pairs).toStrictEqual([{ name: 'Documents', value: '3' }]);
+  });
+
   it('не об’єкт або зіпсований JSON — як є; порожньо — тире', () => {
     expect(auditDetailsText('plain text')).toBe('plain text');
     expect(auditDetailsText('[1,2]')).toBe('[1,2]');

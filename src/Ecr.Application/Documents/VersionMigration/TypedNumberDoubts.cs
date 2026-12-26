@@ -26,6 +26,18 @@ public sealed record ColumnHistory(IReadOnlyList<ColumnOfVersion> Columns, IRead
 /// <param name="InDoubt">After the move the kept data does not say that the entry is one of the target column.</param>
 public sealed record TypedNumberEntry(int EntryColumnId, int SourceColumnId, int? TargetColumnId, bool InDoubt);
 
+/// <summary>A cell that a source fills by the binding of a version of the template (<c>ext.CellSourceBinding</c>).</summary>
+/// <param name="VersionId">The version.</param>
+/// <param name="ColumnDefId">Its column.</param>
+/// <param name="RowKey">Row.</param>
+public sealed record CellBindingOfVersion(int VersionId, int ColumnDefId, string RowKey);
+
+/// <summary>A cell the target version connects to a source and the source version does not.</summary>
+/// <param name="SourceColumnId">The column of the source version its number stands in.</param>
+/// <param name="RowKey">Row.</param>
+/// <param name="Month">Only in this month; <c>null</c> - in every one.</param>
+public sealed record NewlyBoundCell(int SourceColumnId, string RowKey, int? Month);
+
 /// <summary>
 /// F183: after which moves a number a person typed can no longer be told from one of the source. The journal keeps the column of the version the number
 /// was typed on; which one that is today is only known from the codes and the kept renames. They do not keep the order of the moves.
@@ -51,9 +63,10 @@ public static class TypedNumberDoubts
     /// <param name="sourceVersionId">The version the project is on.</param>
     /// <param name="targetVersionId">The version it moves to.</param>
     /// <param name="followed"><see cref="EntriesFollowRenames"/>.</param>
+    /// <param name="bound">Source columns whose entries matter although nothing is in doubt: the target version connects cells of them to a source.</param>
     public static IReadOnlyList<TypedNumberEntry> Find(
         ColumnHistory history, IReadOnlyList<(int From, int To)> renames, IReadOnlyDictionary<int, int> moved, IReadOnlySet<int> byMonth,
-        int sourceVersionId, int targetVersionId, bool followed)
+        int sourceVersionId, int targetVersionId, bool followed, IReadOnlySet<int>? bound = null)
     {
         ArgumentNullException.ThrowIfNull(history);
         ArgumentNullException.ThrowIfNull(renames);
@@ -85,7 +98,7 @@ public static class TypedNumberDoubts
         }
 
         var inDoubt = found.Where(e => e.InDoubt).Select(e => e.SourceColumnId).ToHashSet();
-        return [.. found.Where(e => inDoubt.Contains(e.SourceColumnId))];
+        return [.. found.Where(e => inDoubt.Contains(e.SourceColumnId) || bound?.Contains(e.SourceColumnId) == true)];
 
         // Where the number of an entry stands now. An entry of today's version names the column itself.
         (List<ColumnOfVersion> Sources, bool Lost) SourcesOf(ColumnOfVersion entry, HashSet<ColumnOfVersion> known)
@@ -107,6 +120,28 @@ public static class TypedNumberDoubts
                 ? ([.. sources], false)
                 : ([.. graph.From(entry, everyCode: true).Where(c => c.VersionId == sourceVersionId)], true);
         }
+    }
+
+    /// <summary>The cells of the source version that only the target version connects to a source.</summary>
+    /// <param name="bindings">The active bindings of both versions.</param>
+    /// <param name="plan">Pairs of columns.</param>
+    /// <param name="targetVersionId">The version the project moves to.</param>
+    public static IReadOnlyList<NewlyBoundCell> NewlyBound(
+        IReadOnlyList<CellBindingOfVersion> bindings, VersionMigrationPlan plan, int targetVersionId)
+    {
+        ArgumentNullException.ThrowIfNull(bindings);
+        ArgumentNullException.ThrowIfNull(plan);
+        var before = bindings.Where(b => b.VersionId != targetVersionId).Select(b => (b.ColumnDefId, b.RowKey.ToUpperInvariant())).ToHashSet();
+        var sources = plan.Columns.Select(c => (c.TargetColumnDefId, c.SourceColumnDefId, Month: (int?)null))
+            .Concat(plan.MonthColumns.Select(c => (c.TargetColumnDefId, c.SourceColumnDefId, Month: (int?)c.MonthNumber)))
+            .ToLookup(c => c.TargetColumnDefId);
+        return
+        [
+            .. bindings.Where(b => b.VersionId == targetVersionId)
+                .SelectMany(b => sources[b.ColumnDefId].Select(s => new NewlyBoundCell(s.SourceColumnDefId, b.RowKey, s.Month)))
+                .Where(c => !before.Contains((c.SourceColumnId, c.RowKey.ToUpperInvariant())))
+                .Distinct(),
+        ];
     }
 
     /// <summary>The columns of all versions, joined by renames and by equal codes.</summary>

@@ -1,9 +1,18 @@
 // tests/Ecr.Api.Tests/DocumentVersionMigrationTests.TypedNumberWarning.cs
+using System.Data.Common;
+using System.Globalization;
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -76,19 +85,214 @@ public sealed partial class DocumentVersionMigrationTests
         await ReportAsync(client, s, dryRun: false, ColumnOnlyRenames(s)).ConfigureAwait(true);
 
         await TypedAsync(db, s, s.TargetColumns["C2"]).ConfigureAwait(true);
-        object[] renamesBack =
-        [
+        AssertNothingNamed(
+            await ReportAsync(client, s with { TargetVersionId = s.Doc.TemplateVersionId }, dryRun: true, RenameOf(s, $"C2X_{s.Tag}", $"C2_{s.Tag}"))
+                .ConfigureAwait(true));
+    }
+
+    /// <summary>
+    /// The move runs as a job and nobody looks at a preview: the result of the job names the column and says what to do, and the journal keeps it.
+    /// A column this move renames is named with its new code too: the old one is gone. The journal is read before the documents are locked.
+    /// </summary>
+    /// <remarks>Mutations: always <c>jobs.migrateDone</c> - the result does not name the column; count in the plan under the lock.</remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F183")]
+    public async Task The_result_of_the_job_names_the_typed_numbers_at_risk(bool renamedAgain)
+    {
+        var s = await ArrangeAsync(Target.ColumnRenamed, extraPermission: "Document.View", periodKey: 209909).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        await PublishFirstAsync(db, s).ConfigureAwait(true);
+        var (version, _, underTheOldCode) = await ThirdVersionAsync(db, s, renamedAgain).ConfigureAwait(true);
+        var third = s with { TargetVersionId = version };
+        var back = s with { TargetVersionId = s.Doc.TemplateVersionId };
+
+        var watch = new TypedCountWatch();
+        using var app = new EcrApiFactory(sql)
+        {
+            ExtraServices = services => services.ConfigureDbContext<EcrDbContext>(options => options.AddInterceptors(watch)),
+        };
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+        await ReportAsync(client, third, dryRun: false, renames: null).ConfigureAwait(true);
+        await TypedAsync(db, s, underTheOldCode).ConfigureAwait(true);
+        await ReportAsync(client, back, dryRun: false, renames: null).ConfigureAwait(true);
+        await ReportAsync(client, s, dryRun: false, ColumnOnlyRenames(s)).ConfigureAwait(true);
+
+        watch.InTransaction.Clear();
+        var accepted = await client.PostAsJsonAsync(
+            new Uri($"/api/v1/documents/{s.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/migrate-version", UriKind.Relative),
             new
             {
-                fromTableCode = s.TargetTableCode,
-                toTableCode = s.TargetTableCode,
-                sheetCode = (string?)null,
-                columns = new[] { new { fromColumnCode = $"C2X_{s.Tag}", toColumnCode = $"C2_{s.Tag}" } },
-            },
-        ];
-        AssertNothingNamed(
-            await ReportAsync(client, s with { TargetVersionId = s.Doc.TemplateVersionId }, dryRun: true, renamesBack).ConfigureAwait(true));
+                targetVersionId = version,
+                mode = "Safe",
+                dryRun = false,
+                async = true,
+                tableRenames = renamedAgain ? RenameOf(s, $"C2X_{s.Tag}", $"C2Y_{s.Tag}") : null,
+            }).ConfigureAwait(true);
+        var body = await accepted.Content.ReadAsStringAsync().ConfigureAwait(true);
+        Assert.True(accepted.StatusCode == HttpStatusCode.Accepted, $"{accepted.StatusCode}: {body} {app.ErrorsText}");
+        var job = await WaitJobAsync(client, JsonDocument.Parse(body).RootElement.GetProperty("jobId").GetString()!, app).ConfigureAwait(true);
+
+        Assert.True(job.GetProperty("state").GetString() == "Succeeded", $"{job.GetRawText()} {app.ErrorsText}");
+        var table = $"{s.Doc.SheetCode}.{s.TargetTableCode}";
+        var column = renamedAgain ? $"{table}.C2X_{s.Tag} \u2192 {table}.C2Y_{s.Tag}" : $"{table}.C2X_{s.Tag}";
+        var message = job.GetProperty("message").GetString();
+        Assert.Contains(column, message, StringComparison.Ordinal);
+        Assert.Contains("type its number again", message, StringComparison.Ordinal);
+
+        var details = await db.Database
+            .SqlQuery<string>($"SELECT ISNULL(DetailsJson, N'') AS Value FROM aud.SecurityEvent WHERE EventType = N'DocumentVersionMigrated' AND ChangedByUserId = {s.UserId}")
+            .ToListAsync().ConfigureAwait(true);
+        var kept = Assert.Single(
+            details.Select(d => JsonDocument.Parse(d).RootElement.GetProperty("typedNotRecognised")), t => t.ValueKind == JsonValueKind.Array);
+        Assert.Equal(column, Assert.Single(kept.EnumerateArray()).GetString());
+        Assert.False(Assert.Single(watch.InTransaction));
     }
+
+    /// <summary>
+    /// The move to the year layout was interrupted: the number typed in March stands in the column of March already, the other months still in F. The
+    /// second attempt names the column as the first one did.
+    /// </summary>
+    /// <remarks>Mutation: look for the number only in the column of the source version.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F183")]
+    public async Task A_resumed_move_to_the_year_layout_names_the_typed_number_that_has_already_moved()
+    {
+        const int March = 209903;
+        var y = await ArrangeYearAsync(targetMonths: 12).ConfigureAwait(true);
+        try
+        {
+            var row = y.Row1ByPeriod[March];
+            await using var db = y.Builder.CreateContext();
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue,
+                                            ChangedByUserId, Origin, IsLateEdit, IsOutOfWindow)
+                VALUES ({DateTime.UtcNow.AddHours(-2)}, {March}, {y.Doc.DocumentId}, {row}, {y.Row1Key}, {y.SourceF}, N'20', N'30', {y.UserId}, {Person}, 0, 0)
+                """).ConfigureAwait(true);
+
+            using var app = CreateYearApp();
+            using var client = await SignedInAsync(app, y.UserName).ConfigureAwait(true);
+            await AssertNamedAsync().ConfigureAwait(true);
+
+            var moved = await db.Database.ExecuteSqlAsync($"""
+                UPDATE doc.CellValue SET ColumnDefId = {y.TargetFMonths[3]}, TableDefId = {y.TargetTableDefId}
+                 WHERE PeriodKey = {March} AND TableRowId = {row} AND ColumnDefId = {y.SourceF}
+                """).ConfigureAwait(true);
+            Assert.Equal(1, moved);
+            await AssertNamedAsync().ConfigureAwait(true);
+
+            async Task AssertNamedAsync()
+            {
+                using var response = await PostYearAsync(client, y, dryRun: true).ConfigureAwait(false);
+                var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {body} {app.ErrorsText}");
+                var named = Assert.Single(
+                    JsonDocument.Parse(body).RootElement.GetProperty("items").EnumerateArray(), i => i.GetProperty("kind").GetString() == TypedKind);
+                Assert.Equal($"{y.TablePath}.{y.FCode}", named.GetProperty("path").GetString());
+                Assert.Equal(1, named.GetProperty("values").GetInt64());
+            }
+        }
+        finally
+        {
+            await CleanupYearAsync(y).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
+    /// The new version connects a cell with a typed number to PI. Nothing holds the number there, so the preview names its column. A cell that is
+    /// connected on the present version already, and one with the mark of a manual value, are not named: the move changes nothing for them.
+    /// </summary>
+    /// <remarks>Mutation: do not read the bindings of the new version - the preview says only that the number is moved.</remarks>
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F183")]
+    public async Task The_preview_names_the_column_that_the_new_version_connects_to_a_source(bool connectedBefore, bool manual, bool named)
+    {
+        const int September = 209909;
+        var y = await ArrangeYearAsync(targetMonths: 12).ConfigureAwait(true);
+        try
+        {
+            var row = y.Row1ByPeriod[September];
+            var column = y.Doc.MonthColumnDefIds[8];
+            var mapId = await AddMappingAsync(y.TargetM9).ConfigureAwait(true);
+            await using var db = y.Builder.CreateContext();
+            db.CellSourceBindings.Add(Bound(y.TargetTableDefId, y.TargetM9));
+            if (connectedBefore)
+            {
+                db.CellSourceBindings.Add(Bound(y.Doc.TableDefId, column));
+            }
+
+            if (manual)
+            {
+                var instance = await db.TableRows.AsNoTracking().Where(r => r.PeriodKeyValue == September && r.Id == row).Select(r => r.TableInstanceId)
+                    .SingleAsync().ConfigureAwait(true);
+                db.CellFormulaOverrides.Add(new CellFormulaOverride(
+                    new CellAddress(new PeriodKey(September), row, column), instance, "manual", y.UserId, DateTime.UtcNow));
+            }
+
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue,
+                                            ChangedByUserId, Origin, IsLateEdit, IsOutOfWindow)
+                VALUES ({DateTime.UtcNow.AddHours(-2)}, {September}, {y.Doc.DocumentId}, {row}, {y.Row1Key}, {column}, NULL, N'9', {y.UserId}, {Person}, 0, 0)
+                """).ConfigureAwait(true);
+            var code = await db.ColumnDefs.AsNoTracking().Where(c => c.Id == column).Select(c => c.Code).SingleAsync().ConfigureAwait(true);
+
+            using var app = CreateYearApp();
+            using var client = await SignedInAsync(app, y.UserName).ConfigureAwait(true);
+            using var response = await PostYearAsync(client, y, dryRun: true).ConfigureAwait(true);
+            var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+            Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {body} {app.ErrorsText}");
+            var paths = JsonDocument.Parse(body).RootElement.GetProperty("items").EnumerateArray()
+                .Where(i => i.GetProperty("kind").GetString() == TypedKind).Select(i => i.GetProperty("path").GetString()).ToList();
+            Assert.True(paths.Contains($"{y.TablePath}.{code}") == named, body);
+
+            CellSourceBinding Bound(int table, int target) => CellSourceBinding.Create(
+                mapId, table, target, y.Row1Key, AggregationKind.Sum, isStep: false, CellWindowSpec.CalendarMonth, allowManualOverride: true, y.UserId,
+                DateTime.UtcNow);
+        }
+        finally
+        {
+            await CleanupYearAsync(y).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>Whether the typed numbers were counted inside a transaction, by command.</summary>
+    private sealed class TypedCountWatch : DbCommandInterceptor
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<bool> InTransaction { get; } = new();
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains(DocumentVersionMigrationStore.TypedNumbersInDoubtSql, StringComparison.Ordinal))
+            {
+                InTransaction.Enqueue(command.Transaction is not null);
+            }
+
+            return new ValueTask<InterceptionResult<DbDataReader>>(result);
+        }
+    }
+
+    private static object[] RenameOf(Scenario s, string from, string to) =>
+    [
+        new
+        {
+            fromTableCode = s.TargetTableCode,
+            toTableCode = s.TargetTableCode,
+            sheetCode = (string?)null,
+            columns = new[] { new { fromColumnCode = from, toColumnCode = to } },
+        },
+    ];
 
     private static void AssertNothingNamed(JsonElement report)
     {

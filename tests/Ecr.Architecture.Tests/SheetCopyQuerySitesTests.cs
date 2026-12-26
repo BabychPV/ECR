@@ -345,8 +345,6 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.cs"] =
             "перенос версії міняє TableDefId/SheetDefId на місці — SheetCopyId лишається; значення копій входять у «втрату» (Q4); "
             + "the check of submitted and approved months (LockedChangesSql) is about originals: a copy shows the values of each month itself",
-        ["src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.TypedNumbers.cs"] =
-            "F183: typed numbers by the Id of the row; those of copies are counted like those of the original",
         ["src/Ecr.Infrastructure/Persistence/DocumentVersionStore.cs"] =
             "перелік і порівняння зрізів — за Id зрізу/рядка; рядки копій мають власні Id",
         ["src/Ecr.Infrastructure/Persistence/CalculationBindingStore.cs"] =

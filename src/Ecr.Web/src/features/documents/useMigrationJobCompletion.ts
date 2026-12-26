@@ -42,11 +42,13 @@ async function invalidateAllSlices(client: QueryClient): Promise<void> {
  * @param jobId Migration task; `null` - no migration.
  * @param dialogOpen The dialog is open: it already shows the refusal reason itself, no toast needed.
  * @param onSucceeded The migration finished successfully (caches already reset): close the dialog, forget the task.
+ * @param typedAtRisk F183: the report named typed numbers the next load may replace. The result says so again, and it stays until it is closed.
  */
 export function useMigrationJobCompletion(
   jobId: string | null,
   dialogOpen: boolean,
   onSucceeded: () => void,
+  typedAtRisk = false,
 ): UseQueryResult<JobStatus> {
   const queryClient = useQueryClient();
   const job = useJobStatus(jobId);
@@ -55,8 +57,8 @@ export function useMigrationJobCompletion(
   const error = job.data?.error ?? null;
 
   // The latest current pair "dialog open / callback" without re-running the effect on every render.
-  const latest = useRef({ dialogOpen, onSucceeded });
-  latest.current = { dialogOpen, onSucceeded };
+  const latest = useRef({ dialogOpen, onSucceeded, typedAtRisk });
+  latest.current = { dialogOpen, onSucceeded, typedAtRisk };
   const handled = useRef<string | null>(null);
 
   useEffect(() => {
@@ -72,7 +74,9 @@ export function useMigrationJobCompletion(
         queryClient.invalidateQueries({ predicate: (query) => !isSliceKey(query.queryKey) }),
         invalidateAllSlices(queryClient),
       ]).then(() => {
-        showDone(message ?? t('documents.migrateVersionTitle'));
+        const result = message ?? t('documents.migrateVersionTitle');
+        if (latest.current.typedAtRisk) showWarning(result, `migration-${jobId}`);
+        else showDone(result);
         latest.current.onSucceeded();
       });
     } else if (state === 'Failed' || state === 'Cancelled') {
