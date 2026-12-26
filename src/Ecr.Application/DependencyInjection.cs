@@ -362,6 +362,7 @@ public static class DependencyInjection
         services.AddScoped<Documents.ChangeDocumentKeyHandler>();
         services.AddScoped<Documents.VersionMigration.MigrateDocumentVersionHandler>();
         services.AddScoped<Workflow.GetWorkflowHistoryHandler>();
+        services.AddScoped<Documents.VersionMigration.GetDocumentVersionMovesHandler>();
         services.AddScoped<Audit.SheetActivityQuery>();
         services.AddScoped<Audit.GetSheetActivityHandler>();
         services.AddScoped<Audit.SheetChangesSinceSubmission>();

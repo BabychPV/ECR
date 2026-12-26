@@ -1355,6 +1355,12 @@ public sealed class MigrateDocumentVersionHandler(
                         }),
                         profile.UserId, currentUser.CorrelationId),
                     innerCt).ConfigureAwait(false);
+
+                // F191: the same move in the history of its documents, for those who may not open the audit trail.
+                await audit.WriteStructureChangeAsync(
+                    VersionMoveRecord.For(
+                        clock.UtcNow, projectId, request.TemplateId, request.IsPrimary, dto, plan.FromPeriodKey, profile.UserId, currentUser.CorrelationId),
+                    innerCt).ConfigureAwait(false);
             }
 
             // Read before the completion removes the marker: it covers the ranges of an interrupted attempt too.
