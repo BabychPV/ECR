@@ -4866,6 +4866,10 @@ public interface ISourceEventMapStore
 значень комірок (лише оригінали, `SheetCopyId IS NULL`; походження — `CellChangeOrigins.HumanOriginsSql`). Запис
 позначок — у транзакції обробника, без змін значень.
 
+`KeepHumanCellsOfReturnedMonthsAsync(projectId?, fromPeriodKey, toPeriodKey, at)`: the same marks for months that came back from the archive, where a
+connection made meanwhile found no numbers. Submitted and approved months get them too; the mark names the one who made the connection. Called by
+`ArchiveRestoreExecutor` for the whole year (`projectId` is `null`) and by `UnarchiveProjectHandler` for the project it opens.
+
 #### `ICellFillers` - one machine writes a cell
 
 `FindAsync(columnDefIds, rowKey?)`: what fills the cells already (formula or methodology, binding, field mapping, time windows of the rows,
@@ -9012,6 +9016,9 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   станом `Failed` додає спробу. Новий код події — у `OutboxFlushJob.EventCodes` (через `ArchiveReadinessMailNotifier.EventCodes`).
   Тексти — `seed/features/PROJECTS-restore-retry.sql` (новий лист і позначка; зміна тексту `restoreFailed.body` наявних баз
   — рядками `#UiChanged`).
+- `IArchiveRestoreQueue.IsReturnUnfinishedAsync(year)`: the last return of the year is to be repeated, was given up, or was cancelled after an attempt,
+  and none was done after it. `POST …/unarchive` asks it when the year is hot already: then the typed numbers get their marks in the transaction that
+  opens the project (`IFieldMapConversionStore.KeepHumanCellsOfReturnedMonthsAsync`).
 
 ## ✎ 2026-12-16 «Мої завдання» — проєкт-джерело без наступника (project-window, DESIGN-PROJECT-WINDOW-2026-12-12 §7.7, §9 п.5)
 
