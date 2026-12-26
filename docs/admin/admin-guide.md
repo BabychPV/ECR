@@ -1151,6 +1151,7 @@ runbook, п. 3.
 | `rpt.v_<Шаблон>_<Аркуш>_<Таблиця>_v<Версія>` | та сама таблиця однієї версії | лише для звіту «на конкретну версію»; після переносу проєкту на нову версію його дані тут зникають |
 | `rpt.v_DocumentCells` | довга вʼюха: рядок на комірку | постійна |
 | `rpt.v_DocumentCellsByPermit` | числові комірки за дозволом-власником (поділ місяця між дозволами) | постійна |
+| `rpt.v_DocumentNumbersByPermit` | те саме разом із числами формул шаблону; розраховане число ціле належить дозволу останнього дня місяця | постійна |
 | `rpt.v_Permit`, `rpt.v_PermitAirSource`, `rpt.v_PermitAirSourceSubstance` | дозволи та їхні ліміти | постійні |
 | `rpt.v_RegistryEntry`, `rpt.v_Unit`, `rpt.v_TemplateColumn` | розшифрування Id: назви записів довідників, одиниць і підписи колонок (en/ru/kz) | постійні (R-4) |
 | `rpt.v_StateName`, `rpt.v_RegistryEntryName`, `rpt.v_UnitName`, `rpt.v_ColumnName` | назви кожною активною мовою застосунку: станів і видів, записів довідників, одиниць, аркушів, таблиць і колонок | постійні |
@@ -1463,8 +1464,31 @@ SELECT c.PermitNumber, SUM(c.ValueNumeric) AS Gas
 | PERMIT-1 | 19 |
 | PERMIT-2 | 20 |
 
-⚠ **Колонок із формулами й колонок, які заповнює розрахунок, у цій вʼюсі зараз немає** — лише числові колонки введення. Якщо звіту за дозволом
-потрібне розраховане число, звідси його не взяти: запит не дасть помилки, рядків просто не буде.
+У цій вʼюсі лише числові колонки введення. **Розраховані числа за дозволом** беріть так:
+
+- Колонка з формулою шаблону - `rpt.v_DocumentNumbersByPermit`. Це ті самі колонки й рядки плюс числа формул, а в кінці `DataType` (6 - формула), `SheetNameL10n`,
+  `ColumnMonth` і `ColumnKind` (`Month`, `YearOfMonths`, `Common`; як у `rpt.v_DocumentCells`).
+- Колонка, яку заповнює методика, - `rpt.v_CalculationResult`: в кінці стоять `PermitId`, `PermitEntryCode`, `PermitNumber` і `PermitSource`.
+
+Розраховане число не ділиться: воно ціле належить дозволу, чинному в останній день місяця, навіть якщо введені числа того самого рядка поділено. Тому сума за
+всіма дозволами завжди дорівнює сумі таблиці, а частки введених і розрахованих чисел за одним дозволом можуть різнитися.
+
+<!-- sum-example: permits-formulas -->
+```sql
+SELECT n.PermitNumber, SUM(n.ValueNumeric) AS Carbon
+  FROM rpt.v_DocumentNumbersByPermit AS n
+ WHERE n.PeriodKey BETWEEN 202601 AND 202612 AND n.Status = 2 AND n.SheetCopyOrdinal = 1
+   AND n.SheetCode = N'AIR' AND n.TableCode = N'FLARING' AND n.ColumnCode = N'CARBON'   -- завжди одна колонка: формула зроблена з інших
+ GROUP BY n.PermitId, n.PermitNumber
+ ORDER BY n.PermitNumber;
+```
+
+| PermitNumber | Carbon |
+|---|---|
+| PERMIT-1 | 8 |
+| PERMIT-2 | 70 |
+
+У лютому дозвіл змінився 16-го. Газ того рядка поділено між двома дозволами, а розрахований вуглець (56) увесь пішов дозволу, чинному 28 лютого.
 
 #### Річний аркуш: місяці в колонках
 
@@ -1520,6 +1544,9 @@ SELECT r.PeriodKey, r.MethodologyCode, r.OutputCode, r.UnitCode, SUM(r.Value) AS
 усі його результати. Назви `SheetNameL10n`, `TableNameL10n`, `RowNameL10n` і `SubstanceNameL10n` містять усі мови разом; одну мову дає
 `JSON_VALUE(r.TableNameL10n, '$.en')`. Мова, додана пізніше, читається так само. Рядок, який додав користувач, назви не має: `RowNameL10n` порожній,
 показуйте тоді `SourceRowKey`.
+
+`PermitId`, `PermitEntryCode`, `PermitNumber` і `PermitSource` (`row` - дозвіл рядка, `header` - дозвіл документа) називають дозвіл, чинний в останній день
+місяця. Порожньо, якщо таблиця не має дозволу або місце результату невідоме.
 
 Ключ рядка `SourceRowKey` може бути в кількох таблицях і копіях. Щоб поєднати результати з `rpt.v_DocumentCells`, беріть разом `DocumentId`,
 `PeriodKey`, `SheetCode`, `TableCode`, `SheetCopyOrdinal` і ключ рядка, інакше число повториться. На рядок `v_DocumentCells` має кілька комірок, тож
