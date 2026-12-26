@@ -30,22 +30,29 @@ internal static class ChangedColumnsOfMonth
 
     private const string OfTheMonth = "c.DocumentId = @document AND c.PeriodKey = @period";
 
-    /// <summary>Not seen by the run. The index has all of this, the column and the correlation it does not.</summary>
-    private const string IsNew = $"""
-        ((c.Id > @watermark AND c.ChangedAt >= @cellsSince AND c.Origin IN ({CellChangeOrigins.NotInputOriginsSql}))
-         OR (c.Id > @inputsWatermark AND c.ChangedAt >= @enteredSince AND c.Origin NOT IN ({CellChangeOrigins.NotInputOriginsSql})))
-        """;
+    /// <summary>A computed cell the run has not seen. The index has all of this, the column and the correlation it does not.</summary>
+    private const string IsWritten =
+        $"(c.Id > @watermark AND c.ChangedAt >= @cellsSince AND c.Origin IN ({CellChangeOrigins.NotInputOriginsSql}))";
+
+    /// <summary>An entered value the run has not seen.</summary>
+    private const string IsEntered =
+        $"(c.Id > @inputsWatermark AND c.ChangedAt >= @enteredSince AND c.Origin NOT IN ({CellChangeOrigins.NotInputOriginsSql}))";
+
+    private const string IsSeen = $"NOT ({IsWritten} OR {IsEntered})";
 
     private const string ByMonth = "aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))";
 
     private const string ByTime = "aud.CellChange AS c WITH (FORCESEEK (PK_CellChange (ChangedAt)))";
 
     private static readonly string Sql = $"""
-        DECLARE @new int, @newFrom datetime2(3), @newTo datetime2(3), @seen int, @seenFrom datetime2(3), @seenTo datetime2(3);
-        SELECT @new = COUNT(x.NewAt), @newFrom = MIN(x.NewAt), @newTo = MAX(x.NewAt),
+        DECLARE @written int, @writtenFrom datetime2(3), @writtenTo datetime2(3), @entered int, @enteredFrom datetime2(3), @enteredTo datetime2(3),
+                @seen int, @seenFrom datetime2(3), @seenTo datetime2(3);
+        SELECT @written = COUNT(x.WrittenAt), @writtenFrom = MIN(x.WrittenAt), @writtenTo = MAX(x.WrittenAt),
+               @entered = COUNT(x.EnteredAt), @enteredFrom = MIN(x.EnteredAt), @enteredTo = MAX(x.EnteredAt),
                @seen = COUNT(x.SeenAt), @seenFrom = MIN(x.SeenAt), @seenTo = MAX(x.SeenAt)
-          FROM (SELECT CASE WHEN {IsNew} THEN c.ChangedAt END AS NewAt,
-                       CASE WHEN NOT {IsNew} AND c.ChangedAt >= @submitSince THEN c.ChangedAt END AS SeenAt
+          FROM (SELECT CASE WHEN {IsWritten} THEN c.ChangedAt END AS WrittenAt,
+                       CASE WHEN {IsEntered} THEN c.ChangedAt END AS EnteredAt,
+                       CASE WHEN {IsSeen} AND c.ChangedAt >= @submitSince THEN c.ChangedAt END AS SeenAt
                   FROM {ByMonth}
                  WHERE {OfTheMonth} AND c.ChangedAt >= @since) AS x;
 
@@ -57,17 +64,23 @@ internal static class ChangedColumnsOfMonth
         SELECT f.Id
           FROM (SELECT DISTINCT TOP (@columns) e.ColumnDefId AS Id
                   FROM (SELECT c.ColumnDefId FROM {ByMonth}
-                         WHERE @new BETWEEN 1 AND {LookedUp} AND {OfTheMonth} AND c.ChangedAt BETWEEN @newFrom AND @newTo AND {IsNew}
+                         WHERE @written BETWEEN 1 AND {LookedUp} AND {OfTheMonth} AND c.ChangedAt BETWEEN @writtenFrom AND @writtenTo AND {IsWritten}
                         UNION ALL
                         SELECT c.ColumnDefId FROM {ByTime}
-                         WHERE @new > {LookedUp} AND {OfTheMonth} AND c.ChangedAt BETWEEN @newFrom AND @newTo AND {IsNew}
+                         WHERE @written > {LookedUp} AND {OfTheMonth} AND c.ChangedAt BETWEEN @writtenFrom AND @writtenTo AND {IsWritten}
                         UNION ALL
                         SELECT c.ColumnDefId FROM {ByMonth}
-                         WHERE @seen BETWEEN 1 AND {LookedUp} AND {OfTheMonth} AND c.ChangedAt BETWEEN @seenFrom AND @seenTo AND NOT {IsNew}
+                         WHERE @entered BETWEEN 1 AND {LookedUp} AND {OfTheMonth} AND c.ChangedAt BETWEEN @enteredFrom AND @enteredTo AND {IsEntered}
+                        UNION ALL
+                        SELECT c.ColumnDefId FROM {ByTime}
+                         WHERE @entered > {LookedUp} AND {OfTheMonth} AND c.ChangedAt BETWEEN @enteredFrom AND @enteredTo AND {IsEntered}
+                        UNION ALL
+                        SELECT c.ColumnDefId FROM {ByMonth}
+                         WHERE @seen BETWEEN 1 AND {LookedUp} AND {OfTheMonth} AND c.ChangedAt BETWEEN @seenFrom AND @seenTo AND {IsSeen}
                            AND c.CorrelationId = N'{CellChangeOrigins.SubmitRecalculationCorrelation}'
                         UNION ALL
                         SELECT c.ColumnDefId FROM {ByTime}
-                         WHERE @seen > {LookedUp} AND {OfTheMonth} AND c.ChangedAt BETWEEN @seenFrom AND @seenTo AND NOT {IsNew}
+                         WHERE @seen > {LookedUp} AND {OfTheMonth} AND c.ChangedAt BETWEEN @seenFrom AND @seenTo AND {IsSeen}
                            AND c.CorrelationId = N'{CellChangeOrigins.SubmitRecalculationCorrelation}') AS e) AS f;
         """;
 
@@ -79,7 +92,8 @@ internal static class ChangedColumnsOfMonth
     /// <para>
     /// ⛔ The indexes are named, and the entries counted first. Left to itself the server read the journal of ALL documents since the run (2,200
     /// pages for three edits beside 200,000 entries of others); with the index alone each entry is looked up for its column (75,000 pages for
-    /// 24,000 entries the run wrote itself). What the run has not seen and what it has are asked apart: its own entries lie together in time.
+    /// 24,000 entries the run wrote itself). Computed cells, entered values and what the run has seen are asked apart, each between
+    /// its own first and last entry: a calculation writes its cells together, but edits may lie weeks before them.
     /// </para>
     /// </remarks>
     /// <param name="db">Context (its transaction, if any).</param>
