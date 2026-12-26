@@ -258,9 +258,10 @@ public sealed partial class DocumentSourceStateScanTests(SqlServerFixture sql)
         var old = await ReadAsync(OldFingerprintSql, [new(documentId, [.. tables], [.. asked])]);
         Assert.Equal(periods, old.Count);
 
-        // F104 adds what other months have of the page; here nothing.
+        // F104 adds what other months have of the page: here nothing, and in a project of one period there are no other months to ask.
+        var otherMonths = kind == PeriodKind.Monthly ? $"{DocumentSourceIssues.MonthCopiesMarker}0:" : string.Empty;
         Assert.All(old, row => Assert.Equal(
-            $"{row.Value}{DocumentSourceIssues.MonthCopiesMarker}0:", recorded[$"t{world.SourceTemplateId}:{row.Doc}:{row.Period}"]));
+            $"{row.Value}{otherMonths}", recorded[$"t{world.SourceTemplateId}:{row.Doc}:{row.Period}"]));
         Assert.Contains(
             old,
             row => row.Value.StartsWith("2:", StringComparison.Ordinal) && row.Value.Contains("|F2:1:", StringComparison.Ordinal));
