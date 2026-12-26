@@ -82,6 +82,18 @@ public interface IFieldMapConversionStore
     public Task<int> KeepHumanCellsOfProjectAsync(
         int projectId, IReadOnlyCollection<ConvertedCellTarget> cells,
         IReadOnlyCollection<Documents.VersionMigration.VersionMigrationMonthColumn>? monthColumns, string reason, int userId, DateTime at, CancellationToken ct);
+
+    /// <summary>
+    /// <see cref="KeepHumanCellsAsManualAsync"/> for months that have come back from the archive. A connection made meanwhile, by a person or by the move of
+    /// a project, has not found their numbers there, and into the archive itself nothing is written. A submitted or approved month gets its marks too:
+    /// they change no number, and keep it when the month is opened again. The mark names the one who made the connection.
+    /// </summary>
+    /// <param name="projectId">Only the documents of this project; <c>null</c> - of all, as the archive returns a year for all of them.</param>
+    /// <param name="fromPeriodKey">First month.</param>
+    /// <param name="toPeriodKey">Last month.</param>
+    /// <param name="at">When (UTC).</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task KeepHumanCellsOfReturnedMonthsAsync(int? projectId, int fromPeriodKey, int toPeriodKey, DateTime at, CancellationToken ct);
 }
 
 /// <summary>Conversion bounds: exactly one of three.</summary>

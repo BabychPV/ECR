@@ -11,12 +11,15 @@ public sealed partial class RestoreYearTests
     /// A cell was connected to its source while its month lay in the archive, where the connection finds no numbers. The return marks the one a person
     /// typed as a manual value; without the mark the next load writes over it. The number of the source gets none, and a second return adds nothing.
     /// </summary>
-    /// <remarks>Mutation: do not look at the bindings after the return.</remarks>
-    [Fact]
+    /// <param name="approved">The month is approved: it gets the mark as well, so the number is safe when the month is opened again.</param>
+    /// <remarks>Mutations: do not look at the bindings after the return; leave the approved months out.</remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "F190")]
-    public async Task A_number_typed_before_the_archive_is_marked_when_its_cell_was_connected_there()
+    public async Task A_number_typed_before_the_archive_is_marked_when_its_cell_was_connected_there(bool approved)
     {
         const int month = 202703;
         await ExecuteAsync($"""
@@ -40,6 +43,14 @@ public sealed partial class RestoreYearTests
             VALUES ('2026-11-02', {month}, {doc.DocumentId}, {doc.RowIds[0]}, N'{keys[0]}', {column}, NULL, N'50', {user}, N'UserEdit', 0, 0),
                    ('2026-11-02', {month}, {doc.DocumentId}, {doc.RowIds[1]}, N'{keys[1]}', {column}, NULL, N'60', {user}, N'Integration', 0, 0);
             """);
+        if (approved)
+        {
+            await ExecuteAsync($"""
+                INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedAt)
+                VALUES ({doc.DocumentId}, {doc.SheetDefId}, {month}, 2, '2026-11-03');
+                """);
+        }
+
         await ArchiveAsync(doc.ProjectId, month, month);
         var typed = await CellSourceBindingTestKit.BindAsync(db, doc, column, keys[0]);
         _ = await CellSourceBindingTestKit.BindAsync(db, doc, column, keys[1]);

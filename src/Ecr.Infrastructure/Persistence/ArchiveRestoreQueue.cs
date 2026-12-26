@@ -105,6 +105,21 @@ public sealed class ArchiveRestoreQueue(EcrDbContext db) : IArchiveRestoreQueue
         return changed == 1;
     }
 
+    /// <inheritdoc />
+    public async Task<bool> IsReturnUnfinishedAsync(int year, CancellationToken ct)
+        => await db.Database
+            .SqlQuery<int>(
+                $"""
+                 SELECT CASE WHEN EXISTS (
+                            SELECT 1 FROM itg.ArchiveTransferRequest AS r
+                             WHERE r.Year = {year} AND r.Direction = {Restore} AND r.Status <> {ArchiveRestoreStatus.Done}
+                               AND (r.Attempts > 0 OR r.Status = {ArchiveRestoreStatus.Pending})
+                               AND NOT EXISTS (SELECT 1 FROM itg.ArchiveTransferRequest AS d
+                                                WHERE d.Year = r.Year AND d.Direction = r.Direction AND d.Status = {ArchiveRestoreStatus.Done}
+                                                  AND d.Id > r.Id)) THEN 1 ELSE 0 END AS Value
+                 """)
+            .SingleAsync(ct).ConfigureAwait(false) == 1;
+
     /// <summary>Table row (for <c>SqlQuery</c>).</summary>
     private sealed class Row
     {

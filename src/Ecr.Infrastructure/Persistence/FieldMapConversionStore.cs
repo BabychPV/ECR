@@ -95,6 +95,7 @@ public sealed partial class FieldMapConversionStore(
           LEFT JOIN doc.CellFormulaOverride AS o
             ON o.PeriodKey = r.PeriodKey AND o.TableRowId = r.Id AND o.ColumnDefId = a.ColumnDefId
          WHERE (@fromPeriod IS NULL OR i.PeriodKey BETWEEN @fromPeriod AND @toPeriod)
+           AND (@ofProject IS NULL OR EXISTS (SELECT 1 FROM doc.Document AS po WHERE po.Id = i.DocumentId AND po.ProjectId = @ofProject))
            AND (y.Yr IS NULL
                 OR (a.IsMonth = 0 AND i.PeriodKey = y.FirstKey)
                 OR (a.IsMonth = 1 AND (i.PeriodKey % 100 = a.MonthNumber
@@ -291,31 +292,29 @@ public sealed partial class FieldMapConversionStore(
         return await KeepAsync(cells, reason, userId, at, null, ct).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// The same for months that have come back from the archive. A connection made meanwhile, by a person or by the move of a project, has not found their
-    /// numbers there, and into the archive itself nothing is written. The mark names the one who made the connection.
-    /// </summary>
-    /// <param name="fromPeriodKey">First month.</param>
-    /// <param name="toPeriodKey">Last month.</param>
-    /// <param name="at">Now.</param>
-    /// <param name="ct">Cancellation token.</param>
-    internal async Task KeepHumanCellsOfReturnedMonthsAsync(int fromPeriodKey, int toPeriodKey, DateTime at, CancellationToken ct)
+    /// <inheritdoc />
+    public async Task KeepHumanCellsOfReturnedMonthsAsync(int? projectId, int fromPeriodKey, int toPeriodKey, DateTime at, CancellationToken ct)
     {
-        var originals = db.TableInstances.AsNoTracking().OriginalOnly();
+        var originals = db.TableInstances.AsNoTracking().OriginalOnly()
+            .Where(i => i.PeriodKeyValue >= fromPeriodKey && i.PeriodKeyValue <= toPeriodKey);
+        if (projectId is { } project)
+        {
+            originals = originals.Where(i => db.Documents.Any(d => d.Id == i.DocumentId && d.ProjectId == project));
+        }
+
         var cells = await db.CellSourceBindings.AsNoTracking()
-            .Where(b => b.IsActive && originals.Any(
-                i => i.TableDefId == b.TableDefId && i.PeriodKeyValue >= fromPeriodKey && i.PeriodKeyValue <= toPeriodKey))
+            .Where(b => b.IsActive && originals.Any(i => i.TableDefId == b.TableDefId))
             .Select(b => new ConvertedCellTarget(b.Id, b.TableDefId, b.ColumnDefId, b.RowKey))
             .ToListAsync(ct)
             .ConfigureAwait(false);
         if (cells.Count > 0)
         {
-            _ = await KeepAsync(cells, CreateCellBindingsHandler.ManualReason, null, at, (fromPeriodKey, toPeriodKey), ct).ConfigureAwait(false);
+            _ = await KeepAsync(cells, CreateCellBindingsHandler.ManualReason, null, at, (fromPeriodKey, toPeriodKey, projectId), ct).ConfigureAwait(false);
         }
     }
 
     private async Task<Dictionary<int, int>> KeepAsync(
-        IReadOnlyCollection<ConvertedCellTarget> cells, string reason, int? userId, DateTime at, (int From, int To)? range, CancellationToken ct)
+        IReadOnlyCollection<ConvertedCellTarget> cells, string reason, int? userId, DateTime at, (int From, int To, int? ProjectId)? range, CancellationToken ct)
     {
         var renamed = await RenamedParameterAsync(cells, ct).ConfigureAwait(false);
         var rows = await db.Database
@@ -336,11 +335,12 @@ public sealed partial class FieldMapConversionStore(
         return rows.ToDictionary(r => r.BindingId, r => r.Cells);
     }
 
-    /// <summary>The months whose numbers are looked for; <c>null</c> - all.</summary>
-    private static SqlParameter[] MonthsParameters((int From, int To)? range) =>
+    /// <summary>The months whose numbers are looked for, and the project; <c>null</c> - all.</summary>
+    private static SqlParameter[] MonthsParameters((int From, int To, int? ProjectId)? range) =>
     [
         new("@fromPeriod", SqlDbType.Int) { Value = range is { } first ? first.From : DBNull.Value },
         new("@toPeriod", SqlDbType.Int) { Value = range is { } last ? last.To : DBNull.Value },
+        new("@ofProject", SqlDbType.Int) { Value = range?.ProjectId is { } project ? project : DBNull.Value },
     ];
 
     /// <summary>The setting that keeps the "months in columns" tables of every version once a year.</summary>

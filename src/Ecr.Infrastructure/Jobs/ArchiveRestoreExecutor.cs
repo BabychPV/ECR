@@ -52,7 +52,8 @@ public class ArchiveRestoreExecutor(EcrDbContext db, ISqlCapabilities capabiliti
 
             // Cells connected to a source while the year lay in the archive: the typed numbers get their marks before a load can write.
             await new FieldMapConversionStore(db, months)
-                .KeepHumanCellsOfReturnedMonthsAsync(fromPeriodKey, toPeriodKey, TimeProvider.System.GetUtcNow().UtcDateTime, ct).ConfigureAwait(false);
+                .KeepHumanCellsOfReturnedMonthsAsync(null, fromPeriodKey, toPeriodKey, TimeProvider.System.GetUtcNow().UtcDateTime, ct)
+                .ConfigureAwait(false);
         }
         finally
         {
