@@ -53,7 +53,7 @@ public sealed partial class DocumentVersionMigrationTests
                 entityId = await db.EntityFieldMaps.AsNoTracking().Where(m => m.Id == mapId).Select(m => m.SourceEntityId).SingleAsync().ConfigureAwait(true);
             }
 
-            var task = await CollectedInMarchAsync(y, entityId.Value).ConfigureAwait(true);
+            var task = await CollectedInAsync(y, entityId.Value, March).ConfigureAwait(true);
             await Task.Delay(TimeSpan.FromSeconds(2.5)).ConfigureAwait(true);   // the cache of migration markers
             using (var scope = app.Services.CreateScope())
             {
@@ -105,22 +105,21 @@ public sealed partial class DocumentVersionMigrationTests
             """).ConfigureAwait(false);
     }
 
-    /// <summary>March is open, and the source has 5 and 7 for it.</summary>
+    /// <summary>The month is open, and the source has 5 and 7 for it.</summary>
     /// <returns>The task that writes them into the document.</returns>
-    private static async Task<MaterializeTask> CollectedInMarchAsync(YearScenario y, int entityId)
+    private static async Task<MaterializeTask> CollectedInAsync(YearScenario y, int entityId, int month)
     {
-        const int March = 209903;
         await using var db = y.Builder.CreateContext();
         var now = DateTime.UtcNow;
         var project = await db.Projects.FirstAsync(p => p.Id == y.Doc.ProjectId).ConfigureAwait(false);
         project.Activate(now);
         var policy = await db.PeriodPolicies.FirstAsync(p => p.Id == project.PeriodPolicyId).ConfigureAwait(false);
-        var period = await db.Periods.FirstAsync(p => p.ProjectId == y.Doc.ProjectId && p.PeriodKeyValue == March).ConfigureAwait(false);
+        var period = await db.Periods.FirstAsync(p => p.ProjectId == y.Doc.ProjectId && p.PeriodKeyValue == month).ConfigureAwait(false);
         period.RecomputeBoundaries(policy, AtyrauZone);
         await db.SaveChangesAsync().ConfigureAwait(false);
 
         // The scenario closes its months, and a closed one opens only with a reason: the state is set directly.
-        await db.Periods.Where(p => p.ProjectId == y.Doc.ProjectId && p.PeriodKeyValue == March)
+        await db.Periods.Where(p => p.ProjectId == y.Doc.ProjectId && p.PeriodKeyValue == month)
             .ExecuteUpdateAsync(u => u.SetProperty(p => p.State, PeriodState.Open)).ConfigureAwait(false);
 
         var from = period.PeriodStart.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
@@ -136,10 +135,10 @@ public sealed partial class DocumentVersionMigrationTests
                 CancellationToken.None)
             .ConfigureAwait(false);
 
-        var row = y.Row1ByPeriod[March];
-        var instance = await db.TableRows.AsNoTracking().Where(r => r.PeriodKeyValue == March && r.Id == row).Select(r => r.TableInstanceId)
+        var row = y.Row1ByPeriod[month];
+        var instance = await db.TableRows.AsNoTracking().Where(r => r.PeriodKeyValue == month && r.Id == row).Select(r => r.TableInstanceId)
             .SingleAsync().ConfigureAwait(false);
         return new MaterializeTask(
-            entityId, y.Doc.ProjectId, y.Doc.DocumentId, instance, March, from.AddDays(-1), from.AddMonths(1).AddDays(1));
+            entityId, y.Doc.ProjectId, y.Doc.DocumentId, instance, month, from.AddDays(-1), from.AddMonths(1).AddDays(1));
     }
 }
