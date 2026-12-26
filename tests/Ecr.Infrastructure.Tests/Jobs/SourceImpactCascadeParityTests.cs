@@ -336,7 +336,12 @@ public sealed partial class SourceImpactCascadeParityTests(SqlServerFixture sql,
                     CancellationToken.None);
         }
 
-        // (3) Задачі зв'язки → задача каскаду споживача.
+        return await CascadedAsync(consumer, bindingId);
+    }
+
+    /// <summary>(3) Задачі зв'язки → задача каскаду споживача; її <c>cascadePeriods</c>.</summary>
+    private async Task<int[]> CascadedAsync(TestDocument consumer, int bindingId)
+    {
         foreach (var parent in await RowsAsync($"{nameof(IRegistryImpactRecalculationJob)}~src-t{bindingId}-"))
         {
             await using var host = NewHost();
