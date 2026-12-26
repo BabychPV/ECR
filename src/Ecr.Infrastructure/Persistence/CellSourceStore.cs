@@ -1,5 +1,6 @@
 // src/Ecr.Infrastructure/Persistence/CellSourceStore.cs
 using System.Data;
+using Ecr.Application.Documents;
 using Ecr.Application.Integration.RawData;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Integration;
@@ -57,15 +58,22 @@ public sealed class CellSourceStore(EcrDbContext db, Ecr.Application.Ports.IUnit
     /// B49 (debt V-4): <see cref="LastWriteSql"/> over all Ids of the column lineage (<c>@columns</c> is a JSON array,
     /// <see cref="ColumnPathMapper.LineageAsync"/>): after a version transfer, the log before the transfer sits on the Id of the old version.
     /// </summary>
-    /// <remarks>The rest is verbatim <see cref="LastWriteSql"/>; a <c>IX_CellChange_Cell</c> seek for each lineage Id.</remarks>
-    public const string LastWriteLineageSql = """
+    /// <remarks>
+    /// The rest is as in <see cref="LastWriteSql"/>; a <c>IX_CellChange_Cell</c> seek for each lineage Id. ⛔ F183: an Id that is not certain (<c>d</c>) speaks
+    /// only when its last entry is a number a person typed - as the load decides whether it may write (<c>IntegrationCellPatcher</c>). So a cell held
+    /// for that reason says that it was typed.
+    /// </remarks>
+    public const string LastWriteLineageSql = $"""
         SELECT TOP (1) c.Origin, c.NewValue, c.ChangedAt
         FROM doc.TableInstance AS i
         JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = @rowKey
         CROSS APPLY (SELECT TOP (1) cc.Origin, cc.NewValue, cc.ChangedAt, cc.Id
-                     FROM aud.CellChange AS cc
-                     WHERE cc.DocumentId = @document AND cc.TableRowId = r.Id
-                       AND cc.ColumnDefId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON(@columns) AS j)
+                     FROM OPENJSON(@columns) WITH (ColumnDefId int '$.c', Doubt bit '$.d') AS j
+                     CROSS APPLY (SELECT TOP (1) e.Origin, e.NewValue, e.ChangedAt, e.Id
+                                  FROM aud.CellChange AS e
+                                  WHERE e.DocumentId = @document AND e.TableRowId = r.Id AND e.ColumnDefId = j.ColumnDefId
+                                  ORDER BY e.ChangedAt DESC, e.Id DESC) AS cc
+                     WHERE j.Doubt = 0 OR (cc.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND DATALENGTH(cc.NewValue) > 0)
                      ORDER BY cc.ChangedAt DESC, cc.Id DESC) AS c
         WHERE i.DocumentId = @document AND i.TableDefId = @table AND i.PeriodKey IN (@period, @owner)
           AND ((@copy IS NULL AND i.SheetCopyId IS NULL) OR i.SheetCopyId = @copy)
@@ -139,8 +147,8 @@ public sealed class CellSourceStore(EcrDbContext db, Ecr.Application.Ports.IUnit
         ArgumentNullException.ThrowIfNull(periodKeys);
 
         // B49: the column lineage is the same logic as in the inspector History (V-4). There are no other versions, so the query is as before.
-        var lineage = (await new ColumnPathMapper(db).LineageAsync([columnDefId], documentId, ct).ConfigureAwait(false))
-            .GetValueOrDefault(columnDefId) ?? [columnDefId];
+        var known = (await new ColumnPathMapper(db).LineageInDoubtAsync([columnDefId], documentId, ct).ConfigureAwait(false)).ByColumn[columnDefId];
+        var lineage = known.Linked.Union(known.Doubtful).ToList();
 
         await using var command = await CommandAsync(lineage.Count > 1 ? LastWriteLineageSql : LastWriteSql, ct).ConfigureAwait(false);
         command.Parameters.Add("@document", SqlDbType.BigInt).Value = documentId;
@@ -149,7 +157,7 @@ public sealed class CellSourceStore(EcrDbContext db, Ecr.Application.Ports.IUnit
         if (lineage.Count > 1)
         {
             command.Parameters.Add("@columns", SqlDbType.NVarChar, -1).Value =
-                "[" + string.Join(",", lineage.Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture))) + "]";
+                System.Text.Json.JsonSerializer.Serialize(lineage.Select(id => new { c = id, d = known.Doubtful.Contains(id) }));
         }
         else
         {

@@ -1687,17 +1687,22 @@ public sealed partial class IntegrationCellPatcher(
 
     /// <summary>
     /// One line for each cell a person has written; the last two say on which versions of the table he did. <c>@renamed</c>: the columns of
-    /// other versions that have another code today, mostly none. Under the code it had then such a column speaks only where its own last entry is a
-    /// number a person typed: the code may belong to another column now, and what the source wrote or a person emptied there is none of its entries.
+    /// other versions whose code does not say which column they are today, mostly none; <c>n</c> is the code of today, without one the entries are of a
+    /// column that is no more. <c>d</c>: it is not certain. Such a column only holds a cell, when a person typed its own last entry later than
+    /// everything that is certain; what the source wrote or a person emptied there says nothing.
     /// </summary>
     private const string CellsOfPeopleSql = """
-        SELECT lc.RowKey, x.Code, CAST(CASE WHEN MAX(lc.TypedId) = MAX(lc.LastId) THEN 1 ELSE 0 END AS bit) AS Held, MAX(lc.HumanId) AS HumanId,
+        SELECT lc.RowKey, x.Code,
+               CAST(CASE WHEN MAX(CASE WHEN x.Doubt = 0 THEN lc.TypedId END) = MAX(CASE WHEN x.Doubt = 0 THEN lc.LastId END)
+                           OR MAX(CASE WHEN x.Doubt = 1 AND lc.TypedId = lc.LastId THEN lc.LastId END) > ISNULL(MAX(CASE WHEN x.Doubt = 0 THEN lc.LastId END), 0)
+                         THEN 1 ELSE 0 END AS bit) AS Held,
+               MAX(lc.HumanId) AS HumanId,
                MIN(CASE WHEN lc.HumanId IS NOT NULL THEN cd.TableDefId END) AS FirstTable,
                MAX(CASE WHEN lc.HumanId IS NOT NULL THEN cd.TableDefId END) AS LastTable
           FROM last_change AS lc
           JOIN cfg.ColumnDef AS cd ON cd.Id = lc.ColumnDefId
-          LEFT JOIN OPENJSON(@renamed) WITH (ColumnDefId int '$.c', Code nvarchar(200) '$.n') AS k ON k.ColumnDefId = lc.ColumnDefId
-         CROSS APPLY (SELECT cd.Code WHERE k.Code IS NULL OR lc.TypedId = lc.LastId UNION SELECT k.Code WHERE k.Code IS NOT NULL) AS x
+          LEFT JOIN OPENJSON(@renamed) WITH (ColumnDefId int '$.c', Code nvarchar(200) '$.n', Doubt bit '$.d') AS k ON k.ColumnDefId = lc.ColumnDefId
+         CROSS APPLY (SELECT cd.Code, 0 AS Doubt WHERE k.ColumnDefId IS NULL UNION ALL SELECT k.Code, CAST(k.Doubt AS int) WHERE k.Code IS NOT NULL) AS x
          GROUP BY lc.RowKey, x.Code
         HAVING MAX(lc.HumanId) IS NOT NULL;
         """;
@@ -1717,7 +1722,7 @@ public sealed partial class IntegrationCellPatcher(
     /// F145: a cell a person emptied (<c>NewValue</c> NULL or an empty text) is not held: the next load writes the number of the source again.
     /// F109: the last entry is the one with the highest <c>Id</c>. Entries of one cell get their numbers one after another, because their writers
     /// wait for the row; the clocks of two servers may differ. The column is known by its CODE: a new version of the template gives it another id.
-    /// <c>@renamed</c> names the columns whose code has changed since (<see cref="UnderCodesOfTodayAsync"/>): their entries count under the code of today as well.
+    /// <c>@renamed</c> names the columns whose code has changed since (<see cref="UnderCodesOfTodayAsync"/>): their entries count under the code of today.
     /// </para>
     /// </remarks>
     public const string ManualCellsSql = $"""
@@ -1826,8 +1831,8 @@ public sealed partial class IntegrationCellPatcher(
     /// </summary>
     /// <remarks>
     /// The renames are looked up once for each table of a project, and only when a person has written on another version; the journal of that one
-    /// instance is then read again if there are any. A typed number counts under the code of that time as well: where a new column has taken it, both
-    /// are held, because a number of a person is rather kept than lost.
+    /// instance is then read again if there are any. ⛔ Where the renames do not decide which column it is, the number a person typed is held: it is
+    /// rather kept than lost. The cell shows it as typed, and clearing it lets the source write again.
     /// </remarks>
     private async Task<HumanEntries> UnderCodesOfTodayAsync(Target target, Func<string, Task<HumanEntries>> read, CancellationToken ct)
     {
@@ -1839,15 +1844,15 @@ public sealed partial class IntegrationCellPatcher(
             return entries;
         }
 
-        var lineage = await new ColumnPathMapper(db).LineageAsync(target.ColumnById.Keys, target.DocumentId, ct).ConfigureAwait(false);
-        var ids = lineage.Values.SelectMany(v => v).Distinct().ToList();
-        var codes = await db.ColumnDefs.AsNoTracking().Where(c => ids.Contains(c.Id)).Select(c => new { c.Id, c.Code })
-            .ToDictionaryAsync(c => c.Id, c => c.Code, ct).ConfigureAwait(false);
-        var others = lineage
-            .SelectMany(p => p.Value.Select(id => (Id: id, target.ColumnById[p.Key].Code)))
-            .Where(c => codes.TryGetValue(c.Id, out var former) && !string.Equals(former, c.Code, StringComparison.OrdinalIgnoreCase))
-            .Distinct()
-            .Select(c => new { c = c.Id, n = c.Code })
+        var lineage = await new ColumnPathMapper(db).LineageInDoubtAsync(target.ColumnById.Keys, target.DocumentId, ct).ConfigureAwait(false);
+        var others = lineage.ByColumn
+            .SelectMany(p => p.Value.Linked.Union(p.Value.Doubtful).Select(id => (Id: id, target.ColumnById[p.Key].Code, Doubt: p.Value.Doubtful.Contains(id))))
+            .Where(c => lineage.Codes.ContainsKey(c.Id) && !target.ColumnById.ContainsKey(c.Id))
+            .GroupBy(c => c.Id)
+            .Where(g => g.Count() > 1 || g.Any(c => c.Doubt || !string.Equals(lineage.Codes[c.Id], c.Code, StringComparison.OrdinalIgnoreCase)))
+            .SelectMany(g => g)
+            .Select(c => new { c = c.Id, n = (string?)c.Code, d = c.Doubt })
+            .Concat(lineage.Others.Where(id => !target.ColumnById.ContainsKey(id)).Select(id => new { c = id, n = (string?)null, d = false }))
             .ToList();
         _renamed[key] = renamed = others.Count == 0 ? NoneRenamed : System.Text.Json.JsonSerializer.Serialize(others);
         return others.Count == 0 ? entries : await read(renamed).ConfigureAwait(false);

@@ -6,8 +6,13 @@ namespace Ecr.Application.Recalculation;
 
 /// <summary>
 /// A table of one template version in another one: the months of a document may stand on two versions, and the same table and columns have other ids there.
-/// The codes of the sheet, the table and the column decide; a code that changed is found by the kept map of renames.
+/// The kept map of renames decides; where it says nothing, the codes of the sheet, the table and the column.
 /// </summary>
+/// <remarks>
+/// ⛔ F183: the renames first. A code that was given up may have been given to a new column, and that one is not the renamed one; the other way round, a
+/// column whose code now belongs to a renamed one has no counterpart. ⚠ Obsolete global renames, of which no project is known, leave the code first where
+/// both answers are there (<c>ColumnRenameMap</c> does not list them then).
+/// </remarks>
 /// <param name="TableDefId">The table in the other version.</param>
 /// <param name="Columns">Its columns by the ids they have in the first version; one without a counterpart is not here.</param>
 public sealed record VersionCounterpart(int TableDefId, IReadOnlyDictionary<int, int> Columns)
@@ -43,19 +48,19 @@ public sealed record VersionCounterpart(int TableDefId, IReadOnlyDictionary<int,
             return null;
         }
 
-        var target = to.Sheets
-            .Where(s => !s.IsDeleted && string.Equals(s.Code, source.Sheet.Code, StringComparison.Ordinal))
-            .SelectMany(s => s.Tables)
-            .FirstOrDefault(t => !t.IsDeleted && string.Equals(t.Code, source.Table.Code, StringComparison.Ordinal));
-
         // The move renamed the table: any of its columns in the kept map tells which one it is now.
-        target ??= source.Table.Columns
-            .Select(c => Kept(c.Id, to.ColumnsById.ContainsKey))
+        var target = source.Table.Columns
+            .Select(c => Kept(c.Id, id => Has(to, id)))
             .Where(n => n is not null)
             .Select(n => to.ColumnsById[n!.Value].TableDefId)
             .Distinct()
             .Select(id => to.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == id && !t.IsDeleted))
             .FirstOrDefault(t => t is not null);
+        target ??= to.Sheets
+            .Where(s => !s.IsDeleted && string.Equals(s.Code, source.Sheet.Code, StringComparison.Ordinal))
+            .SelectMany(s => s.Tables)
+            .FirstOrDefault(t => !t.IsDeleted && string.Equals(t.Code, source.Table.Code, StringComparison.Ordinal)
+                                 && !t.Columns.Any(c => Kept(c.Id, id => Has(from, id)) is { } other && from.ColumnsById[other].TableDefId != tableDefId));
         if (target is null)
         {
             return null;
@@ -65,17 +70,20 @@ public sealed record VersionCounterpart(int TableDefId, IReadOnlyDictionary<int,
         var map = new Dictionary<int, int>();
         foreach (var column in source.Table.Columns)
         {
-            if (targetByCode.TryGetValue(column.Code, out var same))
-            {
-                map[column.Id] = same;
-            }
-            else if (Kept(column.Id, id => to.ColumnsById.TryGetValue(id, out var asNew) && asNew.TableDefId == target.Id) is { } renamed)
+            if (Kept(column.Id, id => Has(to, id) && to.ColumnsById[id].TableDefId == target.Id) is { } renamed)
             {
                 map[column.Id] = renamed;
+            }
+            else if (targetByCode.TryGetValue(column.Code, out var same) && Kept(same, id => Has(from, id)) is null)
+            {
+                map[column.Id] = same;
             }
         }
 
         return new VersionCounterpart(target.Id, map);
+
+        static bool Has(TemplateVersionSnapshot version, int columnId)
+            => version.ColumnsById.TryGetValue(columnId, out var column) && !column.IsDeleted;
 
         // From version to version, first to the newer ones: there may have been several moves between the two.
         int? Kept(int columnId, Func<int, bool> isThere)

@@ -88,8 +88,9 @@ public sealed class SheetActivityVersionLineageTests(SqlServerFixture sql) : IDi
 
     /// <summary>
     /// ✎ B102: рядки «додано/видалено» (<c>aud.RowChange</c>) до переносу лежать на <c>TableDefId</c> версії P — журнал
-    /// аркуша їх показує: та сама таблиця (шлях) у P, друга таблиця R2 у P, і таблиця RN версії P, перейменована при
+    /// аркуша їх показує: та сама таблиця (шлях) у P і таблиця RN версії P, перейменована при
     /// переносі в R2 (пара <c>cfg.ColumnRename</c>). Таблиця з іншим кодом у P (OT) — не цього аркуша.
+    /// F183: the R2 of version P is not here either. RN has taken its code with the move, so that one was dropped and is another table.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -103,13 +104,13 @@ public sealed class SheetActivityVersionLineageTests(SqlServerFixture sql) : IDi
 
         var items = await RowActivityAsync(world, Reader(world));
 
-        // Найновіший першим: «rC» (таблиця V), «rN» (RN@P → R2@V), «rB» (R2@P), «rA» (та сама таблиця @P).
-        Assert.Equal(["rC", "rN", "rB", "rA"], items.Select(i => i.RowKey));
+        // Найновіший першим: «rC» (таблиця V), «rN» (RN@P → R2@V), «rA» (та сама таблиця @P).
+        Assert.Equal(["rC", "rN", "rA"], items.Select(i => i.RowKey));
         Assert.DoesNotContain(items, i => i.RowKey == "rX");
     }
 
     /// <summary>
-    /// ✎ B102, диференційно: Deny таблиці R2 поточної версії ховає і її рядки до переносу (R2@P, RN@P) — родовід
+    /// ✎ B102, диференційно: Deny таблиці R2 поточної версії ховає і її рядки до переносу (RN@P) — родовід
     /// розширюється лише від ВИДИМИХ таблиць. Решта запиту та сама.
     /// </summary>
     [Fact]
@@ -125,7 +126,6 @@ public sealed class SheetActivityVersionLineageTests(SqlServerFixture sql) : IDi
         var allowed = await RowActivityAsync(world, Reader(world));
         var denied = await RowActivityAsync(world, Reader(world).Deny(ResourceKind.Table, rows.R2));
 
-        Assert.Contains(allowed, i => i.RowKey == "rB");
         Assert.Contains(allowed, i => i.RowKey == "rN");
         Assert.Equal(["rC", "rA"], denied.Select(i => i.RowKey));
     }
