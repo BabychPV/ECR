@@ -1,5 +1,6 @@
 // src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.Versions.cs
 using System.Text.Json;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -118,6 +119,9 @@ internal static partial class ApprovedReadsMark
             return valid;
         }
     }
+
+    /// <summary>What the marks of one month say together.</summary>
+    internal static ApprovedReadsCause CauseOf(IReadOnlyCollection<Live> marks) => new(true, [], 0);
 
     private static async Task<Published> VersionsAsync(
         EcrDbContext db, long documentId, List<Target> targets, Dictionary<int, VersionReads> templates, CancellationToken ct)

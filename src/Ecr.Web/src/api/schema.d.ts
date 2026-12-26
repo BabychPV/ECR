@@ -43262,6 +43262,39 @@ export interface components {
              */
             sheetDefId: number;
         };
+        /** @description What has changed since the approval of a month. */
+        ApprovedMonthCauseDto: {
+            /** @description Data that the calculations of the month may use has changed. */
+            dataChanged: boolean;
+            /**
+             * Format: int32
+             * @description How many there are in all.
+             */
+            versionCount: number;
+            /** @description Methodologies and libraries another version of which is valid for the month now, by code; the first five. */
+            versions: components["schemas"]["ApprovedMonthVersionDto"][];
+        };
+        /** @description A methodology or library that would calculate an approved month with another version today. */
+        ApprovedMonthVersionDto: {
+            /** @description The version valid for the month at the approval; `null` - none was. */
+            approvedVersion: null | string;
+            /** @description Its code. */
+            code: string;
+            /**
+             * Format: int32
+             * @description Methodology or library.
+             */
+            methodologyId: number;
+            /** @description Its name. */
+            nameL10n: components["schemas"]["LocalizedText"];
+            /**
+             * Format: date-time
+             * @description When that version was published, UTC.
+             */
+            publishedAt: string;
+            /** @description The version valid for the month now. */
+            version: string;
+        };
         /** @description Чи може поточний користувач вирішувати щодо поданого аркуша (Approve/Reject). */
         ApproverEditAvailabilityDto: {
             /**
@@ -43769,6 +43802,7 @@ export interface components {
         };
         /** @description Застарілий місяць документа. */
         CalcStaleMonthDto: {
+            cause?: null | components["schemas"]["ApprovedMonthCauseDto"];
             /**
              * @description Чому не перерахує (CalcLockedReasons): `closed`, `notOpen`, `approved`, `archived`;
              *     `null` — bool CalcStaleMonthDto.Recalculable.

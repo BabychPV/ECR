@@ -41,7 +41,10 @@ internal static partial class ApprovedReadsMark
     private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(10);
 
     /// <summary>A marked month with the moment of a change that still stands.</summary>
-    internal sealed record Live(int PeriodKey, DateTime Since);
+    /// <param name="Versions">Methodologies with another version than at the approval, when the mark is about versions; else it is about data.</param>
+    /// <param name="Cause">Of a month with all its marks: what they say together.</param>
+    internal sealed record Live(
+        int PeriodKey, DateTime Since, IReadOnlyList<ApprovedVersionChange>? Versions = null, ApprovedReadsCause? Cause = null);
 
     /// <summary>
     /// An approved sheet of a month that has a methodology. What people change counts after <paramref name="Since"/>, what a calculation writes after
