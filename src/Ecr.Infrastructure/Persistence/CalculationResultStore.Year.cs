@@ -259,12 +259,12 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         var rows = new List<YearRow>();
         foreach (var (part, archive) in Parts(keys, archived))
         {
+            var t = Tables(archive);
             var sql = $"""
-                SELECT row.TableInstanceId, row.RowKey, row.RowDefId, row.Ordinal
-                  FROM {Tables(archive).Rows}
-                 WHERE {RowsOf(part, instanceIds)}
+                {InstanceTable}SELECT row.TableInstanceId, row.RowKey, row.RowDefId, row.Ordinal
+                  FROM {RowsFrom(t.Rows, t.Join)}
                 """;
-            rows.AddRange(await db.Database.SqlQueryRaw<YearRow>(sql).ToListAsync(ct).ConfigureAwait(false));
+            rows.AddRange(await db.Database.SqlQueryRaw<YearRow>(sql, InstanceParameters(part, instanceIds)).ToListAsync(ct).ConfigureAwait(false));
         }
 
         return rows;
@@ -291,11 +291,11 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
 
     /// <summary>
     /// ✎ P6: row/cell/instance tables for a part of the request. Hot - with seek hints (CRY01); archive -
-    /// columnstore <c>arc.*</c> without seek indexes (so without hints and LOOP too).
+    /// columnstore <c>arc.*</c> without seek indexes (so without seek hints, and HASH instead of LOOP).
     /// </summary>
     private static (string Rows, string LiveRows, string Cells, string Instances, string Join) Tables(bool archive)
         => archive
-            ? ("arc.TableRow AS row", "arc.TableRow AS row", "arc.CellValue AS c", "arc.TableInstance AS ti", "INNER JOIN")
+            ? ("arc.TableRow AS row", "arc.TableRow AS row", "arc.CellValue AS c", "arc.TableInstance AS ti", "INNER HASH JOIN")
             : ($"doc.TableRow AS row {RowSeek}", $"doc.TableRow AS row {LiveRowSeek}", $"doc.CellValue AS c {CellSeek}",
                $"doc.TableInstance AS ti {InstanceSeek}", "INNER LOOP JOIN");
 
@@ -443,6 +443,28 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
     /// <summary>A list of ids as ONE parameter; always <c>nvarchar(max)</c>, or each length would have a plan of its own.</summary>
     private static SqlParameter Json(string name, string list)
         => new(name, System.Data.SqlDbType.NVarChar, -1) { Value = $"[{list}]" };
+
+    /// <summary>
+    /// F182: the (period, instance) pairs of a request as a small table with a primary key, like <see cref="RunTable"/>: the text does
+    /// not change with the document.
+    /// </summary>
+    private const string InstanceTable = """
+        DECLARE @t TABLE (PeriodKey int NOT NULL, InstanceId bigint NOT NULL, PRIMARY KEY (PeriodKey, InstanceId));
+        INSERT INTO @t (PeriodKey, InstanceId)
+        SELECT p.[value], i.[value] FROM OPENJSON(@periods) AS p CROSS JOIN OPENJSON(@instances) AS i;
+
+        """;
+
+    /// <summary>The live rows of the instances (<paramref name="rows"/> is a table of <see cref="Tables"/>), after <see cref="InstanceTable"/>.</summary>
+    private static string RowsFrom(string rows, string join)
+        => $"""
+            @t AS t
+             {join} {rows}
+                ON row.PeriodKey = t.PeriodKey AND row.TableInstanceId = t.InstanceId AND row.IsDeleted = 0
+            """;
+
+    private static object[] InstanceParameters(List<int> keys, List<long> instanceIds)
+        => [Json("@periods", List(keys.Distinct())), Json("@instances", List(instanceIds.Distinct()))];
 
     private static string RowsOf(IEnumerable<int> keys, IEnumerable<long> instanceIds)
         => $"row.PeriodKey IN ({List(keys)}) AND row.TableInstanceId IN ({List(instanceIds)}) AND row.IsDeleted = 0";
