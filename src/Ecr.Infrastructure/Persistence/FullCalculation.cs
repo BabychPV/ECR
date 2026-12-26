@@ -187,16 +187,20 @@ internal static class FullCalculation
     /// Current runs with the moment of <see cref="SinceOrAssumed"/>, to be joined into a LINQ query. The same SQL text, so the two
     /// cannot differ.
     /// </summary>
+    /// <remarks>
+    /// ⛔ To be joined by the project, the month and the document (or <c>DocumentId IS NULL</c>, the run of a whole project), each by an equality:
+    /// a seek for each month. The status is text, not a parameter, because the index holds the current runs only. Text alone is not enough: with old
+    /// statistics the server read all runs once for each month (75,510 pages for 600 months; with the seek 7,600, whatever the statistics say).
+    /// </remarks>
     /// <param name="db">Context.</param>
     public static IQueryable<RunMoment> Moments(EcrDbContext db)
         => db.Database.SqlQuery<RunMoment>(FormattableStringFactory.Create(
             $$"""
             SELECT r.Id AS Id, r.ProjectId AS ProjectId, r.DocumentId AS DocumentId, r.PeriodKey AS PeriodKey,
                    {{SinceOrAssumed("r")}} AS Since, r.StartedAt AS StartedAt
-              FROM calc.CalculationRun AS r
-             WHERE r.Status = {0}
-            """,
-            CalculationRun.CurrentStatus));
+              FROM calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+             WHERE r.Status = N'{{CalculationRun.CurrentStatus}}'
+            """));
 
     /// <summary>
     /// What the runs have recorded of the sheets, one line for a run, to be read by the ids of the runs and judged in memory (<see cref="RunRecord.Calculated"/>).
