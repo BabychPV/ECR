@@ -319,7 +319,8 @@ public sealed class UnarchiveProjectHandler(
     IProjectWindowResolver? windowResolver = null,
     IMaintenanceWindow? maintenance = null,
     IManualMarkProtection? manualMarks = null,
-    IFieldMapConversionStore? typedNumbers = null)
+    IFieldMapConversionStore? typedNumbers = null,
+    ICellStore? cells = null)
 {
     /// <summary>Право повернення з архіву (глобальне).</summary>
     public const string Permission = "Project.Unarchive";
@@ -434,6 +435,17 @@ public sealed class UnarchiveProjectHandler(
         RecalcIntentRef? migrated = null;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
+            // Two people may press at once, and both have seen the project in the archive: the second waits here and is told that it is open. Marking the
+            // numbers of a large project takes minutes, so the wait has the limit of the other writes and ends in "busy", not in a server error.
+            if (cells is not null)
+            {
+                await cells.LimitLockWaitAsync(innerCt).ConfigureAwait(false);
+            }
+
+            var current = await projectTemplates.LockProjectAsync(projectId, innerCt).ConfigureAwait(false)
+                          ?? throw ProjectVisibility.NotFound(projectId);
+            Project.EnsureUnarchivable(current.Status, current.IsArchiving, project.Code);
+
             if (transferred.Count == 0)
             {
                 // A return that failed after the data were hot has not marked the numbers people typed into cells connected meanwhile. With the opening or

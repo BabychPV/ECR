@@ -619,7 +619,11 @@ public sealed class CellSourceHandler(
             : await store
                 .LastWriteAsync(
                     documentId, instance.TableDefId, rowKey, columnDefId,
-                    await MonthsOfNumberAsync(documentId, table, column, period, owner, ct).ConfigureAwait(false), ct, instance.SheetCopyId)
+                    // A copy of a sheet is never kept once a year (GetTableSliceHandler): each of its months has a number of its own.
+                    instance.SheetCopyId is null
+                        ? await MonthsOfNumberAsync(documentId, table, column, period, owner, ct).ConfigureAwait(false)
+                        : [instance.PeriodKey],
+                    ct, instance.SheetCopyId)
                 .ConfigureAwait(false);
 
         Domain.Entities.Documents.Period.UtcRange? utc = window is { } w
@@ -692,10 +696,11 @@ public sealed class CellSourceHandler(
             return [keeps.Value];
         }
 
-        // A calculated column may still have a number in each month: then the last month is its own keeper.
+        // A calculated column may still have a number in each month: then another month is its own keeper. The opened one says nothing, it may keep both kinds.
         var year = await monthRouter.YearPeriodKeysAsync(document.ProjectId, period.Year, ct).ConfigureAwait(false);
-        return year.Contains(period.Value)
-               && await monthRouter.OwnerPeriodAsync(document, table, column, new PeriodKey(year[^1]), ct).ConfigureAwait(false) == keeps
+        var another = year.FirstOrDefault(month => month != period.Value);
+        return another != 0 && year.Contains(period.Value)
+               && await monthRouter.OwnerPeriodAsync(document, table, column, new PeriodKey(another), ct).ConfigureAwait(false) == keeps
             ? [.. year.Where(month => month != keeps.Value), keeps.Value]
             : [keeps.Value];
     }
