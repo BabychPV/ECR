@@ -42,6 +42,8 @@ internal static partial class ApprovedReadsMark
     private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(10);
 
     /// <summary>A marked month with the moment of a change that still stands.</summary>
+    /// <param name="PeriodKey">The month.</param>
+    /// <param name="Since">The moment of the change.</param>
     /// <param name="Versions">Methodologies with another version than at the approval, when the mark is about versions; else it is about data.</param>
     /// <param name="Cause">Of a month with all its marks: what they say together.</param>
     internal sealed record Live(
