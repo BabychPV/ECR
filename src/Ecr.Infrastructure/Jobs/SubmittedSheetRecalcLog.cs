@@ -4,6 +4,7 @@ using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Jobs;
@@ -35,7 +36,7 @@ internal static class SubmittedSheetRecalcLog
     /// <param name="causePeriodKey">The one month whose change was read; <c>null</c>: several months, or not known.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <returns>Скільки записів зроблено.</returns>
-    /// <remarks>Два короткі запити — і лише коли каскад справді змінив числа закритого для вводу місяця.</remarks>
+    /// <remarks>Short queries, and only when the cascade really changed numbers of a month closed for input.</remarks>
     public static async Task<int> WriteInputClosedAsync(
         EcrDbContext db, IAuditWriter? audit, IClock? clock, long documentId, int periodKey,
         IReadOnlyCollection<(int TableDefId, int ColumnDefId)> changed, int? causePeriodKey, CancellationToken ct)
@@ -194,8 +195,104 @@ internal static class SubmittedSheetRecalcLog
                 CorrelationId: RecalculationSkips.AuditCorrelation(documentId, sheetDefId, periodKey, copyId)));
         }
 
-        await audit.WriteStructureChangesAsync(entries, ct).ConfigureAwait(false);
+        if (inputClosed)
+        {
+            await RemoveRepeatedAsync(db, documentId, periodKey, sheets, entries, ct).ConfigureAwait(false);
+        }
+
+        if (entries.Count > 0)
+        {
+            await audit.WriteStructureChangesAsync(entries, ct).ConfigureAwait(false);
+        }
 
         return entries.Count;
+    }
+
+    /// <summary>
+    /// The sheets whose last entry of this month of the calendar says the same, by their number in <c>@entries</c>. The state of a sheet is read under
+    /// the lock that a submission holds before it takes its moment, so the moment of a submission is either seen here or later than this statement.
+    /// </summary>
+    private const string RepeatedSql = """
+        SET XACT_ABORT, NOCOUNT ON;
+        DECLARE @same TABLE (Ord int NOT NULL PRIMARY KEY, SheetDefId int NOT NULL, SheetCopyId bigint NULL, Resource nvarchar(255) NOT NULL,
+                             LastAt datetime2(3) NOT NULL);
+        INSERT INTO @same (Ord, SheetDefId, SheetCopyId, Resource, LastAt)
+        SELECT e.O, e.S, e.C, e.R, l.ChangedAt
+          FROM OPENJSON(@entries) WITH (O int, S int, C bigint, R nvarchar(255), X nvarchar(64), U int, J nvarchar(max)) AS e
+         CROSS APPLY (SELECT TOP (1) c.ChangedAt, c.NewJson, c.ChangedByUserId
+                        FROM aud.StructureChange AS c
+                       WHERE c.EntityType = @entityType AND c.Operation = @operation AND c.CorrelationId = e.X
+                         AND c.ChangedAt >= @from AND c.ChangedAt < @to
+                       ORDER BY c.ChangedAt DESC, c.Id DESC) AS l
+         WHERE l.ChangedByUserId = e.U AND l.NewJson = e.J COLLATE Latin1_General_BIN2;
+
+        BEGIN TRANSACTION;
+        DECLARE @ord int = (SELECT MIN(Ord) FROM @same), @resource nvarchar(255), @code int;
+        WHILE @ord IS NOT NULL
+        BEGIN
+            SELECT @resource = Resource FROM @same WHERE Ord = @ord;
+            EXEC @code = sp_getapplock @Resource = @resource, @LockMode = 'Shared', @LockOwner = 'Transaction', @LockTimeout = 0;
+            IF @code < 0
+                DELETE FROM @same WHERE Ord = @ord;
+            SET @ord = (SELECT MIN(Ord) FROM @same WHERE Ord > @ord);
+        END;
+
+        DELETE s
+          FROM @same AS s
+         WHERE EXISTS (SELECT 1 FROM wf.ApprovalState AS a
+                        WHERE a.DocumentId = @documentId AND a.PeriodKey = @periodKey AND a.SheetDefId = s.SheetDefId
+                          AND (a.SheetCopyId = s.SheetCopyId OR (a.SheetCopyId IS NULL AND s.SheetCopyId IS NULL))
+                          AND (a.Status IN (1, 2) OR a.SubmittedAt >= s.LastAt));
+        COMMIT TRANSACTION;
+
+        SELECT Ord AS [Value] FROM @same;
+        """;
+
+    /// <summary>
+    /// Leaves out the entries that repeat the last one of the same sheet (copy) and month: the same text by the same person, since the last
+    /// submission. The mark of the card is made of the different things the entries say, so one more of the same changes nothing in it.
+    /// </summary>
+    /// <remarks>
+    /// Only within a month of the calendar: the journal is archived by its months, and an entry must not go earlier than the ones it stands for.
+    /// Two runs at once may both write: one entry too many, never one that is missing. A sheet that is being submitted gets its entry without
+    /// waiting, and so does everything written within a transaction of the caller, which would keep the locks.
+    /// </remarks>
+    private static async Task RemoveRepeatedAsync(
+        EcrDbContext db, long documentId, int periodKey, IReadOnlyCollection<(int SheetDefId, long? CopyId)> sheets,
+        List<StructureChangeRecord> entries, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is not null)
+        {
+            return;
+        }
+
+        var copies = sheets.OrderBy(s => s.SheetDefId).ThenBy(s => s.CopyId ?? 0).Select(s => s.CopyId).ToList(); // The order of the entries.
+        var from = new DateTime(entries[0].ChangedAt.Year, entries[0].ChangedAt.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+        var repeated = await db.Database
+            .SqlQueryRaw<int>(
+                RepeatedSql,
+                new SqlParameter("@entries", JsonSerializer.Serialize(entries.Select((e, i) => new
+                {
+                    O = i,
+                    S = e.EntityId,
+                    C = copies[i],
+                    R = SheetEditGate.ResourceOf(documentId, e.EntityId, periodKey, copies[i]),
+                    X = e.CorrelationId,
+                    U = e.ChangedByUserId,
+                    J = e.NewJson,
+                }))),
+                new SqlParameter("@entityType", System.Data.SqlDbType.NVarChar, 64) { Value = RecalculationSkips.AuditEntityType },
+                new SqlParameter("@operation", System.Data.SqlDbType.NVarChar, 32) { Value = RecalculationSkips.AuditRecalculatedAfterInputClosed },
+                new SqlParameter("@from", System.Data.SqlDbType.DateTime2) { Scale = 3, Value = from },
+                new SqlParameter("@to", System.Data.SqlDbType.DateTime2) { Scale = 3, Value = from.AddMonths(1) },
+                new SqlParameter("@documentId", documentId),
+                new SqlParameter("@periodKey", periodKey))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        foreach (var index in repeated.OrderDescending())
+        {
+            entries.RemoveAt(index);
+        }
     }
 }
