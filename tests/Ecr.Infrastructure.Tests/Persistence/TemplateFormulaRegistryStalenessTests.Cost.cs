@@ -15,6 +15,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 public sealed partial class TemplateFormulaRegistryStalenessTests
 {
     private const int ManyFormulas = 4_000;
+    private const string NoName = "{}";
 
     /// <summary>The map of a month, the list and the card ask which table a formula belongs to, never for its text.</summary>
     [Fact]
@@ -32,6 +33,72 @@ public sealed partial class TemplateFormulaRegistryStalenessTests
         Assert.InRange(await PagesAsync(StaleResultsByIdsQuery.Documents(db, period, [document.DocumentId])), 1, 400);
         Assert.InRange(await PagesAsync(StaleResultsQuery.Documents(db, period)), 1, 400);
     }
+
+    /// <summary>
+    /// Who approves an out-of-date sheet is told the registries that changed. The formulas of other templates, 16,000 with two registries each, a quarter of
+    /// which changed too, are not looked up one by one.
+    /// </summary>
+    /// <remarks>On a copy of the schema with as many: 1,200,000 pages and 13 s before, 430 pages after.</remarks>
+    [Fact]
+    [Trait("Requirement", "perf-changed-registries-of-a-sheet")]
+    public async Task Changed_registries_of_a_sheet_are_named_without_a_read_of_the_formulas_of_other_templates()
+    {
+        var registry = await RegistryAsync();
+        var document = await MonthAsync(registry, MonthKind.Open);
+        await EditAsync(registry);
+        var others = await _builder.BuildAsync();
+        var tag = $"FU{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}";
+        await using var db = _builder.CreateContext();
+        db.Database.SetCommandTimeout(300);
+        await db.Database.OpenConnectionAsync();   // the pages are those of this session
+        try
+        {
+            await AddUsesOfOthersAsync(db, others, tag);
+            var store = new ChangedInputStore(db);
+            Task<IReadOnlyList<Ecr.Application.Ports.ChangedRegistry>> AskAsync() => store.RegistriesAsync(
+                document.DocumentId, document.PeriodKey.Value, methodologyIds: [], resultTableDefIds: [], [document.TableDefId], CancellationToken.None);
+
+            Assert.Equal([registry.Code], (await AskAsync()).Select(r => r.Code));
+
+            var before = await PagesOfSessionAsync(db);
+            await AskAsync();
+            var pages = await PagesOfSessionAsync(db) - before;
+
+            // For each registry that changed, also by other tests: the range of its uses. Two pages here, 160 uses.
+            var changed = await db.RegistryDefs.CountAsync(r => r.DataChangedAt != null);
+            Assert.True(pages <= 1_000 + (5 * changed), $"{pages} pages, {changed} registries have changed");
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                DELETE u FROM cfg.RegistryUse AS u JOIN cfg.RegistryDef AS r ON r.Id = u.RegistryDefId WHERE r.Code LIKE {tag + "[_]%"};
+                DELETE FROM cfg.FormulaDef WHERE TableDefId = {others.TableDefId};
+                DELETE FROM cfg.RegistryDef WHERE Code LIKE {tag + "[_]%"};
+                UPDATE STATISTICS cfg.FormulaDef;
+                UPDATE STATISTICS cfg.RegistryUse;
+                """);
+        }
+    }
+
+    private static Task<long> PagesOfSessionAsync(EcrDbContext db)
+        => db.Database.SqlQuery<long>($"SELECT logical_reads AS [Value] FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
+
+    private static async Task AddUsesOfOthersAsync(EcrDbContext db, Ecr.TestKit.TestDocument others, string tag)
+        => await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO cfg.RegistryDef (Code, NameL10n, DataChangedAt)
+            SELECT CONCAT({tag}, N'_', n.N), {NoName}, CASE WHEN n.N % 4 = 0 THEN SYSUTCDATETIME() END
+              FROM (SELECT TOP (200) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) - 1 AS N FROM sys.all_objects) AS n;
+            INSERT INTO cfg.FormulaDef (TableDefId, Scope, ColumnDefId, Dialect, Expression)
+            SELECT TOP (16000) {others.TableDefId}, 0, {others.ColumnDefIds[1]}, 0, N'1'
+              FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b;
+            INSERT INTO cfg.RegistryUse (SourceKind, SourceId, RegistryDefId)
+            SELECT 0, f.Id, r.Id
+              FROM (SELECT Id, ROW_NUMBER() OVER (ORDER BY Id) AS N FROM cfg.FormulaDef WHERE TableDefId = {others.TableDefId}) AS f
+              JOIN (SELECT Id, ROW_NUMBER() OVER (ORDER BY Id) - 1 AS N FROM cfg.RegistryDef WHERE Code LIKE {tag + "[_]%"}) AS r
+                ON r.N IN (f.N % 200, (f.N + 7) % 200);
+            UPDATE STATISTICS cfg.FormulaDef;
+            UPDATE STATISTICS cfg.RegistryUse;
+            """);
 
     /// <summary>Pages of <c>cfg.FormulaDef</c> the query reads. The messages of <c>STATISTICS IO</c> come only without a reader.</summary>
     private async Task<int> PagesAsync(IQueryable<StaleDocumentRow> query)
