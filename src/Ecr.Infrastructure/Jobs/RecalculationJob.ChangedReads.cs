@@ -657,8 +657,7 @@ public sealed partial class RecalculationJob
         }
         catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
         {
-            var state = await db.Database.SqlQuery<int>($"SELECT CAST(XACT_STATE() AS int) AS Value").SingleAsync(ct).ConfigureAwait(false);
-            if (state != 1)
+            if (!await TransactionStandsAsync(ct).ConfigureAwait(false))
             {
                 throw;
             }
@@ -671,6 +670,19 @@ public sealed partial class RecalculationJob
             // Whoever read this month before counts as behind; the list starts again from this run.
             profile.NumbersHistory = MonthNumbersHistory.After(null, runId, null, setup.Setup, setup.Tables);
             return new MonthChange(null, null, Failed: true);
+        }
+    }
+
+    /// <summary>After a fault: whether the open transaction can still be committed. A connection that does not answer has none.</summary>
+    private async Task<bool> TransactionStandsAsync(CancellationToken ct)
+    {
+        try
+        {
+            return await db.Database.SqlQuery<int>($"SELECT CAST(XACT_STATE() AS int) AS Value").SingleAsync(ct).ConfigureAwait(false) == 1;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return false;
         }
     }
 

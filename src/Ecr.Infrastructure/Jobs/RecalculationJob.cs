@@ -1736,7 +1736,8 @@ public sealed partial class RecalculationJob(
                                             .ConfigureAwait(false);
                                     }
 
-                                    waitingParts = await SettleWaitingPartsAsync(request, projectId, period, run.Id, token)
+                                    waitingParts = await SettleWaitingPartsAsync(
+                                            request, projectId, period, run.Id, presentStays ? previousRunIds[period]!.Value : run.Id, token)
                                         .ConfigureAwait(false);
 
                                     // The month is judged as it was before this run. Afterwards the present run says something else.

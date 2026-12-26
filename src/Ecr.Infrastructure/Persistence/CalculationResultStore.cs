@@ -1050,7 +1050,7 @@ public sealed partial class CalculationResultStore(
         long? TableInstanceId);
 
     private async Task<List<ResultProjection>> ReadRowsAsync(
-        long documentId, int periodKey, List<long> runIds, CurrentResultFilter? filter, CancellationToken ct)
+        long documentId, int periodKey, List<long> runIds, CurrentResultFilter? filter, CancellationToken ct, int? take = null)
     {
         var query = db.CalculationResults
             .AsNoTracking()
@@ -1073,7 +1073,7 @@ public sealed partial class CalculationResultStore(
             .ThenBy(r => r.OutputCode)
             .ThenBy(r => r.TableInstanceId)
             .ThenBy(r => r.SubstanceEntryId)
-            .Take(LimitOf(Ceiling, filter) + 1)
+            .Take(take ?? LimitOf(Ceiling, filter) + 1)
             .Select(r => new ResultProjection(
                 r.Id,
                 r.MethodologyVersionId,
@@ -1103,14 +1103,17 @@ public sealed partial class CalculationResultStore(
 
         var rows = await ReadRowsAsync(documentId, periodKey, [calculationRunId], filter, ct).ConfigureAwait(false);
 
-        // H20: what came out the same is not written; until the switch it lies in the present run only.
+        // H20: what came out the same is not written; until the switch it lies in the present run only, among rows that are gone from this run.
+        // A read cut at the ceiling would lose numbers without a word, so it goes up to the most a compared run can hold.
+        var cut = false;
         if (await ComparisonOfAsync(calculationRunId, ct).ConfigureAwait(false) is { PresentRunId: { } presentRunId, Rows: { KeepsResults: true } kept })
         {
-            rows.AddRange((await ReadRowsAsync(documentId, periodKey, [presentRunId], filter, ct).ConfigureAwait(false))
-                .Where(r => kept.KeepsResult(r.Id)));
+            var present = await ReadRowsAsync(documentId, periodKey, [presentRunId], filter, ct, MaxComparedRows + 1).ConfigureAwait(false);
+            cut = present.Count > MaxComparedRows;
+            rows.AddRange(present.Where(r => kept.KeepsResult(r.Id)));
         }
 
-        if (rows.Count > Ceiling)
+        if (cut || rows.Count > Ceiling)
         {
             throw new BusinessRuleException(
                 "ECR-CALC-0422",

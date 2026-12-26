@@ -199,6 +199,38 @@ public sealed partial class CalculationOutputWriterChunkingDbTests
     }
 
     /// <summary>
+    /// The project has made more calculations since the present run than are looked through for a failed one: the month is written as without the
+    /// comparison. The present run itself and two runs of other months are three.
+    /// </summary>
+    /// <remarks>MUTATION: <c>s.Nr &gt; {MaxRunsSince}</c> is gone from <c>MayStayAsync</c> - red in the second row.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "H20")]
+    [InlineData(3, true)]
+    [InlineData(2, false)]
+    public async Task A_run_with_too_many_calculations_of_the_project_since_does_not_stay(int limit, bool kept)
+    {
+        var f = await ArrangeAsync();
+        var (present, next) = await PresentAndNextAsync(f, [Row(f)]);
+        await using var db = f.Builder.CreateContext();
+        for (var i = 1; i <= 2; i++)
+        {
+            var other = new CalculationRun(f.ProjectId, f.PeriodKey + i, triggeredByUserId: null, Now.AddSeconds(30), documentId: f.DocumentId);
+            db.CalculationRuns.Add(other);
+            await db.SaveChangesAsync();
+            other.Complete("Failed", Now.AddSeconds(40), profileJson: null, errorMessage: "synthetic");
+            await db.SaveChangesAsync();
+        }
+
+        using var job = CalculationJobCache.Begin();
+        var store = new CalculationResultStore(db, new TestClock(Now)) { MaxRunsSince = limit };
+        await store.CompareWithPresentAsync(next, present, CancellationToken.None);
+
+        Assert.Equal(kept, await store.KeepUnchangedAsync(next, [Row(f)], TraceLevel.Full, CancellationToken.None));
+    }
+
+    /// <summary>
     /// A job of a year compares month after month: what was read of one must not stay in memory until the job ends. Twenty calculations of a month
     /// with as many rows as are compared at most, in one job.
     /// </summary>

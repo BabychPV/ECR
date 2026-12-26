@@ -44,14 +44,37 @@ public sealed class CalculationRowStatusStore(EcrDbContext db) : ICalculationRow
             .Select(g => g.OrderBy(r => r.Reason).First())
             .ToList();
 
-        // A repeated switch of the same run is idempotent (as for issues): its own rows of these tables are replaced.
-        foreach (var chunk in evaluatedTableInstanceIds.Concat(distinct.Select(r => r.TableInstanceId)).Distinct().Chunk(1_000))
-        {
-            await db.CalculationRowStatuses
-                .Where(s => s.CalculationRunId == calculationRunId && chunk.Contains(s.TableInstanceId))
-                .ExecuteDeleteAsync(ct)
-                .ConfigureAwait(false);
-        }
+        // A repeated switch of the same run is idempotent (as for issues): its own rows of these tables are replaced. H20: a run that stays in place of
+        // a new one has rows of other tables too; those that would not be carried over to a new run (below) go. A new run has none: four pages.
+        var replaced = JsonSerializer.Serialize(evaluatedTableInstanceIds.Concat(distinct.Select(r => r.TableInstanceId)).Distinct());
+        await db.Database.ExecuteSqlAsync(
+                $"""
+                DELETE FROM calc.CalculationRowStatus
+                WHERE  CalculationRunId = {calculationRunId} AND TableInstanceId IN (SELECT CAST(v.[value] AS bigint) FROM OPENJSON({replaced}) AS v);
+                DECLARE @left TABLE (TableInstanceId bigint NOT NULL, MethodologyId int NOT NULL, PeriodKey int NOT NULL, PRIMARY KEY (TableInstanceId, MethodologyId));
+                INSERT INTO @left (TableInstanceId, MethodologyId, PeriodKey)
+                SELECT s.TableInstanceId, s.MethodologyId, MIN(s.PeriodKey)
+                FROM   calc.CalculationRowStatus AS s
+                WHERE  s.CalculationRunId = {calculationRunId}
+                GROUP  BY s.TableInstanceId, s.MethodologyId;
+                IF @@ROWCOUNT > 0
+                    DELETE s
+                    FROM   @left AS l
+                    JOIN   calc.CalculationRowStatus AS s
+                           ON s.CalculationRunId = {calculationRunId} AND s.TableInstanceId = l.TableInstanceId AND s.MethodologyId = l.MethodologyId
+                    WHERE  NOT EXISTS (SELECT 1 FROM doc.TableInstance AS t
+                                       WHERE t.PeriodKey = l.PeriodKey AND t.Id = l.TableInstanceId
+                                         AND (EXISTS (SELECT 1 FROM cfg.CalculationBinding AS b
+                                                      WHERE b.TableDefId = t.TableDefId AND b.MethodologyId = l.MethodologyId AND b.IsActive = 1)
+                                              OR EXISTS (SELECT 1 FROM wf.ApprovalState AS a
+                                                         JOIN cfg.ApprovedBindingSetItem AS f ON f.SetId = a.ApprovedBindingSetId
+                                                         WHERE a.DocumentId = t.DocumentId AND a.PeriodKey = t.PeriodKey AND a.Status = 2
+                                                           AND (a.SheetCopyId = t.SheetCopyId OR (a.SheetCopyId IS NULL AND t.SheetCopyId IS NULL))
+                                                           AND f.TableDefId = t.TableDefId AND f.MethodologyId = l.MethodologyId)))
+                    OPTION (LOOP JOIN, FORCE ORDER);
+                """,
+                ct)
+            .ConfigureAwait(false);
 
         var written = 0;
         if (distinct.Count > 0)

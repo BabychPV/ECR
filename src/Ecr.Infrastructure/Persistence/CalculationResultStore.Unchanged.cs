@@ -33,6 +33,17 @@ public sealed partial class CalculationResultStore
     /// <summary>See <see cref="DefaultMaxComparedRows"/>; a test lowers it.</summary>
     internal int MaxComparedRows { get; init; } = DefaultMaxComparedRows;
 
+    /// <summary>
+    /// How many calculations of the project that ended since the last one of the present run are looked through for a failed one of the month. No index
+    /// finds it by the document, and a project makes thousands of them a night: with 240,000 since then the search read 78,000 pages, with this limit
+    /// it reads 335. It is more than a pass over 1,000 documents and 12 months. Beyond it the month is written once as without the comparison, and the
+    /// run it gets is a new one again.
+    /// </summary>
+    internal const int DefaultMaxRunsSince = 20_000;
+
+    /// <summary>See <see cref="DefaultMaxRunsSince"/>; a test lowers it.</summary>
+    internal int MaxRunsSince { get; init; } = DefaultMaxRunsSince;
+
     /// <summary>The clocks of the hosts may differ by this much; more only means that the month is written as without the comparison.</summary>
     private const int DecisionSkewSeconds = 120;
 
@@ -162,9 +173,13 @@ public sealed partial class CalculationResultStore
             : null;
 
     /// <summary>
-    /// Whether the present run may be given the moments of the new one. One command by keys; the finished runs of the month are looked for only
-    /// among those of the project that ended after the last calculation of the present one.
+    /// Whether the present run may be given the moments of the new one. One command by keys; the failed runs of the month are looked for only
+    /// among those of the project that ended after the last calculation of the present one, up to <see cref="MaxRunsSince"/>.
     /// </summary>
+    /// <remarks>
+    /// Superseded runs are not looked for: one with a greater number of the same document and month gave way to a still newer current one, and then
+    /// the present run is not current; one of the whole project gave way to a current run of the whole project, which is asked for.
+    /// </remarks>
     /// <returns>
     /// <see cref="MayNotStay"/>; 1 - it may, but the recorded state of the sources differs: a kept check of the document tells by the number of
     /// the run whether it is older than the source; <see cref="MayStayWithSameSource"/> - it may.
@@ -193,10 +208,15 @@ public sealed partial class CalculationResultStore
                         AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS x
                                          WHERE x.Status = N'Running' AND x.ProjectId = r.ProjectId AND x.PeriodKey = r.PeriodKey
                                            AND (x.DocumentId = r.DocumentId OR x.DocumentId IS NULL) AND x.Id > r.Id AND x.Id <> n.Id)
-                        AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS x
-                                         WHERE x.ProjectId = r.ProjectId AND x.PeriodKey = r.PeriodKey AND x.Status IN (N'Failed', N'Superseded')
-                                           AND x.FinishedAt >= DATEADD(second, -{DecisionSkewSeconds}, r.StartedAt)
-                                           AND (x.DocumentId = r.DocumentId OR x.DocumentId IS NULL) AND x.Id > r.Id)
+                        AND NOT EXISTS (SELECT 1
+                                          FROM (SELECT TOP ({MaxRunsSince + 1}) x.Id, x.PeriodKey, x.Status, ROW_NUMBER() OVER (ORDER BY x.FinishedAt) AS Nr
+                                                  FROM calc.CalculationRun AS x WITH (FORCESEEK (IX_CalculationRun_Project_FinishedAt (ProjectId, FinishedAt)))
+                                                 WHERE x.ProjectId = r.ProjectId AND x.FinishedAt >= DATEADD(second, -{DecisionSkewSeconds}, r.StartedAt)
+                                                 ORDER BY x.FinishedAt) AS s
+                                         WHERE s.Nr > {MaxRunsSince}
+                                            OR (s.Status = N'Failed' AND s.PeriodKey = r.PeriodKey AND s.Id > r.Id
+                                                AND EXISTS (SELECT 1 FROM calc.CalculationRun AS f
+                                                             WHERE f.Id = s.Id AND (f.DocumentId = r.DocumentId OR f.DocumentId IS NULL))))
                      """)
                 .SingleOrDefaultAsync(ct);
 

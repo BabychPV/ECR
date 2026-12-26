@@ -69,7 +69,7 @@ public sealed partial class ApprovedBindingReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/BindingMonthStore.cs"] = (Use.Approval, 2, "Which numbers a changed binding alters: an approval that holds its bindings is left out. For the mark of submitted sheets: whether the methodology fills another column."),
         ["src/Ecr.Infrastructure/Persistence/CalculationBindingStore.cs"] = (Use.Definition, 15, "Editor of the bindings, the overview of a methodology and what a methodology change touches."),
         ["src/Ecr.Infrastructure/Persistence/CalculationIssueStore.cs"] = (Use.Result, 3, "Issues of tables nobody binds; an approved month keeps its own."),
-        ["src/Ecr.Infrastructure/Persistence/CalculationRowStatusStore.cs"] = (Use.Result, 4, "Row statuses of bound methodologies; an approved month keeps its own."),
+        ["src/Ecr.Infrastructure/Persistence/CalculationRowStatusStore.cs"] = (Use.Result, 6, "Row statuses of bound methodologies; an approved month keeps its own."),
         ["src/Ecr.Infrastructure/Persistence/Configurations/SecurityWorkflowConfiguration.cs"] = (Use.Approval, 1, "The constraint: only an approved sheet holds content."),
         ["src/Ecr.Infrastructure/Persistence/DataLineageReader.cs"] = (Use.Definition, 2, "Where the data of a methodology comes from."),
         ["src/Ecr.Infrastructure/Persistence/DirectSourceProjectCheck.cs"] = (Use.Result, 6, "Which sources the results of a document use: present bindings, and those of the approvals that are not present any more."),

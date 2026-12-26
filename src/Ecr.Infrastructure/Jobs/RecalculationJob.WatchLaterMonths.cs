@@ -12,7 +12,8 @@ namespace Ecr.Infrastructure.Jobs;
 /// <remarks>
 /// ⛔ The decision uses the code of <see cref="UnreadChanges.Skip"/> itself, in all three places where that changes the plan: a cascade, a
 /// press that calculates only what has changed, a pass of the scripts that read another month's results. Everything here runs after the
-/// month's switch has been committed; a fault is one warning and touches neither the month nor the job.
+/// month's switch has been committed, except for a month whose present run stays (H20): its row says what it said before only until then. A fault
+/// is one warning and touches neither the month nor the job, unless the server has ended the transaction of the switch with it.
 /// </remarks>
 public sealed partial class RecalculationJob
 {
@@ -39,7 +40,7 @@ public sealed partial class RecalculationJob
 
     /// <summary>Compares, for a month that is calculated only because of others, the decision to leave it out with what its run changed.</summary>
     /// <param name="request">The job.</param>
-    /// <param name="period">Month; its new run is current and committed.</param>
+    /// <param name="period">Month; its new run is current and committed, or its present run stays and the switch is not committed yet.</param>
     /// <param name="change">What the run changed.</param>
     /// <param name="open">Open months of the chain.</param>
     /// <param name="chain">The run is a step of a chain.</param>
@@ -71,6 +72,12 @@ public sealed partial class RecalculationJob
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            // Inside the switch: with its transaction gone (a deadlock) the switch fails here and is repeated, as for any other statement in it.
+            if (db.Database.CurrentTransaction is not null && !await TransactionStandsAsync(ct).ConfigureAwait(false))
+            {
+                throw;
+            }
+
             verdict = LeftOutUnknown;
             if (logger is not null)
             {
