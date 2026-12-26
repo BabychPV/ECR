@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Net;
 using Ecr.Application.Ports;
 using Ecr.Application.Projects.Archive;
-using Ecr.Domain.Entities.Documents;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
@@ -237,6 +236,7 @@ public sealed partial class DocumentVersionMigrationTests
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync().ConfigureAwait(false);
         await using var command = connection.CreateCommand();
+        command.CommandTimeout = 300;
 #pragma warning disable CA2100 // ids, tags and row keys of the test itself
         command.CommandText = query;
 #pragma warning restore CA2100
