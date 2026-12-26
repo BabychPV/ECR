@@ -71,6 +71,7 @@ public sealed partial class MonthMirrorRowsApiTests
             using var pages = new SessionPages(Measuring);
             var seen = await MeasureAsync(
                 () => ExpectAsync(app, HttpStatusCode.NoContent, SubmitMonthAsync(client, s, Oct))).ConfigureAwait(false);
+            output.WriteLine($"MEASURED year layout: {yearLayout}\n{seen.Format()}");
             return (seen.Total, pages.Read, await FormulaJobsAsync(s).ConfigureAwait(false));
         }
         finally

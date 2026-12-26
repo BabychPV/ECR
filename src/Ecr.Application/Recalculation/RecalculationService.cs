@@ -13,7 +13,7 @@ namespace Ecr.Application.Recalculation;
 /// вони живуть у <c>calc.CalculationResult</c> (D-69). Плутати ці два шляхи
 /// не можна.
 /// </remarks>
-public sealed partial class RecalculationService(
+public sealed class RecalculationService(
     ICellStore cellStore,
     IRowStore rowStore,
     IPeriodStore periods,
@@ -583,22 +583,11 @@ public sealed partial class RecalculationService(
         HashSet<(int PeriodKey, int SheetDefId)>? submittedYearWritten = null,
         bool writeApproved = false, bool allowClosed = false)
     {
-        Task<PendingFormulaWrite?> WorkOutAsync() => ComputeAsync(
-            instance, dirty, ct, sheetDefId, heldSheet, knownInstances, changedColumns, crossPeriodSources,
-            approverEditSheets, inputColumns, shared, writeSubmitted, errorSink, submittedWritten,
-            submittedYearWritten, writeApproved, allowClosed);
-
-        var errorsBefore = errorSink?.Count ?? 0;
-        var pending = await WorkOutAsync().ConfigureAwait(false);
-
-        // A submission that writes a number of the year: an input of another month may have changed while its lock was waited for, and the job
-        // of that edit found the number right and wrote nothing. So the number is worked out once more, now that nobody can change it.
-        if (pending is not null && OtherMonthsToHold(pending) is { Count: > 0 } others)
-        {
-            await sheetGate.EnterOtherMonthsAsync(instance.DocumentId, others, ct).ConfigureAwait(false);
-            errorSink?.RemoveRange(errorsBefore, errorSink.Count - errorsBefore);
-            pending = await WorkOutAsync().ConfigureAwait(false);
-        }
+        var pending = await ComputeAsync(
+                instance, dirty, ct, sheetDefId, heldSheet, knownInstances, changedColumns, crossPeriodSources,
+                approverEditSheets, inputColumns, shared, writeSubmitted, errorSink, submittedWritten,
+                submittedYearWritten, writeApproved, allowClosed)
+            .ConfigureAwait(false);
 
         if (pending is null)
         {
