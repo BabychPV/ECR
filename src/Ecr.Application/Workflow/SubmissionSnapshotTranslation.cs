@@ -27,6 +27,16 @@ public static class SubmissionSnapshotTranslation
         return code is null ? null : to.Sheets.FirstOrDefault(s => !s.IsDeleted && s.Code == code)?.Id;
     }
 
+    /// <summary>Columns of <paramref name="to"/> that <paramref name="from"/> has too, by the path of the codes.</summary>
+    /// <param name="from">Version the snapshot was taken in.</param>
+    /// <param name="to">Version of the document.</param>
+    public static IReadOnlySet<int> Counterparts(TemplateVersionSnapshot from, TemplateVersionSnapshot to)
+    {
+        ArgumentNullException.ThrowIfNull(from);
+        ArgumentNullException.ThrowIfNull(to);
+        return CodeMap(from, to).Values.ToHashSet();
+    }
+
     /// <summary>Комірки з колонками версії <paramref name="to"/>; колонка без відповідника лишається як є.</summary>
     /// <param name="cells">Комірки зрізу (колонки версії <paramref name="from"/>).</param>
     /// <param name="from">Версія, на якій знято зріз.</param>

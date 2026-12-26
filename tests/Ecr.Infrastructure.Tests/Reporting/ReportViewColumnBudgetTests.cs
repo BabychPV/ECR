@@ -44,8 +44,8 @@ public sealed class ReportViewColumnBudgetTests(SqlServerFixture sql, ITestOutpu
         await using var db = GeneratorContext(SetupTimeoutSeconds);
         foreach (var tableId in _wideTables)
         {
-            await db.Database.ExecuteSqlInterpolatedAsync(
-                $"UPDATE cfg.ColumnDef SET IsDeleted = 1, DeletedAt = SYSUTCDATETIME() WHERE TableDefId = {tableId} AND IsDeleted = 0");
+            await db.Database.ExecuteSqlRawAsync(
+                FrozenStructure.RemoveColumns($"TableDefId = {tableId} AND IsDeleted = 0"));
         }
     }
 

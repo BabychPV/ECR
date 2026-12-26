@@ -278,7 +278,7 @@ public sealed class ExcelImporter(
 
         // R4: the same rows as in the workbook.
         (rowIdsBatch, slicesBatch) = await Ecr.Application.Security.LateRows
-            .LeaveOutAsync(rowStore, Ecr.Application.Security.LateRowsOf.Page, period, rowIdsBatch, slicesBatch, ct)
+            .LeaveOutAsync(rowStore, Ecr.Application.Security.LateRowsOf.Page, period, rowIdsBatch, slicesBatch, ct, snapshot)
             .ConfigureAwait(false);
 
         // ⛔ P1 (live pass 2026-10-01): export writes into the `Calculated` column the

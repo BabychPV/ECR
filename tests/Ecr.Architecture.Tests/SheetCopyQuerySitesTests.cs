@@ -266,6 +266,7 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/MatchRuleEntryUsage.cs"] =
             "copies as well: a set of rules is held by any approval, that of a copy too, and no document is read",
         ["src/Ecr.Infrastructure/Persistence/MethodologyStore.cs"] = "originals only (SheetCopyId IS NULL): approved sheets no run calculates",
+        ["src/Ecr.Infrastructure/Persistence/LateColumnReader.cs"] = "by SheetCopyId: the approval of a copy concerns its instances alone, one value of the year is a matter of the original",
         ["src/Ecr.Infrastructure/Persistence/ChangedInputStore.cs"] = "originals only (SheetCopyId IS NULL): registries behind the results of the sheet",
         ["src/Ecr.Infrastructure/Persistence/SharedReadChangesReader.cs"] =
             "originals only (SheetCopyId IS NULL): a sheet copy has its own approval and no shared numbers of the year",

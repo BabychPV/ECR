@@ -319,7 +319,14 @@ public sealed record ColumnDto(
     int? HeaderGroupId = null,
     string? LookupFilter = null,
     IReadOnlyList<ColumnMethodologyDto>? CalculatedBy = null,
-    IReadOnlyList<ColumnMethodologyDto>? ReadBy = null);
+    IReadOnlyList<ColumnMethodologyDto>? ReadBy = null)
+{
+    /// <summary>Approved months this column is no part of: the template got it after their approval; null - none.</summary>
+    public IReadOnlyList<int>? AddedAfterApprovalOf { get; init; }
+
+    /// <summary>The column is empty here for that reason; false with months named - the page of a year shows the value of the open ones.</summary>
+    public bool IsLeftOut { get; init; }
+}
 
 /// <summary>
 /// ✎ D-577 (інспектор комірки): методологія, що пише колонку (<c>calculatedBy</c>, з кодом виходу-кроку) або читає її як

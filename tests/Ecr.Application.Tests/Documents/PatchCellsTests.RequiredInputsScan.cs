@@ -53,6 +53,30 @@ public sealed partial class PatchCellsTests
     }
 
     /// <summary>
+    /// fx-common-column-added-mid-year: an approved month is not asked for a column the template got after the approval. Its cell is an
+    /// explicit emptiness there, so without the exception it would be the one that is missing.
+    /// </summary>
+    /// <remarks>MUTATION: ignore <c>notAsked</c> in <c>RequiredInputsScanner.Scan</c> - red.</remarks>
+    [Fact] [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "fx-common-column-added-mid-year")]
+    public async Task A_column_added_after_the_approval_is_not_asked_for()
+    {
+        var category = WithMethodology(RequiredInputSeverity.Block);
+        var snapshot = await _metadata.GetAsync(2, CancellationToken.None);
+        var table = snapshot.Sheets[0].Tables[0];
+        var plan = await new RequiredInputsScanner(_methodologies, _periods).PlanAsync(700, Period, 2, table, CancellationToken.None);
+        Assert.NotNull(plan);
+        var rowIds = new Dictionary<string, long>(StringComparer.Ordinal) { ["R1"] = 1 };
+        CellRecord[] cells = [Cell(1, VolumeColumnId, new CellValueData { ValueNumeric = 5m }), Cell(1, category, CellValueData.Empty)];
+
+        Assert.Single(RequiredInputsScanner.Scan(plan!, table, snapshot.ColumnsById, cells, rowIds, "en"));
+        Assert.Empty(RequiredInputsScanner.Scan(plan!, table, snapshot.ColumnsById, cells, rowIds, "en", new HashSet<int> { category }));
+        Assert.Empty(RequiredInputsScanner.Scan(
+            plan!, table, snapshot.ColumnsById, cells, rowIds, "en", 10, _ => true, out var total, new HashSet<int> { category }));
+        Assert.Equal(0, total);
+    }
+
+    /// <summary>
     /// ✎ D-578 (рішення людини 26.11): поле, яке ЧИТАЄ скрипт версії, — обов'язкове саме собою (виведена вимога): помилка
     /// для подання, але НЕ блокування збереження (BlocksSave = false). Виняток методолога Optional знімає; маркер «читає
     /// будь-що» (<c>*</c>, скрипт не скомпілювався) — виведених вимог немає.

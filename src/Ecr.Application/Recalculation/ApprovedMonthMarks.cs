@@ -114,6 +114,19 @@ internal sealed record ApprovedRows(IReadOnlySet<(int TableDefId, string RowKey)
     /// <summary>Cells whose number differs from the stored one, by instance.</summary>
     public Dictionary<long, Dictionary<CellAddress, CellRecord>> Different { get; } = [];
 
+    /// <summary>Forgets the cells that are no part of what was approved.</summary>
+    /// <param name="isNoPart">Whether a cell of an instance is one of them.</param>
+    public void LeaveOut(Func<long, CellRecord, bool> isNoPart)
+    {
+        foreach (var (instanceId, cells) in Different)
+        {
+            foreach (var address in cells.Where(c => isNoPart(instanceId, c.Value)).Select(c => c.Key).ToList())
+            {
+                cells.Remove(address);
+            }
+        }
+    }
+
     /// <summary>A number of the year is written after all, by what comes after its formula: it is no kept cell any more.</summary>
     /// <param name="instanceId">Instance.</param>
     /// <param name="address">Cell.</param>

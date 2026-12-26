@@ -99,6 +99,13 @@ public sealed partial class TableFillStore(
         var lateOf = late.GroupBy(r => r.TableInstanceId).ToDictionary(g => g.Key, g => g.Count());
         var lateJson = System.Text.Json.JsonSerializer.Serialize(lateIds);
 
+        // Nor does it count the columns the template got after the approval; the page of a year keeps them while a month is open.
+        var lateColumns = (await LateColumnReader
+                .OfInstancesAsync(db, [.. rowCounts.Select(r => r.TableInstanceId)], periodKey, Application.Security.LateRowsOf.Page, ct)
+                .ConfigureAwait(false))
+            .Where(c => c.IsLeftOut)
+            .ToLookup(c => c.TableDefId, c => c.ColumnDefId);
+
         // ── 2. Комірки: чисельник ────────────────────────────────────────
         // ⚠ `IsEmpty` НЕ фільтрується: явна порожнеча (`R-B4`) — це
         // відповідь людини, а не її відсутність. `IsCalculated` фільтрується
@@ -127,7 +134,7 @@ public sealed partial class TableFillStore(
             .ToListAsync(ct))
             .ConfigureAwait(false);
 
-        var excluded = computedColumnDefIds.ToHashSet();
+        HashSet<int> excluded = [.. computedColumnDefIds, .. lateColumns.SelectMany(t => t)];
 
         // ── 2a. Q-17: комірки колонок чужих власників ─────────────────────
         // Введені значення місячного стовпця m / не-місячного стовпця живуть в екземплярі власника, а не перегляду.
@@ -153,7 +160,10 @@ public sealed partial class TableFillStore(
             .. rowCounts.Select(r => new TableFillCounts(
                 r.TableDefId,
                 r.RowCount - lateOf.GetValueOrDefault(r.TableInstanceId),
-                filledByTable.GetValueOrDefault(r.TableDefId))),
+                filledByTable.GetValueOrDefault(r.TableDefId))
+            {
+                LeftOutColumns = [.. lateColumns[r.TableDefId]],
+            }),
         ];
     }
 

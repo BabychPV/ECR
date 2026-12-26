@@ -538,6 +538,16 @@ public sealed class GetTableSliceHandler(
                 .ConfigureAwait(false))[tableInstanceId];
         }
 
+        // A column the template got after the approval of this month: empty here, after every number was put in and before anything looks.
+        var lateCells = await Security.LateRows.CellsOfPageAsync(rowStore, table, instance, ct).ConfigureAwait(false);
+        cells = lateCells.Empty(cells, rowIds);
+        // Only the months whose cells of the column the reader may see.
+        var approvedWithout = lateCells.Columns
+            .Select(c => (c.ColumnDefId, Months: (IReadOnlyList<int>)
+                [.. c.Months.Where(m => anyPeriodScope.InPeriod(new Domain.ValueObjects.PeriodKey(m)).CanReadColumn(c.ColumnDefId))]))
+            .Where(c => c.Months.Count > 0)
+            .ToDictionary(c => c.ColumnDefId, c => c.Months);
+
         var monthColumns = Calculations.MonthRowResultOverlay.MonthColumns(table);
         if (monthColumns.Count > 0)
         {
@@ -613,15 +623,19 @@ public sealed class GetTableSliceHandler(
             .OrderBy(c => c.Ordinal)
             .Select(c => new ColumnDto(
                 c.Id, c.Code, c.HeaderL10n.Get(language) ?? c.Code, c.DataType.ToString(),
-                c.Ordinal, c.IsReadOnly, c.IsRequired, c.DisplayFormat, c.DefaultValue,
+                c.Ordinal, c.IsReadOnly, c.IsRequired && !lateCells.LeftOut.Contains(c.Id), c.DisplayFormat, c.DefaultValue,
                 c.LookupRegistryDefId, c.UnitId, SymbolOf(symbolById, c.UnitId),
-                c.Precision, c.Scale, requiredByMethodology.Contains(c.Id), StyleOf(styleById, c.StyleId), c.WidthPx,
+                c.Precision, c.Scale, requiredByMethodology.Contains(c.Id) && !lateCells.LeftOut.Contains(c.Id), StyleOf(styleById, c.StyleId), c.WidthPx,
                 ColumnExpressionVisibility.Visible(
                     columnFormulas.GetValueOrDefault(c.Id), table, c.Id, snapshot, readable, formulaEngine),
                 c.HeaderGroupId,
                 c.LookupFilter,
                 calculatedBy.GetValueOrDefault(c.Id),
-                readBy.GetValueOrDefault(c.Id)))
+                readBy.GetValueOrDefault(c.Id))
+            {
+                AddedAfterApprovalOf = approvedWithout.GetValueOrDefault(c.Id),
+                IsLeftOut = lateCells.LeftOut.Contains(c.Id),
+            })
             .ToList();
 
         // Групи заголовків: лише ті, у піддереві яких є видима колонка; колонка без групи/з невідомою — без групи.
@@ -667,7 +681,7 @@ public sealed class GetTableSliceHandler(
         // ПЕРІОД ВЛАСНИКА: комірка «чужого» місяця поза областю маскується, як недоступна.
         var ownerBlocked = await OwnerBlockedColumnsAsync(documentId, table, instance.PeriodKey, anyPeriodScope, ct)
             .ConfigureAwait(false);
-        var mask = new SliceCellMask(keyById, columns.Select(c => (c.Id, c.Code)), ownerBlocked);
+        var mask = new SliceCellMask(keyById, columns.Select(c => (c.Id, c.Code)), ownerBlocked, lateCells);
 
         // ⚡ Перф зрізу (HSE401: ~10⁵ комірок): рішення «віддати колонку?» і її ключ у `RowDto.Cells` — один раз на
         // колонку, а не на комірку; групування за рядком — без LINQ GroupBy. Набір і ключі — ті самі.

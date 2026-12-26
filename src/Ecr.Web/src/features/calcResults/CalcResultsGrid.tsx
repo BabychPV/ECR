@@ -3,7 +3,7 @@ import { formatDecimal } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import type { CalculationYearMonth } from './api';
-import type { GridItem, ResultRow } from './model';
+import { monthsWithoutColumn, type GridItem, type ResultRow } from './model';
 
 /** Grid row height (px) — the same as in CSS (`.ecr-cr-grid td`). */
 export const RowHeight = 32;
@@ -79,6 +79,12 @@ export function valueText(value: unknown): string | null {
 /** Year total (additive outputs only). */
 export function totalText(row: ResultRow): string | null {
   return valueText(row.yearTotal);
+}
+
+/** Names of the months the year total does without, as the column was added after their approval; `null` — there are none. */
+export function monthsWithoutColumnText(row: ResultRow, labels: ResultLabels): string | null {
+  const late = monthsWithoutColumn(row);
+  return late.length === 0 ? null : late.map((month) => labels.month(month)).join(', ');
 }
 
 /**
@@ -214,6 +220,10 @@ export function CalcResultsGrid({
     const text = valueText(row.values[i]);
     const pick = pickedMonth === i + 1 ? ' ecr-cr-v--pick' : '';
     const monthName = labels.month(i + 1);
+    if (state === 'l') {
+      const title = t('calcResults.cell.addedLater', { month: monthName });
+      return <td key={i} className={`ecr-cr-v ecr-cr-v--late${pick}`} title={title} aria-label={title} data-cr-late={i + 1} />;
+    }
     if (state !== 'v' || text === null) {
       const title =
         state === 'n'
@@ -246,12 +256,22 @@ export function CalcResultsGrid({
       );
     }
     const text = totalText(row);
-    if (text === null) return <td className="ecr-cr-tot ecr-cr-tot--na">—</td>;
+    const without = monthsWithoutColumnText(row, labels);
+    const withoutMark = without === null ? undefined : monthsWithoutColumn(row).join(',');
+    const withoutHint = without === null ? undefined : t('calcResults.totalWithoutHint', { months: without });
+    if (text === null) {
+      return <td className="ecr-cr-tot ecr-cr-tot--na" title={withoutHint} data-cr-total-without={withoutMark}>—</td>;
+    }
     const stale = months.some((m, i) => m.runState === 'outOfDate' && row.states[i] === 'v');
     return (
-      <td className={`ecr-cr-tot${stale ? ' ecr-cr-tot--warn' : ''}`} title={t('calcResults.totalOf', { n: row.monthsIncluded })}>
+      <td
+        className={`ecr-cr-tot${stale ? ' ecr-cr-tot--warn' : ''}`}
+        title={[t('calcResults.totalOf', { n: row.monthsIncluded }), withoutHint].filter(Boolean).join('. ')}
+        data-cr-total-without={withoutMark}
+      >
         {text}
         <small>{`${String(row.monthsIncluded)}/12`}</small>
+        {without !== null && <small className="ecr-cr-without">{t('calcResults.totalWithout', { months: without })}</small>}
       </td>
     );
   };

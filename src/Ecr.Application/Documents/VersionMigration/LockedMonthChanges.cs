@@ -40,7 +40,13 @@ internal sealed class LockedMonthChanges
     /// months that are; approved months show the new number.</summary>
     internal const string YearTotalKind = "YearTotalFormula";
 
-    /// <summary>What changes in the months without a refusal: empty rows, and totals of the year calculated by another formula.</summary>
+    /// <summary>
+    /// Kind of a report item: a new column the approved months don't have, with these months. They show it empty until they are returned
+    /// to work; nothing in them changes.
+    /// </summary>
+    internal const string ColumnAfterApprovalKind = "ColumnAfterApproval";
+
+    /// <summary>What changes in the months without a refusal: empty rows, new columns the months don't have, and totals of the year calculated by another formula.</summary>
     public IEnumerable<VersionMigrationItem> Notices
         => _notices.OrderBy(n => n.Key.Path, StringComparer.Ordinal).ThenBy(n => n.Key.Kind, StringComparer.Ordinal)
             .Select(n => new VersionMigrationItem(
@@ -72,6 +78,7 @@ internal sealed class LockedMonthChanges
                 string.Equals(s.Status, nameof(DocumentStatus.Approved), StringComparison.Ordinal), s.HoldsBindings))
             .ToList();
         var firstOfYear = periodKeys.GroupBy(p => p / 100).ToDictionary(g => g.Key, g => g.Min());
+        var late = plan.LateColumns.Select(c => c.ColumnDefId).ToHashSet();
 
         // A person can't see the number any more (owner, 23.12). In a year template a shared one stands in the first month and every
         // month of the original shows it.
@@ -91,7 +98,9 @@ internal sealed class LockedMonthChanges
             }
 
             result.Add(graph, value.ColumnDefId, approvedMonths[(value.DocumentId, value.SheetCopyId, column.SheetDefId)]
-                .Where(l => shared ? l.PeriodKey / 100 == year : l.PeriodKey == value.PeriodKey));
+                .Where(l => (shared ? l.PeriodKey / 100 == year : l.PeriodKey == value.PeriodKey)
+                            // The bindings an approval holds don't have the new column, so the month doesn't show its number.
+                            && !(late.Contains(value.ColumnDefId) && l.HoldsBindings)));
         }
 
         // The number comes from the binding of the version at once, in every layout, also in the first month and in a copy. Only for an
@@ -100,6 +109,14 @@ internal sealed class LockedMonthChanges
         foreach (var column in bindingColumns.Where(c => !plan.UnseenColumnIds.Contains(c)))
         {
             result.Add(graph, column, bySheet[graph.Find(column)?.SheetDefId ?? 0]);
+        }
+
+        foreach (var column in plan.LateColumns)
+        {
+            foreach (var month in all.Where(l => l.IsApproved && l.TargetSheetDefId == column.SheetDefId))
+            {
+                result.Notice(column.Path, ColumnAfterApprovalKind, 0, month.PeriodKey);
+            }
         }
 
         if (!yearTarget)
@@ -170,7 +187,7 @@ internal sealed class LockedMonthChanges
             // Owner, 22.12: a total of the year may change. The person reads it before the move, not after it: also a total that gets another
             // number only because the open months are calculated with a changed shared one.
             foreach (var total in graph.TotalsReached(changed.Concat(copied), IsWritten).Concat(changed.Where(graph.IsTotal)).Distinct()
-                         .Where(c => IsWritten(c) && !plan.UnseenColumnIds.Contains(c)))
+                         .Where(c => IsWritten(c) && !plan.UnseenColumnIds.Contains(c) && !late.Contains(c)))
             {
                 var column = graph.Find(total)!;
                 foreach (var month in year.Where(l => l.IsApproved && l.TargetSheetDefId == column.SheetDefId))
@@ -186,7 +203,8 @@ internal sealed class LockedMonthChanges
 
             // The first month too: it is approved here only when the year is written over it.
             var approved = year.Where(l => l.IsApproved).ToLookup(l => l.TargetSheetDefId);
-            foreach (var column in rewritten.Where(c => !plan.UnseenColumnIds.Contains(c)))
+            // No approved month has a new column (ColumnAfterApprovalKind). What reads it does show another number: it stays in the walk.
+            foreach (var column in rewritten.Where(c => !plan.UnseenColumnIds.Contains(c) && !late.Contains(c)))
             {
                 result.Add(graph, column, approved[graph.Find(column)!.SheetDefId]);
             }

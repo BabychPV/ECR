@@ -585,7 +585,7 @@ function Fill-StructureSql([int]$vid) {
         foreach ($r in (Sql-Query $cn 'SELECT Id, Code FROM cfg.SheetDef WHERE TemplateVersionId=@v AND IsDeleted=0' @{ v = $vid }).Rows) { $sheetIds[[string]$r.Code] = [int]$r.Id }
         foreach ($sh in @($Mdl.sheets)) {
             if (-not $sheetIds.ContainsKey([string]$sh.code)) {
-                $id = Sql-Query $cn 'INSERT INTO cfg.SheetDef (TemplateVersionId, Code, NameL10n, Ordinal, SheetGroup, IsMandatory, IsVisible, IsDeleted) OUTPUT inserted.Id VALUES (@v,@c,@n,@o,NULL,@m,@vis,0)' @{
+                $id = Sql-Query $cn 'INSERT INTO cfg.SheetDef (TemplateVersionId, Code, NameL10n, Ordinal, SheetGroup, IsMandatory, IsVisible, IsDeleted) VALUES (@v,@c,@n,@o,NULL,@m,@vis,0); SELECT CAST(SCOPE_IDENTITY() AS int) AS Id' @{
                     v = $vid; c = [string]$sh.code; n = (Json-L10n $sh.nameEn $null); o = [int]$sh.ordinal; m = [bool]$sh.mandatory; vis = [bool]$sh.visible }
                 $sheetIds[[string]$sh.code] = [int]$id.Rows[0].Id
             }
@@ -605,7 +605,7 @@ function Fill-StructureSql([int]$vid) {
                 $hs = [DBNull]::Value; $hsid = Style-IdOf $tb.headerStyleRole; if ($null -ne $hsid) { $hs = [int]$hsid }
                 if (-not $tableIds.ContainsKey($key)) {
                     $mx = [DBNull]::Value; if ($tb.maxRows) { $mx = [int]$tb.maxRows }
-                    $id = Sql-Query $cn 'INSERT INTO cfg.TableDef (SheetDefId, Code, NameL10n, Ordinal, LayoutKind, RowMode, MaxDynamicRows, HeaderStyleId, StorageMode, IsDeleted) OUTPUT inserted.Id VALUES (@s,@c,@n,@o,@l,@r,@mx,@hs,0,0)' @{
+                    $id = Sql-Query $cn 'INSERT INTO cfg.TableDef (SheetDefId, Code, NameL10n, Ordinal, LayoutKind, RowMode, MaxDynamicRows, HeaderStyleId, StorageMode, IsDeleted) VALUES (@s,@c,@n,@o,@l,@r,@mx,@hs,0,0); SELECT CAST(SCOPE_IDENTITY() AS int) AS Id' @{
                         s = $sheetIds[[string]$sh.code]; c = [string]$tb.code; n = (Json-L10n $tb.nameEn $tb.nameRu); o = $to
                         l = [byte]$LayoutCode[[string]$tb.layout]; r = [byte]$RowModeCode[[string]$tb.rowMode]; mx = $mx; hs = $hs }
                     $tableIds[$key] = [int]$id.Rows[0].Id

@@ -56,6 +56,9 @@ public sealed class ApprovalSnapshotRefresh(
 
     private Domain.Entities.Configuration.TemplateVersionSnapshot? _snapshot;
 
+    /// <summary>The version the sheet was submitted in, when the document has moved to another one since; and the sheet.</summary>
+    private (Domain.Entities.Configuration.TemplateVersionSnapshot Version, int SheetDefId)? _submittedBeforeMove;
+
     /// <summary>✎ C-1: комірки з помилкою з перерахунку, якщо <see cref="RefreshAsync"/> перерахував аркуш.</summary>
     private IReadOnlyList<Recalculation.FormulaErrorCell>? _recalculatedErrors;
 
@@ -102,6 +105,59 @@ public sealed class ApprovalSnapshotRefresh(
     }
 
     /// <summary>
+    /// Empty cells of the required columns the version of the sheet got after the sheet was submitted: the submission never asked for
+    /// them, and an approved month could not be completed afterwards. Asked after <see cref="RefreshAsync"/>, in the same transaction.
+    /// </summary>
+    /// <param name="periodKey">Period.</param>
+    /// <param name="language">Language of the fallback text.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>
+    /// A sheet submitted in the version it has, or a version without such a column, reads nothing. Otherwise two commands for the whole
+    /// sheet. A column renamed by the move counts as new, which changes nothing: the submission has seen it filled.
+    /// </remarks>
+    public async Task<IReadOnlyList<Validation.ValidationMessage>> RequiredAddedAfterSubmissionAsync(
+        PeriodKey periodKey, string language, CancellationToken ct)
+    {
+        if (_submittedBeforeMove is not { } submitted || _snapshot is null || _sheetInstances is null)
+        {
+            return [];
+        }
+
+        var known = SubmissionSnapshotTranslation.Counterparts(submitted.Version, _snapshot);
+        var added = _snapshot.Sheets.Where(s => s.Id == submitted.SheetDefId)
+            .SelectMany(s => s.Tables)
+            .Where(t => !t.IsDeleted)
+            .Select(t => (Table: t, Columns: t.Columns.Where(c => !c.IsDeleted && c.IsRequired && !known.Contains(c.Id)).ToList()))
+            .Where(t => t.Columns.Count > 0)
+            .ToDictionary(t => t.Table.Id);
+        var asked = _sheetInstances.Where(i => added.ContainsKey(i.TableDefId)).ToList();
+        if (asked.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = asked.ConvertAll(i => i.TableInstanceId);
+        var cells = await cellStore.ReadSlicesAsync(ids, periodKey, ct).ConfigureAwait(false);
+        var rowIds = await rowStore.GetRowIdsBatchAsync(ids, periodKey, ct).ConfigureAwait(false);
+        var messages = new List<Validation.ValidationMessage>();
+        foreach (var instance in asked)
+        {
+            var (table, columns) = added[instance.TableDefId];
+            var rows = rowIds.GetValueOrDefault(instance.TableInstanceId) ?? new Dictionary<string, long>(StringComparer.Ordinal);
+            var stored = cells.GetValueOrDefault(instance.TableInstanceId) ?? [];
+            var written = stored.Select(c => (c.Address.TableRowId, c.Address.ColumnDefId)).ToHashSet();
+            var idOf = columns.ToDictionary(c => c.Code, c => c.Id, StringComparer.Ordinal);
+
+            // A cell nobody wrote has the default of the column or the row, as at a submission.
+            messages.AddRange(Validation.TableValidation.MissingRequiredColumnMessages(table, columns, stored, rows, language)
+                .Where(m => written.Contains((rows[m.RowKey!], idOf[m.ColumnCode!]))
+                            || !Recalculation.ColumnDefaultValues.HasEffectiveDefault(table, m.RowKey!, idOf[m.ColumnCode!])));
+        }
+
+        return messages;
+    }
+
+    /// <summary>
     /// Блокування під затвердження: структура документа (спільно) → шапка (спільно) → аркуш (ВИНЯТКОВО) —
     /// той самий порядок, що в подання (<see cref="ISheetEditGate"/>). Лише всередині транзакції, першою дією.
     /// </summary>
@@ -145,6 +201,7 @@ public sealed class ApprovalSnapshotRefresh(
         _sheetInstances = instances;
         _snapshot = snapshot;
         _recalculatedErrors = null;
+        _submittedBeforeMove = null;
 
         var sheetTables = snapshot.Sheets
             .Where(s => s.Id == sheetDefId)
@@ -319,6 +376,7 @@ public sealed class ApprovalSnapshotRefresh(
         }
 
         var source = await metadata.GetAsync(foreign.TemplateVersionId, ct).ConfigureAwait(false);
+        _submittedBeforeMove = (source, sheetDefId);
         return JsonSerializer.Serialize(
             SubmissionSnapshotTranslation.Cells(SubmissionPayload.Read(foreignPayload), source, snapshot));
     }

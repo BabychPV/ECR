@@ -248,7 +248,7 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
         await CollectedPointAsync(stand);
         var before = await MapStateAsync(mapId);
         var twin = stand.SourceMonths[Array.IndexOf(stand.Months, before.Column)];
-        await ExecuteAsync($"UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE Id = {twin};");
+        await ExecuteAsync(FrozenStructure.RemoveColumns($"Id = {twin}"));
 
         using var discard = await admin.DeleteAsync(new Uri($"/api/v1/template-versions/{stand.DraftId}", UriKind.Relative));
         var body = await discard.Content.ReadAsStringAsync();
@@ -290,7 +290,7 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
         var secondBefore = await MapStateAsync(secondId);
         Assert.NotEqual(firstBefore.Column, secondBefore.Column);
         await ExecuteAsync(
-            $"UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE Id = {stand.SourceMonths[Array.IndexOf(stand.Months, secondBefore.Column)]};");
+            FrozenStructure.RemoveColumns($"Id = {stand.SourceMonths[Array.IndexOf(stand.Months, secondBefore.Column)]}"));
 
         using var discard = await admin.DeleteAsync(new Uri($"/api/v1/template-versions/{stand.DraftId}", UriKind.Relative));
         var body = await discard.Content.ReadAsStringAsync();

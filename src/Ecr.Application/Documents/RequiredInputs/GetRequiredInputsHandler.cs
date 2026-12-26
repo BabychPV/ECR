@@ -135,8 +135,11 @@ public sealed class GetRequiredInputsHandler(
     {
         // R4: without the rows added after the approval of the month. The memory knows nothing of approvals, so it is not used then.
         var late = await rowStore.GetLateRowIdsAsync([tableInstanceId], period, Security.LateRowsOf.Month, ct).ConfigureAwait(false);
+        var lateCells = Security.LateCells.Of(
+            table, period,
+            await rowStore.GetLateColumnsAsync([tableInstanceId], period, Security.LateRowsOf.Month, ct).ConfigureAwait(false));
         string? key = null;
-        if (memory is not null && late.Count == 0)
+        if (memory is not null && late.Count == 0 && lateCells.Columns.Count == 0)
         {
             var versions = await rowStore.GetRowVersionsAsync(tableInstanceId, period, ct).ConfigureAwait(false);
             key = CacheKey(tableInstanceId, versions.Values, currentUser.Language);
@@ -154,7 +157,9 @@ public sealed class GetRequiredInputsHandler(
             cells = Security.LateRows.Without(cells, late);
         }
 
-        var scanned = RequiredInputsScanner.Scan(plan, table, snapshot.ColumnsById, cells, rowIds, currentUser.Language);
+        cells = lateCells.Empty(cells, rowIds);
+        var scanned = RequiredInputsScanner.Scan(
+            plan, table, snapshot.ColumnsById, cells, rowIds, currentUser.Language, lateCells.LeftOut);
         if (key is not null)
         {
             Remember(memory!, key, scanned);

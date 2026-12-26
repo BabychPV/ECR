@@ -32,11 +32,16 @@ internal sealed class SharedNumberLocks
     private readonly Dictionary<int, List<SheetMonthApproval>> _approvals;
     private readonly Dictionary<int, Changes> _changes = [];
 
+    /// <summary>Approved months and the columns that were added after their approval.</summary>
+    private readonly HashSet<(int PeriodKey, int ColumnDefId)> _withoutColumn;
+
     /// <summary>Formulas whose inputs were asked for; any other one counts as changed.</summary>
     private readonly HashSet<int> _asked = [];
 
-    private SharedNumberLocks(SharedNumberKinds kinds, Dictionary<int, List<SheetMonthApproval>> approvals)
+    private SharedNumberLocks(
+        SharedNumberKinds kinds, Dictionary<int, List<SheetMonthApproval>> approvals, HashSet<(int PeriodKey, int ColumnDefId)> withoutColumn)
     {
+        _withoutColumn = withoutColumn;
         Kinds = kinds;
         _approvals = approvals;
     }
@@ -71,21 +76,27 @@ internal sealed class SharedNumberLocks
     /// <param name="documentId">Document.</param>
     /// <param name="firstPeriodKey">First month of the year.</param>
     /// <param name="changes">What changed since a moment; <c>null</c> - nobody can tell, and everything counts as changed.</param>
+    /// <param name="lateColumns">Reads the columns that were added after the approval of the given months.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
+    /// The late columns are one command when a month is approved, and none otherwise. The oldest approval counts for a late column too, though it
+    /// doesn't cover it: that keeps a number too many and never lets one change.
     /// One command for each sheet that has an approved month and a formula of months that reads something else, and none for the others. Each sheet
     /// has its own oldest approval: one moment for all would keep numbers that were approved after the change.
     /// </remarks>
     public static async Task<SharedNumberLocks> ReadAsync(
         SharedNumberKinds kinds, IReadOnlyDictionary<int, IReadOnlyList<ApprovalState>> states, IEnumerable<(int SheetDefId, int FormulaDefId)> targets,
-        long documentId, int firstPeriodKey, ISharedReadChanges? changes, CancellationToken ct)
+        long documentId, int firstPeriodKey, ISharedReadChanges? changes,
+        Func<IReadOnlyCollection<int>, CancellationToken, Task<IReadOnlyList<LateColumnOfMonth>>> lateColumns, CancellationToken ct)
     {
         var approved = states.SelectMany(m => m.Value).Where(s => s is { SheetCopyId: null, Status: DocumentStatus.Approved }).ToList();
+        var late = approved.Count == 0 ? [] : await lateColumns([.. approved.Select(s => s.PeriodKey).Distinct()], ct).ConfigureAwait(false);
         var locks = new SharedNumberLocks(
             kinds,
             approved.GroupBy(s => s.SheetDefId).ToDictionary(
                 g => g.Key,
-                g => g.Select(s => new SheetMonthApproval(s.SheetDefId, null, s.PeriodKey, s.Status, WorkflowMode.SubmitApprove, s.ApprovedRowMark)).ToList()));
+                g => g.Select(s => new SheetMonthApproval(s.SheetDefId, null, s.PeriodKey, s.Status, WorkflowMode.SubmitApprove, s.ApprovedRowMark)).ToList()),
+            late.Where(c => c.SheetCopyId is null).Select(c => (c.PeriodKey, c.ColumnDefId)).ToHashSet());
 
         foreach (var sheet in targets.Where(t => locks.HasApproved(t.SheetDefId) && kinds.Kind(t.FormulaDefId) == SharedNumberKind.OfMonths).GroupBy(t => t.SheetDefId))
         {
@@ -126,15 +137,17 @@ internal sealed class SharedNumberLocks
     }
 
     /// <summary>
-    /// Whether an approved month shows the cell. A row that was added after the approval is no part of what was approved
-    /// (<see cref="LateRowRule"/>).
+    /// Whether an approved month shows the cell. A row or a column that was added after the approval is no part of what was approved
+    /// (<see cref="LateRowRule"/>, <see cref="LateColumnRule"/>).
     /// </summary>
     /// <param name="sheetDefId">Sheet.</param>
+    /// <param name="columnDefId">Column.</param>
     /// <param name="rowId">Row in the first month.</param>
     /// <param name="isTemplateRow">The template defines the row.</param>
-    public bool IsApproved(int sheetDefId, long rowId, bool isTemplateRow)
+    public bool IsApproved(int sheetDefId, int columnDefId, long rowId, bool isTemplateRow)
         => _approvals.TryGetValue(sheetDefId, out var approvals)
-           && approvals.Exists(a => !LateRowRule.IsLate(a, new RowOfYear(sheetDefId, null, rowId, NoMirrors) { IsTemplateRow = isTemplateRow }));
+           && approvals.Exists(a => !_withoutColumn.Contains((a.PeriodKey, columnDefId))
+                                   && !LateRowRule.IsLate(a, new RowOfYear(sheetDefId, null, rowId, NoMirrors) { IsTemplateRow = isTemplateRow }));
 
     /// <summary>
     /// Whether a rollup into the cell is kept: the cell is a number of the year an approved month shows, and the rollup is made of more than months
@@ -153,7 +166,7 @@ internal sealed class SharedNumberLocks
            && AnnualPeriodRule.IsKeptOnce(table.LayoutKind)
            && table.Columns.Any(c => c.Id == address.ColumnDefId && !c.IsMonthColumn)
            && !hasMonth(rowKey)
-           && IsApproved(table.SheetDefId, address.TableRowId, isTemplateRow(rowKey));
+           && IsApproved(table.SheetDefId, address.ColumnDefId, address.TableRowId, isTemplateRow(rowKey));
 
     /// <summary>Whether something a number of months reads beside the months is another one than at the approval, in any row the number may take it from.</summary>
     /// <param name="sheetDefId">Sheet of the number.</param>
@@ -247,7 +260,7 @@ internal sealed class SharedNumberGuard
     public bool Keeps(CellAddress address, string rowKey, bool isTemplateRow)
         => _sharedColumns.Contains(address.ColumnDefId)
            && !_hasMonth(rowKey)
-           && _locks.IsApproved(_table.SheetDefId, address.TableRowId, isTemplateRow)
+           && _locks.IsApproved(_table.SheetDefId, address.ColumnDefId, address.TableRowId, isTemplateRow)
            && SheetWriteRule.KeepsShared(
                _kind,
                _changed || _marked.Contains(address)

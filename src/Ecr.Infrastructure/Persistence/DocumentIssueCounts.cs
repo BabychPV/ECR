@@ -213,10 +213,10 @@ internal static class DocumentIssueCounts
 
         -- Sheets whose first month of the year is approved: what is worked out there stays as it is.
         DECLARE @lateFrom int = @issueFrom, @lateTo int = @issueTo, @calculated tinyint = {(int)CellDataType.Calculated};
-        DECLARE @approved TABLE (DocumentId bigint NOT NULL, SheetDefId int NOT NULL, PeriodKey int NOT NULL, j int NOT NULL, ApprovedRowMark bigint NULL,
+        DECLARE @approved TABLE (Id bigint NOT NULL, DocumentId bigint NOT NULL, SheetDefId int NOT NULL, PeriodKey int NOT NULL, j int NOT NULL, ApprovedRowMark bigint NULL,
                                  ApprovedAt datetime2(3) NULL, SheetCopyId bigint NULL, PRIMARY KEY (DocumentId, PeriodKey, SheetDefId));   -- copy: NULL, asked by ApprovedNumbersMoment
-        INSERT INTO @approved (DocumentId, SheetDefId, PeriodKey, j, ApprovedRowMark, ApprovedAt, SheetCopyId)
-        SELECT a.DocumentId, a.SheetDefId, a.PeriodKey, x.j, a.ApprovedRowMark, a.ApprovedAt, a.SheetCopyId
+        INSERT INTO @approved (Id, DocumentId, SheetDefId, PeriodKey, j, ApprovedRowMark, ApprovedAt, SheetCopyId)
+        SELECT a.Id, a.DocumentId, a.SheetDefId, a.PeriodKey, x.j, a.ApprovedRowMark, a.ApprovedAt, a.SheetCopyId
         FROM @docs x
         {OutdatedYearResults.ApprovalsSql};
 
@@ -229,7 +229,7 @@ internal static class DocumentIssueCounts
           AND NOT EXISTS (SELECT 1 FROM @excluded h WHERE h.d = a.DocumentId AND h.copy = 0
                                 AND h.code = (SELECT s.Code FROM cfg.SheetDef s WHERE s.Id = a.SheetDefId));
 
-        -- Documents with rows added after that approval: the columns without a result are counted by LateRowYearResults.
+        -- Documents with rows or columns added after that approval: the columns without a result are counted by LateRowYearResults.
         DECLARE @late TABLE (d bigint NOT NULL PRIMARY KEY);
         INSERT INTO @late (d)
         SELECT DISTINCT a.DocumentId

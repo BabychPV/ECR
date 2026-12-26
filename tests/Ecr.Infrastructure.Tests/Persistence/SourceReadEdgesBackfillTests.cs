@@ -26,9 +26,12 @@ public sealed class SourceReadEdgesBackfillTests(SqlServerFixture sql)
 {
     private static readonly DateTime Now = new(2097, 3, 10, 9, 0, 0, DateTimeKind.Utc);
 
-    [Fact]
+    /// <summary>A published version is repaired too: it is the one exception of <c>TR_FormulaDependency_Immutable</c>.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    public async Task Ребро_формули_до_PR3_отримує_таблицю_і_довідник_ідемпотентно()
+    public async Task Ребро_формули_до_PR3_отримує_таблицю_і_довідник_ідемпотентно(bool published)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var (source, sourceCode, tableCode, registryId, registryCode) = await SourceAsync(builder);
@@ -50,6 +53,11 @@ public sealed class SourceReadEdgesBackfillTests(SqlServerFixture sql)
             db.FormulaDependencies.AddRange(
                 edge, FormulaDependency.ForFormula(formulaId, 0, consumer.TableDefId, "R1", consumer.ColumnDefIds[0], null, null, 5));
             await db.SaveChangesAsync();
+            if (published)
+            {
+                await db.Database.ExecuteSqlAsync(
+                    $"UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = SYSUTCDATETIME(), PublishedByUserId = CreatedByUserId WHERE Id = {consumer.TemplateVersionId}");
+            }
         }
 
         await using (var db = builder.CreateContext())

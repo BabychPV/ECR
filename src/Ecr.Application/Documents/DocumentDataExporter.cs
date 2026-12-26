@@ -120,10 +120,11 @@ public sealed class DocumentDataExporter(
     /// <param name="hiddenColumns">Колонки, яких немає у файлі.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="language">Мова підписів полів шапки (A2-12); <c>null</c> — англійська.</param>
+    /// <param name="namedMonths">Approved months the file may name next to a column added after them; <c>null</c> - none.</param>
     public async Task<byte[]> ExportAsync(
         long documentId, int periodKey, string format, bool includeFormulas,
         IReadOnlyCollection<int>? hiddenTables, IReadOnlyCollection<int>? hiddenColumns, CancellationToken ct,
-        string? language = null)
+        string? language = null, Security.NamedMonths? namedMonths = null)
     {
         // B-16: спільний валідатор зовнішнього ключа періоду (`PeriodKey.Parse`),
         // не первинний конструктор — інші читання того самого документа
@@ -169,8 +170,10 @@ public sealed class DocumentDataExporter(
         var ids = instances.Select(i => i.TableInstanceId).ToList();
         var rowIds = await rowStore.GetRowIdsBatchAsync(ids, key, ct).ConfigureAwait(false);
         var slices = await cellStore.ReadSlicesAsync(ids, key, ct).ConfigureAwait(false);
-        (rowIds, slices) = await Security.LateRows
-            .LeaveOutAsync(rowStore, Security.LateRowsOf.Page, key, rowIds, slices, ct).ConfigureAwait(false);
+        var content = await Security.LateRows
+            .ContentAsync(rowStore, Security.LateRowsOf.Page, key, rowIds, slices, ct, snapshot).ConfigureAwait(false);
+        (rowIds, slices) = (content.RowIds, content.Cells);
+        var approvedWithout = (namedMonths ?? Security.NamedMonths.None).Of(content.Late);
 
         // ⛔ F-02: колонка `Calculated` і розрахункові рядки — числом методології, як у сітці й xlsx
         // (`ShownResults`). Порти необов'язкові лише заради тестів.
@@ -199,7 +202,12 @@ public sealed class DocumentDataExporter(
                     slices.GetValueOrDefault(instanceId) ?? [],
                     includeFormulas,
                     hidden,
-                    hiddenColumns));
+                    hiddenColumns) with
+                {
+                    ApprovedMonthsWithout = table.Columns
+                        .Where(c => approvedWithout.ContainsKey((instanceId, c.Id)))
+                        .ToDictionary(c => c.Code, c => approvedWithout[(instanceId, c.Id)], StringComparer.Ordinal),
+                });
             }
         }
 
@@ -346,6 +354,22 @@ public sealed class DocumentDataExporter(
     /// <summary>Ім'я файлу шапки в архіві CSV: нульовий номер ставить його перед таблицями.</summary>
     internal const string HeaderCsvName = "000-header.csv";
 
+    /// <summary>Name of the file that says which approved months don't have a column of the tables.</summary>
+    internal const string LateColumnsCsvName = "000-columns-added-after-approval.csv";
+
+    /// <summary>The columns added after an approval, a line for each; <c>null</c> - there are none.</summary>
+    internal static string? LateColumnsCsv(IReadOnlyList<ExportTable> tables)
+    {
+        var lines = tables
+            .SelectMany(t => t.Columns
+                .Where(c => t.ApprovedMonthsWithout.ContainsKey(c.Code))
+                .Select(c => CsvFormat.Row(
+                    t.Sheet, t.Table, c.Code,
+                    string.Join(", ", t.ApprovedMonthsWithout[c.Code].Select(m => HeaderSheetLayout.PeriodLabel(m, periodKind: null))))))
+            .ToList();
+        return lines.Count == 0 ? null : string.Concat(lines.Prepend(CsvFormat.Row("sheet", "table", "column", "approvedMonthsWithout")));
+    }
+
     /// <summary>Шапка як CSV: <c>code,label,value</c>, по рядку на поле.</summary>
     internal static string HeaderCsv(IReadOnlyList<HeaderExportRow> header)
     {
@@ -372,6 +396,13 @@ public sealed class DocumentDataExporter(
                 var entry = zip.CreateEntry(HeaderCsvName, CompressionLevel.Optimal);
                 using var writer = new StreamWriter(entry.Open(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
                 writer.Write(HeaderCsv(header));
+            }
+
+            if (LateColumnsCsv(tables) is { } lateColumns)
+            {
+                var entry = zip.CreateEntry(LateColumnsCsvName, CompressionLevel.Optimal);
+                using var writer = new StreamWriter(entry.Open(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+                writer.Write(lateColumns);
             }
 
             for (var i = 0; i < tables.Count; i++)
@@ -500,6 +531,18 @@ public sealed class DocumentDataExporter(
                         w.WriteString("expression", expression);
                     }
 
+                    // Only where there is something to say, as with the expression.
+                    if (t.ApprovedMonthsWithout.TryGetValue(c.Code, out var months))
+                    {
+                        w.WriteStartArray("approvedMonthsWithout");
+                        foreach (var month in months)
+                        {
+                            w.WriteNumberValue(month);
+                        }
+
+                        w.WriteEndArray();
+                    }
+
                     w.WriteEndObject();
                 }
 
@@ -578,4 +621,9 @@ public sealed class DocumentDataExporter(
 internal sealed record ExportTable(
     string Sheet, string Table, IReadOnlyList<ColumnDef> Columns,
     IReadOnlyList<(string Key, Dictionary<string, string> Values)> Rows,
-    IReadOnlyDictionary<string, string> ColumnFormulas);
+    IReadOnlyDictionary<string, string> ColumnFormulas)
+{
+    /// <summary>Column code to the approved months that don't have the column, as far as the reader may know them.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<int>> ApprovedMonthsWithout { get; init; } =
+        new Dictionary<string, IReadOnlyList<int>>(StringComparer.Ordinal);
+}

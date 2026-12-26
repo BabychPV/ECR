@@ -1429,11 +1429,6 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        var stale = await db.FormulaDependencies
-            .Where(d => d.FormulaDefId != null && formulaIds.Contains(d.FormulaDefId.Value))
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-
         // ✎ hse400-direct-ref P2: ребро DOCVALUE несе код шаблону-джерела (видобувач бази не бачить) — id ставиться тут, одним
         // запитом на версію. Невідомий код (публікацію такого виразу вже відхиляє перевірка DOCVALUE) — ребра немає: CHECK
         // CK_FDep_SourceDocument не пустив би його без шаблону.
@@ -1462,10 +1457,67 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
             await SourceReadBinder.BindAsync(db, kept, ct).ConfigureAwait(false);
         }
 
-        db.FormulaDependencies.RemoveRange(stale);
-        await db.FormulaDependencies.AddRangeAsync(kept, ct).ConfigureAwait(false);
+        // Written now, while the version is a draft: TR_FormulaDependency_Immutable refuses the edges of a version that is published
+        // already. What the publication has changed so far (the order of the formulas) goes first, for the same reason.
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        // Both as a set: with a trigger on the table EF sends a statement per edge, and the trigger runs for each of them inside the
+        // publication's transaction, which holds both statements.
+        await db.FormulaDependencies
+            .Where(d => d.FormulaDefId != null && formulaIds.Contains(d.FormulaDefId.Value))
+            .ExecuteDeleteAsync(ct)
+            .ConfigureAwait(false);
+        await InsertDependenciesAsync(kept, ct).ConfigureAwait(false);
 
         return kept.Count;
+    }
+
+    /// <summary>Adds the edges with one statement, in the order given.</summary>
+    private async Task InsertDependenciesAsync(List<FormulaDependency> dependencies, CancellationToken ct)
+    {
+        if (dependencies.Count == 0)
+        {
+            return;
+        }
+
+        var json = System.Text.Json.JsonSerializer.Serialize(dependencies.Select((d, i) => new
+        {
+            N = i,
+            d.SourceKind,
+            d.FormulaDefId,
+            d.BindingId,
+            d.MethodologyVersionId,
+            d.DependsOnKind,
+            d.SourceTemplateId,
+            d.TableDefId,
+            d.RowKey,
+            d.ColumnDefId,
+            d.FilterJson,
+            d.PeriodOffset,
+            d.SortOrder,
+            d.SourceTableKind,
+            d.SourceTableDefId,
+            d.SourceRegistryDefId,
+            d.SourceRegistryField,
+        }));
+
+        // The texts are read as nvarchar(max): one too long for its column is an error, not a value cut or lost on the way.
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO cfg.FormulaDependency
+                   (SourceKind, FormulaDefId, BindingId, MethodologyVersionId, DependsOnKind, SourceTemplateId, TableDefId, RowKey, ColumnDefId,
+                    FilterJson, PeriodOffset, SortOrder, SourceTableKind, SourceTableDefId, SourceRegistryDefId, SourceRegistryField)
+            SELECT e.SourceKind, e.FormulaDefId, e.BindingId, e.MethodologyVersionId, e.DependsOnKind, e.SourceTemplateId, e.TableDefId, e.RowKey,
+                   e.ColumnDefId, e.FilterJson, e.PeriodOffset, e.SortOrder, e.SourceTableKind, e.SourceTableDefId, e.SourceRegistryDefId,
+                   e.SourceRegistryField
+            FROM   OPENJSON({json}) WITH (
+                       N int, SourceKind tinyint, FormulaDefId int, BindingId int, MethodologyVersionId int, DependsOnKind tinyint,
+                       SourceTemplateId int, TableDefId int, RowKey nvarchar(max), ColumnDefId int, FilterJson nvarchar(max),
+                       PeriodOffset smallint, SortOrder int, SourceTableKind tinyint, SourceTableDefId int, SourceRegistryDefId int,
+                       SourceRegistryField nvarchar(max)) AS e
+            ORDER BY e.N
+            """,
+            ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc />

@@ -10,8 +10,9 @@ namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
 /// Results of the whole year that a row does not get: they are worked out in the first month, and that month was approved before the row
-/// was added (<see cref="LateRowRule"/>). No run writes such an entry, because a run leaves the approved sheet out; it is read from the
-/// approval and the rows, so it goes by itself when the month is reopened. One entry per column.
+/// (<see cref="LateRowRule"/>) or the column (<see cref="LateColumnRule"/>) was added. No run writes such an entry, because a run
+/// leaves the approved sheet out; it is read from the approval, the rows and the marks of the columns, so it goes by itself when the month is
+/// reopened. One entry per column.
 /// </summary>
 /// <remarks>
 /// A row that the methodology leaves out (an inactive one) gets no number after a reopening either, so nobody is asked to reopen for it:
@@ -19,10 +20,18 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 internal static class LateRowYearResults
 {
-    /// <summary>A row <c>r</c> of the instance <c>i</c>, added after the approval <c>a</c>, that the binding <c>b</c> gave no current result.</summary>
+    /// <summary>Whether the column <c>c</c> was added after the approval <c>a</c>; then no row of it has a result.</summary>
+    internal const string LateColumn = """
+        EXISTS (SELECT 1 FROM wf.ApprovedLateColumn m WHERE m.ApprovalStateId = a.Id AND m.ColumnDefId = c.Id)
+        """;
+
+    /// <summary>
+    /// A row <c>r</c> of the instance <c>i</c>, added after the approval <c>a</c> or any row of a column that was (<c>col.IsLate</c>), that the
+    /// binding <c>b</c> gave no current result.
+    /// </summary>
     private const string LateRow = $"""
-        r.PeriodKey = a.PeriodKey AND r.TableInstanceId = i.Id AND r.IsDeleted = 0 AND r.RowDefId IS NULL
-                       AND r.Id > a.ApprovedRowMark
+        r.PeriodKey = a.PeriodKey AND r.TableInstanceId = i.Id AND r.IsDeleted = 0
+                       AND (col.IsLate = 1 OR (r.RowDefId IS NULL AND r.Id > a.ApprovedRowMark))
                        -- An administrator may calculate an approved month too.
                        AND NOT EXISTS (SELECT 1 FROM calc.MethodologyVersion mv
                                        JOIN calc.CalculationResult q ON q.PeriodKey = a.PeriodKey AND q.DocumentId = a.DocumentId
@@ -40,13 +49,15 @@ internal static class LateRowYearResults
     private const string ColumnsSql = $"""
         INNER LOOP JOIN wf.ApprovalState a WITH (FORCESEEK, INDEX(IX_ApprovalState_Document))
           ON a.DocumentId = x.d AND a.PeriodKey >= @lateFrom AND a.PeriodKey <= @lateTo AND a.SheetCopyId IS NULL
-             AND a.Status = 2 AND a.ApprovedRowMark IS NOT NULL                                                    -- 2: Approved
+             AND a.Status = 2 AND (a.ApprovedRowMark IS NOT NULL                                                   -- 2: Approved
+                                   OR EXISTS (SELECT 1 FROM wf.ApprovedLateColumn e WHERE e.ApprovalStateId = a.Id))
         INNER LOOP JOIN cfg.SheetDef s ON s.Id = a.SheetDefId
         INNER LOOP JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId AND v.Layout = 1 AND v.WorkflowMode <> 1   -- 1: YearWithMonthColumns, 1: None
         INNER LOOP JOIN cfg.TableDef t ON t.SheetDefId = s.Id AND t.IsDeleted = 0
         INNER LOOP JOIN cfg.CalculationBinding b ON b.TableDefId = t.Id AND b.IsActive = 1
         INNER LOOP JOIN cfg.ColumnDef c ON c.Id = b.ColumnDefId AND c.DataType = @calculated AND c.IsMonthColumn = 0 AND c.IsDeleted = 0
         INNER LOOP JOIN doc.TableInstance i ON i.PeriodKey = a.PeriodKey AND i.DocumentId = a.DocumentId AND i.TableDefId = t.Id AND i.SheetCopyId IS NULL
+        CROSS APPLY (SELECT CASE WHEN {LateColumn} THEN 1 ELSE 0 END AS IsLate) col
         CROSS APPLY (SELECT MIN(r.RowKey) AS firstRow, COUNT(*) AS n
                      FROM doc.TableRow r WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId)))
                      WHERE {LateRow}) late
@@ -55,20 +66,22 @@ internal static class LateRowYearResults
         """;
 
     /// <summary>
-    /// After the approvals <c>a</c> (<see cref="OutdatedYearResults.ApprovalsSql"/>): those with a row added after the approval, whether its
-    /// results are missing or not. Cheap: the list of documents asks it for every document.
+    /// After the approvals <c>a</c> (<see cref="OutdatedYearResults.ApprovalsSql"/>): those with a row or a column added after the approval,
+    /// whether its results are missing or not. Cheap: the list of documents asks it for every document.
     /// </summary>
     public const string ApprovedBeforeRowsSql = """
         INNER LOOP JOIN cfg.TableDef t ON t.SheetDefId = a.SheetDefId AND t.IsDeleted = 0
         INNER LOOP JOIN doc.TableInstance i ON i.PeriodKey = a.PeriodKey AND i.DocumentId = a.DocumentId AND i.TableDefId = t.Id AND i.SheetCopyId IS NULL
-        WHERE a.ApprovedRowMark IS NOT NULL
-          AND EXISTS (SELECT 1 FROM doc.TableRow r WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId)))
-                      WHERE r.PeriodKey = a.PeriodKey AND r.TableInstanceId = i.Id AND r.IsDeleted = 0 AND r.RowDefId IS NULL
-                        AND r.Id > a.ApprovedRowMark)
+        WHERE EXISTS (SELECT 1 FROM wf.ApprovedLateColumn m JOIN cfg.ColumnDef c ON c.Id = m.ColumnDefId
+                      WHERE m.ApprovalStateId = a.Id AND c.TableDefId = t.Id)
+           OR (a.ApprovedRowMark IS NOT NULL
+               AND EXISTS (SELECT 1 FROM doc.TableRow r WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId)))
+                           WHERE r.PeriodKey = a.PeriodKey AND r.TableInstanceId = i.Id AND r.IsDeleted = 0 AND r.RowDefId IS NULL
+                             AND r.Id > a.ApprovedRowMark))
         """;
 
     private const string ListSql = $"""
-        SELECT a.DocumentId, x.j AS ProjectId, s.TemplateVersionId, i.Id AS InstanceId, a.ApprovedRowMark AS RowMark, b.OutputCode,
+        SELECT a.DocumentId, x.j AS ProjectId, s.TemplateVersionId, i.Id AS InstanceId, a.ApprovedRowMark AS RowMark, col.IsLate, b.OutputCode,
                CAST(CASE WHEN EXISTS (SELECT 1 FROM doc.DocumentSheet h JOIN cfg.SheetDef hs ON hs.Id = h.SheetDefId
                                       WHERE h.DocumentId = a.DocumentId AND h.IsIncluded = 0 AND h.CopyOfId IS NULL AND hs.Code = s.Code)
                          THEN 1 ELSE 0 END AS bit) AS Excluded,
@@ -89,9 +102,10 @@ internal static class LateRowYearResults
         SELECT a.n AS Entry, r.RowKey, w.id AS ColumnDefId, CAST(CASE WHEN v.IsEmpty IS NULL THEN 0 ELSE 1 END AS bit) AS Stored,
                v.ValueString, v.ValueNumeric, v.ValueRegistryEntryId, v.ValueBool
         FROM OPENJSON(@lateEntries) WITH (n int, DocumentId bigint, ProjectId int, PeriodKey int, TableDefId int, InstanceId bigint,
-                                          ApprovedRowMark bigint, MethodologyId int, OutputCode nvarchar(100), cols nvarchar(max) AS JSON) a
+                                          ApprovedRowMark bigint, IsLate int, MethodologyId int, OutputCode nvarchar(100), cols nvarchar(max) AS JSON) a
         CROSS APPLY (SELECT a.InstanceId AS Id) i
         CROSS APPLY (SELECT a.MethodologyId, a.OutputCode) b
+        CROSS APPLY (SELECT a.IsLate) col
         INNER LOOP JOIN doc.TableRow r WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId)))
           ON {LateRow}
         OUTER APPLY (SELECT c.Id AS id, ISNULL((SELECT p.PeriodKey FROM doc.Period p
@@ -212,6 +226,7 @@ internal static class LateRowYearResults
             found[r.Key].TableDefId,
             found[r.Key].InstanceId,
             ApprovedRowMark = found[r.Key].RowMark,
+            found[r.Key].IsLate,
             found[r.Key].MethodologyId,
             found[r.Key].OutputCode,
             cols = r.Value,
@@ -309,7 +324,7 @@ internal static class LateRowYearResults
     }
 
     private sealed record Found(
-        long DocumentId, int ProjectId, int TemplateVersionId, long InstanceId, long RowMark, string OutputCode, bool Excluded, int PeriodKey, int TableDefId, string TableCode, int ColumnDefId, string ColumnCode, int MethodologyId, string MethodologyCode,
+        long DocumentId, int ProjectId, int TemplateVersionId, long InstanceId, long? RowMark, int IsLate, string OutputCode, bool Excluded, int PeriodKey, int TableDefId, string TableCode, int ColumnDefId, string ColumnCode, int MethodologyId, string MethodologyCode,
         string FirstRowKey, int Rows, DateTime ApprovedAt, DateTime? Since)
     {
         /// <summary>The rows themselves; <c>null</c> - not asked for.</summary>
