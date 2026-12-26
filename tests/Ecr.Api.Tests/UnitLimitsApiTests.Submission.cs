@@ -165,15 +165,47 @@ public sealed partial class UnitLimitsApiTests
         Assert.Equal("1000", answer.RootElement.GetProperty("messageCount").GetString());
     }
 
+    /// <summary>
+    /// 5,200 wrong numbers: the refusal and the stored check name 5,000 of them, and one line more says how many are left. The number of all
+    /// stands in the refusal.
+    /// </summary>
+    [Fact]
+    public async Task Thousands_of_findings_are_cut_and_the_rest_is_counted()
+    {
+        const int Rows = 2600;
+        const int Listed = 5000;
+        var s = await ArrangeAsync(share: 140m, density: -1m, rowCount: Rows).ConfigureAwait(true);
+        await FillSharesAsync(s.Doc, 140m).ConfigureAwait(true);
+        await FillAsync(s.Doc, s.Doc.ColumnDefIds[2], -1m).ConfigureAwait(true);
+        await using var session = await OpenAsync(s).ConfigureAwait(true);
+
+        using var check = await session.PostAsync(HttpStatusCode.OK, "validate", new { periodKey = January }).ConfigureAwait(true);
+        AssertCut(check);
+        using var refusal = await session.PostAsync(HttpStatusCode.UnprocessableEntity, "submit", Sheet(s.Doc)).ConfigureAwait(true);
+        AssertCut(refusal);
+        Assert.Equal("5200", refusal.RootElement.GetProperty("messageCount").GetString());
+        Assert.Equal("true", refusal.RootElement.GetProperty("truncated").GetString());
+
+        static void AssertCut(JsonDocument answer)
+        {
+            var messages = answer.RootElement.GetProperty("messages").EnumerateArray().ToList();
+            Assert.Equal(Listed + 1, messages.Count);
+            Assert.All(messages, m => Assert.Equal(RuleCode, m.GetProperty("ruleCode").GetString()));
+            Assert.StartsWith("200 more ", messages[^1].GetProperty("message").GetString(), StringComparison.Ordinal);
+        }
+    }
+
     private static object Sheet(TestDocument doc, long? copyId = null, int period = January)
         => new { sheetDefId = doc.SheetDefId, periodKey = period, acknowledgeWarnings = false, sheetCopyId = copyId };
 
     /// <summary>The same share in every row; the first one has it already.</summary>
-    private async Task FillSharesAsync(TestDocument doc, decimal share)
+    private Task FillSharesAsync(TestDocument doc, decimal share) => FillAsync(doc, doc.ColumnDefIds[1], share);
+
+    private async Task FillAsync(TestDocument doc, int columnId, decimal value)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         db.CellValues.AddRange(doc.RowIds.Skip(1).Select(row => new CellValue(
-            new CellAddress(doc.PeriodKey, row, doc.ColumnDefIds[1]), doc.TableDefId, new CellValueData { ValueNumeric = share })));
+            new CellAddress(doc.PeriodKey, row, columnId), doc.TableDefId, new CellValueData { ValueNumeric = value })));
         await db.SaveChangesAsync().ConfigureAwait(false);
     }
 
