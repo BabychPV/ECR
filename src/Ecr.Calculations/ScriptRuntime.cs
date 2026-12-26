@@ -654,7 +654,7 @@ public sealed class ScriptRuntime
             }
         }
 
-        return new AliasRows(result, ofMonth.Count == result.Count ? result : ofMonth);
+        return new AliasRows(result, result);
     }
 
     private static readonly IReadOnlyList<AliasRow> NoRowsOfAlias = [];
