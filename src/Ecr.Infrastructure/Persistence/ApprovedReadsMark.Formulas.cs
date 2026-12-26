@@ -1,5 +1,6 @@
 // src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.Formulas.cs
 using System.Text.Json;
+using Ecr.Application.Calculations;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Application.Recalculation;
