@@ -33,7 +33,8 @@ public sealed partial class MonthMirrorRowsApiTests
     private const string FromMonthVariable = "ECR_Documents__VersionMigration__FromMonthEnabled";
 
     /// <summary>Commands of the check before a move of one document with approved months, before the rule.</summary>
-    private const int MoveCheckCommands = 36;
+    /// <remarks>36, and two of the warning about typed numbers (F183): the codes and the source bindings of both versions, whatever the number of documents.</remarks>
+    private const int MoveCheckCommands = 38;
 
     /// <summary>The stock at the end of the year is the number of December: it follows December while other months are approved.</summary>
     [Theory]
