@@ -301,6 +301,38 @@ public sealed class CalculationRowStatusStoreTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// H20: a run that is not in use yet has no statuses to remove. Every calculation writes to such a run, so it pays only for that answer, however many
+    /// tables were calculated.
+    /// </summary>
+    /// <remarks>MUTATION: <c>WriteAsync</c> asks what a run that stays has lost for every run, not only for a current one - red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "H20")]
+    public async Task A_new_run_pays_no_pages_for_statuses_it_does_not_have()
+    {
+        var f = await PurgeKit.ArrangeAsync(sql, 202609);
+        await using var db = f.Builder.CreateContext();
+        var store = new CalculationRowStatusStore(db);
+        long[] calculated = [.. Enumerable.Range(0, 40).Select(i => f.Document.TableInstanceId + i)];
+        var warm = await PurgeKit.AddRunAsync(db, f, "Running", T0);
+        var next = await PurgeKit.AddRunAsync(db, f, "Running", T0.AddMinutes(1));
+
+        // One connection for all of it: the counter belongs to the session.
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await store.WriteAsync(warm, [], calculated, [], CancellationToken.None);
+        _ = await PagesOfSessionAsync(db);
+        var before = await PagesOfSessionAsync(db);
+        await store.WriteAsync(next, [], calculated, [], CancellationToken.None);
+        var pages = await PagesOfSessionAsync(db) - before;
+
+        Assert.True(pages <= 20, $"{pages} pages for a run without statuses");
+    }
+
+    private static Task<long> PagesOfSessionAsync(EcrDbContext db)
+        => db.Database.SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
+
+    /// <summary>
     /// H20: a calculation without a change keeps the present run, and with it the statuses of tables that were not calculated. What would not be
     /// carried over to a new run goes: a methodology whose binding was switched off and a table that is not in the document any more.
     /// </summary>
