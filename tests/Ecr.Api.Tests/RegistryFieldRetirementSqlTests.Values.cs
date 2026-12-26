@@ -119,7 +119,7 @@ public sealed partial class RegistryFieldRetirementSqlTests
     {
         var (user, clock) = Actors();
         var readers = new RegistryFieldReaders(
-            new RegistryFieldReaderStore(db), new MethodologyDraftStore(db),
+            new RegistryFieldReaderStore(db),
             new ScriptSourceCompiler(new MethodologyDraftStore(db), new MethodologyStore(db, 1000)), new RealFormulaEngine(),
             new Ecr.Application.Registries.Rules.RegistryRuleCompiler(new Ecr.Expressions.Parsing.Parser()), clock);
         return new GetRegistryValueReadersHandler(new RegistryStore(db), new RegistryKeyStore(db), readers, Access(permissions), user);

@@ -183,7 +183,7 @@ public sealed class PermitBindingRetiredFieldTests(SqlServerFixture sql)
         var methodologies = new MethodologyStore(h.Db, 1000);
         var store = new RegistryFieldReaderStore(h.Db);
         var readers = new RegistryFieldReaders(
-            store, new MethodologyDraftStore(h.Db),
+            store,
             new ScriptSourceCompiler(new MethodologyDraftStore(h.Db), methodologies), new RealFormulaEngine(),
             new Ecr.Application.Registries.Rules.RegistryRuleCompiler(new Ecr.Expressions.Parsing.Parser()), h.Clock);
         return new RegistryFieldRetirementHandler(
