@@ -113,6 +113,23 @@ public sealed class RegistryAsOfEngineTests(ITestOutputHelper output)
         Assert.Equal("Date", clauseValues.Single(v => v.Name == "d").ValueType);
     }
 
+    /// <summary>F159: the step of an output that found no record names the registry and the value; a step of another error does not.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [InlineData("REGFIELD(REGFIND(\"GAS\", \"NONE\"), \"MOL\")", "GAS|NONE")]
+    [InlineData("REGFIELD(REGFIND(\"GAS\", \"H2S\"), \"MOL\") / 0", null)]
+    public async Task The_step_of_a_search_that_found_nothing_names_it(string expression, string? expected)
+    {
+        var (stand, _) = Monthly($"rows from T1;\noutput X : t = {expression};\n");
+
+        var (output, _) = await stand.RunAsync("R1");
+
+        var step = Assert.Single(output.Trace, s => s.StepCode == "X" && s.Detail?.Contains("\"error\":\"#", StringComparison.Ordinal) == true);
+        using var json = System.Text.Json.JsonDocument.Parse(step.Detail!);
+        var found = json.RootElement.TryGetProperty("miss", out var miss);
+        Assert.Equal(expected, found ? $"{miss.GetProperty("registry").GetString()}|{miss.GetProperty("value").GetString()}" : null);
+    }
+
     // ───── AC-2: порожня дата або дата поза періодом → відхилено з причиною ─────
 
     [Theory]
