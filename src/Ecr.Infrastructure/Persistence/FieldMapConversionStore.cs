@@ -18,6 +18,47 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 public sealed class FieldMapConversionStore(EcrDbContext db, IMonthColumnRouter? months = null) : IFieldMapConversionStore
 {
+    /// <summary>The cells <see cref="JudgeFoundSql"/> looks at; <c>FromKey</c>..<c>ToKey</c> - the months whose journal counts for the cell.</summary>
+    internal const string FoundTableSql = """
+        DECLARE @found TABLE (BindingId int NOT NULL, ColumnDefId int NOT NULL, RowKey nvarchar(100) NOT NULL, Code nvarchar(200) NOT NULL,
+                              PeriodKey int NOT NULL, TableRowId bigint NOT NULL, TableInstanceId bigint NOT NULL,
+                              DocumentId bigint NOT NULL, TableDefId int NOT NULL, FromKey int NOT NULL, ToKey int NOT NULL, Marked bit NOT NULL,
+                              INDEX IX_found CLUSTERED (DocumentId, TableDefId, RowKey, FromKey));
+        """;
+
+    /// <summary>
+    /// Leaves in <c>@found</c> the cells that have their mark already and those whose newest entry in the journal is a number of a person. The one
+    /// rule for the binding (<see cref="HumanCellsSql"/>) and for the first run of it (<c>MaterializeCollectedDataJob.SyncCellsSql</c>).
+    /// </summary>
+    internal const string JudgeFoundSql = $"""
+        DECLARE @typed TABLE (DocumentId bigint NOT NULL, TableDefId int NOT NULL, RowKey nvarchar(100) NOT NULL, FromKey int NOT NULL,
+                              Code nvarchar(200) NOT NULL, INDEX IX_typed CLUSTERED (DocumentId, TableDefId, RowKey, FromKey));
+        INSERT @typed (DocumentId, TableDefId, RowKey, FromKey, Code)
+        SELECT n.DocumentId, n.TableDefId, n.RowKey, n.FromKey, n.Code
+          FROM (SELECT f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, known.Code, r.PeriodKey, ch.ChangedAt, ch.Id,
+                       ROW_NUMBER() OVER (PARTITION BY f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, known.Code ORDER BY ch.Id DESC) AS Nth
+                  FROM (SELECT DISTINCT DocumentId, TableDefId, RowKey, FromKey, ToKey FROM @found WHERE Marked = 0) AS f
+                  JOIN doc.TableInstance AS i
+                    ON i.DocumentId = f.DocumentId AND i.TableDefId = f.TableDefId AND i.SheetCopyId IS NULL
+                   AND i.PeriodKey BETWEEN f.FromKey AND f.ToKey
+                  JOIN doc.TableRow AS r
+                    ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = f.RowKey
+                  JOIN aud.CellChange AS ch ON ch.DocumentId = f.DocumentId AND ch.TableRowId = r.Id
+                  JOIN cfg.ColumnDef AS known ON known.Id = ch.ColumnDefId) AS n
+          JOIN aud.CellChange AS lc
+            ON lc.ChangedAt = n.ChangedAt AND lc.Id = n.Id AND lc.PeriodKey = n.PeriodKey
+         WHERE n.Nth = 1 AND lc.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND DATALENGTH(lc.NewValue) > 0
+        OPTION (RECOMPILE);
+
+        DELETE f
+          FROM @found AS f
+         WHERE f.Marked = 0
+           AND NOT EXISTS (SELECT 1 FROM @typed AS t
+                            WHERE t.DocumentId = f.DocumentId AND t.TableDefId = f.TableDefId AND t.RowKey = f.RowKey
+                              AND t.FromKey = f.FromKey AND t.Code = f.Code)
+        OPTION (RECOMPILE);
+        """;
+
     /// <summary>
     /// The numbers of people in the cells of the targets (<c>@cells</c>: table, column, row, binding) into <c>@found</c>: original instances only
     /// (the integration does not write into sheet copies), a live row, a value that is entered and not empty. <c>Marked</c> - the cell has the mark
@@ -60,10 +101,7 @@ public sealed class FieldMapConversionStore(EcrDbContext db, IMonthColumnRouter?
               JOIN doc.Project AS j ON j.Id = p.ProjectId AND j.PeriodKind = 0
              GROUP BY p.ProjectId, p.PeriodKey / 100;
 
-        DECLARE @found TABLE (BindingId int NOT NULL, ColumnDefId int NOT NULL, RowKey nvarchar(100) NOT NULL, Code nvarchar(200) NOT NULL,
-                              PeriodKey int NOT NULL, TableRowId bigint NOT NULL, TableInstanceId bigint NOT NULL,
-                              DocumentId bigint NOT NULL, TableDefId int NOT NULL, FromKey int NOT NULL, ToKey int NOT NULL, Marked bit NOT NULL,
-                              INDEX IX_found CLUSTERED (DocumentId, TableDefId, RowKey, FromKey));
+        {FoundTableSql}
         INSERT @found (BindingId, ColumnDefId, RowKey, Code, PeriodKey, TableRowId, TableInstanceId, DocumentId, TableDefId, FromKey, ToKey, Marked)
         SELECT a.BindingId, a.ColumnDefId, a.RowKey, a.Code, r.PeriodKey, r.Id, i.Id, i.DocumentId, i.TableDefId,
                CASE WHEN y.Yr IS NULL THEN i.PeriodKey ELSE y.Yr * 100 + 1 END,
@@ -88,32 +126,7 @@ public sealed class FieldMapConversionStore(EcrDbContext db, IMonthColumnRouter?
                                                    WHERE m.ProjectId = d.ProjectId AND m.PeriodKey = y.Yr * 100 + a.MonthNumber)))
         OPTION (RECOMPILE);
 
-        DECLARE @typed TABLE (DocumentId bigint NOT NULL, TableDefId int NOT NULL, RowKey nvarchar(100) NOT NULL, FromKey int NOT NULL,
-                              Code nvarchar(200) NOT NULL, INDEX IX_typed CLUSTERED (DocumentId, TableDefId, RowKey, FromKey));
-        INSERT @typed (DocumentId, TableDefId, RowKey, FromKey, Code)
-        SELECT n.DocumentId, n.TableDefId, n.RowKey, n.FromKey, n.Code
-          FROM (SELECT f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, known.Code, r.PeriodKey, ch.ChangedAt, ch.Id,
-                       ROW_NUMBER() OVER (PARTITION BY f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, known.Code ORDER BY ch.Id DESC) AS Nth
-                  FROM (SELECT DISTINCT DocumentId, TableDefId, RowKey, FromKey, ToKey FROM @found WHERE Marked = 0) AS f
-                  JOIN doc.TableInstance AS i
-                    ON i.DocumentId = f.DocumentId AND i.TableDefId = f.TableDefId AND i.SheetCopyId IS NULL
-                   AND i.PeriodKey BETWEEN f.FromKey AND f.ToKey
-                  JOIN doc.TableRow AS r
-                    ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = f.RowKey
-                  JOIN aud.CellChange AS ch ON ch.DocumentId = f.DocumentId AND ch.TableRowId = r.Id
-                  JOIN cfg.ColumnDef AS known ON known.Id = ch.ColumnDefId) AS n
-          JOIN aud.CellChange AS lc
-            ON lc.ChangedAt = n.ChangedAt AND lc.Id = n.Id AND lc.PeriodKey = n.PeriodKey
-         WHERE n.Nth = 1 AND lc.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND DATALENGTH(lc.NewValue) > 0
-        OPTION (RECOMPILE);
-
-        DELETE f
-          FROM @found AS f
-         WHERE f.Marked = 0
-           AND NOT EXISTS (SELECT 1 FROM @typed AS t
-                            WHERE t.DocumentId = f.DocumentId AND t.TableDefId = f.TableDefId AND t.RowKey = f.RowKey
-                              AND t.FromKey = f.FromKey AND t.Code = f.Code)
-        OPTION (RECOMPILE);
+        {JudgeFoundSql}
         """;
 
     /// <summary>How many numbers of people each target has.</summary>

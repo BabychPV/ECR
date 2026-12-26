@@ -4,15 +4,18 @@ using Ecr.Application.Documents.Dto;
 using Ecr.Application.Ports;
 using Ecr.Application.Sources;
 using Ecr.Application.Sources.CellBindings;
+using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Tests.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
@@ -186,6 +189,103 @@ public sealed partial class MaterializeCellBindingTests
 
         Assert.Equal(1, await db.CellFormulaOverrides.CountAsync(o => o.ColumnDefId == column));
         Assert.Equal([(202601, column, 5m)], await NumbersAsync(stand));
+    }
+
+    /// <summary>
+    /// A person saves a number; before the save is committed an administrator binds the cell. Neither knows of the other: the binding does not see
+    /// the number, the save does not know of the binding, so the number has no mark. The first number of PI does not replace it.
+    /// </summary>
+    /// <remarks>
+    /// The binding runs inside the first call the save makes in its own transaction, after its plan. Mutation: take the look at the journal out of
+    /// <c>MaterializeCollectedDataJob.SyncCellsSql</c> - 744.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F123")]
+    public async Task A_number_saved_while_its_cell_was_being_bound_stays()
+    {
+        var stand = await YearLayoutStandAsync(yearLayout: true, documents: 1, months: 3);
+        await using var cleanup = stand;
+        var (db, chain, column) = (stand.Db, stand.Chain, stand.Chain.ColumnDefIds[1]);
+        var meanwhile = new Meanwhile();
+        await using var provider = await YearProviderAsync(s => Interrupt<ICellStore>(s, nameof(ICellStore.LimitLockWaitAsync), meanwhile));
+        var person = await AdministratorAsync(stand);
+        var code = await db.ColumnDefs.Where(c => c.Id == column).Select(c => c.Code).SingleAsync();
+        var told = (Trial: -1, Kept: -1);
+        meanwhile.Next = async () => told = await FilledFromPiAsync(stand, provider, column, stand.Field, convert: false);
+
+        await AsPersonAsync(provider, person, async services =>
+        {
+            var row = Assert.Single(await services.GetRequiredService<IRowStore>()
+                .GetRowsAsync(chain.TableInstanceId, chain.PeriodKey, CancellationToken.None));
+            await services.GetRequiredService<PatchCellsHandler>().HandleAsync(
+                new PatchCellsRequest(
+                    chain.TableInstanceId, chain.PeriodKey.Value, CellChangeOrigins.UserEdit,
+                    [new PatchRow(row.RowKey, row.RowVersion, [new PatchCell(code, 5m, Expected: new ExpectedCellValue(null))])]),
+                CancellationToken.None);
+        });
+        Assert.Equal((1, (0, 0)), (meanwhile.Ran, told));
+        Assert.Equal([(202601, column, 5m)], await NumbersAsync(stand));
+
+        await stand.PointsAsync(Local2026.AddMonths(2), 31 * 24, _ => 1m);
+        await RunMonthAsync(provider, stand, 3);
+
+        Assert.Equal([(202601, column, 5m)], await NumbersAsync(stand));
+        Assert.Equal(1, await db.CellFormulaOverrides.CountAsync(o => o.ColumnDefId == column));
+    }
+
+    /// <summary>
+    /// A year is in the archive when one of its cells is bound: the numbers people typed are not in the working tables, so none gets a mark. The
+    /// year comes back and its month is opened again; the first number of PI does not replace the typed one.
+    /// </summary>
+    /// <remarks>
+    /// September 2028 is used by no other test of the archive: the transfer takes the whole partition. Mutation: as in
+    /// <see cref="A_number_saved_while_its_cell_was_being_bound_stays"/>.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F123")]
+    public async Task A_number_of_an_archived_year_stays_when_its_cell_is_bound_meanwhile()
+    {
+        const int period = 202809;
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var chain = await builder.BuildAsync(period, columnCount: 2, rowCount: 1, monthColumns: 12);
+        var stand = await StandAsync(builder, chain, builder.CreateContext(), PeriodState.Open);
+        await using var cleanup = stand;
+        var (db, project, column) = (stand.Db, chain.ProjectId, stand.Month(9));
+        db.Database.SetCommandTimeout(300);
+        await EnterAsync(stand, column, 5m, month: period - 202600);
+        await using var provider = await YearProviderAsync(s => s.AddSingleton<IClock>(new TestClock(new DateTime(2028, 12, 1, 9, 0, 0, DateTimeKind.Utc))));
+
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01'
+             WHERE Id IN (SELECT ProjectId FROM doc.Period WHERE PeriodKey = {period});
+            EXEC arc.usp_ArchiveYear @ProjectId = {project}, @FromPeriodKey = {period}, @ToPeriodKey = {period};
+            """);
+        Assert.Empty(await NumbersAsync(stand));
+        Assert.Equal((0, 0), await FilledFromPiAsync(stand, provider, column, stand.Field, convert: false));
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            EXEC arc.usp_RestoreYear @ProjectId = {project}, @FromPeriodKey = {period}, @ToPeriodKey = {period};
+            UPDATE doc.Project SET Status = 1, ClosedAt = NULL WHERE Id = {project};
+            """);
+        Assert.Equal([(period, column, 5m)], await NumbersAsync(stand));
+
+        var september = new DateTime(2028, 8, 31, 19, 0, 0, DateTimeKind.Utc);
+        await stand.PointsAsync(september, 30 * 24, _ => 1m);
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IMaterializeCollectedDataJob>().ExecuteAsync(
+                new MaterializeTask(
+                    stand.EntityId, project, chain.DocumentId, chain.TableInstanceId, period, september, september.AddDays(30)),
+                Substitute.For<IJobProgress>(),
+                CancellationToken.None);
+        }
+
+        Assert.Equal(720m, Assert.Single(await stand.SourceValuesAsync(chain.TableInstanceId)).Value.Value);
+        Assert.Equal([(period, column, 5m)], await NumbersAsync(stand));
+        Assert.Equal(1, await db.CellFormulaOverrides.CountAsync(o => o.ColumnDefId == column));
     }
 
     /// <summary>Binds the cell or converts its mapping, the trial first.</summary>

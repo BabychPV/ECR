@@ -29,8 +29,8 @@ SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'err.ECR-INT-0409.bindingTargetIsFormula', N'ru', N'Столбец «{column}» вычисляется формулой: его значение нельзя привязать к PI.'),
     (N'err.ECR-INT-0409.bindingTargetIsFormula', N'kz', N'«{column}» бағаны формуламен есептеледі: оның мәнін PI-ге байланыстыруға болмайды.'),
-    (N'err.ECR-INT-0409.bindingTargetHasLegacyMap', N'ru', N'Ячейку «{column}» строки «{rowKey}» уже заполняет сопоставление поля источника: сначала удалите его.'),
-    (N'err.ECR-INT-0409.bindingTargetHasLegacyMap', N'kz', N'«{rowKey}» жолының «{column}» ұяшығын дереккөз өрісінің сәйкестендіруі толтырып тұр: алдымен оны алып тастаңыз.'),
+    (N'err.ECR-INT-0409.bindingTargetHasLegacyMap', N'ru', N'Столбец «{column}», строку «{rowKey}» уже заполняет сопоставление поля источника, а ячейка берёт число только из одного места. Сопоставление, которое ещё не принесло данных, можно удалить; если данные есть, переведите его на привязку и удалите привязку. Или выберите другую ячейку.'),
+    (N'err.ECR-INT-0409.bindingTargetHasLegacyMap', N'kz', N'«{column}» бағаны, «{rowKey}» жолын дереккөз өрісінің сәйкестендіруі толтырып тұр, ал ұяшық санды тек бір жерден алады. Әлі дерек әкелмеген сәйкестендіруді жоюға болады; дерек болса, оны байланысқа ауыстырып, байланысты жойыңыз. Немесе басқа ұяшықты таңдаңыз.'),
     (N'err.ECR-INT-0409.bindingCellTaken', N'ru', N'Ячейка «{column}» строки «{rowKey}» уже привязана к PI.'),
     (N'err.ECR-INT-0409.bindingCellTaken', N'kz', N'«{rowKey}» жолының «{column}» ұяшығы PI-ге байланыстырылып қойылған.'),
     (N'err.ECR-INT-0409.cellBindingConcurrency', N'ru', N'Привязку ячейки изменили после того, как вы её открыли. Обновите и повторите.'),
@@ -66,7 +66,7 @@ INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'err.ECR-INT-0409.bindingTargetIsFormula', N'en', N'The column "{column}" is calculated by a formula: its value cannot be bound to PI.', 1),
-    (N'err.ECR-INT-0409.bindingTargetHasLegacyMap', N'en', N'The cell "{column}" of row "{rowKey}" is already filled by a source field mapping: remove it first.', 1),
+    (N'err.ECR-INT-0409.bindingTargetHasLegacyMap', N'en', N'Column "{column}", row "{rowKey}" is already filled by a mapping of a source field, and one cell takes its number from one place. A mapping that has brought no data yet can be deleted; if it has, convert it to a binding and remove the binding. Or choose another cell.', 1),
     (N'err.ECR-INT-0409.bindingCellTaken', N'en', N'The cell "{column}" of row "{rowKey}" is already bound to PI.', 1),
     (N'err.ECR-INT-0409.cellBindingConcurrency', N'en', N'The cell binding was changed after you opened it. Reload and try again.', 1),
     (N'err.ECR-INT-0422.bindingNotMonthColumn', N'en', N'The column "{column}" was not bound: it has no month, and in this table a PI tag gives one number per month. Bind a month column (M1..M12) or enter the number by hand.', 1),
@@ -81,6 +81,17 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'integrationAudit.cellBindingChanged', N'en', N'Binding of cell "{column}" of row "{row}" to PI changed.', 1),
     (N'integrationAudit.cellBindingRemoved', N'en', N'Binding of cell "{column}" of row "{row}" to PI removed; collected values are kept.', 1)
        ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+-- PIB:cell-binding ── кінець секції ──
+-- PIB:cell-binding ── changed text of an existing key: the way out of a mapping with data is the conversion ──
+INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
+SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
+  FROM (VALUES
+    (N'err.ECR-INT-0409.bindingTargetHasLegacyMap', N'en', N'The cell "{column}" of row "{rowKey}" is already filled by a source field mapping: remove it first.', N'Column "{column}", row "{rowKey}" is already filled by a mapping of a source field, and one cell takes its number from one place. A mapping that has brought no data yet can be deleted; if it has, convert it to a binding and remove the binding. Or choose another cell.'),
+    (N'err.ECR-INT-0409.bindingTargetHasLegacyMap', N'ru', N'Ячейку «{column}» строки «{rowKey}» уже заполняет сопоставление поля источника: сначала удалите его.', N'Столбец «{column}», строку «{rowKey}» уже заполняет сопоставление поля источника, а ячейка берёт число только из одного места. Сопоставление, которое ещё не принесло данных, можно удалить; если данные есть, переведите его на привязку и удалите привязку. Или выберите другую ячейку.'),
+    (N'err.ECR-INT-0409.bindingTargetHasLegacyMap', N'kz', N'«{rowKey}» жолының «{column}» ұяшығын дереккөз өрісінің сәйкестендіруі толтырып тұр: алдымен оны алып тастаңыз.', N'«{column}» бағаны, «{rowKey}» жолын дереккөз өрісінің сәйкестендіруі толтырып тұр, ал ұяшық санды тек бір жерден алады. Әлі дерек әкелмеген сәйкестендіруді жоюға болады; дерек болса, оны байланысқа ауыстырып, байланысты жойыңыз. Немесе басқа ұяшықты таңдаңыз.')
+       ) AS v ([Key], Lang, OldVal, NewVal)
 OPTION (RECOMPILE);
 GO
 -- PIB:cell-binding ── кінець секції ──

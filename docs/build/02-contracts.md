@@ -5562,7 +5562,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-INT-0404.cellBinding` | 404 | прив'язку комірки до PI (`cell-bindings`) не знайдено або знято (D-603) |
 | `err.ECR-INT-0405.table` | 404 | таблиці шаблону немає або її видалено (`cell-bindings`) |
 | `err.ECR-INT-0409.bindingTargetIsFormula` | 409 | колонка-формула не прив'язується до PI (D-603) |
-| `err.ECR-INT-0409.bindingTargetHasLegacyMap` | 409 | комірку вже наповнює мапінг поля (`TargetColumnDefId` + `TargetRowKey`) |
+| `err.ECR-INT-0409.bindingTargetHasLegacyMap` | 409 | комірку вже наповнює мапінг поля (`TargetColumnDefId` + `TargetRowKey`); мапінг із даними не видаляється, а пауза комірки не звільняє — вихід: `convert-legacy`, далі зняти прив'язку |
 | `err.ECR-INT-0409.bindingCellTaken` | 409 | комірку вже займає чинна прив'язка (`UQ_CellSourceBinding_Cell`) |
 | `err.ECR-INT-0409.cellFilledByFormula` | 409 | комірку вже рахує формула (колонки, рядка чи комірки) або методологія: другий мапінг чи прив'язка відхиляються |
 | `err.ECR-INT-0409.columnFilledByFormula` | 409 | те саме для всієї колонки (вікна рядків) |
