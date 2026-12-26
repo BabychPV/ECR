@@ -19,7 +19,7 @@ import { noteSettleRead, runEndAlreadyRead } from './sliceReadMarks';
 import { noteSliceRead } from './sliceReadTime';
 import { whenRefreshIssues } from '@/features/calculationIssues/refreshIssuesPiece';
 import { isYearLayout } from '@/features/documents/yearLayout';
-import { namedJobs } from '@/features/documents/calcStatus/calcStatusModel';
+import { FormulasKind, namedJobs } from '@/features/documents/calcStatus/calcStatusModel';
 import { askCalcStatusAgain, followedAutoRuns, markRecalcSeenAfterSave, setCalcStatusIfNotNewer, setCalcStatusOfEndedJob } from '@/features/documents/calcStatus/useDocumentCalcStatus';
 import { noteJobFollowed } from '@/features/documents/calcStatus/followedJobs';
 import { lastSavedAtOf } from '@/features/documents/issues/savedEdits';
@@ -277,7 +277,11 @@ async function settleJob(
   if (ended) markRecalcSeenAfterSave(documentId, savedAt);
   // ✎ fx-ux-b48-meds AC-1: the methodology auto-recalculation queued by this edit's job is followed by the follower with the same `…/settle` (a long request, not
   // `calc-status` every second: ≈ 3-4 background requests per edit). Registered BEFORE writing the state to the cache — the chip's interval already sees the job as followed.
-  const runs = (settled.calcStatus?.activeJobs ?? []).filter((run) => run.own && run.kind === 'auto' && run.jobId !== jobId);
+  const own = (settled.calcStatus?.activeJobs ?? []).filter((run) => run.own && run.jobId !== jobId);
+  const autoRuns = own.filter((run) => run.kind === 'auto');
+  // F199: without such a run the formulas of another edit are followed, one job at a time (its own `settle` names the next). Only when the job
+  // asked about has ended and no newer save has taken the follower: two live jobs would send it to and fro without a pause.
+  const runs = autoRuns.length > 0 || !ended || !isFollowedJob(jobId) ? autoRuns : own.filter((run) => run.kind === FormulasKind).slice(0, 1);
   for (const run of runs) followedAutoRuns.add(run.jobId);
   const statusTaken = ended
     ? setCalcStatusOfEndedJob(queryClient, documentId, periodKey, settled.calcStatus)

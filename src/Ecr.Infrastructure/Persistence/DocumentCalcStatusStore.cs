@@ -88,11 +88,23 @@ public sealed class DocumentCalcStatusStore(
             jobs = jobs.Concat(live.Where(p => ids.Contains(p.JobId)));
         }
 
-        var rows = await Facts(jobs).ToListAsync(ct).ConfigureAwait(false);
+        // The ceiling counts the jobs of the year: a page full of formulas of other years is followed by the next one. The year stands in the
+        // payload and the gate alone reads it. By the ids already read and not by a place in the order: a job may end in between.
+        var page = await Facts(jobs).ToListAsync(ct).ConfigureAwait(false);
+        var rows = page.FindAll(OfYear);
+        var read = page.ConvertAll(r => r.JobId);
+        while (page.Count == MaxActive && rows.Count < MaxActive)
+        {
+            page = await Facts(jobs.Where(p => !read.Contains(p.JobId))).ToListAsync(ct).ConfigureAwait(false);
+            rows.AddRange(page.FindAll(OfYear));
+            read.AddRange(page.ConvertAll(r => r.JobId));
+        }
+
+        rows.RemoveRange(Math.Min(rows.Count, MaxActive), Math.Max(0, rows.Count - MaxActive));
 
         return
         [
-            .. rows.Where(r => r.JobCode != formulas || SourceCascadePendingGate.FormulaTouchesYear(r.Payload, year)).Select(r =>
+            .. rows.Select(r =>
             {
                 var (done, total, current) = named.Contains(r.JobId) ? (null, null, MonthOf(named[r.JobId])) : ChainOf(r.Payload);
                 return new ActiveRecalculationFact(
@@ -100,6 +112,8 @@ public sealed class DocumentCalcStatusStore(
                     r.State == Running ? r.StartedAt : null, done, total, current);
             }),
         ];
+
+        bool OfYear(ActiveRow row) => row.JobCode != formulas || SourceCascadePendingGate.FormulaTouchesYear(row.Payload, year);
     }
 
     private IQueryable<ActiveRow> Facts(IQueryable<JobProgress> jobs)

@@ -23,7 +23,7 @@ export const OwedKind = 'owed';
  * F199: `CalcJobKinds.Formulas` - the formulas of an edit. They write cells one by one and may reach other months than the edited one, so
  * nothing about «this month at once» or «only other months» is true of them.
  */
-const FormulasKind = 'formulas';
+export const FormulasKind = 'formulas';
 
 /** The jobs of the answer that can be followed. */
 export const namedJobs = <T,>(jobs: readonly T[] | undefined): readonly T[] =>
