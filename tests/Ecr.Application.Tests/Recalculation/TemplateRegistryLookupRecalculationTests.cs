@@ -49,6 +49,8 @@ public sealed class TemplateRegistryLookupRecalculationTests
     private readonly IUnitCatalog _units = Substitute.For<IUnitCatalog>();
     private readonly IRegistryStore _registry = Substitute.For<IRegistryStore>();
     private readonly IDocumentHeaderStore _headers = Substitute.For<IDocumentHeaderStore>();
+    private readonly ISheetEditGate _gate = Substitute.For<ISheetEditGate>();
+    private readonly IFormulaErrorStore _errors = Substitute.For<IFormulaErrorStore>();
     private readonly IRegistrySnapshotLoader _loader = Substitute.For<IRegistrySnapshotLoader>();
 
     private readonly List<DateOnly> _builtFor = [];
@@ -139,6 +141,81 @@ public sealed class TemplateRegistryLookupRecalculationTests
 
         Assert.Equal(0, written);
     }
+
+    /// <summary>
+    /// F159: next to the cells the formula read, the stored error keeps the registry and the value that was looked for: once, cut to 100
+    /// characters, and not at all when there is no room for all the cells.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [InlineData(9, NaeFormula, 9)]
+    [InlineData(150, NaeFormula, 100)]
+    [InlineData(1_750, NaeFormula, null)]
+    [InlineData(9, "IFERROR(REGFIND('LAND_NAE_GROUP',[IDCodeNAEProject]), 1) / 0", null)]
+    public async Task A_stored_error_keeps_the_search_that_found_nothing(int length, string formula, int? kept)
+    {
+        _naeText = new string('x', length);
+        Arrange(new Dictionary<string, string> { ["Result"] = formula }, Snapshot(visibleFrom: null));
+
+        await Service().RecalculateAllAsync(DocumentId, Period, CancellationToken.None);
+
+        var apply = Assert.Single(_errors.ReceivedCalls(), c => c.GetMethodInfo().Name == nameof(IFormulaErrorStore.ApplyAsync));
+        var rows = (IReadOnlyCollection<FormulaErrorRow>)apply.GetArguments()[0]!;
+        Assert.Equal(2, rows.Count);
+        Assert.All(rows, row =>
+        {
+            Assert.InRange(row.InputsJson!.Length, 1, 2_000);
+            using var json = System.Text.Json.JsonDocument.Parse(row.InputsJson);
+            var entries = json.RootElement.EnumerateArray().ToList();
+            Assert.Equal(_naeText, Assert.Single(entries, e => e.GetProperty("columnDefId").GetInt32() == _naeId).GetProperty("value").GetString());
+            var searches = entries.Where(e => e.GetProperty("tableDefId").GetInt32() == 0).ToList();
+            Assert.Equal(kept is null ? 0 : 1, searches.Count);
+            Assert.All(searches, s =>
+            {
+                Assert.Equal("LAND_NAE_GROUP", s.GetProperty("tableCode").GetString());
+                Assert.Equal(kept!.Value, s.GetProperty("value").GetString()!.Length);
+            });
+        });
+    }
+
+    /// <summary>
+    /// F159: an error stored before the search was kept gets it at the next recalculation, still the same error since the same time. A sheet
+    /// that is approved keeps what is stored.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [InlineData(DocumentStatus.Draft, 2)]
+    [InlineData(DocumentStatus.Approved, 0)]
+    public async Task An_error_stored_without_the_search_is_completed_except_in_an_approved_sheet(DocumentStatus status, int rewritten)
+    {
+        var since = new DateTime(2025, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+        _naeText = "NAE-9";
+        Arrange(new Dictionary<string, string> { ["Result"] = NaeFormula }, Snapshot(visibleFrom: null));
+        await Service().RecalculateAllAsync(DocumentId, Period, CancellationToken.None);
+        var before = ErrorsWritten().Select(row => row with { InputsJson = "[]", Since = since }).ToList();
+        Assert.Equal(2, before.Count);
+        _errors.ClearReceivedCalls();
+        _rows.GetTableInstancesAsync(DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns([new TableInstanceRef(TableInstance, DocumentId, _table.Id, Version, Period.Value, HasFormulaErrors: true)]);
+        _errors.ReadInstancesAsync(Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(before);
+        _gate.EnterEditAsync(DocumentId, Arg.Any<int>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(status);
+        _gate.EnterEditNoWaitAsync(DocumentId, Arg.Any<int>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(status);
+
+        await Service().RecalculateAllAsync(DocumentId, Period, CancellationToken.None);
+
+        var written = ErrorsWritten();
+        Assert.Equal(rewritten, written.Count);
+        Assert.All(written, row =>
+        {
+            Assert.Equal(since, row.Since);
+            Assert.Contains("\"value\":\"NAE-9\"", row.InputsJson, StringComparison.Ordinal);
+        });
+    }
+
+    private List<FormulaErrorRow> ErrorsWritten()
+        => [.. _errors.ReceivedCalls()
+            .Where(c => c.GetMethodInfo().Name == nameof(IFormulaErrorStore.ApplyAsync))
+            .SelectMany(c => (IReadOnlyCollection<FormulaErrorRow>)c.GetArguments()[0]!)];
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage2)]
@@ -419,6 +496,8 @@ public sealed class TemplateRegistryLookupRecalculationTests
                 [TableInstance] = new Dictionary<string, long> { ["7001001"] = 1001, ["7001002"] = 1002 },
             });
 
+        _errors.ReadInstancesAsync(Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns([]);
+
         var slice = new List<CellRecord>
         {
             Text(1001, _fuelId, "Fuel gas"), Text(1002, _fuelId, "Diesel"),
@@ -490,8 +569,9 @@ public sealed class TemplateRegistryLookupRecalculationTests
             _cells, _rows, periods, _metadata, _versions, new RealFormulaEngine(), _units, _registry, _headers,
             Substitute.For<IAuditWriter>(),
             new TestClock(new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)),
-            _uow, Substitute.For<ISheetEditGate>(),
-            registrySnapshots: _loader);
+            _uow, _gate,
+            registrySnapshots: _loader,
+            formulaErrors: _errors);
     }
 
     private IReadOnlyList<CellRecord> Applied()

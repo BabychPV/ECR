@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Ecr.Domain.Enums;
+using Ecr.Expressions.Evaluation;
 
 namespace Ecr.Calculations;
 
@@ -244,7 +245,8 @@ public sealed record TraceSource(string Methodology, int VersionId);
 /// <summary>Те, що крок знає понад значення: одиницю результату й входи.</summary>
 /// <param name="UnitCode">Код одиниці результату; <c>null</c> — формула одиниці не оголошує.</param>
 /// <param name="Inputs">Входи в порядку першого входження у вираз.</param>
-public sealed record TraceDetail(string? UnitCode, IReadOnlyList<TraceInput> Inputs);
+/// <param name="Miss">Registry search the error of the step comes from; <c>null</c> - none.</param>
+public sealed record TraceDetail(string? UnitCode, IReadOnlyList<TraceInput> Inputs, RegistryMiss? Miss = null);
 
 /// <summary>Один вхід кроку — значення з того самого контексту, що рахував формулу.</summary>
 /// <param name="Kind">Вид входу.</param>
@@ -313,6 +315,15 @@ public static class TraceJson
                 json.WriteStartObject("source");
                 json.WriteString("methodology", source.Methodology);
                 json.WriteNumber("versionId", source.VersionId);
+                json.WriteEndObject();
+            }
+
+            // Only in the step of such an error: every other step stays byte for byte as it was.
+            if (step.Detail?.Miss is { } miss)
+            {
+                json.WriteStartObject("miss");
+                json.WriteString("registry", miss.RegistryCode);
+                json.WriteString("value", miss.KeyText());
                 json.WriteEndObject();
             }
 

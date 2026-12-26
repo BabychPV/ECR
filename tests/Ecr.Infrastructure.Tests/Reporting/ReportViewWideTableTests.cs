@@ -176,10 +176,12 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         }
 
         expected["K007"] = "not measured";   // a calculation may answer with a text: it stands in K007_Text, the number is empty
+        expected["E003"] = "n/a";            // a text in the cell of an entered number: the number is empty, not 0 and not the neighbour's
         await SeedPeriodAsync(doc, v, methodology, period, columns, expected);
         await GenerateAsync(v.VersionId, routing: false);
         expected["K007"] = null;
         expected["K007_Text"] = "not measured";
+        expected["E003"] = null;
         expected["K001_Text"] = null;
 
         var stable = Sanitize($"v_{tpl}_S_T");

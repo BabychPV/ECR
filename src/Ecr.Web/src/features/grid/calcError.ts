@@ -54,8 +54,15 @@ export function calcErrorOf(
   return slice.calcErrors?.[`${rowKey}:${columnCode}`] ?? null;
 }
 
+/** Registry search that found nothing; the server names it only to a person who may read that registry. */
+type RegistryMiss = components['schemas']['RegistryMissDto'];
+
 /** The reason in words; keys are literals (the `EndpointCoverageTests` guard does not accept keys built from variables). */
-export function calcErrorCause(code: string): string {
+export function calcErrorCause(code: string, miss?: RegistryMiss | null): string {
+  if (miss !== null && miss !== undefined) {
+    return t('grid.calcError.cause.notFoundInRegistry', { registry: miss.registry, value: miss.value });
+  }
+
   switch (code) {
     case '#DIV/0':
       return t('grid.calcError.cause.divideByZero');
@@ -110,5 +117,5 @@ export function calcErrorHint(error: CellCalcError): string {
       : t('grid.calcError.blocked', { source: calcErrorSourceText(source), when });
   }
 
-  return t('grid.calcError.error', { cause: calcErrorCause(error.errorCode), when });
+  return t('grid.calcError.error', { cause: calcErrorCause(error.errorCode, error.miss), when });
 }
