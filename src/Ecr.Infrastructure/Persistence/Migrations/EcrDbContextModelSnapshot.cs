@@ -7393,6 +7393,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .IsUnicode(false)
                         .HasColumnType("varchar(32)");
 
+                    b.Property<string>("ErrorDetails")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("FanOutParentJobId")
                         .ValueGeneratedOnAddOrUpdate()
                         .HasMaxLength(100)
