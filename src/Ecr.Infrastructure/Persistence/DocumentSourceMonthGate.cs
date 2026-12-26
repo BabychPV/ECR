@@ -83,7 +83,9 @@ public sealed class DocumentSourceMonthGate(
         return new DocumentSourceMonthGate(
             db,
             graph,
-            SourceEmptyMonths.Create(sp),
+            new SourceEmptyMonths(
+                db, graph, sp.GetRequiredService<ICalculationResultStore>(), sp.GetService<SourceDocumentCompositionCache>(),
+                mentions: mentions, monthCodes: sp.GetService<Domain.Services.MonthColumnCodes>()),
             mentions,
             sp.GetService<ISourceCascadePendingGate>(),
             sp.GetService<IPeriodStore>());

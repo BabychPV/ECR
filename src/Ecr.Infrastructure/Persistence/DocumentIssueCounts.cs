@@ -46,8 +46,7 @@ internal readonly record struct DocumentIssueCount(int Errors, int Warnings, boo
 /// <para>
 /// Issues of the source document come from <see cref="DocumentSourceNotes"/>, read once for the whole list: a month of the source that
 /// is not approved, or no source at all, is counted as it is now; an empty or ambiguous month is counted by the check of the document
-/// (<see cref="CheckSourceNote"/>). Where that check is older than the source or the results, these issues are counted anew
-/// (<see cref="SourceNotesRecount"/>); what it cannot count stays <see cref="DocumentIssueCount.AtLeast"/>.
+/// (<see cref="CheckSourceNote"/>). Where that check is older than the source or the results: <see cref="DocumentIssueCount.AtLeast"/>.
 /// A source changed after the approval is not counted here: the list row marks it itself.
 /// </para>
 /// <para>
@@ -55,7 +54,7 @@ internal readonly record struct DocumentIssueCount(int Errors, int Warnings, boo
 /// (<c>DocumentSheetVisibility.For</c>, and the same condition in <c>DocumentListSummaryStore</c>).
 /// </para>
 /// <para>
-/// One command for any number of documents, and the same number of commands for their sources, counted anew or not. The findings themselves are not
+/// One command for any number of documents, and the same number of commands for their sources. The findings themselves are not
 /// read: a check is saved with its counts at the start of its text (<see cref="CheckIssueCounts"/>). Only a check saved before that, or with too many sheets for it, is counted from its findings.
 /// </para>
 /// </remarks>
@@ -361,12 +360,10 @@ internal static class DocumentIssueCounts
             GROUP BY held.d;
         END;
 
-        -- Months whose check is older than the source or the results, with what that check counted about the source (o: NULL - not known).
-        DECLARE @older TABLE (d bigint NOT NULL, p int NOT NULL, j int NOT NULL, o int NULL, n int NOT NULL, PRIMARY KEY (d, p));
+        DECLARE @older TABLE (d bigint NOT NULL PRIMARY KEY);
         IF @issueExact = 1
-            INSERT INTO @older (d, p, j, o, n)
-            SELECT k.d, k.p, k.j, CAST(JSON_VALUE(q.counts, '$.IssueCounts.src.o') AS int),
-                   ISNULL(CAST(JSON_VALUE(q.counts, '$.IssueCounts.src.n') AS int), 0)
+            INSERT INTO @older (d)
+            SELECT DISTINCT k.d
             FROM @sources k
             -- At most one current run of the document and one of the whole project: two seeks, not all runs of the month for each document.
             CROSS APPLY (SELECT MAX(two.Id) AS id
@@ -378,14 +375,13 @@ internal static class DocumentIssueCounts
                                WHERE r.ProjectId = k.j AND r.PeriodKey = k.p AND r.DocumentId IS NULL
                                  AND r.CalcSubjectId IS NULL AND r.Status = N'{CalculationRun.CurrentStatus}') two) run
             LEFT JOIN @heads h ON h.d = k.d AND h.p = k.p
-            LEFT JOIN @saved q ON q.d = k.d AND q.p = k.p
             WHERE k.st IS NOT NULL AND run.id IS NOT NULL
               AND (h.head IS NULL OR LEFT(h.head, LEN(@issueSavedStart) + 1) <> N'[' + @issueSavedStart
                    OR CHARINDEX(CONCAT(N',"st":"', k.st, N'","run":', run.id, @issueNoteEnd), LEFT(h.head, 200)) = 0);
 
         SELECT n.d AS DocumentId, SUM(n.errors) AS Errors, SUM(n.warnings) AS Warnings,
                CAST(CASE WHEN EXISTS (SELECT 1 FROM @older o WHERE o.d = n.d) THEN 1 ELSE 0 END AS bit) AS AtLeast,
-               CAST(0 AS bit) AS HasLateRows, CAST(NULL AS int) AS OlderMonth, CAST(NULL AS int) AS OlderProject, CAST(0 AS bit) AS Known
+               CAST(0 AS bit) AS HasLateRows
         FROM (
             SELECT k.d, k.na + k.ms AS errors, 0 AS warnings FROM @sources k WHERE k.na + k.ms > 0
             UNION ALL
@@ -422,9 +418,7 @@ internal static class DocumentIssueCounts
         ) n
         GROUP BY n.d
         UNION ALL
-        SELECT l.d, 0, 0, CAST(0 AS bit), CAST(1 AS bit), NULL, NULL, CAST(0 AS bit) FROM @late l
-        UNION ALL
-        SELECT o.d, ISNULL(o.o, 0), o.n, CAST(1 AS bit), CAST(0 AS bit), o.p, o.j, CAST(CASE WHEN o.o IS NULL THEN 0 ELSE 1 END AS bit) FROM @older o;
+        SELECT l.d, 0, 0, CAST(0 AS bit), CAST(1 AS bit) FROM @late l;
         """;
 
     /// <summary>
@@ -491,13 +485,7 @@ internal static class DocumentIssueCounts
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        var counts = rows.Where(r => !r.HasLateRows && r.OlderMonth is null)
-            .ToDictionary(r => r.DocumentId, r => new DocumentIssueCount(r.Errors, r.Warnings, r.AtLeast));
-        if (sources?.Recount is { } recount)
-        {
-            await CountAnewAsync(counts, [.. rows.Where(r => r.OlderMonth is not null)], recount, ct).ConfigureAwait(false);
-        }
-
+        var counts = rows.Where(r => !r.HasLateRows).ToDictionary(r => r.DocumentId, r => new DocumentIssueCount(r.Errors, r.Warnings, r.AtLeast));
         var late = rows.Where(r => r.HasLateRows).Select(r => r.DocumentId).ToList();
         if (late.Count > 0)
         {
@@ -511,54 +499,11 @@ internal static class DocumentIssueCounts
         return counts;
     }
 
-    /// <summary>
-    /// Replaces what older checks say about the source by what is there now. A document with a month that is not counted anew keeps
-    /// «at least»; the numbers of its other months are right all the same.
-    /// </summary>
-    /// <param name="counts">Counts of the page.</param>
-    /// <param name="older">Months whose check is older than the source or the results.</param>
-    /// <param name="recount">Counts anew.</param>
-    /// <param name="ct">Cancellation token.</param>
-    private static async Task CountAnewAsync(
-        Dictionary<long, DocumentIssueCount> counts, List<Row> older, SourceNotesRecount recount, CancellationToken ct)
-    {
-        var asked = older.Where(r => r.Known && counts.ContainsKey(r.DocumentId)).ToList();
-        if (asked.Count == 0)
-        {
-            return;
-        }
-
-        var found = await recount
-            .OfMonthsAsync([.. asked.Select(r => new SourceNotesRecount.Month(r.DocumentId, r.OlderProject!.Value, r.OlderMonth!.Value))], ct)
-            .ConfigureAwait(false);
-        foreach (var document in older.Where(r => counts.ContainsKey(r.DocumentId)).GroupBy(r => r.DocumentId))
-        {
-            var count = counts[document.Key];
-            var all = true;
-            foreach (var month in document)
-            {
-                if (!month.Known || !found.TryGetValue((month.DocumentId, month.OlderMonth!.Value), out var now))
-                {
-                    all = false;
-                    continue;
-                }
-
-                count = count with { Errors = count.Errors - month.Errors + now.Outdated, Warnings = count.Warnings - month.Warnings + now.Noted };
-            }
-
-            counts[document.Key] = count with { AtLeast = !all };
-        }
-    }
-
     private static SqlParameter Text(string name, string? value)
         => new(name, System.Data.SqlDbType.NVarChar, -1) { Value = (object?)value ?? DBNull.Value };
 
-    /// <summary>
-    /// Row of the query; the column names are the property names. With <paramref name="OlderMonth"/>: a month whose check is older than the
-    /// source or the results; its errors and warnings are only what that check counted about the source, <paramref name="Known"/> or not.
-    /// </summary>
-    public sealed record Row(
-        long DocumentId, int Errors, int Warnings, bool AtLeast, bool HasLateRows, int? OlderMonth, int? OlderProject, bool Known);
+    /// <summary>Row of the query; the column names are the property names.</summary>
+    public sealed record Row(long DocumentId, int Errors, int Warnings, bool AtLeast, bool HasLateRows);
 }
 
 /// <summary>Months whose issues are counted, both ends included.</summary>

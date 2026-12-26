@@ -98,9 +98,7 @@ public sealed record CheckIssueCounts(
         {
             Source = source is not null && messages.Any(SheetMonthState.IsShortLivedGate)
                 ? source with { RunId = CheckSourceNote.Awaited }
-                : source is null
-                    ? null
-                    : source with { Outdated = messages.Count(m => m.MessageKey == SourceCascadePendingCheck.SourceDataChangedMessageKey) },
+                : source,
         };
     }
 
@@ -172,16 +170,6 @@ public sealed record CheckSourceNote(
     /// recalculation that fails clears nothing; no run has this number, so the list says «at least» until the next check.
     /// </summary>
     public const long Awaited = -1;
-
-    /// <summary>
-    /// How many findings of the check say that the source has changed since the calculation. They are among the counts of the sheets too:
-    /// the list takes them off when it counts them anew. <c>null</c> - not known (a check saved before this, or one made while a
-    /// recalculation was awaited), and then nothing is counted anew.
-    /// </summary>
-    [JsonPropertyName("o")]
-    [JsonPropertyOrder(-1)]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public int? Outdated { get; init; }
 }
 
 /// <summary>Issues of one sheet in a saved check.</summary>

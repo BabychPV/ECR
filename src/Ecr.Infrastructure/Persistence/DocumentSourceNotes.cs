@@ -27,8 +27,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// <item><see cref="ISourceIssueReader.SourceMonthEmpty"/>, <see cref="ISourceIssueReader.SourceStreamAmbiguous"/>,
 /// <see cref="ISourceIssueReader.SourceChangedInClosedMonth"/> — need the results
 /// and cells of the document, so they are counted when a check is saved (<see cref="CheckSourceNote"/>). The note names the state of
-/// the source and the run it was counted on; if either is another one now, the list counts them anew (<see cref="Recount"/>) or shows
-/// «N+»;</item>
+/// the source and the run it was counted on; if either is another one now, the list shows «N+»;</item>
 /// <item><see cref="ISourceIssueReader.SourceChangedAfterApproval"/> — only of an approved month; the list row has its own mark for it
 /// and shows «N+».</item>
 /// </list>
@@ -38,9 +37,6 @@ namespace Ecr.Infrastructure.Persistence;
 /// <param name="mentions">Cache of version texts; <c>null</c> — no cache.</param>
 internal sealed class DocumentSourceNotes(EcrDbContext db, IDependencyGraphProvider graph, FormulaMentionCache? mentions)
 {
-    /// <summary>Counts anew the months whose check is older than the source or the results; <c>null</c> — they stay «at least».</summary>
-    public SourceNotesRecount? Recount { get; init; }
-
     /// <summary>Notes for the documents of a list; empty — none of them reads a source document.</summary>
     /// <param name="documentIds">Documents.</param>
     /// <param name="projectIds">And all documents of these projects; <c>null</c> — of all projects.</param>

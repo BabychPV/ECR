@@ -125,11 +125,7 @@ public sealed partial class DocumentSourceIssuesAnyTests
 
     private static DocumentSourceNotes Notes(EcrDbContext db, IPeriodStore? periods)
     {
-        var graph = DependencyGraphTestKit.Provider(db);
-        return new(db, graph, mentions: null)
-        {
-            Recount = new SourceNotesRecount(
-                db, graph, new SourceEmptyMonths(db, graph, Substitute.For<ICalculationResultStore>(), cache: null), periods),
-        };
+        _ = periods;
+        return new(db, DependencyGraphTestKit.Provider(db), mentions: null);
     }
 }
