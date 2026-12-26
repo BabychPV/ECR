@@ -270,6 +270,8 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: (why: 
   let focusSeen = false;
   let editRequested = false;
   let editorSeen = false;
+  /** The message about what was typed behind the window has been given in this hold. */
+  let behindWindowSaid = false;
   // A1-03: how many arrow/Tab transitions are still without `focuscell`.
   let navPending = 0;
   // A1-03: when a character outside the editor started opening the editor (its field, which receives focus first,
@@ -491,7 +493,10 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: (why: 
   /** What was typed is not for the cell behind the window; the person hears about a lost character. */
   const dropBehindWindow = (): void => {
     if (queue.length === 0) return;
-    if (typedWaits()) onTypedLost('late');
+    if (typedWaits() && !behindWindowSaid) {
+      behindWindowSaid = true;
+      onTypedLost('late');
+    }
     queue = [];
   };
 
@@ -668,6 +673,7 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: (why: 
     focusSeen = false;
     editRequested = false;
     editorSeen = false;
+    behindWindowSaid = false;
     deadlineSeen = false;
     frames = 0;
     frame ??= requestAnimationFrame(countFrame);
