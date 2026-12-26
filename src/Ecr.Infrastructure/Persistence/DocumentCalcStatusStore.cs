@@ -182,15 +182,26 @@ public sealed class DocumentCalcStatusStore(
     /// <summary>
     /// Those of a month of the year, or of no month, that no current run of the month ended after. One without a month is compared with every
     /// month of the year. A run that ended at the moment of the failure is not one after it.
+    /// <para>
+    /// F196: the runs are sought by the whole key, the one of the document and the one of the project in each month: by the month alone every
+    /// document of the project would be read. <c>TOP (1) … IS NULL</c> says the same as NOT EXISTS, but the server must look for each failure
+    /// and can't read the runs of the whole year first.
+    /// </para>
     /// </summary>
     private static readonly string LastFailuresOfYearSql = $"""
         {LastFailuresSql}
            AND (f.PeriodKey IS NULL OR f.PeriodKey / 100 = @year)
-           AND NOT EXISTS (SELECT 1
-                             FROM calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey)))
-                            WHERE r.ProjectId = @project AND r.PeriodKey BETWEEN @year * 100 + 1 AND @year * 100 + 99 AND r.[Status] = N'Current'
-                              AND (r.DocumentId = @doc OR r.DocumentId IS NULL) AND r.FinishedAt > f.UpdatedAt
-                              AND (f.CalculatedMonth IS NULL OR r.PeriodKey = f.CalculatedMonth))
+           AND (SELECT TOP (1) 1
+                  FROM doc.Period AS pe
+                 CROSS APPLY (SELECT r.FinishedAt
+                                FROM calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                               WHERE r.ProjectId = pe.ProjectId AND r.PeriodKey = pe.PeriodKey AND r.[Status] = N'Current' AND r.DocumentId = @doc
+                               UNION ALL
+                              SELECT r.FinishedAt
+                                FROM calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                               WHERE r.ProjectId = pe.ProjectId AND r.PeriodKey = pe.PeriodKey AND r.[Status] = N'Current' AND r.DocumentId IS NULL) AS run
+                 WHERE pe.ProjectId = @project AND pe.PeriodKey BETWEEN @year * 100 + 1 AND @year * 100 + 99
+                   AND (f.CalculatedMonth IS NULL OR pe.PeriodKey = f.CalculatedMonth) AND run.FinishedAt > f.UpdatedAt) IS NULL
         """;
 
     /// <summary>A failed job as the chip needs it; <c>PeriodKey</c> - of a job that names one month.</summary>
