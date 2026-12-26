@@ -796,25 +796,21 @@ internal sealed class CalculationRejectionReasons(
     /// <param name="Columns">Formulas of a column.</param>
     private sealed record TableFormulas(ILookup<(string RowKey, int? Column), FormulaDef> Cells, ILookup<int?, FormulaDef> Columns)
     {
+        private TableDef Table { get; init; } = null!;
+
         public static TableFormulas Of(TableDef table)
         {
             var live = table.Formulas.Where(f => !f.IsDeleted).ToList();
-            var keys = Recalculation.FormulaOutputs.RowKeysOf(table);
-            return new TableFormulas(
-                live.Where(f => f.Scope != FormulaScope.Column && f.RowDefId is { } row && keys.ContainsKey(row))
-                    .ToLookup(f => (keys[f.RowDefId!.Value], f.ColumnDefId)),
-                live.Where(f => f.Scope == FormulaScope.Column).ToLookup(f => f.ColumnDefId));
+            return new TableFormulas(live.ToLookup(f => (string.Empty, f.ColumnDefId)), live.ToLookup(f => f.ColumnDefId)) { Table = table };
         }
 
-        /// <summary>The formula that writes the cell: of the cell or of the row, otherwise of the column; the publication refuses two for one cell.</summary>
-        /// <param name="rowKey">Row.</param>
-        /// <param name="column">Column.</param>
         public FormulaDef? OfCell(string rowKey, ColumnDef column)
-            => Cells[(rowKey, column.Id)].FirstOrDefault()
-               ?? (column.DataType is CellDataType.Calculated or CellDataType.Lookup or CellDataType.Unit
-                   ? null
-                   : Cells[(rowKey, null)].FirstOrDefault())
-               ?? Columns[column.Id].FirstOrDefault();
+        {
+            var ofRows = column.DataType is CellDataType.Calculated or CellDataType.Lookup or CellDataType.Unit ? [] : Columns[null];
+            return Columns[column.Id].Concat(ofRows)
+                       .FirstOrDefault(f => f.Scope != FormulaScope.Column && Recalculation.FormulaOutputs.RowKeyOf(Table, f) == rowKey)
+                   ?? Columns[column.Id].FirstOrDefault(f => f.Scope == FormulaScope.Column);
+        }
     }
 
     /// <summary>Колонки цього рядка, з яких рахується обчислювана колонка шаблону (посилання <c>[Code]</c> її формули).</summary>
