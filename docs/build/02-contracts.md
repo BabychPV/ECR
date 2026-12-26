@@ -1642,7 +1642,8 @@ found by what it adds up and not by its code; of several the strictest counts. `
 count in `deviatingVersions`. `IGasCompositionStore.FindRegistriesWithSumCheckAsync` reads the registries and the rule in one command. A changed
 tolerance changes marks only: it writes nothing and recalculates nothing, an approved month stays as it is.
 `lowSumBelow` is the optional parameter `incompleteBelow` of the same rule, 90 without it: a sum outside the tolerance and below it counts in `lowSumVersions`,
-"probably incomplete". A save refuses one that is not above 0 and below `target`.
+"probably incomplete". A save refuses one that is not above 0 and below `target`. `GET /api/v1/registries/{code}/definition` says of which sum the
+limit is read, in `incompleteSum: { child, field, target }` (`null` - of none): the form of a rule offers it only there.
 
 A month calculated with such a composition (F166): the run notes which of them a methodology really read and stores them as `calc.CalculationIssue` of
 the kind `CompositionSum` (`StepCode` - the entry of the registry of cases, `*` - the ones above 20 of a table; `ErrorCode` - the sum; `AffectedCount` -

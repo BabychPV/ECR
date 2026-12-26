@@ -51766,6 +51766,18 @@ export interface components {
              */
             skippedRows: number;
         };
+        /** @description The sum of parts of which a check reads the limit of an incomplete sum. A rule over another sum has no use for the limit. */
+        IncompleteSumDto: {
+            /** @description Code of the registry of the parts. */
+            child: string;
+            /** @description Field that is added up. */
+            field: string;
+            /**
+             * Format: decimal
+             * @description The sum the rule asks for.
+             */
+            target: string;
+        };
         /** @description "Recalculated after input closed": the month, and what happened in it. */
         InputClosedMark: {
             /**
@@ -58132,6 +58144,7 @@ export interface components {
              * @description Ідентифікатор довідника.
              */
             id: number;
+            incompleteSum?: null | components["schemas"]["IncompleteSumDto"];
             /** @description Чи мають записи вікно чинності. */
             isTemporal: boolean;
             /**

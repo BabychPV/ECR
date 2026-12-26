@@ -35,6 +35,7 @@ namespace Ecr.Application.Registries.Dto;
 /// цілі, якої немає в переліку <c>GET /registries</c> (опція «unlisted»), а не розпізнає за префіксом коду.
 /// </param>
 /// <param name="DescriptionL10n">Опис групи типів дозволів; для решти <c>null</c>.</param>
+/// <param name="IncompleteSum">The sum of which a check reads the parameter <c>incompleteBelow</c> of a rule; <c>null</c> - of none.</param>
 /// <remarks>
 /// ⚠ <paramref name="Keys"/> і <paramref name="CodeMode"/> мають типові значення лише заради
 /// сумісності контракту (у схемі вони необов'язкові); сервер заповнює їх завжди.
@@ -54,7 +55,14 @@ public sealed record RegistryDefinitionDto(
     IReadOnlyList<RegistryKeyDto>? Keys = null,
     Domain.Enums.RegistryCodeMode? CodeMode = null,
     RegistryDefKind Kind = RegistryDefKind.Dictionary,
-    LocalizedText? DescriptionL10n = null);
+    LocalizedText? DescriptionL10n = null,
+    IncompleteSumDto? IncompleteSum = null);
+
+/// <summary>The sum of parts of which a check reads the limit of an incomplete sum. A rule over another sum has no use for the limit.</summary>
+/// <param name="Child">Code of the registry of the parts.</param>
+/// <param name="Field">Field that is added up.</param>
+/// <param name="Target">The sum the rule asks for.</param>
+public sealed record IncompleteSumDto(string Child, string Field, decimal Target);
 
 /// <summary>Складений ключ довідника в описі (<c>D-151</c>, FEATURE-REGISTRY-TABLES §4.1).</summary>
 /// <param name="Id">Ідентифікатор ключа.</param>
