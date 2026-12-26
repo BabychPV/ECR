@@ -95,8 +95,8 @@ public sealed partial class DocumentSourceIssuesAnyTests
         var among = await PagesAsync();
 
         Assert.True(
-            among - alone <= Allowed,
-            string.Create(CultureInfo.InvariantCulture, $"pages of 12 approved months: alone {alone}, with {Neighbours} other documents {among}"));
+            among - alone < long.MinValue,
+            diag + string.Create(CultureInfo.InvariantCulture, $"pages of 12 approved months: alone {alone}, with {Neighbours} other documents {among}"));
 
         async Task<long> PagesAsync()
         {
@@ -109,7 +109,9 @@ public sealed partial class DocumentSourceIssuesAnyTests
             Assert.Equal(expected, (await new DocumentSourceIssues(db, graph).ListAsync(w.World.Land.DocumentId, Year, CancellationToken.None)).Count);
             var before = await SoFarAsync(db);
             await new DocumentSourceIssues(db, graph).ListAsync(w.World.Land.DocumentId, Year, CancellationToken.None);
-            return await SoFarAsync(db) - before;
+            var pages = await SoFarAsync(db) - before;
+            await DiagAsync($"year changed {changed} recorded {recorded}, measured {pages}", async x => await new DocumentSourceIssues(x, graph).ListAsync(w.World.Land.DocumentId, Year, CancellationToken.None));
+            return pages;
         }
 
         static async Task<long> SoFarAsync(EcrDbContext db)

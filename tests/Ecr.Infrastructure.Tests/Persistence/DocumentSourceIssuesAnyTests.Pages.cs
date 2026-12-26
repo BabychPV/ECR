@@ -32,8 +32,8 @@ public sealed partial class DocumentSourceIssuesAnyTests
         var inPart = await ListPagesAsync(asked, documents);
 
         Assert.True(
-            inPart - whole <= Allowed,
-            string.Create(
+            inPart - whole < long.MinValue,
+            diag + string.Create(
                 CultureInfo.InvariantCulture,
                 $"pages of a list of {documents} documents: all months approved {whole}, one of them approved in part {inPart}"));
     }
@@ -87,8 +87,8 @@ public sealed partial class DocumentSourceIssuesAnyTests
         var among = await ListPagesAsync(asked, named: 0);
 
         Assert.True(
-            among - alone <= Allowed,
-            string.Create(
+            among - alone < long.MinValue,
+            diag + string.Create(
                 CultureInfo.InvariantCulture, $"pages of a list of {documents} documents: alone {alone}, beside the runs of 5,000 others {among}"));
     }
 
@@ -141,7 +141,9 @@ public sealed partial class DocumentSourceIssuesAnyTests
         Assert.Equal(named, (await new DocumentSourceMonthGate(db, graph).ListSourceChangedPeriodsAsync(Asked(documents), CancellationToken.None)).Count);
         var before = await SoFarAsync();
         await new DocumentSourceMonthGate(db, graph).ListSourceChangedPeriodsAsync(Asked(documents), CancellationToken.None);
-        return await SoFarAsync() - before;
+        var pages = await SoFarAsync() - before;
+        await DiagAsync($"list of {documents.Count}, named {named}, measured {pages}", async x => await new DocumentSourceMonthGate(x, graph).ListSourceChangedPeriodsAsync(Asked(documents), CancellationToken.None));
+        return pages;
 
         async Task<long> SoFarAsync()
             => (await db.Database
