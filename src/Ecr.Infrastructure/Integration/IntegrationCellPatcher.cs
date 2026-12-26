@@ -1754,7 +1754,7 @@ public sealed partial class IntegrationCellPatcher(
                 ON c.DocumentId = @document
                AND c.TableRowId = r.Id
                AND c.PeriodKey = r.PeriodKey
-             WHERE i.DocumentId = @document AND i.TableDefId = @table
+             WHERE i.DocumentId = @document AND i.TableDefId = @table AND i.SheetCopyId IS NULL
                AND i.PeriodKey BETWEEN @yearFrom AND @yearTo
              GROUP BY c.RowKey, c.ColumnDefId
         )
