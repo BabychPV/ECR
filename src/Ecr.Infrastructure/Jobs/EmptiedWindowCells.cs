@@ -114,9 +114,18 @@ internal static class EmptiedWindowCells
         -- The columns its entries may stand under: that of today and, if the project has moved since the record, that of each version it left. A move leaves
         -- the entries where they are and takes the record along, so the record does not say where they stand. The moves are told by their events, as in
         -- EntriesUnderCodesOfToday; a day more, for the clocks of two servers differ.
-        DECLARE @since datetime2(3) = (SELECT DATEADD(day, -1, MIN(w.Since)) FROM #empty AS w);
-        SELECT e.Id, j.ProjectId, j.FromVersionId, j.ToVersionId, e.ChangedAt AS LeftAt
-          INTO #moves
+        -- F234: from a template of one version nobody can have moved, and the log holds every sign-in: it is read only where there is another version.
+        CREATE TABLE #moves (Id bigint NOT NULL, ProjectId int NOT NULL, FromVersionId int NOT NULL, ToVersionId int NOT NULL, LeftAt datetime2(3) NOT NULL);
+        DECLARE @since datetime2(3) = (
+            SELECT DATEADD(day, -1, MIN(w.Since))
+              FROM #empty AS w
+              JOIN cfg.TableDef AS t ON t.Id = w.TableDefId
+              JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+              JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
+             WHERE EXISTS (SELECT 1 FROM cfg.TemplateVersion AS o WHERE o.TemplateId = v.TemplateId AND o.Id <> v.Id));
+        IF @since IS NOT NULL
+        INSERT #moves (Id, ProjectId, FromVersionId, ToVersionId, LeftAt)
+        SELECT e.Id, j.ProjectId, j.FromVersionId, j.ToVersionId, e.ChangedAt
           FROM aud.SecurityEvent AS e
          CROSS APPLY (SELECT CASE WHEN ISJSON(e.DetailsJson) = 1 THEN TRY_CONVERT(int, JSON_VALUE(e.DetailsJson, '$.projectId')) END AS ProjectId,
                              CASE WHEN ISJSON(e.DetailsJson) = 1 THEN TRY_CONVERT(int, JSON_VALUE(e.DetailsJson, '$.fromVersionId')) END AS FromVersionId,
