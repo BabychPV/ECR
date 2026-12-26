@@ -116,6 +116,7 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.MonthCopies.cs"] = (Use.Known, 2, "Values of month columns kept in the first month, as SourceDocumentCompositionReader takes them; an approved month takes none for a late row."),
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.States.cs"] = (Use.Open, 5, "State of a source month. Still reads the late rows of the first month."),
         ["src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.cs"] = (Use.Writer, 43, "Moves the rows of a document to another template version, and compares them before that."),
+        ["src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.TypedNumbers.cs"] = (Use.Whole, 1, "Typed numbers the next load may replace after a move, those of late rows too: they can be lost like the others."),
         ["src/Ecr.Infrastructure/Persistence/DocumentVersionStore.cs"] = (Use.Shown, 2, "Content of a submission: a late row must not look like a change since the approval. The other place is the label of a known row."),
         ["src/Ecr.Infrastructure/Persistence/EcrDbContext.cs"] = (Use.Whole, 1, "The table itself."),
         ["src/Ecr.Infrastructure/Persistence/FieldMapConversionStore.cs"] = (Use.Whole, 2, "Numbers of people in the cells that a binding fills, and the journal of their rows."),

@@ -43,6 +43,27 @@ OPTION (RECOMPILE);
 GO
 -- DOC:migrate-locked-months -- end of section --
 
+-- DOC:migrate-typed-numbers -- the preview names the typed numbers the next load may replace: ru/kz (kz to be checked) --
+INSERT INTO #I18N ([Key], Lang, Val)
+SELECT v.[Key], v.Lang, v.Val
+  FROM (VALUES
+    (N'documents.migrateWarnTypedNotRecognised', N'ru', N'В списке ниже первыми названы колонки, в которых есть введённые людьми числа. После этого переноса система не сможет узнать, что их ввёл человек: колонку переименовывали или месяцы переходят в отдельные колонки. Поэтому следующая загрузка из источника может заменить эти числа. Что сделать: выпишите их сейчас, а после переноса и до следующей загрузки очистите каждую такую ячейку и введите число снова.'),
+    (N'documents.migrateWarnTypedNotRecognised', N'kz', N'Төмендегі тізімде адамдар енгізген сандары бар бағандар бірінші аталған. Осы көшіруден кейін жүйе оларды адам енгізгенін тани алмайды: баған аты өзгертілген немесе айлар жеке бағандарға өтеді. Сондықтан дереккөзден келесі жүктеу бұл сандарды ауыстыруы мүмкін. Не істеу керек: оларды қазір жазып алыңыз, ал көшіргеннен кейін, келесі жүктеуге дейін, әр ұяшықты тазалап, санды қайта енгізіңіз.'),
+    (N'documents.migrateKindTypedNotRecognised', N'ru', N'Введённые числа: следующая загрузка может их заменить'),
+    (N'documents.migrateKindTypedNotRecognised', N'kz', N'Енгізілген сандар: келесі жүктеу оларды ауыстыруы мүмкін')
+       ) AS v ([Key], Lang, Val)
+OPTION (RECOMPILE);
+GO
+INSERT INTO #UiEn ([Key], Lang, Val, Scope)
+SELECT v.[Key], v.Lang, v.Val, v.Scope
+  FROM (VALUES
+    (N'documents.migrateWarnTypedNotRecognised', N'en', N'The first columns in the list below hold numbers people typed. After this move the system can no longer tell that a person typed them: a column was renamed, or the months go to columns of their own. So the next load from the source may replace these numbers. What to do: write them down now, and after the move, before the next load, clear each of these cells and type its number again.', 1),
+    (N'documents.migrateKindTypedNotRecognised', N'en', N'Typed numbers: the next load may replace them', 1)
+       ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+-- DOC:migrate-typed-numbers -- end of section --
+
 -- DOC:migrate-locked-months -- changed texts: which formula may change under an approved month, and a new column by itself is no longer a
 -- reason to refuse. Two old texts: the first one, and the one with the formula only --
 INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)

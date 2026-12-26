@@ -18,6 +18,9 @@ let lostFormulaOverrides: number | null = null;
 /** ✎ V-7: позначки на поданих/затверджених аркушах — відмова `lockedOverridesLost` (рішення PO 11.11). */
 let lockedOverridesLost: number | null = null;
 
+/** F183: the preview names a column whose typed numbers the next load may replace. */
+let typedInDoubt = false;
+
 function report(): Record<string, unknown> {
   return {
     documentId: 42,
@@ -43,8 +46,10 @@ function report(): Record<string, unknown> {
     lockedSheets: 0,
     lockedSheetItemsTruncated: false,
     lostFormulaOverrides,
-    items:
-      lostFormulaOverrides === null
+    warnings: typedInDoubt ? [{ code: 'typedNumbersNotRecognised', messageKey: 'documents.migrateWarnTypedNotRecognised' }] : null,
+    items: typedInDoubt
+      ? [{ path: 'S1.T1.C8', kind: 'TypedNotRecognised', changeClass: 'Presentation', values: 5, newValue: '→ S1.T1.C9' }]
+      : lostFormulaOverrides === null
         ? []
         : [{ path: 'S1.T1.C7', kind: 'OverrideLost', changeClass: 'Presentation', values: lostFormulaOverrides }],
     itemsTruncated: false,
@@ -103,6 +108,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   lostFormulaOverrides = null;
   lockedOverridesLost = null;
+  typedInDoubt = false;
 });
 
 describe('VersionMigrationDialog: ручні значення замість формул, що не переїдуть (D-461)', () => {
@@ -131,6 +137,24 @@ describe('VersionMigrationDialog: ручні значення замість ф�
 
     expect(document.querySelector('[data-migrate-lost-formula-overrides]')).toBeNull();
     expect(document.querySelector('[data-migrate-locked-overrides]')).toBeNull();
+  });
+
+  it('F183: names the column whose typed numbers the next load may replace, and lets the person move on', async () => {
+    typedInDoubt = true;
+    await openAndDryRun();
+
+    expect(document.querySelector('[data-migrate-warn-typed]')?.textContent).toBe('⟦documents.migrateWarnTypedNotRecognised⟧');
+    const row = screen.getByRole('row', { name: /S1\.T1\.C8/ });
+    expect(within(row).getByText('⟦documents.migrateKindTypedNotRecognised⟧')).toBeTruthy();
+    expect(within(row).getByText('5')).toBeTruthy();
+    expect(row.textContent).toContain('S1.T1.C9');
+    expect((screen.getByTestId('migrate-apply') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('F183: without such a column there is no warning', async () => {
+    await openAndDryRun();
+
+    expect(document.querySelector('[data-migrate-warn-typed]')).toBeNull();
   });
 
   it('names the kinds of an approved month that would change', () => {
