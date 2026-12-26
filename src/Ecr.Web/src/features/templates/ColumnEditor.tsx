@@ -8,6 +8,7 @@ import { LookupTargetSelect } from '@/features/registries/LookupTargetSelect';
 import { lookupTargetsQuery } from '@/features/registries/lookupTargets';
 import { lookupTargetSelectData, useUnlistedTarget } from '@/features/registries/lookupTargetOptions';
 import { formatMonthName } from '@/shared/format';
+import { hasTotal } from '@/features/grid/totalTypes';
 import { t } from '@/shared/i18n';
 import { DialogFooter } from '@/shared/ui/FormModal';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
@@ -225,6 +226,16 @@ export function ColumnEditor({
         checked={draft.isHidden}
         onChange={(event) => onChange({ ...draft, isHidden: event.currentTarget.checked })}
       />
+
+      {hasTotal(draft.dataType) && (
+        <Switch
+          label={t('columns.showTotal')}
+          description={t('columns.showTotalHint')}
+          disabled={disabled}
+          checked={draft.showTotal}
+          onChange={(event) => onChange({ ...draft, showTotal: event.currentTarget.checked })}
+        />
+      )}
 
       <TextInput
         label={t('columns.displayFormat')}
