@@ -159,6 +159,11 @@ public sealed class TemplatePackageDraftWriter(
                     column.SetPresentation(c.DefaultValue, c.DisplayFormat, null);
                     column.SetWidth(c.WidthPx);
                     column.SetHidden(c.IsHidden);
+                    if (c.ShowTotal is { } showTotal)
+                    {
+                        column.SetShowTotal(showTotal);
+                    }
+
                     column.SetRequired(c.IsRequired);
                     column.SetReadOnly(c.IsReadOnly);
                     Set(column, nameof(ColumnDef.IsBusinessKey), c.IsBusinessKey);

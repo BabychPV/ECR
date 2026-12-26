@@ -88,6 +88,8 @@ public sealed class PatchPresentationHandler(
         // `"abc"` ЗБЕРІГАВСЯ (200) і далі кожне читання структури версії падало на розборі JSON.
         RequireWellFormed(changes);
 
+        RequireNotWithdrawn(version, changes);
+
         // ⛔ A1-04: стиль мусить належати ЦІЙ версії. Значення — просто число з тіла запиту; SQL `UPDATE` ключа на
         // `cfg.StyleDef` не має, тож стиль чужої версії чи неіснуючий записувався мовчки.
         if (styles is not null)
@@ -328,11 +330,31 @@ public sealed class PatchPresentationHandler(
                 ["actualRevision"] = actual.ToString(System.Globalization.CultureInfo.InvariantCulture),
             });
 
+    /// <summary>
+    /// The total of a column is switched in a draft and in a published version. A withdrawn one stays as it was left (F193); the other fields
+    /// of the appearance are not asked here. There is no second look under the lock: a version withdrawn between this check and the write still
+    /// takes the switch. That is accepted: it changes only what the page shows, no number, and it is in the journal.
+    /// </summary>
+    private static void RequireNotWithdrawn(Domain.Entities.Configuration.TemplateVersion version, List<PresentationChange> changes)
+    {
+        if (version.Status == TemplateVersionStatus.Deprecated && changes.Any(c => c.Field == ShowTotalField))
+        {
+            throw new ConcurrencyConflictException(
+                "ECR-TMPL-0409",
+                $"Version {version.Version} is withdrawn: the total of a column cannot be switched in it.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-TMPL-0409.showTotalWithdrawn",
+                    ["version"] = version.Version,
+                });
+        }
+    }
+
     /// <summary>Поля-підписи: JSON-об'єкт «мова → текст», колонка NOT NULL.</summary>
     private static readonly HashSet<string> LocalizedFields = new(StringComparer.Ordinal) { "HeaderL10n", "LabelL10n", "NameL10n" };
 
     /// <summary>Поля-прапорці: <c>CONVERT(bit, …)</c> у сховищі, колонка NOT NULL.</summary>
-    private static readonly HashSet<string> FlagFields = new(StringComparer.Ordinal) { "IsHidden", "IsVisible" };
+    private static readonly HashSet<string> FlagFields = new(StringComparer.Ordinal) { "IsHidden", "IsVisible", ShowTotalField };
 
     /// <summary>Межа <c>cfg.ColumnDef.DisplayFormat</c> (<c>nvarchar(50)</c>).</summary>
     private const int MaxDisplayFormatLength = 50;
@@ -414,6 +436,8 @@ public sealed class PatchPresentationHandler(
     }
 
     private const int MaxOrdinal = 1_000_000;
+
+    private const string ShowTotalField = nameof(Domain.Entities.Configuration.ColumnDef.ShowTotal);
 
     private static readonly JsonSerializerOptions PatchJsonOptions = new() { PropertyNameCaseInsensitive = true };
 

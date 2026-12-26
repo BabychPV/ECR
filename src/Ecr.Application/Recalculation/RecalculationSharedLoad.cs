@@ -35,6 +35,12 @@ public sealed class RecalculationSharedLoad(
     /// <summary>The months of a year with tables of a document, each with the template versions it stands on, by document and year.</summary>
     public Dictionary<(long DocumentId, int Year), IReadOnlyList<(int Sequence, int TemplateVersionId)>> MonthVersions { get; } = [];
 
+    /// <summary>
+    /// F201: the template versions the scale of the project gives a document for a year. A move in the middle of the pass asks for a recalculation of its
+    /// months, and that one waits for the lock of the document, so the pass may keep what it read; the next one asks again.
+    /// </summary>
+    public Dictionary<(long DocumentId, int Year), IReadOnlyList<int?>> YearVersions { get; } = [];
+
     /// <summary>Екземпляри таблиць документа за період.</summary>
     public async Task<IReadOnlyList<TableInstanceRef>> InstancesAsync(long documentId, PeriodKey period, CancellationToken ct)
     {

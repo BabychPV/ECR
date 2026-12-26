@@ -21,6 +21,7 @@ public sealed partial class VisibleJobMessagesTests
     {
         { "jobs.abandoned", "src/Ecr.Infrastructure/Jobs/AbandonedWorkSweeper.cs", string.Empty },
         { "jobs.workerRestarted", "src/Ecr.Infrastructure/Jobs/JobWorker.cs", string.Empty },
+        { "jobs.applicationRestarted", "src/Ecr.Api/Startup/StartupSequence.cs", string.Empty },
         { "jobs.notResolvable", "src/Ecr.Infrastructure/Jobs/JobWorker.cs", "jobCode" },
         { "jobs.notRegistered", "src/Ecr.Infrastructure/Jobs/JobWorker.cs", "jobCode" },
         { "integrationAudit.sourceEventReconcileRemoved", "src/Ecr.Infrastructure/Jobs/SourceEventSyncJob.cs", "event,map,row,period,run" },

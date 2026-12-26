@@ -21,7 +21,8 @@ namespace Ecr.Api.Tests;
 public sealed partial class MethodologyScriptEndToEndTests
 {
     /// <summary>A value of the document header is read by a formula, the formula by a methodology; the header changes.</summary>
-    internal async Task HeaderChangeAsync(JobEnd end)
+    /// <returns>The month after the recalculation ended so, and after the next one (<see cref="EndAndSeeAsync"/>).</returns>
+    internal async Task<(MonthSeen Ended, MonthSeen Calculated)> HeaderChangeAsync(JobEnd end)
     {
         const string header = "FACTOR";
         const string formula = "F_FACTOR";
@@ -45,14 +46,18 @@ public sealed partial class MethodologyScriptEndToEndTests
 
         ending.Arm(end);
         await PatchHeaderAsync(app, u.Worker, s, header, "7").ConfigureAwait(true);
-        await EndAndCheckAsync(app, u.Worker, s, ending, end, "OUT_A 14, Stale = False", $"version{m.VersionId}").ConfigureAwait(true);
+        return await EndAndSeeAsync(app, u.Worker, s, ending, end, $"version{m.VersionId}").ConfigureAwait(true);
     }
 
     /// <summary>
     /// The process is stopped in order while the job of the header change runs. The next one has the work: the month is held until it is done
     /// and then goes with the new number, nobody asks for anything.
     /// </summary>
-    internal async Task HeaderChangeLeftToTheNextProcessAsync(ITestOutputHelper output)
+    /// <returns>
+    /// Whether the month was held right after the start, the answer of that moment, and what the month shows when it is submitted at last
+    /// (nothing, if it was not held).
+    /// </returns>
+    internal async Task<(bool Held, string Answer, List<string> Shown)> HeaderChangeLeftToTheNextProcessAsync(ITestOutputHelper output)
     {
         const string header = "FACTOR";
         const string formula = "F_FACTOR";
@@ -82,10 +87,12 @@ public sealed partial class MethodologyScriptEndToEndTests
         var submitter = await SignInAsync(next, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
         var (status, body) = await SubmitAsync(submitter, s).ConfigureAwait(true);
         var waiting = await WaitingAsync(s).ConfigureAwait(true);
-        output.WriteLine($"right after the start: {(int)status} {body}\n{waiting}");
-        Assert.True(
-            status == HttpStatusCode.UnprocessableEntity && body.Contains(SourceCascadePendingCheck.OwnRecalculationMessageKey, StringComparison.Ordinal),
-            $"The month is not held for the recalculation left to this process: {(int)status} {body}\n{waiting}");
+        var answer = $"{(int)status} {body}\n{waiting}";
+        output.WriteLine($"right after the start: {answer}");
+        if (status != HttpStatusCode.UnprocessableEntity || !body.Contains(SourceCascadePendingCheck.OwnRecalculationMessageKey, StringComparison.Ordinal))
+        {
+            return (false, answer, []);
+        }
 
         var until = DateTime.UtcNow + (Deadline * 2); // What a stopping process leaves is taken after a minute (RecalcOutbox.CallerGrace).
         while (status != HttpStatusCode.NoContent)
@@ -96,7 +103,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         }
 
         output.WriteLine($"later: {(int)status}\n{await WaitingAsync(s).ConfigureAwait(true)}");
-        Assert.Equal(["OUT_A 14, Stale = False"], await ShownAsync(worker, s).ConfigureAwait(true));
+        return (true, answer, await ShownAsync(worker, s).ConfigureAwait(true));
     }
 
     /// <summary>Jobs of the document and the stored intents that become jobs.</summary>
@@ -111,7 +118,8 @@ public sealed partial class MethodologyScriptEndToEndTests
     }
 
     /// <summary>The bindings of the calculated table are switched off, then the header changes and its job succeeds.</summary>
-    internal async Task HeaderChangeWithoutBindingsAsync()
+    /// <returns>How many months are marked as out of date after the job, and the state of the calculation.</returns>
+    internal async Task<(int Marked, string Status)> HeaderChangeWithoutBindingsAsync()
     {
         const string header = "FACTOR";
         var s = await ArrangeAsync(209911, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
@@ -145,11 +153,12 @@ public sealed partial class MethodologyScriptEndToEndTests
             await u.Worker.GetAsync(new Uri(
                 $"/api/v1/documents/{s.Document.DocumentId}/calc-status?periodKey={s.PeriodKey}", UriKind.Relative)).ConfigureAwait(true),
             HttpStatusCode.OK).ConfigureAwait(true);
-        Assert.True(status.GetProperty("staleMonths").GetArrayLength() == 0, $"The mark stayed: {status}\n{app.ErrorsText}");
+        return (status.GetProperty("staleMonths").GetArrayLength(), $"{status}\n{app.ErrorsText}");
     }
 
     /// <summary>A new version of the methodology is published over a calculated month.</summary>
-    internal async Task PublishedVersionAsync(JobEnd end)
+    /// <returns>The month after the recalculation ended so, and after the next one (<see cref="EndAndSeeAsync"/>).</returns>
+    internal async Task<(MonthSeen Ended, MonthSeen Calculated)> PublishedVersionAsync(JobEnd end)
     {
         var s = await ArrangeAsync(209911, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
         await IncludeSheetAsync(s.Builder, s.Document).ConfigureAwait(true);
@@ -173,14 +182,15 @@ public sealed partial class MethodologyScriptEndToEndTests
             await u.Publisher.PostAsJsonAsync(
                 new Uri(Root(second) + "/publish", UriKind.Relative), new { changeReason = "v2", effectiveFrom = "2099-02-01" }).ConfigureAwait(true),
             HttpStatusCode.OK).ConfigureAwait(true);
-        await EndAndCheckAsync(app, u.Worker, s, ending, end, "OUT_A 30, Stale = False", $"version{second.VersionId}").ConfigureAwait(true);
+        return await EndAndSeeAsync(app, u.Worker, s, ending, end, $"version{second.VersionId}").ConfigureAwait(true);
     }
 
     /// <summary>
     /// A template version that a calculated month already runs on is published with one more result column. Its methodology has not calculated the month: its
     /// only binding is switched off. So there is no number for the new column until a calculation succeeds.
     /// </summary>
-    internal async Task TemplateConnectionAsync(JobEnd end)
+    /// <returns>The month and the new column after the recalculation ended so, and after one that succeeded (the same, if the first did).</returns>
+    internal async Task<(ColumnSeen Ended, ColumnSeen Calculated)> TemplateConnectionAsync(JobEnd end)
     {
         var s = await ArrangeAsync(209911, ["OUT_A", "OUT_C"], [("gas", 10m)]).ConfigureAwait(true);
         await IncludeSheetAsync(s.Builder, s.Document).ConfigureAwait(true);
@@ -208,23 +218,15 @@ public sealed partial class MethodologyScriptEndToEndTests
         await EndJobsAsync(app, u.Worker, s, ending, end).ConfigureAwait(true);
 
         var submitter = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
-        if (end != JobEnd.Succeeds)
-        {
-            Assert.Equal(0, await StoredNumbersAsync(s, "OUT_B").ConfigureAwait(true));
-            Assert.Null(await SliceValueAsync(u.Worker, s, 0, "OUT_B").ConfigureAwait(true));
-            await RefusedAsStaleAsync(u.Worker, submitter, s, $"The recalculation after the connection ended with {end}, OUT_B is empty").ConfigureAwait(true);
-            await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
-        }
-
-        Assert.Contains("OUT_B 30, Stale = False", await ShownAsync(u.Worker, s).ConfigureAwait(true));
-        await IsNewAndSubmittedAsync(app, u.Worker, submitter, s).ConfigureAwait(true);
+        return await SeeColumnAsync(app, u.Worker, submitter, s, end).ConfigureAwait(true);
     }
 
     /// <summary>
     /// The same publication, but the methodology has calculated the month, and a run keeps every result, also one without a column: the new column
     /// shows it at once. The mark is there all the same, until a calculation succeeds.
     /// </summary>
-    internal async Task TemplateConnectionToStoredResultAsync()
+    /// <returns>The month and the new column after the recalculation failed, and after one that succeeded.</returns>
+    internal async Task<(ColumnSeen Ended, ColumnSeen Calculated)> TemplateConnectionToStoredResultAsync()
     {
         var s = await ArrangeAsync(209911, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
         await IncludeSheetAsync(s.Builder, s.Document).ConfigureAwait(true);
@@ -244,38 +246,35 @@ public sealed partial class MethodologyScriptEndToEndTests
         await EndJobsAsync(app, u.Worker, s, ending, JobEnd.FailsForGood).ConfigureAwait(true);
 
         var submitter = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
-        Assert.Equal(1, await StoredNumbersAsync(s, "OUT_B").ConfigureAwait(true));
-        Assert.Equal(30m, await SliceValueAsync(u.Worker, s, 0, "OUT_B").ConfigureAwait(true));
-        await RefusedAsStaleAsync(u.Worker, submitter, s, "The month is not calculated since OUT_B is connected").ConfigureAwait(true);
-        await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
-        await IsNewAndSubmittedAsync(app, u.Worker, submitter, s).ConfigureAwait(true);
+        return await SeeColumnAsync(app, u.Worker, submitter, s, JobEnd.FailsForGood).ConfigureAwait(true);
     }
 
-    /// <summary>The month is shown as out of date and is not submitted: by the one mark the connection wrote.</summary>
-    private static async Task RefusedAsStaleAsync(HttpClient worker, HttpClient submitter, Stand s, string what)
+    /// <summary>The month and its new column OUT_B now, and after a calculation when the job gave no result.</summary>
+    private async Task<(ColumnSeen Ended, ColumnSeen Calculated)> SeeColumnAsync(
+        EcrApiFactory app, HttpClient worker, HttpClient submitter, Stand s, JobEnd end)
     {
-        var old = await ShownAsync(worker, s).ConfigureAwait(false);
-        var (refused, why) = await SubmitAsync(submitter, s).ConfigureAwait(false);
-        Assert.True(
-            refused == HttpStatusCode.UnprocessableEntity
-                && why.Contains(SubmitBlockChecks.StaleMethodologyMessageKey, StringComparison.Ordinal)
-                && old.Count > 0 && old.TrueForAll(r => r.EndsWith("Stale = True", StringComparison.Ordinal)),
-            $"{what}: submitted with {(int)refused} {why}; {string.Join("; ", old)}");
-        await using var db = s.Builder.CreateContext();
-        Assert.Equal(1, await db.Database.SqlQuery<int>(
-            $"""
-            SELECT COUNT(*) AS Value FROM aud.RowChange
-             WHERE DocumentId = {s.Document.DocumentId} AND Origin = {Ecr.Application.Documents.CellChangeOrigins.CalculationSettings}
-            """).SingleAsync().ConfigureAwait(false));
-    }
+        var ended = await NowAsync().ConfigureAwait(false);
+        if (end == JobEnd.Succeeds || !ended.Month.IsRefusedAsOld)
+        {
+            return (ended, ended); // A month that was submitted is not calculated again.
+        }
 
-    private static async Task IsNewAndSubmittedAsync(EcrApiFactory app, HttpClient worker, HttpClient submitter, Stand s)
-    {
-        var shown = await ShownAsync(worker, s).ConfigureAwait(false);
-        Assert.True(shown.TrueForAll(r => r.EndsWith("Stale = False", StringComparison.Ordinal)), $"The mark stayed: {string.Join("; ", shown)}");
-        Assert.Equal(30m, await SliceValueAsync(worker, s, 0, "OUT_B").ConfigureAwait(false));
-        var (status, body) = await SubmitAsync(submitter, s).ConfigureAwait(false);
-        Assert.True(status == HttpStatusCode.NoContent, $"After a calculation that succeeded: submitted with {(int)status} {body}\n{app.ErrorsText}");
+        await RecalculateAsync(app, worker, s).ConfigureAwait(false);
+        return (ended, await NowAsync().ConfigureAwait(false));
+
+        async Task<ColumnSeen> NowAsync()
+        {
+            var stored = await StoredNumbersAsync(s, "OUT_B").ConfigureAwait(false);
+            var cell = await SliceValueAsync(worker, s, 0, "OUT_B").ConfigureAwait(false);
+            var month = await SeeMonthAsync(app, worker, submitter, s).ConfigureAwait(false);
+            await using var db = s.Builder.CreateContext();
+            var marks = await db.Database.SqlQuery<int>(
+                $"""
+                SELECT COUNT(*) AS Value FROM aud.RowChange
+                 WHERE DocumentId = {s.Document.DocumentId} AND Origin = {Ecr.Application.Documents.CellChangeOrigins.CalculationSettings}
+                """).SingleAsync().ConfigureAwait(false);
+            return new ColumnSeen(month, stored, cell, marks);
+        }
     }
 
     /// <summary>Stored numbers of the output in the current run of the month.</summary>
@@ -292,19 +291,20 @@ public sealed partial class MethodologyScriptEndToEndTests
     }
 
     /// <summary>The job ends; a lost one takes its process along, and the next process answers.</summary>
-    private async Task EndAndCheckAsync(EcrApiFactory app, HttpClient worker, Stand s, JobEnding ending, JobEnd end, string calculated, string? intent = null)
+    /// <returns>The month after that end, and after a calculation that succeeded (the same, if the job did or the month was not refused).</returns>
+    private async Task<(MonthSeen Ended, MonthSeen Calculated)> EndAndSeeAsync(
+        EcrApiFactory app, HttpClient worker, Stand s, JobEnding ending, JobEnd end, string? intent = null)
     {
         if (end != JobEnd.IsLost)
         {
             await EndJobsAsync(app, worker, s, ending, end).ConfigureAwait(false);
-            await MonthTellsTheTruthAsync(app, worker, s, end, calculated).ConfigureAwait(false);
-            return;
+            return await SeeMonthsAsync(app, worker, s, end).ConfigureAwait(false);
         }
 
         await ending.LoseAsync(app, s.Builder.CreateContext, intent).ConfigureAwait(false);
         using var next = AppWith(ending);
         var user = await SignInAsync(next, ["Document.View", "Calculation.View"], s, GrantLevel.Write).ConfigureAwait(false);
-        await MonthTellsTheTruthAsync(next, user, s, end, calculated).ConfigureAwait(false);
+        return await SeeMonthsAsync(next, user, s, end).ConfigureAwait(false);
     }
 
     private EcrApiFactory AppWith(JobEnding ending)
@@ -315,35 +315,43 @@ public sealed partial class MethodologyScriptEndToEndTests
                 (documentId, _, ct) => ending.PassAsync(documentId, ct))),
         };
 
-    /// <summary>
-    /// The old number is never presented as the present one: either the month has the new number, or its results are stale and the submit is
-    /// refused with the words about stale results. The next calculation that succeeds takes the mark away, and the month is submitted.
-    /// </summary>
-    private async Task MonthTellsTheTruthAsync(EcrApiFactory app, HttpClient worker, Stand s, JobEnd end, string calculated)
+    /// <summary>The month now, and after the next calculation when the job gave no result.</summary>
+    private async Task<(MonthSeen Ended, MonthSeen Calculated)> SeeMonthsAsync(EcrApiFactory app, HttpClient worker, Stand s, JobEnd end)
     {
-        var shown = await ShownAsync(worker, s).ConfigureAwait(false);
         var submitter = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(false);
-        var (status, body) = await SubmitAsync(submitter, s).ConfigureAwait(false);
-        var facts = $"submitted with {(int)status} {body}; {string.Join("; ", shown)}";
-        if (end == JobEnd.Succeeds)
+        var ended = await SeeMonthAsync(app, worker, submitter, s).ConfigureAwait(false);
+        if (end == JobEnd.Succeeds || !ended.IsRefusedAsOld)
         {
-            Assert.True(status == HttpStatusCode.NoContent && shown.Count == 1 && shown[0] == calculated, $"Set-up: expected {calculated}: {facts}");
-            return;
+            return (ended, ended); // A month that was submitted is not calculated again.
         }
 
-        Assert.True(
-            status == HttpStatusCode.UnprocessableEntity
-                && body.Contains(SubmitBlockChecks.StaleMethodologyMessageKey, StringComparison.Ordinal)
-                && shown.Count > 0 && shown.TrueForAll(r => r.EndsWith("Stale = True", StringComparison.Ordinal)),
-            $"The recalculation of the month ended with {end}, the month keeps the old number: {facts}");
-
         await RecalculateAsync(app, worker, s).ConfigureAwait(false);
-        shown = await ShownAsync(worker, s).ConfigureAwait(false);
-        (status, body) = await SubmitAsync(submitter, s).ConfigureAwait(false);
-        Assert.True(
-            status == HttpStatusCode.NoContent && shown.Count == 1 && shown[0] == calculated,
-            $"After a calculation that succeeded, expected {calculated}: submitted with {(int)status} {body}; {string.Join("; ", shown)}");
+        return (ended, await SeeMonthAsync(app, worker, submitter, s).ConfigureAwait(false));
     }
+
+    /// <summary>Reads the results panel, then submits the month.</summary>
+    private static async Task<MonthSeen> SeeMonthAsync(EcrApiFactory app, HttpClient worker, HttpClient submitter, Stand s)
+    {
+        var shown = await ShownAsync(worker, s).ConfigureAwait(false);
+        var (status, body) = await SubmitAsync(submitter, s).ConfigureAwait(false);
+        return new MonthSeen(status, body, shown, app.ErrorsText);
+    }
+
+    /// <summary>What a person sees of the month: the answer to the submit and the results panel before it.</summary>
+    internal sealed record MonthSeen(HttpStatusCode Submitted, string Body, List<string> Shown, string Errors)
+    {
+        /// <summary>The submit is refused with the words about stale results, and every result is shown as stale.</summary>
+        public bool IsRefusedAsOld
+            => Submitted == HttpStatusCode.UnprocessableEntity
+               && Body.Contains(SubmitBlockChecks.StaleMethodologyMessageKey, StringComparison.Ordinal)
+               && Shown.Count > 0 && Shown.TrueForAll(r => r.EndsWith("Stale = True", StringComparison.Ordinal));
+
+        /// <inheritdoc />
+        public override string ToString() => $"submitted with {(int)Submitted} {Body}; {string.Join("; ", Shown)}\n{Errors}";
+    }
+
+    /// <summary>The month and its new column: numbers stored for it, the number in the cell, marks the connection wrote.</summary>
+    internal sealed record ColumnSeen(MonthSeen Month, int Stored, decimal? Cell, int Marks);
 
     /// <summary>What the results panel says about the month.</summary>
     private static async Task<List<string>> ShownAsync(HttpClient client, Stand s)

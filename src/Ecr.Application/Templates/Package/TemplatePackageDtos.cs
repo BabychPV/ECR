@@ -189,6 +189,8 @@ public sealed record TemplatePackageHeaderGroupDto(string Code, string? Parent, 
 // CascadeFrom: Колонка-джерело каскаду.
 // Unit: Код одиниці.
 // Style: Код стилю.
+// ShowTotal: false - the page shows no total under the column. Written only then: without the field the total is shown, and the package
+// of a template that never used the setting stays readable by an older build.
 /// <summary>Колонка.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageColumnDto(
@@ -214,7 +216,8 @@ public sealed record TemplatePackageColumnDto(
     bool IsBusinessKey,
     bool IsScopeField,
     bool IsIndexed,
-    string? Style);
+    string? Style,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? ShowTotal = null);
 
 /// <summary>Колонка версії за кодами.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

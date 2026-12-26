@@ -46540,6 +46540,7 @@ export interface components {
             precision: null | number;
             /** Format: uint8 */
             scale: null | number;
+            showTotal?: null | boolean;
             /** Format: int32 */
             styleId: null | number;
             /** Format: int32 */
@@ -46641,6 +46642,8 @@ export interface components {
             readBy?: null | components["schemas"]["ColumnMethodologyDto"][];
             /** Format: uint8 */
             scale?: null | number;
+            /** @description False: the template switched the total of the column off, the page leaves the place under it empty. */
+            showTotal?: boolean;
             style?: null | components["schemas"]["CellStyleDto"];
             /** Format: int32 */
             unitId: null | number;
@@ -60306,6 +60309,8 @@ export interface components {
              * @description Масштаб для `Decimal`.
              */
             scale: null | number;
+            /** @description Whether the page shows the total under the column; `null` - not sent, stays as it is. */
+            showTotal?: null | boolean;
             /**
              * Format: int32
              * @description Стиль показу; презентаційне поле.
@@ -60369,6 +60374,8 @@ export interface components {
              * @description Масштаб для `Decimal`.
              */
             scale: null | number;
+            /** @description Whether the page shows the total under the column; `null` - not sent, stays as it is. */
+            showTotal?: null | boolean;
             /**
              * Format: int32
              * @description Стиль показу; презентаційне поле.
@@ -64409,6 +64416,8 @@ export interface components {
              * @description Порядок показу; презентаційне поле.
              */
             ordinal: number;
+            /** @description False: the total under the column is switched off; presentation, changed in a published version too. */
+            showTotal?: boolean;
             /** @description Позначення одиниці, якщо задана. */
             unitSymbol: null | string;
             /**
@@ -64770,6 +64779,7 @@ export interface components {
             precision: null | number;
             /** Format: uint8 */
             scale: null | number;
+            showTotal?: null | boolean;
             style: null | string;
             unit: null | string;
             /** Format: int32 */

@@ -289,6 +289,7 @@ import { GridStatusBar } from './GridStatusBar';
 import { useOutOfWindowMarks } from './outOfWindowMarks';
 import {
   isTotalableColumn,
+  showsTotal,
   isTotalsRow,
   totalsRow,
   type ColumnTotal,
@@ -2223,7 +2224,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // empty (never 0), so nothing moves when they come.
   const pinnedTotals = useMemo<GridTotalsRow[]>(
     () =>
-      data === undefined || (totalsStatus === 'local' ? totals.size === 0 : !data.columns.some(isTotalableColumn))
+      data === undefined || (totalsStatus === 'local' ? totals.size === 0 : !data.columns.some(showsTotal))
         ? []
         : [
             totalsRow(
@@ -4890,8 +4891,10 @@ export function gridColumns(
           const totalsClass = numericClass === null ? cellStateClass('readOnly') : `${cellStateClass('readOnly')} ${numericClass}`;
           // grid-total-mixed-units: the slice knows a unit only by column; without one the sum may add tonnes to cubic metres.
           const unitHint = column.unitSymbol === null ? `${t('grid.totalsNoUnitHint')} ` : '';
-          const totalsTitle =
-            total === undefined ? readOnlyHint : `${t('grid.totalsCellHint', { count: total.count })} ${unitHint}${readOnlyHint}`;
+          const switchedOff = isTotalableColumn(column) && !showsTotal(column);
+          const totalsTitle = switchedOff
+            ? t('grid.totalSwitchedOff')
+            : total === undefined ? readOnlyHint : `${t('grid.totalsCellHint', { count: total.count })} ${unitHint}${readOnlyHint}`;
 
           // ⚠ Conditional spreads — the same object shape as in the cell branch below (otherwise TS does not reduce the
           // union of return types to `CellProps` under `exactOptionalPropertyTypes`).

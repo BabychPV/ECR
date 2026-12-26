@@ -294,6 +294,12 @@ public sealed class SaveColumnDefHandler(
             column.SetMonth(command.IsMonthColumn ?? true, command.MonthNumber);
         }
 
+        // Same rule: a client that does not know the setting leaves it as it is.
+        if (command.ShowTotal is { } showTotal)
+        {
+            column.SetShowTotal(showTotal);
+        }
+
         if (command.LookupRegistryDefId is { } lookupId)
         {
             column.SetLookup(lookupId, command.LookupFilter);
@@ -366,7 +372,7 @@ public sealed class SaveColumnDefHandler(
             column.Precision, column.Scale,
             column.DefaultValue, column.DisplayFormat, column.StyleId,
             column.LookupRegistryDefId, column.LookupFilter, column.UnitId, column.WidthPx,
-            column.IsMonthColumn, column.MonthNumber);
+            column.IsMonthColumn, column.MonthNumber, column.ShowsTotal);
 
     /// <summary>Стан колонки для аудиту.</summary>
     internal static string Describe(ColumnDef column)
@@ -390,6 +396,7 @@ public sealed class SaveColumnDefHandler(
             column.WidthPx,
             column.IsMonthColumn,
             column.MonthNumber,
+            ShowTotal = column.ShowsTotal,
         });
 }
 
@@ -411,6 +418,7 @@ public sealed class SaveColumnDefHandler(
 /// <param name="WidthPx">Типова ширина, px, 40..800 (D-234); <c>null</c> — типова за типом; презентаційне поле.</param>
 /// <param name="IsMonthColumn">Колонка прив'язана до календарного місяця; вимагає <paramref name="MonthNumber"/>; <c>null</c> разом з <c>MonthNumber = null</c> — не чіпати.</param>
 /// <param name="MonthNumber">Місяць 1..12; лише разом з <paramref name="IsMonthColumn"/>.</param>
+/// <param name="ShowTotal">Whether the page shows the total under the column; <c>null</c> - not sent, stays as it is; presentation.</param>
 public sealed record SaveColumnDefCommand(
     IReadOnlyDictionary<string, string> HeaderL10n,
     int? Ordinal,
@@ -428,7 +436,8 @@ public sealed record SaveColumnDefCommand(
     int? UnitId,
     int? WidthPx = null,
     bool? IsMonthColumn = null,
-    byte? MonthNumber = null);
+    byte? MonthNumber = null,
+    bool? ShowTotal = null);
 
 /// <summary>Колонка у відповіді на запис/читання через цей обробник.</summary>
 /// <remarks>
@@ -460,7 +469,8 @@ public sealed record ColumnDefDto(
     int? UnitId,
     int? WidthPx = null,
     bool? IsMonthColumn = null,
-    byte? MonthNumber = null);
+    byte? MonthNumber = null,
+    bool? ShowTotal = null);
 
 /// <summary>
 /// Повний склад однієї колонки — те саме, що приймає й повертає

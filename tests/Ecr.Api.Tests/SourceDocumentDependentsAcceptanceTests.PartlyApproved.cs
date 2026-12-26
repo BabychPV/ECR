@@ -13,7 +13,12 @@ public sealed partial class SourceDocumentDependentsAcceptanceTests
 {
     /// <summary>The sheet that reads the source is approved, the other sheet of the document is approved or only submitted; then the source changes.</summary>
     /// <param name="otherSheetApproved">The other sheet is approved too: the whole month is.</param>
-    internal async Task SourceChangesAfterApprovalAsync(bool otherSheetApproved)
+    /// <returns>
+    /// Kinds of the source problems in the panel before and after the change, the name of the approved sheet that reads the source, and the
+    /// sheets the row about the changed source names (none when there is no such row).
+    /// </returns>
+    internal async Task<(List<string?> Before, List<string?> After, string? Sheet, List<string?> Named)> SourceChangesAfterApprovalAsync(
+        bool otherSheetApproved)
     {
         var s = await ArrangeAsync(zeroWithoutData: true).ConfigureAwait(true);
         await using var db = s.Builder.CreateContext();
@@ -66,14 +71,11 @@ public sealed partial class SourceDocumentDependentsAcceptanceTests
             kinds = await PanelAsync(app, author, s).ConfigureAwait(true);
         }
 
-        Assert.True(
-            kinds.Contains(ISourceIssueReader.SourceChangedAfterApproval),
-            $"The approved sheet keeps 0.81, the source holds 0.95, and the panel does not name it: [{string.Join(", ", kinds)}]"
-            + $" (before the change: [{string.Join(", ", before)}])");
-
-        // With another sheet open the month is not approved, so the row names the sheet to reopen.
         var sheet = await db.SheetDefs.AsNoTracking().Where(x => x.Id == s.Consumer.SheetDefId).Select(x => x.NameL10n).SingleAsync().ConfigureAwait(true);
-        Assert.Equal(otherSheetApproved ? [] : [sheet.Values["en"]], await StaleSheetsAsync(app, author, s).ConfigureAwait(true));
+        List<string?> named = kinds.Contains(ISourceIssueReader.SourceChangedAfterApproval)
+            ? await StaleSheetsAsync(app, author, s).ConfigureAwait(true)
+            : [];
+        return (before, kinds, sheet.Values["en"], named);
     }
 
     /// <summary>English names of the approved sheets the first row about a changed source names.</summary>

@@ -233,6 +233,9 @@ public sealed record TemplateColumnDto(
     bool? IsMonthColumn = null,
     byte? MonthNumber = null)
 {
+    /// <summary>False: the total under the column is switched off; presentation, changed in a published version too.</summary>
+    public bool ShowTotal { get; init; } = true;
+
     /// <summary>✎ D-461: Id формули колонки (для <c>PUT …/formulas/{formulaId}/manual-override</c>); <c>null</c> — формули немає.</summary>
     public int? FormulaId { get; init; }
 
