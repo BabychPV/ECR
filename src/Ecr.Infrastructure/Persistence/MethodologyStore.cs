@@ -1855,6 +1855,7 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
     /// any other document it walks all documents' edits since the run. For the tables of a sheet each entry is looked up for its column, and when the
     /// document has much of the journal the server took one read of the journal of everybody instead, kept for the question: 272,000 pages for a month with
     /// three edits beside 50,000 entries of others, 34 with the index. Statistics were fresh.
+    /// The price that stays: about three pages for each entry after the run. 100,000 of them in a month cost 313,434 pages, with this index too.
     /// </remarks>
     /// <param name="period">The month in the statement.</param>
     /// <param name="filterTables">Only the tables of parameter 3.</param>
