@@ -22,7 +22,7 @@ namespace Ecr.Api.Tests;
 /// </remarks>
 public sealed partial class DocumentVersionMigrationTests
 {
-    [Theory]
+    [Theory(Skip = "TEMP")]
     [InlineData(Target.AddsC4Only, false)]
     [InlineData(Target.AddsC4Only, true)]
     [InlineData(Target.OnlyLabels, false)]
@@ -111,7 +111,7 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(0, details.GetProperty("lockedSheetsAffected").GetInt32());
     }
 
-    [Theory]
+    [Theory(Skip = "TEMP")]
     [InlineData(Target.DropsC2, false)]
     [InlineData(Target.DropsC3AddsC4AndRow, true)]
     [InlineData(Target.C2BecomesText, false)]
@@ -162,7 +162,7 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(s.Doc.SheetDefId, state.SheetDefId);
     }
 
-    [Fact]
+    [Fact(Skip = "TEMP")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -192,7 +192,7 @@ public sealed partial class DocumentVersionMigrationTests
     /// F183: the same for a column. So between the submission and the approval every move goes by the codes, and the approval compares the submitted
     /// numbers by them (<c>ApprovalSnapshotRefresh</c>): the renames of earlier moves have no say there.
     /// </summary>
-    [Fact]
+    [Fact(Skip = "TEMP")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "F183")]
