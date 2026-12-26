@@ -467,9 +467,6 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
     private static object[] InstanceParameters(List<int> keys, List<long> instanceIds)
         => [Json("@periods", List(keys.Distinct())), Json("@instances", List(instanceIds.Distinct()))];
 
-    private static string RowsOf(IEnumerable<int> keys, IEnumerable<long> instanceIds)
-        => $"row.PeriodKey IN ({List(keys)}) AND row.TableInstanceId IN ({List(instanceIds)}) AND row.IsDeleted = 0";
-
     /// <summary>The month's run that really gave the document numbers: a document one before a project one, newer before older.</summary>
     private static List<YearRun> RunsOf(List<YearKeyRow> keyRows, List<CurrentRunRow> current)
         => [.. keyRows
@@ -683,14 +680,14 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         // a row reads all its cells (see 02-contracts.md, "Calculation results for the year", on the filtered index).
         // Rows - IX_TableRow_Live (CRY01): without a key lookup for IsDeleted on each row.
             var sql = $"""
-                SELECT TOP ({limit + 1}) row.PeriodKey, row.TableInstanceId, row.RowKey, c.ColumnDefId, c.ValueNumeric
-                  FROM {t.LiveRows}
+                {InstanceTable}SELECT TOP (@limit) row.PeriodKey, row.TableInstanceId, row.RowKey, c.ColumnDefId, c.ValueNumeric
+                  FROM {RowsFrom(t.LiveRows, t.Join)}
                  {t.Join} {t.Cells}
                     ON c.PeriodKey = row.PeriodKey AND c.TableRowId = row.Id
-                 WHERE {RowsOf(part, instanceIds)}
-                   AND c.IsCalculated = 1 AND c.IsEmpty = 0 AND c.ValueNumeric IS NOT NULL
+                 WHERE c.IsCalculated = 1 AND c.IsEmpty = 0 AND c.ValueNumeric IS NOT NULL
                 """;
-            cells.AddRange(await db.Database.SqlQueryRaw<FormulaCellRow>(sql).ToListAsync(ct).ConfigureAwait(false));
+            object[] parameters = [new SqlParameter("@limit", limit + 1), .. InstanceParameters(part, instanceIds)];
+            cells.AddRange(await db.Database.SqlQueryRaw<FormulaCellRow>(sql, parameters).ToListAsync(ct).ConfigureAwait(false));
         }
 
         ThrowIfOverCeiling(cells.Count, limit, documentId, keys[0]);
