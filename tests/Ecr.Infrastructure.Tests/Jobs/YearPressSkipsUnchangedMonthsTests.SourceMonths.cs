@@ -46,6 +46,31 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     }
 
     /// <summary>
+    /// F231: a project of quarters. The third quarter of the source changed: only the third quarter of the reader is calculated again (and
+    /// the one on the screen), not every quarter whose number is near.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "F231")]
+    public async Task A_change_of_the_third_quarter_of_the_source_wakes_only_the_third_quarter()
+    {
+        _withGraph = true;
+        var (builder, document) = await ArrangeAsync();
+        var (source, sourcePeriod) = await ConsumerReadsSourceAsync(builder, document, "month");
+        await using (var db = builder.CreateContext())
+        {
+            await db.Projects.Where(p => p.Id == document.ProjectId)
+                .ExecuteUpdateAsync(u => u.SetProperty(p => p.PeriodKind, PeriodKind.Quarterly));
+        }
+
+        await CellChangeAsync(
+            source, sourcePeriod, source.MonthColumnDefIds[6], Application.Documents.CellChangeOrigins.UserEdit, Baseline.AddMinutes(1));
+
+        var run = await PressAsync(builder, document, screen: 202601, Press);
+
+        Assert.Equal([202601, 202603], run.Steps);
+    }
+
+    /// <summary>
     /// The history of the source: a reopened March wakes March of the reader, a decision to leave the approved values of March changes no
     /// number and wakes nothing (the month on the screen is always calculated).
     /// </summary>
