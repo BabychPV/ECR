@@ -165,6 +165,12 @@ internal sealed class SharedNumberKinds
         return !entered && writers.All(w => w.Kind == SharedNumberKind.Total);
     }
 
+    /// <summary>Whether a person may type a value over what a formula writes into the column.</summary>
+    /// <param name="columnDefId">Column.</param>
+    /// <param name="rowKey">Row; <c>null</c> - any.</param>
+    public bool MayBeTyped(int columnDefId, string? rowKey)
+        => SourceOf(new SharedRead(0, columnDefId, rowKey, OwnRow: false)).Writers.Any(w => w.TakesManualValue);
+
     /// <summary>Whether formulas write into the column, but only into rows that belong to months.</summary>
     /// <param name="columnDefId">Column.</param>
     public bool WritesOnlyRowsOfMonths(int columnDefId) => _columnsOfMonthRows.Contains(columnDefId) && !_writersOfColumn.ContainsKey(columnDefId);

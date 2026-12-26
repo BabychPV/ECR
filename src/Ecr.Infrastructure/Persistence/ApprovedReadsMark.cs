@@ -253,10 +253,10 @@ internal static partial class ApprovedReadsMark
         INSERT INTO @m (RowDefId, MonthNumber) SELECT R, M FROM OPENJSON(@rowMonths) WITH (R int, M int);
 
         DECLARE @n TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, ChangedAt datetime2(3) NOT NULL,
-                          IsNow nvarchar(1000) NULL, PRIMARY KEY (PeriodKey, TableRowId, ColumnDefId));
-        INSERT INTO @n (PeriodKey, TableRowId, ColumnDefId, ChangedAt, IsNow)
-        SELECT x.PeriodKey, x.TableRowId, x.ColumnDefId, x.ChangedAt, x.IsNow
-          FROM (SELECT w.PeriodKey, w.TableRowId, w.ColumnDefId, w.ChangedAt, w.IsNow,
+                          IsNow nvarchar(1000) NULL, Origin nvarchar(32) NOT NULL, PRIMARY KEY (PeriodKey, TableRowId, ColumnDefId));
+        INSERT INTO @n (PeriodKey, TableRowId, ColumnDefId, ChangedAt, IsNow, Origin)
+        SELECT x.PeriodKey, x.TableRowId, x.ColumnDefId, x.ChangedAt, x.IsNow, x.Origin
+          FROM (SELECT w.PeriodKey, w.TableRowId, w.ColumnDefId, w.ChangedAt, w.IsNow, w.Origin,
                        ROW_NUMBER() OVER (PARTITION BY w.PeriodKey, w.TableRowId, w.ColumnDefId ORDER BY w.ChangedAt DESC, w.Id DESC) AS R
                   FROM @w AS w
                  WHERE w.Origin NOT IN
@@ -671,7 +671,7 @@ internal static partial class ApprovedReadsMark
                 readsLast |= lastMonths.Any(m => m / 100 == target.PeriodKey / 100 && (months & (1 << (m % 100))) != 0);
                 if (written.Contains(0))
                 {
-                    formulaReads.AddMonths(n, months);
+                    formulaReads.AddMonths(n, ofFormulas.MonthsOfAnyRecord(target, routed));
                 }
 
                 foreach (var column in written.Where(c => c != 0))

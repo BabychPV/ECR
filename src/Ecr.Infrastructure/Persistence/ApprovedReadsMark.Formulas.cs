@@ -1,5 +1,6 @@
 // src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.Formulas.cs
 using System.Text.Json;
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Application.Recalculation;
 using Ecr.Domain.Entities.Configuration;
@@ -17,6 +18,14 @@ namespace Ecr.Infrastructure.Persistence;
 /// <remarks>
 /// Not marked: an approved month whose total of the year became another one, or whose number is made of such a total (<see cref="YearTotals"/>: the
 /// total belongs to the year, not to the month), and a value of another sheet of the same month, also one that was calculated from another month.
+/// <para>
+/// A number that a person typed over such a total does mark. Not if more than <see cref="WindowRows"/> newer records of that month hide it: a
+/// calculation alone writes as many, and would mark the month every time.
+/// </para>
+/// <para>
+/// A mark too many: a table with its months in rows and in columns (a cell counts for the month of its row and for the one of its column), and a table
+/// where only some rows have a month (a total over it does not count as one).
+/// </para>
 /// </remarks>
 internal static partial class ApprovedReadsMark
 {
@@ -29,19 +38,32 @@ internal static partial class ApprovedReadsMark
 
     /// <summary>
     /// What the formulas read, for the approvals of the sheets that read another month. Months: bit m for the record of month m. SheetCopyId: the copy
-    /// whose rows are read, 0 - the original. RowSet: the rows that are read by name, NULL - any.
+    /// whose rows are read, 0 - the original. RowSet: the rows that are read by name, NULL - any. Typed: a total of the year, only what a person
+    /// typed over it counts.
     /// </summary>
     private const string FormulaReadsSql =
         """
         DECLARE @f TABLE (N int NOT NULL, ColumnDefId int NOT NULL, Months int NOT NULL, SheetCopyId bigint NOT NULL, RowSet int NULL,
-                          RowMark bigint NULL, TableDefId int NOT NULL, PRIMARY KEY (N, ColumnDefId));
-        INSERT INTO @f (N, ColumnDefId, Months, SheetCopyId, RowSet, RowMark, TableDefId)
-        SELECT N, C, M, Y, S, R, T FROM OPENJSON(@formulas) WITH (N int, C int, M int, Y bigint, S int, R bigint, T int);
+                          RowMark bigint NULL, TableDefId int NOT NULL, Typed bit NOT NULL, PRIMARY KEY (N, ColumnDefId, Typed));
+        INSERT INTO @f (N, ColumnDefId, Months, SheetCopyId, RowSet, RowMark, TableDefId, Typed)
+        SELECT N, C, M, Y, S, R, T, E FROM OPENJSON(@formulas) WITH (N int, C int, M int, Y bigint, S int, R bigint, T int, E bit);
 
         DECLARE @named TABLE (RowSet int NOT NULL, RowKey nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (RowSet, RowKey));
         INSERT INTO @named (RowSet, RowKey)
         SELECT DISTINCT S, K COLLATE DATABASE_DEFAULT FROM OPENJSON(@formulaRows) WITH (S int, K nvarchar(100));
         """;
+
+    /// <summary>
+    /// Of a total: the value is a typed one, or a typed one was approved and is taken away. No calculation writes over a typed value, so the first record
+    /// that is not of one tells what was approved. Read from the window, by the key of the cell.
+    /// </summary>
+    private const string TypedSql =
+        "           AND (k.Typed = 0 OR v.Origin NOT IN (N'" + CellChangeOrigins.Recalculation + "', N'" + CellChangeOrigins.FormulaRestored + "')\n"
+        + "                OR N'" + CellChangeOrigins.FormulaRestored + "' = (\n"
+        + "                   SELECT TOP (1) c.Origin FROM @w AS c\n"
+        + "                    WHERE c.PeriodKey = v.PeriodKey AND c.TableRowId = v.TableRowId AND c.ColumnDefId = v.ColumnDefId\n"
+        + "                      AND c.ChangedAt > t.Since AND c.Origin NOT IN (" + CellChangeOrigins.NotInputOriginsSql + ")\n"
+        + "                    ORDER BY c.ChangedAt, c.Id))";
 
     /// <summary>
     /// As <see cref="DiffersSelectSql"/>, for the formulas: only the months they read, and only the rows. A row that is gone counts, nothing tells
@@ -69,6 +91,7 @@ internal static partial class ApprovedReadsMark
                                           OR (k.RowSet IS NOT NULL
                                               AND NOT EXISTS (SELECT 1 FROM @named AS x WHERE x.RowSet = k.RowSet AND x.RowKey = r.RowKey))))
         """
+        + "\n" + TypedSql
         + "\n" + LateRowSql + "\n" + OtherValueSql
         + """
                ) AS h
@@ -190,7 +213,7 @@ internal static partial class ApprovedReadsMark
     private sealed class FormulasOfVersion
     {
         private readonly Dictionary<int, Dictionary<int, ColumnRead>> _sheets;
-        private readonly Dictionary<(int SheetDefId, ReaderPage Page), int> _months = [];
+        private readonly Dictionary<(int SheetDefId, ReaderPage Page), (int All, int Calculated)> _months = [];
 
         private FormulasOfVersion(Dictionary<int, Dictionary<int, ColumnRead>> sheets)
         {
@@ -200,19 +223,21 @@ internal static partial class ApprovedReadsMark
                 var read = new Dictionary<int, ColumnRead>();
                 foreach (var page in Pages())
                 {
-                    var months = 0;
+                    var (all, calculated) = (0, 0);
                     foreach (var (id, column) in columns)
                     {
-                        if (column.Months(page) is var ofColumn and not 0)
+                        var ofColumn = column.Months(page, typed: false);
+                        if ((ofColumn | column.Months(page, typed: true)) is var either and not 0)
                         {
-                            months |= ofColumn;
+                            calculated |= ofColumn;
+                            all |= either;
                             read[id] = column;
                         }
                     }
 
-                    if (months != 0)
+                    if (all != 0)
                     {
-                        _months[(sheet, page)] = months;
+                        _months[(sheet, page)] = (all, calculated);
                     }
                 }
 
@@ -227,7 +252,11 @@ internal static partial class ApprovedReadsMark
         public List<int> Sheets => [.. _sheets.Keys];
 
         /// <summary>The months whose records count for an approved sheet, bit m for month m.</summary>
-        public int MonthsOf(Target target, bool routed) => _months.GetValueOrDefault((target.SheetDefId, ReaderPage.Of(target, routed)));
+        public int MonthsOf(Target target, bool routed) => _months.GetValueOrDefault((target.SheetDefId, ReaderPage.Of(target, routed))).All;
+
+        /// <summary>Those of which a record counts whoever wrote it: more records than were looked at mark the sheet.</summary>
+        public int MonthsOfAnyRecord(Target target, bool routed)
+            => _months.GetValueOrDefault((target.SheetDefId, ReaderPage.Of(target, routed))).Calculated;
 
         /// <summary>How the sheet reads the column; <c>null</c> - not of another month.</summary>
         public ColumnRead? Of(int sheetDefId, int columnDefId)
@@ -238,7 +267,8 @@ internal static partial class ApprovedReadsMark
         {
             var page = ReaderPage.Of(target, routed);
             return _sheets.TryGetValue(target.SheetDefId, out var columns)
-                   && columns.Values.Any(c => c.TableDefId == tableDefId && c.Months(page) is var months and not 0 && c.RowsOf(page) is null
+                   && columns.Values.Any(c => c.TableDefId == tableDefId && c.Months(page, typed: false) is var months and not 0
+                                              && c.RowsOf(page, typed: false) is null
                                               && (c.IsShared(page) || (months & (1 << month)) != 0));
         }
 
@@ -298,15 +328,17 @@ internal static partial class ApprovedReadsMark
     /// <param name="Named">The formula names the column; <c>false</c> - it may be in the condition of the rows.</param>
     /// <param name="RowMonth">The month of the row that is read, 0 - rows of any month; <c>null</c> - the row has no month.</param>
     /// <param name="OfTotal">What is read is a total of the year.</param>
+    /// <param name="MayBeTyped">And a person may type a number over it.</param>
+    /// <param name="OnlyMonths">The months of the columns the formula fills, if it fills no column without a month; otherwise 0.</param>
     private readonly record struct Edge(
-        int Readers, bool OnPage, byte Kind, short? Offset, bool Named, int? RowMonth, bool OfTotal);
+        int Readers, bool OnPage, byte Kind, short? Offset, bool Named, int? RowMonth, bool OfTotal, bool MayBeTyped, int OnlyMonths);
 
     /// <summary>The cells the formulas of a version fill: which month each belongs to.</summary>
     private sealed class FilledCells(TemplateVersionSnapshot snapshot, YearTotals totals)
     {
         private readonly Dictionary<int, Dictionary<int, byte>> _rowMonths = [];
-        private readonly Dictionary<int, (int OfColumns, int OfRows)> _months = [];
-        private readonly Dictionary<(int ColumnDefId, string? RowKey), bool> _totals = [];
+        private readonly Dictionary<int, (int OfColumns, int OfRows, int Only)> _months = [];
+        private readonly Dictionary<(int ColumnDefId, string? RowKey), (bool IsTotal, bool MayBeTyped)> _totals = [];
 
         /// <summary>The months of the rows of the table, by row; empty - the table does not hold its months in rows.</summary>
         private Dictionary<int, byte> RowMonthsOf(TableDef table)
@@ -338,12 +370,14 @@ internal static partial class ApprovedReadsMark
                 : dependency.RowKey is { } key ? RowMonths.Of(snapshot, source.Id, key) : 0;
             if (!_months.TryGetValue(formula.Id, out var months))
             {
-                _months[formula.Id] = months = (Bits(MonthsOfColumns(formula, table)), Bits(MonthsOfRows(formula, table)));
+                var filled = MonthsOfColumns(formula, table).ToList();
+                _months[formula.Id] = months = (Bits(filled), Bits(MonthsOfRows(formula, table)), filled.Contains(0) ? 0 : Bits(filled));
             }
 
-            if (!_totals.TryGetValue((column.Id, dependency.RowKey), out var ofTotal))
+            if (!_totals.TryGetValue((column.Id, dependency.RowKey), out var total))
             {
-                _totals[(column.Id, dependency.RowKey)] = ofTotal = totals.IsRead(column.Id, dependency.RowKey);
+                var isTotal = totals.IsRead(column.Id, dependency.RowKey);
+                _totals[(column.Id, dependency.RowKey)] = total = (isTotal, isTotal && totals.MayBeTyped(column.Id, dependency.RowKey));
             }
 
             return new Edge(
@@ -353,15 +387,18 @@ internal static partial class ApprovedReadsMark
                 dependency.PeriodOffset,
                 dependency.ColumnDefId == column.Id,
                 rowMonth,
-                OfTotal: ofTotal);
+                total.IsTotal,
+                total.MayBeTyped,
+                months.Only);
         }
 
-        private static int Bits(IEnumerable<int> months) => months.Aggregate(0, (bits, month) => bits | (1 << month));
+        private static int Bits(IEnumerable<int> months) => months.Aggregate(0, (bits, month) => month == 0 ? bits : bits | (1 << month));
 
+        /// <summary>The month of each column the formula fills, 0 - a column without one.</summary>
         private static IEnumerable<int> MonthsOfColumns(FormulaDef formula, TableDef table)
             => table.Columns
-                .Where(c => !c.IsDeleted && c.IsMonthColumn && (formula.ColumnDefId is null || formula.ColumnDefId == c.Id))
-                .Select(c => (int)(c.MonthNumber ?? 0));
+                .Where(c => !c.IsDeleted && (formula.ColumnDefId is null || formula.ColumnDefId == c.Id))
+                .Select(c => c is { IsMonthColumn: true, MonthNumber: { } month } ? (int)month : 0);
 
         private IEnumerable<int> MonthsOfRows(FormulaDef formula, TableDef table)
             => RowMonthsOf(table).Where(r => formula.RowDefId is null || formula.RowDefId == r.Key).Select(r => (int)r.Value);
@@ -424,14 +461,19 @@ internal static partial class ApprovedReadsMark
         /// In a year the page of a month shows the cells of all months, so there only the formulas of its own cells count. A value kept once
         /// a year has its records in the month of its column, one of no month in the first month.
         /// </remarks>
-        public int Months(ReaderPage page) => _edges.Keys.Aggregate(0, (months, edge) => months | MonthsOf(edge, page));
+        /// <param name="page">Page.</param>
+        /// <param name="typed">Where a total of the year is read: only what a person typed over it counts.</param>
+        public int Months(ReaderPage page, bool typed)
+            => _edges.Keys.Aggregate(0, (months, edge) => IsTotalOfYear(edge, page) == typed ? months | MonthsOf(edge, page) : months);
 
         /// <summary>The rows that the page reads, by name; <c>null</c> - any row.</summary>
-        public HashSet<string>? RowsOf(ReaderPage page)
+        /// <param name="page">Page.</param>
+        /// <param name="typed">As for <see cref="Months"/>.</param>
+        public HashSet<string>? RowsOf(ReaderPage page, bool typed)
         {
             HashSet<string>? all = null;
             var own = false;
-            foreach (var (_, rows) in _edges.Where(e => MonthsOf(e.Key, page) != 0))
+            foreach (var (_, rows) in _edges.Where(e => IsTotalOfYear(e.Key, page) == typed && MonthsOf(e.Key, page) != 0))
             {
                 if (rows is null)
                 {
@@ -459,6 +501,10 @@ internal static partial class ApprovedReadsMark
 
         private bool IsOfCopy(ReaderPage page) => page.IsCopy && OwnSheet;
 
+        /// <summary>The total of the year: decided for all months at once, no month is out of date for what a calculation makes of it.</summary>
+        private bool IsTotalOfYear(Edge edge, ReaderPage page)
+            => edge.OfTotal && (IsShared(page) || (_setting && page.Routed && !IsOfCopy(page)));
+
         private int MonthsOf(Edge edge, ReaderPage page)
         {
             if (_ofYear && !page.IsCopy ? (edge.Readers & (1 << page.Month)) == 0 : !edge.OnPage)
@@ -467,9 +513,14 @@ internal static partial class ApprovedReadsMark
             }
 
             var shared = IsShared(page);
-            if (edge.OfTotal && (shared || (_setting && page.Routed && !IsOfCopy(page))))
+            if (shared && edge.OnlyMonths != 0 && (edge.OnlyMonths & (1 << page.Month)) == 0 && !(_ofYear && !page.IsCopy))
             {
-                return 0; // The total of the year: decided for all months at once, no month is out of date for it.
+                return 0; // A column of another month: what it reads is the same on every page, and it belongs to the page of its month.
+            }
+
+            if (IsTotalOfYear(edge, page) && !edge.MayBeTyped)
+            {
+                return 0;
             }
 
             if (shared && _month is not null && !edge.Named)
@@ -503,7 +554,7 @@ internal static partial class ApprovedReadsMark
     }
 
     /// <summary>A line of <c>@f</c> (<see cref="FormulaReadsSql"/>).</summary>
-    private sealed record FormulaPair(int N, int C, int M, long Y, int? S, long? R, int T);
+    private sealed record FormulaPair(int N, int C, int M, long Y, int? S, long? R, int T, bool E);
 
     /// <summary>A line of <c>@named</c>.</summary>
     private sealed record NamedRow(int S, string K);
@@ -522,21 +573,28 @@ internal static partial class ApprovedReadsMark
         {
             if (months != 0)
             {
-                _pairs.Add(new FormulaPair(n, 0, months, 0, null, null, 0));
+                _pairs.Add(new FormulaPair(n, 0, months, 0, null, null, 0, false));
             }
         }
 
         public void Add(int n, int column, Target target, ColumnRead? read, bool routed, long? rowMark)
         {
-            var page = ReaderPage.Of(target, routed);
-            if (read?.Months(page) is not { } months || months == 0)
+            if (read is null)
             {
                 return;
             }
 
-            // The mark of the rows is of the original sheet.
+            var page = ReaderPage.Of(target, routed);
             var copy = read.OwnSheet ? target.SheetCopyId : null;
-            _pairs.Add(new FormulaPair(n, column, months, copy ?? 0, SetOf(read.RowsOf(page)), copy is null ? rowMark : null, read.TableDefId));
+            foreach (var typed in new[] { false, true })
+            {
+                if (read.Months(page, typed) is var months and not 0)
+                {
+                    // The mark of the rows is of the original sheet.
+                    _pairs.Add(new FormulaPair(
+                        n, column, months, copy ?? 0, SetOf(read.RowsOf(page, typed)), copy is null ? rowMark : null, read.TableDefId, typed));
+                }
+            }
         }
 
         public object[] Parameters()

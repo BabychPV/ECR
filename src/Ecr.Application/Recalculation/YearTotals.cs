@@ -32,4 +32,9 @@ public sealed class YearTotals
     /// <param name="columnDefId">Column.</param>
     /// <param name="rowKey">The row that is read; <c>null</c> - any.</param>
     public bool IsRead(int columnDefId, string? rowKey) => _kinds.IsTotal(columnDefId, rowKey);
+
+    /// <summary>Whether a person may type a number over it: that number no longer follows the months.</summary>
+    /// <param name="columnDefId">Column.</param>
+    /// <param name="rowKey">The row that is read; <c>null</c> - any.</param>
+    public bool MayBeTyped(int columnDefId, string? rowKey) => _kinds.MayBeTyped(columnDefId, rowKey);
 }
