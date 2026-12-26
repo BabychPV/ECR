@@ -64,7 +64,7 @@ public sealed partial class DocumentPermitHistoryTests
                 => (await SliceRowAsync(app, client, s, instanceId).ConfigureAwait(false)).GetProperty("cells").GetProperty(s.PermitColumnCode).GetRawText();
 
             Task<List<long?>> PermitsInReportAsync() => db.Database.SqlQuery<long?>(
-                $"SELECT PermitId AS Value FROM rpt.v_DocumentCellsByPermit WHERE DocumentId = {s.DocumentId} AND ColumnCode = {s.SepColumnCode}").ToListAsync();
+                $"SELECT CAST(PermitId AS bigint) AS Value FROM rpt.v_DocumentCellsByPermit WHERE DocumentId = {s.DocumentId} AND ColumnCode = {s.SepColumnCode}").ToListAsync();
         }
         finally
         {
