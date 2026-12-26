@@ -63,7 +63,16 @@ public sealed record SplitMonthDto(
 /// <param name="Parts">Entered part values by part number (A, B, …); <c>null</c> — not entered.</param>
 /// <param name="IsSplit">Every part holds a value (the cell no longer blocks Submit). F200: the parts of a calculated number must also give it.</param>
 /// <param name="IsCalculated">F200: the number is calculated. It may be divided and never blocks Submit; its parts without <c>IsSplit</c> are out of date.</param>
-public sealed record CellSplitValueDto(string ColumnCode, decimal? Total, IReadOnlyList<decimal?> Parts, bool IsSplit, bool IsCalculated = false);
+/// <param name="WholeBecause">F200: why the number of a methodology cannot be divided: <c>severalResults</c>, <c>placeUnknown</c>; <c>null</c> - it can.</param>
+public sealed record CellSplitValueDto(
+    string ColumnCode, decimal? Total, IReadOnlyList<decimal?> Parts, bool IsSplit, bool IsCalculated = false, string? WholeBecause = null)
+{
+    /// <summary>The cell adds up the results of several substances.</summary>
+    internal const string SeveralResults = "severalResults";
+
+    /// <summary>The result was written before the table was stored with it.</summary>
+    internal const string PlaceUnknown = "placeUnknown";
+}
 
 /// <summary>j2/jh3: save the parts of month cells (partial save allowed — a cell whose parts are all entered gets the total).</summary>
 /// <param name="PeriodKey">The period the user is in (<c>YYYYMM</c>).</param>

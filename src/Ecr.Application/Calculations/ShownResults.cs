@@ -67,6 +67,58 @@ public sealed class ShownResults(
             .ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// F200: the numbers of the named columns alone, each with the result it is: what may be divided between the permits of its month. A number of
+    /// the whole year is given only in the month it belongs to: in another one a part of it would stand under a month without a result.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Viewed month.</param>
+    /// <param name="tables">Tables with the rows asked for and their stored cells.</param>
+    /// <param name="columnsOf">The columns asked for.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<ResultNumbers> NumbersAsync(
+        long documentId, int periodKey, IReadOnlyList<ShownTable> tables, Func<TableDef, IReadOnlySet<int>> columnsOf, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(tables);
+        ArgumentNullException.ThrowIfNull(columnsOf);
+
+        var wanted = new List<OverlayTable>(tables.Count);
+        foreach (var t in tables)
+        {
+            var asked = columnsOf(t.Table);
+            var columns = t.Table.Columns
+                .Where(c => !c.IsDeleted && c.DataType == CellDataType.Calculated && asked.Contains(c.Id)).ToList();
+            if (columns.Count == 0 || t.RowIdsByKey.Count == 0)
+            {
+                continue;
+            }
+
+            var owners = await CalculatedOwnerRouting
+                .OwnerPeriodsAsync(router, documentId, t.Instance, t.Table, columns.Select(c => c.Id).ToHashSet(), ct).ConfigureAwait(false);
+            var own = columns.Where(c => c.MonthNumber is not null || owners?.ContainsKey(c.Id) != true).Select(c => c.Id).ToHashSet();
+            if (own.Count > 0)
+            {
+                wanted.Add(new OverlayTable(
+                    t.Instance.TableInstanceId, t.Table.Id, t.RowIdsByKey, t.Cells, own, owners, t.Instance.SheetCopyId));
+            }
+        }
+
+        if (wanted.Count == 0)
+        {
+            return ResultNumbers.None;
+        }
+
+        var origins = new List<CellOrigin>();
+        var shown = await new CalculatedCellOverlay(methodologies, results, log, snapshot) { Origins = origins }
+            .ApplyAsync(documentId, periodKey, wanted, ct).ConfigureAwait(false);
+        var values = shown
+            .SelectMany(t => t.Value.Select(c => (Key: (t.Key, c.Address.TableRowId, c.Address.ColumnDefId), c.Value)))
+            .ToDictionary(c => c.Key, c => c.Value);
+        return new ResultNumbers(origins.ToDictionary(
+            o => (o.TableInstanceId, o.TableRowId, o.ColumnDefId),
+            o => (values[(o.TableInstanceId, o.TableRowId, o.ColumnDefId)], o.Origin)));
+    }
+
     /// <summary>The same for the tables of a document, for a file.</summary>
     /// <param name="documentId">Document.</param>
     /// <param name="periodKey">Month of the file.</param>

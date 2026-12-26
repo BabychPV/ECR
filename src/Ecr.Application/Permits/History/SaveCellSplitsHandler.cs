@@ -60,7 +60,8 @@ public sealed class SaveCellSplitsHandler(
     IValidationResultStore? validationResults = null,
     IPeriodStore? periods = null,    // ✎ C-10: межі періоду комірки для одиниці поділу (квартал/рік). `null` (тести) — як для місячного.
     ISheetEditGate? sheetGate = null,    // ✎ B79 (Q9): повторна перевірка річного рішення під замками аркушів року.
-    IColumnPathMapper? columnMapper = null)    // ✎ B2 (L5): Id сегментів (чинна версія) → колонки версії періоду. `null` (тести) — як є.
+    IColumnPathMapper? columnMapper = null,    // ✎ B2 (L5): Id сегментів (чинна версія) → колонки версії періоду. `null` (тести) — як є.
+    Calculations.ShownResults? shownResults = null)    // F200: numbers of methodologies; `null` - tests.
 {
     /// <summary>Entity type of the split audit records (<c>aud.StructureChange</c>).</summary>
     public const string AuditEntityType = "CellPermitPart";
@@ -186,7 +187,7 @@ public sealed class SaveCellSplitsHandler(
                 .Select(p => byCell.GetValueOrDefault((p.Table.Id, p.Instance.SheetCopyId, p.Unit.PartKey, p.RowKey, p.Column.Id)) ?? [])
                 .ToList();
             EnsurePartsAsSeen(plans, storedParts);
-            await EnsurePartsGiveTheNumbersAsync(plans, innerCt).ConfigureAwait(false);
+            var origins = await EnsurePartsGiveTheNumbersAsync(documentId, plans, innerCt).ConfigureAwait(false);
 
             foreach (var (plan, stored) in plans.Zip(storedParts))
             {
@@ -202,9 +203,12 @@ public sealed class SaveCellSplitsHandler(
                 for (var i = 0; i < (plan.IsCalculated && plan.Total is null ? 0 : plan.Spans.Count); i++)
                 {
                     var span = plan.Spans[i];
-                    store.AddPart(new CellPermitPart(
+                    var part = new CellPermitPart(
                         monthKey, documentId, plan.Table.Id, plan.Instance.SheetCopyId, plan.RowKey, plan.Column.Id,
-                        (byte)(i + 1), span.EntryId, span.DayFrom, span.DayTo, plan.Parts[i]));
+                        (byte)(i + 1), span.EntryId, span.DayFrom, span.DayTo, plan.Parts[i]);
+                    store.AddPart(origins.TryGetValue((plan.Instance.TableInstanceId, plan.RowId, plan.Column.Id), out var origin)
+                        ? part.OfResult(origin.MethodologyId, origin.OutputCode, origin.SubstanceEntryId)
+                        : part);
                 }
 
                 await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
@@ -261,7 +265,7 @@ public sealed class SaveCellSplitsHandler(
         var snapshot = await metadata.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false);
         var table = snapshot.Sheets.SelectMany(s => s.Tables).First(t => t.Id == instance.TableDefId);
         var column = table.Columns.FirstOrDefault(c => !c.IsDeleted && string.Equals(c.Code, item.ColumnCode, StringComparison.Ordinal)
-                                                      && c.DataType is CellDataType.Decimal or CellDataType.Int or CellDataType.Formula)
+                                                      && c.DataType is CellDataType.Decimal or CellDataType.Int or CellDataType.Formula or CellDataType.Calculated)
                      ?? throw PartsInvalid("Колонка не числова або її немає.");
 
         var period = new PeriodKey(instance.PeriodKey);
@@ -409,7 +413,7 @@ public sealed class SaveCellSplitsHandler(
         AccessProfile profile, long documentId, long tableInstanceId, Domain.Entities.Configuration.ColumnDef column, CellAddress address,
         CancellationToken ct)
     {
-        if (column.DataType != CellDataType.Formula)
+        if (column.DataType is not (CellDataType.Formula or CellDataType.Calculated))
         {
             var typed = await access.CanEditCellAsync(profile, documentId, address, ct).ConfigureAwait(false);
 
@@ -435,16 +439,39 @@ public sealed class SaveCellSplitsHandler(
 
     /// <summary>
     /// F200: 422 with the numbers when the parts of a calculated number do not give the one of this moment. One reading for a table, whatever the number
-    /// of its cells; none for typed cells.
+    /// of its cells; none for typed cells. Numbers of methodologies are read as the page shows them, and only when the request has one.
     /// </summary>
-    private async Task EnsurePartsGiveTheNumbersAsync(List<Plan> plans, CancellationToken ct)
+    /// <returns>The result each divided number of a methodology is.</returns>
+    private async Task<Dictionary<(long InstanceId, long RowId, int ColumnId), Calculations.ResultOrigin>> EnsurePartsGiveTheNumbersAsync(
+        long documentId, List<Plan> plans, CancellationToken ct)
     {
+        var origins = new Dictionary<(long InstanceId, long RowId, int ColumnId), Calculations.ResultOrigin>();
         foreach (var table in plans.Where(p => p.IsCalculated && p.Total is not null).GroupBy(p => p.Instance.TableInstanceId).OrderBy(g => g.Key))
         {
-            var now = (await cells
-                    .ReadSliceOfRowsAsync(table.Key, new PeriodKey(table.First().Instance.PeriodKey), table.Select(p => p.RowId).ToHashSet(), ct)
-                    .ConfigureAwait(false))
-                .ToDictionary(c => (c.Address.TableRowId, c.Address.ColumnDefId), c => c.Value);
+            var stored = await cells
+                .ReadSliceOfRowsAsync(table.Key, new PeriodKey(table.First().Instance.PeriodKey), table.Select(p => p.RowId).ToHashSet(), ct)
+                .ConfigureAwait(false);
+            var now = stored.ToDictionary(c => (c.Address.TableRowId, c.Address.ColumnDefId), c => c.Value);
+            foreach (var (plan, value, origin) in await ResultsOfAsync(documentId, [.. table], stored, ct).ConfigureAwait(false))
+            {
+                if (origin.Whole != Calculations.ResultWhole.Nothing)
+                {
+                    throw new BusinessRuleException(
+                        ErrorCodes.RequestInvalid,
+                        "The number is not one result of a methodology.",
+                        new Dictionary<string, object?>
+                        {
+                            ["messageKey"] = origin.Whole == Calculations.ResultWhole.SeveralResults
+                                ? "err.ECR-REQ-0422.permitPartsSeveralResults"
+                                : "err.ECR-REQ-0422.permitPartsPlaceUnknown",
+                            ["month"] = plan.Unit.Label,
+                        });
+                }
+
+                now[(plan.RowId, plan.Column.Id)] = value;
+                origins[(table.Key, plan.RowId, plan.Column.Id)] = origin;
+            }
+
             foreach (var plan in table)
             {
                 if (now.GetValueOrDefault((plan.RowId, plan.Column.Id)) is not { IsEmpty: false, ValueNumeric: { } number } value
@@ -469,6 +496,31 @@ public sealed class SaveCellSplitsHandler(
                 }
             }
         }
+
+        return origins;
+    }
+
+    /// <summary>The numbers methodologies give to the cells of one table; a cell without one is left out.</summary>
+    private async Task<IReadOnlyList<(Plan Plan, CellValueData Value, Calculations.ResultOrigin Origin)>> ResultsOfAsync(
+        long documentId, List<Plan> plans, IReadOnlyList<CellRecord> stored, CancellationToken ct)
+    {
+        var asked = plans.FindAll(p => p.Column.DataType == CellDataType.Calculated);
+        if (asked.Count == 0 || shownResults is null)
+        {
+            return [];
+        }
+
+        var first = asked[0];
+        var columns = asked.Select(p => p.Column.Id).ToHashSet();
+        var numbers = await shownResults.NumbersAsync(
+            documentId, first.Instance.PeriodKey,
+            [new Calculations.ShownTable(
+                first.Instance, first.Table, asked.DistinctBy(p => p.RowId).ToDictionary(p => p.RowKey, p => p.RowId, StringComparer.Ordinal), stored)],
+            _ => columns, ct).ConfigureAwait(false);
+        return [.. asked
+            .Select(p => (Plan: p, Number: numbers.Find(p.Instance.TableInstanceId, p.RowId, p.Column.Id)))
+            .Where(x => x.Number is not null)
+            .Select(x => (x.Plan, x.Number!.Value.Value, x.Number.Value.Origin))];
     }
 
     /// <summary>

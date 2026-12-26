@@ -673,9 +673,9 @@ BEGIN
         -- per period. Checked at the moment of the TRUNCATE (step 2), like the other tables.
         INSERT INTO arc.CellPermitPart WITH (TABLOCK)
             (PeriodKey, Id, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo, RegistryEntryId,
-             DayFrom, DayTo, ValueNumeric)
+             DayFrom, DayTo, ValueNumeric, MethodologyId, OutputCode, SubstanceEntryId)
         SELECT PeriodKey, Id, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo, RegistryEntryId,
-               DayFrom, DayTo, ValueNumeric
+               DayFrom, DayTo, ValueNumeric, MethodologyId, OutputCode, SubstanceEntryId
         FROM doc.CellPermitPart
         WHERE PeriodKey = @k;
 
@@ -1388,9 +1388,9 @@ BEGIN
 
         -- Feature (j): month parts back by their logical key (a new identity — the key is the cell + part number).
         INSERT INTO doc.CellPermitPart (PeriodKey, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo,
-                                        RegistryEntryId, DayFrom, DayTo, ValueNumeric)
+                                        RegistryEntryId, DayFrom, DayTo, ValueNumeric, MethodologyId, OutputCode, SubstanceEntryId)
         SELECT a.PeriodKey, a.DocumentId, a.TableDefId, a.SheetCopyId, a.RowKey, a.ColumnDefId, a.PartNo,
-               a.RegistryEntryId, a.DayFrom, a.DayTo, a.ValueNumeric
+               a.RegistryEntryId, a.DayFrom, a.DayTo, a.ValueNumeric, a.MethodologyId, a.OutputCode, a.SubstanceEntryId
         FROM arc.CellPermitPart AS a
         WHERE a.PeriodKey = @k
           AND NOT EXISTS (SELECT 1 FROM doc.CellPermitPart AS d
@@ -1532,8 +1532,8 @@ BEGIN
               ON d.PeriodKey = a.PeriodKey AND d.DocumentId = a.DocumentId AND d.TableDefId = a.TableDefId
              AND (d.SheetCopyId = a.SheetCopyId OR (d.SheetCopyId IS NULL AND a.SheetCopyId IS NULL))
              AND d.RowKey = a.RowKey AND d.ColumnDefId = a.ColumnDefId AND d.PartNo = a.PartNo
-             AND EXISTS (SELECT a.RegistryEntryId, a.DayFrom, a.DayTo, a.ValueNumeric
-                         INTERSECT SELECT d.RegistryEntryId, d.DayFrom, d.DayTo, d.ValueNumeric)
+             AND EXISTS (SELECT a.RegistryEntryId, a.DayFrom, a.DayTo, a.ValueNumeric, a.MethodologyId, a.OutputCode, a.SubstanceEntryId
+                         INTERSECT SELECT d.RegistryEntryId, d.DayFrom, d.DayTo, d.ValueNumeric, d.MethodologyId, d.OutputCode, d.SubstanceEntryId)
             WHERE a.PeriodKey = @k;
 
             -- F-11: кожен результат знімка (період із маркером) має в `calc.CalculationResult` ТОТОЖНОГО двійника —
@@ -1879,8 +1879,8 @@ BEGIN
                            WHERE a.PeriodKey = p.PeriodKey AND a.DocumentId = p.DocumentId AND a.TableDefId = p.TableDefId
                              AND (a.SheetCopyId = p.SheetCopyId OR (a.SheetCopyId IS NULL AND p.SheetCopyId IS NULL))
                              AND a.RowKey = p.RowKey AND a.ColumnDefId = p.ColumnDefId AND a.PartNo = p.PartNo
-                             AND EXISTS (SELECT a.RegistryEntryId, a.DayFrom, a.DayTo, a.ValueNumeric
-                                         INTERSECT SELECT p.RegistryEntryId, p.DayFrom, p.DayTo, p.ValueNumeric))
+                             AND EXISTS (SELECT a.RegistryEntryId, a.DayFrom, a.DayTo, a.ValueNumeric, a.MethodologyId, a.OutputCode, a.SubstanceEntryId
+                                         INTERSECT SELECT p.RegistryEntryId, p.DayFrom, p.DayTo, p.ValueNumeric, p.MethodologyId, p.OutputCode, p.SubstanceEntryId))
               AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS i
                                WHERE i.PeriodKey = p.PeriodKey AND i.DocumentId = p.DocumentId
                                  AND i.TableDefId = p.TableDefId
