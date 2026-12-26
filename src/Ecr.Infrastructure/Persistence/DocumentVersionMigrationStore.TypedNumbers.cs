@@ -48,13 +48,13 @@ public sealed partial class DocumentVersionMigrationStore
         """;
 
     /// <summary>
-    /// The cells with a typed number that is in doubt and that no certain entry has replaced by a later number. A later one that EMPTIED its cell does not
-    /// count: this cell holds a number, so it was another one. A number the project has left behind on another version can no longer be lost: the cell
-    /// has to hold something.
+    /// The cells with a typed number that no certain entry has replaced by a later number, and that the load may not know as typed: the entry is in doubt, or
+    /// a later one says that the cell was emptied. This cell holds a number, so another one was emptied; the load cannot see that. A number the project has
+    /// left behind on another version can no longer be lost: the cell has to hold something.
     /// </summary>
     /// <remarks>
     /// The last entry of a column is the one with the highest <c>Id</c>, as in <c>IntegrationCellPatcher.ManualCellsSql</c>. The index of the journal is
-    /// read once for each document; only the last entries in doubt, and the later certain ones of the same cell, are looked up in the table. ⛔ The time of
+    /// read once for each document; the last entries are looked up in the table only for a cell with one in doubt or with several. ⛔ The time of
     /// an entry has the type of the journal, which is divided by it: with another precision every look-up opens all months. The cell is
     /// looked for in both versions: a move that was interrupted has put a part of the rows into the other one.
     /// </remarks>
@@ -77,32 +77,37 @@ public sealed partial class DocumentVersionMigrationStore
                    AND (@templateId IS NULL OR d.TemplateId = @templateId OR (d.TemplateId IS NULL AND @isPrimary = 1))) AS k
          WHERE k.Place = 1
         OPTION (RECOMPILE);
-        DECLARE @typed TABLE (RowId bigint NOT NULL, SourceId int NOT NULL, TargetId int NULL, LastId bigint NOT NULL, PeriodKey int NOT NULL,
-                              PRIMARY KEY (RowId, SourceId, LastId));
-        INSERT INTO @typed (RowId, SourceId, TargetId, LastId, PeriodKey)
-        SELECT l.RowId, e.SourceId, e.TargetId, l.LastId, c.PeriodKey
-          FROM @last AS l
-         INNER HASH JOIN @entry AS e ON e.EntryId = l.ColumnDefId AND e.InDoubt = 1
-         INNER LOOP JOIN aud.CellChange AS c ON c.ChangedAt = l.ChangedAt AND c.Id = l.LastId
-         WHERE c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND DATALENGTH(c.NewValue) > 0 AND c.PeriodKey >= @fromPeriodKey
+        DECLARE @cell TABLE (RowId bigint NOT NULL, SourceId int NOT NULL, LastId bigint NOT NULL, TargetId int NULL, ChangedAt datetime2(3) NOT NULL,
+                             InDoubt bit NOT NULL, PRIMARY KEY (RowId, SourceId, LastId));
+        INSERT INTO @cell (RowId, SourceId, LastId, TargetId, ChangedAt, InDoubt)
+        SELECT k.RowId, k.SourceId, k.LastId, k.TargetId, k.ChangedAt, k.InDoubt
+          FROM (SELECT l.RowId, e.SourceId, l.LastId, e.TargetId, l.ChangedAt, e.InDoubt,
+                       MAX(CASE WHEN e.InDoubt = 1 THEN 1 ELSE 0 END) OVER (PARTITION BY l.RowId, e.SourceId) AS AnyDoubt,
+                       COUNT(*) OVER (PARTITION BY l.RowId, e.SourceId) AS Entries
+                  FROM @last AS l
+                 INNER HASH JOIN @entry AS e ON e.EntryId = l.ColumnDefId) AS k
+         WHERE k.AnyDoubt = 1 OR k.Entries > 1
         OPTION (RECOMPILE);
-        DECLARE @replaced TABLE (RowId bigint NOT NULL, SourceId int NOT NULL, LastId bigint NOT NULL, PRIMARY KEY (RowId, SourceId, LastId));
-        INSERT INTO @replaced (RowId, SourceId, LastId)
-        SELECT DISTINCT o.RowId, o.SourceId, o.LastId
-          FROM @typed AS o
-         INNER HASH JOIN @last AS l ON l.RowId = o.RowId AND l.LastId > o.LastId
-         INNER HASH JOIN @entry AS e ON e.EntryId = l.ColumnDefId AND e.SourceId = o.SourceId AND e.InDoubt = 0
-         INNER LOOP JOIN aud.CellChange AS c ON c.ChangedAt = l.ChangedAt AND c.Id = l.LastId
-         WHERE DATALENGTH(c.NewValue) > 0
+        DECLARE @said TABLE (RowId bigint NOT NULL, SourceId int NOT NULL, LastId bigint NOT NULL, TargetId int NULL, PeriodKey int NOT NULL,
+                             InDoubt bit NOT NULL, IsNumber bit NOT NULL, IsTyped bit NOT NULL, PRIMARY KEY (RowId, SourceId, LastId));
+        INSERT INTO @said (RowId, SourceId, LastId, TargetId, PeriodKey, InDoubt, IsNumber, IsTyped)
+        SELECT k.RowId, k.SourceId, k.LastId, k.TargetId, c.PeriodKey, k.InDoubt, IIF(DATALENGTH(c.NewValue) > 0, 1, 0),
+               IIF(DATALENGTH(c.NewValue) > 0 AND c.Origin IN ({CellChangeOrigins.HumanOriginsSql}), 1, 0)
+          FROM @cell AS k
+         INNER LOOP JOIN aud.CellChange AS c ON c.ChangedAt = k.ChangedAt AND c.Id = k.LastId
+         WHERE c.PeriodKey >= @fromPeriodKey
         OPTION (RECOMPILE);
         SELECT n.SourceId AS ColumnDefId, COUNT_BIG(*) AS Numbers
           FROM (SELECT DISTINCT o.RowId, o.SourceId
-                  FROM @typed AS o
-                 WHERE EXISTS (SELECT 1 FROM doc.TableRow AS r WHERE r.PeriodKey = o.PeriodKey AND r.Id = o.RowId AND r.IsDeleted = 0)
+                  FROM (SELECT s.RowId, s.SourceId, s.TargetId, s.PeriodKey, s.LastId, s.InDoubt, s.IsTyped,
+                               MAX(CASE WHEN s.InDoubt = 0 AND s.IsNumber = 1 THEN s.LastId END) OVER (PARTITION BY s.RowId, s.SourceId) AS NumberId,
+                               MAX(CASE WHEN s.IsNumber = 0 THEN s.LastId END) OVER (PARTITION BY s.RowId, s.SourceId) AS EmptiedId
+                          FROM @said AS s) AS o
+                 WHERE o.IsTyped = 1 AND o.LastId >= ISNULL(o.NumberId, 0) AND (o.InDoubt = 1 OR o.EmptiedId > o.LastId)
+                   AND EXISTS (SELECT 1 FROM doc.TableRow AS r WHERE r.PeriodKey = o.PeriodKey AND r.Id = o.RowId AND r.IsDeleted = 0)
                    AND EXISTS (SELECT 1 FROM doc.CellValue AS v
                                 WHERE v.PeriodKey = o.PeriodKey AND v.TableRowId = o.RowId AND v.ColumnDefId IN (o.SourceId, o.TargetId)
-                                  AND v.IsEmpty = 0)
-                   AND NOT EXISTS (SELECT 1 FROM @replaced AS p WHERE p.RowId = o.RowId AND p.SourceId = o.SourceId AND p.LastId = o.LastId)) AS n
+                                  AND v.IsEmpty = 0)) AS n
          GROUP BY n.SourceId
         OPTION (RECOMPILE);
         """;
