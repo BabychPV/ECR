@@ -75,6 +75,30 @@ public sealed partial class ReportViewYearComputedTests
         }
     }
 
+    /// <summary>
+    /// The number is shown under the first month that has it, so the row of the year has the status of THAT month: what happens to the months after it
+    /// says nothing about the number. A report that asks for approved rows must not lose the year because April is still open.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "area-f-late-column")]
+    [InlineData(Approved, 0, 2)]
+    [InlineData(0, Approved, 0)]
+    public async Task The_row_of_the_year_has_the_status_of_the_first_month_that_shows_the_number(int march, int april, int expected)
+    {
+        try
+        {
+            var world = await LateWorldAsync(1, TableLayoutKind.MonthsInColumns, 4);
+            await LateStatesAsync(world, [209901, 209902], (209901, Approved), (209902, Approved), (209903, march), (209904, april));
+
+            AssertLate($"209903 100 of {expected}", await LongRowsAsync(world));
+            Assert.Equal($"209901 7 100 of {expected}", await YearRowAsync(world));
+        }
+        finally
+        {
+            await LateCleanupAsync();
+        }
+    }
+
     /// <summary>A year table with one row a year has no row of an open month: its table view is empty until January is returned.</summary>
     [Fact]
     [Trait("Requirement", "area-f-late-column")]
