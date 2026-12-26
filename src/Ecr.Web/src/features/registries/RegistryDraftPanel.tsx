@@ -269,7 +269,6 @@ export function RegistryDraftPanel({
           <FieldRowActions size="xs">
             <DisabledReason reason={saveOff}>
               <Button
-                size="xs"
                 loading={saveLoading}
                 onClick={() => {
                   if (save.isPending) return;
@@ -291,7 +290,6 @@ export function RegistryDraftPanel({
             {mayPublish && draft === null && (
               <DisabledReason reason={saveOff}>
                 <Button
-                  size="xs"
                   variant="default"
                   loading={saveAndPublishLoading}
                   onClick={() => setConfirm('saveAndPublish')}
@@ -309,7 +307,6 @@ export function RegistryDraftPanel({
             {draft !== null && (
               <DisabledReason reason={conflictOff}>
                 <Button
-                  size="xs"
                   variant="default"
                   loading={discardLoading}
                   onClick={() => setConfirm('discard')}
@@ -323,7 +320,6 @@ export function RegistryDraftPanel({
             {mayPublish && draft !== null && (
               <DisabledReason reason={conflictOff ?? saveBlocked}>
                 <Button
-                  size="xs"
                   variant="default"
                   loading={publishLoading}
                   onClick={() => setConfirm('publish')}
