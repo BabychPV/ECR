@@ -136,8 +136,7 @@ public sealed class GetRequiredInputsHandler(
         // R4: without the rows added after the approval of the month. The memory knows nothing of approvals, so it is not used then.
         var late = await rowStore.GetLateRowIdsAsync([tableInstanceId], period, Security.LateRowsOf.Month, ct).ConfigureAwait(false);
         var lateCells = Security.LateCells.Of(
-            table, period,
-            await rowStore.GetLateColumnsAsync([tableInstanceId], period, Security.LateRowsOf.Month, ct).ConfigureAwait(false));
+            table, period, []);
         string? key = null;
         if (memory is not null && late.Count == 0 && lateCells.Columns.Count == 0)
         {

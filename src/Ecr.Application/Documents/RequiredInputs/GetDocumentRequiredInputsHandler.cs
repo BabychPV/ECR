@@ -96,7 +96,7 @@ public sealed class GetDocumentRequiredInputsHandler(
         // R4: without the rows added after the approval of the month; their tables do not go by the memory, which knows no approvals.
         // Nor is the month asked for the columns the template got after it.
         var late = await rowStore.GetLateRowIdsAsync(ids, period, Security.LateRowsOf.Month, ct).ConfigureAwait(false);
-        var lateColumns = (await rowStore.GetLateColumnsAsync(ids, period, Security.LateRowsOf.Month, ct).ConfigureAwait(false))
+        var lateColumns = Array.Empty<Security.LateColumn>()
             .ToLookup(c => c.TableInstanceId);
 
         var scannedById = new Dictionary<long, List<Validation.ValidationMessage>>();

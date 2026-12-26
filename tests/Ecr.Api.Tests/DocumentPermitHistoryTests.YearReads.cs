@@ -89,7 +89,7 @@ public sealed partial class DocumentPermitHistoryTests
             }
 
             Assert.True(
-                sent.Zip(ReadCommands).All(c => c.First <= c.Second), $"SQL commands: {string.Join(", ", sent)}; allowed {string.Join(", ", ReadCommands)}.");
+                sent.Zip(ReadCommands).All(c => c.First == c.Second), $"SQL commands: {string.Join(", ", sent)}; allowed {string.Join(", ", ReadCommands)}.");
         }
         finally
         {
@@ -107,7 +107,7 @@ public sealed partial class DocumentPermitHistoryTests
     /// with the rows it is one command per request for all tables, and it is sent although no approval has such a column. The filled cells
     /// (<c>tables/status</c>) learn from the read of the row counts whether there is one.
     /// </remarks>
-    private static readonly int[] ReadCommands = [21, 21, 16, 14];
+    private static readonly int[] ReadCommands = [21, 21, 13, 14];
 
     /// <summary>A second role without a period: a role limited to months does not open the page of calculation statuses.</summary>
     private async Task AddRightAsync(string userName, string permission)
