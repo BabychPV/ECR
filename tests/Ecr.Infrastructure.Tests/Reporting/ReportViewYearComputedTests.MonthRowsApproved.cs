@@ -42,7 +42,7 @@ public sealed partial class ReportViewYearComputedTests
             foreach (var report in reports)
             {
                 before.Add(await QueryAsync(report));
-                Assert.Contains(before[^1], row => (int)row[0]! == 209903);
+                Assert.Contains(before[^1], row => (int)row[0]! == (report.Contains("v_DocumentCells", StringComparison.Ordinal) ? 209901 : 209903));
             }
 
             await StatesAsync(doc, v.TableId, (209903, 2));

@@ -106,7 +106,11 @@ public sealed class ReportViewTemplateLayoutTests : IAsyncLifetime
         Assert.Equal(Routed, await RowsAsync(view2, d2));
         Assert.Equal(Plain, await RowsAsync(stable, d1));
         Assert.Equal(Routed, await RowsAsync(stable, d2));
-        Assert.Equal(Plain, await RowsAsync(stable, d3));
+        // area-f-owner-month-once (a changed rule, not a repaired test): in November the document is on the year version, where A is kept once,
+        // in October. The page of November drops what lies in November and asks October for the table of ITS version (MonthColumnRouter,
+        // MonthRoutedCellStore); there is none, so the cell is empty there and in the report. The 20 stays stored. It used to be shown only here.
+        (int Period, decimal? A, decimal? M11)[] changedInNovember = [(202610, 10m, 1m), (202611, null, 11m)];
+        Assert.Equal(changedInNovember, await RowsAsync(stable, d3));
 
         // Мапа стабільної вʼюхи: Mo лише в Id колонок версії з Layout = 1.
         var map = await MapAsync(stable);

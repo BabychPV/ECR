@@ -75,11 +75,12 @@ public sealed partial class ReportViewYearComputedTests
                 }
             }
 
-            // The long view keeps a row for every stored cell (reports may count them), each with the number of the month that owns it.
+            // area-f-owner-month-once: the long view has every number once, under the month that owns it; five copies lie in March.
             var stored = await QueryAsync(
                          "SELECT PeriodKey, RowKey, ColumnCode, COALESCE(ValueNumeric, CAST(ValueBool AS decimal(34, 16))) "
                          + $"FROM rpt.v_DocumentCells WHERE DocumentId = {doc} ORDER BY PeriodKey, RowKey, ColumnCode");
-            Assert.Equal(11, stored.Count);
+            Assert.Equal(6, stored.Count);
+            Assert.All(stored, row => Assert.Equal((string)row[2]! == "SHARED" ? 209901 : 209909, (int)row[0]!));
             foreach (var row in stored)
             {
                 Compare(shown, "v_DocumentCells", (int)row[0]!, (string)row[1]!, (string)row[2]!, (decimal?)row[3]);
@@ -158,8 +159,9 @@ public sealed partial class ReportViewYearComputedTests
                     + $"WHERE DocumentId = {doc} AND ColumnCode = N'N_M09'"))
                 .ToDictionary(r => ((short)r[0]!, (int)r[1]!, (string)r[2]!), r => ((decimal?)r[3], (bool)r[4]!));
             Assert.Equal((55m, true), cells[(2, 209903, "R1")]);
-            Assert.Equal((5m, true), cells[(1, 209903, "R1")]);
-            Assert.Equal((6m, false), cells[(1, 209903, "R2")]);
+            Assert.Equal((5m, true), cells[(1, 209909, "R1")]);
+            Assert.Equal((6m, false), cells[(1, 209909, "R2")]);
+            Assert.DoesNotContain(cells.Keys, k => k.Item1 == 1 && k.Item2 != 209909);
         }
         finally
         {
@@ -199,9 +201,10 @@ public sealed partial class ReportViewYearComputedTests
     /// <param name="number">Number of the version.</param>
     /// <param name="september">Kind of K_M09.</param>
     /// <param name="sharedInR2">SHARED is computed only in R2, by a formula of this scope; <c>null</c> - in every row, by a formula of the column.</param>
+    /// <param name="layoutKind">Layout of the table T.</param>
     private async Task<Version> AddMixedVersionAsync(
         int templateId, bool computed = false, string number = "1", CellDataType september = CellDataType.Calculated,
-        FormulaScope? sharedInR2 = null)
+        FormulaScope? sharedInR2 = null, TableLayoutKind layoutKind = TableLayoutKind.MonthsInColumns)
     {
         await using var db = _sql.CreateContext();
         var version = new TemplateVersion(templateId, number, 1, Now);
@@ -211,7 +214,7 @@ public sealed partial class ReportViewYearComputedTests
         var sheet = new SheetDef(version.Id, EcrCode.Create("S"), Name("S"), 1);
         db.SheetDefs.Add(sheet);
         await db.SaveChangesAsync();
-        var table = new TableDef(sheet.Id, EcrCode.Create("T"), Name("T"), 1, TableLayoutKind.MonthsInColumns, TableRowMode.Fixed);
+        var table = new TableDef(sheet.Id, EcrCode.Create("T"), Name("T"), 1, layoutKind, TableRowMode.Fixed);
         db.TableDefs.Add(table);
         await db.SaveChangesAsync();
         var columns = MixedColumns.Select((code, i) =>

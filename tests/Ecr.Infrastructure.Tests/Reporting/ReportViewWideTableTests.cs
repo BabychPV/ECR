@@ -271,7 +271,7 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
     /// </summary>
     [Theory]
     [Trait("Requirement", "rpt-wide-view-row-size")]
-    [InlineData(CellDataType.Decimal, 3, 0)]      // own cell, owner's cell, own computed cell
+    [InlineData(CellDataType.Decimal, 2, 0)]      // own cell, owner's cell
     [InlineData(CellDataType.Calculated, 4, 0)]   // own cell, owner's cell, two results; a month column gives no text, so its text is in no row
     public async Task Numbers_go_in_blocks_from_the_first_column_that_does_not_fit(CellDataType type, int layers, int texts)
     {
@@ -549,6 +549,62 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         var refused = await Assert.ThrowsAsync<BusinessRuleException>(() => PreviewRowsAsync(revision, doc));
         Assert.Equal("err.ECR-RDS-0422.rowTooWide", refused.Details!["messageKey"]);
         Assert.DoesNotContain("8060", refused.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// F152: the server needed more than twenty seconds of processor time to plan the preview of 696 columns, and once more than the limit of
+    /// thirty. Processor time is measured, not the clock: what else runs on the computer does not count. The rows are the first ones in order.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "rds-wide-preview-plan")]
+    public async Task A_preview_of_the_widest_year_sheet_is_planned_in_seconds()
+    {
+        const int LimitMs = 15_000;   // measured: 44,000 to 67,000 before, 4,400 to 8,200 after
+        var columns = Enumerable.Range(1, 58).SelectMany(g => Enumerable.Range(1, 12)
+            .Select(m => new WideColumn(YearCode(g, m), GroupType(g), (byte)m))).ToList();
+        var (templateId, tpl) = await NewTemplateAsync();
+        var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, columns);
+        await SetLayoutAsync(v.VersionId, 1);
+        var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
+        var project = await ProjectOfAsync(doc);
+        var methodology = await BindAsync(v, columns);
+        var expected = columns.ToDictionary(c => c.Code, c => (object?)YearNumber(c.Code), StringComparer.Ordinal);
+        var january = columns.Where(c => c.Month == 1).ToList();
+        await SeedPeriodAsync(doc, v, methodology, 209901, january, expected);
+        long second;
+        await using (var db = _sql.CreateContext())
+        {
+            var other = new Document(project, "WIDE2", 1, Now);
+            db.Documents.Add(other);
+            await db.SaveChangesAsync();
+            second = other.Id;
+        }
+
+        await SeedPeriodAsync(second, v, methodology, 209901, january, expected);
+        await GenerateAsync(v.VersionId, routing: false);
+        var (revision, _) = await PublishColumnsAsync(tpl, ReportDatasetSourceShape.Wide, columns);
+
+        await using (var connection = new SqlConnection(_sql.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandTimeout = 300;
+            const string Used = "SELECT cpu_time FROM sys.dm_exec_sessions WHERE session_id = @@SPID";
+            command.CommandText = Used;
+            var before = Convert.ToInt32(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
+            command.CommandText = $"EXEC rpt.usp_PreviewDataset @RevisionId = {revision}, @ProjectId = {project}, @Top = 100";
+            await command.ExecuteNonQueryAsync();
+            command.CommandText = Used;
+            var used = Convert.ToInt32(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture) - before;
+            Assert.True(used < LimitMs, $"the preview took {used} ms of processor time, the limit is {LimitMs}");
+        }
+
+        await using var context = _sql.CreateContext();
+        var preview = await new ReportDatasetViewGenerator(context).PreviewAsync(revision, project, null, null, null, 3, default);
+        var at = preview.Columns.ToList();
+        Assert.Equal(
+            [(doc, "R1"), (doc, "R2"), (second, "R1")],
+            preview.Rows.Select(r => (Convert.ToInt64(r[at.IndexOf("_DocumentId")], CultureInfo.InvariantCulture), (string)r[at.IndexOf("_RowKey")]!)));
     }
 
     /// <summary>AC-P: the preview of a wide data set runs the same number of statements for one document and for two hundred.</summary>

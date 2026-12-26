@@ -159,7 +159,7 @@ public sealed partial class ArchivedYearOwnerMonthApiTests
         var cells = await RowsOfAsync(
             $"SELECT RowKey, ValueNumeric FROM rpt.v_DocumentCells WHERE DocumentId = {doc.DocumentId} AND PeriodKey = {May} AND ColumnCode = N'{ResultColumn}'")
             .ConfigureAwait(false);
-        Assert.Equal(Approved, cells[column.FirstRow]);
+        Assert.Empty(cells);   // the long view has the number once, in January
     }
 
     /// <summary>The numbers of January by row: the views of the table and of its version, wide and by month, the long view, the data sets.</summary>

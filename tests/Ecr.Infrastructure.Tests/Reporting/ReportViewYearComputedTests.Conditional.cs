@@ -119,8 +119,8 @@ public sealed partial class ReportViewYearComputedTests
                     $"SELECT PeriodKey, ValueNumeric FROM rpt.v_DocumentCells WHERE DocumentId = {doc} AND RowKey = N'R1' AND ColumnCode = N'K_M09'"))
                 .Select(r => ("v_DocumentCells", (int)r[0]!, (decimal?)r[1])));
 
-            // Three months in each wide view, September in each month view, the two stored cells in the long view.
-            Assert.Equal(10, shown.Count);
+            // Three months in each wide view, September in each month view, and once in the long view.
+            Assert.Equal(9, shown.Count);
             Assert.Equal([90m, 90m, 90m], grid.Values);
             var wrong = shown.Where(s => s.Value != grid[s.Period]).ToList();
             Assert.True(wrong.Count == 0, $"grid 90; {string.Join("; ", shown.Select(s =>

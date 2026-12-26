@@ -238,7 +238,7 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
                 rows.Add(row);
             }
 
-            return new DatasetPreview(names, rows);
+            return new DatasetPreview(names, InOrder(names, rows));
         }
         catch (SqlException ex) when (ex.Number == CannotBuildError)
         {
@@ -248,6 +248,21 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
         {
             throw RowTooWide();
         }
+    }
+
+    /// <summary>The columns a preview is ordered by, as <c>rpt.usp_PreviewDataset</c> chooses its rows.</summary>
+    private static readonly string[] PreviewOrder = ["_SourceOrdinal", "_PeriodKey", "_DocumentId", "_RowOrdinal", "_Month"];
+
+    /// <summary>The rows of a wide data set come in no order: the server cannot sort rows of more than 8,060 bytes.</summary>
+    private static List<IReadOnlyList<object?>> InOrder(string[] names, List<IReadOnlyList<object?>> rows)
+    {
+        IOrderedEnumerable<IReadOnlyList<object?>>? ordered = null;
+        foreach (var at in PreviewOrder.Select(name => Array.IndexOf(names, name)).Where(at => at >= 0))
+        {
+            ordered = ordered is null ? rows.OrderBy(row => row[at]) : ordered.ThenBy(row => row[at]);
+        }
+
+        return ordered is null ? rows : [.. ordered];
     }
 
     /// <summary>Текст процедури — про обʼєкти бази (імʼя вʼюхи, колонки), даних у ньому немає: віддаємо як причину.</summary>
