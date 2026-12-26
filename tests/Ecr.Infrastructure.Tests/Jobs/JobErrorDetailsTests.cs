@@ -118,7 +118,7 @@ public sealed class JobErrorDetailsTests(SqlServerFixture sql) : DbJobQueueTests
         Assert.True(await store.CountAsync(new JobListFilter(State: "Failed", JobCode: Code), CancellationToken.None) > 0);
         await store.SummarizeAsync(null, DateTime.UtcNow, CancellationToken.None);
         var state = new DocumentCalcStatusStore(db);
-        await state.ActiveAsync(1, CancellationToken.None);
+        await state.ActiveAsync(1, 2026, CancellationToken.None);
         await state.LastFailuresAsync(1, since, CancellationToken.None);
         await state.LastFailuresOfYearAsync(1, 1, 2026, since, CancellationToken.None);
 
