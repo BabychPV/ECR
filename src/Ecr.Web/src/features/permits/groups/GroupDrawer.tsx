@@ -33,7 +33,7 @@ import {
   type GroupDraft,
   type GroupField,
 } from './groupsModel';
-import { focusAfterDelete, neighbourOf } from './focusAfterDelete';
+import { focusAfterDelete, neighbourOf, rowOf } from './focusAfterDelete';
 import { LocalizedTextarea } from './LocalizedTextarea';
 import { useDirtyDrawerExit } from './useDirtyDrawerExit';
 import { useCreateGroup, useDeleteGroup, useReplaceGroupTypes, useUpdateGroup } from './useGroups';
@@ -83,6 +83,9 @@ export function GroupDrawer({ group, canEdit, onDirtyChange, switchRequested = f
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [discarding, setDiscarding] = useState(false);
+  // F167: with a fast answer the confirmation leaves the page together with its button and returns the focus itself. Without a target it
+  // chose the page heading, and `focusAfterDelete` then left it there as a place the person had gone to.
+  const deletedNeighbour = useRef<string | null>(null);
 
   const create = useCreateGroup();
   const update = useUpdateGroup();
@@ -246,6 +249,7 @@ export function GroupDrawer({ group, canEdit, onDirtyChange, switchRequested = f
     if (group === null) return;
     // Take the neighbour BEFORE the request: after deleting the row it is no longer in the list.
     const neighbour = neighbourOf(group.code);
+    deletedNeighbour.current = neighbour;
     remove.mutate(group.code, {
       onSuccess: () => {
         setConfirmingDelete(false);
@@ -411,6 +415,7 @@ export function GroupDrawer({ group, canEdit, onDirtyChange, switchRequested = f
           isPending={remove.isPending}
           onConfirm={confirmDelete}
           onClose={() => setConfirmingDelete(false)}
+          returnFocusTo={() => (deletedNeighbour.current === null ? null : rowOf(deletedNeighbour.current))}
         />
       )}
     </DetailDrawer>

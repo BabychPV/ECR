@@ -40,9 +40,17 @@ public sealed partial class ReaderMonthMarks(
     // Remembers the columns that no other month reads: an edit of a month then asks nothing. Without it every edit asks.
     IMemoryCache? memory = null, CacheLifetimes? lifetimes = null,
     // The names under which scripts read a column; without it only common columns written by people are marked.
-    IMetadataCache? metadata = null)
+    IMetadataCache? metadata = null,
+    // F180: with the setting on, tables with months in columns are kept as in a year layout in every version.
+    IMonthColumnRouter? router = null)
 {
-    private sealed record WrittenColumn(int Id, string Code, string TableCode, bool IsCommon, bool Frozen);
+    /// <param name="Id">Column.</param>
+    /// <param name="Code">Its code.</param>
+    /// <param name="TableCode">Code of its table.</param>
+    /// <param name="IsCommon">It belongs to no month and is kept in the first one.</param>
+    /// <param name="OfYearVersion">So says the layout of the version; otherwise the setting, and only in a project that goes by months.</param>
+    /// <param name="Frozen">The version is no draft.</param>
+    private sealed record WrittenColumn(int Id, string Code, string TableCode, bool IsCommon, bool OfYearVersion, bool Frozen);
 
     private sealed record ColumnOfVersion(int Id, int TemplateVersionId);
 
@@ -61,7 +69,7 @@ public sealed partial class ReaderMonthMarks(
         IEnumerable<(long DocumentId, int PeriodKey, int ColumnDefId)> edited, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(edited);
-        if (layouts is not { HasAny: true })
+        if (!SharedMonthColumns.Any(layouts, router))
         {
             return;
         }
@@ -69,7 +77,12 @@ public sealed partial class ReaderMonthMarks(
         // Asked once for all documents: a batch of an integration writes many of them.
         var written = edited.Distinct().ToList();
         var columns = (await CommonColumnsAsync(written.Select(e => e.ColumnDefId).Distinct(), ct).ConfigureAwait(false)).ToDictionary(c => c.Id);
-        var pages = written.Where(e => columns.ContainsKey(e.ColumnDefId)).ToLookup(e => (e.DocumentId, e.PeriodKey), e => columns[e.ColumnDefId]);
+        var routed = await SharedMonthColumns.RoutedAsync(
+            router, [.. written.Where(e => columns.TryGetValue(e.ColumnDefId, out var c) && !c.OfYearVersion).Select(e => e.DocumentId).Distinct()], ct)
+            .ConfigureAwait(false);
+        var pages = written
+            .Where(e => columns.TryGetValue(e.ColumnDefId, out var c) && (c.OfYearVersion || routed.Contains(e.DocumentId)))
+            .ToLookup(e => (e.DocumentId, e.PeriodKey), e => columns[e.ColumnDefId]);
         if (pages.Count == 0)
         {
             return;
@@ -89,14 +102,18 @@ public sealed partial class ReaderMonthMarks(
         }
     }
 
-    /// <summary>The common columns of year versions among the written ones; the others are remembered and not asked for again.</summary>
+    /// <summary>
+    /// The written common columns that are kept once a year (<see cref="SharedMonthColumns"/>, asked in SQL: here no version is loaded); the others are
+    /// remembered and not asked for again.
+    /// </summary>
     /// <remarks>
     /// The structure of a published version doesn't change. A draft is remembered no longer than its snapshot
     /// (<see cref="MetadataCache"/>).
     /// </remarks>
     private async Task<List<WrittenColumn>> CommonColumnsAsync(IEnumerable<int> columnIds, CancellationToken ct)
     {
-        var ask = columnIds.Where(id => memory?.TryGetValue(NotCommonKey(id), out _) != true).ToList();
+        var everyVersion = router is { AllVersions: true };
+        var ask = columnIds.Where(id => memory?.TryGetValue(NotCommonKey(id, everyVersion), out _) != true).ToList();
         if (ask.Count == 0)
         {
             return [];
@@ -106,7 +123,11 @@ public sealed partial class ReaderMonthMarks(
             .SqlQuery<WrittenColumn>(
                 $"""
                 SELECT c.Id AS Id, c.Code AS Code, t.Code AS TableCode,
-                       CAST(IIF(c.IsMonthColumn = 0 AND v.Layout = {(byte)TemplateLayout.YearWithMonthColumns}, 1, 0) AS bit) AS IsCommon,
+                       CAST(IIF(c.IsMonthColumn = 0
+                                AND ({(byte)TemplateLayout.YearWithMonthColumns} = v.Layout
+                                     OR ({everyVersion} = 1 AND {(byte)TableLayoutKind.MonthsInColumns} = t.LayoutKind
+                                         AND c.DataType NOT IN ({(byte)CellDataType.Formula}, {(byte)CellDataType.Calculated}))), 1, 0) AS bit) AS IsCommon,
+                       CAST(IIF(v.Layout = {(byte)TemplateLayout.YearWithMonthColumns}, 1, 0) AS bit) AS OfYearVersion,
                        CAST(IIF(v.Status = {(byte)TemplateVersionStatus.Draft}, 0, 1) AS bit) AS Frozen
                   FROM OPENJSON({JsonSerializer.Serialize(ask)}) AS j
                   JOIN cfg.ColumnDef AS c ON c.Id = CAST(j.[value] AS int)
@@ -122,14 +143,16 @@ public sealed partial class ReaderMonthMarks(
             var lifetime = column.Frozen ? kept.Metadata : kept.Revision;
             if (lifetime > TimeSpan.Zero)
             {
-                memory?.Set(NotCommonKey(column.Id), true, lifetime);
+                memory?.Set(NotCommonKey(column.Id, everyVersion), true, lifetime);
             }
         }
 
         return written.FindAll(c => c.IsCommon);
     }
 
-    private static string NotCommonKey(int columnId) => $"reader-months:not-common:{columnId}";
+    /// <summary>With the setting: it may be switched while the application runs, and then other columns are common.</summary>
+    private static string NotCommonKey(int columnId, bool everyVersion)
+        => $"reader-months:not-common:{(everyVersion ? "every" : "year")}:{columnId}";
 
     /// <summary>
     /// From now until the answer is disposed, what formulas write belongs to an edit of <paramref name="editedMonths"/>, and the months that read
@@ -157,7 +180,7 @@ public sealed partial class ReaderMonthMarks(
         IEnumerable<(long DocumentId, int PeriodKey, int ColumnDefId)> edited, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(edited);
-        return _pass is { } pass && layouts is { HasAny: true } ? MarkReadersAsync(pass, edited, inputs: true, ct) : Task.CompletedTask;
+        return _pass is { } pass && SharedMonthColumns.Any(layouts, router) ? MarkReadersAsync(pass, edited, inputs: true, ct) : Task.CompletedTask;
     }
 
     /// <summary>What the methodologies of the document read: read once per edit.</summary>
@@ -222,6 +245,7 @@ public sealed partial class ReaderMonthMarks(
             }
 
             var versions = await VersionsOfAsync(pass, ofYear.Select(c => c.ColumnDefId), ct).ConfigureAwait(false);
+            var routed = (await SharedMonthColumns.RoutedAsync(router, [documentId], ct).ConfigureAwait(false)).Count > 0;
             var elsewhere = new ChangedNames { UnknownReadsMonths = pass.Run is not null };
             var months = new SortedDictionary<int, ChangedNames>();
 
@@ -249,7 +273,8 @@ public sealed partial class ReaderMonthMarks(
 
                 var ofYearVersion = layouts?.IsYearVersion(versionId) == true;
                 var one = new ChangedNames { UnknownReadsMonths = elsewhere.UnknownReadsMonths };
-                if (ofYearVersion && !column.IsMonthColumn)
+                var shared = SharedMonthColumns.IsShared(router, ofYearVersion, routed, snapshot, column);
+                if (shared && !column.IsMonthColumn)
                 {
                     if (!inputs)
                     {
@@ -261,7 +286,7 @@ public sealed partial class ReaderMonthMarks(
                 }
 
                 var names = MonthColumnNames.Of(snapshot, column.TableDefId).NamesOf(column);
-                if (ofYearVersion)
+                if (shared)
                 {
                     one.AddMonth(snapshot, column, byTable: pass.Run is not null);
                     Add(one, columnId);
@@ -296,6 +321,7 @@ public sealed partial class ReaderMonthMarks(
     /// </summary>
     private bool StaysInItsMonths(EditPass pass, List<(long DocumentId, int PeriodKey, int ColumnDefId)> cells)
         => pass.TemplateVersions?.Invoke() is { Count: > 0 } versions
+           && router is not { AllVersions: true }
            && !versions.Any(v => layouts?.IsYearVersion(v) == true)
            && cells.TrueForAll(c => pass.Months.Contains(c.PeriodKey));
 

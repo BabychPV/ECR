@@ -1261,13 +1261,26 @@ function Get-SchemaBackupProblem {
 # sqlcmd зі зміною. Повертає імена зупинених служб (крок 6 піднімає їх знову).
 function Stop-EcrServicesForSchema {
     [CmdletBinding(SupportsShouldProcess)]
-    param([ValidateRange(1, 3600)] [int] $TimeoutSeconds = 120)
+    param([ValidateRange(1, 2147483647)] [int] $TimeoutSeconds)
+
+    # F192: зупинка EcrApi має право тривати Jobs:ShutdownTimeoutSeconds (задача, що не завершується за скасуванням).
+    # Чекаємо на хвилину довше за неї. Environment служби перекриває файл майданчика; без обох — 120, як у appsettings.json.
+    if (-not $PSBoundParameters.ContainsKey('TimeoutSeconds')) {
+        $configured = Get-ServiceEnvironmentValue -ServiceName 'EcrApi' -Name 'ECR_Jobs__ShutdownTimeoutSeconds'
+        if (-not $configured) { $configured = Get-ConfiguredValue -Path $configPath -Keys 'Jobs', 'ShutdownTimeoutSeconds' }
+        $limit = 0
+        if (-not [int]::TryParse("$configured", [ref] $limit) -or $limit -lt 1) { $limit = 120 }
+        $TimeoutSeconds = [int] [math]::Min([long] $limit + 60, 2147483647)
+    }
 
     $stopped = [System.Collections.Generic.List[string]]::new()
     foreach ($name in 'EcrWorker', 'EcrApi') {
         $svc = Get-Service -Name $name -ErrorAction SilentlyContinue
         if (-not $svc -or "$($svc.Status)" -eq 'Stopped') { continue }
         if (-not $PSCmdlet.ShouldProcess($name, 'Stop-Service before schema change')) { continue }
+
+        $info = Get-CimInstance -ClassName Win32_Service -Filter "Name='$name'" -ErrorAction SilentlyContinue
+        $process = if ($info -and $info.ProcessId) { Get-Process -Id $info.ProcessId -ErrorAction SilentlyContinue }
 
         Stop-Service -Name $name -Force -NoWait
         try {
@@ -1276,6 +1289,17 @@ function Stop-EcrServicesForSchema {
         catch {
             throw ("Служба $name не зупинилась за $TimeoutSeconds с — схему НЕ змінено. Зупиніть її вручну " +
                 "(Stop-Service $name) і запустіть скрипт знову. $($_.Exception.Message)")
+        }
+
+        # Служба буває Stopped на мить раніше, ніж закінчився її процес: доти він ще тримає базу. Не довше хвилини.
+        for ($i = 0; $process -and $i -lt 120; $i++) {
+            $still = Get-Process -Id $process.Id -ErrorAction SilentlyContinue
+            if (-not $still -or $still.ProcessName -ne $process.ProcessName) { $process = $null; break }
+            Start-Sleep -Milliseconds 500
+        }
+        if ($process) {
+            throw ("Служба $name зупинилась, але її процес $($process.ProcessName) (PID $($process.Id)) ще працює — схему НЕ змінено. " +
+                "Дочекайтеся його кінця (Get-Process -Id $($process.Id)) і запустіть скрипт знову.")
         }
         $stopped.Add($name)
     }

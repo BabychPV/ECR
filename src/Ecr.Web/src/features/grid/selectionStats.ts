@@ -1,6 +1,6 @@
 import type { TableSliceDto } from '@/api/types';
 import { cellKey } from './permissions';
-import { addendOf, isTotalableColumn, scaledOf, unscale, type ColumnTotal, type TotalsEdit } from './gridTotals';
+import { addendOf, isTotalableColumn, scaledOf, showsTotal, unscale, type ColumnTotal, type TotalsEdit } from './gridTotals';
 import { isPlaceholderRow } from './paging/pagedSource';
 import type { GridSelection } from './selection';
 
@@ -43,6 +43,21 @@ export function wholeColumnStats({ slice, columns, range }: SelectionStatsInput,
 
 /** Every row of the table on the screen is selected. */
 export const isWholeColumns = ({ slice, range }: SelectionStatsInput): boolean => range !== null && range.fromRow <= 0 && range.toRow >= slice.rows.length - 1;
+
+/**
+ * F193: every row has come and the page sums the columns itself, leaving out those whose total is switched off; the selection has to add
+ * them up from the rows.
+ */
+export const lacksOwnSum = (input: SelectionStatsInput, totals: ReadonlyMap<string, ColumnTotal>): boolean => {
+  const { slice, columns, range } = input;
+  if (range === null) return false;
+  const props = new Set(columns.slice(range.fromColumn, range.toColumn + 1).map((column) => String(column.prop)));
+
+  return (
+    slice.columns.some((column) => props.has(column.code) && isTotalableColumn(column) && !showsTotal(column) && !totals.has(column.code)) &&
+    !hasRowsNotLoaded(input)
+  );
+};
 
 /** Some of the selected rows are not loaded: their numbers are not in the sum. */
 export const hasRowsNotLoaded = ({ slice, range }: SelectionStatsInput): boolean =>

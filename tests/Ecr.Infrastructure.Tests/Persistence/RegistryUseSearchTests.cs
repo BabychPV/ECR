@@ -171,7 +171,8 @@ public sealed partial class RegistryUseSearchTests(RegistryUseDatabase database,
         await FillAsync(connection, "cfg.FormulaDef", Numbers(30_000), new()
         {
             ["Id"] = "7000000 + s.n",
-            ["Expression"] = "REPLICATE(N'SUM([Sheet].[Table].[Column' + CAST(s.n % 97 AS nvarchar(9)) + N']) * [Row].[Density] / 1000.0 + ', 1 + s.n % 8)",
+            ["Expression"] = "CASE WHEN s.n = 15000 THEN N'1 + price_kind' ELSE "
+                + "REPLICATE(N'SUM([Sheet].[Table].[Column' + CAST(s.n % 97 AS nvarchar(9)) + N']) * [Row].[Density] / 1000.0 + ', 1 + s.n % 8) END",
         });
         await FillAsync(connection, "calc.Methodology", Numbers(420), new() { ["Id"] = "7000000 + s.n" });
         await FillAsync(connection, "calc.MethodologyVersion", Numbers(420), new()
@@ -189,8 +190,12 @@ public sealed partial class RegistryUseSearchTests(RegistryUseDatabase database,
         for (var run = 0; run < 4; run++)
         {
             var start = await CpuAsync(db);
-            await new RegistryDeletionStore(db).ReadFactsAsync(code, lockForChange: false, CancellationToken.None);
+            var facts = await new RegistryDeletionStore(db).ReadFactsAsync(code, lockForChange: false, CancellationToken.None);
             output.WriteLine($"run {run}: {await CpuAsync(db) - start} ms CPU");
+
+            // A price is worth something only with the complete answer: the one formula of the 30,000 that names the registry, and nothing else.
+            Assert.NotNull(facts);
+            Assert.Equal([RegistryDeletionHandler.ExpressionKind + "|cfg.FormulaDef#7015000"], Recognised(facts, facts.Texts));
         }
 
         // Only plans of this database: the text of another one opens that database (PlanCache).

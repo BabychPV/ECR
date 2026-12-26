@@ -135,6 +135,27 @@ describe('features/piBinding — integ-pi-binding-next', () => {
     expect(screen.queryByTestId('pi-bindings-not-supported')).toBeNull();
   });
 
+  it.each([
+    { rowMode: 'Dynamic', rows: [], text: 'piBinding.noTemplateRowsFree' },
+    { rowMode: 'Fixed', rows: [], text: 'piBinding.noTemplateRowsYet' },
+    { rowMode: 'Mixed', rows: [], text: 'piBinding.noTemplateRowsYet' },
+  ])('F203: $rowMode table without a row of the template — why nothing can be bound and what to do', async (over) => {
+    fetchCellBindings.mockResolvedValue([]);
+    renderWithQuery(<TableBindingsPanel table={{ ...table, ...over } as unknown as TemplateTable} canManage />);
+
+    expect((await screen.findByTestId('pi-bindings-no-rows')).textContent).toContain(over.text);
+    expect(screen.queryByText(/piBinding\.hint/)).toBeNull();
+    expect(screen.queryByTestId('pi-bindings-rows')).toBeNull();
+  });
+
+  it('F203: a table with a row of the template does not say that it has none', async () => {
+    fetchCellBindings.mockResolvedValue([]);
+    renderWithQuery(<TableBindingsPanel table={table} canManage />);
+
+    expect(await screen.findByTestId('pi-bindings-rows')).toBeTruthy();
+    expect(screen.queryByTestId('pi-bindings-no-rows')).toBeNull();
+  });
+
   it('pi-binding-year: a table kept once a year offers its cells without a month column, an ordinary one does not', async () => {
     fetchCellBindings.mockResolvedValue([]);
     const noMonths = {

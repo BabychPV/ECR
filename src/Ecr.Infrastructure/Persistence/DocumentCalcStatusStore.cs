@@ -25,7 +25,8 @@ public sealed class DocumentCalcStatusStore(
     Domain.Services.MonthColumnCodes? monthCodes = null,
     Microsoft.Extensions.Caching.Memory.IMemoryCache? cache = null,
     IMetadataCache? metadata = null,
-    IColumnRenameMap? columnRenames = null) : IDocumentCalcStatusStore
+    IColumnRenameMap? columnRenames = null,
+    IMonthColumnRouter? router = null) : IDocumentCalcStatusStore
 {
     /// <summary>Стеля задач документа у відповіді (живих задач документа — одиниці; стеля — запобіжник).</summary>
     private const int MaxActive = 20;
@@ -63,7 +64,7 @@ public sealed class DocumentCalcStatusStore(
         =>
         [
             .. (await ApprovedReadsMark
-                    .LiveAsync(db, documentId, monthCodes ?? Domain.Services.MonthColumnCodes.Default, cache, metadata, columnRenames, ct)
+                    .LiveAsync(db, documentId, monthCodes ?? Domain.Services.MonthColumnCodes.Default, cache, metadata, columnRenames, router, ct)
                     .ConfigureAwait(false))
                 .Select(m => new StaleMonthFact(m.PeriodKey, DateTime.SpecifyKind(m.Since, DateTimeKind.Utc))),
         ];

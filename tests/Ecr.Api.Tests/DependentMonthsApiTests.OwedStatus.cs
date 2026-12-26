@@ -28,7 +28,7 @@ public sealed partial class DependentMonthsApiTests
             await KillWhileCalculatingAsync(s, databaseQueue).ConfigureAwait(true);
         }
 
-        var work = new OwedWork(() => ShownAsync(s, otherSheet: true));
+        var work = new OwedWork(s);
         using var app = Boot(work.Register, databaseQueue);
         var silent = new List<string>();
         var seen = new List<string>();

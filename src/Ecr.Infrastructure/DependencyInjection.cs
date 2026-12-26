@@ -8,6 +8,8 @@ using Ecr.Infrastructure.Startup;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Quartz;
 
 namespace Ecr.Infrastructure;
@@ -560,6 +562,12 @@ public static class DependencyInjection
             // жоден статус про це не сказав би.
             options.WaitForJobsToComplete = true;
         });
+
+        // The wait above has no limit of its own: the stop ends with the limit of the host, whatever a job does.
+        var quartzService = services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(QuartzHostedService));
+        services[services.IndexOf(quartzService)] = ServiceDescriptor.Singleton<IHostedService>(sp => new Jobs.QuartzStopWithinLimit(
+            ActivatorUtilities.CreateInstance<QuartzHostedService>(sp), sp.GetRequiredService<ISchedulerFactory>(),
+            sp.GetRequiredService<ILogger<Jobs.QuartzStopWithinLimit>>()));
 
         // ⚠ Місток Quartz → IBackgroundJob. Transient, бо Quartz створює
         // екземпляр на кожен запуск; свій scope задача відкриває сама.
