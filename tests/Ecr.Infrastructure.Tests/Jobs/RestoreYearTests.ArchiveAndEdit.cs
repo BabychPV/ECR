@@ -210,14 +210,20 @@ public sealed partial class RestoreYearTests
 
     /// <summary>
     /// The procedure that gives the keys back wants whole tables. Who saves a cell meanwhile stands behind it, so it gives up after some seconds, says so, and
-    /// gives the key back when it is started again.
+    /// gives the key back when it is started again. When only the table the key points to is in use, the server says 1750, the same as for a table that
+    /// has lost its own key: the text names both causes then.
     /// </summary>
-    /// <remarks>Mutation: remove <c>SET LOCK_TIMEOUT</c> from <c>arc.usp_RestoreArchiveConstraints</c> - red, it waits until the limit of the command.</remarks>
-    [Fact]
+    /// <remarks>
+    /// Mutations: remove <c>SET LOCK_TIMEOUT</c> from <c>arc.usp_RestoreArchiveConstraints</c> - red, it waits until the limit of the command; take 1750 out
+    /// of its CATCH - the row of the parent is red.
+    /// </remarks>
+    [Theory]
+    [InlineData(false, "the tables of the documents are in use")]
+    [InlineData(true, "Either doc.TableRow is in use, or it has lost its primary key (PeriodKey, Id)")]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D-L3")]
-    public async Task Giving_the_keys_back_ends_with_a_reason_while_the_tables_are_in_use()
+    public async Task Giving_the_keys_back_ends_with_a_reason_while_the_tables_are_in_use(bool onlyTheParent, string cause)
     {
         var doc = await DocumentAsync(208207);
         await CellAsync(doc, 0, 1, 5m);
@@ -227,11 +233,16 @@ public sealed partial class RestoreYearTests
         try
         {
             await ExecuteAsync("ALTER TABLE doc.CellValue DROP CONSTRAINT FK_CellValue_Row;");
-            await RunAsync(editor, $"""
-                BEGIN TRANSACTION;
-                UPDATE doc.CellValue SET ValueNumeric = 6
-                 WHERE PeriodKey = 208207 AND TableRowId = {doc.RowIds[0]} AND ColumnDefId = {doc.ColumnDefIds[1]};
-                """);
+            await RunAsync(editor, onlyTheParent
+                ? $"""
+                    BEGIN TRANSACTION;
+                    UPDATE doc.TableRow SET ModifiedAt = SYSUTCDATETIME() WHERE PeriodKey = 208207 AND Id = {doc.RowIds[0]};
+                    """
+                : $"""
+                    BEGIN TRANSACTION;
+                    UPDATE doc.CellValue SET ValueNumeric = 6
+                     WHERE PeriodKey = 208207 AND TableRowId = {doc.RowIds[0]} AND ColumnDefId = {doc.ColumnDefIds[1]};
+                    """);
             refusal = await Assert.ThrowsAsync<SqlException>(() => ExecuteAsync("EXEC arc.usp_RestoreArchiveConstraints;"));
         }
         finally
@@ -242,8 +253,9 @@ public sealed partial class RestoreYearTests
 
         Assert.True(refusal.Number == 50024, $"{refusal.Number}: {refusal.Message}");
         Assert.Contains("FK_CellValue_Row", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains(cause, refusal.Message, StringComparison.Ordinal);
         Assert.Contains("start it again", refusal.Message, StringComparison.Ordinal);
-        Assert.Equal(6m, await ValueAsync(doc, 0, 1));
+        Assert.Equal(onlyTheParent ? 5m : 6m, await ValueAsync(doc, 0, 1));
         Assert.Equal(1, await ScalarAsync<int>(TrustedRowKey));
     }
 

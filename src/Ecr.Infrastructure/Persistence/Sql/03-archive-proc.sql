@@ -44,7 +44,7 @@ BEGIN
     SET NOCOUNT ON;
     SET LOCK_TIMEOUT 5000;
 
-    DECLARE @key nvarchar(60) = N'FK_TableRow_Instance (doc.TableRow)';
+    DECLARE @key nvarchar(60) = N'FK_TableRow_Instance (doc.TableRow)', @parent nvarchar(60) = N'doc.TableInstance';
 
     BEGIN TRY
         IF OBJECT_ID(N'doc.FK_TableRow_Instance', N'F') IS NULL
@@ -52,7 +52,7 @@ BEGIN
                 ADD CONSTRAINT FK_TableRow_Instance FOREIGN KEY (PeriodKey, TableInstanceId)
                 REFERENCES doc.TableInstance (PeriodKey, Id);
 
-        SET @key = N'FK_CellValue_Row (doc.CellValue)';
+        SELECT @key = N'FK_CellValue_Row (doc.CellValue)', @parent = N'doc.TableRow';
 
         IF OBJECT_ID(N'doc.FK_CellValue_Row', N'F') IS NULL
             ALTER TABLE doc.CellValue WITH CHECK
@@ -60,12 +60,20 @@ BEGIN
                 REFERENCES doc.TableRow (PeriodKey, Id);
     END TRY
     BEGIN CATCH
-        IF ERROR_NUMBER() NOT IN (1205, 1222)
+        -- 1750 is "see previous errors": the wait for the table the key points to, but also a table without the key it needs. Only the last number is
+        -- seen here, so the text names both causes.
+        IF ERROR_NUMBER() NOT IN (1205, 1222, 1750)
             THROW;
 
-        DECLARE @busy nvarchar(400) =
-            N'The foreign key ' + @key + N' was not given back: the tables of the documents are in use. No data were changed. '
-            + N'When nobody works (reports, imports, calculations), start it again: EXEC arc.usp_RestoreArchiveConstraints.';
+        DECLARE @busy nvarchar(1000) =
+            N'The foreign key ' + @key + N' was not given back'
+            + CASE WHEN ERROR_NUMBER() = 1750
+                   THEN N'. Either ' + @parent + N' is in use, or it has lost its primary key (PeriodKey, Id).'
+                   ELSE N': the tables of the documents are in use.' END
+            + N' No data were changed. When nobody works (reports, imports, calculations), start it again: EXEC arc.usp_RestoreArchiveConstraints.'
+            + CASE WHEN ERROR_NUMBER() = 1750
+                   THEN N' If it stops with this message at such a time too, the primary key is missing: give it back first (sys.key_constraints shows it).'
+                   ELSE N'' END;
 
         THROW 50024, @busy, 1;
     END CATCH;
