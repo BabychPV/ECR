@@ -54,6 +54,7 @@ public sealed class RegistryMissVisibilityTests
         WithAGrantOnTheRegistry,
         WithoutTheRegistry,
         DeniedTheRegistry,
+        DeniedTheRegistryInThisProject,
         WithoutTheInput,
     }
 
@@ -70,6 +71,7 @@ public sealed class RegistryMissVisibilityTests
     [InlineData(Reader.WithAGrantOnTheRegistry, true)]
     [InlineData(Reader.WithoutTheRegistry, false)]
     [InlineData(Reader.DeniedTheRegistry, false)]
+    [InlineData(Reader.DeniedTheRegistryInThisProject, false)]
     [InlineData(Reader.WithoutTheInput, false)]
     public async Task The_table_says_it_only_to_who_may_know(Reader reader, bool told)
     {
@@ -84,6 +86,7 @@ public sealed class RegistryMissVisibilityTests
     [InlineData(Reader.WithAGrantOnTheRegistry, true)]
     [InlineData(Reader.WithoutTheRegistry, false)]
     [InlineData(Reader.DeniedTheRegistry, false)]
+    [InlineData(Reader.DeniedTheRegistryInThisProject, false)]
     [InlineData(Reader.WithoutTheInput, false)]
     public async Task The_list_of_issues_says_it_only_to_who_may_know(Reader reader, bool told)
     {
@@ -103,6 +106,7 @@ public sealed class RegistryMissVisibilityTests
     [InlineData(Reader.WithAGrantOnTheRegistry, true)]
     [InlineData(Reader.WithoutTheRegistry, false)]
     [InlineData(Reader.DeniedTheRegistry, false)]
+    [InlineData(Reader.DeniedTheRegistryInThisProject, false)]
     [InlineData(Reader.WithoutTheInput, false)]
     public async Task The_steps_of_a_methodology_say_it_only_to_who_may_know(Reader reader, bool told)
     {
@@ -147,7 +151,18 @@ public sealed class RegistryMissVisibilityTests
 
     private AccessProfile Profile(Reader reader)
     {
-        var builder = new AccessBuilder { UserId = 9 }
+        var ofProject = new ScopedProjectAccess(
+            new Dictionary<string, GrantLevel>(), new HashSet<string>(), new HashSet<int>(), new HashSet<string>())
+        {
+            RegistryDenies = new HashSet<int> { Registry },
+        };
+        var builder = new AccessBuilder
+            {
+                UserId = 9,
+                ScopedAccess = reader == Reader.DeniedTheRegistryInThisProject
+                    ? new Dictionary<int, ScopedProjectAccess> { [AccessBuilder.ProjectId] = ofProject }
+                    : new Dictionary<int, ScopedProjectAccess>(),
+            }
             .Permission("Document.View")
             .Permission("Calculation.View")
             .Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read);
