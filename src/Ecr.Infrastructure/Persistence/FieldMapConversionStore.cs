@@ -157,14 +157,31 @@ public sealed partial class FieldMapConversionStore(
         """;
 
     /// <summary>Marks them as manual values instead of PI, those that have no mark yet; answers how many numbers stay for each binding.</summary>
+    /// <remarks>
+    /// The marks go in portions of <c>@portion</c>, each a statement of its own in the transaction of the caller. A statement with about 5,000 locks takes the
+    /// whole table instead, until the commit, and a recalculation of any other project then waits and is told "busy".
+    /// </remarks>
     internal const string KeepHumanCellsSql = $"""
         {HumanCellsSql}
-        INSERT INTO doc.CellFormulaOverride
-            (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetByUserId, SetAt, SourceKind, BindingId)
-        SELECT f.PeriodKey, f.TableRowId, f.ColumnDefId, f.TableInstanceId, @reason, ISNULL(@user, b.CreatedByUserId), @at, 1, f.BindingId
+        DECLARE @mark TABLE (Place int IDENTITY(1, 1) NOT NULL PRIMARY KEY, PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL,
+                             TableInstanceId bigint NOT NULL, SetByUserId int NOT NULL, BindingId int NOT NULL);
+        INSERT @mark (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, SetByUserId, BindingId)
+        SELECT f.PeriodKey, f.TableRowId, f.ColumnDefId, f.TableInstanceId, ISNULL(@user, b.CreatedByUserId), f.BindingId
           FROM @found AS f
           JOIN ext.CellSourceBinding AS b ON b.Id = f.BindingId
-         WHERE f.Marked = 0;
+         WHERE f.Marked = 0
+         ORDER BY f.PeriodKey, f.TableRowId, f.ColumnDefId
+        OPTION (RECOMPILE);
+        DECLARE @from int = 1, @last int = (SELECT MAX(m.Place) FROM @mark AS m);
+        WHILE @from <= @last
+        BEGIN
+            INSERT INTO doc.CellFormulaOverride WITH (ROWLOCK)
+                (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetByUserId, SetAt, SourceKind, BindingId)
+            SELECT m.PeriodKey, m.TableRowId, m.ColumnDefId, m.TableInstanceId, @reason, m.SetByUserId, @at, 1, m.BindingId
+              FROM @mark AS m
+             WHERE m.Place BETWEEN @from AND @from + @portion - 1;
+            SET @from += @portion;
+        END;
         SELECT f.BindingId, COUNT(*) AS Cells FROM @found AS f GROUP BY f.BindingId;
         """;
 
@@ -345,6 +362,7 @@ public sealed partial class FieldMapConversionStore(
                     new SqlParameter("@reason", SqlDbType.NVarChar, 1000) { Value = reason },
                     new SqlParameter("@user", SqlDbType.Int) { Value = userId is { } user ? user : DBNull.Value },
                     new SqlParameter("@at", SqlDbType.DateTime2) { Value = at },
+                    new SqlParameter("@portion", SqlDbType.Int) { Value = NormalizedCellStore.CellWriteChunkSize },
                 ])
             .ToListAsync(ct)
             .ConfigureAwait(false);

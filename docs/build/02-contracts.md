@@ -4870,6 +4870,7 @@ public interface ISourceEventMapStore
 connection made meanwhile found no numbers. Submitted and approved months get them too; the mark names the one who made the connection. Called by
 `ArchiveRestoreExecutor` for the whole year (`projectId` is `null`) and by `UnarchiveProjectHandler` for the project it opens. The command may run
 for an hour, or as long as the caller allows when that is more; `UnarchiveProjectHandler` locks the project first (`IProjectTemplateStore.LockProjectAsync`).
+The marks are inserted in portions of 4,000 with row locks, so that other projects do not wait for the whole table.
 
 #### `ICellFillers` - one machine writes a cell
 
