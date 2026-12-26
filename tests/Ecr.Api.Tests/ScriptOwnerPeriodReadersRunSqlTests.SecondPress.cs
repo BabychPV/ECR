@@ -1,8 +1,6 @@
 // tests/Ecr.Api.Tests/ScriptOwnerPeriodReadersRunSqlTests.SecondPress.cs
-using System.Globalization;
 using System.Text.RegularExpressions;
 using Ecr.Application.Documents;
-using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -193,56 +191,71 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.Equal("M01|20", await ReaderValueAsync(world, 1, "M01"));
     }
 
-    /// <summary>January and February read each other and never come to rest: the queue ends, and the month left behind is named and marked.</summary>
+    /// <summary>
+    /// January and February read each other by two methodologies: the calculation refuses with words that name the circle, before it writes a number.
+    /// </summary>
     /// <remarks>
-    /// A circle consists of scripts only: a template formula never reads the result of a methodology (D-69), so none can close it. Each month begins
-    /// with 1 while the other has no number; without a beginning neither would ever have one, and nothing would be out of date.
+    /// The publication refuses it too, but not always: here the first one was published while the column it reads had no binding. One methodology
+    /// cannot close a circle, it never gets its own result; a template formula neither, it reads no result of a methodology (D-69).
     /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-year-needs-no-second-press")]
-    public async Task Months_in_a_circle_end_out_of_date_and_are_named()
+    public async Task Months_that_read_each_other_are_refused_and_nothing_is_written()
     {
         var world = await ArrangeEmptyAsync(TemplateLayout.YearWithMonthColumns);
+        var january = await PublishRecordedAsync(world, "M01", Code("X", 1), "(row.X?[2] == null ? 0 : row.X?[2])", " + 1", library: false);
+        var february = await PublishRecordedAsync(world, "M02", Code("X", 2), "(row.X?[1] == null ? 0 : row.X?[1])", " + 1", library: false);
+        await DependAsync(world, february, january);
 
-        // One methodology that reads its own results of the other month: between two of them a circle is refused.
-        var text = $"""
-            rows from {world.TableCode};
-            output M01: kg = row.X?[2] == null ? 1 : row.X?[2] + 1;
-            output M02: kg = row.X?[1] == null ? 1 : row.X?[1] + 1;
-            """;
-        var both = await PublishOnAsync(world, world.Doc.TableDefId, await ColumnIdAsync(world, Code("X", 1)), "M01", text);
-        await using (var db = world.Builder.CreateContext())
-        {
-            var version = await db.MethodologyVersions.SingleAsync(v => v.MethodologyId == both);
-            var unit = await db.MethodologyOutputs.Where(o => o.MethodologyVersionId == version.Id).Select(o => o.UnitId).SingleAsync();
-            var second = new MethodologyOutput(version.Id, EcrCode.Create("M02"), unit, 2);
-            second.SetPerSubstance(false);
-            db.MethodologyOutputs.Add(second);
-            db.CalculationBindings.Add(new CalculationBinding(
-                world.Doc.TableDefId, await ColumnIdAsync(world, Code("X", 2)), both, "M02", "{}"));
-            await db.SaveChangesAsync();
-        }
+        var refused = await Assert.ThrowsAsync<Ecr.Domain.Abstractions.DomainException>(() => PressYearAsync(world, minutes: 0));
 
-        await using var harness = new Harness(sql.ConnectionString, Now, running: true);
+        Assert.Equal("err.ECR-CALC-0422.scriptResultCycle", refused.Details!["messageKey"]);
+        Assert.NotEmpty(Assert.IsType<string>(refused.Details["sheets"]));
+        await using var db = world.Builder.CreateContext();
+        Assert.False(await db.CalculationResults.AnyAsync(r => r.DocumentId == world.Doc.DocumentId));
+        Assert.Equal(0, await MarksWrittenAsync(world));
+    }
+
+    /// <summary>
+    /// The guard behind it: a month that has had all its passes in a chain gets no other one, and says so. It stays out of date and the job names it.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-year-needs-no-second-press")]
+    public async Task A_month_that_has_had_all_its_passes_stays_out_of_date_and_is_named()
+    {
+        var world = await ArrangeLaterReadersAsync(Way.Scripts);
+        await SetInputAsync(world, month: 3, 10m);
+        await PressYearAsync(world, minutes: 0);
+        await SetInputAsync(world, month: 3, 30m);
+        await using var harness = new Harness(sql.ConnectionString, Now.AddMinutes(10), running: true);
         await harness.RefreshRegistryAsync();
-        for (var press = 0; press < 2; press++)
+        await harness.RunAsync(world, Period(3));
+
+        // Only February waits, and January has been calculated in its chain as often as a month may be.
+        var (target, request) = harness.Queue.Single(q => q.Value.PeriodKey == Period(2));
+        var history = request.ReaderPasses;
+        for (var pass = 0; pass < ReaderPassHistory.Limit; pass++)
         {
-            await harness.RunAsync(world, periodKey: null);
-            var passes = await harness.DrainAsync();
-            Assert.True(passes.GroupBy(p => p).All(p => p.Count() <= ReaderPassHistory.Limit), string.Join(", ", passes));
+            history = ReaderPassHistory.With(history, Period(1));
         }
 
-        var named = harness.Messages
-            .Where(m => m.Contains(RecalculationJob.MonthsInCircleKey, StringComparison.Ordinal))
-            .SelectMany(m => Regex.Matches(m, @"(\d{4})-(\d{2})").Select(x => int.Parse(x.Groups[1].Value + x.Groups[2].Value, CultureInfo.InvariantCulture)))
-            .ToHashSet();
-        var stale = await StaleMonthsAsync(world);
-        Assert.True(
-            stale.Length > 0,
-            $"{await ReaderValueAsync(world, 1, "M01")}, {await ReaderValueAsync(world, 2, "M02")}, {await MarksWrittenAsync(world)} marks; {string.Join(" / ", harness.Messages)}");
-        Assert.All(stale, month => Assert.Contains(month, named));
+        harness.Queue.Clear();
+        harness.Queue[target] = request with { ReaderPasses = history };
+
+        var passes = await harness.DrainAsync();
+
+        Assert.DoesNotContain(Period(1), passes);
+        Assert.Equal("M02|60", await ReaderValueAsync(world, 2, "M02"));
+        Assert.Equal("M01|20", await ReaderValueAsync(world, 1, "M01"));
+        Assert.Contains(Period(1), await StaleMonthsAsync(world));
+        Assert.Contains(
+            harness.Messages,
+            m => m.Contains(RecalculationJob.MonthsInCircleKey, StringComparison.Ordinal)
+                 && m.Contains($"{Year:0000}-01", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -255,7 +268,11 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     [Trait("Requirement", "fx-year-needs-no-second-press")]
     public async Task A_total_of_the_year_that_a_script_reads_costs_one_pass_per_month()
     {
-        const int Ceiling = 1; // Set from the first counted run.
+        // Measured: 1306 commands (once 1305). About 80 are the job of the formula; each of the 12 passes costs about 102: 28 for the configuration
+        // (bindings, versions, reads, units), 28 for the document (tables, rows, cells, periods), 18 for its runs, results and marks, 11 for approvals
+        // and closing, 10 write, 7 are locks, ids and savepoints. Every pass is a job of its own and asks each of them once or twice: none is
+        // repeated per row, column or month. One pass more is over the ceiling.
+        const int Ceiling = 1350;
         var world = await WithTwelveMonthsAsync(await ArrangeEmptyAsync(TemplateLayout.YearWithMonthColumns));
 
         // Formulas all the way: a template formula never reads the result of a methodology (D-69).
@@ -296,7 +313,11 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.Empty(await StaleMonthsAsync(world));
         Assert.True(passes.Distinct().Count() == passes.Count, string.Join(", ", passes));
         Assert.Empty(await PressYearAsync(world, minutes: 30));
-        Assert.True(seen.Count <= Ceiling, $"{passes.Count} passes, {seen.Count} commands");
+        Assert.Equal(12, passes.Count);
+        Assert.True(
+            seen.Count <= Ceiling,
+            $"{passes.Count} passes, {seen.Count} commands; the most frequent:\n"
+            + string.Join("\n", seen.GroupBy(c => c).OrderByDescending(g => g.Count()).Take(15).Select(g => $"{g.Count()} x {Regex.Replace(g.Key, @"\s+", " ")}")));
     }
 
     /// <summary>A recalculation of the year, or of one month, and then all that it has put in the queue; the answer is the months of the passes.</summary>
