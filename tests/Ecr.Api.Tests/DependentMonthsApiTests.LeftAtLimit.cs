@@ -104,7 +104,9 @@ public sealed partial class DependentMonthsApiTests
             {
                 // Its own row goes on (queue in the database), or it is closed with a reason (queue in memory).
                 Assert.True(
-                    databaseQueue ? job.State == "Succeeded" : job.State == "Failed" && !string.IsNullOrWhiteSpace(job.Error),
+                    databaseQueue
+                        ? job.State == "Succeeded"
+                        : job.State == "Failed" && JobProgressMessageCodec.TryDecode(job.Error, out var reason) && reason.Key == "jobs.applicationRestarted",
                     $"The row of the job that was left says nothing. {text}");
             }
         }

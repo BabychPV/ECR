@@ -1,11 +1,14 @@
 // tests/Ecr.Api.Tests/Startup/HostStopLimitTests.cs
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using Ecr.Application.Ports;
+using Ecr.Infrastructure.Jobs;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Quartz;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -29,11 +32,13 @@ public sealed class HostStopLimitTests(SqlServerFixture sql)
     [Theory]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-host-stop-limit")]
-    [InlineData("Quartz")]
-    [InlineData("Database")]
-    public async Task The_service_stops_within_its_limit_while_a_job_runs_a_statement_that_cannot_be_cancelled(string queue)
+    [InlineData("Quartz", Place.Body)]
+    [InlineData("Database", Place.Body)]
+    [InlineData("Quartz", Place.BeforeBody)]
+    [InlineData("Database", Place.AfterSettle)]
+    public async Task The_service_stops_within_its_limit_while_a_job_runs_a_statement_that_cannot_be_cancelled(string queue, Place place)
     {
-        var work = new StandingWork(sql.ConnectionString);
+        var work = new StandingWork(sql.ConnectionString, place);
         using var app = new EcrApiFactory(sql)
         {
             Settings = new Dictionary<string, string>
@@ -45,6 +50,10 @@ public sealed class HostStopLimitTests(SqlServerFixture sql)
             {
                 services.AddSingleton(work);
                 services.AddScoped<IReportViewsJob, StandingJob>();
+                if (place == Place.BeforeBody)
+                {
+                    services.AddSingleton<IMaintenanceWindow, StandingWindow>();
+                }
             },
         };
 
@@ -56,6 +65,7 @@ public sealed class HostStopLimitTests(SqlServerFixture sql)
             await using (var scope = app.Services.CreateAsyncScope())
             {
                 var jobs = scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>();
+                work.Armed = true;
                 rows =
                 [
                     await jobs.EnqueueAsync<IReportViewsJob>(new ReportViewsTask(0), CancellationToken.None).ConfigureAwait(true),
@@ -84,17 +94,120 @@ public sealed class HostStopLimitTests(SqlServerFixture sql)
             await db.JobProgresses.Where(j => rows.Contains(j.JobId)).ExecuteDeleteAsync().ConfigureAwait(true);
         }
 
-        var text = $"{queue}: the host stopped after {stopped.TotalSeconds:0.0} s, its limit is {ShutdownSeconds} s; "
+        var text = $"{queue}, {place}: the host stopped after {stopped.TotalSeconds:0.0} s, its limit is {ShutdownSeconds} s; "
             + $"the other job was cancelled after {otherCancelled?.TotalSeconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) ?? "-"} s.";
         Assert.True(stopped < TimeSpan.FromSeconds(ShutdownSeconds * 2), text);
         Assert.True(otherCancelled < TimeSpan.FromSeconds(ShutdownSeconds), text);
+
+        // What went wrong while the other job was cancelled, and which job was left behind: both are in the log.
+        var log = string.Join('\n', app.ServerLog);
+        Assert.True(log.Contains(CallbackFault, StringComparison.Ordinal), $"The fault of the callback is not in the log. {text}\n{log}");
+        var left = app.ServerLog.Where(l => l.Contains("The service stops while", StringComparison.Ordinal)).ToArray();
+        Assert.True(
+            queue == "Quartz" ? left.Length == 1 && rows.Any(r => left[0].Contains(r, StringComparison.Ordinal)) : left.Length == 0,
+            $"The log about jobs of Quartz that were left behind: {string.Join(" | ", left)}. {text}");
+    }
+
+    /// <summary>
+    /// A job of a schedule that fires while the service stops. It would start after the running jobs have got their cancellation, get none, and
+    /// be cut off with the process.
+    /// </summary>
+    /// <remarks>Queue in the database: the worker uses the whole limit, and the schedules go on firing meanwhile.</remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-host-stop-limit")]
+    public async Task A_schedule_that_fires_while_the_service_stops_starts_no_job_that_is_cut_off()
+    {
+        const string Tick = "fx-host-stop-tick";
+        var work = new StandingWork(sql.ConnectionString, Place.Body);
+        var ticks = new Ticks(work.Watch);
+        using var app = new EcrApiFactory(sql)
+        {
+            Settings = new Dictionary<string, string>
+            {
+                ["Jobs:Queue:Mode"] = "Database",
+                ["Jobs:ShutdownTimeoutSeconds"] = ShutdownSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            },
+            ExtraServices = services =>
+            {
+                services.AddSingleton(work);
+                services.AddSingleton(ticks);
+                services.AddScoped<IReportViewsJob, StandingJob>();
+                services.AddScoped<TickJob>();
+            },
+        };
+
+        string[] rows = [Tick];
+        try
+        {
+            await using (var scope = app.Services.CreateAsyncScope())
+            {
+                rows =
+                [
+                    Tick,
+                    await scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>()
+                        .EnqueueAsync<IReportViewsJob>(new ReportViewsTask(0), CancellationToken.None).ConfigureAwait(true),
+                ];
+            }
+
+            await work.StatementRuns.Task.WaitAsync(TimeSpan.FromMinutes(1)).ConfigureAwait(true);
+
+            // The test host lets no cron trigger fire, so the schedule is a simple trigger.
+            var quartz = await app.Services.GetRequiredService<ISchedulerFactory>().GetScheduler().ConfigureAwait(true);
+            await quartz.ScheduleJob(
+                JobBuilder.Create<QuartzJobAdapter>().WithIdentity(Tick)
+                    .UsingJobData(QuartzJobScheduler.JobCodeKey, typeof(TickJob).FullName!)
+                    .UsingJobData(QuartzJobScheduler.PayloadKey, "null")
+                    .UsingJobData(QuartzJobScheduler.RecurringKey, "1").Build(),
+                TriggerBuilder.Create().StartNow().WithSimpleSchedule(s => s.WithInterval(TimeSpan.FromMilliseconds(500)).RepeatForever()).Build())
+                .ConfigureAwait(true);
+            await ticks.First.Task.WaitAsync(TimeSpan.FromMinutes(1)).ConfigureAwait(true);
+
+            var host = app.Services.GetRequiredService<IHostApplicationLifetime>();
+            var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            await using var registration = host.ApplicationStopped.Register(() => ended.TrySetResult()).ConfigureAwait(true);
+            work.Watch.Start();
+            host.StopApplication();
+            await ended.Task.WaitAsync(TimeSpan.FromMinutes(2)).ConfigureAwait(true);
+
+            var cut = ticks.Started.Where(t => !t.Cancelled).Select(t => $"{t.At.TotalSeconds:0.0} s").ToArray();
+            Assert.True(
+                cut.Length == 0,
+                $"The host stopped after {work.Watch.Elapsed.TotalSeconds:0.0} s; jobs that got no cancellation started after: {string.Join(", ", cut)}.");
+        }
+        finally
+        {
+            ticks.End.TrySetResult();
+            await work.EndStatementAsync().ConfigureAwait(true);
+            await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+            await db.JobProgresses.Where(j => rows.Contains(j.JobId)).ExecuteDeleteAsync().ConfigureAwait(true);
+        }
+    }
+
+    private const string CallbackFault = "fault of the callback of the test";
+
+    /// <summary>Where the statement stands.</summary>
+    public enum Place
+    {
+        /// <summary>In the job itself.</summary>
+        Body,
+
+        /// <summary>In what the adapter of Quartz reads before the job.</summary>
+        BeforeBody,
+
+        /// <summary>In the clean-up that the job has handed to the worker.</summary>
+        AfterSettle,
     }
 
     /// <summary>The two jobs of the test.</summary>
-    private sealed class StandingWork(string connectionString)
+    private sealed class StandingWork(string connectionString, Place place)
     {
         private int jobs;
+        private int reads;
         private int session;
+
+        /// <summary>The jobs of the test come next; what runs before them does not count.</summary>
+        public volatile bool Armed;
 
         public Stopwatch Watch { get; } = new();
 
@@ -105,7 +218,24 @@ public sealed class HostStopLimitTests(SqlServerFixture sql)
 
         public TimeSpan? OtherCancelled { get; private set; }
 
-        public Task RunAsync(CancellationToken ct) => Interlocked.Increment(ref jobs) == 1 ? StatementAsync(ct) : OtherAsync(ct);
+        public Task RunAsync(IJobLeaseContext? lease, CancellationToken ct)
+        {
+            if (place == Place.BeforeBody || Interlocked.Increment(ref jobs) > 1)
+            {
+                return OtherAsync(ct);
+            }
+
+            if (place == Place.Body)
+            {
+                return StatementAsync(ct);
+            }
+
+            Assert.True(lease?.TryRunAfterSettle(StatementAsync));
+            return Task.CompletedTask;
+        }
+
+        public Task ReadAsync(CancellationToken ct)
+            => Armed && Interlocked.Increment(ref reads) == 1 ? StatementAsync(ct) : Task.CompletedTask;
 
         /// <summary>Ends the statement of the job that the host has left behind.</summary>
         public async Task EndStatementAsync()
@@ -139,15 +269,73 @@ public sealed class HostStopLimitTests(SqlServerFixture sql)
 
         private async Task OtherAsync(CancellationToken ct)
         {
-            await using var registration = ct.Register(() => OtherCancelled = Watch.Elapsed).ConfigureAwait(false);
+            await using var registration = ct.Register(() =>
+            {
+                OtherCancelled = Watch.Elapsed;
+                throw new InvalidOperationException(CallbackFault);
+            }).ConfigureAwait(false);
             OtherRuns.TrySetResult();
             await Task.Delay(Timeout.InfiniteTimeSpan, ct).ConfigureAwait(false);
         }
     }
 
-    private sealed class StandingJob(StandingWork work) : IReportViewsJob
+    private sealed class StandingJob(StandingWork work, IServiceProvider services) : IReportViewsJob
     {
         /// <inheritdoc />
-        public Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct) => work.RunAsync(ct);
+        public Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
+            => work.RunAsync(services.GetService<IJobLeaseContext>(), ct);
+    }
+
+    /// <summary>The adapter of Quartz reads the maintenance window before each job.</summary>
+    private sealed class StandingWindow(StandingWork work) : IMaintenanceWindow
+    {
+        /// <inheritdoc />
+        public async ValueTask<MaintenanceWindowStatus?> ReadAsync(CancellationToken ct)
+        {
+            await work.ReadAsync(ct).ConfigureAwait(false);
+            return null;
+        }
+
+        /// <inheritdoc />
+        public void Invalidate()
+        {
+        }
+    }
+
+    private sealed class Ticks(Stopwatch watch)
+    {
+        public TaskCompletionSource First { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>The end of the test: no job stays behind in the test run.</summary>
+        public TaskCompletionSource End { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public ConcurrentQueue<TickRun> Started { get; } = new();
+
+        public TickRun Start()
+        {
+            var run = new TickRun { At = watch.Elapsed };
+            Started.Enqueue(run);
+            First.TrySetResult();
+            return run;
+        }
+    }
+
+    private sealed class TickRun
+    {
+        public TimeSpan At { get; init; }
+
+        public volatile bool Cancelled;
+    }
+
+    /// <summary>A job of a schedule: works until it is cancelled.</summary>
+    private sealed class TickJob(Ticks ticks) : IBackgroundJob
+    {
+        /// <inheritdoc />
+        public async Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
+        {
+            var run = ticks.Start();
+            await using var registration = ct.Register(() => run.Cancelled = true).ConfigureAwait(false);
+            await ticks.End.Task.WaitAsync(ct).ConfigureAwait(false);
+        }
     }
 }
