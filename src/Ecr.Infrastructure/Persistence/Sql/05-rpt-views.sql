@@ -4549,17 +4549,27 @@ OUTER APPLY (SELECT TOP (1) hf.Id AS HeaderFieldDefId, hv.ValueRegistryEntryId
                                           WHERE s.DocumentId = d.Id AND s.HeaderFieldDefId = hf.Id) THEN 0 ELSE 1 END,
                        hf.Ordinal, hf.Id) AS hp
 -- Базовий дозвіл: комірка дозволу того самого рядка, інакше рядка з тим самим RowKey в іншому екземплярі року (Q-17).
-CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NULL THEN hp.ValueRegistryEntryId ELSE (
+-- The cell of the row itself is asked first, by its key; the year is searched only when the row has none, and there an instance, its row, the
+-- cell of the row, in that order (TOP (1) keeps it, and needs no unique key: the archive has none). As one join the server chose its order over the whole view and could go through the rows of all documents a cell.
+OUTER APPLY (SELECT TOP (1) oc.ValueRegistryEntryId
+               FROM doc.CellValue AS oc
+              WHERE oc.PeriodKey = r.PeriodKey AND oc.TableRowId = r.Id AND oc.ColumnDefId = rp.ColumnDefId
+                AND oc.IsEmpty = 0 AND oc.ValueRegistryEntryId IS NOT NULL) AS bo
+CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NULL THEN hp.ValueRegistryEntryId
+                         WHEN bo.ValueRegistryEntryId IS NOT NULL THEN bo.ValueRegistryEntryId ELSE (
              SELECT TOP (1) b.ValueRegistryEntryId
                FROM doc.TableInstance AS bi
-               JOIN doc.TableRow AS br ON br.PeriodKey = bi.PeriodKey AND br.TableInstanceId = bi.Id AND br.RowKey = r.RowKey
-                                      AND br.IsDeleted = 0
-               JOIN doc.CellValue AS b ON b.PeriodKey = br.PeriodKey AND b.TableRowId = br.Id AND b.ColumnDefId = rp.ColumnDefId
-                                      AND b.IsEmpty = 0 AND b.ValueRegistryEntryId IS NOT NULL
+              CROSS APPLY (SELECT TOP (1) yc.ValueRegistryEntryId
+                             FROM doc.TableRow AS yr
+                            CROSS APPLY (SELECT TOP (1) kc.ValueRegistryEntryId
+                                           FROM doc.CellValue AS kc
+                                          WHERE kc.PeriodKey = yr.PeriodKey AND kc.TableRowId = yr.Id AND kc.ColumnDefId = rp.ColumnDefId
+                                            AND kc.IsEmpty = 0 AND kc.ValueRegistryEntryId IS NOT NULL) AS yc
+                            WHERE yr.PeriodKey = bi.PeriodKey AND yr.TableInstanceId = bi.Id AND yr.RowKey = r.RowKey AND yr.IsDeleted = 0) AS b
               WHERE bi.DocumentId = d.Id AND bi.TableDefId = td.Id
                 AND bi.PeriodKey BETWEEN (cv.PeriodKey / 100) * 100 AND (cv.PeriodKey / 100) * 100 + 99
                 AND (bi.SheetCopyId = ti.SheetCopyId OR (bi.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
-              ORDER BY CASE WHEN br.Id = r.Id AND br.PeriodKey = r.PeriodKey THEN 0 ELSE 1 END, bi.PeriodKey DESC) END AS BaseId) AS bs
+              ORDER BY bi.PeriodKey DESC) END AS BaseId) AS bs
 -- Дозвіл, чинний в останній день місяця/періоду (найпізніша зміна історії з ValidFrom <= AsOf).
 OUTER APPLY (SELECT TOP (1) s.RegistryEntryId
                FROM doc.PermitSegment AS s
@@ -4677,17 +4687,27 @@ OUTER APPLY (SELECT TOP (1) hf.Id AS HeaderFieldDefId, hv.ValueRegistryEntryId
                                           WHERE s.DocumentId = d.Id AND s.HeaderFieldDefId = hf.Id) THEN 0 ELSE 1 END,
                        hf.Ordinal, hf.Id) AS hp
 -- Базовий дозвіл: комірка дозволу того самого рядка, інакше рядка з тим самим RowKey в іншому екземплярі року (Q-17).
-CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NULL THEN hp.ValueRegistryEntryId ELSE (
+-- The cell of the row itself is asked first, by its key; the year is searched only when the row has none, and there an instance, its row, the
+-- cell of the row, in that order (TOP (1) keeps it, and needs no unique key: the archive has none). As one join the server chose its order over the whole view and could go through the rows of all documents a cell.
+OUTER APPLY (SELECT TOP (1) oc.ValueRegistryEntryId
+               FROM arc.CellValue AS oc
+              WHERE oc.PeriodKey = r.PeriodKey AND oc.TableRowId = r.Id AND oc.ColumnDefId = rp.ColumnDefId
+                AND oc.IsEmpty = 0 AND oc.ValueRegistryEntryId IS NOT NULL) AS bo
+CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NULL THEN hp.ValueRegistryEntryId
+                         WHEN bo.ValueRegistryEntryId IS NOT NULL THEN bo.ValueRegistryEntryId ELSE (
              SELECT TOP (1) b.ValueRegistryEntryId
                FROM arc.TableInstance AS bi
-               JOIN arc.TableRow AS br ON br.PeriodKey = bi.PeriodKey AND br.TableInstanceId = bi.Id AND br.RowKey = r.RowKey
-                                      AND br.IsDeleted = 0
-               JOIN arc.CellValue AS b ON b.PeriodKey = br.PeriodKey AND b.TableRowId = br.Id AND b.ColumnDefId = rp.ColumnDefId
-                                      AND b.IsEmpty = 0 AND b.ValueRegistryEntryId IS NOT NULL
+              CROSS APPLY (SELECT TOP (1) yc.ValueRegistryEntryId
+                             FROM arc.TableRow AS yr
+                            CROSS APPLY (SELECT TOP (1) kc.ValueRegistryEntryId
+                                           FROM arc.CellValue AS kc
+                                          WHERE kc.PeriodKey = yr.PeriodKey AND kc.TableRowId = yr.Id AND kc.ColumnDefId = rp.ColumnDefId
+                                            AND kc.IsEmpty = 0 AND kc.ValueRegistryEntryId IS NOT NULL) AS yc
+                            WHERE yr.PeriodKey = bi.PeriodKey AND yr.TableInstanceId = bi.Id AND yr.RowKey = r.RowKey AND yr.IsDeleted = 0) AS b
               WHERE bi.DocumentId = d.Id AND bi.TableDefId = td.Id
                 AND bi.PeriodKey BETWEEN (cv.PeriodKey / 100) * 100 AND (cv.PeriodKey / 100) * 100 + 99
                 AND (bi.SheetCopyId = ti.SheetCopyId OR (bi.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
-              ORDER BY CASE WHEN br.Id = r.Id AND br.PeriodKey = r.PeriodKey THEN 0 ELSE 1 END, bi.PeriodKey DESC) END AS BaseId) AS bs
+              ORDER BY bi.PeriodKey DESC) END AS BaseId) AS bs
 -- Дозвіл, чинний в останній день місяця/періоду (найпізніша зміна історії з ValidFrom <= AsOf).
 OUTER APPLY (SELECT TOP (1) s.RegistryEntryId
                FROM doc.PermitSegment AS s
@@ -4806,17 +4826,27 @@ OUTER APPLY (SELECT TOP (1) hf.Id AS HeaderFieldDefId, hv.ValueRegistryEntryId
                                           WHERE s.DocumentId = d.Id AND s.HeaderFieldDefId = hf.Id) THEN 0 ELSE 1 END,
                        hf.Ordinal, hf.Id) AS hp
 -- Базовий дозвіл: комірка дозволу того самого рядка, інакше рядка з тим самим RowKey в іншому екземплярі року (Q-17).
-CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NULL THEN hp.ValueRegistryEntryId ELSE (
+-- The cell of the row itself is asked first, by its key; the year is searched only when the row has none, and there an instance, its row, the
+-- cell of the row, in that order (TOP (1) keeps it, and needs no unique key: the archive has none). As one join the server chose its order over the whole view and could go through the rows of all documents a cell.
+OUTER APPLY (SELECT TOP (1) oc.ValueRegistryEntryId
+               FROM doc.CellValue AS oc
+              WHERE oc.PeriodKey = r.PeriodKey AND oc.TableRowId = r.Id AND oc.ColumnDefId = rp.ColumnDefId
+                AND oc.IsEmpty = 0 AND oc.ValueRegistryEntryId IS NOT NULL) AS bo
+CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NULL THEN hp.ValueRegistryEntryId
+                         WHEN bo.ValueRegistryEntryId IS NOT NULL THEN bo.ValueRegistryEntryId ELSE (
              SELECT TOP (1) b.ValueRegistryEntryId
                FROM doc.TableInstance AS bi
-               JOIN doc.TableRow AS br ON br.PeriodKey = bi.PeriodKey AND br.TableInstanceId = bi.Id AND br.RowKey = r.RowKey
-                                      AND br.IsDeleted = 0
-               JOIN doc.CellValue AS b ON b.PeriodKey = br.PeriodKey AND b.TableRowId = br.Id AND b.ColumnDefId = rp.ColumnDefId
-                                      AND b.IsEmpty = 0 AND b.ValueRegistryEntryId IS NOT NULL
+              CROSS APPLY (SELECT TOP (1) yc.ValueRegistryEntryId
+                             FROM doc.TableRow AS yr
+                            CROSS APPLY (SELECT TOP (1) kc.ValueRegistryEntryId
+                                           FROM doc.CellValue AS kc
+                                          WHERE kc.PeriodKey = yr.PeriodKey AND kc.TableRowId = yr.Id AND kc.ColumnDefId = rp.ColumnDefId
+                                            AND kc.IsEmpty = 0 AND kc.ValueRegistryEntryId IS NOT NULL) AS yc
+                            WHERE yr.PeriodKey = bi.PeriodKey AND yr.TableInstanceId = bi.Id AND yr.RowKey = r.RowKey AND yr.IsDeleted = 0) AS b
               WHERE bi.DocumentId = d.Id AND bi.TableDefId = td.Id
                 AND bi.PeriodKey BETWEEN (cv.PeriodKey / 100) * 100 AND (cv.PeriodKey / 100) * 100 + 99
                 AND (bi.SheetCopyId = ti.SheetCopyId OR (bi.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
-              ORDER BY CASE WHEN br.Id = r.Id AND br.PeriodKey = r.PeriodKey THEN 0 ELSE 1 END, bi.PeriodKey DESC) END AS BaseId) AS bs
+              ORDER BY bi.PeriodKey DESC) END AS BaseId) AS bs
 -- Дозвіл, чинний в останній день місяця/періоду (найпізніша зміна історії з ValidFrom <= AsOf).
 OUTER APPLY (SELECT TOP (1) s.RegistryEntryId
                FROM doc.PermitSegment AS s
@@ -4931,17 +4961,27 @@ OUTER APPLY (SELECT TOP (1) hf.Id AS HeaderFieldDefId, hv.ValueRegistryEntryId
                                           WHERE s.DocumentId = d.Id AND s.HeaderFieldDefId = hf.Id) THEN 0 ELSE 1 END,
                        hf.Ordinal, hf.Id) AS hp
 -- Базовий дозвіл: комірка дозволу того самого рядка, інакше рядка з тим самим RowKey в іншому екземплярі року (Q-17).
-CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NULL THEN hp.ValueRegistryEntryId ELSE (
+-- The cell of the row itself is asked first, by its key; the year is searched only when the row has none, and there an instance, its row, the
+-- cell of the row, in that order (TOP (1) keeps it, and needs no unique key: the archive has none). As one join the server chose its order over the whole view and could go through the rows of all documents a cell.
+OUTER APPLY (SELECT TOP (1) oc.ValueRegistryEntryId
+               FROM arc.CellValue AS oc
+              WHERE oc.PeriodKey = r.PeriodKey AND oc.TableRowId = r.Id AND oc.ColumnDefId = rp.ColumnDefId
+                AND oc.IsEmpty = 0 AND oc.ValueRegistryEntryId IS NOT NULL) AS bo
+CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NULL THEN hp.ValueRegistryEntryId
+                         WHEN bo.ValueRegistryEntryId IS NOT NULL THEN bo.ValueRegistryEntryId ELSE (
              SELECT TOP (1) b.ValueRegistryEntryId
                FROM arc.TableInstance AS bi
-               JOIN arc.TableRow AS br ON br.PeriodKey = bi.PeriodKey AND br.TableInstanceId = bi.Id AND br.RowKey = r.RowKey
-                                      AND br.IsDeleted = 0
-               JOIN arc.CellValue AS b ON b.PeriodKey = br.PeriodKey AND b.TableRowId = br.Id AND b.ColumnDefId = rp.ColumnDefId
-                                      AND b.IsEmpty = 0 AND b.ValueRegistryEntryId IS NOT NULL
+              CROSS APPLY (SELECT TOP (1) yc.ValueRegistryEntryId
+                             FROM arc.TableRow AS yr
+                            CROSS APPLY (SELECT TOP (1) kc.ValueRegistryEntryId
+                                           FROM arc.CellValue AS kc
+                                          WHERE kc.PeriodKey = yr.PeriodKey AND kc.TableRowId = yr.Id AND kc.ColumnDefId = rp.ColumnDefId
+                                            AND kc.IsEmpty = 0 AND kc.ValueRegistryEntryId IS NOT NULL) AS yc
+                            WHERE yr.PeriodKey = bi.PeriodKey AND yr.TableInstanceId = bi.Id AND yr.RowKey = r.RowKey AND yr.IsDeleted = 0) AS b
               WHERE bi.DocumentId = d.Id AND bi.TableDefId = td.Id
                 AND bi.PeriodKey BETWEEN (cv.PeriodKey / 100) * 100 AND (cv.PeriodKey / 100) * 100 + 99
                 AND (bi.SheetCopyId = ti.SheetCopyId OR (bi.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
-              ORDER BY CASE WHEN br.Id = r.Id AND br.PeriodKey = r.PeriodKey THEN 0 ELSE 1 END, bi.PeriodKey DESC) END AS BaseId) AS bs
+              ORDER BY bi.PeriodKey DESC) END AS BaseId) AS bs
 -- Дозвіл, чинний в останній день місяця/періоду (найпізніша зміна історії з ValidFrom <= AsOf).
 OUTER APPLY (SELECT TOP (1) s.RegistryEntryId
                FROM doc.PermitSegment AS s
