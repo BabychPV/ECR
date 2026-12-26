@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Xunit;
@@ -65,6 +66,63 @@ public sealed class ReportViewBlockValueTests(SqlServerFixture sql)
         }
 
         Assert.True(wrong.Count == 0, string.Join("; ", wrong));
+    }
+
+    /// <summary>A month column asks three layers, each with its own block: the first one that has a number gives it, a zero is a number, and a layer with no row at all is no number.</summary>
+    [Theory]
+    [Trait("Requirement", "F211")]
+    [InlineData("1.5", "2.5", "3.5", "1.5000000000000000")]
+    [InlineData("0", "2.5", "3.5", "0.0000000000000000")]
+    [InlineData(null, "-2.5", "3.5", "-2.5000000000000000")]
+    [InlineData(null, "0", "3.5", "0.0000000000000000")]
+    [InlineData(null, null, "3.5", "3.5000000000000000")]
+    [InlineData("none", "none", "0", "0.0000000000000000")]
+    [InlineData("none", null, null, null)]
+    [InlineData("none", "none", "none", null)]
+    public async Task The_first_layer_with_a_number_gives_it(string? own, string? owner, string? here, string? expected)
+    {
+        var actual = await ScalarAsync($"SELECT CONVERT(nvarchar(60), {await LayeredReadAsync()}) FROM {await LayersAsync(own, owner, here)}");
+
+        Assert.Equal(expected, actual is DBNull ? null : (string?)actual);
+    }
+
+    /// <summary>
+    /// The server makes a plan for every number of a wide view before it reads the first row. Each layer stands in it once: written in a way the
+    /// server opens up into several copies, the numbers were the larger half of the first read of a view with 200 columns.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "F211")]
+    public async Task A_number_is_taken_out_of_each_layer_once()
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SET SHOWPLAN_XML ON";
+        await command.ExecuteNonQueryAsync();
+        command.CommandText = $"SELECT {await LayeredReadAsync()} AS v FROM {await LayersAsync("1", "2", "3")}";
+        var plan = (string)(await command.ExecuteScalarAsync())!;
+        command.CommandText = "SET SHOWPLAN_XML OFF";
+        await command.ExecuteNonQueryAsync();
+
+        Assert.Equal(3, Regex.Count(plan, "FunctionName=\"substring\""));
+    }
+
+    /// <summary>How the views read the month column in slot 3.</summary>
+    private async Task<string> LayeredReadAsync()
+        => (string)(await ScalarAsync("SELECT rpt.fn_ViewBlockRefs(N'COALESCE(sc.cv3, fam.v3, pc.v3)', 3, 10)"))!;
+
+    /// <summary>The three layers with a block each; "none" - the layer has no row for it, no value - the place in the block is empty.</summary>
+    private async Task<string> LayersAsync(params string?[] numbers)
+    {
+        var pack = (string)(await ScalarAsync("SELECT rpt.fn_ViewBlockPack(N'x.Slot', N'', N'x.ValueNumeric', 10)"))!;
+        string Layer(string? number, string name)
+            => $"""
+                (SELECT MAX(CASE WHEN k.B = 0 THEN k.P END) AS b0
+                   FROM (SELECT (x.Slot - 1) / 10 AS B, {pack} AS P
+                           FROM (VALUES (2, CAST(77 AS decimal(34, 16))), (3, CAST({(number is null or "none" ? "NULL" : number)} AS decimal(34, 16))), (4, 88)) AS x (Slot, ValueNumeric)
+                          WHERE {(number == "none" ? "1 = 0" : "1 = 1")} GROUP BY (x.Slot - 1) / 10) AS k) AS {name}
+                """;
+        return $"{Layer(numbers[0], "sc")} CROSS JOIN {Layer(numbers[1], "fam")} CROSS JOIN {Layer(numbers[2], "pc")}";
     }
 
     private async Task<object?> ScalarAsync(string text)
