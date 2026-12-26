@@ -54,28 +54,28 @@ public sealed class MethodologyReadCache(long maxBytes) : IDisposable
     /// <para>Few rows or none are no trouble: a seek in an empty table finds nothing.</para>
     /// </remarks>
     internal const string RevisionSql = """
-        WITH want AS (SELECT wv.Id FROM calc.MethodologyVersion wv WITH (FORCESEEK) WHERE wv.Id = @v
-                      UNION SELECT wv.Id FROM calc.MethodologyVersion wv WITH (FORCESEEK) JOIN OPENJSON(@m) j ON wv.MethodologyId = CONVERT(int, j.[value]))
+        WITH want AS (SELECT wv.Id FROM calc.MethodologyVersion wv WHERE wv.Id = @v
+                      UNION SELECT wv.Id FROM calc.MethodologyVersion wv JOIN OPENJSON(@m) j ON wv.MethodologyId = CONVERT(int, j.[value]))
         SELECT w.Id, CONVERT(varchar(64), HASHBYTES('SHA2_256', CONCAT(
             (SELECT v.Id, v.MethodologyId, v.Version, v.Level, v.EffectiveFrom, v.Status, v.NumericMode, v.CalendarMode,
                     v.TraceLevel, v.ContentHash, v.CreatedAt, v.CreatedByUserId, v.PublishedByUserId, v.PublishedAt,
                     v.ChangeReason, v.Engine, v.ScriptHash, v.UnrecognizedCondition
-               FROM calc.MethodologyVersion v WITH (FORCESEEK)
-              WHERE v.Id IN (SELECT w.Id UNION SELECT lv.Id FROM calc.MethodologyVersion lv WITH (FORCESEEK)
-                               JOIN calc.MethodologyImport li WITH (FORCESEEK) ON lv.MethodologyId = li.ImportedMethodologyId WHERE li.MethodologyVersionId = w.Id)
+               FROM calc.MethodologyVersion v
+              WHERE v.Id IN (SELECT w.Id UNION SELECT lv.Id FROM calc.MethodologyVersion lv
+                               JOIN calc.MethodologyImport li ON lv.MethodologyId = li.ImportedMethodologyId WHERE li.MethodologyVersionId = w.Id)
               ORDER BY v.Id FOR JSON PATH, INCLUDE_NULL_VALUES),
-            N'#', (SELECT m.* FROM calc.Methodology m WITH (FORCESEEK)
-                    WHERE m.Id IN (SELECT ov.MethodologyId FROM calc.MethodologyVersion ov WITH (FORCESEEK) WHERE ov.Id = w.Id
-                                   UNION SELECT mi.ImportedMethodologyId FROM calc.MethodologyImport mi WITH (FORCESEEK) WHERE mi.MethodologyVersionId = w.Id)
+            N'#', (SELECT m.* FROM calc.Methodology m
+                    WHERE m.Id IN (SELECT ov.MethodologyId FROM calc.MethodologyVersion ov WHERE ov.Id = w.Id
+                                   UNION SELECT mi.ImportedMethodologyId FROM calc.MethodologyImport mi WHERE mi.MethodologyVersionId = w.Id)
                     ORDER BY m.Id FOR JSON PATH, INCLUDE_NULL_VALUES),
-            N'#', (SELECT o.* FROM calc.MethodologyOutput o WITH (FORCESEEK) WHERE o.MethodologyVersionId = w.Id ORDER BY o.Id FOR JSON PATH, INCLUDE_NULL_VALUES),
-            N'#', (SELECT s.* FROM calc.MethodologySubstance s WITH (FORCESEEK) WHERE s.MethodologyVersionId = w.Id ORDER BY s.Id FOR JSON PATH, INCLUDE_NULL_VALUES),
-            N'#', (SELECT i.* FROM calc.MethodologyImport i WITH (FORCESEEK) WHERE i.MethodologyVersionId = w.Id ORDER BY i.Id FOR JSON PATH, INCLUDE_NULL_VALUES),
-            N'#', (SELECT f.* FROM calc.MethodologyFormula f WITH (FORCESEEK)
-                    WHERE f.MethodologyVersionId IN (SELECT w.Id UNION SELECT fv.Id FROM calc.MethodologyVersion fv WITH (FORCESEEK)
-                            JOIN calc.MethodologyImport fi WITH (FORCESEEK) ON fv.MethodologyId = fi.ImportedMethodologyId WHERE fi.MethodologyVersionId = w.Id)
+            N'#', (SELECT o.* FROM calc.MethodologyOutput o WHERE o.MethodologyVersionId = w.Id ORDER BY o.Id FOR JSON PATH, INCLUDE_NULL_VALUES),
+            N'#', (SELECT s.* FROM calc.MethodologySubstance s WHERE s.MethodologyVersionId = w.Id ORDER BY s.Id FOR JSON PATH, INCLUDE_NULL_VALUES),
+            N'#', (SELECT i.* FROM calc.MethodologyImport i WHERE i.MethodologyVersionId = w.Id ORDER BY i.Id FOR JSON PATH, INCLUDE_NULL_VALUES),
+            N'#', (SELECT f.* FROM calc.MethodologyFormula f
+                    WHERE f.MethodologyVersionId IN (SELECT w.Id UNION SELECT fv.Id FROM calc.MethodologyVersion fv
+                            JOIN calc.MethodologyImport fi ON fv.MethodologyId = fi.ImportedMethodologyId WHERE fi.MethodologyVersionId = w.Id)
                     ORDER BY f.Id FOR JSON PATH, INCLUDE_NULL_VALUES),
-            N'#', (SELECT r.* FROM calc.MethodologyRule r WITH (FORCESEEK) WHERE r.MethodologyVersionId = w.Id ORDER BY r.Id FOR JSON PATH, INCLUDE_NULL_VALUES)
+            N'#', (SELECT r.* FROM calc.MethodologyRule r WHERE r.MethodologyVersionId = w.Id ORDER BY r.Id FOR JSON PATH, INCLUDE_NULL_VALUES)
         )), 2) AS [Revision]
           FROM want w
         """;
