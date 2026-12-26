@@ -1209,6 +1209,15 @@ BEGIN
          AND c.name IN (N'_DocumentId', N'_PeriodKey', N'_RowId', N'_RowKey', N'_RowOrdinal', N'_TemplateVersion', N'_SheetCopyOrdinal',
                         N'_SheetDisplayName', N'_WorkflowMode', N'_RecalculatedAfterSubmission')) < 10
         RETURN;
+    -- F161: the columns of the fixed row, those the table view has, behind the others.
+    DECLARE @rowOwn nvarchar(max), @rowAll nvarchar(max);
+    SELECT @rowOwn = COALESCE((SELECT N', x.' + QUOTENAME(c.name) FROM sys.columns AS c
+                                WHERE c.object_id = @wid AND (c.name IN (N'_RowKind', N'_RowParentKey', N'_RowMonth') OR c.name LIKE N'[_]RowName[_]%')
+                                ORDER BY c.column_id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), N''),
+           @rowAll = COALESCE((SELECT N',
+       COALESCE(w.' + QUOTENAME(c.name) + N', o.' + QUOTENAME(c.name) + N') AS ' + QUOTENAME(c.name) FROM sys.columns AS c
+                                WHERE c.object_id = @wid AND (c.name IN (N'_RowKind', N'_RowParentKey', N'_RowMonth') OR c.name LIKE N'[_]RowName[_]%')
+                                ORDER BY c.column_id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), N'');
 
     SET @sql = CONCAT(N'CREATE OR ALTER VIEW rpt.', QUOTENAME(@view), N'
 AS
@@ -1222,12 +1231,12 @@ SELECT f.ProjectId AS [_ProjectId], f.ProjectCode AS [_ProjectCode], f.DocumentI
        f.ValueNumeric AS [Value], f.IsCalculated,
        f.SheetCopyOrdinal AS [_SheetCopyOrdinal], COALESCE(w.[_SheetDisplayName], o.[_SheetDisplayName]) AS [_SheetDisplayName],
        f.IsArchived AS [_IsArchived], COALESCE(w.[_WorkflowMode], o.[_WorkflowMode]) AS [_WorkflowMode],
-       COALESCE(w.[_RecalculatedAfterSubmission], o.[_RecalculatedAfterSubmission]) AS [_RecalculatedAfterSubmission]
+       COALESCE(w.[_RecalculatedAfterSubmission], o.[_RecalculatedAfterSubmission]) AS [_RecalculatedAfterSubmission]', @rowAll, N'
   FROM rpt.v_DocumentCellsByPermit AS f
   -- Row service columns: one set join by row id; the per-row lookup below runs only for a cell whose own row is not in the table view.
   LEFT JOIN rpt.', QUOTENAME(@wide), N' AS w ON w.[_RowId] = f.RowId
  OUTER APPLY (SELECT TOP (1) x.[_RowId], x.[_RowOrdinal], x.[_TemplateVersion], x.[_SheetDisplayName], x.[_WorkflowMode],
-                     x.[_RecalculatedAfterSubmission]
+                     x.[_RecalculatedAfterSubmission]', @rowOwn, N'
                 FROM rpt.', QUOTENAME(@wide), N' AS x
                WHERE w.[_RowId] IS NULL
                  AND x.[_DocumentId] = f.DocumentId AND x.[_RowKey] = f.RowKey AND x.[_SheetCopyOrdinal] = f.SheetCopyOrdinal
