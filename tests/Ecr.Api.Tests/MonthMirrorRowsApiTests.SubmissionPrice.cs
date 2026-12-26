@@ -1,6 +1,8 @@
 // tests/Ecr.Api.Tests/MonthMirrorRowsApiTests.SubmissionPrice.cs
 using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Runtime.CompilerServices;
 using Ecr.Domain.Enums;
@@ -14,16 +16,29 @@ namespace Ecr.Api.Tests;
 /// <summary>What the question about the number of the year costs a submission.</summary>
 public sealed partial class MonthMirrorRowsApiTests
 {
-    /// <summary>Commands of the submission before the question was there (measured by this test on the version before it).</summary>
-    private const int CommandsOfMonthLayout = 0;
+    /// <summary>
+    /// The first submission of a process that has just started: 91 and 92 commands in the whole class, 57 and 78 in short runs, as other tests of
+    /// the process fill or renew what it keeps of the versions. A question for each month of a year, or for each table, is more than the room left.
+    /// </summary>
+    private const int CommandsOfMonthLayout = 95;
 
-    /// <summary>A template without months in columns has no number of the year: its submission has the commands it had.</summary>
+    /// <summary>
+    /// A template without months in columns has no number of the year: its submission asks nothing of January, which keeps those numbers. The same
+    /// sheet with months in columns does ask, so the test sees such a question.
+    /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "sweep-F22-4a")]
     public async Task The_submission_in_a_template_without_months_in_columns_asks_nothing_about_the_year()
-        => Assert.Equal(CommandsOfMonthLayout, (await PriceOfOctoberAsync(yearLayout: false, old: false).ConfigureAwait(true)).Commands);
+    {
+        var months = await PriceOfOctoberAsync(yearLayout: false, old: false).ConfigureAwait(true);
+        var year = await PriceOfOctoberAsync(yearLayout: true, old: false).ConfigureAwait(true);
+
+        Assert.True(year.OfJanuary.Count > 0, "With months in columns the submission asks for the number January keeps, and the test does not see it.");
+        Assert.True(months.OfJanuary.Count == 0, $"Without months in columns {months.OfJanuary.Count} commands ask of January:\n{string.Join("\n--\n", months.OfJanuary)}");
+        Assert.True(months.Commands <= CommandsOfMonthLayout, $"The submission has {months.Commands} commands.\n{months.Text}");
+    }
 
     /// <summary>With months in columns: the price is in the output, a job is there only for an old number.</summary>
     [Theory]
@@ -36,16 +51,17 @@ public sealed partial class MonthMirrorRowsApiTests
         => Assert.Equal(jobs, (await PriceOfOctoberAsync(yearLayout: true, old).ConfigureAwait(true)).Jobs);
 
     /// <summary>The second of two like documents: the first one pays for the plans, and that reads pages too.</summary>
-    private async Task<(int Commands, long Pages, int Jobs)> PriceOfOctoberAsync(bool yearLayout, bool old)
+    private async Task<SubmissionPrice> PriceOfOctoberAsync(bool yearLayout, bool old)
     {
         await SubmitOctoberAsync(yearLayout, old).ConfigureAwait(false);
         var price = await SubmitOctoberAsync(yearLayout, old).ConfigureAwait(false);
-        output.WriteLine($"year layout: {yearLayout}, old number: {old}, submission: {price.Commands} commands, {price.Pages} pages, {price.Jobs} jobs");
+        output.WriteLine($"year layout: {yearLayout}, old number: {old}, submission: {price.Commands} commands, {price.Pages} pages, {price.Jobs} jobs, "
+            + $"{price.OfJanuary.Count} commands of January\n{price.Text}");
         Assert.True(price.Pages > 0, "the pages were not seen");
         return price;
     }
 
-    private async Task<(int Commands, long Pages, int Jobs)> SubmitOctoberAsync(bool yearLayout, bool old)
+    private async Task<SubmissionPrice> SubmitOctoberAsync(bool yearLayout, bool old)
     {
         var s = await ArrangeAsync(instanceMonths: [1, 10, 11]).ConfigureAwait(false);
         try
@@ -69,9 +85,19 @@ public sealed partial class MonthMirrorRowsApiTests
             using var _ = app;
             using var __ = client;
             using var pages = new SessionPages(Measuring, sql.ConnectionString);
+            var january = new ConcurrentQueue<string>();
+            using var ofJanuary = new SqlClientCommandCounter(new CommandTally(), command =>
+            {
+                if (Measuring.Value is { Value: true } && NamesJanuary(command))
+                {
+                    january.Enqueue(command.CommandText);
+                }
+
+                return false;
+            });
             var seen = await MeasureAsync(
                 () => ExpectAsync(app, HttpStatusCode.NoContent, SubmitMonthAsync(client, s, Oct))).ConfigureAwait(false);
-            return (seen.Total, pages.Read, await FormulaJobsAsync(s).ConfigureAwait(false));
+            return new SubmissionPrice(seen.Total, pages.Read, await FormulaJobsAsync(s).ConfigureAwait(false), [.. january], seen.Format());
         }
         finally
         {
@@ -79,6 +105,22 @@ public sealed partial class MonthMirrorRowsApiTests
             await YearLayoutCleanup.ResetAsync(db, [s.Doc.TemplateVersionId]).ConfigureAwait(false);
         }
     }
+
+    /// <summary>Whether a command asks for January, in its text or in a parameter.</summary>
+    private static bool NamesJanuary(DbCommand command)
+    {
+        var january = Jan.ToString(CultureInfo.InvariantCulture);
+        return command.CommandText.Contains(january, StringComparison.Ordinal)
+               || command.Parameters.Cast<DbParameter>()
+                   .Any(p => Convert.ToString(p.Value, CultureInfo.InvariantCulture)?.Contains(january, StringComparison.Ordinal) == true);
+    }
+
+    /// <param name="Commands">Commands of the submission alone; jobs run in their own flow and are not counted.</param>
+    /// <param name="Pages">Logical pages of its sessions.</param>
+    /// <param name="Jobs">Jobs of formulas it has left in the queue.</param>
+    /// <param name="OfJanuary">Its commands that ask for January.</param>
+    /// <param name="Text">All its commands by kind.</param>
+    private sealed record SubmissionPrice(int Commands, long Pages, int Jobs, List<string> OfJanuary, string Text);
 
     /// <summary>
     /// Logical pages of the sessions of the measured request. The count of a session starts again with the first command after its connection
