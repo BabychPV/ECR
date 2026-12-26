@@ -4303,41 +4303,6 @@ public sealed partial class PatchCellsHandler(
     }
 
     /// <summary>
-    /// ✎ P2-A: стан аркуша кожного періоду місячних колонок батчу — під ЙОГО спільним блокуванням, за зростанням ключа.
-    /// <c>Submitted</c>/<c>Approved</c> → та сама відмова, що й у <see cref="CheckSheetStatus"/>.
-    /// </summary>
-    private async Task EnsureColumnPeriodsEditableAsync(
-        long documentId, int sheetDefId, IEnumerable<int> columnPeriods, CellChangeLists changes, AccessProfile profile, CancellationToken ct,
-        IReadOnlyCollection<int>? annualPeriods = null,
-        bool annualTextOnly = false,
-        bool dependentInputWritten = false,
-        IReadOnlyCollection<DependentReaderSheet>? readerSheets = null,
-        IReadOnlySet<(int SheetDefId, int Period)>? approvedBeforeRow = null)
-    {
-        // ⛔ Q-17: усі періоди — за зростанням ключа (див. EnsureSheetStillEditableAsync).
-        var annual = annualPeriods ?? [];
-        var all = new SortedSet<int>(columnPeriods);
-        all.UnionWith(annual);
-
-        // ✎ B79 (квіз 16.11): і аркуші-читачі — у каноничному порядку разом з аркушем правки.
-        var readers = readerSheets ?? [];
-        var lockedStatuses = new Dictionary<int, DocumentStatus>();
-        var readerStatuses = await DependentReaderLocks
-            .EnterAsync(
-                sheetGate, documentId, DependentReaderLocks.Plan(sheetDefId, null, all, readers, annual),
-                async period => lockedStatuses[period] = await sheetGate
-                    .EnterEditAsync(documentId, sheetDefId, new PeriodKey(period), ct)
-                    .ConfigureAwait(false),
-                ct)
-            .ConfigureAwait(false);
-
-        CheckLockedColumnPeriods(
-            lockedStatuses, columnPeriods, annual, changes, profile, annualTextOnly, dependentInputWritten, sheetDefId, approvedBeforeRow);
-        DependentReaderLocks.ThrowIfLocked(
-            readers, annual, readerStatuses, changes.Upserts.Count + changes.Deletes.Count, approvedBeforeRow);
-    }
-
-    /// <summary>
     /// EA-B: передача зрізу повторно — під блокуванням аркуша, у транзакції запису.
     /// </summary>
     /// <remarks>

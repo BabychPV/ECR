@@ -1,8 +1,10 @@
 // src/Ecr.Application/Documents/PatchCellsHandler.IntegrationLocks.cs
+using System.Globalization;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Enums;
+using Ecr.Domain.Errors;
 using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Documents;
@@ -35,20 +37,13 @@ public sealed partial class PatchCellsHandler
                 .EnterStructureForPeriodAsync(documentId, exclusive: false, ofDocument.Min(i => i.Context.Instance.PeriodKey), ct)
                 .ConfigureAwait(false);
 
-            var steps = new SortedDictionary<(int SheetDefId, long CopyId, int Period), bool>();
             foreach (var context in ofDocument.Select(i => i.Context))
             {
                 await PrepareRowMirrorAsync(context, ct).ConfigureAwait(false);
                 context.MirrorIsPrepared = true;
-                foreach (var step in LockPlanOf(context))
-                {
-                    var key = (step.SheetDefId, step.CopyId ?? 0, step.Period);
-                    steps[key] = steps.GetValueOrDefault(key) || (!step.Reader && NeedsRowLock(context, step.Period));
-                }
             }
 
-            var all = steps.Keys.Select(Of).ToList();
-            var exclusive = steps.Where(s => s.Value).Select(s => Of(s.Key)).ToHashSet();
+            var (all, exclusive) = LocksOf(ofDocument.Select(i => i.Context));
             var statuses = await RowWriteLock
                 .ForRowsAsync(() => sheetGate.EnterSheetsWithRowsAsync(documentId, all, exclusive, ct))
                 .ConfigureAwait(false);
@@ -66,6 +61,87 @@ public sealed partial class PatchCellsHandler
             }
         }
     }
+
+    /// <summary>All sheets and months of several tables, in the order of all writers: sheet, copy, month.</summary>
+    /// <param name="contexts">Tables of one document; their mirrored rows are prepared.</param>
+    /// <returns>All of them, and those that get new rows and are locked exclusively.</returns>
+    private static (List<SheetPeriod> All, HashSet<SheetPeriod> Exclusive) LocksOf(IEnumerable<RequestContext> contexts)
+    {
+        var steps = new SortedDictionary<(int SheetDefId, long CopyId, int Period), bool>();
+        foreach (var context in contexts)
+        {
+            foreach (var step in LockPlanOf(context))
+            {
+                var key = (step.SheetDefId, step.CopyId ?? 0, step.Period);
+                steps[key] = steps.GetValueOrDefault(key) || (!step.Reader && NeedsRowLock(context, step.Period));
+            }
+        }
+
+        return ([.. steps.Keys.Select(Of)], [.. steps.Where(s => s.Value).Select(s => Of(s.Key))]);
+    }
+
+    /// <summary>
+    /// All sheets of a workbook with the sheets that read them, locked in one call. The structure of the document is locked already.
+    /// </summary>
+    /// <param name="active">Tables of the workbook; their mirrored rows are prepared.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The states of the sheets, read under the locks.</returns>
+    /// <remarks>
+    /// Only the first sheet is waited for, while nothing is held (X6-02): a workbook that waited with sheets in hand would stop their
+    /// submissions, and behind these everybody who types there. A busy one refuses the workbook (<c>sheetBeingSubmitted</c>), and the
+    /// browser and the background job repeat it. New rows are the exception: any open save keeps the exclusive lock away, so they wait;
+    /// an import never brings any (<c>ExcelImporter.BaseRowVersion</c>).
+    /// </remarks>
+    private async Task<Dictionary<SheetPeriod, DocumentStatus>> EnterSheetsOfWorkbookAsync(
+        List<WorkbookItem> active, long documentId, CancellationToken ct)
+    {
+        var (locks, exclusive) = LocksOf(active.Select(i => i.Context));
+
+        // A value of another month may open that month, and the rows of a permit then lock the whole year of the sheet (`EnterMonthsAsync`).
+        // The months are taken here, in the same call: afterwards that would go back to an earlier one.
+        var years = active
+            .Select(i => i.Context)
+            .Where(c => (c.ColumnPeriods.Count > 0 || c.AnnualPeriods.Count > 0)
+                        && monthRouter is { Enabled: true } && monthRouter.AppliesToTable(c.Table))
+            .SelectMany(c => Enumerable.Range(1, 12)
+                .Select(m => new SheetPeriod(c.Table.SheetDefId, c.Instance.SheetCopyId, (c.PeriodKey.Year * 100) + m)));
+        List<SheetPeriod> all =
+        [
+            .. locks.Concat(years).Distinct().OrderBy(s => s.SheetDefId).ThenBy(s => s.SheetCopyId ?? 0).ThenBy(s => s.PeriodKey),
+        ];
+        try
+        {
+            var statuses = exclusive.Count == 0
+                ? await sheetGate.EnterSheetsWaitingForFirstAsync(documentId, all, holdsAny: false, ct).ConfigureAwait(false)
+                : await RowWriteLock
+                    .ForRowsAsync(() => sheetGate.EnterSheetsWithRowsAsync(documentId, all, exclusive, ct))
+                    .ConfigureAwait(false);
+            return all.Zip(statuses).ToDictionary(s => s.First, s => s.Second);
+        }
+        catch (EcrException busy) when (Blame(busy, TableAt(active, busy)) is { } named)
+        {
+            throw named;
+        }
+    }
+
+    /// <summary>The table of the workbook that needs the sheet the refusal names; the first one, when it names none.</summary>
+    private static long TableAt(List<WorkbookItem> active, EcrException busy)
+        => (active.Find(i => LockPlanOf(i.Context).Any(s => string.Equals(
+                s.SheetDefId.ToString(CultureInfo.InvariantCulture), busy.Details?.GetValueOrDefault("sheetDefId") as string,
+                StringComparison.Ordinal))) ?? active[0]).Id;
+
+    /// <summary>
+    /// The state of a sheet read under the locks of the workbook. One that is not among them is never locked afterwards, that would go
+    /// back in the order: the workbook is refused as busy, nothing is saved.
+    /// </summary>
+    private static DocumentStatus StateOf(Dictionary<SheetPeriod, DocumentStatus> held, SheetPeriod sheet)
+        => held.TryGetValue(sheet, out var status)
+            ? status
+            : throw new ConcurrencyConflictException(
+                ErrorCodes.SheetBusy,
+                $"Sheet {sheet.SheetDefId} of month {sheet.PeriodKey} is not among the sheets the workbook has locked.",
+                new Dictionary<string, object?> { ["messageKey"] = RowWriteLock.BusyKey });
 
     /// <summary>The version of the structure and the states of the sheets, read under the locks of the document.</summary>
     private sealed record HeldLocks(int? StructureVersion, IReadOnlyDictionary<SheetPeriod, DocumentStatus> Statuses);

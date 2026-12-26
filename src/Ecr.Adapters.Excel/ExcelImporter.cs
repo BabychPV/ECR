@@ -314,7 +314,7 @@ public sealed class ExcelImporter(
         // calls, i.e. ~91 × 6 for a typical template; now a constant number,
         // independent of the number of tables (`ImportPreviewAccessQueryCountTests`).
         // ✎ P-1201-SUBMIT-LOCK: a submitted sheet - `DocumentSubmitted` for everyone, both here and under the apply lock
-        // (`PatchCellsHandler.EnsureWorkbookSheetsEditableAsync`).
+        // (`PatchCellsHandler.EnsureWorkbookSheetsEditable`).
         var decisionsBatch = await access
             .CanEditSlicesAsync(profile, tableInstanceIds, ct)
             .ConfigureAwait(false);
@@ -773,7 +773,7 @@ public sealed class ExcelImporter(
             .ToDictionary(x => x.Key, x => x.Split.PartValues());
 
         var period = new PeriodKey(plan.PeriodKey);
-        var (sheets, templateVersions, monthSheets) = await SheetsInLockOrderAsync(documentId, period, plan, ct).ConfigureAwait(false);
+        var templateVersions = await TemplateVersionsAsync(documentId, period, plan, ct).ConfigureAwait(false);
 
         var recalculation = new ChangeRecalculation(jobs, outbox);
 
@@ -835,25 +835,11 @@ public sealed class ExcelImporter(
         await uow.ExecuteInTransactionAsync(
             async innerCt =>
             {
-                // ⛔ The first action of the transaction - shared locks on ALL sheets of the
-                // workbook in the order of the key "document × sheet × period" (within the
-                // workbook - `SheetDefId` ascending), the same order as in
-                // `RecalculationService`. Before that each
-                // `PatchCellsHandler` took them itself - in the order of the WORKBOOK TABLES: the
-                // lock queue is FIFO, a shared request queues behind an exclusive one (submit)
-                // already waiting, and import (B, then A) against recalculation
-                // (A, then B) with two submits in the queue gave a cycle. A repeated
-                // shared lock on the same sheet in the handler - the same
-                // owner, it is granted at once.
-                //
-                // ⚠ Sheet state is not checked here: `PatchCellsHandler`
-                // does that with its own refusal (`ECR-ACCS-0403`), so two
-                // truths about "submitted" do not appear. The state read here under
-                // the lock it receives ready-made - without a second call.
-                // ⛔ L6-02: even earlier - the document structure (order `doc-structure` →
-                // `sheet-edit`). Sheets above were read by version BEFORE the transaction;
-                // a move that was committed since then is a refusal, not a lock
-                // on sheets of the old structure.
+                // ⛔ L6-02: the structure of the document is locked first (order `doc-structure` → `sheet-edit`). A move committed
+                // since the versions above were read is a refusal, not a write into the old structure.
+                // ⚠ The sheets are locked by `PatchCellsHandler`, all in one call right before it writes: only then it is known which
+                // months and which reader sheets belong to them. A lock taken here in advance made it come back to a lower sheet.
+                // The structure must stay before the readers are worked out: it keeps a copy of a reader sheet from being added.
                 var locked = await sheetGate.EnterStructureForPeriodAsync(documentId, exclusive: false, plan.PeriodKey, innerCt)
                     .ConfigureAwait(false);
                 foreach (var version in templateVersions)
@@ -868,44 +854,6 @@ public sealed class ExcelImporter(
                 if (plan.TemplateVersionId is { } previewedVersion)
                 {
                     DocumentStructure.EnsureUnchanged(locked, previewedVersion, documentId);
-                }
-
-                // ⛔ R7-Y2-02 (X6-02): waiting (up to 30 s) is allowed only for the FIRST sheet, while import does not yet
-                // hold any. The following ones - without a queue (`EnterEditNoWaitAsync`): the `sp_getapplock` queue is FIFO, and
-                // an import that waited for sheet N (it is being submitted), holding S on sheets 1…N-1, queued behind itself
-                // the submits of those sheets, and behind them - the autosave of everyone who edited them. A refusal
-                // (`409 ECR-DOC-4091 sheetBeingSubmitted`) rolls back the transaction and releases everything taken:
-                // a synchronous import is retried by the client as transient, a background one (`ExcelImportJob`) postpones itself.
-                // ⛔ C-3 (audit 2026-11): a sheet copy (RS) has its OWN lock and state - key `(sheet, copy)`, as in
-                // the per-item PATCH (`EnterEditOfAsync`). Before that the workbook took the lock and state of the ORIGINAL: import into a draft copy
-                // was refused as soon as the original was submitted, and submitting a copy did not conflict with an import into it.
-                var statuses = new Dictionary<(int SheetDefId, long? SheetCopyId), Ecr.Domain.Enums.DocumentStatus>();
-                var holdsAny = false;
-                foreach (var (sheetDefId, sheetCopyId) in sheets)
-                {
-                    // ⛔ Q-17: a sheet with "months in columns" tables (flag on) is locked for ALL months of the year
-                    // as one set in ascending period key order - the workbook handler (owners and annual periods) then only
-                    // re-takes the locks already held. Without this import would hold "October" and wait for "January", while
-                    // CreateRow/DeleteRow (exclusive, 1..12) - the reverse: a cycle.
-                    var keys = monthSheets.Contains(sheetDefId)
-                        ? Enumerable.Range(1, 12).Select(m => (period.Year * 100) + m).Append(period.Value).Distinct().Order().ToList()
-                        : [period.Value];
-
-                    foreach (var key in keys)
-                    {
-                        // ⚠ Month columns of OTHER periods are taken by the workbook handler per the sheet without a copy
-                        // (`EnsureColumnPeriodsEditableAsync`) - here the same key, so that its taking is a repeat.
-                        var copy = key == period.Value ? sheetCopyId : null;
-                        var status = holdsAny
-                            ? await sheetGate.EnterEditNoWaitOfAsync(documentId, sheetDefId, new PeriodKey(key), copy, innerCt).ConfigureAwait(false)
-                            : await sheetGate.EnterEditOfAsync(documentId, sheetDefId, new PeriodKey(key), copy, innerCt).ConfigureAwait(false);
-                        holdsAny = true;
-
-                        if (key == period.Value)
-                        {
-                            statuses[(sheetDefId, sheetCopyId)] = status;
-                        }
-                    }
                 }
 
                 // ⚠ Accumulators are reset AT THE START of the closure, not next to
@@ -959,7 +907,7 @@ public sealed class ExcelImporter(
                 try
                 {
                     responses = await patch
-                        .HandleWorkbookAsync(requests, seeds, rowWindowChanges, innerCt, statuses, overwritten, ownerRecalcs)
+                        .HandleWorkbookAsync(requests, seeds, rowWindowChanges, innerCt, structureHeld: true, overwritten, ownerRecalcs)
                         .ConfigureAwait(false);
                 }
                 catch (EcrException error) when (Blame(error, diffs) is { } named)
@@ -1168,57 +1116,23 @@ public sealed class ExcelImporter(
             });
 
     /// <summary>
-    /// Table sheets of the workbook that apply writes into - in the order in which
-    /// their lock is taken (<c>SheetDefId</c> ascending), and the template versions
-    /// they were determined by (checked under the structure lock, L6-02).
+    /// The template versions of the tables that apply writes into (checked under the structure lock, L6-02).
     /// </summary>
     /// <remarks>
-    /// ⚠ Read BEFORE the transaction: this is structure (instance → table → sheet)
-    /// that does not change between preview and apply. An instance that is no longer
-    /// in the document does not get here - <c>PatchCellsHandler</c> will reject it
-    /// with its own refusal.
+    /// ⚠ Read BEFORE the transaction. An instance that is no longer in the document does not get here -
+    /// <c>PatchCellsHandler</c> will reject it with its own refusal.
     /// </remarks>
-    private async Task<(IReadOnlyList<(int SheetDefId, long? SheetCopyId)> Sheets, IReadOnlyList<int> TemplateVersions, IReadOnlySet<int> MonthSheets)>
-        SheetsInLockOrderAsync(long documentId, PeriodKey period, ImportPlan plan, CancellationToken ct)
+    private async Task<IReadOnlyList<int>> TemplateVersionsAsync(
+        long documentId, PeriodKey period, ImportPlan plan, CancellationToken ct)
     {
         var changed = plan.Tables.Where(t => t.Changes.Count > 0).Select(t => t.TableInstanceId).ToHashSet();
         if (changed.Count == 0)
         {
-            return ([], [], new HashSet<int>());
+            return [];
         }
-
-        // Q-17: whether owner routing is in effect for the document (flag + monthly project).
-        var routing = monthRouter is { Enabled: true }
-                      && await monthRouter.GetDocumentAsync(documentId, ct).ConfigureAwait(false) is not null;
-        var monthSheets = new HashSet<int>();
 
         var instances = await rowStore.GetTableInstancesAsync(documentId, period, ct).ConfigureAwait(false);
-        // C-3: a copy instance (RS) has its own key; order `(SheetDefId, SheetCopyId ?? 0)`, like `RecalculationService.EnterSheetsAsync`.
-        var sheets = new HashSet<(int SheetDefId, long? SheetCopyId)>();
-        var templateVersions = new List<int>();
-
-        foreach (var group in instances.Where(i => changed.Contains(i.TableInstanceId)).GroupBy(i => i.TemplateVersionId))
-        {
-            templateVersions.Add(group.Key);
-            var snapshot = await metadata.GetAsync(group.Key, ct).ConfigureAwait(false);
-            var tables = snapshot.Sheets
-                .SelectMany(s => s.Tables)
-                .ToDictionary(t => t.Id);
-
-            foreach (var instance in group)
-            {
-                if (tables.TryGetValue(instance.TableDefId, out var table))
-                {
-                    sheets.Add((table.SheetDefId, instance.SheetCopyId));
-                    if (routing && monthRouter!.AppliesToTable(table))
-                    {
-                        monthSheets.Add(table.SheetDefId);
-                    }
-                }
-            }
-        }
-
-        return ([.. sheets.OrderBy(s => s.SheetDefId).ThenBy(s => s.SheetCopyId ?? 0)], templateVersions, monthSheets);
+        return [.. instances.Where(i => changed.Contains(i.TableInstanceId)).Select(i => i.TemplateVersionId).Distinct()];
     }
 
     /// <summary>
