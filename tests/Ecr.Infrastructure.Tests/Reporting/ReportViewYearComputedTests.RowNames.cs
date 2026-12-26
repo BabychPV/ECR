@@ -12,12 +12,12 @@ using Xunit;
 namespace Ecr.Infrastructure.Tests.Reporting;
 
 /// <summary>
-/// F161: a report shows the fixed rows of a table by their names, in every language the names are written in, and knows the row
-/// above it and its month. The languages here are invented: a report finds them in the names.
+/// F161: a report shows the fixed rows of a table by their names, in every language the names are written in, and knows what a row is: its
+/// kind, the row above it and its month. The languages here are invented: a report finds them in the names.
 /// </summary>
 public sealed partial class ReportViewYearComputedTests
 {
-    private static readonly string[] RowFacts = ["_RowParentKey", "_RowMonth"];
+    private static readonly string[] RowFacts = ["_RowParentKey", "_RowMonth", "_RowKind"];
 
     /// <summary>A few steps down an index for a row, its parent and the month above it.</summary>
     private const int PagesOfARow = 20;
@@ -37,13 +37,13 @@ public sealed partial class ReportViewYearComputedTests
 
     private static readonly string[] NamedValues =
     [
-        "BAL||4||Balance c", "G||3|Group b|Group c", "I1|G|3|First b|First c", "I2|I1|3||",
-        "NOTE|||Note b|Note c", "SUM|||Sum b|",
+        "BAL|Balance||4||Balance c", "G|Group||3|Group b|Group c", "I1|Item|G|3|First b|First c", "I2|Item|I1|3||",
+        "NOTE|Note|||Note b|Note c", "SUM|Total|||Sum b|",
     ];
 
     [Fact]
     [Trait("Requirement", "F161")]
-    public async Task A_report_shows_the_name_the_parent_and_the_month_of_a_fixed_row()
+    public async Task A_report_shows_the_name_the_kind_the_parent_and_the_month_of_a_fixed_row()
     {
         try
         {
@@ -56,17 +56,17 @@ public sealed partial class ReportViewYearComputedTests
             foreach (var view in new[] { $"v_{tpl}_S_T_v1", $"v_{tpl}_S_T", $"v_{tpl}_S_T_v1_m", $"v_{tpl}_S_T_m" }.Select(Sanitize))
             {
                 var columns = await ViewColumnsAsync(view);
-                Assert.True(columns.TakeLast(4).SequenceEqual([.. RowFacts, "_RowName_xb", "_RowName_xc"]), $"{view}: {string.Join(", ", columns)}");
-                Assert.Equal(["ADDED||||", .. NamedValues], await RowTextsAsync(view, doc, "[_RowName_xb]", "[_RowName_xc]"));
+                Assert.True(columns.TakeLast(5).SequenceEqual([.. RowFacts, "_RowName_xb", "_RowName_xc"]), $"{view}: {string.Join(", ", columns)}");
+                Assert.Equal(["ADDED|||||", .. NamedValues], await RowTextsAsync(view, doc, "[_RowName_xb]", "[_RowName_xc]"));
             }
 
             // The long views belong to all templates: the names stand there as they are kept, all languages together.
-            var expected = new[] { "RowNameL10n", "RowParentKey", "RowMonth" };
-            Assert.Equal(expected, (await ViewColumnsAsync("v_DocumentCells")).TakeLast(3));
+            var expected = new[] { "RowNameL10n", "RowParentKey", "RowMonth", "RowKind" };
+            Assert.Equal(expected, (await ViewColumnsAsync("v_DocumentCells")).TakeLast(4));
             Assert.Equal(expected, (await ViewColumnsAsync("v_DocumentCellsByPermit")).Where(expected.Contains));
             Assert.Equal(
-                ["ADDED||||", .. NamedValues],
-                (await QueryAsync("SELECT RowKey, RowParentKey, RowMonth, JSON_VALUE(RowNameL10n, N'$.xb'), JSON_VALUE(RowNameL10n, N'$.xc') "
+                ["ADDED|||||", .. NamedValues],
+                (await QueryAsync("SELECT RowKey, RowKind, RowParentKey, RowMonth, JSON_VALUE(RowNameL10n, N'$.xb'), JSON_VALUE(RowNameL10n, N'$.xc') "
                                   + $"FROM rpt.v_DocumentCells WHERE DocumentId = {doc} ORDER BY RowKey")).Select(Join));
         }
         finally
@@ -94,7 +94,7 @@ public sealed partial class ReportViewYearComputedTests
             Assert.Equal([.. RowFacts, .. languages], (await ViewColumnsAsync(view)).SkipWhile(c => c != RowFacts[0]));
             if (name is not null)
             {
-                Assert.Equal(["ONLY|||Other"], await RowTextsAsync(view, doc, "[_RowName_xa]"));
+                Assert.Equal(["ONLY|Item|||Other"], await RowTextsAsync(view, doc, "[_RowName_xa]"));
             }
         }
         finally
@@ -205,8 +205,8 @@ public sealed partial class ReportViewYearComputedTests
             var told = new List<string>();
             foreach (var (view, key, document, columns) in new[]
                      {
-                         (Sanitize($"v_{tpl}_S_T"), "_RowKey", "_DocumentId", new[] { "_RowName_xb", "_RowParentKey", "_RowMonth" }),
-                         ("v_DocumentCells", "RowKey", "DocumentId", new[] { "RowNameL10n", "RowParentKey", "RowMonth" }),
+                         (Sanitize($"v_{tpl}_S_T"), "_RowKey", "_DocumentId", new[] { "_RowName_xb", "_RowParentKey", "_RowMonth", "_RowKind" }),
+                         ("v_DocumentCells", "RowKey", "DocumentId", new[] { "RowNameL10n", "RowParentKey", "RowMonth", "RowKind" }),
                      })
             {
                 var (rows, without) = await PagesAsync($"SELECT COUNT([{key}]) FROM rpt.[{view}] WHERE {document} = {doc}");
@@ -242,7 +242,7 @@ public sealed partial class ReportViewYearComputedTests
         => [.. (await QueryAsync($"SELECT name FROM sys.columns WHERE object_id = OBJECT_ID(N'rpt.[{view}]', N'V') ORDER BY column_id")).Select(r => (string)r[0]!)];
 
     private async Task<List<string>> RowTextsAsync(string view, long doc, params string[] names)
-        => [.. (await QueryAsync($"SELECT DISTINCT _RowKey, _RowParentKey, _RowMonth, {string.Join(", ", names)} FROM rpt.[{view}] "
+        => [.. (await QueryAsync($"SELECT DISTINCT _RowKey, _RowKind, _RowParentKey, _RowMonth, {string.Join(", ", names)} FROM rpt.[{view}] "
                                  + $"WHERE _DocumentId = {doc} ORDER BY _RowKey")).Select(Join)];
 
     private static string Join(object?[] row) => string.Join("|", row);
