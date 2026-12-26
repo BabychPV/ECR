@@ -404,7 +404,8 @@ public sealed class CreateCellBindingsHandler(
     private static BusinessRuleException LegacyMapped(string column, string rowKey)
         => new(
             ErrorCodes.EntityFieldMapStateConflict,
-            $"Комірку «{column}» рядка «{rowKey}» уже наповнює мапінг поля джерела: спершу приберіть його.",
+            $"Column \"{column}\", row \"{rowKey}\" is already filled by a mapping of a source field: "
+            + "one with data is converted to a binding, and the binding is removed.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-INT-0409.bindingTargetHasLegacyMap",
