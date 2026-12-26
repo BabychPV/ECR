@@ -20,7 +20,8 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// </summary>
 /// <remarks>
 /// Mutations in <c>GasCompositionStore</c>: take <c>arc.CalculationResult</c> out of <c>OtherLocksAsync</c> - the cases of a methodology are red; take
-/// <c>arc.TableInstance</c> out - the cases of a formula are red.
+/// <c>arc.TableInstance</c> out - the cases of a formula are red; put every version into <c>@used</c> without the look at the results - the two
+/// lists nobody used are over the ceiling.
 /// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -28,6 +29,9 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 public sealed class GasCompositionArchivedLockTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private const int SetUpSeconds = 300;
+
+    /// <summary>A question takes a few thousand pages; a look at every document of every month for each version takes tens of thousands.</summary>
+    private const int MostPages = 10_000;
 
     private static readonly DateTime Now = new(2026, 2, 1, 10, 0, 0, DateTimeKind.Utc);
 
@@ -103,7 +107,6 @@ public sealed class GasCompositionArchivedLockTests(SqlServerFixture sql, ITestO
     [Fact]
     public async Task The_question_reads_the_months_and_not_every_result()
     {
-        const int most = 20_000;
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(ct: CancellationToken.None);
         for (var month = 2; month <= 12; month++)
@@ -118,6 +121,10 @@ public sealed class GasCompositionArchivedLockTests(SqlServerFixture sql, ITestO
         var other = await MethodologyAsync(db);
         db.RegistryUses.Add(RegistryUse.ForMethodologyFormula(reads, "F1", registry, "X"));
         await db.SaveChangesAsync();
+        var unused = await ReadByVersionsAsync(db, 10);
+        var amongTen = await ReadByVersionsAsync(db, 9);
+        db.RegistryUses.Add(RegistryUse.ForMethodologyFormula(reads, "F1", amongTen, "X"));
+        await db.SaveChangesAsync();
         await db.Periods.Where(p => p.ProjectId == doc.ProjectId).ExecuteUpdateAsync(s => s.SetProperty(p => p.State, PeriodState.Open));
         try
         {
@@ -130,25 +137,105 @@ public sealed class GasCompositionArchivedLockTests(SqlServerFixture sql, ITestO
             Assert.Equal(480_000, await db.CalculationResults.CountAsync(r => r.MethodologyVersionId == reads || r.MethodologyVersionId == other));
             await db.Database.ExecuteSqlAsync($"UPDATE STATISTICS calc.CalculationResult; UPDATE STATISTICS wf.ApprovalState; UPDATE STATISTICS calc.CalculationRun;");
 
-            var cost = new StatementCost();
-            await using var read = cost.Context(sql.ConnectionString);
-            var store = new GasCompositionStore(read);
-            await store.ListLockedPeriodsAsync([registry], CancellationToken.None);
-            var (warm, commands) = (cost.Reads, cost.Commands);
-            var locked = await store.ListLockedPeriodsAsync([registry], CancellationToken.None);
-            var pages = cost.Reads - warm;
-
-            output.WriteLine($"480,000 results, 200 documents: {cost.Commands - commands} commands, {pages} pages");
-            Assert.Equal(
-                Enumerable.Range(1, 6).Select(m => ((doc.PeriodKey.Value / 100 * 100) + m, GasLockedPeriod.Approved)),
-                locked.Select(p => (p.PeriodKey, p.Reason)));
-            Assert.InRange(cost.Commands - commands, 1, 4);
-            Assert.InRange(pages, 1, most);
+            var approved = Enumerable.Range(1, 6).Select(m => ((doc.PeriodKey.Value / 100 * 100) + m, GasLockedPeriod.Approved)).ToList();
+            await AskAsync("one version", registry, approved);
+            await AskAsync("ten versions, one of them used", amongTen, approved);
+            await AskAsync("ten versions, none of them used", unused, []);
         }
         finally
         {
             await RemoveDocumentsAsync(db, doc);
         }
+    }
+
+    /// <summary>
+    /// 200 documents with twelve closed months in the archive. A list with ten versions that nobody used has nothing to look for in them, neither
+    /// in the archive nor document by document among the live results, where these months have none.
+    /// </summary>
+    [Fact]
+    public async Task Archived_months_are_not_searched_again_for_each_version_and_document()
+    {
+        const int first = 204401;
+        const int last = 204412;
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, first, last);
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(periodKey: first, rowCount: 1, ct: CancellationToken.None);
+        for (var period = first + 1; period <= last; period++)
+        {
+            await builder.AddPeriodInstanceAsync(doc, new PeriodKey(period));
+        }
+
+        await using var db = sql.CreateContext();
+        db.Database.SetCommandTimeout(SetUpSeconds);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty)
+            SELECT w.PeriodKey, w.Id, {doc.ColumnDefIds[1]}, {doc.TableDefId}, 10.5, 0, 0
+              FROM doc.TableRow AS w
+              JOIN doc.TableInstance AS i ON i.PeriodKey = w.PeriodKey AND i.Id = w.TableInstanceId
+             WHERE i.DocumentId = {doc.DocumentId};
+            """);
+        var unused = await ReadByVersionsAsync(db, 10);
+        var amongTen = await ReadByVersionsAsync(db, 9);
+        var reads = await MethodologyAsync(db);
+        db.RegistryUses.Add(RegistryUse.ForMethodologyFormula(reads, "F1", amongTen, "X"));
+        await db.SaveChangesAsync();
+        try
+        {
+            for (var portion = 0; portion < 20; portion++)
+            {
+                await DocumentsAsync(db, doc, reads, results: 1);
+            }
+
+            await db.Periods.Where(p => p.ProjectId == doc.ProjectId).ExecuteUpdateAsync(s => s.SetProperty(p => p.State, PeriodState.Closed));
+            await db.Database.ExecuteSqlAsync($"UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01' WHERE Id = {doc.ProjectId};");
+            await db.Database.ExecuteSqlAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {first}, @ToPeriodKey = {last};");
+            try
+            {
+                Assert.False(
+                    await db.CalculationResults.AnyAsync(r => r.MethodologyVersionId == reads && r.PeriodKey >= first && r.PeriodKey <= last),
+                    "The results are still live.");
+                await AskAsync("ten versions, one of them used, archived months", amongTen, [.. Enumerable.Range(first, 12).Select(p => (p, GasLockedPeriod.Closed))]);
+                await AskAsync("ten versions, none of them used, archived months", unused, []);
+            }
+            finally
+            {
+                await db.Database.ExecuteSqlAsync($"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {first}, @ToPeriodKey = {last};");
+            }
+        }
+        finally
+        {
+            await RemoveDocumentsAsync(db, doc);
+        }
+    }
+
+    /// <summary>The second question is measured: the first one also compiles the statements.</summary>
+    private async Task AskAsync(string what, int registry, IReadOnlyCollection<(int, string)> expected)
+    {
+        var cost = new StatementCost();
+        await using var read = cost.Context(sql.ConnectionString);
+        var store = new GasCompositionStore(read);
+        await store.ListLockedPeriodsAsync([registry], CancellationToken.None);
+        var (warm, commands) = (cost.Reads, cost.Commands);
+        var locked = await store.ListLockedPeriodsAsync([registry], CancellationToken.None);
+        var pages = cost.Reads - warm;
+
+        output.WriteLine($"{what}: {cost.Commands - commands} commands, {pages} pages");
+        Assert.Equal(expected, locked.Select(p => (p.PeriodKey, p.Reason)));
+        Assert.InRange(cost.Commands - commands, 1, 4);
+        Assert.InRange(pages, 1, MostPages);
+    }
+
+    /// <summary>A list that so many methodology versions read, none of them with a result.</summary>
+    private static async Task<int> ReadByVersionsAsync(EcrDbContext db, int versions)
+    {
+        var registry = await RegistryAsync(db);
+        for (var i = 0; i < versions; i++)
+        {
+            db.RegistryUses.Add(RegistryUse.ForMethodologyFormula(await MethodologyAsync(db), "F1", registry, "X"));
+        }
+
+        await db.SaveChangesAsync();
+        return registry;
     }
 
     private async Task<List<(int, string)>> LockedAsync(int registry)
@@ -208,8 +295,8 @@ public sealed class GasCompositionArchivedLockTests(SqlServerFixture sql, ITestO
 
     private static LocalizedText Text(string value) => new(new Dictionary<string, string> { ["en"] = value });
 
-    /// <summary>Ten documents: a current run with 200 results in every month, the sheet approved in the first six.</summary>
-    private static async Task DocumentsAsync(EcrDbContext db, TestDocument doc, int version)
+    /// <summary>Ten documents: a current run with so many results in every month, the sheet approved in the first six.</summary>
+    private static async Task DocumentsAsync(EcrDbContext db, TestDocument doc, int version, int results = 200)
     {
         var prefix = $"GA{Tag()}";
         var like = prefix + "%";
@@ -237,7 +324,7 @@ public sealed class GasCompositionArchivedLockTests(SqlServerFixture sql, ITestO
             SELECT NEXT VALUE FOR calc.CalculationResultSeq, r.PeriodKey, r.Id, {version}, r.DocumentId, CONCAT(N'R', n.i), N'OUT', 1, u.Id, 0
               FROM calc.CalculationRun AS r
               JOIN doc.Document AS d ON d.Id = r.DocumentId
-             CROSS JOIN (SELECT TOP (200) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS i FROM sys.all_objects) AS n
+             CROSS JOIN (SELECT TOP ({results}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS i FROM sys.all_objects) AS n
              CROSS JOIN (SELECT MIN(Id) AS Id FROM uom.Unit) AS u
              WHERE d.ProjectId = {doc.ProjectId} AND d.BusinessKey LIKE {like};
             CHECKPOINT;
