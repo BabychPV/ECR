@@ -79,8 +79,11 @@ public sealed partial class PageOpenCommandsTests(SqlServerFixture sql)
             var (status, commands) = await OfAsync(client, url).ConfigureAwait(true);
 
             // The rows of an approved month are compared with the approved bindings: one command more where the inputs of a table are asked for.
+            // The state of the calculation: one more where a sheet is approved, on which versions the approved sheets stand. The formulas of a version
+            // are kept in memory; the versions of a document change with an approval or a move, so they are asked, by the key of the document.
             // A template of the year layout somewhere: one more, which version the document has in the month.
-            var allowed = ceiling + (approved && AsksForApprovedBindings(url) ? 1 : 0) + (yearTemplateExists && AsksForTheLayout(url) ? 1 : 0);
+            var allowed = ceiling + (approved && (AsksForApprovedBindings(url) || url.Contains("/calc-status", StringComparison.Ordinal)) ? 1 : 0)
+                + (yearTemplateExists && AsksForTheLayout(url) ? 1 : 0);
             if (status != HttpStatusCode.OK || commands.Count > allowed)
             {
                 wrong.AppendLine(CultureInfo.InvariantCulture, $"{url}: {(int)status}, {commands.Count} commands, ceiling {allowed}");
