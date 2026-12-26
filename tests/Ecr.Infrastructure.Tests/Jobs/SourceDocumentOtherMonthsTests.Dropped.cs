@@ -2,9 +2,11 @@
 using System.Data.Common;
 using System.Text.Json;
 using Ecr.Application.Calculations;
+using Ecr.Application.Common;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Integration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -231,7 +233,7 @@ public sealed partial class SourceDocumentOtherMonthsTests
 
         await using var db = Sql.CreateContext();
         var current = await db.CalculationRuns.AsNoTracking()
-            .SingleAsync(r => r.DocumentId == source.DocumentId && r.Status == CalculationRun.CurrentStatus);
+            .SingleAsync(r => r.DocumentId == source.DocumentId && r.Status == CalculationRun.CurrentStatus, ct);
         Assert.True(current.StartedAt > Calculated, "precondition: the calculation has replaced the old run");
     }
 
