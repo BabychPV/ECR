@@ -5,11 +5,13 @@ using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
+using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Reporting;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Xunit;
 
@@ -190,6 +192,74 @@ public sealed class ReportViewsJobRepeatTests : IAsyncLifetime
             new ReportViewsTask(t.TemplateId, t.VersionId), Substitute.For<IJobProgress>(), CancellationToken.None);
         Assert.Equal(ReportViewGenerator.AllTemplatesTimeoutSeconds, Assert.Single(limits.Generation));
         Assert.Equal(60, db.Database.GetCommandTimeout());
+    }
+
+    /// <summary>
+    /// The views of a version fail with an error that the context repeats, and the last attempt fails too: the stable views are made all the same,
+    /// and the health card and the log name the error of the server. The number of the error is added to the ones repeated, as 1205 is one.
+    /// </summary>
+    [Fact]
+    public async Task A_lasting_transient_failure_is_on_the_card_and_costs_no_stable_view()
+    {
+        const int lasting = 50999;
+        var t = await TemplateAsync();
+        var status = new ReportViewStatus();
+        var log = new Lines();
+        await ExecuteAsync("EXEC sp_rename N'rpt.usp_GenerateTemplateViews', N'usp_GenerateTemplateViews_Kept'");
+        try
+        {
+            await ExecuteAsync($"""
+                CREATE PROCEDURE rpt.usp_GenerateTemplateViews @TemplateVersionId int = NULL, @MonthRouting bit = 0, @OnlyIfChanged bit = 0, @DdlTotalBudgetMs int = NULL
+                AS THROW {lasting}, N'an invented failure that lasts', 1;
+                """);
+            await using var db = Repeating(_sql.ConnectionString, lasting);
+
+            var error = await Assert.ThrowsAsync<SqlException>(() => new ReportViewGenerator(db, status, log).GenerateAsync(t.VersionId, CancellationToken.None));
+
+            Assert.Equal(lasting, error.Number);
+        }
+        finally
+        {
+            await ExecuteAsync("DROP PROCEDURE IF EXISTS rpt.usp_GenerateTemplateViews;");
+            await ExecuteAsync("EXEC sp_rename N'rpt.usp_GenerateTemplateViews_Kept', N'usp_GenerateTemplateViews'");
+        }
+
+        Assert.Contains(t.Column, await ColumnsAsync(t.View));
+        Assert.Equal(lasting, Assert.Single(status.Snapshot()).Code);
+        Assert.Contains(log.All, line => line.Contains("50999", StringComparison.Ordinal));
+    }
+
+    /// <summary>The database can't be opened, however often it is tried: the card names the error of the server, not that the attempts ran out.</summary>
+    [Fact]
+    public async Task A_database_that_does_not_open_is_on_the_card()
+    {
+        const int cannotOpen = 4060;
+        var nowhere = new SqlConnectionStringBuilder(_sql.ConnectionString) { InitialCatalog = "EcrTest_NoSuchDatabase", ConnectRetryCount = 0, Pooling = false };
+        var status = new ReportViewStatus();
+        await using var db = Repeating(nowhere.ConnectionString, cannotOpen);
+
+        var error = await Assert.ThrowsAsync<SqlException>(() => new ReportViewGenerator(db, status).GenerateAsync(1, CancellationToken.None));
+
+        Assert.Equal(cannotOpen, error.Number);
+        Assert.Equal(cannotOpen, Assert.Single(status.Snapshot()).Code);
+    }
+
+    private static EcrDbContext Repeating(string connection, int error)
+        => new(new DbContextOptionsBuilder<EcrDbContext>()
+            .UseSqlServer(connection, server => server.EnableRetryOnFailure(1, TimeSpan.FromMilliseconds(10), [error]))
+            .Options);
+
+    private sealed class Lines : ILogger<ReportViewGenerator>
+    {
+        public List<string> All { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => All.Add(formatter(state, exception));
     }
 
     private sealed class Limits : DbCommandInterceptor
