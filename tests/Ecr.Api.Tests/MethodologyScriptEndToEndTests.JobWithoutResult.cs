@@ -210,7 +210,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         var submitter = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
         if (end != JobEnd.Succeeds)
         {
-            Assert.Equal((0, 1), await StoredAsync(s, "OUT_B").ConfigureAwait(true));
+            Assert.Equal(0, await StoredNumbersAsync(s, "OUT_B").ConfigureAwait(true));
             Assert.Null(await SliceValueAsync(u.Worker, s, 0, "OUT_B").ConfigureAwait(true));
             await RefusedAsStaleAsync(u.Worker, submitter, s, $"The recalculation after the connection ended with {end}, OUT_B is empty").ConfigureAwait(true);
             await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
@@ -235,7 +235,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         await PublishedAsync(u, s, "TF", ["OUT_A", "OUT_B"]).ConfigureAwait(true);
         await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
         await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
-        Assert.Equal((1, 0), await StoredAsync(s, "OUT_B").ConfigureAwait(true));
+        Assert.Equal(1, await StoredNumbersAsync(s, "OUT_B").ConfigureAwait(true));
         await BackToDraftAsync(s).ConfigureAwait(true);
         await AddCalculatedAsync(s, s.Document.TemplateVersionId, "OUT_B").ConfigureAwait(true);
 
@@ -244,14 +244,14 @@ public sealed partial class MethodologyScriptEndToEndTests
         await EndJobsAsync(app, u.Worker, s, ending, JobEnd.FailsForGood).ConfigureAwait(true);
 
         var submitter = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
-        Assert.Equal((1, 1), await StoredAsync(s, "OUT_B").ConfigureAwait(true));
+        Assert.Equal(1, await StoredNumbersAsync(s, "OUT_B").ConfigureAwait(true));
         Assert.Equal(30m, await SliceValueAsync(u.Worker, s, 0, "OUT_B").ConfigureAwait(true));
         await RefusedAsStaleAsync(u.Worker, submitter, s, "The month is not calculated since OUT_B is connected").ConfigureAwait(true);
         await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
         await IsNewAndSubmittedAsync(app, u.Worker, submitter, s).ConfigureAwait(true);
     }
 
-    /// <summary>The month is shown as out of date and is not submitted.</summary>
+    /// <summary>The month is shown as out of date and is not submitted: by the one mark the connection wrote.</summary>
     private static async Task RefusedAsStaleAsync(HttpClient worker, HttpClient submitter, Stand s, string what)
     {
         var old = await ShownAsync(worker, s).ConfigureAwait(false);
@@ -261,6 +261,12 @@ public sealed partial class MethodologyScriptEndToEndTests
                 && why.Contains(SubmitBlockChecks.StaleMethodologyMessageKey, StringComparison.Ordinal)
                 && old.Count > 0 && old.TrueForAll(r => r.EndsWith("Stale = True", StringComparison.Ordinal)),
             $"{what}: submitted with {(int)refused} {why}; {string.Join("; ", old)}");
+        await using var db = s.Builder.CreateContext();
+        Assert.Equal(1, await db.Database.SqlQuery<int>(
+            $"""
+            SELECT COUNT(*) AS Value FROM aud.RowChange
+             WHERE DocumentId = {s.Document.DocumentId} AND Origin = {Ecr.Application.Documents.CellChangeOrigins.CalculationSettings}
+            """).SingleAsync().ConfigureAwait(false));
     }
 
     private static async Task IsNewAndSubmittedAsync(EcrApiFactory app, HttpClient worker, HttpClient submitter, Stand s)
@@ -272,23 +278,17 @@ public sealed partial class MethodologyScriptEndToEndTests
         Assert.True(status == HttpStatusCode.NoContent, $"After a calculation that succeeded: submitted with {(int)status} {body}\n{app.ErrorsText}");
     }
 
-    /// <summary>Stored numbers of the output in the current run of the month, and the marks a connection has written for the document.</summary>
-    private static async Task<(int Numbers, int Marks)> StoredAsync(Stand s, string output)
+    /// <summary>Stored numbers of the output in the current run of the month.</summary>
+    private static async Task<int> StoredNumbersAsync(Stand s, string output)
     {
         await using var db = s.Builder.CreateContext();
-        var numbers = await db.Database.SqlQuery<int>(
+        return await db.Database.SqlQuery<int>(
             $"""
             SELECT COUNT(*) AS Value
               FROM calc.CalculationResult AS c
               JOIN calc.CalculationRun AS r ON r.Id = c.CalculationRunId AND r.PeriodKey = c.PeriodKey
              WHERE c.DocumentId = {s.Document.DocumentId} AND c.PeriodKey = {s.PeriodKey} AND c.OutputCode = {output} AND r.Status = N'Current'
             """).SingleAsync().ConfigureAwait(false);
-        var marks = await db.Database.SqlQuery<int>(
-            $"""
-            SELECT COUNT(*) AS Value FROM aud.RowChange
-             WHERE DocumentId = {s.Document.DocumentId} AND Origin = {Ecr.Application.Documents.CellChangeOrigins.CalculationSettings}
-            """).SingleAsync().ConfigureAwait(false);
-        return (numbers, marks);
     }
 
     /// <summary>The job ends; a lost one takes its process along, and the next process answers.</summary>
