@@ -110,16 +110,20 @@ public sealed class CloneProjectHandler(
 
         // ✎ access-med AC-4: клон бере ті самі шаблони й той самий (зсунутий) період — шаблон з лімітом на рік у багаторічному
         // проєкті відхиляється так само, як у приєднанні (AttachProjectTemplateHandler).
+        var versionIds = source.Templates.Select(t => t.CurrentTemplateVersionId).ToList();
         if (templateStore is not null && source.PeriodStart.Year != source.PeriodEnd.Year)
         {
-            foreach (var attached in source.Templates)
+            foreach (var versionId in versionIds)
             {
-                if (await templateStore.FindTemplateOfVersionAsync(attached.CurrentTemplateVersionId, ct).ConfigureAwait(false) is { } found)
+                if (await templateStore.FindTemplateOfVersionAsync(versionId, ct).ConfigureAwait(false) is { } found)
                 {
                     AttachProjectTemplateHandler.EnsureLimitFitsYears(spansMultipleYears: true, found, sourceProjectId);
                 }
             }
         }
+
+        // F250: a copy is a new project. The source, made before the rule, stays as it is.
+        await MonthColumnGuard.EnsureFitsAsync(templateStore, source.PeriodKind, versionIds, ct).ConfigureAwait(false);
 
         // ⚠ Помилка введення (код) — до транзакції, а не всередині неї.
         _ = Build();

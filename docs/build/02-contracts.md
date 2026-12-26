@@ -9195,3 +9195,15 @@ reopened, or a person leaves the approved one.
 - The package of a template has `showTotal: false` for such a column and no field otherwise. A package without the field shows the total; an older
   build refuses a package that has it.
 - The way back of CT01 prints the columns whose total was switched off, then drops the setting: the older build shows every total again.
+
+## A project of quarters is not made with month columns (batch 23, F250)
+
+- `MonthColumnFit` (domain): columns for single months fit a project of months or of years; not one of quarters or of periods of its own. Asked by
+  `MonthColumnGuard` where a project and a version of a template are put together: `POST /projects`, adding a template to a project, a copy of a project,
+  the project of the next year (by a person and by the nightly job), and the move of documents to another version. One command, and only for a project
+  of quarters or of its own periods.
+- Refusal: `422 ECR-TMPL-0422`, `messageKey = err.ECR-TMPL-0422.monthColumnsNeedMonths` (`templateCode`, `version`). The nightly job writes the reason
+  into the record of the next year (`projects.rollover.message.monthColumnsNeedMonths`) once, as for a code that is taken.
+- Projects of that kind made before stay open and unchanged. Their documents may move to the next version if the present one has month columns too.
+- The page of a document keeps a copy for every period in such a project (`DocumentSummary.PeriodKind`): the address of the second quarter opens it.
+- No new database objects, no migration.

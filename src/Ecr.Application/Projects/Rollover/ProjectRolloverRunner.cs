@@ -170,6 +170,15 @@ public sealed class ProjectRolloverRunner(
                         }
 
                         break;
+                    case ProjectSuccessorOutcome.MonthColumnsNeedMonths:
+                        if (await RecordAsync(
+                                candidate.Id, targetYear, ProjectRolloverStatus.Failed,
+                                ProjectRolloverMessage.MonthColumnsNeedMonths(result.Misfit!), ct).ConfigureAwait(false))
+                        {
+                            refused.Add(item);
+                        }
+
+                        break;
                     default:
                         // NotFound / NotSingleYear: проєкт змінився між читанням і замком — наступний прогін розбереться.
                         break;

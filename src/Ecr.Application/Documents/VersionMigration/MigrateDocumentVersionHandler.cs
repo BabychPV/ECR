@@ -965,6 +965,14 @@ public sealed class MigrateDocumentVersionHandler(
                 });
         }
 
+        // F250: a version that brings the first month columns makes a pair that can't be made any more. A project that has them already takes the next
+        // version of its template as before: it is not the move that puts them together.
+        if (await Projects.MonthColumnGuard.FindMisfitAsync(templates, project.PeriodKind, [target.Id], ct).ConfigureAwait(false) is { } misfit
+            && await templates.FindWithMonthColumnsAsync([pair.CurrentVersionId], ct).ConfigureAwait(false) is null)
+        {
+            throw Projects.MonthColumnGuard.Refusal(misfit);
+        }
+
         return new Resolved(profile, projectId, pair.CurrentVersionId, target, archived, pair.TemplateId, pair.IsPrimary);
     }
 

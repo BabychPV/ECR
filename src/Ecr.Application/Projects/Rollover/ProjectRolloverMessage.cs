@@ -42,6 +42,9 @@ public static partial class ProjectRolloverMessage
     /// <summary>Код наступника не відповідає правилу коду проєкту.</summary>
     public const string CodeInvalidKey = "projects.rollover.message.codeInvalid";
 
+    /// <summary>F250: the periods of the project have no place for the month columns of its template.</summary>
+    public const string MonthColumnsNeedMonthsKey = "projects.rollover.message.monthColumnsNeedMonths";
+
     /// <summary>Англійські шаблони (ті самі, що en-рядки сіда) — запасний текст.</summary>
     public static readonly IReadOnlyDictionary<string, string> Fallbacks = new Dictionary<string, string>(StringComparer.Ordinal)
     {
@@ -52,6 +55,10 @@ public static partial class ProjectRolloverMessage
         [ManualExistsKey] = "A next-year project already exists (created manually)",
         [CodeTakenKey] = "Code {code} is already in use: the next-year project seems to exist",
         [CodeInvalidKey] = "Code {code} does not follow the project code rule",
+        [MonthColumnsNeedMonthsKey] =
+            "No next-year project: template {templateCode} {version} has columns for single months, but the periods of the project are quarters or "
+            + "periods of its own, and nobody can say which of its months such a period would put into them. Create a project of months for the next "
+            + "year, or take a template without month columns.",
     };
 
     /// <summary>Пояснення після створення: лише те, що НЕ перенесено; <c>null</c> — перенесено все.</summary>
@@ -81,6 +88,15 @@ public static partial class ProjectRolloverMessage
     /// <summary>Код наступника не відповідає правилу.</summary>
     /// <param name="code">Код.</param>
     public static string CodeInvalid(string? code) => StoredMessage.Encode(CodeInvalidKey, ("code", code));
+
+    /// <summary>The periods of the project have no place for the month columns of its template.</summary>
+    /// <param name="misfit">The version that does not fit.</param>
+    public static string MonthColumnsNeedMonths(TemplateVersionName misfit)
+    {
+        ArgumentNullException.ThrowIfNull(misfit);
+
+        return StoredMessage.Encode(MonthColumnsNeedMonthsKey, ("templateCode", misfit.TemplateCode), ("version", misfit.Version));
+    }
 
     /// <summary>Збережене пояснення → ключ, параметри і запасний текст; старий готовий текст — як є, без ключа.</summary>
     /// <param name="stored">Вміст <c>doc.ProjectRollover.Message</c>.</param>
