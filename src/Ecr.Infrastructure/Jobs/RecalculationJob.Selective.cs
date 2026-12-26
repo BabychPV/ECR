@@ -404,9 +404,14 @@ public sealed partial class RecalculationJob
         // прогін q (порядок Id — без годинників) — q рахувався зі старих чисел p: ланцюжок, що мав дописати q, скасували чи він
         // упав, або p порахував системний прогін одного періоду (авто, залежні B179). Без цього правила q не прокинувся б ніколи.
         // ✎ S1: "newer" means the owner's NUMBERS are newer (NumbersChangedRunId) — an unchanged rerun of p does not count.
+        // H20: a month whose last calculation gave the same numbers kept its older run; asked only where an owner is newer than that run.
+        var newest = yearOpen.Where(current.ContainsKey).Select(p => current[p].Numbers).DefaultIfEmpty(0L).Max();
+        var lastCalculations = await LastCalculationsAsync([.. open.Select(m => current[m].Id).Where(id => id < newest)], ct).ConfigureAwait(false);
+        long LastCalculationOf(int month) => lastCalculations.GetValueOrDefault(current[month].Id, current[month].Id);
+
         var behind = open.Where(q => probe is not { OwnChangesOnly: true } && yearOpen.Any(p => p < q
                                                         && current.TryGetValue(p, out var owner)
-                                                        && owner.Numbers > current[q].Id
+                                                        && owner.Numbers > LastCalculationOf(q)
                                                         && reads(p, q))).ToHashSet();
         if (skip && behind.Count > 0)
         {
@@ -492,13 +497,13 @@ public sealed partial class RecalculationJob
         {
             foreach (var owner in yearOpen.Where(current.ContainsKey))
             {
-                if (!open.Exists(m => m != owner && current[m].Id < current[owner].Numbers))
+                if (!open.Exists(m => m != owner && LastCalculationOf(m) < current[owner].Numbers))
                 {
                     continue;
                 }
 
                 foreach (var reader in (await readersOf(owner).ConfigureAwait(false))
-                             .Where(r => open.Contains(r) && current[r].Id < current[owner].Numbers))
+                             .Where(r => open.Contains(r) && LastCalculationOf(r) < current[owner].Numbers))
                 {
                     if (skip && owner < reader
                         && (await ReallyBehindAsync(documentId, [reader], [owner], static (_, _) => true, ct, probe).ConfigureAwait(false))
@@ -587,6 +592,32 @@ public sealed partial class RecalculationJob
         }
 
         return result;
+    }
+
+    private sealed record LastCalculation(long Id, long? Confirmed);
+
+    /// <summary>The runs whose last calculation left no run of its own (<see cref="ModuleProfile.LastCalculationOf"/>), by run.</summary>
+    /// <param name="runIds">Present runs of one document.</param>
+    /// <param name="ct">Cancellation token.</param>
+    private async Task<Dictionary<long, long>> LastCalculationsAsync(IReadOnlyCollection<long> runIds, CancellationToken ct)
+    {
+        if (runIds.Count == 0)
+        {
+            return [];
+        }
+
+        var asked = System.Text.Json.JsonSerializer.Serialize(runIds);
+        return (await db.Database
+                .SqlQuery<LastCalculation>(
+                    $"""
+                     SELECT r.Id, CAST(CASE WHEN ISJSON(r.ModulesProfileJson) = 1 THEN JSON_VALUE(r.ModulesProfileJson, '$.confirmedRun') END AS bigint) AS Confirmed
+                       FROM calc.CalculationRun AS r
+                      WHERE r.Id IN (SELECT CAST(j.[value] AS bigint) FROM OPENJSON({asked}) AS j)
+                     """)
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .Where(r => r.Confirmed is not null)
+            .ToDictionary(r => r.Id, r => Math.Max(r.Id, r.Confirmed!.Value));
     }
 
     /// <summary>What a script reads of other months.</summary>

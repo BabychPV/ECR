@@ -891,6 +891,9 @@ public sealed partial class RecalculationJob(
         IReadOnlyDictionary<int, HashSet<int>> leftOut = new Dictionary<int, HashSet<int>>();
         var formulaPeriods = new HashSet<int>();
         var hasApprovedMonth = false;
+
+        // H20: runs of this job that gave nothing new, with the runs that stayed in their place.
+        var stayedRuns = new Dictionary<long, long>();
         JobProgressMessageEnvelope? summary = null;
 
         async Task<(Domain.Entities.Calculations.CalculationRun Run, ModuleProfile Profile)> RunForAsync(int periodKey)
@@ -1449,6 +1452,13 @@ public sealed partial class RecalculationJob(
                         }
                     }
 
+                    // H20: the same rows are not written again. Not where numbers of the present run stay on purpose.
+                    if (request.DocumentId > 0 && previousRunIds.GetValueOrDefault(period) is { } presentRunId
+                        && !carryOvers.ContainsKey(period) && !yearHolds.ContainsKey(period))
+                    {
+                        await runs.CompareWithPresentAsync(run.Id, presentRunId, ct).ConfigureAwait(false);
+                    }
+
                     var profile = await orchestrator
                         .RunAsync(
                             run.Id,
@@ -1581,6 +1591,10 @@ public sealed partial class RecalculationJob(
                         // Review LOW-3: a newer run of the document is already current - this switch is refused as
                         // superseded, and its (older) formulas are discarded, not written over the newer state.
                         var formulasSuperseded = false;
+
+                        // H20: every row came out as the present run holds it, so that run stays.
+                        var presentStays = false;
+                        var verdictsOfAttempt = new List<string>();
                         await runs
                             .CompleteAsync(
                                 run.Id, profile, ct, carryOvers.GetValueOrDefault(period),
@@ -1589,6 +1603,8 @@ public sealed partial class RecalculationJob(
                                     periodUnchanged = false;
                                     formulaOutputs = null;
                                     formulasSuperseded = false;
+                                    presentStays = false;
+                                    verdictsOfAttempt.Clear();
                                     var pendingFormulas = deferredFormulas?.HasPending(period) == true;
 
                                     // ⛔ Review MED-2 (AN-139, X6-02): the formulas take the document structure - first, while
@@ -1657,9 +1673,27 @@ public sealed partial class RecalculationJob(
                                     var attemptChanges = new SubmittedSheetChanges();
                                     var changedNumbers = new ChangedNumbers();
                                     var goneResults = new Dictionary<long, List<GoneResult>>();
-                                    await ResultChangesAsync(
-                                            run.Id, period, guards, attemptChanges, changedNumbers, submittedChanges, goneResults, token)
+                                    IReadOnlyList<MonthNumbers.ResultColumn>? switchedColumns = null;
+                                    async Task<IReadOnlyList<MonthNumbers.ResultColumn>> SwitchedColumnsOnceAsync()
+                                        => switchedColumns ??= await SwitchedColumnsAsync(request.DocumentId, period, guards, token).ConfigureAwait(false);
+
+                                    // H20: before the first comparison of the two runs. A column that begins or stops to show a result is written
+                                    // down from the results of the new run, so that run must have them.
+                                    presentStays = await runs
+                                        .SettleUnchangedAsync(
+                                            run.Id, async _ => (await SwitchedColumnsOnceAsync().ConfigureAwait(false)).Count == 0, token)
                                         .ConfigureAwait(false);
+                                    if (presentStays)
+                                    {
+                                        goneResults[request.DocumentId] = [];
+                                    }
+                                    else
+                                    {
+                                        await ResultChangesAsync(
+                                                run.Id, period, guards, attemptChanges, changedNumbers, submittedChanges, goneResults, token)
+                                            .ConfigureAwait(false);
+                                    }
+
                                     if (yearHolds.TryGetValue(period, out var ofYear))
                                     {
                                         await YearResultChangesAsync(run.Id, period, ofYear, request, heldSheets, attemptChanges, changedNumbers, token)
@@ -1675,13 +1709,9 @@ public sealed partial class RecalculationJob(
                                     periodResultChanges = attemptChanges;
 
                                     // After the carry-over, asked for at most once per attempt.
-                                    IReadOnlyList<ChangedResultScope>? stepResults = null;
+                                    IReadOnlyList<ChangedResultScope>? stepResults = presentStays ? [] : null;
                                     async Task<IReadOnlyList<ChangedResultScope>> StepResultsAsync()
                                         => stepResults ??= await StepResultChangesAsync(run.Id, period, guards, goneResults, token).ConfigureAwait(false);
-
-                                    IReadOnlyList<MonthNumbers.ResultColumn>? switchedColumns = null;
-                                    async Task<IReadOnlyList<MonthNumbers.ResultColumn>> SwitchedColumnsOnceAsync()
-                                        => switchedColumns ??= await SwitchedColumnsAsync(request.DocumentId, period, guards, token).ConfigureAwait(false);
 
                                     // ✎ S1: did the step change its numbers — while the old results are still current (before the
                                     // switch). Unchanged: the run records the run whose numbers it reproduced (NumbersChangedRunId),
@@ -1721,13 +1751,29 @@ public sealed partial class RecalculationJob(
                                             .ConfigureAwait(false);
                                     }
 
-                                    waitingParts = await SettleWaitingPartsAsync(request, projectId, period, run.Id, token)
+                                    waitingParts = await SettleWaitingPartsAsync(
+                                            request, projectId, period, run.Id, presentStays ? previousRunIds[period]!.Value : run.Id, token)
                                         .ConfigureAwait(false);
+
+                                    // The month is judged as it was before this run. Afterwards the present run says something else.
+                                    if (presentStays && LaterMonths == UnreadChanges.Watch
+                                        && monthChanges.TryGetValue(period, out var changeOfPresent))
+                                    {
+                                        await WatchLaterMonthAsync(
+                                                request, period, changeOfPresent, openPeriods, chain, inputsWatermark, verdictsOfAttempt, token)
+                                            .ConfigureAwait(false);
+                                    }
                                 },
                                 purgeLater: supersededRuns)
                             .ConfigureAwait(false);
                         _waitingParts = waitingParts;
                         switched.Add(period);
+                        if (presentStays)
+                        {
+                            // The run of this calculation is gone; what follows is written to the one that stayed.
+                            stayedRuns[run.Id] = previousRunIds[period]!.Value;
+                            laterMonths.AddRange(verdictsOfAttempt);
+                        }
                         submittedChanges.UnionWith(periodResultChanges);
                         if (periodUnchanged)
                         {
@@ -1746,7 +1792,7 @@ public sealed partial class RecalculationJob(
                                 .ConfigureAwait(false);
                         }
 
-                        if (LaterMonths == UnreadChanges.Watch && !formulasSuperseded
+                        if (LaterMonths == UnreadChanges.Watch && !formulasSuperseded && !presentStays
                             && monthChanges.TryGetValue(period, out var monthChange))
                         {
                             await WatchLaterMonthAsync(request, period, monthChange, openPeriods, chain, inputsWatermark, laterMonths, ct)
@@ -1811,7 +1857,7 @@ public sealed partial class RecalculationJob(
                              UPDATE calc.CalculationRun
                                 SET CellChangeWatermark = CASE WHEN EXISTS (SELECT 1 FROM aud.CellChange)
                                                                THEN CAST(IDENT_CURRENT('aud.CellChange') AS bigint) ELSE 0 END
-                              WHERE Id = {run.Id}
+                              WHERE Id = {stayedRuns.GetValueOrDefault(run.Id, run.Id)}
                              """,
                             ct)
                         .ConfigureAwait(false);
@@ -2022,7 +2068,7 @@ public sealed partial class RecalculationJob(
                 .Select(entry => entry.Run)
                 .Append(yearRun)
                 .OfType<Domain.Entities.Calculations.CalculationRun>()
-                .Where(run => run.Id > 0 && run.Status == "Running")
+                .Where(run => run.Id > 0 && run.Status == "Running" && !stayedRuns.ContainsKey(run.Id))
                 .ToList();
 
             if (started.Count > 0)

@@ -2,10 +2,12 @@ using Ecr.Application.Calculations;
 using Ecr.Application.Common;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Integration;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -71,6 +73,29 @@ public sealed partial class RecalculationYearPerPeriodCommitTests
 
         await RunMonthAsync(builder, document, February);
         Assert.NotNull((await PartAsync(part)).DispatchedAt);
+    }
+
+    /// <summary>A recalculation that changed nothing leaves no run of its own: the part names the run that is there.</summary>
+    /// <remarks>MUTATION: the reason of the part is written with <c>run.Id</c> - red.</remarks>
+    [Fact]
+    [Trait("Requirement", "H20")]
+    public async Task A_part_settled_without_a_change_names_a_run_that_exists()
+    {
+        var (builder, document) = await ArrangeAsync();
+        await RunMonthAsync(builder, document, March);
+        var part = await AddPartAsync(document, March);
+
+        await RunMonthAsync(builder, document, March, runner: new KeepingRunner(builder, _methodologyVersionId, _unitId));
+
+        var closed = await PartAsync(part);
+        Assert.NotNull(closed.DispatchedAt);
+        await using var db = builder.CreateContext();
+        var current = await db.CalculationRuns.AsNoTracking()
+            .SingleAsync(r => r.DocumentId == document.DocumentId && r.PeriodKey == March.Value && r.Status == CalculationRun.CurrentStatus);
+
+        // Otherwise the test would say nothing: the run of the first calculation is the one that stayed.
+        Assert.NotEqual(current.Id, ModuleProfile.LastCalculationOf(current.Id, current.ModulesProfileJson));
+        Assert.StartsWith($"Settled by run {current.Id}:", closed.LastError, StringComparison.Ordinal);
     }
 
     /// <summary>A month which no recalculation may write now is not waited for: the job of the part would leave it out as well.</summary>
@@ -232,6 +257,29 @@ public sealed partial class RecalculationYearPerPeriodCommitTests
 
     private static IReadOnlyList<int> SettledOf(RecalcOutboxItem part)
         => RecalcIntents.Read<PublishRecalculationPart>(part.PayloadJson).SettledPeriodKeys ?? [];
+
+    /// <summary>Gives the numbers of <see cref="WritingRunner"/> and, as the real one does, does not write what the present run holds already.</summary>
+    private sealed class KeepingRunner(TestDocumentBuilder builder, int versionId, int unitId) : ICalculationRunner
+    {
+        public async Task<ModuleProfile> RunAsync(
+            long calculationRunId, long documentId, PeriodKey periodKey,
+            IReadOnlyList<CalculationBindingRef> bindings, IJobProgress progress, CancellationToken ct)
+        {
+            await using var db = builder.CreateContext();
+            var store = new CalculationResultStore(db, new TestClock(Now));
+            List<CalculationOutput> outputs =
+            [
+                new CalculationOutput(documentId, "R-1", [new CalculationOutputValue(versionId, null, "tons", periodKey.Sequence, unitId)], []),
+            ];
+            if (!await store.KeepUnchangedAsync(calculationRunId, outputs, Ecr.Domain.Enums.TraceLevel.Full, ct))
+            {
+                await store.WriteResultsAsync(calculationRunId, outputs, ct);
+                await db.SaveChangesAsync(ct);
+            }
+
+            return new ModuleProfile();
+        }
+    }
 
     /// <summary>Something happens after the run has begun and before its month is switched.</summary>
     private sealed class MeanwhileRunner(ICalculationRunner inner, Func<Task> meanwhile) : ICalculationRunner
