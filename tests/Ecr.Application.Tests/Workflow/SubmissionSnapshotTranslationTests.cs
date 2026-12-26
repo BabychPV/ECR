@@ -86,6 +86,24 @@ public sealed class SubmissionSnapshotTranslationTests
         await paths.DidNotReceiveWithAnyArgs().LineageAsync(default!, default, default);
     }
 
+    /// <summary>
+    /// F183: the document has a new column under the code the renamed one gave up. The submitted number is one of the renamed column, though the new one
+    /// has the code it was submitted under.
+    /// </summary>
+    /// <remarks>Mutation: take the columns found by their codes as they are - the comparison shows the number in the wrong column.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Finding", "F183")]
+    public async Task A_new_column_under_the_old_code_does_not_take_the_submitted_number()
+    {
+        var to = Version(3, "OLD", (301, "a"), (302, "renamed"), (303, "b"));
+        var paths = Mapper(new() { [301] = [301], [302] = [A, 302], [303] = [B, 303] });
+
+        var cells = await SubmissionSnapshotTranslation.CellsAsync([Cell(A, "1"), Cell(B, "2")], _from, to, paths, null, default);
+
+        Assert.Equal([302, 303], cells.Select(c => c.Column));
+    }
+
     /// <remarks>
     /// M10: у версії зрізу є ВИЛУЧЕНА колонка NEW.z (150) — тим самим шляхом, що й кандидат z (201); за кодами вона
     /// переходить у z (як до B72). Родовід z веде ще й у перейменовану a — вона не має права зайняти ту саму z, інакше

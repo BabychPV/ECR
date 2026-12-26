@@ -109,6 +109,30 @@ public sealed class MappingTargetResolverTests(SqlServerFixture sql)
         Assert.DoesNotContain(set, p => p.TableDefId == other.TableDefId);
     }
 
+    /// <summary>
+    /// F183: v2 has a new column under the code the renamed one gave up. A mapping made on v1 writes into the renamed column of v2, not into the new one,
+    /// and a mapping of the new column writes nowhere in v1.
+    /// </summary>
+    /// <remarks>Mutation: ask for the same path first - the number of the source goes into the wrong column.</remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F183")]
+    public async Task A_new_column_under_the_old_code_does_not_take_the_numbers_of_the_renamed_one()
+    {
+        var w = await ArrangeAsync();
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var added = new ColumnDef(w.V2Table, EcrCode.Create(w.Codes["C2"]), Name("new"), 9, CellDataType.Decimal);
+        db.ColumnDefs.Add(added);
+        await db.SaveChangesAsync();
+        var old = w.Doc.ColumnDefIds[1];
+
+        var newer = await new MappingTargetResolver(db).MapColumnsAsync([old], w.V2Table, w.Doc.DocumentId, CancellationToken.None);
+        var older = await new MappingTargetResolver(db).MapColumnsAsync([w.V2["C2X"], added.Id], w.Doc.TableDefId, w.Doc.DocumentId, CancellationToken.None);
+
+        Assert.Equal((w.V2["C2X"], old), (newer[old].ColumnDefId, older[w.V2["C2X"]].ColumnDefId));
+        Assert.False(older.ContainsKey(added.Id));
+    }
+
     /// <summary>Світ тесту: v1 (документ будівника) і v2 того самого шаблону з перейменуваннями.</summary>
     private async Task<World> ArrangeAsync()
     {
