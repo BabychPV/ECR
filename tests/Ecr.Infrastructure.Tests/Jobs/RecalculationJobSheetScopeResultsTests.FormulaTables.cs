@@ -102,6 +102,83 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
     }
 
     /// <summary>
+    /// The first sheet is approved, and a run asked for it calculated only its copies: the formulas of the original were left out. The list keeps the
+    /// original as its mark does.
+    /// </summary>
+    /// <remarks>The run is written as such a job records it: without a copy the job refuses a run of an approved sheet.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "H16")]
+    public async Task A_run_of_the_copies_of_an_approved_sheet_leaves_the_original_on_the_list()
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        var registry = await AddFormulaOfSecondSheetAsync(arranged);
+        var second = await AddFormulaOfFirstSheetAsync(arranged, registry);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m);
+        await SubmitSheetAsync(arranged, arranged.Document.SheetDefId);
+        await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(1));
+
+        var before = Now.ToString("yyyy-MM-ddTHH:mm:ss.fff", CultureInfo.InvariantCulture);
+        var scope = arranged.Document.SheetDefId.ToString(CultureInfo.InvariantCulture);
+        var profile = $$$"""{"modules":[],"inputsScope":"sheet:{{{scope}}}","numbersSince":{"document":"{{{before}}}","whole":"{{{before}}}"}}""";
+        var (document, startedAt) = (arranged.Document.DocumentId, Now.AddMinutes(2));
+        await using (var db = arranged.Builder.CreateContext())
+        {
+            Assert.Equal(1, await db.Database.ExecuteSqlAsync(
+                $"""
+                UPDATE calc.CalculationRun
+                   SET StartedAt = {startedAt}, FinishedAt = {startedAt}, FullAsOfUtc = {Now}, ModulesProfileJson = {profile}
+                 WHERE DocumentId = {document} AND Status = N'Current'
+                """));
+        }
+
+        Assert.Equal(new[] { arranged.Document.TableDefId, second }.Order(), await OfferedAsMarkedAsync(arranged, registry));
+    }
+
+    /// <summary>
+    /// What a run has calculated is in its profile, up to tens of KB. The list reads it once for each run that began after the change and is not full, in one
+    /// command, never for each table; where there is no such run nothing is read.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "H16")]
+    public async Task The_record_of_a_run_is_read_once_and_only_where_a_run_after_the_change_is_not_full()
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        var registry = await AddFormulaOfSecondSheetAsync(arranged);
+        await AddFormulaOfFirstSheetAsync(arranged, registry);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m);
+        await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(1));
+
+        var before = await CommandsOfTheListAsync(arranged, registry);
+        Assert.Empty(before.Matching(NumbersSince.ProfileKey));
+
+        await RunJobAsync(arranged, SheetRequest(arranged, arranged.Document.SheetDefId), label: 2_000m, at: Now.AddMinutes(2));
+        var after = await CommandsOfTheListAsync(arranged, registry);
+        var record = Assert.Single(after.Matching(NumbersSince.ProfileKey));
+        Assert.DoesNotContain("TableInstance", record.Text, StringComparison.Ordinal);
+        Assert.Equal(before.Matching(string.Empty).Count + 1, after.Matching(string.Empty).Count);
+    }
+
+    private async Task<CommandRecorder> CommandsOfTheListAsync(Arranged arranged, string registry)
+    {
+        int id;
+        await using (var db = arranged.Builder.CreateContext())
+        {
+            id = await db.RegistryDefs.Where(r => r.Code == registry).Select(r => r.Id).SingleAsync();
+        }
+
+        var commands = new CommandRecorder();
+        await using var recorded = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>()
+            .UseSqlServer(sql.ConnectionString).AddInterceptors(commands).Options);
+        Assert.NotEmpty(await new RegistryImpactStore(recorded).ListImpactedForDocumentsAsync(
+            id, [arranged.Document.DocumentId], CancellationToken.None));
+        return commands;
+    }
+
+    /// <summary>
     /// Only the second sheet reads the registry, and it alone is recalculated after the change. No table is left out and no mark is shown, but what reads
     /// that sheet elsewhere holds the numbers of before: that is told beside the marks, until the document is calculated or nothing of the month is open.
     /// </summary>
