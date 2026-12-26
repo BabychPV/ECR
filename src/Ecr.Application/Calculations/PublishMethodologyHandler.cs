@@ -2086,12 +2086,10 @@ public sealed class PublishMethodologyHandler(
         var at = clock.UtcNow;
         var tables = await bindings.ListReachedTablesAsync(methodology.Id, ct).ConfigureAwait(false);
         var months = await MonthsInForceAsync(tables, at, methodology, version, ct).ConfigureAwait(false);
-        if (months.Count > 0)
-        {
-            await bindingMonths.MarkPublishedAsync(tables, months, ct).ConfigureAwait(false);
-        }
+        var written = months.Count > 0 ? await bindingMonths.MarkPublishedAsync(tables, months, ct).ConfigureAwait(false) : 0;
 
-        _publishMarks = new PublicationMarks(tables, months, at);
+        // ⛔ Only what was written: months taken for marked are asked after the commit only for the runs that began since.
+        _publishMarks = new PublicationMarks(tables, written > 0 ? months : [], at);
     }
 
     /// <summary>

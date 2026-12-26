@@ -170,14 +170,14 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
         """;
 
     /// <inheritdoc />
-    public Task MarkAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct)
+    public Task<int> MarkAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct)
         => MarkAsync(tableDefIds, months, CellChangeOrigins.CalculationSettings, ct);
 
     /// <inheritdoc />
-    public Task MarkPublishedAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct)
+    public Task<int> MarkPublishedAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct)
         => MarkAsync(tableDefIds, months, CellChangeOrigins.MethodologyPublished, ct);
 
-    private async Task MarkAsync(
+    private async Task<int> MarkAsync(
         IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, string origin, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(tableDefIds);
@@ -185,20 +185,23 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
         var open = months.Where(m => !m.Approved).ToList();
         if (open.Count == 0)
         {
-            return;
+            return 0;
         }
 
+        var written = 0;
         var sheets = await db.TableDefs.AsNoTracking().Where(t => tableDefIds.Contains(t.Id)).Select(t => t.SheetDefId).Distinct()
             .ToListAsync(ct).ConfigureAwait(false);
         foreach (var project in open.GroupBy(m => m.ProjectId).OrderBy(g => g.Key))
         {
-            await OutOfDateMarks
+            written += await OutOfDateMarks
                 .MarkAsync(
                     db, clock ?? new SystemClock(), project.Key,
                     [.. project.SelectMany(m => sheets.Select(s => new OutOfDateMarks.SheetMonth(m.DocumentId, m.PeriodKey, s)))],
                     origin, ct)
                 .ConfigureAwait(false);
         }
+
+        return written;
     }
 
     /// <inheritdoc />

@@ -2,6 +2,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Ecr.Application.Calculations;
+using Ecr.Application.Ports;
 using Ecr.Application.Workflow;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
@@ -9,6 +10,7 @@ using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -86,6 +88,39 @@ public sealed partial class MethodologyScriptEndToEndTests
 
         // The stored check was made before the calculation; the refusal in it is gone without a new check.
         Assert.DoesNotContain(SubmitBlockChecks.NeverCalculatedMessageKey, await StoredCheckAsync(author, s).ConfigureAwait(true), StringComparison.Ordinal);
+        var submitted = await SubmitAsync(author, s).ConfigureAwait(true);
+        Assert.True(submitted.Status == HttpStatusCode.NoContent, submitted.Body);
+    }
+
+    /// <summary>
+    /// The first calculation of the month was marked by a publication and then failed: nothing is queued, so the submission says that the month was never
+    /// calculated and not that the system is calculating it. The next calculation takes the mark away.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F230")]
+    public async Task A_marked_month_whose_first_calculation_failed_is_refused_as_never_calculated()
+    {
+        using var app = AppWithoutAutomaticRecalculation();
+        var (s, _, u) = await UnseenStandAsync(app, calculate: false).ConfigureAwait(true);
+        await using (var db = s.Builder.CreateContext())
+        {
+            var run = new CalculationRun(s.Document.ProjectId, s.PeriodKey, triggeredByUserId: null, DateTime.UtcNow, s.Document.DocumentId);
+            db.CalculationRuns.Add(run);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            var month = new CalculatedTableMonth(s.Document.DocumentId, s.PeriodKey, new DateOnly(s.PeriodKey / 100, s.PeriodKey % 100, 28), Approved: false, s.Document.ProjectId);
+            Assert.Equal(1, await new BindingMonthStore(db).MarkPublishedAsync([s.Document.TableDefId], [month], CancellationToken.None).ConfigureAwait(true));
+            run.Complete("Failed", DateTime.UtcNow, profileJson: null, "stopped");
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        using var author = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
+        var refused = await SubmitAsync(author, s).ConfigureAwait(true);
+        Assert.True(refused.Status == HttpStatusCode.UnprocessableEntity, $"submitted with {(int)refused.Status} {refused.Body}");
+        Assert.Contains(SubmitBlockChecks.NeverCalculatedMessageKey, refused.Body, StringComparison.Ordinal);
+
+        await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
         var submitted = await SubmitAsync(author, s).ConfigureAwait(true);
         Assert.True(submitted.Status == HttpStatusCode.NoContent, submitted.Body);
     }

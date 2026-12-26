@@ -30,18 +30,21 @@ public interface IBindingMonthStore
 
     /// <summary>
     /// Says that the results of these months are out of date until the next calculation: an entry at every sheet of the tables, in the
-    /// caller's transaction. An approved sheet gets none. The months are not queued here.
+    /// caller's transaction. An approved sheet gets none, and neither does a month without a current run, unless a run of it is going on: its first calculation
+    /// may have read the settings from before. The months are not queued here.
     /// </summary>
     /// <param name="tableDefIds">Tables whose settings changed.</param>
-    /// <param name="months">Calculated months of their documents.</param>
+    /// <param name="months">Months of their documents that are calculated or being calculated.</param>
     /// <param name="ct">Cancellation.</param>
-    public Task MarkAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct);
+    /// <returns>How many entries were written; 0 - no month is marked.</returns>
+    public Task<int> MarkAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct);
 
-    /// <summary>The same mark for another reason: a new version of a methodology is in force in these months.</summary>
+    /// <summary>The same mark, by the same rule, for another reason: a new version of a methodology is in force in these months.</summary>
     /// <param name="tableDefIds">Tables that get results of the methodology.</param>
-    /// <param name="months">Calculated months of their documents in which the version is in force.</param>
+    /// <param name="months">Months of their documents, calculated or being calculated, in which the version is in force.</param>
     /// <param name="ct">Cancellation.</param>
-    public Task MarkPublishedAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct);
+    /// <returns>How many entries were written; 0 - no month is marked.</returns>
+    public Task<int> MarkPublishedAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct);
 
     /// <summary>
     /// The binding was switched on or off while the methodology fills another column of the table, or it has another condition: the results stay the
