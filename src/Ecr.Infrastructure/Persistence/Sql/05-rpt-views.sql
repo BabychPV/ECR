@@ -150,8 +150,26 @@ SELECT LOWER(k.Written) COLLATE Latin1_General_BIN2 AS Lang, k.Written
  WHERE LEN(k.Written) BETWEEN 1 AND 40 AND k.Written NOT LIKE N'%[^A-Za-z0-9-]%';
 GO
 
--- The columns of a fixed row for a table view (rwd - its cfg.RowDef, joined last by its unique key: a report that asks for none of these columns
--- does not read it). '' - the table has no fixed rows. The languages come last. One that the view has keeps its place, new ones follow it,
+-- The fixed rows of the tables of a view, one line a row, for a join: the tables are known when the view is written, so their rows are read once
+-- as a set. Looked up for each row of the view, the row and the one above it cost six pages a row, 40 % on top of a report of all documents.
+-- Every join in it is by a unique key: a report that asks for none of these columns does not read it.
+CREATE OR ALTER FUNCTION rpt.fn_RowJoinSql (@TableDefIds nvarchar(max))
+RETURNS nvarchar(max)
+AS
+BEGIN
+    RETURN N'
+LEFT JOIN (SELECT rd.TableDefId, rd.RowKey, rd.RowKind, rd.LabelL10n, rup.RowKey AS ParentKey,
+                  CASE WHEN rd.MonthNumber IS NOT NULL OR rd.ParentRowDefId IS NULL OR rd.IsDeleted = 1 THEN rd.MonthNumber
+                       ELSE (SELECT rmo.MonthNumber FROM rpt.fn_MonthUnder(rd.ParentRowDefId) AS rmo) END AS RowMonth,
+                  CASE WHEN tot.RowDefId IS NOT NULL THEN 1 ELSE 0 END AS IsTotal
+             FROM cfg.RowDef AS rd
+             LEFT JOIN cfg.RowDef AS rup ON rup.Id = rd.ParentRowDefId
+             LEFT JOIN rpt.fn_TotalRows() AS tot ON tot.RowDefId = rd.Id
+            WHERE rd.TableDefId IN (' + @TableDefIds + N')) AS rwd ON rwd.TableDefId = ti.TableDefId AND rwd.RowKey = r.RowKey';
+END;
+GO
+
+-- The columns of a fixed row for a table view (rwd - its fixed row, rpt.fn_RowJoinSql). '' - the table has no fixed rows. The languages come last. One that the view has keeps its place, new ones follow it,
 -- so a language added later moves no column. @Room - how many languages fit beside the other columns (a view holds 1024).
 CREATE OR ALTER FUNCTION rpt.fn_RowColumnsSql (@TableDefIds nvarchar(max), @View sysname, @Room int)
 RETURNS nvarchar(max)
@@ -166,10 +184,9 @@ BEGIN
     INSERT INTO @l (Lang, Written, TableDefId)
     SELECT l.Lang, l.Written, MIN(t.Id) FROM @t AS t CROSS APPLY rpt.fn_RowLanguages(t.Id) AS l GROUP BY l.Lang, l.Written;
     RETURN N',
-       (SELECT rup.RowKey FROM cfg.RowDef AS rup WHERE rup.Id = rwd.ParentRowDefId) AS _RowParentKey,
-       CASE WHEN rwd.MonthNumber IS NOT NULL OR rwd.ParentRowDefId IS NULL OR rwd.IsDeleted = 1 THEN rwd.MonthNumber
-            ELSE (SELECT rmo.MonthNumber FROM rpt.fn_MonthUnder(rwd.ParentRowDefId) AS rmo) END AS _RowMonth,
-       CAST(CASE WHEN tot.RowDefId IS NOT NULL THEN N''Total''
+       rwd.ParentKey AS _RowParentKey,
+       rwd.RowMonth AS _RowMonth,
+       CAST(CASE WHEN rwd.IsTotal = 1 THEN N''Total''
                  ELSE CASE rwd.RowKind WHEN 0 THEN N''Group'' WHEN 1 THEN N''Item'' WHEN 2 THEN N''Balance'' WHEN 3 THEN N''Note'' WHEN 4 THEN N''Header'' END END AS nvarchar(10)) AS _RowKind'
         + COALESCE((SELECT N',
        COALESCE(' + (SELECT N'NULLIF(JSON_VALUE(rwd.LabelL10n, N''$."' + w.Written + N'"''), N''''), ' AS [text()] FROM @l AS w WHERE w.Lang = o.Lang
@@ -2289,9 +2306,7 @@ LEFT JOIN doc.DocumentSheet AS dsh ON dsh.Id = ti.SheetCopyId' + @sheetGroupJoin
        CAST(COALESCE(a.Status, 0) AS tinyint) AS _Status,
        r.Id AS _RowId, r.RowKey AS _RowKey, r.Ordinal AS _RowOrdinal', @select, @copyCols, @rowCols, N'
 ', @fromSql, N'
-LEFT JOIN rpt.fn_RecalculatedAfterSubmission() AS ras ON ras.ApprovalStateId = a.Id', @lateJoin, @sheetGroupJoin, @joins, CASE WHEN @rowCols <> N'' THEN N'
-LEFT JOIN cfg.RowDef AS rwd ON rwd.TableDefId = ti.TableDefId AND rwd.RowKey = r.RowKey
-LEFT JOIN rpt.fn_TotalRows() AS tot ON tot.RowDefId = rwd.Id' ELSE N'' END, N'
+LEFT JOIN rpt.fn_RecalculatedAfterSubmission() AS ras ON ras.ApprovalStateId = a.Id', @lateJoin, @sheetGroupJoin, @joins, CASE WHEN @rowCols <> N'' THEN rpt.fn_RowJoinSql(CAST(@id AS nvarchar(10))) ELSE N'' END, N'
 WHERE ti.TableDefId = ', CAST(@id AS nvarchar(10)),
 -- b14 (D-579, review L-7): a PerPeriodInstance table of a YearWithMonthColumns version is year-scoped (all values live in
 -- the year anchor); the empty rows mirrored into a lazily created month instance (GET periodKey=202611) are not data.
@@ -3866,9 +3881,7 @@ N'SELECT p.Id AS _ProjectId, p.Code AS _ProjectCode,
        ', @wfCase, N' AS _WorkflowMode,
        ISNULL(ras.Marked, 0) AS _RecalculatedAfterSubmission', @rowCols, N'
 ', @fromSql, N'
-LEFT JOIN rpt.fn_RecalculatedAfterSubmission() AS ras ON ras.ApprovalStateId = a.Id', @lateJoin, @sheetGroupJoin, @joins, CASE WHEN @rowCols <> N'' THEN N'
-LEFT JOIN cfg.RowDef AS rwd ON rwd.TableDefId = ti.TableDefId AND rwd.RowKey = r.RowKey
-LEFT JOIN rpt.fn_TotalRows() AS tot ON tot.RowDefId = rwd.Id' ELSE N'' END, N'
+LEFT JOIN rpt.fn_RecalculatedAfterSubmission() AS ras ON ras.ApprovalStateId = a.Id', @lateJoin, @sheetGroupJoin, @joins, CASE WHEN @rowCols <> N'' THEN rpt.fn_RowJoinSql(@tids) ELSE N'' END, N'
 WHERE ti.TableDefId IN (', @tids, N')',
              -- b14 (D-579, review L-7): empty mirror rows of year-scoped PerPeriodInstance tables, and what the page does not show (as in the versioned view)
              CASE WHEN @ysTids IS NULL THEN N'' ELSE CONCAT(N'
