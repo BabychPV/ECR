@@ -167,10 +167,9 @@ public sealed partial class SourceApprovalChangeTrigger(
 
         var (monthly, projectId) = await DocumentFactsAsync(documentId, ct).ConfigureAwait(false);
 
-        // ✎ Річне/квартальне джерело з місяцями, які показала оцінка впливу (людина підтверджувала саме їх), — задача на місяць.
-        IReadOnlyList<int?> months = monthly
-            ? await PageMonthsAsync(documentId, periodKey, cascadeMonths, ct).ConfigureAwait(false)
-            : cascadeMonths is { Count: > 0 } known ? [.. known.Distinct().Order().Select(m => (int?)m)] : [null];
+        // D-581: a yearly or quarterly source is asked for the whole year, whatever months the dialog has shown: the person may have edited more of
+        // them since, and the approved later months that read an earlier one have to get the new numbers too.
+        IReadOnlyList<int?> months = monthly ? await PageMonthsAsync(documentId, periodKey, cascadeMonths, ct).ConfigureAwait(false) : [null];
         foreach (var binding in matching)
         {
             foreach (var month in months)

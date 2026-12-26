@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Ports;
@@ -32,7 +33,12 @@ public sealed record DocumentMonths(long Document, IReadOnlyList<int> Months);
 /// what the scope would find. About 110 characters for a document with 12 months (22 KB for 200 documents).
 /// </param>
 /// <param name="Attempt">0 for an opening; 1, 2, 3 for the job that tries the failed documents of the previous one again.</param>
-public sealed record ProjectMonthsRecalculationRequest(int ProjectId, IReadOnlyList<DocumentMonths> Documents, int Attempt = 0)
+/// <param name="SourceMonths">
+/// F217: the months of the pages a number was taken from; 0 - none. <c>null</c>, left out of the payload - not known: the whole year.
+/// </param>
+public sealed record ProjectMonthsRecalculationRequest(
+    int ProjectId, IReadOnlyList<DocumentMonths> Documents, int Attempt = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<int>? SourceMonths = null)
 {
     /// <summary>Most documents in one job: about 110 KB with 12 months each, far below the limit of the queue (1 MB).</summary>
     public const int MaxDocuments = 1000;
@@ -42,7 +48,9 @@ public sealed record ProjectMonthsRecalculationRequest(int ProjectId, IReadOnlyL
     /// <summary>Requests with every target exactly once, at most <see cref="MaxDocuments"/> documents in each.</summary>
     /// <param name="projectId">Project.</param>
     /// <param name="targets">Months; duplicates are merged.</param>
-    public static IReadOnlyList<ProjectMonthsRecalculationRequest> Of(int projectId, IEnumerable<CalculationTarget> targets)
+    /// <param name="sourceMonths">Months a number was taken from.</param>
+    public static IReadOnlyList<ProjectMonthsRecalculationRequest> Of(
+        int projectId, IEnumerable<CalculationTarget> targets, IReadOnlyList<int>? sourceMonths = null)
     {
         ArgumentNullException.ThrowIfNull(targets);
 
@@ -53,7 +61,7 @@ public sealed record ProjectMonthsRecalculationRequest(int ProjectId, IReadOnlyL
                 .OrderBy(g => g.Key)
                 .Select(g => new DocumentMonths(g.Key, [.. g.Select(t => t.PeriodKey.Value).Distinct().Order()]))
                 .Chunk(MaxDocuments)
-                .Select(chunk => new ProjectMonthsRecalculationRequest(projectId, chunk)),
+                .Select(chunk => new ProjectMonthsRecalculationRequest(projectId, chunk, SourceMonths: sourceMonths)),
         ];
     }
 
@@ -83,7 +91,7 @@ public static class ProjectMonthsRecalculationTarget
     /// The same months merge into the waiting job (its payload is identical), so opening and closing a window many times leaves one
     /// waiting job. Different months get a job of their own: a merge would lose the months of one of them. 128 bits of the hash,
     /// because a collision would lose months too. The attempt is a part of the target: a new opening must not merge into the last
-    /// attempt of an old one.
+    /// attempt of an old one. So are the source months: a job that knows them must not stand for one that asks for the whole year.
     /// </remarks>
     public static string Of(ProjectMonthsRecalculationRequest request)
     {
@@ -91,6 +99,11 @@ public static class ProjectMonthsRecalculationTarget
 
         var named = string.Join(';', request.Documents.Select(d => string.Create(
             CultureInfo.InvariantCulture, $"{d.Document}:{string.Join(',', d.Months)}")));
+        if (request.SourceMonths is { } months)
+        {
+            named += "|" + string.Join(',', months);
+        }
+
         return PrefixOf(request.ProjectId) + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(named)))[..32]
                + (request.Attempt == 0 ? "" : string.Create(CultureInfo.InvariantCulture, $"-r{request.Attempt}"));
     }

@@ -80,13 +80,13 @@ public interface ISourceApprovalChangeTrigger
         => Task.FromResult(0);
 
     /// <summary>
-    /// ✎ Те саме з місяцями каскаду, які показала оцінка впливу (<see cref="SourceImpact.CascadeMonths"/>): річне/квартальне
-    /// джерело ставить задачу на кожен місяць, а не на рік; <c>null</c> — як без місяців (місячне — свій місяць, інакше рік).
+    /// The same with the months the assessment has shown (<see cref="SourceImpact.CascadeMonths"/>): a page of a monthly source is asked for with
+    /// them, its own month and the months it holds (F217); a yearly or quarterly source always with the whole year (D-581).
     /// </summary>
     /// <param name="documentId">Документ-джерело.</param>
     /// <param name="sheetDefId">Аркуш.</param>
     /// <param name="periodKey">Період аркуша.</param>
-    /// <param name="cascadeMonths">Місяці 1–12; <c>null</c> — увесь рік.</param>
+    /// <param name="cascadeMonths">Months 1-12; <c>null</c> - not known.</param>
     /// <param name="approvedOverride">Хто й чому.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <returns>Скільки задач поставлено.</returns>
