@@ -75,6 +75,11 @@ public sealed partial class SourceEmptyMonthsTests
         // source at once: then only the first question asks for it, one command more.
         DocumentSourceIssues.ClearStateCache();
         await CommandsAsync(w, documents[..2]); // compiles the queries
+
+        // The links to the sources are kept for the whole process too, 64 answers, and a full cache is emptied at once. One count keeps two of
+        // them when the database has other templates that read a source: the second may empty the cache and lose the first. A second call before
+        // the measured ones finds both kept, however full the tests before this one left the cache.
+        await CommandsAsync(w, documents[..2]);
         var one = await CommandsAsync(w, documents[..1]);
         var page = await CommandsAsync(w, documents[..50]);
         var over = await CommandsAsync(w, documents);

@@ -140,7 +140,7 @@ describe('F193: a published version', () => {
     fireEvent.click(screen.getByRole('button', { name: '⟦columns.editSelected⟧' }));
     const dialog = await screen.findByRole('dialog');
     const control = within(dialog).getByRole('checkbox', { name: switchName }) as HTMLInputElement;
-    expect(control.indeterminate).toBe(true);
+    expect(control.dataset['indeterminate']).toBe('true');
     // From «different» the first click is «on», the second «off».
     fireEvent.click(control);
     fireEvent.click(control);

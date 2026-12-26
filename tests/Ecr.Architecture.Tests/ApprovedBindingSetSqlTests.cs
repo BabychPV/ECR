@@ -64,9 +64,10 @@ public sealed class ApprovedBindingSetSqlTests
             .ToList();
 
         Assert.True(places.Count >= 3, $"Only {places.Count} places found: the search is broken.");
-        Assert.Empty(places
+        var forgetful = places
             .Where(f => f.Text.IndexOf(record, StringComparison.Ordinal) is var at && (at < 0 || at > deletes.Match(f.Text).Index))
-            .Select(f => f.File));
+            .Select(f => f.File).ToList();
+        Assert.True(forgetful.Count == 0, $"Approvals are deleted before their {record}, or without it: {string.Join(", ", forgetful)}");
     }
 
     private static List<string> Lines(string text)

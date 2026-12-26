@@ -2212,6 +2212,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("RowDefId")
+                        .HasDatabaseName("IX_FormulaDef_Row")
+                        .HasFilter("[RowDefId] IS NOT NULL");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("RowDefId"), new[] { "TableDefId", "IsDeleted" });
+
                     b.HasIndex("TableDefId")
                         .HasDatabaseName("IX_FormulaDef_Table");
 

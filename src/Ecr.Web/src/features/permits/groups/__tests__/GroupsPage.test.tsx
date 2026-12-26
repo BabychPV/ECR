@@ -446,6 +446,21 @@ describe('Groups: редагування, конкурентність, деак
     await waitFor(() => expect(where()).not.toContain('panel='));
   });
 
+  // F167: the drawer and the confirmation can leave the page in ONE commit with the deleted row (a fast answer). Then the confirmation
+  // returned the focus to the page heading, and the neighbouring row never got it.
+  it('F167: after deleting one of two groups the focus is on the row that is left, not on the heading', async () => {
+    stub([water, group({ code: 'SPARE', nameL10n: { en: 'Spare permits' }, rowVersion: 's1' })]);
+    show('/admin/permits/groups?panel=WATER');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'permits.groups.drawer.delete' }));
+    const verb = await screen.findByTestId('confirm-verb');
+    verb.focus();
+    fireEvent.click(verb);
+
+    await waitFor(() => expect(where()).not.toContain('panel='));
+    await waitFor(() => expect(document.activeElement?.getAttribute('data-row-key')).toBe('SPARE'), { timeout: 5_000 });
+  });
+
   it('409 4098 на видаленні (групу встигли використати): повідомлення сервера, шторка лишається', async () => {
     stub([water]);
     show('/admin/permits/groups?panel=WATER');

@@ -324,6 +324,9 @@ public sealed record ColumnDto(
     /// <summary>Approved months this column is no part of: the template got it after their approval; null - none.</summary>
     public IReadOnlyList<int>? AddedAfterApprovalOf { get; init; }
 
+    /// <summary>False: the template switched the total of the column off, the page leaves the place under it empty.</summary>
+    public bool ShowTotal { get; init; } = true;
+
     /// <summary>The column is empty here for that reason; false with months named - the page of a year shows the value of the open ones.</summary>
     public bool IsLeftOut { get; init; }
 }

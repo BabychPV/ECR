@@ -8743,6 +8743,12 @@
               "integer"
             ]
           },
+          "showTotal": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "styleId": {
             "format": "int32",
             "type": [
@@ -9028,6 +9034,10 @@
               "null",
               "integer"
             ]
+          },
+          "showTotal": {
+            "description": "False: the template switched the total of the column off, the page leaves the place under it empty.",
+            "type": "boolean"
           },
           "style": {
             "oneOf": [
@@ -37684,6 +37694,13 @@
               "integer"
             ]
           },
+          "showTotal": {
+            "description": "Whether the page shows the total under the column; `null` - not sent, stays as it is.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "styleId": {
             "description": "Стиль показу; презентаційне поле.",
             "format": "int32",
@@ -37820,6 +37837,13 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "showTotal": {
+            "description": "Whether the page shows the total under the column; `null` - not sent, stays as it is.",
+            "type": [
+              "null",
+              "boolean"
             ]
           },
           "styleId": {
@@ -46596,6 +46620,10 @@
             "format": "int32",
             "type": "integer"
           },
+          "showTotal": {
+            "description": "False: the total under the column is switched off; presentation, changed in a published version too.",
+            "type": "boolean"
+          },
           "unitSymbol": {
             "description": "Позначення одиниці, якщо задана.",
             "type": [
@@ -47495,6 +47523,12 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "showTotal": {
+            "type": [
+              "null",
+              "boolean"
             ]
           },
           "style": {
