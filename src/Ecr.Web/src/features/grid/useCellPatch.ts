@@ -214,6 +214,13 @@ export function settleRecalculation(
   // after the next edit. One request per edit job — and then the chip drives the job itself (even if it wrote nothing: an edit
   // does not change the formulas `KIND`, but a methodology rule does).
   if (!calcStatusFresh) askCalcStatusAgain(queryClient, documentId, periodKey);
+  // F199: the state of another month may name this job too, and its chip does not ask while somebody follows the job (`followedAutoRuns`).
+  for (const query of queryClient.getQueryCache().findAll({ queryKey: ['document', documentId] })) {
+    const [, , month, part] = query.queryKey;
+    if (part !== 'calc-status' || typeof month !== 'number' || month === periodKey) continue;
+    const jobs = (query.state.data as { activeJobs?: unknown } | undefined)?.activeJobs;
+    if (Array.isArray(jobs) && jobs.some((job: { readonly jobId?: string } | null) => job?.jobId === jobId)) askCalcStatusAgain(queryClient, documentId, month);
+  }
   jobRegisteredAt.delete(jobId);
   return true;
 }
@@ -265,7 +272,7 @@ async function settleJob(
   periodKey: number,
   jobId: string,
   savedAt: number | null,
-): Promise<{ job: JobStatus; fresh: SettleFresh; statusTaken: boolean }> {
+): Promise<{ job: JobStatus; fresh: SettleFresh; statusTaken: boolean; next: string | null }> {
   const askedAt = Date.now();
   // ✎ fx-cell-commit-3-requests: and what the page would re-read at the end of the job (visible slices, problem list, table state).
   const asked = settleQueryOf(queryClient, documentId, periodKey);
@@ -277,22 +284,23 @@ async function settleJob(
   if (ended) markRecalcSeenAfterSave(documentId, savedAt);
   // ✎ fx-ux-b48-meds AC-1: the methodology auto-recalculation queued by this edit's job is followed by the follower with the same `…/settle` (a long request, not
   // `calc-status` every second: ≈ 3-4 background requests per edit). Registered BEFORE writing the state to the cache — the chip's interval already sees the job as followed.
-  const own = (settled.calcStatus?.activeJobs ?? []).filter((run) => run.own && run.jobId !== jobId);
-  const autoRuns = own.filter((run) => run.kind === 'auto');
   // F199: without such a run the formulas of another edit are followed, one job at a time (its own `settle` names the next). Only when the job
-  // asked about has ended and no newer save has taken the follower: two live jobs would send it to and fro without a pause.
-  const runs = autoRuns.length > 0 || !ended || !isFollowedJob(jobId) ? autoRuns : own.filter((run) => run.kind === FormulasKind).slice(0, 1);
-  for (const run of runs) followedAutoRuns.add(run.jobId);
+  // asked about has ended and no newer save has taken the follower: two live jobs would send it to and fro without a pause. A job that the
+  // follower of another month already has is left to it: it re-reads every month the job wrote.
+  const own = (settled.calcStatus?.activeJobs ?? []).filter((run) => run.own && run.jobId !== jobId && !isFollowedJob(run.jobId));
+  const next = ended && isFollowedJob(jobId)
+    ? ((own.find((run) => run.kind === 'auto') ?? own.find((run) => run.kind === FormulasKind))?.jobId ?? null)
+    : null;
+  if (next !== null) followedAutoRuns.add(next);
   const statusTaken = ended
     ? setCalcStatusOfEndedJob(queryClient, documentId, periodKey, settled.calcStatus)
     : setCalcStatusIfNotNewer(queryClient, documentId, periodKey, settled.calcStatus, askedAt);
-  for (const run of runs) followRecalculation(queryClient, run.jobId, documentId, periodKey, { settle: true });
   const fresh = freshOfSettle(settled, asked, periodKey);
   // The server reads the slices after `calcStatus`: they are newer than what the page has just learned from it. If the page knows a newer
   // state, only the start of the request is sure.
   const readAt = statusTaken ? Date.now() : askedAt;
   for (const slice of fresh.slices ?? []) noteSliceRead(slice, readAt);
-  return { job: settled.job, fresh, statusTaken };
+  return { job: settled.job, fresh, statusTaken, next };
 }
 
 /**
@@ -362,7 +370,7 @@ export function followRecalculation(
     let ownEntry: string | null = null;
     let settled = false;
     /** ✎ fx-cell-commit-3-requests: what the last `settle` brought (for job `jobId`). */
-    const lastFresh: { current: { jobId: string; fresh: SettleFresh; statusTaken: boolean } | null } = { current: null };
+    const lastFresh: { current: { jobId: string; fresh: SettleFresh; statusTaken: boolean; next: string | null } | null } = { current: null };
     try {
       const startedAt = Date.now();
       let attempt = 0;
@@ -394,7 +402,7 @@ export function followRecalculation(
           queryFn: settle
             ? async () => {
                 const answer = await settleJob(queryClient, documentId, periodKey, current, followedSave);
-                lastFresh.current = { jobId: current, fresh: answer.fresh, statusTaken: answer.statusTaken };
+                lastFresh.current = { jobId: current, fresh: answer.fresh, statusTaken: answer.statusTaken, next: answer.next };
                 return answer.job;
               }
             : () => apiFetch<JobStatus>(`/api/v1/jobs/${encodeURIComponent(current)}`),
@@ -402,14 +410,25 @@ export function followRecalculation(
           retry: false,
         });
         // While we were polling, a newer job appeared: we wait for it and do not reset the slices prematurely.
-        if (follower.jobId !== current) continue;
+        const answered = lastFresh.current?.jobId === current ? lastFresh.current : null;
+        const next = answered?.next ?? null;
+        if (follower.jobId !== current) {
+          if (next !== null && !isFollowedJob(next)) followedAutoRuns.delete(next);
+          continue;
+        }
         if (pollInterval(job.state) === false) {
           settled = true;
-          const answered = lastFresh.current?.jobId === current ? lastFresh.current : null;
           settleRecalculation(
             queryClient, current, documentId, periodKey, job.writtenCount, job.writtenPeriods, answered?.statusTaken ?? false, answered?.fresh ?? null,
           );
-          return;
+          // F199: only now the next job - what this one wrote, in its month and in others, is known to nobody else.
+          if (next === null || isFollowedJob(next)) return;
+          settled = false;
+          lastQueued = false;
+          followRecalculation(queryClient, next, documentId, periodKey, { settle: true });
+          if (ownEntry === current) followedAutoRuns.delete(current);
+          ownEntry = next;
+          continue;
         }
         lastQueued = job.state === 'Queued';
         queuedStreak = lastQueued ? queuedStreak + 1 : 0;
