@@ -36,13 +36,22 @@ public sealed partial class TemplateFormulaRegistryStalenessTests
 
     /// <summary>
     /// Who approves an out-of-date sheet is told the registries that changed. The formulas of other templates, 16,000 with two registries each, a quarter of
-    /// which changed too, are not looked up one by one.
+    /// which changed too, are not looked up one by one, whatever the server takes for the size of the tables.
     /// </summary>
-    /// <remarks>On a copy of the schema with as many: 1,200,000 pages and 13 s before, 430 pages after.</remarks>
-    [Fact]
+    /// <remarks>
+    /// On a copy of the schema with as many, the statement before and after its repair: 198 and 261 pages with the real sizes, 22,483 and 186 with one row in
+    /// <c>cfg.RegistryDef</c>, 6,709 and 186 with one row in every table. With the real sizes alone the test proves nothing.
+    /// </remarks>
+    /// <param name="tables">The tables that the server is told to have one row.</param>
+    [Theory]
+    [InlineData("")]
+    [InlineData("cfg.RegistryDef")]
+    [InlineData("cfg.RegistryDef cfg.RegistryUse cfg.FormulaDef cfg.TableDef doc.TableInstance calc.CalculationRun")]
     [Trait("Requirement", "perf-changed-registries-of-a-sheet")]
-    public async Task Changed_registries_of_a_sheet_are_named_without_a_read_of_the_formulas_of_other_templates()
+    public async Task Changed_registries_of_a_sheet_are_named_without_a_read_of_the_formulas_of_other_templates(string tables)
     {
+        ArgumentNullException.ThrowIfNull(tables);
+
         var registry = await RegistryAsync();
         var document = await MonthAsync(registry, MonthKind.Open);
         await EditAsync(registry);
@@ -54,6 +63,7 @@ public sealed partial class TemplateFormulaRegistryStalenessTests
         try
         {
             await AddUsesOfOthersAsync(db, others, tag);
+            await SizesAsync(db, tables, "UPDATE STATISTICS {0} WITH ROWCOUNT = 1, PAGECOUNT = 1;");
             var store = new ChangedInputStore(db);
             Task<IReadOnlyList<Ecr.Application.Ports.ChangedRegistry>> AskAsync() => store.RegistriesAsync(
                 document.DocumentId, document.PeriodKey.Value, methodologyIds: [], resultTableDefIds: [], [document.TableDefId], CancellationToken.None);
@@ -66,7 +76,9 @@ public sealed partial class TemplateFormulaRegistryStalenessTests
 
             // For each registry that changed, also by other tests: the range of its uses. Two pages here, 160 uses.
             var changed = await db.RegistryDefs.CountAsync(r => r.DataChangedAt != null);
-            Assert.True(pages <= 1_000 + (5 * changed), $"{pages} pages, {changed} registries have changed");
+            Assert.True(
+                pages > 0 && pages <= 1_000 + (5 * changed),
+                $"{pages} pages, {changed} registries have changed, taken for one row: {(tables.Length == 0 ? "nothing" : tables)}");
         }
         finally
         {
@@ -77,7 +89,22 @@ public sealed partial class TemplateFormulaRegistryStalenessTests
                 UPDATE STATISTICS cfg.FormulaDef;
                 UPDATE STATISTICS cfg.RegistryUse;
                 """);
+            await SizesAsync(db, tables, "DBCC UPDATEUSAGE (0, '{0}') WITH COUNT_ROWS, NO_INFOMSGS;");
         }
+    }
+
+    /// <summary>One statement for each named table; the plans made before are forgotten.</summary>
+    private static async Task SizesAsync(EcrDbContext db, string tables, string statement)
+    {
+        await using var command = db.Database.GetDbConnection().CreateCommand();
+        command.CommandTimeout = 300;
+#pragma warning disable CA2100 // Constants of the test.
+        command.CommandText = string.Join(
+                                  '\n',
+                                  tables.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(t => statement.Replace("{0}", t, StringComparison.Ordinal)))
+                              + "\nALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE;";
+#pragma warning restore CA2100
+        await command.ExecuteNonQueryAsync();
     }
 
     private static Task<long> PagesOfSessionAsync(EcrDbContext db)
