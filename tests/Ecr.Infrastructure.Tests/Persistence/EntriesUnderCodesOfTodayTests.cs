@@ -123,6 +123,30 @@ public sealed class EntriesUnderCodesOfTodayTests(SqlServerFixture sql)
         Assert.Empty(await OfMonthsAsync(new EntriesUnderCodesOfToday(db), s));
     }
 
+    /// <summary>
+    /// Both versions have a copy for each month and the same month columns; the second has dropped another column. The project never moved its months, so
+    /// there is no event to look for, and a number typed into the dropped column holds no month column.
+    /// </summary>
+    /// <remarks>Mutation: ask for the usual codes also when the table of today is no year table.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F188")]
+    public async Task A_dropped_column_holds_no_month_column_when_the_months_never_moved()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(202603, columnCount: 2, rowCount: 1);
+        await using var db = builder.CreateContext();
+        _ = await VersionAsync(db, doc, "2", layout: 0, [("DROPPED", null), ("KEPT_M03", 3), ("KEPT_M04", 4)]);
+        var today = await VersionAsync(db, doc, "3", layout: 0, [("KEPT_M03", 3), ("KEPT_M04", 4)]);
+
+        var renamed = await new EntriesUnderCodesOfToday(db).OfTablesAsync(
+            doc.ProjectId, doc.DocumentId, [today.TableId],
+            new Dictionary<int, ColumnOfToday> { [today.Columns[0]] = new("KEPT_M03", 3), [today.Columns[1]] = new("KEPT_M04", 4) }, CancellationToken.None);
+
+        Assert.Equal(EntriesUnderCodesOfToday.None, renamed);
+    }
+
     private static async Task<IReadOnlyList<EntriesUnderCodesOfToday.EntryOfMonth>> OfMonthsAsync(EntriesUnderCodesOfToday entries, Moves s)
     {
         var lineage = await new ColumnPathMapper(s.Db).LineageInDoubtAsync(s.Today.Keys.ToList(), s.Doc.DocumentId, CancellationToken.None);

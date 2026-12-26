@@ -427,15 +427,17 @@ public sealed partial class RowWindowFetchJobTests
     /// </summary>
     /// <param name="moves">New versions one after another.</param>
     /// <param name="typedAfter">The journal has a later number under the column of today: the emptying is no longer the last word.</param>
+    /// <param name="returns">The person emptied it on the new version, and the document went back to the version of the record.</param>
     /// <remarks>Mutation: look for the entry under the column of today only.</remarks>
     [Theory]
     [InlineData(1, false)]
     [InlineData(2, false)]
     [InlineData(2, true)]
+    [InlineData(1, false, true)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "F190")]
-    public async Task The_hourly_look_finds_a_cell_emptied_before_a_move(int moves, bool typedAfter)
+    public async Task The_hourly_look_finds_a_cell_emptied_before_a_move(int moves, bool typedAfter, bool returns = false)
     {
         const int march = 202603;
         var builder = new TestDocumentBuilder(sql.ConnectionString);
@@ -461,9 +463,12 @@ public sealed partial class RowWindowFetchJobTests
         await db.SaveChangesAsync();
         try
         {
-            await WroteAsync(target, null, read.AddDays(1));
             var sought = new EmptiedWindowCells.Table(doc.TableInstanceId, march);
-            Assert.Contains(sought, await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, CancellationToken.None));
+            if (!returns)
+            {
+                await WroteAsync(target, null, read.AddDays(1));
+                Assert.Contains(sought, await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, CancellationToken.None));
+            }
 
             var codes = await db.Database.SqlQuery<string>($"SELECT c.Code AS Value FROM cfg.ColumnDef AS c WHERE c.TableDefId = {doc.TableDefId} ORDER BY c.Id").ToListAsync();
             var of = await db.Database.SqlQuery<string>($"SELECT c.Code AS Value FROM cfg.ColumnDef AS c WHERE c.Id = {target}").SingleAsync();
@@ -475,6 +480,13 @@ public sealed partial class RowWindowFetchJobTests
                 today = columns[codes.IndexOf(of)];
                 await db.TableInstances.Where(i => i.PeriodKeyValue == march && i.Id == doc.TableInstanceId)
                     .ExecuteUpdateAsync(s => s.SetProperty(i => i.TableDefId, table));
+            }
+
+            if (returns)
+            {
+                await WroteAsync(today, null, read.AddDays(1));
+                await db.TableInstances.Where(i => i.PeriodKeyValue == march && i.Id == doc.TableInstanceId)
+                    .ExecuteUpdateAsync(s => s.SetProperty(i => i.TableDefId, doc.TableDefId));
             }
 
             if (typedAfter)
