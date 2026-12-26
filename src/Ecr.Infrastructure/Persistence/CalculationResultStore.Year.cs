@@ -455,12 +455,6 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         => $"r.PeriodKey IN ({List(keys)}) AND r.DocumentId = @documentId AND r.CalculationRunId IN ({List(runs)}) "
            + $"AND r.Kind = {((int)CalculationResultKind.Output).ToString(CultureInfo.InvariantCulture)}";
 
-    /// <summary>The (period, run) pairs of the group as <c>VALUES</c> - the leading set of the page's number seek.</summary>
-    private static string RunPairs(List<int> keys, List<long> runs)
-        => "(VALUES " + string.Join(", ", keys.SelectMany(k => runs.Select(r =>
-               $"({k.ToString(CultureInfo.InvariantCulture)}, {r.ToString(CultureInfo.InvariantCulture)})")))
-           + ") AS k (PeriodKey, RunId)";
-
     /// <summary>The month's run that really gave the document numbers: a document one before a project one, newer before older.</summary>
     private static List<YearRun> RunsOf(List<YearKeyRow> keyRows, List<CurrentRunRow> current)
         => [.. keyRows
@@ -486,6 +480,8 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         // ⚠ CRY01: raw SQL, not LINQ - EF's parameterized lists gave a seek by PeriodKey only (see the keys above).
         // Page: the (period, run) pairs drive a LOOP seek by the DocRun key down to Kind and TableInstanceId - only the
         // numbers of the page's instances are read (synthetic: 3 671 → 768 reads), not all numbers of the document for the year.
+        // ⛔ F182: two branches (without an instance; one seek for each instance), not "IS NULL OR EXISTS": that one read every number of
+        // the document and looked into the table of instances for each of them (481 thousand reads instead of 4 thousand).
         const string Projection = """
             r.PeriodKey, r.MethodologyVersionId, r.TableInstanceId, r.SourceRowKey, r.OutputCode,
                    CAST(r.SubstanceEntryId AS bigint) AS SubstanceEntryId, r.UnitId, r.Value
@@ -493,26 +489,29 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         var kept = new List<YearResult>();
         foreach (var group in groups)
         {
-            var (groupKeys, groupRuns) = (group.Keys, group.Runs);
-            var output = ((int)CalculationResultKind.Output).ToString(CultureInfo.InvariantCulture);
             var sql = slice is null
                 ? $"""
-                    SELECT {Projection}
-                      FROM {ResultsOf(group)}
-                     WHERE {OutputsOf(groupKeys, groupRuns)}
+                    {RunTable}SELECT {Projection}
+                      FROM {OutputsFrom(group)}
                      ORDER BY r.PeriodKey, r.Id
                     """
                 : $"""
-                    SELECT {Projection}
-                      FROM {RunPairs(groupKeys, groupRuns)}
-                     {(group.Snapshot ? "INNER JOIN" : "INNER LOOP JOIN")} {ResultsOf(group, seek: true)}
-                        ON r.PeriodKey = k.PeriodKey AND r.DocumentId = @documentId AND r.CalculationRunId = k.RunId
-                       AND r.Kind = {output}
-                       AND (r.TableInstanceId IS NULL{(slice.Count == 0 ? string.Empty : $" OR r.TableInstanceId IN ({List(slice)})")})
-                     ORDER BY r.PeriodKey, r.Id
+                    {RunTable}DECLARE @i TABLE (Id bigint NOT NULL PRIMARY KEY);
+                    INSERT INTO @i (Id) SELECT [value] FROM OPENJSON(@instances);
+
+                    SELECT x.PeriodKey, x.MethodologyVersionId, x.TableInstanceId, x.SourceRowKey, x.OutputCode, x.SubstanceEntryId, x.UnitId, x.Value
+                      FROM (SELECT {Projection}, r.Id
+                              FROM {OutputsFrom(group)} AND r.TableInstanceId IS NULL
+                            UNION ALL
+                            SELECT {Projection}, r.Id
+                              FROM @i AS i CROSS JOIN {OutputsFrom(group)} AND r.TableInstanceId = i.Id) AS x
+                     ORDER BY x.PeriodKey, x.Id
                     """;
+            object[] parameters = slice is null
+                ? RunParameters(documentId, group)
+                : [.. RunParameters(documentId, group), Json("@instances", List(slice.Distinct()))];
             kept.AddRange(await db.Database
-                .SqlQueryRaw<YearResult>(sql, new SqlParameter("@documentId", documentId))
+                .SqlQueryRaw<YearResult>(sql, parameters)
                 .ToListAsync(ct)
                 .ConfigureAwait(false));
         }
