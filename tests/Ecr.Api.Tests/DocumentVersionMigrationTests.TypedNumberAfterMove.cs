@@ -25,6 +25,7 @@ public sealed partial class DocumentVersionMigrationTests
     [InlineData(null)]
     [InlineData(Target.AddsC4Only)]
     [InlineData(Target.ColumnRenamed)]
+    [InlineData(Target.TableRenamed)]
     [InlineData(Target.TableAndColumnRenamed)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -36,11 +37,80 @@ public sealed partial class DocumentVersionMigrationTests
     [Theory]
     [InlineData(null)]
     [InlineData(Target.ColumnRenamed)]
+    [InlineData(Target.TableRenamed)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "F175-rest")]
     public async Task A_number_of_the_source_is_written_again_after_a_move(Target? moveTo)
         => Assert.Equal(12m, await CollectAfterMoveAsync(moveTo, last: "Integration").ConfigureAwait(true));
+
+    /// <summary>
+    /// F183: another version has the column C2 and one that an obsolete rename, of which no project is known, leads into C2. Which of the two was C2 is not
+    /// known, so a number a person typed into either is held; "where this value comes from" says that it was typed. Clearing the cell gives it back.
+    /// </summary>
+    /// <remarks>
+    /// Mutations: let a doubtful column speak like a certain one in <c>IntegrationCellPatcher.CellsOfPeopleSql</c>, or drop <c>d</c> there and in
+    /// <c>CellSourceStore.LastWriteLineageSql</c> - the later 9 of the source decides and the 42 is gone.
+    /// </remarks>
+    /// <param name="cleared">A person has emptied the cell since.</param>
+    /// <param name="expected">What the cell holds after the source has been collected again.</param>
+    [Theory]
+    [InlineData(false, 42)]
+    [InlineData(true, 12)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F183")]
+    public async Task A_number_typed_into_a_column_that_may_be_this_one_is_held_until_the_cell_is_cleared(bool cleared, int expected)
+    {
+        const int Month = 209909;
+        var s = await ArrangeAsync(Target.AddsC4Only, extraPermission: "Document.View", periodKey: Month).ConfigureAwait(true);
+        await OpenForEditingAsync(s).ConfigureAwait(true);
+        var (rowKey, _) = await AuditBeforeTransferAsync(s, DateTime.UtcNow.AddHours(-5)).ConfigureAwait(true);
+        var column = s.Doc.ColumnDefIds[1];
+        var mapId = await AddMappingAsync(column, rowKey: rowKey).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var same = s.TargetColumns["C2"];
+        var table = await db.ColumnDefs.Where(c => c.Id == same).Select(c => c.TableDefId).SingleAsync().ConfigureAwait(true);
+        var renamed = new Domain.Entities.Configuration.ColumnDef(
+            table, Domain.ValueObjects.EcrCode.Create($"C2OLD_{s.Tag}"), Name("Renamed by nobody knows whom"), 9, CellDataType.Decimal);
+        db.ColumnDefs.Add(renamed);
+        await db.SaveChangesAsync().ConfigureAwait(true);
+        await db.Database.ExecuteSqlAsync(
+            $"INSERT INTO cfg.ColumnRename (FromColumnDefId, ToColumnDefId, IsLegacyGlobal) VALUES ({renamed.Id}, {column}, 1)").ConfigureAwait(true);
+        await JournalAsync(column, Source, "41", hoursAgo: 4).ConfigureAwait(true);
+        await JournalAsync(same, Person, "42", hoursAgo: 3).ConfigureAwait(true);
+        await JournalAsync(renamed.Id, Source, "9", hoursAgo: 2).ConfigureAwait(true);
+        if (cleared)
+        {
+            await JournalAsync(column, Person, null, hoursAgo: 1).ConfigureAwait(true);
+        }
+
+        var entityId = await CollectedAsync(db, s, mapId, Month).ConfigureAwait(true);
+        try
+        {
+            using var app = new EcrApiFactory(sql);
+            var last = await new CellSourceStore(db, Substitute.For<IUnitCatalog>())
+                .LastWriteAsync(s.Doc.DocumentId, s.Doc.TableDefId, rowKey, column, [Month], CancellationToken.None).ConfigureAwait(true);
+            Assert.Equal((Person, cleared ? null : "42"), (last?.Origin, last?.NewValue));
+
+            await MaterializeAsync(app, s, entityId).ConfigureAwait(true);
+
+            await using var after = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+            Assert.Equal((decimal?)expected, await SingleNumberAsync(after, Month, s.Doc.RowIds[0], column).ConfigureAwait(true));
+        }
+        finally
+        {
+            await db.RawDataPoints.Where(p => p.SourceEntityId == entityId).ExecuteDeleteAsync().ConfigureAwait(true);
+        }
+
+        Task<int> JournalAsync(int into, string origin, string? value, int hoursAgo)
+            => db.Database.ExecuteSqlAsync($"""
+                INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue,
+                                            ChangedByUserId, Origin, IsLateEdit, IsOutOfWindow)
+                VALUES ({DateTime.UtcNow.AddHours(-hoursAgo)}, {Month}, {s.Doc.DocumentId}, {s.Doc.RowIds[0]}, {rowKey}, {into}, N'40', {value},
+                        {s.UserId}, {origin}, 0, 0)
+                """);
+    }
 
     /// <summary>C2 of the first row holds 42; its last entry has the given origin. Then the move, then 5 + 7 from the source.</summary>
     /// <returns>What the cell holds in the end.</returns>
@@ -130,6 +200,7 @@ public sealed partial class DocumentVersionMigrationTests
     private static object[]? RenamesOf(Target target, Scenario s) => target switch
     {
         Target.ColumnRenamed => ColumnOnlyRenames(s),
+        Target.TableRenamed => Renames(s),
         Target.TableAndColumnRenamed => new object[]
         {
             new

@@ -1481,14 +1481,15 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
                        {{OfDocument(filterTables, StaleFormulaRegistries.MarkedTables("{0}", "{1}", Application.Documents.CellChangeOrigins.FormulasNotWorkedOut))}} AS LostTables,
                        {{OfDocument(filterTables, StaleFormulaRegistries.MarkedTables("{0}", "{1}", Application.Documents.CellChangeOrigins.SheetNameChanged))}} AS RenamedTables,
                        {{OfDocument(filterTables, StaleFormulaRegistries.HeaderChangedAt("{0}", "{1}"), "datetime2")}} AS HeaderChangedAt,
-                       {{OfDocument(filterTables, StaleFormulaRegistries.BeforeSheetRunJson("{0}", "{1}"))}} AS BeforeSheetRunJson
+                       {{OfDocument(filterTables, StaleFormulaRegistries.BeforeSheetRunJson("{0}", "{1}"))}} AS BeforeSheetRunJson,
+                       {{MovedAfter(filterTables, "m", "{1}")}} AS MovedAfter
                   FROM {{(filterTables ? "(SELECT 1 AS One)" : StaleFormulaRegistries.ChangedReaders("{0}", "(SELECT CAST({1} AS int) AS PeriodKey)"))}} AS changed
                  OUTER APPLY (
                       SELECT TOP (1)
                              CASE WHEN has.One = 1 THEN cur.Id END AS RunId, cur.StartedAt AS StartedAt,
                              COALESCE(cur.InputsAsOfUtc, cur.StartedAt) AS InputsAsOf,
                              CASE WHEN has.One = 1 THEN cur.FinishedAt END AS CalculatedAt, sheets.Json AS SheetsJson,
-                             sheets.NumbersSince AS NumbersSinceJson, sheets.OfDocument AS RunOfDocument,
+                             sheets.NumbersSince AS NumbersSinceJson, sheets.OfDocument AS RunOfDocument, r.StartedAt AS Since,
                              (SELECT MAX(v.At) FROM (VALUES
                              {{LastInputChange("{1}", filterTables)}}
                              ) AS v (At)) AS LastInputAt
@@ -1510,6 +1511,13 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
                 """, documentId, periodKey, filterTables, tablesJson))
             .ToListAsync(ct)
             .ConfigureAwait(false);
+
+        if (rows[0].MovedAfter is { } since)
+        {
+            var before = await new ColumnPathMapper(db).InputsBeforeMoveAsync(documentId, [(periodKey, since)], tableDefIds!, ct).ConfigureAwait(false);
+            var at = before.Max(b => (DateTime?)b.At);
+            rows[0] = rows[0] with { LastInputAt = at, InputsChangedAt = rows[0].RunId is not null && at > rows[0].StartedAt ? at : null };
+        }
 
         // One line always: a document whose numbers come only from template formulas has no methodology run in it.
         var ofFormulas = FormulaRegistries(rows[0].FormulaRegistriesJson);
@@ -1605,7 +1613,8 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
                        {{OfDocument(filterTables, StaleFormulaRegistries.MarkedTables("{0}", "p.PeriodKey", Application.Documents.CellChangeOrigins.FormulasNotWorkedOut))}} AS LostTables,
                        {{OfDocument(filterTables, StaleFormulaRegistries.MarkedTables("{0}", "p.PeriodKey", Application.Documents.CellChangeOrigins.SheetNameChanged))}} AS RenamedTables,
                        {{OfDocument(filterTables, StaleFormulaRegistries.HeaderChangedAt("{0}", "p.PeriodKey"), "datetime2")}} AS HeaderChangedAt,
-                       {{OfDocument(filterTables, StaleFormulaRegistries.BeforeSheetRunJson("{0}", "p.PeriodKey"))}} AS BeforeSheetRunJson
+                       {{OfDocument(filterTables, StaleFormulaRegistries.BeforeSheetRunJson("{0}", "p.PeriodKey"))}} AS BeforeSheetRunJson,
+                       {{MovedAfter(filterTables, "x", "p.PeriodKey")}} AS MovedAfter
                   FROM {{(filterTables ? "(SELECT 1 AS One)" : StaleFormulaRegistries.ChangedReaders("{0}", "(SELECT CAST(q0.value AS int) AS PeriodKey FROM OPENJSON({1}) AS q0)"))}} AS changed
                  CROSS JOIN (SELECT CAST(j.value AS int) AS PeriodKey FROM OPENJSON({1}) AS j) AS p
                  OUTER APPLY (
@@ -1613,7 +1622,7 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
                               CASE WHEN has.One = 1 THEN cur.Id END AS RunId, cur.StartedAt AS StartedAt,
                               COALESCE(cur.InputsAsOfUtc, cur.StartedAt) AS InputsAsOf,
                               CASE WHEN has.One = 1 THEN cur.FinishedAt END AS CalculatedAt, sheets.Json AS SheetsJson,
-                              sheets.NumbersSince AS NumbersSinceJson, sheets.OfDocument AS RunOfDocument,
+                              sheets.NumbersSince AS NumbersSinceJson, sheets.OfDocument AS RunOfDocument, r.StartedAt AS Since,
                               (SELECT MAX(v.At) FROM (VALUES
                               {{LastInputChange("p.PeriodKey", filterTables)}}
                               ) AS v (At)) AS LastInputAt
@@ -1637,6 +1646,16 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
             .Take(keys.Count)
             .ToListAsync(ct)
             .ConfigureAwait(false);
+
+        var moved = rows.Where(r => r.MovedAfter is not null).Select(r => (r.PeriodKey, r.MovedAfter!.Value)).ToList();
+        if (moved.Count > 0)
+        {
+            var before = (await new ColumnPathMapper(db).InputsBeforeMoveAsync(documentId, moved, tableDefIds!, ct).ConfigureAwait(false))
+                .GroupBy(b => b.PeriodKey).ToDictionary(g => g.Key, g => g.Max(b => b.At));
+            rows = [.. rows.Select(r => before.TryGetValue(r.PeriodKey, out var at)
+                ? r with { LastInputAt = at, InputsChangedAt = r.RunId is not null && at > r.StartedAt ? at : null }
+                : r)];
+        }
 
         // RT-25: довідники — лише для вікна «увесь документ», як у одноперіодному читанні; одним запитом на всі прогони,
         // ✎ perf-doc-card: only for the runs after which a registry changed; the first command has counted them.
@@ -1729,8 +1748,9 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
         var tablesJson = JsonSerializer.Serialize(tableDefIds);
         var rows = await db.Database
             .SqlQuery<TableInputRow>($"""
-                SELECT x.TableDefId AS TableDefId, MAX(x.At) AS At
-                  FROM (SELECT cd.TableDefId, c.ChangedAt AS At
+                SELECT ISNULL(a.TableDefId, 0) AS TableDefId, MAX(x.At) AS At
+                  FROM (SELECT y.TableDefId, MAX(y.At) AS At FROM (
+                        SELECT cd.TableDefId, c.ChangedAt AS At
                           FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
                           JOIN cfg.ColumnDef AS cd ON cd.Id = c.ColumnDefId
                          WHERE c.DocumentId = {documentId} AND c.PeriodKey = {periodKey} AND c.ChangedAt > {since}
@@ -1739,15 +1759,37 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
                         SELECT rc.TableDefId, rc.ChangedAt
                           FROM aud.RowChange AS rc WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
                          WHERE rc.DocumentId = {documentId} AND rc.PeriodKey = {periodKey} AND rc.ChangedAt > {since}
-                           AND rc.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')) AS x
-                 WHERE x.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({tablesJson}) AS j)
-                 GROUP BY x.TableDefId
+                           AND rc.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')) AS y
+                         GROUP BY y.TableDefId) AS x
+                  LEFT JOIN (SELECT DISTINCT CAST(j.value AS int) AS TableDefId FROM OPENJSON({tablesJson}) AS j) AS a ON a.TableDefId = x.TableDefId
+                 WHERE a.TableDefId IS NOT NULL
+                    OR EXISTS (SELECT 1
+                                 FROM cfg.TableDef AS t
+                                 JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+                                WHERE t.Id = x.TableDefId
+                                  AND s.TemplateVersionId NOT IN (SELECT s0.TemplateVersionId
+                                                                    FROM OPENJSON({tablesJson}) AS j0
+                                                                    JOIN cfg.TableDef AS t0 ON t0.Id = CAST(j0.value AS int)
+                                                                    JOIN cfg.SheetDef AS s0 ON s0.Id = t0.SheetDefId))
+                 GROUP BY ISNULL(a.TableDefId, 0)
                 """)
             .OrderBy(r => r.TableDefId)
-            .Take(tableDefIds.Count)
+            .Take(tableDefIds.Count + 1)
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        return rows.ToDictionary(r => r.TableDefId, r => DateTime.SpecifyKind(r.At, DateTimeKind.Utc));
+        var last = rows.Where(r => r.TableDefId != 0).ToDictionary(r => r.TableDefId, r => DateTime.SpecifyKind(r.At, DateTimeKind.Utc));
+
+        // Table 0: something was changed in a table of another version, before the month moved.
+        if (last.Count < rows.Count)
+        {
+            foreach (var (_, table, at) in await new ColumnPathMapper(db)
+                         .InputsBeforeMoveAsync(documentId, [(periodKey, since)], tableDefIds, ct).ConfigureAwait(false))
+            {
+                last[table] = last.TryGetValue(table, out var seen) && seen > at ? seen : at;
+            }
+        }
+
+        return last;
     }
 
     private sealed record TableInputRow(int TableDefId, DateTime At);
@@ -1761,6 +1803,45 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
     /// <param name="type">Its type.</param>
     private static string OfDocument(bool filterTables, string column, string type = "nvarchar(max)")
         => filterTables ? $"CAST(NULL AS {type})" : column;
+
+    /// <summary>
+    /// F175: since when to look for changes in tables of other versions, <c>NULL</c> - there are none. The journal keeps the ids of the version an entry was
+    /// written on, so after a move the changes before it are not found by the tables of today, and a sheet would pass for up to date.
+    /// </summary>
+    /// <remarks>
+    /// Asked only when nothing was found in the tables of today: what was written after the move is newer than what was written before it. ⛔ The move sets
+    /// <c>ModifiedAt</c> of each table it moves; without such a table the journal is not looked through once more.
+    /// </remarks>
+    /// <param name="filterTables">Only the tables of parameter 3; the whole document needs no such question, every entry counts.</param>
+    /// <param name="run">The run in the statement.</param>
+    /// <param name="period">The month in the statement.</param>
+    private static string MovedAfter(bool filterTables, string run, string period) => filterTables
+        ? $$"""
+            CASE WHEN {{run}}.LastInputAt IS NULL
+                  AND EXISTS (SELECT 1
+                                FROM doc.TableInstance AS ti
+                               WHERE ti.PeriodKey = {{period}} AND ti.DocumentId = {0} AND ti.ModifiedAt > {{run}}.Since
+                                 AND ti.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({3}) AS j))
+                  AND EXISTS (SELECT 1
+                                FROM (SELECT cd.TableDefId
+                                        FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
+                                        JOIN cfg.ColumnDef AS cd ON cd.Id = c.ColumnDefId
+                                       WHERE c.DocumentId = {0} AND c.PeriodKey = {{period}} AND c.ChangedAt > {{run}}.Since
+                                         AND c.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
+                                      UNION ALL
+                                      SELECT rc.TableDefId
+                                        FROM aud.RowChange AS rc WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
+                                       WHERE rc.DocumentId = {0} AND rc.PeriodKey = {{period}} AND rc.ChangedAt > {{run}}.Since
+                                         AND rc.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')) AS e
+                                JOIN cfg.TableDef AS t ON t.Id = e.TableDefId
+                                JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+                               WHERE s.TemplateVersionId NOT IN (SELECT s0.TemplateVersionId
+                                                                   FROM OPENJSON({3}) AS j0
+                                                                   JOIN cfg.TableDef AS t0 ON t0.Id = CAST(j0.value AS int)
+                                                                   JOIN cfg.SheetDef AS s0 ON s0.Id = t0.SheetDefId))
+                 THEN {{run}}.Since END
+            """
+        : "CAST(NULL AS datetime2)";
 
     /// <summary>
     /// The dates of the last cell and the last row changed after the run <c>r</c> began: two lines of a <c>VALUES</c>. Lines the
@@ -1878,7 +1959,7 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
     public sealed record PeriodFreshnessRow(
         int PeriodKey, long? RunId, DateTime? StartedAt, DateTime? InputsAsOf, DateTime? CalculatedAt, DateTime? InputsChangedAt,
         DateTime? LastInputAt, string? SheetsJson, string? ApprovedSheets, string? IncludedSheets, int ChangedRegistries, string? FormulaRegistriesJson, string? RunlessRegistriesJson,
-        string? LostTables, string? RenamedTables, DateTime? HeaderChangedAt, string? BeforeSheetRunJson, string? NumbersSinceJson, bool? RunOfDocument);
+        string? LostTables, string? RenamedTables, DateTime? HeaderChangedAt, string? BeforeSheetRunJson, string? NumbersSinceJson, bool? RunOfDocument, DateTime? MovedAfter);
 
     /// <summary>✎ P-1204-ISSUES-ONE-SOURCE: довідник, змінений після прогону періоду.</summary>
     public sealed record PeriodRegistryChangeRow(int PeriodKey, string Code, DateTime ChangedAt);
@@ -1964,7 +2045,7 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
     public sealed record FreshnessRow(
         long? RunId, DateTime? StartedAt, DateTime? InputsAsOf, DateTime? CalculatedAt, DateTime? InputsChangedAt,
         DateTime? LastInputAt, string? SheetsJson, string? ApprovedSheets, string? IncludedSheets, int ChangedRegistries, string? FormulaRegistriesJson, string? RunlessRegistriesJson,
-        string? LostTables, string? RenamedTables, DateTime? HeaderChangedAt, string? BeforeSheetRunJson, string? NumbersSinceJson, bool? RunOfDocument);
+        string? LostTables, string? RenamedTables, DateTime? HeaderChangedAt, string? BeforeSheetRunJson, string? NumbersSinceJson, bool? RunOfDocument, DateTime? MovedAfter);
 
     /// <summary>Довідник, змінений після прогону (RT-25).</summary>
     public sealed record RegistryChangeRow(string Code, DateTime ChangedAt);

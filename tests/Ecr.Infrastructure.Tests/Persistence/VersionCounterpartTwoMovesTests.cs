@@ -82,6 +82,47 @@ public sealed class VersionCounterpartTwoMovesTests(SqlServerFixture sql)
         Assert.Single(backward);
     }
 
+    /// <summary>
+    /// F183: a change in a month on the first version is a change of the renamed column on the later ones, also where these have a new column under the
+    /// old code; the new one has no counterpart in the first version.
+    /// </summary>
+    /// <remarks>Mutation: take the column of the same code first - the change is followed to the new column, and the readers of the renamed one stay.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F183")]
+    public async Task A_renamed_column_is_followed_before_the_code_it_gave_up()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(Key, columnCount: 1, rowCount: 1);
+        await using var db = builder.CreateContext();
+        var one = (Version: doc.TemplateVersionId, Table: doc.TableDefId, Column: doc.ColumnDefIds[0]);
+        var code = await db.ColumnDefs.Where(c => c.Id == one.Column).Select(c => c.Code).SingleAsync();
+        var two = await MovedAsync(db, doc, one, "RENAMED1");
+        var added = new ColumnDef(
+            two.Table, EcrCode.Create(code), new LocalizedText(new Dictionary<string, string> { ["en"] = "New" }), 50, CellDataType.Decimal);
+        db.ColumnDefs.Add(added);
+        await db.SaveChangesAsync();
+        var three = await MovedAsync(db, doc, two, newCode: null);
+        var addedOfThree = await db.ColumnDefs.Where(c => c.TableDefId == three.Table && c.Code == code).Select(c => c.Id).SingleAsync();
+
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        var metadata = new MetadataCache(memory, db);
+        var first = await metadata.GetAsync(one.Version, CancellationToken.None);
+        var second = await metadata.GetAsync(two.Version, CancellationToken.None);
+        var third = await metadata.GetAsync(three.Version, CancellationToken.None);
+        var renames = await new ColumnRenameMap(db).GetAsync(doc.DocumentId, CancellationToken.None);
+
+        var forward = VersionCounterpart.Of(first, one.Table, second, renames)!.Columns;
+        var further = VersionCounterpart.Of(first, one.Table, third, renames)!.Columns;
+        var back = VersionCounterpart.Of(third, three.Table, first, renames)!.Columns;
+        var step = VersionCounterpart.Of(second, two.Table, third, renames)!.Columns;
+
+        Assert.Equal((two.Column, three.Column), (forward[one.Column], further[one.Column]));
+        Assert.Equal((one.Column, 0), (back.GetValueOrDefault(three.Column), back.GetValueOrDefault(addedOfThree)));
+        Assert.Equal((three.Column, addedOfThree), (step.GetValueOrDefault(two.Column), step.GetValueOrDefault(added.Id)));
+    }
+
     /// <summary>The next version of the template: the same codes and other ids; a renamed column is kept as the move keeps it.</summary>
     private static async Task<(int Version, int Table, int Column)> MovedAsync(
         EcrDbContext db, TestDocument doc, (int Version, int Table, int Column) from, string? newCode)
