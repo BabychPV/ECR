@@ -1,5 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Reporting/ReportViewsJobRepeatTests.cs
-using System.Data.Common;
+using System.Diagnostics;
 using System.Text.RegularExpressions;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
@@ -10,7 +10,6 @@ using Ecr.Infrastructure.Reporting;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Xunit;
@@ -185,8 +184,8 @@ public sealed class ReportViewsJobRepeatTests : IAsyncLifetime
     public async Task The_job_of_a_template_has_the_time_of_the_run_over_all()
     {
         var t = await TemplateAsync();
-        var limits = new Limits();
-        await using var db = _sql.CreateContext(limits);
+        using var limits = new Limits(_sql.ConnectionString);
+        await using var db = _sql.CreateContext();
         db.Database.SetCommandTimeout(60);
         await new ReportViewsJob(db, new ReportViewGenerator(db)).ExecuteAsync(
             new ReportViewsTask(t.TemplateId, t.VersionId), Substitute.For<IJobProgress>(), CancellationToken.None);
@@ -262,20 +261,48 @@ public sealed class ReportViewsJobRepeatTests : IAsyncLifetime
             => All.Add(formatter(state, exception));
     }
 
-    private sealed class Limits : DbCommandInterceptor
+    /// <summary>The time limit of each call that makes the views of versions in one database, as it goes to the server.</summary>
+    private sealed class Limits : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
     {
+        private readonly string _database;
+        private readonly List<IDisposable> _subscriptions = [];
+
+        public Limits(string connection)
+        {
+            _database = new SqlConnectionStringBuilder(connection).InitialCatalog;
+            _subscriptions.Add(DiagnosticListener.AllListeners.Subscribe(this));
+        }
+
         public List<int> Generation { get; } = [];
 
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        public void OnNext(DiagnosticListener value)
         {
-            if (command.CommandText.Contains("usp_GenerateTemplateViews", StringComparison.Ordinal))
+            if (value.Name == "SqlClientDiagnosticListener")
+            {
+                _subscriptions.Add(value.Subscribe(this));
+            }
+        }
+
+        public void OnNext(KeyValuePair<string, object?> value)
+        {
+            if (value.Key.EndsWith("WriteCommandBefore", StringComparison.Ordinal)
+                && value.Value?.GetType().GetProperty("Command")?.GetValue(value.Value) is SqlCommand { Connection: { } connection } command
+                && connection.Database == _database
+                && command.CommandText.Contains("usp_GenerateTemplateViews", StringComparison.Ordinal))
             {
                 Generation.Add(command.CommandTimeout);
             }
-
-            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
         }
+
+        public void OnCompleted()
+        {
+        }
+
+        public void OnError(Exception error)
+        {
+        }
+
+        public void Dispose() => _subscriptions.ForEach(s => s.Dispose());
     }
 
     private static List<string> Names(params Made[] templates)
