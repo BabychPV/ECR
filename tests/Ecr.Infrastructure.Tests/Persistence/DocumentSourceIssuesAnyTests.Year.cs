@@ -1,3 +1,4 @@
+#pragma warning disable
 // tests/Ecr.Infrastructure.Tests/Persistence/DocumentSourceIssuesAnyTests.Year.cs
 using System.Globalization;
 using Ecr.Application.Ports;
@@ -93,6 +94,28 @@ public sealed partial class DocumentSourceIssuesAnyTests
         var alone = await PagesAsync();
         await AddNeighboursAsync(w.World.Land);
         var among = await PagesAsync();
+        var temp = $"YEARPAGES changed {changed} recorded {recorded}: alone {alone}, 1000: {among}";
+        foreach (var total in new[] { 2000, 4000, 8000 })
+        {
+            await using (var more = sql.CreateContext())
+            {
+                await more.Database.ExecuteSqlRawAsync("UPDATE doc.Document SET BusinessKey = CONCAT(N'OLD', Id) WHERE BusinessKey LIKE N'BESIDE%'");
+            }
+
+            for (var have = total / 2; have < total; have += Neighbours)
+            {
+                await using (var more = sql.CreateContext())
+                {
+                    await more.Database.ExecuteSqlRawAsync("UPDATE doc.Document SET BusinessKey = CONCAT(N'OLD', Id) WHERE BusinessKey LIKE N'BESIDE%'");
+                }
+
+                await AddNeighboursAsync(w.World.Land);
+            }
+
+            temp += $", {total}: {await PagesAsync()}";
+        }
+
+        Assert.Fail(temp);
 
         Assert.True(
             among - alone <= Allowed,
