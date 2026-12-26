@@ -213,7 +213,7 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>
-    /// The calculation that writes a number of the year: approved months cost nothing for a total, one command more at the most where the formula
+    /// The calculation that writes a number of the year: approved months cost nothing for a total, two commands more at the most where the formula
     /// reads something else too, and eleven of them cost what one does.
     /// </summary>
     [Fact]
@@ -233,12 +233,15 @@ public sealed partial class MonthMirrorRowsApiTests
         // alone take 1,360 pages of the catalogue of tempdb, whatever the document holds.
         const int OneQuestion = 1_800;
         const int EachMonth = 20;
+
+        // Which columns were added after the approvals (an approval without the column holds no number of it), and what changed since them.
+        const int Questions = 2;
         Assert.True(total.All(p => p.Commands <= total[0].Commands), $"A total asks more with approved months. {seen}");
         Assert.True(factor[0].Commands <= total[0].Commands + 1, $"Another kind of formula asks more than one command. {seen}");
-        Assert.True(factor.All(p => p.Commands <= factor[0].Commands + 1), $"Approved months ask more than one command. {seen}");
-        Assert.True(factor[2].Commands <= factor[1].Commands, $"Eleven months ask more than one. {seen}");
+        Assert.True(factor.All(p => p.Commands <= factor[0].Commands + Questions), $"Approved months ask more than two commands. {seen}");
+        Assert.True(factor[2].Commands <= factor[1].Commands, $"Eleven months ask more than one month does. {seen}");
         Assert.True(total.All(p => p.Pages <= total[0].Pages + MorePages), $"A total reads more with approved months. {seen}");
-        Assert.True(factor[1].Pages <= factor[0].Pages + OneQuestion, $"The question of an approved month reads more than its limit. {seen}");
+        Assert.True(factor[1].Pages <= factor[0].Pages + OneQuestion, $"The questions of an approved month read more than their limit. {seen}");
         Assert.True(factor[2].Pages <= factor[1].Pages + (10 * EachMonth), $"The question is asked for each month again. {seen}");
 
         static string Text(List<(int Commands, long Pages)> price)
