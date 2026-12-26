@@ -2,6 +2,7 @@
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -122,7 +123,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     /// The formula of March reads a total of the year over which a person may type. What a calculation writes marks nothing. What a person typed does, and
     /// so does taking away a number that was approved as typed; typed and taken away again it is the total it was.
     /// </summary>
-    /// <param name="records">Origin, value before and after; a record a minute.</param>
+    /// <param name="records">Origin, value before and after; before the bar - what was there before the approval.</param>
     /// <param name="marked">Whether March is out of date.</param>
     [Theory]
     [InlineData("Recalculation 5 7", false)]
@@ -133,6 +134,9 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     [InlineData("FormulaOverride 5 9;FormulaRestored 9 -;Recalculation - 7", false)]
     [InlineData("FormulaRestored 5 -;Recalculation - 7", true)]
     [InlineData("FormulaRestored 5 -;Recalculation - 5", false)]
+    [InlineData("FormulaOverride - 5|FormulaOverride 5 9;FormulaRestored 9 -;Recalculation - 7", true)]
+    [InlineData("FormulaOverride - 5;Recalculation 5 5|FormulaOverride 5 9;FormulaRestored 9 -;Recalculation - 7", true)]
+    [InlineData("FormulaOverride - 5;FormulaRestored 5 -;Recalculation - 5|FormulaOverride 5 9;FormulaRestored 9 -;Recalculation - 7", false)]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", ApprovedFormulas)]
@@ -144,19 +148,37 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         await AddNumberAsync(world, "FREAD", month: 3, "[NUMBER] * 3", [total]);
         await ApproveAsync(world, 3);
 
-        await using (var db = world.Builder.CreateContext())
+        var parts = records.Split('|');
+        for (var i = 0; i < parts.Length; i++)
         {
-            var minutes = 0;
-            foreach (var record in records.Split(';').Select(r => r.Split(' ')))
-            {
-                string? Value(int i) => record[i] == "-" ? null : record[i];
-                Assert.Equal(1, await db.Database.ExecuteSqlAsync(
-                    $"""
-                     INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin)
-                     VALUES ({Now.AddMinutes(++minutes)}, {Period(1)}, {world.Doc.DocumentId}, {world.Rows[1]}, N'r', {total}, {Value(1)}, {Value(2)}, 7, {record[0]})
-                     """));
-            }
+            await RecordsAsync(world, month: 1, total, parts[i], i == parts.Length - 1 ? 1 : -60);
         }
+
+        Assert.Equal(marked ? [Period(3)] : [], await MarkedOverVersionsAsync(world));
+    }
+
+    /// <summary>
+    /// A calculation writes more records after it than the reading looks at: the typed number is found all the same, and the calculation alone marks nothing.
+    /// </summary>
+    /// <param name="records">As above.</param>
+    /// <param name="marked">Whether March is out of date.</param>
+    [Theory]
+    [InlineData("FormulaOverride 5 7", true)]
+    [InlineData("FormulaOverride 5 9;FormulaRestored 9 5", false)]
+    [InlineData("Recalculation 5 7", false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", ApprovedFormulas)]
+    public async Task A_large_calculation_does_not_hide_a_number_typed_over_a_total(string records, bool marked)
+    {
+        var world = await ArrangeWithoutMethodologyAsync(TemplateLayout.YearWithMonthColumns);
+        var total = await AddNumberAsync(
+            world, "NUMBER", month: null, "[IN_M01] + [IN_M02]", [world.InputColumns[1], world.InputColumns[2]], manual: true);
+        await AddNumberAsync(world, "FREAD", month: 3, "[NUMBER] * 3", [total]);
+        await ApproveAsync(world, 3);
+
+        await RecordsAsync(world, month: 2, total, records, firstMinute: 1);
+        await UnchangedRecordsAsync(world, from: 600_000, ApprovedReadsMark.WindowRows + 1, world.Doc.DocumentId, "Recalculation");
 
         Assert.Equal(marked ? [Period(3)] : [], await MarkedOverVersionsAsync(world));
     }
@@ -210,6 +232,22 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
         await JournalOfAsync(world, table, month: 1, row: 1, "IN", "5", "7", minutes: 2);
         Assert.Equal([Period(3)], await MarkedOverVersionsAsync(world));
+    }
+
+    /// <summary>Records of one cell, a minute apart: origin, value before and after, <c>-</c> for none.</summary>
+    private static async Task RecordsAsync(World world, int month, int column, string records, int firstMinute)
+    {
+        await using var db = world.Builder.CreateContext();
+        var minute = firstMinute;
+        foreach (var record in records.Split(';').Select(r => r.Split(' ')))
+        {
+            var (before, after) = (record[1] == "-" ? null : record[1], record[2] == "-" ? null : record[2]);
+            Assert.Equal(1, await db.Database.ExecuteSqlAsync(
+                $"""
+                 INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin)
+                 VALUES ({Now.AddMinutes(minute++)}, {Period(month)}, {world.Doc.DocumentId}, {world.Rows[month]}, N'r', {column}, {before}, {after}, 7, {record[0]})
+                 """));
+        }
     }
 
     /// <summary>A calculated column with its text; it reads the columns on the same page, of its own table or of another one.</summary>
