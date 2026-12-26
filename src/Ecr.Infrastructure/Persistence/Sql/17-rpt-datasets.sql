@@ -318,7 +318,9 @@ BEGIN
      CROSS APPLY (SELECT TOP (1) d.Code, d.DataType FROM @def AS d
                    WHERE c.name COLLATE DATABASE_DEFAULT IN (d.Code, CASE WHEN d.DataType = 5 THEN d.Code + N'_Id' WHEN d.DataType IN (6, 8) THEN d.Code + N'_Text' END)
                    ORDER BY LEN(d.Code) DESC, d.Id DESC) AS k
-     WHERE c.object_id = @ObjectId AND CHARINDEX(@Alias + N'.' + QUOTENAME(c.name), @Used) > 0;
+     WHERE c.object_id = @ObjectId
+       AND (CHARINDEX(@Alias + N'.' + QUOTENAME(c.name), @Used) > 0
+            OR EXISTS (SELECT 1 FROM rpt.fn_Languages() AS g WHERE CHARINDEX(@Alias + N'.' + QUOTENAME(c.name + N'_Name_' + g.Language), @Used) > 0));   -- F170: its name is asked for
     IF NOT EXISTS (SELECT 1 FROM @late)
         RETURN NULL;
 
@@ -330,8 +332,13 @@ BEGIN
                                    THEN CONCAT(N'CAST(CASE WHEN y.[_has] = 1 AND ly.StatusRank < CASE w.[_Status]', @rank, N' THEN CASE ly.StatusRank WHEN 0 THEN 0 WHEN 1 THEN 3 ELSE 1 END ELSE w.[_Status] END AS tinyint) AS [_Status]')
                                    WHEN l.Name IS NOT NULL
                                    THEN CONCAT(N'COALESCE(w.', QUOTENAME(c.name), N', CAST(y.', QUOTENAME(c.name), N' AS ', l.TypeText, N')) AS ', QUOTENAME(c.name))
+                                   WHEN nl.Sql IS NOT NULL
+                                   THEN CONCAT(N'COALESCE(w.', QUOTENAME(c.name), N', ', nl.Sql, N') AS ', QUOTENAME(c.name))
                                    ELSE N'w.' + QUOTENAME(c.name) END
                  FROM sys.columns AS c LEFT JOIN @late AS l ON l.Name = c.name COLLATE DATABASE_DEFAULT
+                OUTER APPLY (SELECT TOP (1) rpt.fn_LinkNameSql(d.DataType, N'y.' + QUOTENAME(b.Name), g.Language, g.DefaultLanguage) AS Sql
+                               FROM @late AS b JOIN @def AS d ON d.Code = b.Name AND d.DataType IN (5, 7) CROSS JOIN rpt.fn_Languages() AS g
+                              WHERE c.name COLLATE DATABASE_DEFAULT = b.Name + N'_Name_' + g.Language ORDER BY d.Id DESC) AS nl
                 WHERE c.object_id = @ObjectId AND (c.name LIKE N'[_]%' OR CHARINDEX(@Alias + N'.' + QUOTENAME(c.name), @Used) > 0)
                 ORDER BY c.column_id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N''), N'
    FROM rpt.', QUOTENAME(OBJECT_NAME(@ObjectId)), N' AS w
@@ -630,7 +637,11 @@ RETURN
                             OR (@Extended = 1 AND c.name LIKE N'%[_]Code'
                                 AND EXISTS (SELECT 1 FROM sys.columns AS b WHERE b.object_id = c.object_id AND b.name = LEFT(c.name, LEN(c.name) - 5)))
                             OR (@Extended = 1 AND c.name LIKE N'%[_]UnitId'
-                                AND EXISTS (SELECT 1 FROM sys.columns AS b WHERE b.object_id = c.object_id AND b.name = LEFT(c.name, LEN(c.name) - 7))))
+                                AND EXISTS (SELECT 1 FROM sys.columns AS b WHERE b.object_id = c.object_id AND b.name = LEFT(c.name, LEN(c.name) - 7)))
+                            -- F170: the name of a link or a unit in one language.
+                            OR (c.name LIKE N'%[_]Name[_]%'
+                                AND EXISTS (SELECT 1 FROM sys.columns AS b CROSS JOIN rpt.fn_Languages() AS g
+                                             WHERE b.object_id = c.object_id AND c.name COLLATE DATABASE_DEFAULT = b.name COLLATE DATABASE_DEFAULT + N'_Name_' + g.Language)))
                      THEN 1 ELSE 0 END AS bit) AS IsCompanion
       FROM sys.columns AS c
      WHERE c.object_id = @ObjectId;
@@ -1321,11 +1332,11 @@ BEGIN
     -- F161: the columns of the fixed row, those the table view has, behind the others.
     DECLARE @rowOwn nvarchar(max), @rowAll nvarchar(max);
     SELECT @rowOwn = COALESCE((SELECT N', x.' + QUOTENAME(c.name) FROM sys.columns AS c
-                                WHERE c.object_id = @wid AND (c.name IN (N'_RowParentKey', N'_RowMonth', N'_RowKind') OR c.name LIKE N'[_]RowName[_]%')
+                                WHERE c.object_id = @wid AND (c.name IN (N'_RowParentKey', N'_RowMonth', N'_RowKind') OR c.name LIKE N'[_]RowName[_]%' OR c.name LIKE N'[_]SheetName[_]%')
                                 ORDER BY c.column_id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), N''),
            @rowAll = COALESCE((SELECT N',
        COALESCE(w.' + QUOTENAME(c.name) + N', o.' + QUOTENAME(c.name) + N') AS ' + QUOTENAME(c.name) FROM sys.columns AS c
-                                WHERE c.object_id = @wid AND (c.name IN (N'_RowParentKey', N'_RowMonth', N'_RowKind') OR c.name LIKE N'[_]RowName[_]%')
+                                WHERE c.object_id = @wid AND (c.name IN (N'_RowParentKey', N'_RowMonth', N'_RowKind') OR c.name LIKE N'[_]RowName[_]%' OR c.name LIKE N'[_]SheetName[_]%')
                                 ORDER BY c.column_id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), N'');
 
     SET @sql = CONCAT(N'CREATE OR ALTER VIEW rpt.', QUOTENAME(@view), N'
@@ -2048,6 +2059,9 @@ BEGIN
 
     DECLARE @col TABLE (Ord int IDENTITY(1, 1) PRIMARY KEY, Name sysname NOT NULL, InnerSql nvarchar(max) NULL, OuterSql nvarchar(max) NOT NULL,
                         JoinSql nvarchar(max) NULL);
+    -- F170: the names, in every language, after all other columns: one the view has keeps its place, new ones follow. OldId - its place now.
+    DECLARE @name TABLE (Name nvarchar(200) NOT NULL PRIMARY KEY, Ord int NOT NULL, LangOrd int NOT NULL, Sql nvarchar(max) NOT NULL, OldId int NULL);
+    DECLARE @names nvarchar(max);
     DECLARE @seq int, @reg int, @view sysname, @kind tinyint, @oid int, @body nvarchar(max), @sql nvarchar(max), @existing nvarchar(max),
             @objType char(2), @pos int, @lockRes nvarchar(255), @lockRc int, @warn nvarchar(2000),
             @inner nvarchar(max), @outer nvarchar(max), @joins nvarchar(max);
@@ -2087,7 +2101,22 @@ BEGIN
             END
 
             DELETE FROM @col;
+            DELETE FROM @name;
             SET @warn = NULL;
+
+            INSERT INTO @name (Name, Ord, LangOrd, Sql, OldId)
+            SELECT n.Name, n.Ord, l.Ordinal, rpt.fn_LinkNameSql(5, n.Value, l.Language, l.DefaultLanguage), o.column_id
+              FROM rpt.fn_Languages() AS l
+             CROSS APPLY (SELECT N'_Name_' + l.Language AS Name, 0 AS Ord, N'e.Id' AS Value
+                          UNION ALL
+                          SELECT f.Code + N'_Name_' + l.Language, f.Id, N'a.' + QUOTENAME(f.Code) FROM cfg.RegistryFieldDef AS f
+                           WHERE f.RegistryDefId = @reg AND f.DataType = 5 AND NOT EXISTS (SELECT 1 FROM @svc AS s WHERE s.Name = f.Code)) AS n
+              LEFT JOIN sys.columns AS o ON o.object_id = @oid AND o.name COLLATE DATABASE_DEFAULT = n.Name
+             WHERE l.Language NOT LIKE N'%[^A-Za-z0-9-]%' AND LEN(n.Name) <= 128 AND (l.IsActive = 1 OR o.column_id IS NOT NULL)
+               AND NOT EXISTS (SELECT 1 FROM cfg.RegistryFieldDef AS f WHERE f.RegistryDefId = @reg AND f.Code = n.Name);
+            SET @names = COALESCE((SELECT N',
+       ' + n.Sql + N' AS ' + QUOTENAME(n.Name) FROM @name AS n ORDER BY COALESCE(n.OldId, 100000), n.Ord, n.LangOrd, n.Name
+                                      FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), N'');
 
             -- Поля реєстру. Поле з іменем службової колонки у вʼюху не йде (попередження).
             SELECT @warn = LEFT(CONCAT(N'fields skipped (service column names): ',
@@ -2149,6 +2178,7 @@ BEGIN
                  WHERE c.object_id = @oid
                    AND NOT EXISTS (SELECT 1 FROM @svc AS s WHERE s.Name = c.name)
                    AND NOT EXISTS (SELECT 1 FROM @col AS n WHERE n.Name = c.name)
+                   AND NOT EXISTS (SELECT 1 FROM @name AS n WHERE n.Name = c.name COLLATE DATABASE_DEFAULT)
                  ORDER BY c.column_id;
 
             SET @inner = STUFF((SELECT N', ' + c.InnerSql FROM @col AS c WHERE c.InnerSql IS NOT NULL ORDER BY c.Ord
@@ -2163,7 +2193,7 @@ N'SELECT e.Id AS [_EntryId], e.Code AS [_EntryCode], e.ValidFrom AS [_ValidFrom]
        ', COALESCE((SELECT TOP (1) N'a.' + QUOTENAME(f.Code) FROM cfg.RegistryFieldDef AS f
                            WHERE @kind = 2 AND f.RegistryDefId = @reg AND f.RelationKind = 1 AND f.DataType = 5   -- the parent permit
                            ORDER BY f.Id), N'CAST(NULL AS int)'), N' AS [_PermitId]', @outer, N',
-       CAST(NULL AS int) AS [_ProjectId], CAST(NULL AS nvarchar(64)) AS [_ProjectCode]
+       CAST(NULL AS int) AS [_ProjectId], CAST(NULL AS nvarchar(64)) AS [_ProjectCode]', @names, N'
   FROM dic.RegistryEntry AS e', CASE WHEN @inner IS NULL THEN N'' ELSE N'
  OUTER APPLY (SELECT ' + @inner + N'
                 FROM dic.RegistryValue AS v
@@ -2256,6 +2286,9 @@ BEGIN
     DECLARE @code TABLE (Code nvarchar(64) NOT NULL PRIMARY KEY, FirstId int NOT NULL, Fam tinyint NOT NULL, Ids nvarchar(max) NOT NULL);
     DECLARE @col TABLE (Ord int IDENTITY(1, 1) PRIMARY KEY, Name sysname NOT NULL, InnerSql nvarchar(max) NULL, OuterSql nvarchar(max) NOT NULL,
                         JoinSql nvarchar(max) NULL);
+    -- F170: the names, in every language, after all other columns: one the view has keeps its place, new ones follow. OldId - its place now.
+    DECLARE @name TABLE (Name nvarchar(200) NOT NULL PRIMARY KEY, Ord int NOT NULL, LangOrd int NOT NULL, Sql nvarchar(max) NOT NULL, OldId int NULL);
+    DECLARE @names nvarchar(max);
     DECLARE @seq int, @tpl int, @view sysname, @body nvarchar(max), @sql nvarchar(max), @existing nvarchar(max),
             @objType char(2), @pos int, @lockRes nvarchar(255), @lockRc int, @warn nvarchar(2000), @part nvarchar(max),
             @inner nvarchar(max), @outer nvarchar(max), @joins nvarchar(max);
@@ -2296,6 +2329,7 @@ BEGIN
 
             DELETE FROM @code;
             DELETE FROM @col;
+            DELETE FROM @name;
             SET @warn = NULL;
 
             INSERT INTO @code (Code, FirstId, Fam, Ids)
@@ -2355,6 +2389,16 @@ BEGIN
                   ) AS x
              ORDER BY f.FirstId, x.Part;
 
+            INSERT INTO @name (Name, Ord, LangOrd, Sql, OldId)
+            SELECT f.Code + N'_Name_' + l.Language, f.FirstId, l.Ordinal, rpt.fn_LinkNameSql(5, N'a.' + QUOTENAME(f.Code), l.Language, l.DefaultLanguage), o.column_id
+              FROM @code AS f CROSS JOIN rpt.fn_Languages() AS l
+              LEFT JOIN sys.columns AS o ON o.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V') AND o.name COLLATE DATABASE_DEFAULT = f.Code + N'_Name_' + l.Language
+             WHERE f.Fam = 5 AND l.Language NOT LIKE N'%[^A-Za-z0-9-]%' AND LEN(f.Code + N'_Name_' + l.Language) <= 128 AND (l.IsActive = 1 OR o.column_id IS NOT NULL)
+               AND NOT EXISTS (SELECT 1 FROM @code AS c WHERE c.Code = f.Code + N'_Name_' + l.Language);
+            SET @names = COALESCE((SELECT N',
+       ' + n.Sql + N' AS ' + QUOTENAME(n.Name) FROM @name AS n ORDER BY COALESCE(n.OldId, 100000), n.Ord, n.LangOrd, n.Name
+                                      FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), N'');
+
             SET @inner = STUFF((SELECT N', ' + c.InnerSql FROM @col AS c WHERE c.InnerSql IS NOT NULL ORDER BY c.Ord
                                   FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'');
             SET @outer = COALESCE((SELECT N', ' + c.OuterSql FROM @col AS c ORDER BY c.Ord
@@ -2363,7 +2407,7 @@ BEGIN
                                       FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), N'');
 
             SET @body = CONCAT(
-N'SELECT p.Id AS [_ProjectId], p.Code AS [_ProjectCode], d.Id AS [_DocumentId], d.BusinessKey AS [_DocumentKey]', @outer, N'
+N'SELECT p.Id AS [_ProjectId], p.Code AS [_ProjectCode], d.Id AS [_DocumentId], d.BusinessKey AS [_DocumentKey]', @outer, @names, N'
   FROM doc.Document AS d
   JOIN doc.Project AS p ON p.Id = d.ProjectId', CASE WHEN @inner IS NULL THEN N'' ELSE N'
  OUTER APPLY (SELECT ' + @inner + N'
