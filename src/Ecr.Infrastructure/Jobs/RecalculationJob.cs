@@ -810,6 +810,9 @@ public sealed partial class RecalculationJob(
         // наступний прогін змін не бачить і позначки не ставить. Див. FlushSubmittedMarksAsync.
         var submittedMarksWritten = false;
 
+        // F247: the periods whose new run is in use.
+        var switched = new HashSet<int>();
+
         // D2-03: що перевірити перед перемиканням актуальності кожного періоду — аркуші, які прогін
         // ПЕРЕРАХУВАВ методологіями (за документами), і чи період ще дозволяє запис.
         var completionGuards = new Dictionary<int, List<SheetGuard>>();
@@ -1724,6 +1727,7 @@ public sealed partial class RecalculationJob(
                                 purgeLater: supersededRuns)
                             .ConfigureAwait(false);
                         _waitingParts = waitingParts;
+                        switched.Add(period);
                         submittedChanges.UnionWith(periodResultChanges);
                         if (periodUnchanged)
                         {
@@ -1986,6 +1990,8 @@ public sealed partial class RecalculationJob(
                 await FlushSubmittedMarksAsync(request, submittedChanges).ConfigureAwait(false);
             }
 
+            await TellAfterInterruptionAsync(request, scopeByDocument, switched, supersededRuns, chainScope).ConfigureAwait(false);
+
             throw;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -2060,6 +2066,8 @@ public sealed partial class RecalculationJob(
             {
                 await FlushSubmittedMarksAsync(request, submittedChanges).ConfigureAwait(false);
             }
+
+            await TellAfterInterruptionAsync(request, scopeByDocument, switched, supersededRuns, chainScope).ConfigureAwait(false);
 
             // ⛔ Y1-02: «аркуш подається» (фаза формул — `RecalculationService.EnterSheetsAsync`, або
             // вичерпані повтори перемикання вище) — не провал і не ретрай: `JobRetryPolicy` дає лише
@@ -2144,52 +2152,7 @@ public sealed partial class RecalculationJob(
         // ✎ PSS-04: у ланцюжку — після КОЖНОГО кроку: період уже актуальний, залежні від нього не чекають решти року.
         if (completionHook is not null && scopeByDocument.Count > 0)
         {
-            // ✎ PERF-06b (D-572): місяці правки річного/квартального джерела — лише з доказом, що його методології й формули не
-            // переносять зміну в інші місяці; сумнів — увесь рік.
-            IReadOnlyDictionary<long, int[]> completed = scopeByDocument;
-            if (request is { SourceMonths.Length: > 0, PeriodKey: { } autoPeriod })
-            {
-                var known = new Dictionary<int, IReadOnlySet<int>>
-                {
-                    [autoPeriod] = request.SourceMonths.Where(m => m != SourceDocumentChangeHook.OtherMonths).ToHashSet(),
-                };
-                var proven = !request.SourceMonths.Contains(SourceDocumentChangeHook.OtherMonths)
-                    && await SourceKeepsMonthsAsync(request.DocumentId, ct).ConfigureAwait(false);
-                var withMonths = new ChangedPeriodsDictionary
-                {
-                    SourceMonths = proven ? known : null,
-                    SomeSourceMonths = proven ? null : known,
-                };
-                foreach (var (doc, periods) in scopeByDocument)
-                {
-                    withMonths[doc] = periods;
-                }
-
-                completed = withMonths;
-            }
-
-            completed = await ForCompletionHookAsync(chainScope, request.DocumentId, completed, ct).ConfigureAwait(false);
-            if (request.PersonEdit || _coversPersonEdit)
-            {
-                completed = FromPersonEdit(completed);
-            }
-
-            // F104: asked for by a write that does not say its months, or merged with one.
-            if (request is { RecalculateSubmitted: true, PeriodKey: not null, SourceHop: 0, SourceMonths: not { Length: > 0 }, TriggeredByUserId: null })
-            {
-                var asked = AsChanged(completed);
-                asked.SourceMonthsUnknown = true;
-                completed = asked;
-            }
-
-            // F247: their results are still stored, they are removed after the lock of the document.
-            if (supersededRuns.Count > 0)
-            {
-                var replaced = AsChanged(completed);
-                replaced.ReplacedRuns = [.. supersededRuns];
-                completed = replaced;
-            }
-
+            var completed = await CompletedForHookAsync(request, scopeByDocument, supersededRuns, chainScope, ct).ConfigureAwait(false);
             await completionHook.OnSucceededAsync(completed, request.SourceHop, ct).ConfigureAwait(false);
             if (completionHook.QueueingFailed && !chainContinues)
             {
@@ -2367,6 +2330,98 @@ public sealed partial class RecalculationJob(
     /// the cascades it causes from now on carry a person's change too.
     /// </summary>
     private bool _coversPersonEdit;
+
+    /// <summary>What the completion hook is told: the periods, the months of the edit as far as they are known, and the replaced runs.</summary>
+    private async Task<IReadOnlyDictionary<long, int[]>> CompletedForHookAsync(
+        RecalculationRequest request, Dictionary<long, int[]> scope, IReadOnlyCollection<SupersededRun> replacedRuns,
+        InProcessChainScope? chainScope, CancellationToken ct)
+    {
+        // ✎ PERF-06b (D-572): місяці правки річного/квартального джерела — лише з доказом, що його методології й формули не
+        // переносять зміну в інші місяці; сумнів — увесь рік.
+        IReadOnlyDictionary<long, int[]> completed = scope;
+        if (request is { SourceMonths.Length: > 0, PeriodKey: { } autoPeriod })
+        {
+            var known = new Dictionary<int, IReadOnlySet<int>>
+            {
+                [autoPeriod] = request.SourceMonths.Where(m => m != SourceDocumentChangeHook.OtherMonths).ToHashSet(),
+            };
+            var proven = !request.SourceMonths.Contains(SourceDocumentChangeHook.OtherMonths)
+                && await SourceKeepsMonthsAsync(request.DocumentId, ct).ConfigureAwait(false);
+            var withMonths = new ChangedPeriodsDictionary
+            {
+                SourceMonths = proven ? known : null,
+                SomeSourceMonths = proven ? null : known,
+            };
+            foreach (var (doc, periods) in scope)
+            {
+                withMonths[doc] = periods;
+            }
+
+            completed = withMonths;
+        }
+
+        completed = await ForCompletionHookAsync(chainScope, request.DocumentId, completed, ct).ConfigureAwait(false);
+        if (request.PersonEdit || _coversPersonEdit)
+        {
+            completed = FromPersonEdit(completed);
+        }
+
+        // F104: asked for by a write that does not say its months, or merged with one.
+        if (request is { RecalculateSubmitted: true, PeriodKey: not null, SourceHop: 0, SourceMonths: not { Length: > 0 }, TriggeredByUserId: null })
+        {
+            var asked = AsChanged(completed);
+            asked.SourceMonthsUnknown = true;
+            completed = asked;
+        }
+
+        // F247: their results are still stored, they are removed after the lock of the document.
+        if (replacedRuns.Count > 0)
+        {
+            var replaced = AsChanged(completed);
+            replaced.ReplacedRuns = [.. replacedRuns];
+            completed = replaced;
+        }
+
+        return completed;
+    }
+
+    /// <summary>
+    /// F247: the job stops after the new runs of some periods are in use, and before the hook. The next attempt compares with these runs, so it can't
+    /// see a month they have dropped: the readers are told now. What the next attempt tells again is the same job of the queue while it waits.
+    /// </summary>
+    /// <remarks>Without the token of the job and with a limit of its own, as <see cref="FlushSubmittedMarksAsync"/>; a failure goes to the log only.</remarks>
+    private async Task TellAfterInterruptionAsync(
+        RecalculationRequest request, Dictionary<long, int[]> scopeByDocument, HashSet<int> switched,
+        IReadOnlyCollection<SupersededRun> supersededRuns, InProcessChainScope? chainScope)
+    {
+        var replaced = supersededRuns.Where(r => switched.Contains(r.PeriodKey)).ToList();
+        if (completionHook is null || replaced.Count == 0)
+        {
+            return;
+        }
+
+        var scope = scopeByDocument
+            .Select(d => (d.Key, Periods: d.Value.Where(switched.Contains).ToArray()))
+            .Where(d => d.Periods.Length > 0)
+            .ToDictionary(d => d.Key, d => d.Periods);
+        using var bounded = new CancellationTokenSource(FlushMarksTimeout);
+        try
+        {
+            var completed = await CompletedForHookAsync(request, scope, replaced, chainScope, bounded.Token).ConfigureAwait(false);
+            await completionHook.OnSucceededAsync(completed, request.SourceHop, bounded.Token).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // The interruption itself is what the job reports.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            LogReadersNotTold(logger ?? NullLogger<RecalculationJob>.Instance, request.DocumentId, ex);
+        }
+    }
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "RecalculationJob: the job was interrupted, and the documents that read document {DocumentId} could not be asked to recalculate.")]
+    private static partial void LogReadersNotTold(ILogger logger, long documentId, Exception exception);
 
     /// <summary>The completed periods for the hook, marked as a person's change.</summary>
     private static ChangedPeriodsDictionary FromPersonEdit(IReadOnlyDictionary<long, int[]> completed)

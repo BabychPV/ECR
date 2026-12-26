@@ -566,7 +566,9 @@ public sealed partial class SourceDocumentChangeHook(
 
             if (replaced.Count > 0)
             {
-                dropped = await DroppedMonthsAsync(db, replaced, ct).ConfigureAwait(false);
+                dropped = await DroppedMonthsAsync(
+                        db, replaced, p => [p.PeriodKey % 100, .. known[p], .. held?[p] ?? []], ct)
+                    .ConfigureAwait(false);
             }
         }
         catch (Exception ex) when (lastAttempt && ex is not OperationCanceledException && !ct.IsCancellationRequested)
@@ -681,41 +683,81 @@ public sealed partial class SourceDocumentChangeHook(
     }
 
     /// <summary>
-    /// F247: the months, other than its own, of which a page had a result in one of the runs that are out of use now and has none for the same
-    /// row, output and substance in the current run. One command for any number of pages; it reads the results of these runs and of the current
-    /// ones of these pages only.
+    /// F247: the months, not told yet, of which a page had a result in one of the runs that are out of use now and has none for the same row,
+    /// output and substance in the current run. One command for any number of pages; none when every month of the pages is told already.
     /// </summary>
     /// <param name="db">Database.</param>
     /// <param name="replaced">Document, period and the replaced run.</param>
+    /// <param name="told">The months of a page that are told anyway.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Each page with the months it has lost a number of; empty - none.</returns>
+    /// <remarks>
+    /// It runs in the lock of the document. The few month columns go first and the results are only passed by them: of a page that has its own month
+    /// alone nothing is kept in memory, and the current run is not read. The numbers are compared by a hash join on purpose: for
+    /// <c>EXCEPT</c> and <c>NOT EXISTS</c> the server, which can't tell how many results a run has, may take nested loops (minutes for 100 000).
+    /// A current run of the whole project counts as current for each of its documents, also when it is older than the runs of the document: while such
+    /// a run of former days holds the number, the month is not a lost one.
+    /// </remarks>
     internal static async Task<ILookup<(long DocumentId, int PeriodKey), int>> DroppedMonthsAsync(
-        EcrDbContext db, IReadOnlyCollection<(long DocumentId, int PeriodKey, long RunId)> replaced, CancellationToken ct)
+        EcrDbContext db, IReadOnlyCollection<(long DocumentId, int PeriodKey, long RunId)> replaced,
+        Func<(long DocumentId, int PeriodKey), IEnumerable<int>> told, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(replaced);
-        var before = System.Text.Json.JsonSerializer.Serialize(replaced.Select(r => new { d = r.DocumentId, p = r.PeriodKey, r = r.RunId }));
-        var pages = System.Text.Json.JsonSerializer.Serialize(
-            replaced.Select(r => (r.DocumentId, r.PeriodKey)).Distinct().Select(p => new { d = p.DocumentId, p = p.PeriodKey }));
+        ArgumentNullException.ThrowIfNull(told);
+
+        // The months to look for, a bit for each.
+        var asked = replaced.Select(r => (r.DocumentId, r.PeriodKey)).Distinct()
+            .ToDictionary(p => p, p => WholeYear.Except(told(p)).Sum(m => 1 << m));
+        var open = asked.Where(p => p.Value != 0).ToList();
+        if (open.Count == 0)
+        {
+            return Array.Empty<HeldMonth>().ToLookup(h => (h.DocumentId, h.PeriodKey), h => h.MonthNumber);
+        }
+
+        var pages = System.Text.Json.JsonSerializer.Serialize(open.Select(p => new { d = p.Key.DocumentId, p = p.Key.PeriodKey, k = p.Value }));
+        var before = System.Text.Json.JsonSerializer.Serialize(
+            replaced.Where(r => asked[(r.DocumentId, r.PeriodKey)] != 0).Select(r => new { d = r.DocumentId, p = r.PeriodKey, r = r.RunId }));
         var dropped = await db.Database.SqlQuery<HeldMonth>($"""
-                SELECT DISTINCT g.D AS DocumentId, g.P AS PeriodKey, CAST(cd.MonthNumber AS int) AS MonthNumber
-                  FROM (SELECT j.D, j.P, res.TableInstanceId, res.OutputCode, res.SourceRowKey, res.SubstanceEntryId
-                          FROM OPENJSON({before}) WITH (D bigint '$.d', P int '$.p', R bigint '$.r') AS j
-                         INNER LOOP JOIN calc.CalculationResult AS res WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
-                               ON res.PeriodKey = j.P AND res.DocumentId = j.D AND res.CalculationRunId = j.R
-                        EXCEPT
-                        SELECT j.D, j.P, res.TableInstanceId, res.OutputCode, res.SourceRowKey, res.SubstanceEntryId
-                          FROM OPENJSON({pages}) WITH (D bigint '$.d', P int '$.p') AS j
-                         INNER LOOP JOIN doc.Document AS d ON d.Id = j.D
-                         INNER LOOP JOIN calc.CalculationRun AS cr WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey)))
-                               ON cr.Status = N'Current' AND cr.ProjectId = d.ProjectId AND cr.PeriodKey = j.P AND (cr.DocumentId = j.D OR cr.DocumentId IS NULL)
-                         INNER LOOP JOIN calc.CalculationResult AS res WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
-                               ON res.PeriodKey = j.P AND res.DocumentId = j.D AND res.CalculationRunId = cr.Id) AS g
-                 INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (PK_TableInstance (PeriodKey, Id)))
-                       ON i.PeriodKey = g.P AND i.Id = g.TableInstanceId AND i.SheetCopyId IS NULL
-                 INNER LOOP JOIN cfg.ColumnDef AS cd WITH (FORCESEEK (UQ_ColumnDef (TableDefId, Code)))
-                       ON cd.TableDefId = i.TableDefId AND cd.Code = g.OutputCode
-                 WHERE cd.IsMonthColumn = 1 AND cd.IsDeleted = 0 AND cd.MonthNumber <> g.P % 100
+                SELECT DISTINCT g.DocumentId, g.PeriodKey, CAST(g.MonthNumber AS int) AS MonthNumber
+                  FROM (SELECT m.DocumentId, m.PeriodKey, m.MonthNumber, res.TableInstanceId, res.OutputCode, res.SourceRowKey, res.SubstanceEntryId
+                          FROM (SELECT i.PeriodKey, i.DocumentId, i.Id, cd.Code, cd.MonthNumber
+                                  FROM OPENJSON({pages}) WITH (D bigint '$.d', P int '$.p', K int '$.k') AS a
+                                 INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                                       ON i.PeriodKey = a.P AND i.DocumentId = a.D AND i.SheetCopyId IS NULL
+                                 INNER LOOP JOIN cfg.ColumnDef AS cd WITH (FORCESEEK (UQ_ColumnDef (TableDefId)))
+                                       ON cd.TableDefId = i.TableDefId AND cd.IsMonthColumn = 1 AND cd.IsDeleted = 0
+                                      AND a.K & POWER(2, cd.MonthNumber) <> 0) AS m
+                         INNER HASH JOIN
+                               (SELECT r.PeriodKey, r.TableInstanceId, r.OutputCode, r.SourceRowKey, r.SubstanceEntryId
+                                  FROM OPENJSON({before}) WITH (D bigint '$.d', P int '$.p', R bigint '$.r') AS j
+                                 INNER LOOP JOIN calc.CalculationResult AS r
+                                       WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
+                                       ON r.PeriodKey = j.P AND r.DocumentId = j.D AND r.CalculationRunId = j.R) AS res
+                               ON res.PeriodKey = m.PeriodKey AND res.TableInstanceId = m.Id AND res.OutputCode = m.Code) AS g
+                  LEFT HASH JOIN
+                       (SELECT m.DocumentId, m.PeriodKey, m.MonthNumber, res.TableInstanceId, res.OutputCode, res.SourceRowKey, res.SubstanceEntryId
+                          FROM (SELECT i.PeriodKey, i.DocumentId, i.Id, cd.Code, cd.MonthNumber
+                                  FROM OPENJSON({pages}) WITH (D bigint '$.d', P int '$.p', K int '$.k') AS a
+                                 INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                                       ON i.PeriodKey = a.P AND i.DocumentId = a.D AND i.SheetCopyId IS NULL
+                                 INNER LOOP JOIN cfg.ColumnDef AS cd WITH (FORCESEEK (UQ_ColumnDef (TableDefId)))
+                                       ON cd.TableDefId = i.TableDefId AND cd.IsMonthColumn = 1 AND cd.IsDeleted = 0
+                                      AND a.K & POWER(2, cd.MonthNumber) <> 0) AS m
+                         INNER HASH JOIN
+                               (SELECT r.PeriodKey, r.TableInstanceId, r.OutputCode, r.SourceRowKey, r.SubstanceEntryId
+                                  FROM OPENJSON({pages}) WITH (D bigint '$.d', P int '$.p') AS j
+                                 INNER LOOP JOIN doc.Document AS d ON d.Id = j.D
+                                 INNER LOOP JOIN calc.CalculationRun AS cr WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey)))
+                                       ON cr.Status = N'Current' AND cr.ProjectId = d.ProjectId AND cr.PeriodKey = j.P
+                                      AND (cr.DocumentId = j.D OR cr.DocumentId IS NULL)
+                                 INNER LOOP JOIN calc.CalculationResult AS r
+                                       WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
+                                       ON r.PeriodKey = j.P AND r.DocumentId = j.D AND r.CalculationRunId = cr.Id) AS res
+                               ON res.PeriodKey = m.PeriodKey AND res.TableInstanceId = m.Id AND res.OutputCode = m.Code) AS n
+                       ON n.TableInstanceId = g.TableInstanceId AND n.OutputCode = g.OutputCode
+                      AND ISNULL(n.SourceRowKey, N'') = ISNULL(g.SourceRowKey, N'') AND ISNULL(n.SubstanceEntryId, 0) = ISNULL(g.SubstanceEntryId, 0)
+                 WHERE n.TableInstanceId IS NULL
                 """)
             .ToListAsync(ct).ConfigureAwait(false);
         return dropped.ToLookup(h => (h.DocumentId, h.PeriodKey), h => h.MonthNumber);
