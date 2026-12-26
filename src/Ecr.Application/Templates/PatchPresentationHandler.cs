@@ -332,7 +332,8 @@ public sealed class PatchPresentationHandler(
 
     /// <summary>
     /// The total of a column is switched in a draft and in a published version. A withdrawn one stays as it was left (F193); the other fields
-    /// of the appearance are not asked here. A withdrawn version never becomes published again, so no second look under the lock is needed.
+    /// of the appearance are not asked here. There is no second look under the lock: a version withdrawn between this check and the write still
+    /// takes the switch. That is accepted: it changes only what the page shows, no number, and it is in the journal.
     /// </summary>
     private static void RequireNotWithdrawn(Domain.Entities.Configuration.TemplateVersion version, List<PresentationChange> changes)
     {

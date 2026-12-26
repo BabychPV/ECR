@@ -42,7 +42,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'columns.showTotalHint', N'kz', N'Баған астындағы жолдардың қосындысы. Қосындының мағынасы жоқ жерде өшіріңіз: тығыздық, температура, пайыздар, коэффициенттер. Жолдардағы сандар мен есептеулер өзгермейді.'),
     (N'columns.noTotal', N'ru', N'Без итога'),
     (N'columns.noTotal', N'kz', N'Жиынсыз'),
-    (N'columns.bulkSaved', N'ru', N'Оформление обновлено у столбцов: {count} (ревизия {revision}).'),
+    (N'columns.bulkSaved', N'ru', N'Оформление обновлено у колонок: {count} (ревизия {revision}).'),
     (N'columns.bulkSaved', N'kz', N'Безендіруі жаңартылған бағандар: {count} (ревизия {revision}).'),
     (N'grid.totalSwitchedOff', N'ru', N'Итог для этого столбца в шаблоне выключен.'),
     (N'grid.totalSwitchedOff', N'kz', N'Бұл баған үшін жиын үлгіде өшірілген.'),
