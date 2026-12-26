@@ -1,5 +1,7 @@
 // src/Ecr.Application/Calculations/DeviatingCompositions.cs
+using System.Runtime.CompilerServices;
 using Ecr.Application.GasComposition;
+using Ecr.Application.Ports;
 using Ecr.Application.Registries.Flert;
 using Ecr.Expressions.Evaluation;
 
@@ -15,6 +17,9 @@ namespace Ecr.Application.Calculations;
 /// </remarks>
 public sealed class DeviatingCompositions
 {
+    /// <summary>What was found in a snapshot that is still in memory; it goes with the snapshot.</summary>
+    private static readonly ConditionalWeakTable<IRegistrySnapshot, Found> Known = [];
+
     private readonly string _compositionCode;
     private readonly Dictionary<long, decimal> _sums = [];
     private readonly Dictionary<long, long> _caseOfRow = [];
@@ -61,6 +66,26 @@ public sealed class DeviatingCompositions
         return found._sums.Count == 0 ? null : found;
     }
 
+    /// <summary>The deviating compositions of a snapshot, worked out once while the snapshot is in memory.</summary>
+    /// <param name="snapshot">The registries as the calculation sees them.</param>
+    /// <param name="registries">The registries of gas composition and the allowed deviation.</param>
+    /// <returns><c>null</c> - nothing to watch.</returns>
+    public static DeviatingCompositions? InSnapshot(IRegistrySnapshot snapshot, GasRegistriesWithSumCheck registries)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        ArgumentNullException.ThrowIfNull(registries);
+
+        // Another tolerance or other registries: an answer that was asked for with them. Two threads may work it out twice, to the same result.
+        if (Known.TryGetValue(snapshot, out var known) && known.For == registries)
+        {
+            return known.Compositions;
+        }
+
+        var found = Of(snapshot, registries.SumCheck.RegistryCode, registries.CompositionCode, registries.SumCheck.Tolerance);
+        Known.AddOrUpdate(snapshot, new Found(registries, found));
+        return found;
+    }
+
     /// <summary>The same registries; every read of a deviating composition is told.</summary>
     /// <param name="snapshot">The snapshot these compositions were found in.</param>
     /// <param name="note">Gets the case and the sum of its components; may be called many times for one case and from several threads.</param>
@@ -72,6 +97,8 @@ public sealed class DeviatingCompositions
 
         return new WatchingSnapshot(snapshot, this, note);
     }
+
+    private sealed record Found(GasRegistriesWithSumCheck For, DeviatingCompositions? Compositions);
 
     private sealed class WatchingSnapshot(IRegistrySnapshot inner, DeviatingCompositions found, Action<long, decimal> note)
         : IRegistrySnapshot

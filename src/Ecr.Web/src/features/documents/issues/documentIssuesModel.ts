@@ -218,6 +218,8 @@ export interface IssueSources {
   readonly waiting?: readonly WaitingIssue[];
   /** Calculations of the month that read a retired registry field (`retiredReadIssues`). */
   readonly retired?: readonly IssueItem[];
+  /** Gas compositions the months were calculated with that do not add up to 100 % (`compositionIssues`). */
+  readonly compositions?: readonly IssueItem[];
   /**
    * ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-4): freshness of calculation problems (`calcFreshnessOf`). `pending` — recalculation
    * is running or waiting after an edit: "results are stale" with a manual "Recalculate" is then not shown (the recalculation itself
@@ -905,7 +907,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     items.push({ ...item, order: order(item.sheetKey === null ? null : (sheets.get(item.sheetKey) ?? null), 'waiting', 'warning') });
   }
 
-  for (const item of sources.retired ?? []) items.push({ ...item, order: order(null, 'source', 'warning') });
+  for (const item of [...(sources.retired ?? []), ...(sources.compositions ?? [])]) items.push({ ...item, order: order(null, 'source', 'warning') });
 
   items.sort((a, b) => a.order - b.order || a.problem.localeCompare(b.problem));
 

@@ -201,9 +201,11 @@ internal static class DocumentIssueCounts
             kind nvarchar(32) COLLATE DATABASE_DEFAULT NOT NULL, s int NOT NULL, PRIMARY KEY (d, p, t, copy, r, kind));
         INSERT INTO @problems (d, p, t, copy, r, kind, s)
         SELECT DISTINCT q.DocumentId, q.PeriodKey, q.TableDefId, ISNULL(q.SheetCopyId, 0),
-               CASE WHEN q.Kind = N'{CalculationIssue.YearResultHeldKind}' THEN q.StepCode ELSE q.RowKey END,   -- held: one per column
+               -- held: one per column; a wrong gas composition: one for each
+               CASE WHEN q.Kind IN (N'{CalculationIssue.YearResultHeldKind}', N'{CalculationIssue.CompositionSumKind}') THEN q.StepCode ELSE q.RowKey END,
                CASE WHEN q.Kind IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.MissingInputsKind}',
-                                    N'{CalculationIssue.CategoryRuleRejectedKind}', N'{CalculationIssue.YearResultHeldKind}')
+                                    N'{CalculationIssue.CategoryRuleRejectedKind}', N'{CalculationIssue.YearResultHeldKind}',
+                                    N'{CalculationIssue.CompositionSumKind}')
                     THEN q.Kind ELSE N'{CalculationIssue.NoMatchingRuleKind}' END, s.Id
         FROM @docs x
         JOIN calc.CalculationIssue q ON q.DocumentId = x.d AND q.PeriodKey >= @issueFrom AND q.PeriodKey <= @issueTo
@@ -211,6 +213,12 @@ internal static class DocumentIssueCounts
         JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
         WHERE q.Kind <> N'{CalculationIssue.RowInactiveKind}'
           AND NOT EXISTS (SELECT 1 FROM @excluded h WHERE h.d = q.DocumentId AND h.code = s.Code AND h.copy = ISNULL(q.SheetCopyId, 0));
+
+        -- A wrong gas composition is one of a month, whatever the number of its tables and copies that read it.
+        DELETE o FROM @problems o
+        WHERE o.kind = N'{CalculationIssue.CompositionSumKind}'
+          AND EXISTS (SELECT 1 FROM @problems y
+                      WHERE y.d = o.d AND y.p = o.p AND y.kind = o.kind AND y.r = o.r AND (y.t < o.t OR (y.t = o.t AND y.copy < o.copy)));
 
         -- Sheets whose first month of the year is approved: what is worked out there stays as it is.
         DECLARE @lateFrom int = @issueFrom, @lateTo int = @issueTo, @calculated tinyint = {(int)CellDataType.Calculated};
@@ -266,20 +274,20 @@ internal static class DocumentIssueCounts
             JOIN wf.ValidationResult v ON v.Id = q.id
             WHERE q.counts IS NOT NULL AND CAST(JSON_VALUE(q.counts, '$.IssueCounts.rows') AS int) > LEN(@issueRowsMarker) + 3
               AND EXISTS (SELECT 1 FROM @problems y
-                          WHERE y.d = q.d AND y.p = q.p AND y.copy = 0 AND y.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}', N'{ICalculationIssueStore.YearResultMissing}', N'{ICalculationIssueStore.YearResultOutdated}'));
+                          WHERE y.d = q.d AND y.p = q.p AND y.copy = 0 AND y.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.CompositionSumKind}', N'{CalculationIssue.YearResultHeldKind}', N'{ICalculationIssueStore.YearResultMissing}', N'{ICalculationIssueStore.YearResultOutdated}'));
             DELETE o FROM @problems o
             JOIN @rows q ON q.d = o.d AND q.p = o.p
             CROSS APPLY (SELECT CONCAT(N'"t":', o.t, N',"r":"', REPLACE(STRING_ESCAPE(o.r, 'json'), N'\/', N'/'), N'","i":')
                                 COLLATE Latin1_General_BIN2 AS txt) k
             CROSS APPLY (SELECT CHARINDEX(k.txt, q.txt) AS at) f
-            WHERE o.copy = 0 AND o.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}', N'{ICalculationIssueStore.YearResultMissing}', N'{ICalculationIssueStore.YearResultOutdated}') AND f.at > 0
+            WHERE o.copy = 0 AND o.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.CompositionSumKind}', N'{CalculationIssue.YearResultHeldKind}', N'{ICalculationIssueStore.YearResultMissing}', N'{ICalculationIssueStore.YearResultOutdated}') AND f.at > 0
               AND NOT EXISTS (SELECT 1 FROM @locked l
                               WHERE l.d = o.d AND l.p = o.p AND l.s = o.s AND l.copy = 0
                                 AND (l.yearly = 1 OR SUBSTRING(q.txt, f.at + LEN(k.txt), 1) = N'1'));
             IF EXISTS (SELECT 1 FROM @findings)
                 DELETE o FROM @problems o
                 JOIN @findings n ON n.isEmpty = 1 AND n.d = o.d AND n.p = o.p AND n.t = o.t AND n.r = o.r
-                WHERE o.copy = 0 AND o.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}', N'{ICalculationIssueStore.YearResultMissing}', N'{ICalculationIssueStore.YearResultOutdated}')
+                WHERE o.copy = 0 AND o.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.CompositionSumKind}', N'{CalculationIssue.YearResultHeldKind}', N'{ICalculationIssueStore.YearResultMissing}', N'{ICalculationIssueStore.YearResultOutdated}')
                   AND NOT EXISTS (SELECT 1 FROM @locked l
                                   WHERE l.d = o.d AND l.p = o.p AND l.s = o.s AND l.copy = 0 AND (l.yearly = 1 OR n.isInput = 1));
         END;

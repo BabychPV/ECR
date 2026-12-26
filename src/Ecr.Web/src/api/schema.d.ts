@@ -44428,6 +44428,11 @@ export interface components {
         /** @description Поточні проблеми розрахунку документа за період (AN-69). */
         CalculationIssuesDto: {
             /**
+             * @description Gas compositions the months were calculated with although their components do not add up to 100 %: one entry for each composition of a
+             *     month; `null` — none.
+             */
+            compositions?: null | components["schemas"]["CompositionIssueDto"][];
+            /**
              * Format: int32
              * @description ✎ C-1: скільки видимих комірок з помилкою (корені й залежні) всього; `null` — помилок немає.
              */
@@ -46884,6 +46889,38 @@ export interface components {
              *     них). Немає — це весь зріз.
              */
             totalRows?: null | number;
+        };
+        /** @description A gas composition a month was calculated with, whose components do not add up to 100 %. */
+        CompositionIssueDto: {
+            /**
+             * Format: int64
+             * @description The version of the composition; `null` — the entry stands for the ones that are only counted.
+             */
+            caseEntryId: null | number;
+            /** @description Name of the case; `null` — the reader may not see the compositions. */
+            caseName?: null | string;
+            /**
+             * Format: int32
+             * @description How many compositions the entry stands for; more than one: at least so many.
+             */
+            count: number;
+            /**
+             * Format: int32
+             * @description The month.
+             */
+            periodKey: number;
+            /** @description Name of the stream; `null` — it has none, or the reader may not see the compositions. */
+            streamName?: null | string;
+            /**
+             * Format: decimal
+             * @description Sum of the components at the last calculation, mol %; 0 — it has none; `null` — not one composition.
+             */
+            sum: null | string;
+            /**
+             * Format: date
+             * @description First day of the version; `null` — no limit, or the reader may not see the compositions.
+             */
+            validFrom?: null | string;
         };
         /** @description Обчислена комірка перегляду рядково-локальних формул (HSE401). */
         ComputedCellDto: {

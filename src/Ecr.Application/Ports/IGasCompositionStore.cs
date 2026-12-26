@@ -17,7 +17,15 @@ public sealed record GasRegistryIds(int Stream, int Case, int Composition, int C
 /// <summary>The registries of gas composition and the check of the sum of the components.</summary>
 /// <param name="Ids">Registries.</param>
 /// <param name="SumCheck">Check of the sum.</param>
-public sealed record GasRegistriesWithSumCheck(GasRegistryIds Ids, GasSumCheckDto SumCheck);
+/// <param name="CompositionCode">Code of the registry of composition rows.</param>
+public sealed record GasRegistriesWithSumCheck(GasRegistryIds Ids, GasSumCheckDto SumCheck, string CompositionCode);
+
+/// <summary>What a person knows a version of a composition by.</summary>
+/// <param name="CaseEntryId">Entry of the registry of cases.</param>
+/// <param name="Stream">Name of the stream; <c>null</c> - it has none.</param>
+/// <param name="Case">Name of the case, else its code.</param>
+/// <param name="ValidFrom">First day of the version; <c>null</c> - no limit.</param>
+public sealed record GasCaseName(long CaseEntryId, string? Stream, string Case, DateOnly? ValidFrom);
 
 /// <summary>Потік, як його бачить сторінка.</summary>
 /// <param name="Id">Запис <c>STREAM</c>.</param>
@@ -105,6 +113,11 @@ public interface IGasCompositionStore
     /// </summary>
     /// <param name="ct">Cancellation.</param>
     public Task<GasRegistriesWithSumCheck?> FindRegistriesWithSumCheckAsync(CancellationToken ct);
+
+    /// <summary>Names of versions of compositions, in one command. An entry that is not a case has no name here.</summary>
+    /// <param name="caseEntryIds">Entries of the registry of cases.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<IReadOnlyList<GasCaseName>> ListCaseNamesAsync(IReadOnlyCollection<long> caseEntryIds, CancellationToken ct);
 
     /// <summary>Живі потоки.</summary>
     /// <param name="ids">Довідники.</param>

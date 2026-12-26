@@ -129,6 +129,7 @@ public sealed class ModuleProfile
     private readonly List<RowStatusInput> _rowStatuses = [];
     private readonly SortedSet<int> _foreignOwnerReads = [];
     private readonly List<HeldYearColumn> _heldYearColumns = [];
+    private readonly List<CompositionRead> _compositionReads = [];
     private readonly SortedSet<int> _stepsRecorded = [];
     private readonly SortedSet<int> _stepsNotRecorded = [];
     private bool _traceFactKnown;
@@ -218,6 +219,7 @@ public sealed class ModuleProfile
         _stepErrors.AddRange(other._stepErrors);
         _inactive.AddRange(other._inactive);
         _heldYearColumns.AddRange(other._heldYearColumns);
+        _compositionReads.AddRange(other._compositionReads);
         _rowStatuses.AddRange(other._rowStatuses);
         foreach (var (row, arguments) in other._missingArguments)
         {
@@ -296,6 +298,7 @@ public sealed class ModuleProfile
         _rejected.RemoveAll(r => tableInstanceIds.Contains(r.TableInstanceId));
         _missingInputs.RemoveAll(r => tableInstanceIds.Contains(r.TableInstanceId));
         _stepErrors.RemoveAll(e => tableInstanceIds.Contains(e.Row.TableInstanceId));
+        _compositionReads.RemoveAll(r => tableInstanceIds.Contains(r.Row.TableInstanceId));
         _inactive.RemoveAll(t => tableInstanceIds.Contains(t.TableInstanceId));
         _rowStatuses.RemoveAll(r => tableInstanceIds.Contains(r.TableInstanceId));
         foreach (var row in _missingArguments.Keys.Where(r => tableInstanceIds.Contains(r.TableInstanceId)).ToList())
@@ -332,6 +335,14 @@ public sealed class ModuleProfile
 
         _heldYearColumns.AddRange(HeldYearColumn.PerColumn(columns).OrderBy(c => c.TableInstanceId).ThenBy(c => c.ColumnCode, StringComparer.Ordinal));
     }
+
+    /// <summary>Wrong gas compositions the tables were calculated with, a bounded number for each table. Not in the JSON.</summary>
+    public IReadOnlyList<CompositionRead> CompositionReads => _compositionReads;
+
+    /// <summary>Records the wrong gas compositions read (<see cref="CompositionRead.PerTable"/>).</summary>
+    /// <param name="reads">All reads of a document.</param>
+    public void RecordCompositionReads(IEnumerable<CompositionRead> reads)
+        => _compositionReads.AddRange(CompositionRead.PerTable(reads));
 
     /// <summary>
     /// Методології, привʼязки яких пропущено, бо жодної версії не опубліковано (G14). Сортовано, без дублікатів.
