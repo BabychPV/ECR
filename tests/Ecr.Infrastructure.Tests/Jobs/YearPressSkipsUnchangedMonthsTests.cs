@@ -369,8 +369,15 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
     [InlineData("rows from T1; var a = row.Hours[3]; output O1 : t = a;", true)]
     [InlineData("rows from T1; var a = row.Hours[period.Month - 1]; output O1 : t = a;", true)]
     [InlineData("rows from T1; var a = row.Hours[period.Month]; output O1 : t = a;", false)]
-    public async Task Скрипт_що_читає_інший_місяць_будить_усі_місяці(string script, bool yearWide)
+    [InlineData("rows from T1; var a = row.Hours[3]; output O1 : t = a;", true, true)]
+    public async Task Скрипт_що_читає_інший_місяць_будить_усі_місяці(string script, bool yearWide, bool tablePerMonth = false)
     {
+        if (tablePerMonth)
+        {
+            // F179: by its number the month is read whatever keeps it, so this is not narrowed with the names (the version has a table per month).
+            _monthRouter = Substitute.For<IMonthColumnRouter>();
+        }
+
         var (builder, document) = await ArrangeAsync();
         await using (var db = builder.CreateContext())
         {
