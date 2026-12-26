@@ -295,8 +295,6 @@ public sealed class ProjectRolloverHandlers(
                         ["messageKey"] = "err.ECR-PRJ-0422.yearArchived",
                         ["projectId"] = id,
                     });
-            case ProjectSuccessorOutcome.MonthColumnsNeedMonths:
-                throw MonthColumnGuard.Refusal(result.Misfit!);
             default:
                 throw new BusinessRuleException(
                     ErrorCodes.RequestInvalid,

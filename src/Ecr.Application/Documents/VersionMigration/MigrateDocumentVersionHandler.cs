@@ -970,7 +970,7 @@ public sealed class MigrateDocumentVersionHandler(
         if (await Projects.MonthColumnGuard.FindMisfitAsync(templates, project.PeriodKind, [target.Id], ct).ConfigureAwait(false) is { } misfit
             && await templates.FindWithMonthColumnsAsync([pair.CurrentVersionId], ct).ConfigureAwait(false) is null)
         {
-            throw Projects.MonthColumnGuard.Refusal(misfit);
+            throw Projects.MonthColumnGuard.Refusal(misfit, Projects.MonthColumnGuard.MoveMessageKey);
         }
 
         return new Resolved(profile, projectId, pair.CurrentVersionId, target, archived, pair.TemplateId, pair.IsPrimary);

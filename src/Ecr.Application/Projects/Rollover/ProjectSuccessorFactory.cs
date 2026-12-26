@@ -49,9 +49,6 @@ public enum ProjectSuccessorOutcome
     /// не створюється.
     /// </summary>
     YearArchived = 7,
-
-    /// <summary>F250: the periods of the project have no place for the month columns of <see cref="ProjectSuccessorResult.Misfit"/>.</summary>
-    MonthColumnsNeedMonths = 8,
 }
 
 /// <summary>Результат фабрики.</summary>
@@ -62,11 +59,7 @@ public enum ProjectSuccessorOutcome
 /// <param name="Templates">Скільки шаблонів приєднано до наступника.</param>
 public sealed record ProjectSuccessorResult(
     ProjectSuccessorOutcome Outcome, string? Code = null, int? SuccessorProjectId = null, ProjectRolloverCopy? Copied = null,
-    int Templates = 0)
-{
-    /// <summary>The version of <see cref="ProjectSuccessorOutcome.MonthColumnsNeedMonths"/>.</summary>
-    public TemplateVersionName? Misfit { get; init; }
-}
+    int Templates = 0);
 
 /// <summary>
 /// ✎ project-window (план 12.12, етап 5, §8.2): створює проєкт наступного року як ЧЕРНЕТКУ — спільно для дії людини й
@@ -100,8 +93,7 @@ public sealed class ProjectSuccessorFactory(
     // ✎ project-window (етап 6): лист «чернетку створено» і перелік отримувачів наступника; `null` — тестові фабрики.
     ProjectRolloverNotifier? notifier = null,
     IProjectRolloverRecipientStore? recipients = null,
-    IArchivedYearCheck? archivedYears = null,
-    ITemplateVersionStore? versions = null)
+    IArchivedYearCheck? archivedYears = null)
 {
     /// <summary>Тип сутності в журналі структурних змін.</summary>
     public const string AuditEntityType = "Project";
@@ -201,20 +193,11 @@ public sealed class ProjectSuccessorFactory(
             source.WindowOffsetDays,
             source.CustomPeriodCount);
 
-        var versionIds = new List<int>();
         foreach (var template in source.Templates)
         {
             // Та сама версія, що в попередника (рішення 18-A); правило шаблону копіюється.
-            var versionId = template.CurrentTemplateVersionId;
-            versionIds.Add(versionId);
-            successor.AttachTemplate(template.TemplateId, versionId);
+            successor.AttachTemplate(template.TemplateId, template.CurrentTemplateVersionId);
             successor.Templates[^1].CopyRuleFrom(template);
-        }
-
-        // F250: the next year is a new project; the present one, made before the rule, stays as it is.
-        if (await MonthColumnGuard.FindMisfitAsync(versions, source.PeriodKind, versionIds, ct).ConfigureAwait(false) is { } misfit)
-        {
-            return new ProjectSuccessorResult(ProjectSuccessorOutcome.MonthColumnsNeedMonths, ecrCode.Value) { Misfit = misfit };
         }
 
         // Режим доступу — як у старому (22-A); власник і правила потоків — як у попередника.

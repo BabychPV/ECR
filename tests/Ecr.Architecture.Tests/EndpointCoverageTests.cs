@@ -794,7 +794,6 @@ public sealed partial class EndpointCoverageTests
                 "projects.rollover.message.streamBindingsSkipped", "projects.rollover.message.sourceProjectsSkipped",
                 "projects.rollover.message.bothSkipped", "projects.rollover.message.manualExists",
                 "projects.rollover.message.codeTaken", "projects.rollover.message.codeInvalid",
-                "projects.rollover.message.monthColumnsNeedMonths",
             ],
             "✎ 15.12: messageKey пояснення переходу року (ProjectRolloverMessage, сід PROJECTS-rollover-notify.sql); лише через hasText."),
         new("features/reportDatasets/diagnosticText.ts", "diagnostic.messageKey", 1, null, [],
