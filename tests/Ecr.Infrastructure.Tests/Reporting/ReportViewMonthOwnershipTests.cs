@@ -531,7 +531,7 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
     /// таблиці на комірку) - це ціна заміни IN-списків, а не кратність читання даних, яку стереже межа нижче; тому мапа
     /// рахується окремо (у звіті), а межа - по doc.*.
     /// </remarks>
-    private sealed record Measure(long Reads, long CpuMs, long MapReads = 0, long CellReads = 0, string ByTable = "");
+    private sealed record Measure(long Reads, long CpuMs, long MapReads = 0, long CellReads = 0, string ByTable = "", long FixedRowReads = 0, long WorktableReads = 0);
 
     /// <summary>
     /// Вимірює запит: один прогрів (план у кеші), далі 3 заміри - читання останнього, CPU - мінімум (стійко до шуму).
@@ -609,7 +609,8 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
             }
         }
 
-        return new Measure(lastReads, best, lastMapReads, lastCellReads, string.Join(", ", byTable.Where(t => t.Value > 0).Select(t => $"{t.Key}={t.Value}")));
+        return new Measure(lastReads, best, lastMapReads, lastCellReads, string.Join(", ", byTable.Where(t => t.Value > 0).Select(t => $"{t.Key}={t.Value}")),
+            byTable.GetValueOrDefault("RowDef"), byTable.GetValueOrDefault("Worktable"));
     }
 
     /// <summary>
@@ -711,14 +712,22 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
         long CellLimit(Measure off) => off.CellReads * ((2 * shown) + owners) / shown;
 
         // Everything else is keys: the document of a shown row; the instance, document, year and rows of an owner month. Three pages a key.
-        long OtherLimit(Measure off) => off.Reads - off.CellReads + (3 * (shown + (4 * instances)));
+        long OtherLimit(Measure off) => Other(off) + (3 * (shown + (4 * instances)));
+        static long Other(Measure m) => m.Reads - m.CellReads - m.FixedRowReads - m.WorktableReads;
+
+        // F161: the fixed row of a shown row and the row above it, by their keys, four pages at most. The server keeps the answer of each lookup in a
+        // worktable, eight pages a row, beside the two of the approval. A straight line: ReportViewLandShapeTests has the test with 300 rows.
+        var fixedRowLimit = 4 * shown;
+        var worktableLimit = 12 * shown;
 
         foreach (var (name, on, off) in new[] { ("8 columns", onEight, offEight), ("SELECT *", onStar, offStar) })
         {
-            var report = $"{name}: ON {on} OFF {off}; limits: cells {CellLimit(off)}, other {OtherLimit(off)}";
+            var report = $"{name}: ON {on} OFF {off}; limits: cells {CellLimit(off)}, other {OtherLimit(off)}, fixed rows {fixedRowLimit}, worktable {worktableLimit}";
             Assert.True(off.CellReads >= shown, report);
             Assert.True(on.CellReads <= CellLimit(off), report);
-            Assert.True(on.Reads - on.CellReads <= OtherLimit(off), report);
+            Assert.True(Other(on) <= OtherLimit(off), report);
+            Assert.True(on.FixedRowReads <= fixedRowLimit && off.FixedRowReads <= fixedRowLimit, report);
+            Assert.True(on.WorktableReads <= worktableLimit, report);
         }
 
         var control = await MeasureAsync($"""
