@@ -4118,6 +4118,9 @@ public interface IBindingMonthStore
     public Task<IReadOnlyList<SubmittedSheetNumbers>> NoteSubmittedAsync(BindingNumbersQuestion change, DateTime now, CancellationToken ct);
 
     public Task<bool> RunOverlapsAsync(IReadOnlyCollection<int> tableDefIds, DateTime since, bool alsoRunning, CancellationToken ct);
+
+    public Task<IReadOnlyList<CalculatedTableMonth>> ListCalculatedDuringAsync(
+        IReadOnlyCollection<int> tableDefIds, DateTime since, DateTime until, CancellationToken ct);
 }
 ```
 

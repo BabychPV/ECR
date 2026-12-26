@@ -315,6 +315,48 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
             .ConfigureAwait(false) == 1;
     }
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// The question starts at the runs, not at the documents: those going on are a handful with an index of their own, and the finished ones are sought by
+    /// their end in the projects of the tables. An end is stored in whole milliseconds, cut down. A run without a month is no calculation of one.
+    /// </remarks>
+    public async Task<IReadOnlyList<CalculatedTableMonth>> ListCalculatedDuringAsync(
+        IReadOnlyCollection<int> tableDefIds, DateTime since, DateTime until, CancellationToken ct)
+        => tableDefIds.Count == 0
+            ? []
+            : await db.Database
+                .SqlQuery<CalculatedTableMonth>(FormattableStringFactory.Create($$"""
+                    SELECT d.Id AS DocumentId, pe.PeriodKey AS PeriodKey, pe.PeriodEnd AS PeriodEnd, d.ProjectId AS ProjectId,
+                           CAST(MIN(CASE WHEN a.Status = 2 THEN 1 ELSE 0 END) AS bit) AS Approved
+                      FROM (SELECT going.ProjectId, going.PeriodKey, going.DocumentId
+                              FROM calc.CalculationRun AS going WITH (FORCESEEK (IX_CalculationRun_Running (StartedAt)))
+                             WHERE going.Status = N'Running' AND going.StartedAt <= {2} AND going.PeriodKey IS NOT NULL
+                             UNION
+                            SELECT ended.ProjectId, ended.PeriodKey, ended.DocumentId
+                              FROM (SELECT DISTINCT concerned.ProjectId AS ProjectId FROM {{AskedProjects}} AS concerned) AS project
+                             INNER LOOP JOIN calc.CalculationRun AS ended WITH (FORCESEEK (IX_CalculationRun_Project_FinishedAt (ProjectId, FinishedAt)))
+                                ON ended.ProjectId = project.ProjectId AND ended.FinishedAt >= {1}
+                             WHERE ended.Status = N'Current' AND ended.StartedAt <= {2} AND ended.PeriodKey IS NOT NULL) AS run
+                     INNER LOOP JOIN doc.Document AS d ON d.ProjectId = run.ProjectId AND (run.DocumentId IS NULL OR run.DocumentId = d.Id)
+                     INNER LOOP JOIN doc.Period AS pe ON pe.ProjectId = run.ProjectId AND pe.PeriodKey = run.PeriodKey
+                     INNER LOOP JOIN doc.Period AS ofYear ON ofYear.ProjectId = run.ProjectId
+                       AND ofYear.PeriodKey BETWEEN run.PeriodKey / 100 * 100 + 1 AND run.PeriodKey / 100 * 100 + 99
+                     INNER LOOP JOIN doc.TableInstance AS ti WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                        ON ti.PeriodKey = ofYear.PeriodKey AND ti.DocumentId = d.Id
+                     INNER LOOP JOIN cfg.TableDef AS td ON td.Id = ti.TableDefId
+                       AND td.Id IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({0}) AS j)
+                     INNER LOOP JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
+                     INNER LOOP JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
+                      LEFT LOOP JOIN wf.ApprovalState AS a
+                        ON a.DocumentId = d.Id AND a.SheetDefId = sd.Id AND a.PeriodKey = pe.PeriodKey
+                       AND ISNULL(a.SheetCopyId, 0) = ISNULL(ti.SheetCopyId, 0) AND tv.WorkflowMode = 0
+                     WHERE {{NoSnapshot("pe.PeriodKey")}}
+                     GROUP BY d.Id, d.ProjectId, pe.PeriodKey, pe.PeriodEnd
+                    """, JsonSerializer.Serialize(tableDefIds), since.AddMilliseconds(-1), until))
+                .OrderBy(m => m.DocumentId).ThenBy(m => m.PeriodKey)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+
     /// <summary>The month has no values saved when the year was archived: such a month shows the saved bindings.</summary>
     private static string NoSnapshot(string period)
         => $"NOT EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS snap WHERE snap.PeriodKey = {period})";

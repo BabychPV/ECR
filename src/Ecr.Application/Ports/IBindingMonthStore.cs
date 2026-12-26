@@ -67,6 +67,18 @@ public interface IBindingMonthStore
     /// <param name="alsoRunning">Count every run that is still running, whenever it started.</param>
     /// <param name="ct">Cancellation.</param>
     public Task<bool> RunOverlapsAsync(IReadOnlyCollection<int> tableDefIds, DateTime since, bool alsoRunning, CancellationToken ct);
+
+    /// <summary>
+    /// The months that were being calculated during a change, a month that was never calculated before too: their run began before the end of the change
+    /// and was not finished at its begin, so it may have read the settings from before. A month saved with the archive is not returned.
+    /// </summary>
+    /// <param name="tableDefIds">Tables of the bound columns.</param>
+    /// <param name="since">Begin of the change (UTC).</param>
+    /// <param name="until">Right after its commit (UTC): a run that began later has read the new settings.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>One line per document and month, ordered by document and month.</returns>
+    public Task<IReadOnlyList<CalculatedTableMonth>> ListCalculatedDuringAsync(
+        IReadOnlyCollection<int> tableDefIds, DateTime since, DateTime until, CancellationToken ct);
 }
 
 /// <summary>A calculated month of a document that has the table.</summary>

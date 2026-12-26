@@ -147,6 +147,46 @@ public sealed class TemplateOutputConnector(
         }
     }
 
+    /// <summary>
+    /// After the commit: a month that was being calculated during the publication may have been read with the bindings from before, so its new columns can be
+    /// empty. It is marked, also when it was never calculated before: then it was not among the months of <see cref="QueueAsync"/>.
+    /// </summary>
+    /// <remarks>
+    /// ⚠ Limits, as in <see cref="OverlappingRunMark"/>: the mark is lost if the process stops between the commit and here, and a run that had read the new
+    /// bindings already is marked too, then the month is calculated once more. One command when nothing ran.
+    /// </remarks>
+    /// <param name="plan">Plan of the publication.</param>
+    /// <param name="since">Before the publication began.</param>
+    /// <param name="until">Right after its commit.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task MarkCalculatedMeanwhileAsync(TemplateConnectionPlan plan, DateTime since, DateTime until, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        if (bindingMonths is null || plan.Connected.Count == 0)
+        {
+            return;
+        }
+
+        var tables = plan.Connected.Select(c => c.Column.TableDefId).Distinct().Order().ToList();
+        var months = await bindingMonths.ListCalculatedDuringAsync(tables, since, until, ct).ConfigureAwait(false);
+        if (months.Count == 0)
+        {
+            return;
+        }
+
+        var years = (await store.ListDocumentYearsAsync(plan.TemplateVersionId, ct).ConfigureAwait(false)).ToHashSet();
+        var methodologies = plan.Connected.Select(c => c.Fits[0].Methodology.MethodologyId).ToHashSet();
+        var own = plan.Versions.Where(v => methodologies.Contains(v.MethodologyId)).GroupBy(v => v.MethodologyId).Select(g => g.ToList()).ToList();
+        var reached = months
+            .Where(m => years.Contains(new DocumentYear(m.DocumentId, m.PeriodKey / 100))
+                        && own.Exists(versions => PublishedScripts.InForce(versions, m.PeriodEnd) is not null))
+            .ToList();
+        if (reached.Count > 0)
+        {
+            await bindingMonths.MarkAsync(tables, reached, ct).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>Every pair of a column and a result that belongs to it by the rule of the publication of a methodology.</summary>
     private async Task<List<ColumnFit>> FitsAsync(
         IReadOnlyList<UnconnectedColumn> columns,
