@@ -148,6 +148,17 @@ internal static class FullCalculation
         => fullAsOf == startedAt && ModuleProfile.ReadInputsScope(profileJson) == ModuleProfile.DocumentInputsScope;
 
     /// <summary>
+    /// In memory: this run calculated every open sheet of the month, or what it recorded says the others held every change up to it. ⚠ Says nothing
+    /// about a sheet approved in the month: a run of the document leaves it out.
+    /// </summary>
+    /// <param name="startedAt">Start of the run.</param>
+    /// <param name="fullAsOf">Since when it vouches for the month, as stored.</param>
+    /// <param name="profileJson">Its profile.</param>
+    public static bool HoldsOpenSheets(DateTime startedAt, DateTime? fullAsOf, string? profileJson)
+        => ModuleProfile.ReadInputsScope(profileJson) == ModuleProfile.DocumentInputsScope
+           || HeldSince(fullAsOf, profileJson, sheetDefId: null) >= startedAt;
+
+    /// <summary>
     /// In memory: since when the numbers hold every change after a run that calculated only a part of the month - those of the open sheets
     /// (<see cref="OpenSheetsSince"/>) or of one sheet (<see cref="RecordedOfFormulas"/>). Without the record since the last full run,
     /// <c>null</c> - not known.

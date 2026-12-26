@@ -237,7 +237,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Forecast.cs"] =
             "D-581: пізніші читачі для політики впливу джерела — періоди й версії за екземплярами ОРИГІНАЛУ (SheetCopyId == null), як план каскаду",
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs"] =
-            "✎ PERF-06b (D-572): покривні періоди документа-джерела — за екземплярами ОРИГІНАЛУ (SheetCopyId IS NULL), як завантажувач складу",
+            "✎ PERF-06b (D-572): покривні періоди документа-джерела — за екземплярами ОРИГІНАЛУ (SheetCopyId IS NULL), як завантажувач складу; "
+            + "F231: the quarters a run records per sheet - the original and every copy, each by its own approval",
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.ChangedReads.cs"] =
             "the tables of a month as a fingerprint, copies included on purpose: a copy added or removed makes what changed unknown",
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.WatchLaterMonths.cs"] =
