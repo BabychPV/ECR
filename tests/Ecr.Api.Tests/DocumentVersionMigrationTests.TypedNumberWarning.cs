@@ -146,9 +146,12 @@ public sealed partial class DocumentVersionMigrationTests
         var details = await db.Database
             .SqlQuery<string>($"SELECT ISNULL(DetailsJson, N'') AS Value FROM aud.SecurityEvent WHERE EventType = N'DocumentVersionMigrated' AND ChangedByUserId = {s.UserId}")
             .ToListAsync().ConfigureAwait(true);
+
+        // Every move keeps its own entry, and the rename before this one names the column too: the number was typed under the old code on version 3.
         var kept = Assert.Single(
-            details.Select(d => JsonDocument.Parse(d).RootElement.GetProperty("typedNotRecognised")), t => t.ValueKind == JsonValueKind.Array);
-        Assert.Equal(column, Assert.Single(kept.EnumerateArray()).GetString());
+            details.Select(d => JsonDocument.Parse(d).RootElement),
+            d => d.GetProperty("fromVersionId").GetInt32() == s.TargetVersionId && d.GetProperty("toVersionId").GetInt32() == version);
+        Assert.Equal(column, Assert.Single(kept.GetProperty("typedNotRecognised").EnumerateArray()).GetString());
         Assert.False(Assert.Single(watch.InTransaction));
     }
 
@@ -205,17 +208,24 @@ public sealed partial class DocumentVersionMigrationTests
 
     /// <summary>
     /// The new version connects a cell with a typed number to PI. Nothing holds the number there, so the preview names its column. A cell that is
-    /// connected on the present version already, and one with the mark of a manual value, are not named: the move changes nothing for them.
+    /// connected on the present version already, and one with the mark of a manual value, are not named: the move changes nothing for them. A binding
+    /// whose mapping is switched off loads nothing, so it counts as none on either side.
     /// </summary>
-    /// <remarks>Mutation: do not read the bindings of the new version - the preview says only that the number is moved.</remarks>
+    /// <param name="before">The binding of the present version: <c>null</c> - none, else whether its mapping is on.</param>
+    /// <param name="after">Whether the mapping of the new version is on.</param>
+    /// <param name="manual">The cell has the mark of a manual value.</param>
+    /// <param name="named">The preview names the column.</param>
+    /// <remarks>Mutations: do not read the bindings of the new version - the preview says only that the number is moved; ask only the binding, not its mapping.</remarks>
     [Theory]
-    [InlineData(false, false, true)]
-    [InlineData(true, false, false)]
-    [InlineData(false, true, false)]
+    [InlineData(null, true, false, true)]
+    [InlineData(true, true, false, false)]
+    [InlineData(null, true, true, false)]
+    [InlineData(false, true, false, true)]
+    [InlineData(null, false, false, false)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "F183")]
-    public async Task The_preview_names_the_column_that_the_new_version_connects_to_a_source(bool connectedBefore, bool manual, bool named)
+    public async Task The_preview_names_the_column_that_the_new_version_connects_to_a_source(bool? before, bool after, bool manual, bool named)
     {
         const int September = 209909;
         var y = await ArrangeYearAsync(targetMonths: 12).ConfigureAwait(true);
@@ -223,12 +233,11 @@ public sealed partial class DocumentVersionMigrationTests
         {
             var row = y.Row1ByPeriod[September];
             var column = y.Doc.MonthColumnDefIds[8];
-            var mapId = await AddMappingAsync(y.TargetM9).ConfigureAwait(true);
             await using var db = y.Builder.CreateContext();
-            db.CellSourceBindings.Add(Bound(y.TargetTableDefId, y.TargetM9));
-            if (connectedBefore)
+            db.CellSourceBindings.Add(Bound(await AddMappingAsync(y.TargetM9, after).ConfigureAwait(true), y.TargetTableDefId, y.TargetM9));
+            if (before is { } on)
             {
-                db.CellSourceBindings.Add(Bound(y.Doc.TableDefId, column));
+                db.CellSourceBindings.Add(Bound(await AddMappingAsync(column, on).ConfigureAwait(true), y.Doc.TableDefId, column));
             }
 
             if (manual)
@@ -256,7 +265,7 @@ public sealed partial class DocumentVersionMigrationTests
                 .Where(i => i.GetProperty("kind").GetString() == TypedKind).Select(i => i.GetProperty("path").GetString()).ToList();
             Assert.True(paths.Contains($"{y.TablePath}.{code}") == named, body);
 
-            CellSourceBinding Bound(int table, int target) => CellSourceBinding.Create(
+            CellSourceBinding Bound(int mapId, int table, int target) => CellSourceBinding.Create(
                 mapId, table, target, y.Row1Key, AggregationKind.Sum, isStep: false, CellWindowSpec.CalendarMonth, allowManualOverride: true, y.UserId,
                 DateTime.UtcNow);
         }
