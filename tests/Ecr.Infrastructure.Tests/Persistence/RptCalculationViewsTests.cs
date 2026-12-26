@@ -40,7 +40,10 @@ public sealed class RptCalculationViewsTests(SqlServerFixture sql)
             "OutputCode", "Ordinal", "IsPerSubstance", "UnitId", "UnitCode", "ProjectId", "ProjectCode"] },
         { "v_CalculationResult", ["ResultId", "ProjectId", "ProjectCode", "DocumentId", "DocumentKey", "PeriodKey",
             "MethodologyId", "MethodologyCode", "MethodologyVersionId", "MethodologyVersion", "OutputCode", "SourceRowKey",
-            "SubstanceEntryId", "Value", "UnitId", "UnitCode", "Kind", "KindName", "CalculationRunId", "RunFinishedAt"] },
+            "SubstanceEntryId", "Value", "UnitId", "UnitCode", "Kind", "KindName", "CalculationRunId", "RunFinishedAt",
+            // F169: where a result stands; appended, the earlier columns keep their places.
+            "TableInstanceId", "SheetCode", "SheetNameL10n", "TableCode", "TableNameL10n", "SheetCopyOrdinal", "Status", "RowNameL10n",
+            "SubstanceCode", "SubstanceNameL10n", "IsArchived"] },
         { "v_CalculationIssue", ["IssueId", "ProjectId", "ProjectCode", "DocumentId", "DocumentKey", "PeriodKey", "TableCode",
             "SheetCopyId", "RowKey", "RowNumber", "Kind", "MethodologyId", "MethodologyCode", "ErrorCode", "StepCode",
             "AffectedCount", "DetectedAt", "CalculationRunId"] },

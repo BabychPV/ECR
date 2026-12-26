@@ -1,0 +1,262 @@
+using System.Globalization;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Dictionaries;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Persistence;
+
+/// <summary>
+/// F169: a result in <c>rpt.v_CalculationResult</c> says where it stands: the sheet and its copy, the table, the row and the substance by
+/// name, whether that sheet is approved, and whether the month is in the archive. A report no longer guesses the table from the row key.
+/// </summary>
+/// <remarks>
+/// Both templates are made here, with codes and languages (xa, xb, xc) that exist nowhere else: a name of a template, a table or a language in
+/// the text of the view would leave them empty.
+/// </remarks>
+[Collection("SqlServer")]
+[Trait(TestCategories.Category, TestCategories.Integration)]
+[Trait(TestCategories.Stage, TestCategories.Stage5)]
+[Trait("Requirement", "F169")]
+public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql)
+{
+    private const int LivePeriod = 202601;
+
+    /// <summary>Its own month, used by no other test: the archive procedures move the whole partition.</summary>
+    private const int ArchivedPeriod = 205601;
+
+    /// <summary>One key for a row of every table: only the new columns tell the results apart.</summary>
+    private const string SharedKey = "SAME";
+
+    private static readonly string[] Languages = ["xa", "xb", "xc"];
+
+    private static readonly DateTime Now = new(2026, 1, 20, 9, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>First template: the original is approved, its copy is only submitted.</summary>
+    private static readonly string[] FirstPlaces =
+    [
+        "10|Own sheet xc|First table xc|First row xc|1|2|Matter xc",
+        "20|Own sheet xc|Second table xc|Second row xc|1|2|-",
+        "30|Own sheet xc|First table xc|First row xc|2|1|Matter xc",
+        "40|Own sheet xc|Second table xc|Second row xc|2|1|-",
+        // A result written before the instance was stored: its place is not known, and no state is made up for it.
+        "50|-|-|-|-|-|-",
+    ];
+
+    [Fact]
+    public async Task A_result_says_its_sheet_copy_table_row_and_state()
+    {
+        var first = await FirstAsync(LivePeriod);
+        var second = await SecondAsync(LivePeriod);
+
+        Assert.Equal(FirstPlaces, await PlacesAsync(first.DocumentId, "xc"));
+        // Never submitted, not renamed in the document, no copy: a draft under the name of its own template.
+        Assert.Equal(["7|Other sheet xc|Other table xc|Other row xc|1|0|-"], await PlacesAsync(second.DocumentId, "xc"));
+        Assert.Equal(["7|Other sheet xa|Other table xa|Other row xa|1|0|-"], await PlacesAsync(second.DocumentId, "xa"));
+    }
+
+    [Fact]
+    public async Task Approved_only_gives_the_original_and_not_the_copy()
+    {
+        var first = await FirstAsync(LivePeriod);
+        var second = await SecondAsync(LivePeriod);
+
+        Assert.Equal(
+            ["10", "20"],
+            await TextsAsync($"""
+                SELECT CAST(CAST(r.Value AS int) AS nvarchar(20)) FROM rpt.v_CalculationResult AS r
+                 WHERE r.DocumentId IN ({first.DocumentId}, {second.DocumentId}) AND r.Status = 2 ORDER BY r.Value
+                """));
+    }
+
+    /// <summary>Green before the new columns too: it holds that none of them doubles a result or drops one.</summary>
+    [Fact]
+    public async Task Every_result_is_there_exactly_once()
+    {
+        var first = await FirstAsync(LivePeriod);
+        var second = await SecondAsync(LivePeriod);
+
+        foreach (var (document, count) in new[] { (first.DocumentId, 5), (second.DocumentId, 1) })
+        {
+            Assert.Equal(
+                [$"{count}|{count}"],
+                await TextsAsync($"SELECT CONCAT(COUNT(*), N'|', COUNT(DISTINCT ResultId)) FROM rpt.v_CalculationResult WHERE DocumentId = {document}"));
+        }
+    }
+
+    [Fact]
+    public async Task An_archived_month_says_the_same_and_that_it_is_archived()
+    {
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, ArchivedPeriod, ArchivedPeriod);
+        var doc = await FirstAsync(ArchivedPeriod);
+        Assert.Equal(["0"], await ArchivedMarksAsync(doc.DocumentId));
+
+        await ExecuteAsync($"UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01' WHERE Id = {doc.ProjectId}");
+        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {ArchivedPeriod}, @ToPeriodKey = {ArchivedPeriod}");
+        try
+        {
+            Assert.Equal(["0"], await TextsAsync($"SELECT CAST(COUNT(*) AS nvarchar(20)) FROM doc.TableInstance WHERE PeriodKey = {ArchivedPeriod}"));
+            Assert.Equal(FirstPlaces, await PlacesAsync(doc.DocumentId, "xc"));
+            Assert.Equal(["1"], await ArchivedMarksAsync(doc.DocumentId));
+        }
+        finally
+        {
+            await ExecuteAsync($"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {ArchivedPeriod}, @ToPeriodKey = {ArchivedPeriod}");
+        }
+
+        Assert.Equal(FirstPlaces, await PlacesAsync(doc.DocumentId, "xc"));
+        Assert.Equal(["0"], await ArchivedMarksAsync(doc.DocumentId));
+    }
+
+    private static LocalizedText Named(string name)
+        => new(Languages.ToDictionary(language => language, language => $"{name} {language}"));
+
+    /// <summary>One sheet with two tables that share a row key, renamed in the document, and a copy of that sheet.</summary>
+    private async Task<TestDocument> FirstAsync(int period)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var one = await builder.BuildAsync(periodKey: period, rowCount: 1);
+        var two = await builder.AddTableAsync(one, TableLayoutKind.PerPeriodInstance, monthColumns: 0, rowCount: 1);
+        await NameAsync(one, "Template sheet", "First table", "First row");
+        await NameAsync(two, "Template sheet", "Second table", "Second row");
+
+        long copyId, substance;
+        await using (var db = sql.CreateContext())
+        {
+            var original = new DocumentSheet(one.DocumentId, one.SheetDefId);
+            original.Rename(Named("Own sheet"));
+            db.DocumentSheets.Add(original);
+            await db.SaveChangesAsync();
+            var copy = original.CreateCopy(2);
+            db.DocumentSheets.Add(copy);
+
+            var registry = new RegistryDef(EcrCode.Create($"F169{Guid.NewGuid():N}"[..16].ToUpperInvariant()), Named("Matters"), isTemporal: false);
+            db.RegistryDefs.Add(registry);
+            await db.SaveChangesAsync();
+            copyId = copy.Id;
+            var entry = new RegistryEntry(registry.Id, EcrCode.Create("MATTER"), Named("Matter"), createdByUserId: 1, Now);
+            db.RegistryEntries.Add(entry);
+            await db.SaveChangesAsync();
+            substance = Convert.ToInt64(entry.Id, CultureInfo.InvariantCulture);
+        }
+
+        await ExecuteAsync($"""
+            INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId)
+            SELECT ti.PeriodKey, NEXT VALUE FOR doc.TableInstanceSeq, ti.DocumentId, ti.TableDefId, ti.CreatedAt, ti.ModifiedAt, {copyId}
+              FROM doc.TableInstance AS ti WHERE ti.PeriodKey = {period} AND ti.DocumentId = {one.DocumentId};
+            INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, SheetCopyId, Status, ApprovedAt)
+            VALUES ({one.DocumentId}, {one.SheetDefId}, {period}, NULL, 2, '2026-01-20'),
+                   ({one.DocumentId}, {one.SheetDefId}, {period}, {copyId}, 1, NULL);
+            """);
+
+        string Instance(TestDocument table, string copy) =>
+            $"(SELECT Id FROM doc.TableInstance WHERE PeriodKey = {period} AND DocumentId = {table.DocumentId} AND TableDefId = {table.TableDefId} AND SheetCopyId {copy})";
+        await ResultsAsync(
+            one,
+            (10, Instance(one, "IS NULL"), $"{substance}"),
+            (20, Instance(two, "IS NULL"), "NULL"),
+            (30, Instance(one, $"= {copyId}"), $"{substance}"),
+            (40, Instance(two, $"= {copyId}"), "NULL"),
+            (50, "NULL", "NULL"));
+        return one;
+    }
+
+    /// <summary>Another template: one table, the same row key, nothing submitted and no row about the sheet in the document.</summary>
+    private async Task<TestDocument> SecondAsync(int period)
+    {
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: period, rowCount: 1);
+        await NameAsync(doc, "Other sheet", "Other table", "Other row");
+        await ResultsAsync(doc, (7, $"{doc.TableInstanceId}", "NULL"));
+        return doc;
+    }
+
+    private async Task NameAsync(TestDocument doc, string sheetName, string tableName, string rowName)
+    {
+        await using var db = sql.CreateContext();
+        (await db.SheetDefs.SingleAsync(s => s.Id == doc.SheetDefId)).Rename(Named(sheetName));
+        (await db.TableDefs.SingleAsync(t => t.Id == doc.TableDefId)).Rename(Named(tableName));
+        db.RowDefs.Add(new RowDef(doc.TableDefId, RowKey.Create(SharedKey), 100, Named(rowName), RowKind.Item));
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>A current run of the document with a result for each value, all under the same row key.</summary>
+    private async Task ResultsAsync(TestDocument doc, params (int Value, string Instance, string Substance)[] results)
+    {
+        long runId;
+        int versionId, unitId;
+        await using (var db = sql.CreateContext())
+        {
+            var methodology = new Methodology(EcrCode.Create($"F169{Guid.NewGuid():N}"[..16].ToUpperInvariant()), Named("Method"));
+            db.Methodologies.Add(methodology);
+            await db.SaveChangesAsync();
+            var version = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, createdByUserId: 1, Now);
+            db.MethodologyVersions.Add(version);
+            var run = new CalculationRun(doc.ProjectId, doc.PeriodKey.Value, triggeredByUserId: null, Now, doc.DocumentId);
+            run.Complete("Succeeded", Now.AddMinutes(1), "{}", errorMessage: null);
+            run.MakeCurrent();
+            db.CalculationRuns.Add(run);
+            await db.SaveChangesAsync();
+            (runId, versionId) = (run.Id, version.Id);
+            unitId = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
+        }
+
+        foreach (var (value, instance, substance) in results)
+        {
+            await ExecuteAsync($"""
+                DECLARE @instance bigint = {instance};
+                INSERT INTO calc.CalculationResult
+                    (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, SourceRowKey, SubstanceEntryId, OutputCode, Value, UnitId, TableInstanceId)
+                VALUES (NEXT VALUE FOR calc.CalculationResultSeq, {runId}, {versionId}, {doc.PeriodKey.Value}, {doc.DocumentId}, N'{SharedKey}',
+                        {substance}, N'OUT', {value}, {unitId}, @instance);
+                """);
+        }
+    }
+
+    /// <summary>Value, sheet, table, row, copy, state and substance of each result, the names in one language as a report takes them.</summary>
+    private Task<List<string>> PlacesAsync(long documentId, string language)
+        => TextsAsync($"""
+            SELECT CONCAT(CAST(r.Value AS int), N'|', ISNULL(JSON_VALUE(r.SheetNameL10n, '$.{language}'), N'-'),
+                          N'|', ISNULL(JSON_VALUE(r.TableNameL10n, '$.{language}'), N'-'), N'|', ISNULL(JSON_VALUE(r.RowNameL10n, '$.{language}'), N'-'),
+                          N'|', ISNULL(CAST(r.SheetCopyOrdinal AS nvarchar(10)), N'-'), N'|', ISNULL(CAST(r.Status AS nvarchar(10)), N'-'),
+                          N'|', ISNULL(JSON_VALUE(r.SubstanceNameL10n, '$.{language}'), N'-'))
+              FROM rpt.v_CalculationResult AS r
+             WHERE r.DocumentId = {documentId} AND r.SourceRowKey = N'{SharedKey}'
+             ORDER BY r.Value
+            """);
+
+    private Task<List<string>> ArchivedMarksAsync(long documentId)
+        => TextsAsync($"SELECT DISTINCT CAST(IsArchived AS nvarchar(1)) FROM rpt.v_CalculationResult WHERE DocumentId = {documentId}");
+
+    private async Task<List<string>> TextsAsync(string query)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = query;
+        command.CommandTimeout = 300;
+        var texts = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            texts.Add(reader.GetString(0));
+        }
+
+        return texts;
+    }
+
+    private async Task ExecuteAsync(string text)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = text;
+        command.CommandTimeout = 300;
+        await command.ExecuteNonQueryAsync();
+    }
+}
