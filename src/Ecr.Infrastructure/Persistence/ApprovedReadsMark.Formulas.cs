@@ -19,8 +19,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// Not marked: an approved month whose total of the year became another one, or whose number is made of such a total (<see cref="YearTotals"/>: the
 /// total belongs to the year, not to the month), and a value of another sheet of the same month, also one that was calculated from another month.
 /// <para>
-/// A number that a person typed over such a total does mark. Not if more than <see cref="WindowRows"/> newer records of that month hide it: a
-/// calculation alone writes as many, and would mark the month every time.
+/// A number that a person typed over such a total does mark, however many records follow it. Whether the approved number was a typed one is read from
+/// the journal: where its record has gone to the archive, a number typed again and taken away marks nothing.
 /// </para>
 /// <para>
 /// A mark too many: a table with its months in rows and in columns (a cell counts for the month of its row and for the one of its column), and a table
@@ -54,16 +54,65 @@ internal static partial class ApprovedReadsMark
         """;
 
     /// <summary>
+    /// The end of the window (<see cref="WindowSql"/>): in a month with more records than it holds, all records of the cells that a person typed over a total
+    /// or took such a number away from. Without them a calculation, which writes thousands, would hide the number; to count the month as changed instead
+    /// would mark after every calculation. They are few, and their origin stands in the index of the month, so only their own cells are looked up.
+    /// </summary>
+    private const string TypedOlderSql =
+        """
+        IF @typed <> 0
+        INSERT INTO @w (PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id, Origin, Was, IsNow, RunMonth, RunStart, Older)
+        SELECT z.PeriodKey, z.TableRowId, ISNULL(e.K, z.ColumnDefId), z.ChangedAt, z.Id, z.Origin, z.OldValue, z.NewValue,
+               SUBSTRING(q.Mark, 2, 1), SUBSTRING(q.Mark, 3, 8), 1
+          FROM (SELECT DISTINCT m.PeriodKey, x.TableRowId, x.ColumnDefId
+                  FROM (SELECT PeriodKey FROM @w WHERE @typed & POWER(2, PeriodKey % 100) <> 0 GROUP BY PeriodKey HAVING COUNT(*) > @rows) AS m
+                 CROSS APPLY (SELECT i.ChangedAt, i.Id
+                                FROM aud.CellChange AS i WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
+                               WHERE i.DocumentId = @document AND i.PeriodKey = m.PeriodKey AND i.ChangedAt > @since
+                                 AND i.Origin IN (N'
+        """
+        + CellChangeOrigins.FormulaOverride + "', N'" + CellChangeOrigins.FormulaRestored + "')) AS c\n"
+        + """
+                  JOIN aud.CellChange AS x ON x.ChangedAt = c.ChangedAt AND x.Id = c.Id) AS s
+          JOIN aud.CellChange AS z WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt)))
+            ON z.DocumentId = @document AND z.TableRowId = s.TableRowId AND z.ColumnDefId = s.ColumnDefId AND z.ChangedAt > @since AND z.PeriodKey = s.PeriodKey
+          LEFT JOIN @same AS e ON e.C = z.ColumnDefId
+         CROSS APPLY (SELECT CASE WHEN z.Origin = N'
+        """
+        + CellChangeOrigins.Recalculation + "' AND z.CorrelationId LIKE N'" + CalculationMark.Pattern + "' THEN z.CorrelationId END AS Mark) AS q\n"
+        + " WHERE (z.ChangedAt > @calculationsSince OR z.Origin NOT IN (" + CellChangeOrigins.NotInputOriginsSql + "))\n"
+        + """
+           AND NOT EXISTS (SELECT 1 FROM @w AS w
+                            WHERE w.PeriodKey = z.PeriodKey AND w.TableRowId = z.TableRowId AND w.ColumnDefId = ISNULL(e.K, z.ColumnDefId)
+                              AND w.ChangedAt = z.ChangedAt AND w.Id = z.Id)
+        OPTION (RECOMPILE, LOOP JOIN);
+
+        """;
+
+    /// <summary>
     /// Of a total: the value is a typed one, or a typed one was approved and is taken away. No calculation writes over a typed value, so the first record
-    /// that is not of one tells what was approved. Read from the window, by the key of the cell.
+    /// after the approval that is not of one tells what was approved: taken away - a typed number. Typed - either; then the last such record before the
+    /// approval tells it, by the key of the cell. That is asked only for a cell where a number was typed and taken away since.
     /// </summary>
     private const string TypedSql =
         "           AND (k.Typed = 0 OR v.Origin NOT IN (N'" + CellChangeOrigins.Recalculation + "', N'" + CellChangeOrigins.FormulaRestored + "')\n"
-        + "                OR N'" + CellChangeOrigins.FormulaRestored + "' = (\n"
-        + "                   SELECT TOP (1) c.Origin FROM @w AS c\n"
-        + "                    WHERE c.PeriodKey = v.PeriodKey AND c.TableRowId = v.TableRowId AND c.ColumnDefId = v.ColumnDefId\n"
-        + "                      AND c.ChangedAt > t.Since AND c.Origin NOT IN (" + CellChangeOrigins.NotInputOriginsSql + ")\n"
-        + "                    ORDER BY c.ChangedAt, c.Id))";
+        + "                OR EXISTS (\n"
+        + "                   SELECT 1\n"
+        + "                     FROM (SELECT TOP (1) c.Origin FROM @w AS c\n"
+        + "                            WHERE c.PeriodKey = v.PeriodKey AND c.TableRowId = v.TableRowId AND c.ColumnDefId = v.ColumnDefId\n"
+        + "                              AND c.ChangedAt > t.Since AND c.Origin NOT IN (" + CellChangeOrigins.NotInputOriginsSql + ")\n"
+        + "                            ORDER BY c.ChangedAt, c.Id) AS a\n"
+        + "                    WHERE N'" + CellChangeOrigins.FormulaRestored + "' = a.Origin\n"
+        + "                       OR (N'" + CellChangeOrigins.FormulaOverride + "' = a.Origin AND N'" + CellChangeOrigins.FormulaOverride + "' = (\n"
+        + "                          SELECT TOP (1) b.Origin\n"
+        + "                            FROM (SELECT v.ColumnDefId AS C UNION SELECT o.C FROM @same AS o WHERE o.K = v.ColumnDefId) AS n\n"
+        + "                           CROSS APPLY (SELECT TOP (1) j.Origin, j.ChangedAt, j.Id\n"
+        + "                                          FROM aud.CellChange AS j WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt)))\n"
+        + "                                         WHERE j.DocumentId = @document AND j.TableRowId = v.TableRowId AND j.ColumnDefId = n.C\n"
+        + "                                           AND j.PeriodKey = v.PeriodKey AND j.ChangedAt <= t.Since\n"
+        + "                                           AND j.Origin NOT IN (" + CellChangeOrigins.NotInputOriginsSql + ")\n"
+        + "                                         ORDER BY j.ChangedAt DESC, j.Id DESC) AS b\n"
+        + "                           ORDER BY b.ChangedAt DESC, b.Id DESC))))";
 
     /// <summary>
     /// As <see cref="DiffersSelectSql"/>, for the formulas: only the months they read, and only the rows. A row that is gone counts, nothing tells
@@ -100,7 +149,7 @@ internal static partial class ApprovedReadsMark
           FROM @t AS t
           JOIN @f AS k ON k.N = t.N AND k.ColumnDefId = 0
          WHERE EXISTS (SELECT 1 FROM @w AS w
-                        WHERE w.PeriodKey / 100 = t.PeriodKey / 100 AND k.Months & POWER(2, w.PeriodKey % 100) <> 0
+                        WHERE w.Older = 0 AND w.PeriodKey / 100 = t.PeriodKey / 100 AND k.Months & POWER(2, w.PeriodKey % 100) <> 0
                         GROUP BY w.PeriodKey
                        HAVING COUNT(*) > @rows AND MIN(w.ChangedAt) > t.CalculationsSince)
         """;
@@ -213,7 +262,7 @@ internal static partial class ApprovedReadsMark
     private sealed class FormulasOfVersion
     {
         private readonly Dictionary<int, Dictionary<int, ColumnRead>> _sheets;
-        private readonly Dictionary<(int SheetDefId, ReaderPage Page), (int All, int Calculated)> _months = [];
+        private readonly Dictionary<(int SheetDefId, ReaderPage Page), (int All, int Calculated, int Typed)> _months = [];
 
         private FormulasOfVersion(Dictionary<int, Dictionary<int, ColumnRead>> sheets)
         {
@@ -223,21 +272,21 @@ internal static partial class ApprovedReadsMark
                 var read = new Dictionary<int, ColumnRead>();
                 foreach (var page in Pages())
                 {
-                    var (all, calculated) = (0, 0);
+                    var (calculated, typed) = (0, 0);
                     foreach (var (id, column) in columns)
                     {
-                        var ofColumn = column.Months(page, typed: false);
-                        if ((ofColumn | column.Months(page, typed: true)) is var either and not 0)
+                        var (ofColumn, ofTyped) = (column.Months(page, typed: false), column.Months(page, typed: true));
+                        if ((ofColumn | ofTyped) != 0)
                         {
                             calculated |= ofColumn;
-                            all |= either;
+                            typed |= ofTyped;
                             read[id] = column;
                         }
                     }
 
-                    if (all != 0)
+                    if ((calculated | typed) != 0)
                     {
-                        _months[(sheet, page)] = (all, calculated);
+                        _months[(sheet, page)] = (calculated | typed, calculated, typed);
                     }
                 }
 
@@ -257,6 +306,9 @@ internal static partial class ApprovedReadsMark
         /// <summary>Those of which a record counts whoever wrote it: more records than were looked at mark the sheet.</summary>
         public int MonthsOfAnyRecord(Target target, bool routed)
             => _months.GetValueOrDefault((target.SheetDefId, ReaderPage.Of(target, routed))).Calculated;
+
+        /// <summary>Those of which it reads a total that a person may type over.</summary>
+        public int MonthsOfTyped(Target target, bool routed) => _months.GetValueOrDefault((target.SheetDefId, ReaderPage.Of(target, routed))).Typed;
 
         /// <summary>How the sheet reads the column; <c>null</c> - not of another month.</summary>
         public ColumnRead? Of(int sheetDefId, int columnDefId)

@@ -56,6 +56,9 @@ internal static partial class ApprovedReadsMark
         /// <summary>The months its formulas read a value of, bit m for month m (<see cref="FormulasOfVersion"/>); 0 - none.</summary>
         public int FormulaMonths { get; init; }
 
+        /// <summary>Those of which it reads a total that a person may type over.</summary>
+        public int TypedMonths { get; init; }
+
         /// <summary>Something of the sheet may read a later month.</summary>
         public bool ReadsLater => OtherMonths || FormulaMonths >> ((PeriodKey % 100) + 1) != 0;
     }
@@ -211,6 +214,7 @@ internal static partial class ApprovedReadsMark
         DECLARE @w TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, ChangedAt datetime2(3) NOT NULL,
                           Id bigint NOT NULL, Origin nvarchar(32) NOT NULL, Was nvarchar(1000) NULL, IsNow nvarchar(1000) NULL,
                           RunMonth nchar(1) COLLATE Latin1_General_BIN2 NULL, RunStart nchar(8) COLLATE Latin1_General_BIN2 NULL,   -- of the calculation that wrote the record
+                          Older bit NOT NULL DEFAULT 0,   -- not of the window: looked for by its cell (TypedOlderSql)
                           PRIMARY KEY (PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id));
         INSERT INTO @w (PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id, Origin, Was, IsNow, RunMonth, RunStart)
         SELECT m.PeriodKey, x.TableRowId, ISNULL(e.K, x.ColumnDefId), x.ChangedAt, x.Id, x.Origin, x.OldValue, x.NewValue,
@@ -232,7 +236,7 @@ internal static partial class ApprovedReadsMark
          CROSS APPLY (SELECT CASE WHEN x.Origin = N'
         """
         + CellChangeOrigins.Recalculation + "' AND x.CorrelationId LIKE N'" + CalculationMark.Pattern + "' THEN x.CorrelationId END AS Mark) AS q\n"
-        + "OPTION (RECOMPILE, LOOP JOIN);\n";
+        + "OPTION (RECOMPILE, LOOP JOIN);\n" + TypedOlderSql;
 
     /// <summary>The written columns of the window, and 0 where a month has more records than the window: it is named whatever they hold.</summary>
     private const string ColumnsSql =
@@ -353,7 +357,8 @@ internal static partial class ApprovedReadsMark
           FROM @t AS t
           JOIN @c AS k ON k.N = t.N AND k.ColumnDefId = 0
          WHERE EXISTS (SELECT 1 FROM @w AS w
-                        WHERE (w.PeriodKey < t.PeriodKey + (k.SameMonth | k.OtherRows)
+                        WHERE w.Older = 0
+                          AND (w.PeriodKey < t.PeriodKey + (k.SameMonth | k.OtherRows)
                                OR (w.PeriodKey > t.PeriodKey AND k.Later & POWER(2, w.PeriodKey % 100) <> 0))
                           AND w.PeriodKey / 100 = t.PeriodKey / 100
                         GROUP BY w.PeriodKey
@@ -506,7 +511,7 @@ internal static partial class ApprovedReadsMark
                     ? t with { Since = at, CalculationsSince = at, NumbersAt = at > t.NumbersAt ? at : t.NumbersAt }
                     : t)
                 .Select(t => formulas?.GetValueOrDefault(t.TemplateVersionId) is { } read
-                    ? t with { FormulaMonths = read.MonthsOf(t, routed: true) }
+                    ? t with { FormulaMonths = read.MonthsOf(t, routed: true), TypedMonths = read.MonthsOfTyped(t, routed: true) }
                     : t)
                 .OrderBy(t => t.PeriodKey)
                 .ThenBy(t => t.SheetDefId)
@@ -596,6 +601,7 @@ internal static partial class ApprovedReadsMark
             new SqlParameter("@calculationsSince", System.Data.SqlDbType.DateTime2) { Value = targets.Min(t => t.CalculationsSince) },
             new SqlParameter("@rows", WindowRows),
             new SqlParameter("@later", targets.Exists(t => t.ReadsLater)),
+            new SqlParameter("@typed", targets.Aggregate(0, (months, t) => months | t.TypedMonths)),
             new SqlParameter("@common", JsonSerializer.Serialize(same.Common.Select(c => new { C = c.Key, K = c.Value }))),
         ];
 
