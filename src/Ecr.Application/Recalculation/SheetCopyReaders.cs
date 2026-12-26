@@ -80,14 +80,9 @@ internal static class SheetCopyReaders
                 next.Enqueue((rollup.Target.Table, rollup.Target.Column));
             }
 
-            foreach (var (formula, table, _) in edges[column.Table].Where(e => e.Column is null || column.Column is null || e.Column == column.Column))
+            foreach (var (formula, _, _) in edges[column.Table].Where(e => e.Column is null || column.Column is null || e.Column == column.Column))
             {
                 var owner = index.Formulas[formula];
-                if (owner.Table.SheetDefId != index.Tables[table].SheetDefId)
-                {
-                    _ = result.Add(formula);
-                }
-
                 // A formula of a row without a column writes any column of its table.
                 if (followed.Add(formula))
                 {
