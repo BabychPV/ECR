@@ -3,6 +3,7 @@ import type { TemplateStructureDto } from '@/api/types';
 import { CtorIcon as Icon } from './CtorIcon';
 import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
+import { treeNumberWidth } from '@/features/grid/treeNumberWidth';
 import { filterTree, nodeParam, type CtorNode, type TemplateSheet, type TemplateTable } from './ctorModel';
 import '@/features/grid/tableNavigator.css';
 import '@/features/grid/tableNavigatorList.css';
@@ -57,6 +58,10 @@ export function CtorTree({ id, structure, version, selected, onSelect, hidden = 
   }, [selectedSheet]);
 
   const filtered = useMemo(() => filterTree(structure, query, tableNameOf, sheetNameOf), [structure, query]);
+  const numberWidth = useMemo(
+    () => treeNumberWidth(filterTree(structure, '', tableNameOf, sheetNameOf).flatMap(({ tables }) => tables.map(({ no }) => no))),
+    [structure],
+  );
   const searching = query.trim() !== '';
 
   const rows = useMemo<TreeRow[]>(() => {
@@ -172,7 +177,7 @@ export function CtorTree({ id, structure, version, selected, onSelect, hidden = 
           </button>
         </div>
       ) : (
-        <div ref={tree} className="ecr-tnav-tree" role="tree" aria-label={t('ctor.treeLabel')}>
+        <div ref={tree} className="ecr-tnav-tree" role="tree" aria-label={t('ctor.treeLabel')} style={numberWidth}>
           {rows.map((row, index) => {
             const common = {
               role: 'treeitem',
