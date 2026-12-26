@@ -52,6 +52,48 @@ public sealed class InputClosedMarksPriceTests(SqlServerFixture sql) : IClassFix
         Assert.True(pages <= allowed, $"{pages} pages for {ofMonth} entries a month, {approved} of {ClosedMonths} months approved");
     }
 
+    /// <summary>
+    /// A document moved to a new template version: the state names the sheet of the new version, older entries of the journal that of the old one. The
+    /// page knows the sheet by its code, so both together are one mark.
+    /// </summary>
+    /// <param name="olderKind">What the entry written before the move says.</param>
+    /// <param name="kind">What the one mark has to say.</param>
+    [Theory]
+    [InlineData("month", "month")]
+    [InlineData("yearTotal", "yearTotal")]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "recalc-window")]
+    public async Task A_month_recalculated_before_and_after_a_move_to_another_version_has_one_mark(string olderKind, string kind)
+    {
+        var chain = new TestDocumentBuilder(sql.ConnectionString);
+        var document = await chain.BuildAsync();
+        var month = document.PeriodKey.Value;
+        await using var db = chain.CreateContext();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var older = $$"""{"kind":"{{olderKind}}","causePeriodKey":{{month + 1}}}""";
+        var newer = $$"""{"kind":"yearTotal","causePeriodKey":{{month + 2}}}""";
+        await db.Database.ExecuteSqlAsync($"""
+            DECLARE @version int, @sheet int;
+            INSERT INTO cfg.TemplateVersion (TemplateId, Version, Status, CreatedAt, CreatedByUserId) VALUES ({document.TemplateId}, N'0.0.1-before', 0, '20260101', 1);
+            SET @version = SCOPE_IDENTITY();
+            INSERT INTO cfg.SheetDef (TemplateVersionId, Code, NameL10n, Ordinal) SELECT @version, s.Code, s.NameL10n, s.Ordinal FROM cfg.SheetDef AS s WHERE s.Id = {document.SheetDefId};
+            SET @sheet = SCOPE_IDENTITY();
+
+            INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status) VALUES ({document.DocumentId}, {document.SheetDefId}, {month}, 0);
+            INSERT INTO aud.StructureChange (ChangedAt, TemplateVersionId, EntityType, EntityId, ChangeClass, Operation, NewJson, ChangedByUserId, CorrelationId)
+            SELECT e.At, e.VersionId, N'SheetRecalc', e.SheetId, 0, N'RecalculatedAfterInputClosed', e.Json, 0,
+                   CONCAT(N'sheet-recalc:', {document.DocumentId}, N':', e.SheetId, N':', {month})
+              FROM (VALUES (CAST('20261105' AS datetime2(3)), @version, @sheet, {older}),
+                           (CAST('20261106' AS datetime2(3)), {document.TemplateVersionId}, {document.SheetDefId}, {newer})) AS e (At, VersionId, SheetId, Json);
+            """);
+
+        var marks = await RecalculatedAfterSubmissionMark.InputClosedMarksAsync(db, document.DocumentId, month / 100, CancellationToken.None);
+
+        var mark = Assert.Single(marks);
+        Assert.Equal((document.SheetCode, month, (string?)kind, (int?)null), (mark.Code, mark.PeriodKey, mark.Kind, mark.CausePeriodKey));
+    }
+
     /// <summary>Entries that change only a total of the year, the dearest case: all of them have to agree about the cause.</summary>
     private static Task<int> AddJournalAsync(EcrDbContext db, TestDocument document, int first, int ofMonth, int approved)
         => db.Database.ExecuteSqlAsync($"""
