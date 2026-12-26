@@ -12,6 +12,10 @@ import { expect, test, type Browser } from '@playwright/test';
 const Style = ['src/shared/theme/cell-states.css', 'src/features/grid/cellEditors.css']
   .map((file) => readFileSync(path.resolve(file), 'utf8'))
   .join('\n');
+/** Chrome 161 on GitHub did not apply the `scroll-state` queries of an earlier repair: the header may not depend on container queries. */
+const StyleWithoutQueries = Style.replace(/@container [^{]+/g, '@container (width < 0px) ');
+/** The lines of a name are this many em apart. */
+const Pitch = 1.1;
 const Fonts = (
   [
     ['cyrillic', 'U+0301, U+0400-045F'],
@@ -85,8 +89,8 @@ const Kinds: readonly Kind[] = ['', 'required', 'required+count'].flatMap((need)
 const cellOf = (kind: Kind, width: number, who: string, name: string, numeric = false): string =>
   `<div class="rgHeaderCell${numeric ? ' ecr-header-numeric' : ''}" data-who="${kind.id} ${String(width)} px ${who}" style="width:${String(width)}px"><div class="header-content"><span class="ecr-header-two-line">${kind.html(name)}</span></div></div>`;
 
-const pageOf = (fontSize: number, cells: readonly string[]): string =>
-  `<style>${Fonts}${Frame} :root { font-size: ${String(fontSize)}px; }</style><style>${Style}</style>` +
+const pageOf = (fontSize: number, cells: readonly string[], font?: string): string =>
+  `<style>${Fonts}${Frame} :root { font-size: ${String(fontSize)}px; } ${font === undefined ? '' : `body { font-family: ${font}; }`}</style><style>${font === undefined ? Style : StyleWithoutQueries}</style>` +
   `<revo-grid theme="compact"><revogr-header>${cells.join('')}</revogr-header></revo-grid>`;
 
 interface Seen {
@@ -94,7 +98,7 @@ interface Seen {
   readonly problems: readonly string[];
 }
 
-async function seen(browser: Browser, scale: number, fontSize: number): Promise<Seen> {
+async function seen(browser: Browser, scale: number, fontSize: number, font?: string): Promise<Seen> {
   const context = await browser.newContext({ viewport: { width: 1366, height: 3000 }, deviceScaleFactor: scale });
   try {
     const page = await context.newPage();
@@ -103,11 +107,11 @@ async function seen(browser: Browser, scale: number, fontSize: number): Promise<
         [...LongNames, ...ShortNames].map((name) => cellOf(kind, width, name.slice(0, 12), `<span>${name}</span>`)),
       ),
     );
-    await page.setContent(pageOf(fontSize, cells));
+    await page.setContent(pageOf(fontSize, cells, font));
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(300);
 
-    const headers = await page.evaluate(() =>
+    const headers = await page.evaluate((pitch) =>
       Array.from(document.querySelectorAll<HTMLElement>('.rgHeaderCell')).map((header) => {
         let element = header.querySelector<HTMLElement>('.ecr-header-name') as HTMLElement;
         while (element.firstElementChild !== null) element = element.firstElementChild as HTMLElement;
@@ -119,6 +123,7 @@ async function seen(browser: Browser, scale: number, fontSize: number): Promise<
         let line = 0;
         let top = Number.NEGATIVE_INFINITY;
         let hiddenFrom = -1;
+        const tops: number[] = [];
         for (let at = 0; at < text.length; at += 1) {
           range.setStart(text, at);
           range.setEnd(text, at + 1);
@@ -126,14 +131,18 @@ async function seen(browser: Browser, scale: number, fontSize: number): Promise<
           if (rect === undefined || rect.width === 0 || Math.abs(rect.top - top) < 2) continue;
           top = rect.top;
           line += 1;
+          tops.push(rect.top);
           if (line > lines) {
             hiddenFrom = at;
             break;
           }
         }
         const box = header.getBoundingClientRect();
-        const inner = parseFloat(getComputedStyle(element).lineHeight);
+        const inner = parseFloat(getComputedStyle(element).fontSize) * pitch;
         const height = (clamp ?? element).getBoundingClientRect().height;
+        const apart = lines > 1 && tops.length > 1 ? (tops[1] ?? 0) - (tops[0] ?? 0) : inner;
+        // The hint with the whole name is shown for a name that is cut, and `truncationTooltip.ts` asks the height.
+        const overflows = clamp !== null && clamp.scrollHeight - clamp.clientHeight > 1;
         if (hiddenFrom >= 0) {
           const hidden = document.createElement('i');
           hidden.style.fontStyle = 'inherit';
@@ -142,9 +151,8 @@ async function seen(browser: Browser, scale: number, fontSize: number): Promise<
           element.append(hidden);
         }
 
-        return { who: header.dataset['who'] ?? '', x: box.left, y: box.top, width: box.width, lines: line, cut: hiddenFrom >= 0, height, lineHeight: inner };
-      }),
-    );
+        return { who: header.dataset['who'] ?? '', x: box.left, y: box.top, width: box.width, lines: line, cut: hiddenFrom >= 0, height, lineHeight: inner, apart, overflows };
+      }), Pitch);
     await page.waitForTimeout(300);
     const drawn = (await page.screenshot()).toString('base64');
     await page.addStyleTag({ content: 'revogr-header i { color: transparent !important; }' });
@@ -182,6 +190,9 @@ async function seen(browser: Browser, scale: number, fontSize: number): Promise<
       const visible = pixels[at] ?? 0;
       if (visible > 0) return [`${header.who}: ${String(visible)} px of the hidden line are seen`];
 
+      if (Math.abs(header.apart - header.lineHeight) > 1) return [`${header.who}: lines ${header.apart.toFixed(1)} px apart, not ${header.lineHeight.toFixed(1)}`];
+      if (header.overflows !== header.cut) return [`${header.who}: ${header.cut ? 'cut, but no hint' : 'whole, but counts as cut'}`];
+
       // A name of one line stands in a box of one line, so it stays in the middle of the header.
       return header.lines === 1 && header.height > header.lineHeight * 1.5
         ? [`${header.who}: one line in a box of ${header.height.toFixed(1)} px`]
@@ -204,6 +215,15 @@ for (const scale of [1, 1.25, 1.5]) {
   }
 }
 
+// Fonts with other measures, as the grid gets them when its own font isn't there; and no container queries.
+for (const font of ['Arial', "'Times New Roman'", 'Verdana', "'DejaVu Sans'"]) {
+  test(`nothing of the hidden line is seen in another font, without container queries (${font})`, async ({ browser }) => {
+    const result = await seen(browser, 1, 12, font);
+    expect(result.headers, 'long names that are really cut').toBeGreaterThan(20);
+    expect(result.problems, result.problems.join('\n')).toEqual([]);
+  });
+}
+
 const twoPieces = (start: string, end: string): string =>
   `<span class="ecr-header-ends"><span class="ecr-header-start">${start}</span><span class="ecr-header-end">${end}</span></span>`;
 
@@ -224,7 +244,7 @@ for (const fontSize of [12, 14]) {
       await page.setContent(pageOf(fontSize, cells));
       await page.evaluate(() => document.fonts.ready);
       await page.waitForTimeout(300);
-      const problems = await page.evaluate(() => {
+      const problems = await page.evaluate((pitch) => {
         const parts = ['whole', 'ecr-header-start', 'ecr-header-end', 'ecr-header-required', 'ecr-header-required-count', 'ecr-header-month-status', 'ecr-header-unit', 'ecr-header-late'];
 
         return Array.from(document.querySelectorAll<HTMLElement>('.rgHeaderCell')).flatMap((header) =>
@@ -236,7 +256,9 @@ for (const fontSize of [12, 14]) {
             const own = element.getBoundingClientRect();
             // Of the counter its ring is seen too, not only the number.
             const ring = element.classList.contains('ecr-header-required-count');
-            const height = ring ? own.height : parseFloat(getComputedStyle(element).lineHeight) || own.height;
+            const style = getComputedStyle(element);
+            // The lines of the name are as high as they are apart: its `line-height` holds the hidden line off.
+            const height = ring ? own.height : element.classList.contains('whole') ? parseFloat(style.fontSize) * pitch : parseFloat(style.lineHeight) || own.height;
             const middle = line === undefined || ring ? (own.top + own.bottom) / 2 : (line.top + line.bottom) / 2;
             let { left, right } = own;
             let top = middle - height / 2;
@@ -259,7 +281,7 @@ for (const fontSize of [12, 14]) {
             return seen ? [] : [`${header.dataset['who'] ?? ''} ${element.className}: ${(right - left).toFixed(0)} x ${(bottom - top).toFixed(1)} of ${own.width.toFixed(0)} x ${height.toFixed(1)} px`];
           }),
         );
-      });
+      }, Pitch);
 
       expect(problems, problems.join('\n')).toEqual([]);
     } finally {
