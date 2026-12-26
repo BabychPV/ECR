@@ -157,14 +157,14 @@ public sealed partial class DocumentVersionMigrationTests
 
     /// <summary>
     /// The move to the year layout was interrupted: the number typed in March stands in the column of March already, the other months still in F. The
-    /// second attempt names the column as the first one did.
+    /// move keeps the column of each month (F188), so neither attempt names the column.
     /// </summary>
-    /// <remarks>Mutation: look for the number only in the column of the source version.</remarks>
+    /// <remarks>Mutation: call every entry of a column that goes to months doubtful - both attempts name F.</remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "F183")]
-    public async Task A_resumed_move_to_the_year_layout_names_the_typed_number_that_has_already_moved()
+    public async Task A_move_to_the_year_layout_names_no_typed_number_also_when_it_is_resumed()
     {
         const int March = 209903;
         var y = await ArrangeYearAsync(targetMonths: 12).ConfigureAwait(true);
@@ -180,24 +180,22 @@ public sealed partial class DocumentVersionMigrationTests
 
             using var app = CreateYearApp();
             using var client = await SignedInAsync(app, y.UserName).ConfigureAwait(true);
-            await AssertNamedAsync().ConfigureAwait(true);
+            await AssertNotNamedAsync().ConfigureAwait(true);
 
             var moved = await db.Database.ExecuteSqlAsync($"""
                 UPDATE doc.CellValue SET ColumnDefId = {y.TargetFMonths[3]}, TableDefId = {y.TargetTableDefId}
                  WHERE PeriodKey = {March} AND TableRowId = {row} AND ColumnDefId = {y.SourceF}
                 """).ConfigureAwait(true);
             Assert.Equal(1, moved);
-            await AssertNamedAsync().ConfigureAwait(true);
+            await AssertNotNamedAsync().ConfigureAwait(true);
 
-            async Task AssertNamedAsync()
+            async Task AssertNotNamedAsync()
             {
                 using var response = await PostYearAsync(client, y, dryRun: true).ConfigureAwait(false);
                 var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
                 Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {body} {app.ErrorsText}");
-                var named = Assert.Single(
+                Assert.DoesNotContain(
                     JsonDocument.Parse(body).RootElement.GetProperty("items").EnumerateArray(), i => i.GetProperty("kind").GetString() == TypedKind);
-                Assert.Equal($"{y.TablePath}.{y.FCode}", named.GetProperty("path").GetString());
-                Assert.Equal(1, named.GetProperty("values").GetInt64());
             }
         }
         finally

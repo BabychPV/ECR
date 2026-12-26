@@ -1690,7 +1690,8 @@ public sealed partial class IntegrationCellPatcher(
     /// later entry of the source on another version ends the hold as well. <c>@renamed</c>: the columns of
     /// other versions whose code does not say which column they are today, mostly none; <c>n</c> is the code of today, without one the entries are of a
     /// column that is no more. <c>d</c>: it is not certain. Such a column only holds a cell, when a person typed its own last entry later than
-    /// everything that is certain; what the source wrote or a person emptied there says nothing.
+    /// everything that is certain; what the source wrote or a person emptied there says nothing. <c>m</c>: only its entries of this month; a move to
+    /// months in columns gave each month a column of its own (F188).
     /// </summary>
     private const string CellsOfPeopleSql = """
         SELECT p.RowKey, p.Code, p.Held, p.HumanId, p.FirstTable, p.LastTable
@@ -1704,12 +1705,31 @@ public sealed partial class IntegrationCellPatcher(
                MAX(MAX(cd.TableDefId)) OVER () AS LastTable
           FROM last_change AS lc
           JOIN cfg.ColumnDef AS cd ON cd.Id = lc.ColumnDefId
-          LEFT JOIN OPENJSON(@renamed) WITH (ColumnDefId int '$.c', Code nvarchar(200) '$.n', Doubt bit '$.d') AS k ON k.ColumnDefId = lc.ColumnDefId
+          LEFT JOIN @name AS k
+            ON k.ColumnDefId = lc.ColumnDefId AND (k.[Month] IS NULL OR k.[Month] = lc.[Month])
          CROSS APPLY (SELECT cd.Code, 0 AS Doubt WHERE k.ColumnDefId IS NULL UNION ALL SELECT k.Code, CAST(k.Doubt AS int) WHERE k.Code IS NOT NULL) AS x
          GROUP BY lc.RowKey, x.Code
                ) AS p
          WHERE p.HumanId IS NOT NULL;
         """;
+
+    /// <summary>
+    /// <c>@renamed</c> as a table: read once. Joined as JSON it was parsed again for each entry of the journal, 1.5 s for a document with 120 columns.
+    /// </summary>
+    private const string NamesSql = """
+        SET NOCOUNT ON;
+        DECLARE @name TABLE (ColumnDefId int NOT NULL, Code nvarchar(200) NULL, Doubt bit NOT NULL, [Month] int NULL, INDEX IX_name CLUSTERED (ColumnDefId));
+        INSERT INTO @name (ColumnDefId, Code, Doubt, [Month])
+        SELECT j.ColumnDefId, j.Code, j.Doubt, j.[Month]
+          FROM OPENJSON(@renamed) WITH (ColumnDefId int '$.c', Code nvarchar(200) '$.n', Doubt bit '$.d', [Month] int '$.m') AS j;
+        """;
+
+    /// <summary>The month of the entry, for the columns whose entries are told apart by it.</summary>
+    private const string MonthOfEntrySql = "CASE WHEN bm.ByMonth = 1 THEN c.PeriodKey % 100 END";
+
+    /// <summary>Whether the entries of a column are told apart by month.</summary>
+    private const string ColumnsByMonthSql =
+        "OUTER APPLY (SELECT TOP (1) 1 AS ByMonth FROM @name AS b WHERE b.ColumnDefId = c.ColumnDefId AND b.[Month] IS NOT NULL) AS bm";
 
     /// <summary>
     /// The text of the "cells whose last change was made by a human" query is production, and the test measures it as well.
@@ -1730,16 +1750,18 @@ public sealed partial class IntegrationCellPatcher(
     /// </para>
     /// </remarks>
     public const string ManualCellsSql = $"""
+        {NamesSql}
         WITH last_change AS (
-            SELECT c.RowKey, c.ColumnDefId, MAX(c.Id) AS LastId, MAX(CASE WHEN c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) THEN c.Id END) AS HumanId,
+            SELECT c.RowKey, c.ColumnDefId, {MonthOfEntrySql} AS [Month], MAX(c.Id) AS LastId, MAX(CASE WHEN c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) THEN c.Id END) AS HumanId,
                    MAX(CASE WHEN c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND DATALENGTH(c.NewValue) > 0 THEN c.Id END) AS TypedId
               FROM doc.TableRow AS r
               JOIN aud.CellChange AS c
                 ON c.DocumentId = @document
                AND c.TableRowId = r.Id
                AND c.PeriodKey = r.PeriodKey
+              {ColumnsByMonthSql}
              WHERE r.PeriodKey = @period AND r.TableInstanceId = @instance
-             GROUP BY c.RowKey, c.ColumnDefId
+             GROUP BY c.RowKey, c.ColumnDefId, {MonthOfEntrySql}
         )
         {CellsOfPeopleSql}
         """;
@@ -1753,8 +1775,9 @@ public sealed partial class IntegrationCellPatcher(
     /// in other instances (data from before routing was enabled) are older than its writes.
     /// </remarks>
     public const string ManualCellsRoutedSql = $"""
+        {NamesSql}
         WITH last_change AS (
-            SELECT c.RowKey, c.ColumnDefId, MAX(c.Id) AS LastId, MAX(CASE WHEN c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) THEN c.Id END) AS HumanId,
+            SELECT c.RowKey, c.ColumnDefId, {MonthOfEntrySql} AS [Month], MAX(c.Id) AS LastId, MAX(CASE WHEN c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) THEN c.Id END) AS HumanId,
                    MAX(CASE WHEN c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND DATALENGTH(c.NewValue) > 0 THEN c.Id END) AS TypedId
               FROM doc.TableInstance AS i
               JOIN doc.TableRow AS r
@@ -1763,9 +1786,10 @@ public sealed partial class IntegrationCellPatcher(
                 ON c.DocumentId = @document
                AND c.TableRowId = r.Id
                AND c.PeriodKey = r.PeriodKey
+              {ColumnsByMonthSql}
              WHERE i.DocumentId = @document AND i.TableDefId = @table AND i.SheetCopyId IS NULL
                AND i.PeriodKey BETWEEN @yearFrom AND @yearTo
-             GROUP BY c.RowKey, c.ColumnDefId
+             GROUP BY c.RowKey, c.ColumnDefId, {MonthOfEntrySql}
         )
         {CellsOfPeopleSql}
         """;
@@ -1824,14 +1848,14 @@ public sealed partial class IntegrationCellPatcher(
         public static HumanEntries None() => new(new HashSet<string>(StringComparer.Ordinal), new Dictionary<string, long>(StringComparer.Ordinal));
     }
 
-    private const string NoneRenamed = "[]";
+    private readonly EntriesUnderCodesOfToday _entries = new(db);
 
     /// <summary>The columns of the other versions with another code today, by project and table (<c>@renamed</c>); lives as long as the patcher.</summary>
     private readonly Dictionary<(int ProjectId, int TableDefId), string> _renamed = [];
 
     /// <summary>
     /// The entries of people under the codes the columns have today. A move to another version of the template does not touch the journal: an entry from
-    /// before keeps the id of the former column, and the column may have another code since (<c>cfg.ColumnRename</c>).
+    /// before keeps the id of the former column, and the column may have another code since (<c>cfg.ColumnRename</c>), or one for each month (F188).
     /// </summary>
     /// <remarks>
     /// The renames are looked up once for each table of a project, and only when a person has written and somebody, a person or the source, did so on another version; the journal of that one
@@ -1842,24 +1866,16 @@ public sealed partial class IntegrationCellPatcher(
     {
         var key = (target.ProjectId, target.TableDefId);
         var known = _renamed.TryGetValue(key, out var renamed);
-        var entries = await read(renamed ?? NoneRenamed).ConfigureAwait(false);
+        var entries = await read(renamed ?? EntriesUnderCodesOfToday.None).ConfigureAwait(false);
         if (known || entries.Tables.All(t => t == target.TableDefId))
         {
             return entries;
         }
 
-        var lineage = await new ColumnPathMapper(db).LineageInDoubtAsync(target.ColumnById.Keys, target.DocumentId, ct).ConfigureAwait(false);
-        var others = lineage.ByColumn
-            .SelectMany(p => p.Value.Linked.Union(p.Value.Doubtful).Select(id => (Id: id, target.ColumnById[p.Key].Code, Doubt: p.Value.Doubtful.Contains(id))))
-            .Where(c => lineage.Codes.ContainsKey(c.Id) && !target.ColumnById.ContainsKey(c.Id))
-            .GroupBy(c => c.Id)
-            .Where(g => g.Count() > 1 || g.Any(c => c.Doubt || !string.Equals(lineage.Codes[c.Id], c.Code, StringComparison.OrdinalIgnoreCase)))
-            .SelectMany(g => g)
-            .Select(c => new { c = c.Id, n = (string?)c.Code, d = c.Doubt })
-            .Concat(lineage.Others.Where(id => !target.ColumnById.ContainsKey(id)).Select(id => new { c = id, n = (string?)null, d = false }))
-            .ToList();
-        _renamed[key] = renamed = others.Count == 0 ? NoneRenamed : System.Text.Json.JsonSerializer.Serialize(others);
-        return others.Count == 0 ? entries : await read(renamed).ConfigureAwait(false);
+        _renamed[key] = renamed = await _entries.OfTablesAsync(
+            target.ProjectId, target.DocumentId, [target.TableDefId],
+            target.ColumnById.ToDictionary(c => c.Key, c => new ColumnOfToday(c.Value.Code, c.Value.IsMonthColumn ? c.Value.MonthNumber : null)), ct).ConfigureAwait(false);
+        return renamed == EntriesUnderCodesOfToday.None ? entries : await read(renamed).ConfigureAwait(false);
     }
 
     /// <summary>Executes the "human edits" query on its own connection: <c>rowKey:columnCode</c>.</summary>

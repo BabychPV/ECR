@@ -59,7 +59,7 @@ public static class TypedNumberDoubts
     /// <param name="history">The kept data, without this move.</param>
     /// <param name="renames">The renames of this move.</param>
     /// <param name="moved">Source column to target column, as the move takes them.</param>
-    /// <param name="byMonth">Source columns whose months go to a column each. The load does not find their entries again.</param>
+    /// <param name="byMonth">Source columns whose months go to a column each. The move keeps the pairs, so the load finds their entries again (F188).</param>
     /// <param name="sourceVersionId">The version the project is on.</param>
     /// <param name="targetVersionId">The version it moves to.</param>
     /// <param name="followed"><see cref="EntriesFollowRenames"/>.</param>
@@ -85,7 +85,8 @@ public static class TypedNumberDoubts
             {
                 if (byMonth.Contains(source.Id))
                 {
-                    found.Add(new TypedNumberEntry(entry.Id, source.Id, null, InDoubt: true));
+                    var certain = sources.Count == 1 && (source == entry || (!lost && graph.AreJoined(entry, source)) || (single && known.Contains(source)));
+                    found.Add(new TypedNumberEntry(entry.Id, source.Id, null, InDoubt: !certain || !followed));
                 }
                 else if (moved.TryGetValue(source.Id, out var id) && graph.Find(id) is { } target)
                 {

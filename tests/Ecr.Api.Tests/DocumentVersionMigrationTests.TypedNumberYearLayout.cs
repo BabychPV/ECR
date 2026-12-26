@@ -1,7 +1,9 @@
 // tests/Ecr.Api.Tests/DocumentVersionMigrationTests.TypedNumberYearLayout.cs
 using System.Net;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -21,11 +23,25 @@ namespace Ecr.Api.Tests;
 /// </remarks>
 public sealed partial class DocumentVersionMigrationTests
 {
-    [Fact]
+    /// <param name="way">
+    /// What happens beside the number typed in March. <c>cut</c>: the event of the move is kept, but its text ends in the middle, so nobody knows any more
+    /// where the months went. <c>source</c>: the source had written into the cell after the person. <c>cleared</c>: the person had emptied it again.
+    /// <c>after</c>: he empties it before the move and types 42 after it.
+    /// </param>
+    /// <param name="expected">What the cell holds after the load; the source has 12.</param>
+    /// <param name="origin">Who wrote it, as the screen says.</param>
+    /// <remarks>Mutations: do not read the map of the move - 12 instead of 42; answer nothing when there is no map - 12 in the case <c>cut</c>.</remarks>
+    [Theory]
+    [InlineData("", 42, Person)]
+    [InlineData("cut", 42, Person)]
+    [InlineData("source", 12, "Integration")]
+    [InlineData("cleared", 12, "Integration")]
+    [InlineData("after", 42, Person)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Task", "LAND-YEAR-L3")]
-    public async Task A_number_typed_in_March_stays_when_the_source_is_collected_after_the_move_to_the_year_layout()
+    public async Task A_number_typed_in_March_stays_when_the_source_is_collected_after_the_move_to_the_year_layout(
+        string way, int expected, string origin)
     {
         const int March = 209903;
         var y = await ArrangeYearAsync(targetMonths: 12, EnteredByMonth).ConfigureAwait(true);
@@ -35,6 +51,16 @@ public sealed partial class DocumentVersionMigrationTests
             var row = y.Row1ByPeriod[March];
             var column = y.TargetFMonths[3];
             await TypedInMarchAsync(y, row).ConfigureAwait(true);
+            if (way == "source")
+            {
+                await WrittenAsync(y, row, y.SourceF, "Integration", "42", hoursAgo: 1).ConfigureAwait(true);
+            }
+            else if (way is "cleared" or "after")
+            {
+                await WrittenAsync(y, row, y.SourceF, Person, null, hoursAgo: 1).ConfigureAwait(true);
+                await using var db = y.Builder.CreateContext();
+                await db.CellValues.Where(c => c.PeriodKeyValue == March && c.TableRowId == row && c.ColumnDefId == y.SourceF).ExecuteDeleteAsync().ConfigureAwait(true);
+            }
 
             using var app = CreateYearApp();
             using var client = await SignedInAsync(app, y.UserName).ConfigureAwait(true);
@@ -43,7 +69,33 @@ public sealed partial class DocumentVersionMigrationTests
             Assert.True(moved.StatusCode == HttpStatusCode.OK, $"{moved.StatusCode}: {body} {app.ErrorsText}");
             await using (var db = y.Builder.CreateContext())
             {
-                Assert.Equal(42m, await SingleNumberAsync(db, March, row, column).ConfigureAwait(true));
+                if (way == "after")
+                {
+                    db.CellValues.Add(new CellValue(
+                        new CellAddress(new PeriodKey(March), row, column), y.TargetTableDefId, new CellValueData { ValueNumeric = 42m }));
+                    await db.SaveChangesAsync().ConfigureAwait(true);
+                    await WrittenAsync(y, row, column, Person, "42", hoursAgo: 0).ConfigureAwait(true);
+                }
+
+                Assert.Equal(way == "cleared" ? null : 42m, await SingleNumberAsync(db, March, row, column).ConfigureAwait(true));
+            }
+
+            if (way == "cut")
+            {
+                await using var db = y.Builder.CreateContext();
+                var cut = await db.Database.ExecuteSqlAsync($"""
+                    SET XACT_ABORT ON;
+                    SET NOCOUNT ON;
+                    BEGIN TRAN;
+                    DISABLE TRIGGER ALL ON aud.SecurityEvent;
+                    SET NOCOUNT OFF;
+                    UPDATE aud.SecurityEvent SET DetailsJson = LEFT(DetailsJson, 60)
+                     WHERE EventType = N'DocumentVersionMigrated' AND ChangedByUserId = {y.UserId};
+                    SET NOCOUNT ON;
+                    ENABLE TRIGGER ALL ON aud.SecurityEvent;
+                    COMMIT;
+                    """).ConfigureAwait(true);
+                Assert.Equal(1, cut);
             }
 
             // The source of the month is connected to the column of the month: the one of F has no place in the new version.
@@ -62,7 +114,13 @@ public sealed partial class DocumentVersionMigrationTests
             }
 
             await using var after = y.Builder.CreateContext();
-            Assert.Equal(42m, await SingleNumberAsync(after, March, row, column).ConfigureAwait(true));
+            Assert.Equal((decimal?)expected, await SingleNumberAsync(after, March, row, column).ConfigureAwait(true));
+
+            // The screen says the same: a person typed it, or the source wrote it.
+            using var reader = app.Services.CreateScope();
+            var last = await reader.ServiceProvider.GetRequiredService<Ecr.Application.Integration.RawData.ICellSourceStore>()
+                .LastWriteAsync(y.Doc.DocumentId, y.TargetTableDefId, y.Row1Key, column, [March], CancellationToken.None).ConfigureAwait(true);
+            Assert.Equal(origin, last?.Origin);
         }
         finally
         {
@@ -74,6 +132,17 @@ public sealed partial class DocumentVersionMigrationTests
 
             await CleanupYearAsync(y).ConfigureAwait(true);
         }
+    }
+
+    private static async Task WrittenAsync(YearScenario y, long row, int column, string origin, string? value, int hoursAgo)
+    {
+        const int March = 209903;
+        await using var db = y.Builder.CreateContext();
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue,
+                                        ChangedByUserId, Origin, IsLateEdit, IsOutOfWindow)
+            VALUES ({DateTime.UtcNow.AddHours(-hoursAgo)}, {March}, {y.Doc.DocumentId}, {row}, {y.Row1Key}, {column}, N'41', {value}, {y.UserId}, {origin}, 0, 0)
+            """).ConfigureAwait(false);
     }
 
     /// <summary>The columns F_M01..F_M12 of the new version are entered, not calculated.</summary>
