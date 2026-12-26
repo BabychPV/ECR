@@ -4,6 +4,7 @@ using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Recalculation;
 using Ecr.Application.Security;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
@@ -88,6 +89,56 @@ public sealed class ApprovedSheetsPassTests
         Assert.Empty(Written());
     }
 
+    /// <summary>
+    /// A relation takes its numbers from an approved sheet: a sheet that is written gets the sum of the approved numbers. An approved one keeps its own, and
+    /// its mark is worked out from what the source would be today.
+    /// </summary>
+    /// <param name="middleApproved">The sheet the relation writes into is approved too.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F241")]
+    public async Task A_relation_sums_the_approved_numbers_of_its_source(bool middleApproved)
+    {
+        Arrange(storedF: 30m);
+        SheetDef[] approved = middleApproved ? [_source, _middle] : [_source];
+        ApprovedWhenRead(approved);
+        ApprovedWhenWritten(approved);
+
+        await Service().RecalculateAllAsync(DocumentId, Period, CancellationToken.None);
+
+        Assert.Empty(Written());
+        Assert.Equal(middleApproved ? "F, P" : "F", Marked());
+    }
+
+    /// <summary>
+    /// The approved source is returned to work while the pass calculates: now its number is written, and what reads it was calculated with the old one.
+    /// Nothing is written; the job runs again and writes all of them from the same number.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F241")]
+    public async Task A_sheet_returned_to_work_while_the_pass_calculates_starts_it_again()
+    {
+        Arrange(storedF: 30m);
+        ApprovedWhenRead(_source);
+        ApprovedWhenWritten();
+
+        var refused = await Assert.ThrowsAsync<ConcurrencyConflictException>(
+            () => Service().RecalculateAllAsync(DocumentId, Period, CancellationToken.None));
+
+        Assert.Equal("ECR-CALC-0409", refused.ErrorCode);
+        Assert.Equal("err.ECR-CALC-0409.recalcStateChanged", refused.Details?["messageKey"]);
+        Assert.Empty(Written());
+        Assert.Equal(string.Empty, Marked());
+
+        ApprovedWhenRead();
+        await Service().RecalculateAllAsync(DocumentId, Period, CancellationToken.None);
+
+        Assert.Equal(["F=60", "P=61", "Q=120", "R=60"], Written());
+    }
+
     /// <summary>Sheets approved when the pass reads the month.</summary>
     private void ApprovedWhenRead(params SheetDef[] sheets)
     {
@@ -127,6 +178,18 @@ public sealed class ApprovedSheetsPassTests
             .SelectMany(c => c.Upserts)
             .Select(c => FormattableString.Invariant($"{codes[c.Address.ColumnDefId]}={c.Value.ValueNumeric:0.##}"))
             .Order(StringComparer.Ordinal)];
+    }
+
+    /// <summary>The columns that got the mark "would be another number today".</summary>
+    private string Marked()
+    {
+        var codes = new[] { _source, _middle, _reader }.SelectMany(s => s.Tables).SelectMany(t => t.Columns).ToDictionary(c => c.Id, c => c.Code);
+        return string.Join(", ", _errors.ReceivedCalls()
+            .Where(c => c.GetMethodInfo().Name == nameof(IFormulaErrorStore.ApplyAsync))
+            .SelectMany(c => (IReadOnlyCollection<FormulaErrorRow>)c.GetArguments()[0]!)
+            .Where(e => e.ErrorCode == FormulaError.ApprovedCode)
+            .Select(e => codes[e.ColumnDefId])
+            .Order(StringComparer.Ordinal));
     }
 
     private RecalculationService Service()
