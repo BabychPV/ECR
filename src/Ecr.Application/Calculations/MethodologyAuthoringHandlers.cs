@@ -739,21 +739,24 @@ public sealed class SetMethodologyRowActivityFilterHandler(
 
         DateTime changedAt = default;
         IReadOnlyList<CalculatedTableMonth> months = [];
+        var written = 0;
         await uow.ExecuteInTransactionAsync(
-            async token => (changedAt, months) = await SaveAsync(methodology, before, token).ConfigureAwait(false), ct).ConfigureAwait(false);
+            async token => (changedAt, months, written) = await SaveAsync(methodology, before, token).ConfigureAwait(false), ct).ConfigureAwait(false);
 
         // The change is saved: a request that is cancelled now must not leave the months without their recalculation.
-        await EnqueueAsync(methodology, changedAt, months).ConfigureAwait(false);
+        await EnqueueAsync(methodology, changedAt, months, written).ConfigureAwait(false);
 
         return result;
     }
 
-    /// <summary>The filter, the registry it uses, the record of the change and the marks: all or nothing. Returns the moment and the months.</summary>
-    private async Task<(DateTime ChangedAt, IReadOnlyList<CalculatedTableMonth> Months)> SaveAsync(
+    /// <summary>
+    /// The filter, the registry it uses, the record of the change and the marks: all or nothing. Returns the moment, the months and how many marks were written.
+    /// </summary>
+    private async Task<(DateTime ChangedAt, IReadOnlyList<CalculatedTableMonth> Months, int Written)> SaveAsync(
         Methodology methodology, string? before, CancellationToken ct)
     {
         var changedAt = clock.UtcNow;
-        var months = await ReachedMonthsAsync(methodology, ct).ConfigureAwait(false);
+        var months = await ReachedMonthsAsync(methodology, changedAt, ct).ConfigureAwait(false);
 
         // fx-methodology-substance-registry-use: published versions use the filter's registry from now on.
         await registryUses
@@ -777,9 +780,9 @@ public sealed class SetMethodologyRowActivityFilterHandler(
                 ChangedByUserId: currentUser.UserId ?? 0,
                 CorrelationId: currentUser.CorrelationId);
         await audit.WriteStructureChangeAsync(record, ct).ConfigureAwait(false);
-        await bindingMonths.MarkAsync(await TablesAsync(methodology, ct).ConfigureAwait(false), months, ct).ConfigureAwait(false);
+        var written = await bindingMonths.MarkAsync(await TablesAsync(methodology, ct).ConfigureAwait(false), months, ct).ConfigureAwait(false);
 
-        return (changedAt, months);
+        return (changedAt, months, written);
     }
 
     /// <summary>Tables of the active bindings: the filter reaches no other.</summary>
@@ -788,18 +791,20 @@ public sealed class SetMethodologyRowActivityFilterHandler(
             .Where(b => b.IsActive).Select(b => b.TableDefId).Distinct().Order()];
 
     /// <summary>
-    /// Calculated months, approved ones included, in which a version of the <c>Formulas</c> engine is in force. A month of a document counts
-    /// as approved only when every reached table in it lies on an approved sheet.
+    /// Months that are calculated or were being calculated since the change, approved ones included, in which a version of the <c>Formulas</c> engine is in force.
+    /// A month of a document counts as approved only when every reached table in it lies on an approved sheet.
     /// </summary>
-    private async Task<IReadOnlyList<CalculatedTableMonth>> ReachedMonthsAsync(Methodology methodology, CancellationToken ct)
-        => [.. (await bindingMonths.ListCalculatedAsync(await TablesAsync(methodology, ct).ConfigureAwait(false), ct).ConfigureAwait(false))
+    private async Task<IReadOnlyList<CalculatedTableMonth>> ReachedMonthsAsync(Methodology methodology, DateTime since, CancellationToken ct)
+        => [.. (await OverlappingRunMark
+                .ListReachedAsync(bindingMonths, await TablesAsync(methodology, ct).ConfigureAwait(false), since, clock.UtcNow, ct)
+                .ConfigureAwait(false))
             .Where(m => methodology.VersionOn(m.PeriodEnd)?.Engine == MethodologyEngine.Formulas)];
 
     /// <summary>
     /// Marks the months of a calculation that ran during the save and queues the months that may be recalculated. Never throws: the
     /// filter is already saved, and a month that was not queued stays marked.
     /// </summary>
-    private async Task EnqueueAsync(Methodology methodology, DateTime changedAt, IReadOnlyList<CalculatedTableMonth> months)
+    private async Task EnqueueAsync(Methodology methodology, DateTime changedAt, IReadOnlyList<CalculatedTableMonth> months, int written)
     {
         try
         {
@@ -807,8 +812,8 @@ public sealed class SetMethodologyRowActivityFilterHandler(
             {
                 months = await OverlappingRunMark
                              .WriteAsync(
-                                 bindingMonths, await TablesAsync(methodology, CancellationToken.None).ConfigureAwait(false), changedAt, months,
-                                 token => ReachedMonthsAsync(methodology, token))
+                                 bindingMonths, await TablesAsync(methodology, CancellationToken.None).ConfigureAwait(false), changedAt,
+                                 written > 0 ? months : [], token => ReachedMonthsAsync(methodology, changedAt, token))
                              .ConfigureAwait(false)
                          ?? months;
             }
@@ -1041,7 +1046,7 @@ public sealed class SaveCalculationBindingHandler(
             try
             {
                 months = await OverlappingRunMark
-                             .WriteAsync(bindingMonths, [question.TableDefId], saved.ChangedAt, months, saved.RelistAsync!)
+                             .WriteAsync(bindingMonths, [question.TableDefId], saved.ChangedAt, saved.Written > 0 ? months : [], saved.RelistAsync!)
                              .ConfigureAwait(false)
                          ?? months;
             }
@@ -1065,13 +1070,14 @@ public sealed class SaveCalculationBindingHandler(
 
     /// <summary>What was saved.</summary>
     /// <param name="Binding">The binding.</param>
-    /// <param name="Months">Calculated months whose numbers the change can alter; empty - none.</param>
+    /// <param name="Months">Months, calculated or being calculated, whose numbers the change can alter; empty - none.</param>
     /// <param name="Question">Whose numbers the change can alter; <c>null</c> - nobody's.</param>
     /// <param name="ChangedAt">Moment of the change, before its months were listed.</param>
     /// <param name="RelistAsync">Lists the months again.</param>
+    /// <param name="Written">How many marks were written with the change.</param>
     private sealed record SavedBinding(
         CalculationBindingDto Binding, IReadOnlyList<CalculatedTableMonth> Months, BindingNumbersQuestion? Question = null,
-        DateTime ChangedAt = default, Func<CancellationToken, Task<IReadOnlyList<CalculatedTableMonth>>>? RelistAsync = null);
+        DateTime ChangedAt = default, Func<CancellationToken, Task<IReadOnlyList<CalculatedTableMonth>>>? RelistAsync = null, int Written = 0);
 
     /// <summary>Версія шаблону, якій належить колонка; <c>null</c> — колонки немає.</summary>
     /// <param name="columnDefId">Колонка-приймач.</param>
@@ -1209,7 +1215,7 @@ public sealed class SaveCalculationBindingHandler(
         // the change, or the approval would hide the mark.
         var changedAt = clock.UtcNow;
         var months = altersNumbers
-            ? await ReachedMonthsAsync(methodology, tableDefId, ct).ConfigureAwait(false)
+            ? await ReachedMonthsAsync(methodology, tableDefId, changedAt, ct).ConfigureAwait(false)
             : [];
 
         // ⛔ The one place of the refusal: nothing is saved yet, the transaction and the lock of the version are held, and an exception from
@@ -1289,9 +1295,10 @@ public sealed class SaveCalculationBindingHandler(
                 ChangedByUserId: userId,
                 CorrelationId: currentUser.CorrelationId);
         await audit.WriteStructureChangeAsync(record, ct).ConfigureAwait(false);
+        var written = 0;
         if (bindingMonths is not null)
         {
-            await bindingMonths.MarkAsync([tableDefId], months, ct).ConfigureAwait(false);
+            written = await bindingMonths.MarkAsync([tableDefId], months, ct).ConfigureAwait(false);
             if (question is not null && (question.Conditions is not null || binding.IsActive != (before?.IsActive == true)))
             {
                 var submitted = await bindingMonths.NoteSubmittedAsync(question, changedAt, ct).ConfigureAwait(false);
@@ -1311,15 +1318,18 @@ public sealed class SaveCalculationBindingHandler(
 
         return new SavedBinding(
             MethodologyAuthoringMap.Binding(binding), months, question, changedAt,
-            token => ReachedMonthsAsync(methodology, tableDefId, token));
+            token => ReachedMonthsAsync(methodology, tableDefId, changedAt, token), written);
     }
 
-    /// <summary>Calculated months of the table for which the methodology has a version: in an earlier month the binding gives nothing.</summary>
+    /// <summary>
+    /// Months of the table that are calculated or were being calculated since the change, for which the methodology has a version: in an earlier month the
+    /// binding gives nothing.
+    /// </summary>
     private async Task<IReadOnlyList<CalculatedTableMonth>> ReachedMonthsAsync(
-        Methodology methodology, int tableDefId, CancellationToken ct)
+        Methodology methodology, int tableDefId, DateTime since, CancellationToken ct)
         => bindingMonths is null
             ? []
-            : [.. (await bindingMonths.ListCalculatedAsync([tableDefId], ct).ConfigureAwait(false))
+            : [.. (await OverlappingRunMark.ListReachedAsync(bindingMonths, [tableDefId], since, clock.UtcNow, ct).ConfigureAwait(false))
                 .Where(m => methodology.VersionOn(m.PeriodEnd) is not null)];
 
     /// <summary>The change does not alter a number that is already approved.</summary>
