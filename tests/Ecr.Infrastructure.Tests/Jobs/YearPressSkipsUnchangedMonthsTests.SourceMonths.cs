@@ -46,6 +46,61 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     }
 
     /// <summary>
+    /// F231: a project of quarters. The third quarter of the source changed: only the third quarter of the reader is calculated again (and
+    /// the one on the screen), not every quarter whose number is near.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "F231")]
+    public async Task A_change_of_the_third_quarter_of_the_source_wakes_only_the_third_quarter()
+    {
+        _withGraph = true;
+        var (builder, document) = await ArrangeAsync();
+        var (source, sourcePeriod) = await ConsumerReadsSourceAsync(builder, document, "month");
+        await using (var db = builder.CreateContext())
+        {
+            await db.Projects.Where(p => p.Id == document.ProjectId)
+                .ExecuteUpdateAsync(u => u.SetProperty(p => p.PeriodKind, PeriodKind.Quarterly));
+        }
+
+        await CellChangeAsync(
+            source, sourcePeriod, source.MonthColumnDefIds[6], Application.Documents.CellChangeOrigins.UserEdit, Baseline.AddMinutes(1));
+
+        var run = await PressAsync(builder, document, screen: 202601, Press);
+
+        Assert.Equal([202601, 202603], run.Steps);
+    }
+
+    /// <summary>
+    /// F231: the runs from before the update recorded the quarters of a source as 01, 04, 07 and 10. No quarter is woken because these numbers
+    /// are gone: nothing has changed in the source, so only the quarter on the screen is calculated.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "F231")]
+    public async Task Quarters_recorded_before_the_update_wake_nothing_by_themselves()
+    {
+        _withGraph = true;
+        var (builder, document) = await ArrangeAsync();
+        await ConsumerReadsSourceAsync(builder, document, "month");
+        await using (var db = builder.CreateContext())
+        {
+            await db.Projects.Where(p => p.Id == document.ProjectId)
+                .ExecuteUpdateAsync(u => u.SetProperty(p => p.PeriodKind, PeriodKind.Quarterly));
+            var now = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(
+                await new Ecr.Infrastructure.Persistence.DocumentSourceIssues(db, SourceDependencyWorld.Graph(db))
+                    .SourceStatesJsonAsync(document.DocumentId, [Year], CancellationToken.None))!;
+            var first = now.Single(s => s.Key.EndsWith(":202601", StringComparison.Ordinal));
+            int[] oldNumbers = [202601, 202604, 202607, 202610];
+            var recorded = System.Text.Json.JsonSerializer.Serialize(oldNumbers.ToDictionary(p => $"{first.Key[..^6]}{p}", _ => first.Value));
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE calc.CalculationRun SET SourceStateJson = {recorded} WHERE DocumentId = {document.DocumentId} AND Status = N'Current'");
+        }
+
+        var run = await PressAsync(builder, document, screen: 202601, Press);
+
+        Assert.Equal([202601], run.Steps);
+    }
+
+    /// <summary>
     /// The history of the source: a reopened March wakes March of the reader, a decision to leave the approved values of March changes no
     /// number and wakes nothing (the month on the screen is always calculated).
     /// </summary>
