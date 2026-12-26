@@ -486,6 +486,16 @@ public interface IMethodologyStore
         return result;
     }
 
+    /// <summary>
+    /// Whether nothing makes a number of a template formula old in any of the months: no registry the formulas read changed since, no job of theirs was lost,
+    /// neither the header nor the name of a sheet changed. One command, and much less to read than <see cref="GetCalculationFreshnessManyAsync"/>.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKeys">Months.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns><c>false</c> - something may; which month and why, <see cref="GetCalculationFreshnessManyAsync"/> says.</returns>
+    public Task<bool> NoFormulaIsBehindAsync(long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct) => Task.FromResult(false);
+
     /// <summary>Код методології й номер версії — для підпису числа (F-21).</summary>
     /// <param name="methodologyVersionIds">Версії.</param>
     /// <param name="ct">Токен скасування.</param>

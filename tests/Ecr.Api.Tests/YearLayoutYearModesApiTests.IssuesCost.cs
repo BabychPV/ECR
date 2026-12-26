@@ -477,8 +477,18 @@ public sealed partial class YearLayoutYearModesApiTests
             """).ConfigureAwait(false);
     }
 
-    /// <summary>Logical reads of the commands of one request, by table; the commands are found by the trace of the request.</summary>
+    /// <summary>Logical reads of the commands of one request, by table.</summary>
     private async Task<Dictionary<string, long>> ReadsAsync(HttpClient client, string url)
+    {
+        var commands = await CommandsAsync(client, url).ConfigureAwait(false);
+        var (reads, replayed, skipped) = await PagedOpenLoadKit.LogicalReadsAsync(sql.ConnectionString, commands).ConfigureAwait(false);
+        output.WriteLine($"{replayed} commands replayed, {skipped} skipped");
+        Assert.True(replayed > skipped, $"{replayed} commands replayed, {skipped} skipped");
+        return reads;
+    }
+
+    /// <summary>The commands of one request; they are found by the trace of the request.</summary>
+    private static async Task<List<SqlCommand>> CommandsAsync(HttpClient client, string url)
     {
         var trace = ActivityTraceId.CreateRandom();
         var commands = new List<SqlCommand>();
@@ -492,10 +502,7 @@ public sealed partial class YearLayoutYearModesApiTests
             counter.AssertObserved();
         }
 
-        var (reads, replayed, skipped) = await PagedOpenLoadKit.LogicalReadsAsync(sql.ConnectionString, commands).ConfigureAwait(false);
-        output.WriteLine($"{replayed} commands replayed, {skipped} skipped");
-        Assert.True(replayed > skipped, $"{replayed} commands replayed, {skipped} skipped");
-        return reads;
+        return commands;
 
         bool Keep(DbCommand command)
         {
