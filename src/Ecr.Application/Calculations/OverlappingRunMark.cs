@@ -17,7 +17,7 @@ internal static class OverlappingRunMark
     /// <param name="months">Runs and months of the tables.</param>
     /// <param name="tables">Tables whose numbers the change can alter.</param>
     /// <param name="changedAt">Moment of the change, taken before its months were listed.</param>
-    /// <param name="marked">Months marked with the change.</param>
+    /// <param name="marked">Months marked with the change; empty - no entry was written, whatever was listed.</param>
     /// <param name="relistAsync">The calculated months the change reaches now.</param>
     /// <param name="published">The change is a publication: the mark names it.</param>
     /// <returns>The months listed again when they were marked; <c>null</c> - there was no such calculation.</returns>
