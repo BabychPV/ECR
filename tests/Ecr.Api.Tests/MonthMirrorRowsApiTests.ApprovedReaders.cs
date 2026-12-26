@@ -62,7 +62,7 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>The workbook of the approved month has the rows of its page: neither the row added later nor its value.</summary>
-    /// <remarks>MUTATION: in <c>ExcelExporter.ExportAsync</c> do not call <c>LateRows.LeaveOutAsync</c> - red.</remarks>
+    /// <remarks>MUTATION: in <c>ExcelExporter</c> take the rows and the values as they were read, not those of <c>LateRows.ContentAsync</c> - red.</remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]

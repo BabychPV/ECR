@@ -47,8 +47,8 @@ public sealed partial class ArchivedYearOwnerMonthApiTests
     /// added later. One application that goes on running, so what it remembers of the table counts too.
     /// </summary>
     /// <remarks>
-    /// MUTATIONS: in <c>GetRequiredInputsHandler.ScanAsync</c> take no late rows; in <c>ValidateDocumentHandler</c> do not call
-    /// <c>LateRows.LeaveOutAsync</c> for the tables without rules (<c>extraRows</c>) - the late row is in the answer.
+    /// MUTATIONS: in <c>GetRequiredInputsHandler.ScanAsync</c> take no late rows; in <c>ValidateDocumentHandler</c> do not take the rows
+    /// of <c>LateRows.ContentAsync</c> for the tables without rules (<c>extraRows</c>) - the late row is in the answer.
     /// </remarks>
     [Theory]
     [Trait("Requirement", "R4-approved-rows")]
