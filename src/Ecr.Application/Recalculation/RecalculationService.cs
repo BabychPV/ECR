@@ -1089,10 +1089,10 @@ public sealed partial class RecalculationService(
 
         // F216: a pass over several sheets works out approved ones too, for the mark; what is written reads their approved numbers. A submission is of
         // one sheet, but with a relation it works out the relations of the whole document and what reads them.
-        var approvedKept = evaluationState is { HasApprovedSheet: true } && !writeApproved && !snapshot.WorkflowNone && workflow is not null
-                           && copyScope is null
-                           && (relationsActive
-                               || targets.Where(formulas.ContainsKey).Select(id => formulas[id].Table.SheetDefId).Distinct().Skip(1).Any())
+        var readsApprovals = evaluationState is not null && !writeApproved && !snapshot.WorkflowNone && workflow is not null && copyScope is null
+                             && (relationsActive
+                                 || targets.Where(formulas.ContainsKey).Select(id => formulas[id].Table.SheetDefId).Distinct().Skip(1).Any());
+        var approvedKept = readsApprovals && evaluationState!.HasApprovedSheet
             ? await ApprovedColumnsAsync(
                     instance.DocumentId, periodKey, snapshot, openAnchorYear,
                     openAnchorYear is null ? null : await YearStatesOfSheetsAsync().ConfigureAwait(false),
@@ -1634,7 +1634,7 @@ public sealed partial class RecalculationService(
             heldSheet, approverEditSheets, writeSubmitted, writeApproved, allowClosed, changedColumns, submittedWritten,
             submittedYearWritten, rowMonths, marks, sharedLocks)
         {
-            ApprovedSheets = approvedSheets?.Sheets,
+            ApprovedSheets = approvedSheets?.Sheets ?? (readsApprovals ? new HashSet<int>() : null),
         };
     }
 
@@ -1845,7 +1845,7 @@ public sealed partial class RecalculationService(
                 }
             }
 
-            var approved = marks is null ? null : new HashSet<(int SheetDefId, long? CopyId)>();
+            var approved = marks is null && pending.ApprovedSheets is null ? null : new HashSet<(int SheetDefId, long? CopyId)>();
             var monthStates = rowMonths is null && sharedLocks is null
                 ? null
                 : new Dictionary<(int SheetDefId, int PeriodKey), Domain.Enums.DocumentStatus>();
@@ -1867,6 +1867,17 @@ public sealed partial class RecalculationService(
                                        && key.SheetCopyId is null && wereApproved.Contains(key.SheetDefId) && writable.Contains(key)))
             {
                 throw StateChanged(instance.DocumentId, periodKey.Value, wereApproved.First(sheet => writable.Contains((sheet, null))));
+            }
+
+            // The other way round: a sheet approved since is not written, and what reads it was calculated with the number it does not get.
+            foreach (var approvedNow in pending.ApprovedSheets is { } knownApproved
+                         ? approved!.Where(sheet => sheet.CopyId is null && !knownApproved.Contains(sheet.SheetDefId))
+                         : [])
+            {
+                if (byInstance.Any(i => i.Value.Count > 0 && sheetOfInstance.TryGetValue(i.Key, out var key) && key == approvedNow))
+                {
+                    throw StateChanged(instance.DocumentId, periodKey.Value, approvedNow.SheetDefId);
+                }
             }
 
             // A month approved after the states were read shows a number of the year that was calculated without knowing it: the job starts again.
@@ -2139,7 +2150,7 @@ public sealed partial class RecalculationService(
         /// <summary>As <see cref="FormulaWriteOutputs.StartedAt"/>.</summary>
         public DateTime? StartedAt { get; init; }
 
-        /// <summary>Sheets that were approved when the pass was worked out; <c>null</c> - not asked, or none.</summary>
+        /// <summary>Sheets that were approved when the pass was worked out; <c>null</c> - the pass is of one sheet, or approvals don't matter to it.</summary>
         public IReadOnlySet<int>? ApprovedSheets { get; init; }
     }
 
