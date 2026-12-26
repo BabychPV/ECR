@@ -585,9 +585,9 @@ internal static partial class ApprovedReadsMark
         {
             var target = targets[n];
             var version = versions[target.TemplateVersionId];
-            if (newVersions?.Of(target, version) is { } published)
+            if (newVersions?.Of(target, version) is { Count: > 0 } changed)
             {
-                marks.Add(new Live(target.PeriodKey, published));
+                marks.Add(new Live(target.PeriodKey, changed.Min(c => c.PublishedAt), changed));
             }
 
             if (await RowsReadAsync(db, runtime, edges, version, target, rows, approvals, rowReads, ct).ConfigureAwait(false)
@@ -672,7 +672,7 @@ internal static partial class ApprovedReadsMark
             [
                 .. marks
                     .GroupBy(m => m.PeriodKey)
-                    .Select(g => new Live(g.Key, g.Min(m => m.Since)))
+                    .Select(g => new Live(g.Key, g.Min(m => m.Since), Cause: CauseOf([.. g])))
                     .OrderBy(m => m.PeriodKey),
             ],
             readsLast,

@@ -9153,3 +9153,10 @@ reopened, or a person leaves the approved one.
 - The package of a template has `showTotal: false` for such a column and no field otherwise. A package without the field shows the total; an older
   build refuses a package that has it.
 - The way back of CT01 prints the columns whose total was switched off, then drops the setting: the older build shows every total again.
+
+## ✎ 2026-12-26 What has changed since the approval of a month (F12)
+
+- `GET …/calc-status`: `staleMonths[].cause: { dataChanged, versions: [{ methodologyId, code, nameL10n, approvedVersion, version, publishedAt }], versionCount } | null`.
+  At most five versions, by code; `versionCount` counts all. `approvedVersion = null` - no version was valid for the month at the approval.
+- `null` for a month that is not marked as approved and for a reader without `Calculation.View`.
+- Nothing is stored and there is no command more: the names come with the versions that were read before.

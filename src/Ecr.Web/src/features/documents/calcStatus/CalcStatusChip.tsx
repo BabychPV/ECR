@@ -1,8 +1,9 @@
 import { useId, useState, type JSX } from 'react';
 import { Badge, Button, Group, Popover, Stack, Text, VisuallyHidden } from '@mantine/core';
-import { formatDateTime, formatTime } from '@/shared/format/datetime';
+import { formatDate, formatDateTime, formatTime } from '@/shared/format/datetime';
 import { formatMonthName } from '@/shared/format';
 import { t } from '@/shared/i18n';
+import { localized } from '@/shared/i18n/localized';
 import { badgeLook } from '@/shared/ui/StatusBadge';
 import { DisabledReason } from '@/features/common/DisabledReason';
 import { useDrawnTables } from '@/features/grid/drawnTables';
@@ -12,6 +13,7 @@ import {
   NoPreviousMonths,
   previousMonthsAfter,
   previousShown,
+  type ApprovedCause,
   type CalcStatusView,
   type CardStaleness,
   type JobOrigin,
@@ -78,11 +80,45 @@ interface LockedNote {
   readonly hint: string | undefined;
 }
 
+/** F12: approved months by what has changed since; months with the same cause are one note. Without a cause — the general words. */
+function approvedNotes(view: CalcStatusView): LockedNote[] {
+  const byCause = new Map<string, { readonly cause: ApprovedCause | null; readonly months: string[] }>();
+  for (const month of view.lockedMonths) {
+    if (month.reason !== 'approved') continue;
+    const { cause } = month;
+    const key = JSON.stringify(cause && [cause.dataChanged, cause.versionCount, cause.versions.map((v) => [v.methodologyId, v.approvedVersion, v.version])]);
+    const known = byCause.get(key) ?? { cause, months: [] };
+    known.months.push(short(month.periodKey));
+    byCause.set(key, known);
+  }
+  return [...byCause.values()].map(({ cause, months: list }) => {
+    const months = list.join(', ');
+    if (cause === null) return { id: 'locked', text: lockedNote('approved', months), hint: t('calcStatus.approvedMonthsHint') };
+    const more = cause.versionCount - cause.versions.length;
+    const lines = [
+      ...cause.versions.map((v) => {
+        const said = { name: localized(v.nameL10n) || v.code, from: v.approvedVersion ?? '', to: v.version, date: formatDate(v.publishedAt) };
+        return v.approvedVersion === null ? t('calcStatus.approvedVersionFirst', { name: said.name, to: said.to, date: said.date }) : t('calcStatus.approvedVersion', said);
+      }),
+      ...(more > 0 ? [t('calcStatus.approvedVersionsMore', { count: more })] : []),
+      t('calcStatus.approvedMonthsNext'),
+    ];
+    const text =
+      cause.versionCount === 0
+        ? t('calcStatus.approvedMonthsData', { months })
+        : cause.dataChanged
+          ? t('calcStatus.approvedMonthsBoth', { months })
+          : t('calcStatus.approvedMonthsVersions', { months });
+    return { id: 'locked', text, hint: lines.join('\n') };
+  });
+}
+
 function notesOf(view: CalcStatusView): LockedNote[] {
   const reasons: LockedReason[] = ['closed', 'notOpen', 'approved', 'archived'];
   return reasons.flatMap((reason) => {
+    if (reason === 'approved') return approvedNotes(view);
     const months = view.lockedMonths.filter((month) => month.reason === reason).map((month) => short(month.periodKey));
-    return months.length === 0 ? [] : [{ id: 'locked' as const, text: lockedNote(reason, months.join(', ')), hint: reason === 'approved' ? t('calcStatus.approvedMonthsHint') : undefined }];
+    return months.length === 0 ? [] : [{ id: 'locked' as const, text: lockedNote(reason, months.join(', ')), hint: undefined }];
   });
 }
 

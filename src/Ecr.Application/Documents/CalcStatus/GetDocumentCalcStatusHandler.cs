@@ -271,6 +271,12 @@ public sealed class GetDocumentCalcStatusHandler(
                     await store.ApprovedReadsChangedAsync(documentId, ct).ConfigureAwait(false))
                 .ConfigureAwait(false);
 
+        // F12: which methodology has another version is for those who may see methodologies; the others are told that something has changed.
+        if (viewer?.Has(CalculationYear.GetCalculationYearHandler.Permission, projectId) != true)
+        {
+            months = [.. months.Select(m => m.Cause is null ? m : m with { Cause = null })];
+        }
+
         var floor = clock.UtcNow - FailureWindow;
         // F46: in a year layout a failure belongs to its month, a newer calculation of another month does not take it away.
         var failures = year is { } ofYear
