@@ -16,9 +16,9 @@ namespace Ecr.Api.Tests;
 
 /// <summary>
 /// F250: a project of quarters or of its own periods can no longer be made with a template that has columns for single months. Nobody can say
-/// which of the three months of a quarter such a column takes. Every door asks the same rule; the projects of that kind that exist stay open.
-/// The move of a document to another version is in <c>DocumentVersionMigrationTests.QuarterMonths.cs</c>, the nightly door in
-/// <c>ProjectRolloverJobTests</c>.
+/// which of the three months of a quarter such a column takes. Every door asks the same rule; the projects of that kind that exist stay open, and
+/// their next year is made with what they have. The move of a document to another version is in
+/// <c>DocumentVersionMigrationTests.QuarterMonths.cs</c>, the next year by the nightly job in <c>ProjectRolloverJobTests</c>.
 /// </summary>
 /// <remarks>
 /// Mutations: <c>MonthColumnFit.Holds</c> answers true - every refusal red; it answers false for months - the second half of the first test red;
@@ -116,11 +116,32 @@ public sealed class QuarterProjectMonthColumnsApiTests(SqlServerFixture sql) : I
         await AssertCreatedAsync(app, await CloneAsync(client, s.Plain.ProjectId, code));
     }
 
-    /// <summary>The next year is a new project, so it is refused; the project itself opens as before, and nothing is written about a refusal.</summary>
+    /// <summary>A project of before the list of templates has only its main version, and the copy takes it.</summary>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "F250")]
-    public async Task The_next_year_of_a_project_of_quarters_with_month_columns_is_not_made_and_the_project_stays_open()
+    public async Task A_copy_is_not_made_either_when_only_the_main_version_of_the_project_is_known()
+    {
+        var s = await ArrangeAsync();
+        using var app = new EcrApiFactory(sql);
+        var client = await SignInAsync(app, s.UserName);
+
+        await SetPeriodKindAsync(s.WithMonths.ProjectId, PeriodKind.Quarterly);
+        await using (var db = Context())
+        {
+            Assert.Equal(1, await db.ProjectTemplates.Where(t => t.ProjectId == s.WithMonths.ProjectId).ExecuteDeleteAsync());
+        }
+
+        var code = NewCode();
+        await AssertRefusedAsync(await CloneAsync(client, s.WithMonths.ProjectId, code));
+        Assert.Equal(0, await CountByCodeAsync(code));
+    }
+
+    /// <summary>The next year brings nothing the project did not have, so it is made, and the project itself opens as before.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F250")]
+    public async Task The_next_year_of_a_project_of_quarters_that_has_month_columns_is_made_and_the_project_stays_open()
     {
         var s = await ArrangeAsync();
         using var app = new EcrApiFactory(sql);
@@ -132,11 +153,14 @@ public sealed class QuarterProjectMonthColumnsApiTests(SqlServerFixture sql) : I
         var document = await client.GetAsync(Url($"/api/v1/documents/{s.WithMonths.DocumentId}?periodKey={s.WithMonths.PeriodKey.Value}"));
         Assert.True(document.StatusCode == HttpStatusCode.OK, $"{document.StatusCode}: {await document.Content.ReadAsStringAsync()}\n{app.ErrorsText}");
 
-        var refused = await AssertRefusedAsync(await client.PostAsJsonAsync(Url($"/api/v1/projects/{projectId}/rollover"), new { }));
-        Assert.Equal(s.WithMonthsCode, refused.GetProperty("templateCode").GetString());
+        var made = await client.PostAsJsonAsync(Url($"/api/v1/projects/{projectId}/rollover"), new { });
+        Assert.True(made.IsSuccessStatusCode, $"{made.StatusCode}: {await made.Content.ReadAsStringAsync()}\n{app.ErrorsText}");
         await using var db = Context();
-        Assert.Equal(0, await db.Projects.CountAsync(p => p.PredecessorProjectId == projectId));
-        Assert.Equal(0, await db.ProjectRollovers.CountAsync(r => r.PredecessorProjectId == projectId));
+        var next = await db.Projects.AsNoTracking().SingleAsync(p => p.PredecessorProjectId == projectId);
+        Assert.Equal(PeriodKind.Quarterly, next.PeriodKind);
+        Assert.Equal(ProjectStatus.Draft, next.Status);
+        var template = await db.ProjectTemplates.AsNoTracking().SingleAsync(t => t.ProjectId == next.Id);
+        Assert.Equal(s.WithMonths.TemplateVersionId, template.CurrentTemplateVersionId);
     }
 
     private static Uri Url(string path) => new(path, UriKind.Relative);

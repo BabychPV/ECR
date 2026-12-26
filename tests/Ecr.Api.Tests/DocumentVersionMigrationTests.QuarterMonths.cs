@@ -29,7 +29,7 @@ public sealed partial class DocumentVersionMigrationTests
 
         var refused = await PostAsync(client, s, "Safe", dryRun: false);
 
-        await AssertProblemAsync(refused, HttpStatusCode.UnprocessableEntity, "ECR-TMPL-0422", "err.ECR-TMPL-0422.monthColumnsNeedMonths");
+        await AssertProblemAsync(refused, HttpStatusCode.UnprocessableEntity, "ECR-TMPL-0422", "err.ECR-TMPL-0422.moveBringsMonthColumns");
         Assert.Equal(before, await SnapshotAsync(s));
     }
 
