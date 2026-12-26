@@ -4466,6 +4466,17 @@
               "string"
             ]
           },
+          "miss": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RegistryMissDto",
+                "description": "The registry search that found nothing; `null` - another error, not recorded, or this reader may not see it."
+              }
+            ]
+          },
           "stepCode": {
             "description": "Код кроку (формула чи вихід).",
             "type": "string"
@@ -6214,6 +6225,17 @@
           "kind": {
             "description": "`Error` — власна помилка; `Blocked` — не оновлено через помилку в Source.",
             "type": "string"
+          },
+          "miss": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RegistryMissDto",
+                "description": "The registry search that found nothing (`#N/A`); `null` - another error, not recorded, or the reader may not read that registry or one of the inputs."
+              }
+            ]
           },
           "since": {
             "description": "Відколи (UTC).",
@@ -16919,6 +16941,17 @@
           "kind": {
             "description": "`Error` — власна помилка комірки (корінь); `Blocked` — комірки, не оновлені через помилку в\n        Source, корінь якої в переліку не показаний (адреса — перша з таких комірок).",
             "type": "string"
+          },
+          "miss": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RegistryMissDto",
+                "description": "The registry search that found nothing (`#N/A`); `null` - as in the slice of the table."
+              }
+            ]
           },
           "monthNumber": {
             "description": "✎ LAND-YEAR L6: місяць (1..12) періоду, у якому лежить помилка, — лише документ річної розкладки\n(`YearWithMonthColumns`); `null` — інша розкладка.",
@@ -34612,6 +34645,24 @@
           "sourceUnitCode",
           "targetUnitCode",
           "isActive"
+        ],
+        "type": "object"
+      },
+      "RegistryMissDto": {
+        "description": "A registry search of a formula that found no record.",
+        "properties": {
+          "registry": {
+            "description": "Name of the registry in the language of the reader.",
+            "type": "string"
+          },
+          "value": {
+            "description": "Value that was looked for, cut to 100 characters; the parts of a compound key with commas.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "registry",
+          "value"
         ],
         "type": "object"
       },

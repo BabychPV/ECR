@@ -1984,13 +1984,15 @@ public sealed partial class RecalculationJob(
             // станом ТОКЕНА, а не типом винятку (драйвер посеред запиту кидає SqlException «Operation cancelled by user»,
             // див. JobWorker L2-01). Доти прогони кроку лишалися `Running` до AbandonedWorkSweeper (2 год): гілка нижче
             // OCE не бачила, а SqlException вела в маркування токеном, що вже скасований. Закриваємо тут, без токена.
+            using var deadline = new CancellationTokenSource(FlushMarksTimeout);
             await CloseCancelledRunsAsync(periodRuns.Values.Select(entry => entry.Run).Append(yearRun)).ConfigureAwait(false);
             if (!submittedMarksWritten)
             {
-                await FlushSubmittedMarksAsync(request, submittedChanges).ConfigureAwait(false);
+                await FlushSubmittedMarksAsync(request, submittedChanges, deadline.Token).ConfigureAwait(false);
             }
 
-            await TellAfterInterruptionAsync(request, scopeByDocument, switched, supersededRuns, chainScope).ConfigureAwait(false);
+            await TellAfterInterruptionAsync(request, scopeByDocument, switched, supersededRuns, chainScope, deadline.Token)
+                .ConfigureAwait(false);
 
             throw;
         }
@@ -2062,12 +2064,14 @@ public sealed partial class RecalculationJob(
 
             // ✎ Позначка після подання: закомічені зміни поданих аркушів — і при відкладенні, і при збої (повтор задачі
             // змін уже не побачить).
+            using var deadline = new CancellationTokenSource(FlushMarksTimeout);
             if (!submittedMarksWritten)
             {
-                await FlushSubmittedMarksAsync(request, submittedChanges).ConfigureAwait(false);
+                await FlushSubmittedMarksAsync(request, submittedChanges, deadline.Token).ConfigureAwait(false);
             }
 
-            await TellAfterInterruptionAsync(request, scopeByDocument, switched, supersededRuns, chainScope).ConfigureAwait(false);
+            await TellAfterInterruptionAsync(request, scopeByDocument, switched, supersededRuns, chainScope, deadline.Token)
+                .ConfigureAwait(false);
 
             // ⛔ Y1-02: «аркуш подається» (фаза формул — `RecalculationService.EnterSheetsAsync`, або
             // вичерпані повтори перемикання вище) — не провал і не ретрай: `JobRetryPolicy` дає лише
@@ -2140,32 +2144,43 @@ public sealed partial class RecalculationJob(
         // без очікувань у черзі між ними — інакше річний розклад давав би хибне «понад бюджет» і Degraded на /health/ready.
         var chainContinues = chain && remaining.Count > 0;
         var worked = TimeSpan.FromMilliseconds(request.ChainElapsedMs ?? 0) + (clock.UtcNow - stepStartedAt);
-        if (budget is not null && !chainContinues)
+        try
         {
-            await budget
-                .ObserveAsync(projectId, request.DocumentId, fullYear: request.PeriodKey is null, worked, progress, ct)
-                .ConfigureAwait(false);
-        }
-
-        // B179 L2: після УСПІШНОГО прогону — документи й періоди, які він рахував (провалений сюди не доходить); ланка —
-        // з постановки залежного (ланцюжок документів-джерел).
-        // ✎ PSS-04: у ланцюжку — після КОЖНОГО кроку: період уже актуальний, залежні від нього не чекають решти року.
-        if (completionHook is not null && scopeByDocument.Count > 0)
-        {
-            var completed = await CompletedForHookAsync(request, scopeByDocument, supersededRuns, chainScope, ct).ConfigureAwait(false);
-            await completionHook.OnSucceededAsync(completed, request.SourceHop, ct).ConfigureAwait(false);
-            if (completionHook.QueueingFailed && !chainContinues)
+            if (budget is not null && !chainContinues)
             {
-                await DependentsNotQueued
-                    .ReportAsync(
-                        progress,
-                        summary,
-                        request.DocumentId > 0
-                            ? await DocumentNameAsync(db, request.DocumentId, ct).ConfigureAwait(false)
-                            : string.Join(", ", completed.Keys.Order()),
-                        ct)
+                await budget
+                    .ObserveAsync(projectId, request.DocumentId, fullYear: request.PeriodKey is null, worked, progress, ct)
                     .ConfigureAwait(false);
             }
+
+            // B179 L2: після УСПІШНОГО прогону — документи й періоди, які він рахував (провалений сюди не доходить); ланка —
+            // з постановки залежного (ланцюжок документів-джерел).
+            // ✎ PSS-04: у ланцюжку — після КОЖНОГО кроку: період уже актуальний, залежні від нього не чекають решти року.
+            if (completionHook is not null && scopeByDocument.Count > 0)
+            {
+                var completed = await CompletedForHookAsync(request, scopeByDocument, supersededRuns, chainScope, ct).ConfigureAwait(false);
+                await completionHook.OnSucceededAsync(completed, request.SourceHop, ct).ConfigureAwait(false);
+                if (completionHook.QueueingFailed && !chainContinues)
+                {
+                    await DependentsNotQueued
+                        .ReportAsync(
+                            progress,
+                            summary,
+                            request.DocumentId > 0
+                                ? await DocumentNameAsync(db, request.DocumentId, ct).ConfigureAwait(false)
+                                : string.Join(", ", completed.Keys.Order()),
+                            ct)
+                        .ConfigureAwait(false);
+                }
+            }
+        }
+        catch (Exception) when (ct.IsCancellationRequested)
+        {
+            // F247: cancelled before the readers are told, or meanwhile. What is queued already is queued once.
+            using var deadline = new CancellationTokenSource(FlushMarksTimeout);
+            await TellAfterInterruptionAsync(request, scopeByDocument, switched, supersededRuns, chainScope, deadline.Token)
+                .ConfigureAwait(false);
+            throw;
         }
 
         // ✎ P-1204-ISSUES-ONE-SOURCE (C2): після УСПІШНОГО прогону документа — тиха перевірка саме перерахованих місяців (лише
@@ -2389,10 +2404,10 @@ public sealed partial class RecalculationJob(
     /// F247: the job stops after the new runs of some periods are in use, and before the hook. The next attempt compares with these runs, so it can't
     /// see a month they have dropped: the readers are told now. What the next attempt tells again is the same job of the queue while it waits.
     /// </summary>
-    /// <remarks>Without the token of the job and with a limit of its own, as <see cref="FlushSubmittedMarksAsync"/>; a failure goes to the log only.</remarks>
+    /// <remarks>Without the token of the job, within one limit with <see cref="FlushSubmittedMarksAsync"/>; a failure goes to the log only.</remarks>
     private async Task TellAfterInterruptionAsync(
         RecalculationRequest request, Dictionary<long, int[]> scopeByDocument, HashSet<int> switched,
-        IReadOnlyCollection<SupersededRun> supersededRuns, InProcessChainScope? chainScope)
+        IReadOnlyCollection<SupersededRun> supersededRuns, InProcessChainScope? chainScope, CancellationToken deadline)
     {
         var replaced = supersededRuns.Where(r => switched.Contains(r.PeriodKey)).ToList();
         if (completionHook is null || replaced.Count == 0)
@@ -2404,11 +2419,10 @@ public sealed partial class RecalculationJob(
             .Select(d => (d.Key, Periods: d.Value.Where(switched.Contains).ToArray()))
             .Where(d => d.Periods.Length > 0)
             .ToDictionary(d => d.Key, d => d.Periods);
-        using var bounded = new CancellationTokenSource(FlushMarksTimeout);
         try
         {
-            var completed = await CompletedForHookAsync(request, scope, replaced, chainScope, bounded.Token).ConfigureAwait(false);
-            await completionHook.OnSucceededAsync(completed, request.SourceHop, bounded.Token).ConfigureAwait(false);
+            var completed = await CompletedForHookAsync(request, scope, replaced, chainScope, deadline).ConfigureAwait(false);
+            await completionHook.OnSucceededAsync(completed, request.SourceHop, deadline).ConfigureAwait(false);
         }
 #pragma warning disable CA1031 // The interruption itself is what the job reports.
         catch (Exception ex)
@@ -3620,6 +3634,7 @@ public sealed partial class RecalculationJob(
     /// <param name="request">Завдання.</param>
     /// <param name="changes">Закомічені зміни поданих аркушів: комірки формул (шлях запису — після коміту) і результати
     /// методологій періодів, чиє перемикання вже закомічене.</param>
+    /// <param name="deadline">The limit, shared with <see cref="TellAfterInterruptionAsync"/>: a stopped worker has little time left.</param>
     /// <remarks>
     /// <para>
     /// ⛔ e2e «SHEETNAME: copy marker» (21.11): кнопка «Перерахувати» (Exclusive) скасовує виконуваний автоперерахунок того
@@ -3636,25 +3651,24 @@ public sealed partial class RecalculationJob(
     /// завислий SQL не тримають скасовану задачу (і слот виконавця) без кінця. Вичерпано — той самий шлях, що збій: журнал.
     /// </para>
     /// </remarks>
-    private async Task FlushSubmittedMarksAsync(RecalculationRequest request, SubmittedSheetChanges changes)
+    private async Task FlushSubmittedMarksAsync(RecalculationRequest request, SubmittedSheetChanges changes, CancellationToken deadline)
     {
         if ((changes.Count == 0 && changes.InputClosedCount == 0) || audit is null)
         {
             return;
         }
 
-        using var bounded = new CancellationTokenSource(FlushMarksTimeout);
         try
         {
             // ✎ recalc-window: і позначки «перераховано після закриття вводу» (чернетки закритого для вводу місяця).
-            await InputClosedLogAsync(request, changes, "interruptedRun", bounded.Token).ConfigureAwait(false);
+            await InputClosedLogAsync(request, changes, "interruptedRun", deadline).ConfigureAwait(false);
 
             foreach (var group in changes.Items.GroupBy(c => (c.DocumentId, c.PeriodKey)))
             {
                 await SubmittedSheetRecalcLog
                     .WriteAsync(
                         db, audit, clock, group.Key.DocumentId, group.Key.PeriodKey,
-                        [.. group.Select(c => (c.SheetDefId, c.SheetCopyId))], bounded.Token,
+                        [.. group.Select(c => (c.SheetDefId, c.SheetCopyId))], deadline,
                         changedByUserId: request.TriggeredByUserId ?? 0, source: "interruptedRun")
                     .ConfigureAwait(false);
             }

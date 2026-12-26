@@ -32,7 +32,8 @@ public sealed class GetCalculationStepsHandler(
     ICalculationResultStore results,
     IRowStore rows,
     IAccessDecisionService access,
-    ICurrentUser currentUser)
+    ICurrentUser currentUser,
+    IRegistryStore? registries = null)
 {
     /// <summary>Право на читання результатів розрахунку (`02-contracts.md` §9).</summary>
     public const string Permission = "Calculation.View";
@@ -80,11 +81,21 @@ public sealed class GetCalculationStepsHandler(
             .ReadRowStepsAsync(run.RunId, periodKey, documentId, tableInstanceId, rowKey, MaxSteps, ct)
             .ConfigureAwait(false);
 
+        // What was looked for comes from the inputs: a reader whose inputs are hidden gets neither.
+        var shown = steps.Take(MaxSteps).Select(s => (Step: s, Search: scope is null ? StepTraceJson.Search(s) : null)).ToList();
+        var misses = new Registries.RegistryMissTexts(registries);
+        await misses.LoadAsync(shown.Select(s => s.Search?.Registry).OfType<string>(), ct).ConfigureAwait(false);
+
         return new CalculationStepsDto(
             run.RunId,
             fact is null ? null : [.. fact.Recorded.Order()],
             fact is null ? null : [.. fact.NotRecorded.Order()],
-            [.. steps.Take(MaxSteps).Select(s => StepTraceJson.Describe(s, hideArgumentValues: scope is not null))],
+            [
+                .. shown.Select(s => StepTraceJson.Describe(s.Step, hideArgumentValues: scope is not null) with
+                {
+                    Miss = misses.Of(s.Search, profile, currentUser.Language),
+                }),
+            ],
             Truncated: steps.Count > MaxSteps);
     }
 
@@ -124,6 +135,7 @@ public sealed record CalculationStepsDto(
 /// <param name="Masked">Причина маскування в нуль; <c>null</c> — не маскувалось.</param>
 /// <param name="SubstanceEntryId">Речовина кроку.</param>
 /// <param name="Inputs">Входи кроку, як їх бачила формула.</param>
+/// <param name="Miss">The registry search that found nothing; <c>null</c> - another error, not recorded, or this reader may not see it.</param>
 public sealed record CalculationStepDto(
     long Id,
     int StepOrder,
@@ -134,7 +146,8 @@ public sealed record CalculationStepDto(
     bool Failed,
     string? Masked,
     long? SubstanceEntryId,
-    IReadOnlyList<CalculationStepInputDto> Inputs);
+    IReadOnlyList<CalculationStepInputDto> Inputs,
+    Dto.RegistryMissDto? Miss = null);
 
 /// <summary>✎ D-565: вхід кроку.</summary>
 /// <param name="Kind">Вид: <c>arg</c>, <c>const</c>, <c>formula</c>, <c>period</c>.</param>
@@ -146,6 +159,31 @@ public sealed record CalculationStepInputDto(string Kind, string Code, string? V
 /// <summary>Розбір <c>TraceJson</c> кроку (v1 або голий код помилки старих кроків) у DTO.</summary>
 internal static class StepTraceJson
 {
+    /// <summary>The registry search the error of the step comes from; <c>null</c> - none is recorded.</summary>
+    /// <param name="step">Recorded step.</param>
+    public static (string Registry, string Value)? Search(CalculationStepRecord step)
+    {
+        // Most steps have no such part: they are not parsed twice.
+        if (step.TraceJson is not { } json || !json.Contains("\"miss\":", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                   && doc.RootElement.TryGetProperty("miss", out var miss)
+                   && Text(miss, "registry") is { } registry && Text(miss, "value") is { } value
+                ? (registry, value)
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Крок для читача.</summary>
     /// <param name="step">Записаний крок.</param>
     /// <param name="hideArgumentValues">Не віддавати значення аргументів-комірок (читач з обмеженнями).</param>

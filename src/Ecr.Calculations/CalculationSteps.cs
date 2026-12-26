@@ -147,7 +147,7 @@ internal static class CalculationSteps
                 code,
                 expression,
                 result.ErrorCode!,
-                trace.RecordsFailures ? describe(state) : null,
+                trace.RecordsFailures ? DetailOf(describe(state), result.Miss) : null,
                 source);
             return result;
         }
@@ -179,6 +179,9 @@ internal static class CalculationSteps
 
         return result;
     }
+
+    private static TraceDetail? DetailOf(TraceDetail? detail, RegistryMiss? miss)
+        => miss is null ? detail : (detail ?? new TraceDetail(null, [])) with { Miss = miss };
 
     /// <summary>Календарний контекст періоду за режимом версії.</summary>
     /// <param name="periods">Межі періодів.</param>
