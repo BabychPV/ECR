@@ -785,7 +785,8 @@ public sealed partial class PatchCellsHandler
         foreach (var item in active.Where(x => x.Context.Creations.Count > 0 && x.Context.MirrorInstances is not null))
         {
             var (ownIds, journal) = await BlamedAsync(
-                    item.Id, () => CreateMirroredRowsAsync(item.Request, item.Context, item.Context.MirrorInstances!, now, ct))
+                    item.Id, () => CreateMirroredRowsAsync(
+                        item.Request, item.Context, item.Context.Creations, item.Context.MirrorInstances!, now, ct))
                 .ConfigureAwait(false);
             item.Applied = WithRealRowIds(item.Context, item.Planned, ownIds);
             await WriteRowAuditAsync(journal, ct).ConfigureAwait(false);

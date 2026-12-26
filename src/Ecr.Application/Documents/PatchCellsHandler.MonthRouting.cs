@@ -286,13 +286,13 @@ public sealed partial class PatchCellsHandler
 
     /// <summary>
     /// ✎ B134: нові рядки батчу — у кожному екземплярі року, де ключа ще немає (одним <c>CreateRowsBatchAsync</c>).
-    /// Повертає Id рядків ЕКЗЕМПЛЯРА ЗАПИТУ в порядку <c>Creations</c> і журнал «додано рядок» для всіх екземплярів.
+    /// Повертає Id рядків ЕКЗЕМПЛЯРА ЗАПИТУ в порядку <paramref name="creations"/> і журнал «додано рядок» для всіх екземплярів.
     /// </summary>
     private async Task<(IReadOnlyList<long> OwnIds, List<RowChangeRecord> Journal)> CreateMirroredRowsAsync(
-        PatchCellsRequest request, RequestContext context, IReadOnlyList<TableInstanceRef> mirror, DateTime now,
-        CancellationToken ct)
+        PatchCellsRequest request, RequestContext context, IReadOnlyList<PatchRow> creations, IReadOnlyList<TableInstanceRef> mirror,
+        DateTime now, CancellationToken ct)
     {
-        var keys = context.Creations.Select(r => RowKey.Create(r.RowKey)).ToList();
+        var keys = creations.Select(r => RowKey.Create(r.RowKey)).ToList();
         // R4: a month approved before the row doesn't get it, as with an added empty row.
         var (batches, _) = await MirroredRowCreation
             .BatchesAsync(
@@ -508,7 +508,8 @@ public sealed partial class PatchCellsHandler
             physical = logical;
             if (ownerPeriod == context.PeriodKey.Value)
             {
-                return true;
+                // F110: a clearing whose row was not created - there is nothing to clear here.
+                return !IsPlaceholder(logical.TableRowId);
             }
 
             if (!ownerRowIds.TryGetValue(ownerPeriod, out var rows)
