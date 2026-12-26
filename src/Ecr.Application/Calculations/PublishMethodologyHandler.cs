@@ -2128,7 +2128,7 @@ public sealed class PublishMethodologyHandler(
     {
         var marks = _publishMarks;
         _publishMarks = null;
-        if (marks is null || marks.Tables.Count == 0 || bindingMonths is null)
+        if (marks is null || marks.Tables.Count >= 0 || bindingMonths is null)
         {
             return;
         }
