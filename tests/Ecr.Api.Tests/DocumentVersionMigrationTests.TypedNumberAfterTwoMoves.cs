@@ -99,6 +99,120 @@ public sealed partial class DocumentVersionMigrationTests
         ];
     }
 
+    /// <summary>
+    /// The project moves to a version that renames the column, and then back. The number of the person stays, whether it was typed before the first
+    /// move or between the two; one of the source is written again.
+    /// </summary>
+    /// <param name="onSecond">Who writes the column between the moves; <c>null</c> - nobody.</param>
+    /// <param name="expected">42 - the number of the person; 12 - the source.</param>
+    [Theory]
+    [InlineData(null, 42)]
+    [InlineData(Person, 42)]
+    [InlineData(Source, 12)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F183")]
+    public Task A_typed_number_stays_after_a_move_and_a_move_back(string? onSecond, int expected)
+        => MovedTwiceAsync(renamedFirst: true, onSecond, expected);
+
+    /// <summary>
+    /// The project moves to another version, the number is typed there, the project moves back and then on to the version that renames the column: the
+    /// version between the two of the rename is not lost.
+    /// </summary>
+    /// <remarks>Mutation: count the path of the source of a rename only up to its own version - the 12 of the source overwrites the 42.</remarks>
+    [Theory]
+    [InlineData(Person, 42)]
+    [InlineData(Source, 12)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F183")]
+    public Task A_number_typed_on_a_version_the_project_has_left_stays(string onSecond, int expected)
+        => MovedTwiceAsync(renamedFirst: false, onSecond, expected);
+
+    private async Task MovedTwiceAsync(bool renamedFirst, string? onSecond, int expected)
+    {
+        const int Month = 209909;
+        var s = await ArrangeAsync(Target.ColumnRenamed, extraPermission: "Document.View", periodKey: Month).ConfigureAwait(true);
+        await OpenForEditingAsync(s).ConfigureAwait(true);
+        var (rowKey, _) = await AuditBeforeTransferAsync(s, DateTime.UtcNow.AddHours(-4)).ConfigureAwait(true);
+        var old = s.Doc.ColumnDefIds[1];
+        var mapId = await AddMappingAsync(old, rowKey: rowKey).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var now = new DateTime(2026, 1, 17, 9, 0, 0, DateTimeKind.Utc);
+        var first = await db.TemplateVersions.SingleAsync(v => v.Id == s.Doc.TemplateVersionId).ConfigureAwait(true);
+        if (first.Status == TemplateVersionStatus.Draft)
+        {
+            first.Publish(1, now);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        var entityId = await CollectedAsync(db, s, mapId, Month).ConfigureAwait(true);
+        try
+        {
+            using var app = new EcrApiFactory(sql);
+            using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+            var second = renamedFirst ? s.TargetVersionId : await CopyOfFirstAsync().ConfigureAwait(true);
+            await MovedAsync(second, renamedFirst ? ColumnOnlyRenames(s) : null).ConfigureAwait(true);
+            if (onSecond is not null)
+            {
+                var written = await MappingColumnAsync(mapId).ConfigureAwait(true);
+                Assert.NotEqual(old, written);
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue,
+                                                ChangedByUserId, Origin, IsLateEdit, IsOutOfWindow)
+                    VALUES ({DateTime.UtcNow.AddHours(-3)}, {Month}, {s.Doc.DocumentId}, {s.Doc.RowIds[0]}, {rowKey}, {written}, N'41', N'42',
+                            {s.UserId}, {onSecond}, 0, 0)
+                    """).ConfigureAwait(true);
+            }
+
+            await MovedAsync(s.Doc.TemplateVersionId, renamedFirst ? BackRenames() : null).ConfigureAwait(true);
+            Assert.Equal(old, await MappingColumnAsync(mapId).ConfigureAwait(true));
+            if (!renamedFirst)
+            {
+                await MovedAsync(s.TargetVersionId, ColumnOnlyRenames(s)).ConfigureAwait(true);
+            }
+
+            var column = renamedFirst ? old : s.TargetColumns["C2"];
+            Assert.Equal(column, await MappingColumnAsync(mapId).ConfigureAwait(true));
+
+            await MaterializeAsync(app, s, entityId).ConfigureAwait(true);
+
+            await using var after = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+            Assert.Equal((decimal?)expected, await SingleNumberAsync(after, Month, s.Doc.RowIds[0], column).ConfigureAwait(true));
+
+            async Task MovedAsync(int version, object[]? renames)
+            {
+                var moved = await PostWithRenamesAsync(client, s with { TargetVersionId = version }, dryRun: false, renames).ConfigureAwait(false);
+                var body = await moved.Content.ReadAsStringAsync().ConfigureAwait(false);
+                Assert.True(moved.StatusCode == HttpStatusCode.OK, $"{moved.StatusCode}: {body} {app.ErrorsText}");
+            }
+        }
+        finally
+        {
+            await db.RawDataPoints.Where(p => p.SourceEntityId == entityId).ExecuteDeleteAsync().ConfigureAwait(true);
+        }
+
+        object[] BackRenames() =>
+        [
+            new
+            {
+                fromTableCode = s.TargetTableCode,
+                toTableCode = s.TargetTableCode,
+                sheetCode = (string?)null,
+                columns = new[] { new { fromColumnCode = $"C2X_{s.Tag}", toColumnCode = $"C2_{s.Tag}" } },
+            },
+        ];
+
+        async Task<int> CopyOfFirstAsync()
+        {
+            var id = await new TemplateVersionStore(db)
+                .CloneAsync(s.Doc.TemplateVersionId, $"3.0.0.{s.Tag}", 1, now, CancellationToken.None).ConfigureAwait(false);
+            (await db.TemplateVersions.SingleAsync(v => v.Id == id).ConfigureAwait(false)).Publish(1, now);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+            return id;
+        }
+    }
+
     /// <summary>The second version with a new column under the code the renamed one had on the first; published.</summary>
     /// <returns>The version, the renamed column there and the new one.</returns>
     private static async Task<(int Version, int Column, int New)> ThirdVersionAsync(EcrDbContext db, Scenario s, bool renamedAgain)

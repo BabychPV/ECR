@@ -25,6 +25,7 @@ public sealed partial class DocumentVersionMigrationTests
     [InlineData(null)]
     [InlineData(Target.AddsC4Only)]
     [InlineData(Target.ColumnRenamed)]
+    [InlineData(Target.TableRenamed)]
     [InlineData(Target.TableAndColumnRenamed)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -36,6 +37,7 @@ public sealed partial class DocumentVersionMigrationTests
     [Theory]
     [InlineData(null)]
     [InlineData(Target.ColumnRenamed)]
+    [InlineData(Target.TableRenamed)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "F175-rest")]
@@ -130,6 +132,7 @@ public sealed partial class DocumentVersionMigrationTests
     private static object[]? RenamesOf(Target target, Scenario s) => target switch
     {
         Target.ColumnRenamed => ColumnOnlyRenames(s),
+        Target.TableRenamed => Renames(s),
         Target.TableAndColumnRenamed => new object[]
         {
             new
