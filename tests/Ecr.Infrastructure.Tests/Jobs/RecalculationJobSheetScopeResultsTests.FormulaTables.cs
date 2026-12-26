@@ -688,7 +688,7 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
     private static async Task<IReadOnlyList<int>> OfferedAsMarkedAsync(Arranged arranged, string registry)
     {
         var offered = await OfferedTablesAsync(arranged, registry);
-        Assert.Equal((await FormulaRegistriesAsync(arranged)).Select(r => r.TableDefId).Order(), offered);
+        Assert.Equal((await FormulaRegistriesAsync(arranged)).Select(r => r.TableDefId).Order(), offered.Select(table => (int?)table));
         return offered;
     }
 
