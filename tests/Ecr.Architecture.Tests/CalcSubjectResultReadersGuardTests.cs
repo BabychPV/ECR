@@ -56,6 +56,8 @@ public sealed partial class CalcSubjectResultReadersGuardTests
             "ReadResultsAsync: rows of one month for the calc-subject panel, which shows the reason of the month above them (…/periods, checked "
             + "below); the search for superseded versions: periods only; ReadExportAsync: reads OutdatedReason of the view."),
         ["src/Ecr.Infrastructure/Persistence/CalculationResultStore.Bulk.cs"] = (1, "Writes results."),
+        ["src/Ecr.Infrastructure/Persistence/CalculationResultStore.Unchanged.cs"] = (2,
+            "Copies the results of one document from its present run to the new one; no number is shown."),
         ["src/Ecr.Infrastructure/Persistence/CalculationResultStore.Year.cs"] = (1, "Name of the source of a query bound to one document."),
         ["src/Ecr.Infrastructure/Persistence/CalculationResultStore.cs"] = (3, "Next Id, writing, carry-over of document results."),
         ["src/Ecr.Infrastructure/Persistence/Deletion/SourceDeleteImpactProviders.cs"] = (4, "Counts of what a deletion would remove."),

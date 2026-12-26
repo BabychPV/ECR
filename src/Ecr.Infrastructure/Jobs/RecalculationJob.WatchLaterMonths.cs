@@ -144,9 +144,9 @@ public sealed partial class RecalculationJob
         if (!chain)
         {
             // The pass is asked for by any month, an earlier or a later one, and only for what the scripts read.
-            foreach (var owner in owners.Where(r => r.Id > previous.Id))
+            foreach (var owner in owners.Where(r => r.LastCalculation > previous.LastCalculation))
             {
-                if (owner.History?.ChangedAfter(previous.Id) is not { } changed
+                if (owner.History?.ChangedAfter(previous.LastCalculation) is not { } changed
                     || (changed.Count > 0 && await ScriptsReadAsync(request.DocumentId, owner.Period, period, changed, ct).ConfigureAwait(false)))
                 {
                     return NeededRead;

@@ -594,6 +594,38 @@ public sealed class ModuleProfile
         return JsonSerializer.Serialize(root);
     }
 
+    /// <summary>
+    /// H20: key of the last calculation that gave the same rows as the run already had. That calculation left no run of its own; the number it
+    /// would have had says which month was calculated later. The key is written with the switch and never by <see cref="ToJson"/>.
+    /// </summary>
+    public const string ConfirmedRunKey = "confirmedRun";
+
+    /// <summary>The number of the run by which its month is compared with other months: of its last calculation.</summary>
+    /// <param name="runId">The run.</param>
+    /// <param name="profileJson">Its stored profile.</param>
+    public static long LastCalculationOf(long runId, string? profileJson)
+    {
+        if (string.IsNullOrWhiteSpace(profileJson))
+        {
+            return runId;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(profileJson);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                   && doc.RootElement.TryGetProperty(ConfirmedRunKey, out var confirmed)
+                   && confirmed.ValueKind == JsonValueKind.Number
+                   && confirmed.TryGetInt64(out var id)
+                ? Math.Max(runId, id)
+                : runId;
+        }
+        catch (JsonException)
+        {
+            return runId;
+        }
+    }
+
     /// <summary>✎ integ-recalc-chain: ключ <c>inputsScope</c> збереженого профілю (<see cref="RecordInputsScope"/>).</summary>
     /// <param name="profileJson">Збережений профіль.</param>
     /// <returns><c>null</c> — ключа немає, старий формат чи зіпсований JSON.</returns>

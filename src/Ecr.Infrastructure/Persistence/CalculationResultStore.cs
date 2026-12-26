@@ -108,7 +108,8 @@ public sealed partial class CalculationResultStore(
     /// <param name="Id">Run.</param>
     /// <param name="PeriodKey">Month; <c>null</c> - a run without one.</param>
     /// <param name="CalcSubjectId">Calculation subject; <c>null</c> - a run of documents.</param>
-    private sealed record WrittenRun(long Id, int? PeriodKey, int? CalcSubjectId);
+    /// <param name="DocumentId">Document; <c>null</c> - a run of the project or of a subject.</param>
+    private sealed record WrittenRun(long Id, int? PeriodKey, int? CalcSubjectId, long? DocumentId);
 
     private WrittenRun? _writtenRun;
 
@@ -127,7 +128,7 @@ public sealed partial class CalculationResultStore(
                     () => db.CalculationRuns
                         .AsNoTracking()
                         .Where(r => r.Id == calculationRunId)
-                        .Select(r => new WrittenRun(r.Id, r.PeriodKey, r.CalcSubjectId))
+                        .Select(r => new WrittenRun(r.Id, r.PeriodKey, r.CalcSubjectId, r.DocumentId))
                         .FirstOrDefaultAsync(ct),
                     ct)
                 .ConfigureAwait(false);
@@ -559,6 +560,23 @@ public sealed partial class CalculationResultStore(
 
             // Q-17: the refused run itself became non-current - its rows are subject to cleanup too.
             return [new SupersededRun(run.Id, run.PeriodKey ?? 0, run.DocumentId)];
+        }
+
+        if (await ComparisonOfAsync(calculationRunId, ct).ConfigureAwait(false) is { PresentRunId: { } presentRunId } comparison)
+        {
+            if (comparison.PresentStays)
+            {
+                await ConfirmPresentAsync(run, presentRunId, modulesProfileJson, ct).ConfigureAwait(false);
+                return [];
+            }
+
+            // Without this the numbers that were not written would go with the present run.
+            if (comparison is { Settled: false, Rows: { KeepsAny: true } })
+            {
+                throw new InvalidOperationException(
+                    $"Run {calculationRunId} left out rows that run {presentRunId} holds, and they were not copied. It will not become current; "
+                    + "the previous result stays current.");
+            }
         }
 
         // Q-17: which runs this call un-currents - for cleaning up their rows AFTER the commit.
@@ -1022,6 +1040,7 @@ public sealed partial class CalculationResultStore(
     private const int ReadAttempts = 3;
 
     private sealed record ResultProjection(
+        long Id,
         int MethodologyVersionId,
         string? SourceRowKey,
         string OutputCode,
@@ -1056,6 +1075,7 @@ public sealed partial class CalculationResultStore(
             .ThenBy(r => r.SubstanceEntryId)
             .Take(LimitOf(Ceiling, filter) + 1)
             .Select(r => new ResultProjection(
+                r.Id,
                 r.MethodologyVersionId,
                 r.SourceRowKey,
                 r.OutputCode,
@@ -1082,6 +1102,14 @@ public sealed partial class CalculationResultStore(
         }
 
         var rows = await ReadRowsAsync(documentId, periodKey, [calculationRunId], filter, ct).ConfigureAwait(false);
+
+        // H20: what came out the same is not written; until the switch it lies in the present run only.
+        if (await ComparisonOfAsync(calculationRunId, ct).ConfigureAwait(false) is { PresentRunId: { } presentRunId, Rows: { KeepsResults: true } kept })
+        {
+            rows.AddRange((await ReadRowsAsync(documentId, periodKey, [presentRunId], filter, ct).ConfigureAwait(false))
+                .Where(r => kept.KeepsResult(r.Id)));
+        }
+
         if (rows.Count > Ceiling)
         {
             throw new BusinessRuleException(

@@ -22,7 +22,7 @@ namespace Ecr.Api.Tests;
 /// лишаються в базі). Тест живе в Api.Tests: лише там одночасно видно Calculations, Infrastructure і SQL Server.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class CalculationOutputWriterChunkingDbTests(SqlServerFixture sql)
+public sealed partial class CalculationOutputWriterChunkingDbTests(SqlServerFixture sql)
 {
     private static readonly DateTime Now = new(2026, 5, 1, 8, 0, 0, DateTimeKind.Utc);
 

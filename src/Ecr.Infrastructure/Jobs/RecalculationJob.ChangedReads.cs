@@ -87,6 +87,11 @@ public sealed partial class RecalculationJob
         long Id, int Period, long? DocumentId, long? CellChangeWatermark, long? InputsWatermark, DateTime Started, DateTime Ended,
         string? Profile, DateTime? FullAsOf, bool HasOthers)
     {
+        /// <summary>
+        /// The month's last calculation, by which it is compared with other months; the run itself can be older (H20).
+        /// </summary>
+        public long LastCalculation { get; } = ModuleProfile.LastCalculationOf(Id, Profile);
+
         /// <summary>What the month changed, run by run; <c>null</c> - a run before the update or of the whole project.</summary>
         public MonthNumbersHistory? History { get; } = DocumentId is null ? null : MonthNumbersHistory.Read(Profile);
 
@@ -246,7 +251,7 @@ public sealed partial class RecalculationJob
             || await SetupAsync(documentId, readerPeriod / 100, ct).ConfigureAwait(false) is not { } setup
             || reader.History?.Setup != setup
             || owner.History is not { } history || history.Setup != setup
-            || history.ChangedAfter(reader.Id) is not { } recorded
+            || history.ChangedAfter(reader.LastCalculation) is not { } recorded
             || await WrittenAfterAsync(documentId, owner, ct).ConfigureAwait(false) is not { } written)
         {
             // Not known what changed since the reader's run: exactly what is planned without this rule, "month reads month".

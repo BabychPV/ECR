@@ -2112,6 +2112,21 @@ public interface IScriptRuntimeStore
 > джерела з того самого прогону); реалізація за замовчуванням порожня.
 
 ```csharp
+// src/Ecr.Application/Ports/ICalculationResultStore.cs  (H20: a recalculation that gives the same numbers writes none)
+// Default implementations compare nothing: every run then writes its rows, as before.
+public Task CompareWithPresentAsync(long calculationRunId, long presentRunId, CancellationToken ct);
+public Task<bool> KeepUnchangedAsync(long calculationRunId, IReadOnlyList<CalculationOutput> outputs, TraceLevel traceLevel, CancellationToken ct);
+public Task<bool> SettleUnchangedAsync(long calculationRunId, Func<CancellationToken, Task<bool>> mayStay, CancellationToken ct);
+public Task<long?> PresentRunOfAsync(long calculationRunId, CancellationToken ct);
+```
+
+> H20: all rows the same - the present run stays with the moments, the author and the profile of the new one, and the row of the new run is
+> removed. The profile then names the last calculation (`confirmedRun`); months are compared with each other by
+> `ModuleProfile.LastCalculationOf`, never by the number of the run alone. The present run is left as it is, and everything is written as before,
+> when a sheet of the month is submitted or approved, a decision was made since its last calculation, another run of the month was made since, the
+> state of the sources differs, or the month has more rows than are compared.
+
+```csharp
 // src/Ecr.Application/Ports/ICalculationYearReader.cs  (CALC-RESULTS: «Calculation results» — усі місяці року)
 public interface ICalculationYearReader
 {
