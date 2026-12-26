@@ -31,6 +31,9 @@ public sealed partial class ReaderMonthMarks
     /// <summary>What the scripts of other months would have read, collected over the edited months and the months calculated from them.</summary>
     private sealed class Spoiled
     {
+        /// <summary>The setting keeps columns of the document once a year (<see cref="SharedMonthColumns.RoutedAsync"/>).</summary>
+        public bool Routed { get; init; }
+
         public ChangedNames AnyMonth { get; } = new();
 
         /// <summary>By the month they are later than.</summary>
@@ -87,7 +90,7 @@ public sealed partial class ReaderMonthMarks
             }
 
             var pass = new EditPass([.. ofEdit.Select(e => e.PeriodKey)]);
-            var spoiled = new Spoiled();
+            var spoiled = new Spoiled { Routed = (await SharedMonthColumns.RoutedAsync(router, [documentId], ct).ConfigureAwait(false)).Count > 0 };
             if (ofEdit.Count > 0)
             {
                 await SpoilAsync(pass, spoiled, pass.Months.Min(), [.. ofEdit.Select(e => e.ColumnDefId).Distinct()], null, ct).ConfigureAwait(false);
@@ -145,7 +148,8 @@ public sealed partial class ReaderMonthMarks
                     continue;
                 }
 
-                if (ofYearVersion && !column.IsMonthColumn)
+                var shared = SharedMonthColumns.IsShared(router, ofYearVersion, spoiled.Routed, snapshot, column);
+                if (shared && !column.IsMonthColumn)
                 {
                     if (written)
                     {
@@ -156,7 +160,7 @@ public sealed partial class ReaderMonthMarks
                 }
 
                 var names = MonthColumnNames.Of(snapshot, column.TableDefId).NamesOf(column);
-                if (ofYearVersion)
+                if (shared)
                 {
                     spoiled.AnyMonth.AddMonth(snapshot, column, byTable: false);
                     if (written && column.MonthNumber is { } number)
