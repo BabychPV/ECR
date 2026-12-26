@@ -83,9 +83,9 @@
   </ItemGroup>
 
   <ItemGroup Label="Фонові задачі — Apache-2.0, без ліцензійного питання до ІБ">
-    <PackageVersion Include="Quartz" Version="3.22.14" />
-    <PackageVersion Include="Quartz.Extensions.Hosting" Version="3.22.14" />
-    <PackageVersion Include="Quartz.Serialization.Json" Version="3.22.14" />
+    <PackageVersion Include="Quartz" Version="3.22.15" />
+    <PackageVersion Include="Quartz.Extensions.Hosting" Version="3.22.15" />
+    <PackageVersion Include="Quartz.Serialization.Json" Version="3.22.15" />
   </ItemGroup>
 
   <!--
