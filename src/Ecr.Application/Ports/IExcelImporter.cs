@@ -56,6 +56,18 @@ public interface IExcelImporter
     /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyList<ImportSplitCell>> SplitCellsLeftAsync(
         long documentId, string previewToken, IReadOnlyList<ImportOverwriteRow>? overwriteRows, CancellationToken ct);
+
+    /// <summary>
+    /// The background import is put off: its preview lives a full lifetime from now. A preview that is gone does not come back, it may have
+    /// been applied meanwhile.
+    /// </summary>
+    /// <param name="previewToken">Preview.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <remarks>
+    /// Only for a job of the queue, which ends when it has been put off for too long. A page must not call it: the preview is a snapshot,
+    /// and one that never expires could be applied days later.
+    /// </remarks>
+    public Task KeepPreviewAsync(string previewToken, CancellationToken ct);
 }
 
 /// <summary>

@@ -39,18 +39,21 @@ public sealed class ExcelImportJobDeferralTests
                .Returns(EditDecision.Allow());
     }
 
-    [Fact]
+    [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Finding", "R7-Y2-02")]
-    public async Task Аркуш_що_подається_відкладає_задачу_а_не_провалює()
+    [InlineData("err.ECR-DOC-4091.sheetBeingSubmitted")]
+    [InlineData("err.ECR-DOC-4091.lockTimeout")]
+    public async Task Аркуш_що_подається_відкладає_задачу_а_не_провалює(string messageKey)
     {
         _importer.ApplyAsync(DocumentId, "tok", Arg.Any<IReadOnlyList<ImportOverwriteRow>?>(), Arg.Any<CancellationToken>())
-                 .ThrowsAsync(Busy("err.ECR-DOC-4091.sheetBeingSubmitted"));
+                 .ThrowsAsync(Busy(messageKey));
 
         var deferred = await Assert.ThrowsAsync<JobDeferredException>(
             () => Job().ExecuteAsync(new ExcelImportTask(DocumentId, "tok"), Substitute.For<IJobProgress>(), CancellationToken.None));
 
         Assert.Equal(RecalculationDocumentLock.DeferDelay, deferred.Delay);
+        await _importer.Received(1).KeepPreviewAsync("tok", Arg.Any<CancellationToken>());   // it waits, so its preview lives on
     }
 
     [Fact]
@@ -64,6 +67,7 @@ public sealed class ExcelImportJobDeferralTests
 
         await Assert.ThrowsAsync<ConcurrencyConflictException>(
             () => Job().ExecuteAsync(new ExcelImportTask(DocumentId, "tok"), Substitute.For<IJobProgress>(), CancellationToken.None));
+        await _importer.DidNotReceive().KeepPreviewAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     private ExcelImportJob Job() => new(_importer, new JobActorScope(), _access, _user);

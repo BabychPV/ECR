@@ -55,13 +55,10 @@ public sealed partial class PatchCellsHandler
     /// Викликач передає перелік у <see cref="NotifyRowWindowsAsync"/> ПІСЛЯ коміту.
     /// </param>
     /// <param name="ct">Скасування.</param>
-    /// <param name="heldSheetStatuses">
-    /// Стани аркушів (<c>(SheetDefId, SheetCopyId)</c> → стан; C-3: копія — свій ключ), які викликач УЖЕ прочитав під
-    /// спільним блокуванням <see cref="ISheetEditGate.EnterEditAsync"/> (копії — <c>EnterCopyEditAsync</c>) у ЦІЙ САМІЙ
-    /// транзакції (<c>ExcelImporter</c>); <c>null</c> — взяти й прочитати тут.
-    /// ⚠ Не <c>null</c> означає й те, що викликач уже тримає спільне блокування
-    /// структури документа (<see cref="ISheetEditGate.EnterStructureAsync"/>, L6-02)
-    /// і звірив під ним версію шаблону.
+    /// <param name="structureHeld">
+    /// The caller holds the structure of the document (<see cref="ISheetEditGate.EnterStructureAsync"/>, shared, L6-02) in this very
+    /// transaction and has compared the version of the template under it (<c>ExcelImporter</c>). It must not hold a sheet: the sheets
+    /// are locked here, all at once.
     /// </param>
     /// <param name="overwrittenRows">
     /// ✎ AN-114 (D-338). Рядки (<c>TableInstanceId</c> → <c>RowKey</c>), які людина
@@ -76,17 +73,16 @@ public sealed partial class PatchCellsHandler
     /// </param>
     /// <returns>Відповідь на кожен батч — у порядку <paramref name="requests"/>.</returns>
     /// <remarks>
-    /// ⚠ Стан, прочитаний під спільним блокуванням, лишається правдою до кінця
-    /// транзакції: подання бере виняткове блокування того самого ключа й не
-    /// зафіксується, поки воно тримається. Друге читання нічого не додало б, крім
-    /// двох звернень на аркуш.
+    /// ⚠ The rows, the rights and the values are read before the sheets are locked, as in the single save. What could change meanwhile
+    /// is compared again under the locks: the states of the sheets and of their months, the versions of the rows, the values and the
+    /// parts of other months the person saw, the locks of rows, the assignments of the edit.
     /// </remarks>
     public async Task<IReadOnlyList<PatchCellsResponse>> HandleWorkbookAsync(
         IReadOnlyList<PatchCellsRequest> requests,
         ICollection<RecalculationSeed> recalculationSeeds,
         ICollection<RowWindowChange> rowWindowChanges,
         CancellationToken ct,
-        IReadOnlyDictionary<(int SheetDefId, long? SheetCopyId), Domain.Enums.DocumentStatus>? heldSheetStatuses = null,
+        bool structureHeld = false,
         IReadOnlyDictionary<long, IReadOnlySet<string>>? overwrittenRows = null,
         ICollection<WorkbookOwnerRecalc>? ownerRecalcs = null)
     {
@@ -169,7 +165,7 @@ public sealed partial class PatchCellsHandler
 
         if (active.Count > 0)
         {
-            await ApplyWorkbookAsync(active, documentId, period, userId, heldSheetStatuses, ct).ConfigureAwait(false);
+            await ApplyWorkbookAsync(active, documentId, period, userId, structureHeld, ct).ConfigureAwait(false);
         }
 
         var responses = new List<PatchCellsResponse>(items.Count);
@@ -263,7 +259,7 @@ public sealed partial class PatchCellsHandler
         long documentId,
         PeriodKey period,
         int userId,
-        IReadOnlyDictionary<(int SheetDefId, long? SheetCopyId), Domain.Enums.DocumentStatus>? heldSheetStatuses,
+        bool structureHeld,
         CancellationToken ct)
     {
         foreach (var item in active)
@@ -358,7 +354,7 @@ public sealed partial class PatchCellsHandler
 
         await uow.ExecuteInTransactionAsync(
             innerCt => PersistWorkbookAsync(
-                active, documentId, period, userId, now, isLateEdit, previous, heldSheetStatuses, innerCt),
+                active, documentId, period, userId, now, isLateEdit, previous, structureHeld, innerCt),
             ct).ConfigureAwait(false);
     }
 
@@ -564,11 +560,8 @@ public sealed partial class PatchCellsHandler
     /// значення, «дотик» документа й аудит — кожен крок один на книгу.
     /// </summary>
     /// <remarks>
-    /// ⚠ Замки аркушів — у порядку <c>SheetDefId</c>, по одному на аркуш.
-    /// Спільний замок, уже взятий викликачем (<c>ExcelImporter</c>) у тій самій
-    /// транзакції, — той самий власник: видається одразу (<c>SheetEditGate</c>).
-    /// Винятковий (<c>C3b</c>) — лише для аркушів, де таблиця зі стелею створює
-    /// рядки, як і в поштучного.
+    /// ⚠ All sheets and months of all tables, with the sheets that read them, are locked in one call and in the order of all writers
+    /// (<see cref="EnterSheetsOfWorkbookAsync"/>); nothing is locked after it.
     ///
     /// ⚠ Стратегія повторів може виконати тіло вдруге: заплановані зміни
     /// (<c>Planned</c>) не змінюються, <c>Applied</c> перезаписується.
@@ -581,14 +574,13 @@ public sealed partial class PatchCellsHandler
         DateTime now,
         bool isLateEdit,
         IReadOnlyDictionary<CellAddress, CellValueData> previous,
-        IReadOnlyDictionary<(int SheetDefId, long? SheetCopyId), Domain.Enums.DocumentStatus>? heldSheetStatuses,
+        bool structureHeld,
         CancellationToken ct)
     {
         // ⛔ L6-02: структура документа — до блокувань аркушів, той самий порядок,
-        // що в поштучного. Викликач, що передав `heldSheetStatuses`
-        // (`ExcelImporter`), уже взяв її першою дією своєї транзакції й звірив
-        // версію — тоді другого звернення немає.
-        if (heldSheetStatuses is null)
+        // що в поштучного. Викликач зі `structureHeld` (`ExcelImporter`) уже взяв її першою
+        // дією своєї транзакції й звірив версію — тоді другого звернення немає.
+        if (!structureHeld)
         {
             // ✎ RPT-STABLE B2: версія під блокуванням - версія ПЕРІОДУ (шкала); один виклик на період книги (зазвичай один).
             foreach (var byPeriod in active.GroupBy(x => x.Context.Instance.PeriodKey).OrderBy(g => g.Key))
@@ -614,91 +606,9 @@ public sealed partial class PatchCellsHandler
             }).ConfigureAwait(false);
         }
 
-        // ⛔ C-3 (аудит 2026-11): ключ — `(аркуш, копія)`: копія (RS) має власний замок і стан, як у поштучного PATCH
-        // (`EnterEditOfAsync`); порядок — `(SheetDefId, SheetCopyId ?? 0)`, як `RecalculationService.EnterSheetsAsync`.
-        // Періоди колонок/річні (нижче) — за аркушем без копії, як `EnsureColumnPeriodsEditableAsync`.
-        var statuses = new Dictionary<(int SheetDefId, long? SheetCopyId), Domain.Enums.DocumentStatus>();
-        foreach (var sheet in active
-                     .GroupBy(x => (x.Context.Table.SheetDefId, x.Context.Instance.SheetCopyId))
-                     .OrderBy(g => g.Key.SheetDefId)
-                     .ThenBy(g => g.Key.SheetCopyId ?? 0))
-        {
-            // ⛔ Q-17: періоди колонок/річні ЦЬОГО аркуша блокуються РАЗОМ з власним, за зростанням ключа
-            // (інакше книга з перегляду 5 у колонку місяця 3 тримала 5 і чекала 3, а правка з перегляду 3 — навпаки).
-            // Нижчі від власного — ДО нього, вищі — ПІСЛЯ; стани перечитує `EnsureColumnPeriodsEditableAsync`
-            // (повторне спільне блокування того ж ключа тією ж транзакцією видається одразу).
-            var otherPeriods = new SortedSet<int>(sheet.SelectMany(x => x.Context.ColumnPeriods));
-            otherPeriods.UnionWith(sheet.SelectMany(x => x.Context.AnnualPeriods));
-
-            // ✎ B134: періоди дзеркальних нових рядків — ВИНЯТКОВО (як POST rows), у тому ж порядку за зростанням.
-            var mirrorPeriods = new SortedSet<int>(sheet.SelectMany(x => x.Context.MirrorInstances?.Select(i => i.PeriodKey) ?? []));
-            otherPeriods.UnionWith(mirrorPeriods);
-            otherPeriods.Remove(period.Value);
-
-            async Task EnterOtherAsync(int other)
-            {
-                if (mirrorPeriods.Contains(other))
-                {
-                    await RowWriteLock.EnterAsync(sheetGate, documentId, sheet.Key.SheetDefId, new PeriodKey(other), ct)
-                        .ConfigureAwait(false);
-                }
-
-                await sheetGate.EnterEditAsync(documentId, sheet.Key.SheetDefId, new PeriodKey(other), ct).ConfigureAwait(false);
-            }
-
-            statuses[sheet.Key] = await BlamedAsync(sheet.First().Id, async () =>
-            {
-                foreach (var lower in otherPeriods.Where(p => p < period.Value))
-                {
-                    await EnterOtherAsync(lower).ConfigureAwait(false);
-                }
-
-                var ownStatus = await LockOwnWorkbookSheetAsync().ConfigureAwait(false);
-
-                foreach (var higher in otherPeriods.Where(p => p > period.Value))
-                {
-                    await EnterOtherAsync(higher).ConfigureAwait(false);
-                }
-
-                return ownStatus;
-
-                async Task<Domain.Enums.DocumentStatus> LockOwnWorkbookSheetAsync()
-                {
-                // ✎ B134: дзеркальне створення бере виняткове й власного періоду — коли викликач не тримає спільного
-                // (з `heldSheetStatuses` власний аркуш уже заблоковано спільно на всю транзакцію імпорту).
-                if (sheet.Any(x => CreatesRowsUnderCeiling(x.Context))
-                    || (heldSheetStatuses is null && mirrorPeriods.Contains(period.Value)))
-                {
-                    // ⛔ L6-08: викликач уже тримає СПІЛЬНЕ блокування цього аркуша
-                    // (`heldSheetStatuses`). Виняткове поверх нього — перетворення
-                    // блокування, і два такі власники чекали б один на одного
-                    // (прихований дедлок). Такий виклик — помилка викликача, а не стан.
-                    if (heldSheetStatuses is not null)
-                    {
-                        throw new InvalidOperationException(
-                            $"Книга створює рядки в таблиці зі стелею на аркуші {sheet.Key.SheetDefId}, а викликач уже тримає " +
-                            "спільне блокування аркуша: виняткове поверх нього — прихований дедлок.");
-                    }
-
-                    // ⛔ Y7-03: відмова «зайнято» — про рядки, а не про подання (див. `RowWriteLock`).
-                    await RowWriteLock.EnterAsync(sheetGate, documentId, sheet.Key.SheetDefId, period, ct, sheet.Key.SheetCopyId)
-                        .ConfigureAwait(false);
-                }
-
-                // ⚠ Стан, уже прочитаний викликачем під спільним блокуванням цієї
-                // транзакції, — без другого звернення (див. `heldSheetStatuses`).
-                if (heldSheetStatuses is not null && heldSheetStatuses.TryGetValue(sheet.Key, out var held))
-                {
-                    return held;
-                }
-
-                return await sheetGate.EnterEditOfAsync(documentId, sheet.Key.SheetDefId, period, sheet.Key.SheetCopyId, ct)
-                    .ConfigureAwait(false);
-                }
-            }).ConfigureAwait(false);
-        }
-
-        await EnsureWorkbookSheetsEditableAsync(active, statuses, ct).ConfigureAwait(false);
+        // ⛔ C-3 (аудит 2026-11): копія (RS) має власний замок і стан у кожному місяці, як у поштучного PATCH.
+        var held = await EnterSheetsOfWorkbookAsync(active, documentId, ct).ConfigureAwait(false);
+        EnsureWorkbookSheetsEditable(active, held);
 
         // ✎ B75: блокування рядків — повторно під замками аркушів книги (один запит на період, лише коли вони є).
         var lockedByPeriod = new Dictionary<int, IReadOnlySet<RowLockKey>>();
@@ -989,42 +899,51 @@ public sealed partial class PatchCellsHandler
     /// <summary>
     /// Стан аркушів під блокуванням: поданий чи затверджений аркуш не пише ніхто (P-1201-SUBMIT-LOCK; D-445 скасовано).
     /// </summary>
-    private async Task EnsureWorkbookSheetsEditableAsync(
-        List<WorkbookItem> active,
-        Dictionary<(int SheetDefId, long? SheetCopyId), Domain.Enums.DocumentStatus> statuses,
-        CancellationToken ct)
+    private void EnsureWorkbookSheetsEditable(
+        List<WorkbookItem> active, Dictionary<SheetPeriod, Domain.Enums.DocumentStatus> held)
     {
         foreach (var item in active)
         {
+            // C-3: стан — копії, коли екземпляр належить копії аркуша.
             var context = item.Context;
-            Blamed(item.Id, () => EnsureNewRowsShown(context, statuses[(context.Table.SheetDefId, context.Instance.SheetCopyId)]));
+            var status = StateOf(held, new SheetPeriod(context.Table.SheetDefId, context.Instance.SheetCopyId, context.PeriodKey.Value));
+            Blamed(item.Id, () => EnsureNewRowsShown(context, status));
 
             // ✎ P2-A: усі комірки набору — місячні колонки інших місяців: період екземпляра ними не керує.
-            if (!context.InstancePeriodGoverns)
+            if (context.InstancePeriodGoverns)
             {
-                continue;
+                Blamed(item.Id, () => CheckSheetStatus(status, item.Planned, context.Profile));
             }
-
-            // C-3: стан — копії, коли екземпляр належить копії аркуша.
-            var status = statuses[(context.Table.SheetDefId, context.Instance.SheetCopyId)];
-            Blamed(item.Id, () => CheckSheetStatus(status, item.Planned, context.Profile));
         }
 
-        // ✎ P2-A: стани аркушів періодів місячних колонок — під їхніми блокуваннями, за зростанням (див.
-        // `EnsureColumnPeriodsEditableAsync`).
+        // ✎ P2-A, B79: стани місяців місячних і річних колонок та аркушів-читачів — ті самі, прочитані під замками книги.
         foreach (var item in active.Where(x => x.Context.ColumnPeriods.Count > 0 || x.Context.AnnualPeriods.Count > 0))
         {
-            await BlamedAsync(item.Id, async () =>
+            Blamed(item.Id, () =>
             {
-                await EnsureColumnPeriodsEditableAsync(
-                        item.Context.Instance.DocumentId, item.Context.Table.SheetDefId, item.Context.ColumnPeriods,
-                        item.Planned, item.Context.Profile, ct, item.Context.AnnualPeriods, item.Context.AnnualTextOnly,
-                        dependentInputWritten: item.Context.DependentInputWritten,
-                        readerSheets: item.Context.DependentReaderSheets,
-                        approvedBeforeRow: item.Context.ApprovedBeforeRows)
-                    .ConfigureAwait(false);
-                return true;
-            }).ConfigureAwait(false);
+                var context = item.Context;
+                var own = new Dictionary<int, Domain.Enums.DocumentStatus>();
+                var readers = new Dictionary<(int SheetDefId, long? CopyId, int Period), Domain.Enums.DocumentStatus>();
+                foreach (var step in LockPlanOf(context))
+                {
+                    var status = StateOf(held, new SheetPeriod(step.SheetDefId, step.CopyId, step.Period));
+                    if (step.Reader)
+                    {
+                        readers[(step.SheetDefId, step.CopyId, step.Period)] = status;
+                    }
+                    else
+                    {
+                        own[step.Period] = status;
+                    }
+                }
+
+                CheckLockedColumnPeriods(
+                    own, context.ColumnPeriods, context.AnnualPeriods, item.Planned, context.Profile, context.AnnualTextOnly,
+                    context.DependentInputWritten, context.Table.SheetDefId, context.ApprovedBeforeRows);
+                DependentReaderLocks.ThrowIfLocked(
+                    context.DependentReaderSheets, context.AnnualPeriods, readers,
+                    item.Planned.Upserts.Count + item.Planned.Deletes.Count, context.ApprovedBeforeRows);
+            });
         }
     }
 

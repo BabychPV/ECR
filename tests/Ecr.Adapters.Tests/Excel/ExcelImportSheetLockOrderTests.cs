@@ -72,6 +72,7 @@ public sealed class ExcelImportSheetLockOrderTests
     public ExcelImportSheetLockOrderTests()
     {
         BatchStoreStubs.DelegateToSingle(_rows, _cells, _access);
+        BatchStoreStubs.SheetsOneByOne(_gate);
         _clock.UtcNow.Returns(new DateTime(2026, 1, 20, 9, 0, 0, DateTimeKind.Utc));
         _user.UserId.Returns(9);
         _access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(Profile());
@@ -183,7 +184,7 @@ public sealed class ExcelImportSheetLockOrderTests
         // `sp_getapplock` FIFO: за імпортом, що чекав аркуш 20 (його подають), ставали подання аркуша 10,
         // а за ними — автозбереження всіх його редакторів. Справжню чергу SQL доводить
         // `SheetEditGateNoWaitTests`; тут — що імпорт її не займає.
-        // Мутація: `EnterEditAsync` для всіх аркушів у ExcelImporter.ApplyAsync — червоний.
+        // Мутація: `EnterSheetsAsync` замість `EnterSheetsWaitingForFirstAsync` у `EnterSheetsOfWorkbookAsync` — червоний.
         await Importer().ApplyAsync(DocumentId, Token, CancellationToken.None);
 
         // Перше взяття кожного аркуша (повторні тим самим власником — з обробника правки — не важать).
@@ -212,6 +213,27 @@ public sealed class ExcelImportSheetLockOrderTests
         Assert.Equal(Ecr.Domain.Errors.ErrorCodes.SheetBusy, error.ErrorCode);
         Assert.DoesNotContain(_trace, e => e.StartsWith("write:", StringComparison.Ordinal));
         await _previews.DidNotReceive().RemoveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// A sheet whose state was not read under the locks of the workbook is not locked afterwards, that would go back in the order:
+    /// "the data are busy, nothing is saved, repeat", and no sheet is asked for on its own.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Finding", "H09")]
+    public async Task A_sheet_that_is_not_among_the_locked_ones_refuses_the_workbook()
+    {
+        _gate.EnterSheetsWaitingForFirstAsync(
+                DocumentId, Arg.Any<IReadOnlyList<SheetPeriod>>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<DocumentStatus>>([DocumentStatus.Draft]));
+
+        var error = await Assert.ThrowsAsync<ConcurrencyConflictException>(
+            () => Importer().ApplyAsync(DocumentId, Token, CancellationToken.None));
+
+        Assert.Equal(Ecr.Domain.Errors.ErrorCodes.SheetBusy, error.ErrorCode);
+        Assert.Equal("err.ECR-DOC-4091.lockTimeout", error.Details!["messageKey"]);
+        Assert.Empty(_trace);
     }
 
     private ExcelImporter Importer()
