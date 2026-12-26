@@ -6,6 +6,7 @@ using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Errors;
 using Ecr.Infrastructure.Persistence;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -100,8 +101,22 @@ public sealed partial class RowWindowRefetchJob(
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             LogLookFailed(_logger, ex, queued);
-            throw new BusinessRuleException(ErrorCodes.JobStateConflict, "The look for emptied cells of row windows did not finish.");
+            throw new BusinessRuleException(
+                ErrorCodes.JobStateConflict,
+                "The look for emptied cells of row windows did not finish.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = IsCommandTimeout(ex) ? "err.ECR-JOB-0409.emptiedLookTimedOut" : "err.ECR-JOB-0409.emptiedLookFailed",
+                    ["tables"] = queued.ToString(CultureInfo.InvariantCulture),
+                });
         }
+    }
+
+    /// <summary>The time limit of the command; EF wraps the error of the server.</summary>
+    private static bool IsCommandTimeout(Exception ex)
+    {
+        const int timeout = -2;
+        return (ex as SqlException ?? ex.InnerException as SqlException)?.Number == timeout;
     }
 
     private async Task EnqueueAsync(IReadOnlyList<EmptiedWindowCells.Table> tables, CancellationToken ct)
