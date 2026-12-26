@@ -63,18 +63,30 @@ public sealed class ReportArchiveBranchTests
         AssertRepeats(branches[0], branches[1], archivedTables);
         if (lateParts.Length == 2)
         {
-            AssertRepeats(branches[2], branches[3], ["doc.CellValue ", "doc.TableRow ", "doc.TableInstance ", "doc.CellPermitPart "]);
+            AssertRepeats(branches[2], branches[3], ["doc.CellValue ", "doc.TableRow ", "doc.TableInstance ", "doc.CellPermitPart "],
+                "JOIN doc.Project            AS p  ON p.Id = mv.ProjectId\n", "\n  AND mv.IsArchived = 0", "\n  AND mv.IsArchived = 1");
         }
     }
 
     private static void AssertRepeats(string hot, string archived, string[] archivedTables)
+        => AssertRepeats(
+            hot, archived, archivedTables,
+            "LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.PeriodKey = ti.PeriodKey\n", NotArchived, Archived);
+
+    /// <param name="hot">The part that reads the live tables.</param>
+    /// <param name="archived">The part that reads the archive.</param>
+    /// <param name="archivedTables">The tables that move into the archive.</param>
+    /// <param name="source">The line of the live part that says where the archived months come from. The late columns bring their own answer (F60).</param>
+    /// <param name="notArchived">How the live part ends.</param>
+    /// <param name="isArchived">How the archived part ends.</param>
+    private static void AssertRepeats(string hot, string archived, string[] archivedTables, string source, string notArchived, string isArchived)
     {
         Assert.Contains("CAST(0 AS bit) AS IsArchived", hot, StringComparison.Ordinal);
 
-        Assert.EndsWith(NotArchived, hot, StringComparison.Ordinal);
-        Assert.Contains("LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.PeriodKey = ti.PeriodKey\n", hot, StringComparison.Ordinal);
+        Assert.EndsWith(notArchived, hot, StringComparison.Ordinal);
+        Assert.Contains(source, hot, StringComparison.Ordinal);
 
-        var expected = hot[..^NotArchived.Length];
+        var expected = hot[..^notArchived.Length];
         foreach (var (from, to) in archivedTables.Select(Mapping))
         {
             Assert.Contains(from, hot, StringComparison.Ordinal);
@@ -84,12 +96,12 @@ public sealed class ReportArchiveBranchTests
         // The rule of late rows is told in which table the row lies.
         expected = expected.Replace("CAST(0 AS bit) AS IsArchived", "CAST(1 AS bit) AS IsArchived", StringComparison.Ordinal)
                        .Replace("rpt.fn_LateRow(0, ", "rpt.fn_LateRow(1, ", StringComparison.Ordinal)
-                   + Archived;
+                   + isArchived;
 
         Assert.Equal(expected, archived);
 
         // Таблиці, що архівуються, у гарячій гілці — лише з doc.*, в архівній — лише з arc.* (де лежить місяць, каже rpt.fn_ArchivedMonths).
-        var archive = archived[..^Archived.Length];
+        var archive = archived[..^isArchived.Length];
         foreach (var (from, _) in archivedTables.Select(Mapping))
         {
             Assert.DoesNotContain(from, archive, StringComparison.Ordinal);
