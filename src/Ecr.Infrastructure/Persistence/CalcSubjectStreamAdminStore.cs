@@ -190,8 +190,8 @@ public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSync
 
         var self = subjectId ?? 0;
         _ = await db.Database
-            .SqlQuery<int>($"SELECT Id AS Value FROM calc.CalcSubject WITH (UPDLOCK, HOLDLOCK) WHERE Id IN ({self}, {baseId})")
-            .ToListAsync(ct).ConfigureAwait(false);
+            .ExecuteSqlAsync($"DECLARE @held int; SELECT @held = COUNT(*) FROM calc.CalcSubject WITH (UPDLOCK, HOLDLOCK) WHERE Id IN ({self}, {baseId});", ct)
+            .ConfigureAwait(false);
         var compared = await db.CalcSubjects.AsNoTracking().Where(s => s.Id == baseId)
             .Select(s => new { s.Code, s.ShadowOfId, s.DeletedAt }).FirstOrDefaultAsync(ct).ConfigureAwait(false);
 
