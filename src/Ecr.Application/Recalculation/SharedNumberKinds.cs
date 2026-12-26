@@ -151,6 +151,20 @@ internal sealed class SharedNumberKinds
     public SharedNumberKind KindOfColumn(int columnDefId)
         => _writersOfColumn.TryGetValue(columnDefId, out var writers) ? writers.Max(w => w.Kind) : SharedNumberKind.None;
 
+    /// <summary>Whether a value of the column is a total: formulas write it, and each of them makes a total.</summary>
+    /// <param name="columnDefId">Column.</param>
+    /// <param name="rowKey">Row; <c>null</c> - every row has to be one.</param>
+    public bool IsTotal(int columnDefId, string? rowKey)
+    {
+        if (rowKey is null && _columnsOfMonthRows.Contains(columnDefId))
+        {
+            return false;   // Some rows belong to months.
+        }
+
+        var (writers, entered) = SourceOf(new SharedRead(0, columnDefId, rowKey, OwnRow: false));
+        return !entered && writers.All(w => w.Kind == SharedNumberKind.Total);
+    }
+
     /// <summary>Whether formulas write into the column, but only into rows that belong to months.</summary>
     /// <param name="columnDefId">Column.</param>
     public bool WritesOnlyRowsOfMonths(int columnDefId) => _columnsOfMonthRows.Contains(columnDefId) && !_writersOfColumn.ContainsKey(columnDefId);
