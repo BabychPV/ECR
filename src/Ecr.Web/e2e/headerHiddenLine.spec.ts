@@ -40,17 +40,52 @@ const LongNames = [
 ];
 const ShortNames = ['Öl', 'Йод', 'Fuel'];
 
-/** The ways `DocumentGrid` draws a header, by what stands next to the name. */
-const Kinds: Readonly<Record<string, (name: string) => string>> = {
-  name: (name) => `<span class="ecr-header-name"><span>${name}</span></span>`,
-  required: (name) => `<span class="ecr-header-name"><span>${name}</span><span class="ecr-header-required"> *</span></span>`,
-  unit: (name) => `<span class="ecr-header-name"><span>${name}</span></span><span class="ecr-header-unit">t</span>`,
-  late: (name) => `<span class="ecr-header-name"><span>${name}</span></span><span class="ecr-header-late">added 05.2026</span>`,
-  state: (name) =>
-    `<span class="ecr-header-name"><span><span>${name}</span></span><span class="ecr-header-month-status">Submitted</span></span>`,
-  stateAndUnit: (name) =>
-    `<span class="ecr-header-name"><span><span>${name}</span></span><span class="ecr-header-month-status">Submitted</span></span><span class="ecr-header-unit">t</span>`,
-};
+/** Long names that differ only at the end (`headerEnds.ts`) are drawn in two pieces: the start gives way, the end stays whole. */
+const TwoPieceNames: readonly (readonly [string, string])[] = [
+  ['Running hours of the pump,', ' month 11'],
+  ['Описание Ёмкости Йодного Йогурта', ' Ёлка 2'],
+];
+
+interface Kind {
+  readonly id: string;
+  readonly html: (name: string) => string;
+}
+
+/**
+ * Every header `DocumentGrid` can draw (its `columnTemplate` and `requiredHeaderParts`): the asterisk, with or without the number of empty
+ * cells; the state of the month, as a text or as a button; the unit; the line "added …".
+ */
+const Kinds: readonly Kind[] = ['', 'required', 'required+count'].flatMap((need) =>
+  ['', 'state', 'state button'].flatMap((state) =>
+    ['', 'unit'].flatMap((unit) =>
+      ['', 'late'].map((late) => ({
+        id: [need, state, unit, late].filter((part) => part !== '').join(', ') || 'name',
+        html: (name: string) => {
+          const sr = '<span class="ecr-header-sr">, </span>';
+          const parts =
+            name +
+            (need === '' ? '' : '<span class="ecr-header-required"> *</span>') +
+            (need === 'required+count' ? '<button type="button" class="ecr-header-required-count">12</button>' : '');
+          const tag = state === 'state button' ? 'button' : 'span';
+          const inner = state === '' ? parts : `<span>${parts}</span>${sr}<${tag} class="ecr-header-month-status">Submitted</${tag}>`;
+
+          return (
+            `<span class="ecr-header-name">${inner}</span>` +
+            (unit === '' ? '' : `${sr}<span class="ecr-header-unit">t</span>`) +
+            (late === '' ? '' : `${sr}<span class="ecr-header-late">added 05.2026</span>`)
+          );
+        },
+      })),
+    ),
+  ),
+);
+
+const cellOf = (kind: Kind, width: number, who: string, name: string, numeric = false): string =>
+  `<div class="rgHeaderCell${numeric ? ' ecr-header-numeric' : ''}" data-who="${kind.id} ${String(width)} px ${who}" style="width:${String(width)}px"><div class="header-content"><span class="ecr-header-two-line">${kind.html(name)}</span></div></div>`;
+
+const pageOf = (fontSize: number, cells: readonly string[]): string =>
+  `<style>${Fonts}${Frame} :root { font-size: ${String(fontSize)}px; }</style><style>${Style}</style>` +
+  `<revo-grid theme="compact"><revogr-header>${cells.join('')}</revogr-header></revo-grid>`;
 
 interface Seen {
   readonly headers: number;
@@ -58,18 +93,15 @@ interface Seen {
 }
 
 async function seen(browser: Browser, scale: number, fontSize: number): Promise<Seen> {
-  const context = await browser.newContext({ viewport: { width: 1366, height: 1200 }, deviceScaleFactor: scale });
+  const context = await browser.newContext({ viewport: { width: 1366, height: 3000 }, deviceScaleFactor: scale });
   try {
     const page = await context.newPage();
-    const cell = (kind: string, width: number, name: string): string =>
-      `<div class="rgHeaderCell" data-who="${kind} ${String(width)} px ${name.slice(0, 12)}" style="width:${String(width)}px"><div class="header-content"><span class="ecr-header-two-line">${Kinds[kind]?.(name) ?? ''}</span></div></div>`;
-    const cells = Object.keys(Kinds).flatMap((kind) =>
-      [80, 100, 120].flatMap((width) => [...LongNames, ...ShortNames].map((name) => cell(kind, width, name))),
+    const cells = Kinds.flatMap((kind) =>
+      [80, 100, 120].flatMap((width) =>
+        [...LongNames, ...ShortNames].map((name) => cellOf(kind, width, name.slice(0, 12), `<span>${name}</span>`)),
+      ),
     );
-    await page.setContent(
-      `<style>${Fonts}${Frame} :root { font-size: ${String(fontSize)}px; }</style><style>${Style}</style>` +
-        `<revo-grid theme="compact"><revogr-header>${cells.join('')}</revogr-header></revo-grid>`,
-    );
+    await page.setContent(pageOf(fontSize, cells));
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(300);
 
@@ -78,7 +110,9 @@ async function seen(browser: Browser, scale: number, fontSize: number): Promise<
         let element = header.querySelector<HTMLElement>('.ecr-header-name') as HTMLElement;
         while (element.firstElementChild !== null) element = element.firstElementChild as HTMLElement;
         const text = element.firstChild as Text;
-        const oneLine = header.querySelector('.ecr-header-late') !== null || (header.querySelector('.ecr-header-month-status') !== null && header.querySelector('.ecr-header-unit') !== null);
+        let clamp: HTMLElement | null = element;
+        while (clamp !== null && getComputedStyle(clamp).webkitLineClamp === 'none') clamp = clamp.parentElement;
+        const lines = clamp === null ? 2 : Number(getComputedStyle(clamp).webkitLineClamp);
         const range = document.createRange();
         let line = 0;
         let top = Number.NEGATIVE_INFINITY;
@@ -90,16 +124,14 @@ async function seen(browser: Browser, scale: number, fontSize: number): Promise<
           if (rect === undefined || rect.width === 0 || Math.abs(rect.top - top) < 2) continue;
           top = rect.top;
           line += 1;
-          if (line > (oneLine ? 1 : 2)) {
+          if (line > lines) {
             hiddenFrom = at;
             break;
           }
         }
         const box = header.getBoundingClientRect();
-        const name = header.querySelector('.ecr-header-name') as HTMLElement;
         const inner = parseFloat(getComputedStyle(element).lineHeight);
-        const state = header.querySelector('.ecr-header-month-status')?.getBoundingClientRect().height ?? 0;
-        const height = name.getBoundingClientRect().height - state;
+        const height = (clamp ?? element).getBoundingClientRect().height;
         if (hiddenFrom >= 0) {
           const hidden = document.createElement('i');
           hidden.style.fontStyle = 'inherit';
@@ -169,3 +201,53 @@ for (const scale of [1, 1.25, 1.5]) {
     });
   }
 }
+
+/** What a person sees of an element: its rectangle, cut by every box around it that hides what sticks out. */
+test('both pieces of a name that differs at the end are seen, whatever stands next to it', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1366, height: 3000 } });
+  try {
+    const page = await context.newPage();
+    const cells = Kinds.flatMap((kind) =>
+      [120, 160].flatMap((width) =>
+        TwoPieceNames.flatMap(([start, end]) =>
+          [false, true].map((numeric) =>
+            cellOf(
+              kind,
+              width,
+              `${numeric ? 'number ' : ''}${end.trim()}`,
+              `<span class="ecr-header-ends"><span class="ecr-header-start">${start}</span><span class="ecr-header-end">${end}</span></span>`,
+              numeric,
+            ),
+          ),
+        ),
+      ),
+    );
+    await page.setContent(pageOf(12, cells));
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(300);
+    const problems = await page.evaluate(() =>
+      Array.from(document.querySelectorAll<HTMLElement>('.rgHeaderCell')).flatMap((header) =>
+        ['.ecr-header-start', '.ecr-header-end'].flatMap((piece) => {
+          const element = header.querySelector<HTMLElement>(piece) as HTMLElement;
+          const whole = element.getBoundingClientRect();
+          let { left, right, top, bottom } = whole;
+          for (let around = element.parentElement; around !== null; around = around.parentElement) {
+            if (getComputedStyle(around).overflow === 'visible') continue;
+            const box = around.getBoundingClientRect();
+            left = Math.max(left, box.left);
+            right = Math.min(right, box.right);
+            top = Math.max(top, box.top);
+            bottom = Math.min(bottom, box.bottom);
+          }
+          const seen = whole.height > 0 && bottom - top >= whole.height * 0.75 && right - left >= 12;
+
+          return seen ? [] : [`${header.dataset['who'] ?? ''} ${piece}: ${(right - left).toFixed(0)} x ${(bottom - top).toFixed(0)} of ${whole.width.toFixed(0)} x ${whole.height.toFixed(0)} px`];
+        }),
+      ),
+    );
+
+    expect(problems, problems.join('\n')).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
