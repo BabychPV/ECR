@@ -35077,6 +35077,39 @@
         ],
         "type": "object"
       },
+      "RegistryValueReadersDto": {
+        "description": "Which formulas and scripts read the values a person is about to change.",
+        "properties": {
+          "items": {
+            "description": "The first ones, the certain before the others; empty without the names.",
+            "items": {
+              "$ref": "#/components/schemas/UsageItemDto"
+            },
+            "type": "array"
+          },
+          "mayRead": {
+            "description": "How many of them may read these values: it cannot be told from their text.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "namesShown": {
+            "description": "The names are given; only to a person who may see where the registry is used.",
+            "type": "boolean"
+          },
+          "total": {
+            "description": "All of them.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "mayRead",
+          "namesShown",
+          "items"
+        ],
+        "type": "object"
+      },
       "RemoveCalcSubjectSourceYearRequest": {
         "description": "Запит «прибрати запис проєкту-джерела року».",
         "properties": {
@@ -95478,6 +95511,78 @@
         ]
       }
     },
+    "/api/v1/registries/{code}/value-readers": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Registry code.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Codes of the fields with a changed value.",
+            "in": "query",
+            "name": "field",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryValueReadersDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryValueReadersDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryValueReadersDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Which formulas and scripts read the values about to be changed. Right `Registry.EditData` or the grant `Write`.",
+        "tags": [
+          "RegistryValueReaders"
+        ]
+      }
+    },
     "/api/v1/report-datasets": {
       "get": {
         "parameters": [
@@ -112897,6 +113002,9 @@
     },
     {
       "name": "RegistryRows"
+    },
+    {
+      "name": "RegistryValueReaders"
     },
     {
       "name": "ReportDatasets"

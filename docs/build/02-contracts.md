@@ -3886,6 +3886,7 @@ public interface IRegistryFieldReaderStore
     public Task<ILookup<int, LookupColumn>> ListLookupColumnsAsync(IReadOnlyCollection<int> templateVersionIds, CancellationToken ct);
     public Task<IReadOnlyList<MethodologyReaderVersion>> ListMethodologyVersionsAsync(IReadOnlyCollection<int> registryDefIds, CancellationToken ct);
     public Task<IReadOnlyList<RegistryPathUse>> ListRecordedPathUsesAsync(IReadOnlyCollection<int> methodologyVersionIds, CancellationToken ct);
+    public Task<IReadOnlyList<UsageItemDto>> ListRecordedWholeUsesAsync(int registryDefId, IReadOnlyDictionary<int, string> methodologyVersions, CancellationToken ct);
     public Task<IReadOnlyList<(string OwnerCode, RegistryRuleDef Rule)>> ListFieldRulesAsync(CancellationToken ct);
     public Task<DateOnly?> EarliestOpenMonthAsync(DateTime utcNow, CancellationToken ct);
     public Task<int> CountEntriesWithValueAsync(int registryFieldDefId, CancellationToken ct);
@@ -6352,6 +6353,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/registries` | `Registry.EditDefinition` | 8 |
 | `POST` | `/api/v1/registries/{code}/keys/check` | `Registry.EditDefinition` | 8 |
 | `GET` | `/api/v1/registries/{code}/fields/{fieldCode}/usage` | `Registry.EditDefinition` | 8 |
+| `GET` | `/api/v1/registries/{code}/value-readers?field=` | `Registry.EditData` або грант `Write` на довідник (назви читачів - лише з `Registry.EditDefinition`) | 8 |
 | `POST` | `/api/v1/registries/{code}/fields/{fieldCode}/retire` | `Registry.EditDefinition` + `Registry.Publish` | 8 |
 | `POST` | `/api/v1/registries/{code}/fields/{fieldCode}/bring-back` | `Registry.EditDefinition` + `Registry.Publish` | 8 |
 | `GET` | `/api/v1/registries/{code}/rows?asOf=&asOfUtc=&parentEntryId=&id=&q=&cursor=&limit=` | `Registry.View` | 8 |

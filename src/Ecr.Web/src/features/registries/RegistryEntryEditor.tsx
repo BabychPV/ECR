@@ -22,6 +22,7 @@ import { t } from '@/shared/i18n';
 import { RegistryExternalKeysPanel } from './RegistryExternalKeysPanel';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { isExternalRegistry, isGasCompositionRegistryCode } from './externalRegistry';
+import { useSaveWithReaders } from './readers/useSaveWithReaders';
 import { useSystemRegistryCodes } from './systemRegistryCodes';
 
 // ✎ D-132: `isExternalRegistry` is in `./externalRegistry`, so the registry data page does not pull the entry editor
@@ -31,6 +32,11 @@ export { isExternalRegistry };
 /** A1-02: the date field is behind `import()` (`D-132`), the same technique as `DocumentHeaderPanel`. */
 const DateOnlyInput = lazy(async () => ({
   default: (await import('@/shared/dates/DateInputWithStyles')).DateOnlyInput,
+}));
+
+/** F158: the question is rare, so it is not in the chunk of the route (`D-132`). */
+const ValueReadersAlert = lazy(async () => ({
+  default: (await import('@/features/registries/readers/ValueReadersAlert')).ValueReadersAlert,
 }));
 
 type RegistryEntryDetailDto = components['schemas']['RegistryEntryDetailDto'];
@@ -242,8 +248,12 @@ function EntryForm({
     },
   });
 
+  // F158: before a changed value of an existing entry is saved - which formulas and scripts read it.
+  const changed = entry === null ? [] : Object.keys(entryBody(registry, entry, initial, { code, display, values }).values);
+  const checked = useSaveWithReaders(registry.code, changed, () => upsert.mutate());
+
   // ⚠ `FR-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
-  const upsertLoading = usePendingLoading(upsert.isPending);
+  const upsertLoading = usePendingLoading(upsert.isPending || checked.asking);
 
   // Catalog text in the user's language (`detail` by `messageKey`); without it — the problem name.
   const nameProblem = isEntryNameRequired(upsert.error) ? problemText(upsert.error) : null;
@@ -317,6 +327,12 @@ function EntryForm({
         </Stack>
       )}
 
+      {checked.question !== null && (
+        <Suspense fallback={null}>
+          <ValueReadersAlert question={checked.question} />
+        </Suspense>
+      )}
+
       <Group justify="flex-end" mt="md">
         <Button variant="default" onClick={onClose}>
           {t('common.cancel')}
@@ -326,7 +342,7 @@ function EntryForm({
           loading={upsertLoading}
           onClick={() => {
             if (upsert.isPending) return;
-            upsert.mutate();
+            checked.request();
           }}
         >
           {t('common.save')}
