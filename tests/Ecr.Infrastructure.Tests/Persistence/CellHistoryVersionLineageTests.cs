@@ -266,7 +266,7 @@ public sealed class CellHistoryVersionLineageTests(SqlServerFixture sql) : IDisp
     /// </summary>
     /// <remarks>
     /// Мутації (червоніє цей тест): прибрати <c>RenameInScope</c> з <c>LineageSql</c> чи <c>TableLineageSql</c>; повернути
-    /// <c>ProjectOfAsync</c> → <c>null</c>; прибрати <c>r.IsLegacyGlobal = 1</c>; прибрати фільтр у <c>ColumnRenameMap</c>.
+    /// <c>ProjectOfDocument</c> → <c>NULL</c>; прибрати <c>r.IsLegacyGlobal = 1</c>; прибрати фільтр у <c>ColumnRenameMap</c>.
     /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
