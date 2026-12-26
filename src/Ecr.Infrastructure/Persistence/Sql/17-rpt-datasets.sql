@@ -1324,11 +1324,11 @@ BEGIN
     -- F161: the columns of the fixed row, those the table view has, behind the others.
     DECLARE @rowOwn nvarchar(max), @rowAll nvarchar(max);
     SELECT @rowOwn = COALESCE((SELECT N', x.' + QUOTENAME(c.name) FROM sys.columns AS c
-                                WHERE c.object_id = @wid AND (c.name IN (N'_RowParentKey', N'_RowMonth') OR c.name LIKE N'[_]RowName[_]%')
+                                WHERE c.object_id = @wid AND (c.name IN (N'_RowParentKey', N'_RowMonth', N'_RowKind') OR c.name LIKE N'[_]RowName[_]%')
                                 ORDER BY c.column_id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), N''),
            @rowAll = COALESCE((SELECT N',
        COALESCE(w.' + QUOTENAME(c.name) + N', o.' + QUOTENAME(c.name) + N') AS ' + QUOTENAME(c.name) FROM sys.columns AS c
-                                WHERE c.object_id = @wid AND (c.name IN (N'_RowParentKey', N'_RowMonth') OR c.name LIKE N'[_]RowName[_]%')
+                                WHERE c.object_id = @wid AND (c.name IN (N'_RowParentKey', N'_RowMonth', N'_RowKind') OR c.name LIKE N'[_]RowName[_]%')
                                 ORDER BY c.column_id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), N'');
 
     SET @sql = CONCAT(N'CREATE OR ALTER VIEW rpt.', QUOTENAME(@view), N'
