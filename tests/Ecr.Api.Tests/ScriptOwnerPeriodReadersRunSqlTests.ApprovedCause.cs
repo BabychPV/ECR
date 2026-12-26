@@ -1,5 +1,6 @@
 // tests/Ecr.Api.Tests/ScriptOwnerPeriodReadersRunSqlTests.ApprovedCause.cs
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -13,7 +14,8 @@ namespace Ecr.Api.Tests;
 /// </summary>
 /// <remarks>
 /// Mutations: the version of the approval taken from now - red in "names"; every mark counted as data - red in "names"; the versions left out of the
-/// month's cause - red in "both"; no bound in <c>ApprovedReadsMark.CauseOf</c> - red in "more".
+/// month's cause - red in "both"; no bound in <c>ApprovedReadsMark.CauseOf</c> - red in "more"; the version of the approval looked for only among what the old
+/// version imported - red in "only the new version imports".
 /// </remarks>
 public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 {
@@ -84,6 +86,29 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         await PublishAgainAsync(world, library, "2.0", new DateOnly(Year, 1, 15), Now.AddMinutes(1));
 
         Assert.Equal(library, Assert.Single((await CauseAsync(world)).Versions).MethodologyId);
+    }
+
+    /// <summary>The new version imports a library the old one did not: the library had the same version at the approval, so only the methodology is named.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", ApprovedCause)]
+    public async Task A_library_that_only_the_new_version_imports_is_not_named_when_its_own_version_is_the_same()
+    {
+        var world = await ArrangeReadersAsync(Change.InputOfTheMonth, Library.None);
+        const string text = "var Other = 1;";
+        var library = await PublishLibraryAsync(world, "LN" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(), text, Compile(text, null, isLibrary: true));
+        await ApproveAsync(world, 2);
+        var reader = await MethodologyOfAsync(world, "Z");
+        await PublishAgainAsync(world, reader, "2.0", new DateOnly(Year, 1, 15), Now.AddMinutes(1));
+        await using (var db = world.Builder.CreateContext())
+        {
+            var version = await db.MethodologyVersions.Where(v => v.MethodologyId == reader && v.Version == "2.0").Select(v => v.Id).SingleAsync();
+            db.MethodologyImports.Add(new MethodologyImport(version, library, reader));
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(reader, Assert.Single((await CauseAsync(world)).Versions).MethodologyId);
     }
 
     /// <summary>Several sheets and methodologies of one month: one list by code, a methodology once, the first five and how many there are.</summary>
