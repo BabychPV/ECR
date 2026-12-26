@@ -31,3 +31,38 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
 OPTION (RECOMPILE);
 GO
 -- COLL:d234 ── кінець секції ──
+
+-- COLL:f193-show-total ── ru/kz: the total under a column can be switched off ──
+INSERT INTO #I18N ([Key], Lang, Val)
+SELECT v.[Key], v.Lang, v.Val
+  FROM (VALUES
+    (N'columns.showTotal', N'ru', N'Показывать итог'),
+    (N'columns.showTotal', N'kz', N'Жиынын көрсету'),
+    (N'columns.showTotalHint', N'ru', N'Сумма строк под столбцом. Выключите там, где сумма не имеет смысла: плотность, температура, проценты, коэффициенты. Числа в строках и расчёты не меняются.'),
+    (N'columns.showTotalHint', N'kz', N'Баған астындағы жолдардың қосындысы. Қосындының мағынасы жоқ жерде өшіріңіз: тығыздық, температура, пайыздар, коэффициенттер. Жолдардағы сандар мен есептеулер өзгермейді.'),
+    (N'columns.noTotal', N'ru', N'Без итога'),
+    (N'columns.noTotal', N'kz', N'Жиынсыз'),
+    (N'columns.bulkSaved', N'ru', N'Оформление обновлено у столбцов: {count} (ревизия {revision}).'),
+    (N'columns.bulkSaved', N'kz', N'Безендіруі жаңартылған бағандар: {count} (ревизия {revision}).'),
+    (N'grid.totalSwitchedOff', N'ru', N'Итог для этого столбца в шаблоне выключен.'),
+    (N'grid.totalSwitchedOff', N'kz', N'Бұл баған үшін жиын үлгіде өшірілген.'),
+    (N'err.ECR-TMPL-0409.showTotalWithdrawn', N'ru', N'Версия {version} выведена из использования, поэтому показ итога столбца в ней больше не меняется. Ничего не изменено. Измените его в опубликованной версии или создайте новую.'),
+    (N'err.ECR-TMPL-0409.showTotalWithdrawn', N'kz', N'{version} нұсқасы қолданыстан шығарылған, сондықтан онда баған жиынын көрсетуді енді өзгертуге болмайды. Ештеңе өзгертілген жоқ. Оны жарияланған нұсқада өзгертіңіз немесе жаңа нұсқа жасаңыз.')
+       ) AS v ([Key], Lang, Val)
+OPTION (RECOMPILE);
+GO
+
+-- COLL:f193-show-total ── en ──
+INSERT INTO #UiEn ([Key], Lang, Val, Scope)
+SELECT v.[Key], v.Lang, v.Val, v.Scope
+  FROM (VALUES
+    (N'columns.showTotal', N'en', N'Show total', 1),
+    (N'columns.showTotalHint', N'en', N'The sum of the rows, shown under the column. Switch it off where a sum means nothing: density, temperature, percentages, factors. The numbers in the rows and the calculations stay the same.', 1),
+    (N'columns.noTotal', N'en', N'No total', 1),
+    (N'columns.bulkSaved', N'en', N'Appearance updated for {count} column(s) (revision {revision}).', 1),
+    (N'grid.totalSwitchedOff', N'en', N'The template shows no total for this column.', 1),
+    (N'err.ECR-TMPL-0409.showTotalWithdrawn', N'en', N'Version {version} is withdrawn, so the total of a column cannot be switched in it any more. Nothing was changed. Switch it in the published version, or create a new version.', 1)
+       ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+-- COLL:f193-show-total ── end of section ──
