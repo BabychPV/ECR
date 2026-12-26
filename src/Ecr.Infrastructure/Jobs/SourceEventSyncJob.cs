@@ -1441,7 +1441,7 @@ public sealed partial class SourceEventSyncJob(
         var refused = new List<CoverageEvent>();
         var requested = new HashSet<int>();
         IReadOnlyList<RecalcIntentTicket> held = [];
-        HashSet<(long DocumentId, int PeriodKey, int ColumnDefId)> removed = [];
+        HashSet<(long DocumentId, int PeriodKey, int ColumnDefId)> takenColumns = [];
 
         await new UnitOfWork(db, clock).ExecuteInTransactionAsync(
             async innerCt =>
@@ -1451,7 +1451,7 @@ public sealed partial class SourceEventSyncJob(
                 refused.Clear();
                 requested.Clear();
                 held = [];
-                removed = [];
+                takenColumns = [];
 
                 var connection = (Microsoft.Data.SqlClient.SqlConnection)db.Database.GetDbConnection();
                 var tx = (Microsoft.Data.SqlClient.SqlTransaction)db.Database.CurrentTransaction!.GetDbTransaction();
@@ -1522,7 +1522,7 @@ public sealed partial class SourceEventSyncJob(
                     deleted.Add(item);
                 }
 
-                removed = emptied;
+                takenColumns = emptied;
 
                 // The journal of a removed row is of its month only. Its common columns belonged to the whole year.
                 if (readerMonths is not null)
@@ -1537,7 +1537,7 @@ public sealed partial class SourceEventSyncJob(
                 {
                     foreach (var periodKey in deleted.Select(d => d.State.PeriodKey!.Value).Distinct().Order())
                     {
-                        await RequestMonthAsync(recalculation, map.DocumentId, periodKey, removed, innerCt).ConfigureAwait(false);
+                        await RequestMonthAsync(recalculation, map.DocumentId, periodKey, takenColumns, innerCt).ConfigureAwait(false);
                         requested.Add(periodKey);
                     }
                 }
@@ -1560,7 +1560,7 @@ public sealed partial class SourceEventSyncJob(
         totals.RemovalSkipped += skipped;
         events.AddRange(refused);
         requestedInTransaction.UnionWith(requested);
-        _taken.UnionWith(removed);
+        _taken.UnionWith(takenColumns);
         _removalIntents.AddRange(held);
 
         foreach (var item in deleted)
