@@ -160,7 +160,10 @@ public sealed partial class MethodologyScriptEndToEndTests
                 var status = JsonDocument.Parse(await u.Worker.GetStringAsync(new Uri(
                     $"/api/v1/documents/{Text(w.Month.Document.DocumentId)}/calc-status?periodKey={Text(w.Month.PeriodKey)}",
                     UriKind.Relative)).ConfigureAwait(false)).RootElement;
-                Assert.Equal("auto", status.GetProperty("lastFailure").GetProperty("kind").GetString());
+
+                // F199: the job that failed is the one of the formulas of the edit; no recalculation of a month was started here. The page tells the
+                // person the same for both words ("automatic after your edits", with "Retry").
+                Assert.Equal("formulas", status.GetProperty("lastFailure").GetProperty("kind").GetString());
 
                 // A colleague opens January and has the whole document recalculated, as the refusal says.
                 await RecalculateAsync(app, u.Worker, w.Month with { PeriodKey = 209901 }).ConfigureAwait(false);
