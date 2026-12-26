@@ -2026,6 +2026,63 @@ function Invoke-DeployQuery {
     return , @($output | Where-Object { $_ -and $_.Trim() })
 }
 
+# F205: the first plans after an update are made on the statistics the update found. Where the automatic update of statistics is
+# off, the settings tables (schema cfg) may still carry those of a nearly empty table, and the report views read them wrongly:
+# 119,877 pages for one project, 8,925 after a refresh (documents' own statistics fresh; SQL Server 2019). So step 2 ends with
+# UPDATE STATISTICS of every settings table that has rows. All of them, not only those the scripts changed: the report views join
+# nearly all, the wide ones are written by the program at its next start, and a repeated run cannot know what the fallen one changed.
+# A table waits at most 5 s for a lock and has its own CATCH; no new table is begun after 60 s; the smallest come first.
+# The tables of documents are not touched: they are large, their statistics belong to the maintenance of the database.
+# Answer, one row per table: 'done|name', 'failed|name|error' or 'left|name'. No double quotes: the text goes through sqlcmd -Q.
+function Get-SettingsStatisticsQuery {
+    return @'
+SET NOCOUNT ON;
+SET LOCK_TIMEOUT 5000;
+DECLARE @until datetime2 = DATEADD(second, 60, SYSUTCDATETIME()), @table sysname, @sql nvarchar(400);
+DECLARE @tables TABLE (name sysname PRIMARY KEY, held bigint NOT NULL, state varchar(6) NOT NULL DEFAULT ('left'), error int NULL);
+INSERT INTO @tables (name, held)
+SELECT t.name, SUM(p.rows)
+  FROM sys.tables AS t
+  JOIN sys.partitions AS p ON p.object_id = t.object_id AND p.index_id IN (0, 1)
+ WHERE t.schema_id = SCHEMA_ID(N'cfg')
+ GROUP BY t.name
+HAVING SUM(p.rows) > 0;
+WHILE SYSUTCDATETIME() < @until
+BEGIN
+    SET @table = NULL;
+    SELECT TOP (1) @table = name FROM @tables WHERE state = 'left' ORDER BY held, name;
+    IF @table IS NULL BREAK;
+    BEGIN TRY
+        SET @sql = N'UPDATE STATISTICS cfg.' + QUOTENAME(@table) + N';';
+        EXEC sys.sp_executesql @sql;
+        UPDATE @tables SET state = 'done' WHERE name = @table;
+    END TRY
+    BEGIN CATCH
+        UPDATE @tables SET state = 'failed', error = ERROR_NUMBER() WHERE name = @table;
+    END CATCH;
+END;
+SELECT CONCAT(state, '|cfg.', name, '|' + CAST(error AS varchar(11))) FROM @tables ORDER BY held, name;
+'@
+}
+
+# Never throws: old statistics make the first reads slow, a stopped update leaves the site without a program.
+function Update-SettingsStatistics {
+    $byHand = "Після оновлення виконайте UPDATE STATISTICS для таблиць схеми cfg (operations-runbook.md, §8), інакше перші звіти можуть читатися повільно."
+    try {
+        $rows = Invoke-DeployQuery -TargetDb $Database -Query (Get-SettingsStatisticsQuery)
+        if ($null -eq $rows) { return }   # -WhatIf
+        $done = @($rows | Where-Object { $_ -like 'done|*' })
+        $rest = @($rows | Where-Object { $_ -like 'failed|*' -or $_ -like 'left|*' })
+        Write-Host "  Статистику таблиць налаштувань (схема cfg) оновлено: $($done.Count)." -ForegroundColor Green
+        if ($rest.Count) {
+            Write-Warning "Статистику НЕ оновлено для $($rest.Count) таблиць (failed - помилка або таблиця зайнята, left - вийшли 60 с): $($rest -join '; '). $byHand"
+        }
+    }
+    catch {
+        Write-Warning "Статистику таблиць налаштувань НЕ оновлено: $($_.Exception.Message) Розгортання триває. $byHand"
+    }
+}
+
 $detectedEdition = $null
 $stoppedForSchema = @()   # S2-04: служби, зупинені кроком 2 (крок 6 піднімає їх знову)
 $disabledForSchema = @()  # R6-X4/X4-04: служби, яким крок 2 вимкнув автозапуск (крок 6 повертає)
@@ -2310,6 +2367,9 @@ END
                 }
             }
         }
+
+        # F205: after the last script, before the stamp; it cannot stop the update.
+        Update-SettingsStatistics
 
         # ⛔ R6-X4/X4-03: штамп релізу схеми — ПІСЛЯ останнього скрипта (06-rcsi.sql / 14-agent-jobs.sql):
         # упалий посередині крок 2 лишає 'incomplete:…' (R7-Y3/Y3-02), і -SkipSchema та старт тоді відмовлять.
