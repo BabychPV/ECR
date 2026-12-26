@@ -1,3 +1,4 @@
+#pragma warning disable
 // tests/Ecr.Infrastructure.Tests/Persistence/DocumentSourceIssuesAnyTests.Year.cs
 using System.Globalization;
 using Ecr.Application.Ports;
@@ -74,6 +75,7 @@ public sealed partial class DocumentSourceIssuesAnyTests
         // 1,000 add 6, the 2,000 after them 13. They are the seeks of four statements in indexes that got larger: the choice of the source,
         // the recorded runs, the journal and the present state of the source. A walk through the 12,000 runs is 80 or more on top of them.
         const long Allowed = 150;
+        var marks = new List<(string Text, long Pages, string Plan)>();
         var w = await ArrangeApprovedYearAsync();
         if (changed)
         {
@@ -94,6 +96,29 @@ public sealed partial class DocumentSourceIssuesAnyTests
         var alone = await PagesAsync();
         await AddNeighboursAsync(w.World.Land);
         var among = await PagesAsync();
+        var temp = new System.Text.StringBuilder($"YEARJUMP changed {changed} recorded {recorded}: alone {alone}, 1000: {among}\n");
+        for (var total = 2000; total <= 8000; total += Neighbours)
+        {
+            await using (var more = sql.CreateContext())
+            {
+                await more.Database.ExecuteSqlRawAsync("UPDATE doc.Document SET BusinessKey = CONCAT(N'OLD', Id) WHERE BusinessKey LIKE N'BESIDE%'");
+            }
+
+            await AddNeighboursAsync(w.World.Land);
+            var before = marks.ToList();
+            var pages = await PagesAsync();
+            temp.Append($"== {total}: {pages}\n");
+            for (var i = 0; i < marks.Count; i++)
+            {
+                var was = i < before.Count ? before[i].Pages : 0;
+                if (total == 2000 || Math.Abs(marks[i].Pages - was) > 20)
+                {
+                    temp.Append($"{was} -> {marks[i].Pages} | {marks[i].Text[..Math.Min(150, marks[i].Text.Length)]}\n    {marks[i].Plan}\n");
+                }
+            }
+        }
+
+        Assert.Fail(temp.ToString());
 
         Assert.True(
             among - alone <= Allowed,
@@ -101,7 +126,8 @@ public sealed partial class DocumentSourceIssuesAnyTests
 
         async Task<long> PagesAsync()
         {
-            await using var db = sql.CreateContext();
+            var log = new List<(string Text, long At)>();
+            await using var db = sql.CreateContext(new YearMarks(log));
             db.Database.SetCommandTimeout(300);
             await db.Database.OpenConnectionAsync();
             var graph = await FrozenGraphAsync(db);
@@ -109,8 +135,27 @@ public sealed partial class DocumentSourceIssuesAnyTests
             // The first call compiles the plans and fills the caches, the second one is the price.
             Assert.Equal(expected, (await new DocumentSourceIssues(db, graph).ListAsync(w.World.Land.DocumentId, Year, CancellationToken.None)).Count);
             var before = await SoFarAsync(db);
+            log.Clear();
             await new DocumentSourceIssues(db, graph).ListAsync(w.World.Land.DocumentId, Year, CancellationToken.None);
-            return await SoFarAsync(db) - before;
+            var seen = log.ToList();
+            var after = await SoFarAsync(db);
+            marks.Clear();
+            for (var i = 0; i < seen.Count; i++)
+            {
+                await using var plan = db.Database.GetDbConnection().CreateCommand();
+                plan.CommandText = "SELECT TOP (1) CAST(p.query_plan AS nvarchar(max)) FROM sys.dm_exec_query_stats AS q CROSS APPLY sys.dm_exec_sql_text(q.sql_handle) AS x CROSS APPLY sys.dm_exec_query_plan(q.plan_handle) AS p WHERE CHARINDEX(@text, x.text) > 0 AND x.text NOT LIKE N'%dm_exec_query_stats%' ORDER BY q.last_execution_time DESC";
+                plan.Parameters.Add(new Microsoft.Data.SqlClient.SqlParameter("@text", seen[i].Text));
+                var xml = await plan.ExecuteScalarAsync() as string ?? "";
+                var steps = xml.Length == 0 ? "no plan" : string.Join("; ", System.Xml.Linq.XDocument.Parse(xml).Descendants()
+                    .Where(e => e.Name.LocalName == "RelOp")
+                    .Select(e => (Op: (string?)e.Attribute("PhysicalOp"), On: e.Elements().Elements().FirstOrDefault(o => o.Name.LocalName == "Object"),
+                        Seek: string.Join(",", e.Elements().Elements().Where(o => o.Name.LocalName == "SeekPredicates").Descendants().Where(o => o.Name.LocalName == "RangeColumns").Elements().Select(o => (string?)o.Attribute("Column")))))
+                    .Where(e => e.On is not null)
+                    .Select(e => $"{e.Op} {(string?)e.On!.Attribute("Table")}{(string?)e.On.Attribute("Index")} ({e.Seek})"));
+                marks.Add((System.Text.RegularExpressions.Regex.Replace(seen[i].Text, @"\s+", " "), (i + 1 < seen.Count ? seen[i + 1].At : after) - seen[i].At, steps));
+            }
+
+            return after - before;
         }
 
         static async Task<long> SoFarAsync(EcrDbContext db)
@@ -222,5 +267,18 @@ public sealed partial class DocumentSourceIssuesAnyTests
     {
         await using var db = sql.CreateContext();
         return await new DocumentSourceIssues(db, DependencyGraphTestKit.Provider(db)).ListAsync(documentId, periods, CancellationToken.None);
+    }
+
+    private sealed class YearMarks(List<(string Text, long At)> log) : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        public override async ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
+            System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            await using var q = command.Connection!.CreateCommand();
+            q.CommandText = "SELECT logical_reads FROM sys.dm_exec_sessions WHERE session_id = @@SPID";
+            log.Add((command.CommandText, Convert.ToInt64(await q.ExecuteScalarAsync())));
+            return result;
+        }
     }
 }
