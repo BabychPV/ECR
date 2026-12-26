@@ -91,7 +91,7 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         var groups = runsOfMonth
             .SelectMany(m => m.Value.Where(r => r.PeriodKey is null || r.PeriodKey == m.Key).Select(r => (PeriodKey: m.Key, RunId: r.Id)))
             .GroupBy(pair => snapshotKeys.Contains(pair.PeriodKey))
-            .Select(g => new RunGroup([.. g.Distinct()], g.Key))
+            .OrderBy(g => g.Key).Select(g => new RunGroup([.. g.Distinct()], g.Key))
             .ToList();
 
         // CRY03: the numeric part of the summary (keys, outputs aggregate, numbers without an instance) - from the cache if the current runs
