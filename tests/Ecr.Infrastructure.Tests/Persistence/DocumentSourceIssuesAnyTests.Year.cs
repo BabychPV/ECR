@@ -19,7 +19,7 @@ public sealed partial class DocumentSourceIssuesAnyTests
     private const int January = (March / 100 * 100) + 1;
 
     /// <summary>Other documents of the consumer's project in the test of pages, each with a current run in every month.</summary>
-    private const int Neighbours = 1000;
+    private const int Neighbours = 4000;
 
     private static readonly int[] Year = [.. Enumerable.Range(January, 12)];
 
@@ -72,7 +72,8 @@ public sealed partial class DocumentSourceIssuesAnyTests
     {
         // A step, not a growth with each document. Measured with recorded runs: the first 1,000 others add 76 to 104 pages in all, the next
         // 1,000 add 6, the 2,000 after them 13. They are the seeks of four statements in indexes that got larger: the choice of the source,
-        // the recorded runs, the journal and the present state of the source. A walk through the 12,000 runs is 80 or more on top of them.
+        // the recorded runs, the journal and the present state of the source. A walk through the runs of the others comes instead of some of these
+        // seeks and grows with every document: with 1,000 others it could stay under the bound, with 4,000 it is well over it.
         const long Allowed = 150;
         var w = await ArrangeApprovedYearAsync();
         if (changed)
