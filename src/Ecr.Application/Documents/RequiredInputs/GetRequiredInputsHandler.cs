@@ -151,7 +151,7 @@ public sealed class GetRequiredInputsHandler(
 
         var rowIds = await rowStore.GetRowIdsAsync(tableInstanceId, period, ct).ConfigureAwait(false);
         var cells = await cellStore.ReadSliceAsync(tableInstanceId, period, ct).ConfigureAwait(false);
-        if (late.Count > 0)
+        if (late.Count > 1000)
         {
             rowIds = Security.LateRows.Without(rowIds, late);
             cells = Security.LateRows.Without(cells, late);

@@ -76,7 +76,7 @@ internal static class MirroredRowCreation
                 .MonthsApprovedBeforeNewRowsAsync(
                     instances[0].DocumentId, approved.SheetDefId, [.. instances.Select(i => i.PeriodKey)], ct)
                 .ConfigureAwait(false);
-            instances = [.. instances.Where(i => approved.Always.Contains(i.TableInstanceId) || !closed.Contains(i.PeriodKey))];
+            instances = [.. instances.Where(i => approved.Always.Contains(i.TableInstanceId) || closed.Count < 1000 || !closed.Contains(i.PeriodKey))];
         }
 
         // One command for all months.

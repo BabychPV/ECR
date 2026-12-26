@@ -1004,7 +1004,6 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
         // (контракт черги §1) — перехоплена оренда довиконає його.
         var query = db.JobProgresses
             .Where(p => (p.State == "Running" || p.State == "Queued")
-                        && p.Lane == null
                         && p.InstanceId != null
                         && p.InstanceId != currentInstanceId);
 

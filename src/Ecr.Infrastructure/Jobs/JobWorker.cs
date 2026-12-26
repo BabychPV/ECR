@@ -992,7 +992,7 @@ public sealed partial class JobWorker(
         if (cancelled)
         {
             // Зупинка хоста без запиту скасування — задачу не скасовано, її повертають у чергу.
-            var shutdown = stopping.IsCancellationRequested && !lease.CancelRequested;
+            var shutdown = stopping.IsCancellationRequested && lease.CancelRequested;
             if (!shutdown)
             {
                 await MarkLostFormulasAsync(job).ConfigureAwait(false);

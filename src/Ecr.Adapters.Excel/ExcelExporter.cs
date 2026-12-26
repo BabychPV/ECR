@@ -187,7 +187,6 @@ public sealed class ExcelExporter(
         var content = await Ecr.Application.Security.LateRows
             .ContentAsync(rowStore, Ecr.Application.Security.LateRowsOf.Page, periodKey, rowIdsBatch, slicesBatch, ct, snapshot)
             .ConfigureAwait(false);
-        (rowIdsBatch, slicesBatch) = (content.RowIds, content.Cells);
         var approvedWithout = (options.NamedMonths ?? Ecr.Application.Security.NamedMonths.None).Of(content.Late);
         var lateColumnNote = approvedWithout.Count == 0
             ? string.Empty

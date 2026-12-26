@@ -65,7 +65,7 @@ public static class RelationCheckRunner
 
             var cells = await cellStore.ReadSlicesAsync(ids, periodKey, ct).ConfigureAwait(false);
             var rowIds = await rowStore.GetRowIdsBatchAsync(ids, periodKey, ct).ConfigureAwait(false);
-            (rowIds, cells) = await Security.LateRows
+            _ = await Security.LateRows
                 .LeaveOutAsync(rowStore, Security.LateRowsOf.Month, periodKey, rowIds, cells, ct).ConfigureAwait(false);
 
             // ✎ C-5 (рішення PO 11.11, 02b §6.3): Check порівнює значення з дефолтом незаповнених комірок, як формули.

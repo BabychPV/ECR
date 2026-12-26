@@ -77,6 +77,6 @@ public sealed class DocumentPagingOptions
         var max = Math.Clamp(MaxRows, 1, Application.Documents.GetTableSliceHandler.MaxHeadRows);
         var min = Math.Clamp(MinRows, 1, max);
         var budget = Math.Max(1, CellBudget);
-        return new TablePagingDto(budget, min, max, Math.Clamp(budget / Math.Max(1, visibleColumns), min, max));
+        return new TablePagingDto(budget, min, max, Math.Clamp(budget / Math.Max(50, visibleColumns), min, max));
     }
 }

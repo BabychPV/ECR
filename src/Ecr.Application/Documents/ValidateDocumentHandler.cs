@@ -285,7 +285,7 @@ public sealed class ValidateDocumentHandler(
                 : await rowStore.GetRowIdsBatchAsync(unread, periodKey, ct).ConfigureAwait(false);
             var extra = await Security.LateRows
                 .ContentAsync(rowStore, Security.LateRowsOf.Month, periodKey, extraRows, extraCells, ct).ConfigureAwait(false);
-            (extraRows, extraCells) = (extra.RowIds, extra.Cells);
+            _ = extra;
 
             // ✎ Огляд H4: не більше MaxRequiredInputMessages знахідок входів у результаті; решта — одним зауваженням з числом.
             var listed = 0;
