@@ -564,6 +564,52 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>F199: the ceiling of the list counts the jobs of the year on the screen, so jobs of another year push none of them out.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-owed-calculation")]
+    public async Task Jobs_of_another_year_do_not_push_a_job_of_this_year_out_of_the_list()
+    {
+        const int others = 45; // more than two whole reads of the list
+        var s = await ArrangeAsync(yearLayout: false).ConfigureAwait(true);
+        var document = Num(s.Document.DocumentId);
+        var mine = $"IRecalculationJob~doc{document}-p{Num(Anchor)}~{Guid.NewGuid():N}";
+        try
+        {
+            await using (var db = s.Builder.CreateContext())
+            {
+                var asked = DateTime.UtcNow.AddMinutes(-5);
+                for (var i = 0; i < others; i++)
+                {
+                    var job = new JobProgress(
+                        $"IFormulaRecalculationJob~doc{document}-formula-u{Num(s.UserId)}~{Guid.NewGuid():N}", JobListKinds.FormulaRecalculationJobCode, asked, s.UserId);
+                    job.Queue(asked, "corr", s.Document.DocumentId);
+                    db.JobProgresses.Add(job);
+                }
+
+                await db.SaveChangesAsync().ConfigureAwait(true);
+                await db.JobProgresses.Where(p => p.DocumentId == s.Document.DocumentId)
+                    .ExecuteUpdateAsync(u => u.SetProperty(p => p.Payload, "{\"periodKey\":202503,\"cells\":[{\"periodKey\":202503}]}")).ConfigureAwait(true);
+
+                var last = new JobProgress(mine, JobListKinds.RecalculationJobCode, DateTime.UtcNow, s.UserId);
+                last.Queue(DateTime.UtcNow, "corr", s.Document.DocumentId);
+                db.JobProgresses.Add(last);
+                await db.SaveChangesAsync().ConfigureAwait(true);
+            }
+
+            using var app = new EcrApiFactory(sql);
+            using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+            var status = await StatusAsync(client, s.Document.DocumentId, Anchor).ConfigureAwait(true);
+            Assert.Equal([mine], status.GetProperty("activeJobs").EnumerateArray().Select(j => j.GetProperty("jobId").GetString()));
+        }
+        finally
+        {
+            await using var db = s.Builder.CreateContext();
+            await db.JobProgresses.Where(p => p.DocumentId == s.Document.DocumentId).ExecuteDeleteAsync().ConfigureAwait(true);
+            await ReleaseAsync(s).ConfigureAwait(true);
+        }
+    }
+
     private static async Task<JsonElement> StatusAsync(HttpClient client, long documentId, int periodKey)
     {
         var response = await client.GetAsync(new Uri(

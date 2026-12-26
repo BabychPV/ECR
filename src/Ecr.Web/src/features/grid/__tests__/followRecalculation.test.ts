@@ -407,6 +407,63 @@ describe('✎ perf phase 2: слідкувач правки чекає зада�
   });
 });
 
+describe('F199: the formulas of another edit of the same person are followed too', () => {
+  const job = (jobId: string, kind: string, state = 'Queued', own = true) => ({ jobId, kind, state, own });
+  const stateWith = (...activeJobs: unknown[]) => ({ calculatedAt: null, resultsStale: false, activeJobs, staleMonths: [] });
+
+  /** Answers `…/settle` job by job and returns the ids in the order they were asked about; a job without an answer never ends. */
+  function stubSettle(answers: Record<string, { state: string; calcStatus: unknown }>): string[] {
+    const asked: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const id = decodeURIComponent(/\/jobs\/([^/?]+)/.exec(String(input))?.[1] ?? '');
+        asked.push(id);
+        const answer = answers[id];
+        if (answer === undefined) return new Promise<Response>(() => undefined);
+        return new Response(
+          JSON.stringify({ job: { jobId: id, state: answer.state, writtenCount: 1, writtenPeriods: [202609] }, calcStatus: answer.calcStatus }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }),
+    );
+    return asked;
+  }
+
+  // ⛔ Mutation: follow only the kind `auto` - the second job is never asked about, and its numbers wait for the next poll.
+  it('the job has ended and formulas of the same person are still queued: they are asked about next', async () => {
+    const asked = stubSettle({ 'own#1': { state: 'Succeeded', calcStatus: stateWith(job('own#2', 'formulas')) } });
+
+    followRecalculation(clientWithSlices(), 'own#1', 61, 202609, { settle: true });
+
+    await vi.waitFor(() => expect(asked).toEqual(['own#1', 'own#2']));
+  });
+
+  it('formulas of somebody else are left to the state of the document', async () => {
+    const asked = stubSettle({ 'own#3': { state: 'Succeeded', calcStatus: stateWith(job('other#1', 'formulas', 'Queued', false)) } });
+
+    followRecalculation(clientWithSlices(), 'own#3', 62, 202609, { settle: true });
+
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    await vi.waitFor(() => expect(isFollowedJob('own#3')).toBe(false));
+    expect(asked).toEqual(['own#3']);
+  });
+
+  // ⛔ Mutation: follow the formulas while the asked job still runs - two live jobs send the page to and fro without a pause.
+  it('two live jobs: the page stays with the one it asks about', async () => {
+    const asked = stubSettle({
+      'own#4': { state: 'Queued', calcStatus: stateWith(job('own#4', 'formulas'), job('own#5', 'formulas')) },
+      'own#5': { state: 'Queued', calcStatus: stateWith(job('own#4', 'formulas'), job('own#5', 'formulas')) },
+    });
+
+    followRecalculation(clientWithSlices(), 'own#4', 63, 202609, { settle: true });
+
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(asked).toEqual(['own#4']);
+  });
+});
+
 describe('✎ огляд #1078: settle — відкладання в черзі, позначка лише свого збереження, порядок знімків', () => {
   // ⛔ Mutation: return `if (settle && Date.now() - askedAt >= 1_000) continue;` (without `!lastQueued`) — the second request goes out at once.
   it('задача в черзі: наступний …/settle не раніше ніж за ~2 с, навіть якщо сервер чекав', async () => {
