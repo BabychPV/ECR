@@ -552,6 +552,9 @@ internal static partial class ApprovedReadsMark
         var approvals = written.Count == 0 && rows.Count == 0
             ? []
             : await YearApprovalsAsync(db, documentId, targets, ct).ConfigureAwait(false);
+        var lateColumns = written.Count == 0 && numbers.Count == 0
+            ? []
+            : await LateColumnsAsync(db, documentId, targets, ct).ConfigureAwait(false);
         var lastMonths = targets.GroupBy(t => t.PeriodKey / 100).Select(y => y.Max(t => t.PeriodKey)).ToHashSet();
         var readsLast = false;
         var readsLater = 0;
@@ -617,6 +620,11 @@ internal static partial class ApprovedReadsMark
             foreach (var (column, sameMonth, otherRows) in read)
             {
                 var own = same.In(target.TemplateVersionId, column);
+                if (lateColumns.Contains((target.PeriodKey, own)))
+                {
+                    continue;
+                }
+
                 var later = target.OtherMonths
                     ? await LaterAsync(db, runtime, edges, version, target, own, ct).ConfigureAwait(false)
                     : 0;

@@ -54,13 +54,27 @@ public sealed class FrozenVersionTriggerPagesTests(ITestOutputHelper output)
         => PagesDoNotGrowAsync(
             ("insert of edges", InsertEdges), ("delete of edges", DeleteEdges), ("update of tables", MoveTables), ("update of sheets", MoveSheets));
 
+    private const string DeleteColumns = $"DELETE FROM cfg.ColumnDef WHERE Code LIKE N'N%' AND {OfOwnTables};";
+
     /// <summary>A copy of a version and an import write the columns by the thousand.</summary>
+    /// <remarks>
+    /// Not from 40 versions on: there the server sorts the new rows for each of the six indexes, in a larger table it finds the place of each row
+    /// by itself. Without any trigger too, and once only: 24,961 pages with 40 versions, 38,173 with 300, 38,241 with 900, 36,622 with 2,900.
+    /// </remarks>
     [Fact]
     public Task Columns_of_a_draft_are_written_without_reading_other_templates()
         => PagesDoNotGrowAsync(
+            others: 300, before: null, after: DeleteColumns,
             ("insert of columns", InsertColumns),
-            ("update of columns", $"UPDATE cfg.ColumnDef SET Ordinal = Ordinal + 1 WHERE Code LIKE N'N%' AND {OfOwnTables};"),
-            ("delete of columns", $"DELETE FROM cfg.ColumnDef WHERE Code LIKE N'N%' AND {OfOwnTables};"));
+            ("update of columns", $"UPDATE cfg.ColumnDef SET Ordinal = Ordinal + 1 WHERE Code LIKE N'N%' AND {OfOwnTables};"));
+
+    /// <summary>
+    /// A discarded draft takes its columns away. The trigger reads no other template. ⚠ The server does: FK_ColumnDef_Cascade has no index, so each
+    /// statement reads all columns once, about two pages for each column of the database from some 6,000 columns on.
+    /// </summary>
+    [Fact]
+    public Task Columns_of_a_draft_are_deleted_without_the_trigger_reading_other_templates()
+        => PagesDoNotGrowAsync(others: 40, before: InsertColumns, after: null, ("delete of columns", DeleteColumns));
 
     [Fact]
     public Task Rows_of_a_draft_are_written_without_reading_other_templates()
@@ -76,7 +90,14 @@ public sealed class FrozenVersionTriggerPagesTests(ITestOutputHelper output)
             ("update of formulas", $"UPDATE cfg.FormulaDef SET EvaluationOrder = EvaluationOrder + 1 WHERE Expression = N'2' AND {OfOwnTables};"),
             ("delete of formulas", $"DELETE FROM cfg.FormulaDef WHERE Expression = N'2' AND {OfOwnTables};"));
 
-    private async Task PagesDoNotGrowAsync(params (string Name, string Text)[] statements)
+    private Task PagesDoNotGrowAsync(params (string Name, string Text)[] statements)
+        => PagesDoNotGrowAsync(others: 40, before: null, after: null, statements);
+
+    /// <param name="others">Versions of other people at the first measurement; 600 more at the second.</param>
+    /// <param name="before">Runs before the statements each time, not counted.</param>
+    /// <param name="after">Runs after them each time, not counted.</param>
+    /// <param name="statements">What is counted.</param>
+    private async Task PagesDoNotGrowAsync(int others, string? before, string? after, params (string Name, string Text)[] statements)
     {
         var database = SqlServerFixture.WithOwnDatabase("_trpages");
         await database.InitializeAsync();
@@ -86,11 +107,11 @@ public sealed class FrozenVersionTriggerPagesTests(ITestOutputHelper output)
             await using var connection = new SqlConnection(database.ConnectionString);
             await connection.OpenAsync();
             await ExecuteAsync(connection, OwnStructure(draft));
-            await ForeignVersionsAsync(connection, draft, count: 40);
-            var small = await MeasureAsync(connection, statements);
+            await ForeignVersionsAsync(connection, draft, count: others);
+            var small = await MeasureAsync(connection, before, after, statements);
 
             await ForeignVersionsAsync(connection, draft, count: 600);
-            var large = await MeasureAsync(connection, statements);
+            var large = await MeasureAsync(connection, before, after, statements);
 
             var report = string.Join("; ", small.Select((s, i) => string.Create(
                 CultureInfo.InvariantCulture, $"{s.Name}: {s.Rows} rows, {s.Pages} -> {large[i].Pages} pages")));
@@ -149,7 +170,7 @@ public sealed class FrozenVersionTriggerPagesTests(ITestOutputHelper output)
 
     /// <summary>Each statement twice, the second time counts: the first one compiles the trigger for the database as it is now.</summary>
     private static async Task<List<(string Name, int Rows, long Pages)>> MeasureAsync(
-        SqlConnection connection, (string Name, string Text)[] statements)
+        SqlConnection connection, string? before, string? after, (string Name, string Text)[] statements)
     {
         await ExecuteAsync(connection, """
             EXEC sys.sp_recompile N'cfg.FormulaDependency'; EXEC sys.sp_recompile N'cfg.TableDef'; EXEC sys.sp_recompile N'cfg.SheetDef';
@@ -158,15 +179,25 @@ public sealed class FrozenVersionTriggerPagesTests(ITestOutputHelper output)
         var result = new List<(string, int, long)>();
         foreach (var pass in new[] { 1, 2 })
         {
+            if (before is not null)
+            {
+                await ExecuteAsync(connection, before);
+            }
+
             foreach (var (name, text) in statements)
             {
-                var before = await PagesAsync(connection);
+                var start = await PagesAsync(connection);
                 var rows = await ExecuteAsync(connection, text);
-                var pages = await PagesAsync(connection) - before;
+                var pages = await PagesAsync(connection) - start;
                 if (pass == 2)
                 {
                     result.Add((name, rows, pages));
                 }
+            }
+
+            if (after is not null)
+            {
+                await ExecuteAsync(connection, after);
             }
         }
 

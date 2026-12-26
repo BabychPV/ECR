@@ -152,6 +152,19 @@ internal static partial class ApprovedReadsMark
             ? approvals.GetValueOrDefault((table.SheetDefId, periodKey))?.RowMark
             : null;
 
+    /// <summary>
+    /// The columns that the approved months do not have (<see cref="LateColumnRule"/>): a value in one of them is no part of what was approved. As
+    /// with the rows only where one value serves the whole year: with a table per month the value of January is another cell.
+    /// </summary>
+    private static async Task<HashSet<(int PeriodKey, int ColumnDefId)>> LateColumnsAsync(
+        EcrDbContext db, long documentId, List<Target> targets, CancellationToken ct)
+        => (await LateColumnReader
+                .OfMonthsAsync(db, documentId, [.. targets.Select(t => t.PeriodKey).Distinct()], ct)
+                .ConfigureAwait(false))
+            .Where(c => c.IsOncePerYear)
+            .Select(c => (c.PeriodKey, c.ColumnDefId))
+            .ToHashSet();
+
     private static Task<List<RowsChanged>> RowsAsync(EcrDbContext db, long documentId, List<Target> targets, CancellationToken ct)
         => db.Database
             .SqlQueryRaw<RowsChanged>(

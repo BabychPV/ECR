@@ -52,6 +52,35 @@ public sealed partial class MonthMirrorRowsApiTests
             },
             beforeStart: s => AddReaderAsync(s, "PLAIN", "M10", byIndex ? "MV" : null));
 
+    /// <summary>
+    /// The template got the October column after January and November were approved. A value typed into it is no part of what November was approved
+    /// with, so nothing calls November out of date. Without the pair (approval, column) the same value does.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-common-column-added-mid-year")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task A_value_in_a_column_added_after_the_approval_does_not_call_the_month_out_of_date(bool byIndex)
+        => OnYearlyPageAsync(
+            [1, 11],
+            async (s, app, client, page) =>
+            {
+                await MarkLateAsync(s, "M10", 1, 11).ConfigureAwait(true);
+                var approved = await RowOnPageAsync(client, page, s.RowKey).ConfigureAwait(true);
+                await ExpectAsync(app, HttpStatusCode.OK, page.PatchSeenRowAsync(client, approved, ("M10", "5"))).ConfigureAwait(true);
+                Assert.DoesNotContain(202611, await ApprovedMarksAsync(s).ConfigureAwait(true));
+
+                await using (var db = s.Builder.CreateContext())
+                {
+                    await db.ApprovedLateColumns.ExecuteDeleteAsync().ConfigureAwait(true);
+                }
+
+                Assert.Contains(202611, await ApprovedMarksAsync(s).ConfigureAwait(true));
+            },
+            beforeStart: s => AddReaderAsync(s, "PLAIN", "M10", byIndex ? "MV" : null));
+
     private static async Task<List<int>> ApprovedMarksAsync(Scenario s)
     {
         await using var db = s.Builder.CreateContext();
