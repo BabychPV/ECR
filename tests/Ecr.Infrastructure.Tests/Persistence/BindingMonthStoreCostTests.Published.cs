@@ -61,6 +61,7 @@ public sealed partial class BindingMonthStoreCostTests
 
             await OtherYearsPortionAsync(chain, 99);
             await NameTemplatesAsync();
+            await PricesAsync(chain, methodologyId, documents: 1_000); // As above: after 12,000 new months the statistics are made again, once.
             var thousand = await PricesAsync(chain, methodologyId, documents: 1_000);
             await WhoWaitsForThePublicationAsync(chain, documents: 1_000);
 
@@ -75,7 +76,9 @@ public sealed partial class BindingMonthStoreCostTests
             Assert.All(one.Where(p => p.Key != Marks), p => Assert.Equal(p.Value.Commands, thousand[p.Key].Commands));
             Assert.Equal((MonthsOfYear * 1_000 / OutOfDateMarks.PortionSize) - 1, thousand[Marks].Commands - one[Marks].Commands);
 
-            // A document is changed or opened: the others cost it nothing but a deeper index in each of its two statements.
+            // A document is changed or opened: the others cost it nothing but a deeper index in each of its two statements. Measured for the header
+            // change: 385 pages of tables with 1 document, 467 with 1,000, 527 with 3,000 (aud.RowChange and calc.CalculationRun, by seeks). The other
+            // 1,100 to 1,200 pages are the plan, made at each change (RECOMPILE): they do not grow, but differ by a hundred from one time to the next.
             Assert.All(new[] { Header, Failure }, name => Assert.InRange(thousand[name].Pages, 1, one[name].Pages + (2 * MonthsOfYear * DeeperIndexes)));
         }
         finally
