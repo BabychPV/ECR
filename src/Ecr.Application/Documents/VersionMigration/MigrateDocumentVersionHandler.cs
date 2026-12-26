@@ -2296,7 +2296,7 @@ public sealed class MigrateDocumentVersionHandler(
         {
             await humanCells.KeepHumanCellsOfProjectAsync(
                 projectId, sourceVersionId, [.. bound.Select(b => new ConvertedCellTarget(b.BindingId, b.TableDefId, b.ColumnDefId, b.RowKey))],
-                yearTransition ? plan.MonthColumns : null, Sources.CellBindings.CreateCellBindingsHandler.ManualReason, userId, clock.UtcNow, ct).ConfigureAwait(false);
+                yearTransition ? plan.MonthColumns : null, Ecr.Application.Sources.CellBindings.CreateCellBindingsHandler.ManualReason, userId, clock.UtcNow, ct).ConfigureAwait(false);
         }
     }
 
