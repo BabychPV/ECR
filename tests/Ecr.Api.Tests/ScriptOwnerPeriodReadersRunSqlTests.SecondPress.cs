@@ -1,4 +1,5 @@
 // tests/Ecr.Api.Tests/ScriptOwnerPeriodReadersRunSqlTests.SecondPress.cs
+using System.Text.RegularExpressions;
 using Ecr.Application.Documents;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -257,6 +258,42 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
                  && m.Contains($"{Year:0000}-01", StringComparison.Ordinal));
     }
 
+    /// <summary>TEMP: two methodologies, the first published while the column it reads has no binding.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Temp_two_methodologies_in_a_circle()
+    {
+        var world = await ArrangeEmptyAsync(TemplateLayout.YearWithMonthColumns);
+        var first = await PublishOnAsync(
+            world, world.Doc.TableDefId, await ColumnIdAsync(world, Code("X", 1)), "M01",
+            $"rows from {world.TableCode};\noutput M01: kg = row.X?[2] == null ? 1 : row.X?[2] + 1;");
+        var second = await PublishOnAsync(
+            world, world.Doc.TableDefId, await ColumnIdAsync(world, Code("X", 2)), "M02",
+            $"rows from {world.TableCode};\noutput M02: kg = row.X?[1] == null ? 1 : row.X?[1] + 1;");
+        await DependAsync(world, second, first);
+
+        await using var harness = new Harness(sql.ConnectionString, Now, running: true);
+        await harness.RefreshRegistryAsync();
+        var told = new List<string>();
+        for (var press = 0; press < 2; press++)
+        {
+            try
+            {
+                await harness.RunAsync(world, periodKey: null);
+                told.Add("passes " + string.Join(", ", await harness.DrainAsync()));
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                told.Add(e.GetType().Name + ": " + e.Message);
+            }
+
+            told.Add($"{await ReaderValueAsync(world, 1, "M01")}, {await ReaderValueAsync(world, 2, "M02")}, stale {string.Join(",", await StaleMonthsAsync(world))}");
+        }
+
+        Assert.Fail(string.Join(" / ", told) + " / " + string.Join(" / ", harness.Messages.Where(m => m.Contains("Circle", StringComparison.Ordinal))));
+    }
+
     /// <summary>
     /// The price for a usual template: a formula adds up the year and a script reads the total in each of twelve months. One pass per month and
     /// no more, although all of them are marked together, and none for a press that changes nothing.
@@ -308,7 +345,8 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.Empty(await StaleMonthsAsync(world));
         Assert.True(passes.Distinct().Count() == passes.Count, string.Join(", ", passes));
         Assert.Empty(await PressYearAsync(world, minutes: 30));
-        Assert.True(seen.Count <= Ceiling, $"{passes.Count} passes, {seen.Count} commands");
+        Assert.True(seen.Count <= Ceiling, $"{passes.Count} passes, {seen.Count} commands\n"
+            + string.Join("\n", seen.GroupBy(c => c).OrderByDescending(g => g.Count()).Select(g => $"@@{g.Count()} {Regex.Replace(g.Key, @"\s+", " ")}")));
     }
 
     /// <summary>A recalculation of the year, or of one month, and then all that it has put in the queue; the answer is the months of the passes.</summary>
