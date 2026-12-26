@@ -175,8 +175,7 @@ public sealed partial class RecalculationJob
         [
             .. switched,
             .. (await ColumnsOfAsync(period, guards, changed, ct).ConfigureAwait(false))
-                .Where(c => !switched.Any(s => s.ColumnDefId == c.ColumnDefId && s.MethodologyId == c.MethodologyId
-                                               && (c.OutputCode is null || string.Equals(s.OutputCode, c.OutputCode, StringComparison.OrdinalIgnoreCase)))),
+                .Where(c => !switched.Any(s => s.ColumnDefId == c.ColumnDefId && s.MethodologyId == c.MethodologyId)),
         ];
 
     /// <summary>The columns that show the changed results.</summary>
@@ -271,8 +270,7 @@ public sealed partial class RecalculationJob
                                       {{FullCalculation.SinceOrAssumed("r")}}))
                    AND NOT (c.IsMonthColumn = 1 AND c.Code = b.OutputCode)) AS f
                  WHERE f.N = 1
-                   AND (f.WasActive <> f.IsActive
-                        OR (f.IsActive = 1 AND f.MatchBefore COLLATE Latin1_General_BIN2 <> f.MatchJson COLLATE Latin1_General_BIN2))
+                   AND f.WasActive <> f.IsActive
                    AND NOT EXISTS (SELECT 1 FROM aud.StructureChange AS told
                                     WHERE told.EntityType = {4} AND told.Operation = {5}
                                       AND told.CorrelationId = CONCAT({6}, {0}, N':', f.ColumnDefId) AND told.ChangedAt >= f.LastAt

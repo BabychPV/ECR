@@ -68,16 +68,6 @@ internal static class MonthNumbers
 
         {BindingCondition.PlacesSql}
 
-        DECLARE @since datetime2(3) = (SELECT DATEADD(millisecond, -1, MIN({FullCalculation.SinceOrAssumed("r")}))
-                                         FROM calc.CalculationRun AS r
-                                        WHERE r.Id <> @run AND r.Id IN (SELECT CAST(j.[value] AS bigint) FROM OPENJSON(@runs) AS j));
-        DECLARE @moved TABLE (N int NOT NULL PRIMARY KEY);
-        INSERT INTO @moved (N) SELECT DISTINCT a.N FROM @at AS a WHERE {BindingCondition.ChangedSince} OPTION (RECOMPILE, LOOP JOIN);
-        UPDATE c
-           SET B = NULL, P = CASE WHEN c.S IS NULL AND c.P = c.B THEN NULL ELSE c.P END
-          FROM @cols AS c
-         WHERE c.B IN (SELECT m.N FROM @moved AS m);
-
         DECLARE @lines TABLE (C int NOT NULL, IsNew bit NOT NULL, Line nvarchar(max) COLLATE Latin1_General_BIN2 NOT NULL);
         INSERT INTO @lines (C, IsNew, Line)
         SELECT c.C, CASE WHEN r.CalculationRunId = @run THEN 1 ELSE 0 END,
