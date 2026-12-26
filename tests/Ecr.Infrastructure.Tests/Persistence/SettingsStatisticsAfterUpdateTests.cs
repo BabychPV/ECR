@@ -65,6 +65,28 @@ public sealed partial class SettingsStatisticsAfterUpdateTests
             Assert.Equal(0, await NotCountedAsync(connection, "cfg.TemplateVersion"));
         });
 
+    /// <summary>Another session changes a settings table and has not committed: the list of the tables cannot be read, and the answer says why.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public Task A_list_that_cannot_be_read_is_answered_with_its_error()
+        => OnOwnDatabaseAsync("_statslock", async connection =>
+        {
+            var refresh = RefreshQuery();
+            await using var other = new SqlConnection(connection.ConnectionString);
+            await other.OpenAsync();
+            await using var transaction = (SqlTransaction)await other.BeginTransactionAsync();
+            await using (var change = other.CreateCommand())
+            {
+                change.Transaction = transaction;
+                change.CommandText = "ALTER TABLE cfg.Template ADD F205 int NULL;";
+                await change.ExecuteNonQueryAsync();
+            }
+
+            var row = Assert.Single(await AnswerAsync(connection, refresh));
+
+            Assert.StartsWith("failed|cfg.*|1222", row, StringComparison.Ordinal);
+        });
+
     private static async Task OnOwnDatabaseAsync(string suffix, Func<SqlConnection, Task> test)
     {
         var database = SqlServerFixture.WithOwnDatabase(suffix);

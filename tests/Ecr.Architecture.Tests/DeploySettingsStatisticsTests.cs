@@ -34,11 +34,12 @@ public sealed class DeploySettingsStatisticsTests
             "$key.byHand=$($text.Contains('UPDATE STATISTICS'))"
             "$key.names=$($text.Contains('cfg.Busy') -and $text.Contains('1222') -and $text.Contains('cfg.Late') -and -not $text.Contains('cfg.Good'))"
             "$key.done=$($script:said -replace '[^0-9]', '')"
+            "$key.says=$($text.Contains('Msg 1222') -and -not $text.Contains('the query'))"
         }
         Out-Run 'allDone' @('done|cfg.Good', 'done|cfg.Better')
         Out-Run 'partly' @('done|cfg.Good', 'failed|cfg.Busy|1222', 'left|cfg.Late')
         Out-Run 'nothing' @()
-        Out-Run 'broken' 'sqlcmd answered 1'
+        Out-Run 'broken' "sqlcmd answered 1: the query`nMsg 1222"
         Out-Run 'whatIf' $null
         "asked=$($script:asked)"
         """;
@@ -69,6 +70,13 @@ public sealed class DeploySettingsStatisticsTests
         Assert.Equal("True", DeployScriptHarness.Value(Results.Value, "partly.names"));
         Assert.Equal("EcrDb/the query", DeployScriptHarness.Value(Results.Value, "asked"));
     }
+
+    /// <summary>The error of the server is what the administrator needs; the text of the query, thirty lines of it, would hide it.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void A_refused_query_is_reported_by_its_error_and_not_by_its_text()
+        => Assert.Equal("True", DeployScriptHarness.Value(Results.Value, "broken.says"));
 
     /// <summary>After the last script (an index made later would change what is read) and before the stamp that says step 2 has ended.</summary>
     [Fact]
