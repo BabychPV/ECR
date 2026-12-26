@@ -19,8 +19,8 @@ using Xunit;
 namespace Ecr.Api.Tests;
 
 /// <summary>
-/// D17: how many commands the requests of a page send. The first opening of a document (the template is known, the document is not) and the
-/// next one are counted apart, because short caches hide a part of the price of the first.
+/// D17: how many commands the requests of a page send when a document is opened for the first time (its template is known, the document is
+/// not). Every command is a round trip, and a page sends some thirty requests.
 /// </summary>
 [Collection("SqlServer")]
 public sealed partial class PageOpenCommandsTests(SqlServerFixture sql)
@@ -28,105 +28,123 @@ public sealed partial class PageOpenCommandsTests(SqlServerFixture sql)
     private const string Password = "Page-Open-Commands-17!";
     private const int Period = 202601;
 
-    /// <summary>The requests of the pages, one after another; a route this version of the server does not have is named, not counted.</summary>
+    /// <summary>
+    /// The requests of the pages one after another: each answers, none costs more than its ceiling, and a request costs the same with one
+    /// document in the project and with ten. A new command on a page is a decision: raise the ceiling with the reason, or merge the command.
+    /// </summary>
     [Theory]
-    [InlineData(1)]
-    [InlineData(10)]
+    [InlineData(1, false)]
+    [InlineData(10, false)]
+    [InlineData(1, true)]
+    [InlineData(10, true)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D17")]
-    public async Task Measurement_of_the_commands_of_the_pages(int documents)
+    public async Task The_requests_of_a_page_cost_no_more_commands_than_their_ceiling(int documents, bool approved)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
-        var report = new StringBuilder();
-        foreach (var approved in new[] { false, true })
+        var (first, others) = await SeedAsync(builder, documents, approved).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql, stampCacheSeconds: 300, revisionWindow: TimeSpan.FromMinutes(30));
+        using var client = await SignInAsync(app, first.ProjectId).ConfigureAwait(true);
+        var methodology = await ApprovedMethodologyAsync().ConfigureAwait(true);
+
+        // The template, the rights and the texts are read by the first document; the other one is opened by somebody for the first time.
+        foreach (var (url, _) in Requests(first, first.DocumentId, first.TableInstanceId, methodology))
         {
-            var (first, others) = await SeedAsync(builder, documents, approved).ConfigureAwait(true);
-            using var app = new EcrApiFactory(sql, stampCacheSeconds: 300, revisionWindow: TimeSpan.FromMinutes(30));
-            using var client = await SignInAsync(app, first.ProjectId).ConfigureAwait(true);
-            var methodology = await ApprovedMethodologyAsync().ConfigureAwait(true);
+            await OfAsync(client, url).ConfigureAwait(true);
+        }
 
-            // The template, the rights and the texts are read by the first document; the others are opened by somebody for the first time.
-            foreach (var (_, url) in Requests(first, first.DocumentId, first.TableInstanceId, methodology))
-            {
-                await OfAsync(client, url).ConfigureAwait(true);
-            }
+        var (document, instance) = others[0];
+        var wrong = new StringBuilder();
+        foreach (var (url, ceiling) in Requests(first, document, instance, methodology))
+        {
+            var (status, commands) = await OfAsync(client, url).ConfigureAwait(true);
 
-            var (document, instance) = others[0];
-            foreach (var pass in new[] { "first", "again" })
+            // The rows of an approved month are compared with the approved bindings: one command more where the inputs of a table are asked for.
+            var allowed = ceiling + (approved && AsksForApprovedBindings(url) ? 1 : 0);
+            if (status != HttpStatusCode.OK || commands.Count > allowed)
             {
-                foreach (var (page, url) in Requests(first, document, instance, methodology))
-                {
-                    var (status, commands) = await OfAsync(client, url).ConfigureAwait(true);
-                    var name = Ids().Replace(url, "#");
-                    report.AppendLine(CultureInfo.InvariantCulture, $"@@{documents}|{(approved ? "approved" : "open")}|{pass}|{page}|{name}|{(int)status}|{commands.Count}");
-                    foreach (var command in commands)
-                    {
-                        report.AppendLine(CultureInfo.InvariantCulture, $"@c{documents}|{(approved ? "approved" : "open")}|{pass}|{name}|{Short(command)}");
-                    }
-                }
+                wrong.AppendLine(CultureInfo.InvariantCulture, $"{url}: {(int)status}, {commands.Count} commands, ceiling {allowed}");
+                commands.ForEach(c => wrong.Append("    ").AppendLine(Short(c)));
             }
         }
 
-        Assert.Fail("Measurement, no bound:\n" + report);
+        Assert.True(wrong.Length == 0, wrong.ToString());
     }
 
-    private static IEnumerable<(string Page, string Url)> Requests(TestDocument first, long document, long instance, int methodology)
+    private static bool AsksForApprovedBindings(string url)
+        => url.Contains("/required-inputs", StringComparison.Ordinal) || url.Contains("/compact?rows", StringComparison.Ordinal);
+
+    /// <summary>The requests as the pages send them, each with the most commands it may cost at the first opening.</summary>
+    private static IEnumerable<(string Url, int Ceiling)> Requests(TestDocument first, long document, long instance, int methodology)
     {
         var (d, sheet, t) = ($"/api/v1/documents/{document}", $"/api/v1/documents/{document}/sheets/{first.SheetDefId}", $"/api/v1/documents/{document}/tables/{instance}");
         return
         [
-            ("shell", "/api/v1/me"),
-            ("shell", "/api/v1/me/preferences"),
-            ("shell", "/api/v1/ui-strings/en"),
-            ("shell", "/api/v1/jobs?mine=true&hideRoutine=true&hideChildren=true&limit=21"),
-            ("start", "/api/v1/me/approval-queue"),
-            ("start", "/api/v1/me/returned-sheets"),
-            ("start", "/api/v1/me/project-tasks"),
-            ("start", "/api/v1/me/table-discussion-mentions?limit=20"),
-            ("list", $"/api/v1/documents?limit=50&projectId={first.ProjectId}&periodKey={Period}"),
-            ("list", $"/api/v1/documents/summary?periodKey={Period}&projectId={first.ProjectId}"),
-            ("list", $"/api/v1/documents/template-versions?projectId={first.ProjectId}"),
-            ("list", $"/api/v1/documents/owners?projectId={first.ProjectId}"),
-            ("list", "/api/v1/documents/years"),
-            ("list", "/api/v1/projects"),
-            ("document", d),
-            ("document", $"/api/v1/projects/{first.ProjectId}/periods"),
-            ("document", $"{d}?periodKey={Period}"),
-            ("document", $"{d}/tables?periodKey={Period}"),
-            ("document", $"{d}/tables/status?periodKey={Period}"),
-            ("document", $"{d}/header"),
-            ("document", $"{d}/validation?periodKey={Period}"),
-            ("document", $"{d}/calc-status?periodKey={Period}"),
-            ("document", $"{d}/calculation-run?periodKey={Period}"),
-            ("document", $"{d}/workflow/history?periodKey={Period}"),
-            ("document", $"{d}/submission-targets/compact?periodKey={Period}"),
-            ("document", $"{d}/recall?sheetDefId={first.SheetDefId}&periodKey={Period}"),
-            ("document", $"{d}/approver-edit?sheetDefId={first.SheetDefId}&periodKey={Period}"),
-            ("document", $"{d}/row-locks?periodKey={Period}"),
-            ("document", $"{d}/period-reopen?periodKey={Period}"),
-            ("document", $"{d}/discussions/summary"),
-            ("document", $"{d}/edit-assignments"),
-            ("document", $"{d}/required-inputs?periodKey={Period}"),
-            ("document", $"{t}/compact?rows=100"),
-            ("document", $"{t}/required-inputs"),
-            ("document", $"{sheet}/activity?periodKey={Period}"),
-            ("document", $"{sheet}/changes?periodKey={Period}"),
-            ("document", $"{sheet}/changes-since-submission?periodKey={Period}"),
-            ("document", $"{sheet}/cells-changed-since-submission?periodKey={Period}"),
-            ("long table", $"{t}/totals"),
-            ("long table", $"{t}/rows/lost-references"),
-            ("menu", $"{d}/source-refresh?sheetDefId={first.SheetDefId}&periodKey={Period}"),
-            ("issues", $"{d}/calculation-issues?periodKey={Period}"),
-            ("issues", $"{d}/calculation-issues?periodKey={Period}&year=true"),
-            ("issues", $"{d}/retired-field-reads?periodKey={Period}&year=false"),
-            ("results", $"{d}/calculation-results?periodKey={Period}"),
-            ("results", $"{d}/calculation-results/changed-registries?periodKey={Period}"),
-            ("methodologies", "/api/v1/methodologies"),
-            ("methodologies", $"/api/v1/methodologies/{methodology}/versions"),
-            ("methodologies", $"/api/v1/methodologies/{methodology}/publications"),
-            ("methodologies", $"/api/v1/methodologies/{methodology}/bindings/summary"),
-            ("methodologies", $"/api/v1/methodologies/{methodology}/bindings/page?limit=50"),
-            ("methodologies", $"/api/v1/methodologies/{methodology}/trace-steps"),
+            // Every page.
+            ("/api/v1/me", 1),
+            ("/api/v1/me/preferences", 1),
+            ("/api/v1/ui-strings/en", 0),
+            ("/api/v1/jobs?mine=true&hideRoutine=true&hideChildren=true&limit=21", 2),
+
+            // Start page: the tasks of the person.
+            ("/api/v1/me/approval-queue", 5),
+            ("/api/v1/me/returned-sheets", 3),
+            ("/api/v1/me/project-tasks", 2),
+            ("/api/v1/me/table-discussion-mentions?limit=20", 2),
+
+            // List of documents.
+            ($"/api/v1/documents?limit=50&projectId={first.ProjectId}&periodKey={Period}", 8),
+            ($"/api/v1/documents/summary?periodKey={Period}&projectId={first.ProjectId}", 6),
+            ($"/api/v1/documents/template-versions?projectId={first.ProjectId}", 4),
+            ($"/api/v1/documents/owners?projectId={first.ProjectId}", 2),
+            ("/api/v1/documents/years", 2),
+            ("/api/v1/projects", 2),
+
+            // Page of a document.
+            (d, 5),
+            ($"/api/v1/projects/{first.ProjectId}/periods", 6),
+            ($"{d}?periodKey={Period}", 7),
+            ($"{d}/tables?periodKey={Period}", 7),
+            ($"{d}/tables/status?periodKey={Period}", 8),
+            ($"{d}/header", 8),
+            ($"{d}/validation?periodKey={Period}", 3),
+            ($"{d}/calc-status?periodKey={Period}", 10),
+            ($"{d}/calculation-run?periodKey={Period}", 3),
+            ($"{d}/workflow/history?periodKey={Period}", 3),
+            ($"{d}/submission-targets/compact?periodKey={Period}", 2),
+            ($"{d}/recall?sheetDefId={first.SheetDefId}&periodKey={Period}", 3),
+            ($"{d}/approver-edit?sheetDefId={first.SheetDefId}&periodKey={Period}", 5),
+            ($"{d}/row-locks?periodKey={Period}", 4),
+            ($"{d}/period-reopen?periodKey={Period}", 4),
+            ($"{d}/discussions/summary", 6),
+            ($"{d}/required-inputs?periodKey={Period}", 5),
+            ($"{t}/compact?rows=100", 17),
+            ($"{t}/required-inputs", 5),
+            ($"{sheet}/activity?periodKey={Period}", 13),
+            ($"{sheet}/changes?periodKey={Period}", 5),
+            ($"{sheet}/changes-since-submission?periodKey={Period}", 5),
+            ($"{sheet}/cells-changed-since-submission?periodKey={Period}", 5),
+
+            // A table longer than one page.
+            ($"{t}/totals", 9),
+            ($"{t}/rows/lost-references", 11),
+
+            // Issues.
+            ($"{d}/calculation-issues?periodKey={Period}", 9),
+            ($"{d}/calculation-issues?periodKey={Period}&year=true", 9),
+            ($"{d}/retired-field-reads?periodKey={Period}&year=false", 3),
+
+            // Results.
+            ($"{d}/calculation-results?periodKey={Period}", 3),
+            ($"{d}/calculation-results/changed-registries?periodKey={Period}", 3),
+
+            // Methodologies.
+            ("/api/v1/methodologies", 2),
+            ($"/api/v1/methodologies/{methodology}/versions", 3),
+            ($"/api/v1/methodologies/{methodology}/publications", 2),
+            ($"/api/v1/methodologies/{methodology}/bindings/summary", 3),
+            ($"/api/v1/methodologies/{methodology}/bindings/page?limit=50", 3),
+            ($"/api/v1/methodologies/{methodology}/trace-steps", 2),
         ];
     }
 
@@ -246,9 +264,6 @@ public sealed partial class PageOpenCommandsTests(SqlServerFixture sql)
         var text = Spaces().Replace(command, " ").Trim();
         return $"{string.Join(' ', tables)} ~ {(text.Length > 110 ? text[..110] : text)}";
     }
-
-    [GeneratedRegex(@"\d{4,}|(?<=/)\d+")]
-    private static partial Regex Ids();
 
     [GeneratedRegex(@"\[?\b(doc|cfg|wf|calc|sec|itg|arc|aud|ref|ext|reg|ntf|rpt|dbo)\]?\.\[?([A-Za-z]\w+)")]
     private static partial Regex Tables();
