@@ -228,14 +228,12 @@ public sealed partial class MonthMirrorRowsApiTests
         var seen = $"total: {Text(total)}; total * factor: {Text(factor)}";
         output.WriteLine("SHARED-PRICE " + seen);
 
-        const int MorePages = 100;
-
         // What the one command more may cost: SharedReadChangesReaderTests allows the same for a question with no records. Its six table variables
         // alone take 1,360 pages of the catalogue of tempdb, whatever the document holds.
         const int OneQuestion = 1_800;
 
-        // Of the question alone. Ten approvals more are read by the calculation itself too, whatever it calculates: the total, which asks no
-        // question, shows how much that is in this database (the deeper its indexes, the more), and MorePages is its limit.
+        // An approved month is one state more in the commands that read the states of the document, with the version of that month: 4 pages in a
+        // total alone in its database, 9 beside the data of 300 tests. Another kind of formula reads the whole states once more: 14 pages.
         const int EachMonth = 20;
 
         // Which columns were added after the approvals (an approval without the column holds no number of it), and what changed since them.
@@ -244,8 +242,10 @@ public sealed partial class MonthMirrorRowsApiTests
         Assert.True(factor[0].Commands <= total[0].Commands + 1, $"Another kind of formula asks more than one command. {seen}");
         Assert.True(factor.All(p => p.Commands <= factor[0].Commands + Questions), $"Approved months ask more than two commands. {seen}");
         Assert.True(factor[2].Commands <= factor[1].Commands, $"Eleven months ask more than one month does. {seen}");
-        Assert.True(total.All(p => p.Pages <= total[0].Pages + MorePages), $"A total reads more with approved months. {seen}");
+        Assert.True(total.All(p => p.Pages <= total[0].Pages + (11 * EachMonth)), $"A total reads more with approved months. {seen}");
         Assert.True(factor[1].Pages <= factor[0].Pages + OneQuestion, $"The questions of an approved month read more than their limit. {seen}");
+
+        // What the ten months cost a total is not a price of the questions.
         var ownMonths = total[2].Pages - total[1].Pages;
         Assert.True(factor[2].Pages <= factor[1].Pages + ownMonths + (10 * EachMonth), $"The question is asked for each month again. {seen}");
 
