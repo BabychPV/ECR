@@ -200,7 +200,8 @@ public sealed record CellSourceMap(
 /// <summary>A reading of the time window of a row.</summary>
 /// <param name="RetrievedAt">When the source was asked (UTC).</param>
 /// <param name="Failed">The source did not answer.</param>
-public sealed record CellWindowRead(DateTime RetrievedAt, bool Failed);
+/// <param name="NoData">The source answered that it has no data.</param>
+public sealed record CellWindowRead(DateTime RetrievedAt, bool Failed, bool NoData = false);
 
 /// <summary>Період документа.</summary>
 /// <param name="PeriodStart">Перший день.</param>

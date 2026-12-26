@@ -1,6 +1,7 @@
 import { Suspense, lazy, useState, type JSX } from 'react';
 import { Badge, Box, Button, Group, Stack, Text, Title } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
+import { isHumanOrigin } from '@/features/audit/api';
 import { collectionRunErrorText } from '@/features/integration/collectionRunMessage';
 import { KeyValue, type KeyValueItem } from '@/shared/ui/KeyValue';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
@@ -228,7 +229,7 @@ function emptyCellWait(view: CellSourceView): EmptyCellWait | null {
     ({ isActive, fold }) =>
       isActive &&
       fold != null &&
-      (fold.storedOrigin === 'UserEdit' || fold.storedOrigin === 'Import') &&
+      isHumanOrigin(fold.storedOrigin) &&
       (fold.storedValue == null || fold.storedValue === ''),
   );
   if (emptied.some(({ fold }) => fold?.state === 'Value')) return 'comesBack';

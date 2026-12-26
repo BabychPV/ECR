@@ -173,4 +173,16 @@ public sealed class RawDataQueryTests
             CellSourceHandler.EmptyWindowOf(new CellWindowRead(read, failed), new CellLastWrite(origin, value, read.AddHours(hoursAfterReading))));
         Assert.Null(CellSourceHandler.EmptyWindowOf(new CellWindowRead(read, failed), null));
     }
+
+    /// <summary>F145: the source had no data when it was read last. Cleared after that, the cell is asked for again, but nobody can promise a number.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Card", "F145")]
+    public void A_cell_emptied_after_a_reading_without_data_is_not_promised_a_number()
+    {
+        var read = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+        var last = new CellWindowRead(read, Failed: false, NoData: true);
+        Assert.Equal("StillAsked", CellSourceHandler.EmptyWindowOf(last, new CellLastWrite("UserEdit", null, read.AddHours(1))));
+        Assert.Null(CellSourceHandler.EmptyWindowOf(last, new CellLastWrite("UserEdit", null, read.AddHours(-1))));
+    }
 }

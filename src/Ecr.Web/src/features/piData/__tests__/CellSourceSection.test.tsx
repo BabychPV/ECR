@@ -274,9 +274,9 @@ describe('CellSourceSection', () => {
     const [source] = Fed.sources;
     const fold = source?.fold;
     if (source === undefined || fold == null) throw new Error('no source');
-    const mapped = (isActive: boolean, storedValue: string | null, state = 'Value'): CellSourceView => ({
+    const mapped = (isActive: boolean, storedValue: string | null, state = 'Value', storedOrigin = 'UserEdit'): CellSourceView => ({
       ...Fed,
-      sources: [{ ...source, isActive, fold: { ...fold, storedValue, state } }],
+      sources: [{ ...source, isActive, fold: { ...fold, storedValue, state, storedOrigin } }],
     });
     const bound = (cellValue: string | null, piValue: string | null = '650.5'): CellSourceView => ({
       ...Fed,
@@ -286,6 +286,8 @@ describe('CellSourceSection', () => {
     for (const [view, waits] of [
       [mapped(true, null), 'emptyComesBack'],
       [mapped(true, null, 'NoData'), 'emptyStillAsked'],
+      [mapped(true, null, 'Value', 'ImportOverwrite'), 'emptyComesBack'],
+      [mapped(true, null, 'Value', 'Integration'), null],
       [mapped(true, '2000'), null],
       [mapped(false, null), null],
       [bound(null), 'emptyComesBack'],

@@ -18,3 +18,8 @@ export function overrideReasonText(reason: string): string {
       return cellChangeReasonText(reason) ?? reason;
   }
 }
+
+/** The reason a person starts from when changing a manual value: that of a person. The sentence of the system is not theirs to save. */
+export function reasonToEdit(reason: string): string {
+  return overrideReasonText(reason) === reason ? reason : '';
+}

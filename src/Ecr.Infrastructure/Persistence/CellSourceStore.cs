@@ -221,7 +221,8 @@ public sealed class CellSourceStore(EcrDbContext db, Ecr.Application.Ports.IUnit
             where m.IsActive && e.IsActive
             select new CellWindowRead(
                 v.RetrievedAt,
-                v.Status == RowWindowValueStatus.SourceError && EF.Functions.Like(v.ErrorCode!, "ECR-INT-%")))
+                v.Status == RowWindowValueStatus.SourceError && EF.Functions.Like(v.ErrorCode!, "ECR-INT-%"),
+                v.Status == RowWindowValueStatus.NoData))
             .SingleOrDefaultAsync(ct);
 
     /// <inheritdoc />

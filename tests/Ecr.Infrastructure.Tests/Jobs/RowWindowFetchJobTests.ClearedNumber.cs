@@ -286,6 +286,62 @@ public sealed partial class RowWindowFetchJobTests
         Assert.True(after.Pages - before.Pages < entries / 10, $"{entries} entries of another month cost {after.Pages - before.Pages} pages");
     }
 
+    /// <summary>
+    /// People write hundreds of numbers a month into the other tables of the document. The hourly look costs what the empty cells of windows cost,
+    /// not what people write.
+    /// </summary>
+    /// <remarks>Known red: every entry of a person in the month was read to see whether it empties a cell, about three pages each.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F145")]
+    public async Task The_hourly_look_does_not_pay_for_what_people_enter_in_other_tables()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        await RunAsync(stand, new FakeWindowSource(Result(5m)));
+        await using var db = sql.CreateContext();
+
+        var before = await LookAsync(db);
+        const int entries = 3_000;
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin, IsLateEdit)
+            SELECT TOP (@entries) SYSUTCDATETIME(), 202601, @document, 1, N'R1', @column, NULL, N'1', @human, N'UserEdit', 0
+              FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b;
+            """,
+            new SqlParameter("@entries", entries),
+            new SqlParameter("@document", stand.DocumentId),
+            new SqlParameter("@column", stand.VolumeColumn),
+            new SqlParameter("@human", stand.HumanId));
+        var after = await LookAsync(db);
+
+        output.WriteLine($"without entries of people: {before}; with {entries}: {after}");
+        Assert.Equal(before.Commands, after.Commands);
+        Assert.True(after.Pages - before.Pages < entries / 10, $"{entries} entries in other tables cost {after.Pages - before.Pages} pages");
+    }
+
+    /// <summary>The row is deleted in the month of its record and lives on in the month that keeps the cell: no load reads it any more.</summary>
+    /// <remarks>Known red: the hourly run asked for such a table for ever.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F145")]
+    public async Task The_hourly_job_leaves_out_an_emptied_cell_whose_row_is_deleted_in_the_month_of_its_window()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId), 2);
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        await RunAsync(stand, new FakeWindowSource(Result(5m)));
+        await HumanWriteAsync(stand, "R1", Emptied(stand, seen: 5m));
+        Assert.True(await IsQueuedHourlyAsync(stand));
+
+        await using var db = sql.CreateContext();
+        await db.TableRows.Where(r => r.TableInstanceId == stand.InstanceId && r.PeriodKeyValue == 202601)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.IsDeleted, true));
+
+        Assert.False(await IsQueuedHourlyAsync(stand));
+    }
+
     /// <summary>The look for emptied cells fails, for instance by its time limit: the tables that wait for late data are in the queue already.</summary>
     /// <remarks>Known red: nothing was put into the queue before the look had ended.</remarks>
     [Fact]
