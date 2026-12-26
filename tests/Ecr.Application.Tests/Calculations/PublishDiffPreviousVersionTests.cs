@@ -188,6 +188,42 @@ public sealed class PublishDiffPreviousVersionTests
             Arg.Is<IReadOnlyList<CalculatedTableMonth>>(m => m.Single() == december), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>
+    /// The mark of a month whose first calculation is going on is a part of the publication: it does not depend on what is done after the commit.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Finding", "F230")]
+    public async Task Publication_marks_a_month_whose_first_calculation_is_going_on_before_it_commits()
+    {
+        _module.ExecuteAsync(Arg.Any<CalculationInput>(), Arg.Any<CancellationToken>())
+               .Returns(call => Task.FromResult(Output(call.Arg<CalculationInput>(), 1m)));
+        var december = new CalculatedTableMonth(700, 202612, new DateOnly(2026, 12, 31), Approved: false, ProjectId: 3);
+        var months = Substitute.For<IBindingMonthStore>();
+        months.ListCalculatedAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns([]);
+        months.ListCalculatedDuringAsync(
+                Arg.Is<IReadOnlyCollection<int>>(t => t.Single() == 7), Arg.Any<DateTime>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
+              .Returns([december]);
+        _bindings.ListReachedTablesAsync(OwnerId, Arg.Any<CancellationToken>()).Returns([7]);
+        var (open, inside) = (false, 0);
+        months.When(m => m.MarkPublishedAsync(
+                Arg.Any<IReadOnlyCollection<int>>(), Arg.Is<IReadOnlyList<CalculatedTableMonth>>(marked => marked.Single() == december), Arg.Any<CancellationToken>()))
+              .Do(_ => inside += open ? 1 : 0);
+        _uow.ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                open = true;
+                await call.Arg<Func<CancellationToken, Task>>()(CancellationToken.None);
+                open = false;
+            });
+
+        await new PublishMethodologyHandler(
+                _module, _store, _formulas, _bindings, Units(), _uow, _audit, _access, _user, _clock, bindingMonths: months)
+            .HandleAsync(VersionId, "F230", From, CancellationToken.None);
+
+        Assert.Equal(1, inside);
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
 
     private Task<MethodologyPublicationDiff> Publish()

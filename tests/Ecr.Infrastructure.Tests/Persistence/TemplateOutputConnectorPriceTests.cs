@@ -65,6 +65,29 @@ public sealed class TemplateOutputConnectorPriceTests(SqlServerFixture sql)
         Assert.InRange(one.Commands - plain.Commands, 1, 5); // Few or many documents, the months, the sheets, the entries.
     }
 
+    /// <summary>
+    /// The mark of a month whose first calculation is going on is written with the publication: it is there also when the process stops right after the commit.
+    /// </summary>
+    /// <remarks>Mutation: look for running calculations only after the commit - red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F230")]
+    public async Task A_first_calculation_that_goes_on_is_marked_in_the_transaction_of_the_publication()
+    {
+        var stand = await ArrangeAsync(columns: 1, documents: 1, methodologies: 1);
+        await using (var db = sql.CreateContext())
+        {
+            db.CalculationRuns.Add(new CalculationRun(
+                stand.Document.ProjectId, stand.Document.PeriodKey.Value, triggeredByUserId: null, Now.AddMinutes(-5), stand.Document.DocumentId));
+            await db.SaveChangesAsync();
+        }
+
+        await ConnectAsync(stand);
+
+        Assert.Equal(1, await MarksAsync(stand));
+    }
+
     /// <summary>Every document of the project has the table and a current run in the month.</summary>
     private async Task CalculateAsync(Stand stand)
     {
