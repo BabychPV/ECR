@@ -19,7 +19,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// months, not every result.
 /// </summary>
 /// <remarks>
-/// Mutations in <c>GasCompositionStore</c>: return an empty list from <c>ArchivedLocksAsync</c> - every locked case of the archive is red; take
+/// Mutations in <c>GasCompositionStore</c>: take <c>arc.CalculationResult</c> out of <c>OtherLocksAsync</c> - the cases of a methodology are red; take
 /// <c>arc.TableInstance</c> out - the cases of a formula are red.
 /// </remarks>
 [Collection("SqlServer")]
@@ -142,7 +142,7 @@ public sealed class GasCompositionArchivedLockTests(SqlServerFixture sql, ITestO
             Assert.Equal(
                 Enumerable.Range(1, 6).Select(m => ((doc.PeriodKey.Value / 100 * 100) + m, GasLockedPeriod.Approved)),
                 locked.Select(p => (p.PeriodKey, p.Reason)));
-            Assert.InRange(cost.Commands - commands, 1, 3);
+            Assert.InRange(cost.Commands - commands, 1, 4);
             Assert.InRange(pages, 1, most);
         }
         finally

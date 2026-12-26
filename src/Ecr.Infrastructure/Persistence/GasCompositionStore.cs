@@ -1,6 +1,5 @@
 // src/Ecr.Infrastructure/Persistence/GasCompositionStore.cs
 using System.Text.Json;
-using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.GasComposition;
 using Ecr.Application.Ports;
 using Ecr.Application.Registries.Flert;
@@ -257,27 +256,13 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
             return [];
         }
 
-        var versions = db.RegistryUses.AsNoTracking().Named()
+        // Asked first: inside the statement below they would be looked up again for every document of every month.
+        var versions = await db.RegistryUses.AsNoTracking().Named()
             .Where(use => use.SourceKind == RegistryUse.MethodologyVersionSource && registryIds.Contains(use.RegistryDefId))
-            .Select(use => use.SourceId);
-
-        // From the month, not from the result: the first locked document that read a list answers for the month, however many results there are.
-        var used =
-            from period in db.Periods.AsNoTracking()
-            where db.Documents.Any(document => document.ProjectId == period.ProjectId
-                && (period.State == PeriodState.Closed
-                    || db.ApprovalStates.Any(s => s.DocumentId == document.Id && s.PeriodKey == period.PeriodKeyValue
-                                                  && s.SheetCopyId == null && s.Status == DocumentStatus.Approved))
-                && db.CalculationResults.Any(result => result.PeriodKey == period.PeriodKeyValue && result.DocumentId == document.Id
-                    && versions.Contains(result.MethodologyVersionId)
-                    && db.CalculationRuns.Any(run => run.Id == result.CalculationRunId && run.Status == CalculationRun.CurrentStatus)))
-            select new
-            {
-                PeriodKey = period.PeriodKeyValue,
-                period.PeriodStart,
-                period.PeriodEnd,
-                Closed = period.State == PeriodState.Closed,
-            };
+            .Select(use => use.SourceId)
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
 
         var readers = await RegistryImpactStore.FormulaReadersAsync(db, registryIds, ct).ConfigureAwait(false);
 
@@ -300,19 +285,19 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
                                                        && s.Status == DocumentStatus.Approved),
             };
 
-        var rows = await used
-            .Union(byFormula
-                .Where(r => r.Closed || r.Approved)
-                .Select(r => new { r.PeriodKey, r.PeriodStart, r.PeriodEnd, r.Closed }))
+        var rows = await byFormula
+            .Where(r => r.Closed || r.Approved)
+            .Select(r => new { r.PeriodKey, r.PeriodStart, r.PeriodEnd, r.Closed })
+            .Distinct()
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        // The live tables first: a year that is moved to the archive between the two commands is in the second answer.
-        var archived = await ArchivedLocksAsync(registryIds, ct).ConfigureAwait(false);
+        // After the live tables: a year that is moved to the archive between the two commands is in the second answer.
+        var others = await OtherLocksAsync(registryIds, versions, ct).ConfigureAwait(false);
 
         return [.. rows
             .Select(r => (r.PeriodKey, r.PeriodStart, r.PeriodEnd, r.Closed))
-            .Concat(archived.Select(r => (r.PeriodKey, r.PeriodStart, r.PeriodEnd, r.Closed)))
+            .Concat(others.Select(r => (r.PeriodKey, r.PeriodStart, r.PeriodEnd, r.Closed)))
             .GroupBy(r => (r.PeriodKey, r.PeriodStart, r.PeriodEnd))
             .Select(g => new GasLockedPeriod(
                 g.Key.PeriodKey,
@@ -324,28 +309,48 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
     }
 
     /// <summary>
-    /// The same question to the archive: a year that was moved there has neither results nor tables among the live ones, but its approvals and its
-    /// periods stay where they were. One command, nothing is written.
+    /// Locked months with results of the methodologies, live or in the archive, and with archived tables of a template formula. A year that was moved to
+    /// the archive has neither results nor tables among the live ones, but its approvals and its periods stay where they were. One command.
     /// </summary>
     /// <remarks>
-    /// Results count only in a month with the mark of a finished copy, as in <c>arc.v_CalcResultEff</c>. Tables count in any copy: one that a broken
-    /// move left behind can lock a month too many, never one too few.
+    /// Live results are asked from the month: the first locked document that read a list answers for it, however many results there are. A document is
+    /// passed over by one look for each version, and only one that has such results, perhaps of older runs, is asked for those of its current run.
+    /// Archived results count only in a month with the mark of a finished copy, as in <c>arc.v_CalcResultEff</c>. Archived tables count in any
+    /// copy: one that a broken move left behind can lock a month too many, never one too few.
     /// </remarks>
-    private Task<List<ArchivedLock>> ArchivedLocksAsync(List<int> registryIds, CancellationToken ct)
+    private Task<List<FoundLock>> OtherLocksAsync(List<int> registryIds, List<int> versions, CancellationToken ct)
     {
         var ids = JsonSerializer.Serialize(registryIds);
-        var notNamed = RegistryReadReasons.Mark + "%";
+        var read = JsonSerializer.Serialize(versions);
         const byte closed = (byte)PeriodState.Closed;
         const byte approved = (byte)DocumentStatus.Approved;
         return db.Database
-            .SqlQuery<ArchivedLock>($"""
+            .SqlQuery<FoundLock>($"""
+                SELECT p.PeriodKey, p.PeriodStart, p.PeriodEnd, CAST(CASE WHEN p.State = {closed} THEN 1 ELSE 0 END AS bit) AS Closed
+                  FROM doc.Period AS p
+                 WHERE EXISTS (
+                           SELECT 1
+                             FROM doc.Document AS d
+                            WHERE d.ProjectId = p.ProjectId
+                              AND (p.State = {closed}
+                                   OR EXISTS (SELECT 1 FROM wf.ApprovalState AS s
+                                               WHERE s.DocumentId = d.Id AND s.PeriodKey = p.PeriodKey AND s.SheetCopyId IS NULL AND s.Status = {approved}))
+                              AND EXISTS (SELECT 1
+                                            FROM (SELECT CAST(j.[value] AS int) AS Id FROM OPENJSON({read}) AS j) AS v
+                                            JOIN calc.CalculationResult AS r WITH (FORCESEEK (IX_CalculationResult_Lookup (PeriodKey, DocumentId, MethodologyVersionId)))
+                                              ON r.PeriodKey = p.PeriodKey AND r.DocumentId = d.Id AND r.MethodologyVersionId = v.Id)
+                              AND EXISTS (SELECT 1
+                                            FROM calc.CalculationRun AS n WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                                            JOIN calc.CalculationResult AS r WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
+                                              ON r.PeriodKey = p.PeriodKey AND r.DocumentId = d.Id AND r.CalculationRunId = n.Id
+                                           WHERE n.ProjectId = p.ProjectId AND n.PeriodKey = p.PeriodKey AND n.Status = N'Current'
+                                             AND (n.DocumentId = d.Id OR n.DocumentId IS NULL)
+                                             AND r.MethodologyVersionId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({read}) AS j)))
+                 UNION ALL
                 SELECT DISTINCT p.PeriodKey, p.PeriodStart, p.PeriodEnd, CAST(CASE WHEN p.State = {closed} THEN 1 ELSE 0 END AS bit) AS Closed
                   FROM (SELECT DISTINCT r.PeriodKey, r.DocumentId, CAST(NULL AS int) AS SheetDefId, CAST(NULL AS bigint) AS SheetCopyId
                           FROM arc.CalculationResult AS r
-                         WHERE r.MethodologyVersionId IN (
-                                   SELECT u.SourceId FROM cfg.RegistryUse AS u
-                                    WHERE u.SourceKind = {RegistryUse.MethodologyVersionSource} AND (u.FormulaCode IS NULL OR u.FormulaCode NOT LIKE {notNamed})
-                                      AND u.RegistryDefId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({ids}) AS j))
+                         WHERE r.MethodologyVersionId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({read}) AS j)
                            AND EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS m WHERE m.PeriodKey = r.PeriodKey)
                          UNION ALL
                         SELECT DISTINCT i.PeriodKey, i.DocumentId, t.SheetDefId, i.SheetCopyId
@@ -367,8 +372,8 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
             .ToListAsync(ct);
     }
 
-    /// <summary>A locked month found in the archive.</summary>
-    private sealed record ArchivedLock(int PeriodKey, DateOnly PeriodStart, DateOnly PeriodEnd, bool Closed);
+    /// <summary>A locked month.</summary>
+    private sealed record FoundLock(int PeriodKey, DateOnly PeriodStart, DateOnly PeriodEnd, bool Closed);
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<int, IReadOnlyList<int>>> ListDependentYearsAsync(GasRegistryIds ids, CancellationToken ct)
