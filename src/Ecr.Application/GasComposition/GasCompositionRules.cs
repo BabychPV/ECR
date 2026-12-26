@@ -92,6 +92,9 @@ public static class GasCompositionRules
     /// <summary>What the components of a complete composition add up to, mol %.</summary>
     public const decimal FullSum = 100m;
 
+    /// <summary>Below this sum a composition is most likely incomplete, while the rule names no limit of its own (decision of the owner).</summary>
+    public const decimal DefaultLowSum = 90m;
+
     /// <summary>
     /// The check of the sum as the registry of cases describes it: its active rule "sum of the children" over the mol % of the composition
     /// with the target 100. Several such rules - the strictest one; none - no tolerance, and nothing is compared: a number is not guessed.
@@ -107,9 +110,11 @@ public static class GasCompositionRules
         // The same reading as the compiler of rules. A rule whose tolerance is not a number compares nothing, but is named.
         return rules
             .Where(r => AddsUpComposition(r.ParametersJson, compositionCode))
-            .Select(r => new GasSumCheckDto(registryCode, r.Code, RegistryRuleTemplates.Tolerance(r.ParametersJson)))
+            .Select(r => new GasSumCheckDto(
+                registryCode, r.Code, RegistryRuleTemplates.Tolerance(r.ParametersJson),
+                RegistryRuleTemplates.IncompleteBelow(r.ParametersJson) ?? DefaultLowSum))
             .OrderBy(r => r.Tolerance is null).ThenBy(r => r.Tolerance).ThenBy(r => r.RuleCode, StringComparer.Ordinal)
-            .FirstOrDefault() ?? new GasSumCheckDto(registryCode, null, null);
+            .FirstOrDefault() ?? new GasSumCheckDto(registryCode, null, null, DefaultLowSum);
     }
 
     /// <summary>Whether a version is a finding: it has no composition, or its sum is further from 100 than allowed.</summary>

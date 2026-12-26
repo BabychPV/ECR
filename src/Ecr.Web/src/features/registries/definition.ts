@@ -110,6 +110,8 @@ export interface SumRuleParameters {
   readonly field: string;
   readonly target: string;
   readonly tolerance: string;
+  /** The sum below which the parts are probably incomplete; `''` - not named, the check that reads it has its own. */
+  readonly incompleteBelow: string;
 }
 
 function parametersOf(rule: RuleDraft): Record<string, unknown> | null {
@@ -141,6 +143,7 @@ export function sumRuleParameters(rule: RuleDraft): SumRuleParameters | null {
     target: text('target'),
     // Without the parameter the server allows no deviation.
     tolerance: 'tolerance' in parameters ? text('tolerance') : '0',
+    incompleteBelow: text('incompleteBelow'),
   };
 }
 
@@ -170,8 +173,21 @@ export function serverText(typed: string): string {
 }
 
 /** The rule with other parameters; the server writes the condition from them. */
-export function withSumParameters(rule: RuleDraft, parameters: SumRuleParameters): RuleDraft {
-  return { ...rule, parametersJson: JSON.stringify({ ...parametersOf(rule), template: 'childSum', ...parameters }) };
+export function withSumParameters(rule: RuleDraft, { incompleteBelow, ...parameters }: SumRuleParameters): RuleDraft {
+  return withIncompleteBelow({ ...rule, parametersJson: JSON.stringify({ ...parametersOf(rule), template: 'childSum', ...parameters }) }, incompleteBelow);
+}
+
+/** The rule with another limit of an incomplete sum; an empty text takes the limit out. */
+export function withIncompleteBelow(rule: RuleDraft, typed: string): RuleDraft {
+  const { incompleteBelow: _, ...others }: Record<string, unknown> = parametersOf(rule) ?? {};
+  return { ...rule, parametersJson: JSON.stringify(typed.trim() === '' ? others : { ...others, incompleteBelow: serverText(typed) }) };
+}
+
+/** Whether the server takes the limit (`RegistryRuleTemplates.IncompleteBelow`): not named, or above zero and below the sum the rule asks for. */
+export function isIncompleteBelow({ incompleteBelow, target }: SumRuleParameters): boolean {
+  if (incompleteBelow.trim() === '') return true;
+  const limit = normalizeDecimal(incompleteBelow);
+  return limit !== null && Number(limit) > 0 && Number(limit) < Number(target);
 }
 
 /** The rule with another tolerance. As text, not a number: `0.0` on the way to `0.05` must not become `0`; the server reads both. */
@@ -204,7 +220,7 @@ export function isComplete(draft: RuleDraft): boolean {
   return (
     draft.code.trim().length > 0
     // The condition of a sum rule is written by the server, also the first one.
-    && (sum === null ? draft.expression.trim().length > 0 : isTolerance(sum.tolerance))
+    && (sum === null ? draft.expression.trim().length > 0 : isTolerance(sum.tolerance) && isIncompleteBelow(sum))
     && (RuleKinds as readonly string[]).includes(draft.ruleKind)
     && (Severities as readonly string[]).includes(draft.severity)
   );

@@ -1638,9 +1638,11 @@ The sum of the components (F146, decision of the owner 25.12): a sum that is not
 refusal. `POST …/versions` and `PUT …/versions/{id}` have no `acceptSumDeviation` any more, and `gasCompositionSumDeviation` is gone. The allowed
 deviation is the parameter `tolerance` of the active rule "sum of the children" (`childSum`, target 100, field `MOL_PCT`) on the registry of cases,
 found by what it adds up and not by its code; of several the strictest counts. `GET /api/v1/gas-composition/streams` returns it as
-`sumCheck: { registryCode, ruleCode, tolerance }`; `tolerance = null` - no active rule (`ruleCode = null`) or its tolerance is not a number, the sum is not compared and only versions without components
+`sumCheck: { registryCode, ruleCode, tolerance, lowSumBelow }`; `tolerance = null` - no active rule (`ruleCode = null`) or its tolerance is not a number, the sum is not compared and only versions without components
 count in `deviatingVersions`. `IGasCompositionStore.FindRegistriesWithSumCheckAsync` reads the registries and the rule in one command. A changed
 tolerance changes marks only: it writes nothing and recalculates nothing, an approved month stays as it is.
+`lowSumBelow` is the optional parameter `incompleteBelow` of the same rule, 90 without it: a sum outside the tolerance and below it counts in `lowSumVersions`,
+"probably incomplete". A save refuses one that is not above 0 and below `target`.
 
 ```csharp
 // src/Ecr.Application/Ports/IFlertSyncStatusReader.cs
@@ -6559,7 +6561,8 @@ public sealed class NotFoundException(string errorCode, string message)
 > шаблон `{"template":"childSum", child, field, target, tolerance}` розгортається у вираз
 > `ABS(REGSUM(child, ROW.<поле композиції> = THIS, ROW.field) - target) <= tolerance OR REGCOUNT(child, ROW.<поле композиції> = THIS) = 0`
 > (склад, якого ще немає, — не порушення: батько зберігається раніше за дітей).
-> The condition in the request is ignored for such a rule, also while the rule is off; a `tolerance` that is not a number from zero up is refused. A stored
+> The condition in the request is ignored for such a rule, also while the rule is off; a `tolerance` that is not a number from zero up is refused, and so is an
+> `incompleteBelow` (optional, no part of the condition) that is not above zero and below `target`. A stored
 > `childSum` rule sent with `parametersJson = null`: with the same condition its parameters stay, with another one - `422 sumRuleParametersMissing` (`ruleCode`).
 
 > ✎ 2026-09-21: `GET /sources/{id}/mapping/preview` — `fields[].isActive`

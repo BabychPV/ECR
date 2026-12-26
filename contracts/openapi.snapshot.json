@@ -17523,6 +17523,11 @@
       "GasSumCheckDto": {
         "description": "The comparison of the sum of the components with 100 %, as the rule of the registry of cases sets it.",
         "properties": {
+          "lowSumBelow": {
+            "description": "Below this sum, mol %, a composition is most likely incomplete: as the rule sets it, otherwise 90.",
+            "format": "decimal",
+            "type": "string"
+          },
           "registryCode": {
             "description": "Code of the registry of cases that holds the rule.",
             "type": "string"
@@ -17544,6 +17549,7 @@
           }
         },
         "required": [
+          "lowSumBelow",
           "registryCode",
           "ruleCode",
           "tolerance"

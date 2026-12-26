@@ -22,9 +22,11 @@ import {
   Severities,
   isComplete,
   isFieldComplete,
+  isIncompleteBelow,
   isTolerance,
   hasLostParameters,
   sumRuleParameters,
+  withIncompleteBelow,
   withTolerance,
   type LevelEdits,
   type RoleEdits,
@@ -618,6 +620,16 @@ function RuleCondition({
         error={canEdit && !isTolerance(sum.tolerance) ? t('registries.rules.badTolerance') : undefined}
         onValueChange={(next) => onChange(withTolerance(rule, next))}
       />
+      <DecimalInput
+        size="xs"
+        w={260}
+        label={t('registries.rules.incompleteBelow')}
+        description={t('registries.rules.incompleteBelowHint')}
+        value={sum.incompleteBelow}
+        disabled={!canEdit || isSumOpen}
+        error={canEdit && !isIncompleteBelow(sum) ? t('registries.rules.badIncompleteBelow', { target: sum.target }) : undefined}
+        onValueChange={(next) => onChange(withIncompleteBelow(rule, next))}
+      />
     </>
   );
 }
@@ -761,7 +773,7 @@ export function RegistryRules({
                   variant="subtle"
                   style={{ alignSelf: 'start' }}
                   aria-label={`${t('registries.rules.chooseSum')}: ${rule.code}`}
-                  onClick={() => sums.onChange(index, sumRuleParameters(rule) ?? { child: '', field: '', target: '', tolerance: '' })}
+                  onClick={() => sums.onChange(index, sumRuleParameters(rule) ?? { child: '', field: '', target: '', tolerance: '', incompleteBelow: '' })}
                 >
                   {t('registries.rules.chooseSum')}
                 </Button>
