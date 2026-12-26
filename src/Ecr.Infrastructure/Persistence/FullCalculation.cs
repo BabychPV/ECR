@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using Ecr.Application.Calculations;
 using Ecr.Domain.Entities.Calculations;
@@ -190,36 +191,50 @@ internal static class FullCalculation
         => db.Database.SqlQuery<RunMoment>(FormattableStringFactory.Create(
             $$"""
             SELECT r.Id AS Id, r.ProjectId AS ProjectId, r.DocumentId AS DocumentId, r.PeriodKey AS PeriodKey,
-                   {{SinceOrAssumed("r")}} AS Since, r.StartedAt AS StartedAt, {{Scope("r")}} AS Scope
+                   {{SinceOrAssumed("r")}} AS Since, r.StartedAt AS StartedAt
               FROM calc.CalculationRun AS r
              WHERE r.Status = {0}
             """,
             CalculationRun.CurrentStatus));
 
     /// <summary>
-    /// Current runs with the moment of <see cref="RecordedOfFormulas"/> for each sheet, to be joined into a LINQ query by the run and the sheet: the record is
-    /// opened only for the pair that is asked. ⚠ Of the original only, as the expression says.
+    /// What the runs have recorded of the sheets, one line for a run, to be read by the ids of the runs and judged in memory (<see cref="RunRecord.Calculated"/>).
+    /// ⛔ Never joined to the tables of the months: the profile of a run is up to tens of KB, and it was parsed again for each table that reads the registry.
     /// </summary>
     /// <param name="db">Context.</param>
-    public static IQueryable<FormulaMoment> FormulaMoments(EcrDbContext db)
-        => db.Database.SqlQuery<FormulaMoment>(FormattableStringFactory.Create(
+    public static IQueryable<RunRecord> Records(EcrDbContext db)
+        => db.Database.SqlQuery<RunRecord>(FormattableStringFactory.Create(
             $$"""
-            SELECT r.Id AS RunId, sd.Id AS SheetDefId, {{RecordedOfFormulas("r", "sd.Id")}} AS Since
+            SELECT r.Id AS RunId, {{Scope("r")}} AS Scope,
+                   CASE WHEN ISJSON(r.ModulesProfileJson) = 1 THEN JSON_QUERY(r.ModulesProfileJson, '$.{{NumbersSince.ProfileKey}}') END AS Numbers
               FROM calc.CalculationRun AS r
-             CROSS JOIN cfg.SheetDef AS sd
-             WHERE r.Status = {0}
-            """,
-            CalculationRun.CurrentStatus));
+            """));
 
-    /// <summary>A current run, a sheet, and the start of the last run that calculated the formulas of the sheet.</summary>
-    internal sealed class FormulaMoment
+    /// <summary>What a run has recorded of the sheets it calculated.</summary>
+    internal sealed class RunRecord
     {
+        /// <summary><see cref="Numbers"/>, parsed once for all sheets.</summary>
+        private NumbersSince? _parsed;
+
         public long RunId { get; init; }
 
-        public int SheetDefId { get; init; }
+        /// <summary>What the run calculated: the whole document, <see cref="ModuleProfile.OneSheet"/> and the id of a sheet, or not recorded.</summary>
+        public string? Scope { get; init; }
 
-        /// <summary><c>null</c> - the run has not recorded it.</summary>
-        public DateTime? Since { get; init; }
+        /// <summary>The value of <see cref="NumbersSince.ProfileKey"/>; <c>null</c> - not recorded.</summary>
+        public string? Numbers { get; init; }
+
+        /// <summary>
+        /// Whether the formulas of the sheet were calculated since a change that is older than the run. The record says it of the original, and it knows
+        /// that of an approved one only the copies were calculated. Of a copy, and of a run without the record, only the scope is known.
+        /// </summary>
+        /// <param name="sheetDefId">Sheet.</param>
+        /// <param name="copy">The numbers are those of a copy of the sheet.</param>
+        /// <param name="changedAt">Moment of the change.</param>
+        public bool Calculated(int sheetDefId, bool copy, DateTime? changedAt)
+            => !copy && Numbers is not null && (_parsed ??= NumbersSince.ReadEntries(Numbers)) is { } numbers
+                ? numbers.Of(sheetDefId) >= changedAt
+                : string.Equals(Scope, ModuleProfile.OneSheet + sheetDefId.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
     }
 
     /// <summary>A current run and since when its month counts as calculated.</summary>
@@ -236,8 +251,5 @@ internal static class FullCalculation
         public DateTime Since { get; init; }
 
         public DateTime StartedAt { get; init; }
-
-        /// <summary>What the run calculated: the whole document, <see cref="ModuleProfile.OneSheet"/> and the id of a sheet, or not recorded.</summary>
-        public string? Scope { get; init; }
     }
 }
