@@ -171,7 +171,7 @@ public sealed partial class DocumentVersionMigrationTests
             await SetSheetStateAsync(s.Doc.DocumentId, s.Doc.SheetDefId, period, DocumentStatus.Approved).ConfigureAwait(false);
         }
 
-        if (options.OpenPeriods.Count > 0)
+        if (options.OpenPeriods.Length > 0)
         {
             await OpenPeriodsAsync(s, options.OpenPeriods).ConfigureAwait(false);
         }
