@@ -71,6 +71,33 @@ public sealed class RptPermitCellCostTests(RptPermitCellWorld world) : IClassFix
         Assert.True(one > 0 && thousand - one <= limit, $"{document}: one result {one} pages, a thousand {thousand}; the limit of the difference is {limit}");
     }
 
+    /// <summary>
+    /// F171: a month in the archive. arc.TableRow has no search by the key of a row, so a search for each result read every row of the table each time:
+    /// four times the results cost sixteen times the pages. The rows of the archive are worked out once for the whole report.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "F171")]
+    [InlineData("ROWS250", "ROWS1000", "THOUSAND")]
+    [InlineData("JUNE250", "JUNE1000", "YEAR")]
+    public async Task The_permits_of_an_archived_month_cost_no_more_for_each_result_when_there_are_more(string quarter, string whole, string live)
+    {
+        Assert.Equal("250|250|250", await ArchivedCountsAsync(quarter));
+        Assert.Equal("1000|1000|1000", await ArchivedCountsAsync(whole));
+
+        await world.ExpectAsync(fewCells: false);
+        var few = await world.PagesAsync(ArchivedResults(quarter), withChanges: true, archive: true);
+        var many = await world.PagesAsync(ArchivedResults(whole), withChanges: true, archive: true);
+        var inLiveMonth = await world.PagesAsync(Results(live), withChanges: true, archive: true);
+
+        Assert.True(few > 0 && many <= 5 * few, $"250 archived results {few} pages, 1000 {many}");
+        Assert.True(many <= 3 * inLiveMonth, $"1000 archived results {many} pages, 1000 of a live month {inLiveMonth}");
+    }
+
+    private Task<string?> ArchivedCountsAsync(string document)
+        => world.ScalarAsync($"SELECT CONCAT(COUNT(*), N'|', COUNT(PermitId), N'|', SUM(CAST(IsArchived AS int))) FROM rpt.v_CalculationResult WHERE DocumentKey = N'{document}' AND PeriodKey = 202401");
+
+    private static string ArchivedResults(string document) => $"SELECT * FROM rpt.v_CalculationResult WHERE DocumentKey = N'{document}' AND PeriodKey = 202401";
+
     private Task<string?> ResultCountsAsync(string document)
         => world.ScalarAsync($"SELECT CONCAT(COUNT(*), N'|', COUNT(PermitId)) FROM rpt.v_CalculationResult WHERE DocumentKey = N'{document}' AND PeriodKey = 202601");
 
@@ -84,7 +111,8 @@ public sealed class RptPermitCellCostTests(RptPermitCellWorld world) : IClassFix
 
 /// <summary>
 /// A year of a table with a permit column. ONE and THOUSAND have the permit in each row; YEAR has it in June only, so each row of January is looked for
-/// in the other months. A hundred documents stand beside them.
+/// in the other months. A hundred documents stand beside them. A second project has the year 2024 and lies in the archive, put there by the real procedure:
+/// ROWS has the permit in each row, JUNE in June only.
 /// </summary>
 public sealed class RptPermitCellWorld : IAsyncLifetime
 {
@@ -97,7 +125,17 @@ public sealed class RptPermitCellWorld : IAsyncLifetime
     {
         _database = SqlServerFixture.WithOwnDatabase("_permitcell");
         await _database.InitializeAsync();
-        await ExecuteAsync(World);
+        await ExecuteAsync(World(
+            "PERMITCOST", 2026, "SELECT CASE No WHEN 1 THEN N'ONE' WHEN 2 THEN N'THOUSAND' WHEN 3 THEN N'YEAR' ELSE CONCAT(N'OTHER', No) END AS DocKey, "
+                                + "CASE No WHEN 1 THEN 1 WHEN 2 THEN 1000 WHEN 3 THEN 1000 ELSE 20 END AS RowCnt INTO #docs FROM #n WHERE No <= 103;"));
+        await PartitionBounds.EnsureAsync(_database.ConnectionString, 202401, 202412);
+        await ExecuteAsync(World(
+            "PERMITARC", 2024, "SELECT v.DocKey, v.RowCnt INTO #docs FROM (VALUES (N'ROWS250', 250), (N'ROWS1000', 1000), (N'JUNE250', 250), (N'JUNE1000', 1000)) AS v (DocKey, RowCnt);"));
+        await ExecuteAsync("""
+            DECLARE @p int = (SELECT Id FROM doc.Project WHERE Code = N'PERMITARC');
+            UPDATE doc.Project SET Status = 4, ClosedAt = '20250110' WHERE Id = @p;
+            EXEC arc.usp_ArchiveYear @ProjectId = @p, @FromPeriodKey = 202401, @ToPeriodKey = 202412;
+            """);
     }
 
     /// <inheritdoc />
@@ -133,8 +171,11 @@ public sealed class RptPermitCellWorld : IAsyncLifetime
                 """))!,
             CultureInfo.InvariantCulture);
 
-    /// <summary>The pages of doc.TableInstance, doc.TableRow and doc.CellValue, if asked also of doc.PermitSegment, that the steps of the plan read.</summary>
-    internal async Task<long> PagesAsync(string query, bool withChanges = false)
+    /// <summary>
+    /// The pages of doc.TableInstance, doc.TableRow and doc.CellValue that the steps of the plan read; if asked also of doc.PermitSegment, and of the three
+    /// in the archive, whose columns are read as LOB pages.
+    /// </summary>
+    internal async Task<long> PagesAsync(string query, bool withChanges = false, bool archive = false)
     {
         await using var connection = new SqlConnection(_database!.ConnectionString);
         await connection.OpenAsync();
@@ -155,12 +196,13 @@ public sealed class RptPermitCellWorld : IAsyncLifetime
                 foreach (var step in XDocument.Parse(text).Descendants().Where(e => e.Name.LocalName == "RelOp"))
                 {
                     var source = step.Elements().SelectMany(e => e.Elements()).FirstOrDefault(e => e.Name.LocalName == "Object");
-                    if ((string?)source?.Attribute("Schema") == "[doc]"
+                    var schema = (string?)source?.Attribute("Schema");
+                    if ((schema == "[doc]" || (archive && schema == "[arc]"))
                         && ((string?)source!.Attribute("Table") is ("[TableInstance]" or "[TableRow]" or "[CellValue]")
                             || (withChanges && (string?)source.Attribute("Table") == "[PermitSegment]")))
                     {
                         pages += step.Elements().Where(e => e.Name.LocalName == "RunTimeInformation").Elements()
-                            .Sum(t => (long?)t.Attribute("ActualLogicalReads") ?? 0);
+                            .Sum(t => ((long?)t.Attribute("ActualLogicalReads") ?? 0) + (archive ? (long?)t.Attribute("ActualLobLogicalReads") ?? 0 : 0));
                     }
                 }
             }
@@ -180,18 +222,18 @@ public sealed class RptPermitCellWorld : IAsyncLifetime
         await command.ExecuteNonQueryAsync();
     }
 
-    private static readonly string World = $$"""
+    private static string World(string code, int year, string documents) => $$"""
         SET NOCOUNT ON; SET XACT_ABORT ON;
-        DECLARE @t datetime2 = '2026-01-10', @v int, @s int, @a int, @reg int, @q int, @c int, @p int, @e int;
-        IF NOT EXISTS (SELECT 1 FROM doc.PeriodPolicy) INSERT INTO doc.PeriodPolicy (Code) VALUES (N'PERMITCOST');
+        DECLARE @t datetime2 = '{{year}}-01-10', @v int, @s int, @a int, @reg int, @q int, @c int, @p int, @e int;
+        IF NOT EXISTS (SELECT 1 FROM doc.PeriodPolicy) INSERT INTO doc.PeriodPolicy (Code) VALUES (N'{{code}}');
         SELECT TOP (1000) IDENTITY(int, 1, 1) AS No INTO #n FROM sys.all_columns;
-        INSERT INTO cfg.RegistryDef (Code, NameL10n) VALUES (N'PERMITCOST', N'{}');
+        INSERT INTO cfg.RegistryDef (Code, NameL10n) VALUES (N'{{code}}', N'{}');
         SET @reg = SCOPE_IDENTITY();
         INSERT INTO cfg.PermitTypeDef (Code, NameL10n, Category, HeaderRegistryDefId, Status, PublishedAt, PublishedByUserId)
-        VALUES (N'PERMITCOST', N'{}', 1, @reg, 1, @t, 1);
+        VALUES (N'{{code}}', N'{}', 1, @reg, 1, @t, 1);
         INSERT INTO dic.RegistryEntry (RegistryDefId, Code, DisplayL10n, CreatedAt, CreatedByUserId) VALUES (@reg, N'PERMIT-1', N'{}', @t, 1);
         SET @e = SCOPE_IDENTITY();
-        INSERT INTO cfg.Template (Code, NameL10n, CreatedAt, CreatedByUserId) VALUES (N'PERMITCOST', N'{}', @t, 1);
+        INSERT INTO cfg.Template (Code, NameL10n, CreatedAt, CreatedByUserId) VALUES (N'{{code}}', N'{}', @t, 1);
         INSERT INTO cfg.TemplateVersion (TemplateId, Version, Status, CreatedAt, CreatedByUserId) VALUES (SCOPE_IDENTITY(), N'1', 0, @t, 1);
         SET @v = SCOPE_IDENTITY();
         INSERT INTO cfg.SheetDef (TemplateVersionId, Code, NameL10n, Ordinal) VALUES (@v, N'S', N'{}', 1);
@@ -207,17 +249,15 @@ public sealed class RptPermitCellWorld : IAsyncLifetime
         UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = @t, PublishedByUserId = 1 WHERE Id = @v;
 
         INSERT INTO doc.Project (Code, NameL10n, PeriodStart, PeriodEnd, TemplateVersionId, PeriodKind, PeriodPolicyId, TimeZoneId, Status)
-        VALUES (N'PERMITCOST', N'{}', '20260101', '20261231', @v, 0, (SELECT MIN(Id) FROM doc.PeriodPolicy), N'Asia/Atyrau', 1);
+        VALUES (N'{{code}}', N'{}', '{{year}}0101', '{{year}}1231', @v, 0, (SELECT MIN(Id) FROM doc.PeriodPolicy), N'Asia/Atyrau', 1);
         SET @p = SCOPE_IDENTITY();
         INSERT INTO doc.Period (ProjectId, PeriodKey, Sequence, PeriodStart, PeriodEnd, State, ComputedOpenAt, ComputedGraceAt, ComputedCloseAt, StateChangedAt)
-        SELECT @p, 202600 + No, No, DATEFROMPARTS(2026, No, 1), EOMONTH(DATEFROMPARTS(2026, No, 1)), 0, @t, @t, @t, @t FROM #n WHERE No <= {{Months}};
+        SELECT @p, {{year}}00 + No, No, DATEFROMPARTS({{year}}, No, 1), EOMONTH(DATEFROMPARTS({{year}}, No, 1)), 0, @t, @t, @t, @t FROM #n WHERE No <= {{Months}};
 
         -- ONE and THOUSAND have their permit in the row; YEAR has it only in June, so each row of January is looked for in the year. 100 documents beside them.
-        SELECT CASE No WHEN 1 THEN N'ONE' WHEN 2 THEN N'THOUSAND' WHEN 3 THEN N'YEAR' ELSE CONCAT(N'OTHER', No) END AS DocKey,
-               CASE No WHEN 1 THEN 1 WHEN 2 THEN 1000 WHEN 3 THEN 1000 ELSE 20 END AS RowCnt
-          INTO #docs FROM #n WHERE No <= 103;
+        {{documents}}
         INSERT INTO doc.Document (ProjectId, BusinessKey, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId) SELECT @p, DocKey, @t, 1, @t, 1 FROM #docs;
-        SELECT NEXT VALUE FOR doc.TableInstanceSeq AS Id, 202600 + m.No AS PeriodKey, d.Id AS DocumentId, k.DocKey, k.RowCnt
+        SELECT NEXT VALUE FOR doc.TableInstanceSeq AS Id, {{year}}00 + m.No AS PeriodKey, d.Id AS DocumentId, k.DocKey, k.RowCnt
           INTO #i FROM doc.Document AS d JOIN #docs AS k ON k.DocKey = d.BusinessKey JOIN #n AS m ON m.No <= {{Months}} WHERE d.ProjectId = @p;
         INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt) SELECT PeriodKey, Id, DocumentId, @a, @t, @t FROM #i;
         INSERT INTO doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, ModifiedAt)
@@ -227,15 +267,15 @@ public sealed class RptPermitCellWorld : IAsyncLifetime
         SELECT r.PeriodKey, r.Id, @q, @a, r.Ordinal, 0 FROM doc.TableRow AS r JOIN #i AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId;
         INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueRegistryEntryId, IsEmpty)
         SELECT r.PeriodKey, r.Id, @c, @a, @e, 0 FROM doc.TableRow AS r JOIN #i AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
-         WHERE i.DocKey <> N'YEAR' OR i.PeriodKey = 202606;
+         WHERE i.DocKey NOT IN (N'YEAR', N'JUNE250', N'JUNE1000') OR i.PeriodKey = {{year}}06;
         -- A change of the permit in each row of THOUSAND, and in January a result of a methodology for each row of the three.
         INSERT INTO doc.PermitSegment (DocumentId, TableDefId, RowKey, ColumnDefId, ValidFrom, RegistryEntryId, CreatedByUserId, CreatedAt)
-        SELECT d.Id, @a, CONCAT(N'R', n.No), @c, '20260110', @e, (SELECT MIN(Id) FROM sec.[User]), @t FROM doc.Document AS d CROSS JOIN #n AS n WHERE d.ProjectId = @p AND d.BusinessKey = N'THOUSAND';
-        INSERT INTO calc.Methodology (Code, NameL10n) VALUES (N'PERMITCOST', N'{}');
+        SELECT d.Id, @a, CONCAT(N'R', n.No), @c, '{{year}}0110', @e, (SELECT MIN(Id) FROM sec.[User]), @t FROM doc.Document AS d CROSS JOIN #n AS n WHERE d.ProjectId = @p AND d.BusinessKey = N'THOUSAND';
+        INSERT INTO calc.Methodology (Code, NameL10n) VALUES (N'{{code}}', N'{}');
         INSERT INTO calc.MethodologyVersion (MethodologyId, Version, Level, Status, CreatedAt, CreatedByUserId) VALUES (SCOPE_IDENTITY(), N'1', 0, 0, @t, 1);
         DECLARE @m int = SCOPE_IDENTITY();
         INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt)
-        SELECT @p, 202601, Id, N'Current', @t, @t FROM doc.Document WHERE ProjectId = @p AND BusinessKey IN (N'ONE', N'THOUSAND', N'YEAR');
+        SELECT @p, {{year}}01, Id, N'Current', @t, @t FROM doc.Document WHERE ProjectId = @p AND BusinessKey NOT LIKE N'OTHER%';
         INSERT INTO calc.CalculationResult (Id, PeriodKey, CalculationRunId, MethodologyVersionId, DocumentId, TableInstanceId, SourceRowKey, OutputCode, Value, UnitId)
         SELECT NEXT VALUE FOR calc.CalculationResultSeq, i.PeriodKey, u.Id, @m, i.DocumentId, i.Id, r.RowKey, N'OUT', r.Ordinal, (SELECT MIN(Id) FROM uom.Unit)
           FROM #i AS i JOIN calc.CalculationRun AS u ON u.DocumentId = i.DocumentId AND u.PeriodKey = i.PeriodKey
