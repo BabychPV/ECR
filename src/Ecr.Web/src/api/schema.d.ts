@@ -44617,6 +44617,7 @@ export interface components {
             inputs: components["schemas"]["CalculationStepInputDto"][];
             /** @description Причина маскування в нуль; `null` — не маскувалось. */
             masked: null | string;
+            miss?: null | components["schemas"]["RegistryMissDto"];
             /** @description Код кроку (формула чи вихід). */
             stepCode: string;
             /**
@@ -45436,6 +45437,7 @@ export interface components {
             errorCode: string;
             /** @description `Error` — власна помилка; `Blocked` — не оновлено через помилку в Source. */
             kind: string;
+            miss?: null | components["schemas"]["RegistryMissDto"];
             /**
              * Format: date-time
              * @description Відколи (UTC).
@@ -50544,6 +50546,7 @@ export interface components {
              *             Source, корінь якої в переліку не показаний (адреса — перша з таких комірок).
              */
             kind: string;
+            miss?: null | components["schemas"]["RegistryMissDto"];
             /**
              * Format: int32
              * @description ✎ LAND-YEAR L6: місяць (1..12) періоду, у якому лежить помилка, — лише документ річної розкладки
@@ -58987,6 +58990,13 @@ export interface components {
             targetUnitCode: null | string;
             /** @description Згортання точок періоду; `null` — не згортається. */
             transformCode: null | string;
+        };
+        /** @description A registry search of a formula that found no record. */
+        RegistryMissDto: {
+            /** @description Name of the registry in the language of the reader. */
+            registry: string;
+            /** @description Value that was looked for, cut to 100 characters; the parts of a compound key with commas. */
+            value: string;
         };
         /**
          * @description Що робить синк довідника з записом, чий елемент зник із джерела

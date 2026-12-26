@@ -221,7 +221,8 @@ public static class RegistryForms
             return ExpressionValue.Error(ExpressionErrors.BadReference);
         }
 
-        return Single(snapshot.FindByPrimaryKey(code, parts));
+        var found = snapshot.FindByPrimaryKey(code, parts);
+        return found is { Count: 0 } ? ExpressionValue.NotFound(new RegistryMiss(code, parts)) : Single(found);
     }
 
     /// <summary>

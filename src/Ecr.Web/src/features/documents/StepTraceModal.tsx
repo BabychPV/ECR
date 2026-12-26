@@ -3,6 +3,7 @@ import { Alert, Badge, Code, Group, Stack, Table, Text } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
+import { calcErrorCause } from '@/features/grid/calcError';
 import { t } from '@/shared/i18n';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { ResizableModal } from '@/shared/ui/ResizableModal';
@@ -131,6 +132,11 @@ export function StepTraceModal({
                   {step.error === '#N/A' && /DOCVALUE\s*\(/i.test(step.expression ?? '') && (
                     <Text size="sm" data-testid="step-trace-source-cause">
                       {t('inspector.issues.calc.hse400.why')}
+                    </Text>
+                  )}
+                  {step.error !== null && step.error !== undefined && step.miss !== null && step.miss !== undefined && (
+                    <Text size="sm" data-testid="step-trace-not-found">
+                      {calcErrorCause(step.error, step.miss)}
                     </Text>
                   )}
                   {step.expression !== null && step.expression !== undefined && (

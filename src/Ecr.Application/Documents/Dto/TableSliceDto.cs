@@ -115,7 +115,17 @@ public sealed record DependentMonthsBlockDto(string SheetCode, IReadOnlyList<int
 /// <param name="ErrorCode">Код (<c>#DIV/0</c>, <c>#REF</c>, <c>#VALUE</c>, <c>#UNIT</c>, <c>#BUDGET</c>, <c>#N/A</c>, <c>#MULTI</c>…).</param>
 /// <param name="Since">Відколи (UTC).</param>
 /// <param name="Source">Комірка-причина для <c>Blocked</c>; <c>null</c> — для <c>Error</c> або джерело читачеві закрите.</param>
-public sealed record CellCalcErrorDto(string Kind, string ErrorCode, DateTime Since, FormulaErrorSourceDto? Source);
+/// <param name="Miss">
+/// The registry search that found nothing (<c>#N/A</c>); <c>null</c> - another error, not recorded, or the reader may not read that registry or
+/// one of the inputs.
+/// </param>
+public sealed record CellCalcErrorDto(
+    string Kind, string ErrorCode, DateTime Since, FormulaErrorSourceDto? Source, RegistryMissDto? Miss = null);
+
+/// <summary>A registry search of a formula that found no record.</summary>
+/// <param name="Registry">Name of the registry in the language of the reader.</param>
+/// <param name="Value">Value that was looked for, cut to 100 characters; the parts of a compound key with commas.</param>
+public sealed record RegistryMissDto(string Registry, string Value);
 
 /// <summary>✎ C-1 (D-475): адреса комірки-причини помилки.</summary>
 /// <param name="TableCode">Код таблиці.</param>

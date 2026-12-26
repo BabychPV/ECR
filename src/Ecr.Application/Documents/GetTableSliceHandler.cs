@@ -808,7 +808,8 @@ public sealed class GetTableSliceHandler(
                 .ConfigureAwait(false);
         var calcErrors = formulaErrors is not null && (instance.HasFormulaErrors || ownerOfComputed is { Count: > 0 })
             ? await CalcErrorsAsync(
-                    documentId, tableInstanceId, table.Id, instance.PeriodKey, ownerOfComputed, mask, anyPeriodScope, snapshot, ct)
+                    documentId, tableInstanceId, table.Id, instance.PeriodKey, ownerOfComputed, mask, anyPeriodScope, snapshot, profile,
+                    language, ct)
                 .ConfigureAwait(false)
             : null;
 
@@ -858,7 +859,8 @@ public sealed class GetTableSliceHandler(
     /// </summary>
     private async Task<IReadOnlyDictionary<string, CellCalcErrorDto>?> CalcErrorsAsync(
         long documentId, long tableInstanceId, int tableDefId, int periodKey, IReadOnlyDictionary<int, int>? owners, SliceCellMask mask,
-        DocumentReadScope anyPeriod, Domain.Entities.Configuration.TemplateVersionSnapshot snapshot, CancellationToken ct)
+        DocumentReadScope anyPeriod, Domain.Entities.Configuration.TemplateVersionSnapshot snapshot, AccessProfile profile, string language,
+        CancellationToken ct)
     {
         // A copy left in the opened month is no longer worked out: the state of a cell is the one in the month of its number.
         var rows = owners is { Count: > 0 }
@@ -868,6 +870,9 @@ public sealed class GetTableSliceHandler(
                 .ReadInstancesAsync([tableInstanceId], new Domain.ValueObjects.PeriodKey(periodKey), ct)
                 .ConfigureAwait(false);
         var result = new Dictionary<string, CellCalcErrorDto>(StringComparer.Ordinal);
+
+        // Registry searches that found nothing: their registries are read in one command after the loop, only when there are any.
+        var searches = new List<(string Cell, (string Registry, string Value) Search, (int ColumnDefId, long EntryId)? Entry)>();
 
         // The source of a mark lies in its own period (Q-17: and its column in its own month), as in the list of calculation issues.
         var scopes = new Dictionary<int, DocumentReadScope>();
@@ -914,6 +919,39 @@ public sealed class GetTableSliceHandler(
             }
 
             result[cell] = new CellCalcErrorDto(row.Kind, row.ErrorCode, row.Since, source);
+            if (registries is not null && Recalculation.FormulaErrorInputs.Search(row.InputsJson) is { } search)
+            {
+                // As in the list of issues: what comes from an input is shown to a reader of every input.
+                var inputs = Recalculation.FormulaErrorInputs.Parse(row.InputsJson);
+                var seen = true;
+                foreach (var input in inputs)
+                {
+                    var scope = await InAsync(row.PeriodKey + input.PeriodOffset).ConfigureAwait(false);
+                    seen &= scope.CanReadTable(input.TableDefId) && scope.CanReadColumn(input.ColumnDefId);
+                }
+
+                if (seen)
+                {
+                    searches.Add((cell, search, Recalculation.FormulaErrorInputs.EntryOf(inputs, search.Value)));
+                }
+            }
+        }
+
+        if (searches.Count > 0)
+        {
+            var texts = new Registries.RegistryMissTexts(registries);
+            await texts.LoadAsync(searches.Select(s => s.Search.Registry), ct).ConfigureAwait(false);
+            var shown = searches
+                .Select(s => (s.Cell, s.Entry, Miss: texts.Of(s.Search, profile, language)))
+                .Where(s => s.Miss is not null)
+                .ToList();
+            var entries = shown.Select(s => s.Entry).OfType<(int ColumnDefId, long EntryId)>().ToHashSet();
+            var names = entries.Count == 0 ? null : await formulaErrors!.LookupNamesAsync(entries, ct).ConfigureAwait(false);
+            foreach (var (cell, entry, miss) in shown)
+            {
+                var name = entry is { } key && names is not null && names.TryGetValue(key, out var text) ? text.Get(language) : null;
+                result[cell] = result[cell] with { Miss = string.IsNullOrEmpty(name) ? miss : miss! with { Value = name } };
+            }
         }
 
         return result.Count == 0 ? null : result;
