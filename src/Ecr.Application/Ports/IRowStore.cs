@@ -536,7 +536,15 @@ public interface IRowStore
 /// <param name="DocumentOwnerUserId">✎ b25: власник документа, так само.</param>
 public sealed record TableInstanceRef(
     long TableInstanceId, long DocumentId, int TableDefId, int TemplateVersionId, int PeriodKey, long? SheetCopyId = null,
-    bool HasFormulaErrors = false, int? ProjectId = null, int? DocumentOwnerUserId = null);
+    bool HasFormulaErrors = false, int? ProjectId = null, int? DocumentOwnerUserId = null)
+{
+    /// <summary>
+    /// An approval of the sheet in the year of the period has late columns (<c>LateColumnRule</c>), read with the instance itself.
+    /// <c>false</c> - none, nobody has to ask for them; <c>true</c> - ask <see cref="IRowStore.GetLateColumnsAsync"/>, the rule decides;
+    /// <c>null</c> - not read, ask.
+    /// </summary>
+    public bool? HasLateColumns { get; init; }
+}
 
 /// <summary>One live row key to look up in <see cref="IRowStore.GetRowIdsOfKeysAsync"/>.</summary>
 /// <param name="PeriodKey">Period of the instance (partition key).</param>

@@ -95,7 +95,21 @@ public sealed class RowStore(
                         // ✎ C-1: прапорець «є стан помилок формул» — EXISTS у тій самій команді (нуль нових звернень).
                         db.FormulaErrors.Any(e => e.PeriodKey == instance.PeriodKeyValue && e.TableInstanceId == instance.Id),
                         document.ProjectId,
-                        document.CreatedByUserId),
+                        document.CreatedByUserId)
+                    {
+                        // The same for late columns: the page of the table asks for them only where an approval has some. The whole year:
+                        // a page that serves it goes by the approvals of all its months. Any copy of the sheet: LateColumnReader decides.
+                        HasLateColumns = (
+                                from approval in db.ApprovalStates
+                                join table in db.TableDefs on approval.SheetDefId equals table.SheetDefId
+                                where table.Id == instance.TableDefId
+                                      && approval.DocumentId == instance.DocumentId
+                                      && approval.PeriodKey >= instance.PeriodKeyValue / 100 * 100
+                                      && approval.PeriodKey < (instance.PeriodKeyValue / 100 * 100) + 100
+                                      && db.ApprovedLateColumns.Any(late => late.ApprovalStateId == approval.Id)
+                                select approval.Id)
+                            .Any(),
+                    },
                 r => r.TableInstanceId,
                 ct).ConfigureAwait(false))
             .ToDictionary(r => r.TableInstanceId);
