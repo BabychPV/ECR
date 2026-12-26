@@ -143,7 +143,7 @@ public sealed class TemplateOutputConnector(
             .Where(m => months.ContainsKey((m.DocumentId, m.PeriodKey))).ToList();
         if (marked.Count > 0)
         {
-            await bindingMonths.MarkAsync(tables, marked, ct).ConfigureAwait(false);
+            await bindingMonths.MarkAsync(tables, [], ct).ConfigureAwait(false);
         }
     }
 
