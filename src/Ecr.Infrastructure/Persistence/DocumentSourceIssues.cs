@@ -721,6 +721,46 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
            && !known.ContainsKey(StateKey(sourceKey, source.DocumentId, OwnerPeriod(source.PeriodKind, year, month)));
 
     /// <summary>
+    /// The state of a run that recorded the quarters under the old numbers (<see cref="RecordedWithoutQuarter"/>), with the second and the third
+    /// quarter as they are now: for a period nothing has changed for since that run. All else stays as recorded.
+    /// </summary>
+    /// <param name="recorded">State of the run.</param>
+    /// <param name="current">State now.</param>
+    /// <returns><c>null</c> - the record has no quarters under the old numbers.</returns>
+    internal static string? WithQuarters(string? recorded, string current)
+    {
+        if (Jobs.SeenSourceStates.Parse(recorded) is not { } before || Jobs.SeenSourceStates.Parse(current) is not { } now)
+        {
+            return null;
+        }
+
+        // The key ends with the period: here it is cut after the year. A source of months has the number 07 now as well.
+        var years = now.Keys
+            .Where(k => k.EndsWith("02", StringComparison.Ordinal))
+            .Select(k => k[..^2])
+            .Where(y => before.ContainsKey(y + "07") && !before.ContainsKey(y + "02") && !now.ContainsKey(y + "07"))
+            .ToList();
+        if (years.Count == 0)
+        {
+            return null;
+        }
+
+        var states = new SortedDictionary<string, string>(before.ToDictionary(), StringComparer.Ordinal);
+        foreach (var year in years)
+        {
+            states.Remove(year + "07");
+            states.Remove(year + "10");
+            states[year + "02"] = now[year + "02"];
+            if (now.TryGetValue(year + "03", out var third))
+            {
+                states[year + "03"] = third;
+            }
+        }
+
+        return System.Text.Json.JsonSerializer.Serialize(states);
+    }
+
+    /// <summary>
     /// Які стани мають джерела (з читанням із документа для <c>Any</c>); кеш на екземпляр. ✎ hse400-direct-ref P2: джерела —
     /// <see cref="SourceLinks"/> (зв'язка B80 до P4 і шаблони прямого посилання за графом).
     /// </summary>

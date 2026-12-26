@@ -151,8 +151,54 @@ public sealed class CalculationRejectionReasonsMonthAliasTests
         Assert.Equal(["Land_RunningHoursMonthly_M10"], Assert.Single(result.Items).Columns!.Select(c => c.Code));
     }
 
+    /// <summary>
+    /// F242: period 2 of a project of quarters is April-June. An input without a value is named by the columns of these three months, each
+    /// with its own month, and not by the column of February.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Finding", "F242")]
+    public async Task The_second_quarter_names_the_columns_of_April_to_June()
+    {
+        var result = await SecondQuarter("Land_RunningHoursMonthly").HandleAsync(Document, SecondQuarterKey, null, CancellationToken.None);
+
+        Assert.Equal(
+            [
+                ("Land_RunningHoursMonthly_M04", "Running hours per month (h) · Apr"),
+                ("Land_RunningHoursMonthly_M05", "Running hours per month (h) · May"),
+                ("Land_RunningHoursMonthly_M06", "Running hours per month (h) · Jun"),
+            ],
+            Assert.Single(result.Items).Columns!.Select(c => (c.Code, c.NameL10n.Get("en"))));
+    }
+
+    /// <summary>F242: a column of a month of the quarter is not one of another month; the one of the month with the number of the quarter is.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Finding", "F242")]
+    public async Task A_column_of_the_second_quarter_is_not_taken_for_another_month()
+    {
+        var result = await SecondQuarter("Land_RunningHoursMonthly_M02", "Land_RunningHoursMonthly_M05")
+            .HandleAsync(Document, SecondQuarterKey, null, CancellationToken.None);
+
+        var column = Assert.Single(Assert.Single(result.Items).Columns!);
+        Assert.Equal(("Land_RunningHoursMonthly_M05", "Running hours per month (h) · May"), (column.Code, column.NameL10n.Get("en")));
+    }
+
+    private const int SecondQuarterKey = 202602;
+
+    private static GetCalculationIssuesHandler SecondQuarter(params string[] arguments) => new World
+    {
+        Arguments = arguments,
+        Key = SecondQuarterKey,
+        Dates = new PeriodBounds(new DateOnly(2026, 4, 1), new DateOnly(2026, 6, 30)),
+    }.Handler();
+
     private sealed class World
     {
+        public int Key { get; init; } = Period;
+
+        public PeriodBounds Dates { get; init; } = new(new DateOnly(2026, 10, 1), new DateOnly(2026, 10, 31));
+
         public required IReadOnlyList<string> Arguments { get; init; }
 
         public bool WithRunningHoursAlias { get; init; } = true;
@@ -233,7 +279,7 @@ public sealed class CalculationRejectionReasonsMonthAliasTests
                   .Returns(call => DocumentReadScope.For(call.Arg<AccessProfile>(), AccessBuilder.ProjectId, snapshot));
 
             var issues = Substitute.For<ICalculationIssueStore>();
-            issues.ListAsync(Document, Period, null, Arg.Any<CancellationToken>())
+            issues.ListAsync(Document, Key, null, Arg.Any<CancellationToken>())
                   .Returns([new CalculationIssueRow(
                       table.Id, "T5_04", null, 3, RowKey, ICalculationIssueStore.MissingInputs, "ECW_C05_04", Now,
                       MethodologyId)]);
@@ -265,20 +311,20 @@ public sealed class CalculationRejectionReasonsMonthAliasTests
                          .Returns(Array.Empty<MethodologyLibraryContent>());
 
             var periods = Substitute.For<IPeriodStore>();
-            periods.FindPeriodBoundsAsync(Document, Period, Arg.Any<CancellationToken>())
-                   .Returns(new PeriodBounds(new DateOnly(2026, 10, 1), new DateOnly(2026, 10, 31)));
+            periods.FindPeriodBoundsAsync(Document, Key, Arg.Any<CancellationToken>())
+                   .Returns(Dates);
 
             var rowStore = Substitute.For<IRowStore>();
-            rowStore.GetTableInstancesAsync(Document, new PeriodKey(Period), Arg.Any<CancellationToken>())
-                    .Returns([new TableInstanceRef(Instance, Document, table.Id, 11, Period)]);
-            rowStore.GetRowIdsBatchAsync(Arg.Any<IReadOnlyList<long>>(), new PeriodKey(Period), Arg.Any<CancellationToken>())
+            rowStore.GetTableInstancesAsync(Document, new PeriodKey(Key), Arg.Any<CancellationToken>())
+                    .Returns([new TableInstanceRef(Instance, Document, table.Id, 11, Key)]);
+            rowStore.GetRowIdsBatchAsync(Arg.Any<IReadOnlyList<long>>(), new PeriodKey(Key), Arg.Any<CancellationToken>())
                     .Returns(new Dictionary<long, IReadOnlyDictionary<string, long>>
                     {
                         [Instance] = new Dictionary<string, long> { [RowKey] = RowId },
                     });
 
             // Вересень заповнений (жовтню не потрібен); жовтень — порожній, крім палива за прапором.
-            var key = new PeriodKey(Period);
+            var key = new PeriodKey(Key);
             var slice = new List<CellRecord>
             {
                 new(new CellAddress(key, RowId, status.Id), table.Id, new CellValueData { ValueString = "1" }),
@@ -303,7 +349,7 @@ public sealed class CalculationRejectionReasonsMonthAliasTests
             profile.RecordMissingInputs([row]);
             profile.RecordMissingArguments(row, Arguments);
             var results = Substitute.For<ICalculationResultStore>();
-            results.ReadCurrentRunProfileAsync(Document, Period, Arg.Any<CancellationToken>())
+            results.ReadCurrentRunProfileAsync(Document, Key, Arg.Any<CancellationToken>())
                    .Returns(new CurrentRunProfile(1, Now, profile.ToJson()));
 
             return new GetCalculationIssuesHandler(

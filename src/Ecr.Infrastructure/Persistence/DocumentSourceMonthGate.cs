@@ -200,7 +200,7 @@ public sealed class DocumentSourceMonthGate(
         var (found, owners) = await DirectSourceProjectCheck.ReadAsync(db, documentId, periodKeys, ct, mentions, revision).ConfigureAwait(false);
         return
         [
-            .. DirectSourceProjectCheck.Rows(found, periodKeys),
+            .. DirectSourceProjectCheck.Rows(found, owners, periodKeys),
             .. await WithSheetNamesAsync(
                 await new DocumentSourceIssues(db, graph).ListAsync(documentId, periodKeys, ct, owners).ConfigureAwait(false), ct).ConfigureAwait(false),
         ];
