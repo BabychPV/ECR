@@ -33,7 +33,8 @@ public sealed partial class ExcelImportApplyWorkbookTests
         clock.Advance(TimeSpan.FromMinutes(5));
         await RunJobAsync(world, previews);
 
-        Assert.Equal((71m, 72m), (await NumberAsync(first), await NumberAsync(second)));
+        Assert.Equal<decimal?>(71m, await NumberAsync(first));
+        Assert.Equal<decimal?>(72m, await NumberAsync(second));
         Assert.Null(await previews.FindAsync(Token, CancellationToken.None));   // applied once, never again
     }
 
@@ -67,7 +68,7 @@ public sealed partial class ExcelImportApplyWorkbookTests
     }
 
     /// <summary>One turn of the job, as the queue gives it: a new context and a new importer, the same task.</summary>
-    private async Task RunJobAsync(World world, IImportPreviewStore previews)
+    private async Task RunJobAsync(World world, PreviewsWithTime previews)
     {
         await using var db = CreateContext();
         var profile = new AccessBuilder { UserId = 1 }
@@ -100,12 +101,13 @@ public sealed partial class ExcelImportApplyWorkbookTests
 
         public Task<string?> FindAsync(string token, CancellationToken ct)
         {
-            if (GoneAfterReads > 0 && ++_reads > GoneAfterReads)
+            var json = _stored is { } found && found.Until > clock.UtcNow ? found.Json : null;
+            if (++_reads == GoneAfterReads)
             {
                 _stored = null;
             }
 
-            return Task.FromResult(_stored is { } found && found.Until > clock.UtcNow ? found.Json : null);
+            return Task.FromResult(json);
         }
 
         public Task RemoveAsync(string token, CancellationToken ct)

@@ -12,8 +12,8 @@ export const importBusyRetry: { delaysMs: number[] } = { delaysMs: [2_000, 4_000
  *
  * ⛔ Z1-02: the server takes the workbook's sheet locks in one transaction; the first sheet waits up to 30 s, the rest —
  * without a queue (`EnterEditNoWaitAsync`, R7-Y2-02) and when busy refuse with `409 ECR-DOC-4091
- * sheetBeingSubmitted`; data that stay busy during the write refuse with `lockTimeout`. This is a transient refusal: the transaction was rolled back, nothing was written, the review token
- * stayed valid (`ExcelImporter` removes it only after commit) — a retry with the same request is safe, while
+ * sheetBeingSubmitted`; data that stay busy during the write refuse with `lockTimeout`. Both are transient: the
+ * transaction was rolled back, nothing was written, the review token stayed valid (`ExcelImporter` removes it only after commit) — a retry with the same request is safe, while
  * «try again in a moment» without a retry made the person repeat by hand what the client will do itself. The limit is
  * `importBusyRetry.delaysMs.length` retries, then the person is shown the same refusal.
  *

@@ -124,7 +124,7 @@ public sealed partial class ExcelImportMonthRoutingTests
 
     /// <summary>The real service with the real locks; the permit itself has no rows to give.</summary>
     private PermitBindingService PermitRows(
-        EcrDbContext db, IPermitBindingStore bindings, ISheetEditGate gate, TestClock clock, IMonthColumnRouter router)
+        EcrDbContext db, IPermitBindingStore bindings, RecordingGate gate, TestClock clock, MonthColumnRouter router)
         => new(
             db, new BulkCellLoader(sql.ConnectionString, 1000), bindings, Substitute.For<IPermitTypeStore>(), Substitute.For<IPermitResolver>(),
             Substitute.For<IRegistrySnapshotLoader>(), Substitute.For<IDocumentHeaderStore>(), Substitute.For<IRegistryStore>(),

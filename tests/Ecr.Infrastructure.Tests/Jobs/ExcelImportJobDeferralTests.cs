@@ -53,6 +53,7 @@ public sealed class ExcelImportJobDeferralTests
             () => Job().ExecuteAsync(new ExcelImportTask(DocumentId, "tok"), Substitute.For<IJobProgress>(), CancellationToken.None));
 
         Assert.Equal(RecalculationDocumentLock.DeferDelay, deferred.Delay);
+        await _importer.Received(1).KeepPreviewAsync("tok", Arg.Any<CancellationToken>());   // it waits, so its preview lives on
     }
 
     [Fact]
@@ -66,6 +67,7 @@ public sealed class ExcelImportJobDeferralTests
 
         await Assert.ThrowsAsync<ConcurrencyConflictException>(
             () => Job().ExecuteAsync(new ExcelImportTask(DocumentId, "tok"), Substitute.For<IJobProgress>(), CancellationToken.None));
+        await _importer.DidNotReceive().KeepPreviewAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     private ExcelImportJob Job() => new(_importer, new JobActorScope(), _access, _user);
