@@ -355,6 +355,36 @@ test.describe('Permit split:', () => {
     expect(saved).toEqual([]);
   });
 
+  // F255: a slow answer about the permits. The keys were let go after 1.5 s, the page waits for it up to 2 s.
+  test('an arrow and a digit typed while the page asks which months are shared go to no cell', async () => {
+    const page = await context.newPage();
+    let answered = false;
+    let clicked: () => void = () => undefined;
+    const click = new Promise<void>((resolve) => {
+      clicked = resolve;
+    });
+    await page.route(/\/permit-history(\?|$)/, async (route) => {
+      await click;
+      await new Promise((resolve) => setTimeout(resolve, 1_700));
+      answered = true;
+      await route.continue();
+    });
+    await openDocument(page, world);
+    const column = await gridColumn(page, MonthNames[world.month - 1]!);
+    const below = await dataCell(page, 1, column).textContent();
+    await dataCell(page, 0, column).dblclick();
+    clicked();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.type('5');
+    await page.keyboard.press('Enter');
+    expect(answered, 'the answer comes after the keys').toBe(false);
+
+    // The answer in time opens the window, a later one the ordinary field of the clicked cell: never the next cell.
+    await expect.poll(() => answered, { timeout: 30_000 }).toBe(true);
+    await page.waitForTimeout(3_000);
+    await expect(dataCell(page, 1, column)).toHaveText(below ?? '');
+  });
+
   test('j4: a gap between the permits is refused naming the days, with the two fixes', async () => {
     const page = await context.newPage();
     await openDocument(page, world);

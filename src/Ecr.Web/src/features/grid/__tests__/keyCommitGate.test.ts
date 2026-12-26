@@ -1,7 +1,9 @@
+import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installBodyPasteRedirect } from '../bodyPaste';
 import { deferWhileCommitting, hasWaitingKeys, MaxQueuedKeys, MaxQueuedText, installCopyDefer, installKeyCommitGate, installPasteQueue } from '../keyCommitGate';
 import { closeCellSplit, requestCellSplit } from '@/features/permits/history/splitRequest';
+import { useEditAfterMarks } from '@/features/permits/history/useEditAfterMarks';
 
 /**
  * T3-01 (P2): a fast sequence `Enter, 1, Enter, Enter, 2, Enter` with no pauses
@@ -1858,6 +1860,71 @@ describe('F65: keys typed right after a double click', () => {
     expect(grid.values).toEqual(['', '', '']);
     expect(moved).not.toHaveBeenCalled();
     expect(lost).toHaveBeenCalledTimes(told);
+    closeCellSplit();
+    dispose();
+  });
+
+  /** F255: the keys behind the window were let go into the next cell when the person closed it at once. */
+  it.each([
+    { at: 0, closeAt: 500 },
+    // Longer than the longest wait of the keys, and the part of the page with the window is still loading.
+    { at: 2500, closeAt: null },
+  ])('the window was asked for: keys typed $at ms later go to no cell, also when it is closed at $closeAt', ({ at, closeAt }) => {
+    const grid = mountGrid(3, 0, true, false, { revoEvents: true });
+    const lost = vi.fn();
+    grid.dispose();
+    const dispose = installKeyCommitGate(grid.container, lost);
+    requestCellSplit({ documentId: 1, periodKey: 202603, tableInstanceId: 2, tableDefId: 3, sheetCopyId: null, rowKey: 'r', columnCode: 'C' });
+    grid.container.dispatchEvent(new CustomEvent('setedit', { bubbles: true }));
+    vi.advanceTimersByTime(at);
+    for (const key of ['ArrowDown', '5', 'Enter']) grid.press(key);
+    vi.advanceTimersByTime(500);
+    if (closeAt !== null) closeCellSplit();
+    vi.advanceTimersByTime(20_000);
+
+    expect(grid.values).toEqual(['', '', '']);
+    expect(lost).toHaveBeenCalledTimes(1);
+    closeCellSplit();
+    dispose();
+  });
+
+  /** F255: which months two permits share comes later than the longest wait of the keys: they went to the next cell. */
+  it.each([
+    { shared: true, keys: ['ArrowDown', '5', 'Enter'], values: ['', '', ''], told: 1 },
+    { shared: false, keys: ['7', 'Enter'], values: ['7', '', ''], told: 0 },
+  ])('it is not known yet whether the month is shared ($shared): $keys wait for the answer', async ({ shared, keys, values, told }) => {
+    const grid = mountGrid(3, 0, true, false, { revoEvents: true });
+    const lost = vi.fn();
+    grid.dispose();
+    const dispose = installKeyCommitGate(grid.container, lost);
+    const revo = Object.assign(grid.container, {
+      getFocused: () => Promise.resolve({ model: {}, column: { prop: 'C' } }),
+      setCellEdit: () => {
+        grid.doubleClick();
+
+        return Promise.resolve();
+      },
+    });
+    let known = false;
+    const openSplit = (): boolean => {
+      if (known && shared) requestCellSplit({ documentId: 1, periodKey: 202603, tableInstanceId: 2, tableDefId: 3, sheetCopyId: null, rowKey: 'r', columnCode: 'C' });
+
+      return known && shared;
+    };
+    const hook = renderHook(({ unknown }) => useEditAfterMarks(unknown, () => true, openSplit, () => 'r'), { initialProps: { unknown: true } });
+    revo.addEventListener('beforeeditstart', (event) => hook.result.current(event as CustomEvent), { once: true });
+    revo.dispatchEvent(new CustomEvent('beforeeditstart', { cancelable: true, detail: { prop: 'C', model: {}, rowIndex: 0 } }));
+    revo.dispatchEvent(new CustomEvent('setedit', { bubbles: true }));
+    for (const key of keys) grid.press(key);
+    await vi.advanceTimersByTimeAsync(1900);
+    expect(grid.values, 'nothing before the answer').toEqual(['', '', '']);
+    known = true;
+    hook.rerender({ unknown: false });
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(grid.values).toEqual(values);
+    expect(lost).toHaveBeenCalledTimes(told);
+    hook.unmount();
     closeCellSplit();
     dispose();
   });
