@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-
-/** The history is slow or lost: the ordinary editor opens, and the server still refuses one number for a shared month. */
-const LongestWaitMs = 2000;
+import { holdKeysForSplit, LongestMarksWaitMs, releaseKeysForSplit } from './splitRequest';
 
 /** What the grid says when an editor is about to open (`beforeeditstart`). */
 export interface EditStart {
@@ -39,7 +37,10 @@ export function useEditAfterMarks(
   latest.current = { openSplit, rowKeyOf };
 
   const stopWaiting = useCallback(() => {
-    if (waiting.current !== null) clearTimeout(waiting.current.timer);
+    if (waiting.current !== null) {
+      clearTimeout(waiting.current.timer);
+      releaseKeysForSplit(waiting.current.grid);
+    }
     waiting.current = null;
   }, []);
 
@@ -76,7 +77,8 @@ export function useEditAfterMarks(
       if (!unknown || (start.val !== undefined && start.val !== '') || !mayBeShared(start.prop) || !(event.target instanceof HTMLElement)) return;
 
       event.preventDefault();
-      waiting.current = { start, grid: event.target, timer: setTimeout(() => void decide(), LongestWaitMs) };
+      waiting.current = { start, grid: event.target, timer: setTimeout(() => void decide(), LongestMarksWaitMs) };
+      holdKeysForSplit(event.target);
     },
     [unknown, mayBeShared, decide, stopWaiting],
   );
