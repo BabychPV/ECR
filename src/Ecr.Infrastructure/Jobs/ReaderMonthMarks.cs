@@ -392,9 +392,10 @@ public sealed partial class ReaderMonthMarks(
                      WHERE d.Id = {2} AND r.PeriodKey NOT IN (SELECT CAST(e.[value] AS int) FROM OPENJSON({3}) AS e)
                      GROUP BY d.ProjectId, r.PeriodKey)
                 SELECT m.ProjectId AS ProjectId, m.PeriodKey AS PeriodKey, s.SheetDefId AS SheetDefId, CAST(s.Marked AS bit) AS IsMarked
-                  FROM (SELECT COUNT(*) AS Waiting
+                  FROM Months AS m
+                 CROSS APPLY (SELECT COUNT(*) AS Waiting
                           FROM itg.JobProgress AS w
-                         WHERE w.State IN ('Queued', 'Running') AND w.JobCode = {6} AND w.JobId <> {9}
+                         WHERE w.StartedAt < DATEADD(year, 100, m.StartedAt) AND w.State IN ('Queued', 'Running') AND w.JobCode = {6} AND w.JobId <> {9}
                            AND (w.DocumentId = {2}
                                 OR (w.DocumentId IS NULL
                                     AND EXISTS (SELECT 1 FROM doc.Document AS own
@@ -403,7 +404,6 @@ public sealed partial class ReaderMonthMarks(
                                                         OR COALESCE(w.TargetKey, w.JobId) LIKE CONCAT({8}, own.Id, N'-%')
                                                         OR TRY_CAST(CASE WHEN ISJSON(w.Payload) = 1 THEN JSON_VALUE(w.Payload, '$.projectId') END AS int)
                                                            = own.ProjectId))))) AS jobs
-                 CROSS JOIN Months AS m
                  CROSS APPLY (SELECT k.SheetDefId, MAX(k.Marked) AS Marked
                                 FROM (SELECT t.SheetDefId, 1 AS Asked, 0 AS Marked
                                         FROM OPENJSON({4}) AS j
