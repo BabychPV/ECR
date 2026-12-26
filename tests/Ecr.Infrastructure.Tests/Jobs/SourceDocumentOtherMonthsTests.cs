@@ -26,7 +26,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Finding", "F104")]
-public sealed class SourceDocumentOtherMonthsTests(SqlServerFixture sql) : DbJobQueueTestsBase(sql)
+public sealed partial class SourceDocumentOtherMonthsTests(SqlServerFixture sql) : DbJobQueueTestsBase(sql)
 {
     private static readonly DateTime Now = new(2026, 12, 26, 10, 0, 0, DateTimeKind.Utc);
     private static readonly int[] January = [1];
