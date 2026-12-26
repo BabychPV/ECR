@@ -210,8 +210,13 @@ public sealed class FormulaJobFixedCostTests(SqlServerFixture sql, ITestOutputHe
     /// instance rows come last, by period and id. An edit never updates an instance row, and the holder of one asks for no further
     /// row of the document, so the two cannot wait for each other over it.
     /// fx-missed-month-looks-current: still 22, the read of the document also says in which months an earlier job left lost formulas.
+    /// 23 since a changed month asks whether its whole year stands on one template version (<c>CrossPeriodFanOut.IsYearOnAsync</c>,
+    /// <c>SELECT january.VersionId ... UNION SELECT later.TemplateVersionId</c>): only another version of the year may have the formula that
+    /// reads this month. One command for each month with changed numbers, however many cells and tables; it is not sent when a formula of the
+    /// month's own version reads across months, then the months are read at once. ⛔ Not to be kept in the process: a move is made in another
+    /// one, and an answer 30 seconds old left the readers of the new version without a calculation.
     /// </remarks>
-    private const int WarmCommands = 22;
+    private const int WarmCommands = 23;
 
     private async Task ExecuteAsync(string statement)
     {

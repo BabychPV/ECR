@@ -272,6 +272,47 @@ public sealed partial class DocumentSourceIssuesAnyTests
     }
 
     /// <summary>
+    /// The list of documents asks for a page of drafts at once. Each was calculated from older source data and is found, and five of them cost the
+    /// commands of one: which sources a document reads is asked for all of them together.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "fx-source-state-misses-computed-cell")]
+    public async Task Five_outdated_drafts_of_the_list_cost_the_commands_of_one()
+    {
+        var w = await ArrangeAsync();
+        await ApproveLandAsync(w);
+        await MakeDraftAsync(w);
+        await ChangeSourceRowAsync(w);
+        var documents = new List<long> { w.World.Land.DocumentId };
+        await using (var db = sql.CreateContext())
+        {
+            for (var k = 1; k < 5; k++)
+            {
+                documents.Add(await AddConsumerAsync(db, w));
+            }
+        }
+
+        await CommandsAsync(documents); // compiles the queries and computes the state of the source
+        var one = await CommandsAsync(documents[..1]);
+        var page = await CommandsAsync(documents);
+
+        Assert.Equal(documents[..1], one.Found);
+        Assert.Equal(documents.Order(), page.Found);
+        Assert.Equal(one.Commands, page.Commands);
+
+        async Task<(List<long> Found, int Commands)> CommandsAsync(List<long> asked)
+        {
+            var counter = new DbCommandCounter();
+            await using var db = sql.CreateContext(counter);
+            var graph = await FrozenGraphAsync(db);
+            counter.Tally.Reset();
+            var found = await new DocumentSourceIssues(db, graph)
+                .ListDraftsAsync(asked.ToDictionary(d => d, _ => (IReadOnlyList<int>)[March]), CancellationToken.None);
+            return ([.. found.Keys.Order()], counter.Tally.Snapshot().Total);
+        }
+    }
+
+    /// <summary>
     /// A formula typed into a new draft version of the source template. No document has moved to it and no number has changed, so
     /// no state changes: neither the draft months nor the approved ones of the consumers are marked.
     /// </summary>

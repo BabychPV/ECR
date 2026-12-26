@@ -224,8 +224,8 @@ async function draftTemplate(request: APIRequestContext, layoutKind: string, yea
         nameL10n: { en: 'Flares' },
         ordinal: 0,
         layoutKind,
-        rowMode: year ? 'Dynamic' : 'Fixed',
-        maxDynamicRows: year ? 50 : null,
+        rowMode: 'Fixed',
+        maxDynamicRows: null,
       },
     }),
     'table',
@@ -255,14 +255,13 @@ async function draftTemplate(request: APIRequestContext, layoutKind: string, yea
       `column M${String(m)}`,
     );
   }
-  if (!year) {
-    await ok(
-      await request.put(`${base}/tables/${String(table.id)}/rows/R1`, {
-        data: { labelL10n: { en: 'Flare 1' }, ordinal: 1, rowKind: 'Item', parentRowKey: null, isReadOnly: false },
-      }),
-      'row',
-    );
-  }
+  // The tab offers "Bind to PI" on the rows of the template, so the year layout has one too.
+  await ok(
+    await request.put(`${base}/tables/${String(table.id)}/rows/R1`, {
+      data: { labelL10n: { en: 'Flare 1' }, ordinal: 1, rowKind: 'Item', parentRowKey: null, isReadOnly: false },
+    }),
+    'row',
+  );
 
   return {
     versionId: version.versionId,
