@@ -157,7 +157,8 @@ public sealed class ReportViewsJobRepeatTests : IAsyncLifetime
     {
         var t = await TemplateAsync();
         await RunJobAsync(new ReportViewsTask(0, AllTemplates: true));
-        await ExecuteAsync($"UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE Id = {t.ColumnId}");
+        // The database refuses this change of a published version now; here it only stands for "the views have to change".
+        await ExecuteAsync($"DISABLE TRIGGER cfg.TR_ColumnDef_Immutable ON cfg.ColumnDef; UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE Id = {t.ColumnId}; ENABLE TRIGGER cfg.TR_ColumnDef_Immutable ON cfg.ColumnDef;");
         await using (var hold = await OpenAsync())
         {
             // The wide view is changed first; the one made with it is held, so the run stands there until its time is over.
