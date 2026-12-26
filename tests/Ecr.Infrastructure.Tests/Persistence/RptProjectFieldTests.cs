@@ -95,7 +95,8 @@ public sealed class RptProjectFieldTests(SqlServerFixture sql)
             await ScalarAsync($"SELECT COUNT(*) FROM rpt.{view} WHERE ProjectId IS NOT NULL AND ProjectCode IS NULL");
         }
 
-        foreach (var view in new[] { "v_Permit", "v_PermitAirSource", "v_PermitAirSourceSubstance", "v_RegistryEntry", "v_Unit" })
+        foreach (var view in new[] { "v_Permit", "v_PermitAirSource", "v_PermitAirSourceSubstance", "v_RegistryEntry", "v_Unit",
+                     "v_StateName", "v_RegistryEntryName", "v_UnitName", "v_ColumnName" })
         {
             Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM rpt.{view} WHERE ProjectId IS NOT NULL OR ProjectCode IS NOT NULL"));
         }
@@ -110,6 +111,7 @@ public sealed class RptProjectFieldTests(SqlServerFixture sql)
         "v_FlaringResults",  // ✎ integ-flert-ui: calc subjects; ✎ project-window 4d: ProjectId/Code — власник місяця під новими правилами потоків, інакше NULL
         "v_CalcSubjectIssue", // ✎ fx-calc-issues-purge AC-3: problems of calc subjects (no project)
         "v_DatasetColumn",   // звітні набори (17-rpt-datasets.sql): довідник колонок, спільний для проєктів
+        "v_StateName", "v_RegistryEntryName", "v_UnitName", "v_ColumnName",   // F170: names in every language, the same for all projects (NULL)
         "v_CalcSubjectRow", "v_CalcSubjectPermitWindow",   // ✎ calc-pi-2b: рядки потоків; ✎ project-window 4d: у v_CalcSubjectRow ProjectId/Code — власник місяця під новими правилами (CalcSubjectRowViewTests), інакше NULL
     ];
 
