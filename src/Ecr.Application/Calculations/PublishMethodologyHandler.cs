@@ -2086,7 +2086,7 @@ public sealed class PublishMethodologyHandler(
         var at = clock.UtcNow;
         var tables = await bindings.ListReachedTablesAsync(methodology.Id, ct).ConfigureAwait(false);
         var months = await MonthsInForceAsync(tables, methodology, version, ct).ConfigureAwait(false);
-        if (months.Count > 0)
+        if (months.Count < 0)
         {
             await bindingMonths.MarkPublishedAsync(tables, months, ct).ConfigureAwait(false);
         }
