@@ -2,6 +2,7 @@
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -40,6 +41,29 @@ public sealed class RowDefUnitCloneTests(SqlServerFixture sql)
         var enforces = await db.TemplateVersions.AsNoTracking().Where(v => v.Id == source || v.Id == copy)
             .ToDictionaryAsync(v => v.Id, v => v.EnforcesUnitLimits);
         Assert.Equal((false, true), (enforces[source], enforces[copy]));
+    }
+
+    /// <summary>A version in use is not changed: the database itself refuses a unit for one of its rows.</summary>
+    [Theory]
+    [InlineData(TemplateVersionStatus.Published)]
+    [InlineData(TemplateVersionStatus.Deprecated)]
+    public async Task A_row_of_a_version_in_use_gets_no_unit(TemplateVersionStatus status)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(rowCount: 1);
+        await using var db = builder.CreateContext();
+        var unit = await db.Units.Where(u => u.Code == "pct_vol").Select(u => u.Id).SingleAsync();
+        var (row, version) = (doc.RowDefIds[0], doc.TemplateVersionId);
+        await db.TemplateVersions.Where(v => v.Id == version).ExecuteUpdateAsync(u => u
+            .SetProperty(v => v.Status, status)
+            .SetProperty(v => v.PublishedAt, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc))
+            .SetProperty(v => v.PublishedByUserId, 1));
+
+        var refused = await Assert.ThrowsAsync<SqlException>(
+            () => db.RowDefs.Where(r => r.Id == row).ExecuteUpdateAsync(u => u.SetProperty(r => r.UnitId, unit)));
+
+        Assert.Equal(50002, refused.Number);
+        Assert.Null(await db.RowDefs.AsNoTracking().Where(r => r.Id == row).Select(r => r.UnitId).SingleAsync());
     }
 
     /// <summary>The seed gives the limits physics has, and no others: a pressure or a temperature below zero is possible.</summary>
