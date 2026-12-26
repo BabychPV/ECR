@@ -22,7 +22,6 @@ told|src/Ecr.Api/Health/SourceTrashHealthCheck.cs|Take(MaxCodes)|1|the count sta
 told|src/Ecr.Application/Audit/SheetChangesSinceSubmission.cs|ReadCellsAsync(RecordsPerPage)|1|the rest is behind "load more", and the count says "at least"
 told|src/Ecr.Api/Health/SourcesHealthCheck.cs|Take(MaxNamed)|1|the answer has the total; the card says "and N more"
 told|src/Ecr.Infrastructure/Jobs/MigrateDocumentVersionJob.cs|break at JobProgressMessageCodec.MaxEncodedLength|1|the message gives the number of all columns and says where the full list is
-told|src/Ecr.Infrastructure/Persistence/SourceNotesRecount.cs|Take(MaxDocuments)|1|the other rows of the list keep the words "at least"
 told|src/Ecr.Application/Calculations/ApprovedBindingNumbers.cs|Take(Examples)|2|examples in a message; the check itself reads everything
 told|src/Ecr.Application/Calculations/BindingOverview.cs|Take(MaxNames)|2|codes named in a line of the summary; the full counts stand next to them and the page says "and N more"
 bounded|src/Ecr.Application/Documents/CalculationYear/CalculationYearViewBuilder.cs|loop<12|1|months of one year

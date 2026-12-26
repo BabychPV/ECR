@@ -52,26 +52,22 @@ public sealed class CheckIssueCountsTests
         Assert.StartsWith("[" + CheckIssueCounts.SavedStart, CheckIssueCounts.Of([], SheetOfTable).AddTo("[]"), StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// The refusal "the source has changed since" is counted with the sheets, and the note says so: the list takes it off when it counts anew.
-    /// It stands before the state: the end of the note is what the list looks for.
-    /// </summary>
+    /// <summary>The refusal "the source has changed since" is an issue of the document: it is counted, and nothing about it stands in the note.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
-    public void Note_tells_how_many_findings_say_that_the_source_has_changed()
+    public void Finding_that_the_source_has_changed_is_counted_with_the_sheets()
     {
+        var note = new CheckSourceNote(2, "AB12", 77);
         var counts = CheckIssueCounts.Of(
-            [Finding("ECR-SUB-4221", 0, null) with { MessageKey = "err.ECR-SUB-4221.sourceDataChanged" }], SheetOfTable, new CheckSourceNote(2, "AB12", 77));
+            [Finding("ECR-SUB-4221", 0, null) with { MessageKey = "err.ECR-SUB-4221.sourceDataChanged" }], SheetOfTable, note);
 
         Assert.Equal(1, Assert.Single(counts.Sheets).Errors);
-        Assert.StartsWith(
-            "[" + CheckIssueCounts.SavedStart + "\"src\":{\"o\":1,\"n\":2,\"st\":\"AB12\",\"run\":77},", counts.AddTo("[]"), StringComparison.Ordinal);
+        Assert.Equal(note, counts.Source);
     }
 
     /// <summary>
     /// A check made while a recalculation is awaited does not count what the recalculation will clear. If that recalculation fails, its
-    /// number is too small and nothing would say so: such a check never gives the list an exact number, not even of its findings that the source
-    /// has changed (<c>null</c> - not known). A check that waited for nothing knows that number, also when it is zero.
+    /// number is too small and nothing would say so: such a check never gives the list an exact number.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
@@ -91,7 +87,7 @@ public sealed class CheckIssueCountsTests
             Assert.True(counts.Source == note with { RunId = CheckSourceNote.Awaited }, $"{gate}: {counts.Source}");
         }
 
-        Assert.Equal(note with { Outdated = 0 }, CheckIssueCounts.Of([Finding("CAP", 31, "R1")], SheetOfTable, note).Source);
+        Assert.Equal(note, CheckIssueCounts.Of([Finding("CAP", 31, "R1")], SheetOfTable, note).Source);
         Assert.Null(CheckIssueCounts.Of([], SheetOfTable).Source);
     }
 
