@@ -124,7 +124,7 @@ public sealed class ExcelImportMonthRoutingTests(SqlServerFixture sql) : IDispos
 
         Assert.NotEmpty(seen);
         // Перші взяття блокувань за зростанням; повторне спільне блокування вже тримаючи його тією ж транзакцією
-        // (`EnsureColumnPeriodsEditableAsync` перечитує стан) нового очікування не створює.
+        // (`EnterMonthsAsync` перечитує місяці рядків) нового очікування не створює.
         var collapsed = seen.Select(x => x.Period).Distinct().ToList();
 
         Assert.True(
