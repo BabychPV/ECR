@@ -700,9 +700,25 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
     internal static int OwnerPeriod(PeriodKind kind, int year, int month) => (year * 100) + kind switch
     {
         PeriodKind.Yearly => 1,
-        PeriodKind.Quarterly => (((month - 1) / 3) * 3) + 1,
+        PeriodKind.Quarterly => ((month - 1) / 3) + 1,
         _ => month,
     };
+
+    /// <summary>
+    /// F231: whether the run recorded the quarters of the source before the update, under the numbers 01, 04, 07 and 10, and so has nothing for
+    /// the quarter of <paramref name="month"/>. No quarter has the number 07, so it tells the two apart. The first and the fourth
+    /// quarter have their own state in such a record.
+    /// </summary>
+    /// <param name="known">Recorded states.</param>
+    /// <param name="sourceKey">Prefix of the source.</param>
+    /// <param name="source">Chosen source document.</param>
+    /// <param name="year">Year.</param>
+    /// <param name="month">Month of the source.</param>
+    private static bool RecordedWithoutQuarter(
+        Dictionary<string, string>? known, string sourceKey, SourceYear source, int year, int month)
+        => source.PeriodKind == PeriodKind.Quarterly && known is not null
+           && known.ContainsKey(StateKey(sourceKey, source.DocumentId, (year * 100) + 7))
+           && !known.ContainsKey(StateKey(sourceKey, source.DocumentId, OwnerPeriod(source.PeriodKind, year, month)));
 
     /// <summary>
     /// Які стани мають джерела (з читанням із документа для <c>Any</c>); кеш на екземпляр. ✎ hse400-direct-ref P2: джерела —

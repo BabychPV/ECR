@@ -1149,7 +1149,9 @@ public sealed partial class RecalculationJob
                     }
 
                     // H04: a month the source has no instance of can still be read from another one; only the recorded state tells of a change.
-                    foreach (var absent in read.Select(m => ((month / 100) * 100) + m).Where(p => own.TrueForAll(o => o.PeriodKeyValue != p)))
+                    // A source is a document of the same project, so its periods are as long as the reader's.
+                    foreach (var absent in read.Select(m => Persistence.DocumentSourceIssues.OwnerPeriod(consumerKind, month / 100, m)).Distinct()
+                                 .Where(p => own.TrueForAll(o => o.PeriodKeyValue != p)))
                     {
                         if (seen?.Changed(month, prefix, absent) == true)
                         {

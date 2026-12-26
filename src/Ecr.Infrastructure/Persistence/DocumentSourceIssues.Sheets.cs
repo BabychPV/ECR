@@ -255,16 +255,23 @@ internal sealed partial class DocumentSourceIssues
 
     /// <summary>
     /// Whether a month of the source is not what the month of the consumer was approved with, and when it changed (<c>null</c> - the
-    /// journal does not tell).
+    /// journal does not tell). Where a record from before F231 has nothing for a quarter the journal alone decides: an approved quarter gets no
+    /// mark only because its period had another number in the record.
     /// </summary>
     private async Task<(bool Changed, DateTime? At)> ChangeSinceApprovalAsync(
         ConsumerBinding binding, SourceYear source, int year, int month, DateTime approvedAt, long consumerId, int consumerPeriod,
         CancellationToken ct)
     {
         var at = await SourceChangedAtAsync(source, year, month, approvedAt, consumerId, consumerPeriod, ct).ConfigureAwait(false);
-        return (at is not null
-                || await SourceStateChangedAsync(binding.Link.StatePrefix, source, year, month, consumerId, consumerPeriod, ct).ConfigureAwait(false),
-            at);
+        if (at is not null)
+        {
+            return (true, at);
+        }
+
+        var recorded = await RecordedAsync(consumerId, consumerPeriod, ct).ConfigureAwait(false);
+        return (!RecordedWithoutQuarter(recorded.Known, binding.Link.StatePrefix, source, year, month)
+                && await SourceStateChangedAsync(binding.Link.StatePrefix, source, year, month, consumerId, consumerPeriod, ct).ConfigureAwait(false),
+            null);
     }
 
     /// <summary>All sheets of the month are approved and were calculated together: what is true for the month is true for each of them.</summary>
@@ -426,6 +433,10 @@ internal sealed partial class DocumentSourceIssues
             {
                 // The sheet was calculated apart from the others: the journal is no witness, its boundary is that of the month.
                 stale = await DiffersFromNowAsync(own, source, year, month, ct).ConfigureAwait(false);
+            }
+            else if (RecordedWithoutQuarter(known, sourceKey, source, year, month))
+            {
+                stale = changedAt > sheet.ApprovedAt - ApprovalRaceMargin;
             }
             else
             {
