@@ -105,4 +105,41 @@ public sealed class DocumentCardYearLimitedReaderTests
         Assert.Equal(expected, row.ReopenedPeriods!.Select(r => r.PeriodKey));
         Assert.Equal(expected, row.PeriodStates!.Select(r => r.PeriodKey));
     }
+
+    /// <summary>
+    /// The marks of the closed months of the year follow the months of the card, as the states of the months do; a mark names the month that
+    /// caused it only when that is one of them. A list without a mark is not there at all.
+    /// </summary>
+    [Theory]
+    [InlineData(202609, 202610, new[] { 202609 }, null)]
+    [InlineData(202609, 202612, new[] { 202609 }, 202612)]
+    [InlineData(202601, 202612, new[] { 202603, 202609 }, 202612)]
+    [InlineData(202610, 202611, null, null)]
+    public void The_marks_of_the_closed_months_follow_the_months_of_the_card(int from, int to, int[]? expected, int? cause)
+    {
+        var template = new TemplateBuilder();
+        var table = template.Table(template.Sheet("S"), "T");
+        template.Column(table, "C");
+        var limits = DocumentReadScope.For(NarrowedReader.Of(from, to), AccessBuilder.ProjectId, template.Build());
+        var name = new Ecr.Domain.ValueObjects.LocalizedText(new Dictionary<string, string> { ["en"] = "S" });
+        InputClosedMark[] marks =
+        [
+            new InputClosedMark(202603, InputClosedMark.MonthKind, null),
+            new InputClosedMark(202609, InputClosedMark.YearTotalKind, 202612),
+        ];
+        var document = new DocumentSummary(
+            DocumentId, AccessBuilder.ProjectId, "DOC-YEAR", DateTime.UnixEpoch, 1, new Dictionary<string, string>(),
+            Sheets: [new DocumentSheetState("S", name, "Draft") { InputClosedMarks = marks }, new DocumentSheetState("S#7", name, "Draft") { InputClosedMarks = marks }],
+            IncludedSheetCodes: ["S"], PeriodKind: nameof(PeriodKind.Monthly),
+            TemplateLayout: nameof(TemplateLayout.YearWithMonthColumns));
+
+        var card = DocumentSheetVisibility.For(document, limits.InPeriod(new Ecr.Domain.ValueObjects.PeriodKey(from)), UserId);
+
+        Assert.Equal(["S", "S#7"], card.Sheets!.Select(s => s.Code));
+        Assert.All(card.Sheets!, sheet =>
+        {
+            Assert.Equal(expected, sheet.InputClosedMarks?.Select(m => m.PeriodKey));
+            Assert.Equal(cause, sheet.InputClosedMarks?.SingleOrDefault(m => m.PeriodKey == 202609)?.CausePeriodKey);
+        });
+    }
 }
