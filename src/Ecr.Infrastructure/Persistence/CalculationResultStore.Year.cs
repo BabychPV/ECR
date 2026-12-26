@@ -597,26 +597,27 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         foreach (var group in groups)
         {
             var (groupKeys, groupRuns) = (group.Keys, group.Runs);
-            // ⚠ Only server-side integers (periods, runs) - in the query text, so that partitions are eliminated statically;
-            // the document - as a parameter.
+            // The instances of the periods are the build side of a HASH join: with a free join and an estimate of one pair (SQL Server
+            // before 2019) the plan read them all again for each number (961 thousand reads instead of 1.1 thousand).
+            var instances = group.Snapshot
+                ? "INNER HASH JOIN arc.TableInstance AS i"
+                : "INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK)";
             var sql = $"""
-                SELECT MIN(r.TableInstanceId) AS TableInstanceId, r.MethodologyVersionId, r.SourceRowKey, r.OutputCode,
+                {RunTable}SELECT MIN(r.TableInstanceId) AS TableInstanceId, r.MethodologyVersionId, r.SourceRowKey, r.OutputCode,
                        CAST(r.SubstanceEntryId AS bigint) AS SubstanceEntryId, r.UnitId,
                        {MonthMask("r.PeriodKey")} AS Months
-                  FROM {ResultsOf(group)}
-                  LEFT JOIN {(group.Snapshot ? "arc" : "doc")}.TableInstance AS ti
+                  FROM (SELECT i.PeriodKey, i.Id, i.TableDefId, i.SheetCopyId
+                          FROM (SELECT DISTINCT PeriodKey FROM @k) AS p
+                         {instances} ON i.PeriodKey = p.PeriodKey) AS ti
+                 RIGHT HASH JOIN
+                       (SELECT r.PeriodKey, r.TableInstanceId, r.MethodologyVersionId, r.SourceRowKey, r.OutputCode, r.SubstanceEntryId, r.UnitId
+                          FROM {OutputsFrom(group)} AND r.TableInstanceId IS NOT NULL) AS r
                     ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
-                   AND ti.PeriodKey IN ({List(groupKeys)})
-                 WHERE r.PeriodKey IN ({List(groupKeys)})
-                   AND r.DocumentId = @documentId
-                   AND r.CalculationRunId IN ({List(groupRuns)})
-                   AND r.Kind = {(int)CalculationResultKind.Output}
-                   AND r.TableInstanceId IS NOT NULL
                  GROUP BY ti.TableDefId, ti.SheetCopyId, r.MethodologyVersionId, r.SourceRowKey, r.OutputCode,
                           r.SubstanceEntryId, r.UnitId
                 """;
             lines.AddRange(await db.Database
-                .SqlQueryRaw<AggregateResultRow>(sql, new SqlParameter("@documentId", documentId))
+                .SqlQueryRaw<AggregateResultRow>(sql, RunParameters(documentId, group))
                 .ToListAsync(ct)
                 .ConfigureAwait(false));
 
