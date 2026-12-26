@@ -32,6 +32,7 @@ import {
   type IssueNames,
 } from './documentIssuesModel';
 import { clearCalcSavedCells, lastSavedSeq, useCalcSavedCells, useSavedCells } from './savedEdits';
+import { approvedMonthIssues } from './approvedMonthIssues';
 import { gateOf } from './documentIssueGates';
 import { emptyYearCellsOf } from './emptyYearCells';
 import { distinctWaiting, waitingMarksOf } from './waitingIssues';
@@ -142,6 +143,9 @@ export function useDocumentIssues({
   }).data;
   const retired = useMemo(() => retiredReadIssues(retiredReads, yearLayout), [retiredReads, yearLayout]);
 
+  // Read by the header already: nothing is asked here.
+  const approvedMonths = useMemo(() => approvedMonthIssues(calcStatus), [calcStatus]);
+
   const issues = useMemo(
     () =>
       buildDocumentIssues({
@@ -159,12 +163,13 @@ export function useDocumentIssues({
         submittedTables,
         waiting,
         retired,
+        approvedMonths,
         // ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-4): freshness goes into the model — while a recalculation is running, "stale" with a manual
         // "Recalculate" is not shown.
         calcState,
       }),
     // `needsInput` also changes when the grid has read a slice — the row names from the slice cache are then already there.
-    [tables, periodKey, yearLayout, messages, allCalc, needsInput, attention, edited, queryClient, calcSaved, calcState, lockedMonths, submittedTables, waiting, retired],
+    [tables, periodKey, yearLayout, messages, allCalc, needsInput, attention, edited, queryClient, calcSaved, calcState, lockedMonths, submittedTables, waiting, retired, approvedMonths],
   );
 
   // The same list marks the cells and the months; a document without such values publishes nothing.
