@@ -67,8 +67,7 @@ public static class EfWarningGuard
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        // F82, until its migration is written: the model has columns no migration adds yet (ColumnsBeforeMigration), and Migrate refuses that.
-        return builder.ConfigureWarnings(w => w.Throw(Guarded).Ignore(RelationalEventId.PendingModelChangesWarning));
+        return builder.ConfigureWarnings(w => w.Throw(Guarded));
     }
 
     private sealed class AllListenersObserver : IObserver<DiagnosticListener>

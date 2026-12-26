@@ -3367,7 +3367,13 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<int>("TableDefId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("UnitId")
+                        .HasColumnType("int");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("UnitId")
+                        .HasDatabaseName("IX_RowDef_UnitId");
 
                     b.HasIndex("TableDefId", "RowKeyValue")
                         .IsUnique()
@@ -3772,6 +3778,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.Property<int?>("DeprecatedByUserId")
                         .HasColumnType("int");
+
+                    b.Property<bool>("EnforcesUnitLimits")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false, "DF_TV_EnforcesUnitLimits");
 
                     b.Property<byte>("Layout")
                         .ValueGeneratedOnAdd()
@@ -8730,6 +8741,14 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasColumnType("bit")
                         .HasDefaultValue(false, "DF_Unit_Base");
 
+                    b.Property<decimal?>("MaxValue")
+                        .HasPrecision(34, 16)
+                        .HasColumnType("decimal(34,16)");
+
+                    b.Property<decimal?>("MinValue")
+                        .HasPrecision(34, 16)
+                        .HasColumnType("decimal(34,16)");
+
                     b.Property<string>("NameL10n")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -8763,6 +8782,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_Unit_Base", "IsBase = 0 OR (FactorToBase = 1 AND OffsetToBase = 0)");
 
                             t.HasCheckConstraint("CK_Unit_Factor", "FactorToBase <> 0");
+
+                            t.HasCheckConstraint("CK_Unit_Limits", "MinValue < MaxValue");
                         });
                 });
 
@@ -10061,6 +10082,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("FK_RowDef_Table");
+
+                    b.HasOne("Ecr.Domain.Entities.Units.Unit", null)
+                        .WithMany()
+                        .HasForeignKey("UnitId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_RowDef_Unit");
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Configuration.SheetDef", b =>

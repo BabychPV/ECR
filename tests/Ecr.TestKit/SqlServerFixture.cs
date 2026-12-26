@@ -639,7 +639,6 @@ public sealed partial class SqlServerFixture : IAsyncLifetime
         {
             db.Database.SetCommandTimeout(SetupCommandTimeoutSeconds);
             await db.Database.MigrateAsync().ConfigureAwait(false);
-            await ColumnsBeforeMigration.AddAsync(db).ConfigureAwait(false);
         }
 
         // ⚠ 11 ПЕРЕД 07: `07` переносить aud.* на ps_AuditByMonth, і якщо
