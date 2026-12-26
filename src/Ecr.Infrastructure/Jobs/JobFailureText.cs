@@ -111,14 +111,29 @@ internal static class JobFailureText
         }
 
         var lists = parameters.ToDictionary(p => p.Key, p => p.Value.Split("; "), StringComparer.Ordinal);
+        var kept = parameters;
         for (var keep = lists.Values.Max(l => l.Length) - 1; keep > 0 && encoded.Length > IJobProgressStore.MaxErrorLength; keep--)
         {
-            encoded = Encode(key, lists.ToDictionary(
+            kept = lists.ToDictionary(
                 l => l.Key,
                 l => l.Value.Length <= keep
                     ? parameters[l.Key]
                     : string.Create(CultureInfo.InvariantCulture, $"{string.Join("; ", l.Value.Take(keep))}; … (+{l.Value.Length - keep})"),
-                StringComparer.Ordinal));
+                StringComparer.Ordinal);
+            encoded = Encode(key, kept);
+        }
+
+        // One entry is longer than the column: its text is shortened, the longest first; numbers and codes beside it stay whole.
+        foreach (var name in kept.OrderByDescending(p => p.Value.Length).Select(p => p.Key).ToList())
+        {
+            if (encoded.Length <= IJobProgressStore.MaxErrorLength)
+            {
+                break;
+            }
+
+            encoded = JobProgressMessageCodec.EncodeWithinLimit(
+                new JobProgressMessageEnvelope(key, kept), name, IJobProgressStore.MaxErrorLength);
+            kept = new Dictionary<string, string>(kept, StringComparer.Ordinal) { [name] = "…" };
         }
 
         return encoded;

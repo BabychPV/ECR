@@ -319,7 +319,8 @@ public sealed partial class DocumentVersionMigrationTests
     private static async Task<RecalculationFailureFact?> LastFailureAsync(EcrApiFactory app, long documentId)
     {
         await using var scope = app.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<IDocumentCalcStatusStore>()
-            .LastFailureAsync(documentId, DateTime.UtcNow.AddHours(-1), CancellationToken.None).ConfigureAwait(false);
+        var failures = await scope.ServiceProvider.GetRequiredService<IDocumentCalcStatusStore>()
+            .LastFailuresAsync(documentId, DateTime.UtcNow.AddHours(-1), CancellationToken.None).ConfigureAwait(false);
+        return failures.Count > 0 ? failures[0] : null;
     }
 }

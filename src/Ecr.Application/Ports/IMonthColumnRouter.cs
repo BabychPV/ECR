@@ -147,6 +147,14 @@ public interface IMonthColumnRouter
     public Task PrimeDocumentsAsync(long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct) => Task.CompletedTask;
 
     /// <summary>
+    /// Reads many documents in one query, so that <see cref="GetDocumentAsync(long, CancellationToken)"/> for each of them answers from
+    /// memory (a batch of collected numbers).
+    /// </summary>
+    /// <param name="documentIds">Documents.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task PrimeDocumentsAsync(IReadOnlyCollection<long> documentIds, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>
     /// Період-власник введеної комірки колонки <paramref name="column"/> для екземпляра перегляду.
     /// </summary>
     /// <param name="document">Документ (див. <see cref="GetDocumentAsync(long, CancellationToken)"/>).</param>

@@ -43,6 +43,14 @@ export type GridItem =
   | { readonly kind: 'output'; readonly key: string; readonly row: ResultRow }
   | { readonly kind: 'more'; readonly key: string; readonly table: CalculationYearTable; readonly loaded: number; readonly total: number };
 
+/**
+ * fx-common-column-added-mid-year: months (1…12) that were approved before the column of the output was added. They have no number, and the
+ * year total does without them.
+ */
+export function monthsWithoutColumn(row: Pick<ResultRow, 'states'>): number[] {
+  return Array.from(row.states).flatMap((state, i) => (state === 'l' ? [i + 1] : []));
+}
+
 function at<T>(list: readonly T[], index: number | null | undefined): T | null {
   return index === null || index === undefined ? null : (list[index] ?? null);
 }

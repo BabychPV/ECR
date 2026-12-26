@@ -730,7 +730,10 @@ public sealed record CalculationFreshness(
     /// <summary>Approved sheets of the month: no run calculates them any more, so nothing asked of them could be cleared.</summary>
     public IReadOnlyCollection<int> ApprovedSheets { get; init; } = [];
 
-    /// <summary>The sheets the document has; <c>null</c> - it keeps no list of them.</summary>
+    /// <summary>
+    /// The sheets the document has, by the ids of the template version of the month, as <see cref="ApprovedSheets"/>; <c>null</c> - it keeps no list of
+    /// them.
+    /// </summary>
     public IReadOnlyCollection<int>? IncludedSheets { get; init; }
 
     /// <summary>
@@ -738,6 +741,18 @@ public sealed record CalculationFreshness(
     /// when that was found (UTC). Known only when the whole document is asked.
     /// </summary>
     public IReadOnlyDictionary<int, DateTime> LostFormulaTables { get; init; } = new Dictionary<int, DateTime>();
+
+    /// <summary>
+    /// When the header of the document changed last, if no run has calculated the month since (UTC). It does not say which
+    /// sheet reads the header: the graph of the formulas does. Known only when the whole document is asked.
+    /// </summary>
+    public DateTime? HeaderChangedAt { get; init; }
+
+    /// <summary>
+    /// A table of each sheet whose name changed and whose formulas show it, if no run has calculated the month since, and when it changed (UTC).
+    /// Known only when the whole document is asked.
+    /// </summary>
+    public IReadOnlyDictionary<int, DateTime> RenamedSheetTables { get; init; } = new Dictionary<int, DateTime>();
 
     /// <summary>
     /// The registries of <see cref="ChangedRegistryCodes"/> that template formulas read, each with a table whose formulas have not been calculated since.

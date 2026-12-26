@@ -186,8 +186,8 @@ public sealed partial class MonthMirrorRowsApiTests
                     SELECT CONCAT(PeriodKey, ' ', ColumnDefId, ' ', Origin, ' ', OldValue, ' -> ', NewValue) AS [Value]
                       FROM aud.CellChange WHERE DocumentId = {id} AND ChangedAt >= {since}
                     """).ToListAsync().ConfigureAwait(false));
-                var reason = await NightlyInputChangeQuery.FirstChangeAsync(
-                    db, new NightlyInputProbe(s.Doc.ProjectId, id, since, [s.Doc.TemplateVersionId], []), CancellationToken.None).ConfigureAwait(false);
+                var reason = Assert.Single(await NightlyPassChanges.FirstChangesAsync(
+                    db, [new NightlyInputProbe(s.Doc.ProjectId, id, since, [s.Doc.TemplateVersionId], [])], CancellationToken.None).ConfigureAwait(false));
 
                 // A publication may come from another test of the same database.
                 Assert.True(reason is null or NightlyReason.Publication, $"The night would calculate the document again: {reason}.");

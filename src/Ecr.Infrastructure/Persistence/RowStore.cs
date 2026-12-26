@@ -1515,12 +1515,12 @@ public sealed class RowStore(
     /// added here.
     /// </remarks>
     public async Task<int> AddMissingRowsOfYearAsync(
-        long documentId, int sheetDefId, PeriodKey periodKey, int userId, DateTime at, string? correlationId, CancellationToken ct)
+        long documentId, int sheetDefId, PeriodKey periodKey, long? approvedRowMark, int userId, DateTime at, string? correlationId, CancellationToken ct)
     {
         if (monthRouter is not { Enabled: true }
             || await monthRouter.GetDocumentAsync(documentId, periodKey, ct).ConfigureAwait(false) is not { } document
             || await monthRouter.AnchorOfAsync(document.ProjectId, periodKey.Year, ct).ConfigureAwait(false) is not { } anchor
-            || anchor == periodKey)
+            || (anchor == periodKey && approvedRowMark is null))
         {
             return 0;
         }
@@ -1535,7 +1535,9 @@ public sealed class RowStore(
         }
 
         var tableIds = System.Text.Json.JsonSerializer.Serialize(tables);
-        var added = (await db.Database.SqlQuery<int>(JournalOrder.Ordered(
+        var added = (await db.Database.SqlQuery<int>(anchor == periodKey
+                ? LateRowsBack(documentId, tableIds, periodKey, approvedRowMark ?? long.MaxValue, userId, at, correlationId)
+                : JournalOrder.Ordered(
                 $"""
                 SET NOCOUNT ON;
                 DECLARE @period int = {periodKey.Value}, @first int = {anchor.Value}, @document bigint = {documentId}, @at datetime2(3) = {at};
@@ -1574,6 +1576,36 @@ public sealed class RowStore(
         return added;
     }
 
+    /// <summary>
+    /// The first month held the late rows all the time and neither showed nor counted them (<see cref="LateRowRule"/>). From now on it does, and only the
+    /// journal tells the approved months that read it.
+    /// </summary>
+    private static FormattableString LateRowsBack(
+        long documentId, string tableIds, PeriodKey periodKey, long approvedRowMark, int userId, DateTime at, string? correlationId)
+        => JournalOrder.Ordered(
+            $"""
+            SET NOCOUNT ON;
+            DECLARE @period int = {periodKey.Value}, @document bigint = {documentId}, @at datetime2(3) = {at};
+            DECLARE @added TABLE (Id bigint NOT NULL PRIMARY KEY, TableInstanceId bigint NOT NULL, TableDefId int NOT NULL, RowKey nvarchar(100) NOT NULL);
+
+            INSERT @added (Id, TableInstanceId, TableDefId, RowKey)
+            SELECT r.Id, i.Id, i.TableDefId, r.RowKey
+            FROM   OPENJSON({tableIds}) t
+            JOIN   doc.TableInstance i ON i.PeriodKey = @period AND i.DocumentId = @document AND i.TableDefId = CAST(t.[value] AS int) AND i.SheetCopyId IS NULL
+            JOIN   doc.TableRow r      ON r.PeriodKey = @period AND r.TableInstanceId = i.Id AND r.IsDeleted = 0 AND r.RowDefId IS NULL
+                                      AND r.Id > {approvedRowMark};
+
+            /*journal: enter*/
+            INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
+                                  Action, ChangedByUserId, Origin, CorrelationId)
+            SELECT /*journal: moment*/, @document, @period, a.TableInstanceId, a.TableDefId, a.Id, a.RowKey,
+                   {(byte)RowChangeAction.Added}, {userId}, {CellChangeOrigins.UserEdit}, {correlationId}
+            FROM   @added a;
+
+            SELECT COUNT(*) AS Value FROM @added;
+            """,
+            "@at", "SELECT @document AS DocumentId, @period AS PeriodKey, @at AS ChangedAt WHERE EXISTS (SELECT 1 FROM @added)", "@document", "@period");
+
     /// <inheritdoc />
     public async Task<IReadOnlySet<long>> GetLateRowIdsAsync(
         IReadOnlyCollection<long> tableInstanceIds, PeriodKey periodKey, LateRowsOf view, CancellationToken ct)
@@ -1583,6 +1615,24 @@ public sealed class RowStore(
         return (await LateRowReader.OfInstancesAsync(db, monthRouter, tableInstanceIds, periodKey, view, ct).ConfigureAwait(false))
             .Select(r => r.RowId)
             .ToHashSet();
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<LateColumn>> GetLateColumnsAsync(
+        IReadOnlyCollection<long> tableInstanceIds, PeriodKey periodKey, LateRowsOf view, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(tableInstanceIds);
+
+        return LateColumnReader.OfInstancesAsync(db, tableInstanceIds, periodKey, view, ct);
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<LateColumnOfMonth>> GetLateColumnsOfMonthsAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(periodKeys);
+
+        return LateColumnReader.OfMonthsAsync(db, documentId, periodKeys, ct);
     }
 
     /// <summary>A month opened for the first time has no mirrors yet.</summary>

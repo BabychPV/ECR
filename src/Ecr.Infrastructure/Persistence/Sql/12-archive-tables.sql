@@ -802,21 +802,49 @@ GO
 -- it holds, or nothing (BindingId NULL, listed only for a column that is bound now). The present bindings do not count for such a column,
 -- not even where the approved cell is blank. The screens, the exports, the issues, the calculation, the next approval and the reports read
 -- this view. A sheet copy has results of its own and is not here, nor is an approval that does not know its bindings.
+-- fx-common-column-added-mid-year: an approval that is older than the column (wf.ApprovedLateColumn) decides nothing about it. The earliest
+-- one that knows the column does; while there is none, the present bindings apply, as in an open year.
 CREATE OR ALTER VIEW cfg.v_YearResultBinding
 AS
+WITH h AS (
+SELECT a.Id, a.DocumentId, a.PeriodKey / 100 AS Yr, a.SheetDefId, a.ApprovedBindingSetId,
+       ROW_NUMBER() OVER (PARTITION BY a.DocumentId, a.SheetDefId, a.PeriodKey / 100 ORDER BY a.ApprovedAt, a.PeriodKey) AS Nr
+  FROM wf.ApprovalState AS a
+ WHERE a.Status = 2 AND a.SheetCopyId IS NULL AND a.ApprovedBindingSetId IS NOT NULL)
 SELECT h.DocumentId, h.Yr, h.SheetDefId, t.Id AS TableDefId, c.Id AS ColumnDefId,
        f.BindingId, f.MethodologyId, f.OutputCode, f.MatchJson
-  FROM (SELECT a.DocumentId, a.PeriodKey / 100 AS Yr, a.SheetDefId, a.ApprovedBindingSetId,
-               ROW_NUMBER() OVER (PARTITION BY a.DocumentId, a.SheetDefId, a.PeriodKey / 100 ORDER BY a.ApprovedAt, a.PeriodKey) AS Nr
-          FROM wf.ApprovalState AS a
-         WHERE a.Status = 2 AND a.SheetCopyId IS NULL AND a.ApprovedBindingSetId IS NOT NULL) AS h
+  FROM h
   JOIN cfg.SheetDef AS s ON s.Id = h.SheetDefId
   JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId AND v.WorkflowMode = 0 AND v.Layout = 1
   JOIN cfg.TableDef AS t ON t.SheetDefId = h.SheetDefId AND t.LayoutKind IN (0, 3)
   JOIN cfg.ColumnDef AS c ON c.TableDefId = t.Id AND c.IsMonthColumn = 0 AND c.DataType = 8 AND c.IsDeleted = 0
   LEFT JOIN cfg.ApprovedBindingSetItem AS f ON f.SetId = h.ApprovedBindingSetId AND f.ColumnDefId = c.Id
  WHERE h.Nr = 1
-   AND (f.BindingId IS NOT NULL OR EXISTS (SELECT 1 FROM cfg.CalculationBinding AS b WHERE b.ColumnDefId = c.Id AND b.IsActive = 1));
+   AND (f.BindingId IS NOT NULL OR EXISTS (SELECT 1 FROM cfg.CalculationBinding AS b WHERE b.ColumnDefId = c.Id AND b.IsActive = 1))
+   AND NOT EXISTS (SELECT 1 FROM wf.ApprovedLateColumn AS l WHERE l.ApprovalStateId = h.Id AND l.ColumnDefId = c.Id)
+UNION ALL
+SELECT h.DocumentId, h.Yr, h.SheetDefId, t.Id, c.Id, x.BindingId, x.MethodologyId, x.OutputCode, x.MatchJson
+  FROM h
+  JOIN wf.ApprovedLateColumn AS l ON l.ApprovalStateId = h.Id
+  JOIN cfg.SheetDef AS s ON s.Id = h.SheetDefId
+  JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId AND v.WorkflowMode = 0 AND v.Layout = 1
+  JOIN cfg.ColumnDef AS c ON c.Id = l.ColumnDefId AND c.IsMonthColumn = 0 AND c.DataType = 8 AND c.IsDeleted = 0
+  JOIN cfg.TableDef AS t ON t.Id = c.TableDefId AND t.SheetDefId = h.SheetDefId AND t.LayoutKind IN (0, 3)
+ OUTER APPLY (SELECT TOP (1) n.ApprovedBindingSetId AS SetId
+                FROM wf.ApprovalState AS n
+               WHERE n.DocumentId = h.DocumentId AND n.SheetDefId = h.SheetDefId AND n.PeriodKey > h.Yr * 100 AND n.PeriodKey < h.Yr * 100 + 100
+                 AND n.Status = 2 AND n.SheetCopyId IS NULL AND n.ApprovedBindingSetId IS NOT NULL
+                 AND NOT EXISTS (SELECT 1 FROM wf.ApprovedLateColumn AS e WHERE e.ApprovalStateId = n.Id AND e.ColumnDefId = c.Id)
+               ORDER BY n.ApprovedAt, n.PeriodKey) AS o
+ OUTER APPLY (SELECT f.BindingId, f.MethodologyId, f.OutputCode, f.MatchJson
+                FROM cfg.ApprovedBindingSetItem AS f
+               WHERE f.SetId = o.SetId AND f.ColumnDefId = c.Id
+              UNION ALL
+              SELECT b.Id, b.MethodologyId, b.OutputCode, b.MatchJson
+                FROM cfg.CalculationBinding AS b
+               WHERE o.SetId IS NULL AND b.ColumnDefId = c.Id AND b.IsActive = 1) AS x
+ WHERE h.Nr = 1
+   AND (x.BindingId IS NOT NULL OR EXISTS (SELECT 1 FROM cfg.CalculationBinding AS b WHERE b.ColumnDefId = c.Id AND b.IsActive = 1));
 GO
 
 -- The same over the bindings in effect per month. An approved set belongs to no month: PeriodKey = 0.

@@ -926,7 +926,7 @@ public sealed partial class ReportViewStableRenameScopeTests(ITestOutputHelper o
         var v2 = await AddVersionAsync(templateId, "2", ("T", ["A", "Z"]));
         var t1 = v1.Tables["T"];
         var t2 = v2.Tables["T"];
-        await ExecAsync($"UPDATE cfg.ColumnDef SET IsMonthColumn = 1, MonthNumber = 1 WHERE Id IN ({t1.Cols["B"]}, {t2.Cols["Z"]})");
+        await ChangeFrozenAsync($"UPDATE cfg.ColumnDef SET IsMonthColumn = 1, MonthNumber = 1 WHERE Id IN ({t1.Cols["B"]}, {t2.Cols["Z"]})", v1.VersionId, v2.VersionId);
         var pb = await NewProjectAsync(v1.VersionId, 209901, 209902, 209903);
         var pa = await NewProjectAsync(v1.VersionId, 209901, 209902, 209903);
         foreach (var (project, tag) in new[] { (pb, "pb"), (pa, "pa") })
@@ -959,7 +959,8 @@ public sealed partial class ReportViewStableRenameScopeTests(ITestOutputHelper o
     {
         var (templateId, code) = await NewTemplateAsync();
         var v1 = await AddVersionAsync(templateId, "1", ("T1", ["A"]));
-        await ExecAsync($"UPDATE cfg.TableDef SET Code = N'T1' + NCHAR(13) + NCHAR(10) + N'SELECT 1 AS Injected --' WHERE Id = {v1.Tables["T1"].TableId}");
+        await ChangeFrozenAsync(
+            $"UPDATE cfg.TableDef SET Code = N'T1' + NCHAR(13) + NCHAR(10) + N'SELECT 1 AS Injected --' WHERE Id = {v1.Tables["T1"].TableId}", v1.VersionId);
 
         await GenerateAsync(v1.VersionId, routing: false);
 
@@ -1372,6 +1373,17 @@ public sealed partial class ReportViewStableRenameScopeTests(ITestOutputHelper o
 
         return best;
     }
+
+    /// <summary>A published version changed on purpose: a draft for the length of the statement, or the triggers refuse it.</summary>
+    private Task ChangeFrozenAsync(string statement, params int[] versionIds)
+        => ExecAsync($"""
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+            UPDATE cfg.TemplateVersion SET Status = 0 WHERE Id IN ({string.Join(',', versionIds)});
+            {statement};
+            UPDATE cfg.TemplateVersion SET Status = 1 WHERE Id IN ({string.Join(',', versionIds)});
+            COMMIT;
+            """);
 
     private async Task ExecAsync(string text)
     {

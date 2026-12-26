@@ -184,18 +184,12 @@ public sealed class LayerRulesTests
         // One row for each column changed in another month of the year; one left out could name the wrong person.
         ("src/Ecr.Infrastructure/Persistence/ChangedInputStore.cs", "SqlQuery<OtherMonth>", 1),
 
-        // The months of one document in one year, a row each; a month left out would give back a month without naming what it reads.
-        ("src/Ecr.Infrastructure/Persistence/RegistryFieldReaderStore.cs", "db.DocumentSheets", 1),
-
         // Time zones of the projects decide when a role ends; a cut ends it by a wrong midnight, a refusal closes the sign-in.
         ("src/Ecr.Infrastructure/Security/RoleValidityZones.cs", "db.Projects", 1),
 
         // A project left out would be closed to the administrator, or could be neither granted nor denied.
         ("src/Ecr.Infrastructure/Security/AccessDecisionService.cs", "db.Projects", 1),
         ("src/Ecr.Infrastructure/Security/ResourceNameResolver.cs", "db.Projects", 1),
-
-        // Documents of one entry in the archive, two short rows each: a part of them is a wrong number of documents on the page of a permit.
-        ("src/Ecr.Infrastructure/Persistence/ArchivedEntryUsage.cs", "SqlQuery<DocumentPlaces>", 1),
 
         // Settings of the site and the journal of deleted connections: tens.
         ("src/Ecr.Infrastructure/Persistence/PeriodStore.cs", "db.PeriodPolicies", 1),
@@ -218,6 +212,12 @@ public sealed class LayerRulesTests
         // A unit or an edge left out is a wrong conversion or a result that is not recalculated.
         ("src/Ecr.Infrastructure/Persistence/UnitCatalog.cs", "db.Units", 1),
         ("src/Ecr.Infrastructure/DocumentDependencies/MethodologyRegistryEdges.cs", "db.MethodologyDependencies", 1),
+
+        // One row by its key, which stands inside the text of the command: the lock of one project.
+        ("src/Ecr.Infrastructure/Persistence/ProjectPurgeStore.cs", "Task LockProjectAsync(", 1),
+
+        // The documents of the list and its months are in the two queries this one joins; one row for each document and column with a late edit.
+        ("src/Ecr.Infrastructure/Persistence/DocumentStore.cs", "from l in late", 1),
 
         // Not a whole table: the document and the month are in the query this one is built on.
         ("src/Ecr.Infrastructure/Persistence/RowStore.cs", "TableInstancesQuery(db, documentId, periodKey)", 1),
@@ -296,6 +296,7 @@ public sealed class LayerRulesTests
     /// <summary>
     /// Оператори, склеєні з рядків: ланцюг LINQ переноситься на кілька рядків,
     /// і порядкова перевірка бачила б `.ToListAsync()` окремо від `.Where(...)`.
+    /// A brace inside open parentheses ends nothing: in <c>.Where(...).Select(x => new { ... }).ToListAsync()</c> the bound stands before it.
     /// </summary>
     private static IEnumerable<(int Line, string Text)> Statements(SourceFile file)
     {
@@ -311,7 +312,7 @@ public sealed class LayerRulesTests
 
             buffer.Append(' ').Append(text);
 
-            if (text.EndsWith(';') || text.EndsWith('{') || text.EndsWith('}'))
+            if (text.EndsWith(';') || ((text.EndsWith('{') || text.EndsWith('}')) && !EndsInsideAnonymousObject(buffer.ToString())))
             {
                 yield return (start, buffer.ToString());
                 buffer.Clear();
@@ -322,5 +323,21 @@ public sealed class LayerRulesTests
         {
             yield return (start, buffer.ToString());
         }
+    }
+
+    /// <summary>
+    /// Whether the text stops inside the parentheses of a call that builds an anonymous object, or right behind that object. Not for a lambda
+    /// with a body: its statements stand on their own.
+    /// </summary>
+    private static bool EndsInsideAnonymousObject(string text)
+    {
+        var last = text.LastIndexOf("=> new", StringComparison.Ordinal);
+        if (last < 0)
+        {
+            last = text.LastIndexOf("select new", StringComparison.Ordinal);
+        }
+
+        return last >= 0 && System.Text.RegularExpressions.Regex.IsMatch(
+            text[last..], @"^(=>|select) new\s*(\{[^;]*)?$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
     }
 }

@@ -179,7 +179,7 @@ public sealed partial class DocumentSourceIssuesAnyTests(SqlServerFixture sql)
         await ChangeAsync(w.World.Source.DocumentId, w.BoundColumnId, Approved.AddHours(3));
 
         var changed = await gate.ListSourceChangedPeriodsAsync(request, CancellationToken.None);
-        Assert.Equal([March], changed[w.World.Land.DocumentId]);
+        Assert.Equal([March], changed[w.World.Land.DocumentId].Select(p => p.PeriodKey));
         Assert.False(changed.ContainsKey(other.DocumentId));
     }
 
@@ -226,9 +226,9 @@ public sealed partial class DocumentSourceIssuesAnyTests(SqlServerFixture sql)
 
     private sealed record AnyWorld(SourceIssueWorld.World World, int BoundColumnId);
 
-    private async Task<AnyWorld> ArrangeAsync()
+    private async Task<AnyWorld> ArrangeAsync(Func<EcrDbContext, TestDocument, string, Task>? makeConsumer = null)
     {
-        var world = await SourceIssueWorld.ArrangeAsync(sql, DocumentSourceState.Any);
+        var world = await SourceIssueWorld.ArrangeAsync(sql, DocumentSourceState.Any, makeConsumer);
         await using var db = sql.CreateContext();
         var stream = await db.TableDefs.SingleAsync(t => t.SheetDefId == world.Source.SheetDefId && t.Code == "FG_Internal");
         var column = new ColumnDef(

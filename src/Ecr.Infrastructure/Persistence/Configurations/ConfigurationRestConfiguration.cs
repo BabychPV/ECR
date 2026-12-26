@@ -83,6 +83,7 @@ public sealed class FormulaDependencyConfiguration : IEntityTypeConfiguration<Fo
 
         builder.ToTable("FormulaDependency", "cfg", t =>
         {
+            t.HasTrigger("TR_FormulaDependency_Immutable");
             t.HasCheckConstraint(
                 "CK_FDep_Source",
                 "(SourceKind = 0 AND FormulaDefId IS NOT NULL) OR (SourceKind = 1 AND BindingId IS NOT NULL)"

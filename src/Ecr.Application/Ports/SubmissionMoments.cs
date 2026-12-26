@@ -7,7 +7,8 @@ namespace Ecr.Application.Ports;
 /// <summary>The two ends of a submission. What changed in between is not in its numbers, though the submission is later.</summary>
 /// <param name="ReadAt">Before the sheet was calculated: a later change may be missing in its numbers.</param>
 /// <param name="SubmittedAt">When its numbers were there for others to read: who calculated before may hold the old ones.</param>
-public readonly record struct SubmissionMoments(DateTime ReadAt, DateTime SubmittedAt);
+/// <param name="Approved">The sheet is approved: no recalculation writes these numbers any more.</param>
+public readonly record struct SubmissionMoments(DateTime ReadAt, DateTime SubmittedAt, bool Approved = false);
 
 /// <summary>
 /// <see cref="SubmissionMoments.ReadAt"/> as a fact of the submission snapshot, in its JSON about how the numbers were calculated. The shown
@@ -16,6 +17,12 @@ public readonly record struct SubmissionMoments(DateTime ReadAt, DateTime Submit
 public static class SubmissionReadAt
 {
     private const string Key = "readAt";
+
+    /// <summary>
+    /// For a submission that began while a registry was being saved: no change counts as contained in its numbers. The moment of that change may be earlier
+    /// than anything the submission could name.
+    /// </summary>
+    public static readonly DateTime BeforeAnyChange = DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc);
 
     /// <summary>The JSON of the snapshot.</summary>
     /// <param name="at">Moment, UTC.</param>

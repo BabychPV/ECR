@@ -144,6 +144,7 @@ public sealed partial class SourceEventSyncJob(
         // Прогін, його автор і підтвердження масового видалення — для журналу складу видалених (Б1) і ліміту (Б3).
         _runId = Guid.NewGuid().ToString("N");
         _busy.Clear();
+        _notBegun.Clear();
         _confirmedRemovals = request.ConfirmRemoval && request.ConfirmedRemovals is { } confirmed
             ? confirmed.Where(c => c.MapId > 0 && c.Candidates > 0)
                 .GroupBy(c => c.MapId)
@@ -290,7 +291,7 @@ public sealed partial class SourceEventSyncJob(
         var sibling = await ReadSiblingsAsync(adapter, dataSource.Id, entity, maps, from, to, read, ct).ConfigureAwait(false);
         // Q-1: подія з шаблоном `…_Day` у відповіді (перевизначений запит подій може об'єднувати view) — копія, не пишеться.
         var own = new SourceEventResult(
-            [.. read.Events.Where(e => !sibling.Outranked.Contains(e.EventId) && !SourceEventTemplateOrder.IsDayCopy(e.TemplateName))],
+            [.. read.Events.Where(e => !SourceEventTemplateOrder.IsDayCopy(e.TemplateName))],
             // ✎ integ-pi-source-wizard lane 3: дельта бачить лише змінене — відсутності не доводить (як обрізане читання).
             read.Truncated || sibling.Incomplete || keyMissing > 0 || roles?.IsDelta == true,
             read.ErrorCode);
@@ -311,23 +312,36 @@ public sealed partial class SourceEventSyncJob(
         var totals = new Totals();
         foreach (var map in maps)
         {
-            await SyncMapAsync(map, own, sibling, dayCopyOnlyIds, from, to, now, totals, truncatedAfterPaging, ct).ConfigureAwait(false);
+            // F105: who leads an event is a question of the table and of the filters of its mappings, not of the templates alone.
+            var leaders = LeadersOf(entity, map, maps, read, sibling);
+            await SyncMapAsync(
+                    map,
+                    leaders.Outranked.Count == 0 ? own : own with { Events = [.. own.Events.Where(e => !leaders.Outranked.Contains(e.EventId))] },
+                    sibling, leaders, dayCopyOnlyIds, from, to, now, totals, truncatedAfterPaging, ct)
+                .ConfigureAwait(false);
         }
 
-        await AdvanceWatermarkAsync(entity.Id, roles, read, truncatedAfterPaging, now, ct).ConfigureAwait(false);
+        // With a mapping that was not begun the next run reads everything again: a part would miss what this one has not written.
+        if (_notBegun.Count == 0)
+        {
+            await AdvanceWatermarkAsync(entity.Id, roles, read, truncatedAfterPaging, now, ct).ConfigureAwait(false);
+        }
 
         // Queued before this job ends: whoever waits for the events of these documents (a refresh) sees a live job all the time. It has the target
-        // of the ordinary run, so that two runs never write the same links, and it names the documents, so that the others do not wait for it. A
-        // repeat never removes in bulk: what a person has confirmed was for this run.
+        // of the ordinary run and names the documents, so that the others do not wait for it. A repeat never removes in bulk: what a person has
+        // confirmed was for this run. Only what was confirmed for a mapping this run could not begin goes along, with the target of such a run.
         SourceEventRepeat? left = null;
         if (_busy.Count > 0 && jobs is not null)
         {
+            List<SourceEventRemovalConfirmation> unused = request.ConfirmRemoval
+                ? [.. (request.ConfirmedRemovals ?? []).Where(c => _notBegun.Contains(c.MapId))]
+                : [];
             var again = await jobs
                 .EnqueueCoalescedDelayedAsync<ISourceEventSyncJob>(
-                    SourceEventSyncTarget.Of(entity.Id),
+                    unused.Count > 0 ? SourceEventSyncTarget.OfConfirmed(entity.Id) : SourceEventSyncTarget.Of(entity.Id),
                     request with
                     {
-                        ConfirmRemoval = false, ConfirmedRemovals = null, ChangedSinceUtc = null, Repeat = request.Repeat + 1, Busy = [.. _busy], Left = null,
+                        ConfirmRemoval = unused.Count > 0, ConfirmedRemovals = unused.Count > 0 ? unused : null, ChangedSinceUtc = null, Repeat = request.Repeat + 1, Busy = [.. _busy], Left = null,
                     },
                     MaterializeCollectedDataJob.ConflictRetryDelay(request.Repeat), ct, createdByUserId: null)
                 .ConfigureAwait(false);
@@ -589,24 +603,6 @@ public sealed partial class SourceEventSyncJob(
                     : []))
             .DistinctBy(a => (a.Name.ToUpperInvariant(), a.Scope))];
 
-    /// <summary>Що відомо про братні шаблони цього прогону.</summary>
-    /// <param name="OtherIds">Усі ID подій, прочитані з братніх шаблонів.</param>
-    /// <param name="Outranked">ID власних подій, які веде братній шаблон з вищим пріоритетом (дедуплікація).</param>
-    /// <param name="Overlaps">Власні події, чий ID є в братньому шаблоні з іншими значеннями атрибутів.</param>
-    /// <param name="Incomplete">Братній шаблон не прочитано повністю (збій, відмова, стеля): видалення пропускається.</param>
-    private sealed record SiblingContext(
-        HashSet<string> OtherIds,
-        HashSet<string> Outranked,
-        List<(SourceEvent Event, string Template)> Overlaps,
-        bool Incomplete)
-    {
-        public static SiblingContext Empty { get; } = new(
-            new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-            new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-            [],
-            false);
-    }
-
     private async Task<SiblingContext> ReadSiblingsAsync(
         IExternalDataSource adapter,
         int dataSourceId,
@@ -654,22 +650,19 @@ public sealed partial class SourceEventSyncJob(
             .GroupBy(e => e.EventId, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
-        var context = SiblingContext.Empty with
-        {
-            OtherIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-            Outranked = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-            Overlaps = [],
-        };
+        var otherIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var templates = new List<SiblingTemplate>(entities.Count);
         var incomplete = false;
 
         foreach (var sibling in entities.OrderBy(e => SourceEventTemplateOrder.Rank(e.Code)).ThenBy(e => e.Code, StringComparer.OrdinalIgnoreCase))
         {
             SourceEventResult result;
+            List<SourceEventMap> siblingMaps = [.. candidates.First(g => g.Key == sibling.Id)];
             try
             {
                 (result, _) = await ReadEventWindowAsync(
                         adapter,
-                        QueryOf(sibling, dataSourceId, from, to, AttributesOf([.. candidates.First(g => g.Key == sibling.Id)])),
+                        QueryOf(sibling, dataSourceId, from, to, AttributesOf(siblingMaps)),
                         ct)
                     .ConfigureAwait(false);
                 (result, var siblingKeyMissing, _) = SourceRowKeys.RekeyEvents(result, sibling.KeyAttribute);
@@ -684,26 +677,23 @@ public sealed partial class SourceEventSyncJob(
 
             incomplete |= result.Truncated || result.ErrorCode is not null;
 
+            var first = SourceEventTemplateOrder.Outranks(sibling.Code, entity.Code);
+            var events = new Dictionary<string, SourceEvent>(StringComparer.OrdinalIgnoreCase);
+            var differs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var ev in result.Events.Where(e => string.IsNullOrWhiteSpace(e.ParentId)))
             {
-                context.OtherIds.Add(ev.EventId);
-                if (!ownById.TryGetValue(ev.EventId, out var mine))
+                otherIds.Add(ev.EventId);
+                events.TryAdd(ev.EventId, ev);
+                if (!first && ownById.TryGetValue(ev.EventId, out var mine) && SourceEventTemplateOrder.AttributesDiffer(mine, ev))
                 {
-                    continue;
-                }
-
-                if (SourceEventTemplateOrder.Outranks(sibling.Code, entity.Code))
-                {
-                    context.Outranked.Add(ev.EventId);
-                }
-                else if (SourceEventTemplateOrder.AttributesDiffer(mine, ev))
-                {
-                    context.Overlaps.Add((mine, sibling.Code));
+                    differs.Add(ev.EventId);
                 }
             }
+
+            templates.Add(new SiblingTemplate(sibling.Code, siblingMaps, events, first, differs));
         }
 
-        return context with { Incomplete = incomplete };
+        return new SiblingContext(otherIds, templates, incomplete);
     }
 
     [LoggerMessage(
@@ -859,6 +849,7 @@ public sealed partial class SourceEventSyncJob(
         SourceEventMap map,
         SourceEventResult read,
         SiblingContext sibling,
+        TableLeaders leaders,
         HashSet<string> dayCopyOnlyIds,
         DateTime from,
         DateTime to,
@@ -867,13 +858,14 @@ public sealed partial class SourceEventSyncJob(
         EventsTruncation? truncation,
         CancellationToken ct)
     {
-        var projectId = await db.Documents
+        var document = await db.Documents
             .AsNoTracking()
             .Where(d => d.Id == map.DocumentId)
-            .Select(d => (int?)d.ProjectId)
+            .Select(d => new { d.ProjectId, d.BusinessKey })
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
-        if (projectId is null)
+        var projectId = document?.ProjectId;
+        if (document is null || projectId is null)
         {
             // Документа мапінгу немає: писати нікуди, а події лишаються нечитаними цим мапінгом.
             return;
@@ -940,16 +932,25 @@ public sealed partial class SourceEventSyncJob(
         // ⛔ D-464: стан аркуша таблиці мапінгу за ВСІ періоди — одним запитом. Поданий/затверджений аркуш —
         // без запису й без видалення (планувальник: SheetLocked), а в журнал — ОДНА подія на період за прогін.
         // B2: період «до X» — стан аркуша СТАРОЇ версії (стани погодження перенос «з місяця» не переписує).
-        var sheetDefId = await db.TableDefs
+        var table = await db.TableDefs
             .AsNoTracking()
             .Where(t => t.Id == map.TableDefId)
-            .Select(t => (int?)t.SheetDefId)
+            .Select(t => new { t.SheetDefId, t.Code })
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
+        var sheetDefId = table?.SheetDefId;
         var lockedSheets = sheetDefId is { } sheet
             ? await LockedSheetsAsync(map.DocumentId, sheet, foreignSheets, ct).ConfigureAwait(false)
             : [];
         var report = new MapReport();
+
+        // F106: from here to the end of the method no other run reads or writes the links and rows of this table.
+        await using var held = await HoldRowsAsync(map, now, ct).ConfigureAwait(false);
+        if (held is null)
+        {
+            LeaveToRepeat(map, periods, instances);
+            return;
+        }
 
         // Зв'язки — відстежувані: змінюємо їх на місці у другому етапі.
         var links = await db.SourceEventLinks
@@ -957,9 +958,11 @@ public sealed partial class SourceEventSyncJob(
             .ToListAsync(ct)
             .ConfigureAwait(false);
         var linkByEventId = links.ToDictionary(l => l.SourceEventId, StringComparer.OrdinalIgnoreCase);
-        var elsewhere = await TakeOverRowsAsync(map, read.Events, sibling.OtherIds, instances, links, linkByEventId, ct).ConfigureAwait(false);
+        held.Newer.UnionWith(links.Where(l => l.LastSyncAt > now).Select(l => l.SourceEventId));
+        List<SourceEvent> led = [.. read.Events.Where(e => !held.Newer.Contains(e.EventId))];
+        var elsewhere = await TakeOverRowsAsync(map, led, sibling.OtherIds, instances, links, linkByEventId, ct).ConfigureAwait(false);
 
-        var plan = SourceEventSyncPlanner.Plan(new SourceEventSyncInput(
+        var plan = WithoutNewer(SourceEventSyncPlanner.Plan(new SourceEventSyncInput(
             from,
             to,
             read.Events,
@@ -981,7 +984,7 @@ public sealed partial class SourceEventSyncJob(
             map.FilterAttribute,
             map.FilterScope,
             map.FilterValue,
-            sibling.OtherIds));
+            sibling.OtherIds)), held.Newer);
 
         var fields = await FieldPlansAsync(map, ct).ConfigureAwait(false);
 
@@ -1079,6 +1082,7 @@ public sealed partial class SourceEventSyncJob(
 
             // The event moved to a sibling template (or is in both): the ROW stays, the sibling mapping leads it. The link goes
             // only when that mapping has a link of its own (HandOver).
+            var withoutLeader = new List<SourceEventLink>();
             foreach (var handed in plan.HandedOff ?? [])
             {
                 var link = linkByEventId[handed.SourceEventId];
@@ -1087,10 +1091,16 @@ public sealed partial class SourceEventSyncJob(
                     Drop(link, links, linkByEventId, removed);
                     totals.HandedOff++;
                 }
+                else if (leaders.NobodyTakes(link.SourceEventId))
+                {
+                    withoutLeader.Add(link);
+                }
             }
 
+            events.AddRange(await RowsWithoutLeaderAsync(map, withoutLeader, leaders, document.BusinessKey, table?.Code, ct).ConfigureAwait(false));
+
             // Одна подія в кількох шаблонах з різними значеннями: беремо перший за порядком, а розбіжність — у журнал.
-            foreach (var (overlapEvent, otherTemplate) in sibling.Overlaps)
+            foreach (var (overlapEvent, otherTemplate) in leaders.Overlaps)
             {
                 if (SourceEventPeriods.Locate(overlapEvent.StartUtc, periods) is { } overlapPeriod)
                 {
@@ -1664,11 +1674,14 @@ public sealed partial class SourceEventSyncJob(
     }
 
     /// <summary>
-    /// Гарди видалення ще раз — під блокуванням аркуша, рядка і періоду, у транзакції видалення (L3-04):
+    /// Гарди видалення ще раз — під блокуванням аркуша, періоду, станів і рядка (саме в цьому порядку), у транзакції видалення (L3-04):
     /// стан періоду, стан аркуша, правка людини.
     /// </summary>
     /// <returns>Подія покриття, якщо рядок видаляти вже не можна; <c>null</c> — можна.</returns>
     /// <remarks>
+    /// The states come before the row, as in the return of a month. The first event of a year sheet holds the approved states of the whole year,
+    /// so the next ones have none left to wait for; an event of an ordinary month reads the state of its own month only, which the lock of the sheet
+    /// keeps as it is, and no return of another month wants its row.
     /// Рядок береться <c>UPDLOCK, HOLDLOCK</c>: правка людини, що ще не закомітилась, дочекається видалення
     /// (і відмовить), а закомічена — видна наступному оператору (RCSI бере знімок на початку оператора).
     /// </remarks>
@@ -1687,9 +1700,6 @@ public sealed partial class SourceEventSyncJob(
         await using var command = connection.CreateCommand();
         command.Transaction = tx;
         command.CommandText = $"""
-            SELECT COUNT(*) FROM doc.TableRow WITH (UPDLOCK, HOLDLOCK)
-             WHERE PeriodKey = @period AND TableInstanceId = @instance AND RowKey = @rowKey;
-
             -- ⛔ L3-04: стан ПЕРІОДУ — теж під блокуванням у цій транзакції (HOLDLOCK тримає рядок doc.Period до
             -- коміту: PeriodStateJob/Reopen з UPDLOCK дочекаються видалення, а закриття, що вже закомітилось
             -- після рішення, видно цьому оператору — RCSI бере знімок на початку оператора).
@@ -1739,6 +1749,10 @@ public sealed partial class SourceEventSyncJob(
                            AND r.TableInstanceId = @instance AND r.RowKey = @rowKey)) AS x
              ORDER BY x.Rank;
 
+            -- After the states: the return of a month holds its state and then takes the rows of the year.
+            SELECT COUNT(*) FROM doc.TableRow WITH (UPDLOCK, HOLDLOCK)
+             WHERE PeriodKey = @period AND TableInstanceId = @instance AND RowKey = @rowKey;
+
             -- ⛔ R5-Q1-01: c.DocumentId = @document — провідна колонка IX_CellChange_Cell; без неї скан УСЬОГО
             -- журналу аудиту під HOLDLOCK на doc.Period/doc.TableRow вище (екземпляри мапи — лише її документа).
             -- ✎ Q-3 (тисячі EF на місяць): рядок — ЗМІННОЮ, а не з'єднанням: з'єднання виконувалось сканом усіх змін
@@ -1774,9 +1788,6 @@ public sealed partial class SourceEventSyncJob(
         command.Parameters.Add("@approved", System.Data.SqlDbType.TinyInt).Value = (byte)DocumentStatus.Approved;
 
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        await reader.ReadAsync(ct).ConfigureAwait(false);
-        await reader.NextResultAsync(ct).ConfigureAwait(false);
-
         if (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
             return new CoverageEvent(
@@ -1798,6 +1809,8 @@ public sealed partial class SourceEventSyncJob(
                 CoverageDetails.EventRemovalSheetSubmitted(state.SourceEventId, state.RowKey!, status));
         }
 
+        // The set of the lock of the row, then that of the changes made by people.
+        await reader.NextResultAsync(ct).ConfigureAwait(false);
         await reader.NextResultAsync(ct).ConfigureAwait(false);
         await reader.ReadAsync(ct).ConfigureAwait(false);
         if (reader.GetInt32(0) > 0)

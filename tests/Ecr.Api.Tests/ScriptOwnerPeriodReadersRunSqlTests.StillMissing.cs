@@ -530,7 +530,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         await db.SaveChangesAsync();
     }
 
-    private static async Task JournalOfAsync(World world, AddedTable table, int month, int row, string column, string before, string after, int minutes)
+    private static async Task JournalOfAsync(World world, AddedTable table, int month, int row, string column, string? before, string after, int minutes)
     {
         await using var db = world.Builder.CreateContext();
         await db.Database.ExecuteSqlAsync(

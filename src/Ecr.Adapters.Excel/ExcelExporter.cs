@@ -184,9 +184,14 @@ public sealed class ExcelExporter(
             .ConfigureAwait(false);
 
         // R4: the workbook has the rows of the grid.
-        (rowIdsBatch, slicesBatch) = await Ecr.Application.Security.LateRows
-            .LeaveOutAsync(rowStore, Ecr.Application.Security.LateRowsOf.Page, periodKey, rowIdsBatch, slicesBatch, ct)
+        var content = await Ecr.Application.Security.LateRows
+            .ContentAsync(rowStore, Ecr.Application.Security.LateRowsOf.Page, periodKey, rowIdsBatch, slicesBatch, ct, snapshot)
             .ConfigureAwait(false);
+        (rowIdsBatch, slicesBatch) = (content.RowIds, content.Cells);
+        var approvedWithout = (options.NamedMonths ?? Ecr.Application.Security.NamedMonths.None).Of(content.Late);
+        var lateColumnNote = approvedWithout.Count == 0
+            ? string.Empty
+            : await LateColumnNoteAsync(options.Language, ct).ConfigureAwait(false);
 
         // CELL-STYLE L3b: user formatting is style, so only with styles; ONE batch query per document.
         // Lies between the column style and conditional formatting (as a layer in the grid); reverse import ignores it.
@@ -274,6 +279,14 @@ public sealed class ExcelExporter(
                         contentLength,
                         OtherPeriodColumns.Of(otherPeriod, table.Id, instance.SheetCopyId),
                         userStyles.GetValueOrDefault(instance.TableInstanceId));
+
+                    foreach (var column in block.Columns)
+                    {
+                        if (approvedWithout.TryGetValue((instance.TableInstanceId, column.ColumnDefId), out var months))
+                        {
+                            NoteLateColumn(worksheet.Cell(block.HeaderRow, column.Number), lateColumnNote, months, options.PeriodKind);
+                        }
+                    }
 
                     blocks.Add(block with { SheetCopyId = instance.SheetCopyId });
                     headerRows.Add(block.HeaderRow);
@@ -580,6 +593,32 @@ public sealed class ExcelExporter(
         }
 
         return value.ValueDate is not null ? 10 : 8;
+    }
+
+    /// <summary>The text the grid shows for a column that was added after an approval, in the language of the workbook.</summary>
+    private async Task<string> LateColumnNoteAsync(string? language, CancellationToken ct)
+    {
+        const string key = "grid.columnAfterApprovalHint";
+        const string fallback =
+            "These months were approved before this column was added: {months}. The column is empty there and does not change what was approved; "
+            + "the other months use it. To use it in one of these months, return that month to work.";
+        var strings = catalog is null
+            ? null
+            : (await catalog.GetAsync(string.IsNullOrWhiteSpace(language) ? "en" : language, ct).ConfigureAwait(false)).Strings;
+        return strings is not null && strings.TryGetValue(key, out var text) && !string.IsNullOrWhiteSpace(text) && text != key ? text : fallback;
+    }
+
+    /// <summary>A comment on the header of the column: the cells stay as they are, for reverse import too.</summary>
+    private static void NoteLateColumn(IXLCell header, string note, IReadOnlyList<int> months, string? periodKind)
+    {
+        var comment = header.CreateComment();
+
+        // Otherwise the account the service runs under.
+        comment.Author = "ECR";
+        comment.AddText(note.Replace(
+            "{months}",
+            string.Join(", ", months.Select(m => Ecr.Application.Documents.HeaderSheetLayout.PeriodLabel(m, periodKind))),
+            StringComparison.Ordinal));
     }
 
     /// <summary>Writes one table and returns its block in the workbook map.</summary>

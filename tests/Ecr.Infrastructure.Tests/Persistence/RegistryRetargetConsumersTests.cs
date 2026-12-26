@@ -34,7 +34,7 @@ public sealed class RegistryRetargetConsumersTests(SqlServerFixture sql)
         await using var db = Context();
         var store = new RegistryStore(db);
 
-        var found = await store.FindFieldChainConsumersAsync(ownerId, ["LINK"], 20, default);
+        var found = await store.FindFieldChainConsumersAsync(ownerId, ["LINK"], [], 20, default);
 
         // Лише правило з `LINK.Capacity` (регістр шляху не важливий); `LINK` без переходу,
         // `OTHER.X` і ребро ІНШОГО довідника в перелік не потрапили.
@@ -43,13 +43,31 @@ public sealed class RegistryRetargetConsumersTests(SqlServerFixture sql)
         Assert.Equal($"{ownerCode}.CAP_{_tag}", item.Label);
         Assert.Equal(Ecr.Application.Common.UsageKinds.RegistryField, item.Kind);
 
-        Assert.Equal(0, (await store.FindFieldChainConsumersAsync(ownerId, ["NOPE"], 20, default)).Total);
-        Assert.Equal(0, (await store.FindFieldChainConsumersAsync(ownerId, [], 20, default)).Total);
+        Assert.Equal(0, (await store.FindFieldChainConsumersAsync(ownerId, ["NOPE"], [], 20, default)).Total);
+        Assert.Equal(0, (await store.FindFieldChainConsumersAsync(ownerId, [], [], 20, default)).Total);
 
         // Перелік обмежується `take`, а кількість лишається повною.
-        var capped = await store.FindFieldChainConsumersAsync(ownerId, ["LINK", "OTHER"], 1, default);
+        var capped = await store.FindFieldChainConsumersAsync(ownerId, ["LINK", "OTHER"], [], 1, default);
         Assert.Equal(2, capped.Total);
         Assert.Single(capped.Items);
+    }
+
+    /// <summary>F95d: a rule that is switched off checks nothing; an edge it still has from an older save does not count.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F95d")]
+    public async Task A_rule_that_is_switched_off_is_not_a_consumer()
+    {
+        var (ownerId, _) = await SeedAsync();
+        await using var db = Context();
+        await db.RegistryRuleDefs.Where(r => r.RegistryDefId == ownerId)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.IsActive, false));
+
+        var found = await new RegistryStore(db).FindFieldChainConsumersAsync(ownerId, ["LINK", "OTHER"], [], 20, default);
+
+        Assert.Equal(0, found.Total);
+        Assert.Empty(found.Items);
     }
 
     private async Task<(int OwnerId, string OwnerCode)> SeedAsync()

@@ -31,6 +31,7 @@ public static class CoverageDetails
     public const string PeriodMissingKey = "coverageEvents.periodMissing";
     public const string PointCeilingKey = "coverageEvents.pointCeiling";
     public const string KeptManualKey = "coverageEvents.keptManual";
+    public const string KeptManualCellsKey = "coverageEvents.keptManualCells";
     public const string WriteConflictKey = "coverageEvents.writeConflict";
     public const string NeedsConfirmationKey = "coverageEvents.needsConfirmation";
     public const string DocumentsNotWrittenKey = "coverageEvents.documentsNotWritten";
@@ -59,6 +60,18 @@ public static class CoverageDetails
 
     /// <summary>One event has two rows, made through two mappings of the same table.</summary>
     public const string EventTwoRowsKey = "coverageEvents.eventTwoRows";
+
+    /// <summary>F105: an event with a row that no mapping of the table takes any more.</summary>
+    public const string EventNoTemplateTakesKey = "coverageEvents.eventNoTemplateTakes";
+
+    /// <summary>F105: the same for many events of one month: one line with their number.</summary>
+    public const string EventsNoTemplateTakesKey = "coverageEvents.eventsNoTemplateTakes";
+
+    /// <summary>Cells named in a line about many.</summary>
+    private const int CellsNamed = 3;
+
+    /// <summary>Rows named in a line about many.</summary>
+    private const int RowsNamed = 3;
 
     /// <summary>D-464: обрізання сторінками зі стелею й ключем, яким її підняти (замінює <see cref="EventsTruncatedKey"/>).</summary>
     public const string EventsTruncatedCapKey = "coverageEvents.eventsTruncatedCap";
@@ -197,6 +210,20 @@ public static class CoverageDetails
     /// <summary>Комірка має правку людини.</summary>
     public static string KeptManual(object cell) => Encode(KeptManualKey, ("cell", Text(cell)));
 
+    /// <summary>F109: cells a person holds, one line for a table: how many, and the first of them. One cell keeps the text that names it.</summary>
+    /// <param name="cells">Row and column of each.</param>
+    public static string KeptManual(IReadOnlyList<string> cells)
+    {
+        ArgumentNullException.ThrowIfNull(cells);
+
+        return cells.Count == 1
+            ? KeptManual((object)cells[0])
+            : Encode(
+                KeptManualCellsKey,
+                ("count", Text(cells.Count)),
+                ("cells", JobProgressMessageCodec.Shorten(string.Join(", ", cells.Take(CellsNamed)), MaxReasonLength)));
+    }
+
     /// <summary>Рядок змінювали під час запису, повтори вичерпано.</summary>
     public static string WriteConflict(object cell) => Encode(WriteConflictKey, ("cell", Text(cell)));
 
@@ -285,6 +312,64 @@ public static class CoverageDetails
     /// <param name="kept">Row that is updated from now on.</param>
     public static string EventTwoRows(string? name, string eventId, string left, string kept)
         => Encode(EventTwoRowsKey, ("event", Label(name)), ("eventId", Label(eventId)), ("rowKey", left), ("otherRowKey", kept));
+
+    /// <summary>
+    /// No mapping of the table takes the event any more: its row keeps the last values and still counts. The text is the same as long as the
+    /// templates and their filters are the same, that is how a note that was made already is recognised.
+    /// </summary>
+    /// <param name="name">Name of the event.</param>
+    /// <param name="eventId">Its identifier.</param>
+    /// <param name="templates">Templates that have the event now, with the filters of their mappings of this table.</param>
+    /// <param name="rowKey">Row that is not updated any more.</param>
+    /// <param name="table">Code of the table.</param>
+    /// <param name="document">Business key of the document.</param>
+    public static string EventNoTemplateTakes(
+        string? name, string eventId, string templates, string rowKey, string? table, string? document)
+        => Encode(
+            EventNoTemplateTakesKey,
+            ("event", Label(name)),
+            ("eventId", Label(eventId)),
+            ("templates", JobProgressMessageCodec.Shorten(templates, MaxReasonLength)),
+            ("rowKey", rowKey),
+            ("table", Label(table)),
+            ("document", Label(document)));
+
+    /// <summary>One line about the events of a month that no mapping of the table takes any more.</summary>
+    /// <param name="count">How many events with a row.</param>
+    /// <param name="templates">Templates that have them now, with the filters of their mappings of this table.</param>
+    /// <param name="rowKeys">Their rows; the first ones are named.</param>
+    /// <param name="table">Code of the table.</param>
+    /// <param name="document">Business key of the document.</param>
+    public static string EventsNoTemplateTakes(
+        int count, string templates, IReadOnlyList<string> rowKeys, string? table, string? document)
+    {
+        ArgumentNullException.ThrowIfNull(rowKeys);
+
+        return Encode(
+            EventsNoTemplateTakesKey,
+            ("count", Text(count)),
+            ("templates", JobProgressMessageCodec.Shorten(templates, MaxReasonLength)),
+            ("rows", JobProgressMessageCodec.Shorten(string.Join(", ", rowKeys.Take(RowsNamed)), MaxReasonLength)),
+            ("table", Label(table)),
+            ("document", Label(document)));
+    }
+
+    /// <summary>The number of events in a line of <see cref="EventsNoTemplateTakes"/> about the same templates, table and document.</summary>
+    /// <param name="details">Text from the journal.</param>
+    /// <param name="templates">Templates.</param>
+    /// <param name="table">Code of the table.</param>
+    /// <param name="document">Business key of the document.</param>
+    /// <returns>The number; 0: another text.</returns>
+    public static int CountNoTemplateTakes(string details, string templates, string? table, string? document)
+        => JobProgressMessageCodec.TryDecode(details, out var line)
+           && line.Key == EventsNoTemplateTakesKey
+           && line.Params is { } values
+           && values.GetValueOrDefault("templates") == JobProgressMessageCodec.Shorten(templates, MaxReasonLength)
+           && values.GetValueOrDefault("table") == Label(table)
+           && values.GetValueOrDefault("document") == Label(document)
+           && int.TryParse(values.GetValueOrDefault("count"), NumberStyles.None, CultureInfo.InvariantCulture, out var count)
+            ? count
+            : 0;
 
     /// <summary>Names and identifiers of a source have no useful limit of length, the envelope has one.</summary>
     private static string Label(string? text) => JobProgressMessageCodec.Shorten(text ?? "-", MaxLabelLength);

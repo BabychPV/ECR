@@ -39,6 +39,10 @@ internal sealed class MethodologyPhaseReadCache(long maxRetainedCells)
     private readonly ConcurrentDictionary<(long Instance, int Period), Lazy<Task<IReadOnlyList<CellRecord>>>> _slices = new();
     private readonly ConcurrentDictionary<long, Lazy<Task<TableRead>>> _tables = new();
     private readonly ConcurrentDictionary<(long Document, int Period), Lazy<Task<IReadOnlyList<TableInstanceRef>>>> _documentInstances = new();
+    private readonly ConcurrentDictionary<(long Document, int Period), Lazy<Task<IReadOnlySet<long>>>> _lateRows = new();
+
+    // By document and period of the instances the call reads: one or a few entries, a line per late column.
+    private readonly ConcurrentDictionary<(long Document, int Period), Lazy<Task<IReadOnlyList<Application.Security.LateColumnOfMonth>>>> _lateColumns = new();
 
     // ✎ calc-speedup-2 AC-6: зрізи пакета, що не вмістились у бюджет, — віддаються ПЕРШОМУ читачеві й забуваються
     // (без другого читання з бази і без утримання в кеші).
@@ -177,6 +181,15 @@ internal sealed class MethodologyPhaseReadCache(long maxRetainedCells)
     internal Task<IReadOnlyList<TableInstanceRef>> DocumentInstancesAsync(
         long documentId, PeriodKey period, Func<Task<IReadOnlyList<TableInstanceRef>>> load)
         => GetAsync(_documentInstances, (documentId, period.Value), load, static _ => 0);
+
+    /// <summary>The rows added after the approval of their sheet, of all tables of the month: asked once in a run.</summary>
+    internal Task<IReadOnlySet<long>> LateRowsAsync(long documentId, PeriodKey period, Func<Task<IReadOnlySet<long>>> load)
+        => GetAsync(_lateRows, (documentId, period.Value), load, static _ => 0);
+
+    /// <summary>Columns added to the document after a month was approved.</summary>
+    internal Task<IReadOnlyList<Application.Security.LateColumnOfMonth>> LateColumnsAsync(
+        long documentId, PeriodKey period, Func<Task<IReadOnlyList<Application.Security.LateColumnOfMonth>>> load)
+        => GetAsync(_lateColumns, (documentId, period.Value), load, static _ => 0);
 
     private async Task<T> GetAsync<TKey, T>(
         ConcurrentDictionary<TKey, Lazy<Task<T>>> map, TKey key, Func<Task<T>> load, Func<T, int> cellsOf, Action<T>? retained = null)

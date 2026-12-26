@@ -3470,7 +3470,7 @@ export interface paths {
          * Прив'язує кілька місячних колонок одного рядка до одного тега (N прив'язок однією транзакцією); `dryRun` —
          *     лише показує, що вийшло б, і межі вікна. Право `Integration.Manage` і грант `Manage` на проєкти таблиці.
          * @description `201` (пробний запуск — `200`); `409 ECR-INT-0409` (`bindingTargetIsFormula`,
-         *     `bindingTargetHasLegacyMap`, `bindingRoutedTable`, `bindingCellTaken`); `422 ECR-INT-0422`
+         *     `bindingTargetHasLegacyMap`, `bindingCellTaken`); `422 ECR-INT-0422`
          *     (`bindingNotMonthColumn`, `bindingTargetNotNumeric`, `bindingColumnsNotOneTable`, `cellWindow.*`).
          */
         post: {
@@ -44365,6 +44365,8 @@ export interface components {
             monthNumber?: null | number;
             /** @description Публічний ключ рядка. */
             rowKey: string;
+            /** @description Only for `YearResultMissing` - every row that has no number of the year; otherwise `null`. */
+            rowKeys?: null | string[];
             /**
              * Format: int32
              * @description Номер рядка, з 1, у порядку створення.
@@ -44706,7 +44708,8 @@ export interface components {
             outputCode: string;
             /**
              * @description 12 літер: `v` — значення є; `a` — у місяці є прогін, а цього числа немає (рядка не було, вхід
-             *     порожній або методологія не дала виходу); `n` — у місяці немає прогону або місяць не відкрито.
+             *     порожній або методологія не дала виходу); `n` — у місяці немає прогону або місяць не відкрито;
+             *     `l` - the month was approved before the column was added, so it has no number and the total does without it.
              */
             states: string;
             /**
@@ -45288,10 +45291,12 @@ export interface components {
         CellBindingSupportDto: {
             /** @description Binding is possible: the "PI" tab and the dialog offer the action. */
             bindable: boolean;
-            /** @description Explanation key when it is not (`piBinding.routedTable`); `null` when it is. */
+            /** @description Explanation key when it is not; `null` when it is. */
             reasonKey: null | string;
             /** @description Table code — the `{table}` placeholder of the explanation. */
             table: string;
+            /** @description The table is kept once a year: a cell without a month column can be bound too. Its number is that of the month of the row; a row without a month takes the newest month with data. */
+            yearCells: boolean;
         };
         /** @description ✎ D-603: прив'язка комірки до PI у «Звідки це значення». */
         CellBindingView: {
@@ -45309,6 +45314,11 @@ export interface components {
              * @description Число в комірці.
              */
             cellValue: null | string;
+            /**
+             * Format: int32
+             * @description Month that keeps this number of the whole year and is closed, so the value of PI did not come into the cell; `null` — nothing holds it back.
+             */
+            closedMonth?: null | number;
             /**
              * Format: date-time
              * @description Коли згорнуто (UTC).
@@ -45768,6 +45778,8 @@ export interface components {
         /** @description Звідки комірка отримує значення з PI. */
         CellSourceView: {
             binding?: null | components["schemas"]["CellBindingView"];
+            /** @description A cell of a row window that a person emptied: `ComesBack` - the next load writes its number, `StillAsked` - the source has not answered; else `null`. */
+            emptyWindow?: null | string;
             /** @description D-465: події PI, що ведуть рядок комірки (рядок `EF-…`); порожньо — не рядок події. */
             eventSources: components["schemas"]["CellEventSourceItem"][];
             eventSourcesPart?: null | components["schemas"]["ListPart"];
@@ -46600,6 +46612,8 @@ export interface components {
         };
         /** @description Опис колонки для клієнта. */
         ColumnDto: {
+            /** @description Approved months this column is no part of: the template got it after their approval; null - none. */
+            addedAfterApprovalOf?: null | number[];
             calculatedBy?: null | components["schemas"]["ColumnMethodologyDto"][];
             code: string;
             dataType: string;
@@ -46611,6 +46625,8 @@ export interface components {
             headerGroupId?: null | number;
             /** Format: int32 */
             id: number;
+            /** @description The column is empty here for that reason; false with months named - the page of a year shows the value of the open ones. */
+            isLeftOut?: boolean;
             isReadOnly: boolean;
             isRequired: boolean;
             /** @default false */
@@ -47245,6 +47261,12 @@ export interface components {
             dryRun: boolean;
             /** @description Мапінг-якір збору. */
             fieldMap: components["schemas"]["CellBindingFieldMapDto"];
+            /**
+             * Format: int32
+             * @description Cells of these columns in all documents that hold a number a person entered, approved and closed months too. The numbers stay and are marked
+             *     as manual; a trial run counts them, a write marks them.
+             */
+            manualCells: number;
             /** @description Межі вікна на рік першого проєкту таблиці (поточний рік у поясі проєкту). */
             windowPreview: components["schemas"]["CellWindowPreviewDto"];
         };
@@ -50641,6 +50663,7 @@ export interface components {
             import: components["schemas"]["GasImportStatusDto"];
             /** @description Потоки. */
             streams: components["schemas"]["GasStreamListItemDto"][];
+            sumCheck: null | components["schemas"]["GasSumCheckDto"];
         };
         /** @description Потік у переліку. */
         GasStreamListItemDto: {
@@ -50651,7 +50674,7 @@ export interface components {
             caseCount: number;
             /**
              * Format: int32
-             * @description Версій, у яких Σ поза 100 ± 0.5 (зокрема без складу).
+             * @description Versions whose sum is further from 100 % than the rule allows, or that have no composition.
              */
             deviatingVersions: number;
             /** @description Прихований у списках. */
@@ -50674,7 +50697,7 @@ export interface components {
             latestFrom: null | string;
             /**
              * Format: int32
-             * @description Версій, у яких 0 &lt; Σ &lt; 90 % (у FLERT — 7 кейсів): найімовірніше неповний склад.
+             * @description Those of them with 0 &lt; Σ &lt; 90 %: most likely an incomplete composition.
              */
             lowSumVersions: number;
             /** @description Назва. */
@@ -50719,10 +50742,20 @@ export interface components {
             /** @description Номер. */
             number: null | string;
         };
+        /** @description The comparison of the sum of the components with 100 %, as the rule of the registry of cases sets it. */
+        GasSumCheckDto: {
+            /** @description Code of the registry of cases that holds the rule. */
+            registryCode: string;
+            /** @description Code of the rule; `null` - no active rule adds up the components. */
+            ruleCode: null | string;
+            /**
+             * Format: decimal
+             * @description Allowed deviation from 100, mol %; `null` - the sum is not compared: no rule, or the tolerance of the named one is not a number.
+             */
+            tolerance: null | string;
+        };
         /** @description Нова версія кейсу (або перша версія нового кейсу). */
         GasVersionCreateRequest: {
-            /** @description Підтвердження Σ поза 100 ± 0.5. */
-            acceptSumDeviation: boolean;
             /** @description Кейс. */
             caseName: string;
             /** @description Компоненти. */
@@ -50818,8 +50851,6 @@ export interface components {
         };
         /** @description Зміна версії. */
         GasVersionUpdateRequest: {
-            /** @description Підтвердження Σ поза 100 ± 0.5. */
-            acceptSumDeviation: boolean;
             /** @description Компоненти (повний склад версії). */
             components: components["schemas"]["GasComponentValue"][];
             /**
@@ -63045,6 +63076,8 @@ export interface components {
              * @description Коли затверджено місяць споживача (UTC, найраніший аркуш); `null` — не затверджено.
              */
             approvedAt: null | string;
+            /** @description Names of the approved sheets that hold the older numbers (only `SourceChangedAfterApproval`); `null` — the row is about the month as a whole. */
+            approvedSheets?: null | components["schemas"]["LocalizedText"][];
             /**
              * @description `SourceMonthNotApproved` — місяць споживача не затверджено, а місяць джерела не затверджено (подання й
              *             затвердження заблоковано, `sourceMonthNotApproved`); `SourceChangedAfterApproval` — місяць споживача
@@ -63391,6 +63424,7 @@ export interface components {
              * @default false
              */
             neverCalculated: boolean;
+            outOfDate?: null | components["schemas"]["ValidationMessage"];
             /**
              * Format: int32
              * @description Ключ періоду.
@@ -66282,6 +66316,60 @@ export interface components {
             /**
              * Format: int32
              * @description Таблиця, у якій знайдено зауваження.
+             */
+            tableDefId: number;
+        };
+        /** @description Повідомлення валідації. */
+        ValidationMessage: {
+            /** @description Чи блокує збереження. `true` **лише** для коміркового `Error` (R-B3). */
+            blocksSave: boolean;
+            /** @description Колонка; `null` — рівень рядка і вище. */
+            columnCode: null | string;
+            /**
+             * @description ✎ D-584: заголовок колонки ColumnCode мовою читача (ValidationColumnHeaders) — лише у
+             *     відповіді клієнту; у збережений підсумок не пишеться (`null`).
+             */
+            columnHeader?: null | string;
+            /** @description Локалізований текст. */
+            message: string;
+            /**
+             * @description Ключ каталогу `sys_ecr.UiString` (ValidationMessageTemplates) для повідомлень двигуна
+             *     (Check, структурні, зламане правило): читання підставляє Params у шаблон МОВОЮ ЧИТАЧА
+             *     (T2-07 / T3-03 / T4-06). `null` — старий збережений результат або текст правила (його мови несе
+             *     `MessageL10n`): тоді працює Message як є.
+             */
+            messageKey?: null | string;
+            /**
+             * @description ✎ 25.11 (банер обов'язкових колонок): коди методологій, яким потрібна колонка ColumnCode
+             *     рядка (`ECR-CALC-0437`) — одне повідомлення на (рядок, колонку), а не на кожну методологію. Клієнт зводить
+             *     їх по колонці між рядками й будує текст мовою інтерфейсу. `null` — для решти повідомлень.
+             */
+            methodologies?: null | string[];
+            /**
+             * @description Підстановки шаблону (значення вже текстом за інваріантною культурою). ⛔ Містять значення джерела Check:
+             *     назовні НЕ віддаються (DTO несе лише текст), а повідомлення, приховане за `HiddenValidationIssues.CanSee`,
+             *     до локалізації не доходить.
+             */
+            params?: null | {
+                [key: string]: string;
+            };
+            /** @description Рядок; `null` — рівень таблиці або документа. */
+            rowKey: null | string;
+            /** @description Код правила з `cfg.ValidationRule`. */
+            ruleCode: string;
+            /** @description Рівень. */
+            severity: components["schemas"]["ValidationSeverity"];
+            /** @description Колонка джерела зв'язку Check; `null` — лише рівень таблиці. */
+            sourceColumnCode?: null | string;
+            /**
+             * Format: int32
+             * @description Таблиця ДРУГОЇ сторони зв'язку Check (джерело); текст містить її значення, тож читач без права на неї
+             *     не бачить повідомлення (T1-01). `null` — повідомлення однобічне.
+             */
+            sourceTableDefId?: null | number;
+            /**
+             * Format: int32
+             * @description Таблиця.
              */
             tableDefId: number;
         };

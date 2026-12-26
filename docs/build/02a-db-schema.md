@@ -2764,6 +2764,17 @@ CREATE TABLE wf.ApprovedHiddenRow
 );
 GO
 
+-- Common columns a template version added after the approval: written by the move of the document to the new version, removed by the
+-- return of the month. The month neither shows nor counts them, and its approval does not protect them. Migration LC01.
+CREATE TABLE wf.ApprovedLateColumn
+(
+    ApprovalStateId bigint NOT NULL,
+    ColumnDefId     int    NOT NULL,   -- cfg.ColumnDef, no foreign key: a discarded version deletes columns
+    CONSTRAINT PK_ApprovedLateColumn PRIMARY KEY (ApprovalStateId, ColumnDefId),
+    CONSTRAINT FK_ApprLateColumn_State FOREIGN KEY (ApprovalStateId) REFERENCES wf.ApprovalState (Id)
+);
+GO
+
 -- Журнал переходів стану (BE-11): лише вставка, тим самим комітом, що й зміна
 -- wf.ApprovalState. ⚠ Починається ПОРОЖНІМ — переходи до міграції
 -- BE11ApprovalEvent не відновлювалися.
@@ -3686,6 +3697,12 @@ GO
 > версію, `50005` DELETE колонки/рядка; текст несе ключ
 > `[ECR-TMPL-0409 structurallyFrozen]`. Дозволено: усе в Draft; презентаційні
 > поля колонки/рядка в будь-якому стані. Тести — `FrozenVersionTriggerTests`.
+>
+> ✎ **2026-12-24.** Додано `TR_TableDef_Immutable` (`50006`: `SheetDefId`, `Code`, `IsDeleted`), `TR_SheetDef_Immutable`
+> (`50007`: `TemplateVersionId`, `Code`, `IsDeleted`), `TR_FormulaDependency_Immutable` (`50008`: ребра формул шаблону; виняток —
+> стартовий дозапис опису читань `DOCVALUE`); `TR_ColumnDef_Immutable` відхиляє і зміну місяця колонки (`IsMonthColumn`,
+> `MonthNumber`) та її прибирання (`IsDeleted`), `TR_RowDef_Immutable` — прибирання рядка (`IsDeleted`). Відмова, що
+> дійшла до API, — 409 `ECR-TMPL-0409`. Тести — `FrozenVersionTablesAndSheetsTriggerTests`.
 
 ```sql
 CREATE OR ALTER TRIGGER cfg.TR_ColumnDef_Immutable

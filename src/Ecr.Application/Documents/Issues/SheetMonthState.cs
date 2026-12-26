@@ -4,6 +4,7 @@ using Ecr.Application.Documents.CalcStatus;
 using Ecr.Application.Ports;
 using Ecr.Application.Validation;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.ValueObjects;
 using Ecr.Domain.Enums;
 
 namespace Ecr.Application.Documents.Issues;
@@ -351,6 +352,8 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     /// <param name="periodKey">Місяць.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="bindings">Bindings of these tables that the caller has read for several months; <c>null</c> - they are read here.</param>
+    /// <param name="known">State of the months that the caller has read; <c>null</c> - it is read here.</param>
+    /// <param name="readerCopy">A copy of the only sheet that is asked; <c>null</c> - the originals.</param>
     public static async Task<IReadOnlyList<ValidationMessage>> LiveStaleMessagesAsync(
         StaleCheckDependencies deps,
         TemplateVersionSnapshot snapshot,
@@ -359,21 +362,27 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         long documentId,
         int periodKey,
         CancellationToken ct,
-        ResultBindings? bindings = null)
+        ResultBindings? bindings = null,
+        IReadOnlyDictionary<int, CalculationFreshness>? known = null,
+        (int SheetDefId, long SheetCopyId)? readerCopy = null)
     {
         ArgumentNullException.ThrowIfNull(deps);
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(presentTables);
 
         // R4: an approved sheet is asked about the methodologies it was approved with, like its grid. One command for all sheets.
-        var ofMonth = bindings ?? await ResultBindings
-            .ReadWithoutVersionsAsync(deps.Methodologies, documentId, [periodKey], [.. presentTables], ct)
-            .ConfigureAwait(false);
+        // A copy asks as its submission does: the approval of the original says nothing about it.
+        var ofMonth = readerCopy is not null
+            ? null
+            : bindings ?? await ResultBindings
+                .ReadWithoutVersionsAsync(deps.Methodologies, documentId, [periodKey], [.. presentTables], ct)
+                .ConfigureAwait(false);
 
         var messages = new List<ValidationMessage>();
         var oldNumbers = new Workflow.OldNumbersRead(
             deps.Methodologies, deps.Versions, snapshot, templateVersionId, documentId, periodKey, deps.Periods,
-            yearLayout: deps.MonthRouter?.RoutesComputedVersion(templateVersionId) == true, workflow: deps.Workflow);
+            yearLayout: deps.MonthRouter?.RoutesComputedVersion(templateVersionId) == true, workflow: deps.Workflow, known: known,
+            readerCopy: readerCopy);
         foreach (var sheet in snapshot.Sheets)
         {
             var tableIds = sheet.Tables.Where(t => !t.IsDeleted && presentTables.Contains(t.Id)).Select(t => t.Id).ToList();
@@ -397,6 +406,60 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         }
 
         return messages;
+    }
+
+    /// <summary>
+    /// The same for one month before anything is known of it: the sheets are asked in full only when the month may be out of date or
+    /// one of them reads an old number of another month.
+    /// </summary>
+    /// <param name="deps">Dependencies of the check.</param>
+    /// <param name="metadata">Structure of the version.</param>
+    /// <param name="rows">Tables of the month.</param>
+    /// <param name="onlyTables">Tables of the sheet that is asked; <c>null</c> - all sheets.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="key">Month.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <param name="readerCopy">A copy of the only sheet that is asked; <c>null</c> - the originals.</param>
+    public static async Task<IReadOnlyList<ValidationMessage>> LiveStaleMessagesOfMonthAsync(
+        StaleCheckDependencies deps, IMetadataCache metadata, IRowStore rows, IReadOnlySet<int>? onlyTables, long documentId, PeriodKey key,
+        CancellationToken ct, (int SheetDefId, long SheetCopyId)? readerCopy = null)
+    {
+        ArgumentNullException.ThrowIfNull(deps);
+        ArgumentNullException.ThrowIfNull(metadata);
+        ArgumentNullException.ThrowIfNull(rows);
+
+        var ofMonth = await FreshnessAsync(deps.Methodologies, documentId, key.Value, tableDefIds: null, ct).ConfigureAwait(false);
+        var instances = (await rows.GetTableInstancesAsync(documentId, key, ct).ConfigureAwait(false))
+            .Where(i => i.SheetCopyId is null && onlyTables?.Contains(i.TableDefId) != false)
+            .ToList();
+        if (instances.Count == 0)
+        {
+            return [];
+        }
+
+        var versionId = instances[0].TemplateVersionId;
+        var snapshot = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
+        var tables = instances.Select(i => i.TableDefId).ToHashSet();
+        return readerCopy is not null || ofMonth.MayHaveSheetBehind || await ReadsOldNumberAsync().ConfigureAwait(false)
+            ? await LiveStaleMessagesAsync(deps, snapshot, versionId, tables, documentId, key.Value, ct, readerCopy: readerCopy).ConfigureAwait(false)
+            : [];
+
+        // The month itself may be up to date while a sheet reads an old number of another month: the submission is refused for that too.
+        async Task<bool> ReadsOldNumberAsync()
+        {
+            var oldNumbers = new Workflow.OldNumbersRead(
+                deps.Methodologies, deps.Versions, snapshot, versionId, documentId, key.Value, deps.Periods,
+                yearLayout: deps.MonthRouter?.RoutesComputedVersion(versionId) == true, asked: ofMonth, workflow: deps.Workflow);
+            foreach (var sheet in snapshot.Sheets.Where(s => s.Tables.Any(t => !t.IsDeleted && tables.Contains(t.Id))))
+            {
+                if ((await oldNumbers.MonthsBehindAsync(sheet.Id, ct).ConfigureAwait(false)).Count > 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
     }
 
     /// <summary>

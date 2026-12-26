@@ -2461,8 +2461,8 @@ public sealed class AccessDecisionService(
         }
 
         // The owner's rule: a row added after a month was approved is not a part of what was approved, so that approval does
-        // not protect its shared values. It covers B79 and the rule below alike.
-        var approvedBeforeRow = annualPeriods is null && slice.IntegrationYear is null ? null : slice.ApprovedBeforeRow(rowKey);
+        // not protect its shared values. The same for a column the template got later. It covers B79 and the rule below alike.
+        var approvedBeforeRow = annualPeriods is null && slice.IntegrationYear is null ? null : slice.ApprovedBeforeCell(rowKey, column.Id);
 
         // ✎ B79: ОСТАННЄ правило — лише там, де все інше дозволило (архів, період, RowLocked, NoGrant, вікно доступу
         // перемагають): затверджений місяць року відхиляє правку стовпця, від якого залежать розрахунки місяців.
@@ -2680,6 +2680,26 @@ public sealed class AccessDecisionService(
             => RowsAfterApproval.GetValueOrDefault(rowKey);
 
         /// <summary>
+        /// Column → approvals (sheet, month) that do not cover it (<see cref="LateColumnRule"/>); only columns that have such approvals.
+        /// </summary>
+        public IReadOnlyDictionary<int, HashSet<(int SheetDefId, int Period)>> LateColumns { get; init; } = NoLateColumns;
+
+        private readonly Dictionary<(HashSet<(int SheetDefId, int Period)> Row, int ColumnDefId), HashSet<(int SheetDefId, int Period)>> _before = [];
+
+        /// <summary>Approvals older than the row or than the column: they do not protect the cell; <c>null</c> — all of them do.</summary>
+        /// <remarks>Equal answers are ONE set: the write groups the cells by it (<c>PatchCellsHandler</c>, integrations).</remarks>
+        public HashSet<(int SheetDefId, int Period)>? ApprovedBeforeCell(string rowKey, int columnDefId)
+        {
+            var row = ApprovedBeforeRow(rowKey);
+            if (!LateColumns.TryGetValue(columnDefId, out var column) || row is null)
+            {
+                return row ?? column;
+            }
+
+            return _before.TryGetValue((row, columnDefId), out var both) ? both : _before[(row, columnDefId)] = [.. row, .. column];
+        }
+
+        /// <summary>
         /// ✎ B79 (квіз 16.11): ІНШІ аркуші документа (читачі стовпців версії) → їхні затверджені місяці року, з кодом
         /// аркуша; порожньо — таких немає. Аркуш самого зрізу — у <see cref="ApprovedMonths"/>.
         /// </summary>
@@ -2749,6 +2769,9 @@ public sealed class AccessDecisionService(
 
     private static readonly IReadOnlyDictionary<int, IReadOnlyList<long>> NoReaderCopies =
         new Dictionary<int, IReadOnlyList<long>>();
+
+    private static readonly IReadOnlyDictionary<int, HashSet<(int SheetDefId, int Period)>> NoLateColumns =
+        new Dictionary<int, HashSet<(int SheetDefId, int Period)>>();
 
     private static readonly IReadOnlyDictionary<string, HashSet<(int SheetDefId, int Period)>> NoRowsAfterApproval =
         new Dictionary<string, HashSet<(int, int)>>();
@@ -3075,6 +3098,7 @@ public sealed class AccessDecisionService(
 
             // Rows of the document added after an approval of the year: one read per group, only when a month is approved.
             List<RowAfterApproval>? rowsAfterApproval = null;
+            List<LateColumnApproval>? lateColumnApprovals = null;
             Dictionary<int, IReadOnlyList<long>>? readerCopiesAll = null;
 
             // ✎ D-461: що з комірок групи можна замінити ручним значенням — ОДИН запит позначок на групу, і лише для
@@ -3306,6 +3330,7 @@ public sealed class AccessDecisionService(
                 }
 
                 var addedRows = NoRowsAfterApproval;
+                var lateColumns = NoLateColumns;
                 if ((annual?.Periods ?? integrationCalendar.Months) is { Count: > 0 } year
                     && (approvedMonths.Count > 0 || otherApproved.Values.Any(o => o.Months.Count > 0)))
                 {
@@ -3327,6 +3352,13 @@ public sealed class AccessDecisionService(
                                 return sets.TryGetValue(name, out var same) ? same : sets[name] = older;
                             },
                             StringComparer.OrdinalIgnoreCase);
+
+                    // With every month approved there is no open one the value could belong to: the approvals protect the column then.
+                    if (approvedMonths.Count < year.Count)
+                    {
+                        lateColumnApprovals ??= await LateColumnApprovalsAsync(documentId, year, ct).ConfigureAwait(false);
+                        lateColumns = ApprovalsOlderThanColumns(lateColumnApprovals, sheetKey);
+                    }
                 }
 
                 result[instance.Id] = new SliceContext(
@@ -3346,6 +3378,7 @@ public sealed class AccessDecisionService(
                     Dependents = dependents,
                     ApprovedMonths = approvedMonths,
                     RowsAfterApproval = addedRows,
+                    LateColumns = lateColumns,
                     IntegrationYear = integrationYear,
                     IntegrationLockMonths = integrationCalendar.CouldBeApproved,
                     OtherSheetsApproved = otherApproved,
@@ -3907,6 +3940,53 @@ public sealed class AccessDecisionService(
                 """)
             .ToListAsync(ct)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>An approval of the year with one column it does not cover, or once with <c>null</c> when it covers them all.</summary>
+    internal sealed record LateColumnApproval(int SheetDefId, long? SheetCopyId, int Period, int? ColumnDefId);
+
+    /// <summary>The approvals of the year with the columns that are late for them, for all sheets of the document. One query.</summary>
+    private Task<List<LateColumnApproval>> LateColumnApprovalsAsync(long documentId, IReadOnlyList<int> year, CancellationToken ct)
+    {
+        var (first, last) = (year[0], year[^1]);
+        return (
+                from a in db.ApprovalStates.AsNoTracking()
+                where a.DocumentId == documentId && a.PeriodKey >= first && a.PeriodKey <= last && a.Status == DocumentStatus.Approved
+                join m in db.ApprovedLateColumns.AsNoTracking() on a.Id equals m.ApprovalStateId into marks
+                from mark in marks.DefaultIfEmpty()
+                select new LateColumnApproval(a.SheetDefId, a.SheetCopyId, a.PeriodKey, (int?)mark!.ColumnDefId))
+            .ToListAsync(ct);
+    }
+
+    /// <summary>
+    /// Approvals each late column is newer than, by the same rule as for a row: the own sheet by its own copy, another sheet only when
+    /// the column is newer than the approval of every copy of it.
+    /// </summary>
+    private static IReadOnlyDictionary<int, HashSet<(int SheetDefId, int Period)>> ApprovalsOlderThanColumns(
+        List<LateColumnApproval> approvals, SheetKey own)
+    {
+        if (!approvals.Exists(a => a.ColumnDefId is not null))
+        {
+            return NoLateColumns;
+        }
+
+        var result = new Dictionary<int, HashSet<(int SheetDefId, int Period)>>();
+        foreach (var month in approvals.Where(a => a.SheetDefId != own.SheetDefId || a.SheetCopyId == own.SheetCopyId)
+                     .GroupBy(a => (a.SheetDefId, a.Period)))
+        {
+            var copies = month.Select(a => a.SheetCopyId).Distinct().Count();
+            foreach (var column in month.Where(a => a.ColumnDefId is not null).GroupBy(a => a.ColumnDefId!.Value).Where(c => c.Count() == copies))
+            {
+                if (!result.TryGetValue(column.Key, out var older))
+                {
+                    result[column.Key] = older = [];
+                }
+
+                older.Add(month.Key);
+            }
+        }
+
+        return result;
     }
 
     /// <summary>

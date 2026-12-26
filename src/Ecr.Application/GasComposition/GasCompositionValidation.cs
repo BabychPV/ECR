@@ -15,14 +15,12 @@ public sealed record GasComponentValue(string Code, decimal MolPct);
 /// <param name="MwHysys">Молярна маса (HYSYS); <c>null</c> — невідома.</param>
 /// <param name="Z">Коефіцієнт стисливості; <c>null</c> — невідомий.</param>
 /// <param name="Components">Компоненти; нульові ігноруються (нуль = рядка немає).</param>
-/// <param name="AcceptSumDeviation">Людина підтвердила, що Σ поза 100 ± 0.5 (або складу немає) — так і має бути.</param>
 public sealed record GasVersionValues(
     decimal? TemperatureC,
     decimal? DensityOp,
     decimal? MwHysys,
     decimal? Z,
-    IReadOnlyList<GasComponentValue> Components,
-    bool AcceptSumDeviation);
+    IReadOnlyList<GasComponentValue> Components);
 
 /// <summary>Перевірені значення: ненульові компоненти за кодом і Σ.</summary>
 /// <param name="Components">Ненульові компоненти, код → мол.% (порядок запиту).</param>
@@ -31,12 +29,11 @@ public sealed record GasVersionValues(
 public sealed record GasValidatedValues(IReadOnlyDictionary<string, decimal> Components, decimal Sum, bool NoComposition);
 
 /// <summary>
-/// Перевірка значень версії (D-NEW): FLERT не перевіряв нічого; тут — діапазони, дублі, відомі компоненти і Σ = 100 ± 0.5
-/// або явне підтвердження.
+/// Checks the values of a version: ranges, duplicates, known components.
 /// </summary>
 /// <remarks>
-/// ⚠ Σ поза допуском — НЕ безумовна помилка: у FLERT 18 версій з Σ ≠ 100 і 16 без складу, вони мусять лишатися
-/// редагованими (температура, дата). Тому відмова лише без підтвердження <see cref="GasVersionValues.AcceptSumDeviation"/>.
+/// ⛔ A sum that is not 100 %, and a version without a composition, are findings and never a refusal (decision of the owner): the version is
+/// saved, and the page marks it (<see cref="GasCompositionRules.Deviates"/>).
 /// </remarks>
 public static class GasCompositionValidation
 {
@@ -48,9 +45,6 @@ public static class GasCompositionValidation
 
     /// <summary>Ключ: невідомий компонент.</summary>
     public const string ComponentUnknownKey = "err.ECR-REG-0422.gasCompositionComponentUnknown";
-
-    /// <summary>Ключ: Σ поза допуском і не підтверджено.</summary>
-    public const string SumDeviationKey = "err.ECR-REG-0422.gasCompositionSumDeviation";
 
     /// <summary>Ключ: властивість поза діапазоном (температура нижче абсолютного нуля, від'ємні ρ/MW/Z).</summary>
     public const string PropertyRangeKey = "err.ECR-REG-0422.gasCompositionPropertyRange";
@@ -106,16 +100,7 @@ public static class GasCompositionValidation
             }
         }
 
-        var sum = components.Values.Sum();
-        var noComposition = components.Count == 0;
-        if ((noComposition || Math.Abs(sum - 100m) > GasCompositionRules.SumTolerance) && !values.AcceptSumDeviation)
-        {
-            throw Invalid(SumDeviationKey,
-                $"Sum of mol% = {Text(sum)} - outside 100 +/- {Text(GasCompositionRules.SumTolerance)}. Fix the composition or confirm saving.",
-                ("sum", Text(sum)));
-        }
-
-        return new GasValidatedValues(components, sum, noComposition);
+        return new GasValidatedValues(components, components.Values.Sum(), components.Count == 0);
     }
 
     /// <summary>Код у тому написанні, яке має довідник (коди без урахування регістру).</summary>

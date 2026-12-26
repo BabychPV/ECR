@@ -185,10 +185,14 @@ public sealed partial class YearResultInApprovedMonthTests
         Assert.Equal((20m, 20m, 90m), (await ShownAsync(writer, w, 3), await ShownAsync(writer, w, 5), await MonthResultAsync(writer, w)));
     }
 
+    /// <summary>
+    /// Complete runs only. An attempt that was put off keeps its failed row on purpose: it may have written cells already, and by the row the next
+    /// press knows that the month has to be calculated again.
+    /// </summary>
     private static async Task<int> RunsOfFirstMonthAsync(World w)
     {
         await using var db = w.Builder.CreateContext();
-        return await db.CalculationRuns.CountAsync(r => r.DocumentId == w.Doc.DocumentId && r.PeriodKey == Period(1));
+        return await db.CalculationRuns.CountAsync(r => r.DocumentId == w.Doc.DocumentId && r.PeriodKey == Period(1) && r.Status != "Failed");
     }
 
     /// <summary>A submitted month shows another number of the year than the one it was submitted with: its approver is told.</summary>

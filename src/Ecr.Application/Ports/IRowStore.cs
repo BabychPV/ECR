@@ -458,23 +458,50 @@ public interface IRowStore
         => Task.FromResult<IReadOnlySet<long>>(new HashSet<long>());
 
     /// <summary>
+    /// The common columns of the table instances that were added to the template after an approval (<c>LateColumnRule</c>). Whoever
+    /// shows or counts the values of a month asks for them together with the late rows. One command for any number of instances.
+    /// </summary>
+    /// <param name="tableInstanceIds">Table instances of the month.</param>
+    /// <param name="periodKey">The month.</param>
+    /// <param name="view">What the values are read for.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>The default (test doubles that know no approvals) knows of none; the real one is <c>RowStore</c>.</remarks>
+    public Task<IReadOnlyList<Security.LateColumn>> GetLateColumnsAsync(
+        IReadOnlyCollection<long> tableInstanceIds, PeriodKey periodKey, Security.LateRowsOf view, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<Security.LateColumn>>([]);
+
+    /// <summary>
+    /// The same for a whole document and several months, for who lays the months of a year side by side; one command. A month without
+    /// table instances is told as well.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKeys">Months.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>The default (test doubles that know no approvals) knows of none; the real one is <c>RowStore</c>.</remarks>
+    public Task<IReadOnlyList<Security.LateColumnOfMonth>> GetLateColumnsOfMonthsAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<Security.LateColumnOfMonth>>([]);
+
+    /// <summary>
     /// R4: gives the tables of a month the rows of the year they lack: those added while the month was approved. A row deleted in the
-    /// month is not brought back. The added rows are journalled, so the results of the month count as out of date.
+    /// month is not brought back. The added rows are journalled, so the results of the month count as out of date. The first month holds the rows
+    /// of the year, so it lacks none: those that were left out of it while it was approved are journalled as added.
     /// </summary>
     /// <param name="documentId">Document.</param>
     /// <param name="sheetDefId">Sheet, the original.</param>
     /// <param name="periodKey">The month.</param>
+    /// <param name="approvedRowMark">The row mark of the approval that ended; <c>null</c> - not known, then no row was left out.</param>
     /// <param name="userId">Who returned the month.</param>
     /// <param name="at">When.</param>
     /// <param name="correlationId">Correlation of the request.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>How many rows were added.</returns>
+    /// <returns>How many rows the month has that it did not have.</returns>
     /// <remarks>
     /// Inside the caller's transaction, which holds the lock of the sheet for the month. The number of commands does not depend on the
     /// number of rows. The default (test doubles without month columns) adds nothing; the real one is <c>RowStore</c>.
     /// </remarks>
     public Task<int> AddMissingRowsOfYearAsync(
-        long documentId, int sheetDefId, PeriodKey periodKey, int userId, DateTime at, string? correlationId, CancellationToken ct)
+        long documentId, int sheetDefId, PeriodKey periodKey, long? approvedRowMark, int userId, DateTime at, string? correlationId, CancellationToken ct)
         => Task.FromResult(0);
 
     /// <summary>

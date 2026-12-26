@@ -154,6 +154,25 @@ public sealed class SubmissionSourceGateTests
         Assert.Null(anchor);
     }
 
+    /// <summary>
+    /// The source of an approved sheet changed and no journal entry tells when: the sheet of the same month that is still open is not
+    /// refused for it. A source month that is not approved (the same kind, no change of data) still refuses.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "sweep-B-1")]
+    public async Task A_changed_source_of_an_approved_sheet_does_not_refuse_the_open_one()
+    {
+        var reader = Reader(
+            Row(ISourceIssueReader.SourceChangedAfterApproval, Feb, Feb, null) with { DataChanged = true },
+            Row(ISourceIssueReader.SourceChangedAfterApproval, Mar, Mar, null));
+
+        var (periods, _, _) = await SubmissionSourceGate.ApplyAsync(reader, Document, Periods, Months, null, CancellationToken.None);
+
+        Assert.Null(periods.Single(p => p.PeriodKey == Feb).UnapprovedSourcePeriodKey);
+        Assert.Equal(Mar, periods.Single(p => p.PeriodKey == Mar).UnapprovedSourcePeriodKey);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait("Decision", "D-559")]

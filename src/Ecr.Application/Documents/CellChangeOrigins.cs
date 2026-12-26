@@ -58,10 +58,24 @@ public static class CellChangeOrigins
     public const string SheetReturned = "SheetReturned";
 
     /// <summary>
-    /// A methodology was published while the month was closed with its project (window, archive): written when the month opens again, like
-    /// <see cref="SheetReturned"/>.
+    /// A new version of a methodology is in force in the month: written in the transaction of the publication, and for a month that was closed
+    /// with its project (window, archive) when it opens again, like <see cref="SheetReturned"/>.
     /// </summary>
     public const string MethodologyPublished = "MethodologyPublished";
+
+    /// <summary>
+    /// The header of the document changed: the results of its calculated months are out of date until their next calculation, whatever becomes
+    /// of the job that the change queues. Written in the transaction of the change: the header has no month and no line in the journal of the cells.
+    /// </summary>
+    /// <remarks>An input origin (not in <see cref="NotInputOriginsSql"/>), as <see cref="SheetReturned"/>.</remarks>
+    public const string HeaderChanged = "HeaderChanged";
+
+    /// <summary>
+    /// The name of a sheet of the document changed (renamed, a copy added or removed) and its formulas show it: their values in this month are out of
+    /// date until its next calculation, whatever becomes of the job that the change queues. Written in the transaction of the change.
+    /// </summary>
+    /// <remarks>An input origin (not in <see cref="NotInputOriginsSql"/>), as <see cref="SheetReturned"/>.</remarks>
+    public const string SheetNameChanged = "SheetNameChanged";
 
     /// <summary>
     /// A registry that the template formulas of the month read changed while the month had no run: one entry of <c>aud.RowChange</c> without a row,

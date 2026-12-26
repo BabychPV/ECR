@@ -161,6 +161,9 @@ function render(key: string, rawParams: Record<string, string>): string | null {
       return t('coverageEvents.pointCeiling', params);
     case 'coverageEvents.keptManual':
       return t('coverageEvents.keptManual', params);
+    // F109: several cells of a table, told in one line.
+    case 'coverageEvents.keptManualCells':
+      return t('coverageEvents.keptManualCells', params);
     case 'coverageEvents.writeConflict':
       return t('coverageEvents.writeConflict', params);
     case 'coverageEvents.needsConfirmation':
@@ -209,6 +212,11 @@ function render(key: string, rawParams: Record<string, string>): string | null {
       return t('coverageEvents.eventsSameStart', params);
     case 'coverageEvents.eventTwoRows':
       return t('coverageEvents.eventTwoRows', params);
+    // The filters of all templates that have the event reject it: its row is not updated any more.
+    case 'coverageEvents.eventNoTemplateTakes':
+      return t('coverageEvents.eventNoTemplateTakes', params);
+    case 'coverageEvents.eventsNoTemplateTakes':
+      return t('coverageEvents.eventsNoTemplateTakes', params);
     case 'coverageEvents.skippedDependency':
       return t('coverageEvents.skippedDependency', params);
     // D2-02: materialization of a finished period — incomplete coverage (a number was written) and "no data".

@@ -101,7 +101,7 @@ public sealed class GetValidationResultHandler(
                 live = await Issues.SheetMonthState.LiveStaleMessagesAsync(
                         new Issues.StaleCheckDependencies(methodologies, templateVersions, scriptRuntime, access, profile, periods, monthRouter, workflow),
                         snapshot, versionId, instances.Select(i => i.TableDefId).ToHashSet(), documentId, periodKey.Value, ct,
-                        year?.Bindings)
+                        year?.Bindings, year?.Freshness)
                     .ConfigureAwait(false);
             }
         }

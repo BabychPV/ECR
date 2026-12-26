@@ -61,6 +61,8 @@ internal static class OutdatedYearResults
                      WHERE r.PeriodKey = a.PeriodKey AND r.TableInstanceId = i.Id AND r.IsDeleted = 0
                        AND (r.RowDefId IS NOT NULL OR a.ApprovedRowMark IS NULL OR r.Id <= a.ApprovedRowMark)) shown
         WHERE mark.since IS NOT NULL AND shown.n > 0
+          -- A column added after the approval has no number that could be out of date: LateRowYearResults names it.
+          AND NOT {LateRowYearResults.LateColumn}
           -- Changed was not only a row of this table that was added after the approval: that one is named by LateRowYearResults.
           AND (EXISTS (SELECT 1 FROM doc.Period p
                        JOIN aud.RowChange gone WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
@@ -85,7 +87,7 @@ internal static class OutdatedYearResults
     /// without an approved first month costs no command of its own. <c>Since</c> tells them apart.
     /// </summary>
     public static readonly string ListSql = $"""
-        SELECT a.DocumentId, x.j, s.TemplateVersionId, i.Id, CAST(0 AS bigint), c.Code, CAST(0 AS bit), a.PeriodKey, t.Id, t.Code, c.Id, c.Code, b.MethodologyId,
+        SELECT a.DocumentId, x.j, s.TemplateVersionId, i.Id, CAST(0 AS bigint), 0, c.Code, CAST(0 AS bit), a.PeriodKey, t.Id, t.Code, c.Id, c.Code, b.MethodologyId,
                (SELECT m.Code FROM calc.Methodology m WHERE m.Id = b.MethodologyId), shown.firstRow, shown.n, ISNULL(a.ApprovedAt, a.SubmittedAt), mark.since
         FROM (SELECT d.Id AS d, d.ProjectId AS j
               FROM (SELECT DISTINCT CAST(k.value AS bigint) AS id FROM OPENJSON(@lateDocuments) k) w

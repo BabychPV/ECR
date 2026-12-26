@@ -35,7 +35,7 @@ namespace Ecr.Api.Tests;
 /// </para>
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class SubmissionTargetQueryCountTests : IAsyncLifetime
+public sealed class SubmissionTargetQueryCountTests(Xunit.Abstractions.ITestOutputHelper output) : IAsyncLifetime
 {
     // ⛔ b30 AC-4: ВЛАСНА база. Кількість звернень цього запиту залежить від ГЛОБАЛЬНОГО стану бази: `DocumentSourceIssues.ListAsync`
     // питає, чи є в базі хоч одна зв'язка `ApprovedOnly`/`Any` (`BindingKindsAsync`), і лише тоді читає стани аркушів і зв'язки
@@ -124,15 +124,21 @@ public sealed class SubmissionTargetQueryCountTests : IAsyncLifetime
         Assert.Contains("\"canDecide\":true", few.Body, StringComparison.Ordinal);
         Assert.Contains("\"canReturn\":true", few.Body, StringComparison.Ordinal);
 
-        // Шість поданих і шість затверджених.
-        await StatesAsync(s, submitted: [1, 2, 3, 4, 5, 6], approved: [7, 8, 9, 10, 11, 12]).ConfigureAwait(true);
+        // Six submitted and five approved: like above, one more month can be submitted, so H01 asks whether its numbers are old.
+        await StatesAsync(s, submitted: [1, 2, 3, 4, 5, 6], approved: [7, 8, 9, 10, 11]).ConfigureAwait(true);
         var many = await MeasureAsync().ConfigureAwait(true);
         Assert.Contains("\"canRecall\":true", many.Body, StringComparison.Ordinal);
 
+        // Nothing is left to submit: nothing is asked about old numbers.
+        await StatesAsync(s, submitted: [1, 2, 3, 4, 5, 6], approved: [7, 8, 9, 10, 11, 12]).ConfigureAwait(true);
+        var none = await MeasureAsync().ConfigureAwait(true);
+        output.WriteLine($"commands: 1+1 {few.Total}, 6+5 {many.Total}, 6+6 (nothing to submit) {none.Total}");
+        Assert.True(none.Total < many.Total, $"{none.Total} commands with nothing to submit, {many.Total} with a month to submit.\n{none.Detail}");
+
         Assert.True(
             many.Total == few.Total,
-            $"Кількість звернень залежить від кількості місяців: {few.Total} (1+1) проти {many.Total} (6+6).\n"
-            + $"1+1:\n{few.Detail}\n6+6:\n{many.Detail}");
+            $"Кількість звернень залежить від кількості місяців: {few.Total} (1+1) проти {many.Total} (6+5).\n"
+            + $"1+1:\n{few.Detail}\n6+5:\n{many.Detail}");
         Assert.True(many.Total <= MaxCommands, $"{many.Total} звернень, стеля {MaxCommands}.\n{many.Detail}");
     }
 

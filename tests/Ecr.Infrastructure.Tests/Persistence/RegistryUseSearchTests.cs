@@ -40,7 +40,7 @@ public sealed class RegistryUseDatabase : IAsyncLifetime
 /// complete answer, and the store has to give exactly it. Mutations: drop a source from the statement of the store; leave out the letter case;
 /// drop the search by id. The former search itself is red on the complete answer: it looked for the id not in every source.
 /// </remarks>
-public sealed class RegistryUseSearchTests(RegistryUseDatabase database, ITestOutputHelper output) : IClassFixture<RegistryUseDatabase>
+public sealed partial class RegistryUseSearchTests(RegistryUseDatabase database, ITestOutputHelper output) : IClassFixture<RegistryUseDatabase>
 {
     /// <summary>Codes that are parts of one another, hold characters special to <c>LIKE</c>, letters with look-alikes, Cyrillic; ids likewise.</summary>
     private static readonly (int Id, string Code)[] Registries =
@@ -156,6 +156,69 @@ public sealed class RegistryUseSearchTests(RegistryUseDatabase database, ITestOu
         Assert.True(now < former * 0.5, $"The facts of a registry cost {now} ms of processor time, the former search of the texts alone {former} ms.");
     }
 
+    /// <summary>perf-registry-where-used: the size of a real configuration (420 scripts, 30,000 formulas, 150,000 columns), by command.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "perf-registry-where-used")]
+    public async Task Price_of_the_facts_by_command()
+    {
+        await using var connection = await PrepareAsync();
+        const string code = "PRICE_KIND";
+        await FillAsync(connection, "cfg.RegistryDef", "(SELECT 1 AS n)", new() { ["Id"] = "9200", ["Code"] = "N'PRICE_KIND'" });
+        static string Numbers(int count)
+            => $"(SELECT TOP ({count}) CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS int) AS n FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b)";
+        await FillAsync(connection, "cfg.FormulaDef", Numbers(30_000), new()
+        {
+            ["Id"] = "7000000 + s.n",
+            ["Expression"] = "REPLICATE(N'SUM([Sheet].[Table].[Column' + CAST(s.n % 97 AS nvarchar(9)) + N']) * [Row].[Density] / 1000.0 + ', 1 + s.n % 8)",
+        });
+        await FillAsync(connection, "calc.Methodology", Numbers(420), new() { ["Id"] = "7000000 + s.n" });
+        await FillAsync(connection, "calc.MethodologyVersion", Numbers(420), new()
+        {
+            ["Id"] = "7000000 + s.n",
+            ["MethodologyId"] = "7000000 + s.n",
+            ["ScriptText"] = "REPLICATE(CAST(N'var x = row.Volume * row.Density / 1000; // emission of the source' + NCHAR(10) AS nvarchar(max)), 450)",
+        });
+        await FillAsync(connection, "cfg.ColumnDef", Numbers(150_000), new() { ["Id"] = "7000000 + s.n" });
+        await FillAsync(connection, "cfg.RowDef", Numbers(50_000), new() { ["Id"] = "7000000 + s.n" });
+        await FillAsync(connection, "cfg.FormulaDependency", Numbers(150_000), new() { ["Id"] = "7000000 + s.n" });
+
+        await using var db = Context();
+        await db.Database.OpenConnectionAsync();
+        for (var run = 0; run < 4; run++)
+        {
+            var start = await CpuAsync(db);
+            await new RegistryDeletionStore(db).ReadFactsAsync(code, lockForChange: false, CancellationToken.None);
+            output.WriteLine($"run {run}: {await CpuAsync(db) - start} ms CPU");
+        }
+
+        // Only plans of this database: the text of another one opens that database (PlanCache).
+        var statements = await db.Database.SqlQueryRaw<string>("""
+            SET NOCOUNT ON;
+            DECLARE @own TABLE (plan_handle varbinary(64) PRIMARY KEY);
+            INSERT @own
+            SELECT cp.plan_handle
+              FROM sys.dm_exec_cached_plans AS cp
+             CROSS APPLY sys.dm_exec_plan_attributes(cp.plan_handle) AS a
+             WHERE a.attribute = N'dbid' AND TRY_CONVERT(int, a.value) = DB_ID();
+
+            DECLARE @stats TABLE (sql_handle varbinary(64), min_worker_time bigint, last_logical_reads bigint, last_dop bigint);
+            INSERT @stats
+            SELECT q.sql_handle, q.min_worker_time, q.last_logical_reads, q.last_dop
+              FROM sys.dm_exec_query_stats AS q
+              JOIN @own AS o ON o.plan_handle = q.plan_handle
+             WHERE q.last_execution_time > DATEADD(SECOND, -60, GETDATE()) AND q.execution_count = 4;
+
+            SELECT TOP (15) CONCAT(qs.min_worker_time / 1000, N' ms, ', qs.last_logical_reads, N' pages, dop ', qs.last_dop, N': ',
+                   REPLACE(REPLACE(SUBSTRING(t.text, CHARINDEX(N'SELECT', t.text), 260), NCHAR(13), N' '), NCHAR(10), N' ')) AS Value
+              FROM @stats AS qs
+             CROSS APPLY sys.dm_exec_sql_text(qs.sql_handle) AS t
+             ORDER BY qs.min_worker_time DESC
+            """).ToListAsync();
+        statements.ForEach(output.WriteLine);
+    }
+
     /// <summary>What the application takes as a use, by kind and place; the tables of references are left out.</summary>
     private static List<string> Recognised(RegistryDeletionFacts facts, IReadOnlyList<RegistryTextSource> texts)
         =>
@@ -225,7 +288,8 @@ public sealed class RegistryUseSearchTests(RegistryUseDatabase database, ITestOu
             CREATE TABLE #texts (n int NOT NULL PRIMARY KEY, t nvarchar(max) NULL);
             """);
         await ExecuteAsync(connection, """
-            INSERT #registries SELECT r.id, r.code FROM OPENJSON(@json) WITH (id int '$.Id', code nvarchar(64) '$.Code') AS r;
+            INSERT #registries SELECT r.id, r.code FROM OPENJSON(@json) WITH (id int '$.Id', code nvarchar(64) '$.Code') AS r
+             WHERE NOT EXISTS (SELECT 1 FROM cfg.RegistryDef AS d WHERE d.Id = r.id); -- The other tests of the class use the same registries.
             """, JsonSerializer.Serialize(Registries.Select(r => new { r.Id, r.Code })));
         await FillAsync(connection, "cfg.RegistryDef", "#registries", new() { ["Id"] = "s.n", ["Code"] = "s.code" });
 
@@ -290,17 +354,24 @@ public sealed class RegistryUseSearchTests(RegistryUseDatabase database, ITestOu
         await ExecuteAsync(connection, """
             CREATE PROCEDURE #fill @table nvarchar(200), @from nvarchar(max), @set nvarchar(max) AS
             BEGIN
-                DECLARE @names nvarchar(max), @values nvarchar(max), @identity int, @sql nvarchar(max);
+                DECLARE @names nvarchar(max), @values nvarchar(max), @identity int, @sql nvarchar(max),
+                        @id nvarchar(200) = (SELECT j.value FROM OPENJSON(@set) AS j WHERE j.[key] = N'Id');
                 SELECT @names = STRING_AGG(CAST(QUOTENAME(c.name) AS nvarchar(max)), N','),
                        @identity = MAX(CAST(c.is_identity AS int)),
                        @values = STRING_AGG(CAST(COALESCE(j.value,
                            CASE WHEN ty.name = N'nvarchar' AND c.max_length = -1 THEN N'N''{"en":"x"}'''
+                                WHEN u.IsUnique = 1 AND @id IS NOT NULL THEN N'N''x'' + CAST(' + @id COLLATE Latin1_General_BIN2 + N' AS nvarchar(11))'
                                 WHEN ty.name IN (N'nvarchar', N'varchar') THEN N'N''x'' + CAST(s.n AS nvarchar(9))'
                                 WHEN ty.name IN (N'datetime2', N'date') THEN N'''2026-01-01'''
                                 WHEN ty.name = N'bit' THEN N'0' ELSE N'1' END) AS nvarchar(max)), N',')
                   FROM sys.columns AS c
                   JOIN sys.types AS ty ON ty.user_type_id = c.user_type_id
                   LEFT JOIN OPENJSON(@set) AS j ON j.[key] = c.name COLLATE Latin1_General_BIN2
+                 -- The tests of the class share the database: a unique text is made of the id, or two tests write the same one.
+                 CROSS APPLY (SELECT CASE WHEN ty.name = N'nvarchar' AND c.max_length >= 24 AND EXISTS (
+                                     SELECT 1 FROM sys.index_columns AS ic JOIN sys.indexes AS i ON i.object_id = ic.object_id AND i.index_id = ic.index_id
+                                      WHERE ic.object_id = c.object_id AND ic.column_id = c.column_id AND ic.is_included_column = 0 AND i.is_unique = 1)
+                                     THEN 1 ELSE 0 END AS IsUnique) AS u
                  WHERE c.object_id = OBJECT_ID(@table) AND c.is_computed = 0 AND c.generated_always_type = 0
                    AND (j.value IS NOT NULL
                         OR (c.is_nullable = 0 AND c.default_object_id = 0 AND c.is_identity = 0 AND ty.name <> N'timestamp'));

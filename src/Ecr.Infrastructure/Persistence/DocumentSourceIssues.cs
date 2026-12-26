@@ -103,10 +103,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
         }
 
         var keys = periodKeys.Distinct().Order().ToList();
-        var states = await db.ApprovalStates.AsNoTracking()
-            .Where(s => s.DocumentId == documentId && s.SheetCopyId == null && keys.Contains(s.PeriodKey))
-            .Select(s => new { s.Id, s.PeriodKey, s.Status, s.ApprovedAt })
-            .ToListAsync(ct).ConfigureAwait(false);
+        var states = await ApprovalsAsync(documentId, keys, ct).ConfigureAwait(false);
 
         bool Approved(int periodKey)
         {
@@ -138,14 +135,21 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
         }
 
         // ✎ F5-R: лише Any — потрібен хоч один затверджений період, інакше проблем Any бути не може.
-        else if (!kinds.ApprovedOnly && !keys.Exists(Approved))
+        // One approved SHEET is enough: it keeps its numbers whatever the others do.
+        else if (!kinds.ApprovedOnly && !states.Exists(s => s.Approved))
         {
             return [];
         }
 
         // ✎ B80 N5 (F13): зв'язки споживача для ВСІХ періодів — один прохід поза циклом (раніше 2 запити на період).
-        var bindingsByPeriod = await DocumentSourceMonthGate
+        var bindingsByPeriod = preparedBindings?.GetValueOrDefault(documentId) ?? await DocumentSourceMonthGate
             .ConsumerBindingsByPeriodAsync(db, graph, documentId, keys, ct, includeAny: kinds.Any, owners).ConfigureAwait(false);
+        if (!drafts && preparedBindings?.ContainsKey(documentId) != true)
+        {
+            await ReadTogetherAsync(
+                [.. bindingsByPeriod.Select(p => new JudgedMonth(documentId, p.Key, states.FindAll(s => s.PeriodKey == p.Key), p.Value))], ct)
+                .ConfigureAwait(false);
+        }
 
         var findings = new List<SourceIssueFinding>();
         foreach (var periodKey in keys)
@@ -157,12 +161,14 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
 
             var own = states.Where(s => s.PeriodKey == periodKey).ToList();
             var approved = Approved(periodKey);
-            var approvedAt = approved && !drafts ? own.Min(s => s.ApprovedAt) : null;
+            var monthApprovedAt = approved && !drafts ? own.Min(s => s.ApprovedAt) : null;
+            var sheetsApprovedAt = drafts ? null : EarliestApproval(own);
             var stateId = own.Count == 0 ? (long?)null : own.Min(s => s.Id);
             var year = periodKey / 100;
 
             foreach (var binding in bindings)
             {
+                var approvedAt = binding.State == DocumentSourceState.Any ? sheetsApprovedAt : monthApprovedAt;
                 if (binding.State == DocumentSourceState.Any ? !drafts && approvedAt is null : drafts)
                 {
                     continue;
@@ -176,16 +182,19 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
                 if (source is null)
                 {
                     if (!drafts && binding.State == DocumentSourceState.Any
-                        && await VanishedSourceAsync(binding.Link.StatePrefix, year, documentId, periodKey, ct).ConfigureAwait(false) is { } vanished)
+                        && await VanishedSourceAsync(binding.Link.StatePrefix, year, documentId, periodKey, ct).ConfigureAwait(false) is { } vanished
+                        && StaleOf(
+                            approved ? own : await ReadingSheetsAsync(binding.Link.SourceTemplateId, documentId, periodKey, own, ct).ConfigureAwait(false),
+                            approved) is { } older)
                     {
                         var gone = vanished > 0 ? await SourceFactsAsync(vanished, ct).ConfigureAwait(false) : (ProjectCode: string.Empty, DocumentKey: string.Empty);
                         findings.AddRange(DocumentSourceGate.OwnedMonths(binding.PeriodKind, periodKey % 100).Select(month =>
                             new SourceIssueFinding(
                                 new SourceIssueRow(
                                     ISourceIssueReader.SourceChangedAfterApproval, periodKey, month, (year * 100) + month, vanished,
-                                    gone.ProjectCode, gone.DocumentKey, null, approvedAt, null),
+                                    gone.ProjectCode, gone.DocumentKey, null, older.ApprovedAt, null) { DataChanged = true },
                                 ReasonChanged,
-                                stateId)));
+                                stateId) { SheetDefIds = older.SheetDefIds }));
                     }
 
                     continue;
@@ -197,6 +206,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
                     string? reason;
                     DateTime? sourceApprovedAt = null;
                     DateTime? changedAt = null;
+                    StaleApproval? stale = null;
                     if (drafts)
                     {
                         (kind, reason) = await DraftOutdatedAsync(
@@ -212,16 +222,17 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
                         // лишалося позначеним назавжди. Межа — без годинників: Id закоміченого журналу, а не ChangedAt (мітка
                         // початку транзакції правки, годинник Api) проти StartedAt (годинник воркера); прогін, що не
                         // перерахував затверджене (перенесення, пропуск), межі не піднімає — і копії аркушів теж.
-                        changedAt = await SourceChangedAtAsync(source, year, month, approvedAt!.Value, documentId, periodKey, ct).ConfigureAwait(false);
-
                         // ✎ P-1123-20: зміни джерела БЕЗ aud.CellChange (видалення рядка подією чи людиною, новий актуальний
                         // прогін джерела з іншими F_<X>) — стан джерела зараз ≠ стану, який бачив чинний прогін споживача.
                         // ✎ Огляд b11 №5 (HIGH): стан «невідомо» (збій знімка, без графа, чинний прогін усього проєкту) — змінено;
                         // стан прогону до міграції (NULL) — за рішенням людини P-1123-21 (LegacyStateMeansChanged).
-                        var changed = changedAt is not null
-                                      || await SourceStateChangedAsync(binding.Link.StatePrefix, source, year, month, documentId, periodKey, ct).ConfigureAwait(false);
-
-                        (kind, reason) = !changed
+                        (var changed, changedAt) = await ChangeSinceApprovalAsync(
+                            binding, source, year, month, approvedAt!.Value, documentId, periodKey, ct).ConfigureAwait(false);
+                        stale = changed
+                            ? await StaleApprovalAsync(
+                                binding.Link, source, year, month, documentId, periodKey, own, changedAt, ct).ConfigureAwait(false)
+                            : null;
+                        (kind, reason) = stale is null
                             ? (null, null)
                             : (ISourceIssueReader.SourceChangedAfterApproval, ReasonChanged);
                     }
@@ -241,14 +252,14 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
                     findings.Add(new SourceIssueFinding(
                         new SourceIssueRow(
                             kind, periodKey, month, (year * 100) + month, source.DocumentId, facts.ProjectCode,
-                            facts.DocumentKey, sourceApprovedAt, approvedAt, changedAt),
+                            facts.DocumentKey, sourceApprovedAt, stale?.ApprovedAt ?? approvedAt, changedAt) { DataChanged = reason == ReasonChanged },
                         reason,
-                        stateId));
+                        stateId) { SheetDefIds = stale?.SheetDefIds });
                 }
             }
         }
 
-        return [.. findings.DistinctBy(f => (f.Row.Kind, f.Row.PeriodKey, f.Row.MonthNumber))];
+        return [.. findings.GroupBy(f => (f.Row.Kind, f.Row.PeriodKey, f.Row.MonthNumber)).Select(OneRow)];
     }
 
     /// <summary>
@@ -349,7 +360,14 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
         return seen[(consumerId, consumerPeriod)];
     }
 
+    /// <summary>A current run of a month: of a document, or of a whole project (<c>Consumer = NULL</c>; its state is not asked for).</summary>
+    private sealed record RecordedRun(long? Consumer, int ProjectId, int Period, long Id, string? SourceStateJson);
+
     /// <summary>The recorded states of consumer months, of one document or of many, in one query.</summary>
+    /// <remarks>
+    /// The runs are found by the whole key of their index: the document's own for each asked month, the one of the whole project once
+    /// per project and month. Asked with OR, the runs of all documents of the project in that month are walked for every asked document.
+    /// </remarks>
     private async Task LoadRecordedAsync(IReadOnlyCollection<(long DocumentId, int PeriodKey)> months, CancellationToken ct)
     {
         var missing = months.Where(m => !seen.ContainsKey(m)).Distinct().ToList();
@@ -358,25 +376,34 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
             return;
         }
 
-        // Every asked document with every asked period; what was not asked for is left out below.
-        var documentIds = missing.Select(m => m.DocumentId).Distinct().ToList();
-        var periodKeys = missing.Select(m => m.PeriodKey).Distinct().ToList();
-
-        var rows = await (
-                from d in db.Documents.AsNoTracking()
-                where documentIds.Contains(d.Id)
-                join r in db.CalculationRuns.AsNoTracking() on d.ProjectId equals r.ProjectId
-                where r.PeriodKey != null && periodKeys.Contains(r.PeriodKey.Value)
-                      && r.Status == Ecr.Domain.Entities.Calculations.CalculationRun.CurrentStatus
-                      && (r.DocumentId == d.Id || r.DocumentId == null)
-                select new { Consumer = d.Id, Period = r.PeriodKey!.Value, r.Id, r.DocumentId, r.SourceStateJson })
+        var asked = PeriodsByDocument(missing);
+        var rows = await db.Database.SqlQuery<RecordedRun>($"""
+                WITH a AS (SELECT j.D, d.ProjectId, j.Periods
+                             FROM OPENJSON({asked}) WITH (D bigint '$.d', Periods nvarchar(max) '$.p' AS JSON) AS j
+                            INNER LOOP JOIN doc.Document AS d WITH (FORCESEEK (PK_Document (Id))) ON d.Id = j.D)
+                SELECT a.D AS Consumer, a.ProjectId, own.PeriodKey AS Period, own.Id, own.SourceStateJson
+                  FROM a
+                 CROSS APPLY OPENJSON(a.Periods) AS p
+                 CROSS APPLY (SELECT r.PeriodKey, r.Id, r.SourceStateJson
+                                FROM calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                               WHERE r.Status = N'Current' AND r.ProjectId = a.ProjectId AND r.PeriodKey = CAST(p.[value] AS int)
+                                 AND r.DocumentId = a.D) AS own
+                UNION ALL
+                SELECT CAST(NULL AS bigint), m.ProjectId, whole.PeriodKey, whole.Id, CAST(NULL AS nvarchar(max))
+                  FROM (SELECT DISTINCT a.ProjectId, CAST(p.[value] AS int) AS PeriodKey FROM a CROSS APPLY OPENJSON(a.Periods) AS p) AS m
+                 CROSS APPLY (SELECT r.PeriodKey, r.Id
+                                FROM calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                               WHERE r.Status = N'Current' AND r.ProjectId = m.ProjectId AND r.PeriodKey = m.PeriodKey
+                                 AND r.DocumentId IS NULL) AS whole
+                """)
             .ToListAsync(ct).ConfigureAwait(false);
+        var ofProjects = rows.Where(r => r.Consumer is null).ToLookup(r => (r.ProjectId, r.Period), r => r.Id);
+        var ofDocuments = rows.Where(r => r.Consumer is not null).ToLookup(r => (r.Consumer!.Value, r.Period));
         foreach (var month in missing)
         {
-            var runs = rows.Where(r => r.Consumer == month.DocumentId && r.Period == month.PeriodKey).ToList();
-            var own = runs.Where(r => r.DocumentId == month.DocumentId).MaxBy(r => r.Id);
+            var own = ofDocuments[(month.DocumentId, month.PeriodKey)].MaxBy(r => r.Id);
             RecordedState result;
-            if (own is null || runs.Exists(r => r.DocumentId == null && r.Id > own.Id))
+            if (own is null || ofProjects[(own.ProjectId, own.Period)].Any(id => id > own.Id))
             {
                 result = new RecordedState(null, Legacy: false);
             }
@@ -396,6 +423,10 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
             seen[month] = result;
         }
     }
+
+    /// <summary>Months as <c>[{"d":document,"p":[periods]}]</c>: a document is then looked up once, whatever the number of its months.</summary>
+    private static string PeriodsByDocument(IEnumerable<(long DocumentId, int PeriodKey)> months)
+        => System.Text.Json.JsonSerializer.Serialize(months.GroupBy(m => m.DocumentId, m => m.PeriodKey).Select(g => new { d = g.Key, p = g.Distinct() }));
 
     /// <summary>
     /// ✎ Огляд b11 №5 (LOW 1): документ-джерело зв'язки за рік, який ЧИТАВ чинний прогін споживача (ключ у відомому стані),
@@ -493,53 +524,80 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
     /// The sheets of consumer months (of one document or of many) that are not approved - originals and copies, each by its own state -
     /// and whose numbers can
     /// come from a source: a sheet with calculation results or with a formula that reads a source document; none of the two (nothing
-    /// tells) - all of them. The same three queries for any number of months.
+    /// tells) - all of them. The same three queries for any number of months. Beside them what tells which source the approved originals
+    /// read (<see cref="readers"/>).
     /// </summary>
+    /// <remarks>
+    /// Whether a table has results is asked with EXISTS by the whole key of the index of results, which holds the kind before the table:
+    /// so the kinds are named. A run has thousands of results, and a list asks about many runs.
+    /// </remarks>
     private async Task LoadJudgedSheetsAsync(IReadOnlyCollection<(long DocumentId, int PeriodKey)> months, CancellationToken ct)
     {
         var documentIds = months.Select(m => m.DocumentId).Distinct().ToList();
         var periods = months.Select(m => m.PeriodKey).Distinct().ToList();
-        var open = await (
+        var all = await (
                 from i in db.TableInstances.AsNoTracking()
                 where documentIds.Contains(i.DocumentId) && periods.Contains(i.PeriodKeyValue)
                 join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
-                where !db.ApprovalStates.Any(a => a.DocumentId == i.DocumentId && a.PeriodKey == i.PeriodKeyValue
-                                                  && a.SheetDefId == t.SheetDefId && a.SheetCopyId == i.SheetCopyId
-                                                  && a.Status == DocumentStatus.Approved)
-                select new { i.DocumentId, Period = i.PeriodKeyValue, t.SheetDefId, i.SheetCopyId })
+                select new { i.DocumentId, Period = i.PeriodKeyValue, t.SheetDefId, i.SheetCopyId,
+                    Approved = db.ApprovalStates.Any(a => a.DocumentId == i.DocumentId && a.PeriodKey == i.PeriodKeyValue
+                                                          && a.SheetDefId == t.SheetDefId && a.SheetCopyId == i.SheetCopyId
+                                                          && a.Status == DocumentStatus.Approved) })
             .Distinct()
             .ToListAsync(ct).ConfigureAwait(false);
-        var withResults = await (
-                from c in db.CalculationRuns.AsNoTracking()
-                where c.DocumentId != null && documentIds.Contains(c.DocumentId.Value) && c.PeriodKey != null && periods.Contains(c.PeriodKey.Value)
-                      && c.Status == Ecr.Domain.Entities.Calculations.CalculationRun.CurrentStatus
-                join r in db.CalculationResults.AsNoTracking() on c.Id equals r.CalculationRunId
-                where r.PeriodKey == c.PeriodKey
-                join i in db.TableInstances.AsNoTracking() on r.TableInstanceId equals i.Id
-                where i.PeriodKeyValue == r.PeriodKey && i.DocumentId == c.DocumentId
-                join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
-                select new { i.DocumentId, Period = r.PeriodKey, t.SheetDefId })
-            .Distinct()
+        var open = all.Where(o => !o.Approved).ToList();
+        var asked = PeriodsByDocument(months);
+        var kinds = System.Text.Json.JsonSerializer.Serialize(Enum.GetValues<CalculationResultKind>().Select(k => (int)k));
+        var withResults = await db.Database.SqlQuery<SheetWithResults>($"""
+                SELECT DISTINCT i.DocumentId, i.PeriodKey AS Period, t.SheetDefId
+                  FROM OPENJSON({asked}) WITH (D bigint '$.d', Periods nvarchar(max) '$.p' AS JSON) AS a
+                 INNER LOOP JOIN doc.Document AS d WITH (FORCESEEK (PK_Document (Id))) ON d.Id = a.D
+                 CROSS APPLY OPENJSON(a.Periods) AS p
+                 CROSS APPLY (SELECT r.Id, r.PeriodKey
+                                FROM calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                               WHERE r.Status = N'Current' AND r.ProjectId = d.ProjectId AND r.PeriodKey = CAST(p.[value] AS int)
+                                 AND r.DocumentId = a.D) AS run
+                 INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                    ON i.PeriodKey = run.PeriodKey AND i.DocumentId = a.D
+                 INNER JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
+                 WHERE EXISTS (SELECT 1
+                                 FROM OPENJSON({kinds}) WITH (Kind tinyint '$') AS k
+                                CROSS APPLY (SELECT TOP (1) x.Id
+                                               FROM calc.CalculationResult AS x WITH (FORCESEEK (IX_CalculationResult_DocRun
+                                                    (PeriodKey, DocumentId, CalculationRunId, Kind, TableInstanceId)))
+                                              WHERE x.PeriodKey = i.PeriodKey AND x.DocumentId = i.DocumentId AND x.CalculationRunId = run.Id
+                                                AND x.Kind = k.Kind AND x.TableInstanceId = i.Id) AS one)
+                """)
             .ToListAsync(ct).ConfigureAwait(false);
-        var sheetIds = open.Select(o => o.SheetDefId).Distinct().ToList();
-        var withFormulas = await (
+        var sheetIds = all.Select(o => o.SheetDefId).Distinct().ToList();
+        var formulas = await (
                 from t in db.TableDefs.AsNoTracking()
                 where sheetIds.Contains(t.SheetDefId)
                 join f in db.FormulaDefs.AsNoTracking() on t.Id equals f.TableDefId
-                where !f.IsDeleted && db.FormulaDependencies.Any(d => d.FormulaDefId == f.Id && d.SourceTemplateId != null)
-                select t.SheetDefId)
+                where !f.IsDeleted
+                from d in db.FormulaDependencies.AsNoTracking()
+                where d.FormulaDefId == f.Id && d.SourceTemplateId != null
+                select new { t.SheetDefId, SourceTemplateId = d.SourceTemplateId!.Value })
             .Distinct()
             .ToListAsync(ct).ConfigureAwait(false);
+        var reads = formulas.ToLookup(f => f.SheetDefId, f => f.SourceTemplateId);
 
         foreach (var month in months.Distinct())
         {
             var sheets = open.Where(o => o.DocumentId == month.DocumentId && o.Period == month.PeriodKey)
                 .Select(o => (o.SheetDefId, CopyId: o.SheetCopyId)).ToList();
-            var reading = withResults.Where(r => r.DocumentId == month.DocumentId && r.Period == month.PeriodKey).Select(r => r.SheetDefId)
-                .Concat(withFormulas.Where(f => sheets.Exists(x => x.SheetDefId == f))).ToHashSet(); // only this month's own sheets
-            judged[month] = reading.Count > 0 ? [.. sheets.Where(s => reading.Contains(s.SheetDefId))] : sheets;
+            var results = withResults.Where(r => r.DocumentId == month.DocumentId && r.Period == month.PeriodKey).Select(r => r.SheetDefId).ToHashSet();
+            var reading = sheets.FindAll(s => results.Contains(s.SheetDefId) || reads.Contains(s.SheetDefId));
+            judged[month] = results.Count > 0 || reading.Count > 0 ? reading : sheets;
+
+            readers[month] = new SourceReaders(
+                all.Where(o => o.DocumentId == month.DocumentId && o.Period == month.PeriodKey && o.SheetCopyId == null).Select(o => o.SheetDefId).ToHashSet(),
+                results, reads);
         }
     }
+
+    /// <summary>A sheet of a month with at least one result of the current run of its document.</summary>
+    private sealed record SheetWithResults(long DocumentId, int Period, int SheetDefId);
 
     private static string SheetPrefix((int SheetDefId, long? CopyId) sheet)
         => string.Create(
@@ -600,7 +658,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
             current = now[(source.DocumentId, owner, legacy)];
         }
 
-        return !string.Equals(was, current, StringComparison.Ordinal);
+        return !SameState(was, current);
     }
 
     /// <summary>
@@ -627,40 +685,13 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
     private async Task<DateTime?> SourceChangedAtAsync(
         SourceYear source, int year, int month, DateTime approvedAt, long consumerId, int consumerPeriod, CancellationToken ct)
     {
-        var owner = OwnerPeriod(source.PeriodKind, year, month);
-        var since = approvedAt - ApprovalRaceMargin;
-        if (changes.TryGetValue((source.DocumentId, owner, since, consumerId, consumerPeriod), out var cached))
+        var key = (source.DocumentId, OwnerPeriod(source.PeriodKind, year, month), approvedAt - ApprovalRaceMargin, consumerId, consumerPeriod);
+        if (!changes.ContainsKey(key))
         {
-            return cached;
+            await LoadChangesAsync(new() { [key] = source }, ct).ConfigureAwait(false);
         }
 
-        source.ColumnIds ??= await db.ColumnDefs.AsNoTracking()
-            .Where(c => source.TableIds.Contains(c.TableDefId))
-            .Select(c => c.Id)
-            .ToListAsync(ct).ConfigureAwait(false);
-
-        var found = await db.Database
-            .SqlQueryRaw<DateTime?>(
-                """
-                SELECT MAX(c.ChangedAt) AS Value
-                  FROM aud.CellChange AS c
-                 WHERE c.DocumentId = @doc AND c.PeriodKey = @period AND c.ChangedAt > @since
-                   AND c.Id > ISNULL((SELECT MAX(r.InputsCellChangeWatermark) FROM calc.CalculationRun AS r
-                                       WHERE r.DocumentId = @consumer AND r.PeriodKey = @consumerPeriod AND r.Status = N'Current'), 0)
-                   AND c.Origin NOT IN (N'CalcError', N'CalcErrorResolved')
-                   AND c.ColumnDefId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON(@columns) AS j)
-                """,
-                new Microsoft.Data.SqlClient.SqlParameter("@doc", source.DocumentId),
-                new Microsoft.Data.SqlClient.SqlParameter("@period", owner),
-                new Microsoft.Data.SqlClient.SqlParameter("@since", System.Data.SqlDbType.DateTime2) { Value = since },
-                new Microsoft.Data.SqlClient.SqlParameter("@consumer", consumerId),
-                new Microsoft.Data.SqlClient.SqlParameter("@consumerPeriod", consumerPeriod),
-                new Microsoft.Data.SqlClient.SqlParameter("@columns", System.Text.Json.JsonSerializer.Serialize(source.ColumnIds)))
-            .ToListAsync(ct).ConfigureAwait(false);
-
-        var result = found.FirstOrDefault() is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : (DateTime?)null;
-        changes[(source.DocumentId, owner, since, consumerId, consumerPeriod)] = result;
-        return result;
+        return changes[key];
     }
 
     /// <summary>Період-власник місяця за періодичністю проєкту (те саме правило, що <see cref="DocumentSourceGate.OwnedMonths"/>).</summary>
@@ -784,5 +815,12 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
 /// <see cref="DocumentSourceIssues.ReasonReapproved"/>; інакше <c>null</c>.
 /// </param>
 /// <param name="StateId">Найменший id стану оригіналу аркуша споживача за період (сутність знахідки); <c>null</c> — станів немає.</param>
-internal sealed record SourceIssueFinding(SourceIssueRow Row, string? Reason, long? StateId);
+internal sealed record SourceIssueFinding(SourceIssueRow Row, string? Reason, long? StateId)
+{
+    /// <summary>The approved sheets that hold the older numbers; <c>null</c> - the row is about the month as a whole.</summary>
+    public IReadOnlyList<int>? SheetDefIds { get; init; }
+
+    /// <summary>The findings of several sources this one was joined from; <c>null</c> - there is one source.</summary>
+    public IReadOnlyList<SourceIssueFinding>? PerSource { get; init; }
+}
 

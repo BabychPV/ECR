@@ -43,6 +43,12 @@ public sealed class SourceImpactPerfTests(SqlServerFixture sql, ITestOutputHelpe
     /// <summary>Стеля звернень GET (з планом каскаду кожного документа-споживача).</summary>
     private const int GetCeiling = 2_000;
 
+    /// <summary>
+    /// Pages the check inside the approval may read for 200 consumers with 6 tables in 12 months. The version of the template asked per table
+    /// cost 112,639 pages; asked once per project, template and month about 35,000.
+    /// </summary>
+    private const long CheckPagesCeiling = 60_000;
+
     private static readonly DateTime Now = new(2026, 11, 26, 10, 0, 0, DateTimeKind.Utc);
 
     [Fact]
@@ -70,6 +76,10 @@ public sealed class SourceImpactPerfTests(SqlServerFixture sql, ITestOutputHelpe
         output.WriteLine(
             $"source-impact-versions: check, consumers={Consumers}, 12 months; 1 table: {checkCost}, {checkMs} ms; " +
             $"6 tables: {tablesCost}, {tablesMs} ms, round trips={tablesTrips}");
+        Assert.True(tablesCost.Reads <= CheckPagesCeiling, $"check pages {tablesCost} > {CheckPagesCeiling}");
+
+        // Five more tables per consumer: less than one page for each table instance added.
+        Assert.True(tablesCost.Reads - checkCost.Reads < Consumers * 12 * 5, $"1 table {checkCost}; 6 tables {tablesCost}");
         Assert.Equal(check.Hash, tables.Hash);
         Assert.Equal(checkTrips, tablesTrips);
 
@@ -118,7 +128,7 @@ public sealed class SourceImpactPerfTests(SqlServerFixture sql, ITestOutputHelpe
         return (trips, found.Count, $"logical reads={readsAfter - readsBefore}, cpu={cpuAfter - cpuBefore} ms");
     }
 
-    private async Task<(int Trips, long Ms, SourceImpact Impact, string Cost)> MeasureAsync(TestDocument source, bool withPlan)
+    private async Task<(int Trips, long Ms, SourceImpact Impact, SessionCost Cost)> MeasureAsync(TestDocument source, bool withPlan)
     {
         await using var db = Sql.CreateContext();
         await db.Database.OpenConnectionAsync();
@@ -143,7 +153,12 @@ public sealed class SourceImpactPerfTests(SqlServerFixture sql, ITestOutputHelpe
         watch.Stop();
         var trips = (int)(long)connection.RetrieveStatistics()["ServerRoundtrips"]!;
         var (readsAfter, cpuAfter) = await SessionAsync(connection);
-        return (trips, watch.ElapsedMilliseconds, impact, $"logical reads={readsAfter - readsBefore}, cpu={cpuAfter - cpuBefore} ms");
+        return (trips, watch.ElapsedMilliseconds, impact, new SessionCost(readsAfter - readsBefore, cpuAfter - cpuBefore));
+    }
+
+    private sealed record SessionCost(long Reads, long CpuMs)
+    {
+        public override string ToString() => $"logical reads={Reads}, cpu={CpuMs} ms";
     }
 
     /// <summary>Logical reads and CPU of the session so far, as the server counts them.</summary>

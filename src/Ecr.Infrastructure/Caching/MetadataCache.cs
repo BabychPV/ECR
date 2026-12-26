@@ -588,6 +588,7 @@ public sealed class MetadataCache(
             HeaderFields = headerFields,
             HasActiveRollupOrCheck = hasRelations,
             HasActivePermitBindings = hasPermitBindings,
+            YearLayout = yearLayout,
             MonthInputAliases = monthInputAliases,
             MonthCodes = monthCodes ?? Domain.Services.MonthColumnCodes.Default,
             WorkflowNone = workflowNone,

@@ -108,7 +108,8 @@ public sealed record CalculationYearColumnDto(int ColumnDefId, string Code, Loca
 /// <param name="Values">12 значень; <c>null</c> — числа немає.</param>
 /// <param name="States">
 /// 12 літер: <c>v</c> — значення є; <c>a</c> — у місяці є прогін, а цього числа немає (рядка не було, вхід
-/// порожній або методологія не дала виходу); <c>n</c> — у місяці немає прогону або місяць не відкрито.
+/// порожній або методологія не дала виходу); <c>n</c> — у місяці немає прогону або місяць не відкрито;
+/// <c>l</c> - the month was approved before the column was added, so it has no number and the total does without it.
 /// </param>
 /// <param name="YearTotal">Сума за рік — лише для адитивної одиниці; інакше <c>null</c>.</param>
 /// <param name="MonthsIncluded">Скільки місяців увійшло в суму (з 12).</param>

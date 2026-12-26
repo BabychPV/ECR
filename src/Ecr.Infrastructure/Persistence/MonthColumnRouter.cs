@@ -120,19 +120,7 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
             return cached;
         }
 
-        var found = await (
-                from d in _db.Documents.AsNoTracking()
-                where d.Id == documentId
-                join p in _db.Projects.AsNoTracking() on d.ProjectId equals p.Id
-                where p.PeriodKind == PeriodKind.Monthly
-                // ✎ B74 P3 (D-576): версія ПАРИ проєкт × шаблон документа; без пари — версія проєкту, як доти.
-                select new MonthRoutingDocument(
-                    d.Id,
-                    p.Id,
-                    _db.ProjectTemplates
-                        .Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId)
-                        .Select(pt => (int?)pt.CurrentTemplateVersionId)
-                        .FirstOrDefault() ?? p.TemplateVersionId))
+        var found = await CurrentVersionOf(_db.Documents.AsNoTracking().Where(d => d.Id == documentId))
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
         if (found is not null && !RoutesVersion(found.TemplateVersionId))
@@ -143,6 +131,44 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
         _documents[documentId] = found;
         return found;
     }
+
+    /// <inheritdoc />
+    public async Task PrimeDocumentsAsync(IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+
+        var missing = Enabled ? documentIds.Where(id => !_documents.ContainsKey(id)).Distinct().ToList() : [];
+        if (missing.Count < 2)
+        {
+            return;
+        }
+
+        var found = await CurrentVersionOf(_db.Documents.AsNoTracking().Where(d => missing.Contains(d.Id)))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        foreach (var id in missing)
+        {
+            _documents[id] = null;
+        }
+
+        foreach (var document in found.Where(d => RoutesVersion(d.TemplateVersionId)))
+        {
+            _documents[document.DocumentId] = document;
+        }
+    }
+
+    private IQueryable<MonthRoutingDocument> CurrentVersionOf(IQueryable<Domain.Entities.Documents.Document> documents)
+        => from d in documents
+           join p in _db.Projects.AsNoTracking() on d.ProjectId equals p.Id
+           where p.PeriodKind == PeriodKind.Monthly
+           // ✎ B74 P3 (D-576): версія ПАРИ проєкт × шаблон документа; без пари — версія проєкту, як доти.
+           select new MonthRoutingDocument(
+               d.Id,
+               p.Id,
+               _db.ProjectTemplates
+                   .Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId)
+                   .Select(pt => (int?)pt.CurrentTemplateVersionId)
+                   .FirstOrDefault() ?? p.TemplateVersionId);
 
     /// <inheritdoc />
     /// <remarks>

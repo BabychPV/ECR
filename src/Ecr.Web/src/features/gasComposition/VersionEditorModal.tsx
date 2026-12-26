@@ -1,5 +1,5 @@
 import { useMemo, useState, type JSX } from 'react';
-import { Alert, Badge, Button, Checkbox, Group, Modal, Select, SimpleGrid, Stack, Switch, Table, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Badge, Button, Group, Modal, Select, SimpleGrid, Stack, Switch, Table, Text, TextInput, Title } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { useMutation } from '@tanstack/react-query';
 import { normalizeDecimal } from '@/shared/format';
@@ -18,9 +18,11 @@ import {
   updateVersion,
   type GasChangeResult,
   type GasComponent,
+  type GasSumCheck,
   type GasVersion,
 } from './api';
 import { componentName } from './componentNames';
+import { rounded, sumText } from './sumText';
 
 /**
  * Widths of numeric columns (human 25.11, LIVE: "fields cut off the values"). Without focus the field shows ≤ 7 significant
@@ -60,6 +62,8 @@ interface Props {
   readonly streamId: number;
   readonly target: VersionEditorTarget | null;
   readonly components: readonly GasComponent[];
+  /** How Σ is compared with 100 %; `null` — not known (no registries yet). */
+  readonly sumCheck: GasSumCheck | null;
   readonly onClose: () => void;
   readonly onSaved: (result: GasChangeResult) => void;
 }
@@ -92,20 +96,20 @@ function parse(text: string): string | null | undefined {
 
 /**
  * Gas composition version editor (D-NEW): effective month, properties (T, ρ, MW, Z), components mol.% in groups with a live Σ and
- * a "Previous" column (comparison with the previous version, changes highlighted). Σ outside 100 ± 0.5 is saved only with explicit
- * confirmation — the same rule as on the server.
+ * a "Previous" column (comparison with the previous version, changes highlighted). Σ that is not 100 % is a finding: the text says what
+ * it means, and the version is saved without a question.
  *
  * ⚠ The date — month and year as two lists, not a calendar: a version takes effect on the 1st of the month (the server refuses otherwise), so
  * choosing a day would be a choice that does not exist.
  */
-export function VersionEditorModal({ streamId, target, components, onClose, onSaved }: Props): JSX.Element | null {
+export function VersionEditorModal({ streamId, target, components, sumCheck, onClose, onSaved }: Props): JSX.Element | null {
   if (target === null) return null;
   // ⚠ `key` — a new form state for each target (otherwise the previous version's values would remain in the fields).
   const key = target.kind === 'edit' ? `edit-${String(target.version.id)}` : target.kind === 'new' ? `new-${target.caseName}` : 'new-case';
-  return <Editor key={key} streamId={streamId} target={target} components={components} onClose={onClose} onSaved={onSaved} />;
+  return <Editor key={key} streamId={streamId} target={target} components={components} sumCheck={sumCheck} onClose={onClose} onSaved={onSaved} />;
 }
 
-function Editor({ streamId, target, components, onClose, onSaved }: Props & { readonly target: VersionEditorTarget }): JSX.Element {
+function Editor({ streamId, target, components, sumCheck, onClose, onSaved }: Props & { readonly target: VersionEditorTarget }): JSX.Element {
   const narrow = useMediaQuery('(max-width: 600px)');
   const source = target.kind === 'edit' ? target.version : target.kind === 'new' ? target.copyFrom : undefined;
   const previous = target.kind === 'edit' ? target.previous : target.kind === 'new' ? target.copyFrom : undefined;
@@ -123,7 +127,6 @@ function Editor({ streamId, target, components, onClose, onSaved }: Props & { re
     Object.fromEntries((source?.components ?? []).map((c) => [c.code, c.molPct])),
   );
   const [onlyFilled, setOnlyFilled] = useState(readOnly);
-  const [accept, setAccept] = useState(false);
 
   const previousValues = useMemo(
     () => new Map((previous?.components ?? []).map((c) => [c.code, c.molPct] as const)),
@@ -134,7 +137,7 @@ function Editor({ streamId, target, components, onClose, onSaved }: Props & { re
   const invalid = new Set(parsed.filter((p) => p.value === undefined).map((p) => p.code));
   const filled = parsed.filter((p): p is { code: string; value: string } => typeof p.value === 'string' && Number(p.value) !== 0);
   const sum = sumOf(filled.map((p) => ({ molPct: p.value })));
-  const off = deviates(sum);
+  const off = deviates(sum, sumCheck);
   const properties = [temperature, density, mw, z].map(parse);
   const propertiesInvalid = properties.some((p) => p === undefined);
 
@@ -155,7 +158,6 @@ function Editor({ streamId, target, components, onClose, onSaved }: Props & { re
         mwHysys: properties[2] ?? null,
         z: properties[3] ?? null,
         components: filled.map((p) => ({ code: p.code, molPct: p.value })),
-        acceptSumDeviation: accept,
       };
       return target.kind === 'edit'
         ? updateVersion(target.version.id, body)
@@ -185,8 +187,7 @@ function Editor({ streamId, target, components, onClose, onSaved }: Props & { re
     !save.isPending &&
     caseName.trim().length > 0 &&
     invalid.size === 0 &&
-    !propertiesInvalid &&
-    (!off || accept);
+    !propertiesInvalid;
 
   return (
     <Modal opened onClose={onClose} title={title} size="xl" fullScreen={narrow === true} data-testid="gas-version-editor">
@@ -286,16 +287,13 @@ function Editor({ streamId, target, components, onClose, onSaved }: Props & { re
               color={off ? 'statusWarning' : 'statusSuccess'}
               data-testid="gas-sum"
               aria-live="polite"
-              title={off ? t('gasComposition.editor.sumOff', { diff: Math.abs(Math.round((sum - 100) * 1e6) / 1e6) }) : t('gasComposition.editor.sumOk')}
             >
-              {t('gasComposition.editor.sumValue', { sum: Math.round(sum * 1e6) / 1e6 })}
+              {t('gasComposition.editor.sumValue', { sum: rounded(sum) })}
             </Badge>
           </Group>
         </Group>
-        <Text size="xs" c={off ? 'statusWarning' : 'dimmed'}>
-          {off
-            ? t('gasComposition.editor.sumOff', { diff: Math.abs(Math.round((sum - 100) * 1e6) / 1e6) })
-            : t('gasComposition.editor.sumOk')}
+        <Text size="xs" c={off ? 'statusWarning' : 'dimmed'} data-testid="gas-sum-text">
+          {sumText(sum, sumCheck)}
         </Text>
 
         {grouped.map(({ group, items }) => (
@@ -374,19 +372,6 @@ function Editor({ streamId, target, components, onClose, onSaved }: Props & { re
           <Text size="xs" c="dimmed">
             {t('gasComposition.editor.flertAliases', { values: source.flertAliases })}
           </Text>
-        )}
-
-        {!readOnly && off && (
-          <Checkbox
-            data-testid="gas-accept-deviation"
-            checked={accept}
-            onChange={(event) => setAccept(event.currentTarget.checked)}
-            label={
-              filled.length === 0
-                ? t('gasComposition.editor.acceptNoComposition')
-                : t('gasComposition.editor.acceptDeviation', { sum: Math.round(sum * 1e6) / 1e6 })
-            }
-          />
         )}
 
         <Group justify="flex-end" gap="sm">

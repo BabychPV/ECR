@@ -74,15 +74,21 @@ public sealed partial class MaterializeCollectedDataJob
     }
 
     /// <summary>Прив'язка разом із полем-якорем і колонкою.</summary>
+    /// <remarks>
+    /// <c>Month</c> is that of the column or of the row; <c>null</c> - one number for the whole year. <c>OfYearTable</c>: the column has no
+    /// month, so the table keeps the cell in the first month of the year (<c>MaterializeCollectedDataJob.YearCells.cs</c>); a project
+    /// without months keeps it in each period.
+    /// </remarks>
     private sealed record BoundCell(
         CellSourceBinding Binding,
         string Field,
         int? SourceUnitId,
         int? TargetUnitId,
-        int Month,
+        int? Month,
         string ColumnCode,
         CellDataType DataType,
-        byte? Scale)
+        byte? Scale,
+        bool OfYearTable)
     {
         public string Address => $"{Binding.RowKey}:{ColumnCode}";
     }
@@ -98,7 +104,13 @@ public sealed partial class MaterializeCollectedDataJob
     }
 
     /// <summary>Вікно прив'язки в періоді.</summary>
-    private sealed record BindingWindow(BoundCell Cell, BindingPeriod Period, Domain.Entities.Documents.Period.UtcRange Range);
+    /// <param name="Cell">The bound cell.</param>
+    /// <param name="Period">The month whose points are folded.</param>
+    /// <param name="Range">The window.</param>
+    /// <param name="Through">The month the cell is written from: its state decides whether the number may come.</param>
+    /// <param name="Kept">The month that keeps the cell, its mark and its value of PI.</param>
+    private sealed record BindingWindow(
+        BoundCell Cell, BindingPeriod Period, Domain.Entities.Documents.Period.UtcRange Range, BindingPeriod Through, int Kept);
 
     /// <summary>Згортка вікна: значення PI і що писати в комірку.</summary>
     /// <param name="Window">Вікно.</param>
@@ -123,6 +135,9 @@ public sealed partial class MaterializeCollectedDataJob
 
         /// <summary>Позначка ручного значення: не писати; рядок повернуто лише тому, що значення PI змінилося.</summary>
         public bool Overridden { get; init; }
+
+        /// <summary>The job of a later month has stored its number of the whole year meanwhile: this one is not written.</summary>
+        public bool Superseded { get; init; }
     }
 
     /// <summary>
@@ -154,6 +169,11 @@ public sealed partial class MaterializeCollectedDataJob
     /// U-22). <c>CASE</c>, а не <c>NOT (…)</c>: невідоме (<c>NULL</c>) порівняння — «змінене», а не «незмінне».
     /// Кожне з'єднання несе <c>PeriodKey</c> (WR-05: таблиці на <c>ps_ByPeriodKey</c>).
     /// </para>
+    /// <para>
+    /// pi-binding-year: a number of the whole year (<c>OfYear</c>) is worked out by the jobs of all months. One that has read its points
+    /// before the job of a later month stored its answer (<c>@readAt</c>) does not put an older month back. An older month that answers
+    /// because the source has taken the later points back is read after that, so it is stored.
+    /// </para>
     /// </remarks>
     internal const string SyncCellsSql = """
         SET NOCOUNT ON;
@@ -162,7 +182,7 @@ public sealed partial class MaterializeCollectedDataJob
 
         MERGE ext.CellSourceValue WITH (HOLDLOCK) AS t
         USING (SELECT i.Id AS TableInstanceId, f.PeriodKey, f.BindingId, f.Value, f.PercentGood, f.PointCount,
-                      f.WindowStartUtc, f.WindowEndUtc
+                      f.WindowStartUtc, f.WindowEndUtc, f.OfYear
                  FROM OPENJSON(@folds)
                       WITH (PeriodKey int '$.k',
                             BindingId int '$.b',
@@ -170,13 +190,15 @@ public sealed partial class MaterializeCollectedDataJob
                             PercentGood decimal(5, 2) '$.g',
                             PointCount int '$.n',
                             WindowStartUtc datetime2(3) '$.s',
-                            WindowEndUtc datetime2(3) '$.e') AS f
+                            WindowEndUtc datetime2(3) '$.e',
+                            OfYear bit '$.y') AS f
                  JOIN doc.TableInstance AS i
                    ON i.PeriodKey = f.PeriodKey AND i.TableDefId = @tableDef AND i.SheetCopyId IS NULL
                  JOIN doc.Document AS d
                    ON d.Id = i.DocumentId AND d.ProjectId = @project) AS s
            ON t.TableInstanceId = s.TableInstanceId AND t.PeriodKey = s.PeriodKey AND t.BindingId = s.BindingId
-        WHEN MATCHED AND EXISTS (SELECT t.Value, t.PercentGood, t.PointCount, t.WindowStartUtc, t.WindowEndUtc
+        WHEN MATCHED AND CASE WHEN s.OfYear = 1 AND t.WindowStartUtc > s.WindowStartUtc AND t.FoldedAt > @readAt THEN 1 ELSE 0 END = 0
+                     AND EXISTS (SELECT t.Value, t.PercentGood, t.PointCount, t.WindowStartUtc, t.WindowEndUtc
                                  EXCEPT
                                  SELECT s.Value, s.PercentGood, s.PointCount, s.WindowStartUtc, s.WindowEndUtc)
             THEN UPDATE SET Value = s.Value, PercentGood = s.PercentGood, PointCount = s.PointCount,
@@ -189,13 +211,15 @@ public sealed partial class MaterializeCollectedDataJob
         OUTPUT inserted.TableInstanceId, inserted.PeriodKey, inserted.BindingId INTO @changed;
 
         SELECT i.Id AS TableInstanceId, i.PeriodKey, s.BindingId,
-               CAST(CASE WHEN o.TableRowId IS NULL THEN 0 ELSE 1 END AS bit) AS Overridden
+               CAST(CASE WHEN o.TableRowId IS NULL THEN 0 ELSE 1 END AS bit) AS Overridden,
+               CAST(CASE WHEN p.BindingId IS NULL THEN 0 ELSE 1 END AS bit) AS Superseded
           FROM OPENJSON(@cells)
                WITH (PeriodKey int '$.k',
                      BindingId int '$.b',
                      RowKey nvarchar(100) '$.r',
                      ColumnDefId int '$.c',
-                     Value decimal(34, 16) '$.v') AS s
+                     Value decimal(34, 16) '$.v',
+                     YearStartUtc datetime2(3) '$.y') AS s
           JOIN doc.TableInstance AS i
             ON i.PeriodKey = s.PeriodKey AND i.TableDefId = @tableDef AND i.SheetCopyId IS NULL
           JOIN doc.Document AS d
@@ -206,7 +230,12 @@ public sealed partial class MaterializeCollectedDataJob
             ON o.PeriodKey = i.PeriodKey AND o.TableRowId = r.Id AND o.ColumnDefId = s.ColumnDefId
           LEFT JOIN doc.CellValue AS v
             ON v.PeriodKey = i.PeriodKey AND v.TableRowId = r.Id AND v.ColumnDefId = s.ColumnDefId
-         WHERE (o.TableRowId IS NOT NULL
+         OUTER APPLY (SELECT TOP (1) l.BindingId
+                        FROM ext.CellSourceValue AS l
+                       WHERE s.YearStartUtc IS NOT NULL AND l.TableInstanceId = i.Id AND l.PeriodKey = i.PeriodKey
+                         AND l.BindingId = s.BindingId AND l.WindowStartUtc > s.YearStartUtc) AS p
+         WHERE p.BindingId IS NOT NULL
+            OR (o.TableRowId IS NOT NULL
                 AND EXISTS (SELECT 1 FROM @changed AS c
                              WHERE c.TableInstanceId = i.Id AND c.PeriodKey = i.PeriodKey AND c.BindingId = s.BindingId))
             OR (o.TableRowId IS NULL
@@ -242,6 +271,9 @@ public sealed partial class MaterializeCollectedDataJob
         }
 
         // (1) Прив'язки таблиці екземпляра, яких живить сутність задачі. RS (Q5): копія аркуша прив'язок не отримує.
+        // pi-binding-year: a table kept once a year also has cells of the month of their row and of the whole year.
+        var yearCells = monthRouter is { Enabled: true };
+        var yearTables = YearSharedTables.Of(db, monthRouter?.AllVersions == true);
         var loaded = await (
                 from t in db.TableInstances.AsNoTracking().OriginalOnly()
                 where t.Id == task.TableInstanceId && t.PeriodKeyValue == task.PeriodKey
@@ -250,18 +282,12 @@ public sealed partial class MaterializeCollectedDataJob
                 join m in db.EntityFieldMaps.AsNoTracking() on b.EntityFieldMapId equals m.Id
                 where m.SourceEntityId == task.SourceEntityId && m.IsActive
                 join c in db.ColumnDefs.AsNoTracking() on b.ColumnDefId equals c.Id
-                where !c.IsDeleted && c.IsMonthColumn && c.MonthNumber != null
-                select new
-                {
-                    Binding = b,
-                    m.SourceField,
-                    m.SourceUnitId,
-                    m.TargetUnitId,
-                    Month = c.MonthNumber!.Value,
-                    c.Code,
-                    c.DataType,
-                    c.Scale,
-                })
+                where !c.IsDeleted
+                      && ((c.IsMonthColumn && c.MonthNumber != null)
+                          || (yearCells && !c.IsMonthColumn && yearTables.Any(y => y.Id == t.TableDefId)))
+                select new { Binding = b, m.SourceField, m.SourceUnitId, m.TargetUnitId, c.IsMonthColumn, c.MonthNumber, c.Code, c.DataType, c.Scale,
+                    OfYear = !c.IsMonthColumn
+                             && db.Projects.Any(p => p.Id == task.ProjectId && p.PeriodKind == PeriodKind.Monthly) })
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -270,10 +296,16 @@ public sealed partial class MaterializeCollectedDataJob
             return CellBindingRun.None;
         }
 
+        var tableDefId = loaded[0].Binding.TableDefId;
+        var rowMonths = loaded.Exists(x => !x.IsMonthColumn)
+            ? await MonthsOfRowsAsync(tableDefId, ct).ConfigureAwait(false)
+            : null;
         var cells = loaded
-            .Select(x => new BoundCell(x.Binding, x.SourceField, x.SourceUnitId, x.TargetUnitId, x.Month, x.Code, x.DataType, x.Scale))
+            .Select(x => new BoundCell(
+                x.Binding, x.SourceField, x.SourceUnitId, x.TargetUnitId,
+                x.IsMonthColumn ? x.MonthNumber : rowMonths?.GetValueOrDefault(x.Binding.RowKey),
+                x.Code, x.DataType, x.Scale, OfYearTable: x.OfYear))
             .ToList();
-        var tableDefId = cells[0].Binding.TableDefId;
 
         // The bound cells of a table are folded for all documents at once. A refresh that only needs the answer of a reading takes its turn and
         // looks whether somebody has done it for that reading.
@@ -321,6 +353,8 @@ public sealed partial class MaterializeCollectedDataJob
             .Where(p => !p.Archived)
             .ToList();
 
+        var firstMonths = await FirstMonthsAsync(task.ProjectId, cells, periods, ct).ConfigureAwait(false);
+
         // Вікна: період задачі — усі прив'язки, що мають у ньому місяць; сусід — лише вікна, які перетинає збір задачі.
         var windows = new List<BindingWindow>();
         foreach (var cell in cells)
@@ -337,8 +371,20 @@ public sealed partial class MaterializeCollectedDataJob
                 continue;
             }
 
+            if (cell is { OfYearTable: true, Month: null })
+            {
+                windows.AddRange(WindowsOfYear(cell, spec, task.PeriodKey, periods, firstMonths, zone));
+                continue;
+            }
+
             foreach (var period in periods)
             {
+                var kept = cell.OfYearTable ? firstMonths.GetValueOrDefault(period.Key / 100) : period.Key;
+                if (kept == 0)
+                {
+                    continue;
+                }
+
                 if (CellWindowRule.Resolve(period.Start, period.End, cell.Month, spec, zone) is not { } range)
                 {
                     continue;
@@ -346,7 +392,7 @@ public sealed partial class MaterializeCollectedDataJob
 
                 if (period.Key == task.PeriodKey || range.Overlaps(task.FromUtc, task.ToUtc))
                 {
-                    windows.Add(new BindingWindow(cell, period, range));
+                    windows.Add(new BindingWindow(cell, period, range, period, kept));
                 }
             }
         }
@@ -357,7 +403,7 @@ public sealed partial class MaterializeCollectedDataJob
         }
 
         // (3) Екземпляри таблиці в цих періодах у ВСІХ документах проєкту.
-        var periodKeys = windows.Select(w => w.Period.Key).Distinct().ToList();
+        var periodKeys = windows.SelectMany(w => new[] { w.Through.Key, w.Kept }).Distinct().ToList();
         var instances = await (
                 from t in db.TableInstances.AsNoTracking().OriginalOnly()
                 where t.TableDefId == tableDefId && periodKeys.Contains(t.PeriodKeyValue)
@@ -370,7 +416,7 @@ public sealed partial class MaterializeCollectedDataJob
         var instancesByPeriod = instances.GroupBy(i => i.PeriodKey).ToDictionary(g => g.Key, g => g.ToList());
 
         // Згортати варто лише вікна періодів, де є екземпляри.
-        windows = [.. windows.Where(w => instancesByPeriod.ContainsKey(w.Period.Key))];
+        windows = [.. windows.Where(w => instancesByPeriod.ContainsKey(w.Through.Key) && instancesByPeriod.ContainsKey(w.Kept))];
         if (windows.Count == 0)
         {
             return new CellBindingRun(0, unitFailures, false);
@@ -378,11 +424,14 @@ public sealed partial class MaterializeCollectedDataJob
 
         // (4) Згортка: одне читання сирих точок на поле, нарізка на вікна в пам'яті.
         var events = new List<CoverageEvent>();
-        var folds = await FoldBindingWindowsAsync(task, windows, unitFailures, events, ct).ConfigureAwait(false);
+        var folds = await FoldBindingWindowsAsync(
+                task, windows.FindAll(w => !IsOfWholeYear(w)), unitFailures, events, ct)
+            .ConfigureAwait(false);
+        folds.AddRange(await FoldYearCellsAsync(task, windows.FindAll(IsOfWholeYear), unitFailures, events, ct).ConfigureAwait(false));
 
         // (5)+(6) Значення PI — ЗАВЖДИ, у всі екземпляри; комірки — лише відкриті періоди; закриті — подія раз на період.
         var closedRecorded = false;
-        foreach (var closed in folds.Select(f => f.Window.Period).Where(p => p.Closed).DistinctBy(p => p.Key))
+        foreach (var closed in folds.Select(f => f.Window.Through).Where(p => p.Closed).DistinctBy(p => p.Key))
         {
             events.Add(new CoverageEvent(
                 task.SourceEntityId, new PeriodKey(closed.Key), CollectionCoverage.SkippedPeriodClosed,
@@ -390,7 +439,7 @@ public sealed partial class MaterializeCollectedDataJob
             closedRecorded |= closed.Key == task.PeriodKey;
         }
 
-        var (applied, _, failure) = await SyncBindingCellsAsync(task, tableDefId, folds, instances, events, waits, ct).ConfigureAwait(false);
+        var (applied, _, failure) = await SyncBindingCellsAsync(task, tableDefId, folds, instances, events, waits, startedAt, ct).ConfigureAwait(false);
         if (failure is null && startedAt is { } at)
         {
             Remember(key, at, cells, instances, unitFailures);
@@ -506,7 +555,7 @@ public sealed partial class MaterializeCollectedDataJob
                     removed = removals.Any(r => r.From < range.EndUtc && r.To > range.StartUtc);
                 }
 
-                var label = $"{field} (binding {binding.Id.ToString(CultureInfo.InvariantCulture)})";
+                var label = LabelOf(window.Cell);
                 var outcome = CollectedFold.FoldMap(kind, binding.IsStep, window.Cell.SourceUnitId, inside, bounds, range, units, removed);
                 var ended = now is { } at && at >= range.EndUtc;
                 var count = inside.Count(p => p.Value is not null);
@@ -565,6 +614,9 @@ public sealed partial class MaterializeCollectedDataJob
 
         return folds;
     }
+
+    /// <summary>How a failure or an event names the binding.</summary>
+    private static string LabelOf(BoundCell cell) => $"{cell.Field} (binding {cell.Binding.Id.ToString(CultureInfo.InvariantCulture)})";
 
     /// <summary>Точки ряду у вікні <c>[початок, кінець)</c> — ряд за зростанням часу, пошук меж двійковий.</summary>
     private static List<CollectedFold.PointRow> Slice(
@@ -647,52 +699,58 @@ public sealed partial class MaterializeCollectedDataJob
         List<BoundInstance> instances,
         List<CoverageEvent> events,
         bool waits,
+        DateTime? readAt,
         CancellationToken ct)
     {
         var foldsJson = new SqlParameter("@folds", SqlDbType.NVarChar, -1)
         {
             Value = JsonSerializer.Serialize(folds.Select(f => new
             {
-                k = f.Window.Period.Key,
+                k = f.Window.Kept,
                 b = f.Window.Cell.Binding.Id,
                 v = f.Value,
                 g = f.PercentGood,
                 n = f.PointCount,
                 s = Iso(f.Window.Range.StartUtc),
                 e = Iso(f.Window.Range.EndUtc),
+                y = IsOfWholeYear(f.Window),
             })),
         };
 
         // Комірки до запису: згортки з числом чи очищенням у відкритих періодах; число — вже в масштабі колонки.
-        var planned = folds.Where(f => f.Write && f.Window.Period.Writable).ToList();
-        var byKey = planned.ToDictionary(f => (Period: f.Window.Period.Key, Binding: f.Window.Cell.Binding.Id));
+        var planned = folds.Where(f => f.Write && f.Window.Through.Writable).ToList();
+        var byKey = planned.ToDictionary(f => (Period: f.Window.Kept, Binding: f.Window.Cell.Binding.Id));
         var cellsJson = new SqlParameter("@cells", SqlDbType.NVarChar, -1)
         {
             Value = JsonSerializer.Serialize(planned.Select(f => new
             {
-                k = f.Window.Period.Key,
+                k = f.Window.Kept,
                 b = f.Window.Cell.Binding.Id,
                 r = f.Window.Cell.Binding.RowKey,
                 c = f.Window.Cell.Binding.ColumnDefId,
                 v = f.Value is { } number
                     ? IntegrationValueScale.Round(number, f.Window.Cell.DataType, f.Window.Cell.Scale)
                     : (decimal?)null,
+                y = IsOfWholeYear(f.Window) ? Iso(f.Window.Range.StartUtc) : null,
             })),
         };
 
         // Без годинника (пряме конструювання в старих тестах) — час бази (`SYSUTCDATETIME()` у MERGE), не DateTime.UtcNow.
         var foldedAt = new SqlParameter("@now", SqlDbType.DateTime2) { Value = clock is null ? DBNull.Value : clock.UtcNow };
+        var started = new SqlParameter("@readAt", SqlDbType.DateTime2) { Value = (object?)readAt ?? DBNull.Value };
         var table = new SqlParameter("@tableDef", SqlDbType.Int) { Value = tableDefId };
         var project = new SqlParameter("@project", SqlDbType.Int) { Value = task.ProjectId };
 
         var rows = await db.Database
-            .SqlQueryRaw<BindingCellToWrite>(SyncCellsSql, foldsJson, cellsJson, foldedAt, table, project)
+            .SqlQueryRaw<BindingCellToWrite>(SyncCellsSql, foldsJson, cellsJson, foldedAt, started, table, project)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
         var instanceById = instances.ToDictionary(i => i.Id);
+        var instanceOf = instances.ToDictionary(i => (i.DocumentId, i.PeriodKey));
         var source = await SourceCodeAsync(task.SourceEntityId, ct).ConfigureAwait(false);
-        var toWrite = new List<(BoundInstance Instance, IntegrationCellValue Cell)>();
+        var toWrite = new List<(BoundInstance Instance, long KeptIn, IntegrationCellValue Cell)>();
+        var ofLaterMonth = new List<(long KeptIn, string RowKey, int ColumnDefId)>();
         foreach (var row in rows)
         {
             // Екземпляр, що з'явився після кроку (3), — наступним прогоном (значення PI йому вже записано).
@@ -703,6 +761,12 @@ public sealed partial class MaterializeCollectedDataJob
             }
 
             var cell = fold.Window.Cell;
+            if (row.Superseded)
+            {
+                ofLaterMonth.Add((instance.Id, cell.Binding.RowKey.ToUpperInvariant(), cell.Binding.ColumnDefId));
+                continue;
+            }
+
             if (row.Overridden)
             {
                 // ⛔ Ручне значення замість PI (D-461/D-603): комірку не пишемо. Подія — лише коли PI справді змінився
@@ -714,24 +778,33 @@ public sealed partial class MaterializeCollectedDataJob
                 continue;
             }
 
-            toWrite.Add((instance, new IntegrationCellValue(cell.Binding.RowKey, cell.Binding.ColumnDefId, fold.Value, Governed: true)
+            // The document has no table of the month the cell is written from: the job of that month writes it when the month is there.
+            if (!instanceOf.TryGetValue((instance.DocumentId, fold.Window.Through.Key), out var writer))
+            {
+                continue;
+            }
+
+            toWrite.Add((writer, instance.Id, new IntegrationCellValue(cell.Binding.RowKey, cell.Binding.ColumnDefId, fold.Value, Governed: true)
             {
                 Waiting = new WaitingValueSource(WaitingValueOrigin.Collection, task.SourceEntityId, cell.Binding.EntityFieldMapId, _mark),
                 Source = source,
+                OwnMonth = cell is { OfYearTable: true, Month: not null },
+                YearWindow = IsOfWholeYear(fold.Window) ? (cell.Binding.Id, fold.Window.Range.StartUtc) : null,
             }));
         }
 
         if (waits)
         {
             await SettleBindingsAsync(
-                    task, tableDefId, folds, [.. toWrite.Select(w => (w.Instance.Id, w.Cell.RowKey.ToUpperInvariant(), w.Cell.ColumnDefId))],
+                    task, tableDefId, folds,
+                    [.. toWrite.Select(w => (w.KeptIn, w.Cell.RowKey.ToUpperInvariant(), w.Cell.ColumnDefId)), .. ofLaterMonth],
                     ct)
                 .ConfigureAwait(false);
         }
 
         // Cells that are already right come back from the synchronisation as nothing at all, not as an empty write.
         var written = toWrite.Select(w => w.Instance.Id).ToHashSet();
-        var periodsToWrite = planned.Select(p => p.Window.Period.Key).ToHashSet();
+        var periodsToWrite = planned.Select(p => p.Window.Through.Key).ToHashSet();
         var untouched = instances.Where(i => periodsToWrite.Contains(i.PeriodKey) && !written.Contains(i.Id));
 
         return await WriteInstancesAsync(
@@ -828,8 +901,12 @@ public sealed partial class MaterializeCollectedDataJob
                     continue;
                 }
 
-                events.AddRange(written.KeptManual.Select(cell => new CoverageEvent(
-                    task.SourceEntityId, periodKey, CollectionCoverage.ConflictKeptManual, CoverageDetails.KeptManual(cell))));
+                if (written.KeptManual.Count > 0)
+                {
+                    events.Add(new CoverageEvent(
+                        task.SourceEntityId, periodKey, CollectionCoverage.ConflictKeptManual, CoverageDetails.KeptManual(written.KeptManual)));
+                }
+
                 events.AddRange((written.WriteConflicts ?? []).Select(cell => new CoverageEvent(
                     task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.WriteConflict(cell))));
                 events.AddRange((written.AwaitingConfirmation ?? []).Select(cell => new CoverageEvent(

@@ -351,6 +351,7 @@ public sealed class PublishRegistryDefinitionHandler(
                 "PublishDefinition",
                 userId,
                 profile,
+                keepsMessages: true,
                 ct)
             .ConfigureAwait(false);
     }

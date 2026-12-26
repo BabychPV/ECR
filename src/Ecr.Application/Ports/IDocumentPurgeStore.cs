@@ -13,6 +13,15 @@ namespace Ecr.Application.Ports;
 /// </remarks>
 public interface IDocumentPurgeStore
 {
+    /// <summary>Locks the project of the document (<c>UPDLOCK</c>) to the end of the transaction: the first lock of a deletion.</summary>
+    /// <param name="documentId">Document; one that is gone locks nothing.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>
+    /// A move of the project to another version takes its row and then the structure of its documents. A deletion that has the structure and only
+    /// then asks for the project is a deadlock with it.
+    /// </remarks>
+    public Task LockProjectOfAsync(long documentId, CancellationToken ct);
+
     /// <summary>Що буде видалено і що цьому заважає. <c>null</c> — документа немає.</summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="lockForDelete">

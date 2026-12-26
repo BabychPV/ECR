@@ -26,7 +26,8 @@ public interface IWorkflowStore
     /// <summary>
     /// R4: a sheet that was approved goes back to work - the rows hidden in its month (<c>wf.ApprovedHiddenRow</c>) are shown again with
     /// their keys and values, and their records are removed. A row whose row of the year was deleted meanwhile stays deleted. In the
-    /// transaction of the caller; the catch-up of rows cannot do this, it never brings back a deleted key.
+    /// transaction of the caller; the catch-up of rows cannot do this, it never brings back a deleted key. The columns that were added
+    /// after the approval (<c>wf.ApprovedLateColumn</c>) belong to the month again: their records are removed.
     /// </summary>
     /// <param name="state">The state that was approved.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -594,7 +595,14 @@ public sealed record SubmissionCalendar(
     Ecr.Domain.Enums.ProjectStatus ProjectStatus,
     bool IsArchiving,
     Ecr.Domain.Enums.PeriodKind PeriodKind,
-    IReadOnlyList<SubmissionCalendarPeriod> Periods);
+    IReadOnlyList<SubmissionCalendarPeriod> Periods)
+{
+    /// <summary>Project of the document, read with the calendar; <c>null</c> - not known (test factories), it is asked for separately.</summary>
+    public int? ProjectId { get; init; }
+
+    /// <summary>Template of the document; <c>null</c> with a known <see cref="ProjectId"/> - the main template of the project.</summary>
+    public int? TemplateId { get; init; }
+}
 
 /// <summary>Період календаря подання.</summary>
 /// <param name="PeriodKey">Ключ періоду.</param>

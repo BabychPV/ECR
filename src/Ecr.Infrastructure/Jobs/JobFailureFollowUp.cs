@@ -1,4 +1,6 @@
 // src/Ecr.Infrastructure/Jobs/JobFailureFollowUp.cs
+using Ecr.Application.Ports;
+
 namespace Ecr.Infrastructure.Jobs;
 
 /// <summary>
@@ -62,10 +64,38 @@ internal static class JobFailureFollowUp
         ArgumentNullException.ThrowIfNull(followUp);
 
         var invariant = System.Globalization.CultureInfo.InvariantCulture;
-        var periods = string.Join(",", followUp.Periods.Select(p => p.ToString(invariant)));
-        return followUpJobId is null
-            ? string.Create(invariant, $"Step for period {followUp.FailedPeriod} failed; periods {periods} could not be queued again. {reason}")
-            : string.Create(invariant, $"Step for period {followUp.FailedPeriod} failed; periods {periods} continue in job {followUpJobId}. {reason}");
+        var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["period"] = followUp.FailedPeriod.ToString(invariant),
+            ["periods"] = string.Join(",", followUp.Periods.Select(p => p.ToString(invariant))),
+        };
+        if (followUpJobId is not null)
+        {
+            parameters["job"] = followUpJobId;
+        }
+
+        var key = followUpJobId is null ? "jobs.stepFailed.notQueued" : "jobs.stepFailed.continues";
+        if (JobProgressMessageCodec.TryDecode(reason, out var cause))
+        {
+            var whole = JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(key, parameters, cause));
+
+            // The cause alone, when both don't fit: it says what to repair, and the new job is in the list of jobs anyway.
+            return whole.Length <= IJobProgressStore.MaxErrorLength ? whole : reason;
+        }
+
+        for (var text = reason; ;)
+        {
+            parameters["message"] = text;
+            var whole = JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(key, parameters));
+            var over = whole.Length - IJobProgressStore.MaxErrorLength;
+            if (over <= 0 || text.Length <= 1)
+            {
+                return whole;
+            }
+
+            // An escaped character takes more than one place in the envelope, so cutting by the excess may cut a little more than needed.
+            text = JobProgressMessageCodec.Shorten(text, Math.Max(1, text.Length - over));
+        }
     }
 
     /// <summary>Робота нової задачі.</summary>

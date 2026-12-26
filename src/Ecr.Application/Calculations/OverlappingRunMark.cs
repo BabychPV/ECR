@@ -3,8 +3,8 @@ using Ecr.Application.Ports;
 namespace Ecr.Application.Calculations;
 
 /// <summary>
-/// fx-binding-change-marks-months: a calculation that ran while a change of a binding or of a row filter was being saved may have read the
-/// old settings and still look newer than the change. Its months are marked again, later than the run.
+/// fx-binding-change-marks-months: a calculation that ran while a change of a binding or of a row filter, or a new version of a
+/// methodology, was being saved may have read the old settings and still look newer than the change. Its months are marked again, later than the run.
 /// </summary>
 /// <remarks>
 /// ⚠ Limits. The second mark is written after the commit of the change: it is lost if the process stops in between. The run may also have
@@ -18,10 +18,11 @@ internal static class OverlappingRunMark
     /// <param name="changedAt">Moment of the change, taken before its months were listed.</param>
     /// <param name="marked">Months marked with the change.</param>
     /// <param name="relistAsync">The calculated months the change reaches now.</param>
+    /// <param name="published">The change is a publication: the mark names it.</param>
     /// <returns>The months listed again when they were marked; <c>null</c> - there was no such calculation.</returns>
     public static async Task<IReadOnlyList<CalculatedTableMonth>?> WriteAsync(
         IBindingMonthStore months, IReadOnlyCollection<int> tables, DateTime changedAt, IReadOnlyList<CalculatedTableMonth> marked,
-        Func<CancellationToken, Task<IReadOnlyList<CalculatedTableMonth>>> relistAsync)
+        Func<CancellationToken, Task<IReadOnlyList<CalculatedTableMonth>>> relistAsync, bool published = false)
     {
         // Without a mark any run counts that has not finished: it may have read the settings before the commit.
         var overlaps = tables.Count > 0
@@ -38,7 +39,10 @@ internal static class OverlappingRunMark
             return null;
         }
 
-        await months.MarkAsync(tables, reached, CancellationToken.None).ConfigureAwait(false);
+        await (published
+                ? months.MarkPublishedAsync(tables, reached, CancellationToken.None)
+                : months.MarkAsync(tables, reached, CancellationToken.None))
+            .ConfigureAwait(false);
         return reached;
     }
 }

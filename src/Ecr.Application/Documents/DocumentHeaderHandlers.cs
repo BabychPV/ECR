@@ -194,7 +194,11 @@ public sealed class PatchDocumentHeaderHandler(
 
     // fx-memory-queue-pending: with the queue in memory the change stores what it makes old (`ChangeRecalculation`). `null` - only
     // handlers built by hand in tests.
-    IRecalcOutbox? outbox = null)
+    IRecalcOutbox? outbox = null,
+
+    // F46: the calculated months are out of date from the change on, whatever becomes of the queued jobs. `null` - only handlers built by
+    // hand in tests.
+    IDocumentMonthMarks? marks = null)
 {
     /// <summary>Тип події журналу безпеки.</summary>
     public const string EventType = "DocumentHeaderChanged";
@@ -407,6 +411,13 @@ public sealed class PatchDocumentHeaderHandler(
                     async token => queued = await EnqueueRecalculationAsync(targets, userId, mayPreempt, token).ConfigureAwait(false),
                     innerCt)
                 .ConfigureAwait(false);
+
+            // ⛔ Last: a calculation that began before this moment read the old header and does not take the mark away.
+            if (marks is not null && targets.Count > 0)
+            {
+                await marks.OnHeaderChangedAsync(documentId, project.Id, [.. targets.Select(t => t.PeriodKey.Value)], innerCt)
+                    .ConfigureAwait(false);
+            }
         }, ct).ConfigureAwait(false);
 
         // ⚠ Quartz: після коміту й поза транзакцією — задача, поставлена до коміту, під RCSI прочитала б стару шапку.

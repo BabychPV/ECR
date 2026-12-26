@@ -83,6 +83,67 @@ public sealed class CellSourceCatalog(EcrDbContext db, IMetadataCache metadata) 
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<int, CellSourceValueFact>> ReadRoutedValuesAsync(
+        long documentId, int tableDefId, IReadOnlyDictionary<int, int> ownerPeriods, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(ownerPeriods);
+
+        // Seeks only: UQ_TableInstance (PeriodKey, DocumentId, TableDefId, SheetCopyId), then the prefix of PK_CellSourceValue. An instance
+        // has values of the bindings of its own month, so little of another month is read and left out here.
+        var periods = ownerPeriods.Values.Distinct().ToList();
+        var rows = await (
+                from i in db.TableInstances.AsNoTracking()
+                where periods.Contains(i.PeriodKeyValue) && i.DocumentId == documentId && i.TableDefId == tableDefId && i.SheetCopyId == null
+                join v in db.CellSourceValues.AsNoTracking()
+                    on new { TableInstanceId = i.Id, PeriodKey = i.PeriodKeyValue } equals new { v.TableInstanceId, v.PeriodKey }
+                select new { v.PeriodKey, v.BindingId, v.Value, v.PercentGood, v.WindowStartUtc, v.WindowEndUtc, v.FoldedAt })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return rows
+            .Where(v => ownerPeriods.TryGetValue(v.BindingId, out var owner) && owner == v.PeriodKey)
+            .ToDictionary(
+                v => v.BindingId,
+                v => new CellSourceValueFact(
+                    v.BindingId,
+                    v.Value,
+                    v.PercentGood,
+                    DateTime.SpecifyKind(v.WindowStartUtc, DateTimeKind.Utc),
+                    DateTime.SpecifyKind(v.WindowEndUtc, DateTimeKind.Utc),
+                    DateTime.SpecifyKind(v.FoldedAt, DateTimeKind.Utc)));
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<int, decimal?>> LockRoutedValuesAsync(
+        long documentId, int tableDefId, IReadOnlyDictionary<int, int> ownerPeriods, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(ownerPeriods);
+
+        if (ownerPeriods.Count == 0)
+        {
+            return new Dictionary<int, decimal?>();
+        }
+
+        var json = System.Text.Json.JsonSerializer.Serialize(ownerPeriods.Select(o => new { b = o.Key, p = o.Value }));
+        var rows = await db.Database
+            .SqlQuery<LockedValue>(
+                $"""
+                 SELECT v.BindingId, v.Value
+                   FROM OPENJSON({json}) WITH (b int '$.b', p int '$.p') AS j
+                  INNER LOOP JOIN doc.TableInstance AS i
+                     ON i.PeriodKey = j.p AND i.DocumentId = {documentId} AND i.TableDefId = {tableDefId} AND i.SheetCopyId IS NULL
+                  INNER LOOP JOIN ext.CellSourceValue AS v WITH (UPDLOCK, HOLDLOCK)
+                     ON v.TableInstanceId = i.Id AND v.PeriodKey = j.p AND v.BindingId = j.b
+                 """)
+            .OrderBy(v => v.BindingId)
+            .Take(ownerPeriods.Count)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return rows.ToDictionary(r => r.BindingId, r => r.Value);
+    }
+
+    /// <inheritdoc />
     /// <remarks>
     /// ⚠ Raw SQL in the CURRENT transaction of the context: <c>UPDLOCK, HOLDLOCK</c> on the value rows until the return commits;
     /// one command per batch (bindings - as a JSON parameter).

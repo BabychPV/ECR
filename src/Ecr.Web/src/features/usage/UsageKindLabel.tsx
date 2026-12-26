@@ -21,6 +21,8 @@ export function UsageKindLabel({ kind }: { kind: string }): JSX.Element {
   switch (kind) {
     case 'templateColumn':
       return <>{t('usageKind.templateColumn')}</>;
+    case 'templateHeaderField':
+      return <>{t('usageKind.templateHeaderField')}</>;
     case 'registryField':
       return <>{t('usageKind.registryField')}</>;
     case 'methodologySubstance':

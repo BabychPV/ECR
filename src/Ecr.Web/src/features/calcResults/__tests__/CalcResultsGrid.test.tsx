@@ -94,6 +94,24 @@ describe('CalcResultsGrid', () => {
     expect(onMore).toHaveBeenCalledWith(table.key, 200);
   });
 
+  // fx-common-column-added-mid-year. MUTATION: treat the state `l` as `a` - red.
+  it('names the months approved before the column was added in their cells and next to the total', () => {
+    const late = { ...row, states: 'vvlnnnnnnnnl' };
+    const grid = show([{ kind: 'output', key: late.id, row: late }]);
+
+    const marked = Array.from(grid.querySelectorAll('[data-cr-late]')).map((cell) => cell.getAttribute('data-cr-late'));
+    expect(marked).toEqual(['3', '12']);
+    const total = grid.querySelector('[data-cr-total-without]');
+    expect(total?.getAttribute('data-cr-total-without')).toBe('3,12');
+    expect(total?.textContent).toContain('2/12');
+  });
+
+  it('says nothing next to the total when every month has the column', () => {
+    const grid = show([{ kind: 'output', key: row.id, row }]);
+    expect(grid.querySelector('[data-cr-total-without]')).toBeNull();
+    expect(grid.querySelector('[data-cr-late]')).toBeNull();
+  });
+
   it('поки сторінка читається, рядок «ще» не просить її вдруге', () => {
     const onMore = vi.fn();
     const grid = show([{ kind: 'more', key: 'm', table, loaded: 0, total: 3 }], onMore, new Set([table.key]));

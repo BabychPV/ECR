@@ -1634,6 +1634,14 @@ public interface IExternalConnectionCheck
 що читав склад) і років залежних документів; `IGasCompositionProvisioning` — заведення довідників складу (`Local`) і
 перехід колишнього дзеркала `External` у власність ECR.
 
+The sum of the components (F146, decision of the owner 25.12): a sum that is not 100 %, and a version without components, are findings and never a
+refusal. `POST …/versions` and `PUT …/versions/{id}` have no `acceptSumDeviation` any more, and `gasCompositionSumDeviation` is gone. The allowed
+deviation is the parameter `tolerance` of the active rule "sum of the children" (`childSum`, target 100, field `MOL_PCT`) on the registry of cases,
+found by what it adds up and not by its code; of several the strictest counts. `GET /api/v1/gas-composition/streams` returns it as
+`sumCheck: { registryCode, ruleCode, tolerance }`; `tolerance = null` - no active rule (`ruleCode = null`) or its tolerance is not a number, the sum is not compared and only versions without components
+count in `deviatingVersions`. `IGasCompositionStore.FindRegistriesWithSumCheckAsync` reads the registries and the rule in one command. A changed
+tolerance changes marks only: it writes nothing and recalculates nothing, an approved month stays as it is.
+
 ```csharp
 // src/Ecr.Application/Ports/IFlertSyncStatusReader.cs
 public interface IFlertCompositionSyncJob : IBackgroundJob;
@@ -2943,6 +2951,7 @@ periods, sourceProjectYears, approvedPeriods }` (`null` — не рахувал�
 ```csharp
 public interface IProjectPurgeStore
 {
+    public Task LockProjectAsync(int projectId, CancellationToken ct); // first lock of a portion, before the structure of its documents
     public Task<ProjectPurgeFacts?> ReadFactsAsync(int projectId, bool lockForDelete, CancellationToken ct);
     public Task<long> PurgeAsync(int projectId, IReadOnlyList<long> documentIds, CancellationToken ct);
 }
@@ -2953,7 +2962,7 @@ public interface IProjectPurgeStore
 ✎ 29.11 (картка document-purge). Видалення ОДНОГО документа будь-якого стану з усіма даними — дзеркало
 `IProjectPurgeStore` (`GET /api/v1/documents/{id}/deletion-preview`, `POST /api/v1/documents/{id}/purge` з `{ code, reason }`,
 `code` — ключ документа, точний збіг; право те саме `Project.DeleteWithData`). Обробник `PurgeDocumentHandler`, одна
-транзакція: структура документа виключно першою дією (`ISheetEditGate`), рядки документа й проєкту під `UPDLOCK`; далі
+транзакція: рядок проєкту під `UPDLOCK`, структура документа виключно (`ISheetEditGate`), рядок документа під `UPDLOCK`; далі
 задачі документа в `itg.JobProgress` скасовуються, історія погодження (`wf.ApprovalEvent`, `calc.SubmissionSnapshot`) +
 `IDocumentDeletionStore.DeleteAsync`; `aud.SecurityEvent` `DocumentDeletedWithData` (причина, кількості, місяці, затверджені
 місяці). Проєкт, його періоди, прогони рівня проєкту й сусідні документи лишаються. Відмови: `422 ECR-DOC-0422` —
@@ -2964,6 +2973,7 @@ public interface IProjectPurgeStore
 ```csharp
 public interface IDocumentPurgeStore
 {
+    public Task LockProjectOfAsync(long documentId, CancellationToken ct); // first lock of the deletion, before the structure
     public Task<DocumentPurgeFacts?> ReadFactsAsync(long documentId, bool lockForDelete, CancellationToken ct);
     public Task<ProjectPurgeResult> PurgeAsync(long documentId, CancellationToken ct);
 }
@@ -3047,6 +3057,12 @@ public interface IMethodologyVersionDeletionStore
     public Task<int> DeleteAsync(int methodologyVersionId, CancellationToken ct);
 }
 ```
+
+#### `IMethodologyRuleTexts`
+
+The category rule and the formulas of many methodology versions and dates together, for a reader that explains the open issues of a year. The
+number of commands does not depend on how many versions and dates are asked for. The store behind `IMethodologyStore` implements it; a store
+without it is asked version by version.
 
 #### `ITemplateConnectionStore`
 
@@ -3537,7 +3553,9 @@ public interface IRegistryStore
     public Task<RegistryEntry?> FindEntryAsync(long registryEntryId, CancellationToken ct);
     public Task<RegistryEntry?> FindEntryByCodeAsync(int registryDefId, string code, CancellationToken ct);
     public Task<IReadOnlyList<RegistryEntryLink>> ListInboundLinksAsync(
-    public Task<int> CountReferencesAsync(long registryEntryId, CancellationToken ct);
+    public Task<RegistryEntryReferences> CountReferencesAsync(long registryEntryId, CancellationToken ct);
+    public Task<RegistryEntryReferences> CountReferencesFromOutsideAsync(IReadOnlyCollection<long> registryEntryIds, CancellationToken ct);
+    public Task<IReadOnlyDictionary<long, RegistryEntryReferences>> CountReferencesByEntryAsync(IReadOnlyCollection<long> registryEntryIds, CancellationToken ct);
     public Task<bool> HasOpenPeriodAsync(CancellationToken ct);
     public Task<IReadOnlyList<RegistryValue>> ListValuesAsync(long registryEntryId, CancellationToken ct);
     public void Add(RegistryEntry entry);
@@ -4095,7 +4113,26 @@ public interface IBindingMonthStore
 
     public Task MarkAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct);
 
+    public Task MarkPublishedAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct);
+
+    public Task<IReadOnlyList<SubmittedSheetNumbers>> NoteSubmittedAsync(BindingNumbersQuestion change, DateTime now, CancellationToken ct);
+
     public Task<bool> RunOverlapsAsync(IReadOnlyCollection<int> tableDefIds, DateTime since, bool alsoRunning, CancellationToken ct);
+}
+```
+
+#### `IDocumentMonthMarks`
+
+A change of the header, or of the name of a sheet whose formulas show it, makes the results of the open months out of date. The mark is written in the transaction of the change; only a
+calculation of the month that starts later takes it away, whatever becomes of the job of the change (failed, cancelled, lost).
+
+```csharp
+public interface IDocumentMonthMarks
+{
+    public Task OnHeaderChangedAsync(long documentId, int projectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct);
+
+    public Task OnSheetNameChangedAsync(
+        long documentId, int projectId, IReadOnlyCollection<(int PeriodKey, int SheetDefId)> sheets, CancellationToken ct);
 }
 ```
 
@@ -4823,6 +4860,16 @@ public interface ISourceEventMapStore
 значень комірок (лише оригінали, `SheetCopyId IS NULL`; походження — `CellChangeOrigins.HumanOriginsSql`). Запис
 позначок — у транзакції обробника, без змін значень.
 
+#### `ICellFillers` - one machine writes a cell
+
+`FindAsync(columnDefIds, rowKey?)`: what fills the cells already (formula or methodology, binding, field mapping, time windows of the rows,
+event mapping), one command. Asked by `POST entity-field-maps` (with `targetRowKey`), `POST row-window-maps`, `POST`/`PUT source-event-maps`,
+`POST cell-bindings` and by a new formula of a row or a cell. The second one is refused with `409 ECR-INT-0409` (`cellFilledBy*`,
+`columnFilledBy*`); pairs set up before go on. A total beside rows with time windows is no conflict.
+
+`SharedOfSourceAsync(sourceEntityId)`: the cells one source fills together with something else, one command. `CollectionJob` asks it once per
+run and writes one warning with the count and the first few cells.
+
 #### `ICellSourceBindingStore` — прив'язки комірки місячної колонки до PI (D-603, крок 3)
 
 Налаштування «тег PI → комірка (колонка місяця, рядок) шаблону з власним вікном» (`ext.CellSourceBinding`). Один
@@ -4835,12 +4882,12 @@ public interface ISourceEventMapStore
 | Маршрут | Право | Що робить |
 |---|---|---|
 | `GET tables/{tableDefId}/cell-bindings` | `Integration.View`/`Manage` | чинні прив'язки таблиці (колонка, місяць, рядок, мапінг, сутність і поле, згортка, `isStep`, `window`, `allowManualOverride`, `rowVersion`); таблиці немає — `404 err.ECR-INT-0405.table` |
-| `GET tables/{tableDefId}/cell-binding-support` | `Integration.View`/`Manage` | ✎ integ-pi-binding-next: `{bindable, reasonKey, table}` — чи приймає таблиця прив'язки; той самий роутер Q-17, що й відмова `bindingRoutedTable` у `POST` (`reasonKey = piBinding.routedTable`); клієнт ховає дію й пояснює ДО форми; таблиці немає — `404 err.ECR-INT-0405.table` |
-| `POST cell-bindings` | `Integration.Manage` + грант `Manage` на кожен проєкт таблиці | `{rowKey, columnDefIds[1..12], sourceEntityId, sourceField, aggregation (8 видів), isStep, window (CalendarMonth \| Custom: зсув місяця, день, година початку й кінця), allowManualOverride = true, dryRun}` → `201 {dryRun, fieldMap {id, created, isActive}, bindings[], windowPreview}` (пробний — `200`, нічого не пише, `id = 0`); `404 ECR-INT-0405` (`column`, `table`), `ECR-INT-0404` (`sourceEntity`); `409 ECR-INT-0409` (`bindingTargetIsFormula`, `bindingTargetHasLegacyMap`, `bindingRoutedTable` — таблиця Q-17, `bindingCellTaken`); `422 ECR-INT-0422` (`bindingNotMonthColumn`, `bindingTargetNotNumeric`, `bindingColumnsNotOneTable`, `bindingRowNotFound` — фіксована таблиця без такого `cfg.RowDef`, `cellWindow.partOutOfRange`, `cellWindow.daysBeforeEndOutOfRange` — «N днів до кінця місяця» поза 1…28, `{field, days, max}`, `cellWindow.lengthOutOfRange`), `ECR-REQ-0422` (`cellBindingRequestInvalid`) |
+| `GET tables/{tableDefId}/cell-binding-support` | `Integration.View`/`Manage` | ✎ integ-pi-binding-next: `{bindable, reasonKey, table, yearCells}` — чи приймає таблиця прив'язки; pi-binding-year: також таблиці річної розкладки (комірка, позначка й значення PI — у місяці-власнику), тож зараз завжди `bindable = true`; `yearCells` — таблиця річна, тож прив'язати можна й комірку без місячної колонки (число місяця рядка або найновішого місяця з даними); клієнт ховає дію й пояснює ДО форми; таблиці немає — `404 err.ECR-INT-0405.table` |
+| `POST cell-bindings` | `Integration.Manage` + грант `Manage` на кожен проєкт таблиці | `{rowKey, columnDefIds[1..12], sourceEntityId, sourceField, aggregation (8 видів), isStep, window (CalendarMonth \| Custom: зсув місяця, день, година початку й кінця), allowManualOverride = true, dryRun}` → `201 {dryRun, fieldMap {id, created, isActive}, bindings[], windowPreview, manualCells}` (пробний — `200`, нічого не пише, `id = 0`; `manualCells` — скільки комірок уже мають число людини: вони лишаються, запис ставить на них позначку ручного значення, також у затверджених і закритих місяцях); `404 ECR-INT-0405` (`column`, `table`), `ECR-INT-0404` (`sourceEntity`); `409 ECR-INT-0409` (`bindingTargetIsFormula`, `bindingTargetHasLegacyMap`, `bindingCellTaken`); `422 ECR-INT-0422` (`bindingNotMonthColumn` — лише не річна таблиця, `bindingTargetNotNumeric`, `bindingColumnsNotOneTable`, `bindingRowNotFound` — фіксована таблиця без такого `cfg.RowDef`, `cellWindow.partOutOfRange`, `cellWindow.daysBeforeEndOutOfRange` — «N днів до кінця місяця» поза 1…28, `{field, days, max}`, `cellWindow.lengthOutOfRange`), `ECR-REQ-0422` (`cellBindingRequestInvalid`) |
 | `PUT cell-bindings/{id}` | те саме | `{aggregation, isStep, window, allowManualOverride, rowVersion}`; комірка й тег — ключ і не змінюються; знята чи відсутня — `404 err.ECR-INT-0404.cellBinding`; `rowVersion` не збігається — `409 err.ECR-INT-0409.cellBindingConcurrency` |
 | `DELETE cell-bindings/{id}` | те саме | `204`; знімає (`IsActive = 0`), значення PI й позначки ручного значення лишаються |
 | `POST cell-bindings/window-preview` | `Integration.View`/`Manage` | `{year (2000..2100), window, tableDefId?}` → межі 12 місяців (`localFrom`/`localTo` без зони, `fromUtc`/`toUtc`) у поясі проєкту таблиці (найменший Id; без таблиці чи її проєкту — пояс майданчика за `RoleValidityCalendar.SiteZoneOf`; немає й його — `SourceDryRunHandler.DefaultTimeZoneId`) тим самим `CellWindowRule.Resolve`, що й синк; `422 err.ECR-REQ-0422.cellWindowPreviewYear` |
-| `POST cell-bindings/convert-legacy` | `Integration.Manage`; грант `Manage` на проєкти таблиці — інакше відмова рядка (`err.ECR-AUTH-0403.*`), без назв прихованих проєктів | крок 10, «Перевести на прив'язку»: `{sourceEntityId \| tableDefId \| templateVersionId — рівно одне, fieldMapIds?, dryRun}` → `200 {dryRun, convertible, converted, manualCellsKept, rows[]}` — рядок на legacy-мапінг на одну комірку (`TargetRowKey` задано): `ok` або `errorCode` + `messageKey` + `params` (`legacyMapTargetDeleted`, `legacyAggregationUnsupported`, `bindingNotMonthColumn`, `bindingTargetIsFormula`, `bindingTargetNotNumeric`, `bindingRoutedTable`, `bindingRowNotFound`, `legacyMapCellShared`, `bindingCellTaken`, `legacyMapVersionSplit` — є незакриті періоди старої версії, куди мапінг досягає через перенесення «з місяця»). Застосування — одна транзакція: адресат мапінгу знято (мапінг лишається якорем збору, журнал `ConvertFieldMapToCellBinding`), прив'язка тієї самої комірки, згортки й `isStep` календарним місяцем, людські значення комірок (останнє походження в `aud.CellChange` — людське) — позначки PI (`doc.CellFormulaOverride`, `SourceKind = 1`); значення й журнал комірок не змінюються, перерахунку немає; повтор нічого не пише. `422 err.ECR-REQ-0422.legacyConversionScope` / `legacyConversionTooMany` (понад 2000), `404` (`sourceEntity`, `table`, `templateVersion`), `409 err.ECR-INT-0409.legacyMapChanged` (мапінг змінено між плануванням і записом) |
+| `POST cell-bindings/convert-legacy` | `Integration.Manage`; грант `Manage` на проєкти таблиці — інакше відмова рядка (`err.ECR-AUTH-0403.*`), без назв прихованих проєктів | крок 10, «Перевести на прив'язку»: `{sourceEntityId \| tableDefId \| templateVersionId — рівно одне, fieldMapIds?, dryRun}` → `200 {dryRun, convertible, converted, manualCellsKept, rows[]}` — рядок на legacy-мапінг на одну комірку (`TargetRowKey` задано): `ok` або `errorCode` + `messageKey` + `params` (`legacyMapTargetDeleted`, `legacyAggregationUnsupported`, `bindingNotMonthColumn`, `bindingTargetIsFormula`, `bindingTargetNotNumeric`, `bindingRowNotFound`, `legacyMapCellShared`, `bindingCellTaken`, `legacyMapVersionSplit` — є незакриті періоди старої версії, куди мапінг досягає через перенесення «з місяця»). Застосування — одна транзакція: адресат мапінгу знято (мапінг лишається якорем збору, журнал `ConvertFieldMapToCellBinding`), прив'язка тієї самої комірки, згортки й `isStep` календарним місяцем, людські значення комірок (останнє походження в `aud.CellChange` — людське) — позначки PI (`doc.CellFormulaOverride`, `SourceKind = 1`); значення й журнал комірок не змінюються, перерахунку немає; повтор нічого не пише. `422 err.ECR-REQ-0422.legacyConversionScope` / `legacyConversionTooMany` (понад 2000), `404` (`sourceEntity`, `table`, `templateVersion`), `409 err.ECR-INT-0409.legacyMapChanged` (мапінг змінено між плануванням і записом) |
 
 Слід кожної зміни — у `aud.StructureChange` (`ext.RowWindowMap`, `ФВ-12.10`).
 
@@ -5516,13 +5563,20 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-INT-0405.table` | 404 | таблиці шаблону немає або її видалено (`cell-bindings`) |
 | `err.ECR-INT-0409.bindingTargetIsFormula` | 409 | колонка-формула не прив'язується до PI (D-603) |
 | `err.ECR-INT-0409.bindingTargetHasLegacyMap` | 409 | комірку вже наповнює мапінг поля (`TargetColumnDefId` + `TargetRowKey`) |
-| `err.ECR-INT-0409.bindingRoutedTable` | 409 | таблиця Q-17 (маршрутизація місяців) у першій версії не прив'язується |
 | `err.ECR-INT-0409.bindingCellTaken` | 409 | комірку вже займає чинна прив'язка (`UQ_CellSourceBinding_Cell`) |
+| `err.ECR-INT-0409.cellFilledByFormula` | 409 | комірку вже рахує формула (колонки, рядка чи комірки) або методологія: другий мапінг чи прив'язка відхиляються |
+| `err.ECR-INT-0409.columnFilledByFormula` | 409 | те саме для всієї колонки (вікна рядків) |
+| `err.ECR-INT-0409.cellFilledByBinding` | 409 | комірку вже наповнює чинна прив'язка: мапінг, вікна рядків чи формула рядка/комірки відхиляються |
+| `err.ECR-INT-0409.cellFilledByMapping` | 409 | комірку вже наповнює інший мапінг поля (будь-якого джерела, у будь-якому стані): мапінг, вікна рядків чи формула відхиляються |
+| `err.ECR-INT-0409.cellFilledByRowWindow` | 409 | колонку вже наповнюють вікна рядків: мапінг чи прив'язка її комірки відхиляються |
+| `err.ECR-INT-0409.columnFilledByRowWindow` | 409 | колонку вже наповнюють вікна рядків: мапінг подій у неї відхиляється (`PUT` - лише для щойно доданих колонок) |
+| `err.ECR-INT-0409.columnFilledByEvents` | 409 | колонку вже наповнює мапінг подій: вікна рядків відхиляються |
 | `err.ECR-INT-0409.cellBindingConcurrency` | 409 | прив'язку змінили після читання (`rowVersion`) |
-| `err.ECR-INT-0422.bindingNotMonthColumn` | 422 | колонка не місячна (M1..M12) |
+| `err.ECR-INT-0422.bindingNotMonthColumn` | 422 | колонка без місяця (M1..M12) у таблиці, що не ведеться раз на рік |
 | `err.ECR-INT-0422.bindingTargetNotNumeric` | 422 | колонка не числова |
 | `err.ECR-INT-0422.bindingColumnsNotOneTable` | 422 | колонки запиту з різних таблиць |
 | `err.ECR-INT-0422.bindingRowNotFound` | 422 | фіксована таблиця: рядка `{rowKey}` немає в шаблоні |
+| `err.ECR-INT-0422.bindingDocumentRow` | 422 | a row added in one document cannot be bound: the binding acts in all documents of the template |
 | `err.ECR-REQ-0422.cellBindingRequestInvalid` | 422 | форма запиту прив'язки: ключ рядка, поле, згортка, 1..12 різних колонок |
 | `err.ECR-REQ-0422.cellWindowPreviewYear` | 422 | рік прев'ю вікна поза 2000..2100 |
 | `err.ECR-INT-0405.registryEntry` | 404 | запис довідника, на який вказує ціль мапінгу, не існує |
@@ -5885,7 +5939,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/manual-cells?step=&rowKey=&columnCode=&index=` | `Document.View` (manual values of a table larger than one page: counter and ‹ › steps → `ManualCellsDto { count, token, cell: { rowKey, columnCode, position, index } }`; `step` 1 / -1 - the next / previous manual cell from the place given, round the end, 0 - `cell` is `null`; a place that is no longer manual or a row that is gone gives the nearest cell; `position` - grid row, so the page need not be loaded; `token` - changes with the set; the size does not depend on the number of cells; same mask as the slice's `manualCells`) | 1 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/columns/{code}/distinct` | `Document.View` (doc-server-paging PR 4, owner decision 21.12: set filter list - the first N values by count, N = `Documents:Paging:DistinctCap` → `ColumnDistinctDto { values[{ value, label, count }], truncated, totalDistinct, cap }`; note `grid.query.valuesShown` «showing N of M, refine by search»; same mask and 422 as `query`) | 1 |
 | `POST` | `/api/v1/documents/{id}/tables/{tableInstanceId}/columns/{code}/distinct` | `Document.View` (doc-server-paging PR 4: the same list searched over ALL values - `{ search }`, contains, any case, by the label of a lookup, in the UI language; `totalDistinct` and `truncated` are those of the matches; in the body, because the text may be document data; longer than `Documents:Paging:MaxSearchLength` - 422 `…tableQuerySearchTooLong`) | 1 |
-| `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/cell-source` | `Document.View` (D-463 «Звідки це значення»: `rowKey`, `columnDefId`; доступ рівно до комірки — видимість документа, право в проєкті, Deny аркуша/таблиці/колонки, прихована колонка, Q-17, існування рядка; невидиме — та сама `404 err.ECR-DOC-0404.document`, що й у зрізу; комірка без мапінгу — `200` з порожнім `sources`; вікно — `Period.FoldBounds`, як у матеріалізації: колонка місяця — лише свій місяць (`windowMonth`), Q-17 — період-власник (`windowPeriodKey`), поза періодом — `periodFromUtc = null`; `sources[].fold` — значення за правилом згортки тим самим кодом (`CollectedFold`, ≤ 50 000 точок, інакше `TooManyPoints`) і порівняння з останнім записом журналу змін комірки: `Match`/`ManualEdit`/`NotUpdated`/`NotWritten`/`NotComparable`; D-465: `eventSources[]` — для рядка події `EF-…`: подія (ID, назва, час у поясі проєкту й UTC, елемент, `Modified`, стан зв'язку, останній синк), шаблон, атрибут колонки, значення PI за останнім прочитанням, «що записав би синк», комірка, `comparison`/`reason`; інші рядки — порожньо без жодного звернення) | 5 |
+| `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/cell-source` | `Document.View` (D-463 «Звідки це значення»: `rowKey`, `columnDefId`; доступ рівно до комірки — видимість документа, право в проєкті, Deny аркуша/таблиці/колонки, прихована колонка, Q-17, існування рядка; невидиме — та сама `404 err.ECR-DOC-0404.document`, що й у зрізу; комірка без мапінгу — `200` з порожнім `sources`; вікно — `Period.FoldBounds`, як у матеріалізації: колонка місяця — лише свій місяць (`windowMonth`), Q-17 — період-власник (`windowPeriodKey`), поза періодом — `periodFromUtc = null`; `binding.closedMonth` — закритий місяць, який тримає число всього року, тож значення PI до комірки не дійшло, інакше `null`; `sources[].fold` — значення за правилом згортки тим самим кодом (`CollectedFold`, ≤ 50 000 точок, інакше `TooManyPoints`) і порівняння з останнім записом журналу змін комірки: `Match`/`ManualEdit`/`NotUpdated`/`NotWritten`/`NotComparable`; D-465: `eventSources[]` — для рядка події `EF-…`: подія (ID, назва, час у поясі проєкту й UTC, елемент, `Modified`, стан зв'язку, останній синк), шаблон, атрибут колонки, значення PI за останнім прочитанням, «що записав би синк», комірка, `comparison`/`reason`; інші рядки — порожньо без жодного звернення) | 5 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/cell-source/points` | `Document.View` (D-463: те саме + `mapId` мапінгу комірки (чужий — та сама 404); точки лише вікна періоду комірки; `limit` 1..500) | 5 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/cell-source/series` | `Document.View` (D-463: те саме + `mapId`; ≤ `buckets` (1..2000) кошиків за період комірки) | 5 |
 | `PATCH` | `/api/v1/documents/{id}/cells` | — (через `IAccessDecisionService`) | 1 |
@@ -6367,6 +6421,7 @@ public sealed class NotFoundException(string errorCode, string message)
 > ✎ 2026-11-10 (PERMITES §3, «Edit selected…» вкладки Columns): `PATCH /api/v1/template-versions/{id}/presentation` приймає НЕОБОВ'ЯЗКОВИЙ query-параметр `expectedPresentationRevision` (int) — ревізію вигляду, яку бачив клієнт (`TemplateStructureDto.presentationRevision` з `GET …/structure`). Не збігається з поточною — `409 ECR-TMPL-0409` `presentationRevisionConflict` (деталі `expectedRevision`, `actualRevision`), нічого не змінено; перевірка остаточна під блокуванням рядка версії. Без параметра — як раніше (інструменти, діалог однієї колонки). Тіло без змін: масив `{entityType, entityId, field, value}`; масове призначення групи — одна зміна `ColumnDef.HeaderGroupId` на колонку (`value: null` знімає), ВСЕ АБО НІЧОГО (рішення людини 10.11): `ECR-TMPL-4229 notContiguous` відкочує всю пачку; рядок аудиту на кожну колонку, ревізія +1 один раз.
 > ✎ 2026-10-12 (CELL-STYLE L2): стиль рядка і шапки таблиці шаблону. `PUT …/template-versions/{id}/tables/{tableId}/rows/{code}` приймає `styleId` (стиль цієї версії, інакше `422 err.ECR-TMPL-0422.presentationValueInvalid`, field `StyleId`); на відміну від колонки (повний PUT), `null`/відсутній `styleId` стиль рядка НЕ чіпає. Скинути або задати на опублікованій версії — `PATCH …/presentation` з `RowDef.StyleId` / `TableDef.HeaderStyleId` (`value: null` скидає; презентаційні поля, нової версії не потрібно, у т. ч. з документами). Зріз `GET …/tables/{id}` віддає `TableSliceDto.headerStyle` і `RowDto.style` (`CellStyleDto`); схована таблиця не віддає зрізу (404).
 > ✎ 2026-12-23 (R4): `POST /documents/{id}/rows` у таблицю року, коли в запиті екземпляр ЗАТВЕРДЖЕНОГО місяця, — `403 ECR-ACCS-0403`, `messageKey = err.ECR-ACCS-0403.addRowMonthApproved`, `month` (`MM.РРРР`), `reason = DocumentApproved`; рядок не додається ніде. З незатвердженого місяця рядок додається як досі, але в затверджені місяці не потрапляє, доки їх не повернуть у роботу. Новий рядок зі значеннями (`PATCH …/cells`, `baseVersion = null`) - так само: `403 ECR-ACCS-0403`, `messageKey = err.ECR-ACCS-0403.addRowsMonthApproved`, `month`, `count`, `rowKeys` (перші 100, через кому), без `reason`; пакет не записується цілком. Імпорт Excel нових рядків не створює взагалі (`ECR-ROW-0404` на рядок). Повернення місяця в роботу показує сховані рядки (`wf.ApprovedHiddenRow`) з тими самими ключами й значеннями і в тій самій транзакції додає рядки року, яких місяцю бракує. ✎ 2026-12-24: у РІЧНІЙ версії (`YearWithMonthColumns`) обидві відмови за місяцем екрана не діють: рядок додається, доки незатверджений хоч один місяць (усі затверджено - `403`, `addRowDenied`). Значення затвердженого місяця в новому рядку річної версії - `403 ECR-ACCS-0403`, `messageKey = err.ECR-ACCS-0403.newRowApprovedMonthValues`, `months` (`MM.РРРР` через кому), `count`, `rowKeys`; пакет не записується цілком.
+> ✎ 2026-12-25 (колонка, додана до шаблону посеред року): `GET …/tables/{id}` - у `ColumnDto` два нові необов'язкові поля: `addedAfterApprovalOf` (`int[] | null` - `periodKey` затверджених місяців, які затвердили до появи колонки) і `isLeftOut` (`bool` - на цій сторінці колонка порожня: сторінка такого місяця або року, де затверджено всі місяці). На сторінці затвердженого місяця значення й типове значення колонки не віддаються, колонка не обов'язкова, у підсумках, відборі, переліку ручних значень і лічильниках її немає; сторінка року показує значення. Заперечувати правку такої комірки можуть лише затвердження, які колонку вже мали. `POST …/version-migration`: у `items` новий вид `ColumnAfterApproval` (лише примітка, `newValue` - місяці); обчислювана спільна колонка (формула чи методологія) переносу теж не заважає; відмова `409 ECR-DOC-0409` з `messageKey = err.ECR-DOC-0409.migrateLockedNewCalculated` (`columns`, `months`) лишається для нових колонок, у яких затверджений місяць одразу показав би число: колонка місяця з наявним результатом, затвердження без збережених прив'язок. `GET …/calculation-results/year/rows`: у `states` нова літера `l` - місяць затверджено до появи колонки: числа немає, у `yearTotal` і `monthsIncluded` місяць не входить; число, одне на рік, стоїть у першому місяці, де колонка є. Затвердження аркуша, поданого до перенесення: порожня обов'язкова колонка, якої тоді не було, - `422 ECR-SUB-4221`, `messageKey = err.ECR-SUB-4221.requiredAddedAfterSubmission` (`columns`, `messageCount`, `messages`).
 >
 > ✎ 2026-10-12 (D3-A): `DELETE /documents/{id}/tables/{tableInstanceId}/rows/{rowKey}` — м'яке видалення рядка, доданого користувачем (`RowDefId = null`), 200 `{recalculationJobId}`. Відмови — наявні коди: `404 ECR-ROW-0404` (рядка немає або видалено — одне тіло), `409 ECR-ROW-0409` (`templateRowNotDeletable`, `sourceRowNotDeletable`), `403 ECR-ACCS-0403` (`deleteRowDenied`). «Чужий/відсутній/недоступний екземпляр» — одне тіло `404 err.ECR-DOC-0404.document` (так само тепер і в `POST …/rows`; раніше чужий екземпляр давав `tableInstanceNotInDocument`). Правила: аркуш Draft/Rejected; право на рядок (`CanCreateRowsAsync`) І право «стерти» кожну непорожню комірку (`CanClearCellsAsync`: грант на колонку, правила доступу до періоду; ознаки колонки «обчислювана/лише читання» не заважають). Дозвіл «за підтвердженням»/«з позначкою» поза вікном = відмова (каналу підтвердження немає). ⚠ Рядок лише з ПОРОЖНІМИ комірками перевіряє вікно періоду тільки через право на рядок (`CanEdit` із `ColumnDefId = 0`): прийнято свідомо. Рядок, чиє останнє значення від інтеграції (`Origin = Integration`, гарячий і архівний журнал) або чий зв'язок — `SourceEventLink`, не видаляється; імпорт книги — правка людини й не блокує. `aud.StructureChange` (`doc.TableRow`/`RowDeleted`) містить лише склад комірок, без значень.
 > ✎ 2026-10-12 (CELL-STYLE P1-A): `GET …/tables/{id}` віддає `TableSliceDto.styleAccess` — чи може користувач фарбувати комірки зрізу (клієнт вимикає кнопки кольору наперед, а не відкатом після `403`). Поля: `canStyle`; `deniedReason` — ім'я `EditDenyReason` (текст клієнт бере з ключа `deny.{reason}`); `styleDeniedRowKeys`, `styleDeniedColumnCodes` — ключі рядків і коди колонок, у яких фарбувати не можна; `styleDeniedCells` — `{"rowKey:colCode": reason}` для окремих комірок; `truncated` — переліки обрізано (ліміт 500). Рішення приймає той самий `Decide(ignoreColumnFlags: true)`, що й `PATCH …/cell-styles`, тож `readOnly`/обчислювана колонка кнопку не вимикає. Порожній зріз → `canStyle = false` без причини. ⚠ При `truncated = true` відсутність ключа в переліку **не** означає «дозволено»: остаточне рішення — за `403 ECR-ACCS-0403` на `PATCH`. Нерозкриття: переліки містять лише видимі колонки й рядки зрізу. Зміна адитивна, міграції немає.
@@ -6474,6 +6529,7 @@ public sealed class NotFoundException(string errorCode, string message)
 > `registries.rules.invalid`; правило, не перевірене через вичерпаний спільний бюджет обчислень пакета (L5-12), —
 > `registries.rules.budgetExhausted` свого рівня, без `errorCode`). Пакет із `dryRun` повертає в `rules[]` і рівень `Error` (відповідь 200,
 > нічого не записано); прев'ю CSV (`dryRun`) правил не виконує. `UniqueWithin` не виконується (`R-5`).
+> `rules[].messageL10n` of a stored rule is laid over the stored text: a language that is not sent, or is sent empty, stays as it is.
 > Збереження опису (`PUT …/definition`, публікація чернетки): нові, змінені й знову ввімкнені правила
 > розбираються граматикою правил (діалект `Template`, `THIS`, `ROW.`) і перевіряються за формами
 > довідників — `422 ECR-REG-0422 ruleExpressionInvalid` з `ruleCode` і `diagnostics[]`
@@ -6481,6 +6537,8 @@ public sealed class NotFoundException(string errorCode, string message)
 > шаблон `{"template":"childSum", child, field, target, tolerance}` розгортається у вираз
 > `ABS(REGSUM(child, ROW.<поле композиції> = THIS, ROW.field) - target) <= tolerance OR REGCOUNT(child, ROW.<поле композиції> = THIS) = 0`
 > (склад, якого ще немає, — не порушення: батько зберігається раніше за дітей).
+> The condition in the request is ignored for such a rule, also while the rule is off; a `tolerance` that is not a number from zero up is refused. A stored
+> `childSum` rule sent with `parametersJson = null`: with the same condition its parameters stay, with another one - `422 sumRuleParametersMissing` (`ruleCode`).
 
 > ✎ 2026-09-21: `GET /sources/{id}/mapping/preview` — `fields[].isActive`
 > (обов'язкове; `false` — мапінг призупинений, `BE-27`, і його точки адрес не
@@ -7341,7 +7399,7 @@ public sealed record RowDto(
 | `07-partition-tables.sql` | **прив'язка партиційованих таблиць до схем** + `DATA_COMPRESSION = PAGE` на `PK_CellValue` |
 | `08-system-tables.sql` | таблиці `sys_ecr.*`: `Language`, `SystemSetting`, `UiString`, `UiStringRevision`, ✎ `ProjectRolloverRecipient` (етап 6 вікна проєкту) |
 | `09-seed.sql` | seed чистої БД — **єдиний скрипт, який виконує застосунок**, а не SQL Agent |
-| `10-triggers.sql` | тригери незмінності `TR_ColumnDef_Immutable`, `TR_RowDef_Immutable`, `TR_FormulaDef_Immutable` |
+| `10-triggers.sql` | тригери незмінності `TR_ColumnDef_Immutable`, `TR_RowDef_Immutable`, `TR_FormulaDef_Immutable`, `TR_TableDef_Immutable`, `TR_SheetDef_Immutable`, `TR_FormulaDependency_Immutable` |
 | `11-audit-tables.sql` | таблиці `aud.*`: `CellChange`, `StructureChange`, `SecurityEvent`, `PublicationEvent`, `SimulationSession` |
 
 ⚠ `07` існує тому, що `ON ps_ByPeriodKey(PeriodKey)` — частина `CREATE TABLE`, а
@@ -7860,7 +7918,10 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   out from today's data: a registry changed since, or the job of the formulas of an edit was lost. The same month: `staleSources…`; other months:
   **`err.ECR-SUB-4221.staleSourceMonths`** or **`….staleSourceMonthsNoRight`** with `months` (`yyyy-MM, …`), or
   **`….staleSourceMonthsHidden`** without them when the reader may not see one. Approved sheets and months that no recalculation may
-  write don't count. In a year layout only the month itself is looked at.
+  write don't count. In a year layout a number is looked for in the month that keeps it: that of a month column in its month, any other in the first
+  month of the year. The numbers of the year on the sheet itself count too, except in the first month, whose submission calculates them.
+  A submission counts as calculated with a change only if the change was committed before it began. One that begins while a registry read by the calculations
+  is being saved contains no change, whatever its moment: the sheets that read it are told so until it is submitted or calculated again.
 - ✎ F21: `calculation-issues`, `items[].kind = YearResultOutdated`: a methodology result of the whole year stays, because its first month is approved, and what the
   sheet reads in another month was changed after the calculation. One item per column (`columns[0]`, `stepCode`), `errorCode` - the approved months as twelve
   digits, as in `YearResultHeld`. Nobody has compared the numbers. Read from the approval and the mark `ReadByOtherMonth`, never stored; no migration.
@@ -7881,6 +7942,11 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   видимість, що 404 читань документа), не називається: `sourceDocumentId`, `sourceProjectCode`, `sourceDocumentKey` і
   `sourceApprovedAt` — `null`; вид і місяці лишаються (D-6). Порт `ISourceIssueReader` (реалізація — та сама
   `DocumentSourceMonthGate`).
+- ✎ sweep-B-1 — `sourceIssues[].approvedSheets` (`LocalizedText[] | null`, an addition; only `SourceChangedAfterApproval` of an `any` link): the
+  month as a whole is not approved, or its sheets were calculated apart, and these approved sheets hold the older numbers; `null` — the row is
+  about the month. A reader with restrictions is told only the sheets he sees; a row with none of them is left out. Two changed sources of
+  one month are one row with the sheets of both. `sourceChangedPeriods` of the document list follows the same rows
+  (`ISourceIssueReader.ListSourceChangedPeriodsAsync`: the month with its approved sheets).
 - ✎ fx-source-state-misses-computed-cell — `sourceIssues` має ще вид **`SourceChangedAfterCalculation`** (зв'язка `any`): період
   споживача НЕ затверджено, його числа пораховано за старішими даними джерела, і задачі перерахунку в черзі немає. Подання такого
   аркуша — 422 `ECR-SUB-4221` з `messageKey` **`err.ECR-SUB-4221.sourceDataChanged`** (`periodKey`); знімає перерахунок САМОГО
@@ -9020,6 +9086,8 @@ reopened, or a person leaves the approved one.
 - A registry is known as a whole, by the time of its last data change. It is unchanged only if every sheet that takes part was calculated after
   that time in the first month and before the approval: by its submission, by a calculation of the document or of the sheet; or if the document is
   younger. A calculation counts from five minutes earlier than its moment, and a job of it only if it began five minutes before the approval. A
+  calculation after the approval replaces that one, so each calculation of the first month hands on in its profile what the last one before the
+  approval knew (`numbersBeforeApproval`). A
   formula whose registries are not recorded (`cfg.RegistryUse`) counts as changed.
 - A submission calculates its own sheet and reads what the others hold. So another sheet counts only if it was calculated before the sheet that
   holds the number, or by the same calculation; when a formula of that other sheet reads a further sheet, only by the same calculation. A calculated
@@ -9028,4 +9096,25 @@ reopened, or a person leaves the approved one.
 - A lost job of formulas (`FormulasNotWorkedOut` of the first month) that no such calculation followed makes the answer unknown.
 - A header field counts as not changed, because no way of writing the header is open while a month is approved. Another document is not
   asked: such a formula is `Unknown` for the caller.
+- No new database objects, no migration.
+
+## Since when an approved sheet holds its numbers (batch 21, F121, F120)
+
+- At the last step of an approval the start of the calculation of the approved numbers is written to `aud.StructureChange`: `EntityType = SheetRecalc`,
+  `Operation = ApprovedNumbers`, `EntityId = SheetDefId`, correlation `sheet-approval:{ApprovalState.Id}`, `ChangedAt` = moment of the approval,
+  `NewJson = {"since":"yyyy-MM-ddTHH:mm:ss.fff"}` (UTC). Nothing is written if that start isn't known or isn't earlier than the approval,
+  nor for a copy of a sheet: methodologies calculate the original only, so the approval of a copy counts from its own moment.
+- The mark of an approved month counts what people changed since that start, and what a calculation wrote since the approval: the approval has judged
+  the calculations committed before it. An approval without the record (given before the update, or of a copy) counts both since the approval. One
+  confirmed with old numbers keeps its own record.
+- Archiving a year and giving it back leaves the record alone: it moves neither `wf.ApprovalState` nor `aud.StructureChange`. The records of changes are
+  kept 120 months at least (`Retention.AuditMonths`).
+- `IRowStore.AddMissingRowsOfYearAsync` takes the row mark of the approval that ended (`approvedRowMark`). The return of the first month of the year
+  records in `aud.RowChange` (`Added`) the rows it left out while it was approved; an approved month that read the sheet is marked.
+- A script that reads a table of another sheet leaves out the rows added after the approval of that sheet and month (`LateRowRule`), as that sheet does.
+  A run asks once per document and month, and only if a script reads another sheet. This holds for a number of the month. An output that fills a column
+  without a month in a year document (`TemplateLayout.YearWithMonthColumns`, not on a sheet copy) counts the rows of the whole year, as the page of the
+  year shows them: only the calculation of the first month writes it. A `visible var` bound to a column (D-175) counts as an output here. A script that
+  fills columns of both kinds goes over such a row twice, and each output is taken from the pass with its own rows; an output bound to columns of both
+  kinds counts as a number of the year, and one bound to no column as a number of the month: it stands in the results of that month. A `reject when` that is true in either pass rejects the whole row, with the issue `CategoryRuleRejected`.
 - No new database objects, no migration.

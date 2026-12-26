@@ -5,6 +5,7 @@ using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
@@ -270,6 +271,56 @@ public sealed partial class SourceEventSyncJobTests
             Assert.Equal(5m, (await CellsAsync(stand, "EF-N1"))[stand.VolumeColumn].Numeric);
             Assert.Equal(["E2", "N1"], (await LinksAsync(stand)).Select(l => l.SourceEventId).Order(StringComparer.Ordinal));
             Assert.Equal("EF-E1", Assert.Single(await LinksOfMapAsync(sibling.MapId)).RowKey);
+        }
+        finally
+        {
+            await DeactivateAsync(sibling.EntityId);
+        }
+    }
+
+    /// <summary>
+    /// The event moved to a sibling template whose mapping rejects it by its filter: nobody updates its row any more, and the row still
+    /// counts. A person must be told, whichever template is synchronised.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "sweep-N-3")]
+    public async Task Row_of_an_event_that_the_other_template_rejects_is_reported()
+    {
+        await using var stand = await ArrangeAsync();
+        var sibling = await AddSiblingAsync(stand, LowerPriority);
+        try
+        {
+            await using (var db = sql.CreateContext())
+            {
+                var map = await db.SourceEventMaps.SingleAsync(m => m.Id == sibling.MapId);
+                map.SetFilter("Category", SourceEventAttributeScope.Event, "Flare");
+                await db.SaveChangesAsync();
+            }
+
+            var other = Ev("E2", Start.AddHours(1), End.AddHours(1));
+            var source = new FakeEventSource();
+            source.ByTemplate[sibling.Code] = Read();
+            source.ByTemplate[stand.EntityCode] = Read(Ev("REJECTED-1", Start, End, volume: 10m), other);
+            await RunAsync(stand, source);
+
+            source.ByTemplate[stand.EntityCode] = Read(other);
+            source.ByTemplate[sibling.Code] = Read(Ev("REJECTED-1", Start, End, category: "Vent", volume: 25m));
+            foreach (var entityId in new[] { stand.EntityId, sibling.EntityId, stand.EntityId })
+            {
+                await RunAsync(stand, source, entityId: entityId);
+            }
+
+            var volume = (await CellsAsync(stand, "EF-REJECTED-1"))[stand.VolumeColumn].Numeric;
+            var told = await ScalarAsync(
+                "SELECT COUNT(*) FROM itg.CollectionCoverage "
+                + $"WHERE SourceEntityId IN ({stand.EntityId}, {sibling.EntityId}) AND Details LIKE N'%REJECTED-1%'");
+            Assert.True(
+                told is > 0,
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"The source has 25 for the event, its row still counts {volume:0.##} and nobody updates it; notes about the event: {told}."));
         }
         finally
         {

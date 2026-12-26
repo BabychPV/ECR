@@ -124,6 +124,22 @@ describe('CalculationIssuesPanel: причини джерела HSE400 (B80 N4)'
     );
   });
 
+  it('one approved sheet of an open month: the title names the sheet and the hint says what to do with it', () => {
+    show([
+      source({
+        kind: 'SourceChangedAfterApproval',
+        approvedAt: '2026-04-02T08:00:00Z',
+        sourceChangedAt: '2026-04-05T11:00:00Z',
+        approvedSheets: [{ values: { en: 'Sheet A' } }],
+      }),
+    ]);
+
+    const title = screen.getByTestId('document-calc-issue-title').textContent;
+    expect(title).toContain('document.calcIssues.source.changedSheet.title');
+    expect(title).toContain('Sheet A');
+    expect(screen.getByTestId('document-calc-issue-source-hint').textContent).toContain('document.calcIssues.source.changedSheet.hint');
+  });
+
   it('підказка дії є й для причини ApprovedOnly; для «не затверджено» — ні', () => {
     show([
       source({ kind: 'SourceChangedAfterApproval', sourceApprovedAt: '2026-04-10T09:00:00Z', approvedAt: '2026-04-02T08:00:00Z' }),

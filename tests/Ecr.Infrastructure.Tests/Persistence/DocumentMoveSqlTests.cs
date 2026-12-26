@@ -1079,6 +1079,8 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
         ["doc.DocumentHeaderValue"] = "Follows", ["doc.DocumentIndexValue"] = "Follows", ["doc.TableDiscussionRead"] = "Follows",
         // R4: hidden rows of an approved month hang on the approval and the row, both keep their ids; empty until part 3 writes them.
         ["wf.ApprovedHiddenRow"] = "Follows",
+        // Late columns hang on the approval and the column; the move between projects keeps the template version, so both ids stay.
+        ["wf.ApprovedLateColumn"] = "Follows",
         ["wf.ValidationResult"] = "Follows", ["ext.SourceEventMap"] = "Follows", ["ext.SourceEventFieldMap"] = "Follows", ["ext.SourceEventValueMap"] = "Follows",
         ["doc.SheetPeriodWaiver"] = "Follows", ["itg.JobProgress"] = "Follows", ["itg.JobRunHistory"] = "Follows", ["itg.DocumentRecalcMark"] = "Follows", ["aud.CellChange"] = "Follows", ["aud.RowChange"] = "Follows",
 
@@ -1089,7 +1091,7 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
     };
 
     /// <summary>Класифіковані таблиці без жодного зі сканованих стовпців: прив'язані лише через FK, у переліку Move їх немає.</summary>
-    private static readonly HashSet<string> ChildOnly = new(StringComparer.Ordinal) { "doc.EditAssignmentRecipient", "ext.SourceEventFieldMap", "ext.SourceEventValueMap" };
+    private static readonly HashSet<string> ChildOnly = new(StringComparer.Ordinal) { "doc.EditAssignmentRecipient", "ext.SourceEventFieldMap", "ext.SourceEventValueMap", "wf.ApprovedLateColumn" };
 
     [Fact]
     public async Task Кожна_таблиця_прив_язана_до_документа_чи_проєкту_класифікована()

@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Persistence/CellSourceStore.cs
 using System.Data;
 using Ecr.Application.Integration.RawData;
+using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Integration;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -206,6 +207,30 @@ public sealed class CellSourceStore(EcrDbContext db, Ecr.Application.Ports.IUnit
             Enum.TryParse<Ecr.Domain.Entities.External.AggregationKind>(r.TransformCode, out var kind) ? kind : null,
             r.IsStep, r.SourceUnitId, r.TargetUnitId));
     }
+
+    /// <inheritdoc />
+    /// <remarks>One seek on UX_RowWindowValue_Current. The codes of a failure are those of <c>EmptiedWindowCells</c>.</remarks>
+    public Task<CellWindowRead?> WindowReadAsync(
+        long tableInstanceId, int periodKey, int columnDefId, string rowKey, CancellationToken ct)
+        => (from v in db.RowWindowValues.AsNoTracking()
+            where v.IsCurrent && v.PeriodKey == periodKey && v.TableInstanceId == tableInstanceId && v.RowKey == rowKey
+                  && v.ColumnDefId == columnDefId
+                  && v.Status != RowWindowValueStatus.InvalidWindow && v.Status != RowWindowValueStatus.NotApplicable
+            join m in db.RowWindowMaps.AsNoTracking() on v.RowWindowMapId equals m.Id
+            join e in db.SourceEntities.AsNoTracking() on v.SourceEntityId equals e.Id
+            where m.IsActive && e.IsActive
+            select new CellWindowRead(
+                v.RetrievedAt,
+                v.Status == RowWindowValueStatus.SourceError && EF.Functions.Like(v.ErrorCode!, "ECR-INT-%")))
+            .SingleOrDefaultAsync(ct);
+
+    /// <inheritdoc />
+    /// <remarks>One seek on UQ_TableInstance; asked only for a cell of another month.</remarks>
+    public Task<long?> OwnerInstanceAsync(long documentId, int tableDefId, int periodKey, CancellationToken ct)
+        => db.TableInstances.AsNoTracking()
+            .Where(i => i.PeriodKeyValue == periodKey && i.DocumentId == documentId && i.TableDefId == tableDefId && i.SheetCopyId == null)
+            .Select(i => (long?)i.Id)
+            .SingleOrDefaultAsync(ct);
 
     /// <inheritdoc />
     /// <remarks>

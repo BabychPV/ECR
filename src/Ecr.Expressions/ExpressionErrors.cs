@@ -170,4 +170,7 @@ public static class ExpressionErrors
     /// інша, ніж на <c>#N/A</c>: уточнити умову або ключ, а не додавати запис.
     /// </remarks>
     public const string MultipleMatches = "#MULTI";
+
+    /// <summary>The text of a published formula can't be read any more: the cells keep their number and are marked (F132).</summary>
+    public const string Unreadable = "#FORMULA";
 }

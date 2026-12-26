@@ -73,4 +73,11 @@ public interface ITableFillStore
 /// порожньою коміркою ніколи не дійшла б до 100 %. Комірка з
 /// <c>IsCalculated = 1</c> не входить — її написав перерахунок, не людина.
 /// </param>
-public sealed record TableFillCounts(int TableDefId, int RowCount, int FilledCells);
+public sealed record TableFillCounts(int TableDefId, int RowCount, int FilledCells)
+{
+    /// <summary>
+    /// Columns the month was approved without (<c>LateColumnRule</c>): not in <see cref="FilledCells"/>, and whoever multiplies the rows
+    /// by the columns to fill takes them out as well, or an approved table never gets complete.
+    /// </summary>
+    public IReadOnlyCollection<int> LeftOutColumns { get; init; } = [];
+}

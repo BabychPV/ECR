@@ -338,7 +338,7 @@ public sealed partial class EditAutoRecalculation(
 
                     if (column.IsMonthColumn)
                     {
-                        names.MonthBases.UnionWith(MonthColumnNames.Of(snapshot, column.TableDefId).NamesOf(column));
+                        names.AddMonth(snapshot, column, byTable: false);
                     }
                     else
                     {

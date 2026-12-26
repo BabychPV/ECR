@@ -241,6 +241,18 @@ describe('CellSourceSection', () => {
     expect(requested.some((url) => url.startsWith('/api/v1/documents/7/tables/70/cell-source/points?'))).toBe(true);
   });
 
+  it('pi-binding-year: a number of the year kept in a closed month — the block says why the cell is not updated', async () => {
+    serve(200, { ...Fed, binding: { ...Binding, override: null, closedMonth: 202601 } });
+    show();
+    expect((await screen.findByText(/cellSource\.yearMonthClosed/)).closest('[data-cell-binding-closed-month]')).not.toBeNull();
+    cleanup();
+
+    serve(200, { ...Fed, binding: { ...Binding, override: null } });
+    show();
+    expect(await screen.findByText(/cellSource\.piValue/)).toBeTruthy();
+    expect(screen.queryByText(/cellSource\.yearMonthClosed/)).toBeNull();
+  });
+
   it('D-603: прив\'язана комірка — проміжок вікна, згортка, значення PI проти комірки і ручне значення з причиною', async () => {
     serve(200, { ...Fed, binding: Binding });
     show();
@@ -256,6 +268,41 @@ describe('CellSourceSection', () => {
     expect(document.querySelector('[data-cell-binding-override]')?.textContent).toBe('⟦cellSource.manualOverride⟧');
     expect(screen.getByText('Лічильник замінено')).toBeTruthy();
     expect(screen.getByText(/Operator/)).toBeTruthy();
+  });
+
+  it('F145: a cleared cell says that the number of its source comes back; a number of a person and a mapping that is off do not', async () => {
+    const [source] = Fed.sources;
+    const fold = source?.fold;
+    if (source === undefined || fold == null) throw new Error('no source');
+    const mapped = (isActive: boolean, storedValue: string | null, state = 'Value'): CellSourceView => ({
+      ...Fed,
+      sources: [{ ...source, isActive, fold: { ...fold, storedValue, state } }],
+    });
+    const bound = (cellValue: string | null, piValue: string | null = '650.5'): CellSourceView => ({
+      ...Fed,
+      binding: { ...Binding, override: null, cellValue, piValue },
+    });
+    const ofWindow = (emptyWindow: string): CellSourceView => ({ ...Fed, sources: [], emptyWindow });
+    for (const [view, waits] of [
+      [mapped(true, null), 'emptyComesBack'],
+      [mapped(true, null, 'NoData'), 'emptyStillAsked'],
+      [mapped(true, '2000'), null],
+      [mapped(false, null), null],
+      [bound(null), 'emptyComesBack'],
+      [bound(null, null), 'emptyStillAsked'],
+      [bound('700'), null],
+      [{ ...Fed, binding: Binding }, null],
+      [ofWindow('ComesBack'), 'emptyComesBack'],
+      [ofWindow('StillAsked'), 'emptyStillAsked'],
+    ] as const) {
+      serve(200, view);
+      show();
+      await waitFor(() => expect(document.querySelector('[data-cell-source]')).not.toBeNull());
+      const note = document.querySelector('[data-cell-source-waits]');
+      if (waits === null) expect(note).toBeNull();
+      else expect(note?.textContent).toContain(`cellSource.${waits}`);
+      cleanup();
+    }
   });
 
   it('D-603: без прив\'язки блоку немає', async () => {

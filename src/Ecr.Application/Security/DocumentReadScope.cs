@@ -663,6 +663,15 @@ public sealed class DocumentReadScope
     public IReadOnlyList<int> HiddenColumnIds()
         => _hiddenColumns ??= [.. _tableOfColumn.Keys.Where(c => !CanReadColumn(c)).Order()];
 
+    /// <summary>Tables with a column the profile sees in one period and not in another.</summary>
+    /// <param name="shown">The period whose cells are shown.</param>
+    /// <param name="other">The period to ask about.</param>
+    public IReadOnlyList<int> TablesClosedIn(PeriodKey shown, PeriodKey other)
+    {
+        var (here, there) = (InPeriod(shown), InPeriod(other));
+        return [.. _columnsOfTable.Where(t => t.Value.Exists(c => here.CanReadColumn(c) && !there.CanReadColumn(c))).Select(t => t.Key).Order()];
+    }
+
     /// <summary>Колонки структури, які профіль БАЧИТЬ, — за зростанням (фільтр журналу змін у SQL, R-11).</summary>
     public IReadOnlyList<int> VisibleColumnIds()
         => [.. _tableOfColumn.Keys.Where(CanReadColumn).Order()];

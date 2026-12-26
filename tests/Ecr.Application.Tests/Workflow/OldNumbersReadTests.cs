@@ -1,6 +1,7 @@
 // tests/Ecr.Application.Tests/Workflow/OldNumbersReadTests.cs
 using System.Globalization;
 using Ecr.Application.Calculations;
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Application.Workflow;
 using Ecr.Domain.Entities.Configuration;
@@ -22,6 +23,7 @@ public sealed class OldNumbersReadTests
     private const long Document = 7;
     private const int March = 202603;
     private const byte Cell = 0;
+    private const byte Header = 1;
     private static readonly DateTime Found = new(2026, 3, 5, 10, 0, 0, DateTimeKind.Utc);
     private const byte CrossPeriod = 3;
     private const byte NumberedMonth = 5;
@@ -38,11 +40,13 @@ public sealed class OldNumbersReadTests
     private readonly (int Sheet, int Table, int Column, int Formula) _b;
     private readonly (int Sheet, int Table, int Column, int Formula) _c;
     private readonly (int Sheet, int Table, int Column, int Formula) _d;
+    private readonly (int Sheet, int Table, int Column, int Formula) _named;
 
     public OldNumbersReadTests()
     {
         var builder = new TemplateBuilder { TemplateVersionId = Version };
         (_a, _b, _c, _d) = (Sheet("A"), Sheet("B"), Sheet("C"), Sheet("D"));
+        _named = Sheet("N", "IF(SHEETNAME() = 'X', 2, 1)");
         _snapshot = builder.Build();
         _versions.ListFormulaDependenciesAsync(Version, Arg.Any<CancellationToken>()).Returns(_ => [.. _reads]);
         _versions.ListFormulasReadingRegistriesAsync(Version, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
@@ -55,12 +59,12 @@ public sealed class OldNumbersReadTests
             .Returns(call => call.ArgAt<IReadOnlyCollection<int>>(1).ToDictionary(m => m, m => _months.GetValueOrDefault(m) ?? Fresh()));
         Closed();
 
-        (int, int, int, int) Sheet(string code)
+        (int, int, int, int) Sheet(string code, string expression = "1")
         {
             var sheet = builder.Sheet(code);
             var table = builder.Table(sheet, "T" + code, TableRowMode.Fixed, TableLayoutKind.PerPeriodInstance);
             var column = builder.Column(table, "OUT", CellDataType.Formula);
-            return (sheet.Id, table.Id, column.Id, builder.Formula(table, "1", FormulaScope.Column, column).Id);
+            return (sheet.Id, table.Id, column.Id, builder.Formula(table, expression, FormulaScope.Column, column).Id);
         }
     }
 
@@ -73,6 +77,76 @@ public sealed class OldNumbersReadTests
 
         Assert.Equal([March], await BehindAsync(_c.Sheet));
         Assert.Empty(await BehindAsync(_a.Sheet)); // Its own submission calculates it.
+    }
+
+    /// <summary>
+    /// The change of the header marks the month, not a sheet: only what reads the header is old, and what reads that, step by step. Sheet D reads
+    /// a number of C that has nothing to do with the header.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "F122")]
+    public async Task After_a_change_of_the_header_only_the_readers_of_the_header_and_what_reads_them_are_old()
+    {
+        ReadsHeader(_a);
+        Reads(_b, _a, Cell);
+        Reads(_c, _b, Cell);
+        _months[March] = Fresh() with { HeaderChangedAt = Found };
+        Assert.Equal([March], await BehindAsync(_b.Sheet));
+        Assert.Equal([March], await BehindAsync(_c.Sheet));
+        Assert.Empty(await BehindAsync(_a.Sheet)); // Its own submission calculates it.
+
+        var causes = await Question().CausesAsync(_c.Sheet, CancellationToken.None);
+        Assert.Equal((_a.Sheet, March, Found, CellChangeOrigins.HeaderChanged), Assert.Single(causes.Changed));
+        Assert.Empty(causes.Lost);
+        Assert.Empty(causes.Formulas);
+
+        _reads.Clear();
+        ReadsHeader(_a);
+        Reads(_d, _c, Cell);
+        Assert.Empty(await BehindAsync(_d.Sheet));
+        Assert.Equal(OldNumbersRead.Causes.None, await Question().CausesAsync(_d.Sheet, CancellationToken.None));
+    }
+
+    /// <summary>Sheet N shows its name and is renamed: only what reads it is old. A sheet with such a formula that was not renamed is not a cause.</summary>
+    [Fact]
+    [Trait("Requirement", "sweep-B1")]
+    public async Task After_a_sheet_is_renamed_only_the_readers_of_its_name_are_old()
+    {
+        Reads(_b, _named, Cell);
+        Reads(_c, _b, Cell);
+        Reads(_d, _a, Cell);
+        _months[March] = Fresh() with { RenamedSheetTables = new Dictionary<int, DateTime> { [_named.Table] = Found } };
+        Assert.Equal([March], await BehindAsync(_c.Sheet));
+        Assert.Empty(await BehindAsync(_d.Sheet));
+        Assert.Empty(await BehindAsync(_named.Sheet)); // Its own submission calculates it.
+        var causes = await Question().CausesAsync(_c.Sheet, CancellationToken.None);
+        Assert.Equal((_named.Sheet, March, Found, CellChangeOrigins.SheetNameChanged), Assert.Single(causes.Changed));
+
+        _submitted[(_named.Sheet, March)] = At(Found.AddMinutes(1));
+        Assert.Empty(await BehindAsync(_b.Sheet));
+        Assert.Equal([March], await BehindAsync(_c.Sheet)); // B still has the number of before.
+
+        _submitted.Clear();
+        _months[March] = Fresh() with { RenamedSheetTables = new Dictionary<int, DateTime> { [_a.Table] = Found } };
+        Assert.Empty(await BehindAsync(_b.Sheet));
+        Assert.Empty(await BehindAsync(_d.Sheet));
+    }
+
+    /// <summary>Sheet A was submitted after the change of the header: its number is new. B, submitted after that, has read it; before, it has not.</summary>
+    [Fact]
+    [Trait("Requirement", "F122")]
+    public async Task A_sheet_submitted_after_the_change_of_the_header_holds_nobody()
+    {
+        ReadsHeader(_a);
+        Reads(_b, _a, Cell);
+        Reads(_c, _b, Cell);
+        _months[March] = Fresh() with { HeaderChangedAt = Found };
+        _submitted[(_a.Sheet, March)] = At(Found.AddMinutes(1));
+        Assert.Empty(await BehindAsync(_b.Sheet));
+        Assert.Equal([March], await BehindAsync(_c.Sheet)); // B still has the number of before.
+
+        _submitted[(_b.Sheet, March)] = At(Found.AddMinutes(2));
+        Assert.Empty(await BehindAsync(_c.Sheet));
     }
 
     [Fact]
@@ -127,7 +201,7 @@ public sealed class OldNumbersReadTests
     }
 
     [Fact]
-    public async Task Year_layout_is_asked_about_its_own_month_only()
+    public async Task Year_layout_follows_no_read_of_another_month()
     {
         Reads(_b, _a, CrossPeriod, -1);
         _months[202602] = Changed();
@@ -666,6 +740,36 @@ public sealed class OldNumbersReadTests
         await _workflow.Received(1).GetSubmissionMomentsAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>(), 7);
     }
 
+    /// <summary>
+    /// The copy reads its own number of the month before. Nobody can make an approved number new, so it holds nobody; the approval of the original says
+    /// nothing about the copy. The other way round, the approved copy does not speak for the original.
+    /// </summary>
+    /// <param name="copyApproved">The copy is approved in the month before.</param>
+    /// <param name="originalApproved">The original is.</param>
+    /// <param name="named">The month names the table of the copy; otherwise only the copy, and any formula that reads the registry may be old.</param>
+    /// <param name="held">Whether the later month of the copy is held.</param>
+    [Theory]
+    [InlineData(true, false, true, false)]
+    [InlineData(true, true, true, false)]
+    [InlineData(true, true, false, false)]
+    [InlineData(false, true, true, true)]
+    [InlineData(false, true, false, true)]
+    [InlineData(false, false, true, true)]
+    public async Task Approval_of_the_copy_itself_decides_whether_its_old_number_holds_its_later_month(
+        bool copyApproved, bool originalApproved, bool named, bool held)
+    {
+        const int before = 202602;
+        Reads(_a, _a, CrossPeriod, -1);
+        _months[before] = Since(named ? new ChangedFormulaRegistry("R1", _a.Table, SheetCopyId: 7) : new ChangedFormulaRegistry("R1", TableDefId: null, SheetCopyId: 7, _a.Sheet))
+            with { ApprovedSheets = originalApproved ? [_a.Sheet] : [] };
+        _submitted[(_a.Sheet, before)] = At(Found.AddMinutes(-1)) with { Approved = copyApproved };
+
+        int[] expected = held ? [before] : [];
+        Assert.Equal(expected, await new OldNumbersRead(
+                _methodologies, _versions, _snapshot, Version, Document, March, _periods, workflow: _workflow, readerCopy: (_a.Sheet, 7))
+            .MonthsBehindAsync(_a.Sheet, CancellationToken.None));
+    }
+
     [Fact]
     public async Task Job_lost_after_the_submission_of_the_sheet_itself_is_a_cause_for_the_approval_only()
     {
@@ -680,6 +784,77 @@ public sealed class OldNumbersReadTests
         Task<OldNumbersRead.Causes> OwnCausesAsync()
             => new OldNumbersRead(_methodologies, _versions, _snapshot, Version, Document, March, _periods, asked: _months[March], workflow: _workflow)
                 .CausesAsync(_a.Sheet, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// After a move "from month" February stands on another version of the template, and its lost job names a table of that version. The number of A that B
+    /// reads there may be old. A table of an unknown sheet may be of any; a recalculation of the month takes the mark away.
+    /// </summary>
+    [Fact]
+    public async Task A_lost_job_of_a_month_on_another_template_version_is_a_cause()
+    {
+        const int february = 202602;
+        const int ofAnotherVersion = 9000;
+        Reads(_b, _a, CrossPeriod, -1);
+        _months[february] = Fresh() with { LostFormulaTables = new Dictionary<int, DateTime> { [ofAnotherVersion] = Found } };
+        Assert.Equal([february], await BehindAsync(_b.Sheet));
+
+        _submitted[(_a.Sheet, february)] = At(Found.AddMinutes(1));
+        Assert.Empty(await BehindAsync(_b.Sheet));
+    }
+
+    /// <summary>
+    /// The same with the list of the sheets the document has. Every month names them by the ids of its own version, so the list of the month that is read has
+    /// none of the sheets of the reader, and they are in the document all the same. Which of them it does not have, the month of the reader says.
+    /// </summary>
+    /// <param name="readerIsMoved">
+    /// The reader stands on the new version and the month it reads on the old one; otherwise the other way round.
+    /// </param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_lost_job_on_another_template_version_is_a_cause_with_the_list_of_the_sheets_too(bool readerIsMoved)
+    {
+        const int ofAnotherVersion = 9000;
+        var read = readerIsMoved ? March - 1 : March + 1;
+        Reads(_b, _a, CrossPeriod, readerIsMoved ? (short)-1 : (short)1);
+        _months[March] = Fresh() with { IncludedSheets = [_a.Sheet, _b.Sheet] };
+        _months[read] = Fresh() with
+        {
+            IncludedSheets = [9001, 9002],
+            LostFormulaTables = new Dictionary<int, DateTime> { [ofAnotherVersion] = Found },
+        };
+
+        Assert.Equal([read], await BehindAsync(_b.Sheet));
+
+        _months[March] = Fresh() with { IncludedSheets = [_b.Sheet] };
+        Assert.Empty(await BehindAsync(_b.Sheet));
+    }
+
+    /// <summary>
+    /// The month on the other template version is approved as a whole: nothing in it may be calculated any more, so its numbers stay and nobody is told to
+    /// recalculate it. With one open sheet a recalculation takes the mark away, and until then the number may be old.
+    /// </summary>
+    /// <param name="approved">The approved sheets of the month, by the ids of its version.</param>
+    /// <param name="held">Whether the reader is held until that month is recalculated.</param>
+    [Theory]
+    [InlineData(new[] { 9001, 9002 }, false)]
+    [InlineData(new[] { 9001 }, true)]
+    public async Task A_lost_job_on_another_template_version_holds_nobody_once_its_month_is_approved_as_a_whole(int[] approved, bool held)
+    {
+        const int february = 202602;
+        const int ofAnotherVersion = 9000;
+        Reads(_b, _a, CrossPeriod, -1);
+        _months[March] = Fresh() with { IncludedSheets = [_a.Sheet, _b.Sheet] };
+        _months[february] = Fresh() with
+        {
+            IncludedSheets = [9001, 9002],
+            ApprovedSheets = approved,
+            LostFormulaTables = new Dictionary<int, DateTime> { [ofAnotherVersion] = Found },
+        };
+
+        int[] behind = held ? [february] : [];
+        Assert.Equal(behind, await BehindAsync(_b.Sheet));
     }
 
     /// <summary>
@@ -813,6 +988,9 @@ public sealed class OldNumbersReadTests
     private void Reads(
         (int Sheet, int Table, int Column, int Formula) reader, (int Sheet, int Table, int Column, int Formula) read, byte kind, short? month = null)
         => _reads.Add(FormulaDependency.ForFormula(reader.Formula, kind, read.Table, rowKey: null, read.Column, filterJson: null, month, _reads.Count));
+
+    private void ReadsHeader((int Sheet, int Table, int Column, int Formula) reader)
+        => _reads.Add(FormulaDependency.ForFormula(reader.Formula, Header, null, rowKey: null, null, filterJson: null, null, _reads.Count));
 
     private void Closed(int? month = null, bool windowEnded = false)
     {

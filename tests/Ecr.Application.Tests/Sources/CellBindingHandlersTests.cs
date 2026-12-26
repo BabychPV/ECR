@@ -27,7 +27,6 @@ namespace Ecr.Application.Tests.Sources;
 /// <see cref="Колонка_формула_409_нічого_не_пише"/>;</item>
 /// <item>у <c>CreateCellBindingsHandler</c> прибрати <c>LegacyMappedColumnsAsync</c> —
 /// <see cref="Комірка_з_наявним_мапінгом_поля_409"/>;</item>
-/// <item>там само прибрати <c>RefuseRoutedTable</c> — <see cref="Таблиця_Q17_409"/>;</item>
 /// <item>там само завжди заводити новий мапінг — <see cref="Наявний_мапінг_пари_використовується_а_не_заводиться_другий"/>;</item>
 /// <item>у <c>UpdateCellBindingHandler</c> не порівнювати <c>RowVersion</c> — <see cref="Зміна_застарілий_rowVersion_409"/>.</item>
 /// </list>
@@ -45,6 +44,7 @@ public sealed class CellBindingHandlersTests
     private static readonly string[] PassingMonths = ["M1", "M3", "M5", "M7", "M10", "M11", "M12"];
 
     private readonly ICellSourceBindingStore _store = Substitute.For<ICellSourceBindingStore>();
+    private readonly IFieldMapConversionStore _humanCells = Substitute.For<IFieldMapConversionStore>();
     private readonly ICollectionStore _sources = Substitute.For<ICollectionStore>();
     private readonly IAccessDecisionService _access = Substitute.For<IAccessDecisionService>();
     private readonly ICurrentUser _user = Substitute.For<ICurrentUser>();
@@ -94,6 +94,15 @@ public sealed class CellBindingHandlersTests
                 _added.AddRange(list);
                 return Task.CompletedTask;
             });
+
+        _humanCells.CountHumanCellsAsync(Arg.Any<IReadOnlyCollection<ConvertedCellTarget>>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult<IReadOnlyDictionary<(int ColumnDefId, string RowKey), int>>(
+                call.Arg<IReadOnlyCollection<ConvertedCellTarget>>().ToDictionary(c => (c.ColumnDefId, c.RowKey), _ => 2)));
+        _humanCells.KeepHumanCellsAsManualAsync(
+                Arg.Any<IReadOnlyCollection<ConvertedCellTarget>>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<DateTime>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult<IReadOnlyDictionary<int, int>>(
+                call.Arg<IReadOnlyCollection<ConvertedCellTarget>>().ToDictionary(c => c.BindingId, _ => 3)));
 
         _sources.FindProjectIdsUsingColumnAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(Array.Empty<int>());
         _sources.FindSourceEntityAsync(EntityId, Arg.Any<CancellationToken>())
@@ -237,6 +246,36 @@ public sealed class CellBindingHandlersTests
         await ExpectRefusalAsync<BusinessRuleException>(Command(AllMonths()), "ECR-INT-0409", "err.ECR-INT-0409.bindingTargetIsFormula");
     }
 
+    /// <summary>The trial names a formula of the row and the time windows by column; a column refused before keeps its first reason.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "one-writer-of-a-cell")]
+    public async Task A_trial_names_what_fills_the_cells_already()
+    {
+        _store.TakenColumnsAsync(Arg.Any<IReadOnlyCollection<int>>(), Row, Arg.Any<CancellationToken>()).Returns([108]);
+        var fillers = Substitute.For<ICellFillers>();
+        fillers.FindAsync(Arg.Any<IReadOnlyCollection<int>>(), Row, Arg.Any<CancellationToken>()).Returns(
+        [
+            new CellFiller(102, "M2", null, CellFillerKind.Formula),
+            new CellFiller(108, "M8", Row, CellFillerKind.Binding),
+            new CellFiller(103, "M3", null, CellFillerKind.RowWindow),
+        ]);
+
+        var result = await Create(fillers).HandleAsync(Command(AllMonths()) with { DryRun = true }, CancellationToken.None);
+
+        Assert.Equal(
+            new Dictionary<string, string?>
+            {
+                ["M2"] = "err.ECR-INT-0409.cellFilledByFormula",
+                ["M3"] = "err.ECR-INT-0409.cellFilledByRowWindow",
+                ["M8"] = "err.ECR-INT-0409.bindingCellTaken",
+            },
+            result.Columns.Where(c => !c.Ok).ToDictionary(c => c.ColumnCode, c => c.MessageKey));
+        var second = result.Columns.Single(c => c.ColumnCode == "M2").Params!;
+        Assert.Equal(("M2", Row), (second["column"], second["rowKey"]));
+        await fillers.Received(1).FindAsync(Arg.Any<IReadOnlyCollection<int>>(), Row, Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait("Decision", "D-603")]
@@ -271,41 +310,34 @@ public sealed class CellBindingHandlersTests
         Assert.Equal("FLARE_99", refusal.Details!["rowKey"] as string);
         await _store.Received(1).TemplateRowExistsAsync(TableId, "FLARE_99", Arg.Any<CancellationToken>());
 
-        // Рядок шаблону є — прив'язка проходить; динамічна таблиця шаблон рядків не питає (рядки додає документ).
         var created = await Create().HandleAsync(Command(AllMonths()), CancellationToken.None);
         Assert.Equal(12, created.Bindings.Count);
-
-        _table = Table(TableLayoutKind.PerPeriodInstance);
-        _store.ClearReceivedCalls();
-        var dynamic = await Create().HandleAsync(Command([101]) with { RowKey = "FLARE_99", DryRun = true }, CancellationToken.None);
-        Assert.Single(dynamic.Bindings);
-        await _store.DidNotReceive().TemplateRowExistsAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
-    [Fact]
+    /// <summary>A row that is not in the template was added in one document; the binding would bring it to all of them. The check says so too.</summary>
+    [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait("Decision", "D-603")]
-    public async Task Таблиця_Q17_409()
+    [InlineData(TableRowMode.Dynamic, true)]
+    [InlineData(TableRowMode.Dynamic, false)]
+    [InlineData(TableRowMode.Mixed, true)]
+    [InlineData(TableRowMode.Mixed, false)]
+    public async Task Row_of_one_document_is_refused(TableRowMode mode, bool dryRun)
     {
-        _table = Table(TableLayoutKind.MonthsInColumns);
-        _router.Enabled.Returns(true);
-        _router.AppliesToTable(Arg.Is<TableDef>(t => t.Id == TableId)).Returns(true);
+        _table = Table(TableLayoutKind.PerPeriodInstance, mode);
 
-        await ExpectRefusalAsync<BusinessRuleException>(Command(AllMonths()), "ECR-INT-0409", "err.ECR-INT-0409.bindingRoutedTable");
+        await ExpectRefusalAsync<BusinessRuleException>(
+            Command([101]) with { RowKey = "FLARE_99", DryRun = dryRun }, "ECR-INT-0422", "err.ECR-INT-0422.bindingDocumentRow");
     }
 
-    /// <summary>
-    /// ✎ integ-pi-binding-next AC-1/AC-U: binding support is decided by the same rule as the write refusal (the router by
-    /// layout) — for "months in columns" and "instance per period" of a yearly version; a table outside routing can be
-    /// bound. Mutation: <c>IsRouted</c> → <c>false</c> turns both yearly tables red.
-    /// </summary>
+    /// <summary>pi-binding-year: a month column belongs to its month in a year layout too, so its cells are bound as in any other table.</summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait("Decision", "D-603")]
     [InlineData(TableLayoutKind.MonthsInColumns, true)]
     [InlineData(TableLayoutKind.PerPeriodInstance, true)]
     [InlineData(TableLayoutKind.PerPeriodInstance, false)]
-    public async Task Binding_support_follows_the_router_decision(TableLayoutKind layout, bool routed)
+    public async Task Month_columns_are_bound_in_every_layout(TableLayoutKind layout, bool routed)
     {
         _table = Table(layout);
         _router.Enabled.Returns(true);
@@ -313,14 +345,11 @@ public sealed class CellBindingHandlersTests
         _access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
             .Returns(new AccessBuilder { UserId = UserId }.Permission("Integration.Manage").Build());
 
-        var support = await new CellBindingSupportHandler(_store, _router, _access, _user).GetAsync(TableId, CancellationToken.None);
+        var support = await new CellBindingSupportHandler(_store, _access, _user).GetAsync(TableId, CancellationToken.None);
 
-        Assert.Equal((!routed, routed ? "piBinding.routedTable" : null, "EMISSIONS"), (support.Bindable, support.ReasonKey, support.Table));
-        if (routed)
-        {
-            // The same conclusion as the write: Q-17 is a refusal, not a binding.
-            await ExpectRefusalAsync<BusinessRuleException>(Command(AllMonths()), "ECR-INT-0409", "err.ECR-INT-0409.bindingRoutedTable");
-        }
+        Assert.Equal((true, (string?)null, "EMISSIONS"), (support.Bindable, support.ReasonKey, support.Table));
+        var result = await Create().HandleAsync(Command(AllMonths()), CancellationToken.None);
+        Assert.Equal(12, result.Bindings.Count);
     }
 
     [Fact]
@@ -330,7 +359,7 @@ public sealed class CellBindingHandlersTests
     {
         _access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
             .Returns(new AccessBuilder { UserId = UserId }.Build());
-        var handler = new CellBindingSupportHandler(_store, _router, _access, _user);
+        var handler = new CellBindingSupportHandler(_store, _access, _user);
         await Assert.ThrowsAsync<AccessDeniedException>(() => handler.GetAsync(TableId, CancellationToken.None));
 
         _access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
@@ -518,10 +547,36 @@ public sealed class CellBindingHandlersTests
         Assert.Equal("err.ECR-INT-0405.table", missing.Details!["messageKey"]);
     }
 
+    /// <summary>
+    /// The numbers people entered before: a trial run counts them for the columns that pass and marks nothing; the write marks them for the bindings
+    /// it has just made.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "remove-mapping-and-bind")]
+    public async Task Numbers_of_people_are_counted_by_a_trial_run_and_marked_by_the_write()
+    {
+        _store.TakenColumnsAsync(Arg.Any<IReadOnlyCollection<int>>(), Row, Arg.Any<CancellationToken>()).Returns([102]);
+        var trial = await Create().HandleAsync(Command([101, 102, 103]) with { DryRun = true }, CancellationToken.None);
+
+        Assert.Equal(4, trial.ManualCells);
+        await _humanCells.DidNotReceiveWithAnyArgs().KeepHumanCellsAsManualAsync(default!, default!, default, default, default);
+
+        _humanCells.ClearReceivedCalls();
+        _store.TakenColumnsAsync(Arg.Any<IReadOnlyCollection<int>>(), Row, Arg.Any<CancellationToken>()).Returns([]);
+        var written = await Create().HandleAsync(Command([101, 103]), CancellationToken.None);
+
+        Assert.Equal(6, written.ManualCells);
+        await _humanCells.Received(1).KeepHumanCellsAsManualAsync(
+            Arg.Is<IReadOnlyCollection<ConvertedCellTarget>>(c => c.SequenceEqual(
+                new[] { new ConvertedCellTarget(1000, TableId, 101, Row), new ConvertedCellTarget(1001, TableId, 103, Row) })),
+            CreateCellBindingsHandler.ManualReason, UserId, Now, Arg.Any<CancellationToken>());
+    }
+
     // ── допоміжне ────────────────────────────────────────────────────────────
 
-    private CreateCellBindingsHandler Create()
-        => new(_store, _sources, _access, _user, _uow, _audit, _clock, _router);
+    private CreateCellBindingsHandler Create(ICellFillers? fillers = null)
+        => new(_store, _humanCells, _sources, _access, _user, _uow, _audit, _clock, fillers: fillers);
 
     private UpdateCellBindingHandler Update()
         => new(_store, _sources, _access, _user, _uow, _audit, _clock);

@@ -76,9 +76,7 @@ public sealed class FormulaDependencyCacheTests(SqlServerFixture sql)
         // Публікація/міграція замінила граф у БД (поза кешем цього вузла).
         await using (var db = CreateContext(new DbCommandCounter()))
         {
-            await new TemplateVersionStore(db).ReplaceFormulaDependenciesAsync(
-                world.VersionId, [Dependency(world.FormulaId, world.TableDefId, world.ColumnIds[0], 0)], CancellationToken.None);
-            await db.SaveChangesAsync();
+            await ReplaceOfPublishedAsync(db, world);
         }
 
         // До інвалідації кеш чесно віддає знімок графа до заміни: опублікована версія структурно незмінна, а заміна
@@ -174,9 +172,7 @@ public sealed class FormulaDependencyCacheTests(SqlServerFixture sql)
         var b = await ArrangeAsync(published: true);
         await using (var db = CreateContext(new DbCommandCounter()))
         {
-            await new TemplateVersionStore(db).ReplaceFormulaDependenciesAsync(
-                b.VersionId, [Dependency(b.FormulaId, b.TableDefId, b.ColumnIds[0], 0)], CancellationToken.None);
-            await db.SaveChangesAsync();
+            await ReplaceOfPublishedAsync(db, b);
         }
 
         var memory = new MemoryCache(new MemoryCacheOptions());
@@ -262,9 +258,7 @@ public sealed class FormulaDependencyCacheTests(SqlServerFixture sql)
 
         await using (var db = CreateContext(new DbCommandCounter()))
         {
-            await new TemplateVersionStore(db).ReplaceFormulaDependenciesAsync(
-                world.VersionId, [Dependency(world.FormulaId, world.TableDefId, world.ColumnIds[0], 0)], CancellationToken.None);
-            await db.SaveChangesAsync();
+            await ReplaceOfPublishedAsync(db, world);
             await new MetadataCache(memory, db).InvalidateAsync(world.VersionId, CancellationToken.None);
         }
 
@@ -315,6 +309,19 @@ public sealed class FormulaDependencyCacheTests(SqlServerFixture sql)
         }
 
         return new World(doc.TemplateVersionId, doc.TableDefId, formula.Id, doc.ColumnDefIds);
+    }
+
+    /// <summary>
+    /// One edge in place of three in a published version. The database refuses this (<c>TR_FormulaDependency_Immutable</c>), so the version is
+    /// a draft for the moment, as it is when a publish writes its graph.
+    /// </summary>
+    private static async Task ReplaceOfPublishedAsync(EcrDbContext db, World world)
+    {
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.TemplateVersion SET Status = 0 WHERE Id = {world.VersionId}");
+        await new TemplateVersionStore(db).ReplaceFormulaDependenciesAsync(
+            world.VersionId, [Dependency(world.FormulaId, world.TableDefId, world.ColumnIds[0], 0)], CancellationToken.None);
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.TemplateVersion SET Status = 1 WHERE Id = {world.VersionId}");
     }
 
     private EcrDbContext CreateContext(DbCommandCounter counter)

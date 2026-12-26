@@ -55,6 +55,9 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
         /// <summary>The month column, for another month.</summary>
         MonthColumn,
 
+        /// <summary>The month column by its own code: the record of the read does not say that it is one of another month.</summary>
+        MonthColumnByCode,
+
         /// <summary>Nothing is recorded: it may read anything.</summary>
         NotRecorded,
     }
@@ -392,7 +395,7 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
         {
             db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, MethodologyReadField.RecordedMarker, otherMonths: false));
             db.MethodologyReadFields.Add(new MethodologyReadField(
-                version.Id, reads switch { Reads.Column => code, Reads.MonthColumn => "QTY", _ => "SomethingElse" }, reads == Reads.MonthColumn));
+                version.Id, reads switch { Reads.Column => code, Reads.MonthColumn => "QTY", Reads.MonthColumnByCode => month.Code, _ => "SomethingElse" }, reads == Reads.MonthColumn));
         }
 
         if (reads == Reads.Table)
@@ -465,7 +468,7 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
         var columns = await db.ColumnDefs.AsNoTracking().Where(c => c.TableDefId == s.Doc.TableDefId).ToDictionaryAsync(c => c.Id);
         var metadata = Substitute.For<IMetadataCache>();
         metadata.GetAsync(s.Doc.TemplateVersionId, Arg.Any<CancellationToken>()).Returns(new TemplateVersionSnapshot(
-            s.Doc.TemplateVersionId, 0, [], columns, new Dictionary<(int, string), RowDef>()));
+            s.Doc.TemplateVersionId, 0, [], columns, new Dictionary<(int, string), RowDef>()) { YearLayout = s.Year });
         return metadata;
     }
 

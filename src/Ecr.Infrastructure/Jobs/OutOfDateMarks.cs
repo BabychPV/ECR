@@ -4,6 +4,8 @@ using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Enums;
+using Ecr.Expressions.Binding;
+using Ecr.Expressions.Functions;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -23,7 +25,9 @@ namespace Ecr.Infrastructure.Jobs;
 /// <para>
 /// Not marked: a month without a current run and an approved sheet (no calculation would touch it), except for
 /// <see cref="CellChangeOrigins.ReadByOtherMonth"/> of an edit: there the number stays and the mark says that its input is another one now. The formulas of
-/// a lost job (<see cref="CellChangeOrigins.FormulasNotWorkedOut"/>) are marked in every month: an edit works them out without any run. A version
+/// a lost job (<see cref="CellChangeOrigins.FormulasNotWorkedOut"/>) are marked in every month: an edit works them out without any run. So does an edit
+/// with a formula that reads the header or the name of its sheet: after <see cref="CellChangeOrigins.HeaderChanged"/> and
+/// <see cref="CellChangeOrigins.SheetNameChanged"/> a sheet with such a stored value is marked without a run too. A version
 /// without approval has no approved sheets: an old approved state of its document protects nothing, the calculation goes over it.
 /// </para>
 /// </remarks>
@@ -40,7 +44,7 @@ public static class OutOfDateMarks
 
     /// <summary>
     /// The origins of the entries of this kind (a row-less entry, <c>Action = 3</c>). <c>VersionMigration</c> is written by the migration of a
-    /// version itself, <c>RegistryChanged</c> by the job of <c>RegistryMonthMarks</c>; the other two by <see cref="MarkAsync"/>.
+    /// version itself, <c>RegistryChanged</c> by the job of <c>RegistryMonthMarks</c>; the others by <see cref="MarkAsync"/>.
     /// </summary>
     public static IReadOnlyList<string> Origins { get; } =
     [
@@ -51,7 +55,37 @@ public static class OutOfDateMarks
         CellChangeOrigins.CalculationSettings,
         CellChangeOrigins.ReadByOtherMonth,
         CellChangeOrigins.FormulasNotWorkedOut,
+        CellChangeOrigins.HeaderChanged,
+        CellChangeOrigins.SheetNameChanged,
     ];
+
+    /// <summary>The place in <see cref="MarkAsync"/> of the condition that marks a month without a run by what is stored in it.</summary>
+    private const string StoredHere = "/*without a run: stored*/";
+
+    /// <summary>The place in <see cref="Stored"/> of the condition for the formula <c>hf</c>.</summary>
+    private const string ReadsHere = "/*without a run: reads*/";
+
+    /// <summary>The formula <c>hf</c> reads the header (<c>DependencyExtractor.KindHeader</c>).</summary>
+    private static readonly string ReadsHeader =
+        $"EXISTS (SELECT 1 FROM cfg.FormulaDependency AS hd WHERE hd.FormulaDefId = hf.Id AND hd.DependsOnKind = {DependencyExtractor.KindHeader})";
+
+    /// <summary>The formula <c>hf</c> may show the name of its sheet: by its text, the rule of <c>SheetDisplayNames.MayUse</c>.</summary>
+    private const string ReadsSheetName = $"hf.Expression LIKE N'%{FunctionRegistry.SheetNameFunction}%'";
+
+    /// <summary>
+    /// The sheet <c>m</c> has a stored value of a live formula with <see cref="ReadsHere"/>, in the month of the table <c>ti</c>. Only the tables with such a
+    /// formula are read, up to the first value. A formula that has stored no value (empty, or an error) is not found: there is no old number to submit.
+    /// </summary>
+    private const string Stored = """
+        OR EXISTS (SELECT 1
+                     FROM cfg.TableDef AS ht
+                     JOIN cfg.FormulaDef AS hf ON hf.TableDefId = ht.Id AND hf.IsDeleted = 0 AND /*without a run: reads*/
+                     JOIN doc.TableInstance AS hi ON hi.PeriodKey = ti.PeriodKey AND hi.DocumentId = m.d AND hi.TableDefId = ht.Id
+                     JOIN doc.TableRow AS hr ON hr.PeriodKey = hi.PeriodKey AND hr.TableInstanceId = hi.Id AND hr.IsDeleted = 0
+                     JOIN doc.CellValue AS hc ON hc.PeriodKey = hr.PeriodKey AND hc.TableRowId = hr.Id AND hc.IsCalculated = 1
+                                             AND (hf.ColumnDefId IS NULL OR hc.ColumnDefId = hf.ColumnDefId)
+                    WHERE ht.SheetDefId = m.s)
+        """;
 
     /// <summary>The place of <see cref="IsOfOtherMonth"/> for the entry <c>rc</c> in the text given to <see cref="Written"/>.</summary>
     internal const string OfOtherMonthHere = "/*mark of another month: rc*/";
@@ -106,13 +140,19 @@ public static class OutOfDateMarks
 
         var withoutRun = origin == CellChangeOrigins.FormulasNotWorkedOut;
         var approvedToo = withoutRun || (origin == CellChangeOrigins.ReadByOtherMonth && !openOnly);
+        var stored = origin switch
+        {
+            CellChangeOrigins.HeaderChanged => Stored.Replace(ReadsHere, ReadsHeader, StringComparison.Ordinal),
+            CellChangeOrigins.SheetNameChanged => Stored.Replace(ReadsHere, ReadsSheetName, StringComparison.Ordinal),
+            _ => string.Empty,
+        };
         var marked = 0;
         var now = at ?? clock.UtcNow;
 
         // A mark tells about a change that is not in the journal by itself (a setting, a published version): never earlier than the start of a run that
         // has not read it. A moment that the caller names is meant as it is: a run that is already there may take the mark away.
         FormattableString InOrder(FormattableString sql) => JournalOrder.Ordered(
-            sql, "@now", at is null ? "SELECT o.d AS DocumentId, o.p AS PeriodKey, @now AS ChangedAt FROM OPENJSON(@sheets) WITH (d bigint, p int) AS o" : JournalOrder.NoMonths,
+            FormattableStringFactory.Create(sql.Format.Replace(StoredHere, stored, StringComparison.Ordinal), sql.GetArguments()), "@now", at is null ? "SELECT o.d AS DocumentId, o.p AS PeriodKey, @now AS ChangedAt FROM OPENJSON(@sheets) WITH (d bigint, p int) AS o" : JournalOrder.NoMonths,
             "m.d", "m.p");
         foreach (var portion in sheets.OrderBy(m => m.DocumentId).ThenBy(m => m.PeriodKey).ThenBy(m => m.SheetDefId).Chunk(PortionSize))
         {
@@ -128,7 +168,7 @@ public static class OutOfDateMarks
                                           Action, ChangedByUserId, Origin, CorrelationId)
                     SELECT /*journal: moment*/, m.d, m.p, ti.Id, ti.TableDefId, 0, N'', 3, 0, {origin}, NULL
                       FROM OPENJSON(@sheets) WITH (d bigint, p int, s int) AS m
-                     CROSS APPLY (SELECT TOP (1) i.Id, i.TableDefId
+                     CROSS APPLY (SELECT TOP (1) i.Id, i.TableDefId, i.PeriodKey
                                     FROM doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
                                     JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
                                    WHERE i.PeriodKey = m.p AND i.DocumentId = m.d AND t.SheetDefId = m.s
@@ -143,7 +183,8 @@ public static class OutOfDateMarks
                      WHERE ({withoutRun} = 1
                             OR EXISTS (SELECT 1 FROM calc.CalculationRun AS r
                                         WHERE r.ProjectId = {projectId} AND r.PeriodKey = m.p AND r.Status = 'Current'
-                                          AND (r.DocumentId = m.d OR r.DocumentId IS NULL)))
+                                          AND (r.DocumentId = m.d OR r.DocumentId IS NULL))
+                            /*without a run: stored*/)
                     OPTION (RECOMPILE)
                     """),
                     ct)
@@ -169,7 +210,7 @@ public static class OutOfDateMarks
                                           Action, ChangedByUserId, Origin, CorrelationId)
                     SELECT /*journal: moment*/, m.d, m.p, ti.Id, ti.TableDefId, 0, N'', 3, 0, {origin}, NULL
                       FROM OPENJSON(@sheets) WITH (d bigint, p int, s int) AS m
-                     CROSS APPLY (SELECT TOP (1) i.Id, i.TableDefId
+                     CROSS APPLY (SELECT TOP (1) i.Id, i.TableDefId, i.PeriodKey
                                     FROM (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11), (12)) AS k(n)
                                     JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
                                       ON i.PeriodKey = (m.p / 100) * 100 + k.n AND i.DocumentId = m.d
@@ -189,7 +230,8 @@ public static class OutOfDateMarks
                        AND ({withoutRun} = 1
                             OR EXISTS (SELECT 1 FROM calc.CalculationRun AS r
                                         WHERE r.ProjectId = {projectId} AND r.PeriodKey = m.p AND r.Status = 'Current'
-                                          AND (r.DocumentId = m.d OR r.DocumentId IS NULL)))
+                                          AND (r.DocumentId = m.d OR r.DocumentId IS NULL))
+                            /*without a run: stored*/)
                     OPTION (RECOMPILE)
                     """),
                     ct)

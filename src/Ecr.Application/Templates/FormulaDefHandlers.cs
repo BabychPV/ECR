@@ -71,7 +71,8 @@ public sealed class SaveFormulaDefHandler(
     IClock clock,
     IAccessDecisionService access,
     Common.ICurrentUser currentUser,
-    IFormulaEngine formulaEngine)
+    IFormulaEngine formulaEngine,
+    ICellFillers? fillers = null)
 {
     /// <summary>Право на редагування структури версії (`02-contracts.md` §9).</summary>
     public const string Permission = "Template.Edit";
@@ -157,6 +158,11 @@ public sealed class SaveFormulaDefHandler(
         SaveTableRelationHandler.RejectBreaking(
             change, Address(tableDefId, scope, target, columnTarget), hasDocuments, "Зміна");
 
+        if (existing is null && fillers is not null && scope != FormulaScope.Column)
+        {
+            await RequireNoSourceAsync(fillers, table, scope, target, cellColumnId, command, ct).ConfigureAwait(false);
+        }
+
         var oldJson = existing is null ? null : Describe(existing);
 
         // ⛔ Q-244: «запис → аудит → SaveChanges» — одним замиканням
@@ -217,6 +223,24 @@ public sealed class SaveFormulaDefHandler(
         // ⚠ `existing` завжди присвоєно всередині щойно завершеного замикання
         // — той самий довід, що в `SaveColumnDefHandler`.
         return Map(existing!);
+    }
+
+    /// <summary>
+    /// A new formula of a row or a cell is refused where a mapping or a binding fills the cell already: both would write it in turn. The time
+    /// windows of the rows do not count: a total beside them is a row without a window.
+    /// </summary>
+    private async Task RequireNoSourceAsync(
+        ICellFillers fillers, TableDef table, FormulaScope scope, string rowKey, int? cellColumnId, SaveFormulaDefCommand command, CancellationToken ct)
+    {
+        // Without a column a formula writes the columns that take its result; the sources write numbers only.
+        var made = scope == FormulaScope.Row ? formulaEngine.Parse(command.Expression, command.Dialect).Expression?.ResultType : null;
+        IReadOnlyCollection<int> columns = cellColumnId is { } cell
+            ? [cell]
+            : made is null or Ecr.Expressions.Ast.ExpressionValueType.Null or Ecr.Expressions.Ast.ExpressionValueType.Number
+                ? [.. table.Columns.Where(c => c is { IsDeleted: false, DataType: CellDataType.Int or CellDataType.Decimal }).Select(c => c.Id)]
+                : [];
+        await Sources.CellFillerRefusals.RequireFreeAsync(
+            fillers, columns, rowKey, static k => k is CellFillerKind.Mapping or CellFillerKind.Binding, ct).ConfigureAwait(false);
     }
 
     /// <summary>Область формули, яку приймає цей зріз: Column, Row або Cell (D1).</summary>

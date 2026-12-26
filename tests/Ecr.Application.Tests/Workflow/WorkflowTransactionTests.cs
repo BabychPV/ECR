@@ -118,6 +118,34 @@ public sealed partial class WorkflowTransactionTests(SqlServerFixture sql)
         Assert.Equal(DocumentStatus.Submitted, await StatusAsync(world).ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// F22 4a: a queue that keeps its jobs outside the database is asked after the commit. The sheet is submitted then, so a queue that does not
+    /// answer is not an error of the submission.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "sweep-F22-4a")]
+    public async Task A_queue_that_fails_after_the_commit_does_not_make_the_submission_an_error()
+    {
+        var world = await ArrangeAsync().ConfigureAwait(true);
+        var recalculation = Substitute.For<Ecr.Application.Recalculation.ISubmitRecalculation>();
+        recalculation.FindOldYearNumbersAsync(default, default, default, default, default)
+            .ReturnsForAnyArgs(new Ecr.Application.Recalculation.OldYearNumbers(new PeriodKey(PeriodKeyValue), []));
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        jobs.EnqueueCoalescedAsync<IFormulaRecalculationJob>(default!, default, default)
+            .ReturnsForAnyArgs(Task.FromException<string>(new InvalidOperationException(Marker)));
+
+        await using var db = CreateContext();
+        await Submit(world, db, Access(), recalculation: recalculation, jobs: jobs)
+            .HandleAsync(world.DocumentId, world.SheetDefId, PeriodKeyValue, CancellationToken.None)
+            .ConfigureAwait(true);
+
+        await jobs.ReceivedWithAnyArgs(1).EnqueueCoalescedAsync<IFormulaRecalculationJob>(default!, default, default);
+        Assert.Equal(1, await SnapshotsAsync(world.DocumentId).ConfigureAwait(true));
+        Assert.Equal(DocumentStatus.Submitted, await StatusAsync(world).ConfigureAwait(true));
+    }
+
     // ──────────────────────────── Approve ─────────────────────────────
 
     [Fact]
@@ -183,7 +211,8 @@ public sealed partial class WorkflowTransactionTests(SqlServerFixture sql)
         World world, EcrDbContext db, IAccessDecisionService access, ISheetEditGate? gate = null,
         SheetWorkflowNotifier? notifier = null,
         IDocumentStore? documents = null, ISourceMonthApprovalGate? sourceMonthGate = null,
-        ISourceCascadePendingGate? cascadeGate = null)
+        ISourceCascadePendingGate? cascadeGate = null, Ecr.Application.Recalculation.ISubmitRecalculation? recalculation = null,
+        IBackgroundJobScheduler? jobs = null)
     {
         var cells = Substitute.For<ICellStore>();
         cells.ReadSliceAsync(Arg.Any<long>(), Arg.Any<CancellationToken>())
@@ -239,14 +268,15 @@ public sealed partial class WorkflowTransactionTests(SqlServerFixture sql)
             new Ecr.Application.Validation.ValidationEngine(new RealFormulaEngine()),
             headers,
             new UnitOfWork(db), User(), new TestClock(Now), gate ?? new SheetEditGate(db),
-            NSubstitute.Substitute.For<Ecr.Application.Recalculation.ISubmitRecalculation>(),
+            recalculation ?? NSubstitute.Substitute.For<Ecr.Application.Recalculation.ISubmitRecalculation>(),
             methodologies,
             NSubstitute.Substitute.For<ITemplateVersionStore>(),
             NSubstitute.Substitute.For<IRegistryStore>(),
             new AuditWriter(db),
             notifier,
             sourceMonthGate: sourceMonthGate,
-            cascadeGate: cascadeGate);
+            cascadeGate: cascadeGate,
+            jobs: jobs);
     }
 
     private ApproveSheetHandler Approve(World world, EcrDbContext db, IUnitOfWork? uow = null)

@@ -1,0 +1,267 @@
+// tests/Ecr.Api.Tests/GasCompositionSumFindingTests.cs
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Ecr.Application.Registries.Flert;
+using Ecr.Application.Registries.Rules;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Security;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
+using Ecr.Infrastructure.Security;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Api.Tests;
+
+/// <summary>
+/// Components of a gas composition that do not add up to 100 % are a finding, never a refusal, and the allowed deviation is data: the
+/// parameter <c>tolerance</c> of the rule that adds up the components, on the registry of cases.
+/// </summary>
+/// <remarks>
+/// The database is shared by the collection: a test works with a stream of its own and puts the rule back as it was.
+/// </remarks>
+[Collection("SqlServer")]
+public sealed class GasCompositionSumFindingTests(SqlServerFixture sql)
+{
+    private const string Password = "Gas-Composition-Sum-2026!";
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "D-476")]
+    public async Task A_sum_off_100_is_saved_without_a_question_and_marked()
+    {
+        using var app = new EcrApiFactory(sql);
+        using var editor = await SignedInAsync(app);
+        var stream = await NewStreamAsync(editor, app);
+
+        await WithToleranceAsync(0.5m, isActive: true, async () =>
+        {
+            var saved = await SaveAsync(editor, app, stream, 95m);
+            Assert.Equal(95m, Dec(saved.GetProperty("sum")));
+            Assert.False(saved.GetProperty("noComposition").GetBoolean());
+
+            Assert.Equal((1, 0), await MarksAsync(editor, app, stream));
+
+            // The same for a change of a version that exists.
+            var changed = await OkAsync(
+                await editor.PutAsJsonAsync(Url($"versions/{saved.GetProperty("id").GetInt64()}"), Body(94m)), app);
+            Assert.Equal(94m, Dec(OnlyVersion(changed).GetProperty("sum")));
+        });
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "D-476")]
+    public async Task An_empty_composition_is_saved_with_its_own_mark()
+    {
+        using var app = new EcrApiFactory(sql);
+        using var editor = await SignedInAsync(app);
+        var stream = await NewStreamAsync(editor, app);
+
+        await WithToleranceAsync(0.5m, isActive: true, async () =>
+        {
+            var saved = await SaveAsync(editor, app, stream, methane: null);
+
+            Assert.True(saved.GetProperty("noComposition").GetBoolean());
+            Assert.Equal((1, 1), await MarksAsync(editor, app, stream));
+        });
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "D-195")]
+    public async Task The_allowed_deviation_is_the_one_of_the_rule()
+    {
+        using var app = new EcrApiFactory(sql);
+        using var editor = await SignedInAsync(app);
+        var stream = await NewStreamAsync(editor, app);
+        await SaveAsync(editor, app, stream, 99.7m);
+
+        // The bound itself still passes; a smaller one makes the same version a finding.
+        await WithToleranceAsync(0.3m, isActive: true, async () =>
+            Assert.Equal((0, 0), await MarksAsync(editor, app, stream)));
+        await WithToleranceAsync(0.2m, isActive: true, async () =>
+        {
+            Assert.Equal((1, 0), await MarksAsync(editor, app, stream));
+            var check = (await ListAsync(editor, app)).GetProperty("sumCheck");
+            Assert.Equal(0.2m, Dec(check.GetProperty("tolerance")));
+            Assert.Equal(FlertCompositionSchema.Sum100Rule, check.GetProperty("ruleCode").GetString());
+        });
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "D-195")]
+    public async Task Without_an_active_rule_the_sum_is_not_compared_and_the_answer_says_so()
+    {
+        using var app = new EcrApiFactory(sql);
+        using var editor = await SignedInAsync(app);
+        var stream = await NewStreamAsync(editor, app);
+
+        await WithToleranceAsync(0.5m, isActive: false, async () =>
+        {
+            await SaveAsync(editor, app, stream, 95m);
+
+            Assert.Equal((0, 0), await MarksAsync(editor, app, stream));
+            var check = (await ListAsync(editor, app)).GetProperty("sumCheck");
+            Assert.Equal(JsonValueKind.Null, check.GetProperty("tolerance").ValueKind);
+            Assert.False(string.IsNullOrEmpty(check.GetProperty("registryCode").GetString()));
+        });
+    }
+
+    /// <summary>Runs the body with the given tolerance in the rule of the case registry and puts the rule back.</summary>
+    private async Task WithToleranceAsync(decimal tolerance, bool isActive, Func<Task> body)
+    {
+        int caseId;
+        (string? Parameters, bool IsActive)? before;
+        await using (var db = Context())
+        {
+            caseId = await db.RegistryDefs.Where(d => d.SystemRole == FlertCompositionSchema.CaseRole).Select(d => d.Id).SingleAsync();
+            var composition = await db.RegistryDefs
+                .Where(d => d.SystemRole == FlertCompositionSchema.CompositionRole).Select(d => d.Code).SingleAsync();
+            var parameters = string.Create(
+                CultureInfo.InvariantCulture,
+                $$"""{"template":"childSum","child":"{{composition}}","field":"MOL_PCT","target":100,"tolerance":{{tolerance}}}""");
+            var rule = await RuleAsync(db, caseId);
+            before = rule is null ? null : (rule.ParametersJson, rule.IsActive);
+            if (rule is null)
+            {
+                rule = new RegistryRuleDef(
+                    caseId, EcrCode.Create(FlertCompositionSchema.Sum100Rule), RegistryRuleKind.Expression,
+                    RegistryRuleTemplates.ChildSumExpression(
+                        composition, FlertCompositionSchema.RowCase, FlertCompositionSchema.RowMolPct, 100m, tolerance),
+                    ValidationSeverity.Warning, Text("The sum is not 100 %"), parameters);
+                db.RegistryRuleDefs.Add(rule);
+            }
+
+            rule.SetParameters(parameters);
+            rule.SetActive(isActive);
+            await db.SaveChangesAsync();
+        }
+
+        try
+        {
+            await body();
+        }
+        finally
+        {
+            await using var db = Context();
+            var rule = (await RuleAsync(db, caseId))!;
+            if (before is { } old)
+            {
+                rule.SetParameters(old.Parameters);
+                rule.SetActive(old.IsActive);
+            }
+            else
+            {
+                db.RegistryRuleDefs.Remove(rule);
+            }
+
+            await db.SaveChangesAsync();
+        }
+    }
+
+    private static Task<RegistryRuleDef?> RuleAsync(EcrDbContext db, int caseId)
+        => db.RegistryRuleDefs.SingleOrDefaultAsync(r => r.RegistryDefId == caseId && r.Code == FlertCompositionSchema.Sum100Rule);
+
+    private static async Task<long> NewStreamAsync(HttpClient editor, EcrApiFactory app)
+    {
+        var created = await OkAsync(
+            await editor.PostAsJsonAsync(Url("streams"), new
+            {
+                name = $"Sum {Guid.NewGuid():N}"[..24],
+                number = "S-1",
+                isOnshore = true,
+                isSour = false,
+                isHmb = false,
+                hmbDoc = (string?)null,
+                group = 1,
+                hidden = false,
+            }),
+            app);
+        return created.GetProperty("stream").GetProperty("id").GetInt64();
+    }
+
+    /// <summary>A new case with one version; <c>null</c> - without components.</summary>
+    private static async Task<JsonElement> SaveAsync(HttpClient editor, EcrApiFactory app, long stream, decimal? methane)
+        => OnlyVersion(await OkAsync(await editor.PostAsJsonAsync(Url($"streams/{stream}/versions"), Body(methane)), app));
+
+    /// <summary>No confirmation is sent: nothing asks for one. A change of a version ignores the name of the case.</summary>
+    private static object Body(decimal? methane) => new
+    {
+        caseName = "Case A",
+        validFrom = "2026-01-01",
+        temperatureC = 20m,
+        densityOp = (decimal?)null,
+        mwHysys = (decimal?)null,
+        z = (decimal?)null,
+        components = methane is { } value ? new[] { new { code = "Methane", molPct = value } } : [],
+    };
+
+    private static JsonElement OnlyVersion(JsonElement result)
+        => Assert.Single(
+            Assert.Single(result.GetProperty("stream").GetProperty("cases").EnumerateArray().ToList())
+                .GetProperty("versions").EnumerateArray().ToList());
+
+    /// <summary>Marks of the stream in the list: versions off 100 %, and those without a composition among them.</summary>
+    private static async Task<(int Deviating, int Empty)> MarksAsync(HttpClient editor, EcrApiFactory app, long stream)
+    {
+        var row = (await ListAsync(editor, app)).GetProperty("streams").EnumerateArray().Single(s => s.GetProperty("id").GetInt64() == stream);
+        return (row.GetProperty("deviatingVersions").GetInt32(), row.GetProperty("noCompositionVersions").GetInt32());
+    }
+
+    private static async Task<JsonElement> ListAsync(HttpClient editor, EcrApiFactory app)
+        => await OkAsync(await editor.GetAsync(Url("streams")), app);
+
+    /// <summary>A <c>decimal</c> travels as a string.</summary>
+    private static decimal Dec(JsonElement value)
+        => value.ValueKind == JsonValueKind.String ? decimal.Parse(value.GetString()!, CultureInfo.InvariantCulture) : value.GetDecimal();
+
+    private static Uri Url(string path) => new($"/api/v1/gas-composition/{path}", UriKind.Relative);
+
+    private static LocalizedText Text(string value) => new(new Dictionary<string, string> { ["en"] = value });
+
+    private static async Task<JsonElement> OkAsync(HttpResponseMessage response, EcrApiFactory app)
+    {
+        using (response)
+        {
+            var text = await response.Content.ReadAsStringAsync();
+            Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {text} | {app.ErrorsText}");
+            return JsonDocument.Parse(text).RootElement.Clone();
+        }
+    }
+
+    private async Task<HttpClient> SignedInAsync(EcrApiFactory app)
+    {
+        var name = $"gsum_{Guid.NewGuid():N}"[..20];
+        await using (var db = Context())
+        {
+            var user = new User(name, name, AuthProvider.Local);
+            user.SetPassword(new PasswordHasher().Hash(Password));
+            var role = new Role(EcrCode.Create($"R{Guid.NewGuid():N}"[..12]), Text("Gas composition sum test"));
+            db.Users.Add(user);
+            db.Roles.Add(role);
+            await db.SaveChangesAsync();
+            db.RolePermissions.Add(new RolePermission(role.Id, "GasComposition.View"));
+            db.RolePermissions.Add(new RolePermission(role.Id, "GasComposition.Edit"));
+            db.RoleAssignments.Add(new RoleAssignment(role.Id, user.Id, principalSid: null));
+            await db.SaveChangesAsync();
+        }
+
+        var client = app.CreateClient();
+        using var login = await client.PostAsJsonAsync(new Uri("/api/v1/login/local", UriKind.Relative), new { userName = name, password = Password });
+        Assert.True(login.IsSuccessStatusCode, $"{login.StatusCode}: {app.ErrorsText}");
+        return client;
+    }
+
+    private EcrDbContext Context()
+        => new(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
+}

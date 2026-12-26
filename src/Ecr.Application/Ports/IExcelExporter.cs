@@ -52,4 +52,10 @@ public interface IExcelExporter
 public sealed record ExcelExportOptions(
     bool IncludeFormulas, bool IncludeStyles, string Language, int PeriodKey,
     IReadOnlyList<int>? HiddenTableDefIds = null, IReadOnlyList<int>? HiddenColumnDefIds = null,
-    string? DocumentBusinessKey = null, string? TemplateVersionLabel = null, string? PeriodKind = null);
+    string? DocumentBusinessKey = null, string? TemplateVersionLabel = null, string? PeriodKind = null)
+{
+    /// <summary>
+    /// Approved months the file may name next to a column added after their approval. <c>null</c> - a task that doesn't say it: none.
+    /// </summary>
+    public Security.NamedMonths? NamedMonths { get; init; }
+}

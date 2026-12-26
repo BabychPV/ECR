@@ -464,6 +464,7 @@ public sealed class NotificationJobCoverageDigestTests(SqlServerFixture sql)
         Assert.Equal("ECR: failures in the period — {count}", NotificationJob.SubjectFallback);
         Assert.Equal("period {period}: {count} events; {details}", NotificationJob.CoverageLineFallback);
         Assert.DoesNotMatch(@"\p{IsCyrillic}", NotificationJob.NoRecipientsFallback);
+        Assert.DoesNotMatch(@"\p{IsCyrillic}", NotificationJob.MoreFallback);
     }
 
     [Theory]

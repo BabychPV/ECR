@@ -8,6 +8,7 @@ using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
 
@@ -52,12 +53,11 @@ public sealed partial class NightlyDependentDocumentsTests
             }
 
             await db.SaveChangesAsync();
-            return await NightlyInputChangeQuery.FirstChangeAsync(
-                db,
-                new NightlyInputProbe(
-                    document.ProjectId, document.DocumentId, Since, [document.TemplateVersionId], _withSource ? [source.DocumentId] : []),
-                cellBranch,
-                CancellationToken.None);
+            var probe = new NightlyInputProbe(
+                document.ProjectId, document.DocumentId, Since, [document.TemplateVersionId], _withSource ? [source.DocumentId] : []);
+            return cellBranch
+                ? Assert.Single(await NightlyPassChanges.FirstChangesAsync(db, [probe], CancellationToken.None))
+                : await NightlyInputChangeQuery.FirstChangeAsync(db, probe, CancellationToken.None);
         }
 
         public async Task<RegistryDef> RegistryAsync(string code)

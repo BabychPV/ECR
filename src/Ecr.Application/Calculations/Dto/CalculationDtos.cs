@@ -164,6 +164,7 @@ public sealed record CalculationIssuesDto(
 /// </param>
 /// <param name="Streams">✎ Лише <c>SourceMonthEmpty</c> і <c>SourceStreamAmbiguous</c>: потоки без складу; <c>null</c> — читач не може відкрити джерело.</param>
 /// <param name="Rows">✎ Лише <c>SourceMonthEmpty</c> і <c>SourceStreamAmbiguous</c>: зачеплені рядки видимих читачеві таблиць; інакше <c>null</c>.</param>
+/// <param name="ApprovedSheets">Names of the approved sheets that hold the older numbers (only <c>SourceChangedAfterApproval</c>); <c>null</c> — the row is about the month as a whole.</param>
 public sealed record SourceIssueDto(
     string Kind,
     int MonthNumber,
@@ -175,7 +176,8 @@ public sealed record SourceIssueDto(
     DateTime? ApprovedAt,
     DateTime? SourceChangedAt = null,
     IReadOnlyList<string>? Streams = null,
-    IReadOnlyList<SourceIssueRowDto>? Rows = null);
+    IReadOnlyList<SourceIssueRowDto>? Rows = null,
+    IReadOnlyList<LocalizedText>? ApprovedSheets = null);
 
 /// <summary>✎ land-gas-silent-zero: рядок документа-споживача, порахований на місяці джерела без складу.</summary>
 /// <param name="TableCode">Код таблиці.</param>
@@ -309,6 +311,7 @@ public sealed record CalculationIssueColumnDto(string Code, LocalizedText NameL1
 /// (<see cref="TraceStepsRecorded"/> — показати крок, що впав, і його входи; <see cref="TraceStepsNotRecorded"/> — трасування
 /// було вимкнено, кроків немає); <c>null</c> — не <c>StepError</c> або факт невідомий.
 /// </param>
+/// <param name="RowKeys">Only for <c>YearResultMissing</c> - every row that has no number of the year; otherwise <c>null</c>.</param>
 public sealed record CalculationIssueDto(
     string TableCode,
     long? SheetCopyId,
@@ -325,7 +328,8 @@ public sealed record CalculationIssueDto(
     string? ErrorCode = null,
     int? AffectedCount = null,
     int? MethodologyId = null,
-    string? TraceSteps = null)
+    string? TraceSteps = null,
+    IReadOnlyList<string>? RowKeys = null)
 {
     /// <summary>✎ D-565: прогін записав кроки методології.</summary>
     public const string TraceStepsRecorded = "Recorded";

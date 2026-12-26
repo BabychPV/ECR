@@ -1,3 +1,5 @@
+using System.Collections;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Ecr.Application.Ports;
 
@@ -30,6 +32,27 @@ public static partial class RowKeyText
     /// рядка (<c>RowDisplayNames</c>), кладе її поруч із сирим ключем; <see cref="Humanize"/> підставляє назву в текст.
     /// </summary>
     public const string RowNamesParameter = "rowNames";
+
+    /// <summary>The parameter with a list of row keys.</summary>
+    private const string RowKeysParameter = "rowKeys";
+
+    /// <summary>
+    /// The row keys a refusal carries as a list, as a text for its sentence; <c>null</c> - another parameter or not a list.
+    /// </summary>
+    /// <remarks>A key nobody can read becomes "(added by a user)", so of such keys one is named and the others are counted.</remarks>
+    /// <param name="parameter">Name of the parameter.</param>
+    /// <param name="value">Its value.</param>
+    public static string? ListOf(string parameter, object? value)
+    {
+        if (!string.Equals(parameter, RowKeysParameter, StringComparison.Ordinal) || value is string || value is not IEnumerable list)
+        {
+            return null;
+        }
+
+        var keys = list.Cast<object?>().Select(k => Convert.ToString(k, CultureInfo.InvariantCulture) ?? string.Empty).ToList();
+        var opaque = keys.FindIndex(k => ContainsOpaqueKey(k));
+        return MessageNames.Listed([.. keys.Where((k, i) => i == opaque || !ContainsOpaqueKey(k))], keys.Count);
+    }
 
     /// <summary>Кодує назви в один рядок: <c>ключ	назва</c>, записи через новий рядок (назви без табуляцій і переносів).</summary>
     /// <param name="names">Ключ → назва.</param>

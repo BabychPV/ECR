@@ -1,0 +1,358 @@
+// tests/Ecr.Api.Tests/RegistryEditOnlyMonthStaleTests.CopiesBusy.cs
+using System.Globalization;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using Ecr.Application.Calculations;
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Workflow;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
+using Xunit;
+
+namespace Ecr.Api.Tests;
+
+/// <summary>F94: a copy that can't be written now holds up only itself, and a job that starts again finds everything it still has to write.</summary>
+public sealed partial class RegistryEditOnlyMonthStaleTests
+{
+    /// <summary>
+    /// Sheet A, month one: C2 is typed, FX = C2 * the entries of the registry. Month two of A: FY = FX of month one. Two copies of sheet B read FX
+    /// of month one, and the first of them is being submitted while C2 goes from 21 to 42. The job puts itself off and runs once more. By then FX is
+    /// written and doesn't change any more, so month two has to be told in the first run.
+    /// </summary>
+    /// <remarks>Mutation: let the busy copy leave the period before the readers of other months are found - month two keeps 21.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-copy-reads-edited-sheet")]
+    public async Task A_copy_that_is_being_submitted_keeps_no_other_month_on_the_old_number()
+    {
+        var seen = await EditWhileACopyIsSubmittedAsync().ConfigureAwait(true);
+        Assert.True(seen.MonthTwo == 2 * Input, $"month two reads {2 * Input} of month one and shows {ShowNumber(seen.MonthTwo)}; {seen}");
+        Assert.Equal(OutWithTwoEntries, seen.BusyCopy);
+    }
+
+    /// <summary>
+    /// A chain of three months: FY = FX of month one, FZ = FY of month two. Month two is reached as a reader: its original is written and committed, then
+    /// its copy of sheet B, which reads month one too, is being submitted and the month is put off. By the next run FY of month two is written, so the
+    /// third month and the submitted sheet of month two have to hear of it in the first run.
+    /// </summary>
+    /// <remarks>
+    /// Mutation: <c>TellCommittedAsync</c> isn't called where the month is put off - the third month keeps 21, and sheet A of month two has no mark.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-copy-reads-edited-sheet")]
+    public async Task A_reader_month_that_is_put_off_for_its_copy_keeps_no_later_month_on_the_old_number()
+    {
+        var s = await ArrangeAsync(rowCount: 1, indirect: true).ConfigureAwait(true);
+        var b = await AddReaderSheetAsync(s).ConfigureAwait(true);
+        var (two, _) = await AddReaderMonthAsync(s, b).ConfigureAwait(true);
+        var year = s.PeriodKey / 100 * 100;
+        var third = Enumerable.Range(2, 11).Select(m => year + m).Where(m => m != s.PeriodKey && m != two.PeriodKey).MinBy(m => Math.Abs(m - s.PeriodKey));
+        var (three, _) = await AddReaderMonthAsync(s with { PeriodKey = third - 1 }, b).ConfigureAwait(true);
+        Assert.Equal(third, three.PeriodKey);
+        int last;
+        await using (var db = s.Builder.CreateContext())
+        {
+            var column = new ColumnDef(s.Document.TableDefId, EcrCode.Create("FZ"), Name("FZ"), 5, CellDataType.Formula);
+            db.ColumnDefs.Add(column);
+            _ = await db.SaveChangesAsync().ConfigureAwait(true);
+            last = column.Id;
+        }
+
+        using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
+        using var author = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+        var ofOne = MonthRead(s, two, byNumberOfMonth: true);
+        await SaveFormulaAsync(
+            app, author, s, s.IndirectColumnId!.Value, ofOne + await AddressOfAsync(s, s.FormulaCode).ConfigureAwait(true)).ConfigureAwait(true);
+        await SaveFormulaAsync(
+            app, author, s, last, MonthRead(two, three, byNumberOfMonth: true) + await AddressOfAsync(s, s.IndirectCode!).ConfigureAwait(true)).ConfigureAwait(true);
+        await PublishReaderAsync(app, author, s, b, ofOne).ConfigureAwait(true);
+        var busy = await AddCopyAsync(two, b.SheetDefId, b.TableDefId, "B1").ConfigureAwait(true);
+        await PatchAsync(app, author, s, 0, s.InputCode, Input).ConfigureAwait(true);
+        await ExpectOutAsync(app, s, b, OutWithOneEntry).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+        Assert.Equal(((decimal?)Input, (decimal?)Input), (await NumberAsync(two, s.IndirectColumnId.Value).ConfigureAwait(true), await NumberAsync(three, last).ConfigureAwait(true)));
+        await using (var db = s.Builder.CreateContext())
+        {
+            var state = new ApprovalState(s.Document.DocumentId, s.Document.SheetDefId, two.PeriodKey);
+            state.Submit(userId: 1, DateTime.UtcNow);
+            db.ApprovalStates.Add(state);
+            _ = await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        var payload = await StoredEditAsync(s).ConfigureAwait(true);
+        await using (var submission = s.Builder.CreateContext())
+        {
+            await using var held = await submission.Database.BeginTransactionAsync().ConfigureAwait(true);
+            await new SheetEditGate(submission).EnterCopySubmitAsync(
+                s.Document.DocumentId, b.SheetDefId, new PeriodKey(two.PeriodKey), busy.SheetCopyId, CancellationToken.None).ConfigureAwait(true);
+            _ = await Assert.ThrowsAsync<JobDeferredException>(() => RunEditAsync(app, payload)).ConfigureAwait(true);
+            Assert.Equal(2 * Input, await NumberAsync(two, s.IndirectColumnId.Value).ConfigureAwait(true));
+            await held.RollbackAsync().ConfigureAwait(true);
+        }
+
+        await RunEditAsync(app, payload).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+
+        Assert.Equal(OutWithTwoEntries, await OutAsync(two, b with { RowId = busy.RowId }).ConfigureAwait(true));
+        var number = await NumberAsync(three, last).ConfigureAwait(true);
+        var marks = await MarksAfterSubmissionAsync(two).ConfigureAwait(true);
+        Assert.True(
+            (number, marks) == (2 * Input, 1),
+            $"the third month reads {2 * Input} of month two and shows {ShowNumber(number)}; the submitted sheet of month two has {marks} marks, expected 1");
+
+        static async Task<decimal?> NumberAsync(Scenario month, int columnId)
+        {
+            await using var db = month.Builder.CreateContext();
+            return await db.CellValues.AsNoTracking()
+                .Where(c => c.PeriodKeyValue == month.PeriodKey && c.ColumnDefId == columnId)
+                .Select(c => c.ValueNumeric).SingleOrDefaultAsync().ConfigureAwait(false);
+        }
+
+        static async Task<int> MarksAfterSubmissionAsync(Scenario month)
+        {
+            var (sheet, ofMonth) = (month.Document.SheetDefId, $"%\"periodKey\":{month.PeriodKey}%");
+            await using var db = month.Builder.CreateContext();
+            return (await db.Database.SqlQuery<int>($"""
+                SELECT COUNT(*) AS [Value] FROM aud.StructureChange
+                 WHERE EntityType = {RecalculationSkips.AuditEntityType} AND EntityId = {sheet}
+                   AND Operation = {RecalculationSkips.AuditRecalculatedAfterSubmission} AND NewJson LIKE {ofMonth}
+                """).ToListAsync().ConfigureAwait(false)).Single();
+        }
+    }
+
+    /// <summary>The copy after the busy one is free, so it has the new number after the first run already.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-copy-reads-edited-sheet")]
+    public async Task A_copy_that_is_being_submitted_does_not_hold_up_the_other_copies()
+    {
+        var seen = await EditWhileACopyIsSubmittedAsync().ConfigureAwait(true);
+        Assert.True(seen.OtherCopyAtOnce == OutWithTwoEntries, $"the other copy after the first run: {ShowNumber(seen.OtherCopyAtOnce)}; {seen}");
+    }
+
+    /// <summary>
+    /// A copy fails for another reason. The error goes on to the queue, which tries again, and month two gets its number by a job of its own: the
+    /// retry has only the typed cell and finds FX unchanged.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-copy-reads-edited-sheet")]
+    public async Task A_copy_that_fails_is_an_error_of_the_job_and_keeps_no_other_month_on_the_old_number()
+    {
+        var failing = new StrongBox<bool>();
+        var s = await ArrangeAsync(rowCount: 1, indirect: true).ConfigureAwait(true);
+        var b = await AddReaderSheetAsync(s).ConfigureAwait(true);
+        var (two, _) = await AddReaderMonthAsync(s, b).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql)
+        {
+            LayoutRegistry = EmptyLayoutRegistry.Instance,
+            ExtraServices = services =>
+            {
+                var registered = services.Last(d => d.ServiceType == typeof(ISheetEditGate));
+                services.Remove(registered);
+                services.AddScoped(sp => CopyThatFails.Wrap(
+                    (ISheetEditGate)(registered.ImplementationFactory?.Invoke(sp)
+                                     ?? ActivatorUtilities.CreateInstance(sp, registered.ImplementationType!)),
+                    failing));
+            },
+        };
+        using var author = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+        await SaveFormulaAsync(
+            app, author, s, s.IndirectColumnId!.Value, MonthRead(s, two, byNumberOfMonth: false) + await AddressOfAsync(s, s.FormulaCode).ConfigureAwait(true))
+            .ConfigureAwait(true);
+        await PublishReaderAsync(app, author, s, b).ConfigureAwait(true);
+        _ = await AddCopyAsync(s, b.SheetDefId, b.TableDefId, "B1").ConfigureAwait(true);
+        await PatchAsync(app, author, s, 0, s.InputCode, Input).ConfigureAwait(true);
+        await ExpectOutAsync(app, s, b, OutWithOneEntry).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+
+        var payload = await StoredEditAsync(s).ConfigureAwait(true);
+        failing.Value = true;
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => RunEditAsync(app, payload)).ConfigureAwait(true);
+        Assert.Equal(CopyThatFails.Text, error.Message);
+        failing.Value = false;
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+
+        await using var db = s.Builder.CreateContext();
+        var number = await db.CellValues.AsNoTracking()
+            .Where(c => c.PeriodKeyValue == two.PeriodKey && c.ColumnDefId == s.IndirectColumnId)
+            .Select(c => c.ValueNumeric).SingleOrDefaultAsync().ConfigureAwait(true);
+        Assert.True(number == 2 * Input, $"month two reads {2 * Input} of month one and shows {ShowNumber(number)}");
+    }
+
+    /// <summary>
+    /// The copy reads SUM, a rollup of C2. The job starts again after the original was written: nothing changes in the original any more, and no
+    /// formula leads from C2 to SUM.
+    /// </summary>
+    /// <remarks>Mutation: follow only the formulas from the typed cells - the copy keeps the number of the first value.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-copy-reads-edited-sheet")]
+    public async Task A_job_that_starts_again_reaches_the_copy_that_reads_a_rollup()
+    {
+        var s = await ArrangeAsync(rowCount: 1).ConfigureAwait(true);
+        var b = await AddReaderSheetAsync(s).ConfigureAwait(true);
+        var sum = await AddRollupAsync(s).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
+        using var author = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+        await PublishReaderAsync(app, author, s, b, reads: sum).ConfigureAwait(true);
+        var copyB = b with { RowId = (await AddCopyAsync(s, b.SheetDefId, b.TableDefId, "B1").ConfigureAwait(true)).RowId };
+        await PatchAsync(app, author, s, 0, s.InputCode, Input).ConfigureAwait(true);
+        await ExpectOutAsync(app, s, b, OutWithOneEntry).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+
+        var payload = await StoredEditAsync(s).ConfigureAwait(true);
+        await RunEditAsync(app, payload).ConfigureAwait(true);
+        Assert.Equal(OutWithTwoEntries, await OutAsync(s, b).ConfigureAwait(true));
+        Assert.Equal(OutWithTwoEntries, await OutAsync(s, copyB).ConfigureAwait(true));
+
+        // As if the server had stopped between the original and the copy.
+        await using (var db = s.Builder.CreateContext())
+        {
+            Assert.Equal(1, await db.Database.ExecuteSqlAsync(
+                $"UPDATE doc.CellValue SET ValueNumeric = {OutWithOneEntry} WHERE PeriodKey = {s.PeriodKey} AND TableRowId = {copyB.RowId} AND ColumnDefId = {b.OutColumnId}")
+                .ConfigureAwait(true));
+        }
+
+        await RunEditAsync(app, payload).ConfigureAwait(true);
+        var number = await OutAsync(s, copyB).ConfigureAwait(true);
+        Assert.True(number == OutWithTwoEntries, $"the original shows {OutWithTwoEntries}, its copy {ShowNumber(number)} after the job ran again");
+    }
+
+    private async Task<(decimal? MonthTwo, decimal? BusyCopy, decimal? OtherCopy, decimal? OtherCopyAtOnce)> EditWhileACopyIsSubmittedAsync()
+    {
+        var s = await ArrangeAsync(rowCount: 1, indirect: true).ConfigureAwait(false);
+        var b = await AddReaderSheetAsync(s).ConfigureAwait(false);
+        var (two, _) = await AddReaderMonthAsync(s, b).ConfigureAwait(false);
+        using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
+        using var author = await SignInAsync(app, s.UserName).ConfigureAwait(false);
+        await SaveFormulaAsync(
+            app, author, s, s.IndirectColumnId!.Value, MonthRead(s, two, byNumberOfMonth: false) + await AddressOfAsync(s, s.FormulaCode).ConfigureAwait(false))
+            .ConfigureAwait(false);
+        await PublishReaderAsync(app, author, s, b).ConfigureAwait(false);
+        var busy = await AddCopyAsync(s, b.SheetDefId, b.TableDefId, "B1").ConfigureAwait(false);
+        var other = await AddCopyAsync(s, b.SheetDefId, b.TableDefId, "B1", 3).ConfigureAwait(false);
+        await PatchAsync(app, author, s, 0, s.InputCode, Input).ConfigureAwait(false);
+        await ExpectOutAsync(app, s, b, OutWithOneEntry).ConfigureAwait(false);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(false);
+        Assert.Equal(Input, await MonthTwoAsync().ConfigureAwait(false));
+
+        var payload = await StoredEditAsync(s).ConfigureAwait(false);
+        await using (var submission = s.Builder.CreateContext())
+        {
+            await using var held = await submission.Database.BeginTransactionAsync().ConfigureAwait(false);
+            await new SheetEditGate(submission).EnterCopySubmitAsync(
+                s.Document.DocumentId, b.SheetDefId, new PeriodKey(s.PeriodKey), busy.SheetCopyId, CancellationToken.None).ConfigureAwait(false);
+            _ = await Assert.ThrowsAsync<JobDeferredException>(() => RunEditAsync(app, payload)).ConfigureAwait(false);
+            await held.RollbackAsync().ConfigureAwait(false);
+        }
+
+        var atOnce = await OutAsync(s, b with { RowId = other.RowId }).ConfigureAwait(false);
+        await RunEditAsync(app, payload).ConfigureAwait(false);
+        return (
+            await MonthTwoAsync().ConfigureAwait(false), await OutAsync(s, b with { RowId = busy.RowId }).ConfigureAwait(false),
+            await OutAsync(s, b with { RowId = other.RowId }).ConfigureAwait(false), atOnce);
+
+        async Task<decimal?> MonthTwoAsync()
+        {
+            await using var db = s.Builder.CreateContext();
+            return await db.CellValues.AsNoTracking()
+                .Where(c => c.PeriodKeyValue == two.PeriodKey && c.ColumnDefId == s.IndirectColumnId)
+                .Select(c => c.ValueNumeric).SingleOrDefaultAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>The second value of C2 is stored; the job of that edit is run by the test.</summary>
+    private static async Task<string> StoredEditAsync(Scenario s)
+    {
+        await using var db = s.Builder.CreateContext();
+        var column = s.Document.ColumnDefIds[1];
+        var row = await StoreAsync(db, s, column).ConfigureAwait(false);
+        return JsonSerializer.Serialize(
+            new FormulaRecalculationRequest(s.Document.TableInstanceId, s.PeriodKey, [new DirtyCell(row, column)], s.Document.DocumentId));
+    }
+
+    private static async Task RunEditAsync(EcrApiFactory app, string payload)
+    {
+        using var scope = app.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<IFormulaRecalculationJob>()
+            .ExecuteAsync(payload, Substitute.For<IJobProgress>(), CancellationToken.None).ConfigureAwait(false);
+    }
+
+    private static async Task<string> AddressOfAsync(Scenario s, string columnCode)
+    {
+        await using var db = s.Builder.CreateContext();
+        var table = await db.TableDefs.Where(t => t.Id == s.Document.TableDefId).Select(t => t.Code).SingleAsync().ConfigureAwait(false);
+        var row = await db.RowDefs.Where(r => r.TableDefId == s.Document.TableDefId).Select(r => r.RowKeyValue).SingleAsync().ConfigureAwait(false);
+        return $"[{s.Document.SheetCode}].[{table}].[{row}].[{columnCode}]";
+    }
+
+    /// <summary>A second table of sheet A with one row; its column SUM is the rollup of C2.</summary>
+    /// <returns>The address of the number.</returns>
+    private static async Task<string> AddRollupAsync(Scenario s)
+    {
+        var second = await s.Builder.AddTableAsync(s.Document, TableLayoutKind.PerPeriodInstance, monthColumns: 0, columnCount: 1, rowCount: 1)
+            .ConfigureAwait(false);
+        await using var db = s.Builder.CreateContext();
+        var rowId = second.RowIds[0];
+        var row = await db.TableRows.Where(r => r.PeriodKeyValue == s.PeriodKey && r.Id == rowId).Select(r => r.RowKeyValue).SingleAsync().ConfigureAwait(false);
+        db.RowDefs.Add(new RowDef(second.TableDefId, RowKey.Create(row), 1, Name(row), RowKind.Item));
+        db.ColumnDefs.Add(new ColumnDef(second.TableDefId, EcrCode.Create("SUM"), Name("SUM"), 90, CellDataType.Formula));
+        var relation = new TableRelationDef(
+            EcrCode.Create(string.Create(CultureInfo.InvariantCulture, $"RL{Guid.NewGuid():N}")[..12].ToUpperInvariant()),
+            s.Document.TableDefId, second.TableDefId, TableRelationKind.Rollup, """{"keys":[]}""");
+        relation.Update(
+            s.Document.TableDefId, second.TableDefId, TableRelationKind.Rollup, relation.MatchJson,
+            $$"""{"sourceColumn":"{{s.InputCode}}","targetColumn":"SUM","aggregate":"sum"}""", TableRelationDef.OnSourceChangeRecalc, isActive: true);
+        db.Add(relation);
+        _ = await db.SaveChangesAsync().ConfigureAwait(false);
+        var table = await db.TableDefs.Where(t => t.Id == second.TableDefId).Select(t => t.Code).SingleAsync().ConfigureAwait(false);
+        return $"[{s.Document.SheetCode}].[{table}].[{row}].[SUM]";
+    }
+}
+
+/// <summary>The real gate; while the box says so, no copy can be entered.</summary>
+#pragma warning disable CA1852 // DispatchProxy derives from it at run time.
+internal class CopyThatFails : DispatchProxy
+#pragma warning restore CA1852
+{
+    public const string Text = "a copy that fails";
+
+    private ISheetEditGate _inner = null!;
+    private StrongBox<bool> _failing = null!;
+
+    public static ISheetEditGate Wrap(ISheetEditGate inner, StrongBox<bool> failing)
+    {
+        var proxy = Create<ISheetEditGate, CopyThatFails>();
+        var self = (CopyThatFails)(object)proxy;
+        self._inner = inner;
+        self._failing = failing;
+        return proxy;
+    }
+
+    /// <inheritdoc />
+    protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+    {
+        ArgumentNullException.ThrowIfNull(targetMethod);
+        if (_failing.Value && targetMethod.Name is nameof(ISheetEditGate.EnterCopyEditAsync) or nameof(ISheetEditGate.EnterCopyEditNoWaitAsync))
+        {
+            throw new InvalidOperationException(Text);
+        }
+
+        return targetMethod.Invoke(_inner, args);
+    }
+}

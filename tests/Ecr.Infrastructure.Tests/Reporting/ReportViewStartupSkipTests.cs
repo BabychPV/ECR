@@ -147,7 +147,7 @@ public sealed class ReportViewStartupSkipTests : IAsyncLifetime
         }
 
         Assert.Contains(removed, await ColumnsAsync(viewName));
-        await ExecuteAsync($"UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE Id = {doc.ColumnDefIds[0]}");
+        await ExecuteAsync(FrozenStructure.RemoveColumns($"Id = {doc.ColumnDefIds[0]}"));
 
         var after = await RunAsync(onlyIfChanged: true);
 

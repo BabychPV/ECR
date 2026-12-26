@@ -765,15 +765,10 @@ public sealed class ConsistencyCheckJob(
         var liveVersions = LiveTemplateVersions(db);
 
         var query =
-            from column in db.ColumnDefs.AsNoTracking()
+            from column in ColumnsWithoutSource.Of(db, CellDataType.Calculated)
             join table in db.TableDefs.AsNoTracking() on column.TableDefId equals table.Id
             join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
-            where column.DataType == CellDataType.Calculated
-                  && !column.IsDeleted && !table.IsDeleted && !sheet.IsDeleted
-                  && liveVersions.Contains(sheet.TemplateVersionId)
-                  && !db.FormulaDefs.Any(f =>
-                      f.TableDefId == column.TableDefId && f.ColumnDefId == column.Id && !f.IsDeleted)
-                  && !db.CalculationBindings.Any(b => b.ColumnDefId == column.Id && b.IsActive)
+            where !table.IsDeleted && !sheet.IsDeleted && liveVersions.Contains(sheet.TemplateVersionId)
             orderby column.Id
             select new UnboundColumnRow(column.Id, table.Code, column.Code, sheet.TemplateVersionId);
 
@@ -847,20 +842,16 @@ public sealed class ConsistencyCheckJob(
     {
         var ofEveryRow = RowFormulaTables.EveryRowHasOwn(db);
         var query =
-            from column in db.ColumnDefs.AsNoTracking()
+            from column in ColumnsWithoutSource.Of(db, CellDataType.Formula)
             join table in db.TableDefs.AsNoTracking() on column.TableDefId equals table.Id
             join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
             join version in db.TemplateVersions.AsNoTracking() on sheet.TemplateVersionId equals version.Id
-            where column.DataType == CellDataType.Formula
-                  && !column.IsDeleted && !table.IsDeleted && !sheet.IsDeleted
+            where !table.IsDeleted && !sheet.IsDeleted
                   && (version.Status == TemplateVersionStatus.Published
                       || version.Status == TemplateVersionStatus.Deprecated)
-                  && !db.FormulaDefs.Any(f =>
-                      f.TableDefId == column.TableDefId && f.ColumnDefId == column.Id && !f.IsDeleted)
 
                   // Formulas of rows are a source when every row has one, as FormulaOutputs.SourcedColumnsOf says.
                   && !ofEveryRow.Contains(column.TableDefId)
-                  && !db.CalculationBindings.Any(b => b.ColumnDefId == column.Id && b.IsActive)
             orderby column.Id
             select new UnboundColumnRow(column.Id, table.Code, column.Code, sheet.TemplateVersionId);
 

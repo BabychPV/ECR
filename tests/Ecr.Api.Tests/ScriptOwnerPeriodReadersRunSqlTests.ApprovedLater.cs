@@ -25,6 +25,9 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     [InlineData("row.X[period.Month + 1]", true)]
     [InlineData("row.X[period.Month - 1]", false)]
     [InlineData("row.X[period.Month]", false)]
+    [InlineData("row.X_M02", true)] // by the code of the column: the number of February in every month
+    [InlineData("row.X_M03", false)]
+    [InlineData("row.X_M01", false)]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", ApprovedLater)]
@@ -39,6 +42,70 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         // The value is put back: the approved number is the right one again.
         await JournalAsync(world, month: 2, "30", "10", minutes: 2);
         Assert.Empty(await MarkedAsync(world));
+    }
+
+    /// <summary>
+    /// A script may name a month column by its code. March is approved and February is typed in: the number of March is another one today only if
+    /// its script takes a number of February. The number of a methodology that fills a column of one month is shown in that month, so what it reads
+    /// says nothing about March.
+    /// </summary>
+    /// <param name="column">The month whose column the first methodology fills.</param>
+    /// <param name="input">What it reads.</param>
+    /// <param name="read">What the methodology of the column of the year reads; <c>null</c> - there is none.</param>
+    /// <param name="marked">Whether March is marked.</param>
+    [Theory]
+    [InlineData(2, "row.IN_M02", "row.X_M02", true)]
+    [InlineData(2, "row.IN[period.Month]", "row.X_M02", true)]
+    [InlineData(2, "row.IN_M02", null, false)]
+    [InlineData(1, "row.IN_M02", null, false)]
+    [InlineData(3, "row.IN[period.Month]", "row.X_M03", false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", ApprovedLater)]
+    public async Task A_month_column_read_by_its_code_marks_the_approved_month_only_if_it_is_of_another_one(
+        int column, string input, string? read, bool marked)
+    {
+        var world = await ArrangeAsync();
+        await using (var db = world.Builder.CreateContext())
+        {
+            await db.CalculationBindings.Where(b => b.TableDefId == world.Doc.TableDefId).ExecuteDeleteAsync();
+        }
+
+        await PublishRecordedAsync(world, "XM", Code("X", column), input, " * 2", library: false);
+        if (read is not null)
+        {
+            await PublishRecordedAsync(world, "Z", "ZRES", read, string.Empty, library: false);
+        }
+
+        await ApproveAsync(world, 3);
+        await JournalAsync(world, month: 2, "10", "30", minutes: 1);
+
+        int[] expected = marked ? [Period(3)] : [];
+        var months = await MarkedAsync(world);
+        Assert.True(
+            months.SequenceEqual(expected),
+            $"February is typed from 10 to 30 after the approval of March, whose script reads {read ?? "nothing"}, and column {Code("X", column)} is made of "
+            + $"{input}; called out of date: {(months.Length == 0 ? "none" : string.Join(", ", months))}");
+    }
+
+    /// <summary>
+    /// The open months that take the number of February by the code of its column are calculated again: the publication records whose
+    /// result the script takes.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", ApprovedLater)]
+    public async Task Open_months_that_read_a_result_by_the_code_of_its_column_are_calculated_again()
+    {
+        var world = await ArrangeReadingAsync("row.X_M02");
+        await using var harness = NewHarness();
+        await harness.RefreshRegistryAsync();
+        await SetInputAsync(world, month: 2, 10m);
+
+        await harness.RunAsync(world, periodKey: Period(2));
+
+        Assert.Equal([Period(1), Period(3)], harness.Passes.Select(p => p.PeriodKey!.Value).Order().ToArray());
     }
 
     /// <summary>A kept answer stays while a later month is edited that nobody reads, and is made again for one that is read.</summary>

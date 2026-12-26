@@ -26,6 +26,14 @@ public sealed class DocumentPurgeStore(
     IDependencyGraphProvider graph) : IDocumentPurgeStore
 {
     /// <inheritdoc />
+    public Task LockProjectOfAsync(long documentId, CancellationToken ct)
+        => db.Database.SqlQuery<int>($"""
+            SELECT p.Id AS Value
+              FROM doc.Project AS p WITH (UPDLOCK, ROWLOCK)
+             WHERE p.Id = (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = {documentId})
+            """).ToListAsync(ct);
+
+    /// <inheritdoc />
     public async Task<DocumentPurgeFacts?> ReadFactsAsync(long documentId, bool lockForDelete, CancellationToken ct)
     {
         if (lockForDelete)

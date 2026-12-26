@@ -89,7 +89,15 @@ public sealed class OutOfDateApproval(
     /// <param name="Month">The state of the month.</param>
     /// <param name="Facts"><c>null</c> - the numbers hold their inputs.</param>
     /// <param name="ReadsOldNumbers">The sheet reads old numbers of other sheets or months, whatever the state of this month says.</param>
-    public sealed record Ahead(CalculationFreshness Month, OutOfDateFacts? Facts, bool ReadsOldNumbers = false);
+    /// <param name="TemplateVersionId">Template version of the month.</param>
+    public sealed record Ahead(CalculationFreshness Month, OutOfDateFacts? Facts, bool ReadsOldNumbers = false, int TemplateVersionId = 0);
+
+    /// <summary>What the approval stands for, found under the lock.</summary>
+    /// <param name="KnownOutOfDate">The reason to keep with the approval; <c>null</c> - the sheet is up to date.</param>
+    /// <param name="Since">
+    /// Start of the calculation of its numbers; <c>null</c> - never calculated, or the reason says it.
+    /// </param>
+    public sealed record Judged(string? KnownOutOfDate, DateTime? Since);
 
     /// <summary>The facts for the person; <c>null</c> - the numbers hold their inputs, or no methodology writes to the sheet.</summary>
     /// <param name="profile">Rights of the person.</param>
@@ -118,7 +126,8 @@ public sealed class OutOfDateApproval(
             month.MayHaveSheetBehind || readsOld
                 ? await FactsAsync(profile, month, read, versionId, snapshot, documentId, sheetDefId, key, ct).ConfigureAwait(false)
                 : null,
-            readsOld);
+            readsOld,
+            versionId);
     }
 
     /// <summary>
@@ -128,19 +137,20 @@ public sealed class OutOfDateApproval(
     /// <param name="ahead">What was found before the lock.</param>
     /// <param name="confirmed">Mark of the facts the person saw.</param>
     /// <param name="documentId">Document.</param>
+    /// <param name="sheetDefId">Sheet.</param>
     /// <param name="key">Month.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>The reason to keep with the approval; <c>null</c> - the sheet is up to date.</returns>
     /// <exception cref="ConcurrencyConflictException">Not confirmed, or the facts are different by now.</exception>
-    public async Task<string?> EnsureConfirmedAsync(
-        Ahead ahead, string? confirmed, long documentId, PeriodKey key, CancellationToken ct)
+    public async Task<Judged> EnsureConfirmedAsync(
+        Ahead ahead, string? confirmed, long documentId, int sheetDefId, PeriodKey key, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(ahead);
         var month = await MonthAsync(documentId, key, ct).ConfigureAwait(false);
         var same = SameState(ahead.Month, month);
-        if (same ? ahead.Facts is null : !month.MayHaveSheetBehind && !ahead.ReadsOldNumbers && month.LostFormulaTables.Count == 0)
+        if (same ? ahead.Facts is null : !month.MayHaveSheetBehind && !ahead.ReadsOldNumbers && month.LostFormulaTables.Count == 0
+            && month.HeaderChangedAt is null && month.RenamedSheetTables.Count == 0)
         {
-            return null;
+            return new Judged(null, CalculatedFrom(month, sheetDefId));
         }
 
         if (!same || ahead.Facts is not { } facts)
@@ -153,7 +163,7 @@ public sealed class OutOfDateApproval(
 
         if (string.Equals(confirmed?.Trim(), facts.Hash, StringComparison.Ordinal))
         {
-            return OutOfDateRecord.Write(facts);
+            return new Judged(OutOfDateRecord.Write(facts), null);
         }
 
         var first = string.IsNullOrWhiteSpace(confirmed);
@@ -180,9 +190,14 @@ public sealed class OutOfDateApproval(
     private static DateTime? HoldsSince(CalculationFreshness own, int sheetDefId)
         => own.CalculatedAt is null ? null : own.Sheets?.Of(sheetDefId).At ?? own.RunStartedAt;
 
+    /// <summary>As <see cref="HoldsSince"/>, and nothing for a sheet that no run is known to have calculated.</summary>
+    private static DateTime? CalculatedFrom(CalculationFreshness month, int sheetDefId)
+        => month.Sheets is { } sheets && !sheets.Of(sheetDefId).Calculated ? null : HoldsSince(month, sheetDefId);
+
     private static bool SameState(CalculationFreshness a, CalculationFreshness b)
         => a.RunStartedAt == b.RunStartedAt && a.CalculatedAt == b.CalculatedAt && a.InputsChangedAt == b.InputsChangedAt
            && a.LastInputAt == b.LastInputAt && a.ChangedRegistryCodes.SequenceEqual(b.ChangedRegistryCodes) && a.LostFormulaTables.SequenceEqual(b.LostFormulaTables)
+           && a.HeaderChangedAt == b.HeaderChangedAt && a.RenamedSheetTables.SequenceEqual(b.RenamedSheetTables)
            && a.NeverCalculated == b.NeverCalculated && a.ApprovedSheets.SequenceEqual(b.ApprovedSheets)
            && (a.Sheets?.Entries ?? new Dictionary<int, Calculations.SheetMoments.Moment>())
                .SequenceEqual(b.Sheets?.Entries ?? new Dictionary<int, Calculations.SheetMoments.Moment>());
@@ -212,7 +227,7 @@ public sealed class OutOfDateApproval(
             registries = [.. registries.UnionBy(more, r => r.Code).OrderBy(r => r.Code, StringComparer.Ordinal)];
         }
 
-        if (sheet is not { IsBehind: true } && registries.Count == 0 && read.Lost.Count == 0)
+        if (sheet is not { IsBehind: true } && registries.Count == 0 && read.Lost.Count == 0 && read.Changed.Count == 0)
         {
             return null;
         }
@@ -234,11 +249,14 @@ public sealed class OutOfDateApproval(
                 .ConfigureAwait(false)
             : [];
 
-        // The formulas of an edit that were not worked out: known by the mark, whether or not a methodology reads the sheet.
+        // The formulas of an edit, of the header or of the name of a sheet that were not worked out: known by the mark, whether or not a methodology reads the sheet.
+        var ofFormulas = read.Lost.Select(l => (l.SheetDefId, l.Month, l.At, Cause: Documents.CellChangeOrigins.FormulasNotWorkedOut))
+            .Concat(read.Changed)
+            .OrderByDescending(c => c.At).DistinctBy(c => (c.SheetDefId, c.Month));
         changed =
         [
-            .. changed.Concat(read.Lost.Where(l => !changed.Any(c => c.SheetDefId == l.SheetDefId && c.PeriodKey == l.Month))
-                    .Select(l => new ChangedInput(l.SheetDefId, l.Month, l.At, null, null, Documents.CellChangeOrigins.FormulasNotWorkedOut)))
+            .. changed.Concat(ofFormulas.Where(l => !changed.Any(c => c.SheetDefId == l.SheetDefId && c.PeriodKey == l.Month))
+                    .Select(l => new ChangedInput(l.SheetDefId, l.Month, l.At, null, null, l.Cause)))
                 .OrderByDescending(c => c.ChangedAt).ThenBy(c => c.SheetDefId).ThenBy(c => c.PeriodKey),
         ];
 
@@ -260,7 +278,7 @@ public sealed class OutOfDateApproval(
         var state = sheet.Own.NeverCalculated ? OutOfDateFacts.NeverCalculated : OutOfDateFacts.Changed;
         return new OutOfDateFacts(
             Hash(state, sheet, changed, registries), state,
-            HoldsSince(sheet.Own, sheetDefId) ?? (registries.Count > 0 || read.Lost.Count > 0 ? month.RunStartedAt : null), // Only formulas calculate the sheet.
+            HoldsSince(sheet.Own, sheetDefId) ?? (registries.Count > 0 || read.Lost.Count > 0 || read.Changed.Count > 0 ? month.RunStartedAt : null), // Only formulas calculate the sheet.
             changes, behind, [.. registries.Select(r => new OutOfDateRegistry(r.Code, r.Name, r.ChangedAt))], hidden);
     }
 

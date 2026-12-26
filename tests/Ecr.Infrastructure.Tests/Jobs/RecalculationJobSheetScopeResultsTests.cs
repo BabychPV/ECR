@@ -1553,9 +1553,9 @@ public sealed partial class RecalculationJobSheetScopeResultsTests(SqlServerFixt
     private static async Task<WritingRunner> RunJobAsync(
         Arranged arranged, RecalculationRequest request, decimal label, Func<Task>? during = null,
         ISheetEditGate? gate = null, IAuditWriter? audit = null, decimal? secondLabel = null, bool stampTables = false,
-        DateTime? at = null)
+        DateTime? at = null, EcrDbContext? context = null)
     {
-        await using var db = arranged.Builder.CreateContext();
+        await using var db = context ?? arranged.Builder.CreateContext();
         var clock = new TestClock(at ?? Now);
         var runner = new WritingRunner(arranged, label, during, secondLabel, stampTables);
 

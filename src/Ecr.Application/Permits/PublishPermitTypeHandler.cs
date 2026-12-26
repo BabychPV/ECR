@@ -228,7 +228,7 @@ public sealed class PublishPermitTypeHandler(
         var keyDtos = await KeysAsync(header, [.. columns.Where(c => c.Key).Select(c => c.Code)], ct).ConfigureAwait(false);
         var rules = await RulesAsync(header, content.Rules, ct).ConfigureAwait(false);
 
-        await apply.ApplyAsync(header, new SaveRegistryDefinitionDto(fields, rules, reason, keyDtos), "PublishPermitType", userId, profile, ct)
+        await apply.ApplyAsync(header, new SaveRegistryDefinitionDto(fields, rules, reason, keyDtos), "PublishPermitType", userId, profile, keepsMessages: false, ct)
             .ConfigureAwait(false);
 
         await MoveHeaderRolesAsync(type, header, columns, ct).ConfigureAwait(false);
@@ -318,7 +318,7 @@ public sealed class PublishPermitTypeHandler(
         var keyDtos = await KeysAsync(def, keyFieldCodes, ct).ConfigureAwait(false);
         var rules = await RulesAsync(def, table.Rules, ct).ConfigureAwait(false);
 
-        await apply.ApplyAsync(def, new SaveRegistryDefinitionDto(fields, rules, reason, keyDtos), "PublishPermitType", userId, profile, ct)
+        await apply.ApplyAsync(def, new SaveRegistryDefinitionDto(fields, rules, reason, keyDtos), "PublishPermitType", userId, profile, keepsMessages: false, ct)
             .ConfigureAwait(false);
 
         // Column roles follow the same rule as table roles.
@@ -397,7 +397,7 @@ public sealed class PublishPermitTypeHandler(
 
             var nameField = new RegistryFieldSaveDto(
                 null, "Name", new LocalizedText(new Dictionary<string, string> { ["en"] = "Value" }), nameof(CellDataType.String), 1, false, true, null, null);
-            await apply.ApplyAsync(list, new SaveRegistryDefinitionDto([nameField], [], reason), "PublishPermitType", userId, profile, ct)
+            await apply.ApplyAsync(list, new SaveRegistryDefinitionDto([nameField], [], reason), "PublishPermitType", userId, profile, keepsMessages: false, ct)
                 .ConfigureAwait(false);
         }
         else if (!(await IsOwnListAsync(type, list, ct).ConfigureAwait(false)))

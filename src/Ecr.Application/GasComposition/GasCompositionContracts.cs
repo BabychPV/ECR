@@ -23,8 +23,8 @@ public static class GasCompositionPermissions
 /// <param name="CaseCount">Кейсів.</param>
 /// <param name="VersionCount">Версій усіх кейсів.</param>
 /// <param name="LatestFrom">Найпізніша дата дії серед версій; <c>null</c> — версій немає.</param>
-/// <param name="DeviatingVersions">Версій, у яких Σ поза 100 ± 0.5 (зокрема без складу).</param>
-/// <param name="LowSumVersions">Версій, у яких 0 &lt; Σ &lt; 90 % (у FLERT — 7 кейсів): найімовірніше неповний склад.</param>
+/// <param name="DeviatingVersions">Versions whose sum is further from 100 % than the rule allows, or that have no composition.</param>
+/// <param name="LowSumVersions">Those of them with 0 &lt; Σ &lt; 90 %: most likely an incomplete composition.</param>
 /// <param name="NoCompositionVersions">Версій без складу (Σ = 0, «No composition»; у FLERT — 16).</param>
 public sealed record GasStreamListItemDto(
     long Id,
@@ -52,7 +52,15 @@ public sealed record GasImportStatusDto(bool Available, Ports.FlertSyncRunDto? L
 /// <param name="CanEdit">Чи має користувач право змінювати.</param>
 /// <param name="CanImport">Чи може користувач запустити імпорт (право змін + керування інтеграціями).</param>
 /// <param name="Import">Стан імпорту з FLERT.</param>
-public sealed record GasStreamListDto(IReadOnlyList<GasStreamListItemDto> Streams, bool CanEdit, bool CanImport, GasImportStatusDto Import);
+/// <param name="SumCheck">How the sum of the components is compared with 100 %; <c>null</c> - there are no registries of gas composition yet.</param>
+public sealed record GasStreamListDto(
+    IReadOnlyList<GasStreamListItemDto> Streams, bool CanEdit, bool CanImport, GasImportStatusDto Import, GasSumCheckDto? SumCheck);
+
+/// <summary>The comparison of the sum of the components with 100 %, as the rule of the registry of cases sets it.</summary>
+/// <param name="RegistryCode">Code of the registry of cases that holds the rule.</param>
+/// <param name="RuleCode">Code of the rule; <c>null</c> - no active rule adds up the components.</param>
+/// <param name="Tolerance">Allowed deviation from 100, mol %; <c>null</c> - the sum is not compared: no rule, or the tolerance of the named one is not a number.</param>
+public sealed record GasSumCheckDto(string RegistryCode, string? RuleCode, decimal? Tolerance);
 
 /// <summary>Компонент для редактора.</summary>
 /// <param name="Code">Код.</param>
@@ -161,7 +169,6 @@ public sealed record GasStreamRequest(
 /// <param name="MwHysys">Молярна маса.</param>
 /// <param name="Z">Стисливість.</param>
 /// <param name="Components">Компоненти.</param>
-/// <param name="AcceptSumDeviation">Підтвердження Σ поза 100 ± 0.5.</param>
 public sealed record GasVersionCreateRequest(
     string CaseName,
     DateOnly ValidFrom,
@@ -169,8 +176,7 @@ public sealed record GasVersionCreateRequest(
     decimal? DensityOp,
     decimal? MwHysys,
     decimal? Z,
-    IReadOnlyList<GasComponentValue> Components,
-    bool AcceptSumDeviation);
+    IReadOnlyList<GasComponentValue> Components);
 
 /// <summary>Зміна версії.</summary>
 /// <param name="ValidFrom">З якого місяця діє.</param>
@@ -179,15 +185,13 @@ public sealed record GasVersionCreateRequest(
 /// <param name="MwHysys">Молярна маса.</param>
 /// <param name="Z">Стисливість.</param>
 /// <param name="Components">Компоненти (повний склад версії).</param>
-/// <param name="AcceptSumDeviation">Підтвердження Σ поза 100 ± 0.5.</param>
 public sealed record GasVersionUpdateRequest(
     DateOnly ValidFrom,
     decimal? TemperatureC,
     decimal? DensityOp,
     decimal? MwHysys,
     decimal? Z,
-    IReadOnlyList<GasComponentValue> Components,
-    bool AcceptSumDeviation);
+    IReadOnlyList<GasComponentValue> Components);
 
 /// <summary>Перейменування кейсу (усіх його версій).</summary>
 /// <param name="From">Поточна назва.</param>

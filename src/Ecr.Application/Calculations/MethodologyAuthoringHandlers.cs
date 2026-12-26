@@ -1216,7 +1216,10 @@ public sealed class SaveCalculationBindingHandler(
         // here leaves no record, no mark and no job.
         var question = altersNumbers
             ? new BindingNumbersQuestion(
-                tableDefId, columnDefId, methodologyId, binding.OutputCode, SwitchesOn: binding.IsActive && before?.IsActive != true)
+                tableDefId, columnDefId, methodologyId, binding.OutputCode, SwitchesOn: binding.IsActive && before?.IsActive != true,
+                before is { IsActive: true } && binding.IsActive && !BindingPredicate.AreEquivalent(before.MatchJson, binding.MatchJson)
+                    ? new ChangedCondition(before.MatchJson, binding.MatchJson)
+                    : null)
             : null;
         if (question is not null)
         {
@@ -1289,7 +1292,7 @@ public sealed class SaveCalculationBindingHandler(
         if (bindingMonths is not null)
         {
             await bindingMonths.MarkAsync([tableDefId], months, ct).ConfigureAwait(false);
-            if (question is not null && binding.IsActive != (before?.IsActive == true))
+            if (question is not null && (question.Conditions is not null || binding.IsActive != (before?.IsActive == true)))
             {
                 var submitted = await bindingMonths.NoteSubmittedAsync(question, changedAt, ct).ConfigureAwait(false);
                 if (submitted.Count > 0)

@@ -187,6 +187,68 @@ public sealed class SheetCopyRecalculationTests
         Assert.Empty(approvedMarks);
     }
 
+    /// <summary>
+    /// S2 gets a copy too: it reads S1. The columns are what an edit of S1 changed, or what a removed row of it held: the seeds of a removed row
+    /// are its columns, and the row itself isn't there any more.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait("Requirement", "fx-copy-reads-edited-sheet")]
+    public async Task A_changed_column_of_an_original_is_worked_out_in_the_copies_of_other_sheets_only()
+    {
+        Arrange(includePrev: false);
+        AddCopyOfSecondSheet();
+        using var shared = Service().NewSharedLoad();
+        var changed = new HashSet<(int TableDefId, int ColumnDefId)>();
+        var removedRow = new DirtySet();
+        removedRow.Add(new CellAddress(Key(5), 999_999, _a));
+        await Service().RecalculateAsync(Orig1(5), removedRow, CancellationToken.None, changed);
+        Assert.Contains((_t1.Id, _a), changed);
+        _cells.ClearReceivedCalls();
+
+        var ofCopies = new HashSet<(int TableDefId, int ColumnDefId)>();
+        var written = await Service().RecalculateCopiesReadingAsync(
+            DocumentId, Key(5), [(_t1.Id, _a)], shared, CancellationToken.None, ofCopies);
+
+        var applied = Applied();
+        Assert.Equal(1, written);
+        Assert.Equal(5m, ValueAt(applied, Copy2(5), _y));   // Its own row, the number of the ORIGINAL of S1.
+        Assert.Equal([(_t2.Id, _y)], ofCopies);
+    }
+
+    /// <summary>A column that only the copied sheet itself reads: the copy reads its own cells, and they did not change.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait("Requirement", "fx-copy-reads-edited-sheet")]
+    public async Task Copies_that_do_not_read_the_changed_column_cost_nothing()
+    {
+        Arrange(includePrev: false);
+        using var shared = Service().NewSharedLoad();
+
+        var written = await Service().RecalculateCopiesReadingAsync(
+            DocumentId, Key(5), [(_t1.Id, _a), (_t1.Id, _tot)], shared, CancellationToken.None);
+
+        Assert.Equal(0, written);
+        await _cells.DidNotReceiveWithAnyArgs().ReadSlicesAsync(default!, default, default);
+        await _rows.DidNotReceiveWithAnyArgs().GetRowIdsBatchAsync(default!, default, default);
+    }
+
+    private static long Copy2(int seq) => (seq * 100L) + 4;
+
+    private void AddCopyOfSecondSheet()
+        => _rows.GetTableInstancesAsync(DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var seq = call.ArgAt<PeriodKey>(1).Sequence;
+                return (IReadOnlyList<TableInstanceRef>)
+                [
+                    new TableInstanceRef(Orig1(seq), DocumentId, _t1.Id, Version, Key(seq).Value),
+                    new TableInstanceRef(Orig2(seq), DocumentId, _t2.Id, Version, Key(seq).Value),
+                    new TableInstanceRef(Copy1(seq), DocumentId, _t1.Id, Version, Key(seq).Value, CopyId),
+                    new TableInstanceRef(Copy2(seq), DocumentId, _t2.Id, Version, Key(seq).Value, CopyId + 1),
+                ];
+            });
+
     private static decimal? ValueAt(IReadOnlyList<CellRecord> applied, long instance, int column)
         => applied.Single(c => c.Address.TableRowId == RowOf(instance) && c.Address.ColumnDefId == column)
             .Value.ValueNumeric;
@@ -205,7 +267,23 @@ public sealed class SheetCopyRecalculationTests
             .SelectMany(c => (IReadOnlyCollection<CellChangeSet>)c.GetArguments()[0]!)
             .SelectMany(set => set.Upserts)];
 
-    private RecalculationService Service()
+    /// <summary>F132: the copy whose number was changed is marked, and neither the original nor another sheet.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    public async Task A_formula_that_cannot_be_read_marks_the_cells_of_the_copy_only()
+    {
+        Arrange(includePrev: false, totExpression: "[A] * * 10");
+        var errors = Substitute.For<IFormulaErrorStore>();
+
+        var written = await Service(errors).RecalculateAsync(Copy1(5), Dirty(5, Copy1(5)), CancellationToken.None);
+
+        Assert.Equal(0, written);
+        var apply = Assert.Single(errors.ReceivedCalls(), c => c.GetMethodInfo().Name == nameof(IFormulaErrorStore.ApplyAsync));
+        var row = Assert.Single((IReadOnlyCollection<FormulaErrorRow>)apply.GetArguments()[0]!);
+        Assert.Equal((CopyId, RowOf(Copy1(5)), _tot), (row.SheetCopyId, row.TableRowId, row.ColumnDefId));
+    }
+
+    private RecalculationService Service(IFormulaErrorStore? errors = null)
     {
         _units.GetAsync(Arg.Any<CancellationToken>()).Returns(UnitCatalogSnapshot.Empty);
 
@@ -223,14 +301,14 @@ public sealed class SheetCopyRecalculationTests
         return new(
             _cells, _rows, periods, _metadata, _versions, new RealFormulaEngine(), _units,
             Substitute.For<IRegistryStore>(), headers, Substitute.For<IAuditWriter>(),
-            new TestClock(new DateTime(Year, 2, 1, 0, 0, 0, DateTimeKind.Utc)), _uow, _gate);
+            new TestClock(new DateTime(Year, 2, 1, 0, 0, 0, DateTimeKind.Utc)), _uow, _gate, formulaErrors: errors);
     }
 
     /// <summary>
     /// Аркуш S1 (таблиця T1: A — вхід, Tot = A × 10, Prev = [Period:-1].[A]) має копію №77; аркуш S2 (T2: Y = T1.R1.A).
     /// Вхід A: оригінал — період × 1 (4 → 4, 5 → 5), копія — період × 10 (4 → 40, 5 → 50).
     /// </summary>
-    private void Arrange(bool includePrev)
+    private void Arrange(bool includePrev, string totExpression = "[A] * 10")
     {
         var builder = new TemplateBuilder { TemplateVersionId = Version };
         var s1 = builder.Sheet("S1");
@@ -240,7 +318,7 @@ public sealed class SheetCopyRecalculationTests
         _tot = builder.Column(_t1, "Tot").Id;
         _prev = builder.Column(_t1, "Prev").Id;
         builder.Row(_t1, "R1", 1);
-        builder.Formula(_t1, "[A] * 10", column: _t1.Columns.Single(c => c.Id == _tot));
+        builder.Formula(_t1, totExpression, column: _t1.Columns.Single(c => c.Id == _tot));
 
         var s2 = builder.Sheet("S2");
         _t2 = builder.Table(s2, "T2");
