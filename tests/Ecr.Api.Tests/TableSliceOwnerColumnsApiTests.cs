@@ -63,6 +63,20 @@ public sealed class TableSliceOwnerColumnsApiTests(SqlServerFixture sql)
         using var answer = await ReadAsync(s, s.OctoberNovember, routing: true, form).ConfigureAwait(true);
         Assert.Equal(FilledParts, PartsNaming(answer.RootElement, s.M10));
         Assert.Equal(FilledParts, PartsNaming(answer.RootElement, s.M11));
+        AssertMarkAndValueOfPi(answer.RootElement);
+    }
+
+    /// <summary>
+    /// The mark itself and the number of PI under it: <see cref="PartsNaming"/> finds a bound cell without its mark too, as a cell that
+    /// may be typed over.
+    /// </summary>
+    private static void AssertMarkAndValueOfPi(JsonElement answer)
+    {
+        foreach (var month in new[] { "10", "11" })
+        {
+            Assert.Contains($"reason-of-M{month}", answer.GetRawText(), StringComparison.Ordinal);
+            Assert.Contains($"88000{month}", answer.GetRawText(), StringComparison.Ordinal);
+        }
     }
 
     /// <summary>A cell of October waits for a November cell: the mark stays, its source is named only to a reader of November.</summary>
@@ -150,10 +164,11 @@ public sealed class TableSliceOwnerColumnsApiTests(SqlServerFixture sql)
     [Fact]
     public async Task Without_routing_the_answer_is_unchanged()
     {
-        var s = await ArrangeAsync().ConfigureAwait(true);
+        var s = await ArrangeAsync(routing: false).ConfigureAwait(true);
         using var answer = await ReadAsync(s, s.OctoberOnly, routing: false, string.Empty).ConfigureAwait(true);
         Assert.Equal(FilledParts, PartsNaming(answer.RootElement, s.M10));
         Assert.Equal(FilledParts, PartsNaming(answer.RootElement, s.M11));
+        AssertMarkAndValueOfPi(answer.RootElement);
     }
 
     /// <summary>The counter and the steps of a long table are made with the same mask as the slice's manual cells.</summary>
@@ -216,7 +231,10 @@ public sealed class TableSliceOwnerColumnsApiTests(SqlServerFixture sql)
     private sealed record Scenario(TestDocument Doc, string M10, string M11, string OctoberOnly, string OctoberNovember);
 
     /// <summary>Row 1, columns M10 and M11: a manual value over a PI binding, the PI value, an error mark, a colour, a late edit.</summary>
-    private async Task<Scenario> ArrangeAsync()
+    /// <param name="routing">
+    /// The mark and the value of PI of M11 lie in November, where typing over and the load put them; without routing both are October's.
+    /// </param>
+    private async Task<Scenario> ArrangeAsync(bool routing = true)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(
@@ -236,7 +254,7 @@ public sealed class TableSliceOwnerColumnsApiTests(SqlServerFixture sql)
         }
 
         await db.SaveChangesAsync().ConfigureAwait(false);
-        await builder.AddPeriodInstanceAsync(doc, new PeriodKey(Nov)).ConfigureAwait(false);
+        var november = await builder.AddPeriodInstanceAsync(doc, new PeriodKey(Nov)).ConfigureAwait(false);
 
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         var source = new DataSource(EcrCode.Create($"SOC{tag}"), Name("Owner columns"), ExternalTransport.PiWebApi, "https://example.test", "secret");
@@ -271,10 +289,13 @@ public sealed class TableSliceOwnerColumnsApiTests(SqlServerFixture sql)
             db.CellSourceBindings.Add(binding);
             await db.SaveChangesAsync().ConfigureAwait(false);
 
+            var (keptIn, instanceId, keptRowId) = routing && month == 11
+                ? (Nov, november.TableInstanceId, november.RowIds[november.RowKeys.ToList().IndexOf(rowKey)])
+                : (Oct, doc.TableInstanceId, rowId);
             db.CellSourceValues.Add(new CellSourceValue(
-                binding.Id, doc.TableInstanceId, Oct, 8_800_000m + month, 100m, 31, Now.AddDays(-30), Now, Now));
+                binding.Id, instanceId, keptIn, 8_800_000m + month, 100m, 31, Now.AddDays(-30), Now, Now));
             db.CellFormulaOverrides.Add(CellFormulaOverride.ReplacingPi(
-                address, doc.TableInstanceId, binding.Id, $"reason-of-M{month}", author, Now));
+                new CellAddress(new PeriodKey(keptIn), keptRowId, columnId), instanceId, binding.Id, $"reason-of-M{month}", author, Now));
             db.FormulaErrors.Add(new FormulaError(
                 doc.DocumentId, Oct, doc.TableInstanceId, doc.TableDefId, null, rowId, rowKey, columnId, formula.Id,
                 FormulaError.ErrorKind, "DIV0", null, null, null, null, null, Now));

@@ -102,8 +102,12 @@ public sealed partial class DocumentPermitHistoryTests
     /// The lists of required inputs ask for one more: the rows added after the approval of the month (<c>GetLateRowIdsAsync</c>). It is
     /// needed on a repeated read as well: the stored list knows nothing of approvals, and no other read of the request brings them. It is
     /// one command for all tables of the document, whatever they hold.
+    /// The lists of required inputs ask for one more since the columns added after the approval (<c>LateColumnReader.OfInstancesAsync</c>, which
+    /// begins with <c>IF NOT EXISTS (SELECT 1 FROM wf.ApprovedLateColumn)</c>): a month is not asked for a column its approval does not have. As
+    /// with the rows it is one command per request for all tables, and it is sent although no approval has such a column. The filled cells
+    /// (<c>tables/status</c>) learn from the read of the row counts whether there is one.
     /// </remarks>
-    private static readonly int[] ReadCommands = [20, 20, 16, 14];
+    private static readonly int[] ReadCommands = [21, 21, 16, 14];
 
     /// <summary>A second role without a period: a role limited to months does not open the page of calculation statuses.</summary>
     private async Task AddRightAsync(string userName, string permission)
