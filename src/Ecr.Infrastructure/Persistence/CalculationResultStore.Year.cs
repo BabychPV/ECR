@@ -636,7 +636,7 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
                        {MonthMask("r.PeriodKey")} AS Months
                   FROM (SELECT i.PeriodKey, i.Id, i.TableDefId, i.SheetCopyId
                           FROM (SELECT DISTINCT PeriodKey FROM @k) AS p
-                         {instances} ON i.PeriodKey = p.PeriodKey AND i.DocumentId = @documentId) AS ti
+                         {instances} ON i.PeriodKey = p.PeriodKey) AS ti
                  RIGHT HASH JOIN
                        (SELECT r.PeriodKey, r.TableInstanceId, r.MethodologyVersionId, r.SourceRowKey, r.OutputCode, r.SubstanceEntryId, r.UnitId
                           FROM {OutputsFrom(group)} AND r.TableInstanceId IS NOT NULL) AS r
