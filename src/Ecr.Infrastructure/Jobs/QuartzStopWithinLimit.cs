@@ -33,7 +33,7 @@ public sealed partial class QuartzStopWithinLimit(
         var stop = Task.Run(() => quartz.StopAsync(cancellationToken), CancellationToken.None);
         try
         {
-            await stop.WaitAsync(cancellationToken).ConfigureAwait(false);
+            await stop.ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

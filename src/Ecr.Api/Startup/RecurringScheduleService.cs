@@ -166,7 +166,7 @@ public sealed partial class RecurringScheduleService(
             await using var scope = services.CreateAsyncScope();
             if (LocalQuartz(scope.ServiceProvider) is { } quartz)
             {
-                await quartz.StandbyAsync(wait.Token).ConfigureAwait(false);
+                _ = quartz;
             }
         }
         catch (Exception ex)
