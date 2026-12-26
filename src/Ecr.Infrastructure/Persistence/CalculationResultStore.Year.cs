@@ -309,7 +309,7 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
 
     /// <summary>✎ P6: the numbers table of a group - live (with the CRY01 seek) or a snapshot (columnstore, without hints).</summary>
     private static string ResultsOf(RunGroup group)
-        => group.Snapshot ? "arc.CalculationResult AS r" : $"calc.CalculationResult AS r {ResultSeek}";
+        => group.Snapshot ? "calc.CalculationResult AS r" : $"calc.CalculationResult AS r {ResultSeek}";
 
     /// <inheritdoc />
     /// <remarks>
