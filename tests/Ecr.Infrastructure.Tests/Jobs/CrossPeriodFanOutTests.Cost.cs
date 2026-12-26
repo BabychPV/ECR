@@ -11,6 +11,7 @@ using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Caching.Memory;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
@@ -61,7 +62,9 @@ public sealed partial class CrossPeriodFanOutTests
         var commands = new ReadingCommands();
         await using var db = new EcrDbContext(
             new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(commands).Options);
-        var fanOut = new CrossPeriodFanOut(_rows, _versions, _periods, _jobs, db, null, _metadata);
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var fanOut = new CrossPeriodFanOut(
+            _rows, _versions, _periods, _jobs, db, null, _metadata, null, new ProjectVersionTimelineService(cache, db), cache);
 
         // The first change of a document reads the document and the scale of its project; they are kept.
         await EnqueueAsync();

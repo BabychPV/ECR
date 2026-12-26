@@ -6,6 +6,7 @@ using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Ecr.Infrastructure.Jobs;
 
@@ -47,7 +48,10 @@ public sealed class CrossPeriodFanOut(
     // DI підставляє обидва, а роутер без прапора повертає «не застосовується».
     IMonthColumnRouter? router = null,
     IMetadataCache? metadata = null,
-    IColumnRenameMap? columnRenames = null)
+    IColumnRenameMap? columnRenames = null,
+    // Both say without a command that a year stands on one version; `null` (a direct constructor in tests) - the months are asked.
+    IProjectVersionTimeline? timeline = null,
+    IMemoryCache? cache = null)
 {
     /// <summary>
     /// Стеля довжини ланцюжка читачів. Місячний рік дає не більше 12 ланок у ациклічному графі;
@@ -230,10 +234,13 @@ public sealed class CrossPeriodFanOut(
         router?.RememberUnrouted(instances);
         var readers = new SortedSet<int>();
         var sources = new ReaderSources(source, [.. instances.Select(t => t.TemplateVersionId).Distinct()], [.. changed], [.. inputChanged ?? []]);
-        var months = await MonthVersionsAsync(shared, documentId, source.Year, ct).ConfigureAwait(false);
 
-        // The months of a year may stand on several versions, and a formula over months may be in one of them only.
-        var others = metadata is null ? [] : months.Select(m => m.TemplateVersionId).Distinct().Except(sources.Versions).ToList();
+        // The months of a year may stand on several versions, and a formula over months may be in one of them only. With one version the months are asked
+        // only when a formula reads across them.
+        var months = metadata is null || await IsYearOnAsync(documentId, source, sources.Versions, ct).ConfigureAwait(false)
+            ? null
+            : await MonthVersionsAsync(shared, documentId, source.Year, ct).ConfigureAwait(false);
+        var others = months is null ? [] : months.Select(m => m.TemplateVersionId).Distinct().Except(sources.Versions).ToList();
         foreach (var versionId in sources.Versions.Concat(others))
         {
             var read = await OfVersionAsync(documentId, sources, versionId, shared, ct).ConfigureAwait(false);
@@ -242,6 +249,7 @@ public sealed class CrossPeriodFanOut(
                 continue;
             }
 
+            months ??= await MonthVersionsAsync(shared, documentId, source.Year, ct).ConfigureAwait(false);
             var existing = months
                 .Where(m => sources.Versions.Contains(versionId) || m.TemplateVersionId == versionId)
                 .Select(m => m.Sequence)
@@ -583,6 +591,48 @@ public sealed class CrossPeriodFanOut(
         return result;
     }
 
+    /// <summary>How long the project and the template of a document are remembered; they never change.</summary>
+    private static readonly TimeSpan DocumentLifetime = TimeSpan.FromMinutes(30);
+
+    /// <summary>What the scale of versions of a project is looked up by.</summary>
+    private sealed record DocumentPair(int ProjectId, int? TemplateId);
+
+    /// <summary>The whole year stands on the one version the month with the change has: no command once the document and its scale are known.</summary>
+    /// <remarks>A scale that says otherwise than the tables of the month is an older one (a move a moment ago): then the months are asked.</remarks>
+    private async Task<bool> IsYearOnAsync(long documentId, PeriodKey source, IReadOnlyList<int> versionsOfMonth, CancellationToken ct)
+    {
+        if (timeline is null || cache is null || versionsOfMonth.Count != 1)
+        {
+            return false;
+        }
+
+        var key = FormattableString.Invariant($"cross-period:document:{documentId}");
+        if (!cache.TryGetValue(key, out DocumentPair? pair) || pair is null)
+        {
+            pair = await db.Documents.AsNoTracking().Where(d => d.Id == documentId)
+                .Select(d => new DocumentPair(d.ProjectId, d.TemplateId))
+                .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+            if (pair is null)
+            {
+                return false;
+            }
+
+            cache.Set(key, pair, DocumentLifetime);
+        }
+
+        var entries = await timeline.GetAsync(pair.ProjectId, pair.TemplateId, ct).ConfigureAwait(false);
+        var (first, last) = ((source.Year * 100) + 1, (source.Year * 100) + 99);
+        foreach (var month in entries.Select(e => e.FromPeriodKey).Where(from => from > first && from <= last).Prepend(first))
+        {
+            if (await timeline.VersionOfAsync(pair.ProjectId, pair.TemplateId, month, ct).ConfigureAwait(false) != versionsOfMonth[0])
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>
     /// The months of the year with tables of the document, each with the versions it stands on: one command, kept for the pass.
     /// </summary>
@@ -594,18 +644,22 @@ public sealed class CrossPeriodFanOut(
             return known;
         }
 
-        var first = year * 100;
-        var last = first + 99;
-        var rows = await (
-                from i in db.TableInstances.AsNoTracking()
-                where i.DocumentId == documentId && i.PeriodKeyValue >= first && i.PeriodKeyValue <= last
-                join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
-                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
-                select new { i.PeriodKeyValue, s.TemplateVersionId })
-            .Distinct()
+        // A seek for each month of the calendar: the index begins with the month, so a range over the year reads the tables of every document.
+        var (first, last) = ((year * 100) + 1, (year * 100) + 99);
+        var rows = await db.Database
+            .SqlQuery<MonthOnVersion>($"""
+                SELECT DISTINCT p.PeriodKey, s.TemplateVersionId
+                  FROM doc.Document AS d
+                 INNER LOOP JOIN doc.Period AS p ON p.ProjectId = d.ProjectId AND p.PeriodKey BETWEEN {first} AND {last}
+                 INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                    ON i.PeriodKey = p.PeriodKey AND i.DocumentId = d.Id
+                 INNER JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
+                 INNER JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+                 WHERE d.Id = {documentId}
+                """)
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        IReadOnlyList<(int Sequence, int TemplateVersionId)> months = [.. rows.Select(r => (r.PeriodKeyValue - first, r.TemplateVersionId))];
+        IReadOnlyList<(int Sequence, int TemplateVersionId)> months = [.. rows.Select(r => (r.PeriodKey % 100, r.TemplateVersionId))];
         if (shared is not null)
         {
             shared.MonthVersions[(documentId, year)] = months;
@@ -613,4 +667,9 @@ public sealed class CrossPeriodFanOut(
 
         return months;
     }
+
+    /// <summary>A line of <see cref="MonthVersionsAsync"/>.</summary>
+    /// <param name="PeriodKey">Month.</param>
+    /// <param name="TemplateVersionId">Version its tables are of.</param>
+    private sealed record MonthOnVersion(int PeriodKey, int TemplateVersionId);
 }
