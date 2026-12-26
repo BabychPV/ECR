@@ -1004,7 +1004,7 @@
 }
 
 :root revo-grid[theme] revogr-header .rgHeaderCell.ecr-header-numeric .ecr-header-two-line:has(> .ecr-header-late):has(> .ecr-header-name > .ecr-header-month-status):has(> .ecr-header-unit) {
-  grid-template-columns: minmax(0, 1fr) fit-content(75%);
+  grid-template-columns: minmax(0, 1fr) fit-content(45%);
   justify-items: end;
 }
 
