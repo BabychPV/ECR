@@ -255,7 +255,7 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
     /// <inheritdoc />
     public async Task FinishAsync(
         string jobId, string state, string? errorMessage, DateTime utcNow, CancellationToken ct,
-        string? errorCode = null)
+        string? errorCode = null, string? errorDetails = null)
     {
         var entry = await db.JobProgresses
             .FirstOrDefaultAsync(p => p.JobId == jobId, ct)
@@ -276,7 +276,7 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
                 entry.CreatedByUserId, entry.DocumentId, entry.TargetKey));
         }
 
-        entry.Finish(state, errorMessage, utcNow, errorCode);
+        entry.Finish(state, errorMessage, utcNow, errorCode, errorDetails);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 
@@ -414,6 +414,17 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
                 p.CreatedAt, p.ErrorCode, p.DocumentId, null, p.CreatedByUserId))
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<(string? Details, string? TargetKey)?> GetErrorDetailsAsync(string jobId, CancellationToken ct)
+        => await db.JobProgresses
+                .AsNoTracking()
+                .Where(p => p.JobId == jobId)
+                .Select(p => new { p.ErrorDetails, p.TargetKey })
+                .FirstOrDefaultAsync(ct)
+                .ConfigureAwait(false) is { } row
+            ? (row.ErrorDetails, row.TargetKey)
+            : null;
 
     /// <inheritdoc />
     public async Task<int?> GetCreatedByUserIdAsync(string jobId, CancellationToken ct)

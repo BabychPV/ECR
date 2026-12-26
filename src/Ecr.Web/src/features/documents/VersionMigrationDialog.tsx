@@ -8,6 +8,7 @@ import { formatPeriodKey } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { rowKeyText } from '@/features/grid/rowKeyText';
 import { useSettledAction } from '@/features/grid/settleEdits';
+import { JobErrorDetails } from '@/features/jobs/JobErrorDetails';
 import { isActiveJob } from '@/features/jobs/myTasks';
 import { useJobStatus } from '@/features/jobs/useJobStatus';
 import {
@@ -417,6 +418,7 @@ export function VersionMigrationDialog({
         {jobFailed && (
           <Alert color="statusError" data-migrate-job-failed="">
             {t('documents.migrateJobFailed', { reason: job.data?.error ?? '' })}
+            {job.data !== undefined && <JobErrorDetails status={job.data} />}
           </Alert>
         )}
 

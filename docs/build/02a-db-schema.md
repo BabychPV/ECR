@@ -3275,6 +3275,8 @@ CREATE TABLE itg.JobProgress
     StartedAt  datetime2(3)  NOT NULL,
     UpdatedAt  datetime2(3)  NOT NULL,
     [Error]    nvarchar(2000) NULL,
+    ErrorDetails  nvarchar(max) NULL,  -- H13 (JD01): the whole reason when Error left entries of a list out; at most 100,000 characters;
+                                       -- read only for the details of one job, never by a list or a poll of a state
     Attempt       int           NULL,  -- BE-08: спроба від 1; NULL — ще не стартувала
     CorrelationId nvarchar(64)  NULL,  -- BE-08: той самий, що в лозі запиту й задачі
     CreatedAt     datetime2(3)  NULL,  -- BE-08: перша постановка; старт і перезапуск не чіпають; NULL — розклад
