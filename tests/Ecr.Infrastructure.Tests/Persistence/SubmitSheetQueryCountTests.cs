@@ -109,7 +109,7 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
         "SELECT [t].[Id], [t].[SheetDefId]",
         "SELECT [t].[TableDefId], [t].[SheetCopyId]",
         "SourceStateChangedAt",
-        "SELECT [a].[Id], [a].[PeriodKey], [a].[Status], [a].[ApprovedAt]",
+        "SELECT [a].[Id], [a].[DocumentId], [a].[PeriodKey], [a].[SheetDefId], [a].[Status], [a].[ApprovedAt]",
 
         // The recorded state of the run of the month, own SQL since the marks are read for many documents at once: still one command.
         "WITH a AS (SELECT j.D, d.ProjectId, j.Periods",
@@ -181,9 +181,11 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
         Assert.True(
             largeLocked - 1 <= ceiling,
             $"Submission: {largeLocked - 1} commands inside the transaction, ceiling {ceiling}.\n{largeDetail}");
+        var notOnce = Array.FindAll(CommandsBeforeLocks, c => CountOf(largeDetail, c) != 1);
         Assert.True(
-            largeCount - largeLocked == CommandsBeforeLocks.Length && Array.TrueForAll(CommandsBeforeLocks, c => CountOf(largeDetail, c) == 1),
-            $"Submission: {largeCount - largeLocked} commands before the transaction, expected these: {string.Join("; ", CommandsBeforeLocks)}.\n{largeDetail}");
+            largeCount - largeLocked == CommandsBeforeLocks.Length && notOnce.Length == 0,
+            $"Submission: {largeCount - largeLocked} commands before the transaction, expected {CommandsBeforeLocks.Length}. "
+            + $"Not found exactly once: {(notOnce.Length == 0 ? "none" : string.Join("; ", notOnce))}. The commands as sent:\n{largeDetail}");
     }
 
     [Fact]
