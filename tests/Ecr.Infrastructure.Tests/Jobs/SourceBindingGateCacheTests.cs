@@ -21,13 +21,13 @@ public sealed class SourceBindingGateCacheTests(SqlServerFixture sql) : DbJobQue
 {
     private const int Month = 10;
 
-    /// <summary>Не-джерело — 0 звернень і нічого в черзі; джерело — рівно 1 звернення і одна батьківська задача.</summary>
+    /// <summary>Не-джерело — 0 звернень і нічого в черзі; джерело — рівно 2 звернення і одна батьківська задача.</summary>
     /// <remarks>
     /// Мутація: у хуку читати ворота з бази щоразу (<c>SourceBindingGate.LoadAsync</c> замість <c>gateCache.GetAsync</c>)
     /// — не-джерело дає ≥ 1 звернення, червоний.
     /// </remarks>
     [Fact]
-    public async Task Теплі_ворота_не_джерело_0_звернень_джерело_1()
+    public async Task Warm_gate_costs_a_stranger_nothing_and_a_source_two_commands()
     {
         var world = new SourceDependencyWorld(Sql);
         var (registryId, _) = world.Link();
@@ -46,7 +46,9 @@ public sealed class SourceBindingGateCacheTests(SqlServerFixture sql) : DbJobQue
 
         var sourceCommands = new CommandRecorder();
         await RunAsync(cache, source, sourceCommands);
-        Assert.True(sourceCommands.Matching(string.Empty).Count == 1, sourceCommands.Format());
+        // Two for a source: whether it is one, and (F104) which other months its page holds, since the run does not say which columns changed.
+        Assert.True(sourceCommands.Matching(string.Empty).Count == 2, sourceCommands.Format());
+        Assert.Single(sourceCommands.Matching("AS MonthNumber"));
         Assert.Single(await ParentRowsAsync(bindingId));
     }
 
