@@ -156,9 +156,9 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
     /// plain joins the server refused the statement (8622) as soon as the asked tables were a condition here; a join hint would fix the order of the
     /// composed part too.
     /// </remarks>
-    internal const string InstancesOfTables = $"""
+    internal const string InstancesOfTables = $$"""
         SELECT i.*
-          FROM {AskedProjects} AS asked
+          FROM {{AskedProjects}} AS asked
          CROSS APPLY (SELECT TOP (2147483647) own.Id
                         FROM doc.Document AS own WITH (FORCESEEK (UQ_Document (ProjectId)))
                        WHERE own.ProjectId = asked.ProjectId AND (own.TemplateId = asked.TemplateId OR own.TemplateId IS NULL)) AS o
