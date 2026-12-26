@@ -176,31 +176,10 @@ public sealed partial class RecalculationJob
         var enteredSince = DateTime.SpecifyKind(previous.Started, DateTimeKind.Utc) - TimeSpan.FromSeconds(CellChangeSkewSeconds);
         var cellsSince = ended - TimeSpan.FromSeconds(CellChangeSkewSeconds);
         var submitSince = ended - TimeSpan.FromSeconds(SubmitMarginSeconds);
-        var since = new[] { enteredSince, cellsSince, submitSince }.Min();
-
-        // Rows added or deleted: which numbers that changes is not known. The mark "another month changed" is no row: it says that the month
-        // is to be calculated (MarkedByOtherMonthsAsync), and numbers written with it have their own entries in the journal of the cells.
-        // Both journals in one command: this is asked in every recalculation of a month.
-        var columns = (await db.Database
-                .SqlQuery<int>(OutOfDateMarks.Written($"""
-                    SELECT {RowsChanged} AS Value
-                     WHERE EXISTS (SELECT 1 FROM aud.RowChange AS rc
-                                    WHERE rc.DocumentId = {documentId} AND rc.PeriodKey = {period} AND rc.ChangedAt >= {enteredSince}
-                                      AND NOT (/*mark of another month: rc*/))
-                    UNION ALL
-                    SELECT f.Id
-                      FROM (SELECT DISTINCT TOP ({MonthNumbersHistory.MaxColumns + 1}) c.ColumnDefId AS Id
-                              FROM aud.CellChange AS c
-                             WHERE c.DocumentId = {documentId} AND c.PeriodKey = {period} AND c.ChangedAt >= {since}
-                               AND ((c.Id > {watermark} AND c.ChangedAt >= {cellsSince}
-                                     AND c.Origin IN ({CellChangeOrigins.Recalculation}, {CellChangeOrigins.CalcError}, {CellChangeOrigins.CalcErrorResolved}))
-                                    OR (c.Id > {inputsWatermark} AND c.ChangedAt >= {enteredSince}
-                                        AND c.Origin NOT IN ({CellChangeOrigins.Recalculation}, {CellChangeOrigins.CalcError}, {CellChangeOrigins.CalcErrorResolved}))
-                                    OR (c.CorrelationId = {CellChangeOrigins.SubmitRecalculationCorrelation} AND c.ChangedAt >= {submitSince}))) AS f
-                    """))
-                .ToListAsync(ct).ConfigureAwait(false))
+        var columns = (await ChangedColumnsOfMonth.ReadAsync(
+                db, documentId, period, new(watermark, inputsWatermark, enteredSince, cellsSince, submitSince), ct).ConfigureAwait(false))
             .ToHashSet();
-        if (columns.Contains(RowsChanged) || columns.Count > MonthNumbersHistory.MaxColumns)
+        if (columns.Contains(ChangedColumnsOfMonth.RowsChanged) || columns.Count > MonthNumbersHistory.MaxColumns)
         {
             return null;
         }
@@ -234,9 +213,6 @@ public sealed partial class RecalculationJob
 
         return columns;
     }
-
-    /// <summary>In the list of changed columns: rows were added or deleted. No column has this id.</summary>
-    private const int RowsChanged = -1;
 
     /// <summary>Whether the month <paramref name="reader"/> must follow what <paramref name="owner"/> changed.</summary>
     private async Task<bool> ReadsAChangeAsync(
