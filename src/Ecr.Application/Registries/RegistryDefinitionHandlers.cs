@@ -5,8 +5,10 @@ using System.Text.Json.Nodes;
 using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
+using Ecr.Application.GasComposition;
 using Ecr.Application.Ports;
 using Ecr.Application.Registries.Dto;
+using Ecr.Application.Registries.Flert;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -137,8 +139,17 @@ public sealed class GetRegistryDefinitionHandler(
                 k.Id, k.Code, k.NameL10n, KeyFieldCodes(k, fieldCodeById), k.IsPrimary, k.IgnoreCase, k.IsActive))],
             definition.CodeMode,
             kind,
-            groupDescription);
+            groupDescription,
+            IncompleteSumOf(definition, all, profile));
     }
+
+    /// <summary>The sum that <see cref="GasCompositionRules.SumCheckOf"/> looks for. ⛔ The code of a registry the reader is denied is not given away.</summary>
+    private static IncompleteSumDto? IncompleteSumOf(RegistryDef definition, IReadOnlyList<RegistryDef> all, Security.AccessProfile profile)
+        => definition.SystemRole == FlertCompositionSchema.CaseRole
+           && all.FirstOrDefault(d => d.SystemRole == FlertCompositionSchema.CompositionRole) is { } parts
+           && !RegistryAccess.IsDenied(profile, parts.Id)
+            ? new IncompleteSumDto(parts.Code, FlertCompositionSchema.RowMolPct, GasCompositionRules.FullSum)
+            : null;
 
     /// <summary>Коди полів ключа в порядку частин.</summary>
     /// <param name="key">Ключ.</param>

@@ -265,12 +265,17 @@ export function RegistryConstructorPage(): JSX.Element {
   const form: FormState = { rules, newFields, linkEdits, levelEdits, roleEdits, reason };
   const latestForm = useRef(form);
   latestForm.current = form;
-  /** The form as it was seeded; `null` - not seeded yet, `'edited'` - edited on while its save was on the way. */
-  const seeded = useRef<string | null>(null);
+  /** What is saved: the form as it was seeded, or the body that was sent if the form was edited on during the save; `null` - not seeded yet. */
+  const seeded = useRef<string | SaveRegistryDraftBody | null>(null);
   useEffect(
     () =>
       registerUnsavedSource('registry-constructor', {
-        hasUnsaved: () => seeded.current !== null && (anySumOpen.current || JSON.stringify(latestForm.current) !== seeded.current),
+        hasUnsaved: () => {
+          const kept = seeded.current;
+          if (kept === null) return false;
+          if (anySumOpen.current) return true;
+          return typeof kept === 'string' ? JSON.stringify(latestForm.current) !== kept : !sameDraft(kept, latestRequest.current);
+        },
       }),
     [],
   );
@@ -307,7 +312,7 @@ export function RegistryConstructorPage(): JSX.Element {
       saved.rowVersion === sent.rowVersion &&
       (anySumOpen.current || !sameDraft(sent.body, latestRequest.current))
     ) {
-      seeded.current = 'edited';
+      seeded.current = sent.body;
       return;
     }
 
@@ -547,6 +552,7 @@ export function RegistryConstructorPage(): JSX.Element {
                   rules={rules}
                   sums={{
                     registryId: loaded.id,
+                    limitOf: loaded.incompleteSum,
                     forms: sums,
                     onChange: (index, values) =>
                       setSums((all) => {

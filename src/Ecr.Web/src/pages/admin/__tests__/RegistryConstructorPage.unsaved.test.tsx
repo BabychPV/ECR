@@ -36,6 +36,8 @@ const Languages = [
 ];
 
 let stored: Record<string, unknown> | null;
+/** Holds back the answer to a save. */
+let held: Promise<void>;
 
 /** The server keeps what a save sends and gives it back, as the real one does. */
 function answer(path: string, init: RequestInit | undefined): unknown {
@@ -73,8 +75,11 @@ const show = (): ReturnType<typeof render> =>
 
 beforeEach(() => {
   stored = null;
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
-    new Response(JSON.stringify(answer(String(input).split('?')[0] ?? '', init)), { status: 200, headers: { 'Content-Type': 'application/json' } })));
+  held = Promise.resolve();
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === 'PUT') await held;
+    return new Response(JSON.stringify(answer(String(input).split('?')[0] ?? '', init)), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }));
 });
 
 afterEach(() => {
@@ -93,6 +98,15 @@ const rulesTab = async (): Promise<void> => {
 const typeCondition = async (): Promise<void> => {
   await rulesTab();
   fireEvent.change(screen.getByRole('textbox', { name: /registries\.expression/ }), { target: { value: '[NAME] > 1' } });
+};
+
+const save = async (): Promise<void> => {
+  const button = await waitFor(() => {
+    const found = document.querySelector<HTMLButtonElement>('[data-save-draft]');
+    if (found === null || found.disabled) throw new Error('the draft cannot be saved yet');
+    return found;
+  });
+  fireEvent.click(button);
 };
 
 describe('RegistryConstructorPage: what is not saved', () => {
@@ -145,14 +159,28 @@ describe('RegistryConstructorPage: what is not saved', () => {
     await typeCondition();
     fireEvent.change(await reason(), { target: { value: 'why' } });
     expect(hasUnsavedChanges()).toBe(true);
-    const save = await waitFor(() => {
-      const found = document.querySelector<HTMLButtonElement>('[data-save-draft]');
-      if (found === null || found.disabled) throw new Error('the draft cannot be saved yet');
-      return found;
-    });
-    fireEvent.click(save);
+    await save();
 
     await waitFor(() => expect(hasUnsavedChanges()).toBe(false));
     expect((await reason()).value).toBe('why');
+  });
+
+  // Mutation: count the form as edited because of the open sum - red. The last two lines are the control: a later edit does count.
+  it('a form "Sum of the parts" opened during the save and cancelled leaves nothing unsaved', async () => {
+    let release = (): void => undefined;
+    held = new Promise((resolve) => { release = resolve; });
+    show();
+    await typeCondition();
+    fireEvent.change(await reason(), { target: { value: 'why' } });
+    await save();
+    fireEvent.click(await screen.findByRole('button', { name: /registries\.rules\.chooseSum/ }));
+    release();
+    await screen.findByText(/registries\.draftSaved/);
+    expect(hasUnsavedChanges()).toBe(true);
+    fireEvent.click(await screen.findByRole('button', { name: /common\.cancel/ }));
+
+    await waitFor(() => expect(hasUnsavedChanges()).toBe(false));
+    fireEvent.change(await reason(), { target: { value: 'why else' } });
+    expect(hasUnsavedChanges()).toBe(true);
   });
 });
