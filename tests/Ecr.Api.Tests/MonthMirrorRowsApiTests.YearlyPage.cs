@@ -1,4 +1,5 @@
 // tests/Ecr.Api.Tests/MonthMirrorRowsApiTests.YearlyPage.cs
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
@@ -188,6 +189,52 @@ public sealed partial class MonthMirrorRowsApiTests
             async Task<int> WaitingAsync(EcrDbContext context) => (await context.Database.SqlQuery<int>(
                 $"SELECT COUNT(*) AS Value FROM itg.JobProgress WHERE TargetKey = {target} AND State = 'Queued'").ToListAsync().ConfigureAwait(false)).Single();
         }, databaseQueue: true);
+
+    /// <summary>
+    /// The whole way of a returned month: a row is added while November is approved, November comes back to work, the queue calculates it, and the
+    /// page shows the number of November in that row. The tests beside this one end at the request to the queue, or start with a calculation.
+    /// </summary>
+    /// <remarks>
+    /// Mutations, each red here: no <c>MarkAsync</c> in <c>ReopenDocumentHandler</c> (nobody calculates), no <c>AddMissingRowsOfYearAsync</c> there
+    /// (November has no row to calculate).
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "R4-approved-rows")]
+    [Trait("Finding", "D46")]
+    public Task Month_returned_to_work_shows_its_number_in_the_row_added_meanwhile()
+        => OnYearlyPageAsync(
+            [11],
+            async (s, app, client, page) =>
+            {
+                await ExpectAsync(app, HttpStatusCode.OK, page.PatchNewRowAsync(client, "LATER", ("M10", "5"))).ConfigureAwait(true);
+
+                // The calculation of the edit is over: what comes later is brought by the return alone.
+                await UntilAsync(() => NothingRunsAsync(s), tries: 300).ConfigureAwait(true);
+                Assert.True(await NothingRunsAsync(s).ConfigureAwait(true), await StateAsync(s).ConfigureAwait(true));
+                Assert.DoesNotContain(
+                    await CalculatedAsync(s, s.ColumnCodes["M11"]).ConfigureAwait(true), c => c.Row == "LATER" && c.Period == 202611);
+
+                var answer = await ExpectAsync(app, HttpStatusCode.NoContent, ReopenAsync(client, s, 11)).ConfigureAwait(true);
+
+                await UntilAsync(async () => await OfNovemberOnPageAsync().ConfigureAwait(false) == 15m, tries: 300).ConfigureAwait(true);
+                var shown = await OfNovemberOnPageAsync().ConfigureAwait(true);
+                Assert.True(
+                    shown == 15m,
+                    $"the page shows '{shown}'\nanswer: {answer}\n{await StateAsync(s).ConfigureAwait(true)}\nserver: {app.ErrorsText}");
+                Assert.Contains((202611, "LATER", (decimal?)15m), await CalculatedAsync(s, s.ColumnCodes["M11"]).ConfigureAwait(true));
+
+                async Task<decimal?> OfNovemberOnPageAsync()
+                    => (await RowOnPageAsync(client, page, "LATER").ConfigureAwait(false)).GetProperty("cells")
+                        .TryGetProperty(s.ColumnCodes["M11"], out var cell)
+                       && decimal.TryParse(cell.ToString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var number)
+                        ? number
+                        : null;
+            },
+            databaseQueue: true,
+            beforeStart: s => AddFormulaOfMonthAsync(s, "M11", "M10"),
+            services: _ => services => services.AddHostedService<JobWorker>());
 
     /// <summary>In documents with a table per month (no routing) the rows of January are January's own.</summary>
     [Fact]
