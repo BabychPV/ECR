@@ -319,6 +319,17 @@ public sealed partial class PublishTemplateVersionHandler(
             }
         }
 
+        // F164: no document has a value for an attribute that the registry does not have.
+        if (registries is not null && TemplateRegistryUses.MayReadFields(version))
+        {
+            diagnostics =
+            [
+                .. diagnostics,
+                .. FormulaAttributeCheck.Run(
+                    version, formulaEngine, await registries.ListDefinitionsAsync(ct).ConfigureAwait(false) ?? []),
+            ];
+        }
+
         // ✎ R-3 (рішення PO 11.11, D-478): код колонки не міняє родину типу між опублікованими версіями шаблону -
         // інакше стабільна вʼюха SSRS (rpt.usp_GenerateStableViews) зробила б її nvarchar. Один запит, у транзакції
         // публікації (під блоком версії).
