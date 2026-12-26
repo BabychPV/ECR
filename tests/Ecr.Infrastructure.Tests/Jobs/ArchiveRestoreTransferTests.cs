@@ -904,6 +904,8 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
             => inner.CompleteAsync(id, status, at, errorCode, ct);
 
         public Task<bool> RetryAsync(long id, string errorCode, CancellationToken ct) => inner.RetryAsync(id, errorCode, ct);
+
+        public Task<bool> IsReturnUnfinishedAsync(int year, CancellationToken ct) => inner.IsReturnUnfinishedAsync(year, ct);
     }
 
     /// <summary>Справжній виконавець повернення; запам'ятовує стан вікна на момент виклику й дає підмінити поведінку.</summary>

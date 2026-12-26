@@ -140,6 +140,60 @@ public sealed partial class SourceImpactCascadeParityTests(SqlServerFixture sql,
         Assert.Equal(FirstQuarter.Select(SourceDependencyWorld.Period), Recalculated(impact, consumer));
     }
 
+    /// <summary>
+    /// F104: a source with a page for each month, and the March column of the January page is changed. The dialog names January and March of the
+    /// reader, and these two are calculated; a source that spreads its months is told by what the page holds. A total of the year that no
+    /// methodology reads adds no month: February stands on the page too and is not told.
+    /// </summary>
+    /// <remarks>MUTATION: leave out the edited months for a monthly source in <c>SourceImpactAssessor.CascadeMonthsAsync</c> - red.</remarks>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [Trait("Finding", "F104")]
+    public async Task A_page_of_January_with_a_changed_March_column_reaches_both_months(bool spreadSource, bool withTotal)
+    {
+        var (source, consumer, sheetDefId, bindingId) = await ArrangeAsync(spreadSource, crossMonth: false, approveFebruary: false);
+        await using (var db = Sql.CreateContext())
+        {
+            await db.Projects.Where(p => p.Id == source.ProjectId).ExecuteUpdateAsync(s => s.SetProperty(p => p.PeriodKind, PeriodKind.Monthly));
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty)
+                VALUES ({YearKey}, {source.RowIds[0]}, {source.MonthColumnDefIds[2]}, {source.TableDefId}, 1, 0, 0)
+                """);
+            if (withTotal)
+            {
+                await TotalAsync(db, source, ofMonth: 3);
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty)
+                    VALUES ({YearKey}, {source.RowIds[0]}, {source.MonthColumnDefIds[1]}, {source.TableDefId}, 1, 0, 0)
+                    """);
+            }
+        }
+
+        var impact = await AssessAsync(source, sheetDefId, [3]);
+        var executed = await ExecuteAsync(source, consumer, bindingId, editedMonth: 3, alsoChanged: withTotal ? source.ColumnDefIds[1] : null);
+
+        Assert.Equal([SourceDependencyWorld.Period(1), SourceDependencyWorld.Period(3)], executed);
+        Assert.Equal(executed, Recalculated(impact, consumer));
+        Assert.Equal([1, 3], impact.CascadeMonths);
+        Assert.Null(impact.WholeYearReason);
+    }
+
+    /// <summary>A formula without a month in the second column of the source; it reads the column of this month.</summary>
+    private static async Task TotalAsync(EcrDbContext db, TestDocument source, int ofMonth)
+    {
+        await db.ColumnDefs.Where(c => c.Id == source.ColumnDefIds[1])
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.DataType, CellDataType.Formula));
+        var formula = new FormulaDef(source.TableDefId, FormulaScope.Column, "1", ExpressionDialect.Template);
+        formula.AssignColumn(source.ColumnDefIds[1]);
+        db.FormulaDefs.Add(formula);
+        await db.SaveChangesAsync();
+        db.FormulaDependencies.Add(
+            FormulaDependency.ForFormula(formula.Id, 0, source.TableDefId, "R1", source.MonthColumnDefIds[ofMonth - 1], null, null, 0));
+        await db.SaveChangesAsync();
+    }
+
     private static int[] Recalculated(SourceImpact impact, TestDocument consumer)
         => [.. impact.Consumers.Where(c => c.DocumentId == consumer.DocumentId && c.WillRecalculate).Select(c => c.PeriodKey).Order()];
 
@@ -240,8 +294,14 @@ public sealed partial class SourceImpactCascadeParityTests(SqlServerFixture sql,
     }
 
     /// <summary>Справжній ланцюг правки джерела до задачі каскаду споживача; повертає її <c>cascadePeriods</c>.</summary>
-    private async Task<int[]> ExecuteAsync(TestDocument source, TestDocument consumer, int bindingId)
+    private async Task<int[]> ExecuteAsync(TestDocument source, TestDocument consumer, int bindingId, int editedMonth = 1, int? alsoChanged = null)
     {
+        var columns = new HashSet<int> { source.MonthColumnDefIds[editedMonth - 1] };
+        if (alsoChanged is { } also)
+        {
+            columns.Add(also);
+        }
+
         // (1) Правка комірки січня → власний перерахунок джерела з місяцями (D-572).
         await using (var host = NewHost())
         {
@@ -251,7 +311,7 @@ public sealed partial class SourceImpactCascadeParityTests(SqlServerFixture sql,
                     new ChangedPeriodsDictionary
                     {
                         [source.DocumentId] = [YearKey],
-                        ChangedColumns = new Dictionary<int, IReadOnlySet<int>> { [YearKey] = new HashSet<int> { source.MonthColumnDefIds[0] } },
+                        ChangedColumns = new Dictionary<int, IReadOnlySet<int>> { [YearKey] = columns },
                     },
                     CancellationToken.None);
         }
@@ -276,7 +336,12 @@ public sealed partial class SourceImpactCascadeParityTests(SqlServerFixture sql,
                     CancellationToken.None);
         }
 
-        // (3) Задачі зв'язки → задача каскаду споживача.
+        return await CascadedAsync(consumer, bindingId);
+    }
+
+    /// <summary>(3) Задачі зв'язки → задача каскаду споживача; її <c>cascadePeriods</c>.</summary>
+    private async Task<int[]> CascadedAsync(TestDocument consumer, int bindingId)
+    {
         foreach (var parent in await RowsAsync($"{nameof(IRegistryImpactRecalculationJob)}~src-t{bindingId}-"))
         {
             await using var host = NewHost();
@@ -310,8 +375,9 @@ public sealed partial class SourceImpactCascadeParityTests(SqlServerFixture sql,
         return await db.JobProgresses.AsNoTracking().Where(p => p.TargetKey!.StartsWith(prefix)).ToListAsync();
     }
 
-    private static RecalculationJob NewJob(EcrDbContext db, IRecalculationCompletionHook? hook = null)
-        => new(db, new NoopRunner(), RunHandler(), FormulaService(), new TestClock(Now), completionHook: hook);
+    internal static RecalculationJob NewJob(
+        EcrDbContext db, IRecalculationCompletionHook? hook = null, RunCalculationHandler? runs = null)
+        => new(db, new NoopRunner(), runs ?? RunHandler(), FormulaService(), new TestClock(Now), completionHook: hook);
 
     private static CalculationTrigger Trigger(EcrDbContext db, IBackgroundJobScheduler jobs)
         => new(jobs, new PeriodStore(db), new WorkflowStore(db), new DocumentStore(db), new DocumentSheetCopyStore(db));

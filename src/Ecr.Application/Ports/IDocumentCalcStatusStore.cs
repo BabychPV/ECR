@@ -21,7 +21,8 @@ public interface IDocumentCalcStatusStore
         long documentId, int projectId, int periodKey, int? year, CancellationToken ct);
 
     /// <summary>
-    /// fx-approved-month-mark: months with an approved sheet whose methodologies read data of another month that was changed after the approval.
+    /// fx-approved-month-mark: months with an approved sheet whose methodologies or formulas read data of another month that was changed after the
+    /// approval. The approved numbers stay.
     /// </summary>
     /// <param name="documentId">Document.</param>
     /// <param name="ct">Cancellation token.</param>

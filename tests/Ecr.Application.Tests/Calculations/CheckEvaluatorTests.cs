@@ -286,6 +286,24 @@ public sealed class CheckEvaluatorTests
     public async Task Runner_без_дефолту_порожня_комірка_не_порівнюється()
         => Assert.Empty(await Run(Build(Block, sourceFact: null, factDefault: "10")));
 
+    /// <summary>R4: a row added after the approval of the month is not compared, be it the source or the target of the relation.</summary>
+    /// <remarks>MUTATION: do not call <c>LateRows.LeaveOutAsync</c> in <c>RelationCheckRunner.RunAsync</c> - the finding stays.</remarks>
+    [Theory]
+    [Trait("Requirement", "R4-approved-rows")]
+    [InlineData(1001L)] // the row of the source
+    [InlineData(2001L)] // the row of the target
+    public async Task Runner_does_not_compare_a_row_added_after_the_approval_of_the_month(long late)
+    {
+        var w = Build(Block);
+        Assert.Single(await Run(w));
+
+        w.Rows.GetLateRowIdsAsync(
+                Arg.Any<IReadOnlyCollection<long>>(), Period, Arg.Is(Ecr.Application.Security.LateRowsOf.Month), Arg.Any<CancellationToken>())
+            .Returns(new HashSet<long> { late });
+
+        Assert.Empty(await Run(w));
+    }
+
     [Fact]
     public async Task Runner_нічого_не_віддає_в_межах_допуску()
         => Assert.Empty(await Run(Build(Block, targetTotal: 10.1m)));

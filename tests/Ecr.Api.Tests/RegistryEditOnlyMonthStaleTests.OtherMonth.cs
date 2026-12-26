@@ -2,6 +2,7 @@
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
+using Ecr.Application.Documents;
 using Ecr.Application.Workflow;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
@@ -50,6 +51,54 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         await ExpectRefusedOrRightAsync(app, submitter, later, laterB).ConfigureAwait(true);
 
         await SubmitAfterRecalculationAsync(app, author, submitter, s, later, laterB).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// F216: sheet A of one month is calculated alone, and sheet B of another month reads its new number. The job of the formulas that follows works that number
+    /// out, so the other month gets no mark: nothing would end it there, no run calculates that month, and its sheets would be refused with the right numbers.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F216")]
+    public async Task A_sheet_calculated_alone_in_one_month_leaves_no_mark_in_the_month_that_gets_its_new_number()
+    {
+        var s = await ArrangeAsync(rowCount: 1, extra: ["Calculation.Recalculate"]).ConfigureAwait(true);
+        var b = await AddReaderSheetAsync(s).ConfigureAwait(true);
+        var (other, otherB) = await AddReaderMonthAsync(s, b).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
+        using var author = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+        using var submitter = await SignInAsync(app, await PersonAsync(s, GrantLevel.Submit).ConfigureAwait(true)).ConfigureAwait(true);
+        await PublishReaderAsync(app, author, s, b, MonthRead(s, other, byNumberOfMonth: false)).ConfigureAwait(true);
+        await PatchAsync(app, author, s, 0, s.InputCode, Input).ConfigureAwait(true);
+        await ExpectOutAsync(app, other, otherB, OutWithOneEntry).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+        var (row, input) = (s.Document.RowIds[0], s.Document.ColumnDefIds[1]);
+        await using (var db = s.Builder.CreateContext())
+        {
+            // No job and no entry of the journal says it: only the calculation of the sheet finds the new value.
+            Assert.Equal(1, await db.CellValues
+                .Where(c => c.PeriodKeyValue == s.PeriodKey && c.TableRowId == row && c.ColumnDefId == input && c.ValueNumeric == Input)
+                .ExecuteUpdateAsync(x => x.SetProperty(c => c.ValueNumeric, 2 * Input)).ConfigureAwait(true));
+        }
+
+        await RecalculateAsync(app, author, s, s.Document.SheetDefId).ConfigureAwait(true);
+
+        await ExpectOutAsync(app, other, otherB, OutWithTwoEntries).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+        await using (var db = s.Builder.CreateContext())
+        {
+            Assert.Equal(0, await db.Database
+                .SqlQuery<int>(
+                    $"""
+                    SELECT COUNT(*) AS Value FROM aud.RowChange
+                     WHERE DocumentId = {s.Document.DocumentId} AND PeriodKey = {other.PeriodKey} AND Origin = {CellChangeOrigins.FormulasNotWorkedOut}
+                    """)
+                .SingleAsync().ConfigureAwait(true));
+        }
+
+        _ = await ExpectAsync(app, HttpStatusCode.NoContent, SubmitAsync(submitter, other, otherB.SheetDefId)).ConfigureAwait(true);
+        Assert.Equal(OutWithTwoEntries, await OutAsync(other, otherB).ConfigureAwait(true));
     }
 
     /// <summary>The job of the formulas of an edit is lost: the number of A in the month, or in the month that is read, is the one before the edit.</summary>

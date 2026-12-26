@@ -57,6 +57,7 @@ import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { useDetailPanel } from '@/shared/ui/DetailDrawer';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { PageHeader } from '@/shared/ui/PageHeader';
+import { registerUnsavedSource } from '@/shared/ui/unsavedSources';
 
 /** A short line "what the tab shows and why" above its content. */
 function TabHint({ children }: { readonly children: string }): JSX.Element {
@@ -65,6 +66,16 @@ function TabHint({ children }: { readonly children: string }): JSX.Element {
       {children}
     </Text>
   );
+}
+
+/** Everything a person can change here, except an open form "Sum of the parts". */
+interface FormState {
+  readonly rules: RuleDraft[];
+  readonly newFields: FieldDraft[];
+  readonly linkEdits: LinkEdits;
+  readonly levelEdits: LevelEdits;
+  readonly roleEdits: RoleEdits;
+  readonly reason: string;
 }
 
 /** Whether the form is still the same as the one sent for the draft save (fields, rules, reason). */
@@ -249,6 +260,26 @@ export function RegistryConstructorPage(): JSX.Element {
   const latestRequest = useRef<SaveRegistryDefinitionDto | null>(null);
   const anySumOpen = useRef(false);
 
+  // The page is a source of unsaved changes: leaving it or changing the language would drop them. ⚠ No `flush`, as in `LocalDraft`: a draft is
+  // written only by its button. Unsaved is what differs from the last seed, so a saved draft that is only read does not count.
+  const form: FormState = { rules, newFields, linkEdits, levelEdits, roleEdits, reason };
+  const latestForm = useRef(form);
+  latestForm.current = form;
+  /** What is saved: the form as it was seeded, or the body that was sent if the form was edited on during the save; `null` - not seeded yet. */
+  const seeded = useRef<string | SaveRegistryDraftBody | null>(null);
+  useEffect(
+    () =>
+      registerUnsavedSource('registry-constructor', {
+        hasUnsaved: () => {
+          const kept = seeded.current;
+          if (kept === null) return false;
+          if (anySumOpen.current) return true;
+          return typeof kept === 'string' ? JSON.stringify(latestForm.current) !== kept : !sameDraft(kept, latestRequest.current);
+        },
+      }),
+    [],
+  );
+
   /*
    * ⚠ The draft of rules and new fields is synchronised with the server response, and
    * not built during render: otherwise every keystroke would roll the field back to
@@ -281,29 +312,44 @@ export function RegistryConstructorPage(): JSX.Element {
       saved.rowVersion === sent.rowVersion &&
       (anySumOpen.current || !sameDraft(sent.body, latestRequest.current))
     ) {
+      seeded.current = sent.body;
       return;
     }
+
+    const seed = (next: FormState): void => {
+      seeded.current = JSON.stringify(next);
+      setRules(next.rules);
+      setNewFields(next.newFields);
+      setLinkEdits(next.linkEdits);
+      setLevelEdits(next.levelEdits);
+      setRoleEdits(next.roleEdits);
+      setReason(next.reason);
+    };
 
     setSums({}); // They are about the rules that are replaced now.
     if (saved === null) {
       // New fields are reset right here: after publishing they have already become
       // EXISTING fields in the fresh `definition.data`, and leaving them as a draft
       // would mean sending them again under `id === null`, i.e. as a duplicate.
-      setRules(definition.data.rules.map((rule) => toDraft(rule, language())));
-      setNewFields([]);
-      setLinkEdits({});
-      setLevelEdits({});
-      setRoleEdits({});
-      setReason('');
+      seed({
+        rules: definition.data.rules.map((rule) => toDraft(rule, language())),
+        newFields: [],
+        linkEdits: {},
+        levelEdits: {},
+        roleEdits: {},
+        reason: '',
+      });
       return;
     }
 
-    setRules(draftRules(saved, language(), definition.data.rules));
-    setNewFields(draftNewFields(saved, language()));
-    setLinkEdits(draftLinkEdits(saved.fields, definition.data));
-    setLevelEdits(draftLevelEdits(saved.fields, definition.data));
-    setRoleEdits(draftRoleEdits(saved.fields, definition.data));
-    setReason(saved.reason);
+    seed({
+      rules: draftRules(saved, language(), definition.data.rules),
+      newFields: draftNewFields(saved, language()),
+      linkEdits: draftLinkEdits(saved.fields, definition.data),
+      levelEdits: draftLevelEdits(saved.fields, definition.data),
+      roleEdits: draftRoleEdits(saved.fields, definition.data),
+      reason: saved.reason,
+    });
   }, [definition.data, draft.data, draft.isPending]);
 
   // ⛔ L9-18: under simulation the server rejects EVERY non-GET (`ECR-SIM-0403`), and `can()` sees the TARGET's permissions - the form
@@ -506,6 +552,7 @@ export function RegistryConstructorPage(): JSX.Element {
                   rules={rules}
                   sums={{
                     registryId: loaded.id,
+                    limitOf: loaded.incompleteSum,
                     forms: sums,
                     onChange: (index, values) =>
                       setSums((all) => {

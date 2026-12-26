@@ -576,6 +576,9 @@ public sealed class JobProgressConfiguration : IEntityTypeConfiguration<JobProgr
         builder.Property(x => x.StartedAt).HasColumnType("datetime2(3)");
         builder.Property(x => x.UpdatedAt).HasColumnType("datetime2(3)");
         builder.Property(x => x.Error).HasColumnName("Error").HasMaxLength(2000);
+
+        // nvarchar(max) on purpose: bounded by the writer (IJobProgressStore.MaxErrorDetailsLength), empty in nearly every row.
+        builder.Property(x => x.ErrorDetails).HasColumnType("nvarchar(max)");
         builder.Property(x => x.HeartbeatAt).HasColumnType("datetime2(3)");
 
         // BE-08: обидві nullable — наявні рядки лишаються валідними без backfill.

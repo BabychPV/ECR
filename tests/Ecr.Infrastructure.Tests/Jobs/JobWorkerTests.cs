@@ -96,6 +96,21 @@ public sealed class JobWorkerTests(SqlServerFixture sql) : DbJobQueueTestsBase(s
         Assert.Equal("ECR-PRD-0404", row.ErrorCode);
     }
 
+    /// <summary>H13: a refused move of twenty sheets. The short reason counts most of them, the details beside it name every one.</summary>
+    /// <remarks>Mutation: do not hand the details over in <c>JobWorker</c>, or not write them in <c>DbJobQueue.FailAsync</c>.</remarks>
+    [Fact]
+    [Trait("Finding", "H13")]
+    public async Task A_long_refusal_keeps_every_sheet_beside_the_short_reason()
+    {
+        await using var host = await StartHostAsync(new WorkerProbe());
+
+        var row = await WaitForStateAsync(await EnqueueJobAsync<WorkerLongRefusalJob>(host, new { n = 1 }), "Failed");
+
+        Assert.Contains("(+", row.Error, StringComparison.Ordinal);
+        Assert.NotNull(row.ErrorDetails);
+        Assert.All(Enumerable.Range(1, 20), i => Assert.Contains($"SHEET{i:00}: ", row.ErrorDetails, StringComparison.Ordinal));
+    }
+
     [Fact]
     [Trait("Requirement", "L7-01")]
     public async Task Надто_глибокий_вираз_Failed_одразу_з_ECR_EXPR_0422_без_ретраїв()
@@ -364,6 +379,7 @@ public sealed class JobWorkerTests(SqlServerFixture sql) : DbJobQueueTestsBase(s
         services.AddScoped<WorkerExcelBlockingJob>();
         services.AddScoped<WorkerFailingJob>();
         services.AddScoped<WorkerVerdictJob>();
+        services.AddScoped<WorkerLongRefusalJob>();
         services.AddScoped<WorkerTooComplexJob>();
         services.AddScoped<WorkerBlockingJob>();
         services.AddScoped<WorkerWitnessJob>();
@@ -452,6 +468,12 @@ public sealed class WorkerProbeJob(WorkerProbe probe, IJobLeaseContext lease) : 
         probe.Runs.Enqueue((payload as string, lease.Current));
         return Task.CompletedTask;
     }
+}
+
+/// <summary>Refuses as a move to another version does: twenty sheets with approved months.</summary>
+public sealed class WorkerLongRefusalJob : IBackgroundJob
+{
+    public Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct) => throw LongJobReasonTests.LockedMonths();
 }
 
 /// <summary>Як перерахунок формул після PATCH: <see cref="JobLaneMap.Of(Type)"/> кладе її в <see cref="JobLanes.Interactive"/>.</summary>

@@ -251,7 +251,7 @@ public sealed class CreateCellBindingsHandler(
         var passing = ordered.Where(c => !refusals.ContainsKey(c.Id)).ToList();
 
         var existingMap = await store.FindFieldMapAsync(command.SourceEntityId, sourceField, ct).ConfigureAwait(false);
-        var newMap = existingMap is null && !command.DryRun ? await RawMapAsync(command.SourceEntityId, sourceField, ordered[0], ct).ConfigureAwait(false) : null;
+        var newMap = existingMap is null && !command.DryRun ? await RawMapAsync(command.SourceEntityId, sourceField, ordered[0], rowKey, ct).ConfigureAwait(false) : null;
 
         var userId = EntityFieldMapLifecycle.RequireUserId(currentUser);
         var now = clock.UtcNow;
@@ -285,6 +285,8 @@ public sealed class CreateCellBindingsHandler(
         var kept = 0;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
+            // Asked once more, now under the lock: somebody may have set up another filler since the answer above.
+            await CellFillerRefusals.HoldFreeAsync(fillers, columnIds, rowKey, static _ => true, innerCt).ConfigureAwait(false);
             if (newMap is not null)
             {
                 map = await sources.AddFieldMapAsync(newMap, innerCt).ConfigureAwait(false);
@@ -343,11 +345,13 @@ public sealed class CreateCellBindingsHandler(
                 ["rowKey"] = rowKey,
             });
 
-    /// <summary>«Сирий» мапінг пари: адресат — перша колонка, рядка немає (не матеріалізується); одиниці — колонки.</summary>
-    private async Task<EntityFieldMap> RawMapAsync(int sourceEntityId, string sourceField, ColumnDef column, CancellationToken ct)
+    /// <summary>«Сирий» мапінг пари: адресат — перша колонка, рядка немає (не матеріалізується); одиниці — колонки, а без неї — рядка.</summary>
+    private async Task<EntityFieldMap> RawMapAsync(int sourceEntityId, string sourceField, ColumnDef column, string rowKey, CancellationToken ct)
     {
         var map = EntityFieldMap.ToColumn(sourceEntityId, sourceField, column.Id);
-        if (await sources.FindColumnUnitIdAsync(column.Id, ct).ConfigureAwait(false) is { } unitId)
+        var declared = await sources.FindColumnUnitIdAsync(column.Id, ct).ConfigureAwait(false)
+                       ?? await store.FindRowUnitIdAsync(column.TableDefId, rowKey, ct).ConfigureAwait(false);
+        if (declared is { } unitId)
         {
             // F1-02: оголошення одиниці колонки — перший збір звірить її з UOM атрибута (ФВ-16.9).
             map.SetUnits(unitId, unitId);

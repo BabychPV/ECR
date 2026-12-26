@@ -12,8 +12,9 @@ namespace Ecr.Infrastructure.Persistence;
 /// <para>
 /// G1: місяць <c>MM</c> року <c>yyyy</c> документа-джерела проходить, лише коли аркуш таблиці (оригінал, без копії)
 /// має стан <see cref="DocumentStatus.Approved"/> у періоді, що ВОЛОДІЄ місяцем: на місячному проєкті — <c>yyyyMM</c>
-/// (маршрутизатор місячних колонок), на річному — якір року (усі 12 місяців), на квартальному — три місяці від початку
-/// кварталу. Довільний період (<c>Custom</c>) покриває лише свій місяць — консервативно.
+/// (маршрутизатор місячних колонок), на річному — якір року (усі 12 місяців). A period of a project of quarters is the number of the
+/// quarter, 1-4 (<see cref="Ecr.Domain.Services.PeriodCalendar.KeyFor"/>), and has the three months of it. A period of the project's own (<c>Custom</c>) is taken
+/// for the month with its number, which is right for twelve of them; with fewer the number of periods would have to be known here.
 /// </para>
 /// <para>
 /// ⚠ Перемикання на <see cref="DocumentSourceState.ApprovedOnly"/> дозволене лише для місячного проєкту (R3.3), тож
@@ -86,19 +87,19 @@ public static class DocumentSourceGate
     private static bool Later(DateTime? left, DateTime? right)
         => right is null || (left is { } l && l >= right.Value);
 
-    /// <summary>Місяці, якими володіє період із першим місяцем <paramref name="startMonth"/>.</summary>
-    /// <param name="kind">Періодичність проєкту.</param>
-    /// <param name="startMonth">Місяць ключа періоду (1–12).</param>
-    public static IEnumerable<int> OwnedMonths(PeriodKind kind, int startMonth)
+    /// <summary>The months a period has; <see cref="DocumentSourceIssues.OwnerPeriod"/> is the way back.</summary>
+    /// <param name="kind">Length of the periods of the project.</param>
+    /// <param name="number">Number of the period in its year, the last two digits of its key: 1-12 for months, 1-4 for quarters, 1 for a year.</param>
+    public static IEnumerable<int> OwnedMonths(PeriodKind kind, int number)
     {
-        var length = kind switch
+        var (first, length) = kind switch
         {
-            PeriodKind.Yearly => 12,
-            PeriodKind.Quarterly => 3,
-            _ => 1,
+            PeriodKind.Yearly => (number, 12),
+            PeriodKind.Quarterly => (((number - 1) * 3) + 1, 3),
+            _ => (number, 1),
         };
 
-        for (var month = startMonth; month < startMonth + length && month <= 12; month++)
+        for (var month = first; month < first + length && month <= 12; month++)
         {
             yield return month;
         }

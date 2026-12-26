@@ -55,7 +55,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const Check: GasSumCheck = { registryCode: 'CASES', ruleCode: 'PARTS_SUM', tolerance: '0.5' };
+const Check: GasSumCheck = { registryCode: 'CASES', ruleCode: 'PARTS_SUM', tolerance: '0.5', lowSumBelow: '90' };
 
 function show(target: VersionEditorTarget, onSaved = vi.fn(), sumCheck: GasSumCheck = Check): ReturnType<typeof vi.fn> {
   render(
@@ -132,12 +132,12 @@ describe('D-NEW: редактор версії складу газу', () => {
     expect(screen.getByTestId('gas-sum-text').textContent).toBe(Catalog['gasComposition.editor.sumOk']!.replace('{tolerance}', '3'));
     cleanup();
 
-    show({ kind: 'new', caseName: 'A', copyFrom: wide }, vi.fn(), { registryCode: 'CASES', ruleCode: null, tolerance: null });
+    show({ kind: 'new', caseName: 'A', copyFrom: wide }, vi.fn(), { registryCode: 'CASES', ruleCode: null, tolerance: null, lowSumBelow: '90' });
     expect(screen.getByTestId('gas-sum-text').textContent).toBe(Catalog['gasComposition.sumNotChecked']!.replace('{registry}', 'CASES'));
     cleanup();
 
     // The rule is there, but its tolerance is not a number.
-    show({ kind: 'new', caseName: 'A', copyFrom: wide }, vi.fn(), { registryCode: 'CASES', ruleCode: 'SUM', tolerance: null });
+    show({ kind: 'new', caseName: 'A', copyFrom: wide }, vi.fn(), { registryCode: 'CASES', ruleCode: 'SUM', tolerance: null, lowSumBelow: '90' });
     expect(screen.getByTestId('gas-sum-text').textContent).toBe(
       Catalog['gasComposition.sumBadTolerance']!.replace('{registry}', 'CASES').replace('{rule}', 'SUM'),
     );

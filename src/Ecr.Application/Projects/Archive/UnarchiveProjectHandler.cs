@@ -318,7 +318,9 @@ public sealed class UnarchiveProjectHandler(
     IProjectWindowDefaults? windowDefaults = null,
     IProjectWindowResolver? windowResolver = null,
     IMaintenanceWindow? maintenance = null,
-    IManualMarkProtection? manualMarks = null)
+    IManualMarkProtection? manualMarks = null,
+    IFieldMapConversionStore? typedNumbers = null,
+    ICellStore? cells = null)
 {
     /// <summary>Право повернення з архіву (глобальне).</summary>
     public const string Permission = "Project.Unarchive";
@@ -433,8 +435,26 @@ public sealed class UnarchiveProjectHandler(
         RecalcIntentRef? migrated = null;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
+            // Two people may press at once, and both have seen the project in the archive: the second waits here and is told that it is open. Marking the
+            // numbers of a large project takes minutes, so the wait has the limit of the other writes and ends in "busy", not in a server error.
+            if (cells is not null)
+            {
+                await cells.LimitLockWaitAsync(innerCt).ConfigureAwait(false);
+            }
+
+            var current = await projectTemplates.LockProjectAsync(projectId, innerCt).ConfigureAwait(false)
+                          ?? throw ProjectVisibility.NotFound(projectId);
+            Project.EnsureUnarchivable(current.Status, current.IsArchiving, project.Code);
+
             if (transferred.Count == 0)
             {
+                // A return that failed after the data were hot has not marked the numbers people typed into cells connected meanwhile. With the opening or
+                // not at all: afterwards the next load would write over them. The other projects of the year get theirs when they are opened.
+                if (typedNumbers is not null && await queue.IsReturnUnfinishedAsync(year, innerCt).ConfigureAwait(false))
+                {
+                    await typedNumbers.KeepHumanCellsOfReturnedMonthsAsync(projectId, from, to, now, innerCt).ConfigureAwait(false);
+                }
+
                 var window = await core
                     .ApplyAsync(
                         project, request.WindowOffsetDays, reason, profile.UserId, currentUser.CorrelationId, restored: false,

@@ -387,14 +387,17 @@ internal static partial class DirectSourceProjectCheck
     public static async Task<IReadOnlyList<SourceIssueRow>> IssuesAsync(
         EcrDbContext db, long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
     {
-        return Rows(await FindManyAsync(db, documentId, periodKeys, ct).ConfigureAwait(false), periodKeys);
+        var (found, owners) = await ReadAsync(db, documentId, periodKeys, ct).ConfigureAwait(false);
+        return Rows(found, owners, periodKeys);
     }
 
     /// <summary>Рядки проблеми за вже прочитаним (<see cref="ReadAsync"/>).</summary>
     internal static List<SourceIssueRow> Rows(
-        Dictionary<int, (string ProjectCode, IReadOnlyList<string> Missing)> found, IReadOnlyCollection<int> periodKeys)
+        Dictionary<int, (string ProjectCode, IReadOnlyList<string> Missing)> found, List<OwnTemplate> owners,
+        IReadOnlyCollection<int> periodKeys)
     {
         var rows = new List<SourceIssueRow>();
+        var kinds = owners.DistinctBy(o => o.PeriodKey).ToDictionary(o => o.PeriodKey, o => o.PeriodKind);
         foreach (var periodKey in periodKeys.Distinct().Order())
         {
             if (!found.TryGetValue(periodKey, out var period))
@@ -402,8 +405,11 @@ internal static partial class DirectSourceProjectCheck
                 continue;
             }
 
+            // F242: the first month of the period: April for the second quarter. The number of a period is a month only in a project of months.
+            var number = periodKey % 100;
+            var month = DocumentSourceGate.OwnedMonths(kinds[periodKey], number).FirstOrDefault(number);
             rows.AddRange(period.Missing.Select(template => new SourceIssueRow(
-                ISourceIssueReader.SourceProjectMissing, periodKey, periodKey % 100, periodKey, 0,
+                ISourceIssueReader.SourceProjectMissing, periodKey, month, ((periodKey / 100) * 100) + month, 0,
                 period.ProjectCode, template, null, null)));
         }
 

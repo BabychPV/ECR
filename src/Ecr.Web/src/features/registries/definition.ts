@@ -30,6 +30,15 @@ export const EditableFieldDataTypes = [
   'Unit',
 ] as const;
 
+/** What a saved draft has in the languages the screen is not shown in. */
+export type OtherLanguages = Readonly<Record<string, string>>;
+
+/** The texts in the languages other than the one of the screen; `undefined` - there are none. */
+export function otherLanguages(values: OtherLanguages | null | undefined, language: string): OtherLanguages | undefined {
+  const others = Object.entries(values ?? {}).filter(([key, value]) => key !== language && value.trim() !== '');
+  return others.length === 0 ? undefined : Object.fromEntries(others);
+}
+
 /** Value type of a new registry field. */
 export type FieldDataType = (typeof EditableFieldDataTypes)[number];
 
@@ -76,7 +85,9 @@ export interface RuleDraft {
   readonly ruleKind: string;
   readonly expression: string;
   readonly severity: string;
+  /** What the person who breaks the rule sees, in the language of the screen; the others are in `otherMessages`. */
   readonly message: string;
+  readonly otherMessages?: OtherLanguages | undefined;
   readonly isActive: boolean;
   /**
    * Parameters of the rule as the server returned them, sent back with every save: without them the save would erase what the rule is about
@@ -99,6 +110,7 @@ export function toDraft(rule: RegistryRuleDto, language: string): RuleDraft {
     expression: rule.expression,
     severity: rule.severity,
     message: rule.messageL10n.values?.[language] ?? '',
+    otherMessages: otherLanguages(rule.messageL10n.values, language),
     isActive: rule.isActive,
     parametersJson: rule.parametersJson,
   };
@@ -110,6 +122,8 @@ export interface SumRuleParameters {
   readonly field: string;
   readonly target: string;
   readonly tolerance: string;
+  /** The sum below which the parts are probably incomplete; `''` - not named, the check that reads it has its own. */
+  readonly incompleteBelow: string;
 }
 
 function parametersOf(rule: RuleDraft): Record<string, unknown> | null {
@@ -141,6 +155,7 @@ export function sumRuleParameters(rule: RuleDraft): SumRuleParameters | null {
     target: text('target'),
     // Without the parameter the server allows no deviation.
     tolerance: 'tolerance' in parameters ? text('tolerance') : '0',
+    incompleteBelow: text('incompleteBelow'),
   };
 }
 
@@ -170,8 +185,30 @@ export function serverText(typed: string): string {
 }
 
 /** The rule with other parameters; the server writes the condition from them. */
-export function withSumParameters(rule: RuleDraft, parameters: SumRuleParameters): RuleDraft {
-  return { ...rule, parametersJson: JSON.stringify({ ...parametersOf(rule), template: 'childSum', ...parameters }) };
+export function withSumParameters(rule: RuleDraft, { incompleteBelow, ...parameters }: SumRuleParameters): RuleDraft {
+  return withIncompleteBelow({ ...rule, parametersJson: JSON.stringify({ ...parametersOf(rule), template: 'childSum', ...parameters }) }, incompleteBelow);
+}
+
+/** The rule with another limit of an incomplete sum; an empty text takes the limit out. */
+export function withIncompleteBelow(rule: RuleDraft, typed: string): RuleDraft {
+  const { incompleteBelow: _, ...others }: Record<string, unknown> = parametersOf(rule) ?? {};
+  return { ...rule, parametersJson: JSON.stringify(typed.trim() === '' ? others : { ...others, incompleteBelow: serverText(typed) }) };
+}
+
+/** Whether the server takes the limit (`RegistryRuleTemplates.IncompleteBelow`): not named, or above zero and below the sum the rule asks for. */
+export function isIncompleteBelow({ incompleteBelow, target }: SumRuleParameters): boolean {
+  if (incompleteBelow.trim() === '') return true;
+  const limit = normalizeDecimal(incompleteBelow);
+  return limit !== null && Number(limit) > 0 && Number(limit) < Number(target);
+}
+
+/** The sum of which a check reads the limit of an incomplete sum, as the server says it; `null` - of none. */
+export type IncompleteSum = NonNullable<RegistryDefinitionDto['incompleteSum']> | null;
+
+/** Whether a check reads the limit of this rule: it adds up what the server names. The codes are compared as there, without regard to case. */
+export function readsIncompleteBelow({ child, field, target }: SumRuleParameters, limitOf: IncompleteSum): boolean {
+  const same = (one: string, other: string): boolean => one.trim().toUpperCase() === other.toUpperCase();
+  return limitOf !== null && same(child, limitOf.child) && same(field, limitOf.field) && Number(target) === Number(limitOf.target);
 }
 
 /** The rule with another tolerance. As text, not a number: `0.0` on the way to `0.05` must not become `0`; the server reads both. */
@@ -189,8 +226,26 @@ export function isTolerance(text: string): boolean {
   return normalizeDecimal(text)?.startsWith('-') === false;
 }
 
+/** Whether the rule says anything, in any language. */
+export function saysWhatIsWrong(draft: RuleDraft): boolean {
+  return draft.message.trim() !== '' || draft.otherMessages !== undefined;
+}
+
 /**
- * Whether the rule is ready to save.
+ * Whether the rule may be saved with the message it has. A new one must say something: an empty message leaves the person in front of a refusal
+ * that names nothing. Rules that were saved without one can be saved again; the form marks them ({@link saysWhatIsWrong}).
+ */
+export function hasRuleMessage(draft: RuleDraft): boolean {
+  return draft.id !== null || saysWhatIsWrong(draft);
+}
+
+/** Whether the rule is ready to save: it can fire, and it says what is wrong. */
+export function isComplete(draft: RuleDraft): boolean {
+  return canFire(draft) && hasRuleMessage(draft);
+}
+
+/**
+ * Whether the rule has everything it needs to fire.
  *
  * ⛔ An empty predicate is not "a rule without a condition" but a rule that will never
  * fire and will look configured. The server rejects it
@@ -199,12 +254,12 @@ export function isTolerance(text: string): boolean {
  *
  * @param draft The rule in the editing state.
  */
-export function isComplete(draft: RuleDraft): boolean {
+export function canFire(draft: RuleDraft): boolean {
   const sum = sumRuleParameters(draft);
   return (
     draft.code.trim().length > 0
     // The condition of a sum rule is written by the server, also the first one.
-    && (sum === null ? draft.expression.trim().length > 0 : isTolerance(sum.tolerance))
+    && (sum === null ? draft.expression.trim().length > 0 : isTolerance(sum.tolerance) && isIncompleteBelow(sum))
     && (RuleKinds as readonly string[]).includes(draft.ruleKind)
     && (Severities as readonly string[]).includes(draft.severity)
   );
@@ -270,6 +325,14 @@ export function draftLinkEdits(
 }
 
 /**
+ * The text typed on the screen together with what the draft already has in the other languages: the server stores the request as it comes, and
+ * a language that is not sent is lost. An empty text is not sent when another language has one.
+ */
+function withOtherLanguages(text: string, language: string, others: OtherLanguages | undefined): { values: Record<string, string> } {
+  return { values: text.trim() === '' && others !== undefined ? { ...others } : { ...others, [language]: text } };
+}
+
+/**
  * Builds the save-description request.
  *
  * ⛔ EXISTING fields go **unchanged** — the constructor shows them, not edits them.
@@ -322,7 +385,7 @@ export function buildSaveRequest(
   const addedFields: RegistryFieldSaveDto[] = newFields.map((draft, index) => ({
     id: null,
     code: draft.code.trim(),
-    nameL10n: { values: { [language]: draft.name.trim() } },
+    nameL10n: withOtherLanguages(draft.name.trim(), language, draft.otherNames),
     dataType: draft.dataType,
     ordinal: existingFields.length + index + 1,
 
@@ -346,7 +409,7 @@ export function buildSaveRequest(
     ruleKind: rule.ruleKind,
     expression: rule.expression.trim(),
     severity: rule.severity,
-    messageL10n: { values: { [language]: rule.message } },
+    messageL10n: withOtherLanguages(rule.message, language, rule.otherMessages),
     parametersJson: rule.parametersJson ?? null,
     isActive: rule.isActive,
   }));
@@ -381,7 +444,7 @@ export function emptyRule(ruleKind: RuleKind): RuleDraft {
  * ⚠ `isRequired` is available only while the registry has no live entries
  * (server: `newFieldsMayBeRequired`); otherwise `isFieldComplete(…, false)` blocks saving.
  *
- * ⚠ `name` is a string in ONE language (the interface language), not the full
+ * ⚠ `name` is a string in ONE language (the interface language; the others are in `otherNames`), not the full
  * `LocalizedText` — the same simplified approach already adopted here for
  * `RuleDraft.message`. Full multilingual input (`LocalizedInput`,
  * `templates/ColumnEditor.tsx`) makes sense in a separate full-page form;
@@ -391,6 +454,8 @@ export function emptyRule(ruleKind: RuleKind): RuleDraft {
 export interface FieldDraft extends CompositionDraft {
   readonly code: string;
   readonly name: string;
+  /** The names in the other languages, from the saved draft; they go back with every save. */
+  readonly otherNames?: OtherLanguages | undefined;
   readonly dataType: FieldDataType;
   readonly isRequired: boolean;
   readonly isKey: boolean;
@@ -417,6 +482,11 @@ export function emptyField(dataType: FieldDataType = 'String'): FieldDraft {
   };
 }
 
+/** Whether the new field has a name in any language: one is enough, as everywhere else. */
+export function hasFieldName(draft: FieldDraft): boolean {
+  return draft.name.trim() !== '' || draft.otherNames !== undefined;
+}
+
 /**
  * Whether the new field is ready to save.
  *
@@ -432,7 +502,7 @@ export function isFieldComplete(draft: FieldDraft, mayBeRequired = true): boolea
   return (
     draft.code.trim().length > 0
     && (mayBeRequired || !draft.isRequired)
-    && draft.name.trim().length > 0
+    && hasFieldName(draft)
     && (EditableFieldDataTypes as readonly string[]).includes(draft.dataType)
     && (draft.dataType !== 'Lookup' || draft.lookupRegistryDefId !== null)
   );

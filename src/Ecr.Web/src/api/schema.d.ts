@@ -30114,6 +30114,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/registries/{code}/value-readers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Which formulas and scripts read the values about to be changed. Right `Registry.EditData` or the grant `Write`. */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Codes of the fields with a changed value. */
+                    field?: string[];
+                };
+                header?: never;
+                path: {
+                    /** @description Registry code. */
+                    code: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RegistryValueReadersDto"];
+                        "text/json": components["schemas"]["RegistryValueReadersDto"];
+                        "text/plain": components["schemas"]["RegistryValueReadersDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/report-datasets": {
         parameters: {
             query?: never;
@@ -43870,6 +43925,8 @@ export interface components {
             methodologyId: null | number;
             /** @description Назва. */
             name: string;
+            /** @description The code of the calculation this one is a shadow of: it only compares the numbers; none - an ordinary calculation. */
+            shadowOfCode?: null | string;
         };
         /** @description Перелік суб'єктів і права поточного користувача. */
         CalcSubjectListDto: {
@@ -44203,6 +44260,13 @@ export interface components {
             rowMethodologies: components["schemas"]["CalcSubjectRuleDto"][];
             /** @description Розклад синку. */
             scheduleCron: null | string;
+            /** @description Read only: the code of that calculation. */
+            shadowOfCode?: null | string;
+            /**
+             * Format: int32
+             * @description The calculation this stream repeats only to compare the numbers; none - an ordinary stream.
+             */
+            shadowOfId?: null | number;
             /** @description Слоти. */
             slots: components["schemas"]["CalcSubjectSlotDto"][];
             /**
@@ -44461,6 +44525,11 @@ export interface components {
         };
         /** @description Поточні проблеми розрахунку документа за період (AN-69). */
         CalculationIssuesDto: {
+            /**
+             * @description Gas compositions the months were calculated with although their components do not add up to 100 %: one entry for each composition of a
+             *     month; `null` — none.
+             */
+            compositions?: null | components["schemas"]["CompositionIssueDto"][];
             /**
              * Format: int32
              * @description ✎ C-1: скільки видимих комірок з помилкою (корені й залежні) всього; `null` — помилок немає.
@@ -45919,7 +45988,12 @@ export interface components {
         CellSplitValueDto: {
             /** @description The month column. */
             columnCode: string;
-            /** @description Every part holds a value (the cell no longer blocks Submit). */
+            /**
+             * @description F200: the number is calculated. It may be divided and never blocks Submit; its parts without `IsSplit` are out of date.
+             * @default false
+             */
+            isCalculated: boolean;
+            /** @description Every part holds a value (the cell no longer blocks Submit). F200: the parts of a calculated number must also give it. */
             isSplit: boolean;
             /** @description Entered part values by part number (A, B, …); `null` — not entered. */
             parts: unknown[];
@@ -46918,6 +46992,38 @@ export interface components {
              *     них). Немає — це весь зріз.
              */
             totalRows?: null | number;
+        };
+        /** @description A gas composition a month was calculated with, whose components do not add up to 100 %. */
+        CompositionIssueDto: {
+            /**
+             * Format: int64
+             * @description The version of the composition; `null` — the entry stands for the ones that are only counted.
+             */
+            caseEntryId: null | number;
+            /** @description Name of the case; `null` — the reader may not see the compositions. */
+            caseName?: null | string;
+            /**
+             * Format: int32
+             * @description How many compositions the entry stands for; more than one: at least so many.
+             */
+            count: number;
+            /**
+             * Format: int32
+             * @description The month.
+             */
+            periodKey: number;
+            /** @description Name of the stream; `null` — it has none, or the reader may not see the compositions. */
+            streamName?: null | string;
+            /**
+             * Format: decimal
+             * @description Sum of the components at the last calculation, mol %; 0 — it has none; `null` — not one composition.
+             */
+            sum: null | string;
+            /**
+             * Format: date
+             * @description First day of the version; `null` — no limit, or the reader may not see the compositions.
+             */
+            validFrom?: null | string;
         };
         /** @description Обчислена комірка перегляду рядково-локальних формул (HSE401). */
         ComputedCellDto: {
@@ -50788,6 +50894,11 @@ export interface components {
         };
         /** @description The comparison of the sum of the components with 100 %, as the rule of the registry of cases sets it. */
         GasSumCheckDto: {
+            /**
+             * Format: decimal
+             * @description Below this sum, mol %, a composition is most likely incomplete: as the rule sets it, otherwise 90.
+             */
+            lowSumBelow: string;
             /** @description Code of the registry of cases that holds the rule. */
             registryCode: string;
             /** @description Code of the rule; `null` - no active rule adds up the components. */
@@ -51689,6 +51800,18 @@ export interface components {
              */
             skippedRows: number;
         };
+        /** @description The sum of parts of which a check reads the limit of an incomplete sum. A rule over another sum has no use for the limit. */
+        IncompleteSumDto: {
+            /** @description Code of the registry of the parts. */
+            child: string;
+            /** @description Field that is added up. */
+            field: string;
+            /**
+             * Format: decimal
+             * @description The sum the rule asks for.
+             */
+            target: string;
+        };
         /** @description "Recalculated after input closed": the month, and what happened in it. */
         InputClosedMark: {
             /**
@@ -51993,6 +52116,16 @@ export interface components {
             error: null | string;
             /** @description Код каталогу помилок провалу (BE-08). */
             errorCode?: null | string;
+            /**
+             * @description The whole reason when `error` had to leave entries of a list out; `null` - that one is whole, or
+             *     `errorDetailsWithheld`.
+             */
+            errorDetails?: null | string;
+            /**
+             * @description There is a whole reason, but the reader does not see everything in the document of the job, and the reason may name
+             *     such a sheet; `null` - nothing is withheld.
+             */
+            errorDetailsWithheld?: null | boolean;
             /**
              * Format: date-time
              * @description ✎ PERF-10: ОРІЄНТОВНИЙ старт (UTC) — медіана кроку за добу × кроки попереду ÷ місця; `null` — оцінити нема з чого.
@@ -58055,6 +58188,7 @@ export interface components {
              * @description Ідентифікатор довідника.
              */
             id: number;
+            incompleteSum?: null | components["schemas"]["IncompleteSumDto"];
             /** @description Чи мають записи вікно чинності. */
             isTemporal: boolean;
             /**
@@ -59159,6 +59293,23 @@ export interface components {
              */
             validTo: null | string;
         };
+        /** @description Which formulas and scripts read the values a person is about to change. */
+        RegistryValueReadersDto: {
+            /** @description The first ones, the certain before the others; empty without the names. */
+            items: components["schemas"]["UsageItemDto"][];
+            /**
+             * Format: int32
+             * @description How many of them may read these values: it cannot be told from their text.
+             */
+            mayRead: number;
+            /** @description The names are given; only to a person who may see where the registry is used. */
+            namesShown: boolean;
+            /**
+             * Format: int32
+             * @description All of them.
+             */
+            total: number;
+        };
         /** @description Запит «прибрати запис проєкту-джерела року». */
         RemoveCalcSubjectSourceYearRequest: {
             /** @description Причина видалення; обов'язкова, іде в журнал. */
@@ -60031,6 +60182,8 @@ export interface components {
             rowKind: components["schemas"]["RowKind"];
             /** Format: int32 */
             styleId?: null | number;
+            /** Format: int32 */
+            unitId?: null | number;
         };
         /** @description Рядок зі значеннями. Ключ у Cells — код колонки. */
         RowDto: {
@@ -60854,6 +61007,11 @@ export interface components {
              * @description Стиль рядка (`cfg.StyleDef` цієї версії); `null` — без стилю.
              */
             styleId?: null | number;
+            /**
+             * Format: int32
+             * @description Unit of the numbers of the row, for its cells in columns without a unit; 0 - remove; `null` - keep.
+             */
+            unitId?: null | number;
         };
         /** @description Налаштування аркуша чернетки (`ФВ-2.1`). */
         SaveSheetDefRequest: {
@@ -65119,6 +65277,7 @@ export interface components {
             rowKey: string;
             rowKind: components["schemas"]["RowKind"];
             style: null | string;
+            unit?: null | string;
         };
         /** @description Правило «рядок не рахується». */
         TemplatePackageRowExclusionDto: {
@@ -65301,6 +65460,11 @@ export interface components {
             rowKey: string;
             /** @description Вид рядка: `Item`, `Group`, `Balance`, `Note`. */
             rowKind: string;
+            /**
+             * Format: int32
+             * @description Unit of the numbers of the row, for its cells in columns without a unit; `null` - none.
+             */
+            unitId?: null | number;
         };
         /**
          * @description Структура версії — те, що віддається клієнту й кешується за ключем
@@ -65795,6 +65959,8 @@ export interface components {
             id: number;
             /** @description Базова одиниця розмірності; її коефіцієнти не редагуються. */
             isBase: boolean;
+            /** @description The numbers the unit can carry; changed also in a unit that is used. */
+            limits: components["schemas"]["UnitLimits"];
             /** @description Назва мовами каталогу. */
             nameL10n: {
                 [key: string]: string;
@@ -65810,6 +65976,19 @@ export interface components {
             symbolL10n: {
                 [key: string]: string;
             };
+        };
+        /** @description The least and the greatest number a unit can carry, in the unit itself; the limits themselves are possible. */
+        UnitLimits: {
+            /**
+             * Format: decimal
+             * @description The greatest number; `null` - no upper limit.
+             */
+            max: null | string;
+            /**
+             * Format: decimal
+             * @description The least number; `null` - no lower limit.
+             */
+            min: null | string;
         };
         /** @description Одиниця довідника. */
         UnitRef: {
@@ -65841,6 +66020,16 @@ export interface components {
              * @default false
              */
             isBase: boolean;
+            /**
+             * Format: decimal
+             * @description The greatest number the unit can carry; `null` - no upper limit.
+             */
+            maxValue?: null | string;
+            /**
+             * Format: decimal
+             * @description The least number the unit can carry, in the unit itself; `null` - no lower limit.
+             */
+            minValue?: null | string;
             /** @description Назва мовами каталогу; `null` — не задано. */
             nameL10n?: null | {
                 [key: string]: string;
@@ -66144,6 +66333,7 @@ export interface components {
              * @description Множник; змінюється лише в одиниці без посилань.
              */
             factorToBase: string;
+            limits?: null | components["schemas"]["UnitLimits"];
             /** @description Назва мовами каталогу. */
             nameL10n: {
                 [key: string]: string;

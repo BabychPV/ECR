@@ -164,6 +164,31 @@ describe('JobsPage: шторка задачі — поля BE-08', () => {
     expect(screen.queryByText('⟦jobs.failureUnrecorded⟧')).toBeNull();
   });
 
+  it('H13: a cut reason has the whole one beside it', async () => {
+    mockFetch({ ...failedStatus, error: 'Air: 01.2026; … (+1)', errorDetails: 'Air: 01.2026; Water: 02.2026' }, []);
+    show('/admin/jobs?id=IExcelExportJob-a1');
+
+    expect(await screen.findByText('⟦jobs.errorDetails⟧')).toBeTruthy();
+    expect(screen.getByText('Air: 01.2026; Water: 02.2026')).toBeTruthy();
+    expect(screen.queryByText('⟦jobs.errorDetailsWithheld⟧')).toBeNull();
+  });
+
+  it('H13: a reader who does not see everything is told that the whole reason exists and who can open it', async () => {
+    mockFetch({ ...failedStatus, error: 'Air: 01.2026; … (+1)', errorDetails: null, errorDetailsWithheld: true }, []);
+    show('/admin/jobs?id=IExcelExportJob-a1');
+
+    expect(await screen.findByText('⟦jobs.errorDetailsWithheld⟧')).toBeTruthy();
+    expect(screen.queryByText('⟦jobs.errorDetails⟧')).toBeNull();
+  });
+
+  it('H13: a whole reason has nothing beside it', async () => {
+    mockFetch({ ...failedStatus, error: 'Air: 01.2026' }, []);
+    show('/admin/jobs?id=IExcelExportJob-a1');
+
+    expect(await screen.findByText('Air: 01.2026')).toBeTruthy();
+    expect(screen.queryByText(/jobs\.errorDetails/)).toBeNull();
+  });
+
   it('дзеркало: успішна задача з першої спроби — ані спроби, ані блоку помилки', async () => {
     mockFetch(
       {

@@ -129,9 +129,9 @@ public sealed class RecalculateApprovedDependentsHandler(
         var queued = approved.Count == 0
             ? 0
             : await trigger.RequestApprovedDependentsRecalculationAsync(
-                    // ✎ D-581 (огляд H1): явне «перерахувати й затверджені» — УВЕСЬ рік, не місяці першої правки: після неї людина
-                    // могла правити й інші місяці, а затверджені пізніші читачі ([Period:-1]) теж мають отримати нові числа.
-                    documentId, sheetDefId, periodKey, cascadeMonths: null,
+                    // The months the person has seen in the dialog. Of a monthly source they name also a month cleared on the page of another
+                    // month, which no page holds any more (F217); of a yearly or quarterly one the trigger takes the whole year (D-581).
+                    documentId, sheetDefId, periodKey, impact.CascadeMonths,
                     new ApprovedRecalculationOverride(userId, trimmed, ConfirmedAt: confirmedAt), ct)
                 .ConfigureAwait(false);
         return new RecalculateApprovedDependentsResult(queued, approved.Count);

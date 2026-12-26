@@ -32,21 +32,43 @@ GO
 --
 -- ⚠ WITH CHECK, а не NOCHECK: недовірене обмеження оптимізатор ігнорує, і
 -- «ключ є» перетворилося б на «ключ намальовано».
+--
+-- Each key wants Sch-M on its table and on the one it points to, and whoever saves a cell meanwhile stands behind that wait. So a lock is waited for 5
+-- seconds at most, twice for a key: shorter than the 15 seconds a cell save waits (`LockWaitGuard.LockTimeoutMs`). There is no second attempt: a person
+-- runs this and chooses the moment. Once the locks are there, WITH CHECK reads the whole table and everybody waits for that, limit or not: outside
+-- working hours. A key that was given back stays, also when the next one is refused. The limit ends with the procedure.
 CREATE OR ALTER PROCEDURE arc.usp_RestoreArchiveConstraints
 WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
+    SET LOCK_TIMEOUT 5000;
 
-    IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'FK_TableRow_Instance')
-        ALTER TABLE doc.TableRow WITH CHECK
-            ADD CONSTRAINT FK_TableRow_Instance FOREIGN KEY (PeriodKey, TableInstanceId)
-            REFERENCES doc.TableInstance (PeriodKey, Id);
+    DECLARE @key nvarchar(60) = N'FK_TableRow_Instance (doc.TableRow)';
 
-    IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'FK_CellValue_Row')
-        ALTER TABLE doc.CellValue WITH CHECK
-            ADD CONSTRAINT FK_CellValue_Row FOREIGN KEY (PeriodKey, TableRowId)
-            REFERENCES doc.TableRow (PeriodKey, Id);
+    BEGIN TRY
+        IF OBJECT_ID(N'doc.FK_TableRow_Instance', N'F') IS NULL
+            ALTER TABLE doc.TableRow WITH CHECK
+                ADD CONSTRAINT FK_TableRow_Instance FOREIGN KEY (PeriodKey, TableInstanceId)
+                REFERENCES doc.TableInstance (PeriodKey, Id);
+
+        SET @key = N'FK_CellValue_Row (doc.CellValue)';
+
+        IF OBJECT_ID(N'doc.FK_CellValue_Row', N'F') IS NULL
+            ALTER TABLE doc.CellValue WITH CHECK
+                ADD CONSTRAINT FK_CellValue_Row FOREIGN KEY (PeriodKey, TableRowId)
+                REFERENCES doc.TableRow (PeriodKey, Id);
+    END TRY
+    BEGIN CATCH
+        IF ERROR_NUMBER() NOT IN (1205, 1222)
+            THROW;
+
+        DECLARE @busy nvarchar(400) =
+            N'The foreign key ' + @key + N' was not given back: the tables of the documents are in use. No data were changed. '
+            + N'When nobody works (reports, imports, calculations), start it again: EXEC arc.usp_RestoreArchiveConstraints.';
+
+        THROW 50024, @busy, 1;
+    END CATCH;
 END;
 GO
 
@@ -804,6 +826,9 @@ BEGIN
     -- The lock is Sch-M on all six, because TRUNCATE wants it: a reader (row versions, no row lock) passes a TABLOCKX, and TRUNCATE would then
     -- wait for him without a limit. The keys give it on the cells, the rows and the instances. The other three have no key here: they get the
     -- setting of LOCK_ESCALATION that they have already.
+    --
+    -- A key can also go after the check before the copy. The number 3727 does not tell that from a wait, so each attempt looks first; this look keeps the
+    -- limit of a lock too.
     DECLARE @locksUntil datetime2(3) = DATEADD(MINUTE, 30, SYSUTCDATETIME()), @locked bit = 0;
 
     WHILE @locked = 0
@@ -811,6 +836,20 @@ BEGIN
         BEGIN TRY
             SET DEADLOCK_PRIORITY LOW;
             SET LOCK_TIMEOUT 1000;
+
+            SET @missingKeys =
+                CASE WHEN OBJECT_ID(N'doc.FK_CellValue_Row', N'F') IS NULL THEN N' FK_CellValue_Row (doc.CellValue)' ELSE N'' END
+                + CASE WHEN OBJECT_ID(N'doc.FK_TableRow_Instance', N'F') IS NULL THEN N' FK_TableRow_Instance (doc.TableRow)' ELSE N'' END;
+
+            IF @missingKeys <> N''
+            BEGIN
+                SET @noKeys =
+                    N'The database has lost a foreign key that the transfer needs:' + @missingKeys
+                    + N'. The year was not taken out of the documents. Nothing is lost: the copy in the archive is complete, the year is still read from '
+                    + N'the documents. Run EXEC arc.usp_RestoreArchiveConstraints, then start the transfer again.';
+
+                THROW 50023, @noKeys, 1;
+            END;
 
             BEGIN TRAN;
 

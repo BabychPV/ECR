@@ -87,6 +87,31 @@ public sealed class SharedNumberKindsTests
     }
 
     /// <summary>
+    /// The question others ask: is a number of the year a total? Only a total goes with the open months, so only a total is left out of the marks of
+    /// approved months.
+    /// </summary>
+    /// <param name="reads">What the formula reads.</param>
+    /// <param name="total">Whether it is one.</param>
+    [Theory]
+    [InlineData("two months", true)]
+    [InlineData("a total", true)]
+    [InlineData("rows of two months", true)]
+    [InlineData("one month", false)]
+    [InlineData("nothing", false)]
+    [InlineData("a total and a typed value", false)]
+    public void A_total_of_the_year_is_told_from_the_other_numbers(string reads, bool total)
+    {
+        var (version, dependencies) = Version(reads);
+        var totals = YearTotals.Of(version, dependencies);
+
+        Assert.Equal(total, totals.IsMadeBy(FormulaF));
+        Assert.Equal(total, totals.IsRead(F, rowKey: null));
+        Assert.Equal(total, totals.IsRead(F, "ANY"));
+        Assert.False(totals.IsRead(A, rowKey: null));   // typed
+        Assert.False(totals.IsRead(M1, rowKey: null));  // a month
+    }
+
+    /// <summary>
     /// A total is a value made of months: added, subtracted, multiplied or divided by a constant, rounded, converted. Where a constant can be the
     /// number itself, by a choice, a comparison or as a part of the sum, another constant would be another number without any month.
     /// </summary>

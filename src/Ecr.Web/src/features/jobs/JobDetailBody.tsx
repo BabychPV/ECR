@@ -7,6 +7,7 @@ import { ErrorAlert, TechnicalDetails } from '@/shared/ui/ErrorAlert';
 import { KeyValue } from '@/shared/ui/KeyValue';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { useJobStatus } from './useJobStatus';
+import { JobErrorDetails } from './JobErrorDetails';
 import { JobFailure, attemptText, jobAuthor } from './JobFacts';
 import { jobMessage } from './myTasks';
 
@@ -145,6 +146,8 @@ export default function JobDetailBody({
       {status.error !== null && status.error !== '' && status.errorCode !== null && status.errorCode !== undefined && status.errorCode !== '' && (
         <TechnicalDetails label={t('common.technicalDetails')}>{status.error}</TechnicalDetails>
       )}
+
+      <JobErrorDetails status={status} />
     </Stack>
   );
 }

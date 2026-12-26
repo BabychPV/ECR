@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Reporting/ReportViewGenerator.cs
+using System.Text.RegularExpressions;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Infrastructure.Persistence;
@@ -133,23 +134,7 @@ public sealed partial class ReportViewGenerator(
             {
                 try
                 {
-                    await db.Database.ExecuteSqlRawAsync(
-                        "EXEC rpt.usp_GenerateTemplateViews @TemplateVersionId, @MonthRouting, @OnlyIfChanged, @DdlTotalBudgetMs = @DdlTotalBudgetMs",
-                        [
-                            new SqlParameter("@TemplateVersionId", System.Data.SqlDbType.Int)
-                            {
-                                Value = (object?)templateVersionId ?? DBNull.Value,
-                            },
-                            new SqlParameter("@MonthRouting", System.Data.SqlDbType.Bit) { Value = routed },
-                            new SqlParameter("@OnlyIfChanged", System.Data.SqlDbType.Bit) { Value = onlyIfChanged },
-                            // ✎ PSS-10 (рев'ю M3): бюджет очікування DDL — половина стелі команди, щоб 50424 встиг раніше за -2.
-                            new SqlParameter("@DdlTotalBudgetMs", System.Data.SqlDbType.Int)
-                            {
-                                // One version: a longer limit is time for the work, not for the readers in the way.
-                                Value = DdlBudgetFor(templateVersionId is null || !background ? db.Database.GetCommandTimeout() : RoutedGenerationTimeoutSeconds),
-                            },
-                        ],
-                        ct).ConfigureAwait(false);
+                    await GenerateVersionedAsync(templateVersionId, routed, onlyIfChanged, background, ct).ConfigureAwait(false);
                 }
                 catch (SqlException ex)
                 {
@@ -289,6 +274,73 @@ public sealed partial class ReportViewGenerator(
         => new(BlockedRetryDelay, "Report views were not regenerated, readers or another writer held them; retrying later. " + reason, BlockedResource);
 
     /// <summary>
+    /// The views of the versions (<c>rpt.usp_GenerateTemplateViews</c>); what they had to leave out goes to the log. A plain command, as for the stable
+    /// views: a query of the context is repeated by its strategy, and a failure that lasts would come as "the attempts ran out" and not as the error
+    /// of the server, which is what the card and the log tell. The job is repeated anyway.
+    /// </summary>
+    private async Task GenerateVersionedAsync(int? templateVersionId, bool routed, bool onlyIfChanged, bool background, CancellationToken ct)
+    {
+        var connection = db.Database.GetDbConnection();
+        var wasClosed = connection.State != System.Data.ConnectionState.Open;
+        if (wasClosed)
+        {
+            await OpenAsync(ct).ConfigureAwait(false);
+        }
+
+        try
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "EXEC rpt.usp_GenerateTemplateViews @TemplateVersionId, @MonthRouting, @OnlyIfChanged, @DdlTotalBudgetMs = @DdlTotalBudgetMs";
+            command.CommandTimeout = db.Database.GetCommandTimeout() ?? 30;
+            command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
+            command.Parameters.Add(new SqlParameter("@TemplateVersionId", System.Data.SqlDbType.Int)
+            {
+                Value = (object?)templateVersionId ?? DBNull.Value,
+            });
+            command.Parameters.Add(new SqlParameter("@MonthRouting", System.Data.SqlDbType.Bit) { Value = routed });
+            command.Parameters.Add(new SqlParameter("@OnlyIfChanged", System.Data.SqlDbType.Bit) { Value = onlyIfChanged });
+            // ✎ PSS-10 (рев'ю M3): бюджет очікування DDL — половина стелі команди, щоб 50424 встиг раніше за -2.
+            command.Parameters.Add(new SqlParameter("@DdlTotalBudgetMs", System.Data.SqlDbType.Int)
+            {
+                // One version: a longer limit is time for the work, not for the readers in the way.
+                Value = DdlBudgetFor(templateVersionId is null || !background ? db.Database.GetCommandTimeout() : RoutedGenerationTimeoutSeconds),
+            });
+            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                // TableDefId, ViewName, Action, Warning
+                if (logger is not null && !reader.IsDBNull(3))
+                {
+                    LogVersionViewWarning(logger, reader.GetString(1), reader.GetString(3));
+                }
+            }
+
+            // The procedure gives its rows first and then the error: a table that fails does not hide what the others left out.
+            _ = await reader.NextResultAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (wasClosed)
+            {
+                await db.Database.CloseConnectionAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>Opens the connection of the context; when the attempts ran out, the error is the one of the server.</summary>
+    private async Task OpenAsync(CancellationToken ct)
+    {
+        try
+        {
+            await db.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
+        }
+        catch (RetryLimitExceededException ex) when (ex.InnerException is SqlException cause)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(cause).Throw();
+        }
+    }
+
+    /// <summary>
     /// ✎ RPT-STABLE: <c>rpt.usp_GenerateStableViews</c> — вʼюхи без версії (шаблон, аркуш, таблиця) по всіх опублікованих версіях.
     /// Попередження процедури (конфлікт типу колонки між версіями → nvarchar) пишуться в журнал.
     /// </summary>
@@ -306,7 +358,7 @@ public sealed partial class ReportViewGenerator(
         var wasClosed = connection.State != System.Data.ConnectionState.Open;
         if (wasClosed)
         {
-            await db.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
+            await OpenAsync(ct).ConfigureAwait(false);
         }
 
         try
@@ -365,7 +417,7 @@ public sealed partial class ReportViewGenerator(
                 }
             }
 
-            // The procedure gives its rows first and then the error that names the tables readers held (BlockedError): the error is behind them.
+            // The procedure gives its rows first and then the error (a table that cannot be made, a name taken twice, or readers in the way).
             _ = await reader.NextResultAsync(ct).ConfigureAwait(false);
         }
         finally
@@ -394,7 +446,11 @@ public sealed partial class ReportViewGenerator(
     internal static string? TooWide(string? warning)
         => warning is null || !warning.StartsWith(TooWidePrefix, StringComparison.Ordinal)
             ? null
-            : warning[TooWidePrefix.Length..].Split("; type conflict across versions", 2)[0];
+            : SaidBeside().Split(warning[TooWidePrefix.Length..], 2)[0];
+
+    /// <summary>Where the procedure goes on to something else about the same view: columns of several types, or names it had no room for.</summary>
+    [GeneratedRegex("; (?:type conflict across versions|[0-9]+ names of links, sheets or rows left out)", RegexOptions.CultureInvariant)]
+    private static partial Regex SaidBeside();
 
     /// <summary>
     /// ✎ B126: очікування замка шаблону (<c>@LockTimeoutMs</c>) для виклику з версією — половина стелі команди (друга половина —
@@ -413,6 +469,11 @@ public sealed partial class ReportViewGenerator(
         Level = LogLevel.Warning,
         Message = "ReportViewGenerator: стабільна вʼюха rpt.{ViewName}: {Warning}.")]
     private static partial void LogStableWarning(ILogger logger, string viewName, string warning);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "ReportViewGenerator: the view {ViewName} is made, but not all fitted: {Warning}.")]
+    private static partial void LogVersionViewWarning(ILogger logger, string viewName, string warning);
 
     [LoggerMessage(
         Level = LogLevel.Warning,

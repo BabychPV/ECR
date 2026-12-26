@@ -187,6 +187,132 @@ public sealed class SourceDeletionStoreTests(SqlServerFixture sql)
         Assert.Contains(blocker.Items, i => i.Code == "ST_" + _tag && i.Detail!.Contains("202602", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// F198: a calculation does not go away while another stream is its shadow - the shadow would lose the mark and get into the reports, one
+    /// that is switched off too. A shadow that goes away together with it is no obstacle.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "CALC-PI-AC-4")]
+    public async Task A_calculation_with_a_shadow_is_not_deleted_before_it()
+    {
+        var kit = await ArrangeAsync(points: 1, rows: 1);
+        var shadowId = await AddShadowAsync(kit);
+
+        await using var db = Context();
+        var blocker = Assert.Single(await BlockersAsync(db, SourceDeletionKind.CalcSubject, kit.StreamId));
+        Assert.Equal("err.ECR-JOB-0409.sourceDeleteShadow", blocker.Key);
+        Assert.Equal("SH_" + _tag, Assert.Single(blocker.Items).Code);
+
+        Assert.Empty(await BlockersAsync(db, SourceDeletionKind.SourceEntity, kit.EntityId));
+        Assert.Empty(await BlockersAsync(db, SourceDeletionKind.CalcSubject, shadowId));
+    }
+
+    /// <summary>
+    /// F198: a shadow in the trash can still be restored, so the purge of its calculation waits for it; the mark is never taken off by the purge.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "CALC-PI-AC-4")]
+    public async Task The_purge_of_a_calculation_waits_for_its_shadow_in_the_trash()
+    {
+        var kit = await ArrangeAsync(points: 1, rows: 1);
+        var shadowId = await AddShadowAsync(kit);
+        await using (var db = Context())
+        {
+            await db.CalcSubjects.Where(s => s.Id == shadowId).ExecuteUpdateAsync(s => s.SetProperty(x => x.DeletedAt, Now));
+        }
+
+        int deletionId;
+        await using (var db = Context())
+        {
+            Assert.Empty(await BlockersAsync(db, SourceDeletionKind.CalcSubject, kit.StreamId));
+            var store = new SourceDeletionStore(db);
+            deletionId = await SoftDeleteAsync(db, store, (await store.ResolveScopeAsync(SourceDeletionKind.CalcSubject, kit.StreamId, default))!, Now);
+        }
+
+        await using (var db = Context())
+        {
+            var step = await new SourceDeletionStore(db).PurgeStepAsync(deletionId, 100, Now.AddMinutes(1), Guard(db), default);
+            Assert.Equal("err.ECR-JOB-0409.sourceDeleteShadow", step.Blocked?.Key);
+            Assert.Equal(0, step.Deleted);
+            Assert.Equal(kit.StreamId, await db.CalcSubjects.AsNoTracking().Where(s => s.Id == shadowId).Select(s => s.ShadowOfId).SingleAsync());
+        }
+
+        // The mark is off: nothing would get into the reports by the purge any more.
+        await using (var db = Context())
+        {
+            await db.CalcSubjects.Where(s => s.Id == shadowId).ExecuteUpdateAsync(s => s.SetProperty(x => x.ShadowOfId, (int?)null));
+            var store = new SourceDeletionStore(db);
+            var steps = 0;
+            while (!(await store.PurgeStepAsync(deletionId, 100, Now.AddHours(1), Guard(db), default)).Done)
+            {
+                Assert.True(++steps < 100, "the purge does not end");
+            }
+
+            Assert.False(await db.CalcSubjects.AnyAsync(s => s.Id == kit.StreamId));
+            Assert.True(await db.CalcSubjects.AnyAsync(s => s.Id == shadowId));
+        }
+    }
+
+    /// <summary>F198: the list of consequences is read again when the mark of the stream changed after it was shown.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "CALC-PI-AC-4")]
+    public async Task The_version_of_a_stream_changes_with_its_mark()
+    {
+        var kit = await ArrangeAsync(points: 1, rows: 1);
+        var shadowId = await AddShadowAsync(kit);
+        await using var db = Context();
+        var store = new SourceDeletionStore(db);
+        var marked = (await store.ResolveScopeAsync(SourceDeletionKind.CalcSubject, shadowId, default))!.Version;
+        await db.CalcSubjects.Where(s => s.Id == shadowId).ExecuteUpdateAsync(s => s.SetProperty(x => x.ShadowOfId, (int?)null));
+
+        Assert.NotEqual(marked, (await store.ResolveScopeAsync(SourceDeletionKind.CalcSubject, shadowId, default))!.Version);
+    }
+
+    /// <summary>A shadow of the stream of the kit, of the same view, switched off.</summary>
+    private async Task<int> AddShadowAsync(Kit kit)
+    {
+        await using var db = Context();
+        var methodologyId = await db.CalcSubjects.AsNoTracking().Where(s => s.Id == kit.StreamId).Select(s => s.MethodologyId).SingleAsync();
+        var shadow = new CalcSubject(
+            "SH_" + _tag, "Shadow " + _tag, kit.SourceId, string.Empty, "EventId", "Start", methodologyId, CalcSubjectGrain.Event, null,
+            new CalcSubjectStreamSettings(kit.EntityId, "EventId", null, null, null, null, null, CalcSubjectUnpackKind.None, null, null, false, null));
+        shadow.SetShadowOf(kit.StreamId);
+        db.CalcSubjects.Add(shadow);
+        await db.SaveChangesAsync();
+        await db.CalcSubjects.Where(s => s.Id == shadow.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.IsActive, false));
+        return shadow.Id;
+    }
+
+    private async Task<IReadOnlyList<SourceDeleteBlocker>> BlockersAsync(EcrDbContext db, SourceDeletionKind kind, int id)
+    {
+        var impact = new SourceDeleteImpactBuilder((await new SourceDeletionStore(db).ResolveScopeAsync(kind, id, default))!);
+        foreach (var provider in Providers(db))
+        {
+            await provider.ContributeAsync(impact, default);
+        }
+
+        return impact.Blockers;
+    }
+
+    /// <summary>The check of the purge task: only the providers that can refuse.</summary>
+    private SourcePurgeGuard Guard(EcrDbContext db)
+        => async (scope, ct) =>
+        {
+            var impact = new SourceDeleteImpactBuilder(scope);
+            foreach (var provider in Providers(db).OfType<ISourceDeleteBlockerProvider>())
+            {
+                await provider.ContributeAsync(impact, ct);
+            }
+
+            return impact.Blockers.Count == 0 ? null : impact.Blockers[0];
+        };
+
     private static async Task<int> SoftDeleteAsync(
         EcrDbContext db, SourceDeletionStore store, SourceDeletionScope scope, DateTime? purgeAfter = null)
     {

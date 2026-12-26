@@ -221,6 +221,7 @@ public sealed class GetTemplateStructureHandler(
             CalculationRole = row.CalculationRole,
             CalculationTarget = row.CalculationTarget,
             MonthNumber = row.MonthNumber,
+            UnitId = row.UnitId,
         };
     }
 }

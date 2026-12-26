@@ -79,7 +79,7 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock, IRowExc
         foreach (var table in issues.Where(i => byInstance.ContainsKey(i.TableInstanceId)).GroupBy(i => i.TableInstanceId))
         {
             var instance = byInstance[table.Key];
-            // B66: the summaries (RowInactive - one per table, YearResultHeld - one per column) are outside the ceiling: cutting them off
+            // B66: the summaries (RowInactive - one per table, YearResultHeld - one per column, CompositionSum - a bounded number) are outside the ceiling: cutting them off
             // with rows of smaller numbers would mean
             // again staying silent about the reason for the zero.
             var summaries = table.Where(i => IsSummary(i.Kind)).ToList();
@@ -287,7 +287,8 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock, IRowExc
 
     private static bool IsApprovedValue(string? kind) => kind is ICalculationIssueStore.YearResultHeld or ICalculationIssueStore.YearResultOutdated;
 
-    private static bool IsSummary(string? kind) => kind is ICalculationIssueStore.RowInactive or ICalculationIssueStore.YearResultHeld;
+    private static bool IsSummary(string? kind)
+        => kind is ICalculationIssueStore.RowInactive or ICalculationIssueStore.YearResultHeld or ICalculationIssueStore.CompositionSum;
 
     /// <summary>
     /// Names the columns of the held results of the year and leaves only the months that are still approved; no command when there are none.

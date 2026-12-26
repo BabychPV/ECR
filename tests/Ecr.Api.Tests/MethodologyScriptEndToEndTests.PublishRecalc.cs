@@ -1,7 +1,9 @@
 // tests/Ecr.Api.Tests/MethodologyScriptEndToEndTests.PublishRecalc.cs
 using System.Net;
 using System.Net.Http.Json;
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -111,6 +113,57 @@ public sealed partial class MethodologyScriptEndToEndTests
         Assert.Equal(
             cascaded,
             (await ResultsAsync(u.Worker, s).ConfigureAwait(true)).Select(r => FormattableString.Invariant($"{r.Output}|{r.Value:0.####}|{r.Stale}")).ToArray());
+    }
+
+    /// <summary>
+    /// The first calculation of a month goes on while the next version of the methodology is published: it has read the version from before. The month
+    /// has no numbers yet, so it is not among the calculated ones, and nothing said that what it ends with is out of date.
+    /// </summary>
+    /// <remarks>Mutation: list only the calculated months in the publication - red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F230")]
+    public async Task Methodology_marks_a_month_whose_first_calculation_goes_on_during_the_publication()
+    {
+        const int periodKey = 209903;
+        var s = await ArrangeAsync(periodKey, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        var u = await SignInAllAsync(app, s).ConfigureAwait(true);
+        var first = await PublishedAsync(u, s, "FG", ["OUT_A"]).ConfigureAwait(true);
+        await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
+        var next = await NewVersionAsync(u.Author, first).ConfigureAwait(true);
+        await SaveTextAsync(u.Author, next, $"rows from {s.TableCode};\noutput OUT_A : t = row.{s.ValueColumn} * 3;").ConfigureAwait(true);
+        await AddGoldenAsync(u.Author, next, s, rowIndex: 0, value: 10m, extra: [], expected: """{"OUT_A":30}""").ConfigureAwait(true);
+
+        await using var db = s.Builder.CreateContext();
+        Assert.False(
+            await db.CalculationRuns.AnyAsync(r => r.ProjectId == s.Document.ProjectId && r.PeriodKey == periodKey && r.Status == CalculationRun.CurrentStatus).ConfigureAwait(true),
+            "the month is calculated already");
+        var run = new CalculationRun(s.Document.ProjectId, periodKey, triggeredByUserId: null, DateTime.UtcNow, s.Document.DocumentId);
+        db.CalculationRuns.Add(run);
+        await db.SaveChangesAsync().ConfigureAwait(true);
+        Assert.False(await CascadePendingAsync(app, s, periodKey).ConfigureAwait(true), "nothing is published yet");
+
+        using (var published = await PublishRawAsync(u.Publisher, next, "2099-02-01").ConfigureAwait(true))
+        {
+            Assert.True(published.IsSuccessStatusCode, await published.Content.ReadAsStringAsync().ConfigureAwait(true));
+        }
+
+        // The mark itself: the queued calculation of the publication holds the month too, but it may fail.
+        var marks = await db.Database
+            .SqlQuery<DateTime>($"SELECT ChangedAt AS Value FROM aud.RowChange WHERE DocumentId = {s.Document.DocumentId} AND PeriodKey = {periodKey} AND TableRowId = 0 AND Origin = {CellChangeOrigins.MethodologyPublished}")
+            .ToListAsync().ConfigureAwait(true);
+        Assert.True(Assert.Single(marks) > run.StartedAt, "the mark is older than the run");
+
+        run.Complete("Succeeded", DateTime.UtcNow, profileJson: null, errorMessage: null);
+        run.MakeCurrent();
+        await db.SaveChangesAsync().ConfigureAwait(true);
+
+        Assert.True(await CascadePendingAsync(app, s, periodKey).ConfigureAwait(true), "the month was calculated with the version from before the publication");
+        await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
+        Assert.False(await CascadePendingAsync(app, s, periodKey).ConfigureAwait(true), "submit gate not released after the calculation");
+        Assert.Equal(30m, await SliceValueAsync(u.Worker, s, 0, "OUT_A").ConfigureAwait(true));
     }
 
     private async Task<Created> NewVersionAsync(HttpClient client, Created source)

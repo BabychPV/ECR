@@ -9,9 +9,12 @@ import { t } from '@/shared/i18n';
  * anchor). The month switcher in the header of such a document would only change the address without a new copy, so there is none.
  *
  * ⚠ `null`/`PerMonthCopies` (and any unknown value) — behaviour as before D-474.
+ *
+ * F250: in a project of quarters or of periods of its own the server keeps a copy for every period, whatever the layout: such a document has no
+ * anchor to go to, and led to the first period nobody could open the others. An unknown `periodKind` counts as months, as before.
  */
-export function isYearLayout(templateLayout: string | null | undefined): boolean {
-  return templateLayout === 'YearWithMonthColumns';
+export function isYearLayout(templateLayout: string | null | undefined, periodKind?: string | null): boolean {
+  return templateLayout === 'YearWithMonthColumns' && periodKind !== 'Quarterly' && periodKind !== 'Custom';
 }
 
 type PeriodState = components['schemas']['PeriodState'];

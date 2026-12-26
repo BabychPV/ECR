@@ -64,7 +64,7 @@ function show(detail: GasStreamDetail, onChanged = vi.fn()): ReturnType<typeof v
   render(
     <MantineProvider theme={testTheme}>
       <QueryClientProvider client={new QueryClient()}>
-        <StreamDetailBody stream={detail} components={[]} sumCheck={{ registryCode: 'CASES', ruleCode: 'PARTS_SUM', tolerance: '0.5' }} onChanged={onChanged} />
+        <StreamDetailBody stream={detail} components={[]} sumCheck={{ registryCode: 'CASES', ruleCode: 'PARTS_SUM', tolerance: '0.5', lowSumBelow: '90' }} onChanged={onChanged} />
       </QueryClientProvider>
     </MantineProvider>,
   );

@@ -98,7 +98,7 @@ public static class CellChangeOrigins
 
     /// <summary>
     /// The job that works out the formulas of an edit was lost (failed for good, cancelled): the formulas of this sheet in this month still
-    /// have the numbers of before the edit. One entry of <c>aud.RowChange</c> without a row, with or without a run of the month, for an approved
+    /// have the numbers of before the edit. Or another sheet, whose numbers they read, was calculated alone (F216). One entry of <c>aud.RowChange</c> without a row, with or without a run of the month, for an approved
     /// month too. The next calculation of the month takes it away; another edit does not, it works out only its own rows.
     /// </summary>
     /// <remarks>An input origin (not in <see cref="NotInputOriginsSql"/>), as <see cref="SheetReturned"/>.</remarks>

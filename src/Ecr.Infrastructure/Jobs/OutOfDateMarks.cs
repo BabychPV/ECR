@@ -23,6 +23,11 @@ namespace Ecr.Infrastructure.Jobs;
 /// the job: the list is the only place to add it (test <c>OutOfDateMarksTests</c>).
 /// </para>
 /// <para>
+/// A changed setting and a published version (<see cref="CellChangeOrigins.CalculationSettings"/>, <see cref="CellChangeOrigins.MethodologyPublished"/>) also mark a month
+/// whose first calculation is going on: it may have read what was there before, and no other entry says so. If that run fails, the month has a mark and no numbers;
+/// it reads as never calculated, and the next calculation takes the mark away.
+/// </para>
+/// <para>
 /// Not marked: a month without a current run and an approved sheet (no calculation would touch it), except for
 /// <see cref="CellChangeOrigins.ReadByOtherMonth"/> of an edit: there the number stays and the mark says that its input is another one now. The formulas of
 /// a lost job (<see cref="CellChangeOrigins.FormulasNotWorkedOut"/>) are marked in every month: an edit works them out without any run. So does an edit
@@ -61,6 +66,28 @@ public static class OutOfDateMarks
 
     /// <summary>The place in <see cref="MarkAsync"/> of the condition that marks a month without a run by what is stored in it.</summary>
     private const string StoredHere = "/*without a run: stored*/";
+
+    /// <summary>The place in <see cref="MarkAsync"/> of <see cref="GoingRead"/>, right after the documents are entered.</summary>
+    private const string GoingReadHere = "/*runs that go on: read*/";
+
+    /// <summary>The place in <see cref="MarkAsync"/> of <see cref="Going"/>.</summary>
+    private const string GoingHere = "/*without a run: going on*/";
+
+    /// <summary>
+    /// The runs of the project that go on. ⛔ Read before the current ones and not in one condition with them: a run that ends in between is found by one of the
+    /// two. A run that begins later waits for the documents entered here (<see cref="JournalOrder"/>) and reads the change.
+    /// </summary>
+    private const string GoingRead = """
+        DECLARE @going TABLE (DocumentId bigint NULL, PeriodKey int NOT NULL);
+        INSERT @going (DocumentId, PeriodKey)
+        SELECT r.DocumentId, r.PeriodKey
+          FROM calc.CalculationRun AS r WITH (FORCESEEK (IX_CalculationRun_Running (StartedAt)))
+         WHERE r.Status = N'Running' AND r.StartedAt >= '20000101' AND r.ProjectId = @project AND r.PeriodKey IS NOT NULL;
+        """;
+
+    /// <summary>A run of the document or of its project goes on in the month.</summary>
+    private const string Going =
+        "OR EXISTS (SELECT 1 FROM @going AS g WHERE g.PeriodKey = m.p AND (g.DocumentId = m.d OR g.DocumentId IS NULL))";
 
     /// <summary>The place in <see cref="Stored"/> of the condition for the formula <c>hf</c>.</summary>
     private const string ReadsHere = "/*without a run: reads*/";
@@ -146,13 +173,22 @@ public static class OutOfDateMarks
             CellChangeOrigins.SheetNameChanged => Stored.Replace(ReadsHere, ReadsSheetName, StringComparison.Ordinal),
             _ => string.Empty,
         };
+        var (goingRead, going) = origin is CellChangeOrigins.MethodologyPublished or CellChangeOrigins.CalculationSettings
+            ? (GoingRead, Going)
+            : (string.Empty, string.Empty);
         var marked = 0;
         var now = at ?? clock.UtcNow;
 
         // A mark tells about a change that is not in the journal by itself (a setting, a published version): never earlier than the start of a run that
         // has not read it. A moment that the caller names is meant as it is: a run that is already there may take the mark away.
         FormattableString InOrder(FormattableString sql) => JournalOrder.Ordered(
-            FormattableStringFactory.Create(sql.Format.Replace(StoredHere, stored, StringComparison.Ordinal), sql.GetArguments()), "@now", at is null ? "SELECT o.d AS DocumentId, o.p AS PeriodKey, @now AS ChangedAt FROM OPENJSON(@sheets) WITH (d bigint, p int) AS o" : JournalOrder.NoMonths,
+            FormattableStringFactory.Create(
+                sql.Format
+                    .Replace(StoredHere, stored, StringComparison.Ordinal)
+                    .Replace(GoingReadHere, goingRead, StringComparison.Ordinal)
+                    .Replace(GoingHere, going, StringComparison.Ordinal),
+                sql.GetArguments()),
+            "@now", at is null ? "SELECT o.d AS DocumentId, o.p AS PeriodKey, @now AS ChangedAt FROM OPENJSON(@sheets) WITH (d bigint, p int) AS o" : JournalOrder.NoMonths,
             "m.d", "m.p");
         foreach (var portion in sheets.OrderBy(m => m.DocumentId).ThenBy(m => m.PeriodKey).ThenBy(m => m.SheetDefId).Chunk(PortionSize))
         {
@@ -161,8 +197,9 @@ public static class OutOfDateMarks
                 .ExecuteSqlAsync(
                     InOrder($"""
                     SET NOCOUNT ON;
-                    DECLARE @now datetime2(3) = {now}, @sheets nvarchar(max) = {json};
+                    DECLARE @now datetime2(3) = {now}, @sheets nvarchar(max) = {json}, @project int = {projectId};
                     /*journal: enter*/
+                    /*runs that go on: read*/
                     SET NOCOUNT OFF;
                     INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
                                           Action, ChangedByUserId, Origin, CorrelationId)
@@ -182,8 +219,9 @@ public static class OutOfDateMarks
                                    ORDER BY t.Ordinal, i.Id) AS ti
                      WHERE ({withoutRun} = 1
                             OR EXISTS (SELECT 1 FROM calc.CalculationRun AS r
-                                        WHERE r.ProjectId = {projectId} AND r.PeriodKey = m.p AND r.Status = 'Current'
+                                        WHERE r.ProjectId = @project AND r.PeriodKey = m.p AND r.Status = 'Current'
                                           AND (r.DocumentId = m.d OR r.DocumentId IS NULL))
+                            /*without a run: going on*/
                             /*without a run: stored*/)
                     OPTION (RECOMPILE)
                     """),
@@ -203,8 +241,9 @@ public static class OutOfDateMarks
                 .ExecuteSqlAsync(
                     InOrder($"""
                     SET NOCOUNT ON;
-                    DECLARE @now datetime2(3) = {now}, @sheets nvarchar(max) = {json};
+                    DECLARE @now datetime2(3) = {now}, @sheets nvarchar(max) = {json}, @project int = {projectId};
                     /*journal: enter*/
+                    /*runs that go on: read*/
                     SET NOCOUNT OFF;
                     INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
                                           Action, ChangedByUserId, Origin, CorrelationId)
@@ -229,8 +268,9 @@ public static class OutOfDateMarks
                                         WHERE own.DocumentId = m.d AND own.PeriodKey = m.p AND ot.SheetDefId = m.s)
                        AND ({withoutRun} = 1
                             OR EXISTS (SELECT 1 FROM calc.CalculationRun AS r
-                                        WHERE r.ProjectId = {projectId} AND r.PeriodKey = m.p AND r.Status = 'Current'
+                                        WHERE r.ProjectId = @project AND r.PeriodKey = m.p AND r.Status = 'Current'
                                           AND (r.DocumentId = m.d OR r.DocumentId IS NULL))
+                            /*without a run: going on*/
                             /*without a run: stored*/)
                     OPTION (RECOMPILE)
                     """),

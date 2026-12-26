@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Persistence/CellFillers.cs
+using System.Globalization;
 using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
@@ -11,7 +12,23 @@ public sealed class CellFillers(EcrDbContext db) : ICellFillers
 {
     private sealed record Found(int ColumnDefId, string Column, string? RowKey, int Kind);
 
+    /// <summary>Name of the lock, with the table after it.</summary>
+    private const string Resource = "ecr.cell-fillers:";
+
     private sealed record Shared(string Column, string? RowKey, int Formulas, int Bindings, int Mappings, int Windows, int Events);
+
+    /// <inheritdoc />
+    public async Task HoldAsync(IReadOnlyCollection<int> columnDefIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(columnDefIds);
+        var table = await db.ColumnDefs.AsNoTracking().Where(c => columnDefIds.Contains(c.Id)).MinAsync(c => (int?)c.TableDefId, ct).ConfigureAwait(false);
+        if (table is { } id)
+        {
+            await PublicationOrder
+                .EnterAsync(db, Resource + id.ToString(CultureInfo.InvariantCulture), "Exclusive", LockWaitGuard.MessageKey, ct)
+                .ConfigureAwait(false);
+        }
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<SharedCell>> SharedOfSourceAsync(int sourceEntityId, CancellationToken ct)

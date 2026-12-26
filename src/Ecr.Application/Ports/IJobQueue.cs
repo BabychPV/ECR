@@ -240,8 +240,11 @@ public interface IJobQueue
     /// <summary>Завершує задачу успіхом; <c>false</c> — оренду втрачено.</summary>
     public Task<bool> CompleteAsync(JobClaimToken claim, CancellationToken ct);
 
-    /// <summary>Завершує задачу провалом; <c>false</c> — оренду втрачено.</summary>
-    public Task<bool> FailAsync(JobClaimToken claim, string reason, string? errorCode, CancellationToken ct);
+    /// <summary>
+    /// Завершує задачу провалом; <c>false</c> — оренду втрачено. <paramref name="details"/> - the whole reason when <paramref name="reason"/>
+    /// had to leave something out (<see cref="IJobProgressStore.GetErrorDetailsAsync"/>).
+    /// </summary>
+    public Task<bool> FailAsync(JobClaimToken claim, string reason, string? errorCode, CancellationToken ct, string? details = null);
 
     /// <summary>
     /// Повертає задачу в чергу із затримкою (ретрай виконавця). Наявна

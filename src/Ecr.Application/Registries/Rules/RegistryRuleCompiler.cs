@@ -513,6 +513,15 @@ public sealed class RegistryRuleCompiler(Parser parser)
             return null;
         }
 
+        if (RegistryRuleTemplates.NamesIncompleteBelow(parametersJson) && RegistryRuleTemplates.IncompleteBelow(parametersJson) is null)
+        {
+            diagnostics.Add(Parameter(
+                RegistryRuleTemplates.IncompleteBelowParameter,
+                RegistryRuleTemplates.Number(parametersJson, RegistryRuleTemplates.IncompleteBelowParameter)?.ToString(CultureInfo.InvariantCulture)
+                    ?? RegistryRuleTemplates.Text(parametersJson, RegistryRuleTemplates.IncompleteBelowParameter)));
+            return null;
+        }
+
         return RegistryRuleTemplates.ChildSumExpression(child.Code, composition.Code, field.Code, target.Value, tolerance.Value);
     }
 

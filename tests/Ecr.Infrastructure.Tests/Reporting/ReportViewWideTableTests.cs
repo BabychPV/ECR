@@ -551,6 +551,18 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         Assert.DoesNotContain("8060", refused.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>The remark on the health card is the width and nothing else the generator said of the same view.</summary>
+    [Theory]
+    [Trait("Requirement", "rpt-wide-view-row-size")]
+    [InlineData("")]
+    [InlineData("; type conflict across versions, exposed as nvarchar: A, B")]
+    [InlineData("; 188 names of links, sheets or rows left out, the view has no room for them (1024 columns): L1_Name_en, L1_Name_ru")]
+    [InlineData("; type conflict across versions, exposed as nvarchar: A; 2 names of links, sheets or rows left out, the view has no room for them (1024 columns): L1_Name_en")]
+    public void The_remark_about_the_width_ends_before_what_else_was_said(string beside)
+        => Assert.Equal(
+            "template T, sheet S, table A: 9000 bytes, the limit is 8060",
+            ReportViewGenerator.TooWide("row too wide: template T, sheet S, table A: 9000 bytes, the limit is 8060" + beside));
+
     /// <summary>
     /// F152: the server needed more than twenty seconds of processor time to plan the preview of 696 columns, and once more than the limit of
     /// thirty. Processor time is measured, not the clock: what else runs on the computer does not count. The rows are the first ones in order.

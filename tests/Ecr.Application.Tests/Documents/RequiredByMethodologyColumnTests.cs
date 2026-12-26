@@ -292,4 +292,154 @@ public sealed class RequiredByMethodologyColumnTests
         // позначка методології лишається відсутньою.
         Assert.All(slice.Columns, c => Assert.False(c.IsRequiredByMethodology));
     }
+
+    /// <summary>
+    /// F245: period 2 of a project of quarters is April-June, cut by the dates of the project. The empty inputs a row is asked for are those of
+    /// its own months - when a document is opened, checked and submitted - and never the column of February.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait("Finding", "F245")]
+    [InlineData(6, new[] { "KIND:Error", "QTY_M05:Warning", "QTY_M06:Warning" })]
+    [InlineData(5, new[] { "KIND:Error", "QTY_M05:Warning" })]
+    public async Task The_second_quarter_asks_for_the_columns_of_April_to_June(int lastMonth, string[] expected)
+    {
+        var quarter = Quarter(lastMonth, new("KIND", false), new("QTY", false));
+
+        Assert.All(await quarter.AskedAsync((Qty(4), 12m)), asked => Assert.Equal(expected, asked));
+    }
+
+    /// <summary>F245: a value in the column of February is no data of April-June: the row of the quarter is not refused for its other inputs.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait("Finding", "F245")]
+    public async Task A_value_of_February_is_no_data_of_the_second_quarter()
+    {
+        var quarter = Quarter(6, new("KIND", false), new("QTY", false));
+
+        Assert.All(await quarter.AskedAsync((Qty(2), 12m)), asked => Assert.Equal(new[] { "KIND:Info" }, asked));
+    }
+
+    /// <summary>
+    /// F245: an input that a script reads in a branch only is asked in each month of the quarter by the condition of that month: April takes the
+    /// branch, May does not, and June has no value to decide it.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait("Finding", "F245")]
+    public async Task A_branch_of_the_second_quarter_is_decided_month_by_month()
+    {
+        var quarter = Quarter(6, new("QTY", false), new("FLOW", true));
+
+        Assert.All(
+            await quarter.AskedAsync((Qty(4), 12m), (Qty(5), 5m)),
+            asked => Assert.Equal(new[] { "QTY_M06:Warning", "FLOW_M04:Warning" }, asked));
+    }
+
+    /// <summary>
+    /// F245: one column of the whole quarter, read in a branch that its months decide differently: nobody can say that the row needs it, so it is
+    /// asked for without a refusal.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait("Finding", "F245")]
+    public async Task A_branch_that_the_months_of_the_quarter_decide_differently_does_not_refuse()
+    {
+        var quarter = Quarter(6, new("QTY", false), new("KIND", true));
+
+        Assert.All(
+            await quarter.AskedAsync((Qty(4), 12m), (Qty(5), 5m), (Qty(6), 5m)),
+            asked => Assert.Equal(new[] { "KIND:Warning" }, asked));
+    }
+
+    private const int SecondQuarterKey = 202602;
+
+    private static int Qty(int month) => 20 + month;
+
+    /// <summary>A script that reads the fields; a conditional one only where <c>QTY</c> is above 10.</summary>
+    private static QuarterWorld Quarter(int lastMonth, params ReadField[] reads)
+    {
+        var table = new TableDef(1, EcrCode.Create("Main"), Text("Main"), 1, TableLayoutKind.MonthsInColumns, TableRowMode.Dynamic);
+        SetId(table, 3);
+        void Add(int id, string code, byte? month)
+        {
+            var column = new ColumnDef(3, EcrCode.Create(code), Text(code), id, CellDataType.Decimal);
+            SetId(column, id);
+            if (month is { } number)
+            {
+                column.SetMonth(true, number);
+            }
+
+            table.AddColumn(column);
+        }
+
+        Add(20, "KIND", null);
+        foreach (var month in new byte[] { 2, 4, 5, 6 })
+        {
+            Add(Qty(month), $"QTY_M{month:00}", month);
+            Add(30 + month, $"FLOW_M{month:00}", month);
+        }
+
+        var version = new MethodologyVersion(MethodologyId, "1.0", CalculationLevel.Configuration, 1, Now, MethodologyEngine.Script);
+        IReadOnlyList<MethodologyRule> rules = [version.AddRule(EcrCode.Create("all"), "{}", 100)];
+        version.Publish(publishedByUserId: 2, "quarter", new DateOnly(2026, 1, 1), testsPassed: true, Now);
+
+        var branch = reads.FirstOrDefault(r => r.InBranch)?.Code;
+        var guards = branch is null
+            ? null
+            : Ecr.Scripting.ScriptBranchGuards.Of(
+                Ecr.Scripting.ScriptCompiler.Compile(
+                    $"rows from Main;\noutput O : t = row.QTY > 10 ? row.{branch} : 0;\n",
+                    new Ecr.Scripting.ScriptCompileOptions(NumericMode.Strict, false)).Script!,
+                null);
+
+        var store = Substitute.For<IMethodologyStore>();
+        store.GetMethodologyIdsBoundToTableAsync(3, Arg.Any<CancellationToken>()).Returns(new List<int> { MethodologyId });
+        store.GetMethodologyIdsBoundPerTableAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+             .Returns(new Dictionary<int, IReadOnlyList<int>> { [3] = [MethodologyId] });
+        store.GetPublishedVersionsOfAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+             .Returns(new List<MethodologyVersion> { version });
+        store.GetRulesOfVersionsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns(rules);
+        store.GetRequiredInputsOfVersionsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+             .Returns(new List<MethodologyRequiredInput>());
+        store.GetReadFieldsOfVersionsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+             .Returns(reads
+                 .Select(r => new MethodologyReadFieldInfo(version.Id, r.Code, false, r.InBranch, r.InBranch ? guards!.Fields[r.Code] : null))
+                 .Prepend(new MethodologyReadFieldInfo(version.Id, "", false, true, guards?.Conditions))
+                 .ToList());
+        store.GetVersionLabelsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+             .Returns(new Dictionary<int, MethodologyVersionLabel> { [version.Id] = new(version.Id, "QUARTER_TEST", "1.0") });
+
+        var periods = Substitute.For<IPeriodStore>();
+        periods.FindPeriodBoundsAsync(Document, SecondQuarterKey, Arg.Any<CancellationToken>())
+               .Returns(new PeriodBounds(new DateOnly(2026, 4, 1), new DateOnly(2026, lastMonth, 1).AddMonths(1).AddDays(-1)));
+
+        return new QuarterWorld(new Ecr.Application.Documents.RequiredInputs.RequiredInputsScanner(store, periods), table);
+    }
+
+    private sealed record ReadField(string Code, bool InBranch);
+
+    private sealed record QuarterWorld(Ecr.Application.Documents.RequiredInputs.RequiredInputsScanner Scanner, TableDef Table)
+    {
+        /// <summary>What the row is asked for, as <c>column:severity</c>: the way of a document that is opened, then the way of a check and a submission.</summary>
+        public async Task<IReadOnlyList<string[]>> AskedAsync(params (int ColumnDefId, decimal Value)[] filled)
+        {
+            var one = await Scanner.PlanAsync(Document, SecondQuarterKey, 2, Table, CancellationToken.None);
+            var many = await Scanner.PlanManyAsync(Document, SecondQuarterKey, 2, [(Table, null)], CancellationToken.None);
+            CellRecord[] cells =
+            [
+                .. filled.Select(f => new CellRecord(
+                    new CellAddress(new PeriodKey(SecondQuarterKey), 1, f.ColumnDefId), 3, new CellValueData { ValueNumeric = f.Value })),
+            ];
+            string[] Asked(Ecr.Application.Documents.RequiredInputs.RequiredInputPlan plan)
+                =>
+                [
+                    .. Ecr.Application.Documents.RequiredInputs.RequiredInputsScanner
+                        .Scan(plan, Table, Table.Columns.ToDictionary(c => c.Id), cells, new Dictionary<string, long> { ["R1"] = 1 }, "en")
+                        .Select(m => $"{m.ColumnCode}:{m.Severity}"),
+                ];
+
+            return [Asked(one!), Asked(many[(3, null)])];
+        }
+    }
 }

@@ -33,6 +33,9 @@ public sealed partial class SheetCopyQuerySitesTests
         // ✎ perf-phase2: прогрів гарячого документа читає лише ОРИГІНАЛИ (SheetCopyId IS NULL) — зріз копії гріє той самий код.
         ["src/Ecr.Infrastructure/Persistence/Deletion/SourceDeleteImpactProviders.cs"] =
             "перегляд видалення джерела: стан погодження ВСІХ екземплярів аркуша (оригінал і копії) — погоджена копія теж блокує",
+        ["src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.TypedNumbers.cs"] =
+            "F190: a cell a source fills is one of an original, and the state of the original holds it (SheetCopyId IS NULL on both); a number in doubt is counted by its own row, that of a copy too: it is moved with the original",
+        ["src/Ecr.Infrastructure/Persistence/FieldMapConversionStore.OfProject.cs"] = "F190: originals only (SheetCopyId IS NULL), as FieldMapConversionStore.cs",
         ["src/Ecr.Infrastructure/Persistence/FieldMapConversionStore.cs"] =
             "D-603 крок 10: лише оригінали (SheetCopyId IS NULL) — комірки людини для позначок при переводі на прив'язку",
         ["src/Ecr.Application/Templates/DiscardTemplateVersionHandler.cs"] =
@@ -234,7 +237,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Forecast.cs"] =
             "D-581: пізніші читачі для політики впливу джерела — періоди й версії за екземплярами ОРИГІНАЛУ (SheetCopyId == null), як план каскаду",
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs"] =
-            "✎ PERF-06b (D-572): покривні періоди документа-джерела — за екземплярами ОРИГІНАЛУ (SheetCopyId IS NULL), як завантажувач складу",
+            "✎ PERF-06b (D-572): покривні періоди документа-джерела — за екземплярами ОРИГІНАЛУ (SheetCopyId IS NULL), як завантажувач складу; "
+            + "F231: the quarters a run records per sheet - the original and every copy, each by its own approval",
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.ChangedReads.cs"] =
             "the tables of a month as a fingerprint, copies included on purpose: a copy added or removed makes what changed unknown",
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.WatchLaterMonths.cs"] =
@@ -296,6 +300,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "SheetStates/Sheets: ключ КОД#sheetCopyId, стан СВОГО рядка складу; WhereState — те саме; Distinct id/кодів аркушів",
         ["src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.cs"] =
             "fx-approved-month-mark: the state, the instances and the journal entry of the same copy (NULL is the original)",
+        ["src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.Formulas.cs"] =
+            "F210: the versions of all approved sheets, originals and copies; a changed value counts only in the copy the formula reads (0 is the original)",
         ["src/Ecr.Infrastructure/Persistence/BindingCondition.cs"] =
             "the row that a condition of a binding is asked about: its values are looked for in the copy the caller names (0 - the original)",
         ["src/Ecr.Infrastructure/Persistence/MonthNumbers.cs"] =

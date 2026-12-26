@@ -1,5 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/SharedReadChangesReaderTests.cs
 using System.Globalization;
+using Ecr.Application.Calculations;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
@@ -531,6 +532,37 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
         var formula = 1_250_000_000 + doc.TableDefId;
         await RegistryAsync(formula, Approved.AddHours(-1));
         await RunAsync(doc, Approved.AddHours(1), "sheet:0", (doc.SheetDefId, Approved.AddMinutes(-50)));
+
+        Assert.Empty((await FindAsync(doc, columns: [], formulas: [formula], sheets: [new(doc.SheetDefId, null)])).Formulas);
+    }
+
+    /// <summary>
+    /// What a calculation recorded of the numbers from before the approval is read in parts: a part that is no object tells nothing, the others count, as
+    /// they do when the record is read in the program. The approver must not get an error instead of the changes.
+    /// </summary>
+    /// <remarks>
+    /// Mutation: in <c>FullCalculation.RecordedBeforeApproval</c> read <c>bg.[value]</c> without looking at its type - red, SQL Server ends the question
+    /// with error 13609.
+    /// </remarks>
+    /// <param name="damaged">The part before the good one, <c>{0}</c> - the sheet.</param>
+    [Theory]
+    [InlineData("1")]
+    [InlineData("\"text\"")]
+    [InlineData("null")]
+    [InlineData("[{0}]")]
+    [InlineData("{{\"sheets\":{0},\"numbers\":7}}")]
+    [Trait("Finding", "B23-16")]
+    public async Task A_damaged_part_of_the_record_before_the_approval_is_left_out(string damaged)
+    {
+        var doc = await _builder.BuildAsync(Period);
+        var formula = 1_270_000_000 + doc.TableDefId;
+        await RegistryAsync(formula, Approved.AddHours(-1));
+        var sheet = doc.SheetDefId.ToString(CultureInfo.InvariantCulture);
+        var part = string.Format(CultureInfo.InvariantCulture, damaged, sheet);
+        var good = string.Create(
+            CultureInfo.InvariantCulture,
+            $"{{\"{NumbersBeforeApproval.SheetsKey}\":[{sheet}],\"{NumbersBeforeApproval.NumbersKey}\":{{\"{sheet}\":\"{Approved.AddMinutes(-50):yyyy-MM-ddTHH:mm:ss.fff}\"}}}}");
+        await RunAsync(doc, Approved.AddHours(1), "sheet:0", more: $",\"{NumbersBeforeApproval.ProfileKey}\":[{part},{good}]");
 
         Assert.Empty((await FindAsync(doc, columns: [], formulas: [formula], sheets: [new(doc.SheetDefId, null)])).Formulas);
     }

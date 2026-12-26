@@ -197,7 +197,7 @@ internal sealed partial class SourceImpactAssessor(
     /// ✎ PERF-06b (<c>D-572</c>): місяці (1–12), які зміна джерела донесе до каскаду, і чому увесь рік (<c>null</c> місяців).
     /// </summary>
     /// <remarks>
-    /// Місячне джерело — свій місяць (хук і тригер ставлять задачу місяця). Річне/квартальне: затвердження/повернення — увесь рік
+    /// Місячне джерело — свій місяць, a page for each month also the months edited on it or held by it (F104, F217, <see cref="PageMonthsAsync"/>). Річне/квартальне: затвердження/повернення — увесь рік
     /// (<see cref="Jobs.SourceApprovalChangeTrigger"/>: місяць лише в місячного); правка — місяці МІСЯЧНИХ колонок правки, якщо
     /// черга несе місяці (<see cref="ICalculationTrigger.CarriesSourceMonths"/>), прохід формул не змінить жодної іншої колонки
     /// (<see cref="WritesOtherColumnAsync"/>, інакше <c>SourceDocumentChangeHook.EditedMonthsAsync</c> місяців не дасть) і доказ
@@ -209,7 +209,10 @@ internal sealed partial class SourceImpactAssessor(
     {
         if (kind == PeriodKind.Monthly)
         {
-            return ([periodKey % 100], null);
+            // F217: an approval or a reopening shows or hides the whole page, whatever months were edited.
+            return (await PageMonthsAsync(
+                    documentId, periodKey, change == SourceApprovalChange.Edited ? editedMonths : null, ct)
+                .ConfigureAwait(false), null);
         }
 
         if (change != SourceApprovalChange.Edited)
@@ -242,12 +245,41 @@ internal sealed partial class SourceImpactAssessor(
     }
 
     /// <summary>
+    /// F104: the months an edit of a page of a monthly source reaches, as <see cref="Jobs.SourceDocumentChangeHook"/> tells them: the month of the
+    /// page and those of the edited columns; when the source may carry a month into another one, or the caller does not name the months, also every
+    /// month the page holds.
+    /// </summary>
+    private async Task<IReadOnlyList<int>> PageMonthsAsync(
+        long documentId, int periodKey, IReadOnlyCollection<int>? editedMonths, CancellationToken ct)
+    {
+        var own = periodKey % 100;
+        if (!await Jobs.SourceDocumentChangeHook.HoldsOtherMonthsAsync(db, documentId, periodKey, ct).ConfigureAwait(false))
+        {
+            return [own];
+        }
+
+        HashSet<int> edited = editedMonths?.Where(m => m is >= 1 and <= 12).ToHashSet() ?? [];
+        var known = edited.Count > 0 && trigger?.CarriesSourceMonths == true && planner is not null
+            && !await WritesOtherColumnAsync(documentId, periodKey, edited, ct, unreadTotals: true).ConfigureAwait(false)
+            && await planner.SourceKeepsMonthsAsync(documentId, ct).ConfigureAwait(false);
+        var held = known
+            ? []
+            : (await Jobs.SourceDocumentChangeHook.HeldMonthsAsync(db, [(documentId, periodKey)], ct).ConfigureAwait(false))[(documentId, periodKey)];
+        return [.. edited.Concat(held).Append(own).Distinct().Order()];
+    }
+
+    /// <summary>
     /// Чи прохід формул правки місячних колонок <paramref name="months"/> змінить колонку, що НЕ є місячною колонкою цих місяців
     /// (річний підсумок, формула рядка, інший місяць), — транзитивно за залежностями формул версій документа періоду (насіння —
     /// усі місячні колонки цих місяців: більше, не менше).
     /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Period.</param>
+    /// <param name="months">The edited months.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <param name="unreadTotals">F104: a page of a month - a formula column without a month counts only when a methodology names it.</param>
     private async Task<bool> WritesOtherColumnAsync(
-        long documentId, int periodKey, IReadOnlyCollection<int> months, CancellationToken ct)
+        long documentId, int periodKey, IReadOnlyCollection<int> months, CancellationToken ct, bool unreadTotals = false)
     {
         var versionIds = await (
                 from i in db.TableInstances.AsNoTracking()
@@ -271,6 +303,7 @@ internal sealed partial class SourceImpactAssessor(
                     d.TableDefId,
                     TargetId = tc == null ? (int?)null : tc.Id,
                     TargetMonth = tc != null && tc.IsMonthColumn ? (int?)tc.MonthNumber : null,
+                    TotalCode = tc != null && !tc.IsMonthColumn && tc.DataType == CellDataType.Formula ? tc.Code : null,
                 })
             .ToListAsync(ct).ConfigureAwait(false);
         if (edges.Count == 0)
@@ -297,9 +330,16 @@ internal sealed partial class SourceImpactAssessor(
         // таблиця вже в наборі. Похідна іншого місяця чи не-місячна (зокрема в таблиці поза насінням) одразу дає «так».
         // Мутант без `tables.Add` був еквівалентним (тест не червонів) — мертву гілку прибрано, поведінку стереже
         // `SourceImpactCascadeParityTests.Ребро_вся_таблиця_через_похідну_колонку_дає_річну_колонку`.
-        return edges.Any(e => ((e.ColumnDefId is { } c && changed.Contains(c))
-                               || (e.ColumnDefId is null && e.TableDefId is { } t && tables.Contains(t)))
-                              && (e.TargetId is null || e.TargetMonth is not { } month || !wanted.Contains(month)));
+        var others = edges.Where(e => ((e.ColumnDefId is { } c && changed.Contains(c))
+                                       || (e.ColumnDefId is null && e.TableDefId is { } t && tables.Contains(t)))
+                                      && (e.TargetId is null || e.TargetMonth is not { } month || !wanted.Contains(month)))
+            .ToList();
+        return others.Count > 0
+            && (!unreadTotals
+                || others.Exists(e => e.TotalCode is null)
+                || await Jobs.SourceDocumentChangeHook
+                    .MethodologiesNameAsync(db, [(documentId, periodKey)], [.. others.Select(e => e.TotalCode!).Distinct()], ct)
+                    .ConfigureAwait(false));
     }
 
     private async Task<List<SourceImpactConsumer>> ConsumersAsync(

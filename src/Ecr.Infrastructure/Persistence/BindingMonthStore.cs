@@ -23,7 +23,7 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
     public async Task<IReadOnlyList<CalculatedTableMonth>> ListCalculatedAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
         => tableDefIds.Count == 0
             ? []
-            : await ListCalculatedAsync(tableDefIds, await FewDocumentsAsync(tableDefIds, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+            : await ListCalculatedAsync(tableDefIds, await FewDocumentsAsync(db, tableDefIds, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
 
     /// <summary>The same answer both ways.</summary>
     /// <param name="tableDefIds">Tables.</param>
@@ -66,20 +66,25 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
     }
 
     /// <summary>
-    /// Whether looking up the documents concerned is cheaper than reading the index of all instances. A document costs about four pages in
-    /// each of its twelve months, a page of the index holds about 180 instances; the number of instances comes from the metadata. The count
-    /// stops at the first document that is too many.
+    /// Whether looking up the documents concerned is cheaper than reading the index of all instances. A document costs some pages in each of
+    /// its twelve months, a page of the index holds about 180 instances; the number of instances comes from the metadata. The count stops at the
+    /// first document that is too many.
     /// </summary>
-    private async Task<bool> FewDocumentsAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
+    /// <param name="db">Context.</param>
+    /// <param name="tableDefIds">Tables.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <param name="pagesPerMonth">What a document costs in a month: about four pages for its tables alone, more where the statement asks further.</param>
+    internal static async Task<bool> FewDocumentsAsync(
+        EcrDbContext db, IReadOnlyCollection<int> tableDefIds, CancellationToken ct, int pagesPerMonth = 4)
         => await db.Database
             .SqlQuery<int>(FormattableStringFactory.Create($$"""
                 SELECT CASE WHEN (SELECT COUNT_BIG(*)
                                     FROM (SELECT TOP (few.Documents + 1) own.Id FROM {{ConcernedDocuments}}) AS counted) <= few.Documents
                             THEN 1 ELSE 0 END AS Value
-                  FROM (SELECT ISNULL(SUM(p.rows), 0) / (12 * 4 * 180) AS Documents
+                  FROM (SELECT ISNULL(SUM(p.rows), 0) / (12 * {1} * 180) AS Documents
                           FROM sys.partitions AS p
                          WHERE p.object_id = OBJECT_ID(N'doc.TableInstance') AND p.index_id IN (0, 1)) AS few
-                """, JsonSerializer.Serialize(tableDefIds)))
+                """, JsonSerializer.Serialize(tableDefIds), pagesPerMonth))
             .SingleAsync(ct)
             .ConfigureAwait(false) == 1;
 
@@ -110,7 +115,7 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
     /// The projects with a version of the asked tables, now or in earlier months, with its template. The version of a project without a line of
     /// its template stands in the project itself.
     /// </summary>
-    private const string AskedProjects = $"""
+    internal const string AskedProjects = $"""
         (SELECT DISTINCT has.ProjectId AS ProjectId, v.TemplateId AS TemplateId
            FROM (SELECT DISTINCT tv.Id AS Id, tv.TemplateId AS TemplateId FROM {AskedTables}) AS v
           CROSS APPLY (SELECT p.Id AS ProjectId FROM doc.Project AS p WHERE p.TemplateVersionId = v.Id
@@ -126,6 +131,7 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
     /// Documents of the asked templates in these projects. A document that names no template is of the main template of its project (the start of
     /// the application writes it in), so it is looked up too.
     /// </summary>
+    /// <remarks>The join hint fixes the order of the whole statement; what is composed further has its own text (<see cref="InstancesOfTables"/>).</remarks>
     private const string ConcernedDocuments = $"""
         {AskedProjects} AS asked
           INNER LOOP JOIN doc.Document AS own WITH (FORCESEEK (UQ_Document (ProjectId)))
@@ -141,15 +147,37 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
              ON i.PeriodKey = op.PeriodKey AND i.DocumentId = own.Id)
         """;
 
+    /// <summary>
+    /// The instances of the asked tables (<c>{0}</c>, ids as JSON), looked up by the documents concerned: for a query composed over it. A document
+    /// without a template of its own may come twice, when its project has two of the asked templates: the caller is distinct.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Each TOP is above every possible number of rows and leaves nothing out: it keeps the look-up apart from the rest of the statement. As
+    /// plain joins the server refused the statement (8622) as soon as the asked tables were a condition here; a join hint would fix the order of the
+    /// composed part too.
+    /// </remarks>
+    internal const string InstancesOfTables = $"""
+        SELECT i.*
+          FROM {AskedProjects} AS asked
+         CROSS APPLY (SELECT TOP (2147483647) own.Id
+                        FROM doc.Document AS own WITH (FORCESEEK (UQ_Document (ProjectId)))
+                       WHERE own.ProjectId = asked.ProjectId AND (own.TemplateId = asked.TemplateId OR own.TemplateId IS NULL)) AS o
+          JOIN doc.Period AS op ON op.ProjectId = asked.ProjectId
+         CROSS APPLY (SELECT TOP (2147483647) ti.*
+                        FROM doc.TableInstance AS ti WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                       WHERE ti.PeriodKey = op.PeriodKey AND ti.DocumentId = o.Id
+                         AND ti.TableDefId IN (SELECT CAST(a.[value] AS int) FROM OPENJSON({0}) AS a)) AS i
+        """;
+
     /// <inheritdoc />
-    public Task MarkAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct)
+    public Task<int> MarkAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct)
         => MarkAsync(tableDefIds, months, CellChangeOrigins.CalculationSettings, ct);
 
     /// <inheritdoc />
-    public Task MarkPublishedAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct)
+    public Task<int> MarkPublishedAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct)
         => MarkAsync(tableDefIds, months, CellChangeOrigins.MethodologyPublished, ct);
 
-    private async Task MarkAsync(
+    private async Task<int> MarkAsync(
         IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, string origin, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(tableDefIds);
@@ -157,20 +185,23 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
         var open = months.Where(m => !m.Approved).ToList();
         if (open.Count == 0)
         {
-            return;
+            return 0;
         }
 
+        var written = 0;
         var sheets = await db.TableDefs.AsNoTracking().Where(t => tableDefIds.Contains(t.Id)).Select(t => t.SheetDefId).Distinct()
             .ToListAsync(ct).ConfigureAwait(false);
         foreach (var project in open.GroupBy(m => m.ProjectId).OrderBy(g => g.Key))
         {
-            await OutOfDateMarks
+            written += await OutOfDateMarks
                 .MarkAsync(
                     db, clock ?? new SystemClock(), project.Key,
                     [.. project.SelectMany(m => sheets.Select(s => new OutOfDateMarks.SheetMonth(m.DocumentId, m.PeriodKey, s)))],
                     origin, ct)
                 .ConfigureAwait(false);
         }
+
+        return written;
     }
 
     /// <inheritdoc />
@@ -314,6 +345,48 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
             .SingleAsync(ct)
             .ConfigureAwait(false) == 1;
     }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The question starts at the runs, not at the documents: those going on are a handful with an index of their own, and the finished ones are sought by
+    /// their end in the projects of the tables. An end is stored in whole milliseconds, cut down. A run without a month is no calculation of one.
+    /// </remarks>
+    public async Task<IReadOnlyList<CalculatedTableMonth>> ListCalculatedDuringAsync(
+        IReadOnlyCollection<int> tableDefIds, DateTime since, DateTime until, CancellationToken ct)
+        => tableDefIds.Count == 0
+            ? []
+            : await db.Database
+                .SqlQuery<CalculatedTableMonth>(FormattableStringFactory.Create($$"""
+                    SELECT d.Id AS DocumentId, pe.PeriodKey AS PeriodKey, pe.PeriodEnd AS PeriodEnd, d.ProjectId AS ProjectId,
+                           CAST(MIN(CASE WHEN a.Status = 2 THEN 1 ELSE 0 END) AS bit) AS Approved
+                      FROM (SELECT going.ProjectId, going.PeriodKey, going.DocumentId
+                              FROM calc.CalculationRun AS going WITH (FORCESEEK (IX_CalculationRun_Running (StartedAt)))
+                             WHERE going.Status = N'Running' AND going.StartedAt <= {2} AND going.PeriodKey IS NOT NULL
+                             UNION
+                            SELECT ended.ProjectId, ended.PeriodKey, ended.DocumentId
+                              FROM (SELECT DISTINCT concerned.ProjectId AS ProjectId FROM {{AskedProjects}} AS concerned) AS project
+                             INNER LOOP JOIN calc.CalculationRun AS ended WITH (FORCESEEK (IX_CalculationRun_Project_FinishedAt (ProjectId, FinishedAt)))
+                                ON ended.ProjectId = project.ProjectId AND ended.FinishedAt >= {1}
+                             WHERE ended.Status = N'Current' AND ended.StartedAt <= {2} AND ended.PeriodKey IS NOT NULL) AS run
+                     INNER LOOP JOIN doc.Document AS d ON d.ProjectId = run.ProjectId AND (run.DocumentId IS NULL OR run.DocumentId = d.Id)
+                     INNER LOOP JOIN doc.Period AS pe ON pe.ProjectId = run.ProjectId AND pe.PeriodKey = run.PeriodKey
+                     INNER LOOP JOIN doc.Period AS ofYear ON ofYear.ProjectId = run.ProjectId
+                       AND ofYear.PeriodKey BETWEEN run.PeriodKey / 100 * 100 + 1 AND run.PeriodKey / 100 * 100 + 99
+                     INNER LOOP JOIN doc.TableInstance AS ti WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                        ON ti.PeriodKey = ofYear.PeriodKey AND ti.DocumentId = d.Id
+                     INNER LOOP JOIN cfg.TableDef AS td ON td.Id = ti.TableDefId
+                       AND td.Id IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({0}) AS j)
+                     INNER LOOP JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
+                     INNER LOOP JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
+                      LEFT LOOP JOIN wf.ApprovalState AS a
+                        ON a.DocumentId = d.Id AND a.SheetDefId = sd.Id AND a.PeriodKey = pe.PeriodKey
+                       AND ISNULL(a.SheetCopyId, 0) = ISNULL(ti.SheetCopyId, 0) AND tv.WorkflowMode = 0
+                     WHERE {{NoSnapshot("pe.PeriodKey")}}
+                     GROUP BY d.Id, d.ProjectId, pe.PeriodKey, pe.PeriodEnd
+                    """, JsonSerializer.Serialize(tableDefIds), since.AddMilliseconds(-1), until))
+                .OrderBy(m => m.DocumentId).ThenBy(m => m.PeriodKey)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
 
     /// <summary>The month has no values saved when the year was archived: such a month shows the saved bindings.</summary>
     private static string NoSnapshot(string period)

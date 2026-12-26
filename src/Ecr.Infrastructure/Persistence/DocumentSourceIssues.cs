@@ -700,9 +700,83 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
     internal static int OwnerPeriod(PeriodKind kind, int year, int month) => (year * 100) + kind switch
     {
         PeriodKind.Yearly => 1,
-        PeriodKind.Quarterly => (((month - 1) / 3) * 3) + 1,
+        PeriodKind.Quarterly => ((month - 1) / 3) + 1,
         _ => month,
     };
+
+    /// <summary>
+    /// F231: whether the run recorded the quarters of the source before the update, under the numbers 01, 04, 07 and 10, and so has nothing for
+    /// the quarter of <paramref name="month"/>. No quarter has the number 07, so it tells the two apart. The first and the fourth
+    /// quarter have their own state in such a record.
+    /// </summary>
+    /// <param name="known">Recorded states.</param>
+    /// <param name="sourceKey">Prefix of the source.</param>
+    /// <param name="source">Chosen source document.</param>
+    /// <param name="year">Year.</param>
+    /// <param name="month">Month of the source.</param>
+    private static bool RecordedWithoutQuarter(
+        Dictionary<string, string>? known, string sourceKey, SourceYear source, int year, int month)
+        => source.PeriodKind == PeriodKind.Quarterly && known is not null
+           && known.ContainsKey(StateKey(sourceKey, source.DocumentId, (year * 100) + 7))
+           && !known.ContainsKey(StateKey(sourceKey, source.DocumentId, OwnerPeriod(source.PeriodKind, year, month)));
+
+    /// <summary>
+    /// The state of a run that recorded the quarters under the old numbers (<see cref="RecordedWithoutQuarter"/>), with the second and the third
+    /// quarter as they are now: for a period nothing has changed for since that run. All else stays as recorded.
+    /// </summary>
+    /// <param name="recorded">State of the run.</param>
+    /// <param name="current">State now.</param>
+    /// <param name="sheets">
+    /// The sheets it is recorded for, originals and copies, as in <see cref="WithSheets"/>: the quarters of the month stay as they were, and so does what
+    /// a sheet has recorded already. <c>null</c> - for the whole month.
+    /// </param>
+    /// <returns><c>null</c> - there is nothing to record.</returns>
+    internal static string? WithQuarters(string? recorded, string current, IReadOnlyCollection<(int SheetDefId, long? CopyId)>? sheets = null)
+    {
+        if (Jobs.SeenSourceStates.Parse(recorded) is not { } before || Jobs.SeenSourceStates.Parse(current) is not { } now)
+        {
+            return null;
+        }
+
+        // The key ends with the period: here it is cut after the year. A source of months has the number 07 now as well.
+        var years = now.Keys
+            .Where(k => k.EndsWith("02", StringComparison.Ordinal))
+            .Select(k => k[..^2])
+            .Where(y => before.ContainsKey(y + "07") && !before.ContainsKey(y + "02") && !now.ContainsKey(y + "07"))
+            .ToList();
+        if (years.Count == 0)
+        {
+            return null;
+        }
+
+        var states = new SortedDictionary<string, string>(before.ToDictionary(), StringComparer.Ordinal);
+        if (sheets is not null)
+        {
+            var known = states.Count;
+            foreach (var quarter in years.SelectMany(y => new[] { y + "02", y + "03" }).Where(now.ContainsKey))
+            {
+                foreach (var sheet in sheets)
+                {
+                    states.TryAdd(SheetPrefix(sheet) + quarter, now[quarter]);
+                }
+            }
+
+            return states.Count == known ? null : System.Text.Json.JsonSerializer.Serialize(states);
+        }
+
+        foreach (var year in years)
+        {
+            states.Remove(year + "07");
+            states.Remove(year + "10");
+            states[year + "02"] = now[year + "02"];
+            if (now.TryGetValue(year + "03", out var third))
+            {
+                states[year + "03"] = third;
+            }
+        }
+
+        return System.Text.Json.JsonSerializer.Serialize(states);
+    }
 
     /// <summary>
     /// Які стани мають джерела (з читанням із документа для <c>Any</c>); кеш на екземпляр. ✎ hse400-direct-ref P2: джерела —

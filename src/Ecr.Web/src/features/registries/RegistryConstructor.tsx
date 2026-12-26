@@ -20,16 +20,22 @@ import type {
 import {
   RuleKinds,
   Severities,
-  isComplete,
+  canFire,
+  hasRuleMessage,
   isFieldComplete,
+  isIncompleteBelow,
   isTolerance,
+  readsIncompleteBelow,
+  saysWhatIsWrong,
   hasLostParameters,
   sumRuleParameters,
+  withIncompleteBelow,
   withTolerance,
   type LevelEdits,
   type RoleEdits,
   type LinkEdits,
   type FieldDraft,
+  type IncompleteSum,
   type RuleDraft,
   type SumForms,
   type SumRuleParameters,
@@ -564,12 +570,15 @@ function RuleCondition({
   rule,
   canEdit,
   isSumOpen,
+  limitOf,
   onChange,
 }: {
   readonly rule: RuleDraft;
   readonly canEdit: boolean;
   /** The form "Sum of the parts" is open: it replaces what would be typed here. */
   readonly isSumOpen: boolean;
+  /** The sum of which the limit of an incomplete sum is read. */
+  readonly limitOf: IncompleteSum;
   readonly onChange: (rule: RuleDraft) => void;
 }): JSX.Element {
   const sum = sumRuleParameters(rule);
@@ -588,12 +597,15 @@ function RuleCondition({
         }
         value={rule.expression}
         disabled={!canEdit || isSumOpen}
-        error={canEdit && !isComplete(rule) ? t('registries.ruleIncomplete') : undefined}
+        error={canEdit && !canFire(rule) ? t('registries.ruleIncomplete') : undefined}
         onChange={(event) => onChange({ ...rule, expression: event.currentTarget.value })}
       />
     );
   }
 
+  // Nothing reads the limit of another sum: it is not offered there. A wrong one stops the save, so it has to be seen all the same.
+  const isLimitRead = readsIncompleteBelow(sum, limitOf);
+  const isLimitTaken = isIncompleteBelow(sum);
   return (
     <>
       <TextInput
@@ -618,6 +630,18 @@ function RuleCondition({
         error={canEdit && !isTolerance(sum.tolerance) ? t('registries.rules.badTolerance') : undefined}
         onValueChange={(next) => onChange(withTolerance(rule, next))}
       />
+      {(isLimitRead || !isLimitTaken) && (
+        <DecimalInput
+          size="xs"
+          w={260}
+          label={t('registries.rules.incompleteBelow')}
+          description={isLimitRead ? t('registries.rules.incompleteBelowHint') : undefined}
+          value={sum.incompleteBelow}
+          disabled={!canEdit || isSumOpen}
+          error={canEdit && !isLimitTaken ? t('registries.rules.badIncompleteBelow', { target: sum.target }) : undefined}
+          onValueChange={(next) => onChange(withIncompleteBelow(rule, next))}
+        />
+      )}
     </>
   );
 }
@@ -645,6 +669,8 @@ export function RegistryRules({
   /** The registry of the rules (what a sum rule can add up are its parts) and the open forms. Without it nothing is offered. */
   readonly sums?: {
     readonly registryId: number;
+    /** The sum of which the limit of an incomplete sum is read; absent - of none. */
+    readonly limitOf?: IncompleteSum | undefined;
     readonly forms: SumForms;
     /** The values of the form of a rule; `null` - it is closed. */
     readonly onChange: (index: number, values: SumRuleParameters | null) => void;
@@ -719,7 +745,13 @@ export function RegistryRules({
                 </Badge>
               )}
 
-              <RuleCondition rule={rule} canEdit={canEdit} isSumOpen={form !== undefined} onChange={(next) => onChange(index, next)} />
+              <RuleCondition
+                rule={rule}
+                canEdit={canEdit}
+                isSumOpen={form !== undefined}
+                limitOf={sums?.limitOf ?? null}
+                onChange={(next) => onChange(index, next)}
+              />
 
               <Select
                 allowDeselect={false}
@@ -742,6 +774,26 @@ export function RegistryRules({
                 }
               />
             </Group>
+            <TextInput
+              size="xs"
+              label={t('registries.rules.message')}
+              description={
+                <>
+                  {t('registries.rules.messageHint')}
+                  {/* A saved rule without a message: the save is not stopped, so it is no error of the field. */}
+                  {canEdit && hasRuleMessage(rule) && !saysWhatIsWrong(rule) && (
+                    <Text span display="block" size="xs" c="var(--ecr-warning)">
+                      {t('registries.rules.messageRequired')}
+                    </Text>
+                  )}
+                </>
+              }
+              placeholder={localized({ values: rule.otherMessages ?? null })}
+              value={rule.message}
+              disabled={!canEdit}
+              error={canEdit && !hasRuleMessage(rule) ? t('registries.rules.messageRequired') : undefined}
+              onChange={(event) => onChange(index, { ...rule, message: event.currentTarget.value })}
+            />
             {canEdit && sums !== undefined && rule.ruleKind === 'Expression' && (
               form !== undefined ? (
                 <SumRuleForm
@@ -761,7 +813,7 @@ export function RegistryRules({
                   variant="subtle"
                   style={{ alignSelf: 'start' }}
                   aria-label={`${t('registries.rules.chooseSum')}: ${rule.code}`}
-                  onClick={() => sums.onChange(index, sumRuleParameters(rule) ?? { child: '', field: '', target: '', tolerance: '' })}
+                  onClick={() => sums.onChange(index, sumRuleParameters(rule) ?? { child: '', field: '', target: '', tolerance: '', incompleteBelow: '' })}
                 >
                   {t('registries.rules.chooseSum')}
                 </Button>

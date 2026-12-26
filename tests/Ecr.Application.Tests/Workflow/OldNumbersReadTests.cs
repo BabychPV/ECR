@@ -808,6 +808,29 @@ public sealed class OldNumbersReadTests
     }
 
     /// <summary>
+    /// A sheet was renamed, and the month before stands on another version of the template: its mark names a table that the version of the reader does not
+    /// have. What reads the number made from the name there is old; a sheet without such a formula holds nobody.
+    /// </summary>
+    /// <remarks>Mutation: the tables of <c>RenamedSheetTables</c> that this version does not have are passed over - B is submitted with the old number.</remarks>
+    [Fact]
+    [Trait("Finding", "B23-54")]
+    public async Task A_sheet_renamed_in_a_month_on_another_template_version_is_a_cause()
+    {
+        const int february = 202602;
+        const int ofAnotherVersion = 9000;
+        Reads(_b, _named, CrossPeriod, -1);
+        Reads(_d, _a, CrossPeriod, -1);
+        _months[february] = Fresh() with { RenamedSheetTables = new Dictionary<int, DateTime> { [ofAnotherVersion] = Found } };
+        Assert.Equal([february], await BehindAsync(_b.Sheet));
+        Assert.Empty(await BehindAsync(_d.Sheet));
+        var causes = await Question().CausesAsync(_b.Sheet, CancellationToken.None);
+        Assert.Equal((_named.Sheet, february, Found, CellChangeOrigins.SheetNameChanged), Assert.Single(causes.Changed));
+
+        _submitted[(_named.Sheet, february)] = At(Found.AddMinutes(1));
+        Assert.Empty(await BehindAsync(_b.Sheet));
+    }
+
+    /// <summary>
     /// The same with the list of the sheets the document has. Every month names them by the ids of its own version, so the list of the month that is read has
     /// none of the sheets of the reader, and they are in the document all the same. Which of them it does not have, the month of the reader says.
     /// </summary>

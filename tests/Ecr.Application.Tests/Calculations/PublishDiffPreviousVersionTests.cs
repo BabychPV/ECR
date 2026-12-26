@@ -176,6 +176,7 @@ public sealed class PublishDiffPreviousVersionTests
         var december = new CalculatedTableMonth(700, 202612, new DateOnly(2026, 12, 31), Approved: false, ProjectId: 3);
         var months = Substitute.For<IBindingMonthStore>();
         months.ListCalculatedAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns([december]);
+        months.MarkPublishedAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<IReadOnlyList<CalculatedTableMonth>>(), Arg.Any<CancellationToken>()).Returns(1);
         months.RunOverlapsAsync(Arg.Is<IReadOnlyCollection<int>>(t => t.Single() == 7), Now, false, Arg.Any<CancellationToken>())
               .Returns(calculatedMeanwhile);
 
@@ -186,6 +187,74 @@ public sealed class PublishDiffPreviousVersionTests
         await months.Received(marks).MarkPublishedAsync(
             Arg.Is<IReadOnlyCollection<int>>(t => t.Single() == 7),
             Arg.Is<IReadOnlyList<CalculatedTableMonth>>(m => m.Single() == december), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// The mark of a month whose first calculation is going on is a part of the publication: it does not depend on what is done after the commit.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Finding", "F230")]
+    public async Task Publication_marks_a_month_whose_first_calculation_is_going_on_before_it_commits()
+    {
+        _module.ExecuteAsync(Arg.Any<CalculationInput>(), Arg.Any<CancellationToken>())
+               .Returns(call => Task.FromResult(Output(call.Arg<CalculationInput>(), 1m)));
+        var december = new CalculatedTableMonth(700, 202612, new DateOnly(2026, 12, 31), Approved: false, ProjectId: 3);
+        var months = Substitute.For<IBindingMonthStore>();
+        months.ListCalculatedAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns([]);
+        months.ListCalculatedDuringAsync(
+                Arg.Is<IReadOnlyCollection<int>>(t => t.Single() == 7), Arg.Any<DateTime>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
+              .Returns([december]);
+        _bindings.ListReachedTablesAsync(OwnerId, Arg.Any<CancellationToken>()).Returns([7]);
+        var (open, inside) = (false, 0);
+        months.When(m => m.MarkPublishedAsync(
+                Arg.Any<IReadOnlyCollection<int>>(), Arg.Is<IReadOnlyList<CalculatedTableMonth>>(marked => marked.Single() == december), Arg.Any<CancellationToken>()))
+              .Do(_ => inside += open ? 1 : 0);
+        _uow.ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                open = true;
+                await call.Arg<Func<CancellationToken, Task>>()(CancellationToken.None);
+                open = false;
+            });
+
+        await new PublishMethodologyHandler(
+                _module, _store, _formulas, _bindings, Units(), _uow, _audit, _access, _user, _clock, bindingMonths: months)
+            .HandleAsync(VersionId, "F230", From, CancellationToken.None);
+
+        Assert.Equal(1, inside);
+    }
+
+    /// <summary>
+    /// A month counts as marked only if its entry was written. Taken for marked, a first calculation that began before the publication and ended before the look
+    /// after the commit was not looked for any more.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Finding", "F230")]
+    [InlineData(0, 2)]
+    [InlineData(1, 1)]
+    public async Task Publication_looks_again_for_a_month_whose_mark_was_not_written(int written, int marks)
+    {
+        _module.ExecuteAsync(Arg.Any<CalculationInput>(), Arg.Any<CancellationToken>())
+               .Returns(call => Task.FromResult(Output(call.Arg<CalculationInput>(), 1m)));
+        _uow.ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<Func<CancellationToken, Task>>()(CancellationToken.None));
+        _bindings.ListReachedTablesAsync(OwnerId, Arg.Any<CancellationToken>()).Returns([7]);
+        var december = new CalculatedTableMonth(700, 202612, new DateOnly(2026, 12, 31), Approved: false, ProjectId: 3);
+        var months = Substitute.For<IBindingMonthStore>();
+        months.ListCalculatedAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns([]);
+        months.ListCalculatedDuringAsync(
+                Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<DateTime>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
+              .Returns([december]);
+        months.MarkPublishedAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<IReadOnlyList<CalculatedTableMonth>>(), Arg.Any<CancellationToken>()).Returns(written);
+
+        await new PublishMethodologyHandler(
+                _module, _store, _formulas, _bindings, Units(), _uow, _audit, _access, _user, _clock, bindingMonths: months)
+            .HandleAsync(VersionId, "F230", From, CancellationToken.None);
+
+        await months.Received(marks).MarkPublishedAsync(
+            Arg.Any<IReadOnlyCollection<int>>(), Arg.Is<IReadOnlyList<CalculatedTableMonth>>(m => m.Single() == december), Arg.Any<CancellationToken>());
     }
 
     // ─────────────────────────────────────────────────────────────────────────

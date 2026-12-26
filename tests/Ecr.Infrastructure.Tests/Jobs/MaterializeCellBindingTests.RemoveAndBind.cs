@@ -87,7 +87,7 @@ public sealed partial class MaterializeCellBindingTests
     [Trait("Requirement", "remove-mapping-and-bind")]
     public async Task A_number_typed_before_the_move_to_another_template_version_stays_when_the_cell_is_bound()
     {
-        var before = await YearLayoutStandAsync(yearLayout: true, documents: 1, months: 1);
+        var before = await YearLayoutStandAsync(yearLayout: true, documents: 1, months: 3);
         await using var cleanupBefore = before;
         var stand = await YearLayoutStandAsync(yearLayout: true, documents: 1, months: 3);
         await using var cleanup = stand;
@@ -285,6 +285,56 @@ public sealed partial class MaterializeCellBindingTests
                 .SqlQuery<int>($"SELECT COUNT(*) AS Value FROM aud.CellChange WHERE DocumentId = {document}").SingleAsync();
             return System.Text.Json.JsonSerializer.Serialize(new { rows, states, journal });
         }
+    }
+
+    /// <summary>
+    /// Two people set up two different fillers of one cell in the same moment: one binds it, the other makes a field mapping before the binding is
+    /// committed. The first one is saved, the second one is refused and hears what fills the cell. Both together would write the cell in turn.
+    /// </summary>
+    /// <remarks>Mutation: ask what fills the cell before the transaction only, or without the lock of the table - red, both are saved.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "B23-1")]
+    public async Task Of_two_fillers_set_up_in_the_same_moment_one_is_refused()
+    {
+        var stand = await YearLayoutStandAsync(yearLayout: true, documents: 1, months: 3);
+        await using var cleanup = stand;
+        var (db, chain, entity, column) = (stand.Db, stand.Chain, stand.EntityId, stand.Chain.ColumnDefIds[1]);
+        var rowKey = await CellSourceBindingTestKit.RowKeyAsync(db, chain, 0);
+        var person = await AdministratorAsync(stand);
+        await db.SourceEntities.Where(e => e.Id == entity).ExecuteUpdateAsync(s => s.SetProperty(e => e.IsActive, true));
+        var meanwhile = new Meanwhile();
+        await using var provider = await YearProviderAsync(
+            s => Interrupt<ICellSourceBindingStore>(s, nameof(ICellSourceBindingStore.AddRangeAsync), meanwhile));
+        Task<Exception?> second = Task.FromResult<Exception?>(null);
+        meanwhile.Next = async () =>
+        {
+            second = Record.ExceptionAsync(() => AsPersonAsync(
+                provider, person,
+                services => services.GetRequiredService<CreateEntityFieldMapHandler>().HandleAsync(
+                    entity,
+                    new CreateEntityFieldMapCommand(
+                        "SECOND_FIELD", FieldTargetKind.Column, column, null, null, null, rowKey, AggregationKind.Sum),
+                    CancellationToken.None)));
+
+            // Refused only after the binding is committed; without the lock it is saved long before that.
+            await Task.WhenAny(second, Task.Delay(TimeSpan.FromSeconds(3)));
+        };
+
+        await AsPersonAsync(provider, person, services => services.GetRequiredService<CreateCellBindingsHandler>().HandleAsync(
+            new CreateCellBindingsCommand(
+                rowKey, [column], entity, stand.Field, AggregationKind.Sum, IsStep: false, Window: null, AllowManualOverride: true, DryRun: false),
+            CancellationToken.None));
+        var refusal = await second;
+        await db.SourceEntities.Where(e => e.Id == entity).ExecuteUpdateAsync(s => s.SetProperty(e => e.IsActive, false));
+
+        Assert.Equal(1, meanwhile.Ran);
+        Assert.True(refusal is not null, "the second filler of the cell was saved");
+        var told = Assert.IsType<Ecr.Application.Errors.BusinessRuleException>(refusal);
+        Assert.Equal("err.ECR-INT-0409.cellFilledByBinding", told.Details!["messageKey"]);
+        Assert.Equal(0, await db.EntityFieldMaps.CountAsync(m => m.SourceEntityId == entity && m.TargetRowKey == rowKey));
+        Assert.Equal(1, await db.CellSourceBindings.CountAsync(b => b.ColumnDefId == column && b.RowKey == rowKey && b.IsActive));
     }
 
     /// <summary>A person who may write into the project and manage its sources.</summary>

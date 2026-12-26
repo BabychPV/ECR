@@ -100,6 +100,7 @@ public sealed partial class PublishTemplateVersionHandler(
         // структурних обробниках.
         var templateId = 0;
         var connections = TemplateConnectionPlan.Empty;
+        var began = clock.UtcNow;
         await uow.ExecuteInTransactionAsync(
             async token =>
             {
@@ -112,6 +113,7 @@ public sealed partial class PublishTemplateVersionHandler(
                 }
             },
             ct).ConfigureAwait(false);
+        await MarkCalculatedMeanwhileAsync(connections, began).ConfigureAwait(false);
         if (jobs is not null)
         {
             await RegistryUseTask.QueueAsync(jobs, templateVersionId, inTransaction: false, ct).ConfigureAwait(false);
@@ -492,6 +494,33 @@ public sealed partial class PublishTemplateVersionHandler(
             }
         }
     }
+
+    /// <summary>After the commit, so never thrown and never cancelled: the version is published.</summary>
+    private async Task MarkCalculatedMeanwhileAsync(TemplateConnectionPlan connections, DateTime began)
+    {
+        if (connector is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await connector.MarkCalculatedMeanwhileAsync(connections, began, clock.UtcNow, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            if (logger is not null)
+            {
+                LogMeanwhileNotMarked(logger, ex, connections.TemplateVersionId);
+            }
+        }
+    }
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Template version {TemplateVersionId} is published, but the months that were being calculated meanwhile are not marked as out of date. "
+            + "Their new result columns may be empty: recalculate the months whose calculation went on during the publication.")]
+    private static partial void LogMeanwhileNotMarked(ILogger logger, Exception exception, int templateVersionId);
 
     [LoggerMessage(
         Level = LogLevel.Warning,
