@@ -23,6 +23,8 @@ namespace Ecr.Infrastructure.Tests.Reporting;
 /// </remarks>
 public sealed partial class ReportViewStableTests
 {
+    private static readonly string[] LinksOfTheFact = ["PERMIT", "NAE", "SUBSTANCE"];
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -84,7 +86,7 @@ public sealed partial class ReportViewStableTests
         // Lookup-колонки віддають і значення, і явний <Код>_Id (то те саме Id запису); службові колонки на місці.
         Assert.Equal(
             ["PERMIT", "NAE", "SUBSTANCE", "TONS", "PERMIT_Id", "NAE_Id", "SUBSTANCE_Id",
-             .. new[] { "PERMIT", "NAE", "SUBSTANCE" }.SelectMany(link => new[] { $"{link}_Name_en", $"{link}_Name_ru", $"{link}_Name_kz" })],
+             .. LinksOfTheFact.SelectMany(link => new[] { $"{link}_Name_en", $"{link}_Name_ru", $"{link}_Name_kz" })],
             await UserColumnsAsync(stable));
         var ids = await RowsAsync(stable, project.ProjectId, "_RowKey", "PERMIT", "PERMIT_Id", "SUBSTANCE_Id");
         Assert.All(ids, r => Assert.Equal(r[1], r[2]));
