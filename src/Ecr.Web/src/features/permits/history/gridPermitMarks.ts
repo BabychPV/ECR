@@ -1,8 +1,9 @@
 import type { CellProps, CellTemplate, ColumnRegular } from '@revolist/revogrid';
 import type { TableSliceDto } from '@/api/types';
+import { formatDecimal } from '@/shared/format/number';
 import { formatMonthName } from '@/shared/format/period';
 import { t } from '@/shared/i18n';
-import { cellKey, dayMonth, dottedDate, monthOf, type PermitGridMarks, type SplitCellMark } from './splitModel';
+import { cellKey, dayMonth, divideNumbers, dottedDate, monthOf, wholeTo, type PermitGridMarks, type SplitCellMark } from './splitModel';
 import type { SplitTarget } from './splitRequest';
 import './permitMarks.css';
 
@@ -67,8 +68,8 @@ export function withPermitMarks(
           h('span', { class: 'ecr-cell-split-label', title: t('permits.cell.splitNeeded'), 'aria-hidden': 'true' }, t('permits.cell.splitShort')),
         ]);
       }
-      if (mark?.isSplit === true) {
-        return h('span', { class: 'ecr-cell-split', 'data-split-cell': 'split' }, [
+      if (mark?.isSplit === true || mark?.outOfDate === true) {
+        return h('span', { class: 'ecr-cell-split', 'data-split-cell': mark.isSplit ? 'split' : 'out-of-date' }, [
           h('span', { class: 'ecr-cell-split-glyph', 'aria-hidden': 'true' }),
           base() as ReturnType<typeof h>,
         ]);
@@ -97,7 +98,7 @@ export function withPermitMarks(
       if (note === null) return own;
 
       const title = typeof own['title'] === 'string' && own['title'].length > 0 ? `${own['title']}\n${note}` : note;
-      const extraClass = mark?.needsSplit === true ? 'ecr-cell-split-needed' : mark?.isSplit === true ? 'ecr-cell-split-done' : null;
+      const extraClass = mark?.needsSplit === true || mark?.outOfDate === true ? 'ecr-cell-split-needed' : mark?.isSplit === true ? 'ecr-cell-split-done' : null;
 
       return { ...own, title, ...(extraClass === null ? {} : { class: joinClass(own['class'], extraClass) }) } as CellProps;
     };
@@ -108,7 +109,8 @@ export function withPermitMarks(
 
 /**
  * j2: the cell an editor is about to open on (`beforeeditstart`) — a month shared by two permits gives the split to
- * open instead of the editor; any other cell gives `null` (the normal editor opens).
+ * open instead of the editor; any other cell gives `null` (the normal editor opens). A calculated number is not opened by
+ * typing: where the template allows a manual value, the editor is the place for it; it is divided from the Inspector.
  */
 export function splitTargetOfEditStart(
   marks: PermitGridMarks,
@@ -119,7 +121,7 @@ export function splitTargetOfEditStart(
   const rowKey = rowKeyOf(detail.model);
   const columnCode = typeof detail.prop === 'string' ? detail.prop : String(detail.prop ?? '');
 
-  return marks.cells.has(cellKey(rowKey, columnCode)) ? { ...table, rowKey, columnCode } : null;
+  return marks.cells.get(cellKey(rowKey, columnCode))?.isCalculated === false ? { ...table, rowKey, columnCode } : null;
 }
 
 /** «KZ…A until 14.02», «KZ…B from 15.02» — what the permit cell of a row with history shows. */
@@ -136,6 +138,12 @@ export function permitHistoryLines(permits: readonly { permit: string; from: str
 function splitHint(mark: SplitCellMark): string {
   const { month } = monthOf(mark.month.month);
   const name = formatMonthName(month);
+  if (mark.isCalculated) {
+    if (!mark.outOfDate) return t('permits.divide.divided', { month: name });
+    const { entered, number } = divideNumbers(mark);
+
+    return t('permits.divide.outOfDate', { month: name, entered: formatDecimal(entered) ?? entered, number: formatDecimal(number) ?? number, ...wholeTo(mark) });
+  }
 
   return mark.needsSplit
     ? `${t('permits.cell.splitHint', { month: name })}\n${t('permits.split.limitsOnTotal')}`

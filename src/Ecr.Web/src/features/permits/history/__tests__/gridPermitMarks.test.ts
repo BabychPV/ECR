@@ -85,7 +85,7 @@ describe('withPermitMarks', () => {
   it('j2cell: once split — the glyph and the total', () => {
     const month = seaWaterRow().splitMonths[0]!;
     const split = seaWaterRow({
-      splitMonths: [{ ...month, columnCodes: [], cells: [{ columnCode: 'Feb', total: '12.4', parts: ['5.8', '6.6'], isSplit: true }] }],
+      splitMonths: [{ ...month, columnCodes: [], cells: [{ columnCode: 'Feb', total: '12.4', parts: ['5.8', '6.6'], isSplit: true, isCalculated: false }] }],
     });
     const done = withPermitMarks(columns, slice, permitGridMarksOf(historyOf(split), 701, null), rowKeyOf);
     const { template, properties } = cell(done[1]!, 'R1', '12.4');

@@ -7329,8 +7329,13 @@
             "description": "The month column.",
             "type": "string"
           },
+          "isCalculated": {
+            "default": false,
+            "description": "F200: the number is calculated. It may be divided and never blocks Submit; its parts without `IsSplit` are out of date.",
+            "type": "boolean"
+          },
           "isSplit": {
-            "description": "Every part holds a value (the cell no longer blocks Submit).",
+            "description": "Every part holds a value (the cell no longer blocks Submit). F200: the parts of a calculated number must also give it.",
             "type": "boolean"
           },
           "parts": {

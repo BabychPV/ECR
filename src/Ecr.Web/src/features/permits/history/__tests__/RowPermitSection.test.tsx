@@ -221,6 +221,16 @@ describe('RowPermitSection (j1)', () => {
     });
   });
 
+  it('F200: a calculated number of a shared month - whose it is now, and the button that divides it, also in a read-only column', () => {
+    const month = seaWaterRow().splitMonths[0]!;
+    const cell = { columnCode: 'Feb', total: '12.4', parts: [null, null], isSplit: false, isCalculated: true };
+    show({ columnCode: 'Feb', value: '12.4', isCalculated: true, isReadOnly: true }, [seaWaterRow({ splitMonths: [{ ...month, columnCodes: [], cells: [cell] }] })]);
+
+    expect(document.querySelector('[data-permit-split-info]')?.textContent).toContain('permits.divide.why');
+    fireEvent.click(screen.getByRole('button', { name: 'permits.divide.open' }));
+    expect(cellSplitRequest()).toMatchObject({ rowKey: 'R1', columnCode: 'Feb' });
+  });
+
   it('a calculated cell of a row with history says it is not split', () => {
     show({ columnCode: 'Total', isCalculated: true, value: '3' });
 

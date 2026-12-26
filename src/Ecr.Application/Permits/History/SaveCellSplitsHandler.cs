@@ -30,6 +30,11 @@ namespace Ecr.Application.Permits.History;
 /// Submit.
 /// </para>
 /// <para>
+/// F200: a CALCULATED number may be divided too. Nothing is written into its cell and nothing is calculated: only its parts are stored, when they
+/// give the number of this moment exactly (it is read under the lock of the sheet), or removed, when none is entered. If the number changes later,
+/// the parts are out of date by themselves (<see cref="PermitHistoryReader.IsDivided"/>).
+/// </para>
+/// <para>
 /// ⛔ Rights: the same edit decision as the month cell (<see cref="IAccessDecisionService.CanEditCellAsync"/>), checked for
 /// every item before anything is written.
 /// </para>
@@ -62,6 +67,9 @@ public sealed class SaveCellSplitsHandler(
 
     /// <summary>Most cells in one request (the bulk split of jh3 lists one row per cell).</summary>
     public const int MaxItems = 500;
+
+    /// <summary>Decimals a part is stored with (<c>decimal(34, 16)</c>).</summary>
+    private const int StoredDecimals = 16;
 
     /// <summary>Saves the parts and returns the document's permit history in <c>PeriodKey</c>.</summary>
     public async Task<DocumentPermitHistoryDto> HandleAsync(long documentId, SaveCellSplitsRequest request, CancellationToken ct)
@@ -102,7 +110,7 @@ public sealed class SaveCellSplitsHandler(
                 .EnterAsync(
                     sheetGate, documentId,
                     [.. plans.Select(p => new SplitBatchLocks.Item(
-                        p.Table.SheetDefId, p.Instance.SheetCopyId, p.Instance.PeriodKey, p.Decision, p.Total is not null))],
+                        p.Table.SheetDefId, p.Instance.SheetCopyId, p.Instance.PeriodKey, p.Decision, p.WritesTotal))],
                     innerCt)
                 .ConfigureAwait(false);
 
@@ -115,7 +123,7 @@ public sealed class SaveCellSplitsHandler(
             // ✎ b27 (огляд R3): місячна колонка таблиці «місяці в колонках» (Land) підлягає періоду КОЛОНКИ
             // (`EditDecision.ColumnPeriod`), не якоря — замикається й читається він; порядок — за ним же, як у PATCH.
             foreach (var (plan, own) in plans
-                         .Where(p => p.Decision.AnnualPeriods is { Count: > 0 } || p.Total is null)
+                         .Where(p => p.Decision.AnnualPeriods is { Count: > 0 } || !p.WritesTotal)
                          .Select(p => (Plan: p, Own: AnnualDecisionRecheck.GoverningPeriod(p.Decision, p.Instance.PeriodKey)))
                          .OrderBy(x => x.Plan.Table.SheetDefId).ThenBy(x => x.Plan.Instance.SheetCopyId ?? 0)
                          .ThenBy(x => x.Own.Value))
@@ -129,7 +137,7 @@ public sealed class SaveCellSplitsHandler(
 
             using (PermitSplitWrite.Begin())
             {
-                foreach (var group in plans.Where(p => p.Total is not null).GroupBy(p => p.Instance.TableInstanceId))
+                foreach (var group in plans.Where(p => p.WritesTotal).GroupBy(p => p.Instance.TableInstanceId))
                 {
                     var first = group.First();
                     var patch = new PatchCellsRequest(
@@ -178,6 +186,7 @@ public sealed class SaveCellSplitsHandler(
                 .Select(p => byCell.GetValueOrDefault((p.Table.Id, p.Instance.SheetCopyId, p.Unit.PartKey, p.RowKey, p.Column.Id)) ?? [])
                 .ToList();
             EnsurePartsAsSeen(plans, storedParts);
+            await EnsurePartsGiveTheNumbersAsync(plans, innerCt).ConfigureAwait(false);
 
             foreach (var (plan, stored) in plans.Zip(storedParts))
             {
@@ -188,7 +197,9 @@ public sealed class SaveCellSplitsHandler(
                 }
 
                 await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
-                for (var i = 0; i < plan.Spans.Count; i++)
+
+                // F200: a calculated number without parts is whole again: nothing is kept of the division.
+                for (var i = 0; i < (plan.IsCalculated && plan.Total is null ? 0 : plan.Spans.Count); i++)
                 {
                     var span = plan.Spans[i];
                     store.AddPart(new CellPermitPart(
@@ -250,7 +261,7 @@ public sealed class SaveCellSplitsHandler(
         var snapshot = await metadata.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false);
         var table = snapshot.Sheets.SelectMany(s => s.Tables).First(t => t.Id == instance.TableDefId);
         var column = table.Columns.FirstOrDefault(c => !c.IsDeleted && string.Equals(c.Code, item.ColumnCode, StringComparison.Ordinal)
-                                                      && c.DataType is CellDataType.Decimal or CellDataType.Int)
+                                                      && c.DataType is CellDataType.Decimal or CellDataType.Int or CellDataType.Formula)
                      ?? throw PartsInvalid("Колонка не числова або її немає.");
 
         var period = new PeriodKey(instance.PeriodKey);
@@ -261,7 +272,7 @@ public sealed class SaveCellSplitsHandler(
             throw PartsInvalid("Рядка немає або немає baseVersion.");
         }
 
-        var decision = await access.CanEditCellAsync(profile, documentId, new CellAddress(period, rowId, column.Id), ct)
+        var (decision, isCalculated) = await DecideAsync(profile, documentId, instance.TableInstanceId, column, new CellAddress(period, rowId, column.Id), ct)
             .ConfigureAwait(false);
         if (!decision.IsAllowed)
         {
@@ -361,16 +372,102 @@ public sealed class SaveCellSplitsHandler(
             .ToList();
 
         // No pro rata, ever: the total exists only when the user typed every part.
-        decimal? total = item.Parts.All(p => p is not null) ? item.Parts.Sum(p => p!.Value) : null;
+        // F200: the parts of a calculated number are compared with it, so they are taken as they will be stored.
+        IReadOnlyList<decimal?> values = isCalculated ? [.. item.Parts.Select(p => p is { } v ? decimal.Round(v, StoredDecimals) : p)] : item.Parts;
+        decimal? total = values.All(p => p is not null) ? values.Sum(p => p!.Value) : null;
+        if (isCalculated && total is null && values.Any(p => p is not null))
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.RequestInvalid,
+                "A part of a calculated number is missing.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-REQ-0422.permitPartsIncomplete",
+                    ["month"] = unit.Label,
+                    ["count"] = inMonth.Count.ToString(CultureInfo.InvariantCulture),
+                });
+        }
+
         return new Plan(
-            instance, table, column, item.RowKey, item.BaseVersion, unit, parts, item.Parts, total,
+            instance, table, column, item.RowKey, item.BaseVersion, unit, parts, values, total,
             segmentIds, permitColumnId, headerFieldId)
         {
             Decision = decision,
+            IsCalculated = isCalculated,
+            RowId = rowId,
             SegmentTarget = segmentTarget,
             Expected = item.Expected,
             ExpectedParts = item.ExpectedParts,
         };
+    }
+
+    /// <summary>
+    /// Whether the cell may be changed, and whether its number is calculated (F200). Such a number is not entered, so for its parts the cell is asked
+    /// about without that reason (<see cref="IAccessDecisionService.CanClearCellsAsync"/>): the grant, the period, the approval and the locks stay.
+    /// </summary>
+    private async Task<(EditDecision Decision, bool IsCalculated)> DecideAsync(
+        AccessProfile profile, long documentId, long tableInstanceId, Domain.Entities.Configuration.ColumnDef column, CellAddress address,
+        CancellationToken ct)
+    {
+        if (column.DataType != CellDataType.Formula)
+        {
+            var typed = await access.CanEditCellAsync(profile, documentId, address, ct).ConfigureAwait(false);
+
+            // Who may put a number in place of a formula divides the number that stands there: the calculated one, or the entered one.
+            var isCalculated = typed.Reason == EditDenyReason.CalculatedCell
+                               || (typed.ViaFormulaOverride && await IsCalculatedNowAsync(tableInstanceId, address, ct).ConfigureAwait(false));
+            if (!isCalculated)
+            {
+                return (typed, false);
+            }
+        }
+
+        var decisions = await access.CanClearCellsAsync(profile, tableInstanceId, address.PeriodKey, [address], ct).ConfigureAwait(false);
+        var decision = decisions.TryGetValue(address, out var found) ? found : EditDecision.Deny(EditDenyReason.NoGrant);
+
+        // A number of the whole year stands in every month: one approved month of the sheet refuses it, as it refuses a shared value.
+        return (decision.AnnualPeriods is { Count: > 0 } ? decision with { DependentInput = true } : decision, true);
+    }
+
+    private async Task<bool> IsCalculatedNowAsync(long tableInstanceId, CellAddress address, CancellationToken ct)
+        => (await cells.ReadSliceOfRowsAsync(tableInstanceId, address.PeriodKey, new HashSet<long> { address.TableRowId }, ct).ConfigureAwait(false))
+            .Any(c => c.Address.ColumnDefId == address.ColumnDefId && c.Value.IsCalculated);
+
+    /// <summary>
+    /// F200: 422 with the numbers when the parts of a calculated number do not give the one of this moment. One reading for a table, whatever the number
+    /// of its cells; none for typed cells.
+    /// </summary>
+    private async Task EnsurePartsGiveTheNumbersAsync(List<Plan> plans, CancellationToken ct)
+    {
+        foreach (var table in plans.Where(p => p.IsCalculated && p.Total is not null).GroupBy(p => p.Instance.TableInstanceId).OrderBy(g => g.Key))
+        {
+            var now = (await cells
+                    .ReadSliceOfRowsAsync(table.Key, new PeriodKey(table.First().Instance.PeriodKey), table.Select(p => p.RowId).ToHashSet(), ct)
+                    .ConfigureAwait(false))
+                .ToDictionary(c => (c.Address.TableRowId, c.Address.ColumnDefId), c => c.Value);
+            foreach (var plan in table)
+            {
+                if (now.GetValueOrDefault((plan.RowId, plan.Column.Id)) is not { IsCalculated: true, ValueNumeric: { } number })
+                {
+                    throw PartsInvalid("The cell holds no calculated number.");
+                }
+
+                if (plan.Total != number)
+                {
+                    throw new BusinessRuleException(
+                        ErrorCodes.RequestInvalid,
+                        "The parts do not give the calculated number.",
+                        new Dictionary<string, object?>
+                        {
+                            ["messageKey"] = "err.ECR-REQ-0422.permitPartsSum",
+                            ["month"] = plan.Unit.Label,
+                            ["entered"] = PermitHistoryReader.Shown(plan.Total),
+                            ["calculated"] = PermitHistoryReader.Shown(number),
+                            ["difference"] = PermitHistoryReader.Shown(number - plan.Total),
+                        });
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -430,6 +527,15 @@ public sealed class SaveCellSplitsHandler(
     {
         /// <summary>✎ B79 (Q9): дозволене рішення про комірку — річне повторюється під замками аркушів року.</summary>
         public EditDecision Decision { get; init; }
+
+        /// <summary>F200: the number is calculated: only its parts are stored.</summary>
+        public bool IsCalculated { get; init; }
+
+        /// <summary>The row in the table instance.</summary>
+        public long RowId { get; init; }
+
+        /// <summary>The sum of the parts replaces the value of the cell: never that of a calculated number.</summary>
+        public bool WritesTotal => Total is not null && !IsCalculated;
 
         /// <summary>
         /// ✎ B2 (L5): Id таблиці й колонки дозволу, під якими лежать сегменти рядка (версія сегментів); <c>null</c> — поділ
