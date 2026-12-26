@@ -103,6 +103,11 @@ describe('a calculated number divided between permits', () => {
     expect(save.disabled).toBe(true);
   });
 
+  it('an empty number or a zero is nothing to divide', () => {
+    expect([marksOf({ total: null }), marksOf({ total: '0.0000' })].map((marks) => marks.calculated.size)).toEqual([0, 0]);
+    expect(marksOf({}).calculated.size).toBe(1);
+  });
+
   it('in the table: the number itself with a mark, never «Split needed»', () => {
     const slice = { columns: [{ code: 'Feb', dataType: 'Formula', expression: 'x' }] } as unknown as TableSliceDto;
     const h = ((tag: string, props: Record<string, unknown>, children: unknown) => ({ tag, props, children })) as never;

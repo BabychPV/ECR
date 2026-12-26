@@ -89,7 +89,9 @@ export function permitGridMarksOf(
         const last = month.parts[month.parts.length - 1];
         const isCalculated = cell?.isCalculated === true;
         const mark = { rowKey: row.rowKey, columnCode, month, cell, needsSplit, isSplit, isCalculated, outOfDate: isCalculated && !isSplit && anyPart };
-        if (isCalculated && !anyPart) calculated.set(cellKey(row.rowKey, columnCode), mark);
+        // No number, or a zero: nothing to divide.
+        const hasNumber = (shortDecimal(wireDecimal(cell?.total)) ?? '0') !== '0';
+        if (isCalculated && hasNumber && !anyPart) calculated.set(cellKey(row.rowKey, columnCode), mark);
         if (!isSplit && !needsSplit && !anyPart && cell !== null && wireDecimal(cell.total) !== null && last !== undefined) {
           credited.set(cellKey(row.rowKey, columnCode), { month: month.month, permit: last.permit, lastDay: last.dayTo });
           continue;
