@@ -138,7 +138,10 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.InRange(await MarksWrittenAsync(world), marks, marks + 1); // At most the mark February writes for March, which is calculated.
     }
 
-    /// <summary>A number that is the same after rounding as it is stored is no change: nothing is marked and January gets no pass.</summary>
+    /// <summary>
+    /// A number that is the same after rounding as it is stored is no change: nothing is marked, and no pass is followed by another one. The press of
+    /// one month always wakes its readers, also with the numbers of before (<c>MarksSinglePeriod</c>): January, which depends on February, is among them.
+    /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -158,9 +161,14 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         var marks = await MarksWrittenAsync(world);
 
         await SetInputAsync(world, month: 3, 10.0000000001m);
-        var passes = await PressYearAsync(world, minutes: 10, month: 3);
+        await using var harness = new Harness(sql.ConnectionString, Now.AddMinutes(10), running: true);
+        await harness.RefreshRegistryAsync();
+        await harness.RunAsync(world, Period(3));
+        List<int> ofThePress = [.. harness.Passes.Select(p => p.PeriodKey!.Value)];
 
-        Assert.DoesNotContain(Period(1), passes);
+        // Otherwise the test would say nothing: February was calculated, and it had something to compare.
+        Assert.Contains(Period(2), ofThePress);
+        Assert.Equal(ofThePress, await harness.DrainAsync());
         Assert.Equal(marks, await MarksWrittenAsync(world));
         Assert.Empty(await StaleMonthsAsync(world));
     }
@@ -186,28 +194,27 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     }
 
     /// <summary>January and February read each other and never come to rest: the queue ends, and the month left behind is named and marked.</summary>
-    /// <param name="throughFormula">January is a template formula, so the circle goes through the job of formulas.</param>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    /// <remarks>
+    /// A circle consists of scripts only: a template formula never reads the result of a methodology (D-69), so none can close it. Each month begins
+    /// with 1 while the other has no number; without a beginning neither would ever have one, and nothing would be out of date.
+    /// </remarks>
+    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-year-needs-no-second-press")]
-    public async Task Months_in_a_circle_end_out_of_date_and_are_named(bool throughFormula)
+    public async Task Months_in_a_circle_end_out_of_date_and_are_named()
     {
         var world = await ArrangeEmptyAsync(TemplateLayout.YearWithMonthColumns);
-        if (throughFormula)
+
+        // One methodology that reads its own results of the other month: between two of them a circle is refused.
+        var text = $"""
+            rows from {world.TableCode};
+            output M01: kg = row.X?[2] == null ? 1 : row.X?[2] + 1;
+            output M02: kg = row.X?[1] == null ? 1 : row.X?[1] + 1;
+            """;
+        var both = await PublishOnAsync(world, world.Doc.TableDefId, await ColumnIdAsync(world, Code("X", 1)), "M01", text);
+        await using (var db = world.Builder.CreateContext())
         {
-            var february = await ColumnIdAsync(world, Code("X", 2));
-            _ = await AddFormulaColumnAsync(world, "F", 1, $"[{Code("X", 2)}] + 1", february);
-            await PublishRecordedAsync(world, "M02", Code("X", 2), "row.F[1]", " + 1", library: false);
-        }
-        else
-        {
-            // One methodology that reads its own results of the other month: between two of them a circle is refused.
-            var text = $"rows from {world.TableCode};\noutput M01: kg = row.X[2] + 1;\noutput M02: kg = row.X[1] + 1;";
-            var both = await PublishOnAsync(world, world.Doc.TableDefId, await ColumnIdAsync(world, Code("X", 1)), "M01", text);
-            await using var db = world.Builder.CreateContext();
             var version = await db.MethodologyVersions.SingleAsync(v => v.MethodologyId == both);
             var unit = await db.MethodologyOutputs.Where(o => o.MethodologyVersionId == version.Id).Select(o => o.UnitId).SingleAsync();
             var second = new MethodologyOutput(version.Id, EcrCode.Create("M02"), unit, 2);
@@ -224,7 +231,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         {
             await harness.RunAsync(world, periodKey: null);
             var passes = await harness.DrainAsync();
-            Assert.True(passes.Count <= 2 * ReaderPassHistory.Limit + 2, string.Join(", ", passes));
+            Assert.True(passes.GroupBy(p => p).All(p => p.Count() <= ReaderPassHistory.Limit), string.Join(", ", passes));
         }
 
         var named = harness.Messages
@@ -232,7 +239,9 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             .SelectMany(m => Regex.Matches(m, @"(\d{4})-(\d{2})").Select(x => int.Parse(x.Groups[1].Value + x.Groups[2].Value, CultureInfo.InvariantCulture)))
             .ToHashSet();
         var stale = await StaleMonthsAsync(world);
-        Assert.NotEmpty(stale);
+        Assert.True(
+            stale.Length > 0,
+            $"{await ReaderValueAsync(world, 1, "M01")}, {await ReaderValueAsync(world, 2, "M02")}, {await MarksWrittenAsync(world)} marks; {string.Join(" / ", harness.Messages)}");
         Assert.All(stale, month => Assert.Contains(month, named));
     }
 
@@ -248,8 +257,10 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     {
         const int Ceiling = 1; // Set from the first counted run.
         var world = await WithTwelveMonthsAsync(await ArrangeEmptyAsync(TemplateLayout.YearWithMonthColumns));
-        await PublishRecordedAsync(world, "M03", Code("X", 3), "row.IN[3]", " * 2", library: false);
-        _ = await AddFormulaColumnAsync(world, "TOTAL", null, $"[{Code("X", 3)}] * 1", await ColumnIdAsync(world, Code("X", 3)));
+
+        // Formulas all the way: a template formula never reads the result of a methodology (D-69).
+        var march = await AddFormulaColumnAsync(world, "F", 3, $"[{Code("IN", 3)}] * 2", world.InputColumns[3]);
+        _ = await AddFormulaColumnAsync(world, "TOTAL", null, $"[{Code("F", 3)}] * 1", march);
         await PublishRecordedAsync(world, "Z", "ZRES", "row.TOTAL", string.Empty, library: false);
         await SetInputAsync(world, month: 3, 10m);
         await PressYearAsync(world, minutes: 0);
@@ -283,7 +294,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.Equal("Z|60", await ReaderValueAsync(world, 1));
         Assert.Equal("Z|60", await ReaderValueAsync(world, 12));
         Assert.Empty(await StaleMonthsAsync(world));
-        Assert.Equal(passes.Distinct().Count(), passes.Count);
+        Assert.True(passes.Distinct().Count() == passes.Count, string.Join(", ", passes));
         Assert.Empty(await PressYearAsync(world, minutes: 30));
         Assert.True(seen.Count <= Ceiling, $"{passes.Count} passes, {seen.Count} commands");
     }
