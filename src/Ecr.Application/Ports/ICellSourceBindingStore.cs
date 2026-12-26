@@ -90,6 +90,12 @@ public interface ICellSourceBindingStore
     /// <param name="ct">Скасування.</param>
     public Task<bool> TemplateRowExistsAsync(int tableDefId, string rowKey, CancellationToken ct);
 
+    /// <summary>Unit of a template row (<c>cfg.RowDef.UnitId</c>); <c>null</c> - the row has none. One query.</summary>
+    /// <param name="tableDefId">Table of the template.</param>
+    /// <param name="rowKey">Row key.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<int?> FindRowUnitIdAsync(int tableDefId, string rowKey, CancellationToken ct);
+
     /// <summary>
     /// Різні пари «пояс, стан» проєктів установки — для поясу майданчика
     /// (<see cref="Ecr.Application.Security.RoleValidityCalendar.SiteZoneOf"/>).

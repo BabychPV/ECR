@@ -4880,7 +4880,7 @@ run and writes one warning with the count and the first few cells.
 
 Налаштування «тег PI → комірка (колонка місяця, рядок) шаблону з власним вікном» (`ext.CellSourceBinding`). Один
 тег живить M1..M12 рядка — кожен місяць своєю прив'язкою. Тег збирає наявний `ext.EntityFieldMap` пари
-(сутність, поле); немає — заводиться «сирий» (адресат — перша колонка запиту, `TargetRowKey NULL`, одиниці колонки;
+(сутність, поле); немає — заводиться «сирий» (адресат — перша колонка запиту, `TargetRowKey NULL`, одиниці колонки, а без неї — рядка: `FindRowUnitIdAsync`;
 `D-118`). Синк значень (`ext.CellSourceValue`) — окремий крок; порт обслуговує лише налаштування. Читання — без
 відстеження й одним запитом (`IX_CellSourceBinding_Table`); журнал — `aud.StructureChange` (`ext.CellSourceBinding`,
 для «сирого» мапінгу — ще й `ext.EntityFieldMap`) в одній транзакції із записом.
@@ -5059,6 +5059,22 @@ public interface IUnitCatalog
     public Task<UnitCatalogSnapshot> GetAsync(CancellationToken ct);
 }
 ```
+
+F82, limits of a unit: `UnitRef.MinValue`/`MaxValue` (`uom.Unit`, both may be `null`) are the least and the greatest number the unit can
+carry. `GET`/`PUT /units/{id}` have them as `limits { min, max }`; a body without `limits` keeps them. A row of a template may have a unit
+(`RowDef.UnitId`, `unitId` in the structure and in the body of the row: `0` removes, `null` keeps); it counts for the columns without a unit.
+The check gives a finding `UNIT-LIMIT` (`validation.unit.outside`, `.below`, `.above`) for an entered number outside of them: an error,
+which stops the submission, in versions with `TemplateVersion.EnforcesUnitLimits`, else a warning of the check only. Usage kind: `templateRow`.
+In a cell nobody can edit in a document (a read-only column or row, a source binding without a number by hand) the keys are
+`validation.unit.lockedOutside`, `.lockedBelow`, `.lockedAbove`: they name who can correct it. One check names at most 5,000 of them,
+`validation.unit.more` has the number of the rest. The text names the unit by its symbol; a unit whose symbol is its code (the seeded ones) is written
+as the pages write it (`UnitSymbolText`, `pct_vol` - `% vol`). A number shared by the year (no month column, no month of the row) is found by the check of every month, as
+by its submission; the finding carries `sharedByYear` in its stored parameters. `GET .../validation?year=true` returns it once, with the first month whose sheet
+is not submitted, and the document list counts it once in a year (`se`, `sw` of the saved counts).
+A number a person put in place of a formula is an entered one; results and column defaults are not compared. Migration UL01 gives the limits
+to units in use where they have none and sets `EnforcesUnitLimits` in drafts; published versions keep 0. A copy and an import enforce.
+`Down` keeps the limits, the units of rows and the versions that refuse in `cfg.KeptUnitLimit`, `cfg.KeptRowUnit`, `cfg.KeptUnitLimitVersion`; the next `Up`
+takes them back.
 
 #### `IUnitStore`
 

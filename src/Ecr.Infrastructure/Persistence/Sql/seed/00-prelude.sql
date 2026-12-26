@@ -254,6 +254,7 @@ WHEN NOT MATCHED THEN INSERT (Code, SymbolL10n, NameL10n, DimensionId, IsBase, F
              s.DimensionId, s.IsBase, s.Factor, s.[Offset]);
 GO
 
+-- MinValue/MaxValue: the numbers a unit can carry (F82). Written with a new unit only: limits an administrator changed or took away stay.
 -- Похідні одиниці: складаються ПОСИЛАННЯМИ на чисельник і знаменник,
 -- а не розбираються з рядка (ФВ-16.2)
 MERGE uom.Unit AS t
@@ -268,11 +269,12 @@ USING (VALUES
 ON t.Code = s.Code
 WHEN NOT MATCHED THEN INSERT
      (Code, SymbolL10n, NameL10n, DimensionId, IsBase, FactorToBase, OffsetToBase,
-      NumeratorUnitId, DenominatorUnitId)
+      NumeratorUnitId, DenominatorUnitId, MinValue)
      VALUES (s.Code, N'{"en":"' + s.Code + N'"}', N'{"en":"' + s.Code + N'"}',
              s.DimensionId, 0, s.Factor, 0,
              (SELECT Id FROM uom.Unit WHERE Code = s.NumCode),
-             (SELECT Id FROM uom.Unit WHERE Code = s.DenCode));
+             (SELECT Id FROM uom.Unit WHERE Code = s.DenCode),
+             CASE WHEN s.Code IN (N'mg_per_m3', N'kg_per_m3') THEN 0 END);
 GO
 
 UPDATE d SET BaseUnitId = u.Id
@@ -327,9 +329,11 @@ USING (VALUES
   (N'pct_vol',  7, 0, 0.01,            0.0)
 ) AS s (Code, DimensionId, IsBase, Factor, [Offset])
 ON t.Code = s.Code
-WHEN NOT MATCHED THEN INSERT (Code, SymbolL10n, NameL10n, DimensionId, IsBase, FactorToBase, OffsetToBase)
+WHEN NOT MATCHED THEN INSERT (Code, SymbolL10n, NameL10n, DimensionId, IsBase, FactorToBase, OffsetToBase,
+                              MinValue, MaxValue)
      VALUES (s.Code, N'{"en":"' + s.Code + N'"}', N'{"en":"' + s.Code + N'"}',
-             s.DimensionId, s.IsBase, s.Factor, s.[Offset]);
+             s.DimensionId, s.IsBase, s.Factor, s.[Offset],
+             CASE WHEN s.Code IN (N'pct_wt', N'pct_vol') THEN 0 END, CASE WHEN s.Code IN (N'pct_wt', N'pct_vol') THEN 100 END);
 GO
 
 -- ⚠ Sm3_per_h: 1/3600 скінченного десяткового запису не має. Тут рівно те,
@@ -350,11 +354,12 @@ USING (VALUES
 ON t.Code = s.Code
 WHEN NOT MATCHED THEN INSERT
      (Code, SymbolL10n, NameL10n, DimensionId, IsBase, FactorToBase, OffsetToBase,
-      NumeratorUnitId, DenominatorUnitId)
+      NumeratorUnitId, DenominatorUnitId, MinValue)
      VALUES (s.Code, N'{"en":"' + s.Code + N'"}', N'{"en":"' + s.Code + N'"}',
              s.DimensionId, 0, s.Factor, 0,
              (SELECT Id FROM uom.Unit WHERE Code = s.NumCode),
-             (SELECT Id FROM uom.Unit WHERE Code = s.DenCode));
+             (SELECT Id FROM uom.Unit WHERE Code = s.DenCode),
+             CASE WHEN s.Code = N'kg_per_Sm3' THEN 0 END);
 GO
 
 UPDATE d SET BaseUnitId = u.Id
@@ -390,11 +395,12 @@ USING (VALUES
 ON t.Code = s.Code
 WHEN NOT MATCHED THEN INSERT
      (Code, SymbolL10n, NameL10n, DimensionId, IsBase, FactorToBase, OffsetToBase,
-      NumeratorUnitId, DenominatorUnitId)
+      NumeratorUnitId, DenominatorUnitId, MinValue)
      VALUES (s.Code, N'{"en":"' + s.Code + N'"}', N'{"en":"' + s.Code + N'"}',
              s.DimensionId, 0, s.Factor, 0,
              (SELECT Id FROM uom.Unit WHERE Code = s.NumCode),
-             (SELECT Id FROM uom.Unit WHERE Code = s.DenCode));
+             (SELECT Id FROM uom.Unit WHERE Code = s.DenCode),
+             CASE WHEN s.Code = N'mg_per_Sm3' THEN 0 END);
 GO
 -- UNITS:ecr-derived ── кінець секції ───────────────────────────────────────
 
@@ -432,11 +438,12 @@ USING (VALUES
 ON t.Code = s.Code
 WHEN NOT MATCHED THEN INSERT
      (Code, SymbolL10n, NameL10n, DimensionId, IsBase, FactorToBase, OffsetToBase,
-      NumeratorUnitId, DenominatorUnitId)
+      NumeratorUnitId, DenominatorUnitId, MinValue)
      VALUES (s.Code, N'{"en":"' + s.Code + N'"}', N'{"en":"' + s.Code + N'"}',
              s.DimensionId, 0, s.Factor, 0,
              (SELECT Id FROM uom.Unit WHERE Code = s.NumCode),
-             (SELECT Id FROM uom.Unit WHERE Code = s.DenCode));
+             (SELECT Id FROM uom.Unit WHERE Code = s.DenCode),
+             CASE WHEN s.Code = N'mg_per_Nm3' THEN 0 END);
 GO
 
 -- ru/kz символи й назви: лише поки в базі стоїть вставлений en-запис
@@ -518,11 +525,12 @@ USING (VALUES
 ON t.Code = s.Code
 WHEN NOT MATCHED THEN INSERT
      (Code, SymbolL10n, NameL10n, DimensionId, IsBase, FactorToBase, OffsetToBase,
-      NumeratorUnitId, DenominatorUnitId)
+      NumeratorUnitId, DenominatorUnitId, MinValue)
      VALUES (s.Code, N'{"en":"' + s.Code + N'"}', N'{"en":"' + s.Code + N'"}',
              s.DimensionId, 0, s.Factor, 0,
              (SELECT Id FROM uom.Unit WHERE Code = s.NumCode),
-             (SELECT Id FROM uom.Unit WHERE Code = s.DenCode));
+             (SELECT Id FROM uom.Unit WHERE Code = s.DenCode),
+             CASE WHEN s.Code = N'mg_per_l' THEN 0 END);
 GO
 
 UPDATE d SET BaseUnitId = u.Id

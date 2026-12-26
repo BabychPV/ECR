@@ -37187,6 +37187,13 @@
               "null",
               "integer"
             ]
+          },
+          "unitId": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -38973,6 +38980,14 @@
           },
           "styleId": {
             "description": "Стиль рядка (`cfg.StyleDef` цієї версії); `null` — без стилю.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "unitId": {
+            "description": "Unit of the numbers of the row, for its cells in columns without a unit; 0 - remove; `null` - keep.",
             "format": "int32",
             "type": [
               "null",
@@ -48814,6 +48829,12 @@
               "null",
               "string"
             ]
+          },
+          "unit": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -49430,6 +49451,14 @@
           "rowKind": {
             "description": "Вид рядка: `Item`, `Group`, `Balance`, `Note`.",
             "type": "string"
+          },
+          "unitId": {
+            "description": "Unit of the numbers of the row, for its cells in columns without a unit; `null` - none.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -50339,6 +50368,10 @@
             "description": "Базова одиниця розмірності; її коефіцієнти не редагуються.",
             "type": "boolean"
           },
+          "limits": {
+            "$ref": "#/components/schemas/UnitLimits",
+            "description": "The numbers the unit can carry; changed also in a unit that is used."
+          },
           "nameL10n": {
             "additionalProperties": {
               "type": "string"
@@ -50372,7 +50405,34 @@
           "isBase",
           "factorToBase",
           "offsetToBase",
+          "limits",
           "rowVersion"
+        ],
+        "type": "object"
+      },
+      "UnitLimits": {
+        "description": "The least and the greatest number a unit can carry, in the unit itself; the limits themselves are possible.",
+        "properties": {
+          "max": {
+            "description": "The greatest number; `null` - no upper limit.",
+            "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "min": {
+            "description": "The least number; `null` - no lower limit.",
+            "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "min",
+          "max"
         ],
         "type": "object"
       },
@@ -50408,6 +50468,22 @@
             "default": false,
             "description": "Базова одиниця розмірності (колонка «Base unit»).",
             "type": "boolean"
+          },
+          "maxValue": {
+            "description": "The greatest number the unit can carry; `null` - no upper limit.",
+            "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "minValue": {
+            "description": "The least number the unit can carry, in the unit itself; `null` - no lower limit.",
+            "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "nameL10n": {
             "additionalProperties": {
@@ -51067,6 +51143,17 @@
             "description": "Множник; змінюється лише в одиниці без посилань.",
             "format": "decimal",
             "type": "string"
+          },
+          "limits": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UnitLimits",
+                "description": "The numbers the unit can carry, also of a used unit; left out - they stay as they are."
+              }
+            ]
           },
           "nameL10n": {
             "additionalProperties": {
