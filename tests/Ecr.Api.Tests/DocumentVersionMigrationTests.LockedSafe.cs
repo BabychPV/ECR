@@ -187,4 +187,26 @@ public sealed partial class DocumentVersionMigrationTests
             response, HttpStatusCode.Conflict, "ECR-DOC-0409", "err.ECR-DOC-0409.migrateSheetsLocked").ConfigureAwait(true);
         Assert.Equal(before, await SnapshotAsync(s).ConfigureAwait(true));
     }
+
+    /// <summary>
+    /// F183: the same for a column. So between the submission and the approval every move goes by the codes, and the approval compares the submitted
+    /// numbers by them (<c>ApprovalSnapshotRefresh</c>): the renames of earlier moves have no say there.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F183")]
+    public async Task A_rename_of_a_column_of_a_submitted_sheet_is_refused()
+    {
+        var s = await ArrangeAsync(Target.ColumnRenamed, submitted: true).ConfigureAwait(true);
+        var before = await SnapshotAsync(s).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+
+        var response = await PostWithRenamesAsync(client, s, dryRun: false, ColumnOnlyRenames(s)).ConfigureAwait(true);
+
+        await AssertProblemAsync(
+            response, HttpStatusCode.Conflict, "ECR-DOC-0409", "err.ECR-DOC-0409.migrateSheetsLocked").ConfigureAwait(true);
+        Assert.Equal(before, await SnapshotAsync(s).ConfigureAwait(true));
+    }
 }

@@ -73,8 +73,10 @@ public sealed partial class DocumentVersionMigrationTests
         var table = await db.ColumnDefs.Where(c => c.Id == same).Select(c => c.TableDefId).SingleAsync().ConfigureAwait(true);
         var renamed = new Domain.Entities.Configuration.ColumnDef(
             table, Domain.ValueObjects.EcrCode.Create($"C2OLD_{s.Tag}"), Name("Renamed by nobody knows whom"), 9, CellDataType.Decimal);
+
+        // A published version takes no new column.
         db.ColumnDefs.Add(renamed);
-        await db.SaveChangesAsync().ConfigureAwait(true);
+        SaveAsDraft(db, table);
         await db.Database.ExecuteSqlAsync(
             $"INSERT INTO cfg.ColumnRename (FromColumnDefId, ToColumnDefId, IsLegacyGlobal) VALUES ({renamed.Id}, {column}, 1)").ConfigureAwait(true);
         await JournalAsync(column, Source, "41", hoursAgo: 4).ConfigureAwait(true);

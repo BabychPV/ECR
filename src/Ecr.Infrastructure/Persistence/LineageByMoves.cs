@@ -11,7 +11,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// <item>Between two versions joined by a pair of the project the pair decides; without one the same code, unless a pair of that move gave the code to
 /// another column. This is followed both ways through all joined versions.</item>
 /// <item>A version no pair touches is joined by the codes the column is known by. If it is newer than the renaming moves, the code they ended with goes
-/// first; if it is older, the one they began with. The order of the ids proves nothing: where one end has no such code, the other is asked.</item>
+/// first; if it is older, the one they began with, and where that end has no such code, the other is asked: the moves may have gone to older versions.
+/// ⚠ Not so for a newer one: the end of the moves does not have the code because they gave it up, so the column under it is only possible (rule 5).</item>
 /// <item>An obsolete global pair does not say whose move it was: where the same code stands on the other side too, both are possible.</item>
 /// <item>⛔ Where two columns remain, both are named and marked as doubtful: nobody may decide by a doubtful one that a number of a person can go.</item>
 /// <item>⛔ A column under one of these codes that is not linked is another one only when the pairs of the project prove it: followed from both, they lead
@@ -95,12 +96,12 @@ internal sealed class LineageByMoves
                 var older = !own.IsJoined && own.Versions[0] < group.Versions[0];
                 var newer = !own.IsJoined && own.Versions[0] > group.Versions[^1];
                 var hung = older ? [] : Hang(Known(g => g.Roots), group.Sinks);
-                if (older || (!own.IsJoined && !newer) || hung.Count == 0)
+                if (older || (!own.IsJoined && !newer) || (own.IsJoined && hung.Count == 0))
                 {
                     hung.UnionWith(Hang(Known(g => g.Sinks), group.Roots));
                 }
 
-                if (hung.Count == 0)
+                if (older && hung.Count == 0)
                 {
                     hung = Hang(Known(g => g.Roots), group.Sinks);
                 }

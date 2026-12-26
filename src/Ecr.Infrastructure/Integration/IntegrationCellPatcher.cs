@@ -1686,25 +1686,29 @@ public sealed partial class IntegrationCellPatcher(
     }
 
     /// <summary>
-    /// One line for each cell a person has written; the last two say on which versions of the table he did. <c>@renamed</c>: the columns of
+    /// One line for each cell a person has written; the last two say on which versions of the table anybody wrote, the first and the last of them: a
+    /// later entry of the source on another version ends the hold as well. <c>@renamed</c>: the columns of
     /// other versions whose code does not say which column they are today, mostly none; <c>n</c> is the code of today, without one the entries are of a
     /// column that is no more. <c>d</c>: it is not certain. Such a column only holds a cell, when a person typed its own last entry later than
     /// everything that is certain; what the source wrote or a person emptied there says nothing.
     /// </summary>
     private const string CellsOfPeopleSql = """
+        SELECT p.RowKey, p.Code, p.Held, p.HumanId, p.FirstTable, p.LastTable
+          FROM (
         SELECT lc.RowKey, x.Code,
                CAST(CASE WHEN MAX(CASE WHEN x.Doubt = 0 THEN lc.TypedId END) = MAX(CASE WHEN x.Doubt = 0 THEN lc.LastId END)
                            OR MAX(CASE WHEN x.Doubt = 1 AND lc.TypedId = lc.LastId THEN lc.LastId END) > ISNULL(MAX(CASE WHEN x.Doubt = 0 THEN lc.LastId END), 0)
                          THEN 1 ELSE 0 END AS bit) AS Held,
                MAX(lc.HumanId) AS HumanId,
-               MIN(CASE WHEN lc.HumanId IS NOT NULL THEN cd.TableDefId END) AS FirstTable,
-               MAX(CASE WHEN lc.HumanId IS NOT NULL THEN cd.TableDefId END) AS LastTable
+               MIN(MIN(cd.TableDefId)) OVER () AS FirstTable,
+               MAX(MAX(cd.TableDefId)) OVER () AS LastTable
           FROM last_change AS lc
           JOIN cfg.ColumnDef AS cd ON cd.Id = lc.ColumnDefId
           LEFT JOIN OPENJSON(@renamed) WITH (ColumnDefId int '$.c', Code nvarchar(200) '$.n', Doubt bit '$.d') AS k ON k.ColumnDefId = lc.ColumnDefId
          CROSS APPLY (SELECT cd.Code, 0 AS Doubt WHERE k.ColumnDefId IS NULL UNION ALL SELECT k.Code, CAST(k.Doubt AS int) WHERE k.Code IS NOT NULL) AS x
          GROUP BY lc.RowKey, x.Code
-        HAVING MAX(lc.HumanId) IS NOT NULL;
+               ) AS p
+         WHERE p.HumanId IS NOT NULL;
         """;
 
     /// <summary>
@@ -1814,7 +1818,7 @@ public sealed partial class IntegrationCellPatcher(
     /// <param name="Last">The newest entry of a person, also where a machine has written since.</param>
     private sealed record HumanEntries(HashSet<string> Held, Dictionary<string, long> Last)
     {
-        /// <summary>Tables, one for each version, the entries of people were written in.</summary>
+        /// <summary>Tables, one for each version, the entries were written in, those of the source too; the first and the last are enough.</summary>
         public HashSet<int> Tables { get; } = [];
 
         public static HumanEntries None() => new(new HashSet<string>(StringComparer.Ordinal), new Dictionary<string, long>(StringComparer.Ordinal));
@@ -1830,7 +1834,7 @@ public sealed partial class IntegrationCellPatcher(
     /// before keeps the id of the former column, and the column may have another code since (<c>cfg.ColumnRename</c>).
     /// </summary>
     /// <remarks>
-    /// The renames are looked up once for each table of a project, and only when a person has written on another version; the journal of that one
+    /// The renames are looked up once for each table of a project, and only when a person has written and somebody, a person or the source, did so on another version; the journal of that one
     /// instance is then read again if there are any. ⛔ Where the renames do not decide which column it is, the number a person typed is held: it is
     /// rather kept than lost. The cell shows it as typed, and clearing it lets the source write again.
     /// </remarks>
