@@ -340,7 +340,9 @@ public sealed class GasCompositionStoreLockTests(SqlServerFixture sql, Xunit.Abs
         var locked = await new GasCompositionStore(read).ListLockedPeriodsAsync(f.Ids, CancellationToken.None);
 
         output.WriteLine($"commands {cost.Commands}, logical reads {cost.Reads}");
-        Assert.Equal(3, cost.Commands);
+        // The versions that read the list, the tables with such a formula, whether their documents are few, the live months of the tables, and the
+        // months of results together with those of the archive.
+        Assert.Equal(5, cost.Commands);
         Assert.Equal(reason is null ? [] : [(f.PeriodKey, reason)], locked.Select(p => (p.PeriodKey, p.Reason)));
     }
 
