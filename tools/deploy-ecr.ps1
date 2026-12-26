@@ -2032,6 +2032,8 @@ function Invoke-DeployQuery {
 # UPDATE STATISTICS of every settings table that has rows. All of them, not only those the scripts changed: the report views join
 # nearly all, the wide ones are written by the program at its next start, and a repeated run cannot know what the fallen one changed.
 # A table waits at most 5 s for a lock and has its own CATCH; no new table is begun after 60 s; the smallest come first.
+# The list of the tables has one too: a session that changes a settings table and has not committed blocks the whole list, and then
+# no table is refreshed ('failed|cfg.*|error').
 # The tables of documents are not touched: they are large, their statistics belong to the maintenance of the database.
 # Answer, one row per table: 'done|name', 'failed|name|error' or 'left|name'. No double quotes: the text goes through sqlcmd -Q.
 function Get-SettingsStatisticsQuery {
@@ -2040,13 +2042,19 @@ SET NOCOUNT ON;
 SET LOCK_TIMEOUT 5000;
 DECLARE @until datetime2 = DATEADD(second, 60, SYSUTCDATETIME()), @table sysname, @sql nvarchar(400);
 DECLARE @tables TABLE (name sysname PRIMARY KEY, held bigint NOT NULL, state varchar(6) NOT NULL DEFAULT ('left'), error int NULL);
-INSERT INTO @tables (name, held)
-SELECT t.name, SUM(p.rows)
-  FROM sys.tables AS t
-  JOIN sys.partitions AS p ON p.object_id = t.object_id AND p.index_id IN (0, 1)
- WHERE t.schema_id = SCHEMA_ID(N'cfg')
- GROUP BY t.name
-HAVING SUM(p.rows) > 0;
+BEGIN TRY
+    INSERT INTO @tables (name, held)
+    SELECT t.name, SUM(p.rows)
+      FROM sys.tables AS t
+      JOIN sys.partitions AS p ON p.object_id = t.object_id AND p.index_id IN (0, 1)
+     WHERE t.schema_id = SCHEMA_ID(N'cfg')
+     GROUP BY t.name
+    HAVING SUM(p.rows) > 0;
+END TRY
+BEGIN CATCH
+    SELECT CONCAT('failed|cfg.*|', ERROR_NUMBER(), ' ', ERROR_MESSAGE());
+    RETURN;
+END CATCH;
 WHILE SYSUTCDATETIME() < @until
 BEGIN
     SET @table = NULL;
@@ -2068,8 +2076,9 @@ SELECT CONCAT(state, '|cfg.', name, '|' + CAST(error AS varchar(11))) FROM @tabl
 # Never throws: old statistics make the first reads slow, a stopped update leaves the site without a program.
 function Update-SettingsStatistics {
     $byHand = "Після оновлення виконайте UPDATE STATISTICS для таблиць схеми cfg (operations-runbook.md, §8), інакше перші звіти можуть читатися повільно."
+    $query = Get-SettingsStatisticsQuery
     try {
-        $rows = Invoke-DeployQuery -TargetDb $Database -Query (Get-SettingsStatisticsQuery)
+        $rows = Invoke-DeployQuery -TargetDb $Database -Query $query
         if ($null -eq $rows) { return }   # -WhatIf
         $done = @($rows | Where-Object { $_ -like 'done|*' })
         $rest = @($rows | Where-Object { $_ -like 'failed|*' -or $_ -like 'left|*' })
@@ -2079,7 +2088,7 @@ function Update-SettingsStatistics {
         }
     }
     catch {
-        Write-Warning "Статистику таблиць налаштувань НЕ оновлено: $($_.Exception.Message) Розгортання триває. $byHand"
+        Write-Warning "Статистику таблиць налаштувань НЕ оновлено: $($_.Exception.Message.Replace($query, 'UPDATE STATISTICS cfg.*')) Розгортання триває. $byHand"
     }
 }
 
