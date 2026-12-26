@@ -89,54 +89,36 @@ public sealed partial class TypedNumberAfterMoveTests
         }
     }
 
-    /// <summary>A submitted or approved month stays as it is: no mark is set there. The month beside it gets one.</summary>
-    /// <remarks>Mutation: take the look at <c>wf.ApprovalState</c> out of <c>HumanCellsSql</c>.</remarks>
+    /// <summary>
+    /// A submitted or approved sheet the move doesn't touch is carried over as it is: no mark is set there, and the preview names the number. One the move
+    /// would touch, as with every move to a year layout that puts months into columns, is refused before (<c>ECR-DOC-0409</c>).
+    /// </summary>
+    /// <remarks>Mutation: take the look at <c>wf.ApprovalState</c> out of <c>KeepHumanCellsOfProjectSql</c>.</remarks>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [InlineData(false, false, 1)]
+    [InlineData(true, false, 0)]
+    [InlineData(true, true, 0)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Decision", "D-603")]
-    public async Task The_move_marks_no_number_in_a_submitted_or_approved_month(bool approved)
+    public async Task The_move_marks_no_number_in_a_submitted_or_approved_month(bool submitted, bool approved, int marks)
     {
-        const int September = 209909;
-        const int October = 209910;
-        var y = await _move.ArrangeYearAsync(targetMonths: 12, EnteredByMonth).ConfigureAwait(true);
-        try
-        {
-            await TypedInMarchAsync(y, y.Row1ByPeriod[209903]).ConfigureAwait(true);   // F is an entered column
-            await using var db = y.Builder.CreateContext();
-            db.ApprovalStates.Add(StateOf(y, y.Doc.SheetDefId, September, approved));
-            foreach (var (month, target) in new[] { (September, y.TargetFMonths[9]), (October, y.TargetFMonths[10]) })
-            {
-                db.CellSourceBindings.Add(CellSourceBinding.Create(
-                    await _move.AddMappingAsync(target).ConfigureAwait(true), y.TargetTableDefId, target, y.Row1Key, AggregationKind.Sum, isStep: false,
-                    CellWindowSpec.CalendarMonth, allowManualOverride: true, y.UserId, DateTime.UtcNow));
-                await db.Database.ExecuteSqlAsync($"""
-                    INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue,
-                                                ChangedByUserId, Origin, IsLateEdit, IsOutOfWindow)
-                    VALUES ({DateTime.UtcNow.AddHours(-2)}, {month}, {y.Doc.DocumentId}, {y.Row1ByPeriod[month]}, {y.Row1Key}, {y.SourceF}, NULL, N'9',
-                            {y.UserId}, {Person}, 0, 0)
-                    """).ConfigureAwait(true);
-            }
+        var s = await _move.ArrangeAsync(Target.AddsC4Only, submitted: submitted, approved: approved).ConfigureAwait(true);
+        var (rowKey, _) = await _move.AuditBeforeTransferAsync(s, DateTime.UtcNow.AddHours(-2)).ConfigureAwait(true);   // a person typed 42 into C2
+        var column = s.TargetColumns["C2"];
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        db.CellSourceBindings.Add(CellSourceBinding.Create(
+            await _move.AddMappingAsync(column).ConfigureAwait(true), s.TargetTableDefId, column, rowKey, AggregationKind.Sum, isStep: false,
+            CellWindowSpec.CalendarMonth, allowManualOverride: true, s.UserId, DateTime.UtcNow));
+        await db.SaveChangesAsync().ConfigureAwait(true);
 
-            await db.SaveChangesAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+        using var moved = await PostAsync(client, s, "Safe", dryRun: false).ConfigureAwait(true);
+        var body = await moved.Content.ReadAsStringAsync().ConfigureAwait(true);
+        Assert.True(moved.StatusCode == HttpStatusCode.OK, $"{moved.StatusCode}: {body} {app.ErrorsText}");
 
-            using var app = _move.CreateYearApp();
-            using var client = await SignedInAsync(app, y.UserName).ConfigureAwait(true);
-            using var moved = await PostYearAsync(client, y, dryRun: false).ConfigureAwait(true);
-            var body = await moved.Content.ReadAsStringAsync().ConfigureAwait(true);
-            Assert.True(moved.StatusCode == HttpStatusCode.OK, $"{moved.StatusCode}: {body} {app.ErrorsText}");
-
-            // Typed under F, one column for all months: the mark of October stands on the column of October.
-            var columns = new[] { y.TargetFMonths[9], y.TargetFMonths[10] };
-            Assert.Equal(
-                [October],
-                await db.CellFormulaOverrides.AsNoTracking().Where(o => columns.Contains(o.ColumnDefId)).Select(o => o.PeriodKeyValue).ToListAsync().ConfigureAwait(true));
-        }
-        finally
-        {
-            await CleanupYearAsync(y).ConfigureAwait(true);
-        }
+        Assert.Equal(42m, await SingleNumberAsync(db, s.Doc.PeriodKey.Value, s.Doc.RowIds[0], column).ConfigureAwait(true));
+        Assert.Equal(marks, await db.CellFormulaOverrides.CountAsync(o => o.ColumnDefId == column).ConfigureAwait(true));
     }
 }

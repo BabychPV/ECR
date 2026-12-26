@@ -82,7 +82,12 @@ public sealed partial class TypedNumberAfterMoveTests(SqlServerFixture sql)
                     await WrittenAsync(y, row, column, Person, "42", hoursAgo: 0).ConfigureAwait(true);
                 }
 
-                Assert.Equal(way == "cleared" ? null : 42m, await SingleNumberAsync(db, March, row, column).ConfigureAwait(true));
+                // An emptied cell has no line at all, neither before the move nor after it.
+                decimal?[] stands = way == "cleared" ? [] : [42m];
+                Assert.Equal(
+                    stands,
+                    await db.CellValues.AsNoTracking().Where(c => c.PeriodKeyValue == March && c.TableRowId == row && c.ColumnDefId == column)
+                        .Select(c => c.ValueNumeric).ToListAsync().ConfigureAwait(true));
             }
 
             if (way == "cut")

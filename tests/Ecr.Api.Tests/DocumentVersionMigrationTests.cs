@@ -437,7 +437,7 @@ public sealed partial class DocumentVersionMigrationTests(SqlServerFixture sql)
     private static bool RenamesTable(Target target)
         => target is Target.TableRenamed or Target.TableAndColumnRenamed or Target.TableRenamedDropsC4AddsZ;
 
-    private static Task<HttpResponseMessage> PostAsync(HttpClient client, Scenario s, string mode, bool dryRun)
+    internal static Task<HttpResponseMessage> PostAsync(HttpClient client, Scenario s, string mode, bool dryRun)
         => client.PostAsJsonAsync(
             new Uri($"/api/v1/documents/{s.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/migrate-version", UriKind.Relative),
             new { targetVersionId = s.TargetVersionId, mode, dryRun });
@@ -489,7 +489,7 @@ public sealed partial class DocumentVersionMigrationTests(SqlServerFixture sql)
         return client;
     }
 
-    private async Task<Scenario> ArrangeAsync(
+    internal async Task<Scenario> ArrangeAsync(
         Target target, bool submitted = false, bool publishTarget = true,
         string permission = MigrateDocumentVersionHandler.Permission,
         GrantLevel grant = GrantLevel.Manage, string? extraPermission = null,
@@ -688,7 +688,7 @@ public sealed partial class DocumentVersionMigrationTests(SqlServerFixture sql)
     private static LocalizedText Name(string value)
         => new(new Dictionary<string, string> { ["en"] = value });
 
-    private sealed record Scenario(
+    internal sealed record Scenario(
         TestDocument Doc,
         string Tag,
         string UserName,
