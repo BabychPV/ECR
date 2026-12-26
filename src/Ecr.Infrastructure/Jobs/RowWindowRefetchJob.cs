@@ -1,10 +1,14 @@
 // src/Ecr.Infrastructure/Jobs/RowWindowRefetchJob.cs
 using System.Globalization;
+using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.External;
+using Ecr.Domain.Errors;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Ecr.Infrastructure.Jobs;
 
@@ -18,9 +22,17 @@ namespace Ecr.Infrastructure.Jobs;
 /// <c>ToUtc &gt; RetrievedAt</c>, — і ставить на кожен <see cref="IRowWindowFetchJob"/> (злиття за екземпляром).
 /// Що саме підтягувати, вирішує та задача тим самим правилом (<c>RowWindowFetch.NeedsFetch</c>).
 /// </remarks>
-public sealed class RowWindowRefetchJob(
-    EcrDbContext db, IBackgroundJobScheduler jobs, IClock clock, IMonthColumnRouter? monthRouter = null) : IBackgroundJob
+public sealed partial class RowWindowRefetchJob(
+    EcrDbContext db, IBackgroundJobScheduler jobs, IClock clock, IMonthColumnRouter? monthRouter = null,
+    ILogger<RowWindowRefetchJob>? logger = null) : IBackgroundJob
 {
+    private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
+
+    [LoggerMessage(
+        Level = LogLevel.Error,
+        Message = "RowWindowRefetchJob: the look for cells of row windows a person emptied failed; {Tables} tables that wait for late data are queued, the next hourly run looks again")]
+    private static partial void LogLookFailed(ILogger logger, Exception exception, int tables);
+
     /// <summary>Код задачі в розкладі.</summary>
     public static string Code => "row-window-refetch";
 
@@ -59,7 +71,7 @@ public sealed class RowWindowRefetchJob(
         await EnqueueAsync(late, ct).ConfigureAwait(false);
 
         // F145: a person emptied a cell whose window was read to its end; nothing else would bring its table here.
-        var emptied = await EmptiedWindowCells.TablesAsync(db, monthRouter?.AllVersions == true, MaxInstances, ct).ConfigureAwait(false);
+        var emptied = await EmptiedAsync(late.Count, ct).ConfigureAwait(false);
         var others = emptied.Except(late).ToList();
         await EnqueueAsync(others, ct).ConfigureAwait(false);
 
@@ -73,6 +85,23 @@ public sealed class RowWindowRefetchJob(
                 },
                 ct)
             .ConfigureAwait(false);
+    }
+
+    /// <remarks>
+    /// A rule leaves the job, not the fault itself: the worker would repeat the whole run three times within minutes and start the loads of the
+    /// late tables anew. The run is still a failed one, and the next hourly one looks again.
+    /// </remarks>
+    private async Task<List<EmptiedWindowCells.Table>> EmptiedAsync(int queued, CancellationToken ct)
+    {
+        try
+        {
+            return await EmptiedWindowCells.TablesAsync(db, monthRouter?.AllVersions == true, MaxInstances, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            LogLookFailed(_logger, ex, queued);
+            throw new BusinessRuleException(ErrorCodes.JobStateConflict, "The look for emptied cells of row windows did not finish.");
+        }
     }
 
     private async Task EnqueueAsync(IReadOnlyList<EmptiedWindowCells.Table> tables, CancellationToken ct)
