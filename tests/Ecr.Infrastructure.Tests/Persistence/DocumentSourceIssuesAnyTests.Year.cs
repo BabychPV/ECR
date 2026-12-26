@@ -70,9 +70,10 @@ public sealed partial class DocumentSourceIssuesAnyTests
     [Trait("Requirement", "year-issues-cost")]
     public async Task Other_documents_of_the_project_cost_an_approved_year_almost_no_pages(bool changed, bool recorded, int expected)
     {
-        // Others add no page of their own. Their 12,000 runs may give the index of the current runs one more level, a page more for each
-        // seek: five a month (two recorded, two of the token, one for the journal), 60 in all. A walk through those runs is 80 or more.
-        const long Allowed = 100;
+        // A step, not a growth with each document. Measured with recorded runs: the first 1,000 others add 76 to 104 pages in all, the next
+        // 1,000 add 6, the 2,000 after them 13. They are the seeks of four statements in indexes that got larger: the choice of the source,
+        // the recorded runs, the journal and the present state of the source. A walk through the 12,000 runs is 80 or more on top of them.
+        const long Allowed = 150;
         var w = await ArrangeApprovedYearAsync();
         if (changed)
         {
