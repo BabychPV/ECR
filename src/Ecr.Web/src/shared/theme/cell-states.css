@@ -1015,45 +1015,42 @@
 }
 
 /*
- * F157: the hidden third line of a long name. The lines are 1.1em high and the letters with an accent are higher, so the dots and accents
- * of the hidden line stood under the second one. No lower edge helps: they share their pixels with the tails of the second line. So,
- * only while there is a hidden line (`scroll-state`), a float without content pushes it out of the box; the lines a person reads and the
- * ellipsis stay where they are. The inner edge below keeps a part of a pixel from counting as a hidden line.
- * ⚠ A browser without `scroll-state` queries (before Chrome and Edge 133, Firefox) draws the header as before.
+ * F157: the hidden line of a long name. The lines are 1.1em apart and the letters with an accent are higher, so the dots and accents of the
+ * hidden line stood among the tails of the line above, where no lower edge parts them. So the hidden line stands further away: the first line
+ * is low and the others are high, which keeps the first two 1.1em apart and puts the next one 1.5em lower, below the edge of the box.
+ * The air of the low first line is given back above it, so a name of one line or two takes the same place as before.
+ * Lengths only: no measure of a font and no query of the browser (`scroll-state` pushed the line away before; Chrome 161 did not apply it).
  */
-@supports (container-type: scroll-state) {
-  :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line > .ecr-header-name:has(> :only-child:not(.ecr-header-ends)),
-  :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-required) > :first-child:not(.ecr-header-ends),
-  :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name > span:has(> .ecr-header-required) > :first-child:not(.ecr-header-ends),
-  :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-month-status) > :first-child > :first-child:not(.ecr-header-ends) {
-    --ecr-name-lines: 2;
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line > .ecr-header-name:has(> :only-child:not(.ecr-header-ends)),
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-required) > :first-child:not(.ecr-header-ends),
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name > span:has(> .ecr-header-required) > :first-child:not(.ecr-header-ends),
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-month-status) > :first-child > :first-child:not(.ecr-header-ends) {
+  --ecr-first-line: 0.7;
 
-    container-type: scroll-state;
-    box-sizing: border-box;
-    max-height: 2.35em;
-    margin-block-end: -0.15em;
-    padding-block-end: 0.15em;
-  }
+  box-sizing: border-box;
+  min-height: 1.3em;
+  max-height: 2.4em;
+  margin-block-end: -0.2em;
+  padding-block-start: 0.2em;
+  line-height: 1.5;
+}
 
-  :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-month-status):not(:last-child) > :first-child > :first-child:not(.ecr-header-ends),
-  :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line:has(> .ecr-header-late) > .ecr-header-name:has(> .ecr-header-required) > :first-child:not(.ecr-header-ends),
-  :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line:has(> .ecr-header-late) > .ecr-header-name:has(> .ecr-header-month-status) > :first-child > :first-child:not(.ecr-header-ends),
-  :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line:has(> .ecr-header-late) > .ecr-header-name:has(> :only-child:not(.ecr-header-ends)) {
-    --ecr-name-lines: 1;
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-month-status):not(:last-child) > :first-child > :first-child:not(.ecr-header-ends),
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line:has(> .ecr-header-late) > .ecr-header-name:has(> .ecr-header-required) > :first-child:not(.ecr-header-ends),
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line:has(> .ecr-header-late) > .ecr-header-name:has(> .ecr-header-month-status) > :first-child > :first-child:not(.ecr-header-ends),
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line:has(> .ecr-header-late) > .ecr-header-name:has(> :only-child:not(.ecr-header-ends)) {
+  --ecr-first-line: 1.1;
 
-    max-height: 1.25em;
-  }
+  min-height: 0;
+  max-height: 1.25em;
+  margin-block-end: -0.15em;
+  padding-block: 0 0.15em;
+  line-height: 1.9;
+}
 
-  @container scroll-state(scrollable: block-end) {
-    :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> :only-child:not(.ecr-header-ends))::before,
-    :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name span::before {
-      content: '';
-      float: left;
-      width: 100%;
-      height: 4em;
-      shape-outside: inset(calc(var(--ecr-name-lines) * 1.1em) 0 0);
-    }
-  }
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> :only-child:not(.ecr-header-ends))::first-line,
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name span::first-line {
+  line-height: var(--ecr-first-line, 1.1);
 }
 
 /* Comma between name and unit - for the screen reader only ("Name, unit"). */
