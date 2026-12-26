@@ -855,7 +855,7 @@ CREATE TABLE rpt.ViewFingerprint (
 GO
 
 -- ✎ project-window етап 7, §10.4 (P5): ДЖЕРЕЛА гілки згенерованої вʼюхи. Генератори (обидві процедури нижче) пишуть фрагмент
--- обчислень із підстановками, а не з іменами таблиць: {CR} результати, {RUN} прогони, {BND} прив'язки; {BPKbb} / {BPKb} - умова
+-- обчислень із підстановками, а не з іменами таблиць: {CR} результати ({CRseek} - the seek by the run, live table only), {RUN} прогони, {BND} прив'язки; {BPKbb} / {BPKb} - умова
 -- «прив'язка ПЕРІОДУ екземпляра» (ti) для псевдонімів bb / b; {BPKcol} / {BPKoi} - те саме для похідної b власників (orv:
 -- колонка PeriodKey і умова з'єднання з oi). @Archive = 0 (гаряча гілка) - рівно колишній текст (calc.* / cfg.*, умови порожні),
 -- тож гарячий текст вʼюх байт-у-байт той самий. @Archive = 1 (архівна гілка) - «чинні джерела» arc.v_Calc*Eff (знімок періоду з
@@ -871,21 +871,23 @@ AS
 BEGIN
     -- Binary comparison: the marks are of one case. By the rules of the database the same replacements took ten times as long (template of 86 tables: 10 s, not 1).
     IF @Archive = 1
-        RETURN REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(@Text COLLATE Latin1_General_BIN2,
+        RETURN REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(@Text COLLATE Latin1_General_BIN2,
                    N' WITH (FORCESEEK (1 (PeriodKey, TableRowId)))', N''),
                    N'rpt.fn_LateRow(0,', N'rpt.fn_LateRow(1,'),
                    N'doc.TableInstance', N'arc.TableInstance'),
                    N'doc.TableRow', N'arc.TableRow'),
                    N'doc.CellValue', N'arc.CellValue'),
                    N'{CR}', N'arc.v_CalcResultEff'),
+                   N'{CRseek}', N''),
                    N'{RUN}', N'arc.v_CalcRunEff'),
                    N'{BND}', N'arc.v_ResultBindingEff'),
                    N'{BPKbb}', N' AND bb.PeriodKey = CASE WHEN bb.SetId = 0 THEN ti.PeriodKey ELSE 0 END'),
                    N'{BPKb}', N' AND b.PeriodKey = CASE WHEN b.SetId = 0 THEN ti.PeriodKey ELSE 0 END'),
                    N'{BPKcol}', N', bb.PeriodKey'),
                    N'{BPKoi}', N' AND b.PeriodKey = CASE WHEN b.SetId = 0 THEN oi.PeriodKey ELSE 0 END');
-    RETURN REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(@Text COLLATE Latin1_General_BIN2,
+    RETURN REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(@Text COLLATE Latin1_General_BIN2,
                N'{CR}', N'calc.CalculationResult'),
+               N'{CRseek}', N' WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))'),
                N'{RUN}', N'calc.CalculationRun'),
                N'{BND}', N'cfg.v_ResultBinding'),
                N'{BPKbb}', N''),
@@ -2289,6 +2291,8 @@ OUTER APPLY (' + @scHead + N'SELECT ' + STUFF(@scAggS, 1, 2, N'') + N' FROM doc.
         -- (period, document, run), and only then the bindings with their places: with the bindings first the same results were read again
         -- for every binding and month (perf-report-view-own-run-join). ProjectId is carried up and joined, so that a read of one project
         -- reaches this set; a month cannot, because every row shows all months of its year.
+        -- LOOP to the results and the seek {CRseek} by the run: with an old count of the runs the server expects next to nothing from a run and scans
+        -- the results of all documents, and with LOOP alone those of all documents of the month (F189).
         -- With a condition (@rvPred = 1) the set also reads the condition's cells: +10 tables (rpt.fn_OwnerConditionSql).
         -- The NULL stand-in never reaches a report: with month routing every column is read by the one apply pc (@plainCnt = @n, so @n goes out of
         -- the sum), and what is left does not grow with the number of columns.
@@ -2321,7 +2325,7 @@ LEFT HASH JOIN (SELECT k.ProjectId, k.DocumentId, k.Yr, k.SourceRowKey' + @orvEx
                                                                     OR (ru.DocumentId IS NULL AND NOT EXISTS (SELECT 1 FROM {RUN} AS ru2
                                                                          WHERE ru2.ProjectId = od.ProjectId AND ru2.Status = N''Current''
                                                                            AND ru2.DocumentId = od.Id AND ru2.PeriodKey = oi.PeriodKey)))
-                                                          JOIN {CR} AS cr ON cr.PeriodKey = oi.PeriodKey AND cr.DocumentId = od.Id AND cr.CalculationRunId = ru.Id
+                                                          INNER LOOP JOIN {CR} AS cr{CRseek} ON cr.PeriodKey = oi.PeriodKey AND cr.DocumentId = od.Id AND cr.CalculationRunId = ru.Id
                                                                AND (cr.TableInstanceId = oi.Id OR cr.TableInstanceId IS NULL)
                                                           INNER HASH JOIN (SELECT bb.Id, bb.ColumnDefId, bb.OutputCode, bb.SetId, mv.Id AS MvId, fm.Slot, fm.Mo{BPKcol}' + CASE WHEN @rvPred = 1 THEN rpt.fn_OwnerConditionSql('N', NULL, NULL) ELSE N'' END + N'
                                                                   FROM {BND} AS bb
@@ -4034,7 +4038,7 @@ LEFT HASH JOIN (SELECT k.ProjectId, k.DocumentId, k.Yr, k.SourceRowKey' + @orvEx
                                                                     OR (ru.DocumentId IS NULL AND NOT EXISTS (SELECT 1 FROM {RUN} AS ru2
                                                                          WHERE ru2.ProjectId = od.ProjectId AND ru2.Status = N''Current''
                                                                            AND ru2.DocumentId = od.Id AND ru2.PeriodKey = oi.PeriodKey)))
-                                                          JOIN {CR} AS cr ON cr.PeriodKey = oi.PeriodKey AND cr.DocumentId = od.Id AND cr.CalculationRunId = ru.Id
+                                                          INNER LOOP JOIN {CR} AS cr{CRseek} ON cr.PeriodKey = oi.PeriodKey AND cr.DocumentId = od.Id AND cr.CalculationRunId = ru.Id
                                                                AND (cr.TableInstanceId = oi.Id OR cr.TableInstanceId IS NULL)
                                                           INNER HASH JOIN (SELECT bb.Id, bb.TableDefId, bb.ColumnDefId, bb.OutputCode, bb.SetId, mv.Id AS MvId, fm.Slot, fm.Mo, fm.Scope{BPKcol}' + CASE WHEN @rvPred = 1 THEN rpt.fn_OwnerConditionSql('N', NULL, NULL) ELSE N'' END + N'
                                                                   FROM {BND} AS bb
