@@ -1,4 +1,5 @@
 // tests/Ecr.Api.Tests/ScriptOwnerPeriodReadersRunSqlTests.Compilations.cs
+using System.Diagnostics;
 using System.Globalization;
 using Ecr.Application.Ports;
 using Ecr.Infrastructure.Persistence;
@@ -97,20 +98,24 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         await harness.RefreshRegistryAsync();
         using var recorder = new EfCompilationRecorder();
         var (entries, methods) = (new List<int>(), new List<int>());
-        var jobs = 0;
+        var (jobs, bodies) = (0, new List<double>());
         for (var round = 0; round < CompilationRounds; round++)
         {
             recorder.Round = round + 1;
             var own = worlds[round];
             var month = (round % 3) + 1;
             await SetInputAsync(own, month, 100m + round);
+            var (before, clock) = (jobs, Stopwatch.StartNew());
 
             // The first run of a document, then a change of a month and its run with the passes it asks for.
             await harness.RunAsync(own, round % 2 == 0 ? null : Period(month));
             jobs += 1 + (await harness.DrainAsync()).Count;
+            clock.Stop();
             await SetInputAsync(own, month, 500m + round);
+            clock.Start();
             await harness.RunAsync(own, Period(month));
             jobs += 1 + (await harness.DrainAsync()).Count;
+            bodies.Add(clock.Elapsed.TotalMilliseconds / (jobs - before));
             await after(harness, own);
             entries.Add(await harness.UseAsync(s => Task.FromResult(EfCompilationRecorder.CacheEntries(s.GetRequiredService<EcrDbContext>()))));
             methods.Add(recorder.DynamicMethodsSoFar);
@@ -119,9 +124,10 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         // The changes asked for passes of the readers too, so more ran than the two jobs of each round.
         Assert.True(jobs > CompilationRounds * 2, $"only {jobs} jobs");
         var later = recorder.From(CompilationWarmUp + 1);
+        var measured = bodies.Skip(CompilationWarmUp).Order().ToList();
         var text = string.Create(
             CultureInfo.InvariantCulture,
-            $"{jobs} jobs in {CompilationRounds} rounds. Queries compiled in each round: {string.Join(' ', Enumerable.Range(1, CompilationRounds).Select(r => recorder.Compilations.Count(c => c.Round == r)))}\nEntries kept after each round: {string.Join(' ', entries)}\nMethods built at run time so far: {string.Join(' ', methods)}\nCompiled after round {CompilationWarmUp}:\n{later}");
+            $"Milliseconds for one job after round {CompilationWarmUp}: median {measured[measured.Count / 2]:0.0}, from {measured[0]:0.0} to {measured[^1]:0.0}\n{jobs} jobs in {CompilationRounds} rounds. Queries compiled in each round: {string.Join(' ', Enumerable.Range(1, CompilationRounds).Select(r => recorder.Compilations.Count(c => c.Round == r)))}\nEntries kept after each round: {string.Join(' ', entries)}\nMethods built at run time so far: {string.Join(' ', methods)}\nCompiled after round {CompilationWarmUp}:\n{later}");
         output.WriteLine(text);
         return new Compiled(later, entries[CompilationWarmUp - 1], entries[^1], text);
     }
