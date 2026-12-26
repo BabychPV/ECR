@@ -66,6 +66,7 @@ internal static class RecalculatedAfterSubmissionMark
     // First which sheets and months may carry a mark, from the index of the journal and the states alone, and only then the text of their entries: kept
     // in a table, because as one statement the server looks up the text of every entry before it asks for the state of the sheet. The newest entry is read
     // first, a number of the month there ends the question. The moments bound the second look: without them each mark is sought in every month of the journal.
+    // Grouped by the code of the sheet at the end: after a move to another template version the older entries name another sheet of the same code.
     private const string InputClosedMarksSql = """
         DECLARE @marked TABLE (CorrelationId nvarchar(64) NOT NULL PRIMARY KEY, Sheet int NOT NULL, Copy nvarchar(20) NULL, PeriodKey int NOT NULL,
                                FirstAt datetime2(3) NOT NULL, LastAt datetime2(3) NOT NULL, SubmittedAt datetime2(3) NULL);
@@ -87,22 +88,26 @@ internal static class RecalculatedAfterSubmissionMark
          WHERE k.Sheet IS NOT NULL
            AND (a.Id IS NULL OR (a.Status NOT IN (1, 2) AND (s.SubmittedAt IS NULL OR g.LastAt > s.SubmittedAt)));
 
-        SELECT CASE WHEN m.Copy IS NULL THEN sd.Code ELSE CONCAT(sd.Code, @separator, m.Copy) END AS Code, m.PeriodKey,
-               CASE WHEN n.OfMonth = 1 OR r.Weight = 3 THEN N'month' WHEN r.Weight = 1 THEN N'yearTotal' END AS Kind,
-               CASE WHEN r.Weight = 1 AND r.Causes = r.Entries AND r.FirstCause = r.LastCause THEN r.FirstCause END AS CausePeriodKey
-          FROM @marked m
-          JOIN cfg.SheetDef sd ON sd.Id = m.Sheet
-         OUTER APPLY (SELECT TOP (1) 1 AS OfMonth
-                        FROM aud.StructureChange c
-                       WHERE c.EntityType = @entityType AND c.Operation = @operation AND c.CorrelationId = m.CorrelationId AND c.ChangedAt = m.LastAt
-                         AND JSON_VALUE(c.NewJson, '$.kind') = N'month') n
-         OUTER APPLY (SELECT MAX(e.Weight) AS Weight, COUNT(*) AS Entries, COUNT(e.Cause) AS Causes, MIN(e.Cause) AS FirstCause, MAX(e.Cause) AS LastCause
-                        FROM (SELECT CASE JSON_VALUE(c.NewJson, '$.kind') WHEN N'month' THEN 3 WHEN N'yearTotal' THEN 1 ELSE 2 END AS Weight,
-                                     TRY_CAST(JSON_VALUE(c.NewJson, '$.causePeriodKey') AS int) AS Cause
+        SELECT g.Code, g.PeriodKey,
+               CASE g.Weight WHEN 3 THEN N'month' WHEN 1 THEN N'yearTotal' END AS Kind,
+               CASE WHEN g.Weight = 1 AND g.Causes = g.Entries AND g.FirstCause = g.LastCause THEN g.FirstCause END AS CausePeriodKey
+          FROM (SELECT v.Code, m.PeriodKey, MAX(CASE WHEN n.OfMonth = 1 THEN 3 ELSE r.Weight END) AS Weight, SUM(r.Entries) AS Entries, SUM(r.Causes) AS Causes,
+                       MIN(r.FirstCause) AS FirstCause, MAX(r.LastCause) AS LastCause
+                  FROM @marked m
+                  JOIN cfg.SheetDef sd ON sd.Id = m.Sheet
+                 CROSS APPLY (SELECT CASE WHEN m.Copy IS NULL THEN sd.Code ELSE CONCAT(sd.Code, @separator, m.Copy) END AS Code) v
+                 OUTER APPLY (SELECT TOP (1) 1 AS OfMonth
                                 FROM aud.StructureChange c
-                               WHERE n.OfMonth IS NULL
-                                 AND c.EntityType = @entityType AND c.Operation = @operation AND c.CorrelationId = m.CorrelationId
-                                 AND c.ChangedAt BETWEEN m.FirstAt AND m.LastAt AND (m.SubmittedAt IS NULL OR c.ChangedAt > m.SubmittedAt)) e) r
+                               WHERE c.EntityType = @entityType AND c.Operation = @operation AND c.CorrelationId = m.CorrelationId AND c.ChangedAt = m.LastAt
+                                 AND JSON_VALUE(c.NewJson, '$.kind') = N'month') n
+                 OUTER APPLY (SELECT MAX(e.Weight) AS Weight, COUNT(*) AS Entries, COUNT(e.Cause) AS Causes, MIN(e.Cause) AS FirstCause, MAX(e.Cause) AS LastCause
+                                FROM (SELECT CASE JSON_VALUE(c.NewJson, '$.kind') WHEN N'month' THEN 3 WHEN N'yearTotal' THEN 1 ELSE 2 END AS Weight,
+                                             TRY_CAST(JSON_VALUE(c.NewJson, '$.causePeriodKey') AS int) AS Cause
+                                        FROM aud.StructureChange c
+                                       WHERE n.OfMonth IS NULL
+                                         AND c.EntityType = @entityType AND c.Operation = @operation AND c.CorrelationId = m.CorrelationId
+                                         AND c.ChangedAt BETWEEN m.FirstAt AND m.LastAt AND (m.SubmittedAt IS NULL OR c.ChangedAt > m.SubmittedAt)) e) r
+                 GROUP BY v.Code, m.PeriodKey) g
         """;
 
     /// <summary>Запит черги: позначені рядки стану серед наведених Id (JSON-масив у <c>@ids</c>).</summary>
