@@ -20,6 +20,7 @@ namespace Ecr.Api.Tests;
 /// A statement that has sent its first packet and has no result yet is read synchronously by SqlClient, under the lock that
 /// <c>SqlCommand.Cancel</c> needs: cancelling the token of such a job waits for the end of the statement. The generation of the report views
 /// is one. The thread that stopped the host cancelled the job itself and waited with it, and Quartz waits for its jobs without a limit.
+/// The database is shared: a host also runs what other classes have left, so the jobs of the test have a type of their own.
 /// </remarks>
 [Collection("SqlServer")]
 public sealed class HostStopLimitTests(SqlServerFixture sql)
@@ -49,10 +50,11 @@ public sealed class HostStopLimitTests(SqlServerFixture sql)
             ExtraServices = services =>
             {
                 services.AddSingleton(work);
-                services.AddScoped<IReportViewsJob, StandingJob>();
+                services.AddScoped<OwnScope>();
+                services.AddScoped<StandingJob>();
                 if (place == Place.BeforeBody)
                 {
-                    services.AddSingleton<IMaintenanceWindow, StandingWindow>();
+                    services.AddScoped<IMaintenanceWindow, StandingWindow>();
                 }
             },
         };
@@ -65,11 +67,10 @@ public sealed class HostStopLimitTests(SqlServerFixture sql)
             await using (var scope = app.Services.CreateAsyncScope())
             {
                 var jobs = scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>();
-                work.Armed = true;
                 rows =
                 [
-                    await jobs.EnqueueAsync<IReportViewsJob>(new ReportViewsTask(0), CancellationToken.None).ConfigureAwait(true),
-                    await jobs.EnqueueAsync<IReportViewsJob>(new ReportViewsTask(0), CancellationToken.None).ConfigureAwait(true),
+                    await jobs.EnqueueAsync<StandingJob>(null, CancellationToken.None).ConfigureAwait(true),
+                    await jobs.EnqueueAsync<StandingJob>(null, CancellationToken.None).ConfigureAwait(true),
                 ];
             }
 
@@ -104,8 +105,8 @@ public sealed class HostStopLimitTests(SqlServerFixture sql)
         Assert.True(log.Contains(CallbackFault, StringComparison.Ordinal), $"The fault of the callback is not in the log. {text}\n{log}");
         var left = app.ServerLog.Where(l => l.Contains("The service stops while", StringComparison.Ordinal)).ToArray();
         Assert.True(
-            queue == "Quartz" ? left.Length == 1 && rows.Any(r => left[0].Contains(r, StringComparison.Ordinal)) : left.Length == 0,
-            $"The log about jobs of Quartz that were left behind: {string.Join(" | ", left)}. {text}");
+            queue == "Quartz" ? left.Length == 1 && rows.Count(r => left[0].Contains(r, StringComparison.Ordinal)) == 1 : left.Length == 0,
+            $"The log about jobs of Quartz that were left behind: {string.Join(" | ", left)}. The jobs of the test: {string.Join(", ", rows)}. {text}");
     }
 
     /// <summary>
@@ -132,7 +133,8 @@ public sealed class HostStopLimitTests(SqlServerFixture sql)
             {
                 services.AddSingleton(work);
                 services.AddSingleton(ticks);
-                services.AddScoped<IReportViewsJob, StandingJob>();
+                services.AddScoped<OwnScope>();
+                services.AddScoped<StandingJob>();
                 services.AddScoped<TickJob>();
             },
         };
@@ -146,7 +148,7 @@ public sealed class HostStopLimitTests(SqlServerFixture sql)
                 [
                     Tick,
                     await scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>()
-                        .EnqueueAsync<IReportViewsJob>(new ReportViewsTask(0), CancellationToken.None).ConfigureAwait(true),
+                        .EnqueueAsync<StandingJob>(null, CancellationToken.None).ConfigureAwait(true),
                 ];
             }
 
@@ -206,9 +208,6 @@ public sealed class HostStopLimitTests(SqlServerFixture sql)
         private int reads;
         private int session;
 
-        /// <summary>The jobs of the test come next; what runs before them does not count.</summary>
-        public volatile bool Armed;
-
         public Stopwatch Watch { get; } = new();
 
         /// <summary>The statement runs, and its first packet has been read.</summary>
@@ -235,7 +234,7 @@ public sealed class HostStopLimitTests(SqlServerFixture sql)
         }
 
         public Task ReadAsync(CancellationToken ct)
-            => Armed && Interlocked.Increment(ref reads) == 1 ? StatementAsync(ct) : Task.CompletedTask;
+            => Interlocked.Increment(ref reads) == 1 ? StatementAsync(ct) : Task.CompletedTask;
 
         /// <summary>Ends the statement of the job that the host has left behind.</summary>
         public async Task EndStatementAsync()
@@ -281,20 +280,40 @@ public sealed class HostStopLimitTests(SqlServerFixture sql)
         }
     }
 
-    private sealed class StandingJob(StandingWork work, IServiceProvider services) : IReportViewsJob
+    /// <summary>Whether a scope runs a job of the test: its job is made before the maintenance window is read.</summary>
+    private sealed class OwnScope
     {
+        public bool IsOwn { get; set; }
+    }
+
+    private sealed class StandingJob : IBackgroundJob
+    {
+        private readonly StandingWork work;
+        private readonly IServiceProvider services;
+
+        public StandingJob(StandingWork work, IServiceProvider services, OwnScope scope)
+        {
+            this.work = work;
+            this.services = services;
+            scope.IsOwn = true;
+        }
+
         /// <inheritdoc />
         public Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
             => work.RunAsync(services.GetService<IJobLeaseContext>(), ct);
     }
 
-    /// <summary>The adapter of Quartz reads the maintenance window before each job.</summary>
-    private sealed class StandingWindow(StandingWork work) : IMaintenanceWindow
+    /// <summary>The adapter of Quartz reads the maintenance window before each job; only a job of the test stands there.</summary>
+    private sealed class StandingWindow(StandingWork work, OwnScope scope) : IMaintenanceWindow
     {
         /// <inheritdoc />
         public async ValueTask<MaintenanceWindowStatus?> ReadAsync(CancellationToken ct)
         {
-            await work.ReadAsync(ct).ConfigureAwait(false);
+            if (scope.IsOwn)
+            {
+                await work.ReadAsync(ct).ConfigureAwait(false);
+            }
+
             return null;
         }
 
