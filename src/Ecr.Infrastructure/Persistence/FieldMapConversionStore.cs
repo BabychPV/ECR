@@ -1,5 +1,6 @@
 // src/Ecr.Infrastructure/Persistence/FieldMapConversionStore.cs
 using System.Data;
+using System.Globalization;
 using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
@@ -34,7 +35,8 @@ public sealed partial class FieldMapConversionStore(
     /// </para>
     /// <para>
     /// The number is that of a person when the newest entry is his and holds a value. The newest entry is the one with the highest number: clocks of
-    /// two servers differ. The column is known by its CODE: after a move to another template version the history stands under the former column. The
+    /// two servers differ. After a move to another template version the history stands under the former column: it is known by its CODE, and where a move
+    /// renamed it or put it into months, by what the move kept (<c>@renamed</c>, <see cref="EntriesUnderCodesOfToday"/>), for each project its own. The
     /// journal of a row is read once for all its columns: <c>IX_CellChange_Cell (DocumentId, TableRowId)</c>, then one entry per cell by its key.
     /// </para>
     /// </remarks>
@@ -61,6 +63,14 @@ public sealed partial class FieldMapConversionStore(
               FROM doc.Period AS p
               JOIN doc.Project AS j ON j.Id = p.ProjectId AND j.PeriodKind = 0
              GROUP BY p.ProjectId, p.PeriodKey / 100;
+
+        -- The former columns of each project whose code does not say which column they are today (EntriesUnderCodesOfToday).
+        DECLARE @name TABLE (ProjectId int NOT NULL, ColumnDefId int NOT NULL, Code nvarchar(200) NULL, Doubt bit NOT NULL, [Month] int NULL,
+                             INDEX IX_name CLUSTERED (ColumnDefId));
+        INSERT @name (ProjectId, ColumnDefId, Code, Doubt, [Month])
+        SELECT p.p, k.c, k.n, k.d, k.m
+          FROM OPENJSON(@renamed) WITH (p int '$.p', e nvarchar(max) '$.e' AS JSON) AS p
+         CROSS APPLY OPENJSON(p.e) WITH (c int '$.c', n nvarchar(200) '$.n', d bit '$.d', m int '$.m') AS k;
 
         DECLARE @found TABLE (BindingId int NOT NULL, ColumnDefId int NOT NULL, RowKey nvarchar(100) NOT NULL, Code nvarchar(200) NOT NULL,
                               PeriodKey int NOT NULL, TableRowId bigint NOT NULL, TableInstanceId bigint NOT NULL,
@@ -95,11 +105,14 @@ public sealed partial class FieldMapConversionStore(
         INSERT @typed (DocumentId, TableDefId, RowKey, FromKey, Code, PeriodKey)
         SELECT k.DocumentId, k.TableDefId, k.RowKey, k.FromKey, k.Code, k.KeptKey
           FROM (
-        SELECT n.DocumentId, n.TableDefId, n.RowKey, n.FromKey, n.Code, kept.PeriodKey AS KeptKey, lc.Origin, x.HasNumber,
+        SELECT n.DocumentId, n.TableDefId, n.RowKey, n.FromKey, n.Code, kept.PeriodKey AS KeptKey, x.IsTyped,
                ROW_NUMBER() OVER (PARTITION BY n.DocumentId, n.TableDefId, n.RowKey, n.FromKey, n.Code, kept.PeriodKey
-                                  ORDER BY x.HasNumber DESC, CASE WHEN n.PeriodKey = kept.PeriodKey THEN 1 ELSE 0 END DESC, n.PeriodKey DESC) AS Place
-          FROM (SELECT f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, known.Code, r.PeriodKey, ch.ChangedAt, ch.Id,
-                       ROW_NUMBER() OVER (PARTITION BY f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, known.Code, r.PeriodKey ORDER BY ch.Id DESC) AS Nth
+                                  ORDER BY x.HasNumber DESC, CASE WHEN n.PeriodKey = kept.PeriodKey THEN 1 ELSE 0 END DESC, n.PeriodKey DESC, n.Doubt DESC) AS Place
+          FROM (SELECT f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, nm.Code, r.PeriodKey, ch.ChangedAt, ch.Id, nm.Doubt,
+                       ROW_NUMBER() OVER (PARTITION BY f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, nm.Code, r.PeriodKey, nm.Doubt,
+                                                       CASE WHEN nm.Doubt = 1 THEN ch.ColumnDefId END ORDER BY ch.Id DESC) AS Nth,
+                       SUM(CASE WHEN nm.Doubt = 0 THEN 1 ELSE 0 END) OVER (PARTITION BY f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, nm.Code, r.PeriodKey
+                                                                                ORDER BY ch.Id DESC ROWS UNBOUNDED PRECEDING) AS CertainSince
                   FROM (SELECT DISTINCT DocumentId, TableDefId, RowKey, FromKey, ToKey FROM @found WHERE Marked = 0) AS f
                   JOIN doc.TableInstance AS i
                     ON i.DocumentId = f.DocumentId AND i.TableDefId = f.TableDefId AND i.SheetCopyId IS NULL
@@ -107,15 +120,22 @@ public sealed partial class FieldMapConversionStore(
                   JOIN doc.TableRow AS r
                     ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = f.RowKey
                   JOIN aud.CellChange AS ch ON ch.DocumentId = f.DocumentId AND ch.TableRowId = r.Id
-                  JOIN cfg.ColumnDef AS known ON known.Id = ch.ColumnDefId) AS n
+                  JOIN cfg.ColumnDef AS known ON known.Id = ch.ColumnDefId
+                  JOIN doc.Document AS od ON od.Id = f.DocumentId
+                  LEFT JOIN @name AS k
+                    ON k.ProjectId = od.ProjectId AND k.ColumnDefId = ch.ColumnDefId AND (k.[Month] IS NULL OR k.[Month] = r.PeriodKey % 100)
+                 CROSS APPLY (SELECT known.Code, 0 AS Doubt WHERE k.ColumnDefId IS NULL
+                              UNION ALL
+                              SELECT k.Code, CAST(k.Doubt AS int) WHERE k.Code IS NOT NULL) AS nm) AS n
           JOIN @found AS kept
             ON kept.DocumentId = n.DocumentId AND kept.TableDefId = n.TableDefId AND kept.RowKey = n.RowKey AND kept.FromKey = n.FromKey
            AND kept.Code = n.Code AND kept.Marked = 0 AND (kept.IsMonth = 0 OR kept.PeriodKey = n.PeriodKey)
           JOIN aud.CellChange AS lc
             ON lc.ChangedAt = n.ChangedAt AND lc.Id = n.Id AND lc.PeriodKey = n.PeriodKey
-         CROSS APPLY (SELECT CASE WHEN DATALENGTH(lc.NewValue) > 0 THEN 1 ELSE 0 END AS HasNumber) AS x
-         WHERE n.Nth = 1) AS k
-         WHERE k.Place = 1 AND k.HasNumber = 1 AND k.Origin IN ({CellChangeOrigins.HumanOriginsSql})
+         CROSS APPLY (SELECT CASE WHEN DATALENGTH(lc.NewValue) > 0 THEN 1 ELSE 0 END AS HasNumber,
+                             CASE WHEN DATALENGTH(lc.NewValue) > 0 AND lc.Origin IN ({CellChangeOrigins.HumanOriginsSql}) THEN 1 ELSE 0 END AS IsTyped) AS x
+         WHERE n.Nth = 1 AND (n.Doubt = 0 OR (n.CertainSince = 0 AND x.IsTyped = 1))) AS k
+         WHERE k.Place = 1 AND k.IsTyped = 1
         OPTION (RECOMPILE);
 
         DELETE f
@@ -245,8 +265,9 @@ public sealed partial class FieldMapConversionStore(
             return new Dictionary<(int, string), int>();
         }
 
+        var renamed = await RenamedParameterAsync(cells, ct).ConfigureAwait(false);
         var rows = await db.Database
-            .SqlQueryRaw<HumanCellCount>(CountHumanCellsSql, CellsParameter(cells), AllVersionsParameter())
+            .SqlQueryRaw<HumanCellCount>(CountHumanCellsSql, CellsParameter(cells), AllVersionsParameter(), renamed)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -264,11 +285,13 @@ public sealed partial class FieldMapConversionStore(
             return new Dictionary<int, int>();
         }
 
+        var renamed = await RenamedParameterAsync(cells, ct).ConfigureAwait(false);
         var rows = await db.Database
             .SqlQueryRaw<MarkedCount>(
                 KeepHumanCellsSql,
                 CellsParameter(cells),
                 AllVersionsParameter(),
+                renamed,
                 new SqlParameter("@reason", SqlDbType.NVarChar, 1000) { Value = reason },
                 new SqlParameter("@user", SqlDbType.Int) { Value = userId },
                 new SqlParameter("@at", SqlDbType.DateTime2) { Value = at })
@@ -281,6 +304,41 @@ public sealed partial class FieldMapConversionStore(
     /// <summary>The setting that keeps the "months in columns" tables of every version once a year.</summary>
     private SqlParameter AllVersionsParameter()
         => new("@allVersions", SqlDbType.Bit) { Value = months?.AllVersions ?? false };
+
+    /// <summary>
+    /// The former columns of the tables under their codes of today, for each project that has such a table: <c>p</c> project, <c>e</c> its columns as
+    /// <see cref="EntriesUnderCodesOfToday.OfTablesAsync"/> gives them. A rename holds only in the project whose move made it.
+    /// </summary>
+    private async Task<SqlParameter> RenamedParameterAsync(IReadOnlyCollection<ConvertedCellTarget> cells, CancellationToken ct)
+    {
+        var tables = cells.Select(c => c.TableDefId).Distinct().ToList();
+        var used = await (
+                from i in db.TableInstances.AsNoTracking().OriginalOnly()
+                where tables.Contains(i.TableDefId)
+                join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
+                group d.Id by new { d.ProjectId, i.TableDefId } into g
+                select new { g.Key.ProjectId, g.Key.TableDefId, DocumentId = g.Min() })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var columns = await db.ColumnDefs.AsNoTracking().Where(c => tables.Contains(c.TableDefId) && !c.IsDeleted)
+            .Select(c => new { c.TableDefId, c.Id, c.Code, c.IsMonthColumn, c.MonthNumber }).ToListAsync(ct).ConfigureAwait(false);
+
+        var entries = new EntriesUnderCodesOfToday(db, moves);
+        var projects = new List<string>();
+        foreach (var project in used.GroupBy(u => u.ProjectId).OrderBy(g => g.Key))
+        {
+            var own = project.Select(u => u.TableDefId).ToList();
+            var today = columns.Where(c => own.Contains(c.TableDefId))
+                .ToDictionary(c => c.Id, c => new ColumnOfToday(c.Code, c.IsMonthColumn ? c.MonthNumber : null));
+            var former = await entries.OfTablesAsync(project.Key, project.Min(u => u.DocumentId), own, today, ct).ConfigureAwait(false);
+            if (former != EntriesUnderCodesOfToday.None)
+            {
+                projects.Add(string.Create(CultureInfo.InvariantCulture, $"{{\"p\":{project.Key},\"e\":{former}}}"));
+            }
+        }
+
+        return new SqlParameter("@renamed", SqlDbType.NVarChar, -1) { Value = $"[{string.Join(',', projects)}]" };
+    }
 
     private static SqlParameter CellsParameter(IReadOnlyCollection<ConvertedCellTarget> cells)
         => new("@cells", SqlDbType.NVarChar, -1)
