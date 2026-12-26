@@ -30,6 +30,7 @@ public sealed class DeploySchemaWindowTests
             }
             return $svc
         }
+        function Get-CimInstance { [CmdletBinding()] param([string] $ClassName, [string] $Filter) return $null }
         function Stop-Service {
             [CmdletBinding()] param([string] $Name, [switch] $Force, [switch] $NoWait)
             $script:calls.Add("stop:${Name}:force-${Force}:nowait-${NoWait}")
@@ -90,6 +91,104 @@ public sealed class DeploySchemaWindowTests
     {
         Assert.Equal(result, DeployScriptHarness.Value(Results.Value, $"stop.{key}.result"));
         Assert.Equal(calls, DeployScriptHarness.Value(Results.Value, $"stop.{key}.calls"));
+    }
+
+    private const string WaitBody = """
+        $script:waited = @()
+        $script:serviceValue = $null
+        function Get-ServiceEnvironmentValue {
+            param([string] $ServiceName, [string] $Name)
+            if ($ServiceName -eq 'EcrApi' -and $Name -eq 'ECR_Jobs__ShutdownTimeoutSeconds') { return $script:serviceValue }
+            return $null
+        }
+        function Get-Service {
+            [CmdletBinding()] param([string] $Name)
+            $svc = [pscustomobject]@{ Name = $Name; Status = 'Running' }
+            $svc | Add-Member -MemberType ScriptMethod -Name WaitForStatus -Value {
+                param($status, $timeout)
+                $script:waited += "$($this.Name):$($timeout.TotalSeconds)"
+            }
+            return $svc
+        }
+        function Stop-Service { [CmdletBinding()] param([string] $Name, [switch] $Force, [switch] $NoWait) }
+        $script:polls = 0; $script:alive = 0
+        function Get-CimInstance { [CmdletBinding()] param([string] $ClassName, [string] $Filter) return [pscustomobject]@{ ProcessId = 4711 } }
+        function Get-Process {
+            [CmdletBinding()] param([int] $Id)
+            $script:polls++
+            if ($script:polls -le $script:alive) { return [pscustomobject]@{ Id = $Id; ProcessName = 'Ecr.Api' } }
+            return $null
+        }
+        function Start-Sleep { [CmdletBinding()] param([int] $Milliseconds, [int] $Seconds) }
+        $configPath = Join-Path ([System.IO.Path]::GetTempPath()) ('ecr-stop-wait-' + [guid]::NewGuid().ToString('N') + '.json')
+        function Out-Wait([string] $key, $service, [string] $file) {
+            $script:waited = @(); $script:serviceValue = $service
+            if ($file) { Set-Content -Path $configPath -Value $file -Encoding ASCII }
+            elseif (Test-Path $configPath) { Remove-Item $configPath }
+            $null = Stop-EcrServicesForSchema
+            "wait.$key=$($script:waited -join ',')"
+        }
+        try {
+            Out-Wait 'none'    $null ''
+            Out-Wait 'service' '300' ''
+            Out-Wait 'file'    $null '{ "Jobs": { "ShutdownTimeoutSeconds": 200 } }'
+            Out-Wait 'both'    '300' '{ "Jobs": { "ShutdownTimeoutSeconds": 200 } }'
+            Out-Wait 'garbage' 'abc' ''
+            Out-Wait 'long'    '7200' ''
+            $script:polls = 0; $script:alive = 3
+            $r = @(Stop-EcrServicesForSchema -TimeoutSeconds 7)
+            "gone.result=$($r -join ',')"
+            "gone.polls=$($script:polls -ge 3)"
+            $script:alive = 2147483647
+            try { $null = Stop-EcrServicesForSchema -TimeoutSeconds 7; 'stays.result=stopped' }
+            catch { "stays.result=threw:$($_.Exception.Message -match '4711')" }
+        }
+        finally { if (Test-Path $configPath) { Remove-Item $configPath } }
+        """;
+
+    private static readonly Lazy<Dictionary<string, string>> Waits =
+        new(() => DeployScriptHarness.Run(["ConvertFrom-JsoncFile", "Get-ConfiguredValue", "Stop-EcrServicesForSchema"], WaitBody));
+
+    /// <summary>
+    /// A stop may use the whole <c>Jobs:ShutdownTimeoutSeconds</c> while a job does not end. The update waits a minute longer than that,
+    /// otherwise it refuses although the service stops in time.
+    /// </summary>
+    /// <remarks>
+    /// The value of the service environment wins over the file, as in the application; without both, the default of <c>appsettings.json</c>.
+    /// Mutation: a wait of 120 s that does not know the setting - red.
+    /// </remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    [InlineData("none", null)]
+    [InlineData("service", 300)]
+    [InlineData("file", 200)]
+    [InlineData("both", 300)]
+    [InlineData("garbage", null)]
+    [InlineData("long", 7200)]
+    public void The_update_waits_longer_than_a_stop_may_take(string key, int? limit)
+    {
+        using var settings = System.Text.Json.JsonDocument.Parse(
+            File.ReadAllText(Path.Combine(SourceTree.Root, "src", "Ecr.Api", "appsettings.json")),
+            new System.Text.Json.JsonDocumentOptions { CommentHandling = System.Text.Json.JsonCommentHandling.Skip, AllowTrailingCommas = true });
+        var seconds = (limit ?? settings.RootElement.GetProperty("Jobs").GetProperty("ShutdownTimeoutSeconds").GetInt32()) + 60;
+
+        Assert.Equal($"EcrWorker:{seconds},EcrApi:{seconds}", DeployScriptHarness.Value(Waits.Value, $"wait.{key}"));
+    }
+
+    /// <summary>
+    /// A service may be reported as stopped a moment before its process is gone. The schema changes only after the process has ended, and a
+    /// process that stays is a refusal that names it.
+    /// </summary>
+    /// <remarks>Mutation: no wait for the process after <c>WaitForStatus</c> - red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void The_update_waits_until_the_process_of_the_service_is_gone()
+    {
+        Assert.Equal("EcrWorker,EcrApi", DeployScriptHarness.Value(Waits.Value, "gone.result"));
+        Assert.Equal("True", DeployScriptHarness.Value(Waits.Value, "gone.polls"));
+        Assert.Equal("threw:True", DeployScriptHarness.Value(Waits.Value, "stays.result"));
     }
 
     /// <remarks>

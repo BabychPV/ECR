@@ -158,6 +158,22 @@ public sealed partial class RecurringScheduleService(
     {
         CancelSweep();
 
+        // ⛔ First: what has not started is stored with the waiting ones below, and nothing starts after the signal.
+        try
+        {
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            wait.CancelAfter(InterruptWait);
+            await using var scope = services.CreateAsyncScope();
+            if (LocalQuartz(scope.ServiceProvider) is { } quartz)
+            {
+                await quartz.StandbyAsync(wait.Token).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            LogStandbyFailed(logger, ex.Message);
+        }
+
         var stored = false;
 
         // ⛔ Before the signal: a job that ends by it writes «Cancelled», and the next start cannot tell it from one a person has cancelled.
@@ -366,6 +382,11 @@ public sealed partial class RecurringScheduleService(
         Level = LogLevel.Error,
         Message = "Прибирання покинутих задач не вдалося ({Reason}); наступна спроба за інтервал.")]
     private static partial void LogSweepFailed(ILogger logger, string reason);
+
+    [LoggerMessage(
+        Level = LogLevel.Error,
+        Message = "Stopping: the schedules could not be paused ({Reason}); a job that starts now is cut off with the process.")]
+    private static partial void LogStandbyFailed(ILogger logger, string reason);
 
     [LoggerMessage(
         Level = LogLevel.Warning,
