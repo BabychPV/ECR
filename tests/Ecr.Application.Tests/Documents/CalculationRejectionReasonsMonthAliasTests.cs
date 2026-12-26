@@ -184,6 +184,28 @@ public sealed class CalculationRejectionReasonsMonthAliasTests
         Assert.Equal(("Land_RunningHoursMonthly_M05", "Running hours per month (h) · May"), (column.Code, column.NameL10n.Get("en")));
     }
 
+    /// <summary>F242: the one period of a yearly project is January-December: an input without a value is named by the columns of all twelve months.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Finding", "F242")]
+    public async Task A_yearly_project_names_the_columns_of_all_twelve_months()
+    {
+        const int year = 202601;
+        var world = new World
+        {
+            Arguments = ["Land_RunningHoursMonthly"],
+            Key = year,
+            Dates = new PeriodBounds(new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31)),
+            FillSeptember = false,
+        };
+
+        var result = await world.Handler().HandleAsync(Document, year, null, CancellationToken.None);
+
+        Assert.Equal(
+            Enumerable.Range(1, 12).Select(m => $"Land_RunningHoursMonthly_M{m:00}"),
+            Assert.Single(result.Items).Columns!.Select(c => c.Code));
+    }
+
     private const int SecondQuarterKey = 202602;
 
     private static GetCalculationIssuesHandler SecondQuarter(params string[] arguments) => new World
@@ -204,6 +226,8 @@ public sealed class CalculationRejectionReasonsMonthAliasTests
         public bool WithRunningHoursAlias { get; init; } = true;
 
         public bool FillOctoberFuel { get; init; }
+
+        public bool FillSeptember { get; init; } = true;
 
         /// <summary>Code of an October column linked to <c>Land_Volume</c>; <c>null</c> — no such column.</summary>
         public string? VolumeCode { get; init; }
@@ -328,9 +352,13 @@ public sealed class CalculationRejectionReasonsMonthAliasTests
             var slice = new List<CellRecord>
             {
                 new(new CellAddress(key, RowId, status.Id), table.Id, new CellValueData { ValueString = "1" }),
-                new(new CellAddress(key, RowId, hours[8].Id), table.Id, new CellValueData { ValueNumeric = 720m }),
-                new(new CellAddress(key, RowId, fuel[8].Id), table.Id, new CellValueData { ValueNumeric = 3m }),
             };
+            if (FillSeptember)
+            {
+                slice.Add(new CellRecord(new CellAddress(key, RowId, hours[8].Id), table.Id, new CellValueData { ValueNumeric = 720m }));
+                slice.Add(new CellRecord(new CellAddress(key, RowId, fuel[8].Id), table.Id, new CellValueData { ValueNumeric = 3m }));
+            }
+
             if (FillOctoberFuel)
             {
                 slice.Add(new CellRecord(new CellAddress(key, RowId, fuel[9].Id), table.Id, new CellValueData { ValueNumeric = 4m }));
