@@ -46,6 +46,6 @@ public static partial class UnitSymbolText
             : Power().Replace(part, m => m.Groups[1].Value + (m.Groups[2].Value == "2" ? "²" : "³"));
     }
 
-    [GeneratedRegex("^([A-Za-z]+)([23])$")]
+    [GeneratedRegex("^([A-Za-z]+)([23])\\z")]
     private static partial Regex Power();
 }
