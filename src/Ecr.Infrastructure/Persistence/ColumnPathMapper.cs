@@ -166,6 +166,9 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
     /// </summary>
     private const string UpToTheSource = "\n WHERE v2.Id <= v.Id";
 
+    /// <summary><see cref="TableLineageSql"/> for the sources of renames: <see cref="UpToTheSource"/>.</summary>
+    private const string TableLineageOfSourcesSql = TableLineageSql + UpToTheSource;
+
     /// <inheritdoc />
     /// <remarks>
     /// The ordinary case (no renames) is one query. Each rename pair adds a round for the pair's source:
@@ -269,7 +272,7 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
         {
             var json = "[" + string.Join(",", frontier.Keys.Select(v => v.ToString(CultureInfo.InvariantCulture))) + "]";
             var rows = await db.Database
-                .SqlQueryRaw<LineageRow>(TableLineageSql + (ofSources ? UpToTheSource : string.Empty), IdsParameter(json), DocumentParameter(documentId))
+                .SqlQueryRaw<LineageRow>(ofSources ? TableLineageOfSourcesSql : TableLineageSql, IdsParameter(json), DocumentParameter(documentId))
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
 
