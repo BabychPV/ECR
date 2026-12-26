@@ -1,4 +1,5 @@
 // src/Ecr.Application/Validation/UnitLimitIssues.cs
+using Ecr.Application.Documents.CellSources;
 using Ecr.Application.Localization;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
@@ -24,7 +25,8 @@ namespace Ecr.Application.Validation;
 /// </para>
 /// <para>
 /// Cost: the unit catalogue is read (two small reads, one time for all tables) only when a table has a unit on a column or a row people
-/// fill in. The cells and rows come from the reads the caller does anyway; nothing is read per table, row or cell.
+/// fill in. The cells and rows come from the reads the caller does anyway; nothing is read per table, row or cell. Which cells a source
+/// fills in is asked only when a number is found, from the cache of the version.
 /// </para>
 /// </remarks>
 public sealed class UnitLimitIssues
@@ -32,17 +34,25 @@ public sealed class UnitLimitIssues
     /// <summary>Rule code of the finding.</summary>
     public const string RuleCode = "UNIT-LIMIT";
 
-    private static readonly UnitLimitIssues Nothing = new(new Dictionary<int, UnitRef>());
+    private static readonly UnitLimitIssues Nothing = new(new Dictionary<int, UnitRef>(), sources: null);
 
     private readonly Dictionary<int, UnitRef> _limited;
 
-    private UnitLimitIssues(Dictionary<int, UnitRef> limited) => _limited = limited;
+    private readonly ICellSourceCatalog? _sources;
+
+    private UnitLimitIssues(Dictionary<int, UnitRef> limited, ICellSourceCatalog? sources)
+    {
+        _limited = limited;
+        _sources = sources;
+    }
 
     /// <summary>Reads the limits when any of the tables has a unit.</summary>
     /// <param name="units">Unit catalogue; <c>null</c> (tests) - nothing is checked.</param>
+    /// <param name="sources">Cells that sources fill in; <c>null</c> (tests) - none.</param>
     /// <param name="tables">Tables that may be checked, with their columns and rows.</param>
     /// <param name="ct">Cancellation.</param>
-    public static async Task<UnitLimitIssues> ForAsync(IUnitCatalog? units, IEnumerable<TableDef> tables, CancellationToken ct)
+    public static async Task<UnitLimitIssues> ForAsync(
+        IUnitCatalog? units, ICellSourceCatalog? sources, IEnumerable<TableDef> tables, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(tables);
 
@@ -52,9 +62,8 @@ public sealed class UnitLimitIssues
         }
 
         var catalogue = await units.GetAsync(ct).ConfigureAwait(false);
-        return new UnitLimitIssues(catalogue.Units.Values
-            .Where(u => u.MinValue is not null || u.MaxValue is not null)
-            .ToDictionary(u => u.Id));
+        return new UnitLimitIssues(
+            catalogue.Units.Values.Where(u => u.MinValue is not null || u.MaxValue is not null).ToDictionary(u => u.Id), sources);
     }
 
     /// <summary>Whether a cell of the table can be outside the limits of its unit: its cells and rows are to be read.</summary>
@@ -68,13 +77,15 @@ public sealed class UnitLimitIssues
     /// <param name="rowIds">Rows of the instance: row key to row id.</param>
     /// <param name="scope">The cells the checked month answers for (<see cref="UnitLimitScope.ForAsync"/>).</param>
     /// <param name="language">Language of the text made now; a reader gets it in his own (<see cref="ValidationMessageTemplates.Localize"/>).</param>
-    public IReadOnlyList<ValidationMessage> Messages(
+    /// <param name="ct">Cancellation.</param>
+    public async Task<IReadOnlyList<ValidationMessage>> FindAsync(
         TemplateVersionSnapshot snapshot,
         TableDef table,
         IReadOnlyList<CellRecord> cells,
         IReadOnlyDictionary<string, long> rowIds,
         UnitLimitScope scope,
-        string language)
+        string language,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(table);
@@ -94,7 +105,7 @@ public sealed class UnitLimitIssues
             rowKeys[rowId] = rowKey;
         }
 
-        var found = new List<(int Row, int Column, ValidationMessage Message)>();
+        var found = new List<Finding>();
         foreach (var cell in cells)
         {
             // A row that is not in the list does not belong to the checked month (LateRows).
@@ -114,14 +125,20 @@ public sealed class UnitLimitIssues
                 continue;
             }
 
-            found.Add((
-                row?.Ordinal ?? int.MaxValue, column.Ordinal,
-                Message(snapshot.EnforcesUnitLimits, table.Id, rowKey, row, column, unit, value, language)));
+            found.Add(new Finding(rowKey, row, column, unit, value));
         }
 
+        if (found.Count == 0)
+        {
+            return [];
+        }
+
+        var bound = _sources is null
+            ? CellSourceBindingSet.None.ForTable(table.Id)
+            : (await _sources.ForVersionAsync(snapshot.TemplateVersionId, ct).ConfigureAwait(false)).ForTable(table.Id);
         return [.. found
-            .OrderBy(f => f.Row).ThenBy(f => f.Message.RowKey, StringComparer.Ordinal).ThenBy(f => f.Column)
-            .Select(f => f.Message)];
+            .OrderBy(f => f.Row?.Ordinal ?? int.MaxValue).ThenBy(f => f.RowKey, StringComparer.Ordinal).ThenBy(f => f.Column.Ordinal)
+            .Select(f => Message(snapshot.EnforcesUnitLimits, table.Id, f, IsLocked(f, bound), language))];
     }
 
     /// <summary>Units of the cells of the table that people fill in.</summary>
@@ -144,14 +161,21 @@ public sealed class UnitLimitIssues
                || (column.DataType is CellDataType.Formula
                    && table.Formulas.Any(f => !f.IsDeleted && f.AllowManualOverride && f.ColumnDefId == column.Id)));
 
-    private static ValidationMessage Message(
-        bool isError, int tableDefId, string rowKey, RowDef? row, ColumnDef column, UnitRef unit, decimal value, string language)
+    /// <summary>Whether nobody can correct the number in a document: the template closes the cell, or a source fills it in and lets nobody
+    /// put a number in its place. Asked of the template, not of the reader: the finding is stored and read by many.</summary>
+    private static bool IsLocked(
+        Finding found, IReadOnlyDictionary<(string RowKey, int ColumnDefId), CellSourceBindingFact> bound)
+        => found.Column.IsReadOnly || found.Row is { IsReadOnly: true }
+           || (bound.TryGetValue((found.RowKey, found.Column.Id), out var source) && !source.AllowManualOverride);
+
+    private static ValidationMessage Message(bool isError, int tableDefId, Finding found, bool isLocked, string language)
     {
+        var (rowKey, row, column, unit, value) = found;
         var key = unit switch
         {
-            { MinValue: not null, MaxValue: not null } => ValidationMessageTemplates.UnitOutside,
-            { MinValue: not null } => ValidationMessageTemplates.UnitBelow,
-            _ => ValidationMessageTemplates.UnitAbove,
+            { MinValue: not null, MaxValue: not null } => isLocked ? ValidationMessageTemplates.UnitLockedOutside : ValidationMessageTemplates.UnitOutside,
+            { MinValue: not null } => isLocked ? ValidationMessageTemplates.UnitLockedBelow : ValidationMessageTemplates.UnitBelow,
+            _ => isLocked ? ValidationMessageTemplates.UnitLockedAbove : ValidationMessageTemplates.UnitAbove,
         };
         var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -186,4 +210,7 @@ public sealed class UnitLimitIssues
             MessageKey: key,
             Params: parameters);
     }
+
+    /// <summary>A number outside the limits. A thousand rows can give hundreds of thousands, so no text is made before it is needed.</summary>
+    private readonly record struct Finding(string RowKey, RowDef? Row, ColumnDef Column, UnitRef Unit, decimal Value);
 }

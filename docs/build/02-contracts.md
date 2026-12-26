@@ -5059,6 +5059,8 @@ carry. `GET`/`PUT /units/{id}` have them as `limits { min, max }`; a body withou
 (`RowDef.UnitId`, `unitId` in the structure and in the body of the row: `0` removes, `null` keeps); it counts for the columns without a unit.
 The check gives a finding `UNIT-LIMIT` (`validation.unit.outside`, `.below`, `.above`) for an entered number outside of them: an error,
 which stops the submission, in versions with `TemplateVersion.EnforcesUnitLimits`, else a warning of the check only. Usage kind: `templateRow`.
+In a cell nobody can edit in a document (a read-only column or row, a source binding without a number by hand) the keys are
+`validation.unit.lockedOutside`, `.lockedBelow`, `.lockedAbove`: they name who can correct it.
 A number a person put in place of a formula is an entered one; results and column defaults are not compared. Migration UL01 gives the limits
 to units in use where they have none and sets `EnforcesUnitLimits` in drafts; published versions keep 0. A copy and an import enforce.
 

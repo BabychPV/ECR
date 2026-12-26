@@ -1,6 +1,8 @@
+using Ecr.Application.Documents.CellSources;
 using Ecr.Application.Ports;
 using Ecr.Application.Validation;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
@@ -31,8 +33,12 @@ public sealed class UnitLimitIssuesTests
         new Dictionary<string, int>());
 
     private readonly TemplateBuilder _builder = new();
+    private readonly ICellSourceCatalog _sources = Substitute.For<ICellSourceCatalog>();
     private readonly List<CellRecord> _cells = [];
     private readonly Dictionary<string, long> _rows = new(StringComparer.Ordinal);
+
+    public UnitLimitIssuesTests()
+        => _sources.ForVersionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(CellSourceBindingSet.None);
 
     /// <summary>The limits themselves are possible, everything beyond them is not; without a limit on a side that side is open.</summary>
     [Theory]
@@ -204,6 +210,34 @@ public sealed class UnitLimitIssuesTests
         Assert.Equal(expected, Assert.Single(await FindAsync(table, language: language)).Message);
     }
 
+    /// <summary>
+    /// A cell the template closes, or one a source fills in and lets nobody change: the text names who can correct it. Where a person may put
+    /// a number in place of the one of the source, the usual text stands.
+    /// </summary>
+    [Theory]
+    [InlineData("column", Percent, "validation.unit.lockedOutside")]
+    [InlineData("row", Density, "validation.unit.lockedBelow")]
+    [InlineData("source", Loss, "validation.unit.lockedAbove")]
+    [InlineData("source with a number by hand", Loss, "validation.unit.above")]
+    [InlineData("open", Density, "validation.unit.below")]
+    public async Task A_cell_nobody_can_edit_has_its_own_text(string kind, int unitId, string key)
+    {
+        var table = _builder.Table(_builder.Sheet("Lab"), "Gas");
+        var column = _builder.Column(table, "Value", unitId: unitId);
+        var row = _builder.Row(table, "R1");
+        row.SetReadOnly(kind == "row");
+        column.SetReadOnly(kind == "column");
+        CellSourceBindingFact Bound(string rowKey, bool byHand)
+            => new(1, table.Id, column.Id, rowKey, AggregationKind.Sum, false, CellWindowSpec.CalendarMonth, byHand);
+        _sources.ForVersionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(
+            kind.StartsWith("source", StringComparison.Ordinal)
+                ? new CellSourceBindingSet([Bound("R1", kind != "source"), Bound("R2", byHand: false)])
+                : CellSourceBindingSet.None);
+        Cell(row, column, unitId == Density ? -1m : 140m);
+
+        Assert.Equal(key, Assert.Single(await FindAsync(table)).MessageKey);
+    }
+
     /// <summary>The findings stand in the order of the table, not of the storage.</summary>
     [Fact]
     public async Task Findings_follow_the_rows_and_the_columns_of_the_table()
@@ -230,14 +264,14 @@ public sealed class UnitLimitIssuesTests
         _builder.Column(plain, "Value");
         TemplateBuilder.Delete(_builder.Column(plain, "Old", unitId: Percent));
 
-        var none = await UnitLimitIssues.ForAsync(units, [plain], CancellationToken.None);
+        var none = await UnitLimitIssues.ForAsync(units, sources: null, [plain], CancellationToken.None);
 
         Assert.False(none.Applies(plain));
         await units.DidNotReceive().GetAsync(Arg.Any<CancellationToken>());
 
         var tables = Enumerable.Range(1, 90).Select(i => _builder.Table(sheet, $"T{i}")).ToList();
         tables.ForEach(t => _builder.Column(t, "Value", unitId: Percent));
-        var some = await UnitLimitIssues.ForAsync(units, [plain, .. tables], CancellationToken.None);
+        var some = await UnitLimitIssues.ForAsync(units, sources: null, [plain, .. tables], CancellationToken.None);
 
         Assert.All(tables, t => Assert.True(some.Applies(t)));
         Assert.False(some.Applies(plain));
@@ -249,9 +283,11 @@ public sealed class UnitLimitIssuesTests
     {
         var units = Substitute.For<IUnitCatalog>();
         units.GetAsync(Arg.Any<CancellationToken>()).Returns(Catalogue);
-        var limits = await UnitLimitIssues.ForAsync(units, [table], CancellationToken.None).ConfigureAwait(false);
-        return limits.Messages(
-            _builder.Build() with { EnforcesUnitLimits = enforces }, table, _cells, _rows, scope ?? UnitLimitScope.Everything, language);
+        var limits = await UnitLimitIssues.ForAsync(units, _sources, [table], CancellationToken.None).ConfigureAwait(false);
+        return await limits.FindAsync(
+                _builder.Build() with { EnforcesUnitLimits = enforces }, table, _cells, _rows, scope ?? UnitLimitScope.Everything, language,
+                CancellationToken.None)
+            .ConfigureAwait(false);
     }
 
     private static HashSet<int> Ids(params ColumnDef[] columns) => [.. columns.Select(c => c.Id)];

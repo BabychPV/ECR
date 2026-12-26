@@ -132,6 +132,15 @@ public static class ValidationMessageTemplates
     /// <summary>The same for a unit with a greatest number only.</summary>
     public const string UnitAbove = "validation.unit.above";
 
+    /// <summary><see cref="UnitOutside"/> in a cell nobody can edit in a document: a read-only one, or one a source fills in.</summary>
+    public const string UnitLockedOutside = "validation.unit.lockedOutside";
+
+    /// <summary><see cref="UnitBelow"/> in a cell nobody can edit in a document.</summary>
+    public const string UnitLockedBelow = "validation.unit.lockedBelow";
+
+    /// <summary><see cref="UnitAbove"/> in a cell nobody can edit in a document.</summary>
+    public const string UnitLockedAbove = "validation.unit.lockedAbove";
+
     private static readonly Dictionary<string, (string En, string Ru, string Kz)> Table = new(StringComparer.Ordinal)
     {
         [UnitOutside] = (
@@ -146,6 +155,18 @@ public static class ValidationMessageTemplates
             "{row}, {column}: {value} {unit} is not possible, allowed is up to {max}. Correct the value, or the unit in the template if it is wrong.",
             "{row}, {column}: значение {value} {unit} невозможно, допустимо до {max}. Исправьте значение или единицу в шаблоне, если она неверна.",
             "{row}, {column}: {value} {unit} мәні мүмкін емес, рұқсат етілгені: {max} және одан төмен. Мәнді немесе қате болса, үлгідегі бірлікті түзетіңіз."),
+        [UnitLockedOutside] = (
+            "{row}, {column}: {value} {unit} is not possible, allowed is {min} – {max}. This cell can't be edited in the document: correct the number in its source, or ask the template administrator to check the cell, its unit and the limits of the unit.",
+            "{row}, {column}: значение {value} {unit} невозможно, допустимо {min} – {max}. Эту ячейку нельзя изменить в документе: исправьте число в источнике или попросите администратора шаблона проверить ячейку, её единицу и границы единицы.",
+            "{row}, {column}: {value} {unit} мәні мүмкін емес, рұқсат етілгені: {min} – {max}. Бұл ұяшықты құжатта өзгерту мүмкін емес: санды дереккөзде түзетіңіз немесе үлгі әкімшісінен ұяшықты, оның бірлігін және бірлік шектерін тексеруді сұраңыз."),
+        [UnitLockedBelow] = (
+            "{row}, {column}: {value} {unit} is not possible, allowed is from {min}. This cell can't be edited in the document: correct the number in its source, or ask the template administrator to check the cell, its unit and the limits of the unit.",
+            "{row}, {column}: значение {value} {unit} невозможно, допустимо от {min}. Эту ячейку нельзя изменить в документе: исправьте число в источнике или попросите администратора шаблона проверить ячейку, её единицу и границы единицы.",
+            "{row}, {column}: {value} {unit} мәні мүмкін емес, рұқсат етілгені: {min} және одан жоғары. Бұл ұяшықты құжатта өзгерту мүмкін емес: санды дереккөзде түзетіңіз немесе үлгі әкімшісінен ұяшықты, оның бірлігін және бірлік шектерін тексеруді сұраңыз."),
+        [UnitLockedAbove] = (
+            "{row}, {column}: {value} {unit} is not possible, allowed is up to {max}. This cell can't be edited in the document: correct the number in its source, or ask the template administrator to check the cell, its unit and the limits of the unit.",
+            "{row}, {column}: значение {value} {unit} невозможно, допустимо до {max}. Эту ячейку нельзя изменить в документе: исправьте число в источнике или попросите администратора шаблона проверить ячейку, её единицу и границы единицы.",
+            "{row}, {column}: {value} {unit} мәні мүмкін емес, рұқсат етілгені: {max} және одан төмен. Бұл ұяшықты құжатта өзгерту мүмкін емес: санды дереккөзде түзетіңіз немесе үлгі әкімшісінен ұяшықты, оның бірлігін және бірлік шектерін тексеруді сұраңыз."),
         [AccessReadOnly] = (
             "Access rule: read only.",
             "Правило доступа: только чтение.",

@@ -62,7 +62,10 @@ public sealed class ValidateDocumentHandler(
     IWorkflowStore? workflow = null,
 
     // F82: the numbers a unit can carry. `null` - tests, not checked.
-    IUnitCatalog? units = null)
+    IUnitCatalog? units = null,
+
+    // F82: the cells a source fills in, for the text of a finding. `null` - tests.
+    ICellSourceCatalog? cellSources = null)
 {
     /// <summary>✎ Огляд H4: стеля знахідок порожніх входів методологій у результаті «Перевірити» (як перелік при відкритті).</summary>
     public const int MaxRequiredInputMessages = 5000;
@@ -191,7 +194,7 @@ public sealed class ValidateDocumentHandler(
         // ⛔ L6-09: і таблиця без правил, але з обов'язковою колонкою — подання
         // блокує саме її незаповнені комірки, тож «Перевірити» мусить їх показати.
         // F82: and a table without any rule whose numbers have a unit with limits.
-        var unitLimits = await UnitLimitIssues.ForAsync(units, known.Select(k => k.Table), ct).ConfigureAwait(false);
+        var unitLimits = await UnitLimitIssues.ForAsync(units, cellSources, known.Select(k => k.Table), ct).ConfigureAwait(false);
         var toValidate = known.FindAll(k =>
             k.Table.ValidationRules.Count > 0 || k.Table.Columns.Any(c => !c.IsDeleted && c.IsRequired) || unitLimits.Applies(k.Table));
 
@@ -255,10 +258,10 @@ public sealed class ValidateDocumentHandler(
 
             if (unitLimits.Applies(table))
             {
-                messages.AddRange(unitLimits.Messages(
+                messages.AddRange(await unitLimits.FindAsync(
                     snapshot, table, cellsByInstance.GetValueOrDefault(instance.TableInstanceId) ?? [], rowIds,
                     await UnitLimitScope.ForAsync(monthRouter, documentId, periodKey, table, withShared: false, ct).ConfigureAwait(false),
-                    currentUser.Language));
+                    currentUser.Language, ct).ConfigureAwait(false));
             }
         }
 

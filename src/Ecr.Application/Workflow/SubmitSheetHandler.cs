@@ -118,7 +118,10 @@ public sealed class SubmitSheetHandler(
     IRegistrySaves? registrySaves = null,
 
     // F82: the numbers a unit can carry; `null` - tests, not checked.
-    IUnitCatalog? units = null)
+    IUnitCatalog? units = null,
+
+    // F82: the cells a source fills in, for the text of a finding; `null` - tests.
+    ICellSourceCatalog? cellSources = null)
 {
     /// <summary>
     /// ✎ Огляд H4: стеля повідомлень у тілі відмови подання (як перелік при відкритті, <c>GetRequiredInputsHandler.MaxCells</c>):
@@ -564,7 +567,7 @@ public sealed class SubmitSheetHandler(
         // F82: a number outside the limits of its unit stops the submission in versions made since the limits exist. In an older version it
         // is a warning of «Validate» only, so nothing is read for it here.
         var unitLimits = await Validation.UnitLimitIssues
-            .ForAsync(snapshot.EnforcesUnitLimits ? units : null, tables.Values, ct).ConfigureAwait(false);
+            .ForAsync(snapshot.EnforcesUnitLimits ? units : null, cellSources, tables.Values, ct).ConfigureAwait(false);
 
         // ⛔ Обов'язкова колонка (`ColumnDef.IsRequired`), якої НІКОЛИ не
         // торкались редагуванням, не лишає запису в `doc.CellValue`
@@ -644,8 +647,10 @@ public sealed class SubmitSheetHandler(
                 // A copy of the sheet keeps the values of all its columns itself: no other month finds them.
                 var scope = await Validation.UnitLimitScope
                     .ForAsync(sheetCopyId is null ? monthRouter : null, documentId, key, table, withShared: true, ct).ConfigureAwait(false);
-                blocking.AddRange(unitLimits.Messages(
-                    snapshot, table, cellsByInstance.GetValueOrDefault(instance.TableInstanceId) ?? [], rowIds, scope, currentUser.Language));
+                blocking.AddRange(await unitLimits.FindAsync(
+                        snapshot, table, cellsByInstance.GetValueOrDefault(instance.TableInstanceId) ?? [], rowIds, scope,
+                        currentUser.Language, ct)
+                    .ConfigureAwait(false));
             }
         }
 
