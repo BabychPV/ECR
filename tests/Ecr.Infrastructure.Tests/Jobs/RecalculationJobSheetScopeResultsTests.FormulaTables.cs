@@ -54,7 +54,7 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
 
     /// <summary>
     /// The registry changes and the sheets are calculated one after another. The list "what to recalculate" follows the marks: a sheet that has been
-    /// calculated since the change is not offered again after a run of the other one.
+    /// calculated since the change is not offered again after a run of the other one, as long as neither reads a number of the other.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
@@ -78,6 +78,40 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
 
         await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(4));
         Assert.Equal(new[] { arranged.Document.TableDefId, second }.Order(), await OfferedAsMarkedAsync(arranged, registry));
+    }
+
+    /// <summary>
+    /// Both sheets are calculated alone after the change, and the second run gave a number that the first sheet reads: that sheet has the mark, and the month
+    /// stays on the list, although each table was calculated since the change. It leaves with the mark.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F216")]
+    public async Task A_month_stays_on_the_list_while_a_reader_of_the_sheet_calculated_last_is_behind()
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        var registry = await AddFormulaOfSecondSheetAsync(arranged);
+        var second = await AddFormulaOfFirstSheetAsync(arranged, registry);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m);
+        await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(1));
+        await RunJobAsync(arranged, SheetRequest(arranged, arranged.Document.SheetDefId), label: 2_000m, at: Now.AddMinutes(2));
+        await RunJobAsync(arranged, SheetRequest(arranged, arranged.SecondSheetId), label: 3_000m, at: Now.AddMinutes(3));
+        Assert.Empty(await OfferedTablesAsync(arranged, registry));
+
+        await using (var db = arranged.Builder.CreateContext())
+        {
+            Assert.Equal(1, await OutOfDateMarks.MarkAsync(
+                db, new TestClock(Now.AddMinutes(3).AddSeconds(1)), arranged.Document.ProjectId,
+                [new(arranged.Document.DocumentId, arranged.Document.PeriodKey.Value, arranged.Document.SheetDefId)],
+                CellChangeOrigins.FormulasNotWorkedOut, CancellationToken.None));
+        }
+
+        Assert.Equal(new[] { arranged.Document.TableDefId, second }.Order(), await OfferedTablesAsync(arranged, registry));
+
+        await RunJobAsync(arranged, SheetRequest(arranged, arranged.Document.SheetDefId), label: 4_000m, at: Now.AddMinutes(4));
+        Assert.Equal(ModuleProfile.SheetInputsScope(arranged.Document.SheetDefId), await ScopeOfRunAsync(arranged));
+        Assert.Empty(await OfferedAsMarkedAsync(arranged, registry));
     }
 
     /// <summary>
@@ -650,8 +684,16 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
     private static async Task<IReadOnlyList<ChangedFormulaRegistry>> FormulaRegistriesAsync(Arranged arranged)
         => (await FreshnessAsync(arranged)).FormulaRegistries;
 
-    /// <summary>The tables the list "what to recalculate" offers for the document, by their ids; the marks of the month name the same ones.</summary>
+    /// <summary><see cref="OfferedTablesAsync"/>; the marks of the month name the same ones.</summary>
     private static async Task<IReadOnlyList<int>> OfferedAsMarkedAsync(Arranged arranged, string registry)
+    {
+        var offered = await OfferedTablesAsync(arranged, registry);
+        Assert.Equal((await FormulaRegistriesAsync(arranged)).Select(r => r.TableDefId).Order(), offered);
+        return offered;
+    }
+
+    /// <summary>The tables the list "what to recalculate" offers for the document, by their ids.</summary>
+    private static async Task<IReadOnlyList<int>> OfferedTablesAsync(Arranged arranged, string registry)
     {
         await using var db = arranged.Builder.CreateContext();
         var id = await db.RegistryDefs.Where(r => r.Code == registry).Select(r => r.Id).SingleAsync();
@@ -667,7 +709,6 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
                 select new { table.Id, Name = sheet.Code + "." + table.Code })
             .ToListAsync();
         var ids = tables.Where(t => offered.Contains(t.Name)).Select(t => t.Id).Order().ToList();
-        Assert.Equal((await FormulaRegistriesAsync(arranged)).Select(r => r.TableDefId).Order(), ids);
         Assert.Equal(offered.Count, ids.Count);
         return ids;
     }
