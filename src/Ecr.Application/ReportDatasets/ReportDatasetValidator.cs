@@ -24,13 +24,15 @@ public static class ReportDatasetValidator
     /// <param name="calcSubjects">
     /// Потоки розрахунку за кодом (джерело «зовнішній розрахунок», integ-calc-pi-3); <c>null</c> — не звірялись.
     /// </param>
+    /// <param name="shadows">F198: the shadows among the streams that <paramref name="calcSubjects"/> does not have, with the calculation to choose.</param>
     public static IReadOnlyList<DatasetDiagnostic> Validate(
         ReportDatasetSpec draft,
         ReportDatasetSpec? published,
         IReadOnlyDictionary<int, DatasetSourceSchema> sourceSchemas,
         ReportDatasetLimits limits,
         IReadOnlyDictionary<(int Ordinal, string Alias), DatasetSourceSchema>? joinSchemas = null,
-        IReadOnlyDictionary<string, DatasetCalcSubject>? calcSubjects = null)
+        IReadOnlyDictionary<string, DatasetCalcSubject>? calcSubjects = null,
+        IReadOnlyDictionary<string, string>? shadows = null)
     {
         ArgumentNullException.ThrowIfNull(draft);
         ArgumentNullException.ThrowIfNull(sourceSchemas);
@@ -50,7 +52,7 @@ public static class ReportDatasetValidator
 
         CheckColumns(draft, limits, result);
         CheckContract(draft, published, result);
-        CheckSources(draft, sourceSchemas, joinSchemas, calcSubjects, limits, result);
+        CheckSources(draft, sourceSchemas, joinSchemas, calcSubjects, shadows, limits, result);
         CheckBounds(draft, result);
         return result;
     }
@@ -173,6 +175,7 @@ public static class ReportDatasetValidator
         IReadOnlyDictionary<int, DatasetSourceSchema> sourceSchemas,
         IReadOnlyDictionary<(int Ordinal, string Alias), DatasetSourceSchema>? joinSchemas,
         IReadOnlyDictionary<string, DatasetCalcSubject>? calcSubjects,
+        IReadOnlyDictionary<string, string>? shadows,
         ReportDatasetLimits limits,
         List<DatasetDiagnostic> result)
     {
@@ -210,7 +213,7 @@ public static class ReportDatasetValidator
             var isCalc = source.Shape == ReportDatasetSourceShape.CalcSubject;
             if (isCalc)
             {
-                if (!CheckCalcSubject(source, ordinal, calcSubjects, result))
+                if (!CheckCalcSubject(source, ordinal, calcSubjects, shadows, result))
                 {
                     continue;
                 }
@@ -712,7 +715,8 @@ public static class ReportDatasetValidator
     /// немає. <c>false</c> — далі джерело не перевіряється (немає що звіряти).
     /// </summary>
     private static bool CheckCalcSubject(
-        DatasetSourceSpec source, int ordinal, IReadOnlyDictionary<string, DatasetCalcSubject>? calcSubjects, List<DatasetDiagnostic> result)
+        DatasetSourceSpec source, int ordinal, IReadOnlyDictionary<string, DatasetCalcSubject>? calcSubjects,
+        IReadOnlyDictionary<string, string>? shadows, List<DatasetDiagnostic> result)
     {
         if (string.IsNullOrWhiteSpace(source.CalcSubjectCode) || source.CalcSubjectCode.Trim().Length > ReportDatasetSource.MaxCalcSubjectCodeLength
             || !string.IsNullOrEmpty(source.TemplateCode) || !string.IsNullOrEmpty(source.SheetCode) || !string.IsNullOrEmpty(source.TableCode))
@@ -728,6 +732,16 @@ public static class ReportDatasetValidator
         {
             if (!calcSubjects.TryGetValue(source.CalcSubjectCode.Trim(), out var subject))
             {
+                if (shadows is not null && shadows.TryGetValue(source.CalcSubjectCode.Trim(), out var compared))
+                {
+                    result.Add(Error(
+                        "rds.check.calcSubjectShadow",
+                        $"Source {ordinal}: calculation stream '{source.CalcSubjectCode}' is a shadow of '{compared}'; choose '{compared}'.",
+                        ordinal,
+                        parameters: P(("subject", source.CalcSubjectCode), ("base", compared))));
+                    return false;
+                }
+
                 result.Add(Error(
                     "rds.check.calcSubjectUnknown",
                     $"Source {ordinal}: calculation stream '{source.CalcSubjectCode}' does not exist.",

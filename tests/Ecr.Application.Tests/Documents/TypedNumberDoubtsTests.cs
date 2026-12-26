@@ -73,11 +73,11 @@ public sealed class TypedNumberDoubtsTests
 
     [Fact]
     [Trait("Task", "F183")]
-    public void A_column_whose_months_go_to_columns_of_their_own_is_in_doubt()
+    public void A_column_whose_months_go_to_columns_of_their_own_is_known_by_the_map_of_the_move()
     {
-        var found = Find("A|C", string.Empty, string.Empty, 1, 2, byMonth: "1A");
+        Assert.Empty(Find("A|C", string.Empty, string.Empty, 1, 2, byMonth: "1A"));
 
-        var entry = Assert.Single(found);
+        var entry = Assert.Single(Find("A|C", string.Empty, string.Empty, 1, 2, followed: false, byMonth: "1A"));
         Assert.Equal(new TypedNumberEntry(Id("1A"), Id("1A"), null, InDoubt: true), entry);
     }
 

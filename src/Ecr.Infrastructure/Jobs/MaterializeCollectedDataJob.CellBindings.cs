@@ -856,6 +856,7 @@ public sealed partial class MaterializeCollectedDataJob
 
             var events = new List<CoverageEvent>();
             var recalculate = new List<CalculationTarget>();
+            var cleared = new HashSet<int>();
             System.Runtime.ExceptionServices.ExceptionDispatchInfo? cancelled = null;
             for (var i = 0; i < chunk.Length; i++)
             {
@@ -935,6 +936,7 @@ public sealed partial class MaterializeCollectedDataJob
                 if (written.Applied > 0)
                 {
                     recalculate.Add(new CalculationTarget(instance.DocumentId, periodKey));
+                    cleared.UnionWith(chunk[i].Cells.Where(c => c.Value is null).Select(c => c.ColumnDefId));
                 }
                 else
                 {
@@ -951,8 +953,11 @@ public sealed partial class MaterializeCollectedDataJob
             {
                 try
                 {
+                    // F104: the months of the cleared cells of the whole batch, by one command: a document may name a month it has not cleared.
+                    var token = cancelled is null ? ct : CancellationToken.None;
+                    var taken = await SourceDocumentChangeHook.MonthsTakenAsync(db, cleared, token).ConfigureAwait(false);
                     await recalculation
-                        .RequestManyAsync(recalculate, CascadeOrigins.System, cancelled is null ? ct : CancellationToken.None)
+                        .RequestManyAsync(recalculate, taken, CascadeOrigins.System, token)
                         .ConfigureAwait(false);
                 }
                 catch (Exception ex) when (cancelled is not null || !ct.IsCancellationRequested)

@@ -38,7 +38,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Finding", "PERF-06")]
-public sealed class SourceYearlyMonthsTests(SqlServerFixture sql) : DbJobQueueTestsBase(sql)
+public sealed partial class SourceYearlyMonthsTests(SqlServerFixture sql) : DbJobQueueTestsBase(sql)
 {
     private const int YearKey = (SourceDependencyWorld.Year * 100) + 1;
 

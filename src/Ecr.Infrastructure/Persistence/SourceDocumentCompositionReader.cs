@@ -537,8 +537,8 @@ public sealed class SourceDocumentCompositionReader(
             // екземпляр — лише коли власник не має значення; різні значення одного рівня — значення немає (як
             // MonthRowResultOverlay), а не «перше». Власник береться з уже обраних екземплярів — жодного зайвого запиту.
             var entered = found;
-            found = OwnerFirst(found, chosen.Where(i => i.Monthly && yearLayoutTables.Contains(i.TableDefId))
-                .ToDictionary(i => (i.TableDefId, i.PeriodKeyValue), i => i.Id));
+            found = OwnerFirst(found, chosen.Where(i => i.Monthly)
+                .ToDictionary(i => (i.TableDefId, i.PeriodKeyValue), i => i.Id), yearLayoutTables);
 
             // ✎ land-gas-silent-zero: місяці потоків, де все введене — нулі (після вибору власника місяця); рядків складу не змінює.
             // Місяць, де копії показника суперечать (OwnerFirst лишив його без значення), не «порожній»: хоч одна копія не нуль.
@@ -599,12 +599,17 @@ public sealed class SourceDocumentCompositionReader(
     /// </summary>
     /// <param name="found">Знайдені значення з екземпляром-джерелом (0 — синтетичний нуль паритету).</param>
     /// <param name="owners">
-    /// (таблиця, період) → екземпляр для таблиць, де правило діє (місячний проєкт, версія <c>YearWithMonthColumns</c>);
+    /// (таблиця, період) → екземпляр для таблиць, де правило діє (місячний проєкт);
     /// таблиці поза ним — як до P1 (перше значення).
+    /// </param>
+    /// <param name="yearLayoutTables">
+    /// F217: tables of a yearly layout; there two other pages that disagree give no value. With a page for each month the first one is taken, as
+    /// before, so that no number disappears.
     /// </param>
     internal List<(int Year, int TableDefId, int Ordinal, SourceDocumentCell Cell, long InstanceId)> OwnerFirst(
         List<(int Year, int TableDefId, int Ordinal, SourceDocumentCell Cell, long InstanceId)> found,
-        IReadOnlyDictionary<(int TableDefId, int PeriodKeyValue), long> owners)
+        IReadOnlyDictionary<(int TableDefId, int PeriodKeyValue), long> owners,
+        IReadOnlySet<int> yearLayoutTables)
     {
         if (owners.Count == 0)
         {
@@ -628,7 +633,7 @@ public sealed class SourceDocumentCompositionReader(
                 tier = [.. group];
             }
 
-            if (tier.Exists(x => x.f.Cell.Value != tier[0].f.Cell.Value))
+            if (yearLayoutTables.Contains(group.Key.TableDefId) && tier.Exists(x => x.f.Cell.Value != tier[0].f.Cell.Value))
             {
                 if (logger is not null)
                 {

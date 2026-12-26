@@ -90,15 +90,41 @@ public sealed class RegistryFieldReaders(
     /// <param name="known">What the scripts read so far.</param>
     /// <param name="readScripts">Compile a script that is not known yet.</param>
     /// <param name="ct">Cancellation token.</param>
-    public async Task<IReadOnlyList<RegistryFieldReader>?> TryFindAsync(
+    public Task<IReadOnlyList<RegistryFieldReader>?> TryFindAsync(
         RegistryDef registry, RegistryFieldDef field, IReadOnlyDictionary<int, RegistryDef> definitions, ScriptReadSet known,
         bool readScripts, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(field);
+        return FindAsync(registry, [field], [], definitions, known, readScripts, ct);
+    }
+
+    /// <summary>
+    /// Who reads the stored values of some fields: as <c>FindAsync</c>, and also who finds a record by them, when they are a part of the
+    /// primary key.
+    /// </summary>
+    /// <param name="registry">Registry of the fields.</param>
+    /// <param name="fields">Fields whose values change.</param>
+    /// <param name="keys">Active keys of the registry.</param>
+    /// <param name="definitions">All registry definitions with their fields, by id.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<IReadOnlyList<RegistryFieldReader>> FindOfValuesAsync(
+        RegistryDef registry, IReadOnlyList<RegistryFieldDef> fields, IReadOnlyList<RegistryKeyDef> keys,
+        IReadOnlyDictionary<int, RegistryDef> definitions, CancellationToken ct)
+        => (await FindAsync(registry, fields, keys, definitions, new ScriptReadSet(), readScripts: true, ct).ConfigureAwait(false))!;
+
+    private async Task<IReadOnlyList<RegistryFieldReader>?> FindAsync(
+        RegistryDef registry, IReadOnlyList<RegistryFieldDef> fields, IReadOnlyList<RegistryKeyDef> keys,
+        IReadOnlyDictionary<int, RegistryDef> definitions, ScriptReadSet known, bool readScripts, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+        ArgumentNullException.ThrowIfNull(fields);
+        ArgumentNullException.ThrowIfNull(keys);
         ArgumentNullException.ThrowIfNull(definitions);
 
-        var shapes = RegistryShapeCatalog.From([.. definitions.Values], new Dictionary<int, IReadOnlyList<RegistryKeyDef>>());
+        var shapes = RegistryShapeCatalog.From(
+            [.. definitions.Values], new Dictionary<int, IReadOnlyList<RegistryKeyDef>> { [registry.Id] = keys });
+        bool ReadsAny(int start, string path)
+            => fields.Any(f => RegistryFieldReads.Reads(start, path, registry.Id, f.Code, definitions));
         var reaching = definitions.Keys.Where(id => RegistryFieldReads.MayReach(id, registry.Id, definitions)).ToList();
         var result = new List<RegistryFieldReader>();
 
@@ -115,7 +141,7 @@ public sealed class RegistryFieldReaders(
 
                 if (read.Path is { } path)
                 {
-                    if (RegistryFieldReads.Reads(start, string.Join('.', path), registry.Id, field.Code, definitions))
+                    if (ReadsAny(start, string.Join('.', path)))
                     {
                         return false;
                     }
@@ -164,14 +190,26 @@ public sealed class RegistryFieldReaders(
             .ListRecordedPathUsesAsync(suffixes, templates, ct)
             .ConfigureAwait(false);
         result.AddRange(recorded
-            .Where(u => RegistryFieldReads.Reads(u.RegistryDefId, u.FieldPath, registry.Id, field.Code, definitions))
+            .Where(u => ReadsAny(u.RegistryDefId, u.FieldPath))
             .Select(u => new RegistryFieldReader(new UsageItemDto(u.Kind, u.Id, u.Label, u.Route), CannotTell: false)));
 
-        result.AddRange((await store.ListPermitRuleReadersAsync(registry.Id, field.Code, ct).ConfigureAwait(false))
-            .Select(u => new RegistryFieldReader(u, CannotTell: false)));
+        // A formula or rule that names the registry as a whole is recorded without a path: it finds a record by the key, or goes over
+        // all of them. Which of the two is not recorded. A script whose text was read above has its answer already.
+        if (keys.Any(k => k.IsPrimary && k.Fields.Any(part => fields.Any(f => f.Id == part.RegistryFieldDefId))))
+        {
+            var notRead = suffixes.Where(v => !scriptReads.ContainsKey(v.Key)).ToDictionary(v => v.Key, v => v.Value);
+            result.AddRange((await store.ListRecordedWholeUsesAsync(registry.Id, notRead, ct).ConfigureAwait(false))
+                .Select(u => new RegistryFieldReader(u, CannotTell: true)));
+        }
 
-        result.AddRange((await store.ListPermitBindingReadersAsync(registry.Id, field.Code, templates, ct).ConfigureAwait(false))
-            .Select(u => new RegistryFieldReader(u, CannotTell: false)));
+        foreach (var field in fields)
+        {
+            result.AddRange((await store.ListPermitRuleReadersAsync(registry.Id, field.Code, ct).ConfigureAwait(false))
+                .Select(u => new RegistryFieldReader(u, CannotTell: false)));
+
+            result.AddRange((await store.ListPermitBindingReadersAsync(registry.Id, field.Code, templates, ct).ConfigureAwait(false))
+                .Select(u => new RegistryFieldReader(u, CannotTell: false)));
+        }
 
         // A literal field name of a rule is in the recorded paths above; a computed one is not recorded anywhere.
         foreach (var (owner, rule) in await store.ListFieldRulesAsync(ct).ConfigureAwait(false))
@@ -187,9 +225,8 @@ public sealed class RegistryFieldReaders(
 
         return
         [
-            .. result.DistinctBy(r => (r.Use.Kind, r.Use.Id))
-                .OrderBy(r => r.CannotTell)
-                .ThenBy(r => r.Use.Label, StringComparer.Ordinal),
+            .. result.OrderBy(r => r.CannotTell).ThenBy(r => r.Use.Label, StringComparer.Ordinal)
+                .DistinctBy(r => (r.Use.Kind, r.Use.Id)),
         ];
     }
 

@@ -102,6 +102,7 @@ told|src/Ecr.Application/Projects/ProjectStreamEnforcementHandlers.cs|Take(Proje
 told|src/Ecr.Application/Registries/Deletion/RegistryDeletionHandler.cs|Take(10)|1|the count stands beside the examples
 told|src/Ecr.Application/Registries/GetRegistryEntryUsageHandler.cs|FindEntryDocumentsAsync(UsageResponse.PageSize)|1|the answer has a mark or the total
 told|src/Ecr.Application/Registries/GetRegistryUsageHandler.cs|FindDefinitionUsageAsync(UsageResponse.PageSize)|1|the answer has a mark or the total
+told|src/Ecr.Application/Registries/Retirement/GetRegistryValueReadersHandler.cs|Take(UsageResponse.PageSize)|1|the answer has the total
 told|src/Ecr.Application/Registries/Impact/RegistryImpactHandlers.cs|ListImpactedAsync(IRegistryImpactStore.MaxRows)|1|the answer has a mark or the total
 told|src/Ecr.Application/Registries/Keys/CheckRegistryKeyHandler.cs|Take(SampleLimit)|1|the count stands beside the examples
 told|src/Ecr.Application/Registries/Keys/RegistryKeyEmptyParts.cs|Take(SampleLimit)|1|the count stands beside the examples
@@ -231,6 +232,7 @@ bounded|src/Ecr.Infrastructure/Persistence/ApprovalQueueStore.cs|Take(Domain.Ent
 bounded|src/Ecr.Infrastructure/Persistence/AuditReader.SubmittedSheet.cs|TOP(9223372036854775807)|1|cannot be reached; it only fixes the order of the moments, the window above it stops the read
 bounded|src/Ecr.Infrastructure/Persistence/CellSourceBindingStore.cs|Take(MaxZonePairs)|1|time zone and state pairs; the rule needs to know whether there are two
 bounded|src/Ecr.Infrastructure/Persistence/DocumentCalcStatusStore.cs|Take(MaxActive)|1|live jobs of one document
+bounded|src/Ecr.Infrastructure/Persistence/DocumentCalcStatusStore.cs|loop<MaxActive|1|live jobs of one document: pages are read until so many are found
 bounded|src/Ecr.Infrastructure/Persistence/DocumentSourceGate.cs|loop<12|1|months of one year
 bounded|src/Ecr.Infrastructure/Persistence/DocumentSourceStore.cs|TOP(9223372036854775807)|2|the largest number there is: it cuts nothing, it only keeps the order of the documents, newest first
 bounded|src/Ecr.Infrastructure/Persistence/EditAssignmentFactsReader.cs|Take(EditAssignment.MaxPerDocument * documentIds.Count)|1|the same limit is enforced when an assignment is saved
@@ -298,3 +300,4 @@ batch|src/Ecr.Infrastructure/Security/AccessDecisionService.cs|Take(Participatio
 batch|src/Ecr.Infrastructure/Security/LoginAttemptRetention.cs|TOP(Batch)|1|a batch; the next pass or chunk goes on
 batch|src/Ecr.Infrastructure/Security/SessionRevocations.cs|TOP(500)|1|a batch; the next pass or chunk goes on
 batch|src/Ecr.Infrastructure/Startup/MetadataWarmup.cs|Take(MaxVersions)|1|warm-up of a cache; what is not warmed is read on demand
+told|src/Ecr.Application/Calculations/CompositionReads.cs|Take(MaxNamedPerTable)|1|the others are one more entry with their number

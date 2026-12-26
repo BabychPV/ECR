@@ -12,11 +12,11 @@ using Xunit;
 namespace Ecr.Application.Tests.Workflow;
 
 /// <summary>
-/// ✎ D-581 (огляд H1): явне «перерахувати й затверджені» — УВЕСЬ рік, навіть коли вплив, який бачила людина, звужено до
-/// місяця першої правки: після неї людина могла правити й березень, а затверджений лютий, що читає січень ([Period:-1]),
-/// теж мусить отримати нові числа. Відбиток — той, що з місяцями (людина бачила саме його).
+/// "Recalculate the approved ones too" passes on the months the person has seen in the dialog: a month cleared on a page of another month is on no
+/// page any more, so nothing else names it (F217). D-581, the whole year for a yearly or quarterly source, is the rule of the trigger
+/// (<c>SourceImpactCascadeParityTests</c>).
 /// </summary>
-/// <remarks>Мутація: обробник передає тригеру <c>impact.CascadeMonths</c> — червоний.</remarks>
+/// <remarks>MUTATION: the handler passes <c>null</c> - red.</remarks>
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait("Decision", "D-581")]
 public sealed class RecalculateApprovedDependentsWholeYearTests
@@ -26,7 +26,7 @@ public sealed class RecalculateApprovedDependentsWholeYearTests
     private const int PeriodKey = 202601;
 
     [Fact]
-    public async Task Перекриття_затверджених_ставить_увесь_рік_а_не_місяці_першої_правки()
+    public async Task The_months_of_the_dialog_reach_the_trigger()
     {
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(9, Arg.Any<CancellationToken>())
@@ -59,7 +59,8 @@ public sealed class RecalculateApprovedDependentsWholeYearTests
         Assert.Equal(1, result.Queued);
         Assert.Equal([1], assessedMonths);
         await trigger.Received(1).RequestApprovedDependentsRecalculationAsync(
-            DocumentId, SheetDefId, PeriodKey, null, Arg.Is<ApprovedRecalculationOverride>(o => o.UserId == 9 && o.Reason == "акт"),
+            DocumentId, SheetDefId, PeriodKey, Arg.Is<IReadOnlyList<int>?>(m => m != null && m.Count == 1 && m[0] == 1),
+            Arg.Is<ApprovedRecalculationOverride>(o => o.UserId == 9 && o.Reason == "акт"),
             Arg.Any<CancellationToken>());
     }
 }

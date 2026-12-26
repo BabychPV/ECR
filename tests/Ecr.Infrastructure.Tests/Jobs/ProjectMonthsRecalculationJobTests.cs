@@ -90,6 +90,33 @@ public sealed class ProjectMonthsRecalculationJobTests
                                                 && e.Contains("nothing repeats it", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// F217: what the opening says about the source months reaches the trigger, also from the job that tries the failed document again, and such a
+    /// request does not merge with one that says nothing: that one asks for the whole year.
+    /// </summary>
+    /// <remarks>MUTATIONS: the retry without the months - red; the same target for both - red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Finding", "F217")]
+    public async Task Source_months_reach_the_trigger_and_the_retry()
+    {
+        var world = new World { FailingDocument = 2 };
+        var request = RequestOf(documents: 2, months: 1) with { SourceMonths = NothingTaken };
+
+        await world.RunAsync(request);
+        world.FailingDocument = 0;
+        await world.RunAsync(Assert.Single(world.Jobs).Request);
+
+        Assert.Equal([1, 2], world.Queued.Select(q => q.Document));
+        Assert.NotEmpty(world.SourceMonths);
+        Assert.All(world.SourceMonths, m => Assert.Equal(NothingTaken, m));
+        Assert.NotEqual(ProjectMonthsRecalculationTarget.Of(RequestOf(documents: 2, months: 1)), ProjectMonthsRecalculationTarget.Of(request));
+        Assert.DoesNotContain(
+            "sourceMonths", JsonSerializer.Serialize(RequestOf(documents: 2, months: 1), JsonSerializerOptions.Web), StringComparison.Ordinal);
+    }
+
+    private static readonly int[] NothingTaken = [0];
+
     /// <summary>Every month is in the payload once; 200 documents with 12 months take tens of kilobytes; larger sets are split.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -150,17 +177,12 @@ public sealed class ProjectMonthsRecalculationJobTests
                 return Task.FromResult<IReadOnlyList<SourceCascadeEnqueued>>(
                     [.. byDocument.Select(d => new SourceCascadeEnqueued("job", [.. d.Select(t => t.PeriodKey.Value)]))]);
             });
-            _trigger.RequestManyAsync(default!, default, default).ReturnsForAnyArgs(call =>
+            _trigger.RequestManyAsync(default!, default, default).ReturnsForAnyArgs(
+                call => Queue(call.ArgAt<IReadOnlyCollection<CalculationTarget>>(0), call.Arg<CascadeOrigins>()));
+            _trigger.RequestManyAsync(default!, default!, default, default).ReturnsForAnyArgs(call =>
             {
-                Assert.Equal(CascadeOrigins.SettingsChanged, call.Arg<CascadeOrigins>());
-                var targets = call.ArgAt<IReadOnlyCollection<CalculationTarget>>(0);
-                foreach (var target in targets)
-                {
-                    ThrowIfFailing(target.DocumentId);
-                }
-
-                Queued.AddRange(targets.Select(t => (t.DocumentId, 1)));
-                return Task.FromResult<IReadOnlyDictionary<CalculationTarget, string>>(targets.ToDictionary(t => t, _ => "job"));
+                SourceMonths.Add(call.ArgAt<IReadOnlyCollection<int>>(1));
+                return Queue(call.ArgAt<IReadOnlyCollection<CalculationTarget>>(0), call.Arg<CascadeOrigins>());
             });
             _jobs.EnqueueCoalescedDelayedAsync<IProjectMonthsRecalculationJob>(default!, default, default, default, default)
                 .ReturnsForAnyArgs(call =>
@@ -168,6 +190,19 @@ public sealed class ProjectMonthsRecalculationJobTests
                     Jobs.Add((Assert.IsType<ProjectMonthsRecalculationRequest>(call.ArgAt<object?>(1)), call.ArgAt<TimeSpan>(2)));
                     return Task.FromResult("job");
                 });
+
+            Task<IReadOnlyDictionary<CalculationTarget, string>> Queue(
+                IReadOnlyCollection<CalculationTarget> targets, CascadeOrigins origins)
+            {
+                Assert.Equal(CascadeOrigins.SettingsChanged, origins);
+                foreach (var target in targets)
+                {
+                    ThrowIfFailing(target.DocumentId);
+                }
+
+                Queued.AddRange(targets.Select(t => (t.DocumentId, 1)));
+                return Task.FromResult<IReadOnlyDictionary<CalculationTarget, string>>(targets.ToDictionary(t => t, _ => "job"));
+            }
         }
 
         public ListLogger Log { get; } = new();
@@ -178,6 +213,9 @@ public sealed class ProjectMonthsRecalculationJobTests
         public int Calls { get; private set; }
 
         public List<(long Document, int Months)> Queued { get; } = [];
+
+        /// <summary>What the calls for documents with one month said about the source months, if they said it.</summary>
+        public List<IReadOnlyCollection<int>> SourceMonths { get; } = [];
 
         public List<(ProjectMonthsRecalculationRequest Request, TimeSpan Delay)> Jobs { get; } = [];
 

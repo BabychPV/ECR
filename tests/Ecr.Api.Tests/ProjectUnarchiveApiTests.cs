@@ -33,7 +33,7 @@ namespace Ecr.Api.Tests;
 /// </para>
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class ProjectUnarchiveApiTests(SqlServerFixture sql)
+public sealed partial class ProjectUnarchiveApiTests(SqlServerFixture sql)
 {
     private const string Password = "Api-Project-Unarchive-2026!";
 

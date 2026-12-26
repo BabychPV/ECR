@@ -36,7 +36,7 @@ public sealed class QuartzJobAdapterRetryTests
 {
     private const string JobId = "retry-job-1";
 
-    /// <summary>Момент, із якого рахуються затримки ретраю.</summary>
+    /// <summary>The clock of the program; the waits of the repeats go by the clock of the machine.</summary>
     private static readonly DateTime Now = new(2026, 9, 9, 0, 0, 0, DateTimeKind.Utc);
 
     /// <summary>Задача, що провалюється завжди — саме сценарій D-134.</summary>
@@ -403,15 +403,15 @@ public sealed class QuartzJobAdapterRetryTests
         var (adapter, _) = Adapter();
         var (context, scheduler) = ContextAt(attempt);
 
+        var earliest = SystemTime.UtcNow().AddSeconds(expectedDelaySeconds - 1);
         await adapter.Execute(context);
-
-        var expectedStart = Now.AddSeconds(expectedDelaySeconds);
+        var latest = SystemTime.UtcNow().AddSeconds(expectedDelaySeconds);
 
         await scheduler.Received(1).ScheduleJob(
             Arg.Is<ITrigger>(t =>
                 t.JobDataMap.GetString(QuartzJobScheduler.RetryAttemptKey)
                     == (attempt + 1).ToString(CultureInfo.InvariantCulture)
-                && t.StartTimeUtc.UtcDateTime == expectedStart),
+                && t.StartTimeUtc >= earliest && t.StartTimeUtc <= latest),
             Arg.Any<CancellationToken>());
     }
 

@@ -563,6 +563,8 @@ public sealed class UnarchiveProjectTests
         }
 
         _periods.FindProjectAsync(project.Id, Arg.Any<CancellationToken>()).Returns(project);
+        _templates.LockProjectAsync(project.Id, Arg.Any<CancellationToken>())
+            .Returns(_ => new ProjectTemplateLockFacts(project.Status, project.IsArchiving, project.PeriodKind, null));
         return project;
     }
 

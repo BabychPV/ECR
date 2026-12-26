@@ -46,6 +46,129 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     }
 
     /// <summary>
+    /// F231: a project of quarters. The third quarter of the source changed: only the third quarter of the reader is calculated again (and
+    /// the one on the screen), not every quarter whose number is near.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "F231")]
+    public async Task A_change_of_the_third_quarter_of_the_source_wakes_only_the_third_quarter()
+    {
+        _withGraph = true;
+        var (builder, document) = await ArrangeAsync();
+        var (source, sourcePeriod) = await ConsumerReadsSourceAsync(builder, document, "month");
+        await using (var db = builder.CreateContext())
+        {
+            await db.Projects.Where(p => p.Id == document.ProjectId)
+                .ExecuteUpdateAsync(u => u.SetProperty(p => p.PeriodKind, PeriodKind.Quarterly));
+        }
+
+        await CellChangeAsync(
+            source, sourcePeriod, source.MonthColumnDefIds[6], Application.Documents.CellChangeOrigins.UserEdit, Baseline.AddMinutes(1));
+
+        var run = await PressAsync(builder, document, screen: 202601, Press);
+
+        Assert.Equal([202601, 202603], run.Steps);
+    }
+
+    /// <summary>
+    /// F231: the runs from before the update recorded the quarters of a source as 01, 04, 07 and 10. No quarter is woken because these numbers
+    /// are gone: nothing has changed in the source, so only the quarter on the screen is calculated.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "F231")]
+    public async Task Quarters_recorded_before_the_update_wake_nothing_by_themselves()
+    {
+        _withGraph = true;
+        var (builder, document) = await ArrangeAsync();
+        await ConsumerReadsSourceAsync(builder, document, "month");
+        await RecordQuartersAsBeforeAsync(builder, document);
+
+        var run = await PressAsync(builder, document, screen: 202601, Press);
+
+        Assert.Equal([202601], run.Steps);
+    }
+
+    /// <summary>
+    /// F231: the note "calculated from older source data" of a draft quarter whose run recorded the quarters under the old numbers. "Recalculate
+    /// the year" removes it: a quarter nothing has changed for is not calculated, a changed one is.
+    /// </summary>
+    [Theory]
+    [InlineData(false, new[] { 202601 })]
+    [InlineData(true, new[] { 202601, 202603 })]
+    [Trait("Finding", "F231")]
+    public async Task The_year_press_removes_the_note_of_draft_quarters_recorded_before_the_update(bool changed, int[] expected)
+    {
+        _withGraph = true;
+        var (builder, document) = await ArrangeAsync();
+        var (source, sourcePeriod) = await ConsumerReadsSourceAsync(builder, document, "month");
+        await RecordQuartersAsBeforeAsync(builder, document);
+        if (changed)
+        {
+            await CellChangeAsync(
+                source, sourcePeriod, source.MonthColumnDefIds[6], Application.Documents.CellChangeOrigins.UserEdit, Baseline.AddMinutes(1));
+        }
+
+        Assert.Equal(MiddleQuarters, await NotedAsync(builder, document));
+
+        var run = await PressAsync(builder, document, screen: 202601, Press);
+
+        Assert.Equal(expected, run.Steps);
+        Assert.Empty(await NotedAsync(builder, document));
+    }
+
+    /// <summary>
+    /// F231: a press for one sheet says nothing about the other sheets of the quarter, so the note of a draft quarter stays.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "F231")]
+    public async Task A_press_for_one_sheet_leaves_the_note_of_draft_quarters()
+    {
+        _withGraph = true;
+        var (builder, document) = await ArrangeAsync();
+        await ConsumerReadsSourceAsync(builder, document, "month");
+        await RecordQuartersAsBeforeAsync(builder, document);
+
+        await using (var db = builder.CreateContext())
+        {
+            var request = new RecalculationRequest(
+                document.ProjectId, document.DocumentId, null, null, SheetDefId: document.SheetDefId, Year: Year, SkipUnchanged: true);
+            await NewJob(builder, db, Press, scheduler: null, lease: null, queue: null)
+                .ChangedMonthsAsync(request, MiddleQuarters, MiddleQuarters, [], CancellationToken.None);
+        }
+
+        Assert.Equal(MiddleQuarters, await NotedAsync(builder, document));
+    }
+
+    private static readonly int[] MiddleQuarters = [202602, 202603];
+
+    /// <summary>The draft quarters 2 and 3 that have the note "calculated from older source data".</summary>
+    private static async Task<List<int>> NotedAsync(TestDocumentBuilder builder, TestDocument document)
+    {
+        await using var db = builder.CreateContext();
+        var noted = await new Ecr.Infrastructure.Persistence.DocumentSourceIssues(db, SourceDependencyWorld.Graph(db)).ListDraftsAsync(
+            new Dictionary<long, IReadOnlyList<int>> { [document.DocumentId] = MiddleQuarters }, CancellationToken.None);
+        return [.. noted.Values.SelectMany(rows => rows).Select(r => r.PeriodKey).Distinct().Order()];
+    }
+
+    /// <summary>A project of quarters whose runs recorded the quarters of the source as 01, 04, 07 and 10, as before F231.</summary>
+    private static async Task RecordQuartersAsBeforeAsync(TestDocumentBuilder builder, TestDocument document)
+    {
+        await using (var db = builder.CreateContext())
+        {
+            await db.Projects.Where(p => p.Id == document.ProjectId)
+                .ExecuteUpdateAsync(u => u.SetProperty(p => p.PeriodKind, PeriodKind.Quarterly));
+            var now = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(
+                await new Ecr.Infrastructure.Persistence.DocumentSourceIssues(db, SourceDependencyWorld.Graph(db))
+                    .SourceStatesJsonAsync(document.DocumentId, [Year], CancellationToken.None))!;
+            var first = now.Single(s => s.Key.EndsWith(":202601", StringComparison.Ordinal));
+            int[] oldNumbers = [202601, 202604, 202607, 202610];
+            var recorded = System.Text.Json.JsonSerializer.Serialize(oldNumbers.ToDictionary(p => $"{first.Key[..^6]}{p}", _ => first.Value));
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE calc.CalculationRun SET SourceStateJson = {recorded} WHERE DocumentId = {document.DocumentId} AND Status = N'Current'");
+        }
+    }
+
+    /// <summary>
     /// The history of the source: a reopened March wakes March of the reader, a decision to leave the approved values of March changes no
     /// number and wakes nothing (the month on the screen is always calculated).
     /// </summary>

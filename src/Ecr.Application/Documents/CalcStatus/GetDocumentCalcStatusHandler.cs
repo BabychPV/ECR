@@ -1,4 +1,5 @@
 // src/Ecr.Application/Documents/CalcStatus/GetDocumentCalcStatusHandler.cs
+using System.Diagnostics;
 using Ecr.Application.Common;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
@@ -27,6 +28,11 @@ namespace Ecr.Application.Documents.CalcStatus;
 /// (<c>IX_JobProgress_State_UpdatedAt</c>, лише <c>Failed</c>). Стани періодів і аркушів — лише коли є застарілий місяць.
 /// Клієнт опитує цей ресурс, поки є задача в черзі чи в роботі.
 /// </para>
+/// <para>
+/// F199: which calculations are owed is decided in one place, the gate of submission. When no job can be named, it is asked: the screen never
+/// says "calculated" about a month the server refuses to submit because its calculation is still owed. Everybody who has the document open
+/// asks, and it may be owed for hours, so the answer is kept for <see cref="CacheLifetime"/>; the submission asks the gate itself.
+/// </para>
 /// </remarks>
 public sealed class GetDocumentCalcStatusHandler(
     IAccessDecisionService access,
@@ -41,7 +47,8 @@ public sealed class GetDocumentCalcStatusHandler(
     IMemoryCache? cache = null,
     // ✎ B2 L0 (A-1): шаблон документа для шкали пари (проєкт, шаблон); без нього (тести) — основний шаблон проєкту.
     IDocumentStore? documents = null,
-    ISourceRefreshStore? refreshes = null)
+    ISourceRefreshStore? refreshes = null,
+    ISourceCascadePendingGate? gate = null)
 {
     /// <summary>
     /// ✎ Огляд M7: скільки живе кеш частини «застарілість + провал». Ключ несе склад живих задач документа (JobId і стан) і
@@ -49,6 +56,9 @@ public sealed class GetDocumentCalcStatusHandler(
     /// чип не відстає від них; правка без задачі видна щонайпізніше через це вікно.
     /// </summary>
     public static readonly TimeSpan CacheLifetime = TimeSpan.FromSeconds(4);
+
+    /// <summary>How long it is remembered when a job was seen: longer than a question to the gate can last.</summary>
+    private static readonly TimeSpan QuestionLifetime = TimeSpan.FromMinutes(1);
 
     /// <summary>Право — як у перерахунку свого документа.</summary>
     public const string Permission = RecalculateDocumentHandler.Permission;
@@ -60,8 +70,9 @@ public sealed class GetDocumentCalcStatusHandler(
     /// <param name="documentId">Документ.</param>
     /// <param name="periodKey">Період на екрані.</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="afterJob">A job of the document has just ended: what it has left behind is asked anew, not taken from a moment ago.</param>
     /// <exception cref="Errors.NotFoundException"><c>ECR-DOC-0404</c> — документ невидимий чи не існує.</exception>
-    public async Task<DocumentCalcStatusDto> HandleAsync(long documentId, int periodKey, CancellationToken ct)
+    public async Task<DocumentCalcStatusDto> HandleAsync(long documentId, int periodKey, CancellationToken ct, bool afterJob = false)
     {
         var key = PeriodKey.Parse(periodKey);
         var profile = await PermissionCheck
@@ -87,7 +98,7 @@ public sealed class GetDocumentCalcStatusHandler(
         }
 
         var me = currentUser.UserId;
-        var jobs = (await store.ActiveAsync(documentId, ct).ConfigureAwait(false))
+        var jobs = (await store.ActiveAsync(documentId, key.Year, ct).ConfigureAwait(false))
             .OrderBy(j => j.State == "Running" ? 0 : 1)
             .ThenBy(j => j.QueuedAt)
             .ToList();
@@ -123,6 +134,18 @@ public sealed class GetDocumentCalcStatusHandler(
                 StartedByDisplayName: hidden ? null : job.CreatedByDisplayName));
         }
 
+        // A job that is seen changes what is owed after it: what was asked about before this moment is not kept any more.
+        if (afterJob || active.Count > 0)
+        {
+            cache?.Set(OwedKey(documentId, key.Value), new OwedAnswer(Stopwatch.GetTimestamp(), null), QuestionLifetime);
+        }
+
+        if (active.Count == 0 && await IsOwedAsync(documentId, key.Value, ct).ConfigureAwait(false))
+        {
+            active.Add(new CalcActiveJobDto(
+                CalcJobKinds.Owed, "Queued", CalcJobKinds.Owed, 0, null, null, null, null, null, null, null, Own: false, StartedByDisplayName: null));
+        }
+
         var refresh = refreshes is null ? null : await RefreshAsync(documentId, key.Value, year is not null, hidden, ct).ConfigureAwait(false);
         return new DocumentCalcStatusDto(
             documentId,
@@ -142,6 +165,43 @@ public sealed class GetDocumentCalcStatusHandler(
                     Own: me is not null && failure.CreatedByUserId == me),
             refresh);
     }
+
+    /// <summary>
+    /// Whether the gate holds the month for a calculation. A refresh from the sources is told by <see cref="DocumentCalcStatusDto.SourceRefresh"/>;
+    /// a stored recalculation that could not be read for too long holds nothing. One answer for all readers: it says nothing about whose
+    /// calculation it is, or of which month.
+    /// </summary>
+    private async Task<bool> IsOwedAsync(long documentId, int periodKey, CancellationToken ct)
+    {
+        if (gate is null)
+        {
+            return false;
+        }
+
+        var cacheKey = OwedKey(documentId, periodKey);
+        if (cache is not null && cache.TryGetValue(cacheKey, out OwedAnswer? known) && known?.Owed is { } answer)
+        {
+            return answer;
+        }
+
+        var askedAt = Stopwatch.GetTimestamp();
+        var owed = await gate.GetPendingReasonAsync(documentId, periodKey, ct).ConfigureAwait(false)
+            is not (CascadePendingReason.None or CascadePendingReason.NotQueuedOverdue or CascadePendingReason.SourceRefresh);
+
+        // Answers do not come in the order of the questions: one asked before a job has ended does not take the place of a newer one.
+        if (cache is not null && !(cache.TryGetValue(cacheKey, out OwedAnswer? newer) && newer?.AskedAt > askedAt))
+        {
+            cache.Set(cacheKey, new OwedAnswer(askedAt, owed), CacheLifetime);
+        }
+
+        return owed;
+    }
+
+    /// <summary>What the gate said and when it was asked; without <c>Owed</c> - a job was seen then, and nothing was asked since.</summary>
+    private sealed record OwedAnswer(long AskedAt, bool? Owed);
+
+    private static string OwedKey(long documentId, int periodKey)
+        => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"calc-owed:{documentId}:{periodKey}");
 
     /// <summary>The refresh from the sources of the month on the screen: everybody who has the sheet open sees that approval waits for it.</summary>
     private async Task<SourceRefreshStateDto?> RefreshAsync(

@@ -61,7 +61,7 @@ public sealed partial class ReportViewStableTests(SqlServerFixture sql)
         // Крок 1: лише v1 - стабільна вʼюха = v1; службові колонки + _TemplateVersion + A, B.
         Assert.Equal(
             ["_ProjectId", "_ProjectCode", "_DocumentId", "_DocumentKey", "_PeriodKey", "_Status", "_RowId", "_RowKey", "_RowOrdinal",
-             "_TemplateVersion", "A", "B", "_SheetCopyOrdinal", "_SheetDisplayName", "_IsArchived", "_WorkflowMode", "_RecalculatedAfterSubmission"],
+             "_TemplateVersion", "A", "B", "_SheetCopyOrdinal", "_SheetDisplayName", "_IsArchived", "_WorkflowMode", "_RecalculatedAfterSubmission", .. SheetNames],
             await ColumnNamesAsync(stable));
         var v1Definition = await DefinitionAsync(v1View);
 
@@ -100,7 +100,7 @@ public sealed partial class ReportViewStableTests(SqlServerFixture sql)
             (int)(await ScalarRowsAsync(
                 $"SELECT COUNT(*) FROM rpt.[{stable}] WHERE _ProjectId = {p1.ProjectId} AND _TemplateVersion = N'2' AND _PeriodKey BETWEEN 202611 AND 202611"))[0][0]!);
         Assert.Equal(
-            ab.Length + 16,
+            ab.Length + 16 + SheetNames.Length,   // F170: SELECT * has the name of the sheet in three languages as well, behind all other columns
             (await ScalarRowsAsync($"SELECT TOP 1 * FROM rpt.[{stable}]"))[0].Length);
 
         // Крок 4: v3 ПРИБИРАЄ B і додає аркуш S2: стара колонка B лишається (NULL для нових рядків), для S2 зʼявляється своя вʼюха,
@@ -223,7 +223,7 @@ public sealed partial class ReportViewStableTests(SqlServerFixture sql)
 
         await ExecStableAsync(built.VersionId);
         var stable = StableName(tpl, "S", "T");
-        Assert.Equal(300, (await ColumnNamesAsync(stable)).Count - 15);   // 15 службових: R-1 додала _IsArchived, B138 - _WorkflowMode і _RecalculatedAfterSubmission
+        Assert.Equal(300, (await ColumnNamesAsync(stable)).Count - 15 - SheetNames.Length);   // 15 службових: R-1 додала _IsArchived, B138 - _WorkflowMode і _RecalculatedAfterSubmission
         var row = (await RowsAsync(stable, p.ProjectId, "C1", "C2", "C300"))[0];
         Assert.Equal((1m, (decimal?)null, 300m), ((decimal)row[0]!, (decimal?)row[1], (decimal)row[2]!));
 
@@ -469,10 +469,10 @@ public sealed partial class ReportViewStableTests(SqlServerFixture sql)
                 (int)(await ScalarRowsAsync("SELECT COUNT(*) FROM sys.procedures WHERE name = N'usp_GenerateStableViews' AND schema_id = SCHEMA_ID(N'rpt')"))[0][0]!);
 
             await GenerateAsync(v1.VersionId);
-            Assert.Equal(["_ProjectId", "_ProjectCode", "_DocumentId", "_DocumentKey", "_PeriodKey", "_Status", "_RowId", "_RowKey", "_RowOrdinal", "_TemplateVersion", "A", "_SheetCopyOrdinal", "_SheetDisplayName", "_IsArchived", "_WorkflowMode", "_RecalculatedAfterSubmission"],
+            Assert.Equal(["_ProjectId", "_ProjectCode", "_DocumentId", "_DocumentKey", "_PeriodKey", "_Status", "_RowId", "_RowKey", "_RowOrdinal", "_TemplateVersion", "A", "_SheetCopyOrdinal", "_SheetDisplayName", "_IsArchived", "_WorkflowMode", "_RecalculatedAfterSubmission", .. SheetNames],
                 await ColumnNamesAsync(stable));
             await GenerateAsync(v1.VersionId);   // idempotent re-run
-            Assert.Equal(16, (await ColumnNamesAsync(stable)).Count);
+            Assert.Equal(16 + SheetNames.Length, (await ColumnNamesAsync(stable)).Count);
         }
         finally
         {
@@ -780,6 +780,8 @@ public sealed partial class ReportViewStableTests(SqlServerFixture sql)
             result.Add((reader.GetString(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2)));
         }
 
+        // The error stands behind the rows.
+        _ = await reader.NextResultAsync();
         return result;
     }
 
@@ -809,6 +811,9 @@ public sealed partial class ReportViewStableTests(SqlServerFixture sql)
 
         return list;
     }
+
+    /// <summary>The name of the sheet in every language, behind all other columns.</summary>
+    private static readonly string[] SheetNames = ["_SheetName_en", "_SheetName_ru", "_SheetName_kz"];
 
     /// <summary>Колонки шаблону: без службових _… (їх перелік зростав — RS додала _SheetCopyOrdinal, _SheetDisplayName).</summary>
     private async Task<List<string>> UserColumnsAsync(string view)

@@ -34,8 +34,9 @@ public sealed partial class DocumentVersionMigrationTests
     private sealed record L5PermitArrange(int SourceColumnId, int TargetColumnId, string ColumnCode, long LateId);
 
     /// <summary>Тип дозволу, записи, колонка дозволу в v1 і v2, базовий дозвіл і сегмент рядка 1 (до переносу — на Id v1).</summary>
-    private async Task<L5PermitArrange> L5ArrangeRowPermitHistoryAsync(FromMonthWorld w)
+    private async Task<L5PermitArrange> L5ArrangeRowPermitHistoryAsync(FromMonthWorld w, int year = 2099)
     {
+        var restFrom = new DateOnly(year, 2, 15);
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var tag = w.S.Tag;
         var registry = new RegistryDef(EcrCode.Create("PRM_L5" + tag), Name("L5 permit"), isTemporal: true);
@@ -53,9 +54,9 @@ public sealed partial class DocumentVersionMigrationTests
             return e;
         }
 
-        var jan = Entry("L5JAN", new DateOnly(2099, 1, 1), new DateOnly(2099, 2, 14));
-        var rest = Entry("L5REST", L5RestFrom, new DateOnly(2100, 1, 1));
-        var late = Entry("L5LATE", L5RestFrom, new DateOnly(2100, 1, 1));
+        var jan = Entry("L5JAN", new DateOnly(year, 1, 1), new DateOnly(year, 2, 14));
+        var rest = Entry("L5REST", restFrom, new DateOnly(year + 1, 1, 1));
+        var late = Entry("L5LATE", restFrom, new DateOnly(year + 1, 1, 1));
         db.RegistryEntries.AddRange(jan, rest, late);
         await db.SaveChangesAsync().ConfigureAwait(false);
 
@@ -86,7 +87,7 @@ public sealed partial class DocumentVersionMigrationTests
                 .ConfigureAwait(false);
         }
 
-        foreach (var period in new[] { 209902, 209903 })
+        foreach (var period in new[] { (year * 100) + 2, (year * 100) + 3 })
         {
             db.CellValues.Add(new CellValue(
                 new CellAddress(new PeriodKey(period), w.Instances[period].RowIds[0], source.Id), w.S.Doc.TableDefId,
@@ -94,7 +95,7 @@ public sealed partial class DocumentVersionMigrationTests
         }
 
         db.PermitSegments.Add(PermitSegment.ForRow(
-            w.DocumentId, w.S.Doc.TableDefId, null, w.Instances[209902].RowKeys[0], source.Id, L5RestFrom, rest.Id, w.S.UserId,
+            w.DocumentId, w.S.Doc.TableDefId, null, w.Instances[(year * 100) + 2].RowKeys[0], source.Id, restFrom, rest.Id, w.S.UserId,
             DateTime.UtcNow));
         await db.SaveChangesAsync().ConfigureAwait(false);
         return new L5PermitArrange(source.Id, target.Id, code, late.Id);

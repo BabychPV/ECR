@@ -36,6 +36,14 @@ namespace Ecr.Infrastructure.Persistence;
 /// ⛔ A run of a whole project in one piece (no scheduler, so no document of its own) does not look at the locks. Where there is a scheduler, the
 /// project is a run per document, and each of them looks.
 /// </para>
+/// <para>
+/// A changed registry has no entry in the journal and no document, so it cannot look for runs. Its order is kept by the lock of its row, for which
+/// a run waits before it takes its start (<see cref="RegistrySaves"/>), and by <see cref="OfRegistry"/>.
+/// </para>
+/// <para>
+/// The two programs that write the two moments may run on different machines: both follow the clock of the database (<see cref="DatabaseClock"/>).
+/// A journal entry is in order after a run whatever the clocks say; that a run which has read a change is later than it depends on the clocks.
+/// </para>
 /// </remarks>
 internal static class JournalOrder
 {
@@ -116,6 +124,18 @@ internal static class JournalOrder
                      ELSE CAST({at} AS datetime2(3)) END
            FROM @joRuns AS j WHERE j.DocumentId = {document} AND j.[Year] = {period} / 100)
         """;
+
+    /// <summary>
+    /// The moment of a change of a registry: the end of its millisecond. The start of a run is stored in whole milliseconds, cut down, and the run
+    /// reads the registries as they were at that moment, so it has not read a change later in the same millisecond.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ On this side and not on that of the run: a start moved back would mark every change of a cell in the millisecond before the run, although
+    /// the entries of the journal are in order already.
+    /// </remarks>
+    /// <param name="at">Moment of the change.</param>
+    internal static DateTime OfRegistry(DateTime at)
+        => at.AddTicks(TimeSpan.TicksPerMillisecond - (at.Ticks % TimeSpan.TicksPerMillisecond));
 
     /// <summary>The place of <see cref="Enter"/> in the text given to <see cref="Ordered"/>.</summary>
     internal const string EnterHere = "/*journal: enter*/";

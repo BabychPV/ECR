@@ -116,7 +116,13 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
                 Assert.All(actions, x => Assert.True(x == "Unchanged" || (!again && x == "Altered"), x));
             }
 
-            var current = await SnapshotAsync(prefixes);
+            // F170: the names of the sheet, one column for each language, are not in golden; what they hold is asked in RptNameViewTests.
+            var made = await SnapshotAsync(prefixes);
+            Assert.All(made.Views, view => Assert.Contains("[_SheetName_en]", view.Value, StringComparison.Ordinal));
+            var current = made with
+            {
+                Views = made.Views.ToDictionary(v => v.Key, v => Regex.Replace(v.Value, @",\r?\n[^\n]*\[_SheetName_\w+\]", string.Empty), StringComparer.Ordinal),
+            };
             Assert.Equal(golden.Views.Keys.Order(StringComparer.Ordinal), current.Views.Keys.Order(StringComparer.Ordinal));
             var withRule = 0;
             var withLateRows = 0;
@@ -132,6 +138,7 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
                 var followsLog = current.Views[name];
                 var bare = string.Join('\n', followsLog.Split('\n').Where(l => !ArchivedMonthLines.Any(x => l.Contains(x, StringComparison.Ordinal))))
                     .Replace(ArchivePart, ArchivePartBefore, StringComparison.Ordinal)
+                    .Replace(" AND ISJSON(g.NameOverrideL10n) = 1", string.Empty, StringComparison.Ordinal)   // F238: a name that is no JSON is no name
                     .Replace(LeftoverRule, string.Empty, StringComparison.Ordinal);
                 Assert.True(name.EndsWith("_m", StringComparison.Ordinal) || bare.Length < followsLog.Length, $"view {name} does not ask where a month lies");
                 var lines = bare.Split('\n');

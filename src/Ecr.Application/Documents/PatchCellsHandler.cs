@@ -275,6 +275,8 @@ public sealed partial class PatchCellsHandler(
 
                 // ✎ D-461: комірки формул — «ручне значення» (з причиною) чи «повернути формулу».
                 item.Changes = await PlanFormulaOverridesAsync(item.Request, item.Context, changes, ct).ConfigureAwait(false);
+                item.Context.ClearedOnly = ClearedOnlyRows(item.Request, item.Context, item.Changes);
+                EnforceRowLimit(item.Context);
                 item.RequiredInputMessages = await EnforceRequiredInputsAsync(
                         item.Context, item.Changes, item.Request.Origin, ct, memo)
                     .ConfigureAwait(false);
@@ -1110,6 +1112,9 @@ public sealed partial class PatchCellsHandler(
         /// <summary>Months that would show the new rows of an integration (<see cref="EditDecision.NewRowMonths"/>): locked, not refused.</summary>
         public SortedSet<int> IntegrationNewRowMonths { get; } = [];
 
+        /// <summary>F110: placeholder ids of missing rows a source only clears cells of (<see cref="ClearedOnlyRows"/>); they are not created.</summary>
+        public HashSet<long> ClearedOnly { get; set; } = [];
+
         /// <summary>The instances for mirrored rows were found under the locks of the document (this attempt of the transaction).</summary>
         public bool MirrorIsPrepared { get; set; }
 
@@ -1547,19 +1552,6 @@ public sealed partial class PatchCellsHandler(
             }
         }
 
-        // ⛔ Та сама знахідка Q-148: `MaxDynamicRows` перевіряв лише
-        // `CreateRowHandler`, і той самий стелю можна було обійти пакетним
-        // записом через PATCH.
-        //
-        // ⚠ Тут — лише ШВИДКИЙ шлях (без транзакції, під RCSI). Гарантію дає
-        // повторна перевірка під винятковим блокуванням аркуша
-        // (<see cref="EnsureRowLimitUnderLockAsync"/>, `C3b`).
-        if (creations.Count > 0 && table.AllowsDynamicRows && table.MaxDynamicRows is { } maxRows
-            && context.RowIds.Count + creations.Count > maxRows)
-        {
-            throw DynamicRowLimitExceeded(table, context.RowIds.Count, creations.Count, maxRows);
-        }
-
         var duplicates = creations.Where(r => context.Versions.ContainsKey(r.RowKey)).Select(r => r.RowKey).ToList();
         if (duplicates.Count > 0)
         {
@@ -1571,6 +1563,23 @@ public sealed partial class PatchCellsHandler(
                     ["messageKey"] = "err.ECR-ROW-0409.rowKeysExist",
                     ["rowKeys"] = duplicates,
                 });
+        }
+    }
+
+    /// <summary>The limit of rows of the table, for the rows the write really creates.</summary>
+    /// <remarks>F110: after <see cref="ClearedOnlyRows"/> is known: a clearing in a full table adds no row.</remarks>
+    private static void EnforceRowLimit(RequestContext context)
+    {
+        // ⛔ Та сама знахідка Q-148: `MaxDynamicRows` перевіряв лише
+        // `CreateRowHandler`, і той самий стелю можна було обійти пакетним
+        // записом через PATCH.
+        //
+        // ⚠ Тут — лише ШВИДКИЙ шлях (без транзакції, під RCSI). Гарантію дає
+        // повторна перевірка під винятковим блокуванням аркуша
+        // (<see cref="EnsureRowLimitUnderLockAsync"/>, `C3b`).
+        if (CreatesRowsUnderCeiling(context))
+        {
+            CheckRowLimit(context, context.RowIds.Count);
         }
     }
 
@@ -2438,43 +2447,92 @@ public sealed partial class PatchCellsHandler(
             return planned;
         }
 
+        // F110: a source that takes its numbers back creates no row; the number goes from the month that keeps it.
+        var clearedOnly = context.ClearedOnly;
+        var creations = RowsToCreate(context);
+        if (creations.Count == 0)
+        {
+            return WithRealRowIds(context, planned, [], clearedOnly);
+        }
+
         // ✎ B134 (D-457 п.3): таблиця Q-17 — рядки в якорі й усіх наявних екземплярах року, як POST rows.
         if (context.MirrorInstances is { } mirror)
         {
             var (ownIds, mirrored) = await CreateMirroredRowsAsync(
-                    request, context, mirror, now, ct)
+                    request, context, creations, mirror, now, ct)
                 .ConfigureAwait(false);
             await WriteRowAuditAsync(mirrored, ct).ConfigureAwait(false);
-            return WithRealRowIds(context, planned, ownIds);
+            return WithRealRowIds(context, planned, ownIds, clearedOnly);
         }
 
         var newIds = await rowStore
             .CreateRowsAsync(
                 request.TableInstanceId, context.PeriodKey,
-                [.. context.Creations.Select(row => RowKey.Create(row.RowKey))], ordinal: 0, ct)
+                [.. creations.Select(row => RowKey.Create(row.RowKey))], ordinal: 0, ct)
             .ConfigureAwait(false);
 
         // ⛔ Журнал рядків — у ЦІЙ транзакції (відкат батчу забирає й «додано рядок»).
         await WriteRowAuditAsync(
             RowAddedRecords(
-                request, context.Instance, context.PeriodKey, context.Creations, newIds, context.UserId, now,
+                request, context.Instance, context.PeriodKey, creations, newIds, context.UserId, now,
                 AuditCorrelationId()),
             ct).ConfigureAwait(false);
 
-        return WithRealRowIds(context, planned, newIds);
+        return WithRealRowIds(context, planned, newIds, clearedOnly);
     }
 
-    /// <summary>Зміни, у яких тимчасові адреси нових рядків замінено справжніми.</summary>
-    private static CellChangeLists WithRealRowIds(
-        RequestContext context, CellChangeLists planned, IReadOnlyList<long> newIds)
+    /// <summary>
+    /// F110: the missing rows of the batch in which a source only clears cells. They are not created: the row would be one more empty
+    /// line on the page of the month and in the export, and it holds nothing to clear.
+    /// </summary>
+    /// <remarks>
+    /// Only of an integration: a person who saves an empty row has added it on purpose. A row without any cell is created as before.
+    /// </remarks>
+    /// <returns>Placeholder ids; the clearings keep them as their address until the routing has found the month that keeps the number.</returns>
+    private static HashSet<long> ClearedOnlyRows(PatchCellsRequest request, RequestContext context, CellChangeLists planned)
     {
-        var realIds = new Dictionary<long, long>(context.Creations.Count);
-        for (var i = 0; i < context.Creations.Count; i++)
+        if (request.Origin != CellChangeOrigins.Integration || context.Creations.Count == 0)
         {
-            realIds[PlaceholderRowId(i)] = newIds[i];
+            return [];
         }
 
-        long Real(long rowId) => IsPlaceholder(rowId) ? realIds[rowId] : rowId;
+        var cleared = planned.Deletes.Select(d => d.TableRowId).Where(IsPlaceholder).ToHashSet();
+        cleared.ExceptWith(planned.Upserts.Select(u => u.Address.TableRowId));
+        return cleared;
+    }
+
+    /// <summary>F110: the missing rows the write really creates.</summary>
+    private static List<PatchRow> RowsToCreate(RequestContext context)
+        => context.ClearedOnly.Count == 0
+            ? context.Creations
+            : [.. context.Creations.Where((_, i) => !context.ClearedOnly.Contains(PlaceholderRowId(i)))];
+
+    /// <summary>F110: without the clearings of rows that were not created and whose number no other month keeps.</summary>
+    private static CellChangeLists WithoutAbsentRows(CellChangeLists changes)
+        => changes.Deletes.Any(d => IsPlaceholder(d.TableRowId))
+            ? changes with { Deletes = [.. changes.Deletes.Where(d => !IsPlaceholder(d.TableRowId))] }
+            : changes;
+
+    /// <summary>Зміни, у яких тимчасові адреси нових рядків замінено справжніми.</summary>
+    /// <param name="context">The request.</param>
+    /// <param name="planned">The planned changes.</param>
+    /// <param name="newIds">Ids of the created rows, in the order of the creations.</param>
+    /// <param name="notCreated">Placeholder ids of the rows that were not created (<see cref="ClearedOnlyRows"/>).</param>
+    private static CellChangeLists WithRealRowIds(
+        RequestContext context, CellChangeLists planned, IReadOnlyList<long> newIds, HashSet<long>? notCreated = null)
+    {
+        var realIds = new Dictionary<long, long>(context.Creations.Count);
+        var created = 0;
+        for (var i = 0; i < context.Creations.Count; i++)
+        {
+            if (notCreated?.Contains(PlaceholderRowId(i)) != true)
+            {
+                realIds[PlaceholderRowId(i)] = newIds[created++];
+            }
+        }
+
+        bool Absent(long rowId) => notCreated?.Contains(rowId) == true;
+        long Real(long rowId) => IsPlaceholder(rowId) && !Absent(rowId) ? realIds[rowId] : rowId;
         CellAddress RealAddress(CellAddress address) => IsPlaceholder(address.TableRowId)
             ? new CellAddress(address.PeriodKey, Real(address.TableRowId), address.ColumnDefId)
             : address;
@@ -2484,7 +2542,7 @@ public sealed partial class PatchCellsHandler(
                 ? u with { Address = RealAddress(u.Address) }
                 : u)],
             [.. planned.Deletes.Select(RealAddress)],
-            [.. planned.Touched.Select(Real)],
+            [.. planned.Touched.Where(id => !Absent(id)).Select(Real)],
             planned.RowKeyById.ToDictionary(pair => Real(pair.Key), pair => pair.Value),
 
             // Версії заявляються лише для наявних рядків — підміняти нічого.
@@ -3766,6 +3824,10 @@ public sealed partial class PatchCellsHandler(
                 item.Routed = await RouteForeignOwnersAsync(
                         item.Context, changes, item.IsLateEdit, previous, item.Request.Origin, innerCt)
                     .ConfigureAwait(false);
+                if (item.Routed is null)
+                {
+                    changes = WithoutAbsentRows(changes);
+                }
 
                 // ✎ D-461: позначки ручних значень — тією самою транзакцією, і ПЕРЕД значеннями: перерахунок бере
                 // блокування позначок (`IFormulaOverrideStore.LockKeysAsync`) до свого MERGE, тож або він чекає на коміт
@@ -4134,7 +4196,7 @@ public sealed partial class PatchCellsHandler(
         // завжди — порядок блокувань незмінний.
         if (context.InstancePeriodGoverns)
         {
-            CheckSheetStatus(status, changes, context.Profile, context.Creations.Count > 0);
+            CheckSheetStatus(status, changes, context.Profile, RowsToCreate(context).Count > 0);
         }
 
         CheckLockedColumnPeriods(
@@ -4500,7 +4562,7 @@ public sealed partial class PatchCellsHandler(
             var anchorRows = await rowStore
                 .GetRowIdsAsync(anchor.TableInstanceId, new PeriodKey(anchor.PeriodKey), ct)
                 .ConfigureAwait(false);
-            CheckRowLimit(context, anchorRows.Count, context.Creations.Count(r => !anchorRows.ContainsKey(r.RowKey)));
+            CheckRowLimit(context, anchorRows.Count, RowsToCreate(context).Count(r => !anchorRows.ContainsKey(r.RowKey)));
             return;
         }
 
@@ -4514,7 +4576,7 @@ public sealed partial class PatchCellsHandler(
     /// <summary>Стеля <c>MaxDynamicRows</c> за числом рядків, прочитаним під блокуванням.</summary>
     private static void CheckRowLimit(RequestContext context, int existing, int? adding = null)
     {
-        var added = adding ?? context.Creations.Count;
+        var added = adding ?? RowsToCreate(context).Count;
         if (context.Table.MaxDynamicRows is { } maxRows && existing + added > maxRows)
         {
             throw DynamicRowLimitExceeded(context.Table, existing, added, maxRows);
@@ -4532,7 +4594,7 @@ public sealed partial class PatchCellsHandler(
     /// Такий батч лишається під спільним блокуванням і не чекає на сусідів.
     /// </remarks>
     private static bool CreatesRowsUnderCeiling(RequestContext context)
-        => context.Creations.Count > 0
+        => RowsToCreate(context).Count > 0
            && context.Table.AllowsDynamicRows
            && context.Table.MaxDynamicRows is not null;
 

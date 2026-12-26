@@ -86,7 +86,11 @@ public sealed record CheckIssueCounts(
                         g.Count(m => m.Severity == ValidationSeverity.Error),
                         g.Count(m => m.Severity != ValidationSeverity.Error),
                         g.Count(m => m.Severity == ValidationSeverity.Error && m.RuleCode == EmptyRequiredInputRule),
-                        g.Count(m => m.Severity != ValidationSeverity.Error && m.RuleCode == EmptyRequiredInputRule))),
+                        g.Count(m => m.Severity != ValidationSeverity.Error && m.RuleCode == EmptyRequiredInputRule))
+                    {
+                        SharedErrors = g.Count(m => m.Severity == ValidationSeverity.Error && UnitLimitIssues.SharedSheetOf(m) is not null),
+                        SharedWarnings = g.Count(m => m.Severity != ValidationSeverity.Error && UnitLimitIssues.SharedSheetOf(m) is not null),
+                    }),
             ],
             [
                 .. counted
@@ -195,7 +199,18 @@ public sealed record CheckSheetCount(
     [property: JsonPropertyName("e")] int Errors,
     [property: JsonPropertyName("w")] int Warnings,
     [property: JsonPropertyName("ie")] int InputErrors,
-    [property: JsonPropertyName("iw")] int InputWarnings);
+    [property: JsonPropertyName("iw")] int InputWarnings)
+{
+    /// <summary>Of the errors: numbers shared by the year (<see cref="UnitLimitIssues.SharedParameter"/>). Every month has them, a year counts them once.</summary>
+    [JsonPropertyName("se")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int SharedErrors { get; init; }
+
+    /// <summary>Of the rest: numbers shared by the year.</summary>
+    [JsonPropertyName("sw")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int SharedWarnings { get; init; }
+}
 
 /// <summary>Row with an empty required cell.</summary>
 /// <param name="TableDefId">Template table.</param>

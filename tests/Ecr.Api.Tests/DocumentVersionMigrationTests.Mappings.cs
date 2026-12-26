@@ -22,7 +22,7 @@ namespace Ecr.Api.Tests;
 /// </remarks>
 public sealed partial class DocumentVersionMigrationTests
 {
-    private async Task<int> AddMappingAsync(int columnDefId, bool active = true, string? rowKey = null)
+    internal async Task<int> AddMappingAsync(int columnDefId, bool active = true, string? rowKey = null)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var tag = Guid.NewGuid().ToString("N")[..10];

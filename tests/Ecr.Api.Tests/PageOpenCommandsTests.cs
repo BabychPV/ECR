@@ -32,18 +32,31 @@ public sealed partial class PageOpenCommandsTests(SqlServerFixture sql)
     /// The requests of the pages one after another: each answers, none costs more than its ceiling, and a request costs the same with one
     /// document in the project and with ten. A new command on a page is a decision: raise the ceiling with the reason, or merge the command.
     /// </summary>
+    /// <remarks>
+    /// ⛔ The registry of layouts is pinned: the real one reads the shared database of the tests, so a template of the year layout left by another
+    /// test added a command to nine requests, and the result depended on the order of the tests. What such a template costs a document that is
+    /// not on it is a case of its own (<see cref="AsksForTheLayout"/>).
+    /// </remarks>
+    /// <param name="documents">Documents of the project beside the first one.</param>
+    /// <param name="approved">Their month is approved.</param>
+    /// <param name="yearTemplateExists">The database holds a template of the year layout; no document of the test is on it.</param>
     [Theory]
-    [InlineData(1, false)]
-    [InlineData(10, false)]
-    [InlineData(1, true)]
-    [InlineData(10, true)]
+    [InlineData(1, false, false)]
+    [InlineData(10, false, false)]
+    [InlineData(1, true, false)]
+    [InlineData(10, true, false)]
+    [InlineData(1, false, true)]
+    [InlineData(10, true, true)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D17")]
-    public async Task The_requests_of_a_page_cost_no_more_commands_than_their_ceiling(int documents, bool approved)
+    public async Task The_requests_of_a_page_cost_no_more_commands_than_their_ceiling(int documents, bool approved, bool yearTemplateExists)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var (first, others) = await SeedAsync(builder, documents, approved).ConfigureAwait(true);
-        using var app = new EcrApiFactory(sql, stampCacheSeconds: 300, revisionWindow: TimeSpan.FromMinutes(30));
+        using var app = new EcrApiFactory(sql, stampCacheSeconds: 300, revisionWindow: TimeSpan.FromMinutes(30))
+        {
+            LayoutRegistry = yearTemplateExists ? OtherYearTemplateRegistry.Instance : EmptyLayoutRegistry.Instance,
+        };
         using var client = await SignInAsync(app, first.ProjectId).ConfigureAwait(true);
         var methodology = await ApprovedMethodologyAsync().ConfigureAwait(true);
 
@@ -66,7 +79,8 @@ public sealed partial class PageOpenCommandsTests(SqlServerFixture sql)
             var (status, commands) = await OfAsync(client, url).ConfigureAwait(true);
 
             // The rows of an approved month are compared with the approved bindings: one command more where the inputs of a table are asked for.
-            var allowed = ceiling + (approved && AsksForApprovedBindings(url) ? 1 : 0);
+            // A template of the year layout somewhere: one more, which version the document has in the month.
+            var allowed = ceiling + (approved && AsksForApprovedBindings(url) ? 1 : 0) + (yearTemplateExists && AsksForTheLayout(url) ? 1 : 0);
             if (status != HttpStatusCode.OK || commands.Count > allowed)
             {
                 wrong.AppendLine(CultureInfo.InvariantCulture, $"{url}: {(int)status}, {commands.Count} commands, ceiling {allowed}");
@@ -79,6 +93,16 @@ public sealed partial class PageOpenCommandsTests(SqlServerFixture sql)
 
     private static bool AsksForApprovedBindings(string url)
         => url.Contains("/required-inputs", StringComparison.Ordinal) || url.Contains("/compact?rows", StringComparison.Ordinal);
+
+    /// <summary>
+    /// The requests that ask which version the document has in the month as soon as any template of the database is of the year layout. The answer changes
+    /// when the document is moved to another version, so it is not kept between requests.
+    /// </summary>
+    private static bool AsksForTheLayout(string url)
+        => url.Contains("/tables/status", StringComparison.Ordinal) || url.Contains("/calc-status", StringComparison.Ordinal)
+           || url.Contains("/compact?rows", StringComparison.Ordinal) || url.Contains("/activity", StringComparison.Ordinal)
+           || url.Contains("changes-since-submission", StringComparison.Ordinal) || url.Contains("cells-changed-since-submission", StringComparison.Ordinal)
+           || url.Contains("/lost-references", StringComparison.Ordinal) || url.Contains("/calculation-issues", StringComparison.Ordinal);
 
     /// <summary>The requests as the pages send them, each with the most commands it may cost at the first opening.</summary>
     private static IEnumerable<(string Url, int Ceiling)> Requests(TestDocument first, long document, long instance, int methodology)
@@ -114,7 +138,7 @@ public sealed partial class PageOpenCommandsTests(SqlServerFixture sql)
             ($"{d}/tables/status?periodKey={Period}", 8),
             ($"{d}/header", 8),
             ($"{d}/validation?periodKey={Period}", 3),
-            ($"{d}/calc-status?periodKey={Period}", 10),
+            ($"{d}/calc-status?periodKey={Period}", 11), // F199: the last one asks the gate whether a calculation is owed
             ($"{d}/calculation-run?periodKey={Period}", 3),
             ($"{d}/workflow/history?periodKey={Period}", 3),
             ($"{d}/submission-targets/compact?periodKey={Period}", 2),

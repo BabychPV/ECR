@@ -425,7 +425,7 @@ public sealed partial class PendingChangeNumberTests(PendingChangeNumberTests.Ow
         await db.SaveChangesAsync().ConfigureAwait(false);
     }
 
-    private static async Task<string> NewUserAsync(EcrDbContext db, int projectId)
+    private static async Task<string> NewUserAsync(EcrDbContext db, int projectId, params string[] permissions)
     {
         var name = $"pcn_{Guid.NewGuid():N}"[..20];
         var user = new User(name, name, AuthProvider.Local);
@@ -436,7 +436,7 @@ public sealed partial class PendingChangeNumberTests(PendingChangeNumberTests.Ow
         await db.SaveChangesAsync().ConfigureAwait(false);
 
         db.RolePermissions.AddRange(
-            Permissions.Select(p => new RolePermission(role.Id, p)));
+            (permissions.Length == 0 ? Permissions : permissions).Select(p => new RolePermission(role.Id, p)));
         db.RoleAssignments.Add(new RoleAssignment(role.Id, user.Id, null));
         db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, projectId, GrantLevel.Manage));
         await db.SaveChangesAsync().ConfigureAwait(false);

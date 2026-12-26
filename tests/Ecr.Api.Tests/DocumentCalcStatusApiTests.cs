@@ -12,7 +12,9 @@ using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -497,6 +499,22 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
             var all = await StatusAsync(whole, s.Document.DocumentId, Anchor).ConfigureAwait(true);
             Assert.Equal(2, all.GetProperty("activeJobs").GetArrayLength());
             Assert.Equal(failedId, all.GetProperty("lastFailure").GetProperty("jobId").GetString());
+
+            // F199: only the job of September is left. The server refuses to submit January because of it, so the role is told that a calculation
+            // is owed, but not which one, whose it is and of what month.
+            await using (var db = s.Builder.CreateContext())
+            {
+                await db.JobProgresses.Where(p => p.JobId == january).ExecuteDeleteAsync().ConfigureAwait(true);
+            }
+
+            var left = await StatusAsync(limited, s.Document.DocumentId, Anchor).ConfigureAwait(true);
+            var owed = Assert.Single(left.GetProperty("activeJobs").EnumerateArray());
+            Assert.Equal(("owed", "owed"), (owed.GetProperty("jobId").GetString(), owed.GetProperty("kind").GetString()));
+            Assert.Equal(JsonValueKind.Null, owed.GetProperty("currentPeriodKey").ValueKind);
+            Assert.Equal(JsonValueKind.Null, owed.GetProperty("startedByDisplayName").ValueKind);
+            Assert.DoesNotContain(september, left.GetRawText(), StringComparison.Ordinal);
+            var seen = await StatusAsync(whole, s.Document.DocumentId, Anchor).ConfigureAwait(true);
+            Assert.Equal(september, Assert.Single(seen.GetProperty("activeJobs").EnumerateArray()).GetProperty("jobId").GetString());
         }
         finally
         {
@@ -505,6 +523,182 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
                 .ExecuteDeleteAsync().ConfigureAwait(true);
             await ReleaseAsync(s).ConfigureAwait(true);
         }
+    }
+
+    /// <summary>
+    /// F199: a job of formulas is told only in the year of its cells, as the gate of submission holds it. The state disables Submit and Approve
+    /// by the jobs it names, so a job of the last year would stop this year although the server lets it through.
+    /// </summary>
+    [Theory]
+    [InlineData(202512, false)]
+    [InlineData(202503, false)]
+    [InlineData(Month, true)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-owed-calculation")]
+    public async Task Formulas_of_an_edit_are_told_in_their_year_only(int edited, bool told)
+    {
+        var s = await ArrangeAsync(yearLayout: false).ConfigureAwait(true);
+        var id = $"IFormulaRecalculationJob~doc{Num(s.Document.DocumentId)}-formula-u{Num(s.UserId)}~{Guid.NewGuid():N}";
+        try
+        {
+            await using (var db = s.Builder.CreateContext())
+            {
+                var job = new JobProgress(id, JobListKinds.FormulaRecalculationJobCode, DateTime.UtcNow, s.UserId);
+                job.Queue(DateTime.UtcNow, "corr", s.Document.DocumentId);
+                db.JobProgresses.Add(job);
+                await db.SaveChangesAsync().ConfigureAwait(true);
+                var payload = string.Create(CultureInfo.InvariantCulture, $"{{\"periodKey\":{edited},\"cells\":[{{\"periodKey\":{edited}}}]}}");
+                await db.JobProgresses.Where(p => p.JobId == id)
+                    .ExecuteUpdateAsync(u => u.SetProperty(p => p.Payload, payload)).ConfigureAwait(true);
+            }
+
+            using var app = new EcrApiFactory(sql);
+            using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+            var status = await StatusAsync(client, s.Document.DocumentId, Anchor).ConfigureAwait(true);
+            string[] expected = told ? [id] : [];
+            Assert.Equal(expected, status.GetProperty("activeJobs").EnumerateArray().Select(j => j.GetProperty("jobId").GetString()));
+        }
+        finally
+        {
+            await using var db = s.Builder.CreateContext();
+            await db.JobProgresses.Where(p => p.JobId == id).ExecuteDeleteAsync().ConfigureAwait(true);
+            await ReleaseAsync(s).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>F199: the ceiling of the list counts the jobs of the year on the screen, so jobs of another year push none of them out.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-owed-calculation")]
+    public async Task Jobs_of_another_year_do_not_push_a_job_of_this_year_out_of_the_list()
+    {
+        const int others = 45; // more than two whole reads of the list
+        var s = await ArrangeAsync(yearLayout: false).ConfigureAwait(true);
+        var document = Num(s.Document.DocumentId);
+        var mine = $"IRecalculationJob~doc{document}-p{Num(Anchor)}~{Guid.NewGuid():N}";
+        try
+        {
+            await using (var db = s.Builder.CreateContext())
+            {
+                var asked = DateTime.UtcNow.AddMinutes(-5);
+                for (var i = 0; i < others; i++)
+                {
+                    var job = new JobProgress(
+                        $"IFormulaRecalculationJob~doc{document}-formula-u{Num(s.UserId)}~{Guid.NewGuid():N}", JobListKinds.FormulaRecalculationJobCode, asked, s.UserId);
+                    job.Queue(asked, "corr", s.Document.DocumentId);
+                    db.JobProgresses.Add(job);
+                }
+
+                await db.SaveChangesAsync().ConfigureAwait(true);
+                await db.JobProgresses.Where(p => p.DocumentId == s.Document.DocumentId)
+                    .ExecuteUpdateAsync(u => u.SetProperty(p => p.Payload, "{\"periodKey\":202503,\"cells\":[{\"periodKey\":202503}]}")).ConfigureAwait(true);
+
+                var last = new JobProgress(mine, JobListKinds.RecalculationJobCode, DateTime.UtcNow, s.UserId);
+                last.Queue(DateTime.UtcNow, "corr", s.Document.DocumentId);
+                db.JobProgresses.Add(last);
+                await db.SaveChangesAsync().ConfigureAwait(true);
+            }
+
+            using var app = new EcrApiFactory(sql);
+            using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+            var status = await StatusAsync(client, s.Document.DocumentId, Anchor).ConfigureAwait(true);
+            Assert.Equal([mine], status.GetProperty("activeJobs").EnumerateArray().Select(j => j.GetProperty("jobId").GetString()));
+        }
+        finally
+        {
+            await using var db = s.Builder.CreateContext();
+            await db.JobProgresses.Where(p => p.DocumentId == s.Document.DocumentId).ExecuteDeleteAsync().ConfigureAwait(true);
+            await ReleaseAsync(s).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
+    /// F199: a recalculation of another year is not told either. The gate lets this year through, and the page would keep Submit disabled for nothing.
+    /// </summary>
+    /// <remarks>The rule is the one of the gate: without a known year the job is told.</remarks>
+    [Theory]
+    [InlineData("-p202503", null, false)]
+    [InlineData("-y2025", null, false)]
+    [InlineData("-auto", "{\"periodKey\":202503}", false)]
+    [InlineData("-p202609", null, true)]
+    [InlineData("-auto", null, true)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-owed-calculation")]
+    public async Task Recalculations_are_told_in_their_year_only(string target, string? payload, bool told)
+    {
+        var s = await ArrangeAsync(yearLayout: false).ConfigureAwait(true);
+        var id = $"IRecalculationJob~doc{Num(s.Document.DocumentId)}{target}~{Guid.NewGuid():N}";
+        try
+        {
+            await QueuedAsync(s, id, JobListKinds.RecalculationJobCode, payload).ConfigureAwait(true);
+            using var app = new EcrApiFactory(sql);
+            using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+            var status = await StatusAsync(client, s.Document.DocumentId, Anchor).ConfigureAwait(true);
+            string[] expected = told ? [id] : [];
+            Assert.Equal(expected, status.GetProperty("activeJobs").EnumerateArray().Select(j => j.GetProperty("jobId").GetString()));
+        }
+        finally
+        {
+            await using var db = s.Builder.CreateContext();
+            await db.JobProgresses.Where(p => p.JobId == id).ExecuteDeleteAsync().ConfigureAwait(true);
+            await ReleaseAsync(s).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
+    /// F199: an edit of thousands of cells has a payload of up to half a million characters, and the state is asked every few seconds: the cells
+    /// are read once, and again only when the job has got more of them.
+    /// </summary>
+    /// <remarks>Mutation: read the payload of the formulas with every question - about a megabyte each time.</remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-owed-calculation")]
+    public async Task Cells_of_an_edit_do_not_travel_with_every_question()
+    {
+        var s = await ArrangeAsync(yearLayout: false).ConfigureAwait(true);
+        var id = $"IFormulaRecalculationJob~doc{Num(s.Document.DocumentId)}-formula-u{Num(s.UserId)}~{Guid.NewGuid():N}";
+        try
+        {
+            var cells = string.Join(',', Enumerable.Range(1, 9_000)
+                .Select(i => $"{{\"rowId\":{Num(1_000_000 + i)},\"columnDefId\":{Num(i % 40)},\"periodKey\":202503}}"));
+            var payload = $"{{\"tableInstanceId\":1,\"periodKey\":202503,\"cells\":[{cells}],\"documentId\":1}}";
+            Assert.InRange(payload.Length, 400_000, JobQueueLimits.MaxPayloadLength);
+            await QueuedAsync(s, id, JobListKinds.FormulaRecalculationJobCode, payload).ConfigureAwait(true);
+
+            await using var db = s.Builder.CreateContext();
+            using var cache = new MemoryCache(new MemoryCacheOptions());
+            var store = new DocumentCalcStatusStore(db, cache: cache);
+            var connection = (SqlConnection)db.Database.GetDbConnection();
+            await connection.OpenAsync().ConfigureAwait(true);
+            connection.StatisticsEnabled = true;
+            Assert.Single(await store.ActiveAsync(s.Document.DocumentId, 2025, default).ConfigureAwait(true));
+            Assert.Empty(await store.ActiveAsync(s.Document.DocumentId, Anchor / 100, default).ConfigureAwait(true));
+
+            connection.ResetStatistics();
+            var again = Assert.Single(await store.ActiveAsync(s.Document.DocumentId, 2025, default).ConfigureAwait(true));
+            Assert.Equal(202503, again.CurrentPeriodKey);
+            Assert.InRange((long)connection.RetrieveStatistics()["BytesReceived"]!, 1, 20_000);
+
+            var more = payload.Replace("],", $",{{\"rowId\":1,\"columnDefId\":1,\"periodKey\":{Num(Anchor)}}}],", StringComparison.Ordinal);
+            await db.JobProgresses.Where(p => p.JobId == id).ExecuteUpdateAsync(u => u.SetProperty(p => p.Payload, more)).ConfigureAwait(true);
+            Assert.Single(await store.ActiveAsync(s.Document.DocumentId, Anchor / 100, default).ConfigureAwait(true));
+        }
+        finally
+        {
+            await using var db = s.Builder.CreateContext();
+            await db.JobProgresses.Where(p => p.JobId == id).ExecuteDeleteAsync().ConfigureAwait(true);
+            await ReleaseAsync(s).ConfigureAwait(true);
+        }
+    }
+
+    private static async Task QueuedAsync(Scenario s, string id, string code, string? payload)
+    {
+        await using var db = s.Builder.CreateContext();
+        var job = new JobProgress(id, code, DateTime.UtcNow, s.UserId);
+        job.Queue(DateTime.UtcNow, "corr", s.Document.DocumentId);
+        db.JobProgresses.Add(job);
+        await db.SaveChangesAsync().ConfigureAwait(true);
+        await db.JobProgresses.Where(p => p.JobId == id).ExecuteUpdateAsync(u => u.SetProperty(p => p.Payload, payload)).ConfigureAwait(true);
     }
 
     private static async Task<JsonElement> StatusAsync(HttpClient client, long documentId, int periodKey)

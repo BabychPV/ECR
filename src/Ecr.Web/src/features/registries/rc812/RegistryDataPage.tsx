@@ -6,6 +6,7 @@ import { Link, useParams } from 'react-router-dom';
 import { EcrApiError } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import { isExternalRegistry, isGasCompositionRegistryCode } from '@/features/registries/externalRegistry';
+import { useSaveWithReaders } from '@/features/registries/readers/useSaveWithReaders';
 import { useSystemRegistryCodes } from '@/features/registries/systemRegistryCodes';
 import { RegistryExportButton } from '@/features/registries/export/RegistryExportButton';
 import { saveBatch, type RegistryBatchResult, type RegistryRow } from '@/features/registries/rows/api';
@@ -49,6 +50,11 @@ import {
   type RegistryField,
   type RowDraft,
 } from './rowModel';
+
+/** F158: the question is rare, so it is not in the chunk of the route. */
+const ValueReadersAlert = lazy(async () => ({
+  default: (await import('@/features/registries/readers/ValueReadersAlert')).ValueReadersAlert,
+}));
 
 const DateInput = lazy(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateInput }));
 
@@ -319,9 +325,10 @@ export function RegistryDataPage(): JSX.Element {
   });
 
   const canSave = !readOnly && dirty.length > 0 && !locallyInvalid && duplicates.size === 0 && !save.isPending;
-  const doSave = (): void => {
-    if (canSave) save.mutate();
-  };
+  // F158: before a changed value of an existing entry is saved - which formulas and scripts read it.
+  const changedFields = [...new Set(dirty.filter((d) => d.id !== null && !d.deleted).flatMap((d) => Object.keys(d.values)))];
+  const checked = useSaveWithReaders(code, changedFields, canSave, () => save.mutate());
+  const doSave = checked.request;
 
   // Ctrl+S — save (§8.8). Ref: the window handler sees fresh state without re-subscribing.
   const saveRef = useRef(doSave);
@@ -442,6 +449,12 @@ export function RegistryDataPage(): JSX.Element {
         />
       )}
 
+      {checked.question !== null && (
+        <Suspense fallback={null}>
+          <ValueReadersAlert question={checked.question} />
+        </Suspense>
+      )}
+
       {gasMissing ? (
         // The gas composition registry does not exist yet: the "managed by the Gas composition page" strip above already explains what to do.
         null
@@ -507,7 +520,7 @@ export function RegistryDataPage(): JSX.Element {
                   rows={gridRows}
                   totalCount={totalCount + newKeys.length}
                   readOnly={readOnly}
-                  busy={save.isPending}
+                  busy={save.isPending || checked.asking}
                   manualCode={manualCode}
                   problems={problems}
                   duplicates={duplicates}

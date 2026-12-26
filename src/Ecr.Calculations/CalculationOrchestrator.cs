@@ -214,6 +214,9 @@ public sealed class CalculationOrchestrator(
         // B66: рядки, у яких крок методики впав з помилкою (#VALUE, #ARG…), — одна проблема на рядок.
         var stepErrors = new ConcurrentBag<StepErrorRow>();
 
+        // The gas compositions that do not add up to 100 % and were read: once for each binding.
+        var compositionReads = new ConcurrentBag<CompositionRead>();
+
         // ✎ LAND-YEAR L2b: періоди-власники, чиї результати читали скрипти цього періоду (колонки Calculated з чужим власником).
         var foreignOwnerReads = new ConcurrentBag<int>();
 
@@ -303,6 +306,7 @@ public sealed class CalculationOrchestrator(
                     // рядки власним селектором; обидва — зі scope гілки.
                     var scopedSelector = scope.ServiceProvider.GetService<ScriptRowSelector>();
                     var scriptRun = scope.ServiceProvider.GetService<ScriptRunContext>();
+                    var compositions = scope.ServiceProvider.GetService<IGasCompositionStore>();
                     if (scriptRun is not null)
                     {
                         scriptRun.CalculationRunId = calculationRunId;
@@ -315,7 +319,7 @@ public sealed class CalculationOrchestrator(
                             scopedResolver, scopedSelector, scopedModules, scopedInputBuilder, scopedOutputWriter,
                             calculationRunId, documentId, periodKey, binding, registries,
                             _limits.MaxInputCellsPerBinding, rowMatches, rejected, missingInputs, stepErrors,
-                            held, heldDiffering, token).ConfigureAwait(false);
+                            held, heldDiffering, compositions, compositionReads, token).ConfigureAwait(false);
 
                         measured.Add(stat);
                     }
@@ -351,6 +355,7 @@ public sealed class CalculationOrchestrator(
 
         profile.RecordForeignOwnerReads(foreignOwnerReads);
         profile.RecordHeldYearColumns(heldDiffering);
+        profile.RecordCompositionReads(compositionReads);
         profile.RecordUnmatched(UnmatchedRowsOf(rowMatches, documentId));
 
         // B66: рядки, відсіяні фільтром активності (D-425), — не «непокриті», але й не мовчки: один підсумок на таблицю.
@@ -614,6 +619,8 @@ public sealed class CalculationOrchestrator(
         ConcurrentBag<StepErrorRow> stepErrors,
         IReadOnlyList<HeldYearResults> held,
         ConcurrentBag<HeldYearColumn> heldDiffering,
+        IGasCompositionStore? compositions,
+        ConcurrentBag<CompositionRead> compositionReads,
         CancellationToken ct)
     {
         var module = scopedModules.FirstOrDefault(m => m.CanHandle(binding.Descriptor));
@@ -748,6 +755,14 @@ public sealed class CalculationOrchestrator(
                 .PrepareAsync(binding.Descriptor, documentId, periodKey, registries, ct)
                 .ConfigureAwait(false);
 
+            CompositionReads? reads = null;
+            if (compositions is not null && prepared.Registries is { } snapshot
+                && await registries.GasRegistriesAsync(compositions, ct).ConfigureAwait(false) is { } gas)
+            {
+                reads = new CompositionReads(gas);
+                prepared = prepared with { Registries = reads.Watch(snapshot), WatchRegistries = reads.Watch };
+            }
+
             // Рядок за номером (з 1, за `TableRow.Id`) і ключем — для проблеми рядка; значень комірок не несемо.
             RejectedRow RowOf(CalculationInput input)
             {
@@ -809,6 +824,11 @@ public sealed class CalculationOrchestrator(
                     // ✎ 10.11 (doc 95): документ і методологія — щоб завершення записало проблему рядка
                     // (`calc.CalculationIssue`, вид CategoryRuleRejected), а не лише повідомлення задачі.
                     rejected.Add(RowOf(input));
+                }
+
+                foreach (var (caseEntryId, sum) in reads?.TakeNew() ?? [])
+                {
+                    compositionReads.Add(new CompositionRead(RowOf(input), caseEntryId, sum));
                 }
             }
         }
