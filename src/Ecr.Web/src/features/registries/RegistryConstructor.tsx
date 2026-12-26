@@ -757,7 +757,7 @@ export function RegistryRules({
                 />
               ) : (
                 <Button
-                  size="compact-xs"
+                  size="xs"
                   variant="subtle"
                   style={{ alignSelf: 'start' }}
                   aria-label={`${t('registries.rules.chooseSum')}: ${rule.code}`}
