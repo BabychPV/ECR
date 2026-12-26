@@ -406,6 +406,80 @@ public sealed class RptNameViewTests(RptNameWorld world) : IClassFixture<RptName
             rows.Where(line => !line.Contains("|Created|", StringComparison.Ordinal)));
     }
 
+    /// <summary>What is written past the application, and the rows a view gives then: every other name, and nothing where the broken one stands.</summary>
+    private static readonly Dictionary<string, (string Text, string[] Rows)> BrokenNames = new(StringComparer.Ordinal)
+    {
+        ["v_RegistryEntry"] = ("""
+            UPDATE e SET DisplayL10n = N'no json' FROM dic.RegistryEntry AS e JOIN cfg.RegistryDef AS d ON d.Id = e.RegistryDefId WHERE d.Code = N'FTNA' AND e.Code = N'DSL';
+            SELECT EntryCode, Name_en, CONCAT(Name_ru, Name_kz) FROM rpt.v_RegistryEntry WHERE RegistryCode = N'FTNA' AND EntryCode = N'DSL'
+            UNION ALL
+            SELECT EntryCode, Name_en, N'' FROM rpt.v_RegistryEntry WHERE RegistryCode = N'FTNA' AND EntryCode = N'GAS' ORDER BY EntryCode;
+            """, ["DSL||", "GAS|Gas en|"]),
+        ["v_Unit"] = ("""
+            INSERT INTO uom.Unit (Code, SymbolL10n, NameL10n, DimensionId, FactorToBase, OffsetToBase, IsBase)
+            SELECT n.Code, n.Symbol, n.Name, u.DimensionId, 5, 0, 0 FROM uom.Unit AS u
+             CROSS JOIN (VALUES (N'f248a', N'no json', N'{"en":"Unit a"}'), (N'f248b', N'{"en":"b"}', N'no json'), (N'f248c', N'{"en":"c"}', N'{"en":"Unit c"}')) AS n (Code, Symbol, Name)
+             WHERE u.Code = N'f170u';
+            SELECT UnitCode, Symbol_en, Name_en, CONCAT(Symbol_ru, Symbol_kz, Name_ru, Name_kz) FROM rpt.v_Unit WHERE UnitCode LIKE N'f248_' ORDER BY UnitCode;
+            """, ["f248a||Unit a|", "f248b|b||", "f248c|c|Unit c|"]),
+        ["v_TemplateColumn"] = ("""
+            DECLARE @v int;
+            INSERT INTO cfg.Template (Code, NameL10n, CreatedAt, CreatedByUserId) VALUES (N'TNV', N'{}', '2026-01-10', 1);
+            INSERT INTO cfg.TemplateVersion (TemplateId, Version, Status, CreatedAt, CreatedByUserId) VALUES (SCOPE_IDENTITY(), N'1', 0, '2026-01-10', 1);
+            SET @v = SCOPE_IDENTITY();
+            INSERT INTO cfg.SheetDef (TemplateVersionId, Code, NameL10n, Ordinal) VALUES (@v, N'S', N'no json', 1);
+            INSERT INTO cfg.TableDef (SheetDefId, Code, NameL10n, Ordinal, LayoutKind, RowMode) VALUES (SCOPE_IDENTITY(), N'A', N'{}', 1, 0, 0);
+            INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType) VALUES (SCOPE_IDENTITY(), N'N1', N'{"en":"One en"}', 1, 1);
+            INSERT INTO cfg.SheetDef (TemplateVersionId, Code, NameL10n, Ordinal) VALUES (@v, N'S2', N'{"en":"Sheet en"}', 2);
+            INSERT INTO cfg.TableDef (SheetDefId, Code, NameL10n, Ordinal, LayoutKind, RowMode) VALUES (SCOPE_IDENTITY(), N'A', N'{}', 1, 0, 0);
+            INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType) VALUES (SCOPE_IDENTITY(), N'N2', N'no json', 1, 1);
+            UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = '2026-01-10', PublishedByUserId = 1 WHERE Id = @v;
+            SELECT ColumnCode, SheetName_en, Header_en, CONCAT(SheetName_ru, SheetName_kz, Header_ru, Header_kz) FROM rpt.v_TemplateColumn WHERE TemplateCode = N'TNV' ORDER BY ColumnCode;
+            """, ["N1||One en|", "N2|Sheet en||"]),
+        ["v_Project"] = ("""
+            UPDATE doc.Project SET NameL10n = CASE Code WHEN N'P1TNA' THEN N'no json' ELSE N'{"en":"Two en"}' END WHERE Code IN (N'P1TNA', N'P2TNA');
+            SELECT ProjectCode, Name_en, CONCAT(Name_ru, Name_kz) FROM rpt.v_Project WHERE ProjectCode IN (N'P1TNA', N'P2TNA') ORDER BY ProjectCode;
+            """, ["P1TNA||", "P2TNA|Two en|"]),
+        ["v_Document"] = ("""
+            UPDATE doc.Document SET NameL10n = CASE BusinessKey WHEN N'D1TNA' THEN N'no json' ELSE N'{"en":"Two en"}' END WHERE BusinessKey IN (N'D1TNA', N'D2TNA');
+            SELECT DocumentKey, Name_en, CONCAT(Name_ru, Name_kz) FROM rpt.v_Document WHERE DocumentKey IN (N'D1TNA', N'D2TNA') ORDER BY DocumentKey;
+            """, ["D1TNA||", "D2TNA|Two en|"]),
+        ["v_MethodologyVersion"] = ("""
+            INSERT INTO calc.Methodology (Code, NameL10n) VALUES (N'F248_1', N'no json'), (N'F248_2', N'{"en":"Two en"}');
+            INSERT INTO calc.MethodologyVersion (MethodologyId, Version, Level, Status, CreatedAt, CreatedByUserId)
+            SELECT Id, N'1', 1, 0, '2026-01-10', 1 FROM calc.Methodology WHERE Code LIKE N'F248[_]_';
+            SELECT MethodologyCode, Name_en, CONCAT(Name_ru, Name_kz) FROM rpt.v_MethodologyVersion WHERE MethodologyCode LIKE N'F248[_]_' ORDER BY MethodologyCode;
+            """, ["F248_1||", "F248_2|Two en|"]),
+        ["v_DatasetColumn"] = ("""
+            DECLARE @r int;
+            INSERT INTO cfg.ReportDataset (Code, NameL10n, IsActive) VALUES (N'f248', N'{}', 1);
+            INSERT INTO cfg.ReportDatasetRevision (DatasetId, Revision, Status) VALUES (SCOPE_IDENTITY(), 1, 0);
+            SET @r = SCOPE_IDENTITY();
+            INSERT INTO cfg.ReportDatasetColumn (RevisionId, Code, Kind, NameL10n, Ordinal) VALUES (@r, N'C1', 1, N'no json', 1), (@r, N'C2', 1, N'{"en":"Two en"}', 2);
+            INSERT INTO sec.[User] (UserName, DisplayName, Provider, PasswordHash, SecurityStamp, CreatedAt) VALUES (N'f248', N'f248', 1, N'not-a-real-hash', N'x', '2026-01-10');
+            UPDATE cfg.ReportDatasetRevision SET Status = 1, PublishedAt = '2026-01-10', PublishedByUserId = SCOPE_IDENTITY(), PublishReason = N'test' WHERE Id = @r;
+            SELECT ColumnCode, NameEn, CONCAT(NameRu, NameKz) FROM rpt.v_DatasetColumn WHERE DatasetCode = N'f248' ORDER BY ColumnCode;
+            """, ["C1||", "C2|Two en|"]),
+    };
+
+    /// <summary>F248: the views of codes and names give every row, too, when a name is no JSON; the code stands beside the empty name.</summary>
+    /// <remarks>In a transaction that is given up. Mutation: take the question <c>ISJSON</c> out of a view - its case is red (13609).</remarks>
+    [Theory]
+    [Trait("Finding", "F248")]
+    [InlineData("v_RegistryEntry")]
+    [InlineData("v_Unit")]
+    [InlineData("v_TemplateColumn")]
+    [InlineData("v_Project")]
+    [InlineData("v_Document")]
+    [InlineData("v_MethodologyVersion")]
+    [InlineData("v_DatasetColumn")]
+    public async Task A_name_that_is_no_json_costs_one_name_of_a_view_of_codes(string view)
+    {
+        var (text, rows) = BrokenNames[view];
+
+        Assert.Equal(rows, await world.RowsAsync($"SET NOCOUNT ON; BEGIN TRANSACTION; {text} ROLLBACK TRANSACTION;"));
+    }
+
     /// <summary>
     /// One table is too wide for a view: the error tells of it, and what the views of the other tables had to leave out is in the log all the same, for the
     /// views of the version and for the stable ones.
