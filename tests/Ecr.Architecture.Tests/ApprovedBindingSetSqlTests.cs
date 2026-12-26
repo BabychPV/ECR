@@ -52,8 +52,9 @@ public sealed class ApprovedBindingSetSqlTests
     [InlineData("ApprovedLateColumn")]
     public void Who_deletes_approvals_removes_their_records_first(string record)
     {
+        // "await db.ApprovalStates": the approvals are what is deleted. Inside the condition of another delete they are only asked.
         var deletes = new Regex(
-            @"ApprovalStates\b[^;]*?\.ExecuteDelete|ApprovalStates\.Remove|DELETE\s+(?:FROM\s+wf\.ApprovalState\b|(?<a>\w+)\s+FROM\s+wf\.ApprovalState\s+(?:AS\s+)?\k<a>\b)",
+            @"await\s+\w+\.ApprovalStates\b[^;]*?\.ExecuteDelete|ApprovalStates\.Remove|DELETE\s+(?:FROM\s+wf\.ApprovalState\b|(?<a>\w+)\s+FROM\s+wf\.ApprovalState\s+(?:AS\s+)?\k<a>\b)",
             RegexOptions.None, TimeSpan.FromSeconds(5));
         var places = Directory.EnumerateFiles(Path.Combine(Root(), "src"), "*.*", SearchOption.AllDirectories)
             .Where(f => (f.EndsWith(".cs", StringComparison.Ordinal) || f.EndsWith(".sql", StringComparison.Ordinal))

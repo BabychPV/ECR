@@ -156,11 +156,13 @@ public sealed class CalculationRowStatusStoreTests(SqlServerFixture sql)
             [f.Document.TableInstanceId], [], CancellationToken.None);
         Assert.True(await db.CalculationRowStatuses.AnyAsync(s => s.DocumentId == doc));
 
-        // R4: an approval with a hidden row; the key between them has no cascade.
+        // R4: an approval with a hidden row and a column added after it; the keys between them have no cascade.
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedAt)
             VALUES ({doc}, {f.Document.SheetDefId}, {f.Period}, 2, '2026-12-01');
-            INSERT INTO wf.ApprovedHiddenRow (ApprovalStateId, TableRowId) VALUES (SCOPE_IDENTITY(), {f.Document.RowIds[0]});
+            DECLARE @state bigint = SCOPE_IDENTITY();
+            INSERT INTO wf.ApprovedHiddenRow (ApprovalStateId, TableRowId) VALUES (@state, {f.Document.RowIds[0]});
+            INSERT INTO wf.ApprovedLateColumn (ApprovalStateId, ColumnDefId) VALUES (@state, 987654);
             """);
         db.ChangeTracker.Clear();
 
@@ -172,6 +174,7 @@ public sealed class CalculationRowStatusStoreTests(SqlServerFixture sql)
 
         Assert.False(await db.CalculationRowStatuses.AnyAsync(s => s.DocumentId == doc));
         Assert.False(await db.ApprovedHiddenRows.AnyAsync(h => h.TableRowId == f.Document.RowIds[0]));
+        Assert.False(await db.ApprovedLateColumns.AnyAsync(c => c.ColumnDefId == 987654));
         Assert.True(await db.CalculationRuns.AnyAsync(r => r.Id == run));
     }
 

@@ -304,13 +304,15 @@ public sealed class DocumentSheetCopyStore(EcrDbContext db) : IDocumentSheetCopy
             .Where(e => e.DocumentId == documentId && e.SheetCopyId == sheetCopyId)
             .ExecuteDeleteAsync(ct).ConfigureAwait(false);
 
-        // R4: the hidden rows of an approval go before it (foreign key without cascade).
-        await db.ApprovedHiddenRows
-            .Where(h => db.ApprovalStates.Any(s => s.Id == h.ApprovalStateId && s.DocumentId == documentId && s.SheetCopyId == sheetCopyId))
-            .ExecuteDeleteAsync(ct).ConfigureAwait(false);
-        await db.ApprovedLateColumns
-            .Where(c => db.ApprovalStates.Any(s => s.Id == c.ApprovalStateId && s.DocumentId == documentId && s.SheetCopyId == sheetCopyId))
-            .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        // R4: the hidden rows and the late columns of an approval go before it (foreign keys without cascade), in one command.
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            DELETE h FROM wf.ApprovedHiddenRow AS h JOIN wf.ApprovalState AS s ON s.Id = h.ApprovalStateId
+             WHERE s.DocumentId = {documentId} AND s.SheetCopyId = {sheetCopyId};
+            DELETE c FROM wf.ApprovedLateColumn AS c JOIN wf.ApprovalState AS s ON s.Id = c.ApprovalStateId
+             WHERE s.DocumentId = {documentId} AND s.SheetCopyId = {sheetCopyId};
+            """,
+            ct).ConfigureAwait(false);
         await db.ApprovalStates
             .Where(s => s.DocumentId == documentId && s.SheetCopyId == sheetCopyId)
             .ExecuteDeleteAsync(ct).ConfigureAwait(false);
