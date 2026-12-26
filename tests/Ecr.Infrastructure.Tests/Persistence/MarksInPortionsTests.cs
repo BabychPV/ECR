@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/MarksInPortionsTests.cs
+using Ecr.Application.Ports;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -7,18 +8,20 @@ using Xunit;
 namespace Ecr.Infrastructure.Tests.Persistence;
 
 /// <summary>
-/// Opening a returned project may mark tens of thousands of typed numbers in one transaction. From about 5,000 locks of one statement SQL Server takes the
+/// Opening a returned project, or moving one to a version that binds its cells, may mark tens of thousands of typed numbers in one transaction. From about 5,000 locks of one statement SQL Server takes the
 /// whole table until the commit, and a recalculation of any other project waits for it and is told "busy". The marks lock only themselves.
 /// </summary>
 /// <remarks>Mutations: a portion of a million; take the <c>ROWLOCK</c> away, then pages with the marks of others are locked.</remarks>
 [Collection("SqlServer")]
 public sealed class MarksInPortionsTests(SqlServerFixture sql)
 {
-    [Fact]
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "F190")]
-    public async Task Twelve_thousand_marks_do_not_lock_the_table_of_the_marks()
+    public async Task Twelve_thousand_marks_do_not_lock_the_table_of_the_marks(bool afterMove)
     {
         const int marks = 12_000;
         var builder = new TestDocumentBuilder(sql.ConnectionString);
@@ -53,8 +56,19 @@ public sealed class MarksInPortionsTests(SqlServerFixture sql)
             """);
 
         await using var transaction = await db.Database.BeginTransactionAsync();
-        await new FieldMapConversionStore(db).KeepHumanCellsOfReturnedMonthsAsync(
-            doc.ProjectId, month, month, new DateTime(2026, 6, 3, 0, 0, 0, DateTimeKind.Utc), CancellationToken.None);
+        var at = new DateTime(2026, 6, 3, 0, 0, 0, DateTimeKind.Utc);
+        if (afterMove)
+        {
+            var cells = await db.CellSourceBindings.AsNoTracking().Where(b => b.TableDefId == doc.TableDefId)
+                .Select(b => new ConvertedCellTarget(b.Id, b.TableDefId, b.ColumnDefId, b.RowKey)).ToListAsync();
+            Assert.Equal(marks, await new FieldMapConversionStore(db)
+                .KeepHumanCellsOfProjectAsync(doc.ProjectId, cells, null, "test", user, at, CancellationToken.None));
+        }
+        else
+        {
+            await new FieldMapConversionStore(db).KeepHumanCellsOfReturnedMonthsAsync(doc.ProjectId, month, month, at, CancellationToken.None);
+        }
+
         var locks = await db.Database.SqlQuery<string>($"""
             SELECT CONCAT(l.resource_type, ' ', l.request_mode) AS [Value]
               FROM sys.dm_tran_locks AS l
