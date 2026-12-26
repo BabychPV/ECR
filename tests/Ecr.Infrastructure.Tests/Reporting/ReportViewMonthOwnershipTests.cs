@@ -531,7 +531,7 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
     /// таблиці на комірку) - це ціна заміни IN-списків, а не кратність читання даних, яку стереже межа нижче; тому мапа
     /// рахується окремо (у звіті), а межа - по doc.*.
     /// </remarks>
-    private sealed record Measure(long Reads, long CpuMs, long MapReads = 0, long CellReads = 0);
+    private sealed record Measure(long Reads, long CpuMs, long MapReads = 0, long CellReads = 0, string ByTable = "");
 
     /// <summary>
     /// Вимірює запит: один прогрів (план у кеші), далі 3 заміри - читання останнього, CPU - мінімум (стійко до шуму).
@@ -549,6 +549,7 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
                          e.Message, "Table '([^']+)'\\. Scan count \\d+, logical reads (\\d+)"))
             {
                 var value = long.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
+                byTable[m.Groups[1].Value] = byTable.GetValueOrDefault(m.Groups[1].Value) + value;
                 if (m.Groups[1].Value == "ViewSlot")
                 {
                     mapReads += value;
@@ -577,12 +578,14 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
         var lastReads = 0L;
         var lastMapReads = 0L;
         var lastCellReads = 0L;
+        var byTable = new SortedDictionary<string, long>(StringComparer.Ordinal);
         for (var run = 0; run < 4; run++)
         {
             reads = 0;
             mapReads = 0;
             cellReads = 0;
             cpu = 0;
+            byTable.Clear();
             await using var command = connection.CreateCommand();
             command.CommandText = query;
             command.CommandTimeout = 600;
@@ -606,7 +609,7 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
             }
         }
 
-        return new Measure(lastReads, best, lastMapReads, lastCellReads);
+        return new Measure(lastReads, best, lastMapReads, lastCellReads, string.Join(", ", byTable.Where(t => t.Value > 0).Select(t => $"{t.Key}={t.Value}")));
     }
 
     /// <summary>
@@ -1287,8 +1290,9 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
             var types = await ViewColumnTypesAsync(f.View);
             Assert.Contains(types, t => t.StartsWith(f.Derived + ":decimal:", StringComparison.Ordinal));
             // RS: дві службові колонки копій (_SheetCopyOrdinal, _SheetDisplayName) — після колонок шаблону; B138: за ними _WorkflowMode
-            // і _RecalculatedAfterSubmission; P5: остання - _IsArchived.
-            Assert.StartsWith(text + ":nvarchar:", types[^6], StringComparison.Ordinal);
+            // і _RecalculatedAfterSubmission; P5: _IsArchived; F161: колонки рядка. Тож місце рахується від першої службової, а не з кінця.
+            var service = types.ToList().FindIndex(t => t.StartsWith("_SheetCopyOrdinal:", StringComparison.Ordinal));
+            Assert.StartsWith(text + ":nvarchar:", types[service - 1], StringComparison.Ordinal);
             Assert.Single(types, t => t.Contains("_Text:", StringComparison.Ordinal));
         }
     }
