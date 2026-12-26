@@ -191,8 +191,7 @@ public sealed class MaintenancePauseDbTests(SqlServerFixture sql) : DbJobQueueTe
     {
         var before = await ArchiveFingerprint.CaptureAsync(Sql.ConnectionString, CancellationToken.None);
 
-        // Годинник позаду реального: триґери повторної перевірки (clock + 1 хв) у минулому й спрацьовують одразу.
-        var clock = new TestClock(new SystemClock().UtcNow.AddHours(-2));
+        var clock = new TestClock(new SystemClock().UtcNow);
         var window = new FakeMaintenanceWindow { Status = PausedAt(clock.UtcNow) };
         var counter = new PauseCounter();
         var services = new ServiceCollection();
@@ -216,11 +215,11 @@ public sealed class MaintenancePauseDbTests(SqlServerFixture sql) : DbJobQueueTe
             var seen = window.SignalAfterPausedReads(6);
             await quartz.ScheduleJob(Detail(jobId, typeof(CountingJob)), TriggerBuilder.Create().StartNow().Build());
             await quartz.Start();
-            await seen.WaitAsync(Patience);
+            await WithoutTheWaitAsync(quartz, new JobKey(jobId), seen).WaitAsync(Patience);
             Assert.Equal(0, counter.Runs);
 
             window.Status = null;
-            await counter.Ran.Task.WaitAsync(Patience);
+            await WithoutTheWaitAsync(quartz, new JobKey(jobId), counter.Ran.Task).WaitAsync(Patience);
 
             // Повторна перевірка не множить прогонів: після паузи задача виконалась один раз і знялася.
             var watch = Stopwatch.StartNew();
@@ -239,6 +238,29 @@ public sealed class MaintenancePauseDbTests(SqlServerFixture sql) : DbJobQueueTe
         }
 
         ArchiveFingerprint.AssertUnchanged(before, await ArchiveFingerprint.CaptureAsync(Sql.ConnectionString, CancellationToken.None));
+    }
+
+    /// <summary>
+    /// The look a minute later is made at once, as often as it is planned, until the task ends. The wait goes by the clock of the machine
+    /// (<see cref="QuartzMoment"/>), so a clock of the test cannot shorten it.
+    /// </summary>
+    private static async Task WithoutTheWaitAsync(IScheduler quartz, JobKey job, Task until)
+    {
+        while (!until.IsCompleted)
+        {
+            var soon = QuartzMoment.After(TimeSpan.FromSeconds(1));
+            foreach (var trigger in await quartz.GetTriggersOfJob(job))
+            {
+                if (trigger.GetNextFireTimeUtc() > soon)
+                {
+                    await quartz.RescheduleJob(trigger.Key, trigger.GetTriggerBuilder().StartNow().Build());
+                }
+            }
+
+            await Task.Delay(20);
+        }
+
+        await until;
     }
 
     // ── Світ ─────────────────────────────────────────────────────────────────
