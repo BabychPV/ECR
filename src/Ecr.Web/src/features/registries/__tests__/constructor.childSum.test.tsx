@@ -122,6 +122,40 @@ describe('a rule made from its parameters', () => {
   });
 });
 
+/**
+ * Mutations: take the field out - red "writes"; keep `''` in the parameters - red "empty"; drop the limit from `isComplete` - red "does not let".
+ */
+describe('the sum below which the parts are probably incomplete', () => {
+  const limit = (): HTMLInputElement => screen.getByRole('textbox', { name: /registries\.rules\.incompleteBelow/ });
+
+  it('writes the limit into the parameters, and an empty field takes it out again', () => {
+    render(<Stand rule={ChildSum} />);
+    expect(limit().value).toBe('');
+    fireEvent.change(limit(), { target: { value: '92,5' } });
+
+    expect(parameters()).toEqual({ template: 'childSum', child: 'PART', field: 'SHARE', target: 100, tolerance: 0.5, incompleteBelow: '92.5' });
+    expect(isComplete(current)).toBe(true);
+
+    fireEvent.change(limit(), { target: { value: '' } });
+    expect(parameters()).toEqual(JSON.parse(ChildSum.parametersJson!));
+    expect(isComplete(current)).toBe(true);
+  });
+
+  it.each(['abc', '0', '-1', '100', '101'])('does not let "%s" be saved and says the bounds', (typed) => {
+    render(<Stand rule={ChildSum} />);
+    fireEvent.change(limit(), { target: { value: typed } });
+
+    expect(isComplete(current)).toBe(false);
+    expect(screen.getByText(/registries\.rules\.badIncompleteBelow/)).toBeDefined();
+  });
+
+  it('control: offers nothing to change without the right to edit', () => {
+    render(<Stand rule={ChildSum} canEdit={false} />);
+
+    expect(limit().disabled).toBe(true);
+  });
+});
+
 describe('a draft from before the parameters were sent back', () => {
   const published = { ...ChildSum, id: 7, messageL10n: text('sum'), parametersJson: ChildSum.parametersJson ?? null };
   const restored = (expression: string) =>
