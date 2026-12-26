@@ -74,7 +74,7 @@ internal static class EmptiedWindowCells
 
         -- The month that keeps the cell of each record. Of a failure only the start of the window is known to lie before the clearing.
         SELECT v.Id, v.RowWindowMapId, w.PeriodKey, w.TableInstanceId, w.TableDefId, w.DocumentId, w.ProjectId, w.SheetDefId, v.RowKey,
-               tc.Id AS ColumnDefId,
+               tc.Id AS ColumnDefId, v.ColumnDefId AS RecordColumnId,
                CASE WHEN tc.IsMonthColumn = 1 THEN ISNULL(month.PeriodKey, w.PeriodKey) ELSE w.FirstKey END AS CellPeriod,
                CASE WHEN {Failed} THEN v.FromUtc ELSE v.RetrievedAt END AS Since
           INTO #records
@@ -89,7 +89,7 @@ internal static class EmptiedWindowCells
            AND EXISTS (SELECT 1 FROM ext.SourceEntity AS s WHERE s.Id = v.SourceEntityId AND s.IsActive = 1);
 
         -- Those whose cell holds nothing. The row has to live in the month of the record as well: it is read there.
-        SELECT w.Id, w.RowWindowMapId, w.PeriodKey, w.TableInstanceId, w.TableDefId, w.DocumentId, w.SheetDefId, w.CellPeriod, w.ColumnDefId, w.Since,
+        SELECT w.Id, w.RowWindowMapId, w.PeriodKey, w.TableInstanceId, w.TableDefId, w.DocumentId, w.SheetDefId, w.CellPeriod, w.ColumnDefId, w.RecordColumnId, w.Since,
                r.Id AS TableRowId
           INTO #empty
           FROM #records AS w
@@ -101,12 +101,38 @@ internal static class EmptiedWindowCells
                                   AND own.IsDeleted = 0
           LEFT JOIN doc.CellValue AS x ON x.PeriodKey = w.CellPeriod AND x.TableRowId = r.Id AND x.ColumnDefId = w.ColumnDefId AND x.IsEmpty = 0
          WHERE x.TableRowId IS NULL;
+
+        -- The columns its entries may stand under: that of today, that of the record, and with this path those of the versions between them. A move to
+        -- another version leaves the entries where they are.
+        SELECT k.RecordColumnId, k.ColumnDefId, e.Id AS EntryColumnId
+          INTO #names
+          FROM (SELECT DISTINCT w.RecordColumnId, w.ColumnDefId FROM #empty AS w) AS k
+         CROSS APPLY (SELECT k.ColumnDefId AS Id
+                      UNION
+                      SELECT k.RecordColumnId
+                      UNION
+                      SELECT c.Id
+                        FROM cfg.ColumnDef AS nc
+                        JOIN cfg.TableDef AS nt ON nt.Id = nc.TableDefId
+                        JOIN cfg.SheetDef AS ns ON ns.Id = nt.SheetDefId
+                        JOIN cfg.TemplateVersion AS nv ON nv.Id = ns.TemplateVersionId
+                        JOIN cfg.ColumnDef AS oc ON oc.Id = k.RecordColumnId
+                        JOIN cfg.TableDef AS ot ON ot.Id = oc.TableDefId
+                        JOIN cfg.SheetDef AS os ON os.Id = ot.SheetDefId
+                        JOIN cfg.TemplateVersion AS v ON v.TemplateId = nv.TemplateId
+                                                     AND (v.Id BETWEEN os.TemplateVersionId AND nv.Id OR v.Id BETWEEN nv.Id AND os.TemplateVersionId)
+                        JOIN cfg.SheetDef AS s ON s.TemplateVersionId = v.Id AND s.Code = ns.Code
+                        JOIN cfg.TableDef AS t ON t.SheetDefId = s.Id AND t.Code = nt.Code
+                        JOIN cfg.ColumnDef AS c ON c.TableDefId = t.Id AND c.Code = nc.Code
+                       WHERE nc.Id = k.ColumnDefId AND k.RecordColumnId <> k.ColumnDefId) AS e;
+        CREATE UNIQUE CLUSTERED INDEX IX_names ON #names (RecordColumnId, ColumnDefId, EntryColumnId);
         """;
 
     private const string Waiting = $"""
           FROM #empty AS w
+         INNER LOOP JOIN #names AS n ON n.RecordColumnId = w.RecordColumnId AND n.ColumnDefId = w.ColumnDefId
          INNER LOOP JOIN aud.CellChange AS c WITH (FORCESEEK, INDEX(IX_CellChange_Cell))
-            ON c.DocumentId = w.DocumentId AND c.TableRowId = w.TableRowId AND c.ColumnDefId = w.ColumnDefId AND c.ChangedAt > w.Since
+            ON c.DocumentId = w.DocumentId AND c.TableRowId = w.TableRowId AND c.ColumnDefId = n.EntryColumnId AND c.ChangedAt > w.Since
           JOIN ext.RowWindowMap AS m ON m.Id = w.RowWindowMapId
          WHERE c.PeriodKey = w.CellPeriod
            AND c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND ISNULL(DATALENGTH(c.NewValue), 0) = 0
@@ -118,8 +144,10 @@ internal static class EmptiedWindowCells
                               AND need.TableDefId <> w.TableDefId
                               AND NOT EXISTS (SELECT 1 FROM cfg.ColumnDef AS own
                                                WHERE own.TableDefId = w.TableDefId AND own.Code = need.Code AND own.IsDeleted = 0))
-           AND NOT EXISTS (SELECT 1 FROM aud.CellChange AS later
-                            WHERE later.DocumentId = c.DocumentId AND later.TableRowId = c.TableRowId AND later.ColumnDefId = c.ColumnDefId
+           AND NOT EXISTS (SELECT 1 FROM #names AS name
+                             JOIN aud.CellChange AS later ON later.ColumnDefId = name.EntryColumnId
+                            WHERE name.RecordColumnId = w.RecordColumnId AND name.ColumnDefId = w.ColumnDefId
+                              AND later.DocumentId = c.DocumentId AND later.TableRowId = c.TableRowId
                               AND later.PeriodKey = c.PeriodKey AND later.Id > c.Id)
            AND NOT EXISTS (SELECT 1 FROM wf.ApprovalState AS a
                             WHERE a.DocumentId = w.DocumentId AND a.SheetDefId = w.SheetDefId AND a.SheetCopyId IS NULL
