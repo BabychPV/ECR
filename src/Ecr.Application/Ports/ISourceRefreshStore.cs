@@ -16,13 +16,17 @@ public interface ISourceRefreshStore
     /// <param name="ct">Cancellation token.</param>
     public Task<SourceRefreshLive?> FindLiveAsync(long documentId, int periodKey, bool wholeYear, CancellationToken ct);
 
-    /// <summary>The last refresh that failed after the given moment; <c>null</c> - none, or a later one succeeded.</summary>
+    /// <summary>
+    /// The refresh of any month of the year that waits or runs, and the last one that failed after the given moment (<c>null</c> - none, or
+    /// a later one succeeded). One command for both: every opened document asks.
+    /// </summary>
     /// <param name="documentId">Document.</param>
     /// <param name="periodKey">Month.</param>
-    /// <param name="wholeYear">Of any month of the same year: the yearly layout shows them on one screen.</param>
-    /// <param name="sinceUtc">Older ones are not asked about.</param>
+    /// <param name="failureOfYear">The failure of any month of the same year: the yearly layout shows them on one screen.</param>
+    /// <param name="sinceUtc">Older failures are not asked about.</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task<SourceRefreshFailure?> LastFailureAsync(long documentId, int periodKey, bool wholeYear, DateTime sinceUtc, CancellationToken ct);
+    public Task<(SourceRefreshLive? Live, SourceRefreshFailure? Failure)> FindLiveAndLastFailureAsync(
+        long documentId, int periodKey, bool failureOfYear, DateTime sinceUtc, CancellationToken ct);
 }
 
 /// <summary>Sources of a month.</summary>

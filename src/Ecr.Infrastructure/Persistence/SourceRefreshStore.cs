@@ -39,14 +39,7 @@ public sealed class SourceRefreshStore(EcrDbContext db, SourceRefreshSettings se
     /// <inheritdoc />
     public async Task<SourceRefreshLive?> FindLiveAsync(long documentId, int periodKey, bool wholeYear, CancellationToken ct)
     {
-        var key = Key(documentId, periodKey, wholeYear);
-
-        // The same limit as at the gate: whatever became of an older job, nobody waits for it.
-        var oldest = clock.UtcNow - settings.MaxHold;
-        var row = await db.JobProgresses.AsNoTracking()
-            .Where(j => j.DocumentId == documentId && j.CreatedAt > oldest && (j.State == "Queued" || j.State == "Running")
-                        && (j.TargetKey!.StartsWith(key) || j.JobId.StartsWith(key)))
-            .OrderBy(j => j.CreatedAt)
+        var row = await Live(documentId, Key(documentId, periodKey, wholeYear))
             .Select(j => new { j.JobId, j.Percent, j.Message })
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
@@ -54,20 +47,40 @@ public sealed class SourceRefreshStore(EcrDbContext db, SourceRefreshSettings se
     }
 
     /// <inheritdoc />
-    public async Task<SourceRefreshFailure?> LastFailureAsync(
-        long documentId, int periodKey, bool wholeYear, DateTime sinceUtc, CancellationToken ct)
+    public async Task<(SourceRefreshLive? Live, SourceRefreshFailure? Failure)> FindLiveAndLastFailureAsync(
+        long documentId, int periodKey, bool failureOfYear, DateTime sinceUtc, CancellationToken ct)
     {
-        var key = Key(documentId, periodKey, wholeYear);
-        var last = await db.JobProgresses.AsNoTracking()
+        var key = Key(documentId, periodKey, failureOfYear);
+        var last = db.JobProgresses.AsNoTracking()
             .Where(j => j.DocumentId == documentId && j.UpdatedAt > sinceUtc && (j.State == "Succeeded" || j.State == "Failed")
                         && (j.TargetKey!.StartsWith(key) || j.JobId.StartsWith(key)))
             .OrderByDescending(j => j.UpdatedAt)
-            .Select(j => new { j.JobId, j.State, j.UpdatedAt, j.Message })
-            .FirstOrDefaultAsync(ct)
+            .Select(j => new { j.JobId, j.State, j.Percent, j.UpdatedAt, j.Message })
+            .Take(1);
+        var rows = await Live(documentId, Key(documentId, periodKey, wholeYear: true))
+            .Select(j => new { j.JobId, j.State, j.Percent, j.UpdatedAt, j.Message })
+            .Take(1)
+            .Concat(last)
+            .ToListAsync(ct)
             .ConfigureAwait(false);
-        return last is not { State: "Failed" }
-            ? null
-            : new SourceRefreshFailure(last.JobId, DateTime.SpecifyKind(last.UpdatedAt, DateTimeKind.Utc), SourcesOf(last.Message));
+        var live = rows.Find(r => r.State is "Queued" or "Running");
+        var failed = rows.Find(r => r.State == "Failed");
+        return (
+            live is null ? null : new SourceRefreshLive(live.JobId, live.Percent, StepOf(live.Message), SourcesOf(live.Message)),
+            failed is null
+                ? null
+                : new SourceRefreshFailure(failed.JobId, DateTime.SpecifyKind(failed.UpdatedAt, DateTimeKind.Utc), SourcesOf(failed.Message)));
+    }
+
+    /// <summary>The refreshes of the document that wait or run, the oldest first.</summary>
+    private IQueryable<Domain.Entities.Integration.JobProgress> Live(long documentId, string key)
+    {
+        // The same limit as at the gate: whatever became of an older job, nobody waits for it.
+        var oldest = clock.UtcNow - settings.MaxHold;
+        return db.JobProgresses.AsNoTracking()
+            .Where(j => j.DocumentId == documentId && j.CreatedAt > oldest && (j.State == "Queued" || j.State == "Running")
+                        && (j.TargetKey!.StartsWith(key) || j.JobId.StartsWith(key)))
+            .OrderBy(j => j.CreatedAt);
     }
 
     /// <summary>How the target of the job starts; the queue in memory has it at the start of the id.</summary>
