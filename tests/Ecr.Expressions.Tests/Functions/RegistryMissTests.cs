@@ -32,6 +32,21 @@ public sealed class RegistryMissTests
     public void Another_error_and_a_found_record_name_no_search(string formula)
         => Assert.Null(MissOf(Eval(formula)));
 
+    /// <summary>The key comes from a registry, so the error stays the plain one; also through a condition and for each row of an aggregate.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [InlineData("REGFIND('STREAMS', REGFIELD(REGFIND('STREAMS', 'Gas A'), 'PREFIX'))", ExpressionDialect.Methodology)]
+    [InlineData("regfind('STREAMS', regfield(regfind('STREAMS', 'Gas A'), 'PREFIX'))", ExpressionDialect.Template)]
+    [InlineData("REGFIND('RATES', 2026, IFERROR(REGFIELD(REGFIND('STREAMS', 'Gas A'), 'PREFIX'), 'none'))", ExpressionDialect.Methodology)]
+    [InlineData("REGCOUNT('STREAMS', REGFIND('STREAMS', ROW.PREFIX) = 1)", ExpressionDialect.Methodology)]
+    public void A_search_inside_a_search_keeps_the_short_text(string formula, ExpressionDialect dialect)
+    {
+        var result = Eval(formula, dialect);
+
+        Assert.Equal(ExpressionErrors.NotAvailable, result.ErrorCode);
+        Assert.Null(MissOf(result));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
     public void A_long_value_is_cut_to_a_hundred_characters()
@@ -50,13 +65,13 @@ public sealed class RegistryMissTests
             : ((string)miss.GetType().GetProperty("RegistryCode")!.GetValue(miss)!, (string)miss.GetType().GetMethod("KeyText")!.Invoke(miss, null)!);
     }
 
-    private static ExpressionValue Eval(string formula)
+    private static ExpressionValue Eval(string formula, ExpressionDialect dialect = ExpressionDialect.Methodology)
     {
         var snapshot = new InMemoryRegistrySnapshot()
             .AddRegistry("STREAMS", ["TEXT", "PREFIX"], primaryKey: ["TEXT"])
             .AddRegistry("RATES", ["YEAR", "STREAM", "RATE"], primaryKey: ["YEAR", "STREAM"])
             .AddEntry("STREAMS", 601, "S1", new() { ["TEXT"] = ExpressionValue.Text("Gas A"), ["PREFIX"] = ExpressionValue.Text("PRE_A") });
 
-        return Expr.Eval(formula, snapshot.Attach(new TestEvaluationContext()), ExpressionDialect.Methodology);
+        return Expr.Eval(formula, snapshot.Attach(new TestEvaluationContext()), dialect);
     }
 }
