@@ -181,6 +181,28 @@ public sealed class RunCalculationIssuesWriteTests
             Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task A_wrong_gas_composition_becomes_an_entry_with_its_sum()
+    {
+        var (handler, issues) = Arrange(supersededSelf: false);
+        var profile = new ModuleProfile();
+        profile.RecordEvaluatedTables([10]);
+        profile.RecordCompositionReads(
+            Enumerable.Range(1, CompositionRead.MaxNamedPerTable + 2)
+                .Select(n => new CompositionRead(new RejectedRow(10, n, "R" + n, 900, 7), 100 + n, 95.5m)));
+
+        await handler.CompleteAsync(RunId, profile, CancellationToken.None);
+
+        await issues.Received(1).ReplaceAsync(
+            RunId,
+            Arg.Any<IReadOnlyCollection<long>>(),
+            Arg.Is<IReadOnlyCollection<CalculationIssueInput>>(i =>
+                i.Count == CompositionRead.MaxNamedPerTable + 1
+                && i.First() == new CalculationIssueInput(10, 1, "R1", 7, ICalculationIssueStore.CompositionSum, "101", "95.5", 1)
+                && i.Last() == new CalculationIssueInput(10, 21, "R21", 7, ICalculationIssueStore.CompositionSum, "*", null, 2)),
+            Arg.Any<CancellationToken>());
+    }
+
     private static (RunCalculationHandler Handler, ICalculationIssueStore Issues) Arrange(bool supersededSelf)
     {
         var results = Substitute.For<ICalculationResultStore>();

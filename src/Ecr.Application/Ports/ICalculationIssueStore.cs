@@ -42,6 +42,12 @@ public interface ICalculationIssueStore
     public const string YearResultHeld = Domain.Entities.Calculations.CalculationIssue.YearResultHeldKind;
 
     /// <summary>
+    /// The table was calculated with a gas composition that does not add up to 100 %: one entry per composition
+    /// (<see cref="Domain.Entities.Calculations.CalculationIssue.CompositionSumKind"/>).
+    /// </summary>
+    public const string CompositionSum = Domain.Entities.Calculations.CalculationIssue.CompositionSumKind;
+
+    /// <summary>
     /// A result of the whole year does not exist for some rows: the month it is worked out in was approved before they were added. One entry
     /// per column, with the fields of <see cref="YearResultHeld"/>. Never stored: read from the approval and the rows.
     /// </summary>

@@ -4187,6 +4187,16 @@
       "CalculationIssuesDto": {
         "description": "Поточні проблеми розрахунку документа за період (AN-69).",
         "properties": {
+          "compositions": {
+            "description": "Gas compositions the months were calculated with although their components do not add up to 100 %: one entry for each composition of a\nmonth; `null` — none.",
+            "items": {
+              "$ref": "#/components/schemas/CompositionIssueDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "formulaErrorTotal": {
             "description": "✎ C-1: скільки видимих комірок з помилкою (корені й залежні) всього; `null` — помилок немає.",
             "format": "int32",
@@ -9637,6 +9647,66 @@
           "slice",
           "cellColumns",
           "rows"
+        ],
+        "type": "object"
+      },
+      "CompositionIssueDto": {
+        "description": "A gas composition a month was calculated with, whose components do not add up to 100 %.",
+        "properties": {
+          "caseEntryId": {
+            "description": "The version of the composition; `null` — the entry stands for the ones that are only counted.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "caseName": {
+            "description": "Name of the case; `null` — the reader may not see the compositions.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "count": {
+            "description": "How many compositions the entry stands for; more than one: at least so many.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "periodKey": {
+            "description": "The month.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "streamName": {
+            "description": "Name of the stream; `null` — it has none, or the reader may not see the compositions.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sum": {
+            "description": "Sum of the components at the last calculation, mol %; 0 — it has none; `null` — not one composition.",
+            "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "validFrom": {
+            "description": "First day of the version; `null` — no limit, or the reader may not see the compositions.",
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "periodKey",
+          "caseEntryId",
+          "sum",
+          "count"
         ],
         "type": "object"
       },

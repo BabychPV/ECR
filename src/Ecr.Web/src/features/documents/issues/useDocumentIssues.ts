@@ -38,6 +38,7 @@ import { distinctWaiting, waitingMarksOf } from './waitingIssues';
 import { publishWaitingMarks } from '@/features/grid/waitingMarks';
 import { lockedMonthKey } from '@/features/calculationIssues/lockedMonths';
 import { getRetiredFieldReads, retiredFieldReadsKey } from '../retiredReads/api';
+import { compositionIssues, distinctCompositions } from '../compositions/compositionIssues';
 import { retiredReadIssues } from '../retiredReads/retiredReadIssues';
 import { copyFieldsOf, sheetTabKey } from '../sheetCopies/sheetCopyTypes';
 
@@ -122,6 +123,10 @@ export function useDocumentIssues({
     () => distinctWaiting([original, activeCopy, ...copies].map((data) => data?.waitingValues)),
     [original, activeCopy, copies],
   );
+  const compositions = useMemo(
+    () => compositionIssues(distinctCompositions([original, activeCopy, ...copies]), yearLayout),
+    [original, activeCopy, copies, yearLayout],
+  );
 
   const edited = useMemo(() => {
     const keys = new Set<string>();
@@ -159,12 +164,13 @@ export function useDocumentIssues({
         submittedTables,
         waiting,
         retired,
+        compositions,
         // ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-4): freshness goes into the model — while a recalculation is running, "stale" with a manual
         // "Recalculate" is not shown.
         calcState,
       }),
     // `needsInput` also changes when the grid has read a slice — the row names from the slice cache are then already there.
-    [tables, periodKey, yearLayout, messages, allCalc, needsInput, attention, edited, queryClient, calcSaved, calcState, lockedMonths, submittedTables, waiting, retired],
+    [tables, periodKey, yearLayout, messages, allCalc, needsInput, attention, edited, queryClient, calcSaved, calcState, lockedMonths, submittedTables, waiting, retired, compositions],
   );
 
   // The same list marks the cells and the months; a document without such values publishes nothing.

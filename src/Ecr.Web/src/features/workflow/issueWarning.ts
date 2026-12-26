@@ -6,7 +6,7 @@ import type { CalculationIssues } from '@/features/calculationIssues/api';
  * only states the count, the confirmation stays with the person.
  *
  * The counter is the same as in the chip: rule problems (except the "RowInactive" total — rows filtered out by the activity filter are not a
- * problem), formula errors (roots) and source problems. `month` — yearly layout: only the month being resolved
+ * problem), formula errors (roots), source problems and wrong gas compositions. `month` — yearly layout: only the month being resolved
  * (the row's `monthNumber`); `null` — a single-period response.
  */
 export function issueWarningCount(data: CalculationIssues | null | undefined, month: number | null): number {
@@ -23,6 +23,9 @@ export function issueWarningCount(data: CalculationIssues | null | undefined, mo
       : data.formulaErrors.filter((row) => inMonth(row as { monthNumber?: number | null })).length
     : 0;
   const sources = Array.isArray(data.sourceIssues) ? data.sourceIssues.length : 0;
+  const compositions = Array.isArray(data.compositions)
+    ? data.compositions.filter((issue) => month === null || issue.periodKey % 100 === month).length
+    : 0;
 
-  return rules + formulas + sources;
+  return rules + formulas + sources + compositions;
 }
