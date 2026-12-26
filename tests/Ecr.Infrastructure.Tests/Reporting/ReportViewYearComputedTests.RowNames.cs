@@ -57,13 +57,14 @@ public sealed partial class ReportViewYearComputedTests
             foreach (var view in new[] { $"v_{tpl}_S_T_v1", $"v_{tpl}_S_T", $"v_{tpl}_S_T_v1_m", $"v_{tpl}_S_T_m" }.Select(Sanitize))
             {
                 var columns = await ViewColumnsAsync(view);
-                Assert.True(columns.TakeLast(5).SequenceEqual([.. RowFacts, "_RowName_xb", "_RowName_xc"]), $"{view}: {string.Join(", ", columns)}");
+                Assert.True(
+                    WithoutSheetNames(columns).TakeLast(5).SequenceEqual([.. RowFacts, "_RowName_xb", "_RowName_xc"]), $"{view}: {string.Join(", ", columns)}");
                 Assert.Equal(["ADDED|||||", .. NamedValues], await RowTextsAsync(view, doc, "[_RowName_xb]", "[_RowName_xc]"));
             }
 
             // The long views belong to all templates: the names stand there as they are kept, all languages together.
             var expected = new[] { "RowNameL10n", "RowParentKey", "RowMonth", "RowKind" };
-            Assert.Equal(expected, (await ViewColumnsAsync("v_DocumentCells")).TakeLast(4));
+            Assert.Equal(expected, (await ViewColumnsAsync("v_DocumentCells")).Where(expected.Contains));
             Assert.Equal(expected, (await ViewColumnsAsync("v_DocumentCellsByPermit")).Where(expected.Contains));
             Assert.Equal(
                 ["ADDED|||||", .. NamedValues],
@@ -75,6 +76,10 @@ public sealed partial class ReportViewYearComputedTests
             await CleanupAsync();
         }
     }
+
+    /// <summary>F170: the names of the sheet stand behind those of the rows, one for each language of the application (RptNameViewTests).</summary>
+    private static IEnumerable<string> WithoutSheetNames(IEnumerable<string> columns)
+        => columns.Where(c => !c.StartsWith("_SheetName_", StringComparison.Ordinal));
 
     /// <summary>A template whose rows have no names has no column for them, and one with another language has that one only.</summary>
     [Theory]
@@ -92,7 +97,7 @@ public sealed partial class ReportViewYearComputedTests
             await GenerateAsync(v.VersionId, routing: false);
 
             var view = Sanitize($"v_{tpl}_S_T");
-            Assert.Equal([.. RowFacts, .. languages], (await ViewColumnsAsync(view)).SkipWhile(c => c != RowFacts[0]));
+            Assert.Equal([.. RowFacts, .. languages], WithoutSheetNames(await ViewColumnsAsync(view)).SkipWhile(c => c != RowFacts[0]));
             if (name is not null)
             {
                 Assert.Equal(["ONLY|Item|||Other"], await RowTextsAsync(view, doc, "[_RowName_xa]"));

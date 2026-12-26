@@ -1153,17 +1153,42 @@ runbook, п. 3.
 | `rpt.v_DocumentCellsByPermit` | числові комірки за дозволом-власником (поділ місяця між дозволами) | постійна |
 | `rpt.v_Permit`, `rpt.v_PermitAirSource`, `rpt.v_PermitAirSourceSubstance` | дозволи та їхні ліміти | постійні |
 | `rpt.v_RegistryEntry`, `rpt.v_Unit`, `rpt.v_TemplateColumn` | розшифрування Id: назви записів довідників, одиниць і підписи колонок (en/ru/kz) | постійні (R-4) |
+| `rpt.v_StateName`, `rpt.v_RegistryEntryName`, `rpt.v_UnitName`, `rpt.v_ColumnName` | назви кожною активною мовою застосунку: станів і видів, записів довідників, одиниць, аркушів, таблиць і колонок | постійні |
 
 Перш ніж додавати числа з цих вʼюх, прочитайте 13.7: там готові запити, які нічого не рахують двічі.
 
-Lookup-колонка широкої вʼюхи віддає Id запису довідника. Назву дає поєднання:
+Колонка-довідник широкої вʼюхи віддає Id запису, колонка-одиниця - Id одиниці. Їхні назви стоять у тій самій вʼюсі, по одній на кожну активну мову
+застосунку, приєднувати нічого не треба:
 
 ```sql
-SELECT v._PeriodKey, re.Name_ru AS Substance, v.[VALUE]
+SELECT v._PeriodKey, v.[SUBSTANCE_Name_ru] AS Substance, v.[VALUE]
   FROM rpt.[v_<Шаблон>_<Аркуш>_<Таблиця>] AS v
-  JOIN rpt.v_RegistryEntry AS re ON re.EntryId = v.[SUBSTANCE]
  WHERE v._PeriodKey BETWEEN 202601 AND 202612 AND v._Status = 2;
 ```
+
+Немає назви цією мовою - буде назва мовою за замовчуванням, а немає й такої - код. Колонка шаблону, яка вже має таке імʼя, лишається собою. У вʼюхах `_m` і `_mm`
+назви стоять там, де й сама колонка: для спільної - в рядку `_Month = 0`. У таблиці, де довідників сотні, на всі назви може не вистачити місця: тоді колонки з
+даними лишаються всі, а скільки і яких саме назв не вмістилося, повертає кожна з чотирьох процедур побудови вʼюх - версії, стабільних, реєстрів і шапки
+документа (колонка `Warning`; те саме - у журналі застосунку). Якщо назв забагато, перелік обривається на `...`; відсутню назву беріть приєднанням
+`rpt.v_RegistryEntryName` чи `rpt.v_UnitName`.
+
+**Назви станів, видів і колонок** - окремі вʼюхи, рядок на кожну мову. У поєднанні завжди вказуйте одну мову, інакше числа помножаться:
+
+| Вʼюха | Як приєднати |
+|---|---|
+| `rpt.v_StateName` | `Kind` і `Value`: `Sheet` (`Status`), `Period` (`State`), `Project`, `Version`, `ResultKind` (`Kind` результату). `Kind` і `Code`: `RowKind`, `ColumnKind` |
+| `rpt.v_RegistryEntryName`, `rpt.v_UnitName` | `Id` |
+| `rpt.v_ColumnName` | версія, аркуш, таблиця й колонка за кодом. Рядок один на всі проєкти, тож проєкт в умові не потрібен |
+
+```sql
+LEFT JOIN rpt.v_StateName AS st ON st.Kind = N'Sheet' AND st.Value = v._Status AND st.Language = N'kz'
+```
+
+Тексти станів - ті самі, що бачить користувач: змінили текст у застосунку, змінився й звіт. `MonthViewColumn` у `rpt.v_ColumnName` - як колонка місяця
+зветься у вʼюхах `_m` і `_mm`.
+
+**Нова мова.** Після наступної побудови вʼюх її колонки зʼявляються останніми, наявні лишаються на своїх місцях. `rpt.v_StateName` та інші вʼюхи назв
+дають її одразу.
 
 Логічно видалені записи довідника з `rpt.v_RegistryEntry` не зникають (на них посилаються старі комірки): колонка
 `IsDeleted`. `rpt.v_TemplateColumn` показує колонки лише опублікованих і застарілих версій.
@@ -1219,6 +1244,8 @@ SELECT v._RowKey, v.[VALUE]
 | `_WorkflowMode` | режим погодження версії шаблону, якій належить САМЕ ЦЕЙ рядок: 0 — з поданням і затвердженням, 1 — без них (дані видно одразу після запису, `_Status` лишається 0 — такі рядки за `_Status = 2` не фільтруйте); у `rpt.v_DocumentCells` зветься так само, з підкресленням (B138, D-537) |
 | `_RecalculatedAfterSubmission` | 1 — аркуш рядка (аркуш × копія × період документа) поданий, і після подання його перераховано — те саме, що позначка в картці документа; повторне подання чи затвердження повертає 0; у `rpt.v_DocumentCells` зветься так само (B138 / B146, D-536) |
 | `_RowName_<мова>`, `_RowParentKey`, `_RowMonth`, `_RowKind` | лише в таблиць із фіксованими рядками, останніми: назва рядка з шаблону кожною його мовою, ключ рядка, під яким він стоїть, місяць, вид (`Total`, `Group`, `Item`, `Balance`, `Note`, `Header`). У рядка, який додав користувач, порожні. У довгих вʼюхах - `RowNameL10n`, `RowParentKey`, `RowMonth`, `RowKind`. Нові колонки коштують часу лише тому звіту, що їх бере: пишіть перелік колонок, а не `SELECT *` |
+| `_SheetName_<мова>`, `<Код>_Name_<мова>` | назва аркуша, запису довідника чи одиниці кожною активною мовою. Аркуш має назву, яку дав йому документ, а де документ її цією мовою не давав - назву з шаблону |
+| `SheetNameL10n`, `ColumnMonth`, `ColumnKind` (лише `rpt.v_DocumentCells`) | назви аркуша всіма мовами разом; номер місяця колонки; вид колонки: `Month` - число місяця, `YearOfMonths` - пораховане з місяців (і з підсумків місяців, скільки б кроків не було), `Common` - решта. Порожньо - вид ще не пораховано: він зʼявляється разом із вʼюхами опублікованої версії; якщо порожнім лишається, виконайте `EXEC rpt.usp_KeepColumnKinds` |
 
 **Статус рядка року.** Число, спільне для всього року, стоїть у звіті один раз. Рядок року має статус першого місяця, що показує число. Зазвичай це перший місяць
 року; якщо його затверджено ще без цієї колонки - перший місяць, у якому вона є. Пізніші місяці цей статус не знижують.
@@ -1326,6 +1353,11 @@ SELECT v._PeriodKey, SUM(v.NOX) AS Nox
 
 Березня немає, бо його аркуш не затверджено.
 
+#### Місяці та їхні підсумки в довгій вʼюсі
+
+У `rpt.v_DocumentCells` число місяця, підсумок року й число без місяця лежать поруч. Додавайте лише `ColumnKind = N'Month'`. Підсумок упізнається за формулою:
+вона читає колонки місяців своєї таблиці або колонку, яка їх читає. Підсумок, який хтось увів руками, має вид `Common`, як і будь-яке введене число.
+
 #### Копії аркуша і статус
 
 Копія аркуша — окремі дані з окремим погодженням. Якщо копії потрібні у звіті, покажіть їх окремо разом зі статусом, а не однією сумою.
@@ -1347,25 +1379,24 @@ SELECT v._SheetDisplayName, v._Status, SUM(v.NOX) AS Nox
 
 #### Підпис і одиниця колонки
 
-`rpt.v_TemplateColumn` має рядок **на кожну версію і на кожен проєкт**. Якщо приєднати її лише за кодами, кожне число порахується стільки
-разів, скільки проєктів користуються версією. Тому в умові завжди стоять версія і проєкт рядка.
+Підписи дає `rpt.v_ColumnName`: рядок на версію, колонку й мову. Тому в умові завжди стоять версія рядка й одна мова. (`rpt.v_TemplateColumn` має рядок ще й
+на кожен проєкт: з нею потрібна й умова `c.ProjectId = v._ProjectId`, інакше кожне число порахується стільки разів, скільки проєктів користуються версією.)
 
 <!-- sum-example: column-names -->
 ```sql
-SELECT v._PeriodKey, c.Header_en, u.UnitCode, SUM(v.NOX) AS Nox
+SELECT v._PeriodKey, c.Header, c.UnitCode, SUM(v.NOX) AS Nox
   FROM rpt.v_AIR_MONTH_AIR_BOILERS AS v
-  JOIN rpt.v_TemplateColumn AS c
+  JOIN rpt.v_ColumnName AS c
     ON c.TemplateCode = N'AIR_MONTH' AND c.SheetCode = N'AIR' AND c.TableCode = N'BOILERS' AND c.ColumnCode = N'NOX'
    AND c.TemplateVersion = v._TemplateVersion   -- версія рядка
-   AND c.ProjectId = v._ProjectId               -- проєкт рядка
-  LEFT JOIN rpt.v_Unit AS u ON u.UnitId = c.UnitId
+   AND c.Language = N'en'                       -- одна мова
  WHERE v._PeriodKey BETWEEN 202601 AND 202612
    AND v._Status = 2 AND v._SheetCopyOrdinal = 1 AND v._RowKey NOT IN (N'TOTAL')
- GROUP BY v._PeriodKey, c.Header_en, u.UnitCode
+ GROUP BY v._PeriodKey, c.Header, c.UnitCode
  ORDER BY v._PeriodKey;
 ```
 
-| `_PeriodKey` | Header_en | UnitCode | Nox |
+| `_PeriodKey` | Header | UnitCode | Nox |
 |---|---|---|---|
 | 202601 | Nitrogen oxides | t | 30 |
 | 202602 | Nitrogen oxides | t | 32 |
@@ -1475,6 +1506,8 @@ SELECT r.PeriodKey, r.MethodologyCode, r.OutputCode, r.UnitCode, SUM(r.Value) AS
   FROM rpt.v_CalculationResult AS r
  WHERE r.PeriodKey BETWEEN 202601 AND 202612 AND r.ProjectCode = N'PLANT_A'
    AND r.Kind = 0                    -- без проміжних кроків
+   AND (r.Status = 2 OR r._WorkflowMode = 1)   -- затверджені аркуші й аркуші шаблонів без затвердження
+   AND r.SheetCopyOrdinal = 1        -- лише оригінал аркуша
  GROUP BY r.PeriodKey, r.MethodologyCode, r.OutputCode, r.UnitCode
  ORDER BY r.PeriodKey, r.MethodologyCode, r.OutputCode;
 ```
@@ -1484,5 +1517,26 @@ SELECT r.PeriodKey, r.MethodologyCode, r.OutputCode, r.UnitCode, SUM(r.Value) AS
 | 202601 | BOILER_NOX | NOX_KG | kg | 2000 |
 | 202601 | BOILER_NOX | NOX_T | t | 2 |
 
-Статусу аркуша, таблиці й копії аркуша ця вʼюха не має. Не поєднуйте її з `rpt.v_DocumentCells` за самим `SourceRowKey`: такий ключ може бути в
-кількох таблицях і копіях, і число повториться.
+Де стоїть результат, кажуть останні колонки вʼюхи: `SheetCode`, `TableCode`, `SheetCopyOrdinal` (1 - оригінал, 2 і далі - копії), `Status` саме цього
+аркуша чи копії, `IsArchived`, `_WorkflowMode`. У шаблоні без затвердження (`_WorkflowMode = 1`) `Status` завжди 0, тож сама умова `Status = 2` викинула б
+усі його результати. Назви `SheetNameL10n`, `TableNameL10n`, `RowNameL10n` і `SubstanceNameL10n` містять усі мови разом; одну мову дає
+`JSON_VALUE(r.TableNameL10n, '$.en')`. Мова, додана пізніше, читається так само. Рядок, який додав користувач, назви не має: `RowNameL10n` порожній,
+показуйте тоді `SourceRowKey`.
+
+Ключ рядка `SourceRowKey` може бути в кількох таблицях і копіях. Щоб поєднати результати з `rpt.v_DocumentCells`, беріть разом `DocumentId`,
+`PeriodKey`, `SheetCode`, `TableCode`, `SheetCopyOrdinal` і ключ рядка, інакше число повториться. На рядок `v_DocumentCells` має кілька комірок, тож
+обмежте її ще й однією `ColumnCode`.
+
+У давніх результатах, порахованих до того, як система почала запамʼятовувати таблицю, ці колонки порожні, і `Status` теж. Порожньо означає «невідомо», а
+не «чернетка»; умова `Status = 2` такі результати пропускає. Новий розрахунок місяця заповнює колонки лише в тих результатах, які рахує заново. Числа затверджених
+аркушів він не рахує, а переносить як є, тож у них колонки лишаються порожніми. Перш ніж довіряти сумі, перевірте, чи є такі результати у ваших місяцях:
+
+```sql
+SELECT r.PeriodKey, COUNT(*) AS Results
+  FROM rpt.v_CalculationResult AS r
+ WHERE r.PeriodKey BETWEEN 202601 AND 202612 AND r.Status IS NULL
+ GROUP BY r.PeriodKey
+ ORDER BY r.PeriodKey;
+```
+
+Порожня відповідь - усі результати мають місце. Якщо рядки є, ці результати у звіт з умовою на `Status` не потрапили.

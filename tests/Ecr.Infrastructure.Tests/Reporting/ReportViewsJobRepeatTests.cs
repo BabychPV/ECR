@@ -196,15 +196,15 @@ public sealed class ReportViewsJobRepeatTests : IAsyncLifetime
     {
         public List<int> Generation { get; } = [];
 
-        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
             if (command.CommandText.Contains("usp_GenerateTemplateViews", StringComparison.Ordinal))
             {
                 Generation.Add(command.CommandTimeout);
             }
 
-            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
         }
     }
 

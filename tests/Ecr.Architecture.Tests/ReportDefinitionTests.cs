@@ -98,6 +98,7 @@ public sealed partial class ReportDefinitionTests
     private static readonly HashSet<string> ReferenceViews = new(StringComparer.Ordinal)
     {
         "rpt.v_RegistryEntry", "rpt.v_Unit", "rpt.v_TemplateColumn",
+        "rpt.v_StateName", "rpt.v_RegistryEntryName", "rpt.v_UnitName", "rpt.v_ColumnName", // F170: names in every language
     };
 
     [Fact]
