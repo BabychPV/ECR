@@ -404,8 +404,8 @@ is closed until it is reopened.» Щоб знову редагувати — п�
 
 ⚠ **Подання блокується:** аркуш, у якому є таблиця з прив'язаною методикою (або таблиця, від
 якої залежать її формули), не подається, поки результати застарілі — відповідь «The sheet
-cannot be submitted: methodology results are stale — document inputs changed after the
-calculation run. Recalculate before submitting.» (`ECR-SUB-4221`). Аркуші без методики
+cannot be submitted: its results are out of date … Month to recalculate: 2026-03. Press
+Recalculate, wait until it ends, then submit again.» (`ECR-SUB-4221`). Аркуші без методики
 цим не блокуються. **Затвердження** застарілість окремо не перевіряє, тож погоджувач
 звіряє банер сам (`role-guide.md`, розділ 2.3). Бейдж і фільтр у «Documents» (RC10) лише
 попереджатимуть, блокує подання сервер.

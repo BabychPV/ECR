@@ -1397,6 +1397,7 @@ public sealed class SubmitApproveTests
 
         Assert.Equal("ECR-SUB-4221", error.ErrorCode);
         Assert.Equal("err.ECR-SUB-4221.staleMethodologyResults", error.Details!["messageKey"]);
+        Assert.Equal("2026-01", error.Details.GetValueOrDefault("month")); // The page of a year shows twelve months.
 
         // ⚠ Ні зрізу, ні зміни стану: відмова зупиняє подання ДО того, як
         // з'явиться будь-який слід — той самий інваріант, що й для орфанів і

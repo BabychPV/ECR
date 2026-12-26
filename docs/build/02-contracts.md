@@ -7937,6 +7937,8 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   month of the year. The numbers of the year on the sheet itself count too, except in the first month, whose submission calculates them.
   A submission counts as calculated with a change only if the change was committed before it began. One that begins while a registry read by the calculations
   is being saved contains no change, whatever its moment: the sheets that read it are told so until it is submitted or calculated again.
+  The refusals about this month (`neverCalculated…`, `staleMethodologyResults`, `staleSourceSheet`, `staleSources…`) have it as `month` (`yyyy-MM`): the
+  text says which month to recalculate and with which button.
 - ✎ F21: `calculation-issues`, `items[].kind = YearResultOutdated`: a methodology result of the whole year stays, because its first month is approved, and what the
   sheet reads in another month was changed after the calculation. One item per column (`columns[0]`, `stepCode`), `errorCode` - the approved months as twelve
   digits, as in `YearResultHeld`. Nobody has compared the numbers. Read from the approval and the mark `ReadByOtherMonth`, never stored; no migration.
