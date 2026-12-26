@@ -226,7 +226,7 @@ public sealed partial class DocumentVersionMigrationTests
         });
 
     /// <summary>The permit of the number of row 1, for each month.</summary>
-    private Task<List<string>> PermitsOfMonthsAsync(FromMonthWorld w, int from, int to)
+    internal Task<List<string>> PermitsOfMonthsAsync(FromMonthWorld w, int from, int to)
         => TextsAsync(
             "SELECT CONCAT(PeriodKey, N'|', PermitEntryCode) FROM rpt.v_DocumentNumbersByPermit "
             + $"WHERE DocumentId = {w.DocumentId} AND PeriodKey BETWEEN {from} AND {to} AND ColumnCode = N'{SharedColumn(w)}' AND ValueNumeric IS NOT NULL ORDER BY PeriodKey");

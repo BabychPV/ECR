@@ -179,7 +179,7 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    private static async Task<JsonElement> L2PermitHistoryAsync(FromMonthWorld w, int periodKey)
+    internal static async Task<JsonElement> L2PermitHistoryAsync(FromMonthWorld w, int periodKey)
     {
         using var response = await w.Client.GetAsync(
             new Uri($"/api/v1/documents/{w.DocumentId}/permit-history?periodKey={periodKey}", UriKind.Relative)).ConfigureAwait(false);

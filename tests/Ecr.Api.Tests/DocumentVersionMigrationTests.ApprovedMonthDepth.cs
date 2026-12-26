@@ -25,7 +25,7 @@ namespace Ecr.Api.Tests;
 public sealed partial class DocumentVersionMigrationTests
 {
     private const string ReaderSheetCode = "SHR";
-    private const string ReaderRow = "RSR1";
+    internal const string ReaderRow = "RSR1";
 
     /// <summary>FSM on SHM changes its formula, BSR on SHR reads FSM and keeps its own; only SHR is approved.</summary>
     [Theory]
@@ -602,7 +602,7 @@ public sealed partial class DocumentVersionMigrationTests
             });
     }
 
-    private static SharedStructure AddReaderSheet(EcrDbContext db, int sameVersionAsSheet)
+    internal static SharedStructure AddReaderSheet(EcrDbContext db, int sameVersionAsSheet)
     {
         var versionId = db.SheetDefs.Where(s => s.Id == sameVersionAsSheet).Select(s => s.TemplateVersionId).Single();
         var sheet = new SheetDef(versionId, EcrCode.Create(ReaderSheetCode), Name("Reader"), 10);

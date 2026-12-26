@@ -31,10 +31,10 @@ public sealed partial class DocumentVersionMigrationTests
 {
     private static readonly DateOnly L5RestFrom = new(2099, 2, 15);
 
-    private sealed record L5PermitArrange(int SourceColumnId, int TargetColumnId, string ColumnCode, long LateId);
+    internal sealed record L5PermitArrange(int SourceColumnId, int TargetColumnId, string ColumnCode, long LateId);
 
     /// <summary>Тип дозволу, записи, колонка дозволу в v1 і v2, базовий дозвіл і сегмент рядка 1 (до переносу — на Id v1).</summary>
-    private async Task<L5PermitArrange> L5ArrangeRowPermitHistoryAsync(FromMonthWorld w, int year = 2099)
+    internal async Task<L5PermitArrange> L5ArrangeRowPermitHistoryAsync(FromMonthWorld w, int year = 2099, string? targetCode = null)
     {
         var restFrom = new DateOnly(year, 2, 15);
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
@@ -63,7 +63,7 @@ public sealed partial class DocumentVersionMigrationTests
         var code = "PRM" + tag;
         var source = new ColumnDef(w.S.Doc.TableDefId, EcrCode.Create(code), Name("Permit"), 9, CellDataType.Lookup);
         source.SetLookup(registry.Id);
-        var target = new ColumnDef(w.S.TargetTableDefId, EcrCode.Create(code), Name("Permit v2"), 9, CellDataType.Lookup);
+        var target = new ColumnDef(w.S.TargetTableDefId, EcrCode.Create(targetCode ?? code), Name("Permit v2"), 9, CellDataType.Lookup);
         target.SetLookup(registry.Id);
 
         // Обидві версії світу вже опубліковані, а тригер не дає дописати колонку в заморожену версію (ECR-TMPL-0409). Колонка
