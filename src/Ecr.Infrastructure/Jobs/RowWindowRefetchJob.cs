@@ -54,23 +54,14 @@ public sealed class RowWindowRefetchJob(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
+        // They go into the queue first: the look below may fail, and they would wait another hour.
+        var late = instances.ConvertAll(i => new EmptiedWindowCells.Table(i.TableInstanceId, i.PeriodKey));
+        await EnqueueAsync(late, ct).ConfigureAwait(false);
+
         // F145: a person emptied a cell whose window was read to its end; nothing else would bring its table here.
         var emptied = await EmptiedWindowCells.TablesAsync(db, monthRouter?.AllVersions == true, MaxInstances, ct).ConfigureAwait(false);
-        var tables = instances
-            .Select(i => new EmptiedWindowCells.Table(i.TableInstanceId, i.PeriodKey))
-            .Union(emptied)
-            .ToList();
-
-        foreach (var instance in tables)
-        {
-            await jobs
-                .EnqueueCoalescedAsync<IRowWindowFetchJob>(
-                    RowWindowFetchTarget.Of(instance.TableInstanceId),
-                    new RowWindowFetchRequest(instance.TableInstanceId, instance.PeriodKey),
-                    ct,
-                    createdByUserId: null)
-                .ConfigureAwait(false);
-        }
+        var others = emptied.Except(late).ToList();
+        await EnqueueAsync(others, ct).ConfigureAwait(false);
 
         await progress
             .ReportKeyAsync(
@@ -78,9 +69,23 @@ public sealed class RowWindowRefetchJob(
                 "jobs.rowWindowRefetchDone",
                 new Dictionary<string, string>(StringComparer.Ordinal)
                 {
-                    ["instances"] = tables.Count.ToString(CultureInfo.InvariantCulture),
+                    ["instances"] = (late.Count + others.Count).ToString(CultureInfo.InvariantCulture),
                 },
                 ct)
             .ConfigureAwait(false);
+    }
+
+    private async Task EnqueueAsync(IReadOnlyList<EmptiedWindowCells.Table> tables, CancellationToken ct)
+    {
+        foreach (var table in tables)
+        {
+            await jobs
+                .EnqueueCoalescedAsync<IRowWindowFetchJob>(
+                    RowWindowFetchTarget.Of(table.TableInstanceId),
+                    new RowWindowFetchRequest(table.TableInstanceId, table.PeriodKey),
+                    ct,
+                    createdByUserId: null)
+                .ConfigureAwait(false);
+        }
     }
 }
