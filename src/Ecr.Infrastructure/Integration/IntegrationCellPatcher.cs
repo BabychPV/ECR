@@ -1866,7 +1866,7 @@ public sealed partial class IntegrationCellPatcher(
                 : [line.Code];
             foreach (var code in codes)
             {
-                var address = $"{line.RowKey}:{code}";
+                var address = string.Concat(line.RowKey, ":", code);
                 if (!byCell.TryGetValue(address, out var ofCell))
                 {
                     byCell[address] = ofCell = [];
