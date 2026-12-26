@@ -32,7 +32,7 @@ internal static class StaleFormulaRegistries
     /// An entry of these origins is always the row-less one, so only columns of <c>IX_RowChange_Document</c> are filtered: a filter on
     /// <c>TableRowId</c> or <c>Action</c> made the card read the whole journal.
     /// </summary>
-    /// <param name="documents">Source with <c>dd.Id</c> and <c>dd.ProjectId</c>.</param>
+    /// <param name="documents">A few named documents: source with <c>dd.Id</c> and <c>dd.ProjectId</c>. For a month see <see cref="RunlessOfMonth"/>.</param>
     /// <param name="period">Period as it is written in the statement.</param>
     public static string Runless(string documents, string period) => $"""
         SELECT dd.Id AS DocumentId, m.ChangedAt AS At
@@ -40,6 +40,32 @@ internal static class StaleFormulaRegistries
           JOIN aud.RowChange AS m
             ON m.DocumentId = dd.Id AND m.PeriodKey = {period} AND m.Origin IN ({RunlessOrigins})
            AND {NoRunSince("m", "dd.ProjectId", "dd.Id", period)}
+        """;
+
+    /// <summary>
+    /// The same lines for all documents of the month: its map and the list. It ends with a condition: an <c>AND</c> may follow.
+    /// </summary>
+    /// <remarks>
+    /// The documents come from the projects that have the month (<c>doc.Period</c>, the months the job goes through), and the marks are
+    /// sought for each of them. ⛔ Not from <c>doc.Document</c>: the hash join of <see cref="BranchOfMonth"/> fixes the order of the joins of
+    /// the whole statement as it is written, so every document of every project and year was read first (80,000 documents beside a month
+    /// of 400), and only the way the journal was read hung on the statistics. The <c>TOP</c> cuts nothing: each step stays apart and is
+    /// taken for one row of the step before it, however many rows the statistics promise.
+    /// ⛔ The index of the journal is named with its key: the <c>TOP</c> alone does not ask for a seek. The server read the whole journal
+    /// into a spool and sought there (80,228 rows and 227,638 pages for a month of 421 documents; with the seek 220 rows, 3,795 pages).
+    /// <see cref="Runless"/> does not ask for the month of the project. They agree: a month a document has tables in cannot be removed
+    /// (<c>ProjectDeletionStoreTests</c>).
+    /// </remarks>
+    /// <param name="period">Period as it is written in the statement (a parameter).</param>
+    public static string RunlessOfMonth(string period) => $"""
+        SELECT dm.DocumentId AS DocumentId, m.ChangedAt AS At
+          FROM (SELECT TOP (2147483647) p0.ProjectId AS ProjectId FROM doc.Period AS p0 WHERE p0.PeriodKey = {period}) AS pm
+         CROSS APPLY (SELECT TOP (2147483647) d0.Id AS DocumentId FROM doc.Document AS d0 WHERE d0.ProjectId = pm.ProjectId) AS dm
+         CROSS APPLY (SELECT TOP (2147483647) m.ChangedAt AS ChangedAt
+                        FROM aud.RowChange AS m WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey)))
+                       WHERE m.DocumentId = dm.DocumentId AND m.PeriodKey = {period}
+                         AND m.Origin = N'{Application.Documents.CellChangeOrigins.RegistryChanged}') AS m
+         WHERE {NoRunSince("m", "pm.ProjectId", "dm.DocumentId", period)}
         """;
 
     /// <summary>The condition "no run of the document (or of its project) in the month started after the entry <paramref name="entry"/>".</summary>
