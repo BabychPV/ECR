@@ -161,19 +161,21 @@ public sealed class MappingTargetResolver(EcrDbContext db, IColumnPathMapper? ma
             return;
         }
 
-        // 1) Той самий шлях «аркуш → таблиця → колонка» у версії екземпляра.
+        // ⛔ F183: the lineage first. It knows the same path and the renames the project of the document has applied; a code that was given up may stand on a
+        // new column, and the same path alone would write the number of the source into that one.
         Lookups++;
-        var byPath = await _mapper.MapToVersionAsync(rest, versionId, ct).ConfigureAwait(false);
-        var unresolved = new List<int>();
+        var lineage = await _mapper.LineageAsync(rest, documentId, ct).ConfigureAwait(false);
+        var unresolved = new Dictionary<int, List<int>>();
         foreach (var id in rest)
         {
-            if (byPath.TryGetValue(id, out var local) && table.Columns.ContainsKey(local))
+            var linked = (lineage.GetValueOrDefault(id) ?? []).Where(table.Columns.ContainsKey).ToList();
+            if (linked.Count > 1)
             {
-                Put(id, local);
+                unresolved[id] = linked;
             }
             else
             {
-                unresolved.Add(id);
+                Put(id, linked.Count == 1 ? linked[0] : null);
             }
         }
 
@@ -182,18 +184,12 @@ public sealed class MappingTargetResolver(EcrDbContext db, IColumnPathMapper? ma
             return;
         }
 
-        // 2) Родовід перейменувань (транзитивно, лише пари проєкту документа): колонку перейменовано переносом —
-        //    шляхи різні, але пара cfg.ColumnRename веде від колонки старої версії до колонки відображення.
+        // Several candidates: the one with the same path, if it is among them; otherwise nothing is guessed.
         Lookups++;
-        var lineage = await _mapper.LineageAsync(unresolved, documentId, ct).ConfigureAwait(false);
-        foreach (var id in unresolved)
+        var byPath = await _mapper.MapToVersionAsync([.. unresolved.Keys], versionId, ct).ConfigureAwait(false);
+        foreach (var (id, linked) in unresolved)
         {
-            var linked = lineage.TryGetValue(id, out var ids)
-                ? ids.Where(table.Columns.ContainsKey).Order().ToList()
-                : [];
-
-            // Кілька кандидатів у таблиці екземпляра — неоднозначність: не вгадуємо.
-            Put(id, linked.Count == 1 ? linked[0] : null);
+            Put(id, byPath.TryGetValue(id, out var local) && linked.Contains(local) ? local : null);
         }
     }
 

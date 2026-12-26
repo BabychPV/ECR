@@ -75,15 +75,15 @@ public sealed class SubmissionSnapshotTranslationTests
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait("Finding", "B72")]
-    public async Task Усе_знайдено_за_кодами_родовід_не_питається()
+    public async Task A_column_with_the_same_code_and_no_rename_stays_itself()
     {
-        var paths = Substitute.For<IColumnPathMapper>();
+        // F183: the lineage is asked here too. That every code is found does not say that none was given up and used again.
+        var paths = Mapper(new() { [301] = [A, 301], [302] = [B, 302] });
         var same = Version(3, "OLD", (301, "a"), (302, "b"));
 
         var cells = await SubmissionSnapshotTranslation.CellsAsync([Cell(A, "1")], _from, same, paths, null, default);
 
         Assert.Equal([301], cells.Select(c => c.Column));
-        await paths.DidNotReceiveWithAnyArgs().LineageAsync(default!, default, default);
     }
 
     /// <summary>
@@ -105,14 +105,14 @@ public sealed class SubmissionSnapshotTranslationTests
     }
 
     /// <remarks>
-    /// M10: у версії зрізу є ВИЛУЧЕНА колонка NEW.z (150) — тим самим шляхом, що й кандидат z (201); за кодами вона
-    /// переходить у z (як до B72). Родовід z веде ще й у перейменовану a — вона не має права зайняти ту саму z, інакше
-    /// дві комірки зрізу на одній адресі. Мутація: прибрати відсів кандидатів, зайнятих за кодами → червоний.
+    /// M10: the version of the snapshot has a DROPPED column NEW.z (150) under the path of z (201), and the lineage of z names only the renamed a.
+    /// F183: the rename decides, so z takes a, and the dropped column stays without a counterpart; two cells never get one address.
+    /// Mutation: keep the pairs of the codes the lineage does not name - both cells stand on z.
     /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait("Finding", "B72")]
-    public async Task Кандидат_зайнятий_вилученою_колонкою_за_кодами_не_приймає_джерело_родоводу()
+    public async Task A_renamed_column_takes_its_place_from_a_dropped_one_of_the_same_code()
     {
         const int DeletedZ = 150;
         var from = Version(4, "OLD", (A, "a"));
@@ -130,7 +130,7 @@ public sealed class SubmissionSnapshotTranslationTests
         var cells = await SubmissionSnapshotTranslation.CellsAsync(
             [Cell(A, "1"), Cell(DeletedZ, "9")], from, _to, paths, null, default);
 
-        Assert.Equal([A, Z], cells.Select(c => c.Column));
+        Assert.Equal([Z, DeletedZ], cells.Select(c => c.Column));
         Assert.Equal(cells.Count, cells.Select(c => (c.Row, c.Column)).Distinct().Count());
     }
 
