@@ -1,5 +1,9 @@
 // tests/Ecr.Api.Tests/ScriptOwnerPeriodReadersRunSqlTests.OtherVersion.cs
 using System.Data.Common;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -64,6 +68,53 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         await JournalAsync(moved, month: 2, "11", "7", minutes: 2);
 
         Assert.Empty(await MarkedOverVersionsAsync(moved));
+    }
+
+    /// <summary>
+    /// F175, F-a. February stands on a version with an input the version of March has not, and there it is calculated into the column March reads. An edit
+    /// of that input makes the number of the approved March old, before February is calculated again.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F175")]
+    public async Task An_input_that_only_the_other_version_has_marks_the_approved_month()
+    {
+        var world = await ArrangeAsync();
+        await RecordReadsAsync(world);
+        await ApproveAsync(world, 3);
+        var moved = await OnOtherVersionAsync(world, month: 2);
+        int unit;
+        int calculated;
+        ColumnDef added;
+        await using (var db = world.Builder.CreateContext())
+        {
+            var table = await db.ColumnDefs.Where(c => c.Id == moved.InputColumns[2]).Select(c => c.TableDefId).SingleAsync();
+            added = new ColumnDef(table, EcrCode.Create(Code("EXTRA", 2)), Name("EXTRA"), 98, CellDataType.Decimal);
+            added.SetMonth(true, 2);
+            db.ColumnDefs.Add(added);
+            await db.SaveChangesAsync();
+            unit = await db.Units.OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
+            var code = Code("X", 2);
+            calculated = await db.ColumnDefs.Where(c => c.TableDefId == table && c.Code == code).Select(c => c.Id).SingleAsync();
+            await db.CalculationBindings.Where(b => b.TableDefId == table && b.ColumnDefId == calculated).ExecuteDeleteAsync();
+        }
+
+        var there = moved with
+        {
+            Doc = world.Doc with { TableDefId = added.TableDefId },
+            InputColumns = new Dictionary<int, int>(moved.InputColumns) { [2] = added.Id },
+        };
+        await PublishAsync(
+            world.Builder, there.Doc, unit, "E" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant(),
+            "rows from " + world.TableCode + ";\noutput E02: kg = row.EXTRA[2] * 2;", "E02", calculated);
+        await ReadsAsync(there, "E02", MethodologyReadField.RecordedMarker, otherMonths: false);
+        await ReadsAsync(there, "E02", "EXTRA", otherMonths: true);
+        Assert.Empty(await MarkedOverVersionsAsync(world));
+
+        await JournalAsync(there, month: 2, "7", "11", minutes: 1);
+
+        Assert.Equal([Period(3)], await MarkedOverVersionsAsync(world));
     }
 
     /// <summary>
