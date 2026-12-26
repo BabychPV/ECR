@@ -73,6 +73,11 @@ public sealed class CalcSubjectShadowMarkApiTests(SqlServerFixture sql)
         Assert.Contains("(7)", refused, StringComparison.Ordinal);
         Assert.DoesNotContain($"Emissions6_{kit.Tag}", refused, StringComparison.Ordinal);
         Assert.DoesNotContain($"Draft_{kit.Tag}", refused, StringComparison.Ordinal);
+
+        // The code is not changed by a save, so the stream keeps the readers of its own code, whatever the page sent.
+        var renamed = Marked(body, first);
+        renamed["code"] = $"READ2_{kit.Tag}";
+        Assert.Contains(code, await RefusedAsync(kit, second, renamed, "err.ECR-CALC-0422.calcSubjectShadowInDataset"), StringComparison.Ordinal);
         Assert.Null((await BodyAsync(kit, second))["shadowOfId"]);
 
         await using (var db = Context())
