@@ -214,6 +214,7 @@ public sealed partial class DocumentVersionMigrationTests
     /// <param name="after">Whether the mapping of the new version is on.</param>
     /// <param name="manual">The cell has the mark of a manual value.</param>
     /// <param name="named">The preview names the column.</param>
+    /// <param name="approval">The new version has submission and approval; without it an old state holds nothing, and the move marks the number.</param>
     /// <remarks>Mutations: do not read the bindings of the new version - the preview says only that the number is moved; ask only the binding, not its mapping.</remarks>
     [Theory]
     [InlineData(0, null, true, false, false)]
@@ -223,10 +224,12 @@ public sealed partial class DocumentVersionMigrationTests
     [InlineData(2, null, true, true, false)]
     [InlineData(2, false, true, false, true)]
     [InlineData(2, null, false, false, false)]
+    [InlineData(2, null, true, false, false, false)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "F183")]
-    public async Task The_preview_names_the_column_that_the_new_version_connects_to_a_source_in_a_submitted_month(int state, bool? before, bool after, bool manual, bool named)
+    public async Task The_preview_names_the_column_that_the_new_version_connects_to_a_source_in_a_submitted_month(
+        int state, bool? before, bool after, bool manual, bool named, bool approval = true)
     {
         const int September = 209909;
         var y = await ArrangeYearAsync(targetMonths: 12).ConfigureAwait(true);
@@ -244,6 +247,15 @@ public sealed partial class DocumentVersionMigrationTests
             if (state > 0)
             {
                 db.ApprovalStates.Add(StateOf(y, y.Doc.SheetDefId, September, approved: state == 2));
+            }
+
+            if (!approval)
+            {
+                await db.Database.ExecuteSqlAsync($"""
+                    UPDATE v SET v.WorkflowMode = {(byte)WorkflowMode.None}
+                      FROM cfg.TemplateVersion AS v JOIN cfg.SheetDef AS s ON s.TemplateVersionId = v.Id JOIN cfg.TableDef AS t ON t.SheetDefId = s.Id
+                     WHERE t.Id = {y.TargetTableDefId}
+                    """).ConfigureAwait(true);
             }
 
             if (manual)
