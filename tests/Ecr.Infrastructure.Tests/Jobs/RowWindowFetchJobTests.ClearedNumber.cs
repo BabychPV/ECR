@@ -560,6 +560,51 @@ public sealed partial class RowWindowFetchJobTests
                 """);
     }
 
+    /// <summary>
+    /// The template has one version, so no project can have moved: an emptied cell must not make every load read the log of events since its window, which
+    /// holds each sign-in.
+    /// </summary>
+    /// <remarks>Known red: all of them were read. Mutation: read the moves whatever versions the template has.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F234")]
+    public async Task An_emptied_cell_of_a_template_with_one_version_does_not_read_the_log_of_events()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        await RunAsync(stand, new FakeWindowSource(Result(5m)));
+        await HumanWriteAsync(stand, "R1", new PatchCell(stand.VolumeCode, null));
+
+        await using var db = sql.CreateContext();
+        await db.Database.OpenConnectionAsync();
+
+        // By the text and not by the client: the counter of pages has commands of its own on this connection.
+        await db.Database.ExecuteSqlRawAsync("BEGIN TRANSACTION;");
+        var before = await OfTableAsync();
+        const int events = 3_000;
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            INSERT INTO aud.SecurityEvent (ChangedAt, EventType, DetailsJson, ChangedByUserId)
+            SELECT TOP (@events) SYSUTCDATETIME(), N'F234', REPLICATE(N'x', 1000), @human
+              FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b;
+            """,
+            new SqlParameter("@events", events),
+            new SqlParameter("@human", stand.HumanId));
+        var after = await OfTableAsync();
+        await db.Database.ExecuteSqlRawAsync("ROLLBACK TRANSACTION;");
+
+        output.WriteLine($"without the events: {before}; with {events}: {after}");
+        Assert.Equal(before.Commands, after.Commands);
+        Assert.True(after.Pages - before.Pages < events / 10, $"{events} events cost {after.Pages - before.Pages} pages");
+
+        async Task<ConnectionCost> OfTableAsync()
+        {
+            Assert.Single(await EmptiedWindowCells.OfTableAsync(db, false, stand.InstanceId, 202601, CancellationToken.None)); // compiles the statement
+            return await ConnectionCost.OfAsync(db, () => EmptiedWindowCells.OfTableAsync(db, false, stand.InstanceId, 202601, CancellationToken.None));
+        }
+    }
+
     /// <summary>The row is deleted in the month of its record and lives on in the month that keeps the cell: no load reads it any more.</summary>
     /// <remarks>Known red: the hourly run asked for such a table for ever.</remarks>
     [Fact]
