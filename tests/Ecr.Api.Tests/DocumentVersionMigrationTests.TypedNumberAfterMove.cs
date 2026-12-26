@@ -65,21 +65,7 @@ public sealed partial class DocumentVersionMigrationTests
                     """).ConfigureAwait(false);
             }
 
-            entityId = await db.EntityFieldMaps.AsNoTracking().Where(m => m.Id == mapId).Select(m => m.SourceEntityId).SingleAsync().ConfigureAwait(false);
-            var start = await db.Periods.AsNoTracking().Where(p => p.ProjectId == s.Doc.ProjectId && p.PeriodKeyValue == Month)
-                .Select(p => p.PeriodStart).SingleAsync().ConfigureAwait(false);
-            var from = start.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
-            var store = new CollectionStore(db, new TestClock(CollectionTo));
-            var run = await store.StartRunAsync(entityId, from.AddDays(-1), CollectionTo, false, null, CancellationToken.None).ConfigureAwait(false);
-            await store.UpsertRawPointsAsync(
-                    run,
-                    entityId,
-                    [
-                        new SourceDataPoint("Value", from.AddDays(10), 5m, null, null, "Good"),
-                        new SourceDataPoint("Value", from.AddDays(11), 7m, null, null, "Good"),
-                    ],
-                    CancellationToken.None)
-                .ConfigureAwait(false);
+            entityId = await CollectedAsync(db, s, mapId, Month).ConfigureAwait(false);
         }
 
         try
@@ -96,13 +82,7 @@ public sealed partial class DocumentVersionMigrationTests
                 Assert.Equal(column, await MappingColumnAsync(mapId).ConfigureAwait(false));
             }
 
-            var task = Assert.Single(await TargetsAsync(app, s.Doc.ProjectId).ConfigureAwait(false), t => t.SourceEntityId == entityId);
-            using (var scope = app.Services.CreateScope())
-            {
-                await scope.ServiceProvider.GetRequiredService<IMaterializeCollectedDataJob>()
-                    .ExecuteAsync(task, Substitute.For<IJobProgress>(), CancellationToken.None)
-                    .ConfigureAwait(false);
-            }
+            await MaterializeAsync(app, s, entityId).ConfigureAwait(false);
 
             await using var after = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
             return await SingleNumberAsync(after, Month, s.Doc.RowIds[0], column).ConfigureAwait(false);
@@ -111,6 +91,39 @@ public sealed partial class DocumentVersionMigrationTests
         {
             await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
             await db.RawDataPoints.Where(p => p.SourceEntityId == entityId).ExecuteDeleteAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>The source has 5 and 7 for the month.</summary>
+    /// <returns>The source entity of the mapping.</returns>
+    private static async Task<int> CollectedAsync(EcrDbContext db, Scenario s, int mapId, int month)
+    {
+        var entityId = await db.EntityFieldMaps.AsNoTracking().Where(m => m.Id == mapId).Select(m => m.SourceEntityId).SingleAsync().ConfigureAwait(false);
+        var start = await db.Periods.AsNoTracking().Where(p => p.ProjectId == s.Doc.ProjectId && p.PeriodKeyValue == month)
+            .Select(p => p.PeriodStart).SingleAsync().ConfigureAwait(false);
+        var from = start.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var store = new CollectionStore(db, new TestClock(CollectionTo));
+        var run = await store.StartRunAsync(entityId, from.AddDays(-1), CollectionTo, false, null, CancellationToken.None).ConfigureAwait(false);
+        await store.UpsertRawPointsAsync(
+                run,
+                entityId,
+                [
+                    new SourceDataPoint("Value", from.AddDays(10), 5m, null, null, "Good"),
+                    new SourceDataPoint("Value", from.AddDays(11), 7m, null, null, "Good"),
+                ],
+                CancellationToken.None)
+            .ConfigureAwait(false);
+        return entityId;
+    }
+
+    private static async Task MaterializeAsync(EcrApiFactory app, Scenario s, int entityId)
+    {
+        var task = Assert.Single(await TargetsAsync(app, s.Doc.ProjectId).ConfigureAwait(false), t => t.SourceEntityId == entityId);
+        using (var scope = app.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IMaterializeCollectedDataJob>()
+                .ExecuteAsync(task, Substitute.For<IJobProgress>(), CancellationToken.None)
+                .ConfigureAwait(false);
         }
     }
 
