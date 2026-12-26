@@ -320,19 +320,8 @@ public sealed class NotificationJob(
 
         if (coverage.Count >= MaxDigestItems)
         {
-            // By the seriousness too: a channel is told only of those it takes.
-            var counts = await coverageGroups
-                .Select(g => new { g.SourceEntityId, g.PeriodKey, g.Status })
-                .Distinct()
-                .GroupBy(g => g.Status)
-                .Select(g => new { Status = g.Key, Count = g.Count() })
-                .ToListAsync(ct)
-                .ConfigureAwait(false);
-            foreach (var status in counts)
-            {
-                Omit(omitted, CoverageKind, NotificationEventKind.CollectionFailed,
-                    status.Count - coverage.Count(c => c.Status == status.Status), SeverityOf(CoverageKind, status.Status!));
-            }
+            Omit(omitted, CoverageKind, NotificationEventKind.CollectionFailed,
+                await coverageGroups.CountAsync(ct).ConfigureAwait(false) - coverage.Count);
         }
 
         if (maintenance.Count >= MaxDigestItems)
@@ -393,7 +382,7 @@ public sealed class NotificationJob(
         run.Complete(
             items.Count == 0 ? "Succeeded" : "Degraded",
             JsonSerializer.Serialize(
-                new Digest(since, now, items.Count, items, [.. ByKind(omitted).Select(o => new DigestRest(o.Kind, o.Count))]), Options),
+                new Digest(since, now, items.Count, items, [.. omitted.Select(o => new DigestRest(o.Key.Kind, o.Value))]), Options),
             clock.UtcNow);
 
         // ⛔ У чергу йдуть САМЕ ЗБОЇ і одним листом на прогін (`D-119`).
@@ -410,7 +399,7 @@ public sealed class NotificationJob(
                 string.Join(
                     Environment.NewLine,
                     failures.Select(f => $"[{f.Kind}] {f.Subject}: {f.Status}. {f.Details}")
-                        .Concat(ByKind(omitted).Select(o => MoreLine(strings, o.Kind, o.Count)))),
+                        .Concat(omitted.OrderBy(o => o.Key).Select(o => MoreLine(strings, o.Key.Kind, o.Value)))),
                 recipients: null,
                 now));
         }
@@ -430,12 +419,25 @@ public sealed class NotificationJob(
 
         foreach (var group in failures.GroupBy(f => EventKindOf(f.Kind, f.Subject, f.Status)))
         {
-            var severities = group.Select(f => SeverityOf(f.Kind, f.Status))
-                .Concat(omitted.Keys.Where(o => o.Event == group.Key).Select(o => o.Severity))
-                .Distinct()
+            var rest = omitted.Where(o => o.Key.Event == group.Key).OrderBy(o => o.Key).ToList();
+            var restCount = rest.Sum(o => o.Value);
+            var steps = (restCount + UnnamedStep - 1) / UnnamedStep;
+            string[] unnamed = steps > 0 ? [string.Create(CultureInfo.InvariantCulture, $"+{steps * UnnamedStep}")] : [];
+            var lines = group
+                .Select(f => $"[{f.Kind}] {f.Subject}: {f.Status}. {f.Details}")
+                .Concat(rest.Select(o => MoreLine(strings, o.Key.Kind, o.Value)))
                 .ToList();
+
             var dispatched = await channels
-                .DispatchAsync(group.Key, severities, from => MessageFrom(group, from, severities.Max()), ct)
+                .DispatchAsync(
+                    new NotificationEvent(
+                        group.Key,
+                        group.Max(f => SeverityOf(f.Kind, f.Status)),
+                        // The failures that are only counted belong to the event too, but not their exact number.
+                        EventKeyOf(group.Key, group.Select(f => f.Subject).Concat(unnamed)),
+                        Subject(strings, group.Count() + restCount),
+                        string.Join(Environment.NewLine, lines)),
+                    ct)
                 .ConfigureAwait(false);
 
             channelSent += dispatched.Sent;
@@ -461,25 +463,6 @@ public sealed class NotificationJob(
                 },
                 ct)
             .ConfigureAwait(false);
-
-        // The message of an event for a channel that takes this seriousness and more.
-        NotificationEvent MessageFrom(IGrouping<NotificationEventKind, DigestItem> group, NotificationSeverity from, NotificationSeverity highest)
-        {
-            var named = group.Where(f => SeverityOf(f.Kind, f.Status) >= from).ToList();
-            var rest = ByKind(omitted.Where(o => o.Key.Event == group.Key && o.Key.Severity >= from)).ToList();
-            var restCount = rest.Sum(o => o.Count);
-            var steps = (restCount + UnnamedStep - 1) / UnnamedStep;
-            string[] unnamed = steps > 0 ? [string.Create(CultureInfo.InvariantCulture, $"+{steps * UnnamedStep}")] : [];
-            return new NotificationEvent(
-                group.Key,
-                highest,
-                // The failures that are only counted belong to the event too, but not their exact number.
-                EventKeyOf(group.Key, named.Select(f => f.Subject).Concat(unnamed)),
-                Subject(strings, named.Count + restCount),
-                string.Join(
-                    Environment.NewLine,
-                    named.Select(f => $"[{f.Kind}] {f.Subject}: {f.Status}. {f.Details}").Concat(rest.Select(o => MoreLine(strings, o.Kind, o.Count)))));
-        }
     }
 
     /// <summary>
@@ -492,7 +475,7 @@ public sealed class NotificationJob(
     /// </remarks>
     /// <param name="failures">Failures; inside a kind the most important first.</param>
     /// <returns>The lines of the digest in the given order, and how many of each kind were left out.</returns>
-    private static (List<DigestItem> Items, Dictionary<(NotificationEventKind Event, string Kind, NotificationSeverity Severity), int> Omitted) ShareOut(
+    private static (List<DigestItem> Items, Dictionary<(NotificationEventKind Event, string Kind), int> Omitted) ShareOut(
         List<DigestItem> failures)
     {
         var placed = failures
@@ -507,9 +490,8 @@ public sealed class NotificationJob(
             .ThenBy(f => f.Order)
             .ToList();
 
-        var omitted = new Dictionary<(NotificationEventKind Event, string Kind, NotificationSeverity Severity), int>();
-        foreach (var kind in placed.Skip(MaxDigestItems).GroupBy(
-                     f => (EventKindOf(f.Item.Kind, f.Item.Subject, f.Item.Status), f.Item.Kind, SeverityOf(f.Item.Kind, f.Item.Status))))
+        var omitted = new Dictionary<(NotificationEventKind Event, string Kind), int>();
+        foreach (var kind in placed.Skip(MaxDigestItems).GroupBy(f => (EventKindOf(f.Item.Kind, f.Item.Subject, f.Item.Status), f.Item.Kind)))
         {
             omitted[kind.Key] = kind.Count();
         }
@@ -523,19 +505,13 @@ public sealed class NotificationJob(
            && (errorMessage.Contains(CollectionFailure.AuthenticationRefusedKey, StringComparison.Ordinal)
                || errorMessage.Contains(CollectionFailure.AuthenticationMarker, StringComparison.Ordinal));
 
-    /// <summary>How many of each kind were left out, whatever their event and seriousness.</summary>
-    private static IEnumerable<(string Kind, int Count)> ByKind(
-        IEnumerable<KeyValuePair<(NotificationEventKind Event, string Kind, NotificationSeverity Severity), int>> omitted)
-        => omitted.OrderBy(o => o.Key).GroupBy(o => o.Key.Kind).Select(k => (k.Key, k.Sum(o => o.Value)));
-
     /// <summary>Adds failures that were not even read to those left out; between two reads the number may have changed, so not below zero.</summary>
     private static void Omit(
-        Dictionary<(NotificationEventKind Event, string Kind, NotificationSeverity Severity), int> omitted, string kind,
-        NotificationEventKind eventKind, int count, NotificationSeverity severity = NotificationSeverity.Error)
+        Dictionary<(NotificationEventKind Event, string Kind), int> omitted, string kind, NotificationEventKind eventKind, int count)
     {
         if (count > 0)
         {
-            omitted[(eventKind, kind, severity)] = omitted.GetValueOrDefault((eventKind, kind, severity)) + count;
+            omitted[(eventKind, kind)] = omitted.GetValueOrDefault((eventKind, kind)) + count;
         }
     }
 
@@ -781,7 +757,7 @@ public sealed class NotificationJob(
     /// неповне) і <see cref="CollectionCoverage.SkippedNoData"/> (даних за скінчений
     /// період немає, комірку не оновлено) — попередження: людина звіряє джерело.
     /// Решта рядків зведення — збої, як і раніше.
-    /// A channel gets the lines that are at least as serious as its rule asks for, and is told how many more of those there are.
+    /// Серйозність групи — найвища серед її рядків.
     /// </remarks>
     public static NotificationSeverity SeverityOf(string digestKind, string status)
         => digestKind != CoverageKind

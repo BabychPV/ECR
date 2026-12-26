@@ -52,41 +52,8 @@ public sealed partial class NotificationDispatcher(
         ArgumentNullException.ThrowIfNull(notification);
 
         var plan = await store.GetPlanAsync(ct).ConfigureAwait(false);
-        return await DispatchAsync(notification, [.. plan.TargetsOf(notification.Kind, notification.Severity)], ct).ConfigureAwait(false);
-    }
+        var targets = plan.TargetsOf(notification.Kind, notification.Severity).ToList();
 
-    /// <summary>Dispatches an event of several lines: each channel gets one message, with the lines its rule lets through.</summary>
-    /// <param name="kind">The event of the matrix.</param>
-    /// <param name="severities">The seriousness of its lines.</param>
-    /// <param name="from">The message with the lines of this seriousness and more.</param>
-    /// <param name="ct">Cancellation.</param>
-    public async Task<NotificationDispatchResult> DispatchAsync(
-        NotificationEventKind kind, IReadOnlyCollection<NotificationSeverity> severities, Func<NotificationSeverity, NotificationEvent> from,
-        CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(severities);
-        ArgumentNullException.ThrowIfNull(from);
-
-        var plan = await store.GetPlanAsync(ct).ConfigureAwait(false);
-        var reached = new HashSet<int>();
-        var total = new NotificationDispatchResult(0, 0, 0);
-        foreach (var severity in severities.Order())
-        {
-            // A rule lets through everything above its bound, so the first match is the lowest one of the channel.
-            var targets = plan.TargetsOf(kind, severity).Where(c => reached.Add(c.Id)).ToList();
-            if (targets.Count > 0)
-            {
-                var part = await DispatchAsync(from(severity), targets, ct).ConfigureAwait(false);
-                total = new NotificationDispatchResult(total.Sent + part.Sent, total.Failed + part.Failed, total.Suppressed + part.Suppressed);
-            }
-        }
-
-        return total;
-    }
-
-    private async Task<NotificationDispatchResult> DispatchAsync(
-        NotificationEvent notification, List<NotificationChannel> targets, CancellationToken ct)
-    {
         if (targets.Count == 0)
         {
             // No rule for this event is not a configuration error but a normal
