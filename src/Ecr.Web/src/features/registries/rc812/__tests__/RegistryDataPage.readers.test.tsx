@@ -96,8 +96,7 @@ describe('Registry data: who reads a changed value', () => {
 
   it('brings the question to the person and gives the focus back', async () => {
     mockServer({ readers: read });
-    const scrolled = vi.fn();
-    Element.prototype.scrollIntoView = scrolled;
+    const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
     showDataPage();
     await screen.findByRole('grid');
 

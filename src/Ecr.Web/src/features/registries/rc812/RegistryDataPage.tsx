@@ -327,10 +327,8 @@ export function RegistryDataPage(): JSX.Element {
   const canSave = !readOnly && dirty.length > 0 && !locallyInvalid && duplicates.size === 0 && !save.isPending;
   // F158: before a changed value of an existing entry is saved - which formulas and scripts read it.
   const changedFields = [...new Set(dirty.filter((d) => d.id !== null && !d.deleted).flatMap((d) => Object.keys(d.values)))];
-  const checked = useSaveWithReaders(code, changedFields, () => save.mutate());
-  const doSave = (): void => {
-    if (canSave) checked.request();
-  };
+  const checked = useSaveWithReaders(code, changedFields, canSave, () => save.mutate());
+  const doSave = checked.request;
 
   // Ctrl+S — save (§8.8). Ref: the window handler sees fresh state without re-subscribing.
   const saveRef = useRef(doSave);
