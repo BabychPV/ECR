@@ -235,7 +235,7 @@ internal static partial class ApprovedReadsMark
         + "OPTION (RECOMPILE, LOOP JOIN);\n";
 
     /// <summary>The written columns of the window, and 0 where a month has more records than the window: it is named whatever they hold.</summary>
-    private const string ColumnsSql =
+    internal const string ColumnsSql =
         WindowSql + "SELECT ColumnDefId AS [Value] FROM @w WHERE Origin NOT IN " + CalcOrigins
         + " UNION SELECT 0 FROM @w GROUP BY PeriodKey HAVING COUNT(*) > @rows;";
 
@@ -362,10 +362,10 @@ internal static partial class ApprovedReadsMark
 
     private const string DiffersEndSql = "\nOPTION (RECOMPILE, LOOP JOIN);";
 
-    private const string DiffersSql = WindowSql + ReadsSql + "\n" + DiffersSelectSql + DiffersEndSql;
+    internal const string DiffersSql = WindowSql + ReadsSql + "\n" + DiffersSelectSql + DiffersEndSql;
 
     /// <summary>The same with the sheets whose formulas read another month (<see cref="FormulaDiffersSql"/>); one command, one window.</summary>
-    private const string DiffersWithFormulasSql =
+    internal const string DiffersWithFormulasSql =
         WindowSql + ReadsSql + "\n" + FormulaReadsSql + "\n" + DiffersSelectSql + "\n" + FormulaDiffersSql + DiffersEndSql;
 
     /// <summary>
