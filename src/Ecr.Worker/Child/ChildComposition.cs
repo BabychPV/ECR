@@ -92,6 +92,9 @@ internal static class ChildComposition
             services.Remove(descriptor);
         }
 
+        // The start of a run is compared with the edits the API stamped: this process follows the clock of the database too.
+        services.AddHostedService<DatabaseClockRefresher>();
+
         // D-474: реєстр розкладок версій потрібен і тут — без оновлювача задача перерахунку документа річної
         // версії пішла б немаршрутизованим шляхом.
         services.AddHostedService<Ecr.Infrastructure.Persistence.TemplateLayoutRegistryRefresher>();

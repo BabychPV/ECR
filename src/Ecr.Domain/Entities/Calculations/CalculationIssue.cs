@@ -58,6 +58,16 @@ public sealed class CalculationIssue : Entity<long>
     /// </summary>
     public const string YearResultHeldKind = "YearResultHeld";
 
+    /// <summary>
+    /// The table was calculated with a gas composition that does not add up to 100 %. One entry per composition: its entry in the registry of
+    /// cases (<see cref="StepCode"/>; <see cref="OtherCompositions"/> - the ones that are only counted), the sum as it was calculated with
+    /// (<see cref="ErrorCode"/>), the first row that read it and how many compositions the entry stands for (<see cref="AffectedCount"/>).
+    /// </summary>
+    public const string CompositionSumKind = "CompositionSum";
+
+    /// <summary>Stands in <see cref="StepCode"/> of a <see cref="CompositionSumKind"/> for the compositions above the limit of a table.</summary>
+    public const string OtherCompositions = "*";
+
     /// <summary>Стеля колонки <see cref="RowKey"/>.</summary>
     public const int MaxRowKeyLength = 100;
 

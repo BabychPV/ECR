@@ -126,17 +126,39 @@ public sealed record CalculationRunStatusDto(long? RunId, DateTime? FinishedAt, 
 /// документа-джерела за рік.
 /// </param>
 /// <param name="WaitingValues">Values of sources that wait for an approved period, with what to do about them; <c>null</c> — none.</param>
+/// <param name="Compositions">
+/// Gas compositions the months were calculated with although their components do not add up to 100 %: one entry for each composition of a
+/// month; <c>null</c> — none.
+/// </param>
 public sealed record CalculationIssuesDto(
     IReadOnlyList<CalculationIssueDto> Items,
     IReadOnlyList<CalculationIssueTableHintDto>? Tables = null,
     IReadOnlyList<FormulaErrorIssueDto>? FormulaErrors = null,
     int? FormulaErrorTotal = null,
     IReadOnlyList<SourceIssueDto>? SourceIssues = null,
-    IReadOnlyList<Documents.Waiting.WaitingIssueDto>? WaitingValues = null)
+    IReadOnlyList<Documents.Waiting.WaitingIssueDto>? WaitingValues = null,
+    IReadOnlyList<CompositionIssueDto>? Compositions = null)
 {
     /// <summary>✎ C-1: стеля групи «Помилки формул» у відповіді (~150 КБ на найгірший рядок).</summary>
     public const int MaxFormulaErrors = 500;
 }
+
+/// <summary>A gas composition a month was calculated with, whose components do not add up to 100 %.</summary>
+/// <param name="PeriodKey">The month.</param>
+/// <param name="CaseEntryId">The version of the composition; <c>null</c> — the entry stands for the ones that are only counted.</param>
+/// <param name="Sum">Sum of the components at the last calculation, mol %; 0 — it has none; <c>null</c> — not one composition.</param>
+/// <param name="Count">How many compositions the entry stands for; more than one: at least so many.</param>
+/// <param name="StreamName">Name of the stream; <c>null</c> — it has none, or the reader may not see the compositions.</param>
+/// <param name="CaseName">Name of the case; <c>null</c> — the reader may not see the compositions.</param>
+/// <param name="ValidFrom">First day of the version; <c>null</c> — no limit, or the reader may not see the compositions.</param>
+public sealed record CompositionIssueDto(
+    int PeriodKey,
+    long? CaseEntryId,
+    decimal? Sum,
+    int Count,
+    string? StreamName = null,
+    string? CaseName = null,
+    DateOnly? ValidFrom = null);
 
 /// <summary>✎ B80 N4 (R3.2): проблема документа-джерела для місяця документа-споживача.</summary>
 /// <param name="Kind">

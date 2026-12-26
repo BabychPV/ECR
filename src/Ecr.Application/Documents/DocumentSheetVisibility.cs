@@ -542,6 +542,7 @@ public static class DocumentSheetVisibility
         var included = IncludedCodes(document);
         var visibleSheets = (document.Sheets ?? [])
             .Where(s => scope.CanReadSheetCode(SheetCopyNaming.CodeOfStateKey(s.Code)))
+            .Select(s => s.InputClosedMarks is null ? s : s with { InputClosedMarks = MarksOfMonths(s, scope, included) })
             .ToList();
         var visibleCodes = included.Count(scope.CanReadSheetCode);
         var narrowed = IsNarrowed(scope, included);
@@ -583,6 +584,19 @@ public static class DocumentSheetVisibility
                 ? ResultsStaleUndeterminedReason.PartiallyHidden
                 : document.ResultsStaleUndetermined,
         };
+    }
+
+    /// <summary>The marks of a sheet for the months of the card; <c>null</c>: none.</summary>
+    private static List<InputClosedMark>? MarksOfMonths(DocumentSheetState sheet, DocumentReadScope scope, IReadOnlyCollection<string> included)
+    {
+        var code = SheetCopyNaming.CodeOfStateKey(sheet.Code);
+        List<InputClosedMark> marks =
+        [
+            .. sheet.InputClosedMarks!
+                .Where(m => SeesMonth(scope, m.PeriodKey, [code]))
+                .Select(m => m.CausePeriodKey is { } cause && !SeesMonth(scope, cause, included) ? m with { CausePeriodKey = null } : m),
+        ];
+        return marks.Count == 0 ? null : marks;
     }
 
     /// <summary>Застосовує межі до документів сторінки; роль без обмежень — без змін і без запитів.</summary>

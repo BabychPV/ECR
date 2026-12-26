@@ -3,6 +3,8 @@
 using Ecr.Application.Common;
 using Ecr.Application.Ports;
 using Ecr.Calculations;
+using Ecr.Domain.Abstractions;
+using Ecr.Infrastructure;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -59,7 +61,7 @@ public sealed class ChildCompositionTests
         // ✎ D-474: друга (і остання) фонова служба — оновлювач реєстру розкладок версій: без нього перерахунок
         // документа річної версії пішов би немаршрутизованим шляхом. Нічого з черг і розкладів він не бере.
         Assert.Equal(
-            [typeof(TemplateLayoutRegistryRefresher), typeof(EditPathWarmupService), typeof(JobWorker)],
+            [typeof(DatabaseClockRefresher), typeof(TemplateLayoutRegistryRefresher), typeof(EditPathWarmupService), typeof(JobWorker)],
             services.Where(d => d.ServiceType == typeof(IHostedService)).Select(d => d.ImplementationType).ToArray());
 
         var options = Assert.Single(services, d => d.ServiceType == typeof(JobWorkerOptions));
@@ -126,9 +128,12 @@ public sealed class ChildCompositionTests
 
         // ✎ D-474: поруч із виконавцем — оновлювач реєстру розкладок версій; AN-190: і прогрів шляху правки (без Quartz).
         Assert.Equal(
-            [typeof(TemplateLayoutRegistryRefresher), typeof(EditPathWarmupService), typeof(JobWorker)],
+            [typeof(DatabaseClockRefresher), typeof(TemplateLayoutRegistryRefresher), typeof(EditPathWarmupService), typeof(JobWorker)],
             provider.GetServices<IHostedService>().Select(h => h.GetType()).ToArray());
         Assert.False(sp.GetRequiredService<EditPathWarmupOptions>().WarmQuartz);
+
+        // The start of a run is stamped by the clock that is refreshed here, not by the clock of the machine.
+        Assert.Same(sp.GetRequiredService<DatabaseClock>(), sp.GetRequiredService<IClock>());
     }
 
     /// <summary>

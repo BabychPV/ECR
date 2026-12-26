@@ -139,7 +139,8 @@ public sealed class RegistryCompositionSchemaTests(SqlServerFixture sql)
             await new UnitOfWork(db, clock).SaveChangesAsync(CancellationToken.None);
         }
 
-        var firstStamp = Now.AddMinutes(5);
+        // The end of the millisecond: a run that started in it has not read the change (JournalOrder.OfRegistry).
+        var firstStamp = Now.AddMinutes(5).AddMilliseconds(1);
         Assert.Equal(firstStamp, await StampAsync(registryId));
 
         await using (var db = sql.CreateContext())
@@ -158,7 +159,7 @@ public sealed class RegistryCompositionSchemaTests(SqlServerFixture sql)
             await new UnitOfWork(db, clock).SaveChangesAsync(CancellationToken.None);
         }
 
-        Assert.Equal(Now.AddMinutes(15), await StampAsync(registryId));
+        Assert.Equal(Now.AddMinutes(15).AddMilliseconds(1), await StampAsync(registryId));
     }
 
     [Fact]

@@ -34,6 +34,7 @@ public sealed class MaintenancePauseAdapterTests
     {
         var since = Now.AddMinutes(-20);
         var world = new World(Paused, Now);
+        var before = SystemTime.UtcNow();
 
         await world.ExecuteAsync<CountingJob>(attempt: 2, since: since);
 
@@ -42,7 +43,7 @@ public sealed class MaintenancePauseAdapterTests
         var trigger = world.SingleScheduled();
         Assert.Equal("2", trigger.JobDataMap.GetString(QuartzJobScheduler.RetryAttemptKey));
         Assert.Equal("1", trigger.JobDataMap.GetString(QuartzJobAdapter.MaintenancePausedKey));
-        Assert.Equal(new DateTimeOffset(Now.AddMinutes(1)), trigger.StartTimeUtc);
+        Assert.InRange(trigger.StartTimeUtc, before.AddMinutes(1).AddSeconds(-1), SystemTime.UtcNow().AddMinutes(1));
         Assert.Equal(Ticks(since.AddMinutes(1)), trigger.JobDataMap.GetString(JobDeferral.QuartzSinceKey));
     }
 

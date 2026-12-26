@@ -454,6 +454,7 @@ public sealed class RunCalculationHandler(
                         .. profile.HeldYearColumns.Select(c => new CalculationIssueInput(
                             c.TableInstanceId, RowNumber: 0, c.FirstRowKey.Length == 0 ? c.ColumnCode : c.FirstRowKey, c.MethodologyId,
                             ICalculationIssueStore.YearResultHeld, c.ColumnCode, c.MonthDigits, c.Rows)),
+                        .. profile.CompositionReads.Select(CompositionIssues.ToStore),
                     ],
                     ct)
                 .ConfigureAwait(false);

@@ -31,7 +31,7 @@ public sealed class ReportArchiveBranchTests
     [Trait("Finding", "R-1")]
     [InlineData("rpt.v_DocumentCells", new[] { "doc.CellValue ", "doc.TableRow ", "doc.TableInstance " })]
     [InlineData(
-        "rpt.v_DocumentCellsByPermit",
+        "rpt.v_DocumentNumbersByPermit",   // F171: rpt.v_DocumentCellsByPermit is a selection of it
         new[] { "doc.CellValue ", "doc.TableRow ", "doc.TableInstance ", "doc.CellPermitPart " })]
     // P5 (project-window §10.4): стан рядка розрахунку - екземпляри й рядки з arc.*, прогони - чинні (знімок періоду).
     [InlineData(
@@ -51,7 +51,7 @@ public sealed class ReportArchiveBranchTests
         // Two parts, live and archived: a cell is in exactly one of them, so nothing is counted twice. F60 (area-f-late-column): whatever follows them
         // starts from the values the first month leaves out (columns added after its approval), and both parts before it leave exactly these out.
         var lateParts = branches[2..];
-        Assert.Equal(view switch { "rpt.v_DocumentCells" => 1, "rpt.v_DocumentCellsByPermit" => 2, _ => 0 }, lateParts.Length);
+        Assert.Equal(view switch { "rpt.v_DocumentCells" => 1, "rpt.v_DocumentNumbersByPermit" => 2, _ => 0 }, lateParts.Length);
         Assert.All(lateParts, part => Assert.Matches(@"\nFROM rpt\.fn_LateYear(Cells|Values)\(\) AS ", part));
         if (lateParts.Length > 0)
         {

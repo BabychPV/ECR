@@ -21,6 +21,10 @@ const SeededStrings: Record<string, string> = {
   'units.offset': 'Offset to base',
   'units.symbol': 'Symbol',
   'units.name': 'Name',
+  'units.limitMin': 'Least number',
+  'units.limitMax': 'Greatest number',
+  'units.limitHint': 'In this unit; empty = no limit.',
+  'units.limitNotNumber': 'Enter a number.',
   'units.factorHint': 'Multiplier to the base unit.',
   'units.offsetHint': 'Only nonzero for temperature units.',
   'units.edit': 'Edit',
@@ -48,6 +52,7 @@ interface Put {
     nameL10n: Record<string, string>;
     factorToBase: string;
     offsetToBase: string;
+    limits: { min: string | null; max: string | null };
   };
 }
 
@@ -65,6 +70,7 @@ const lb = {
   isBase: false,
   factorToBase: '0.4535923700',
   offsetToBase: '0.0000000000',
+  limits: { min: '0', max: null },
   rowVersion: 'v1',
 };
 
@@ -403,6 +409,49 @@ describe('UnitEditModal: правка одиниці (BE-15 ч.2)', () => {
     expect(alert.textContent).toContain(detail);
     expect(describedText(field(dialog, 'Factor to base'))).not.toContain(detail);
     expect(field(dialog, 'Factor to base').getAttribute('aria-invalid')).not.toBe('true');
+  });
+
+  it('F82: limits of a used unit are edited as text; an empty one is sent as "none"', async () => {
+    const api = mockApi({ usage: { total: 3, items: [] } });
+    const dialog = await openEdit();
+
+    expect(field(dialog, 'Least number').value).toBe('0');
+    expect(field(dialog, 'Greatest number').value).toBe('');
+    fireEvent.change(field(dialog, 'Least number'), { target: { value: '' } });
+    fireEvent.change(field(dialog, 'Greatest number'), { target: { value: '100.50' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(api.puts).toHaveLength(1);
+    });
+    expect(api.puts[0]?.body.limits).toEqual({ min: null, max: '100.5' });
+  });
+
+  it('F82: a limit that is not a number is said at the field and cannot be saved', async () => {
+    mockApi({ usage: { total: 0, items: [] } });
+    const dialog = await openEdit();
+
+    fireEvent.change(field(dialog, 'Greatest number'), { target: { value: 'much' } });
+
+    expect(describedText(field(dialog, 'Greatest number'))).toContain('Enter a number.');
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true);
+  });
+
+  it('F82: 422 limits - the text of the server at the field, not a general error', async () => {
+    const detail = 'The least number of unit "lb" must be below the greatest one.';
+    mockApi({
+      usage: { total: 0, items: [] },
+      puts: [() => problem(422, { detail, errorCode: 'ECR-UOM-0422', messageKey: 'err.ECR-UOM-0422.limits', code: 'lb' })],
+    });
+    const dialog = await openEdit();
+
+    fireEvent.change(field(dialog, 'Greatest number'), { target: { value: '-1' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(describedText(field(dialog, 'Least number'))).toContain(detail);
+    });
+    expect(within(dialog).queryByRole('alert')).toBeNull();
   });
 
   it('решта відмов — через ErrorAlert', async () => {

@@ -26,7 +26,7 @@ public sealed class UnitCatalog(EcrDbContext db) : IUnitCatalog
             .OrderBy(u => u.Code)
             .Select(u => new UnitRow(
                 u.Id, u.Code, u.DimensionId, u.FactorToBase, u.OffsetToBase,
-                u.NumeratorUnitId, u.DenominatorUnitId, u.IsBase, u.SymbolL10n, u.NameL10n))
+                u.NumeratorUnitId, u.DenominatorUnitId, u.IsBase, u.SymbolL10n, u.NameL10n, u.MinValue, u.MaxValue))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -58,7 +58,9 @@ public sealed class UnitCatalog(EcrDbContext db) : IUnitCatalog
                     DimensionCode: dimensionCodes.GetValueOrDefault(u.DimensionId, string.Empty),
                     SymbolL10n: u.SymbolL10n.Values,
                     NameL10n: u.NameL10n.Values,
-                    IsBase: u.IsBase),
+                    IsBase: u.IsBase,
+                    MinValue: u.MinValue,
+                    MaxValue: u.MaxValue),
                 StringComparer.OrdinalIgnoreCase),
             derived);
 
@@ -81,5 +83,7 @@ public sealed class UnitCatalog(EcrDbContext db) : IUnitCatalog
         int? DenominatorUnitId,
         bool IsBase,
         LocalizedText SymbolL10n,
-        LocalizedText NameL10n);
+        LocalizedText NameL10n,
+        decimal? MinValue,
+        decimal? MaxValue);
 }

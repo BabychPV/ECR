@@ -19,17 +19,22 @@ public interface IDocumentCalcStatusStore
         long documentId, int projectId, int periodKey, int? year, CancellationToken ct);
 
     /// <summary>
-    /// fx-approved-month-mark: months with an approved sheet whose methodologies read data of another month that was changed after the approval.
+    /// fx-approved-month-mark: months with an approved sheet whose methodologies or formulas read data of another month that was changed after the
+    /// approval. The approved numbers stay.
     /// </summary>
     /// <param name="documentId">Document.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Every such month once, with the first change (UTC).</returns>
     public Task<IReadOnlyList<StaleMonthFact>> ApprovedReadsChangedAsync(long documentId, CancellationToken ct);
 
-    /// <summary>Перерахунки документа (<c>IRecalculationJob</c>) у станах <c>Queued</c>/<c>Running</c>.</summary>
+    /// <summary>
+    /// The queued and running jobs that calculate the document: its recalculations, the formulas of an edit, the jobs of its project that name
+    /// it. What is owed without such a job is known by <see cref="ISourceCascadePendingGate"/> alone.
+    /// </summary>
     /// <param name="documentId">Документ.</param>
+    /// <param name="year">Year on the screen: a job of formulas is listed only when it touches this year, as the gate holds it.</param>
     /// <param name="ct">Токен скасування.</param>
-    public Task<IReadOnlyList<ActiveRecalculationFact>> ActiveAsync(long documentId, CancellationToken ct);
+    public Task<IReadOnlyList<ActiveRecalculationFact>> ActiveAsync(long documentId, int year, CancellationToken ct);
 
     /// <summary>Кінець останнього актуального прогону документа (власного чи проєктного) за періоди.</summary>
     /// <param name="documentId">Документ.</param>

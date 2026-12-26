@@ -241,13 +241,13 @@ public sealed partial class QuartzJobScheduler(
             .StoreDurably()
             .Build();
 
-        // ✎ D-577 (Q2): відкладена постановка (вікно злиття) — старт через <paramref name="delay"/> за годинником застосунку;
-        // без годинника (ручна збірка в тестах) — одразу, як доти.
+        // ✎ D-577 (Q2): відкладена постановка (вікно злиття) — старт через <paramref name="delay"/>; без годинника (ручна збірка в
+        // тестах) — одразу, як доти. The trigger goes by the clock of the machine (QuartzMoment), the stored moment by the clock of the program.
         var delayedStart = delay > TimeSpan.Zero && clock is not null ? clock.UtcNow + delay : (DateTime?)null;
-        var trigger = delayedStart is { } startAt
+        var trigger = delayedStart is not null
             ? TriggerBuilder.Create()
                 .WithIdentity($"{jobId}-trigger")
-                .StartAt(new DateTimeOffset(startAt, TimeSpan.Zero))
+                .StartAt(QuartzMoment.After(delay))
                 .Build()
             : TriggerBuilder.Create()
                 .WithIdentity($"{jobId}-trigger")

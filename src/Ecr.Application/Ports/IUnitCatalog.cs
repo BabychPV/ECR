@@ -67,10 +67,14 @@ public sealed record UnitCatalogSnapshot(
 /// заповненим, а тест-дублери, що не задають його явно, — порожнім, і це
 /// навмисно не ламає їх.
 /// </remarks>
+/// <param name="MinValue">The least number the unit can carry, in the unit itself; <c>null</c> - no lower limit.</param>
+/// <param name="MaxValue">The greatest number the unit can carry; <c>null</c> - no upper limit.</param>
 public sealed record UnitRef(
     int Id, string Code, byte DimensionId, decimal FactorToBase = 1m, decimal OffsetToBase = 0m,
     string DimensionCode = "",
     IReadOnlyDictionary<string, string>? SymbolL10n = null,
     IReadOnlyDictionary<string, string>? NameL10n = null,
     bool IsBase = false,
-    int? UsedIn = null);
+    int? UsedIn = null,
+    decimal? MinValue = null,
+    decimal? MaxValue = null);

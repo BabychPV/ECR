@@ -1,7 +1,9 @@
 // tests/Ecr.Application.Tests/Documents/GetCalculationIssuesHandlerTests.cs
+using Ecr.Application.Calculations.Dto;
 using Ecr.Application.Common;
 using Ecr.Application.Documents;
 using Ecr.Application.Errors;
+using Ecr.Application.GasComposition;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Enums;
@@ -174,9 +176,60 @@ public sealed class GetCalculationIssuesHandlerTests
                 StepCode: column, ErrorCode: "001000000000", AffectedCount: 2);
     }
 
+    private static CalculationIssueRow Composition(int table, string entry, string? sum, int count = 1, int minutes = 0)
+        => new(table, "T", null, 1, "R1", ICalculationIssueStore.CompositionSum, "M1", Detected.AddMinutes(minutes),
+            StepCode: entry, ErrorCode: sum, AffectedCount: count);
+
+    [Fact]
+    public async Task Wrong_composition_is_one_entry_of_the_month_with_its_name()
+    {
+        var store = Substitute.For<IGasCompositionStore>();
+        store.ListCaseNamesAsync(Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
+            .Returns([new GasCaseName(11, "Stream 4", "Case A", new DateOnly(2026, 1, 1))]);
+        var (handler, _) = Arrange(
+            deny: false, visibleDocument: true, compositions: store, seesCompositions: true,
+            extra: t => [Composition(t, "11", "95"), Composition(t, "*", null, 2)],
+            ofHidden: t => [Composition(t, "11", "96", minutes: 5), Composition(t, "*", null, 5)]);
+
+        var result = await handler.HandleAsync(Document, Period, null, CancellationToken.None);
+
+        Assert.DoesNotContain(result.Items, i => i.Kind == ICalculationIssueStore.CompositionSum);
+        Assert.Equal(
+            [
+                new CompositionIssueDto(Period, 11, 96m, 1, "Stream 4", "Case A", new DateOnly(2026, 1, 1)),
+                new CompositionIssueDto(Period, null, null, 5),
+            ],
+            result.Compositions!);
+        await store.Received(1).ListCaseNamesAsync(Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Without_the_right_to_see_compositions_no_name_is_read()
+    {
+        var store = Substitute.For<IGasCompositionStore>();
+        var (handler, _) = Arrange(
+            deny: false, visibleDocument: true, compositions: store, extra: t => [Composition(t, "11", "95")]);
+
+        var result = await handler.HandleAsync(Document, Period, null, CancellationToken.None);
+
+        Assert.Equal([new CompositionIssueDto(Period, 11, 95m, 1)], result.Compositions!);
+        await store.DidNotReceiveWithAnyArgs().ListCaseNamesAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task Composition_read_only_by_a_hidden_table_is_not_told()
+    {
+        var (handler, _) = Arrange(deny: true, visibleDocument: true, ofHidden: t => [Composition(t, "11", "95")]);
+
+        var result = await handler.HandleAsync(Document, Period, null, CancellationToken.None);
+
+        Assert.Null(result.Compositions);
+    }
+
     private static (GetCalculationIssuesHandler Handler, ICalculationIssueStore Issues) Arrange(
         bool deny, bool visibleDocument, long? copyId = null, Func<int, CalculationIssueRow[]>? extra = null,
-        ICalculationTraceReader? traces = null, Func<int, int, CalculationIssueRow[]>? ofColumn = null)
+        ICalculationTraceReader? traces = null, Func<int, int, CalculationIssueRow[]>? ofColumn = null,
+        IGasCompositionStore? compositions = null, bool seesCompositions = false, Func<int, CalculationIssueRow[]>? ofHidden = null)
     {
         var template = new TemplateBuilder();
         var visibleSheet = template.Sheet("S1");
@@ -189,6 +242,11 @@ public sealed class GetCalculationIssuesHandlerTests
         var builder = new AccessBuilder { UserId = 9 }
             .Permission(GetCalculationIssuesHandler.Permission)
             .Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read);
+        if (seesCompositions)
+        {
+            builder.Permission(GasCompositionPermissions.View);
+        }
+
         if (deny)
         {
             builder.Deny(ResourceKind.Sheet, hiddenSheet.Id);
@@ -209,11 +267,12 @@ public sealed class GetCalculationIssuesHandlerTests
                   new CalculationIssueRow(hiddenTable.Id, "T2", copyId, 1, "R1", "NoMatchingRule", "M2", Detected),
                   .. extra?.Invoke(visibleTable.Id) ?? [],
                   .. ofColumn?.Invoke(visibleTable.Id, column.Id) ?? [],
+                  .. ofHidden?.Invoke(hiddenTable.Id) ?? [],
               ]);
 
         var user = Substitute.For<ICurrentUser>();
         user.UserId.Returns(9);
 
-        return (new GetCalculationIssuesHandler(issues, access, user, traces: traces), issues);
+        return (new GetCalculationIssuesHandler(issues, access, user, traces: traces, compositions: compositions), issues);
     }
 }
