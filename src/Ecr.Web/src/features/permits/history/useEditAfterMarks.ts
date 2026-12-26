@@ -20,7 +20,8 @@ interface EditableGrid extends HTMLElement {
  * fx-small-findings AC-1: which editor opens is decided when it is known which cells two permits share. That comes ~0.4 s after the
  * cells: Enter in between opened the ordinary editor, and the number typed there was refused by the server.
  *
- * ⛔ A typed character is never held: it opens the ordinary editor at once and ends the wait.
+ * ⛔ A typed character that opens an editor is never held here: the ordinary editor opens at once and the wait ends. One typed during the
+ * wait stays with `keyCommitGate` until the answer (F255).
  *
  * @param unknown it isn't known yet which cells are shared.
  * @param mayBeShared whether the cell can be one at all (a number).
