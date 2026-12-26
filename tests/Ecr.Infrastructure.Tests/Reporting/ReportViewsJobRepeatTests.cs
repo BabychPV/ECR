@@ -50,7 +50,7 @@ public sealed class ReportViewsJobRepeatTests : IAsyncLifetime
         Assert.Empty(await MadeAsync());
 
         // A change of its template is work again, for that template only.
-        await ExecuteAsync($"UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE Id = {first.ColumnId}");
+        await ExecuteAsync($"DISABLE TRIGGER cfg.TR_ColumnDef_Immutable ON cfg.ColumnDef; UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE Id = {first.ColumnId}; ENABLE TRIGGER cfg.TR_ColumnDef_Immutable ON cfg.ColumnDef;");
         await RunJobAsync(new ReportViewsTask(first.TemplateId, first.VersionId));
         Assert.Equal(Names(first), await MadeAsync());
         Assert.DoesNotContain(first.Column, await ColumnsAsync(first.View));

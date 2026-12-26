@@ -141,6 +141,22 @@ public sealed partial class ReportViewYearComputedTests
     }
 
     /// <summary>
+    /// The list of archived months is made anew for every part of a view that asks for it, and most of the price of a report of one document is that. The
+    /// parts of late columns ask for their own months only: the views make the list twice, for the hot and the archive part, as before.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "area-f-late-column")]
+    [InlineData("rpt.v_DocumentCells", 2)]
+    [InlineData("rpt.v_DocumentCellsByPermit", 2)]
+    [InlineData("rpt.fn_LateYearCells", 0)]
+    [InlineData("rpt.fn_LateYearValues", 0)]
+    public async Task The_parts_of_late_columns_do_not_make_the_list_of_archived_months_again(string name, int expected)
+    {
+        var text = (string)(await QueryAsync($"SELECT OBJECT_DEFINITION(OBJECT_ID(N'{name}'))")).Single()[0]!;
+        Assert.Equal(expected, text.Split("JOIN rpt.fn_ArchivedMonths()").Length - 1);
+    }
+
+    /// <summary>
     /// The column is in version 1 and not in version 2; the document was approved on 2 and moved back to 1. The order of the versions says nothing about
     /// the way a document went, so the views of version 1 ask too, as soon as version 2 is published.
     /// </summary>
