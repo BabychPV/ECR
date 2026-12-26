@@ -111,6 +111,24 @@ public sealed class RptContractTests(SqlServerFixture sql)
         Assert.Equal(("RowKind", "nvarchar", 20, true), actual[^1]);
     }
 
+    /// <summary>The by-permit view: columns are only added, and only at the end.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F161")]
+    public async Task The_by_permit_view_gets_new_columns_at_the_end_only()
+    {
+        var actual = await ColumnsAsync("rpt", "v_DocumentCellsByPermit");
+
+        Assert.Equal(
+            [
+                "ProjectId", "ProjectCode", "DocumentId", "DocumentKey", "PeriodKey", "SheetCode", "SheetCopyOrdinal", "TableCode", "RowId", "RowKey",
+                "ColumnCode", "MonthNumber", "PermitId", "PermitCode", "PermitSource", "IsPart", "PartNo", "DayFrom", "DayTo", "ValueNumeric",
+                "IsCalculated", "Status", "IsArchived", "RowNameL10n", "RowParentKey", "RowMonth", "RowKind", "PermitEntryCode", "PermitNumber",
+            ],
+            actual.Select(c => c.Name));
+    }
+
     private async Task<IReadOnlyList<(string Name, string Type, int MaxLength, bool IsNullable)>> ColumnsAsync(
         string schema,
         string view)
