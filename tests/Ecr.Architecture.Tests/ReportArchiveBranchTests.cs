@@ -48,10 +48,23 @@ public sealed class ReportArchiveBranchTests
         var body = sql[start..end];
 
         var branches = body.Split("\nUNION ALL\n");
-        // Two parts, live and archived: a cell is in exactly one of them, so nothing is counted twice.
-        Assert.Equal(2, branches.Length);
-        Assert.EndsWith(";", branches[1], StringComparison.Ordinal);
-        AssertRepeats(branches[0], branches[1][..^1], archivedTables);
+        // Two parts, live and archived: a cell is in exactly one of them, so nothing is counted twice. F60 (area-f-late-column): whatever follows them
+        // starts from the values the first month leaves out (columns added after its approval), and both parts before it leave exactly these out.
+        var lateParts = branches[2..];
+        Assert.Equal(view switch { "rpt.v_DocumentCells" => 1, "rpt.v_DocumentCellsByPermit" => 2, _ => 0 }, lateParts.Length);
+        Assert.All(lateParts, part => Assert.Matches(@"\nFROM rpt\.fn_LateYear(Cells|Values)\(\) AS ", part));
+        if (lateParts.Length > 0)
+        {
+            Assert.All(branches[..2], part => Assert.Contains("NOT EXISTS (SELECT 1 FROM rpt.fn_LateColumns() AS lc WHERE", part, StringComparison.Ordinal));
+        }
+
+        Assert.EndsWith(";", branches[^1], StringComparison.Ordinal);
+        branches[^1] = branches[^1][..^1];
+        AssertRepeats(branches[0], branches[1], archivedTables);
+        if (lateParts.Length == 2)
+        {
+            AssertRepeats(branches[2], branches[3], ["doc.CellValue ", "doc.TableRow ", "doc.TableInstance ", "doc.CellPermitPart "]);
+        }
     }
 
     private static void AssertRepeats(string hot, string archived, string[] archivedTables)

@@ -280,6 +280,84 @@ BEGIN
 END;
 GO
 
+-- F60: a table of a year sheet with one row a year (rpt.fn_YearTables, ReadAs = 3) has only the row of the first month, and that row leaves out a
+-- number of a column added after its approval. The data set still gives the number, with the status of the first month that has it, as the long view
+-- does (rpt.fn_LateYearValues); its cells are read by the row, and only for documents that have such a value. NULL: no such column among those used, so the view is read as it is. @Alias, @Used - as in rpt.usp_DatasetYearSource.
+CREATE OR ALTER FUNCTION rpt.fn_DatasetLateSource (
+    @TemplateCode nvarchar(100), @SheetCode nvarchar(100), @TableCode nvarchar(100), @ObjectId int, @Alias sysname, @Used nvarchar(max))
+RETURNS nvarchar(max)
+AS
+BEGIN
+    DECLARE @late TABLE (Name sysname COLLATE DATABASE_DEFAULT NOT NULL PRIMARY KEY, TypeText nvarchar(60) NOT NULL, Ids nvarchar(max) NOT NULL, Raw1 nvarchar(200) NOT NULL);
+    DECLARE @def TABLE (Id int NOT NULL PRIMARY KEY, Code nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL, DataType tinyint NOT NULL);
+    INSERT INTO @def (Id, Code, DataType)
+    SELECT cd.Id, cd.Code, cd.DataType
+      FROM cfg.Template AS t
+      JOIN cfg.TemplateVersion AS tv ON tv.TemplateId = t.Id AND tv.Layout = 1 AND tv.[Status] IN (1, 2)
+      JOIN cfg.SheetDef AS sd ON sd.TemplateVersionId = tv.Id AND sd.Code = @SheetCode
+      JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id AND td.Code = @TableCode
+      JOIN rpt.fn_YearTables() AS yt ON yt.TableDefId = td.Id AND yt.ReadAs = 3
+     CROSS APPLY rpt.fn_ColumnsAddedLater(td.Id) AS n
+      JOIN cfg.ColumnDef AS cd ON cd.Id = n.ColumnDefId
+     WHERE t.Code = @TemplateCode;
+    IF NOT EXISTS (SELECT 1 FROM @def)
+        RETURN NULL;
+
+    INSERT INTO @late (Name, TypeText, Ids, Raw1)
+    SELECT c.name, CASE WHEN ty.name IN (N'decimal', N'numeric') THEN CONCAT(ty.name, N'(', c.[precision], N', ', c.scale, N')')
+                        WHEN ty.name = N'nvarchar' THEN CONCAT(ty.name, N'(', CASE WHEN c.max_length = -1 THEN N'max' ELSE CAST(c.max_length / 2 AS nvarchar(5)) END, N')')
+                        WHEN ty.name = N'datetime2' THEN CONCAT(ty.name, N'(', c.scale, N')')
+                        ELSE ty.name END,
+           STUFF((SELECT CONCAT(N', ', i.Id) FROM @def AS i WHERE i.Code = k.Code ORDER BY i.Id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N''),
+           CASE WHEN c.name COLLATE DATABASE_DEFAULT <> k.Code AND k.DataType IN (6, 8) THEN N'CASE WHEN c.ValueNumeric IS NULL THEN c.ValueString END'
+                WHEN ty.name = N'nvarchar' AND k.DataType <> 0 THEN N'COALESCE(c.ValueString, CAST(c.ValueNumeric AS nvarchar(60)))'
+                WHEN k.DataType = 0 THEN N'c.ValueString' WHEN k.DataType = 3 THEN N'CAST(c.ValueBool AS tinyint)' WHEN k.DataType = 4 THEN N'c.ValueDate'
+                WHEN k.DataType = 5 THEN N'c.ValueRegistryEntryId' WHEN k.DataType = 7 THEN N'c.ValueUnitId' ELSE N'c.ValueNumeric' END
+      FROM sys.columns AS c
+      JOIN sys.types AS ty ON ty.user_type_id = c.system_type_id
+     CROSS APPLY (SELECT TOP (1) d.Code, d.DataType FROM @def AS d
+                   WHERE c.name COLLATE DATABASE_DEFAULT IN (d.Code, CASE WHEN d.DataType = 5 THEN d.Code + N'_Id' WHEN d.DataType IN (6, 8) THEN d.Code + N'_Text' END)
+                   ORDER BY LEN(d.Code) DESC, d.Id DESC) AS k
+     WHERE c.object_id = @ObjectId AND CHARINDEX(@Alias + N'.' + QUOTENAME(c.name), @Used) > 0;
+    IF NOT EXISTS (SELECT 1 FROM @late)
+        RETURN NULL;
+
+    DECLARE @ids nvarchar(max) = STUFF((SELECT CONCAT(N', ', x.Id) FROM (SELECT DISTINCT i.Id FROM @def AS i JOIN @late AS l ON l.Name IN (i.Code, i.Code + N'_Id', i.Code + N'_Text')) AS x
+                                         ORDER BY x.Id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'');
+    DECLARE @rank nvarchar(200) = N' WHEN 0 THEN 0 WHEN 3 THEN 1 WHEN 1 THEN 2 WHEN 2 THEN 3 ELSE 0 END';
+    RETURN CONCAT(CAST(N'(SELECT ' AS nvarchar(max)),
+        STUFF((SELECT N', ' + CASE WHEN c.name = N'_Status'
+                                   THEN CONCAT(N'CAST(CASE WHEN y.[_has] = 1 AND ly.StatusRank < CASE w.[_Status]', @rank, N' THEN CASE ly.StatusRank WHEN 0 THEN 0 WHEN 1 THEN 3 ELSE 1 END ELSE w.[_Status] END AS tinyint) AS [_Status]')
+                                   WHEN l.Name IS NOT NULL
+                                   THEN CONCAT(N'COALESCE(w.', QUOTENAME(c.name), N', CAST(y.', QUOTENAME(c.name), N' AS ', l.TypeText, N')) AS ', QUOTENAME(c.name))
+                                   ELSE N'w.' + QUOTENAME(c.name) END
+                 FROM sys.columns AS c LEFT JOIN @late AS l ON l.Name = c.name COLLATE DATABASE_DEFAULT
+                WHERE c.object_id = @ObjectId AND (c.name LIKE N'[_]%' OR CHARINDEX(@Alias + N'.' + QUOTENAME(c.name), @Used) > 0)
+                ORDER BY c.column_id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N''), N'
+   FROM rpt.', QUOTENAME(OBJECT_NAME(@ObjectId)), N' AS w
+   LEFT JOIN (SELECT v.DocumentId, v.PeriodKey, MIN(CASE st.Status', @rank, N') AS StatusRank',
+        (SELECT CONCAT(N', MAX(CASE WHEN v.ColumnDefId IN (', l.Ids, N') THEN 1 END) AS ', QUOTENAME(l.Name))
+           FROM @late AS l ORDER BY l.Name FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), N'
+                FROM rpt.fn_LateYearValues() AS v
+                JOIN cfg.TableDef AS td ON td.Id = v.TableDefId
+                LEFT JOIN wf.ApprovalState AS st ON st.DocumentId = v.DocumentId AND st.SheetDefId = td.SheetDefId AND st.PeriodKey = v.ShownIn AND st.SheetCopyId IS NULL
+               WHERE v.ColumnDefId IN (', @ids, N')
+               GROUP BY v.DocumentId, v.PeriodKey) AS ly ON ly.DocumentId = w.[_DocumentId] AND ly.PeriodKey = w.[_PeriodKey] AND w.[_SheetCopyOrdinal] = 1
+  OUTER APPLY (SELECT MAX(1) AS [_has]',
+        (SELECT CONCAT(N', MAX(CASE WHEN c.ColumnDefId IN (', l.Ids, N') THEN ', l.Raw1, N' END) AS ', QUOTENAME(l.Name))
+           FROM @late AS l ORDER BY l.Name FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), N'
+                 FROM (SELECT cv.ColumnDefId, cv.ValueString, cv.ValueNumeric, cv.ValueDate, cv.ValueBool, cv.ValueRegistryEntryId, cv.ValueUnitId
+                         FROM doc.CellValue AS cv
+                        WHERE w.[_IsArchived] = 0 AND cv.PeriodKey = ly.PeriodKey AND cv.TableRowId = w.[_RowId] AND cv.ColumnDefId IN (', @ids, N') AND cv.IsEmpty = 0
+                       UNION ALL
+                       SELECT cv.ColumnDefId, cv.ValueString, cv.ValueNumeric, cv.ValueDate, cv.ValueBool, cv.ValueRegistryEntryId, cv.ValueUnitId
+                         FROM arc.CellValue AS cv
+                        WHERE w.[_IsArchived] = 1 AND cv.PeriodKey = ly.PeriodKey AND cv.TableRowId = w.[_RowId] AND cv.ColumnDefId IN (', @ids, N') AND cv.IsEmpty = 0) AS c
+                WHERE ', STUFF((SELECT CONCAT(N' OR (ly.', QUOTENAME(l.Name), N' = 1 AND c.ColumnDefId IN (', l.Ids, N'))')
+                                  FROM @late AS l ORDER BY l.Name FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 4, N''), N') AS y)');
+END;
+GO
+
 -- Text of the wide view with one row a year for its year sheets (in brackets, to stand after FROM or JOIN):
 --   * a month column (cfg.ColumnDef.MonthNumber) - from the row of its own month. The first row alone is not enough: the stable view gives a
 --     month's value in the rows of the other months only when all versions of the table have months in columns. Any other column - from the
@@ -304,7 +382,7 @@ BEGIN
     -- of them are carried as text: MAX gets the value of ONE row, never compares it with another, and both ways are exact.
     DECLARE @col TABLE (Id int NOT NULL PRIMARY KEY, Name sysname NOT NULL, TypeName sysname NOT NULL, TypeText nvarchar(60) NOT NULL,
                         Bytes int NOT NULL, Mo tinyint NOT NULL, IsTotal bit NOT NULL,
-                        Pack nvarchar(200) NULL, Unpack nvarchar(200) NULL, Cond nvarchar(max) NULL, HasValue nvarchar(400) NULL, Blk int NULL, At int NULL);
+                        IsLate bit NOT NULL DEFAULT (0), Pack nvarchar(200) NULL, Unpack nvarchar(200) NULL, Cond nvarchar(max) NULL, HasValue nvarchar(400) NULL, Blk int NULL, At int NULL);
     -- Columns of the table by code, once for all: the month - of the newest version. HasFormula - in any version computed, or written by a formula
     -- in EVERY row; a formula of one cell or of a row makes a total in its own row only (@totalCells, @totalRows below).
     DECLARE @def TABLE (Code nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL PRIMARY KEY, Mo tinyint NULL, HasFormula bit NOT NULL);
@@ -333,6 +411,13 @@ BEGIN
                    ORDER BY LEN(x.Code) DESC) AS d
      WHERE c.object_id = @ObjectId AND c.name NOT LIKE N'[_]%'
        AND CHARINDEX(@Alias + N'.' + QUOTENAME(c.name), @Used) > 0;
+    -- F60: a column that an earlier version does not have may be empty in the first month, when that month was approved without it. All months of
+    -- the wide view show the same number of the year, so it is taken from any month that shows it.
+    UPDATE n SET IsLate = 1
+      FROM @col AS n
+      JOIN (SELECT DISTINCT a.Code FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y CROSS APPLY rpt.fn_ColumnsAddedLater(y.TableDefId) AS a) AS k
+        ON n.Name COLLATE DATABASE_DEFAULT IN (k.Code, k.Code + N'_Id', k.Code + N'_Text')
+     WHERE n.Mo = 0;
     DECLARE @wide bit = CASE WHEN (SELECT SUM(Bytes) FROM @col) > 6000 THEN 1 ELSE 0 END;
     -- @cut: bounds inside a year (area-f-owner-month-once). The row stays one for the year; the months outside the bounds give it nothing.
     DECLARE @cut nvarchar(100) = CASE WHEN @From % 100 <> 1 OR @To % 100 <> 12 THEN CONCAT(N' BETWEEN ', COALESCE(@From, 0), N' AND ', COALESCE(@To, 999912)) END;
@@ -399,6 +484,8 @@ BEGIN
           FROM @col AS n LEFT JOIN @rowTotal AS t ON t.Id = n.Id LEFT JOIN @cell AS c ON c.Id = n.Id
          WHERE n.Mo = 0 AND (n.IsTotal = 1 OR t.Id IS NOT NULL OR c.Id IS NOT NULL);
 
+    UPDATE @col SET Cond = REPLACE(Cond, N'p.IsFirst = 1', N'(p.IsFirst = 1 OR p.IsYear = 1)') WHERE IsLate = 1;
+
     -- rpt-wide-view-row-size: as text a number takes up to 30 bytes, and the wide view gives the columns side by side on their way INTO the
     -- grouping: a row may be refused all the same. So the numbers are read as blocks from the view beside, where there is one (rpt.fn_BlockViewName) and taken out after the grouping. @group - a block
     -- under one condition.
@@ -458,10 +545,19 @@ BEGIN
                                     FROM sys.columns AS c
                                    WHERE c.object_id = @ObjectId AND c.name LIKE N'[_]%' AND c.name NOT IN (N'_Status', N'_RecalculatedAfterSubmission')
                                    ORDER BY c.column_id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)');
+    -- Statuses from the lowest: draft, rejected, submitted, approved.
+    DECLARE @rank nvarchar(200) = N'CASE w.[_Status] WHEN 0 THEN 0 WHEN 3 THEN 1 WHEN 1 THEN 2 ELSE 3 END';
     DECLARE @take nvarchar(max) = (SELECT N',
         ' + REPLACE(n.Unpack, N'{0}', N'MAX(CASE WHEN ' + n.Cond + N' THEN ' + REPLACE(n.Pack, N'{0}', N'w.' + QUOTENAME(n.Name)) + N' END)')
                                           + N' AS ' + QUOTENAME(n.Name)
                                      FROM @col AS n WHERE n.Blk IS NULL ORDER BY n.Id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)');
+    -- F60: for every such column whether the first month shows it (_f) and the lowest status of the months that do (_l): the row takes that status when
+    -- the first month leaves the number out, so it is never "approved" because of a month approved without it.
+    DECLARE @lateTake nvarchar(max) = (SELECT CONCAT(N',
+        MAX(CASE WHEN p.IsFirst = 1 AND ', n.HasValue, N' THEN 1 END) AS [_f', n.Id, N'], MIN(CASE WHEN p.IsYear = 1 AND ', n.HasValue, N' THEN ', @rank, N' END) AS [_l', n.Id, N']')
+                                         FROM @col AS n WHERE n.IsLate = 1 ORDER BY n.Id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)');
+    DECLARE @lateRank nvarchar(max) = (SELECT CONCAT(N', (CASE WHEN a.[_f', n.Id, N'] IS NULL THEN a.[_l', n.Id, N'] END)')
+                                         FROM @col AS n WHERE n.IsLate = 1 ORDER BY n.Id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)');
     DECLARE @blocks nvarchar(max) = (SELECT CONCAT(N',
         MAX(CASE WHEN ', g.Cond, N' THEN w.[_b', g.Blk, @tok, N'] END) AS [_y', g.No, N']')
                                        FROM @group AS g ORDER BY g.No FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)');
@@ -471,8 +567,6 @@ BEGIN
                                        ORDER BY n.Id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)');
     DECLARE @counts nvarchar(200) = N'CASE WHEN h.HasMonth = 1 OR (h.HasShared = 1 AND p.IsFirst = 1) THEN ';
 
-    -- Statuses from the lowest: draft, rejected, submitted, approved.
-    DECLARE @rank nvarchar(200) = N'CASE w.[_Status] WHEN 0 THEN 0 WHEN 3 THEN 1 WHEN 1 THEN 2 ELSE 3 END';
     DECLARE @codes nvarchar(1000) = CONCAT(N'N''', REPLACE(@TemplateCode, N'''', N''''''), N''', N''', REPLACE(@SheetCode, N'''', N''''''), N''', N''',
                                            REPLACE(@TableCode, N'''', N''''''), N'''');
     -- o: the document stands before the wide view, like the project and the year. A filter on it does not pass the grouping by itself: a
@@ -487,7 +581,7 @@ BEGIN
         MAX(CASE WHEN p.IsFirst = 1 THEN w.[_Status] END) AS [_FirstStatus],
         CAST(COALESCE(MAX(', @counts, N'w.[_RecalculatedAfterSubmission] END), MAX(CASE WHEN p.IsFirst = 1 THEN w.[_RecalculatedAfterSubmission] END))
              AS tinyint) AS [_ValueRecalculated],
-        COALESCE(MAX(', @counts, N'w.[_PeriodKey] END), MIN(w.[_PeriodKey])) AS [_ValuePeriodKey]', @take, @blocks, N'
+        COALESCE(MAX(', @counts, N'w.[_PeriodKey] END), MIN(w.[_PeriodKey])) AS [_ValuePeriodKey]', @take, @blocks, @lateTake, N'
    FROM rpt.', QUOTENAME(@from1), N' AS w
   CROSS APPLY rpt.fn_DatasetYearRow(', @codes, N', w.[_TemplateVersion], w.[_DocumentId], w.[_PeriodKey], w.[_SheetCopyOrdinal]) AS p
   CROSS APPLY (SELECT ', COALESCE(N'CASE ' + CASE WHEN @cut IS NULL THEN N'' ELSE N'WHEN NOT w.[_PeriodKey]' + @cut + N' THEN 0 ELSE CASE ' END + N'w.[_PeriodKey] % 100' + @hasMonth + N' ELSE 0 END' + CASE WHEN @cut IS NULL THEN N'' ELSE N' END' END, N'0'), N' AS HasMonth, ',
@@ -500,7 +594,7 @@ BEGIN
   GROUP BY w.[_ProjectId], w.[_ProjectCode], w.[_DocumentId], w.[_DocumentKey], w.[_RowKey], w.[_SheetCopyOrdinal]', CASE WHEN @numbers IS NOT NULL THEN N') AS z' END, N') AS a
   CROSS APPLY (SELECT ',
                     COALESCE(N'CASE WHEN ' + @hasTotal + N' THEN 1 ELSE 0 END', N'0'), N' AS Total) AS t
-  CROSS APPLY (SELECT MIN(r.R) AS R FROM (VALUES (a.[_ValueRank]), (CASE WHEN t.Total = 1 THEN a.[_TotalRank] END)) AS r (R)) AS q
+  CROSS APPLY (SELECT MIN(r.R) AS R FROM (VALUES (a.[_ValueRank]), (CASE WHEN t.Total = 1 THEN a.[_TotalRank] END)', @lateRank, N') AS r (R)) AS q
   CROSS APPLY (SELECT CASE q.R WHEN 0 THEN 0 WHEN 1 THEN 3 WHEN 2 THEN 1 WHEN 3 THEN 2 END AS S) AS v',
         CASE WHEN @From IS NULL AND @To IS NULL THEN N''
              ELSE CONCAT(N'
@@ -1126,6 +1220,23 @@ BEGIN
             IF @jn > 0
                 SET @svcList = REPLACE(@svcList, N's.[_Status]', CONCAT(N'CAST(COALESCE((SELECT CASE MIN(CASE WHEN x.S IS NULL THEN NULL WHEN x.S = 0 THEN 0 WHEN x.S = 3 THEN 1 WHEN x.S = 1 THEN 2 ELSE 3 END)
              WHEN 0 THEN 0 WHEN 1 THEN 3 WHEN 2 THEN 1 WHEN 3 THEN 2 END FROM (VALUES ', @statuses, N') AS x (S)), s.[_Status]) AS tinyint) AS [_Status]'));
+        END
+
+        -- F60: a table with one row a year as such, this one or a joined one (rpt.fn_DatasetLateSource).
+        DECLARE @lateUsed nvarchar(max) = CONCAT(@colList, N' ', @joinSql, N' ', @where), @lateN int = 0, @lateView sysname, @lateAs sysname, @lateSql nvarchar(max);
+        IF @oneRowAYear = 0 AND @shape = 0
+            SET @srcText = COALESCE(rpt.fn_DatasetLateSource(@tpl, @sheet, @tbl, @oid, N's', @lateUsed), @srcText);
+        WHILE 1 = 1
+        BEGIN
+            SELECT TOP (1) @lateN = j.N, @lateView = j.ViewName, @lateAs = j.Prefix,
+                   @lateSql = rpt.fn_DatasetLateSource(@tpl,
+                                                       JSON_VALUE(@joins, CONCAT(N'$[', j.N - 1, N'].target.sheet')),
+                                                       JSON_VALUE(@joins, CONCAT(N'$[', j.N - 1, N'].target.table')), j.Oid, j.Prefix, @lateUsed)
+              FROM @join AS j WHERE j.Used = 1 AND j.SameDoc = 1 AND j.N > @lateN ORDER BY j.N;
+            IF @@ROWCOUNT = 0
+                BREAK;
+            IF @lateSql IS NOT NULL
+                SET @joinSql = REPLACE(@joinSql, CONCAT(N'rpt.', QUOTENAME(@lateView), N' AS ', @lateAs, N' ON '), CONCAT(@lateSql, N' AS ', @lateAs, N' ON '));
         END
 
         SET @branch = CONCAT(
