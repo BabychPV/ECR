@@ -33,6 +33,8 @@ public sealed class FullCalculationSingleSourceGuardTests
         ["src/Ecr.Infrastructure/Persistence/Configurations/CalculationsConfiguration.cs"] = (1, "the type of the column"),
         ["src/Ecr.Infrastructure/Persistence/PartialRunInheritance.cs"] =
             (2, "the writer of the column: a partial run takes the answer of FullCalculation for the previous run, or its older inputs"),
+        ["src/Ecr.Infrastructure/Persistence/CalculationResultStore.Unchanged.cs"] =
+            (1, "a present run that stays in place of a new one takes the column over as it is; decides nothing"),
         ["src/Ecr.Application/Calculations/CalculationPlan.cs"] =
             (10, "ModuleProfile: definition of the key, its record in the profile and its parsing; decides nothing"),
         ["src/Ecr.Infrastructure/Persistence/StaleFormulaRegistries.cs"] =

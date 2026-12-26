@@ -301,6 +301,41 @@ public sealed class CalculationRowStatusStoreTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// H20: a calculation without a change keeps the present run, and with it the statuses of tables that were not calculated. What would not be
+    /// carried over to a new run goes: a methodology whose binding was switched off and a table that is not in the document any more.
+    /// </summary>
+    /// <remarks>MUTATION: <c>WriteAsync</c> deletes only the rows of the calculated tables - red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "H20")]
+    public async Task A_run_that_stays_loses_the_statuses_that_would_not_be_carried_over()
+    {
+        var f = await PurgeKit.ArrangeAsync(sql, 202611);
+        await using var db = f.Builder.CreateContext();
+        var store = new CalculationRowStatusStore(db);
+        var (doc, table) = (f.Document.DocumentId, f.Document.TableInstanceId);
+        var off = await SecondMethodologyAsync(db);
+        await BindAsync(db, f, f.MethodologyId);
+        var present = await PurgeKit.AddRunAsync(db, f, "Current", T0);
+        await InTransactionAsync(db, () => store.WriteAsync(
+            present,
+            [
+                new RowStatusInput(doc, table, "R1", f.MethodologyId, RowCalculationReason.ExcludedInactive),
+                new RowStatusInput(doc, table, "R1", off, RowCalculationReason.Counted),
+                new RowStatusInput(doc, long.MaxValue, "R1", f.MethodologyId, RowCalculationReason.Counted),
+            ],
+            [table], [], CancellationToken.None));
+        Assert.Equal(3, await db.CalculationRowStatuses.AsNoTracking().CountAsync(s => s.CalculationRunId == present));
+
+        // The next calculation gave the same numbers; the table was not among the calculated ones.
+        await InTransactionAsync(db, () => store.WriteAsync(present, [], [], [], CancellationToken.None));
+
+        var left = await db.CalculationRowStatuses.AsNoTracking().SingleAsync(s => s.CalculationRunId == present);
+        Assert.Equal((table, f.MethodologyId), (left.TableInstanceId, left.MethodologyId));
+    }
+
+    /// <summary>
     /// The view shows the sheet copy ordinal of the instance (1 = original, 2… = copy) — the join key of the generated views.
     /// Mutation: constant <c>SheetCopyOrdinal</c> in <c>rpt.v_CalculationRowStatus</c> — red.
     /// </summary>

@@ -66,6 +66,12 @@ public sealed class CalculationOutputWriter(ICalculationResultStore store, IUnit
             outputs = WithoutSteps(outputs);
         }
 
+        // H20: the present run of the month holds the same rows already.
+        if (await store.KeepUnchangedAsync(calculationRunId, outputs, traceLevel, ct).ConfigureAwait(false))
+        {
+            return;
+        }
+
         var chunks = Chunk(outputs, traceLevel);
 
         // B85: чанк понад BulkWriteThreshold результатів сховище пише SqlBulkCopy - лише в транзакції, тож і

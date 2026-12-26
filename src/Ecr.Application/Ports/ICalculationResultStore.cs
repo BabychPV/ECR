@@ -220,6 +220,44 @@ public interface ICalculationResultStore
     public Task<IReadOnlyList<CalculationResultRow>> ReadRunAsync(
         long calculationRunId, long documentId, int periodKey, CurrentResultFilter filter, CancellationToken ct)
         => Task.FromResult<IReadOnlyList<CalculationResultRow>>([]);
+
+    /// <summary>
+    /// H20: what the run gives is to be compared with the present run of the document's month, so that the same rows are not written again.
+    /// Called before the first methodology. Without it, or if the present run may not stay (<see cref="SettleUnchangedAsync"/>), all is written.
+    /// </summary>
+    /// <param name="calculationRunId">The run that is calculated.</param>
+    /// <param name="presentRunId">The present run of the same document and month.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task CompareWithPresentAsync(long calculationRunId, long presentRunId, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>
+    /// H20: whether the present run holds exactly these results and inputs. Then they are not to be written: until the switch they are read from
+    /// the present run (<see cref="ReadRunAsync"/>), and <see cref="SettleUnchangedAsync"/> gives them their place.
+    /// </summary>
+    /// <param name="calculationRunId">The run that is calculated.</param>
+    /// <param name="outputs">What one methodology gave.</param>
+    /// <param name="traceLevel">What is recorded of it, as in <see cref="WriteTraceAsync"/>.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns><c>false</c> - write them, as without the comparison.</returns>
+    public Task<bool> KeepUnchangedAsync(
+        long calculationRunId, IReadOnlyList<CalculationOutput> outputs, TraceLevel traceLevel, CancellationToken ct)
+        => Task.FromResult(false);
+
+    /// <summary>
+    /// H20: in the transaction of the switch, before anything compares the two runs. Everything the same: the present run stays, and
+    /// <see cref="SwitchCurrentRunAsync"/> gives it the moments of this one. Otherwise the rows that were not written are copied to this run.
+    /// </summary>
+    /// <param name="calculationRunId">The run that is calculated.</param>
+    /// <param name="mayStay">The last question of the caller, asked only if all rows are the same.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns><c>true</c> - the present run stays: this run has no rows, and there is nothing to compare.</returns>
+    public Task<bool> SettleUnchangedAsync(long calculationRunId, Func<CancellationToken, Task<bool>> mayStay, CancellationToken ct)
+        => Task.FromResult(false);
+
+    /// <summary>H20: the run that stayed in place of this one (<see cref="SettleUnchangedAsync"/>); <c>null</c> - this one took over.</summary>
+    /// <param name="calculationRunId">The run that was calculated.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<long?> PresentRunOfAsync(long calculationRunId, CancellationToken ct) => Task.FromResult<long?>(null);
 }
 
 /// <summary>Прогін, що перестав бути актуальним (Q-17): що саме прибирати з <c>calc.*</c>.</summary>

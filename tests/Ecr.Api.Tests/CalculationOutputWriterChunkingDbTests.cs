@@ -8,6 +8,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Api.Tests;
 
@@ -22,7 +23,7 @@ namespace Ecr.Api.Tests;
 /// лишаються в базі). Тест живе в Api.Tests: лише там одночасно видно Calculations, Infrastructure і SQL Server.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class CalculationOutputWriterChunkingDbTests(SqlServerFixture sql)
+public sealed partial class CalculationOutputWriterChunkingDbTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private static readonly DateTime Now = new(2026, 5, 1, 8, 0, 0, DateTimeKind.Utc);
 
@@ -144,9 +145,9 @@ public sealed class CalculationOutputWriterChunkingDbTests(SqlServerFixture sql)
 
         var unitId = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
 
-        return new Fixture(builder, document.DocumentId, document.ProjectId, document.PeriodKey.Value, version.Id, unitId);
+        return new Fixture(builder, document.DocumentId, document.ProjectId, document.PeriodKey.Value, version.Id, unitId, document.SheetDefId);
     }
 
     private sealed record Fixture(
-        TestDocumentBuilder Builder, long DocumentId, int ProjectId, int PeriodKey, int VersionId, int UnitId);
+        TestDocumentBuilder Builder, long DocumentId, int ProjectId, int PeriodKey, int VersionId, int UnitId, int SheetDefId);
 }

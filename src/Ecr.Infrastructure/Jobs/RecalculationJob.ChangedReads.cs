@@ -87,6 +87,11 @@ public sealed partial class RecalculationJob
         long Id, int Period, long? DocumentId, long? CellChangeWatermark, long? InputsWatermark, DateTime Started, DateTime Ended,
         string? Profile, DateTime? FullAsOf, bool HasOthers)
     {
+        /// <summary>
+        /// The month's last calculation, by which it is compared with other months; the run itself can be older (H20).
+        /// </summary>
+        public long LastCalculation { get; } = ModuleProfile.LastCalculationOf(Id, Profile);
+
         /// <summary>What the month changed, run by run; <c>null</c> - a run before the update or of the whole project.</summary>
         public MonthNumbersHistory? History { get; } = DocumentId is null ? null : MonthNumbersHistory.Read(Profile);
 
@@ -222,7 +227,7 @@ public sealed partial class RecalculationJob
             || await SetupAsync(documentId, readerPeriod / 100, ct).ConfigureAwait(false) is not { } setup
             || reader.History?.Setup != setup
             || owner.History is not { } history || history.Setup != setup
-            || history.ChangedAfter(reader.Id) is not { } recorded
+            || history.ChangedAfter(reader.LastCalculation) is not { } recorded
             || await WrittenAfterAsync(documentId, owner, ct).ConfigureAwait(false) is not { } written)
         {
             // Not known what changed since the reader's run: exactly what is planned without this rule, "month reads month".
@@ -628,8 +633,7 @@ public sealed partial class RecalculationJob
         }
         catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
         {
-            var state = await db.Database.SqlQuery<int>($"SELECT CAST(XACT_STATE() AS int) AS Value").SingleAsync(ct).ConfigureAwait(false);
-            if (state != 1)
+            if (!await TransactionStandsAsync(ct).ConfigureAwait(false))
             {
                 throw;
             }
@@ -642,6 +646,19 @@ public sealed partial class RecalculationJob
             // Whoever read this month before counts as behind; the list starts again from this run.
             profile.NumbersHistory = MonthNumbersHistory.After(null, runId, null, setup.Setup, setup.Tables);
             return new MonthChange(null, null, Failed: true);
+        }
+    }
+
+    /// <summary>After a fault: whether the open transaction can still be committed. A connection that does not answer has none.</summary>
+    private async Task<bool> TransactionStandsAsync(CancellationToken ct)
+    {
+        try
+        {
+            return await db.Database.SqlQuery<int>($"SELECT CAST(XACT_STATE() AS int) AS Value").SingleAsync(ct).ConfigureAwait(false) == 1;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return false;
         }
     }
 
