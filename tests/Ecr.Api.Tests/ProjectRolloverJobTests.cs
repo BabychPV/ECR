@@ -228,13 +228,13 @@ public sealed class ProjectRolloverJobTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// F250: the nightly door. A project of quarters with columns for single months gets no draft of the next year; the reason is written once, with
-    /// the template, and the project itself is left alone.
+    /// F250: a project of quarters that has columns for single months already gets its draft of the next year like any other: the next year brings
+    /// nothing the project did not have, and only it carries the access, the routes, the bindings and the owner over.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "F250")]
-    public async Task No_next_year_for_a_project_of_quarters_with_month_columns_and_the_reason_is_written_once()
+    public async Task The_next_year_of_a_project_of_quarters_that_has_month_columns_is_made_once_with_them()
     {
         var s = await ArrangeAsync(enabled: true, leadDays: 45);
         await ExecuteAsync($"""
@@ -252,14 +252,17 @@ public sealed class ProjectRolloverJobTests(SqlServerFixture sql)
         await RunAsync(provider);
         await RunAsync(provider);
 
-        Assert.Equal(0L, await ScalarAsync($"SELECT COUNT(*) FROM doc.Project WHERE PredecessorProjectId = {s.ProjectId}"));
+        Assert.Equal(1L, await ScalarAsync($"SELECT COUNT(*) FROM doc.Project WHERE PredecessorProjectId = {s.ProjectId}"));
         Assert.Equal(1L, await ScalarAsync($"""
-            SELECT COUNT(*) FROM doc.ProjectRollover
-             WHERE PredecessorProjectId = {s.ProjectId} AND Status = {(byte)ProjectRolloverStatus.Failed} AND SuccessorProjectId IS NULL
-               AND Message LIKE N'%projects.rollover.message.monthColumnsNeedMonths%'
+            SELECT COUNT(*) FROM doc.ProjectRollover r JOIN doc.Project n ON n.Id = r.SuccessorProjectId
+              JOIN doc.ProjectTemplate x ON x.ProjectId = n.Id
+             WHERE r.PredecessorProjectId = {s.ProjectId} AND r.Status = {(byte)ProjectRolloverStatus.Created}
+               AND n.Status = {(byte)ProjectStatus.Draft} AND n.PeriodKind = {(byte)PeriodKind.Quarterly}
+               AND EXISTS (SELECT 1 FROM cfg.ColumnDef l JOIN cfg.TableDef t ON t.Id = l.TableDefId JOIN cfg.SheetDef sh ON sh.Id = t.SheetDefId
+                            WHERE sh.TemplateVersionId = x.CurrentTemplateVersionId AND l.IsMonthColumn = 1)
             """));
-        Assert.Equal(1L, await RunsAsync(s.ProjectId, "refused"));
-        Assert.Equal(1L, await ScalarAsync($"SELECT COUNT(*) FROM doc.Project WHERE Id = {s.ProjectId} AND Status = {(byte)ProjectStatus.Active}"));
+        Assert.Equal(1L, await RunsAsync(s.ProjectId, "created"));
+        Assert.Equal(0L, await RunsAsync(s.ProjectId, "refused"));
     }
 
     /// <summary>Рядків журналу завдання, де в розділі <paramref name="section"/> першим стоїть цей проєкт.</summary>

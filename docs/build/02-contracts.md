@@ -9203,10 +9203,9 @@ reopened, or a person leaves the approved one.
 
 - `MonthColumnFit` (domain): columns for single months fit a project of months or of years; not one of quarters or of periods of its own. Asked by
   `MonthColumnGuard` where a project and a version of a template are put together: `POST /projects`, adding a template to a project, a copy of a project,
-  the project of the next year (by a person and by the nightly job), and the move of documents to another version. One command, and only for a project
-  of quarters or of its own periods.
-- Refusal: `422 ECR-TMPL-0422`, `messageKey = err.ECR-TMPL-0422.monthColumnsNeedMonths` (`templateCode`, `version`). The nightly job writes the reason
-  into the record of the next year (`projects.rollover.message.monthColumnsNeedMonths`) once, as for a code that is taken.
-- Projects of that kind made before stay open and unchanged. Their documents may move to the next version if the present one has month columns too.
+  and the move of documents to another version. One command, and only for a project of quarters or of its own periods.
+- Refusal: `422 ECR-TMPL-0422`, `messageKey = err.ECR-TMPL-0422.monthColumnsNeedMonths` (`templateCode`, `version`); for a move
+  `err.ECR-TMPL-0422.moveBringsMonthColumns` with the same parameters.
+- Projects of that kind made before stay open and unchanged. Their next year is made with the versions they have. Their documents may move to the next version if the present one has month columns too.
 - The page of a document keeps a copy for every period in such a project (`DocumentSummary.PeriodKind`): the address of the second quarter opens it.
 - No new database objects, no migration.

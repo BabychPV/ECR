@@ -90,12 +90,13 @@ public sealed class CloneProjectHandler(
         // Рік зсувається на один: клон робиться заради наступного звітного
         // періоду, і залишити ті самі дати означало б два проєкти з однаковими
         // PeriodKey — тобто конфлікт у партиційному ключі (R-A6).
+        var mainVersionId = source.TemplateVersionId;
         Project Build() => new(
             EcrCode.Create(newCode),
             source.NameL10n,
             source.PeriodStart.AddYears(1),
             source.PeriodEnd.AddYears(1),
-            source.TemplateVersionId,
+            mainVersionId,
             source.PeriodKind,
             source.PeriodPolicyId,
             source.TimeZoneId,
@@ -122,8 +123,9 @@ public sealed class CloneProjectHandler(
             }
         }
 
-        // F250: a copy is a new project. The source, made before the rule, stays as it is.
-        await MonthColumnGuard.EnsureFitsAsync(templateStore, source.PeriodKind, versionIds, ct).ConfigureAwait(false);
+        // F250: a copy is a new project. The source, made before the rule, stays as it is. The main version too: a project of before the list of
+        // templates has no other.
+        await MonthColumnGuard.EnsureFitsAsync(templateStore, source.PeriodKind, [mainVersionId, .. versionIds], ct).ConfigureAwait(false);
 
         // ⚠ Помилка введення (код) — до транзакції, а не всередині неї.
         _ = Build();

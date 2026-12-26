@@ -8,13 +8,19 @@ namespace Ecr.Application.Projects;
 
 /// <summary>
 /// F250: the one question of every door that puts a project and a version of a template together (<see cref="MonthColumnFit"/>): a new project, a
-/// template added to one, a copy, the project of the next year, and the move of its documents to another version.
+/// template added to one, a copy, and the move of its documents to another version.
 /// </summary>
-/// <remarks>One command, and only for a project of quarters or of periods of its own; a project of months or of years asks nothing.</remarks>
+/// <remarks>
+/// One command, and only for a project of quarters or of periods of its own; a project of months or of years asks nothing. The project of the next year
+/// is not asked about: it takes the versions its predecessor has.
+/// </remarks>
 public static class MonthColumnGuard
 {
     /// <summary>The key of the refusal.</summary>
     public const string MessageKey = "err.ECR-TMPL-0422.monthColumnsNeedMonths";
+
+    /// <summary>The key of the refusal of a move: the project is there already, so the way out is another version, not another project.</summary>
+    public const string MoveMessageKey = "err.ECR-TMPL-0422.moveBringsMonthColumns";
 
     /// <summary>The first of the versions the periods have no place for; <c>null</c> - all fit.</summary>
     /// <param name="store">Versions; <c>null</c> - a handler built without them asks nothing.</param>
@@ -44,7 +50,8 @@ public static class MonthColumnGuard
 
     /// <summary>The refusal: which template, why, and what to take instead.</summary>
     /// <param name="misfit">The version that does not fit.</param>
-    public static BusinessRuleException Refusal(TemplateVersionName misfit)
+    /// <param name="messageKey"><see cref="MessageKey"/> or <see cref="MoveMessageKey"/>.</param>
+    public static BusinessRuleException Refusal(TemplateVersionName misfit, string messageKey = MessageKey)
     {
         ArgumentNullException.ThrowIfNull(misfit);
 
@@ -53,7 +60,7 @@ public static class MonthColumnGuard
             $"Template {misfit.TemplateCode} {misfit.Version} has columns for single months; the periods of the project are longer than a month.",
             new Dictionary<string, object?>
             {
-                ["messageKey"] = MessageKey,
+                ["messageKey"] = messageKey,
                 ["templateCode"] = misfit.TemplateCode,
                 ["version"] = misfit.Version,
             });
