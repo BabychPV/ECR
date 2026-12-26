@@ -1,6 +1,7 @@
 // tests/Ecr.Api.Tests/MonthMirrorRowsApiTests.ApprovedReads.cs
 using System.Net;
 using Ecr.Application.Calculations.Scripting;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -9,6 +10,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.Scripting;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -97,12 +99,21 @@ public sealed partial class MonthMirrorRowsApiTests
         var (app, client) = await BootAsync(s, flag: true).ConfigureAwait(true);
         using var _ = app;
         using var __ = client;
-        Assert.Empty(await ApprovedMarksAsync(s).ConfigureAwait(true));
+        Assert.Empty(await MarksAsync().ConfigureAwait(true));
 
         await ExpectAsync(app, HttpStatusCode.Created, PostRowAsync(client, s, Oct, "LATER")).ConfigureAwait(true);
 
         Assert.Equal([Jan, Oct], (await LiveRowsAsync(s, "LATER").ConfigureAwait(true)).Select(r => r.Period).Order());
-        Assert.Empty(await ApprovedMarksAsync(s).ConfigureAwait(true));
+        Assert.Empty(await MarksAsync().ConfigureAwait(true));
+
+        // As the application asks: it knows the setting.
+        async Task<List<int>> MarksAsync()
+        {
+            await using var scope = app.Services.CreateAsyncScope();
+            var marked = await scope.ServiceProvider.GetRequiredService<IDocumentCalcStatusStore>()
+                .ApprovedReadsChangedAsync(s.Doc.DocumentId, CancellationToken.None).ConfigureAwait(false);
+            return [.. marked.Select(m => m.PeriodKey)];
+        }
     }
 
     private static async Task<List<int>> ApprovedMarksAsync(Scenario s)
