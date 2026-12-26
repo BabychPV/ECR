@@ -120,9 +120,13 @@ internal static class NightlyInputChangeQuery
     /// <remarks>
     /// ✎ Огляд L4: один <c>CASE WHEN EXISTS … WHEN EXISTS …</c> — гілки перевіряються по черзі й зупиняються на першій
     /// знайденій (доти <c>UNION ALL</c> рахував усі). Причина — номер першої гілки, що спрацювала (<see cref="NightlyReason"/>).
-    /// Актуальний прогін документа-джерела шукається через його проєкт — префікс фільтрованого
-    /// <c>UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId) WHERE Status = 'Current'</c>, а не за самим
-    /// <c>DocumentId</c>, з якого не починається жоден індекс.
+    /// <para>
+    /// ⛔ The branch of the source documents keeps its FORCESEEKs. Free to choose, the server collected the changes of ALL documents first (the
+    /// journal, the current runs, the approvals) and looked for the listed sources last, also when the list is empty: a processor busy for
+    /// 30 s, millions of pages and a timeout of the press. The seek of <c>doc.Document</c> by its key lets the branch begin only with the
+    /// list. The current run is found by the whole key of <c>UX_CalculationRun_Current</c>, through the periods of the project: no index
+    /// begins with the document.
+    /// </para>
     /// </remarks>
     public static async Task<NightlyReason?> FirstChangeAsync(EcrDbContext db, NightlyInputProbe probe, CancellationToken ct)
     {
@@ -149,7 +153,7 @@ internal static class NightlyInputChangeQuery
             .SqlQuery<int>($"""
                 /* ecr:nightly-input-change */
                 SELECT CASE
-                  WHEN EXISTS (SELECT 1 FROM doc.TableInstance AS ti
+                  WHEN EXISTS (SELECT 1 FROM doc.TableInstance AS ti WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
                                 WHERE ti.PeriodKey IN (SELECT p.PeriodKey FROM doc.Period AS p WHERE p.ProjectId = {probe.ProjectId})
                                   AND ti.DocumentId = {probe.DocumentId}
                                   AND (ti.CreatedAt >= {since} OR ti.ModifiedAt >= {since}))
@@ -172,20 +176,22 @@ internal static class NightlyInputChangeQuery
                                 WHERE dr.DocumentId = {probe.DocumentId}
                                   AND (dr.OpenedAt >= {since} OR dr.ClosedAt >= {since}))
                     THEN 6
-                  WHEN EXISTS (SELECT 1 FROM wf.ApprovalEvent AS e
+                  WHEN EXISTS (SELECT 1 FROM wf.ApprovalEvent AS e WITH (FORCESEEK (IX_ApprovalEvent_DocumentAt (DocumentId)))
                                 WHERE e.DocumentId = {probe.DocumentId} AND e.At >= {since} AND e.FromStatus = {approved}
                                   AND e.Action <> {changesNothing})
                     THEN 7
                   WHEN EXISTS (SELECT 1
                                  FROM OPENJSON({sources}) AS s
-                                 JOIN doc.Document AS sd ON sd.Id = CAST(s.[value] AS bigint)
-                                WHERE EXISTS (SELECT 1 FROM aud.CellChange AS sc2
+                                 JOIN doc.Document AS sd WITH (FORCESEEK (PK_Document (Id))) ON sd.Id = CAST(s.[value] AS bigint)
+                                WHERE EXISTS (SELECT 1 FROM aud.CellChange AS sc2 WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId)))
                                                WHERE sc2.DocumentId = sd.Id AND sc2.ChangedAt >= {since}
                                                  AND sc2.Origin NOT IN ({recalc}, {calcError}, {calcResolved}))
-                                   OR EXISTS (SELECT 1 FROM calc.CalculationRun AS sr
-                                               WHERE sr.ProjectId = sd.ProjectId AND sr.DocumentId = sd.Id
+                                   OR EXISTS (SELECT 1 FROM doc.Period AS sp
+                                                JOIN calc.CalculationRun AS sr WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                                                  ON sr.ProjectId = sp.ProjectId AND sr.PeriodKey = sp.PeriodKey AND sr.DocumentId = sd.Id
+                                               WHERE sp.ProjectId = sd.ProjectId
                                                  AND sr.Status = N'Current' AND COALESCE(sr.FinishedAt, sr.StartedAt) >= {since})
-                                   OR EXISTS (SELECT 1 FROM wf.ApprovalEvent AS se
+                                   OR EXISTS (SELECT 1 FROM wf.ApprovalEvent AS se WITH (FORCESEEK (IX_ApprovalEvent_DocumentAt (DocumentId)))
                                                WHERE se.DocumentId = sd.Id AND se.At >= {since} AND se.Action <> {changesNothing}))
                     THEN 8
                   WHEN EXISTS (SELECT 1 FROM doc.Document AS dm
