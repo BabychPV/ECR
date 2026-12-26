@@ -3077,7 +3077,7 @@ public sealed partial class RecalculationJob(
         {
             var month = new PeriodKey(inPeriod.Key).Sequence;
             var tableDefIds = inPeriod.Select(i => i.TableDefId).ToHashSet();
-            var copied = inPeriod.Where(i => i.HasCopy).Select(i => i.TableDefId).ToHashSet();
+            _ = inPeriod.Where(i => i.HasCopy);
             var periodReaders = bound.Where(b => tableDefIds.Contains(b.TableDefId)).Select(b => b.MethodologyId).ToHashSet();
             var readCodes = readers
                 .Where(r => periodReaders.Contains(r.MethodologyId))
@@ -3113,7 +3113,7 @@ public sealed partial class RecalculationJob(
                 // A number that counts in one month only is not worth a pass in another (MonthColumnReads.OnlyMonthOf). A copy shows it in every month.
                 var ownReader = readersOfTable.GetValueOrDefault(table.Id, [])
                     .Any(r => consumers.Contains(r.MethodologyId)
-                              || ((r.OnlyMonth is null || r.OnlyMonth == month || copied.Contains(table.Id)) && fieldReads.TryGetValue(r.MethodologyId, out var reads)
+                              || ((r.OnlyMonth is null || r.OnlyMonth == month) && fieldReads.TryGetValue(r.MethodologyId, out var reads)
                                   && owned.Exists(f => ReadsForeignOf(r.MethodologyId, reads, f))));
                 if (ownReader || readCodes.Contains(table.Code))
                 {
@@ -3346,7 +3346,7 @@ public sealed partial class RecalculationJob(
             tables, readers, edges,
             MonthColumnReads.Bound(
                 // Whether the document has a copy is asked with its instances: these are the data of the version.
-                bound.Select(b => (b.TableDefId, b.ColumnDefId, b.MethodologyId, b.YearLayout)), tables, fieldReads, edges),
+                bound.Select(b => (b.TableDefId, b.ColumnDefId, b.MethodologyId, b.YearLayout || true)), tables, fieldReads, edges),
             fieldReads, monthNames);
     }
 
