@@ -256,6 +256,6 @@ public sealed partial class MonthMirrorRowsApiTests
     {
         var (id, type) = (s.Doc.DocumentId, typeof(Ecr.Application.Ports.IFormulaRecalculationJob).FullName);
         await using var db = s.Builder.CreateContext();
-        return await db.JobProgresses.CountAsync(j => j.DocumentId == id && j.JobType == type).ConfigureAwait(false);
+        return await db.JobProgresses.CountAsync(j => j.DocumentId == id && j.JobCode == type).ConfigureAwait(false);
     }
 }
