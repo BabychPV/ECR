@@ -20,6 +20,8 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Collection("SqlServer")]
 public sealed class ColumnLineageMoveOrderTests(SqlServerFixture sql)
 {
+    private static readonly string[] OfTwoProjects = ["1A", "2B", "2C"];
+
     private static readonly DateTime Now = new(2026, 10, 15, 10, 0, 0, DateTimeKind.Utc);
 
     /// <summary>The project was on version 2 without a rename, went back, and then on to version 3 or 4.</summary>
@@ -65,8 +67,8 @@ public sealed class ColumnLineageMoveOrderTests(SqlServerFixture sql)
         var ofFirst = await new ColumnPathMapper(db).LineageAsync([world["1A"], world["2B"], world["2C"]], first.DocumentId, CancellationToken.None);
         var ofSecond = await new ColumnPathMapper(db).LineageAsync([world["1A"], world["2B"], world["2C"]], second.DocumentId, CancellationToken.None);
 
-        Assert.Equal(["1A,2B", "1A,2B", "2C"], new[] { "1A", "2B", "2C" }.Select(c => Text(world, ofFirst[world[c]])));
-        Assert.Equal(["1A,2C", "2B", "1A,2C"], new[] { "1A", "2B", "2C" }.Select(c => Text(world, ofSecond[world[c]])));
+        Assert.Equal(["1A,2B", "1A,2B", "2C"], OfTwoProjects.Select(c => Text(world, ofFirst[world[c]])));
+        Assert.Equal(["1A,2C", "2B", "1A,2C"], OfTwoProjects.Select(c => Text(world, ofSecond[world[c]])));
     }
 
     private async Task HoldsAsync(string versions, string renames, string asked, string expected)
