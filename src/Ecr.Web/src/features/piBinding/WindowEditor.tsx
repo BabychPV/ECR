@@ -3,6 +3,7 @@ import { Alert, Group, NumberInput, Radio, SimpleGrid, Skeleton, Stack, Table, T
 import { useDebouncedValue } from '@mantine/hooks';
 import { useQuery } from '@tanstack/react-query';
 import { t } from '@/shared/i18n';
+import { FieldRow } from '@/shared/ui/FieldRow';
 import { problemText } from '@/shared/ui/problemText';
 import { previewCellWindow, type CellWindow } from './bindingApi';
 import { cellBindingKeys } from './bindingQueries';
@@ -152,7 +153,7 @@ export function WindowEditor({ value, onChange, tableDefId, disabled = false, mo
 
       {preset === 'monthEnd' && (
         <Stack gap="xs">
-          <Group gap="xs" align="flex-end">
+          <FieldRow>
             {(['start', 'end'] as const).map((side) => (
               <NumberInput
                 key={side}
@@ -180,7 +181,7 @@ export function WindowEditor({ value, onChange, tableDefId, disabled = false, mo
                 maw={260}
               />
             ))}
-          </Group>
+          </FieldRow>
           <Text size="xs" c="dimmed">
             {t('piBinding.window.monthEnd')}
           </Text>

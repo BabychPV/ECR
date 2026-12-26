@@ -21,6 +21,7 @@ import { TestCaseRunner } from '@/features/expressions/TestCaseRunner';
 import { methodologyTestCases, saveMethodologyTestCase } from '@/features/methodologies/api';
 import { t } from '@/shared/i18n';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
+import { FieldRow } from '@/shared/ui/FieldRow';
 import { PeriodPicker } from '@/shared/ui/PeriodPicker';
 import { ResizableModal } from '@/shared/ui/ResizableModal';
 import { showApiError, showDone } from '@/shared/ui/notify';
@@ -145,7 +146,7 @@ export function TestFormBody(props: {
 
   return (
     <Stack gap="md">
-      <Group align="flex-end" gap="sm" wrap="wrap">
+      <FieldRow gap="sm">
         <TextInput
           label={t('methodologies.code')}
           description={t('methodologyScript.tests.codeHint')}
@@ -159,7 +160,7 @@ export function TestFormBody(props: {
           value={period}
           onChange={setPeriod}
         />
-      </Group>
+      </FieldRow>
 
       <SourceLine form={{ ...editing.form, period: period ?? 0 }} />
 

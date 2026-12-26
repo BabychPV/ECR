@@ -579,7 +579,7 @@ describe('BE-24 крок 2: чернетка опису довідника в к
       // ⛔ Чернетка лишається на екрані, і публікувати попри це можна: рішення
       // за людиною, а відмовити чи ні — вирішує сервер.
       expect(document.querySelector('[data-testid="registry-draft-present"]')).not.toBeNull();
-      expect(document.querySelector('[data-publish-definition]')?.hasAttribute('disabled')).toBe(false);
+      expect(offReason('publish-definition')).toBeNull();
     },
     SlowEnvTimeout,
   );
