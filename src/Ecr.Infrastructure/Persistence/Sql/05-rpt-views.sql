@@ -169,9 +169,8 @@ BEGIN
        (SELECT rup.RowKey FROM cfg.RowDef AS rup WHERE rup.Id = rwd.ParentRowDefId) AS _RowParentKey,
        CASE WHEN rwd.MonthNumber IS NOT NULL OR rwd.ParentRowDefId IS NULL OR rwd.IsDeleted = 1 THEN rwd.MonthNumber
             ELSE (SELECT rmo.MonthNumber FROM rpt.fn_MonthUnder(rwd.ParentRowDefId) AS rmo) END AS _RowMonth,
-       CAST(CASE rwd.RowKind WHEN 0 THEN N''Group'' WHEN 3 THEN N''Note'' WHEN 4 THEN N''Header''
-                 ELSE CASE WHEN tot.RowDefId IS NOT NULL THEN N''Total''
-                           WHEN rwd.RowKind = 1 THEN N''Item'' WHEN rwd.RowKind = 2 THEN N''Balance'' END END AS nvarchar(10)) AS _RowKind'
+       CAST(CASE WHEN tot.RowDefId IS NOT NULL THEN N''Total''
+                 ELSE CASE rwd.RowKind WHEN 0 THEN N''Group'' WHEN 1 THEN N''Item'' WHEN 2 THEN N''Balance'' WHEN 3 THEN N''Note'' WHEN 4 THEN N''Header'' END END AS nvarchar(10)) AS _RowKind'
         + COALESCE((SELECT N',
        COALESCE(' + (SELECT N'NULLIF(JSON_VALUE(rwd.LabelL10n, N''$."' + w.Written + N'"''), N''''), ' AS [text()] FROM @l AS w WHERE w.Lang = o.Lang
                       ORDER BY w.Written FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)') + N'NULL) AS ' + QUOTENAME(N'_RowName_' + o.Lang)
@@ -412,9 +411,8 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        (SELECT rup.RowKey FROM cfg.RowDef AS rup WHERE rup.Id = rwd.ParentRowDefId) AS RowParentKey,
        CASE WHEN rwd.MonthNumber IS NOT NULL OR rwd.ParentRowDefId IS NULL OR rwd.IsDeleted = 1 THEN rwd.MonthNumber
             ELSE (SELECT rmo.MonthNumber FROM rpt.fn_MonthUnder(rwd.ParentRowDefId) AS rmo) END AS RowMonth,
-       CAST(CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header'
-                 ELSE CASE WHEN tot.RowDefId IS NOT NULL THEN N'Total'
-                           WHEN rwd.RowKind = 1 THEN N'Item' WHEN rwd.RowKind = 2 THEN N'Balance' END END AS nvarchar(10)) AS RowKind
+       CAST(CASE WHEN tot.RowDefId IS NOT NULL THEN N'Total'
+                 ELSE CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 1 THEN N'Item' WHEN 2 THEN N'Balance' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header' END END AS nvarchar(10)) AS RowKind
 FROM doc.CellValue          AS cv
 JOIN doc.TableRow           AS r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId AND r.IsDeleted = 0
 JOIN doc.TableInstance      AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
@@ -473,9 +471,8 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        (SELECT rup.RowKey FROM cfg.RowDef AS rup WHERE rup.Id = rwd.ParentRowDefId) AS RowParentKey,
        CASE WHEN rwd.MonthNumber IS NOT NULL OR rwd.ParentRowDefId IS NULL OR rwd.IsDeleted = 1 THEN rwd.MonthNumber
             ELSE (SELECT rmo.MonthNumber FROM rpt.fn_MonthUnder(rwd.ParentRowDefId) AS rmo) END AS RowMonth,
-       CAST(CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header'
-                 ELSE CASE WHEN tot.RowDefId IS NOT NULL THEN N'Total'
-                           WHEN rwd.RowKind = 1 THEN N'Item' WHEN rwd.RowKind = 2 THEN N'Balance' END END AS nvarchar(10)) AS RowKind
+       CAST(CASE WHEN tot.RowDefId IS NOT NULL THEN N'Total'
+                 ELSE CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 1 THEN N'Item' WHEN 2 THEN N'Balance' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header' END END AS nvarchar(10)) AS RowKind
 FROM arc.CellValue          AS cv
 JOIN arc.TableRow           AS r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId AND r.IsDeleted = 0
 JOIN arc.TableInstance      AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
@@ -531,9 +528,8 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        (SELECT rup.RowKey FROM cfg.RowDef AS rup WHERE rup.Id = rwd.ParentRowDefId) AS RowParentKey,
        CASE WHEN rwd.MonthNumber IS NOT NULL OR rwd.ParentRowDefId IS NULL OR rwd.IsDeleted = 1 THEN rwd.MonthNumber
             ELSE (SELECT rmo.MonthNumber FROM rpt.fn_MonthUnder(rwd.ParentRowDefId) AS rmo) END AS RowMonth,
-       CAST(CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header'
-                 ELSE CASE WHEN tot.RowDefId IS NOT NULL THEN N'Total'
-                           WHEN rwd.RowKind = 1 THEN N'Item' WHEN rwd.RowKind = 2 THEN N'Balance' END END AS nvarchar(10)) AS RowKind
+       CAST(CASE WHEN tot.RowDefId IS NOT NULL THEN N'Total'
+                 ELSE CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 1 THEN N'Item' WHEN 2 THEN N'Balance' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header' END END AS nvarchar(10)) AS RowKind
 FROM rpt.fn_LateYearCells() AS cv
 JOIN doc.Document           AS d  ON d.Id = cv.DocumentId
 JOIN doc.Project            AS p  ON p.Id = cv.ProjectId
@@ -4480,9 +4476,8 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        (SELECT rup.RowKey FROM cfg.RowDef AS rup WHERE rup.Id = rwd.ParentRowDefId) AS RowParentKey,
        CASE WHEN rwd.MonthNumber IS NOT NULL OR rwd.ParentRowDefId IS NULL OR rwd.IsDeleted = 1 THEN rwd.MonthNumber
             ELSE (SELECT rmo.MonthNumber FROM rpt.fn_MonthUnder(rwd.ParentRowDefId) AS rmo) END AS RowMonth,
-       CAST(CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header'
-                 ELSE CASE WHEN tot.RowDefId IS NOT NULL THEN N'Total'
-                           WHEN rwd.RowKind = 1 THEN N'Item' WHEN rwd.RowKind = 2 THEN N'Balance' END END AS nvarchar(10)) AS RowKind
+       CAST(CASE WHEN tot.RowDefId IS NOT NULL THEN N'Total'
+                 ELSE CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 1 THEN N'Item' WHEN 2 THEN N'Balance' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header' END END AS nvarchar(10)) AS RowKind
 FROM doc.CellValue          AS cv
 JOIN doc.TableRow           AS r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId AND r.IsDeleted = 0
 JOIN doc.TableInstance      AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
@@ -4607,9 +4602,8 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        (SELECT rup.RowKey FROM cfg.RowDef AS rup WHERE rup.Id = rwd.ParentRowDefId) AS RowParentKey,
        CASE WHEN rwd.MonthNumber IS NOT NULL OR rwd.ParentRowDefId IS NULL OR rwd.IsDeleted = 1 THEN rwd.MonthNumber
             ELSE (SELECT rmo.MonthNumber FROM rpt.fn_MonthUnder(rwd.ParentRowDefId) AS rmo) END AS RowMonth,
-       CAST(CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header'
-                 ELSE CASE WHEN tot.RowDefId IS NOT NULL THEN N'Total'
-                           WHEN rwd.RowKind = 1 THEN N'Item' WHEN rwd.RowKind = 2 THEN N'Balance' END END AS nvarchar(10)) AS RowKind
+       CAST(CASE WHEN tot.RowDefId IS NOT NULL THEN N'Total'
+                 ELSE CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 1 THEN N'Item' WHEN 2 THEN N'Balance' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header' END END AS nvarchar(10)) AS RowKind
 FROM arc.CellValue          AS cv
 JOIN arc.TableRow           AS r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId AND r.IsDeleted = 0
 JOIN arc.TableInstance      AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
@@ -4735,9 +4729,8 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        (SELECT rup.RowKey FROM cfg.RowDef AS rup WHERE rup.Id = rwd.ParentRowDefId) AS RowParentKey,
        CASE WHEN rwd.MonthNumber IS NOT NULL OR rwd.ParentRowDefId IS NULL OR rwd.IsDeleted = 1 THEN rwd.MonthNumber
             ELSE (SELECT rmo.MonthNumber FROM rpt.fn_MonthUnder(rwd.ParentRowDefId) AS rmo) END AS RowMonth,
-       CAST(CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header'
-                 ELSE CASE WHEN tot.RowDefId IS NOT NULL THEN N'Total'
-                           WHEN rwd.RowKind = 1 THEN N'Item' WHEN rwd.RowKind = 2 THEN N'Balance' END END AS nvarchar(10)) AS RowKind
+       CAST(CASE WHEN tot.RowDefId IS NOT NULL THEN N'Total'
+                 ELSE CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 1 THEN N'Item' WHEN 2 THEN N'Balance' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header' END END AS nvarchar(10)) AS RowKind
 FROM rpt.fn_LateYearValues() AS mv
 JOIN doc.TableInstance      AS ti ON ti.PeriodKey = mv.PeriodKey AND ti.DocumentId = mv.DocumentId AND ti.TableDefId = mv.TableDefId AND ti.SheetCopyId IS NULL
 JOIN doc.TableRow           AS r  ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0
@@ -4859,9 +4852,8 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        (SELECT rup.RowKey FROM cfg.RowDef AS rup WHERE rup.Id = rwd.ParentRowDefId) AS RowParentKey,
        CASE WHEN rwd.MonthNumber IS NOT NULL OR rwd.ParentRowDefId IS NULL OR rwd.IsDeleted = 1 THEN rwd.MonthNumber
             ELSE (SELECT rmo.MonthNumber FROM rpt.fn_MonthUnder(rwd.ParentRowDefId) AS rmo) END AS RowMonth,
-       CAST(CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header'
-                 ELSE CASE WHEN tot.RowDefId IS NOT NULL THEN N'Total'
-                           WHEN rwd.RowKind = 1 THEN N'Item' WHEN rwd.RowKind = 2 THEN N'Balance' END END AS nvarchar(10)) AS RowKind
+       CAST(CASE WHEN tot.RowDefId IS NOT NULL THEN N'Total'
+                 ELSE CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 1 THEN N'Item' WHEN 2 THEN N'Balance' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header' END END AS nvarchar(10)) AS RowKind
 FROM rpt.fn_LateYearValues() AS mv
 JOIN arc.TableInstance      AS ti ON ti.PeriodKey = mv.PeriodKey AND ti.DocumentId = mv.DocumentId AND ti.TableDefId = mv.TableDefId AND ti.SheetCopyId IS NULL
 JOIN arc.TableRow           AS r  ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0
