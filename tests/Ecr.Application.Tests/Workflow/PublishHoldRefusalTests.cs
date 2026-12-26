@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Ecr.Application.Documents.Issues;
 using Ecr.Application.Ports;
 using Ecr.Application.Workflow;
+using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
 using NSubstitute;
 using Xunit;
@@ -48,6 +49,39 @@ public sealed class PublishHoldRefusalTests
         Assert.Equal(
             ("Flaring", "5", "10", "2026-02, 2026-03", "2026-05-04T10:00:00Z", "7"),
             (refusal["methodology"], refusal["attempts"], refusal["minutes"], refusal["months"], refusal["nextAttemptAt"], refusal["intentId"]));
+    }
+
+    /// <summary>
+    /// The refusals of a failed publish and of an opened month name the periods as the project counts them. The kind is asked once for all names of a
+    /// request, and only when a refusal names a period.
+    /// </summary>
+    [Theory]
+    [InlineData(PeriodKind.Monthly, "2026-02, 2026-03", "2026-04")]
+    [InlineData(PeriodKind.Quarterly, "Q2 2026, Q3 2026", "Q4 2026")]
+    [InlineData(PeriodKind.Yearly, "2026, 2026", "2026")]
+    [InlineData(PeriodKind.Custom, "2026-P02, 2026-P03", "2026-P04")]
+    [InlineData(null, "2026-02, 2026-03", "2026-04")]
+    public async Task Periods_are_named_as_the_project_counts_them(PeriodKind? kind, string published, string opened)
+    {
+        var periods = Substitute.For<IPeriodStore>();
+        periods.FindPeriodKindAsync(DocumentId, Arg.Any<CancellationToken>()).Returns(kind);
+        var names = new PeriodNames(periods, DocumentId);
+        var month = Substitute.For<ISourceCascadePendingGate>();
+        month.GetPendingReasonAsync(DocumentId, Period, Arg.Any<CancellationToken>()).Returns(CascadePendingReason.OwnRecalculation);
+        month.GetQueueHoldAsync(DocumentId, Period, Arg.Any<CancellationToken>())
+            .Returns(new QueueHold(7, 5, new DateTime(2026, 5, 4, 10, 0, 0, DateTimeKind.Utc), 10, [202604]));
+
+        await MonthsOfAsync(Gate(Waiting));
+        await periods.DidNotReceive().FindPeriodKindAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+
+        Assert.Equal(published, await MonthsOfAsync(Gate(Failing)));
+        Assert.Equal(opened, await MonthsOfAsync(month));
+        await periods.Received(1).FindPeriodKindAsync(DocumentId, Arg.Any<CancellationToken>());
+
+        async Task<object?> MonthsOfAsync(ISourceCascadePendingGate gate)
+            => (await SourceCascadePendingCheck.FindAsync(
+                gate, DocumentId, Period, "Submit", CancellationToken.None, seesMonth: (_, _) => Task.FromResult(true), names: names))!
+                .Details!.GetValueOrDefault("months");
     }
 
     [Fact]

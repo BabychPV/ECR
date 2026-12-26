@@ -450,11 +450,13 @@ public sealed class ValidateDocumentHandler(
         CancellationToken ct)
     {
         // ✎ P-1204-ISSUES-ONE-SOURCE (live b39 A): тимчасові ворота — та сама функція, що перераховує їх при читанні Issues.
+        var names = new Workflow.PeriodNames(periods, documentId);
         messages.AddRange(await Issues.SheetMonthState
             .LiveGatesAsync(
                 sourceMonthGate, cascadeGate, documentId, periodKey.Value, ct,
                 token => RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, periodKey, token),
-                SourceDocumentNames.For(access, profile), DocumentSheetVisibility.SeesMonthOf(access, profile, documentId))
+                SourceDocumentNames.For(access, profile), DocumentSheetVisibility.SeesMonthOf(access, profile, documentId),
+                names)
             .ConfigureAwait(false) ?? []);
 
         var orphans = await Workflow.SubmitBlockChecks
@@ -476,7 +478,7 @@ public sealed class ValidateDocumentHandler(
         // Збережений підсумок — не для читача: зауваження на першій таблиці аркуша; читачеві його перекріплює читання.
         var snapshot = await metadata.GetAsync(instances[0].TemplateVersionId, ct).ConfigureAwait(false);
         messages.AddRange(await Issues.SheetMonthState.LiveStaleMessagesAsync(
-                new Issues.StaleCheckDependencies(methodologies, templateVersions, scriptRuntime, access, profile, periods, monthRouter, workflow),
+                new Issues.StaleCheckDependencies(methodologies, templateVersions, scriptRuntime, access, profile, periods, monthRouter, workflow, names),
                 snapshot, instances[0].TemplateVersionId, instances.Select(i => i.TableDefId).ToHashSet(),
                 documentId, periodKey.Value, ct)
             .ConfigureAwait(false));

@@ -373,7 +373,8 @@ public sealed class SubmitSheetHandler(
         if (await SourceCascadePendingCheck.FindForSubmissionAsync(
                 cascadeGate, documentId, periodKey, outdated, "Подання", ct,
                 token => Documents.RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, new(periodKey), token),
-                Documents.SourceDocumentNames.For(access, profile), Documents.DocumentSheetVisibility.SeesMonthOf(access, profile, documentId))
+                Documents.SourceDocumentNames.For(access, profile), Documents.DocumentSheetVisibility.SeesMonthOf(access, profile, documentId),
+                new PeriodNames(periods, documentId))
                 .ConfigureAwait(false)
             is { } sourceRefusal)
         {
@@ -465,7 +466,8 @@ public sealed class SubmitSheetHandler(
                 new OldNumbersRead(
                     methodologies, versions, snapshot, templateVersionId, documentId, periodKey, periods,
                     yearLayout: monthRouter?.RoutesComputedVersion(templateVersionId) == true, workflow: workflow,
-                    readerCopy: sheetCopyId is { } copyId ? (sheetDefId, copyId) : null)).ConfigureAwait(false);
+                    readerCopy: sheetCopyId is { } copyId ? (sheetDefId, copyId) : null),
+                names: new PeriodNames(periods, documentId)).ConfigureAwait(false);
             if (staleRefusal is not null)
             {
                 throw staleRefusal;

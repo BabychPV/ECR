@@ -3426,6 +3426,7 @@ public interface IPeriodStore
     public Task AddProjectAsync(Project project, CancellationToken ct);
     public Task<IReadOnlyList<PeriodStateRef>> GetPeriodStatesAsync(
     public Task<PeriodBounds?> FindPeriodBoundsAsync(
+    public Task<PeriodKind?> FindPeriodKindAsync(long documentId, CancellationToken ct); // for the names of periods in a refusal (PeriodNames)
 }
 ```
 
