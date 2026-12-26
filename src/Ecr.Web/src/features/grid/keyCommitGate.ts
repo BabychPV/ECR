@@ -28,7 +28,7 @@
  * typing speed is not delayed - the window opens only after Enter/Tab.
  */
 
-import { cellSplitRequest } from '@/features/permits/history/splitRequest';
+import { cellSplitRequest, splitAskedIn } from '@/features/permits/history/splitRequest';
 import { acceptsOutsidePaste, ModalSelector } from './bodyPaste';
 import { gridShortcut } from './shortcutKey';
 import { isContainerRendered } from './containerRendered';
@@ -588,6 +588,12 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: (why: 
   const settled = (): boolean => {
     const elapsed = Date.now() - startedAt;
     if (drawingLate() !== null && frames < MaxHoldFrames) return false;
+    // F255: the page still asks whether this month is shared. The time for the field or the window begins with the answer.
+    if (holding === 'open' && editRequested && splitAskedIn(container)) {
+      startedAt = Date.now();
+
+      return false;
+    }
 
     // Until the stale step has come, no key: the grid closes any open editor when its step is refused. It may never come (another section
     // of the grid took the focus).
@@ -875,7 +881,7 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: (why: 
   /**
    * ⛔ F65: a double click opens an editor too, and there was no window for it: what was typed between the drawing of the field and its
    * focus went to the grid, which ignores it, and the Enter after it saved the old text again.
-   * The wait for a shared month (`useEditAfterMarks`, up to 2 s) is inside this window for its first `MaxHoldMs`.
+   * The wait for a shared month (`useEditAfterMarks`, up to 2 s) is inside this window, and its time begins after it (F255).
    */
   const onSetEdit = (): void => {
     if (holding === null) hold('open');
