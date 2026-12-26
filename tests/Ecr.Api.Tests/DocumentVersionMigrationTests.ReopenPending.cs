@@ -14,6 +14,7 @@ using Ecr.TestKit;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using NSubstitute;
 using Xunit;
@@ -205,7 +206,8 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>
-    /// A host with the real queue. In the database mode its worker is off: the job stays as the test sets it.
+    /// A host with the real queue. In the database mode its worker is off: the job stays as the test sets it. In the other mode it does not store
+    /// the jobs of an ended process: that opens closed intents of all tests (<see cref="RecordedQueue"/>).
     /// </summary>
     private EcrApiFactory QueueHost(bool database)
         => database
@@ -215,7 +217,7 @@ public sealed partial class DocumentVersionMigrationTests
                 ExtraServices = services => services.Remove(services.Single(
                     d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(JobWorker))),
             }
-            : new EcrApiFactory(sql);
+            : new EcrApiFactory(sql) { ExtraServices = services => services.RemoveAll<LostRecalculations>() };
 
     /// <summary>Whether another connection already sees the opening (a row the transaction still holds is skipped). The changed column
     /// is read on purpose: an index without it holds no lock of the opening and would show the row.</summary>
