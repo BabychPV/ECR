@@ -43,8 +43,10 @@ public sealed partial class DocumentVersionMigrationTests
         {
             var fanOut = scope.ServiceProvider.GetRequiredService<CrossPeriodFanOut>();
             using var ofJob = scope.ServiceProvider.GetRequiredService<RecalculationService>().NewSharedLoad();
-            await using (await RecalculationDocumentLock
-                             .AcquireAsync(db, w.DocumentId, TimeSpan.FromSeconds(30), CancellationToken.None).ConfigureAwait(true))
+            var held = await RecalculationDocumentLock
+                .AcquireAsync(db, w.DocumentId, TimeSpan.FromSeconds(30), CancellationToken.None).ConfigureAwait(true);
+            Assert.NotNull(held);
+            await using (held.ConfigureAwait(true))
             {
                 Assert.Empty(await ReadersAsync(january, ofJob).ConfigureAwait(true));
 
@@ -58,7 +60,7 @@ public sealed partial class DocumentVersionMigrationTests
             using var ofNextJob = scope.ServiceProvider.GetRequiredService<RecalculationService>().NewSharedLoad();
             Assert.Equal([march], await ReadersAsync(february, ofNextJob).ConfigureAwait(true));
 
-            async Task<int[]> ReadersAsync(int month, RecalculationSharedLoad shared)
+            async Task<List<int>> ReadersAsync(int month, RecalculationSharedLoad shared)
                 =>
                 [
                     .. (await fanOut.FindReadersAsync(
