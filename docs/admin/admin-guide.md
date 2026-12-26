@@ -1151,6 +1151,7 @@ runbook, п. 3.
 | `rpt.v_<Шаблон>_<Аркуш>_<Таблиця>_v<Версія>` | та сама таблиця однієї версії | лише для звіту «на конкретну версію»; після переносу проєкту на нову версію його дані тут зникають |
 | `rpt.v_DocumentCells` | довга вʼюха: рядок на комірку | постійна |
 | `rpt.v_DocumentCellsByPermit` | числові комірки за дозволом-власником (поділ місяця між дозволами) | постійна |
+| `rpt.v_DocumentNumbersByPermit` | те саме разом із числами формул шаблону; розраховане число ціле належить дозволу останнього дня місяця | постійна |
 | `rpt.v_Permit`, `rpt.v_PermitAirSource`, `rpt.v_PermitAirSourceSubstance` | дозволи та їхні ліміти | постійні |
 | `rpt.v_RegistryEntry`, `rpt.v_Unit`, `rpt.v_TemplateColumn` | розшифрування Id: назви записів довідників, одиниць і підписи колонок (en/ru/kz) | постійні (R-4) |
 | `rpt.v_StateName`, `rpt.v_RegistryEntryName`, `rpt.v_UnitName`, `rpt.v_ColumnName` | назви кожною активною мовою застосунку: станів і видів, записів довідників, одиниць, аркушів, таблиць і колонок | постійні |
@@ -1240,7 +1241,7 @@ SELECT v._RowKey, v.[VALUE]
 | `_TemplateVersion` | версія шаблону, якій належить САМЕ ЦЕЙ рядок (один проєкт може мати періоди різних версій) |
 | `_SheetCopyOrdinal`, `_SheetDisplayName` | копії аркушів: 1 — оригінал, 2… — копії; звіт «лише оригінал» фільтрує `_SheetCopyOrdinal = 1` |
 | `<Код>_Text` | для колонок `Formula`/`Calculated` — рядковий результат обчислення |
-| `_IsArchived` | 1 — рядок прочитано з архіву (`arc.*`); у `rpt.v_DocumentCells` і `rpt.v_DocumentCellsByPermit` колонка зветься `IsArchived` (R-1, `D-498`) |
+| `_IsArchived` | 1 — рядок прочитано з архіву (`arc.*`); у `rpt.v_DocumentCells`, `rpt.v_DocumentCellsByPermit` і `rpt.v_DocumentNumbersByPermit` колонка зветься `IsArchived` (R-1, `D-498`) |
 | `_WorkflowMode` | режим погодження версії шаблону, якій належить САМЕ ЦЕЙ рядок: 0 — з поданням і затвердженням, 1 — без них (дані видно одразу після запису, `_Status` лишається 0 — такі рядки за `_Status = 2` не фільтруйте); у `rpt.v_DocumentCells` зветься так само, з підкресленням (B138, D-537) |
 | `_RecalculatedAfterSubmission` | 1 — аркуш рядка (аркуш × копія × період документа) поданий, і після подання його перераховано — те саме, що позначка в картці документа; повторне подання чи затвердження повертає 0; у `rpt.v_DocumentCells` зветься так само (B138 / B146, D-536) |
 | `_RowName_<мова>`, `_RowParentKey`, `_RowMonth`, `_RowKind` | лише в таблиць із фіксованими рядками, останніми: назва рядка з шаблону кожною його мовою, ключ рядка, під яким він стоїть, місяць, вид (`Total`, `Group`, `Item`, `Balance`, `Note`, `Header`). У рядка, який додав користувач, порожні. У довгих вʼюхах - `RowNameL10n`, `RowParentKey`, `RowMonth`, `RowKind`. Нові колонки коштують часу лише тому звіту, що їх бере: пишіть перелік колонок, а не `SELECT *` |
@@ -1252,10 +1253,10 @@ SELECT v._RowKey, v.[VALUE]
 Рядок набору даних «один рядок на рік», який бере й колонки місяців або їх підсумок, має найнижчий статус серед місяців зі значенням: затверджений він лише
 тоді, коли затверджено їх усі.
 
-У `rpt.v_DocumentCells` і `rpt.v_DocumentCellsByPermit` службові колонки без підкреслення (`PeriodKey`, `Status`, …):
+У `rpt.v_DocumentCells`, `rpt.v_DocumentCellsByPermit` і `rpt.v_DocumentNumbersByPermit` службові колонки без підкреслення (`PeriodKey`, `Status`, …):
 там немає колонок-кодів шаблону, з якими їх треба розводити.
 
-`rpt.v_DocumentCellsByPermit` колонок `_WorkflowMode` і `_RecalculatedAfterSubmission` НЕ має — свідомо (B138, D-536/D-537):
+`rpt.v_DocumentCellsByPermit` і `rpt.v_DocumentNumbersByPermit` колонок `_WorkflowMode` і `_RecalculatedAfterSubmission` НЕ мають — свідомо (B138, D-536/D-537):
 режим і позначку беріть з `rpt.v_DocumentCells` за `DocumentId`, `SheetCode`, `SheetCopyOrdinal` і `PeriodKey`.
 
 ### 13.4. Що переживає назва стабільної вʼюхи
@@ -1274,7 +1275,7 @@ SELECT v._RowKey, v.[VALUE]
 
 ### 13.5. Архівні роки (R-1, `D-498`)
 
-- Стабільні вʼюхи, `rpt.v_DocumentCells` і `rpt.v_DocumentCellsByPermit` віддають рік і після `arc.usp_ArchiveYear`:
+- Стабільні вʼюхи, `rpt.v_DocumentCells`, `rpt.v_DocumentCellsByPermit` і `rpt.v_DocumentNumbersByPermit` віддають рік і після `arc.usp_ArchiveYear`:
   ті самі рядки, `_IsArchived` / `IsArchived` = 1. Звіт за заархівований рік будується без повернення року.
 - Вʼюхи `_v<Версія>` архіву **не показують** — лише живі дані `doc.*` (ліміт кількості таблиць у запиті SQL Server).
 - Під час архівації чи повернення, коли екземпляр таблиці лежить в обох схемах, рядок не дублюється: показується
@@ -1465,8 +1466,33 @@ SELECT c.PermitNumber, SUM(c.ValueNumeric) AS Gas
 | PERMIT-1 | 19 |
 | PERMIT-2 | 20 |
 
-⚠ **Колонок із формулами й колонок, які заповнює розрахунок, у цій вʼюсі зараз немає** — лише числові колонки введення. Якщо звіту за дозволом
-потрібне розраховане число, звідси його не взяти: запит не дасть помилки, рядків просто не буде.
+У цій вʼюсі лише числові колонки введення. **Розраховані числа за дозволом** беріть так:
+
+- Колонка з формулою шаблону - `rpt.v_DocumentNumbersByPermit`. Це ті самі колонки й рядки плюс числа формул, а в кінці `DataType` (6 - формула), `SheetNameL10n`,
+  `ColumnMonth` і `ColumnKind` (`Month`, `YearOfMonths`, `Common`; як у `rpt.v_DocumentCells`).
+- Колонка, яку заповнює методика, - `rpt.v_CalculationResult`: в кінці стоять `PermitId`, `PermitEntryCode`, `PermitNumber` і `PermitSource`.
+
+Розраховане число не ділиться: воно ціле належить дозволу, чинному в останній день місяця, навіть якщо введені числа того самого рядка поділено. Тому сума за
+всіма дозволами, разом із рядками без дозволу, дорівнює сумі таблиці, а частки введених і розрахованих чисел за одним дозволом можуть різнитися. Таблиці без
+колонки дозволу в документі, де й у шапці дозволу не вибрано, у цих двох вʼюхах немає зовсім: її числа беріть з `rpt.v_DocumentCells`.
+
+<!-- sum-example: permits-formulas -->
+```sql
+SELECT n.PermitNumber, SUM(n.ValueNumeric) AS Carbon
+  FROM rpt.v_DocumentNumbersByPermit AS n
+ WHERE n.PeriodKey BETWEEN 202601 AND 202612 AND n.Status = 2 AND n.SheetCopyOrdinal = 1
+   AND n.SheetCode = N'AIR' AND n.TableCode = N'FLARING' AND n.ColumnCode = N'CARBON'   -- завжди одна колонка: формула зроблена з інших
+   AND ISNULL(n.RowKind, N'') <> N'Total'   -- без рядків підсумку: вони повторюють решту
+ GROUP BY n.PermitId, n.PermitNumber
+ ORDER BY n.PermitNumber;
+```
+
+| PermitNumber | Carbon |
+|---|---|
+| PERMIT-1 | 8 |
+| PERMIT-2 | 70 |
+
+У лютому дозвіл змінився 16-го. Газ того рядка поділено між двома дозволами, а розрахований вуглець (56) увесь пішов дозволу, чинному 28 лютого.
 
 #### Річний аркуш: місяці в колонках
 
@@ -1522,6 +1548,10 @@ SELECT r.PeriodKey, r.MethodologyCode, r.OutputCode, r.UnitCode, SUM(r.Value) AS
 усі його результати. Назви `SheetNameL10n`, `TableNameL10n`, `RowNameL10n` і `SubstanceNameL10n` містять усі мови разом; одну мову дає
 `JSON_VALUE(r.TableNameL10n, '$.en')`. Мова, додана пізніше, читається так само. Рядок, який додав користувач, назви не має: `RowNameL10n` порожній,
 показуйте тоді `SourceRowKey`.
+
+`PermitId`, `PermitEntryCode`, `PermitNumber` і `PermitSource` (`row` - дозвіл рядка, `header` - дозвіл документа) називають дозвіл, чинний в останній день
+місяця. `PermitSource = 'row'`, а `PermitId` порожній - у рядку дозволу не вибрано; це найчастіша причина. Обидва порожні - таблиця не має дозволу або місце
+результату невідоме.
 
 Ключ рядка `SourceRowKey` може бути в кількох таблицях і копіях. Щоб поєднати результати з `rpt.v_DocumentCells`, беріть разом `DocumentId`,
 `PeriodKey`, `SheetCode`, `TableCode`, `SheetCopyOrdinal` і ключ рядка, інакше число повториться. На рядок `v_DocumentCells` має кілька комірок, тож

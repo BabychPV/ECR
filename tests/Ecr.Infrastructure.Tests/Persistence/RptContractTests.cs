@@ -122,15 +122,18 @@ public sealed class RptContractTests(SqlServerFixture sql)
     [Trait("Requirement", "F161")]
     public async Task The_by_permit_view_gets_new_columns_at_the_end_only()
     {
-        var actual = await ColumnsAsync("rpt", "v_DocumentCellsByPermit");
+        string[] earlier =
+        [
+            "ProjectId", "ProjectCode", "DocumentId", "DocumentKey", "PeriodKey", "SheetCode", "SheetCopyOrdinal", "TableCode", "RowId", "RowKey",
+            "ColumnCode", "MonthNumber", "PermitId", "PermitCode", "PermitSource", "IsPart", "PartNo", "DayFrom", "DayTo", "ValueNumeric",
+            "IsCalculated", "Status", "IsArchived", "RowNameL10n", "RowParentKey", "RowMonth", "RowKind", "PermitEntryCode", "PermitNumber",
+        ];
+        Assert.Equal(earlier, (await ColumnsAsync("rpt", "v_DocumentCellsByPermit")).Select(c => c.Name));
 
+        // F171: the view with the calculated numbers has the same columns in the same places, and what tells its numbers apart behind them.
         Assert.Equal(
-            [
-                "ProjectId", "ProjectCode", "DocumentId", "DocumentKey", "PeriodKey", "SheetCode", "SheetCopyOrdinal", "TableCode", "RowId", "RowKey",
-                "ColumnCode", "MonthNumber", "PermitId", "PermitCode", "PermitSource", "IsPart", "PartNo", "DayFrom", "DayTo", "ValueNumeric",
-                "IsCalculated", "Status", "IsArchived", "RowNameL10n", "RowParentKey", "RowMonth", "RowKind", "PermitEntryCode", "PermitNumber",
-            ],
-            actual.Select(c => c.Name));
+            [.. earlier, "DataType", "SheetNameL10n", "ColumnMonth", "ColumnKind"],
+            (await ColumnsAsync("rpt", "v_DocumentNumbersByPermit")).Select(c => c.Name));
     }
 
     private async Task<IReadOnlyList<(string Name, string Type, int MaxLength, bool IsNullable)>> ColumnsAsync(

@@ -43,7 +43,9 @@ public sealed class RptCalculationViewsTests(SqlServerFixture sql)
             "SubstanceEntryId", "Value", "UnitId", "UnitCode", "Kind", "KindName", "CalculationRunId", "RunFinishedAt",
             // F169: where a result stands; appended, the earlier columns keep their places.
             "TableInstanceId", "SheetCode", "SheetNameL10n", "TableCode", "TableNameL10n", "SheetCopyOrdinal", "Status", "RowNameL10n",
-            "SubstanceCode", "SubstanceNameL10n", "IsArchived", "_WorkflowMode"] },
+            "SubstanceCode", "SubstanceNameL10n", "IsArchived", "_WorkflowMode",
+            // F171: the permit of the last day of the month.
+            "PermitId", "PermitEntryCode", "PermitNumber", "PermitSource"] },
         { "v_CalculationIssue", ["IssueId", "ProjectId", "ProjectCode", "DocumentId", "DocumentKey", "PeriodKey", "TableCode",
             "SheetCopyId", "RowKey", "RowNumber", "Kind", "MethodologyId", "MethodologyCode", "ErrorCode", "StepCode",
             "AffectedCount", "DetectedAt", "CalculationRunId"] },
