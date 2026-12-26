@@ -98,17 +98,10 @@ public sealed partial class PatchCellsHandler
     {
         var (locks, exclusive) = LocksOf(active.Select(i => i.Context));
 
-        // A value of another month may open that month, and the rows of a permit then lock the whole year of the sheet (`EnterMonthsAsync`).
-        // The months are taken here, in the same call: afterwards that would go back to an earlier one.
-        var years = active
-            .Select(i => i.Context)
-            .Where(c => (c.ColumnPeriods.Count > 0 || c.AnnualPeriods.Count > 0)
-                        && monthRouter is { Enabled: true } && monthRouter.AppliesToTable(c.Table))
-            .SelectMany(c => Enumerable.Range(1, 12)
-                .Select(m => new SheetPeriod(c.Table.SheetDefId, c.Instance.SheetCopyId, (c.PeriodKey.Year * 100) + m)));
+        var opened = await SheetsOfFirstOpeningsAsync(active, documentId, ct).ConfigureAwait(false);
         List<SheetPeriod> all =
         [
-            .. locks.Concat(years).Distinct().OrderBy(s => s.SheetDefId).ThenBy(s => s.SheetCopyId ?? 0).ThenBy(s => s.PeriodKey),
+            .. locks.Concat(opened).Distinct().OrderBy(s => s.SheetDefId).ThenBy(s => s.SheetCopyId ?? 0).ThenBy(s => s.PeriodKey),
         ];
         try
         {
@@ -123,6 +116,66 @@ public sealed partial class PatchCellsHandler
         {
             throw named;
         }
+    }
+
+    /// <summary>
+    /// A value of another month is kept in that month, and the write creates its table there when nobody has opened it yet. If a permit gives
+    /// the table rows, they show in every month of the sheet and of the sheets that read it, and all of these are locked then.
+    /// </summary>
+    /// <param name="active">Tables of the workbook.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>These sheets and months; empty, as a rule, after one command: no permit gives rows to the tables of the workbook.</returns>
+    private async Task<List<SheetPeriod>> SheetsOfFirstOpeningsAsync(List<WorkbookItem> active, long documentId, CancellationToken ct)
+    {
+        if (permitBindings is null || monthRouter is not { Enabled: true })
+        {
+            return [];
+        }
+
+        var routed = active
+            .Where(i => i.Context.Instance.SheetCopyId is null
+                        && (i.Context.ColumnPeriods.Count > 0 || i.Context.AnnualPeriods.Count > 0)
+                        && monthRouter.AppliesToTable(i.Context.Table))
+            .ToList();
+        var tables = routed.Select(i => i.Context.Table.Id).Distinct().ToList();
+        if (tables.Count == 0
+            || !await permitBindings.AnyActiveRowsAsync(tables, ct).ConfigureAwait(false)
+            || await monthRouter.GetDocumentAsync(documentId, ct).ConfigureAwait(false) is not { } document)
+        {
+            return [];
+        }
+
+        var instances = await rowStore
+            .GetTableInstancesOfTablesInYearAsync(documentId, tables, routed[0].Context.PeriodKey.Year, ct)
+            .ConfigureAwait(false);
+        var sheets = new List<SheetPeriod>();
+        foreach (var item in routed)
+        {
+            var table = item.Context.Table;
+
+            // An emptied cell counts too: it may go back to the value of its source, and that is written.
+            var written = item.Planned.Upserts.Select(u => u.Address.ColumnDefId)
+                .Concat(item.Planned.Deletes.Select(d => d.ColumnDefId))
+                .ToHashSet();
+            var opened = instances[table.Id].Select(i => i.PeriodKey).ToHashSet();
+            var missing = new HashSet<PeriodKey>();
+            foreach (var column in table.Columns.Where(c => !c.IsDeleted && written.Contains(c.Id)))
+            {
+                var month = await monthRouter.OwnerPeriodAsync(document, table, column, item.Context.PeriodKey, ct).ConfigureAwait(false);
+                if (!opened.Contains(month.Value))
+                {
+                    missing.Add(month);
+                }
+            }
+
+            foreach (var month in missing)
+            {
+                sheets.AddRange(await rowStore.SheetsOfFirstOpeningAsync(documentId, table.Id, month, ct).ConfigureAwait(false));
+            }
+        }
+
+        return sheets;
     }
 
     /// <summary>The table of the workbook that needs the sheet the refusal names; the first one, when it names none.</summary>

@@ -90,7 +90,7 @@ public sealed class ExcelImporter(
     /// ⚠ Half an hour is time for a review, not for a working day. A diff is a snapshot
     /// of someone else's data at build time; applied the next day, it would overwrite
     /// everything done after it, and it would look like "import corrupted the
-    /// document".
+    /// document". Only an import that waits in the queue gets it again (<see cref="KeepPreviewAsync"/>): the person has confirmed it.
     /// </remarks>
     public static TimeSpan PreviewLifetime => TimeSpan.FromMinutes(30);
 
@@ -701,6 +701,15 @@ public sealed class ExcelImporter(
                 })
                 .Select(Shown),
         ];
+    }
+
+    /// <inheritdoc />
+    public async Task KeepPreviewAsync(string previewToken, CancellationToken ct)
+    {
+        if (await previews.FindAsync(previewToken, ct).ConfigureAwait(false) is { } stored)
+        {
+            await previews.SaveAsync(previewToken, stored, PreviewLifetime, ct).ConfigureAwait(false);
+        }
     }
 
     /// <summary>Applies the diff without overwriting conflicting rows (AN-103).</summary>

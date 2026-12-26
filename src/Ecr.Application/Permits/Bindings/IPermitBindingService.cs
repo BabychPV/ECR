@@ -57,6 +57,15 @@ public interface IPermitBindingService
     public Task<bool> EnterMonthsAsync(
         long documentId, PeriodKey periodKey, IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
 
+    /// <summary>What <see cref="EnterMonthsAsync"/> would lock, for a caller that takes these locks together with its own.</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Month the tables are created in.</param>
+    /// <param name="tableDefIds">Tables that are about to get rows.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The sheets and months in the order of all writers; empty - no table is bound to a permit.</returns>
+    public Task<IReadOnlyList<SheetPeriod>> MonthsToEnterAsync(
+        long documentId, PeriodKey periodKey, IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
+
     /// <summary>
     /// Створює рядки з дозволу для ЩОЙНО створених екземплярів таблиць: рядки <c>P&lt;id&gt;</c> і значення
     /// зіставлених колонок (походження <c>Permit</c>).

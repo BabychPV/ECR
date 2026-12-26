@@ -76,7 +76,9 @@ public sealed class ExcelImportJob(
             // ⛔ R7-Y2-02 (X6-02): a sheet of the workbook is being submitted, or its data are busy. The import does not queue behind it with
             // other sheets in hand. The transaction is rolled back, nothing is written, the preview is kept (it is removed only after the
             // commit), so this is neither a failure nor a retry: the task goes back to the queue without counting an attempt. It ends as
-            // failed when it has been put off for longer than `JobDeferral.MaxDeferral` (30 minutes by default), and says so.
+            // failed when it has been put off for longer than `JobDeferral.MaxDeferral` (30 minutes by default), and says so. The preview
+            // lives 30 minutes from the upload: without a new term the job would end with "the preview has expired" before that.
+            await importer.KeepPreviewAsync(task.PreviewToken, ct).ConfigureAwait(false);
             throw new JobDeferredException(RecalculationDocumentLock.DeferDelay, busy.Message);
         }
 

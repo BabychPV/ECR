@@ -20,10 +20,24 @@ public sealed partial class PermitBindingService
     public async Task<bool> EnterMonthsAsync(
         long documentId, PeriodKey periodKey, IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
     {
+        var months = await MonthsToEnterAsync(documentId, periodKey, tableDefIds, ct).ConfigureAwait(false);
+        if (months.Count == 0)
+        {
+            return false;
+        }
+
+        await sheetGate.EnterSheetsAsync(documentId, months, ct).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SheetPeriod>> MonthsToEnterAsync(
+        long documentId, PeriodKey periodKey, IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
+    {
         ArgumentNullException.ThrowIfNull(tableDefIds);
         if (tableDefIds.Count == 0 || !await bindings.AnyActiveRowsAsync(tableDefIds, ct).ConfigureAwait(false))
         {
-            return false;
+            return [];
         }
 
         var tables = await db.TableDefs
@@ -49,11 +63,7 @@ public sealed partial class PermitBindingService
             locks.UnionWith(sheets.SelectMany(s => months.Select(m => new SheetPeriod(s.SheetDefId, s.CopyId, m))));
         }
 
-        await sheetGate
-            .EnterSheetsAsync(
-                documentId, [.. locks.OrderBy(l => l.SheetDefId).ThenBy(l => l.SheetCopyId ?? 0).ThenBy(l => l.PeriodKey)], ct)
-            .ConfigureAwait(false);
-        return true;
+        return [.. locks.OrderBy(l => l.SheetDefId).ThenBy(l => l.SheetCopyId ?? 0).ThenBy(l => l.PeriodKey)];
     }
 
     /// <summary>Other sheets whose formulas read the tables, with the copies of them the document has: they show the new rows too.</summary>

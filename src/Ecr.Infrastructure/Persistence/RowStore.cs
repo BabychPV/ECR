@@ -1894,6 +1894,13 @@ public sealed class RowStore(
                 });
     }
 
+    /// <inheritdoc />
+    public Task<IReadOnlyList<SheetPeriod>> SheetsOfFirstOpeningAsync(
+        long documentId, int tableDefId, PeriodKey periodKey, CancellationToken ct)
+        => permits is null
+            ? Task.FromResult<IReadOnlyList<SheetPeriod>>([])
+            : permits.MonthsToEnterAsync(documentId, periodKey, [tableDefId], ct);
+
     /// <summary>
     /// Заводить рядки щойно створених екземплярів за описами
     /// <c>cfg.RowDef</c>.
