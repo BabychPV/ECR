@@ -85,13 +85,12 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         var effective = runsOfMonth.ToDictionary(m => m.Key, m => m.Value.Select(r => r.Id).ToHashSet());
 
         // F182: the pairs themselves, so one query for all live months and one for those with a snapshot. The set of a month holds the runs
-        // of the other months too, but a run writes its numbers under its own period (SaveResultsAsync), so only a run without a period is
+        // of the other months too, but a run writes its numbers under its own period (WriteResultsAsync), so only a run without a period is
         // asked about in every month: 12 seeks for 12 runs of a year, not 144.
         var limit = Ceiling * keys.Count;
         var groups = runsOfMonth
             .SelectMany(m => m.Value.Where(r => r.PeriodKey is null || r.PeriodKey == m.Key).Select(r => (PeriodKey: m.Key, RunId: r.Id)))
             .GroupBy(pair => snapshotKeys.Contains(pair.PeriodKey))
-            .OrderBy(g => g.Key)
             .Select(g => new RunGroup([.. g.Distinct()], g.Key))
             .ToList();
 
@@ -432,6 +431,11 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
     /// The outputs of the document in the runs of the group, after <see cref="RunTable"/>. The archive has no seek index: there the
     /// small table is the build side of a HASH join, also with an estimate of one row.
     /// </summary>
+    /// <remarks>
+    /// The archive holds every archived year in one columnstore without partitions. No list of months in the text is needed for it: the HASH
+    /// join hands the months of its small table to the scan, which skips the row groups of the other years by them. Measured at compatibility
+    /// level 130 with three archived years (36 row groups): 12 read and 24 skipped, with the months in the text as well as without them.
+    /// </remarks>
     private static string OutputsFrom(RunGroup group)
         => $"""
             @k AS k
@@ -614,18 +618,19 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         var legacy = new List<YearResult>();
         foreach (var group in groups)
         {
-            // The instances of the periods are the build side of a HASH join: with a free join and an estimate of one pair (SQL Server
-            // before 2019) the plan read them all again for each number (961 thousand reads instead of 1.1 thousand).
+            // The instances of the document in these periods are the build side of a HASH join: with a free join and an estimate of one pair
+            // (SQL Server before 2019) the plan read them all again for each number (961 thousand reads instead of 1.1 thousand). The document
+            // is a part of the seek: by the period alone the instances of ALL documents were read.
             var instances = group.Snapshot
                 ? "INNER HASH JOIN arc.TableInstance AS i"
-                : "INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK)";
+                : $"INNER LOOP JOIN doc.TableInstance AS i {InstanceSeek}";
             var sql = $"""
                 {RunTable}SELECT MIN(r.TableInstanceId) AS TableInstanceId, r.MethodologyVersionId, r.SourceRowKey, r.OutputCode,
                        CAST(r.SubstanceEntryId AS bigint) AS SubstanceEntryId, r.UnitId,
                        {MonthMask("r.PeriodKey")} AS Months
                   FROM (SELECT i.PeriodKey, i.Id, i.TableDefId, i.SheetCopyId
                           FROM (SELECT DISTINCT PeriodKey FROM @k) AS p
-                         {instances} ON i.PeriodKey = p.PeriodKey) AS ti
+                         {instances} ON i.PeriodKey = p.PeriodKey AND i.DocumentId = @documentId) AS ti
                  RIGHT HASH JOIN
                        (SELECT r.PeriodKey, r.TableInstanceId, r.MethodologyVersionId, r.SourceRowKey, r.OutputCode, r.SubstanceEntryId, r.UnitId
                           FROM {OutputsFrom(group)} AND r.TableInstanceId IS NOT NULL) AS r
