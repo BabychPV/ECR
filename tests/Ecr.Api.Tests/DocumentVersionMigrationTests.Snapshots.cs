@@ -81,14 +81,18 @@ public sealed partial class DocumentVersionMigrationTests
     /// зріз лишив на старому. Затвердження без правок нового зрізу не знімає (D-442). Без фіксу
     /// <c>ApprovalSnapshotRefresh</c> не знаходив зрізу на новому аркуші → «аркуш змінено» → другий зріз від імені
     /// погоджувача. Мутація: у <c>RefreshAsync</c> повернути <c>: null</c> замість <c>MigratedSheetPayloadAsync</c> → 2 зрізи.
+    /// F183: the same when the move renames a column. Mutation: translate the submission by the codes only - a second snapshot, of an edit nobody made.
     /// </remarks>
-    [Fact]
+    /// <param name="renamed">The move renames a column that has numbers.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Decision", "D-442")]
-    public async Task Затвердження_після_переносу_без_правок_не_знімає_нового_зрізу()
+    public async Task Затвердження_після_переносу_без_правок_не_знімає_нового_зрізу(bool renamed)
     {
-        var s = await ArrangeAsync(Target.OnlyLabels, submitted: true, extraPermission: ListDocumentVersionsHandler.Permission)
+        var s = await ArrangeAsync(renamed ? Target.ColumnRenamed : Target.OnlyLabels, submitted: true, extraPermission: ListDocumentVersionsHandler.Permission)
             .ConfigureAwait(true);
 
         // Зріз подання — рівно живі дані аркуша (порожня комірка C3 будівника прибрана, щоб «живе» читання й зріз
@@ -126,7 +130,9 @@ public sealed partial class DocumentVersionMigrationTests
         using var app = new EcrApiFactory(sql);
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
 
-        var migrate = await PostAsync(client, s, "Safe", dryRun: false).ConfigureAwait(true);
+        var migrate = renamed
+            ? await PostWithRenamesAsync(client, s, dryRun: false, ColumnOnlyRenames(s)).ConfigureAwait(true)
+            : await PostAsync(client, s, "Safe", dryRun: false).ConfigureAwait(true);
         Assert.True(migrate.StatusCode == HttpStatusCode.OK, $"{migrate.StatusCode}: {app.ErrorsText}");
 
         await RefreshMigrationMarkerAsync(app).ConfigureAwait(true);
