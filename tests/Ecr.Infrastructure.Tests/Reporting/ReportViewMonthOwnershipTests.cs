@@ -542,6 +542,7 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
         long mapReads = 0;
         long cellReads = 0;
         long cpu = 0;
+        var byTable = new SortedDictionary<string, long>(StringComparer.Ordinal);
         await using var connection = new SqlConnection(sql.ConnectionString);
         connection.InfoMessage += (_, e) =>
         {
@@ -578,7 +579,6 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
         var lastReads = 0L;
         var lastMapReads = 0L;
         var lastCellReads = 0L;
-        var byTable = new SortedDictionary<string, long>(StringComparer.Ordinal);
         for (var run = 0; run < 4; run++)
         {
             reads = 0;
