@@ -4,7 +4,6 @@ using Ecr.Application.Localization;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
-using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Validation;
 
@@ -269,10 +268,7 @@ public sealed class UnitLimitIssues
             MessageNames.Store(parameters, "row", row.LabelL10n);
         }
 
-        if (unit.SymbolL10n is { } symbol)
-        {
-            MessageNames.Store(parameters, "unit", new LocalizedText(symbol));
-        }
+        MessageNames.Store(parameters, "unit", Units.UnitSymbolText.Of(unit));
 
         return new ValidationMessage(
             isError ? ValidationSeverity.Error : ValidationSeverity.Warning,

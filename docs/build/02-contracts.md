@@ -5061,7 +5061,8 @@ The check gives a finding `UNIT-LIMIT` (`validation.unit.outside`, `.below`, `.a
 which stops the submission, in versions with `TemplateVersion.EnforcesUnitLimits`, else a warning of the check only. Usage kind: `templateRow`.
 In a cell nobody can edit in a document (a read-only column or row, a source binding without a number by hand) the keys are
 `validation.unit.lockedOutside`, `.lockedBelow`, `.lockedAbove`: they name who can correct it. One check names at most 5,000 of them,
-`validation.unit.more` has the number of the rest. A number shared by the year (no month column, no month of the row) is found by the check of every month, as
+`validation.unit.more` has the number of the rest. The text names the unit by its symbol; a unit whose symbol is its code (the seeded ones) is written
+as the pages write it (`UnitSymbolText`, `pct_vol` - `% vol`). A number shared by the year (no month column, no month of the row) is found by the check of every month, as
 by its submission; the finding carries `sharedByYear` in its stored parameters. `GET .../validation?year=true` returns it once, with the first month whose sheet
 is not submitted, and the document list counts it once in a year (`se`, `sw` of the saved counts).
 A number a person put in place of a formula is an entered one; results and column defaults are not compared. Migration UL01 gives the limits
