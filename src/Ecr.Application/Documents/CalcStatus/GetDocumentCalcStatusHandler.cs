@@ -148,16 +148,30 @@ public sealed class GetDocumentCalcStatusHandler(
         long documentId, int periodKey, bool yearLayout, bool hidden, CancellationToken ct)
     {
         var cacheKey = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"source-refresh-failure:{documentId}:{periodKey}");
-        if (await refreshes!.FindLiveAsync(documentId, periodKey, wholeYear: true, ct).ConfigureAwait(false) is { } live)
+
+        // The failure is asked for together with the refresh that runs, but only when it is not known from a moment ago.
+        SourceRefreshFailure? failure = null;
+        var known = cache is not null && cache.TryGetValue(cacheKey, out failure);
+        SourceRefreshLive? running;
+        if (known)
+        {
+            running = await refreshes!.FindLiveAsync(documentId, periodKey, wholeYear: true, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            (running, failure) = await refreshes!
+                .FindLiveAndLastFailureAsync(documentId, periodKey, yearLayout, clock.UtcNow - FailureWindow, ct).ConfigureAwait(false);
+        }
+
+        if (running is { } live)
         {
             // Its end is news: a failure from before it is not shown again after it.
             cache?.Remove(cacheKey);
             return new SourceRefreshStateDto(live.Step.ToString(), live.Percent, hidden ? null : live.Sources, null);
         }
 
-        if (cache is null || !cache.TryGetValue(cacheKey, out SourceRefreshFailure? failure))
+        if (!known)
         {
-            failure = await refreshes.LastFailureAsync(documentId, periodKey, yearLayout, clock.UtcNow - FailureWindow, ct).ConfigureAwait(false);
             cache?.Set(cacheKey, failure, CacheLifetime);
         }
 
