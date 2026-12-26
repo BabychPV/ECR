@@ -122,8 +122,8 @@ internal static partial class ApprovedReadsMark
 
     /// <summary>The approvals of the target months whose rows are kept once a year, by sheet and month: those with a mark of their rows.</summary>
     /// <remarks>
-    /// Only there: a year keeps its rows once, so a row added in June is recorded in January too. With a table per month the record of January
-    /// is a row of January, and an approved March that sums it would have another number today.
+    /// Only there: a year keeps its rows once, so a row added in June is recorded in January too. With a table per month, unless the
+    /// setting keeps it once, the record of January is a row of January, and an approved March that sums it would have another number today.
     /// </remarks>
     private static async Task<RowApprovals> YearApprovalsAsync(
         EcrDbContext db, long documentId, List<Target> targets, IMonthColumnRouter? router, CancellationToken ct)

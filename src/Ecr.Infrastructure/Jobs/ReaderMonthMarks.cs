@@ -112,13 +112,13 @@ public sealed partial class ReaderMonthMarks(
     /// </remarks>
     private async Task<List<WrittenColumn>> CommonColumnsAsync(IEnumerable<int> columnIds, CancellationToken ct)
     {
-        var ask = columnIds.Where(id => memory?.TryGetValue(NotCommonKey(id), out _) != true).ToList();
+        var everyVersion = router is { AllVersions: true };
+        var ask = columnIds.Where(id => memory?.TryGetValue(NotCommonKey(id, everyVersion), out _) != true).ToList();
         if (ask.Count == 0)
         {
             return [];
         }
 
-        var everyVersion = router is { AllVersions: true };
         var written = await db.Database
             .SqlQuery<WrittenColumn>(
                 $"""
@@ -143,14 +143,16 @@ public sealed partial class ReaderMonthMarks(
             var lifetime = column.Frozen ? kept.Metadata : kept.Revision;
             if (lifetime > TimeSpan.Zero)
             {
-                memory?.Set(NotCommonKey(column.Id), true, lifetime);
+                memory?.Set(NotCommonKey(column.Id, everyVersion), true, lifetime);
             }
         }
 
         return written.FindAll(c => c.IsCommon);
     }
 
-    private static string NotCommonKey(int columnId) => $"reader-months:not-common:{columnId}";
+    /// <summary>With the setting: it may be switched while the application runs, and then other columns are common.</summary>
+    private static string NotCommonKey(int columnId, bool everyVersion)
+        => $"reader-months:not-common:{(everyVersion ? "every" : "year")}:{columnId}";
 
     /// <summary>
     /// From now until the answer is disposed, what formulas write belongs to an edit of <paramref name="editedMonths"/>, and the months that read

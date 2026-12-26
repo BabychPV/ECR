@@ -73,7 +73,9 @@ internal static partial class ApprovedReadsMark
 
     internal sealed record Differs(int N, DateTime Since);
 
-    internal sealed record CacheKey(long DocumentId);
+    /// <param name="DocumentId">Document.</param>
+    /// <param name="AllVersions"><see cref="IMonthColumnRouter.AllVersions"/>: with the setting switched another row counts as late.</param>
+    internal sealed record CacheKey(long DocumentId, bool AllVersions);
 
     /// <summary>
     /// The state the answer was made of. <paramref name="Last"/> is the last approved month alone: other sheets of it may still be open, and
@@ -355,7 +357,7 @@ internal static partial class ApprovedReadsMark
             return (await CompareAsync(db, documentId, targets, since, monthCodes, metadata, columnRenames, router, ct).ConfigureAwait(false)).Months;
         }
 
-        var key = new CacheKey(documentId);
+        var key = new CacheKey(documentId, router is { AllVersions: true });
         var stamp = await StampAsync(db, documentId, targets, since, ct).ConfigureAwait(false);
         if (cache.TryGetValue(key, out Kept? kept) && kept?.Holds(stamp) == true)
         {
