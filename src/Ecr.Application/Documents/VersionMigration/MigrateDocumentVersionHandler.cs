@@ -2208,6 +2208,9 @@ public sealed class MigrateDocumentVersionHandler(
             c.Path, LockedMonthValueKind, ChangeClass.Presentation, c.Months))
             .Concat(differentBindings.Select(d => d.Item).Where(i => changedPaths.Contains(i.Path)))
             .Concat(changes?.Notices ?? []));
+
+        // F82: above all of them, the dialog shows only the first items. The numbers are not counted: that would read every cell of the project.
+        ordered = [.. ordered.OrderByDescending(i => i.Kind == VersionMigrationPlanner.UnitLimitsEnforcedKind)];
         IReadOnlyList<VersionMigrationWarning>? warnings = typed.Count == 0
             ? range.Warnings
             : [.. range.Warnings ?? [], new VersionMigrationWarning(TypedNotRecognisedWarning, "documents.migrateWarnTypedNotRecognised")];

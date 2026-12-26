@@ -447,6 +447,7 @@ public static partial class VersionMigrationPlanner
         }
 
         items.AddRange(ConflictItems(links));
+        items.AddRange(EnforcedUnitLimits(source, target));
 
         var lookupOutcome = new LookupOutcome();
         var headerFields = CompareHeader(items, source, target, headerValues, lookup, lookupOutcome);
