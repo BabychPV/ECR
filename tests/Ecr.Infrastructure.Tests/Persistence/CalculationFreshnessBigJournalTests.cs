@@ -77,7 +77,7 @@ public sealed class CalculationFreshnessBigJournalTests(SqlServerFixture sql)
     }
 
     /// <summary>A run in each month, 48,000 entries of the document written before it and one after it, and 50,000 of other documents.</summary>
-    private static Task AddJournalAsync(EcrDbContext db, TestDocument document, int first)
+    private static Task<int> AddJournalAsync(EcrDbContext db, TestDocument document, int first)
         => db.Database.ExecuteSqlAsync($"""
             DECLARE @n TABLE (N int NOT NULL PRIMARY KEY);
             INSERT INTO @n (N) SELECT TOP (4000) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b;
