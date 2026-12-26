@@ -244,6 +244,119 @@ public sealed partial class YearLayoutTailSqlTests
     }
 
     /// <summary>
+    /// The journal of a closed month grows by what is new: a run that finds what the last entry of the sheet and month says adds none, and the card
+    /// shows the same mark. Another kind, another month as the cause, another person and another month of the calendar are new.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "recalc-window")]
+    public async Task The_same_change_of_a_closed_month_is_written_once()
+    {
+        var world = await ArrangeAsync();
+        try
+        {
+            await IncludeSheetAsync(world);
+            Assert.Equal(1, await LogTotalAsync(world, minute: 0, cause: 9));
+            var before = await CardSheetsAsync(world, Anchor);
+
+            Assert.Equal(0, await LogTotalAsync(world, minute: 1, cause: 9));
+            Assert.Equal(0, await LogTotalAsync(world, minute: 2, cause: 9));
+            Assert.Equal(1, await SheetLogAsync(world, Anchor, RecalculationSkips.AuditRecalculatedAfterInputClosed));
+            Assert.Equal(JsonSerializer.Serialize(before), JsonSerializer.Serialize(await CardSheetsAsync(world, Anchor)));
+
+            Assert.Equal(1, await LogTotalAsync(world, minute: 3, cause: 10));
+            Assert.Equal(1, await LogTotalAsync(world, minute: 4, cause: 9));
+            Assert.Equal(1, await LogTotalAsync(world, minute: 5, cause: 9, userId: 5));
+            Assert.Equal(0, await LogTotalAsync(world, minute: 6, cause: 9, userId: 5));
+            Assert.Equal(1, await LogTotalAsync(world, minute: 7, cause: 9, userId: 5, onlyTotal: false));
+
+            // The journal is archived by months of the calendar: an entry must not live shorter than the ones it stands for.
+            Assert.Equal(1, await LogTotalAsync(world, minute: 30 * 24 * 60, cause: 9, userId: 5, onlyTotal: false));
+        }
+        finally
+        {
+            await CleanupAsync(world);
+        }
+    }
+
+    /// <summary>The sheet was submitted and returned since the last entry: the card counts only what is later, so the same change is written again.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "recalc-window")]
+    public async Task The_same_change_after_a_submission_is_written_and_marked_again()
+    {
+        var world = await ArrangeAsync();
+        try
+        {
+            await IncludeSheetAsync(world);
+            Assert.Equal(1, await LogTotalAsync(world, minute: 0, cause: 9));
+            await using (var db = world.Builder.CreateContext())
+            {
+                var state = new ApprovalState(world.Doc.DocumentId, world.Doc.SheetDefId, Period(Anchor));
+                state.Submit(userId: 5, Now.AddMinutes(1));
+                state.Reject(userId: 6, "again", Now.AddMinutes(2));
+                db.ApprovalStates.Add(state);
+                await db.SaveChangesAsync();
+            }
+
+            Assert.All(await CardSheetsAsync(world, Anchor), s => Assert.Null(s.InputClosedMarks));
+
+            Assert.Equal(1, await LogTotalAsync(world, minute: 3, cause: 9));
+            Assert.Equal(0, await LogTotalAsync(world, minute: 4, cause: 9));
+
+            var mark = Assert.Single(Assert.Single(await CardSheetsAsync(world, Anchor), s => s.InputClosedMarks is not null).InputClosedMarks!);
+            Assert.Equal(new InputClosedMark(Period(Anchor), InputClosedMark.YearTotalKind, Period(9)), mark);
+        }
+        finally
+        {
+            await CleanupAsync(world);
+        }
+    }
+
+    /// <summary>
+    /// A submission is on its way: its moment is not known yet, and it may be earlier than this change. The entry is written, and nobody waits.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "recalc-window")]
+    public async Task The_same_change_during_a_submission_is_written()
+    {
+        var world = await ArrangeAsync();
+        try
+        {
+            Assert.Equal(1, await LogTotalAsync(world, minute: 0, cause: 9));
+            await using (var submitting = world.Builder.CreateContext())
+            {
+                await using var transaction = await submitting.Database.BeginTransactionAsync();
+                await new SheetEditGate(submitting).EnterSubmitAsync(
+                    world.Doc.DocumentId, world.Doc.SheetDefId, new Domain.ValueObjects.PeriodKey(Period(Anchor)), CancellationToken.None);
+
+                Assert.Equal(1, await LogTotalAsync(world, minute: 1, cause: 9));
+                await transaction.RollbackAsync();
+            }
+
+            Assert.Equal(0, await LogTotalAsync(world, minute: 2, cause: 9));
+        }
+        finally
+        {
+            await CleanupAsync(world);
+        }
+    }
+
+    /// <summary>Writes the entry of a run that changed the closed January; how many were added.</summary>
+    private static async Task<int> LogTotalAsync(World world, int minute, int cause, int userId = 0, bool onlyTotal = true)
+    {
+        await using var db = world.Builder.CreateContext();
+        (int, long?)[] sheet = [(world.Doc.SheetDefId, null)];
+        return await SubmittedSheetRecalcLog.WriteAsync(
+            db, new AuditWriter(db), new TestClock(Now.AddMinutes(minute)), world.Doc.DocumentId, Period(Anchor), sheet, CancellationToken.None,
+            changedByUserId: userId, inputClosed: true, onlyYearTotal: onlyTotal ? sheet.ToHashSet() : null, causePeriodKey: Period(cause));
+    }
+
+    /// <summary>
     /// Every sheet of the month of the card is submitted: another closed month of the year may still be a draft, so the marks are read, in one command.
     /// Before the marks of all months there was none in this one case.
     /// </summary>
