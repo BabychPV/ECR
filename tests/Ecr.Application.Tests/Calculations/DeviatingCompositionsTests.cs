@@ -41,9 +41,9 @@ public sealed class DeviatingCompositionsTests
 
         foreach (var row in watched.FindReferencing(Rows, "COMPONENT", Component)!)
         {
-            Assert.Empty(_noted);
             if (row == LowRow)
             {
+                Assert.Empty(_noted); // Found, its share not read yet.
                 Assert.Equal(95m, watched.GetField(row, "MOL_PCT").AsNumber());
             }
         }
