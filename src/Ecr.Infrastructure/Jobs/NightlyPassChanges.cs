@@ -229,7 +229,7 @@ internal static class NightlyPassChanges
                                                          AND COALESCE(/*start, if it calculated the sheet*/, mr.InputsAsOfUtc, mr.StartedAt)
                                                              > rc.ChangedAt)))
                     THEN 1
-                  WHEN EXISTS (SELECT 1 FROM doc.TableInstance AS ti
+                  WHEN EXISTS (SELECT 1 FROM doc.TableInstance AS ti WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
                                 WHERE ti.PeriodKey IN (SELECT p.PeriodKey FROM doc.Period AS p WHERE p.ProjectId = q.ProjectId)
                                   AND ti.DocumentId = q.DocumentId
                                   AND (ti.CreatedAt >= q.Since OR ti.ModifiedAt >= q.Since))
@@ -239,20 +239,22 @@ internal static class NightlyPassChanges
                     OR EXISTS (SELECT 1 FROM doc.DocumentPeriodReopen AS dr
                                 WHERE dr.DocumentId = q.DocumentId AND (dr.OpenedAt >= q.Since OR dr.ClosedAt >= q.Since))
                     THEN 6
-                  WHEN EXISTS (SELECT 1 FROM wf.ApprovalEvent AS e
+                  WHEN EXISTS (SELECT 1 FROM wf.ApprovalEvent AS e WITH (FORCESEEK (IX_ApprovalEvent_DocumentAt (DocumentId)))
                                 WHERE e.DocumentId = q.DocumentId AND e.At >= q.Since AND e.FromStatus = {approved}
                                   AND e.Action <> {changesNothing})
                     THEN 7
                   WHEN EXISTS (SELECT 1
                                  FROM OPENJSON(q.Sources) AS s
-                                 JOIN doc.Document AS sd ON sd.Id = CAST(s.[value] AS bigint)
+                                 JOIN doc.Document AS sd WITH (FORCESEEK (PK_Document (Id))) ON sd.Id = CAST(s.[value] AS bigint)
                                 WHERE EXISTS (SELECT 1 FROM aud.CellChange AS sc WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId)))
                                                WHERE sc.DocumentId = sd.Id AND sc.ChangedAt >= q.Since
                                                  AND sc.Origin NOT IN ({recalc}, {calcError}, {calcResolved}))
-                                   OR EXISTS (SELECT 1 FROM calc.CalculationRun AS sr
-                                               WHERE sr.ProjectId = sd.ProjectId AND sr.DocumentId = sd.Id
+                                   OR EXISTS (SELECT 1 FROM doc.Period AS sp
+                                                JOIN calc.CalculationRun AS sr WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                                                  ON sr.ProjectId = sp.ProjectId AND sr.PeriodKey = sp.PeriodKey AND sr.DocumentId = sd.Id
+                                               WHERE sp.ProjectId = sd.ProjectId
                                                  AND sr.Status = N'Current' AND COALESCE(sr.FinishedAt, sr.StartedAt) >= q.Since)
-                                   OR EXISTS (SELECT 1 FROM wf.ApprovalEvent AS se
+                                   OR EXISTS (SELECT 1 FROM wf.ApprovalEvent AS se WITH (FORCESEEK (IX_ApprovalEvent_DocumentAt (DocumentId)))
                                                WHERE se.DocumentId = sd.Id AND se.At >= q.Since AND se.Action <> {changesNothing}))
                     THEN 8
                   WHEN EXISTS (SELECT 1 FROM doc.Document AS dm WHERE dm.Id = q.DocumentId AND dm.ModifiedAt >= q.Since)
