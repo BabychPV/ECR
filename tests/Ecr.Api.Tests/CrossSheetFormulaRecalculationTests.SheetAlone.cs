@@ -77,6 +77,50 @@ public sealed partial class CrossSheetFormulaRecalculationTests
     }
 
     /// <summary>
+    /// The same from an edit: A is edited, B is approved and gets its mark, and the open sheet C goes on reading the approved number of B, not the one B would
+    /// have today. Its submission gives the same number.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F216")]
+    public async Task An_open_sheet_reads_the_approved_number_of_another_sheet_after_an_edit()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        var column = await AddHeaderFieldAsync(s, value: 3m).ConfigureAwait(true);
+        var c = await AddSheetCAsync(s).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+        await PublishAloneAsync(app, client, s, column, (c.TableDefId, c.ColumnDefId)).ConfigureAwait(true);
+        await PatchAsync(app, client, s, (s.RowKeys[0], 10m), (s.RowKeys[1], 0m)).ConfigureAwait(true);
+        await ExpectNumberAsync(app, s, c.ColumnDefId, 61m).ConfigureAwait(true);
+        await ApproveSheetBAsync(s).ConfigureAwait(true);
+
+        await PatchAsync(app, client, s, (s.RowKeys[0], 20m)).ConfigureAwait(true);
+        var deadline = DateTime.UtcNow + RecalcDeadline;
+        while ((await ApprovedMarksAsync(s).ConfigureAwait(true)).Count == 0 && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(200).ConfigureAwait(true);
+        }
+
+        // The mark and the number of C are written by one transaction.
+        Assert.Equal([s.Out1ColumnId], await ApprovedMarksAsync(s).ConfigureAwait(true));
+        await ExpectSheetBAsync(app, client, s, out1: 60m, out2: 0m).ConfigureAwait(true);
+        await using (var db = s.Builder.CreateContext())
+        {
+            var stored = await db.CellValues.AsNoTracking()
+                .Where(v => v.PeriodKeyValue == s.PeriodKey && v.ColumnDefId == c.ColumnDefId)
+                .Select(v => v.ValueNumeric)
+                .SingleAsync().ConfigureAwait(true);
+            Assert.Equal(61m, stored);
+        }
+
+        var (status, body) = await SubmitAsync(client, s, c.SheetDefId).ConfigureAwait(true);
+        Assert.True(status == HttpStatusCode.NoContent, $"The submission: {(int)status} {body}\n{app.ErrorsText}");
+        await ExpectNumberAsync(app, s, c.ColumnDefId, 61m).ConfigureAwait(true);
+    }
+
+    /// <summary>
     /// The sheet that reads the sheet calculated alone is submitted: the submission works out its own formulas from the new numbers, so it needs no refusal.
     /// </summary>
     [Fact]
