@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
@@ -5,6 +7,7 @@ using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
 using Ecr.Expressions.Ast;
 using Ecr.Expressions.Binding;
+using Ecr.Expressions.Evaluation;
 using Ecr.Expressions.Parsing;
 
 namespace Ecr.Application.Templates;
@@ -15,12 +18,16 @@ namespace Ecr.Application.Templates;
 /// </summary>
 /// <remarks>
 /// The same type checker as for the methodologies, so both name the same attributes. An entry whose registry is not known from the text and a
-/// computed path are not judged; of a choice between two entries (<c>IF</c>, <c>IFERROR</c>) the first is.
+/// computed path are not judged, nor is a choice (<c>IF</c>, <c>IFERROR</c>) between entries of different registries: one of them may have the
+/// attribute.
 /// </remarks>
 public static class FormulaAttributeCheck
 {
     /// <summary>Key of the finding.</summary>
     public const string MessageKey = "err.ECR-TMPL-0422.formulaAttributeUnknown";
+
+    /// <summary>Key of the finding for a person who may not see the registry.</summary>
+    public const string HiddenMessageKey = "err.ECR-TMPL-0422.formulaAttributeUnknownHidden";
 
     /// <summary>One finding for each missing attribute of each live formula.</summary>
     /// <param name="version">Version with its structure.</param>
@@ -52,8 +59,11 @@ public static class FormulaAttributeCheck
 
                     var found = new List<ExpressionDiagnostic>();
                     checker.Check(parsed.Root, context, found);
+                    var choices = new List<(int From, int To)>();
+                    CollectChoices(parsed.Root, context, choices);
                     findings.AddRange(found
-                        .Where(d => d.MessageKey == "expr.registryFieldUnknown")
+                        .Where(d => d.MessageKey == "expr.registryFieldUnknown"
+                                    && !choices.Exists(c => d.Position >= c.From && d.Position < c.To))
                         .Select(d => Finding(d, PlaceOf(sheet, table, formula))));
                 }
             }
@@ -62,6 +72,83 @@ public static class FormulaAttributeCheck
         return findings;
     }
 
+    /// <summary>The findings as a person may read them: without the code of a registry the person may not see.</summary>
+    /// <param name="findings">Findings of <see cref="Run"/>.</param>
+    /// <param name="sees">Whether the person may see the registry with this code.</param>
+    public static IReadOnlyList<ExpressionDiagnostic> ToldTo(IReadOnlyList<ExpressionDiagnostic> findings, Func<string, bool> sees)
+    {
+        ArgumentNullException.ThrowIfNull(findings);
+        ArgumentNullException.ThrowIfNull(sees);
+
+        return
+        [
+            .. findings.Select(f => f.MessageParams is { } p && !sees(p["registry"])
+                ? f with
+                {
+                    Message = $"{p["place"]}: the registry behind the reference has no attribute \"{p["field"]}\".",
+                    MessageKey = HiddenMessageKey,
+                    MessageParams = new Dictionary<string, string>(StringComparer.Ordinal) { ["place"] = p["place"], ["field"] = p["field"] },
+                }
+                : f),
+        ];
+    }
+
+    /// <summary>Where the paths stand that are read from a choice between entries of different registries.</summary>
+    private static void CollectChoices(AstNode node, Context context, List<(int From, int To)> found)
+    {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
+        if (node is FunctionNode { Arguments: [var entry, LiteralNode { Value: string path } literal] } field && IsNamed(field, RegistryForms.Field)
+            && Registries(entry, context).Distinct(StringComparer.OrdinalIgnoreCase).Skip(1).Any())
+        {
+            found.Add((literal.Position, literal.Position + path.Length + 2));
+        }
+
+        IReadOnlyList<AstNode> children = node switch
+        {
+            UnaryNode unary => [unary.Operand],
+            BinaryNode binary => [binary.Left, binary.Right],
+            ConditionalNode choice => [choice.Condition, choice.WhenTrue, choice.WhenFalse],
+            FunctionNode function => function.Arguments,
+            _ => [],
+        };
+        foreach (var child in children)
+        {
+            CollectChoices(child, context, found);
+        }
+    }
+
+    /// <summary>The registries an entry can belong to; one that is not known is different from all others.</summary>
+    private static IEnumerable<string> Registries(AstNode entry, Context context)
+    {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
+        switch (entry)
+        {
+            case LiteralNode:
+                return [];
+            case ConditionalNode choice:
+                return Registries(choice.WhenTrue, context).Concat(Registries(choice.WhenFalse, context));
+            case FunctionNode { Arguments: [_, var whenTrue, var whenFalse] } choice when IsNamed(choice, "IF"):
+                return Registries(whenTrue, context).Concat(Registries(whenFalse, context));
+            case FunctionNode { Arguments: [var first, var second] } choice when IsNamed(choice, "IFERROR"):
+                return Registries(first, context).Concat(Registries(second, context));
+            case FunctionNode { Arguments: [var named, ..] } search when IsNamed(search, RegistryForms.Find) || IsNamed(search, RegistryForms.One):
+                return [ReferenceResolver.RegistryCodeLiteral(named) ?? Unknown(search)];
+            case FunctionNode { Arguments: [var from, LiteralNode { Value: string path }] } field when IsNamed(field, RegistryForms.Field):
+                return Registries(from, context).Select(registry => context.TargetOf(registry, path) ?? Unknown(field));
+            case CellReferenceNode cell:
+                return [context.GetReferenceRegistry(cell) ?? Unknown(cell)];
+            case SymbolReferenceNode { Kind: SymbolKind.Header } header:
+                return [context.GetHeaderRegistry(header.Name) ?? Unknown(header)];
+            default:
+                return [Unknown(entry)];
+        }
+    }
+
+    private static bool IsNamed(FunctionNode call, string name) => string.Equals(call.Name, name, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>No code of a registry starts with this character.</summary>
+    private static string Unknown(AstNode node) => "?" + node.Position.ToString(CultureInfo.InvariantCulture);
+
     private static ExpressionDiagnostic Finding(ExpressionDiagnostic found, string place)
     {
         var parameters = found.MessageParams ?? new Dictionary<string, string>();
@@ -69,7 +156,7 @@ public static class FormulaAttributeCheck
         var field = parameters.GetValueOrDefault("field", string.Empty);
         return new ExpressionDiagnostic(
             ErrorCodes.TemplateInvalid,
-            $"Formula {place}: registry \"{registry}\" has no attribute \"{field}\".",
+            $"{place}: registry \"{registry}\" has no attribute \"{field}\".",
             found.Position,
             found.Length,
             MessageKey,
@@ -92,6 +179,12 @@ public static class FormulaAttributeCheck
         TemplateVersion version, TableDef table, RegistryShapeCatalog shapes, Dictionary<int, string> codes) : ITypeContext
     {
         public IRegistryShapeSource? Registries => shapes;
+
+        /// <summary>Registry a path of references ends in; <c>null</c> - it does not end in a reference.</summary>
+        public string? TargetOf(string registry, string path)
+            => shapes.FindRegistry(registry) is { } shape
+                ? ReferenceResolver.ResolveRegistryPath(shapes, shape, path.Split('.'), _ => (0, 0), diagnostics: null)?.LookupRegistryCode
+                : null;
 
         public string? GetReferenceRegistry(CellReferenceNode reference)
         {
