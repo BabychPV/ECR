@@ -130,6 +130,18 @@ function ConvertFrom-JsonItems([string] $json) {
     foreach ($item in $parsed) { $item }
 }
 
+# The list answers in pages; it is read on until there are enough documents. $get: path -> JSON text.
+function Get-Documents([scriptblock] $get, [int] $periodKey, [int] $wanted) {
+    $cursor = $null; $found = 0
+    do {
+        $path = "/api/v1/documents?periodKey=$periodKey&limit=$([math]::Min(500, [math]::Max(50, $wanted)))"
+        if ($cursor) { $path += '&cursor=' + [uri]::EscapeDataString($cursor) }
+        $page = & $get $path | ConvertFrom-Json
+        foreach ($item in $page.items) { $found++; $item }
+        $cursor = $page.nextCursor
+    } while ($cursor -and $found -lt $wanted)
+}
+
 # The application reads appsettings.json from its working folder.
 function Get-AppStartArguments([string] $dll, [string] $log) {
     $file = (Get-Item -LiteralPath $dll).FullName
@@ -723,7 +735,8 @@ try {
     }
 
     # --- 6. Targets by data (no codes, no ids) -------------------------------------------------------------------------------
-    $documents = ($http.Get(0, "/api/v1/documents?periodKey=$PeriodKey") | ConvertFrom-Json).items
+    # Twice as many documents as targets: some have no table with rows.
+    $documents = @(Get-Documents { param($path) $http.Get(0, $path) } $PeriodKey (2 * $MaxTargets))
     if (-not $documents -or @($documents).Count -eq 0) { throw "No documents in period $PeriodKey." }
     $targets = New-Object 'System.Collections.Generic.List[EcrUserLoad.Target]'
     $probes = 0; $patchTargets = 0
