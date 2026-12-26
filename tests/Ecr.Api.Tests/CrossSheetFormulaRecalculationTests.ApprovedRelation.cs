@@ -32,22 +32,7 @@ public sealed partial class CrossSheetFormulaRecalculationTests
         await AddSumRelationAsync(s).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         using var client = await SignInAsync(app, s.UserName).ConfigureAwait(true);
-        var sheetB = await PlaceOfTableBAsync(s).ConfigureAwait(true);
-        foreach (var (tableDefId, columnDefId, expression) in new[]
-                 {
-                     (s.Document.TableDefId, ofHeader.Id, $"[{s.InputColumn}] * HDR.{HeaderField}"),
-                     (s.TableBId, s.Out2ColumnId, $"[{s.SheetA}].[{s.TableA}].[{s.RowKeys[1]}].[{s.InputColumn}] * 2"),
-                     (c.TableDefId, c.ColumnDefId, $"{sheetB}.[{s.RowB}].[{s.Out1Code}] + 1"),
-                 })
-        {
-            await ExpectAsync(app, HttpStatusCode.OK, SaveFormulaAsync(client, s with { TableBId = tableDefId }, columnDefId, expression))
-                .ConfigureAwait(true);
-        }
-
-        await ExpectAsync(app, HttpStatusCode.OK, PublishAsync(client, s.VersionId)).ConfigureAwait(true);
-        await PatchAsync(app, client, s, (s.RowKeys[0], 10m), (s.RowKeys[1], 0m), (s.RowKeys[2], 5m)).ConfigureAwait(true);
-        await ExpectSheetBAsync(app, client, s, out1: 15m, out2: 0m).ConfigureAwait(true);
-        await ExpectNumberAsync(app, s, c.ColumnDefId, 16m).ConfigureAwait(true);
+        await CalculateSumReadByCAsync(app, client, s, c, ofHeader.Id).ConfigureAwait(true);
         await ApproveSheetBAsync(s).ConfigureAwait(true);
 
         await PatchAsync(app, client, s, (s.RowKeys[0], 20m)).ConfigureAwait(true);
@@ -89,6 +74,28 @@ public sealed partial class CrossSheetFormulaRecalculationTests
                 .SingleAsync().ConfigureAwait(true);
             Assert.Equal(16m, stored);
         }
+    }
+
+    /// <summary>The inputs of sheet A are 10, 0 and 5: sheet B holds their sum, 15, and the open sheet C one more, 16.</summary>
+    private static async Task CalculateSumReadByCAsync(
+        EcrApiFactory app, HttpClient client, Scenario s, (int SheetDefId, int TableDefId, int ColumnDefId) c, int headerColumnId)
+    {
+        var sheetB = await PlaceOfTableBAsync(s).ConfigureAwait(false);
+        foreach (var (tableDefId, columnDefId, expression) in new[]
+                 {
+                     (s.Document.TableDefId, headerColumnId, $"[{s.InputColumn}] * HDR.{HeaderField}"),
+                     (s.TableBId, s.Out2ColumnId, $"[{s.SheetA}].[{s.TableA}].[{s.RowKeys[1]}].[{s.InputColumn}] * 2"),
+                     (c.TableDefId, c.ColumnDefId, $"{sheetB}.[{s.RowB}].[{s.Out1Code}] + 1"),
+                 })
+        {
+            await ExpectAsync(app, HttpStatusCode.OK, SaveFormulaAsync(client, s with { TableBId = tableDefId }, columnDefId, expression))
+                .ConfigureAwait(false);
+        }
+
+        await ExpectAsync(app, HttpStatusCode.OK, PublishAsync(client, s.VersionId)).ConfigureAwait(false);
+        await PatchAsync(app, client, s, (s.RowKeys[0], 10m), (s.RowKeys[1], 0m), (s.RowKeys[2], 5m)).ConfigureAwait(false);
+        await ExpectSheetBAsync(app, client, s, out1: 15m, out2: 0m).ConfigureAwait(false);
+        await ExpectNumberAsync(app, s, c.ColumnDefId, 16m).ConfigureAwait(false);
     }
 
     /// <summary>The sum of the input of sheet A goes into OUT1 of sheet B, which has no formula.</summary>

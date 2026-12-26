@@ -158,6 +158,48 @@ public sealed partial class MonthMirrorRowsApiTests
             services: _ => services => StepAtOtherMonths.Register(services, step)).ConfigureAwait(true);
     }
 
+    /// <summary>
+    /// F243: January is being submitted and has worked out the number of the year; October is approved before it is written. The answer is that of another
+    /// sheet approved meanwhile: nothing was saved, and the same submission goes through then.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F243")]
+    public async Task January_refused_because_another_month_was_approved_during_its_submission_says_so()
+    {
+        var step = new OtherMonthsStep();
+        await OnYearlyPageAsync(
+            [],
+            async (s, app, client, page) =>
+            {
+                var approved = false;
+                step.After = () => Task.CompletedTask;
+                step.Before = async () =>
+                {
+                    await ApproveAsync(s, 10, markIsKnown: true).ConfigureAwait(false);
+                    approved = true;
+                };
+
+                var text = await ExpectAsync(app, HttpStatusCode.Conflict, SubmitMonthAsync(client, s, Jan)).ConfigureAwait(true);
+
+                Assert.True(approved, "October was not approved during the submission: " + text);
+                Assert.Contains("\"err.ECR-CALC-0409.sheetsChangedMeanwhile\"", text, StringComparison.Ordinal);
+                Assert.Equal((Jan, s.RowKey, 8m), Assert.Single(await CalculatedAsync(s, "YF").ConfigureAwait(true)));
+                Assert.Empty(await SubmittedMonthsAsync(s).ConfigureAwait(true));
+
+                await ExpectAsync(app, HttpStatusCode.NoContent, SubmitMonthAsync(client, s, Jan)).ConfigureAwait(true);
+                Assert.Equal([Jan], await SubmittedMonthsAsync(s).ConfigureAwait(true));
+            },
+            databaseQueue: true,
+            beforeStart: async s =>
+            {
+                await AddYearFormulaAsync(s, "YF", readsRegistry: false, monthFormula: false, source: "M10").ConfigureAwait(false);
+                await OldNumberOfTheYearAsync(s, Oct, "M10").ConfigureAwait(false);
+            },
+            services: _ => services => StepAtOtherMonths.Register(services, step)).ConfigureAwait(true);
+    }
+
     private static Task<HttpResponseMessage> SubmitMonthAsync(HttpClient client, Scenario s, int period)
         => WorkflowStepAsync(client, s, "submit", new { sheetDefId = s.Doc.SheetDefId, periodKey = period, acknowledgeWarnings = true });
 

@@ -90,6 +90,37 @@ public sealed class ApprovedSheetsPassTests
     }
 
     /// <summary>
+    /// F243: the same while the reader is being submitted or approved. Nobody starts that again by itself, so the refusal has a text of its own: nothing was
+    /// saved, repeat the action. The repeated one knows the state and writes nothing it should not.
+    /// </summary>
+    /// <param name="returned">The middle sheet is returned to work meanwhile; otherwise it is approved.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F243")]
+    public async Task A_submission_during_which_another_sheet_changes_its_state_tells_the_person_to_repeat_it(bool returned)
+    {
+        Arrange(storedF: 60m);
+        SheetDef[] before = returned ? [_middle] : [];
+        SheetDef[] after = returned ? [] : [_middle];
+        ApprovedWhenRead(before);
+        ApprovedWhenWritten(after);
+
+        var refused = await Assert.ThrowsAsync<ConcurrencyConflictException>(
+            () => Service().RecalculateSheetForSubmitAsync(DocumentId, _reader.Id, Period, CancellationToken.None));
+
+        Assert.Equal("ECR-CALC-0409", refused.ErrorCode);
+        Assert.Equal("err.ECR-CALC-0409.sheetsChangedMeanwhile", refused.Details?["messageKey"]);
+        Assert.Empty(Written());
+
+        ApprovedWhenRead(after);
+        await Service().RecalculateSheetForSubmitAsync(DocumentId, _reader.Id, Period, CancellationToken.None);
+
+        Assert.Equal(returned, Written().Contains("Q=120"));
+    }
+
+    /// <summary>
     /// A relation takes its numbers from an approved sheet: a sheet that is written gets the sum of the approved numbers. An approved one keeps its own, and
     /// its mark is worked out from what the source would be today.
     /// </summary>
