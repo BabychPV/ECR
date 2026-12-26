@@ -1864,6 +1864,30 @@ describe('F65: keys typed right after a double click', () => {
     dispose();
   });
 
+  /** F255: the keys behind the window were let go into the next cell when the person closed it at once. */
+  it.each([
+    { at: 0, closeAt: 500 },
+    // Longer than the longest wait of the keys, and the part of the page with the window is still loading.
+    { at: 2500, closeAt: null },
+  ])('the window was asked for: keys typed $at ms later go to no cell, also when it is closed at $closeAt', ({ at, closeAt }) => {
+    const grid = mountGrid(3, 0, true, false, { revoEvents: true });
+    const lost = vi.fn();
+    grid.dispose();
+    const dispose = installKeyCommitGate(grid.container, lost);
+    requestCellSplit({ documentId: 1, periodKey: 202603, tableInstanceId: 2, tableDefId: 3, sheetCopyId: null, rowKey: 'r', columnCode: 'C' });
+    grid.container.dispatchEvent(new CustomEvent('setedit', { bubbles: true }));
+    vi.advanceTimersByTime(at);
+    for (const key of ['ArrowDown', '5', 'Enter']) grid.press(key);
+    vi.advanceTimersByTime(500);
+    if (closeAt !== null) closeCellSplit();
+    vi.advanceTimersByTime(20_000);
+
+    expect(grid.values).toEqual(['', '', '']);
+    expect(lost).toHaveBeenCalledTimes(1);
+    closeCellSplit();
+    dispose();
+  });
+
   /** F255: which months two permits share comes later than the longest wait of the keys: they went to the next cell. */
   it.each([
     { shared: true, keys: ['ArrowDown', '5', 'Enter'], values: ['', '', ''], told: 1 },
