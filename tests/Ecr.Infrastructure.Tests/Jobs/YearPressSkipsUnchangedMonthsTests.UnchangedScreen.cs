@@ -122,9 +122,11 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     [Fact]
     public async Task Запис_перерахунку_подання_до_межі_прогону_не_робить_місяць_незміненим()
     {
-        // Written before the baseline March run (Id at or below its watermark), 10 minutes before its end.
+        // Written before the baseline March run (Id at or below its watermark), 10 minutes before its end. As the product writes it (F235): the
+        // origin says "a calculation", the correlation says "of a submission".
         var (builder, document) = await ArrangeAsync(beforeBaseline: d => CellChangeAsync(
-            d, 202603, d.ColumnDefIds[2], CellChangeOrigins.SubmitRecalculationCorrelation, Baseline.AddMinutes(-10)));
+            d, 202603, d.ColumnDefIds[2], CellChangeOrigins.Recalculation, Baseline.AddMinutes(-10),
+            CellChangeOrigins.SubmitRecalculationCorrelation));
         await CrossReadAsync(document, kind: 5, offset: 3);
 
         await using (var host = NewHost())

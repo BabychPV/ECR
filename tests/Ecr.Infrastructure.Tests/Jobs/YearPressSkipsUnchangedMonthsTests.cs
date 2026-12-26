@@ -1071,13 +1071,14 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
 
     private static int MonthColumn(TestDocument document, int month) => document.ColumnDefIds[2 + month];
 
-    private async Task CellChangeAsync(TestDocument document, int period, int columnDefId, string origin, DateTime at)
+    private async Task CellChangeAsync(
+        TestDocument document, int period, int columnDefId, string origin, DateTime at, string? correlation = null)
     {
         await using var db = Sql.CreateContext();
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue,
-                                        ChangedByUserId, Origin)
-            VALUES ({at}, {period}, {document.DocumentId}, {document.RowIds[0]}, N'R1', {columnDefId}, N'1', N'2', 1, {origin})
+                                        ChangedByUserId, Origin, CorrelationId)
+            VALUES ({at}, {period}, {document.DocumentId}, {document.RowIds[0]}, N'R1', {columnDefId}, N'1', N'2', 1, {origin}, {correlation})
             """);
     }
 
