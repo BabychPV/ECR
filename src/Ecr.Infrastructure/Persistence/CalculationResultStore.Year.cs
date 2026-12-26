@@ -546,6 +546,10 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
     /// Number keys of the document (aggregate, without values). ⚠ Raw SQL driven by <see cref="RunTable"/>, not LINQ: EF's parameterized
     /// <c>IN (@p…)</c> gave a seek by PeriodKey only over ALL partitions, with DocumentId as a residual filter (CRY01).
     /// </summary>
+    /// <remarks>
+    /// HASH GROUP: the server takes the runs for one row and gives memory for a small sort, which then writes all numbers of a large
+    /// document to tempdb. There are few keys, so a hash table of them fits. Nobody relies on the order of the keys.
+    /// </remarks>
     private async Task<List<YearKeyRow>> KeyRowsAsync(
         long documentId, List<RunGroup> groups, CancellationToken ct)
     {
@@ -556,6 +560,7 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
                 {RunTable}SELECT r.PeriodKey, r.CalculationRunId, r.TableInstanceId, r.MethodologyVersionId, r.OutputCode, COUNT(*) AS Count
                   FROM {OutputsFrom(group)}
                  GROUP BY r.PeriodKey, r.CalculationRunId, r.TableInstanceId, r.MethodologyVersionId, r.OutputCode
+                OPTION (HASH GROUP)
                 """;
             keyRows.AddRange(await db.Database
                 .SqlQueryRaw<YearKeyRow>(sql, RunParameters(documentId, group))
@@ -621,6 +626,7 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
             // The instances of the document in these periods are the build side of a HASH join: with a free join and an estimate of one pair
             // (SQL Server before 2019) the plan read them all again for each number (961 thousand reads instead of 1.1 thousand). The document
             // is a part of the seek: by the period alone the instances of ALL documents were read.
+            // HASH GROUP as for the keys: a sort of all numbers in a small memory writes them to tempdb several times.
             var instances = group.Snapshot
                 ? "INNER HASH JOIN arc.TableInstance AS i"
                 : $"INNER LOOP JOIN doc.TableInstance AS i {InstanceSeek}";
@@ -637,6 +643,7 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
                     ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
                  GROUP BY ti.TableDefId, ti.SheetCopyId, r.MethodologyVersionId, r.SourceRowKey, r.OutputCode,
                           r.SubstanceEntryId, r.UnitId
+                OPTION (HASH GROUP)
                 """;
             lines.AddRange(await db.Database
                 .SqlQueryRaw<AggregateResultRow>(sql, RunParameters(documentId, group))
