@@ -194,28 +194,27 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     }
 
     /// <summary>January and February read each other and never come to rest: the queue ends, and the month left behind is named and marked.</summary>
-    /// <param name="throughFormula">January is a template formula, so the circle goes through the job of formulas.</param>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    /// <remarks>
+    /// A circle consists of scripts only: a template formula never reads the result of a methodology (D-69), so none can close it. Each month begins
+    /// with 1 while the other has no number; without a beginning neither would ever have one, and nothing would be out of date.
+    /// </remarks>
+    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-year-needs-no-second-press")]
-    public async Task Months_in_a_circle_end_out_of_date_and_are_named(bool throughFormula)
+    public async Task Months_in_a_circle_end_out_of_date_and_are_named()
     {
         var world = await ArrangeEmptyAsync(TemplateLayout.YearWithMonthColumns);
-        if (throughFormula)
+
+        // One methodology that reads its own results of the other month: between two of them a circle is refused.
+        var text = $"""
+            rows from {world.TableCode};
+            output M01: kg = row.X?[2] == null ? 1 : row.X?[2] + 1;
+            output M02: kg = row.X?[1] == null ? 1 : row.X?[1] + 1;
+            """;
+        var both = await PublishOnAsync(world, world.Doc.TableDefId, await ColumnIdAsync(world, Code("X", 1)), "M01", text);
+        await using (var db = world.Builder.CreateContext())
         {
-            var february = await ColumnIdAsync(world, Code("X", 2));
-            _ = await AddFormulaColumnAsync(world, "F", 1, $"[{Code("X", 2)}] + 1", february);
-            await PublishRecordedAsync(world, "M02", Code("X", 2), "row.F[1]", " + 1", library: false);
-        }
-        else
-        {
-            // One methodology that reads its own results of the other month: between two of them a circle is refused.
-            var text = $"rows from {world.TableCode};\noutput M01: kg = row.X[2] + 1;\noutput M02: kg = row.X[1] + 1;";
-            var both = await PublishOnAsync(world, world.Doc.TableDefId, await ColumnIdAsync(world, Code("X", 1)), "M01", text);
-            await using var db = world.Builder.CreateContext();
             var version = await db.MethodologyVersions.SingleAsync(v => v.MethodologyId == both);
             var unit = await db.MethodologyOutputs.Where(o => o.MethodologyVersionId == version.Id).Select(o => o.UnitId).SingleAsync();
             var second = new MethodologyOutput(version.Id, EcrCode.Create("M02"), unit, 2);
@@ -232,7 +231,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         {
             await harness.RunAsync(world, periodKey: null);
             var passes = await harness.DrainAsync();
-            Assert.True(passes.Count <= 2 * ReaderPassHistory.Limit + 2, string.Join(", ", passes));
+            Assert.True(passes.GroupBy(p => p).All(p => p.Count() <= ReaderPassHistory.Limit), string.Join(", ", passes));
         }
 
         var named = harness.Messages
@@ -240,7 +239,9 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             .SelectMany(m => Regex.Matches(m, @"(\d{4})-(\d{2})").Select(x => int.Parse(x.Groups[1].Value + x.Groups[2].Value, CultureInfo.InvariantCulture)))
             .ToHashSet();
         var stale = await StaleMonthsAsync(world);
-        Assert.NotEmpty(stale);
+        Assert.True(
+            stale.Length > 0,
+            $"{await ReaderValueAsync(world, 1, "M01")}, {await ReaderValueAsync(world, 2, "M02")}, {await MarksWrittenAsync(world)} marks; {string.Join(" / ", harness.Messages)}");
         Assert.All(stale, month => Assert.Contains(month, named));
     }
 
