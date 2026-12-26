@@ -33,7 +33,7 @@ namespace Ecr.Adapters.Tests.Excel;
 /// самим JSON, що й зберігає перегляд) і планувальника.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class ExcelImportApplyWorkbookTests(SqlServerFixture sql) : IDisposable
+public sealed partial class ExcelImportApplyWorkbookTests(SqlServerFixture sql) : IDisposable
 {
     /// <summary>Період — не 2026-05…07 (їх архівують <c>ArchiveJobTests</c>).</summary>
     private const int PeriodKeyValue = 202610;
@@ -262,12 +262,15 @@ public sealed class ExcelImportApplyWorkbookTests(SqlServerFixture sql) : IDispo
     private sealed record World(TestDocument Doc, IReadOnlyList<ExtraTable> Tables);
 
     /// <summary>Документ за 202610 і <paramref name="tables"/> таблиць на ОДНОМУ аркуші, період відкритий.</summary>
-    private async Task<World> ArrangeAsync(int tables)
+    private Task<World> ArrangeAsync(int tables) => ArrangeAsync([tables]);
+
+    /// <param name="tablesPerSheet">Tables on each new sheet.</param>
+    private async Task<World> ArrangeAsync(IReadOnlyList<int> tablesPerSheet)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(PeriodKeyValue, columnCount: 2, rowCount: 2, ct: CancellationToken.None);
         var extra = await MultiTableDocument.AddTablesAsync(
-            builder, doc, [tables], columnCount: 2, rowCount: 3, ct: CancellationToken.None);
+            builder, doc, tablesPerSheet, columnCount: 2, rowCount: 3, ct: CancellationToken.None);
 
         await using var db = builder.CreateContext();
         var period = await db.Periods.FirstAsync(p => p.ProjectId == doc.ProjectId && p.PeriodKeyValue == PeriodKeyValue);
@@ -299,6 +302,21 @@ public sealed class ExcelImportApplyWorkbookTests(SqlServerFixture sql) : IDispo
 
     private ExcelImporter Importer(
         EcrDbContext db, AccessProfile profile, string plan, IBackgroundJobScheduler? jobs = null, IUnitOfWork? uow = null)
+        => Parts(db, profile, plan, jobs, uow).Importer;
+
+    /// <summary>The importer and the write handler it uses.</summary>
+    /// <param name="db">Context of both.</param>
+    /// <param name="profile">Who writes.</param>
+    /// <param name="plan">The stored preview.</param>
+    /// <param name="jobs">Queue.</param>
+    /// <param name="uow">Unit of work.</param>
+    /// <param name="gates">What stands around the real sheet gate.</param>
+    /// <param name="decide">Completes the decisions of the real service.</param>
+    /// <param name="decided">Runs once the rights of the workbook are decided, before anything is written.</param>
+    private (ExcelImporter Importer, PatchCellsHandler Patch) Parts(
+        EcrDbContext db, AccessProfile profile, string plan, IBackgroundJobScheduler? jobs = null, IUnitOfWork? uow = null,
+        Func<ISheetEditGate, ISheetEditGate>? gates = null, Func<CellAddress, EditDecision, EditDecision>? decide = null,
+        Func<Task>? decided = null)
     {
         var clock = new TestClock(Now);
         var metadata = new MetadataCache(_memory, db);
@@ -318,17 +336,29 @@ public sealed class ExcelImportApplyWorkbookTests(SqlServerFixture sql) : IDispo
         access.CanEditCellsAsync(
                 Arg.Any<AccessProfile>(), Arg.Any<long>(), Arg.Any<PeriodKey>(),
                 Arg.Any<IReadOnlyCollection<CellAddress>>(), Arg.Any<CancellationToken>())
-            .Returns(c => real.CanEditCellsAsync(
-                c.ArgAt<AccessProfile>(0), c.ArgAt<long>(1), c.ArgAt<PeriodKey>(2),
-                c.ArgAt<IReadOnlyCollection<CellAddress>>(3), c.ArgAt<CancellationToken>(4)));
+            .Returns(async c => Decided(
+                await real.CanEditCellsAsync(
+                    c.ArgAt<AccessProfile>(0), c.ArgAt<long>(1), c.ArgAt<PeriodKey>(2),
+                    c.ArgAt<IReadOnlyCollection<CellAddress>>(3), c.ArgAt<CancellationToken>(4)),
+                decide));
         access.CanCreateRowsAsync(
                 Arg.Any<AccessProfile>(), Arg.Any<long>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns(c => real.CanCreateRowsAsync(
                 c.ArgAt<AccessProfile>(0), c.ArgAt<long>(1), c.ArgAt<IReadOnlyCollection<string>>(2), c.ArgAt<CancellationToken>(3)));
         access.CanEditCellsBatchAsync(
                 Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyCollection<CellsAccessRequest>>(), Arg.Any<CancellationToken>())
-            .Returns(c => real.CanEditCellsBatchAsync(
-                c.ArgAt<AccessProfile>(0), c.ArgAt<IReadOnlyCollection<CellsAccessRequest>>(1), c.ArgAt<CancellationToken>(2)));
+            .Returns(async c =>
+            {
+                var decisions = await real.CanEditCellsBatchAsync(
+                    c.ArgAt<AccessProfile>(0), c.ArgAt<IReadOnlyCollection<CellsAccessRequest>>(1), c.ArgAt<CancellationToken>(2));
+                if (decided is not null)
+                {
+                    await decided();
+                }
+
+                return (IReadOnlyDictionary<long, IReadOnlyDictionary<CellAddress, EditDecision>>)decisions
+                    .ToDictionary(t => t.Key, t => Decided(t.Value, decide));
+            });
         access.CanCreateRowsBatchAsync(
                 Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyDictionary<long, IReadOnlyCollection<string>>>(), Arg.Any<CancellationToken>())
             .Returns(c => real.CanCreateRowsBatchAsync(
@@ -344,7 +374,8 @@ public sealed class ExcelImportApplyWorkbookTests(SqlServerFixture sql) : IDispo
         var cells = new NormalizedCellStore(db);
         var rows = new RowStore(db, new BulkCellLoader(sql.ConnectionString, 1000), clock);
         uow ??= new UnitOfWork(db, clock);
-        var gate = new SheetEditGate(db);
+        ISheetEditGate gate = new SheetEditGate(db);
+        gate = gates?.Invoke(gate) ?? gate;
         var registries = new RegistryStore(db);
         jobs ??= Substitute.For<IBackgroundJobScheduler>();
 
@@ -354,9 +385,14 @@ public sealed class ExcelImportApplyWorkbookTests(SqlServerFixture sql) : IDispo
             new MethodologyStore(db), registries, new DocumentHeaderStore(db), new AuditWriter(db), new AuditReader(db),
             jobs, uow, user, clock, gate, new UnitCatalog(db));
 
-        return new ExcelImporter(
-            metadata, registries, access, user, previews, patch, new ImportDiffBuilder(), cells, rows, uow, jobs, gate);
+        return (
+            new ExcelImporter(metadata, registries, access, user, previews, patch, new ImportDiffBuilder(), cells, rows, uow, jobs, gate),
+            patch);
     }
+
+    private static IReadOnlyDictionary<CellAddress, EditDecision> Decided(
+        IReadOnlyDictionary<CellAddress, EditDecision> decisions, Func<CellAddress, EditDecision, EditDecision>? decide)
+        => decide is null ? decisions : decisions.ToDictionary(d => d.Key, d => decide(d.Key, d.Value));
 
     private static AccessProfile Writer(World world)
         => new AccessBuilder { UserId = 1 }

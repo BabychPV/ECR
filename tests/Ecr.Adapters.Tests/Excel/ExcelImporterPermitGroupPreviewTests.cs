@@ -267,7 +267,7 @@ public sealed class ExcelImporterPermitGroupPreviewTests
                 _cells, _rows, Substitute.For<IDocumentStore>(), _periods, _metadata, _access,
                 new Ecr.Application.Validation.ValidationEngine(new RealFormulaEngine()),
                 _methodologies, _registries, expressionHeaders, Substitute.For<IAuditWriter>(),
-                Substitute.For<IAuditReader>(), _jobs, _uow, _user, clock, Substitute.For<ISheetEditGate>(),
+                Substitute.For<IAuditReader>(), _jobs, _uow, _user, clock, BatchStoreStubs.SheetsOneByOne(Substitute.For<ISheetEditGate>()),
                 Substitute.For<IUnitCatalog>(), groups: _groups),
             new ImportDiffBuilder(), _cells, _rows, _uow, _jobs, Substitute.For<ISheetEditGate>(),
             _methodologies, Substitute.For<ICalculationResultStore>(), _periods, null, _groups);

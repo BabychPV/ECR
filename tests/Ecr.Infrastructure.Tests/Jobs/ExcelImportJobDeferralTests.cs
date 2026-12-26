@@ -39,13 +39,15 @@ public sealed class ExcelImportJobDeferralTests
                .Returns(EditDecision.Allow());
     }
 
-    [Fact]
+    [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Finding", "R7-Y2-02")]
-    public async Task Аркуш_що_подається_відкладає_задачу_а_не_провалює()
+    [InlineData("err.ECR-DOC-4091.sheetBeingSubmitted")]
+    [InlineData("err.ECR-DOC-4091.lockTimeout")]
+    public async Task Аркуш_що_подається_відкладає_задачу_а_не_провалює(string messageKey)
     {
         _importer.ApplyAsync(DocumentId, "tok", Arg.Any<IReadOnlyList<ImportOverwriteRow>?>(), Arg.Any<CancellationToken>())
-                 .ThrowsAsync(Busy("err.ECR-DOC-4091.sheetBeingSubmitted"));
+                 .ThrowsAsync(Busy(messageKey));
 
         var deferred = await Assert.ThrowsAsync<JobDeferredException>(
             () => Job().ExecuteAsync(new ExcelImportTask(DocumentId, "tok"), Substitute.For<IJobProgress>(), CancellationToken.None));
