@@ -128,6 +128,10 @@ public sealed partial class MethodologyScriptEndToEndTests
     /// The job of the edit fails for good before its formula writes anything: the methodology of November keeps the number of the old formula,
     /// November is not submitted, and the document says that the job failed.
     /// </summary>
+    /// <remarks>
+    /// The refusal names January: the column is one for the whole year, January keeps it, and there the number is old. That the results of
+    /// November are out of date too comes of it. Whoever does what the refusal says has the new numbers, and November is submitted.
+    /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -146,15 +150,24 @@ public sealed partial class MethodologyScriptEndToEndTests
                 Assert.False(fault.Armed, "The job did not fail.");
                 using var author = await SignInAsync(app, ["Document.View"], w.Month, GrantLevel.Submit).ConfigureAwait(false);
                 var submitted = await SubmitMonthAsync(author, w).ConfigureAwait(false);
-                Assert.True(
-                    submitted.Body.Contains(SubmitBlockChecks.StaleMethodologyMessageKey, StringComparison.Ordinal),
-                    $"{await SeenAsync(u, w).ConfigureAwait(false)}. Submit: {(int)submitted.Status} {submitted.Body}");
+                var refusal = $"{await SeenAsync(u, w).ConfigureAwait(false)}. Submit: {(int)submitted.Status} {submitted.Body}";
+                Assert.True(submitted.Status == HttpStatusCode.UnprocessableEntity, refusal);
+                var refused = JsonDocument.Parse(submitted.Body).RootElement;
+                Assert.True(refused.GetProperty("messageKey").GetString() == SubmitBlockChecks.StaleMonthsNoRightMessageKey, refusal);
+                Assert.True(refused.GetProperty("months").GetString() == "2099-01", refusal);
                 Assert.Equal("formula 20, methodology 60, marked out of date: True", await SeenAsync(u, w).ConfigureAwait(false));
 
                 var status = JsonDocument.Parse(await u.Worker.GetStringAsync(new Uri(
                     $"/api/v1/documents/{Text(w.Month.Document.DocumentId)}/calc-status?periodKey={Text(w.Month.PeriodKey)}",
                     UriKind.Relative)).ConfigureAwait(false)).RootElement;
                 Assert.Equal("auto", status.GetProperty("lastFailure").GetProperty("kind").GetString());
+
+                // A colleague opens January and has the whole document recalculated, as the refusal says.
+                await RecalculateAsync(app, u.Worker, w.Month with { PeriodKey = 209901 }).ConfigureAwait(false);
+                await SettleAsync(app, w).ConfigureAwait(false);
+                Assert.Equal("formula 60, methodology 180, marked out of date: False", await SeenAsync(u, w).ConfigureAwait(false));
+                submitted = await SubmitMonthAsync(author, w).ConfigureAwait(false);
+                Assert.True(submitted.Status == HttpStatusCode.NoContent, $"After the recalculation: {(int)submitted.Status} {submitted.Body}");
             },
             fault).ConfigureAwait(true);
     }
