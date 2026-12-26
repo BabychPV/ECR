@@ -84,8 +84,8 @@ internal static class JournalOrder
            SET StartedAt = (SELECT MAX(s.StartedAt)
                               FROM (SELECT r.StartedAt
                                       FROM doc.Period AS p
-                                      JOIN calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
-                                        ON r.ProjectId = p.ProjectId AND r.PeriodKey = p.PeriodKey AND r.DocumentId = d.Id
+                                      JOIN calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey)))
+                                        ON r.ProjectId = p.ProjectId AND r.PeriodKey = p.PeriodKey AND r.DocumentId + 0 = d.Id
                                      WHERE p.ProjectId = d.ProjectId AND p.PeriodKey > j.[Year] * 100 AND p.PeriodKey < (j.[Year] + 1) * 100
                                        AND r.Status = N'{CalculationRun.CurrentStatus}'
                                      UNION ALL
