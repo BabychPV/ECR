@@ -750,6 +750,8 @@ public sealed partial class JobWorker(
             return;
         }
 
+        // The clean-up is long statements as well: the stop must not wait for one.
+        using var interrupted = new OffThreadCancellation(stopping, jobId, logger);
         var outside = Interlocked.Increment(ref cleanupsOutsidePlaces) <= options.MaxConcurrency;
         try
         {
@@ -758,10 +760,10 @@ public sealed partial class JobWorker(
                 releasePlace();
             }
 
-            await cleanupGate.WaitAsync(stopping).ConfigureAwait(false);
+            await cleanupGate.WaitAsync(interrupted.Token).ConfigureAwait(false);
             try
             {
-                await RunAfterSettleAsync(jobId, work, stopping).ConfigureAwait(false);
+                await RunAfterSettleAsync(jobId, work, interrupted.Token).ConfigureAwait(false);
             }
             finally
             {
@@ -845,10 +847,8 @@ public sealed partial class JobWorker(
 
         var lease = new LeaseWatch();
 
-        // ⛔ Not a linked source: its callbacks would run on the thread that stops the host, and SqlCommand.Cancel waits for a statement that
-        // is being read. The other jobs would get their cancellation only after it.
-        using var jobCancel = new CancellationTokenSource();
-        using var interrupted = stopping.UnsafeRegister(static source => _ = ((CancellationTokenSource)source!).CancelAsync(), jobCancel);
+        using var interrupted = new OffThreadCancellation(stopping, claim.JobId, logger);
+        var jobCancel = interrupted.Source;
         using var renewStop = new CancellationTokenSource();
         var renew = RenewLoopAsync(claim, lease, jobCancel, renewStop.Token);
 

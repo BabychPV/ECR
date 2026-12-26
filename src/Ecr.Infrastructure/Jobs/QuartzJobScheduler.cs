@@ -98,6 +98,9 @@ public sealed partial class QuartzJobScheduler(
     /// </remarks>
     public const string RecurringKey = "ecr.recurring";
 
+    /// <summary>In the context of the scheduler: the service stops.</summary>
+    private const string StoppingKey = "ecr.stopping";
+
     /// <summary>In the context of a running job: its row stays open when it is interrupted (<see cref="InterruptAllAsync(bool, CancellationToken)"/>).</summary>
     public const string StaysOpenKey = "ecr.staysOpen";
 
@@ -1443,6 +1446,31 @@ public sealed partial class QuartzJobScheduler(
         return held.Count == 0
             ? 0
             : await progress.KeepAliveAsync(held, clock.UtcNow, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Whether the service stops (<see cref="StandbyAsync"/>). A scheduler that is paused or not started for another reason is not meant.</summary>
+    /// <param name="scheduler">The scheduler of the job.</param>
+    internal static bool IsStopping(IScheduler? scheduler) => scheduler?.Context?.ContainsKey(StoppingKey) == true;
+
+    /// <summary>
+    /// The service stops: no job of this process starts from now on. Before the running ones get their cancellation, or one that starts after
+    /// it would get none and be cut off with the process.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task StandbyAsync(CancellationToken ct)
+    {
+        if (schedulerFactory is null)
+        {
+            return;
+        }
+
+        var instance = await schedulerFactory.GetScheduler(ct).ConfigureAwait(false);
+        if (!instance.IsShutdown)
+        {
+            // The mark first: a trigger that has fired already is seen by the interrupt, or it sees the mark.
+            instance.Context.Put(StoppingKey, true);
+            await instance.Standby(ct).ConfigureAwait(false);
+        }
     }
 
     /// <summary>
