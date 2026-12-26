@@ -46,7 +46,7 @@ public sealed partial class DocumentVersionMigrationTests
         public IReadOnlyList<int> ApprovedPeriods { get; init; } = [];
 
         /// <summary>Періоди, які відкрити для правки (проєкт тоді активується).</summary>
-        public IReadOnlyList<int> OpenPeriods { get; init; } = [];
+        public int[] OpenPeriods { get; init; } = [];
 
         /// <summary>У v1 є ще аркуш, якого немає у v2 (входить до складу документа) — <see cref="FromMonthWorld.DroppedSheetDefId"/>.</summary>
         public bool SheetDroppedInTarget { get; init; }
