@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Persistence/ColumnPathMapper.cs
 using System.Data;
 using System.Globalization;
+using System.Text.Json;
 using Ecr.Application.Ports;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -333,7 +334,9 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
         """;
 
     /// <summary>F183: <see cref="RenamedColumnsSql"/> for tables: a pair of columns says that their tables are one.</summary>
-    private const string RenamedTablesSql = $"""
+    private const string RenamedTablesSql = TablesOfPairs + RenamedTablesSelect;
+
+    private const string TablesOfPairs = $"""
         {ProjectOfDocument}
         {PairsOfDocument}
         DECLARE @tables TABLE (FromId int NOT NULL, ToId int NOT NULL, IsGlobal bit NOT NULL, PRIMARY KEY (FromId, ToId));
@@ -351,6 +354,10 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
           JOIN cfg.TableDef AS t ON t.Id = e.Id
           JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
           JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId;
+
+        """;
+
+    private const string RenamedTablesSelect = """
         SELECT t.Id AS Id, v.Id AS VersionId, v.TemplateId AS TemplateId, CONCAT(s.Code, N'/', t.Code) AS Path, t.Code AS Code,
                0 AS RenamedToId, CAST(0 AS bit) AS IsGlobal
           FROM @path AS p
@@ -358,8 +365,75 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
           JOIN cfg.SheetDef AS s ON s.TemplateVersionId = v.Id AND s.Code = p.SheetCode
           JOIN cfg.TableDef AS t ON t.SheetDefId = s.Id AND t.Code = p.TableCode
         UNION ALL
-        SELECT FromId, 0, 0, N'', N'', ToId, IsGlobal FROM @tables;
+        SELECT FromId, 0, 0, N'', N'', ToId, IsGlobal FROM @tables
         """;
+
+    /// <summary>
+    /// F175: the last input change in each table of a document and month, whatever version the table is of, beside the tables asked for (month <c>-1</c>)
+    /// and what <see cref="LineageByMoves"/> needs to know them again. The journal keeps the ids of the version the entry was written on.
+    /// </summary>
+    private const string InputsBeforeMoveSql = $"""
+        {TablesOfPairs}
+        SELECT x.*, 0 AS PeriodKey, CAST(NULL AS datetime2) AS ChangedAt FROM ({RenamedTablesSelect}) AS x
+        UNION ALL
+        SELECT t.Id, s.TemplateVersionId, v.TemplateId, CONCAT(s.Code, N'/', t.Code), t.Code, 0, CAST(0 AS bit), e.PeriodKey, e.ChangedAt
+          FROM (SELECT CAST(j.[value] AS int) AS TableDefId, -1 AS PeriodKey, CAST(NULL AS datetime2) AS ChangedAt FROM OPENJSON(@asked) AS j
+                UNION ALL
+                SELECT i.TableDefId, m.PeriodKey, MAX(i.ChangedAt)
+                  FROM OPENJSON(@months) WITH (PeriodKey int '$.p', Since datetime2 '$.s') AS m
+                 CROSS APPLY (SELECT cd.TableDefId, c.ChangedAt
+                                FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
+                                JOIN cfg.ColumnDef AS cd ON cd.Id = c.ColumnDefId
+                               WHERE c.DocumentId = @documentId AND c.PeriodKey = m.PeriodKey AND c.ChangedAt > m.Since
+                                 AND c.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
+                              UNION ALL
+                              SELECT rc.TableDefId, rc.ChangedAt
+                                FROM aud.RowChange AS rc WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
+                               WHERE rc.DocumentId = @documentId AND rc.PeriodKey = m.PeriodKey AND rc.ChangedAt > m.Since
+                                 AND rc.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')) AS i
+                 GROUP BY i.TableDefId, m.PeriodKey) AS e
+          JOIN cfg.TableDef AS t ON t.Id = e.TableDefId
+          JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+          JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId;
+        """;
+
+    /// <summary>The last input changes of tables that were written before the months moved to the version of these tables. One command.</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="months">Months, and since when changes count.</param>
+    /// <param name="tableIds">Tables of the version of today.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Month, the table of today and the moment; a doubtful table counts, for a month is rather said to be out of date once too often.</returns>
+    internal async Task<List<(int PeriodKey, int TableDefId, DateTime At)>> InputsBeforeMoveAsync(
+        long documentId, IEnumerable<(int PeriodKey, DateTime Since)> months, IReadOnlyCollection<int> tableIds, CancellationToken ct)
+    {
+        var rows = await db.Database
+            .SqlQueryRaw<MovedInputRow>(
+                InputsBeforeMoveSql,
+                DocumentParameter(documentId),
+                new SqlParameter("@asked", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(tableIds.Distinct()) },
+                new SqlParameter("@months", SqlDbType.NVarChar, -1)
+                {
+                    Value = JsonSerializer.Serialize(months.Select(
+                        m => new { p = m.PeriodKey, s = m.Since.ToString("yyyy-MM-ddTHH:mm:ss.fffffff", CultureInfo.InvariantCulture) })),
+                })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var moves = Moves([.. rows.Where(r => r.PeriodKey == 0)
+            .Select(r => new RenamedRow(r.Id, r.VersionId, r.TemplateId, r.Path, r.Code, r.RenamedToId, r.IsGlobal))]);
+        var entries = rows.Where(r => r.PeriodKey > 0 && r.ChangedAt is not null).ToList();
+        var result = new List<(int, int, DateTime)>();
+        foreach (var table in rows.Where(r => r.PeriodKey == -1))
+        {
+            var lineage = moves.Knows(table.Id) ? moves.Of(table.Id) : null;
+            var ids = lineage?.Linked.Concat(lineage.Doubtful).ToHashSet();
+            result.AddRange(entries
+                .Where(e => e.TemplateId == table.TemplateId && e.VersionId != table.VersionId
+                            && (ids?.Contains(e.Id) ?? string.Equals(e.Path, table.Path, StringComparison.OrdinalIgnoreCase)))
+                .Select(e => (e.PeriodKey, table.Id, DateTime.SpecifyKind(e.ChangedAt!.Value, DateTimeKind.Utc))));
+        }
+
+        return result;
+    }
 
     /// <inheritdoc />
     /// <remarks>Like <see cref="LineageAsync"/>: one command without renames, one more with them.</remarks>
@@ -403,6 +477,19 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
     /// <param name="RenamedToId">In a pair the new column; <c>0</c> - this is no pair.</param>
     /// <param name="IsGlobal">An obsolete global pair.</param>
     public sealed record RenamedRow(int Id, int VersionId, int TemplateId, string Path, string Code, int RenamedToId, bool IsGlobal);
+
+    /// <summary>A row of <see cref="InputsBeforeMoveSql"/>: as <see cref="RenamedRow"/>, a table asked for, or the last change in a table.</summary>
+    /// <param name="Id">Table.</param>
+    /// <param name="VersionId">Its version.</param>
+    /// <param name="TemplateId">Template of the version.</param>
+    /// <param name="Path">The codes of the sheet and the table.</param>
+    /// <param name="Code">Its own code.</param>
+    /// <param name="RenamedToId">In a pair the new table.</param>
+    /// <param name="IsGlobal">An obsolete global pair.</param>
+    /// <param name="PeriodKey">The month of a change; <c>0</c> - a row about renames, <c>-1</c> - a table asked for.</param>
+    /// <param name="ChangedAt">The last change.</param>
+    public sealed record MovedInputRow(
+        int Id, int VersionId, int TemplateId, string Path, string Code, int RenamedToId, bool IsGlobal, int PeriodKey, DateTime? ChangedAt);
 
     /// <summary>The lineages of columns, and what stands under their codes without being one of them.</summary>
     /// <param name="ByColumn">By the column asked for.</param>
