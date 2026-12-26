@@ -439,7 +439,7 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
     private static string OutputsFrom(RunGroup group)
         => $"""
             @k AS k
-             {(group.Snapshot ? "INNER HASH JOIN" : "INNER LOOP JOIN")} {ResultsOf(group)}
+             {"INNER LOOP JOIN"} {ResultsOf(group)}
                 ON r.PeriodKey = k.PeriodKey AND r.DocumentId = @documentId AND r.CalculationRunId = k.RunId
                AND r.Kind = {((int)CalculationResultKind.Output).ToString(CultureInfo.InvariantCulture)}
             """;
