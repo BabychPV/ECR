@@ -10,6 +10,8 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.Scripting;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -105,6 +107,20 @@ public sealed partial class MonthMirrorRowsApiTests
 
         Assert.Equal([Jan, Oct], (await LiveRowsAsync(s, "LATER").ConfigureAwait(true)).Select(r => r.Period).Order());
         Assert.Empty(await MarksAsync().ConfigureAwait(true));
+
+        // Switched on while the application runs: what was remembered without the setting is not the answer with it.
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        await RememberedAsync(routing: false).ConfigureAwait(true);
+        Assert.Empty(await RememberedAsync(routing: true).ConfigureAwait(true));
+
+        async Task<IReadOnlyList<StaleMonthFact>> RememberedAsync(bool routing)
+        {
+            await using var db = s.Builder.CreateContext();
+            var settings = new Dictionary<string, string?> { [MonthColumnRouter.EnabledKey] = routing ? "true" : "false" };
+            var router = new MonthColumnRouter(db, new ConfigurationBuilder().AddInMemoryCollection(settings).Build());
+            return await new DocumentCalcStatusStore(db, cache: memory, router: router)
+                .ApprovedReadsChangedAsync(s.Doc.DocumentId, CancellationToken.None).ConfigureAwait(false);
+        }
 
         // As the application asks: it knows the setting.
         async Task<List<int>> MarksAsync()

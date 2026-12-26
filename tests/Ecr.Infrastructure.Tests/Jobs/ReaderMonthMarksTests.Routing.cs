@@ -2,7 +2,10 @@
 using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
@@ -92,6 +95,100 @@ public sealed partial class ReaderMonthMarksTests
         }
 
         Assert.Equal(routing ? [Jan, Feb, Mar] : [Jan], await OutOfDateAsync(s));
+    }
+
+    /// <summary>
+    /// The job is lost after an edit of a common column, kept in January. The script of another sheet reads what the formula of its own month would have
+    /// written, directly or through one more formula: February and March have the old number too.
+    /// </summary>
+    [Theory]
+    [Trait("Finding", "F180")]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task A_lost_job_marks_the_scripts_that_read_a_formula_of_a_routed_column(bool routing, bool throughAnother)
+    {
+        // The methodology of the sheet with the formulas reads none of them.
+        var s = await ArrangeAsync(layout: TemplateLayout.PerMonthCopies, reads: Reads.OtherColumn);
+        var (first, last) = (s.Doc.ColumnDefIds[2], s.Doc.ColumnDefIds[0]);
+        await AddFormulaAsync(s, s.Common, first, kind: 0, offset: null);
+        await AddFormulaAsync(s, first, last, kind: 0, offset: null);
+        await using (var db = s.Builder.CreateContext())
+        {
+            await db.ColumnDefs.Where(c => c.Id == first || c.Id == last)
+                .ExecuteUpdateAsync(x => x.SetProperty(c => c.DataType, CellDataType.Formula));
+        }
+
+        var sheet = await AddReaderSheetAsync(s, throughAnother ? last : first);
+        await using (var db = s.Builder.CreateContext())
+        {
+            using var memory = new MemoryCache(new MemoryCacheOptions());
+            await RoutedMarks(db, Substitute.For<ITemplateLayoutRegistry>(), memory, routing, new MetadataCache(memory, db))
+                .OnEditFailedAsync(s.Doc.DocumentId, [(Jan, s.Common)], [], CancellationToken.None);
+        }
+
+        await using var read = s.Builder.CreateContext();
+        var marked = await read.Database.SqlQuery<int>(
+                $"""
+                SELECT m.PeriodKey AS Value
+                  FROM aud.RowChange AS m JOIN cfg.TableDef AS t ON t.Id = m.TableDefId
+                 WHERE m.DocumentId = {s.Doc.DocumentId} AND m.Origin = {CellChangeOrigins.ReadByOtherMonth} AND t.SheetDefId = {sheet}
+                """)
+            .OrderBy(p => p).ToListAsync();
+        Assert.Equal(routing ? [Feb, Mar] : None, marked);
+    }
+
+    /// <summary>The setting is switched on while the application runs: a column that was not common before is common now.</summary>
+    [Fact]
+    [Trait("Finding", "F180")]
+    public async Task A_column_remembered_as_not_common_is_asked_again_when_the_routing_is_switched_on()
+    {
+        var s = await ArrangeAsync(layout: TemplateLayout.PerMonthCopies);
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        foreach (var routing in new[] { false, true })
+        {
+            Assert.Equal(None, await MarkedAsync(s));
+            await using var db = s.Builder.CreateContext();
+            await RoutedMarks(db, Layouts(s), memory, routing)
+                .OnInputsWrittenAsync([(s.Doc.DocumentId, Jan, s.Common)], CancellationToken.None);
+        }
+
+        Assert.Equal([Feb, Mar], await MarkedAsync(s));
+    }
+
+    private static ReaderMonthMarks RoutedMarks(
+        EcrDbContext db, ITemplateLayoutRegistry layouts, IMemoryCache memory, bool routing, IMetadataCache? metadata = null)
+        => new(
+            db, new TestClock(EditAt), layouts, new ScriptRuntimeStore(db), memory, metadata: metadata,
+            router: new MonthColumnRouter(
+                db,
+                new ConfigurationBuilder()
+                    .AddInMemoryCollection(new Dictionary<string, string?> { [MonthColumnRouter.EnabledKey] = routing ? "true" : "false" })
+                    .Build()));
+
+    /// <summary>One more sheet with a table for each month, and a script that reads the column of the first sheet.</summary>
+    /// <returns>The sheet.</returns>
+    private static async Task<int> AddReaderSheetAsync(Scenario s, int columnId)
+    {
+        var added = await s.Builder.AddTableAsync(s.Doc, TableLayoutKind.PerPeriodInstance, monthColumns: 0);
+        await using var db = s.Builder.CreateContext();
+        var sheet = new SheetDef(
+            s.Doc.TemplateVersionId, EcrCode.Create($"RS{added.TableDefId}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "s" }), 50);
+        db.SheetDefs.Add(sheet);
+        await db.SaveChangesAsync();
+        await db.TableDefs.Where(t => t.Id == added.TableDefId).ExecuteUpdateAsync(x => x.SetProperty(t => t.SheetDefId, sheet.Id));
+        foreach (var later in LaterMonths)
+        {
+            await s.Builder.AddPeriodInstanceAsync(added, new PeriodKey(later));
+        }
+
+        var version = await AddMethodologyAsync(db);
+        var code = await db.ColumnDefs.Where(c => c.Id == columnId).Select(c => c.Code).SingleAsync();
+        db.CalculationBindings.Add(new CalculationBinding(added.TableDefId, added.ColumnDefIds[1], version.MethodologyId, "OUT", "{}"));
+        db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, MethodologyReadField.RecordedMarker, otherMonths: false));
+        db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, code, otherMonths: false));
+        await db.SaveChangesAsync();
+        return sheet.Id;
     }
 
     private async Task<(List<int> Months, ConnectionCost Cost)> AskedAsync(Scenario s, bool routing)
