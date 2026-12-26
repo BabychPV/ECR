@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { t } from '@/shared/i18n';
 import { formatTime } from '@/shared/format';
 import { afterFormulasOf, type AfterFormulas } from './calcStatusModel';
+import { useOwnRecalculation } from './ownRecalculation';
 import { calcStatusQuery, knowsJobsOfLastEdit, validCalcStatus } from './useDocumentCalcStatus';
 
 interface RecalculatedLineProps {
@@ -58,7 +59,8 @@ function Line({
   const query = useQuery({ ...calcStatusQuery(documentId, periodKey), enabled: false });
   // After a failure the next attempt does not turn the words back into «Recalculating» every time.
   const asking = query.isFetching && query.errorUpdatedAt <= query.dataUpdatedAt;
-  const state = afterFormulasOf(validCalcStatus(query.data), periodKey, knowsJobsOfLastEdit(queryClient, documentId, periodKey), asking);
+  const own = useOwnRecalculation(documentId, periodKey);
+  const state = afterFormulasOf(validCalcStatus(query.data), periodKey, knowsJobsOfLastEdit(queryClient, documentId, periodKey), asking, own);
   // Derived state: with a run after the formulas the time is that of the end of the last job, not of the formulas.
   const [run, setRun] = useState<{ readonly endedAt: number | null } | null>(null);
   const waiting = state !== 'done' && state !== 'checking';

@@ -263,7 +263,10 @@ export function afterFormulasOf(
   /** The answer was read after the formulas had ended (`knowsJobsOfLastEdit`). */
   known: boolean,
   reading: boolean,
+  /** F177: a recalculation of this month started here, as the header shows it (`useOwnRecalculation`): the answer may not know it yet or any more. */
+  own = false,
 ): AfterFormulas {
+  if (own) return 'calculating';
   const jobs = server?.activeJobs ?? [];
   // A page with the whole year shows every month of it.
   if (jobs.length > 0) return server?.year == null && onlyOtherMonths(jobs, periodKey) ? 'otherMonths' : 'calculating';
