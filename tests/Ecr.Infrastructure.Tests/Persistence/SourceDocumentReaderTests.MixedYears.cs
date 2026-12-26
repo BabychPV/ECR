@@ -59,6 +59,27 @@ public sealed partial class SourceDocumentReaderTests
         }
     }
 
+    /// <summary>
+    /// Ceiling: a reading of a table with one row costs the same beside 60,000 rows of another year. The stamp of the rows was taken from every row of
+    /// the database, also with fresh statistics: 521 pages beside 50,000 rows and 2,085 beside 200,000 (SQL Server 2019), 10,747 beside 5,000 (2025).
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "perf-recalc-source-scan")]
+    public async Task A_reading_does_not_look_at_the_rows_of_another_year()
+    {
+        const int Other = ((Year - 1) * 100) + 1;
+        var s = await ArrangeAsync();
+        await AddMonthAsync(s, Other, RowKeyValue, 0.33m);
+        await PlansAnewAsync();
+        var alone = await CostAsync(s, Year, 1);
+        await AddExtraRowsAsync(s, Other, 60_000);
+        await PlansAnewAsync();
+        var beside = await CostAsync(s, Year, 1);
+
+        // The indexes get a level deeper and a plan for many rows makes a seek twice: some tens of pages. The rows of the others are 600 and more.
+        Assert.True(beside.Commands == alone.Commands && beside.Pages <= alone.Pages + 250, $"alone {alone}, beside 60,000 rows {beside}");
+    }
+
     /// <summary>One cache for the whole life of a year: read, moved, given back, corrected, moved again; the instance and row ids stay the same.</summary>
     [Fact]
     [Trait("Finding", "PERF-11")]
