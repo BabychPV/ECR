@@ -69,7 +69,7 @@ public sealed class DocumentCalcStatusStore(
         ];
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<ActiveRecalculationFact>> ActiveAsync(long documentId, CancellationToken ct)
+    public async Task<IReadOnlyList<ActiveRecalculationFact>> ActiveAsync(long documentId, int year, CancellationToken ct)
     {
         var (code, formulas) = (JobListKinds.RecalculationJobCode, JobListKinds.FormulaRecalculationJobCode);
 
@@ -91,7 +91,7 @@ public sealed class DocumentCalcStatusStore(
 
         return
         [
-            .. rows.Select(r =>
+            .. rows.Where(r => r.JobCode != formulas || SourceCascadePendingGate.FormulaTouchesYear(r.Payload, year)).Select(r =>
             {
                 var (done, total, current) = named.Contains(r.JobId) ? (null, null, MonthOf(named[r.JobId])) : ChainOf(r.Payload);
                 return new ActiveRecalculationFact(
@@ -105,7 +105,7 @@ public sealed class DocumentCalcStatusStore(
         => jobs
             .OrderBy(p => p.CreatedAt)
             .Select(p => new ActiveRow(
-                p.JobId, p.State, p.Percent, p.TargetKey, p.CreatedByUserId, p.CreatedAt, p.StartedAt, p.Payload,
+                p.JobId, p.JobCode, p.State, p.Percent, p.TargetKey, p.CreatedByUserId, p.CreatedAt, p.StartedAt, p.Payload,
                 db.Users.Where(u => u.Id == p.CreatedByUserId).Select(u => u.DisplayName).FirstOrDefault()))
             .Take(MaxActive);
 
@@ -213,7 +213,7 @@ public sealed class DocumentCalcStatusStore(
 
     /// <summary>A live job as the chip needs it.</summary>
     private sealed record ActiveRow(
-        string JobId, string State, int Percent, string? TargetKey, int? CreatedByUserId, DateTime? CreatedAt, DateTime? StartedAt,
+        string JobId, string JobCode, string State, int Percent, string? TargetKey, int? CreatedByUserId, DateTime? CreatedAt, DateTime? StartedAt,
         string? Payload, string? Name);
 
     /// <summary>A month of the document named by a job of the project.</summary>

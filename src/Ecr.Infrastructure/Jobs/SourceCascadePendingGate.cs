@@ -536,11 +536,11 @@ public sealed partial class SourceCascadePendingGate(
             new("@doc", documentId),
             new("@period", periodKey),
             new("@recalcCode", JobListKinds.RecalculationJobCode),
-            new("@formulaCode", typeof(IFormulaRecalculationJob).FullName!),
-            new("@recalcLike", QueueKey(documentPrefix) + "%"),
-            new("@refreshLike", DbBackgroundJobScheduler.TargetKeyOf<ISourceRefreshJob>(documentPrefix) + "%"),
+            new("@formulaCode", JobListKinds.FormulaRecalculationJobCode),
+            new("@recalcLike", System.Data.SqlDbType.NVarChar, JobProgress.MaxTargetKeyLength) { Value = QueueKey(documentPrefix) + "%" },
+            new("@refreshLike", System.Data.SqlDbType.NVarChar, JobProgress.MaxTargetKeyLength) { Value = DbBackgroundJobScheduler.TargetKeyOf<ISourceRefreshJob>(documentPrefix) + "%" },
             new("@refreshMinutes", (int)(refresh ?? SourceRefreshSettings.Default).MaxHold.TotalMinutes),
-            new("@formulaLike", DbBackgroundJobScheduler.TargetKeyOf<IFormulaRecalculationJob>(documentPrefix) + "formula%"),
+            new("@formulaLike", System.Data.SqlDbType.NVarChar, JobProgress.MaxTargetKeyLength) { Value = DbBackgroundJobScheduler.TargetKeyOf<IFormulaRecalculationJob>(documentPrefix) + "formula%" },
             // varchar as the column: with a SQL collation an nvarchar value converts the column, and the forced seek is refused (error 8622).
             new("@partKind", System.Data.SqlDbType.VarChar, RecalcOutboxItem.KindMaxLength) { Value = RecalcIntents.MethodologyDocument },
             new("@publishKind", System.Data.SqlDbType.VarChar, RecalcOutboxItem.KindMaxLength) { Value = RecalcIntents.MethodologyPublished },
@@ -906,7 +906,7 @@ public sealed partial class SourceCascadePendingGate(
         }
     }
     /// <summary>Чи системна задача формул торкається року: період комірки (<c>cells[].periodKey</c>) чи тіла в році; сумнів — так.</summary>
-    private static bool FormulaTouchesYear(string? payload, int year)
+    internal static bool FormulaTouchesYear(string? payload, int year)
     {
         if (string.IsNullOrEmpty(payload))
         {

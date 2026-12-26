@@ -134,7 +134,7 @@ public sealed class DocumentAfterSaveController(
             return NotFound();
         }
 
-        var status = await calcStatus.HandleAsync(id, periodKey, ct).ConfigureAwait(false);
+        var status = await calcStatus.HandleAsync(id, periodKey, ct, afterJob: !IsPending(job)).ConfigureAwait(false);
         Response.Headers[HeaderNames.CacheControl] = "no-store";
         if (IsPending(job) || job.WrittenCount == 0)
         {

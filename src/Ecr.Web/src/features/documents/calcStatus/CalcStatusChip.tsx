@@ -71,6 +71,7 @@ function lockedNote(reason: LockedReason, months: string): string {
 }
 
 interface LockedNote {
+  readonly id: 'locked' | 'owed';
   readonly text: string;
   /** What to do about it; the row of the status is one line, so the words are in the hint. */
   readonly hint: string | undefined;
@@ -80,7 +81,7 @@ function notesOf(view: CalcStatusView): LockedNote[] {
   const reasons: LockedReason[] = ['closed', 'notOpen', 'approved', 'archived'];
   return reasons.flatMap((reason) => {
     const months = view.lockedMonths.filter((month) => month.reason === reason).map((month) => short(month.periodKey));
-    return months.length === 0 ? [] : [{ text: lockedNote(reason, months.join(', ')), hint: reason === 'approved' ? t('calcStatus.approvedMonthsHint') : undefined }];
+    return months.length === 0 ? [] : [{ id: 'locked' as const, text: lockedNote(reason, months.join(', ')), hint: reason === 'approved' ? t('calcStatus.approvedMonthsHint') : undefined }];
   });
 }
 
@@ -147,9 +148,12 @@ export function CalcStatusChip({
   const { status } = view;
   const previousState = shown !== null;
 
-  const notes = recalculatedAfterInputClosed
-    ? [...notesOf(view), { text: t('calcStatus.recalculatedAfterInputClosed'), hint: undefined }]
-    : notesOf(view);
+  const notes: readonly LockedNote[] = [
+    // F199: beside a failure or old results; alone it is the chip itself.
+    ...(view.owed && status.kind !== 'owed' ? [{ id: 'owed' as const, text: t('calcStatus.owed'), hint: t('calcStatus.owedHint') }] : []),
+    ...notesOf(view),
+    ...(recalculatedAfterInputClosed ? [{ id: 'locked' as const, text: t('calcStatus.recalculatedAfterInputClosed'), hint: undefined }] : []),
+  ];
   // The hint is open only while there is one: when it goes (the chip too), it is shut, so a later hint never opens by itself and
   // never takes the focus from the cell.
   const shut = (): null => {
@@ -185,6 +189,8 @@ export function CalcStatusChip({
       }
       case 'stale':
         return `● ${t('calcStatus.stale')}${tail}`;
+      case 'owed':
+        return `◷ ${t('calcStatus.owed')}${tail}`;
       case 'queued':
         return `◷ ${status.position === null ? t('calcStatus.queuedNoPosition') : t('calcStatus.queued', { position: status.position })}${tail}`;
       case 'running':
@@ -209,6 +215,8 @@ export function CalcStatusChip({
         return withIssues ? t('calcStatus.issuesHint') : null;
       case 'stale':
         return status.since === null ? t('document.staleResults.hint') : t('document.staleResults.hintSince', { date: formatDateTime(status.since) });
+      case 'owed':
+        return t('calcStatus.owedHint');
       case 'failed':
         return [t('calcStatus.failedHint'), status.errorCode, status.correlationId].filter((part) => part !== null && part !== '').join(' · ');
       case 'queued':
@@ -309,7 +317,7 @@ export function CalcStatusChip({
         </DisabledReason>
       )}
       {notes.map((note) => (
-        <Text key={note.text} size="xs" c="dimmed" title={note.hint} data-testid="calc-status-locked">
+        <Text key={note.text} size="xs" c="dimmed" title={note.hint} data-testid={`calc-status-${note.id}`}>
           {`ⓘ ${note.text}`}
           {note.hint !== undefined && <VisuallyHidden>{` ${note.hint}`}</VisuallyHidden>}
         </Text>

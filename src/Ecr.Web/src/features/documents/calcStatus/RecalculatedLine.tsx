@@ -24,6 +24,7 @@ const Marks = {
   otherMonths: 'otherMonths',
   failed: 'failedAfter',
   stale: 'stale',
+  owed: 'owed',
   unread: 'unread',
 } as const satisfies Partial<Record<AfterFormulas, string>>;
 
@@ -37,6 +38,8 @@ function wordsOf(state: Exclude<AfterFormulas, 'checking' | 'done'>): string {
       return t('grid.formulasReady.failed');
     case 'stale':
       return t('grid.formulasReady.stale');
+    case 'owed':
+      return t('grid.formulasReady.owed');
     case 'unread':
       return t('grid.formulasReady.unread');
   }

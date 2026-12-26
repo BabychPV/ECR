@@ -84,7 +84,7 @@ public sealed class DocumentCalcStatusOwedTests
         IReadOnlyList<ActiveRecalculationFact> none = [];
         IReadOnlyList<ActiveRecalculationFact> one =
             [new ActiveRecalculationFact("job-1", "Running", 0, null, 7, null, DateTime.UnixEpoch, null, null, null, Period)];
-        _store.ActiveAsync(DocumentId, Arg.Any<CancellationToken>()).Returns(none, one, none);
+        _store.ActiveAsync(DocumentId, Period / 100, Arg.Any<CancellationToken>()).Returns(none, one, none);
         Holds(CascadePendingReason.None);
         using var cache = Cache();
         var handler = Handler(7, cache);
@@ -92,6 +92,26 @@ public sealed class DocumentCalcStatusOwedTests
 
         Holds(CascadePendingReason.OwnRecalculation);
         Assert.False(await TellsAsync(handler));
+        Assert.True(await TellsAsync(handler));
+    }
+
+    /// <summary>
+    /// The state that comes with the end of a job (<c>settle</c>): nobody may have seen the job itself, and the page does not ask again after an
+    /// answer without anything to wait for.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "fx-owed-calculation")]
+    public async Task State_after_the_end_of_a_job_asks_the_gate_anew()
+    {
+        Holds(CascadePendingReason.None);
+        using var cache = Cache();
+        var handler = Handler(7, cache);
+        Assert.False(await TellsAsync(handler));
+
+        Holds(CascadePendingReason.SourceCascade);
+        var status = await handler.HandleAsync(DocumentId, Period, CancellationToken.None, afterJob: true);
+        Assert.Equal([CalcJobKinds.Owed], status.ActiveJobs.Select(j => j.Kind));
         Assert.True(await TellsAsync(handler));
     }
 

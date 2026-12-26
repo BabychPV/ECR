@@ -31,8 +31,9 @@ public interface IDocumentCalcStatusStore
     /// it. What is owed without such a job is known by <see cref="ISourceCascadePendingGate"/> alone.
     /// </summary>
     /// <param name="documentId">Документ.</param>
+    /// <param name="year">Year on the screen: a job of formulas is listed only when it touches this year, as the gate holds it.</param>
     /// <param name="ct">Токен скасування.</param>
-    public Task<IReadOnlyList<ActiveRecalculationFact>> ActiveAsync(long documentId, CancellationToken ct);
+    public Task<IReadOnlyList<ActiveRecalculationFact>> ActiveAsync(long documentId, int year, CancellationToken ct);
 
     /// <summary>Кінець останнього актуального прогону документа (власного чи проєктного) за періоди.</summary>
     /// <param name="documentId">Документ.</param>

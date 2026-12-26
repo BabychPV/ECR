@@ -40,7 +40,7 @@ public sealed class DocumentCalcStatusCacheTests
         user.UserId.Returns(UserId);
 
         var store = Substitute.For<IDocumentCalcStatusStore>();
-        store.ActiveAsync(DocumentId, Arg.Any<CancellationToken>())
+        store.ActiveAsync(DocumentId, Period / 100, Arg.Any<CancellationToken>())
             .Returns(Array.Empty<ActiveRecalculationFact>(), Array.Empty<ActiveRecalculationFact>(),
                 [new ActiveRecalculationFact("job-1", "Queued", 0, null, null, null, DateTime.UnixEpoch, null, null, null, null)]);
         var methodologies = Substitute.For<IMethodologyStore>();
@@ -89,7 +89,7 @@ public sealed class DocumentCalcStatusCacheTests
         IReadOnlyList<ActiveRecalculationFact> none = [];
         IReadOnlyList<ActiveRecalculationFact> one =
             [new ActiveRecalculationFact("job-1", "Queued", 0, null, null, null, DateTime.UnixEpoch, null, null, null, null)];
-        store.ActiveAsync(DocumentId, Arg.Any<CancellationToken>()).Returns(none, one);
+        store.ActiveAsync(DocumentId, Period / 100, Arg.Any<CancellationToken>()).Returns(none, one);
         var methodologies = Substitute.For<IMethodologyStore>();
         methodologies.GetCalculationFreshnessAsync(DocumentId, Period, null, Arg.Any<CancellationToken>())
             .Returns(new CalculationFreshness(null, null));
