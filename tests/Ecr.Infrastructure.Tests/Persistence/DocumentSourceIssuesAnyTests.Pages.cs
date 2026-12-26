@@ -22,10 +22,10 @@ public sealed partial class DocumentSourceIssuesAnyTests
     {
         const int documents = 30;
 
-        // Six more statements ask about the month approved in part: which of its sheets are open and which read a source, whether their
-        // templates are frozen, whether their tables have results. Measured 224 pages together on SQL Server, none of them results of the
-        // other documents. Those results are made many enough for reading them to cost far more than this.
-        const long Allowed = 300;
+        // Three more statements ask about the month approved in part: its sheets, which of them have results, which read a source by a
+        // formula. Measured 72 pages together. The journal already tells that the source has changed, so its present state is not read: that
+        // would be three statements and 152 pages more. The results of the others are made many enough to cost far more than this bound.
+        const long Allowed = 100;
         var w = await ArrangeAsync();
         var asked = await ApprovedConsumersAsync(w, documents);
         await AddResultsAsync(asked, from: 0, count: 5_000);

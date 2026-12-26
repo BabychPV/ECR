@@ -429,9 +429,10 @@ internal sealed partial class DocumentSourceIssues
             }
             else
             {
+                // The journal is read already; the present state of the source is asked only where the journal does not decide.
                 stale = !known.TryGetValue(key, out var was)
-                        || await DiffersFromNowAsync(was, source, year, month, ct).ConfigureAwait(false)
-                        || changedAt > sheet.ApprovedAt - ApprovalRaceMargin;
+                        || changedAt > sheet.ApprovedAt - ApprovalRaceMargin
+                        || await DiffersFromNowAsync(was, source, year, month, ct).ConfigureAwait(false);
             }
 
             if (stale)
