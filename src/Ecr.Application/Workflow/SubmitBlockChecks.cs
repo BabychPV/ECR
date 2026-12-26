@@ -191,7 +191,7 @@ public static class SubmitBlockChecks
         if (!freshness.IsStale)
         {
             return freshness.NeverCalculated
-                ? await NeverCalculatedAsync(access, profile, documentId, ct, year).ConfigureAwait(false)
+                ? await NeverCalculatedAsync(access, profile, documentId, periodKey, ct, year).ConfigureAwait(false)
                 : null;
         }
 
@@ -209,6 +209,7 @@ public static class SubmitBlockChecks
             new Dictionary<string, object?>
             {
                 ["messageKey"] = StaleMethodologyMessageKey,
+                ["month"] = SourceCascadePendingCheck.MonthsText([periodKey]),
                 ["calculatedAt"] = freshness.CalculatedAt,
                 ["inputsChangedAt"] = seesAllInputs ? freshness.InputsChangedAt : null,
             });
@@ -375,18 +376,25 @@ public static class SubmitBlockChecks
         IAccessDecisionService access, AccessProfile profile, SheetDef? source, long documentId, PeriodKey periodKey, CancellationToken ct,
         Documents.Issues.SheetsOfYear? year = null)
     {
+        var month = SourceCascadePendingCheck.MonthsText([periodKey.Value]);
         Dictionary<string, object?> details;
         if (source is not null
             && (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(periodKey).CanReadSheet(source.Id)
             && await Documents.RecalculateDocumentHandler.MayRecalculateSheetAsync(access, profile, documentId, ct, year).ConfigureAwait(false))
         {
-            details = new() { ["messageKey"] = StaleSourceSheetMessageKey, ["sheetCode"] = source.Code, ["sheetName"] = source.NameL10n };
+            details = new()
+            {
+                ["messageKey"] = StaleSourceSheetMessageKey,
+                ["month"] = month,
+                ["sheetCode"] = source.Code,
+                ["sheetName"] = source.NameL10n,
+            };
         }
         else
         {
             var mayCalculateAll = await Documents.RecalculateDocumentHandler
                 .MayRecalculateWholeAsync(access, profile, documentId, periodKey, ct, year).ConfigureAwait(false);
-            details = new() { ["messageKey"] = mayCalculateAll ? StaleSourcesMessageKey : StaleSourcesNoRightMessageKey };
+            details = new() { ["messageKey"] = mayCalculateAll ? StaleSourcesMessageKey : StaleSourcesNoRightMessageKey, ["month"] = month };
         }
 
         return new BusinessRuleException(
@@ -428,7 +436,8 @@ public static class SubmitBlockChecks
     /// numbers whenever no recalculation was queued by itself.
     /// </summary>
     private static async Task<BusinessRuleException> NeverCalculatedAsync(
-        IAccessDecisionService access, AccessProfile profile, long documentId, CancellationToken ct, Documents.Issues.SheetsOfYear? year = null)
+        IAccessDecisionService access, AccessProfile profile, long documentId, int periodKey, CancellationToken ct,
+        Documents.Issues.SheetsOfYear? year = null)
     {
         var mayRecalculate = await Documents.RecalculateDocumentHandler
             .MayRecalculateSheetAsync(access, profile, documentId, ct, year).ConfigureAwait(false);
@@ -438,6 +447,7 @@ public static class SubmitBlockChecks
             new Dictionary<string, object?>
             {
                 ["messageKey"] = mayRecalculate ? NeverCalculatedMessageKey : NeverCalculatedNoRightMessageKey,
+                ["month"] = SourceCascadePendingCheck.MonthsText([periodKey]),
             });
     }
 
