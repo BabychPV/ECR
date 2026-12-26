@@ -186,6 +186,8 @@ public sealed class RawDataSeekTests(SqlServerFixture sql, ITestOutputHelper out
         command.Parameters.Add("@bucketMs", SqlDbType.BigInt).Value = 3_600_000L;
         command.Parameters.Add("@period", SqlDbType.Int).Value = 202603;
         command.Parameters.Add("@map", SqlDbType.Int).Value = 1;
+        command.Parameters.Add("@mapText", SqlDbType.NVarChar, 60).Value = "\"mapId\":\"1\"";
+        command.Parameters.Add("@pathText", SqlDbType.NVarChar, 4000).Value = "\"field\":\"" + target.Path + "\"";
 
         var plans = new List<string>();
         await using (var reader = await command.ExecuteReaderAsync())
