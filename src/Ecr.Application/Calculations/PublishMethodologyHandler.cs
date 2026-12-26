@@ -627,7 +627,7 @@ public sealed class PublishMethodologyHandler(
 
     /// <summary>What the edition of a library leaves wrong in its importers, in the answer and in the record of the publication (F95a, F95b).</summary>
     private async Task<MethodologyPublicationDiff> WithImporterRemarksAsync(
-        MethodologyPublicationDiff diff, string library, IReadOnlyList<Registries.Retirement.ImporterRemark> remarks, int userId, CancellationToken ct)
+        MethodologyPublicationDiff diff, string library, IReadOnlyList<Registries.Retirement.ImporterRemark> remarks, CancellationToken ct)
     {
         if (remarks.Count == 0)
         {
@@ -637,15 +637,9 @@ public sealed class PublishMethodologyHandler(
         var strings = uiCatalog is null
             ? null
             : await uiCatalog.GetAsync(currentUser.Language, ct).ConfigureAwait(false);
-        var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
         return diff with
         {
-            Warnings =
-            [
-                .. diff.Warnings ?? [],
-                .. Registries.Retirement.LibraryImporterCheck.Texts(
-                    strings, library, remarks, Security.PermissionCheck.IsGranted(profile, "Calculation.View")),
-            ],
+            Warnings = [.. diff.Warnings ?? [], .. Registries.Retirement.LibraryImporterCheck.Texts(strings, library, remarks)],
         };
     }
 
@@ -1997,8 +1991,9 @@ public sealed class PublishMethodologyHandler(
                     .RefuseMethodologiesAsync(dependencyGraph, [methodology.Id], onCycle, token).ConfigureAwait(false);
                 if (importers is not null)
                 {
-                    diff = await WithImporterRemarksAsync(
-                        diff, methodology.Code, await importers.EndAsync(token).ConfigureAwait(false), userId, token).ConfigureAwait(false);
+                    var profile = await access.BuildProfileAsync(userId, token).ConfigureAwait(false);
+                    var remarks = await importers.EndAsync(profile, token).ConfigureAwait(false);
+                    diff = await WithImporterRemarksAsync(diff, methodology.Code, remarks, token).ConfigureAwait(false);
                 }
 
                 await audit.WritePublicationEventAsync(

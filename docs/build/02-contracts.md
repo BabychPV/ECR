@@ -9205,5 +9205,8 @@ reopened, or a person leaves the approved one.
   `422 ECR-REG-0422`, `messageKey = err.ECR-REG-0422.libraryReadsRetired`, details `library`, `reader`, `fieldCode`, `registryCode`. Until now the refusal
   was `publishReadsRetired`/`publishMayReadRetired` and named any importer of any library.
 - Otherwise published, and `warnings` (texts, as before) names an importer that read a retired field already and one that cannot be calculated now, with the
-  reason: the first 10, the rest as a number. Without `Calculation.View` only the number. The same texts are in the record of the publication.
+  reason: the first 10, the rest as a number. A methodology is stopped also by a fault of a library that it reaches; the library is then named. The same
+  texts are in the record of the publication.
+- Names follow the reader's rights: without `Calculation.View`, or when the registry is denied, a remark is only counted and the refusal is
+  `err.ECR-REG-0422.libraryReadsRetiredHidden` with `library` alone.
 - No new fields in the answer, no migration.

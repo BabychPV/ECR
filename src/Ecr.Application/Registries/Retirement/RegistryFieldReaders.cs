@@ -58,8 +58,13 @@ public sealed class ScriptReadSet
 
 /// <summary>What was compiled on one day.</summary>
 /// <param name="Scopes">The scopes of the script; <c>null</c> - it cannot be compiled now.</param>
-/// <param name="Fault">The first thing that stops a calculation with it (a script with a fault can still have scopes); <c>null</c> - nothing.</param>
-internal sealed record CompiledReads(IReadOnlyList<RegistryReadScope>? Scopes, ScriptDiagnostic? Fault = null);
+/// <param name="Fault">What stops a calculation with it (a script with a fault can still have scopes); <c>null</c> - nothing.</param>
+internal sealed record CompiledReads(IReadOnlyList<RegistryReadScope>? Scopes, ImporterFault? Fault = null);
+
+/// <summary>Why a script cannot be calculated.</summary>
+/// <param name="Library">The library it reaches in which the fault is; <c>null</c> - the script itself.</param>
+/// <param name="Diagnostic">The first fault.</param>
+internal sealed record ImporterFault(string? Library, ScriptDiagnostic Diagnostic);
 
 /// <summary>The importers of one library that count now, for the publication of its next edition.</summary>
 /// <param name="All">Every published or deprecated version.</param>
@@ -69,12 +74,18 @@ internal sealed record CompiledReads(IReadOnlyList<RegistryReadScope>? Scopes, S
 internal sealed record LibraryImporters(
     IReadOnlyList<MethodologyReaderVersion> All, IReadOnlyList<MethodologyReaderVersion> Versions, DateOnly From, DateOnly? Until);
 
-/// <summary>An importer on the days on which the edition is in force.</summary>
-/// <param name="VersionId">Version of the importer.</param>
-/// <param name="Reader">Its code and number.</param>
-/// <param name="Reads">What it reads on the days on which it can be calculated.</param>
-/// <param name="Fault">Why it cannot be calculated on some of these days; <c>null</c> - it can.</param>
-internal sealed record ImporterState(int VersionId, string Reader, IReadOnlyList<RegistryFieldRead> Reads, ScriptDiagnostic? Fault);
+/// <summary>An importer on one day on which the edition is in force.</summary>
+/// <param name="Version">The importer.</param>
+/// <param name="IsLibrary">It is a library: it has no months of its own.</param>
+/// <param name="Day">The day.</param>
+/// <param name="Reads">What it reads; nothing when it cannot be calculated.</param>
+/// <param name="Fault">Why it cannot be calculated; <c>null</c> - it can.</param>
+internal sealed record ImporterDay(
+    MethodologyReaderVersion Version, bool IsLibrary, DateOnly Day, IReadOnlyList<RegistryFieldRead> Reads, ImporterFault? Fault)
+{
+    /// <summary>Its code and number.</summary>
+    public string Reader => $"{Version.Code} {Version.Version}";
+}
 
 /// <summary>
 /// Who reads a registry field now. Scripts and template expressions are read from their text by the same walk that records the
@@ -83,7 +94,6 @@ internal sealed record ImporterState(int VersionId, string Reader, IReadOnlyList
 /// </summary>
 public sealed class RegistryFieldReaders(
     IRegistryFieldReaderStore store,
-    IMethodologyDraftStore drafts,
     ScriptSourceCompiler scripts,
     IFormulaEngine formulaEngine,
     Rules.RegistryRuleCompiler ruleCompiler,
@@ -381,7 +391,7 @@ public sealed class RegistryFieldReaders(
     /// <remarks>
     /// An importer is judged on its first day and on every day of its life on which some library starts a new edition: a function
     /// of the library that returns an entry changes what the importer reads. With <c>edition</c> only the days of that edition count, its
-    /// first day among them, and a day on which the script has a fault gives <c>faults</c> the fault instead of reads.
+    /// first day among them, and <c>days</c> gets each of them; a day on which the script has a fault has the fault instead of reads.
     /// </remarks>
     private async Task<IReadOnlyDictionary<int, IReadOnlyList<RegistryFieldRead>?>?> ScriptsAsync(
         List<MethodologyReaderVersion> candidates,
@@ -391,7 +401,7 @@ public sealed class RegistryFieldReaders(
         bool readScripts,
         CancellationToken ct,
         LibraryImporters? edition = null,
-        Dictionary<int, ScriptDiagnostic>? faults = null)
+        List<ImporterDay>? days = null)
     {
         var verdicts = new Dictionary<int, IReadOnlyList<RegistryFieldRead>?>();
         if (candidates.Count == 0)
@@ -402,7 +412,8 @@ public sealed class RegistryFieldReaders(
         var sources = (await store.ListScriptSourcesAsync([.. candidates.Select(c => c.Id)], ct).ConfigureAwait(false))
             .ToDictionary(s => s.VersionId);
         var libraries = sources.Values.Any(s => s.Imports)
-            ? await store.LibraryStampAsync(ct).ConfigureAwait(false)
+            // Its hash: the stamp names every version of every library, and it is a part of each key.
+            ? Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(await store.LibraryStampAsync(ct).ConfigureAwait(false))))
             : string.Empty;
         var columns = await store
             .ListScriptLookupColumnsAsync([.. candidates.Select(c => c.MethodologyId).Distinct()], ct)
@@ -428,8 +439,8 @@ public sealed class RegistryFieldReaders(
             }
 
             return edition is null
-                ? dates
-                : [.. dates.Where(d => d >= edition.From && (edition.Until is null || d < edition.Until)).Distinct()];
+                ? [.. dates.Distinct().Order()]
+                : [.. dates.Where(d => d >= edition.From && (edition.Until is null || d < edition.Until)).Distinct().Order()];
         }
 
         // What is known from the hashes; only the rest needs its text.
@@ -482,18 +493,7 @@ public sealed class RegistryFieldReaders(
             ? null
             : await store.ListScriptTextsAsync([.. unread.Select(c => c.Id)], ct).ConfigureAwait(false);
 
-        var found = new Dictionary<string, Domain.Entities.Calculations.Methodology?>(StringComparer.OrdinalIgnoreCase);
-        async Task<Domain.Entities.Calculations.Methodology?> LibraryAsync(string name, CancellationToken token)
-        {
-            if (!found.TryGetValue(name, out var library))
-            {
-                library = await drafts.FindByCodeAsync(name, token).ConfigureAwait(false);
-                found[name] = library;
-            }
-
-            return library;
-        }
-
+        var memory = new ScriptLibraryMemory();
         foreach (var candidate in unread)
         {
             var source = sources[candidate.Id];
@@ -503,6 +503,7 @@ public sealed class RegistryFieldReaders(
             }
 
             var isLibrary = source.Kind == MethodologyKind.Library;
+            (DateOnly Day, CompiledReads Reads)? last = null;
             foreach (var date in DatesOf(candidate))
             {
                 if (!keys.TryGetValue((candidate.Id, date), out var key))
@@ -516,14 +517,25 @@ public sealed class RegistryFieldReaders(
                     continue;
                 }
 
+                // Most editions belong to libraries that this script does not reach.
+                if (last is { } same && memory.SameOn(same.Day, date))
+                {
+                    known.Set(key, same.Reads);
+                    continue;
+                }
+
                 var compilation = await scripts
                     .CompileAsync(
                         text, source.Code, source.NumericMode, isLibrary, date, ct,
-                        isModuleLevel: ModuleLevel(source), findLibrary: LibraryAsync)
+                        isModuleLevel: ModuleLevel(source), memory: memory)
                     .ConfigureAwait(false);
-                known.Set(key, new CompiledReads(
-                    compilation.Script is { } script ? RegistryReadScopeBuilder.Of(script) : null,
-                    compilation.Diagnostics.Count > 0 ? compilation.Diagnostics[0] : null));
+                var fault = memory.Fault is { } inLibrary
+                    ? new ImporterFault(inLibrary.Library, inLibrary.Diagnostic)
+                    : compilation.Diagnostics.Count > 0 ? new ImporterFault(null, compilation.Diagnostics[0]) : null;
+                var compiled = new CompiledReads(
+                    compilation.Script is { } script ? RegistryReadScopeBuilder.Of(script) : null, fault);
+                known.Set(key, compiled);
+                last = (date, compiled);
             }
         }
 
@@ -543,9 +555,10 @@ public sealed class RegistryFieldReaders(
                     return null;
                 }
 
-                if (faults is not null && compiled.Fault is { } fault)
+                var isLibrary = sources[candidate.Id].Kind == MethodologyKind.Library;
+                if (days is not null && compiled.Fault is { } fault)
                 {
-                    faults.TryAdd(candidate.Id, fault);
+                    days.Add(new ImporterDay(candidate, isLibrary, date, [], fault));
                     continue;
                 }
 
@@ -554,9 +567,10 @@ public sealed class RegistryFieldReaders(
                     return null;
                 }
 
-                reads.AddRange(RegistryReadResolver.FieldReads(
-                    scopes, [.. columns[candidate.MethodologyId]], shapes,
-                    sources[candidate.Id].Kind == MethodologyKind.Library, shapes.Codes));
+                var ofDay = RegistryReadResolver.FieldReads(
+                    scopes, [.. columns[candidate.MethodologyId]], shapes, isLibrary, shapes.Codes);
+                days?.Add(new ImporterDay(candidate, isLibrary, date, ofDay, Fault: null));
+                reads.AddRange(ofDay);
             }
 
             return reads;
@@ -593,25 +607,19 @@ public sealed class RegistryFieldReaders(
     }
 
     /// <summary>
-    /// What these importers read on the days of the edition, and which of them cannot be calculated. Asked before the edition is saved as
+    /// What these importers read on each day of the edition, and on which of them they cannot be calculated. Asked before the edition is saved as
     /// published and after it, the two answers differ by what the edition does.
     /// </summary>
     /// <param name="importers">From <see cref="ListImportersAsync"/>.</param>
     /// <param name="shapes">Registry definitions.</param>
     /// <param name="known">What the scripts read so far.</param>
     /// <param name="ct">Cancellation token.</param>
-    internal async Task<IReadOnlyList<ImporterState>> ImporterStatesAsync(
+    internal async Task<IReadOnlyList<ImporterDay>> ImporterDaysAsync(
         LibraryImporters importers, RegistryShapeCatalog shapes, ScriptReadSet known, CancellationToken ct)
     {
-        var faults = new Dictionary<int, ScriptDiagnostic>();
-        var reads = (await ScriptsAsync(
-                [.. importers.Versions], importers.All, shapes, known, readScripts: true, ct, importers, faults)
-            .ConfigureAwait(false))!;
-        return
-        [
-            .. importers.Versions.Select(v => new ImporterState(
-                v.Id, $"{v.Code} {v.Version}", reads[v.Id] ?? [], faults.GetValueOrDefault(v.Id))),
-        ];
+        var days = new List<ImporterDay>();
+        await ScriptsAsync([.. importers.Versions], importers.All, shapes, known, readScripts: true, ct, importers, days).ConfigureAwait(false);
+        return days;
     }
 
     private static bool ModuleLevel(ScriptSource source)

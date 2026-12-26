@@ -181,7 +181,7 @@ public sealed partial class RegistryFieldRetirementSqlTests(SqlServerFixture sql
         var methodologies = new MethodologyStore(db, 1000);
         var store = new RegistryFieldReaderStore(db);
         var readers = new RegistryFieldReaders(
-            store, new MethodologyDraftStore(db),
+            store,
             new ScriptSourceCompiler(new MethodologyDraftStore(db), methodologies), new RealFormulaEngine(),
             new Ecr.Application.Registries.Rules.RegistryRuleCompiler(new Ecr.Expressions.Parsing.Parser()), clock);
         return new RegistryFieldRetirementHandler(
@@ -198,7 +198,7 @@ public sealed partial class RegistryFieldRetirementSqlTests(SqlServerFixture sql
         var methodologies = new MethodologyStore(db, 1000);
         var store = new RegistryFieldReaderStore(db);
         var readers = new RegistryFieldReaders(
-            store, new MethodologyDraftStore(db),
+            store,
             new ScriptSourceCompiler(new MethodologyDraftStore(db), methodologies), new RealFormulaEngine(),
             new Ecr.Application.Registries.Rules.RegistryRuleCompiler(new Ecr.Expressions.Parsing.Parser()), clock);
         return new GetRetiredFieldReadsHandler(new RegistryStore(db), store, readers, access, user);
