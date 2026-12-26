@@ -92,7 +92,7 @@ public sealed partial class QuartzJobAdapter(
         // ✎ P3 (вікно обслуговування, §10.3): на паузі задача не стартує — повторна перевірка через хвилину, спробу не
         // зараховано, час паузи в стелю відкладень не йде. Перевірка ПЕРША: задача на паузі не займає ні місця FIFO
         // документа, ні місця межі типу, ні лока розкладу.
-        if (await DeferForMaintenanceAsync(context, provider, job, jobId, typeName, clock, stop.Token).ConfigureAwait(false))
+        if (await DeferForMaintenanceAsync(context, provider, job, jobId, typeName, clock, context.CancellationToken).ConfigureAwait(false))
         {
             QuartzPayloadMerges.Reopen(jobId);
             return;
