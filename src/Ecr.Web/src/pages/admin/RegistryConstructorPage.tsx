@@ -358,10 +358,8 @@ export function RegistryConstructorPage(): JSX.Element {
   const mayView = can(session.data, 'Registry.EditDefinition');
   const mayEdit = mayView && session.data?.isSimulation !== true;
   const mayDelete = can(session.data, 'Registry.Delete') && session.data?.isSimulation !== true;
-  const ready =
-    rules.every(isComplete) &&
-    newFields.every((field) => isFieldComplete(field, entryCount === 0)) &&
-    reason.trim().length > 0;
+  const filledIn = rules.every(isComplete) && newFields.every((field) => isFieldComplete(field, entryCount === 0));
+  const ready = filledIn && reason.trim().length > 0;
 
   /**
    * Full form state for saving the draft; `null` - not ready yet.
@@ -454,6 +452,8 @@ export function RegistryConstructorPage(): JSX.Element {
               code={loaded.code}
               definitionVersion={loaded.definitionVersion}
               request={request}
+              // Without a reason `unsaved` speaks of the other edits; a saved draft is a change by itself.
+              waitingFor={!filledIn ? 'incomplete' : unsaved || draft.data?.draft != null ? 'reason' : 'unchanged'}
               saveBlocked={summing.length > 0 ? t('registries.rules.sumOpen', { rules: summing.join(', ') }) : null}
               reason={reason}
               onReasonChange={setReason}

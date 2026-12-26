@@ -74,6 +74,8 @@ const button = (mark: string): HTMLButtonElement => {
   if (found === null) throw new Error(`no button ${mark}`);
   return found;
 };
+/** Off and with a reason: the button stays in the tab order (C10). */
+const isOff = (mark: string): boolean => button(mark).getAttribute('aria-disabled') === 'true';
 const open = async (code: string): Promise<void> => {
   fireEvent.click(await screen.findByRole('button', { name: new RegExp(`registries\\.rules\\.chooseSum.*${code}`) }));
   await screen.findAllByRole('textbox', { name: /registries\.rules\.target/ });
@@ -88,15 +90,15 @@ const type = (index: number, value: string): void => {
 
 describe('RegistryConstructorPage: an open form "Sum of the parts"', () => {
   it('saving is blocked with the reason until the form is used or cancelled', async () => {
-    await vi.waitFor(() => expect(button('save-draft').disabled).toBe(false));
+    await vi.waitFor(() => expect(isOff('save-draft')).toBe(false));
     await open('FIRST');
 
-    expect(button('save-draft').disabled).toBe(true);
-    expect(button('save-and-publish').disabled).toBe(true);
-    expect(screen.getByText(/registries\.rules\.sumOpen/)).toBeDefined();
+    expect(isOff('save-draft')).toBe(true);
+    expect(isOff('save-and-publish')).toBe(true);
+    expect(screen.getByTestId('registry-save-blocked').textContent).toContain('registries.rules.sumOpen');
 
     fireEvent.click(screen.getByRole('button', { name: /common\.cancel/ }));
-    expect(button('save-draft').disabled).toBe(false);
+    expect(isOff('save-draft')).toBe(false);
     expect(screen.queryByText(/registries\.rules\.sumOpen/)).toBeNull();
   });
 

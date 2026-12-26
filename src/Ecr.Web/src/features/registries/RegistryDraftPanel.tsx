@@ -3,12 +3,14 @@ import { Button, Group, Skeleton, Stack, Text, TextInput } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import type { SaveRegistryDefinitionDto } from '@/api/types';
+import { DisabledReason } from '@/features/common/DisabledReason';
 import { formatDateTime } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { can, useSession } from '@/shared/session/useSession';
 import { Banner } from '@/shared/ui/Banner';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { FieldRow, FieldRowActions } from '@/shared/ui/FieldRow';
 import { showDone } from '@/shared/ui/notify';
 import {
   discardRegistryDraft,
@@ -24,6 +26,20 @@ import { usePendingLoading } from '@/features/common/usePendingLoading';
 
 /** Body of `PUT …/definition/draft`: the form state, reason and the draft version. */
 export type SaveRegistryDraftBody = Parameters<typeof saveRegistryDraft>[1];
+
+/** What the form of the description waits for: any change at all, a field or rule filled in, or the reason. */
+export type DraftWaitsFor = 'unchanged' | 'incomplete' | 'reason';
+
+function waitingText(waitsFor: DraftWaitsFor): string {
+  switch (waitsFor) {
+    case 'unchanged':
+      return t('registries.saveOff.unchanged');
+    case 'incomplete':
+      return t('registries.saveOff.incomplete');
+    case 'reason':
+      return t('registries.saveOff.reason');
+  }
+}
 
 /**
  * Registry description draft and publication (`BE-24` step 2).
@@ -43,6 +59,7 @@ export function RegistryDraftPanel({
   code,
   definitionVersion,
   request,
+  waitingFor = 'incomplete',
   saveBlocked = null,
   reason,
   onReasonChange,
@@ -62,6 +79,9 @@ export function RegistryDraftPanel({
 
   /** The full form state; `null` — the form is not ready to save yet. */
   readonly request: SaveRegistryDefinitionDto | null;
+
+  /** What the form still waits for while `request` is `null`. */
+  readonly waitingFor?: DraftWaitsFor;
 
   /** Why nothing may be saved or published now although the form is ready, and what to do; `null` - nothing stands in the way. */
   readonly saveBlocked?: string | null;
@@ -189,7 +209,10 @@ export function RegistryDraftPanel({
    * or re-save first" belongs to the person, not the form.
    */
   const inConflict = conflict !== null && conflict.kind !== 'stale';
-  const blocked = inConflict || saveBlocked !== null;
+
+  // C10: why a button is off and what to do; a button that is off stays in the tab order and says it.
+  const conflictOff = inConflict ? t('registries.saveOff.conflict', { action: t('registries.reloadDraft') }) : null;
+  const saveOff = conflictOff ?? saveBlocked ?? (request === null ? waitingText(waitingFor) : null);
 
   const takeCurrent = (): void => {
     save.reset();
@@ -227,7 +250,7 @@ export function RegistryDraftPanel({
       )}
 
       {mayEdit && (
-        <Group gap="xs" align="end">
+        <FieldRow>
           {/* ⛔ The reason is mandatory: a registry description changes how ALREADY
               stored entries are read, and the question "why did this field appear here" is asked
               a year later. In a draft it is stored together with the content and on
@@ -235,6 +258,7 @@ export function RegistryDraftPanel({
           <TextInput
             size="xs"
             miw={260}
+            maw={360}
             label={t('registries.reason')}
             description={t('registries.reasonHint')}
             value={reason}
@@ -242,65 +266,71 @@ export function RegistryDraftPanel({
             data-draft-reason=""
           />
 
-          <Button
-            disabled={request === null || blocked}
-            loading={saveLoading}
-            onClick={() => {
-              if (save.isPending) return;
-              save.mutate({
-                fields: request?.fields ?? [],
-                rules: request?.rules ?? [],
-                reason: request?.reason ?? '',
-                rowVersion,
-              });
-            }}
-            data-save-draft=""
-          >
-            {t('registries.saveDraft')}
-          </Button>
+          <FieldRowActions size="xs">
+            <DisabledReason reason={saveOff}>
+              <Button
+                loading={saveLoading}
+                onClick={() => {
+                  if (save.isPending) return;
+                  save.mutate({
+                    fields: request?.fields ?? [],
+                    rules: request?.rules ?? [],
+                    reason: request?.reason ?? '',
+                    rowVersion,
+                  });
+                }}
+                data-save-draft=""
+              >
+                {t('registries.saveDraft')}
+              </Button>
+            </DisabledReason>
 
-          {/* ⛔ Only without a draft and only with BOTH rights — exactly what
-              the direct `PUT …/definition` on the server requires. */}
-          {mayPublish && draft === null && (
-            <Button
-              variant="default"
-              disabled={request === null || blocked}
-              loading={saveAndPublishLoading}
-              onClick={() => setConfirm('saveAndPublish')}
-              data-save-and-publish=""
-            >
-              {t('registries.saveAndPublish')}
-            </Button>
-          )}
+            {/* ⛔ Only without a draft and only with BOTH rights — exactly what
+                the direct `PUT …/definition` on the server requires. */}
+            {mayPublish && draft === null && (
+              <DisabledReason reason={saveOff}>
+                <Button
+                  variant="default"
+                  loading={saveAndPublishLoading}
+                  onClick={() => setConfirm('saveAndPublish')}
+                  data-save-and-publish=""
+                >
+                  {t('registries.saveAndPublish')}
+                </Button>
+              </DisabledReason>
+            )}
 
-          {/* ⛔ There are no publish and cancel buttons while there is no draft:
-              there is nothing to publish, nothing to cancel, and the server would answer
-              `404`. A button doomed to a refusal in advance is worse than its
-              absence. */}
-          {draft !== null && (
-            <Button
-              variant="default"
-              disabled={inConflict}
-              loading={discardLoading}
-              onClick={() => setConfirm('discard')}
-              data-discard-draft=""
-            >
-              {t('registries.discardDraft')}
-            </Button>
-          )}
+            {/* ⛔ There are no publish and cancel buttons while there is no draft:
+                there is nothing to publish, nothing to cancel, and the server would answer
+                `404`. A button doomed to a refusal in advance is worse than its
+                absence. */}
+            {draft !== null && (
+              <DisabledReason reason={conflictOff}>
+                <Button
+                  variant="default"
+                  loading={discardLoading}
+                  onClick={() => setConfirm('discard')}
+                  data-discard-draft=""
+                >
+                  {t('registries.discardDraft')}
+                </Button>
+              </DisabledReason>
+            )}
 
-          {mayPublish && draft !== null && (
-            <Button
-              variant="default"
-              disabled={blocked}
-              loading={publishLoading}
-              onClick={() => setConfirm('publish')}
-              data-publish-definition=""
-            >
-              {t('registries.publish')}
-            </Button>
-          )}
-        </Group>
+            {mayPublish && draft !== null && (
+              <DisabledReason reason={conflictOff ?? saveBlocked}>
+                <Button
+                  variant="default"
+                  loading={publishLoading}
+                  onClick={() => setConfirm('publish')}
+                  data-publish-definition=""
+                >
+                  {t('registries.publish')}
+                </Button>
+              </DisabledReason>
+            )}
+          </FieldRowActions>
+        </FieldRow>
       )}
 
       {mayEdit && saveBlocked !== null && <Banner tone="warning" text={saveBlocked} testId="registry-save-blocked" />}
