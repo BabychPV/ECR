@@ -540,7 +540,7 @@ test('F49: no frame where Ctrl+C gives nothing, and only the new one after the n
   expect(await copied(page)).not.toBe('untouched');
   await expect(anyFrame(page)).toHaveCount(1);
 
-  await scrolledCell(page, 0, 0).click();
+  await scrolledCell(page, 0, 1).click();
   await expect(anyFrame(page)).toHaveCount(1);
   await expect(page.locator('.ecr-kept-frame')).toHaveCount(0);
 });

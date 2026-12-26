@@ -3572,7 +3572,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         attachLater(loadStickyGroupLabels(), (module) => module.attachStickyGroupLabels(node)),
         // Full text of a truncated header, group or cell: delegated listeners on the root, one tooltip.
         // ✎ doc-header-1366-4 (PSS-20 budget): the tooltip is needed only on hover - the module loads separately right after mounting.
-        attachLater(import('./truncationTooltip'), (module) => module.installTruncationTooltip(node)),
+        attachLater(import('./afterDrawn'), (module) => module.installAfterDrawn(node)),
         (() => {
           const tracker = trackEditorTouched(node);
           editorTouched.current = tracker;
