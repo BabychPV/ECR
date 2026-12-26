@@ -258,8 +258,19 @@ public sealed class GetJobStatusHandler(
             ? await queuePosition.GetAsync(jobId, ct).ConfigureAwait(false)
             : null;
 
+        // The whole reason is long and only a failed job may have one: a read of its own, not a column of the polled state.
+        var details = progressStore is not null && string.Equals(status.State, "Failed", StringComparison.Ordinal)
+            ? await progressStore.GetErrorDetailsAsync(jobId, ct).ConfigureAwait(false)
+            : null;
+        var withheld = details is { Length: > 0 }
+            && !await SeesAllOfAsync(profile, jobId, status.DocumentId, ct).ConfigureAwait(false);
+
         return status with
         {
+            ErrorDetails = withheld
+                ? null
+                : await JobProgressMessageResolver.ResolveAsync(catalog, currentUser.Language, details, ct).ConfigureAwait(false),
+            ErrorDetailsWithheld = withheld ? true : null,
             QueuePosition = position?.Position,
             EstimatedStartAt = position?.EstimatedStartAt,
             Message = resolvedMessage,
@@ -280,6 +291,25 @@ public sealed class GetJobStatusHandler(
             // D-464: блок ліміту видалення синку подій — теж із сирого конверта.
             EventRemovalBlocked = SourceEvents.SourceEventSyncOutcome.RemovalBlockOf(status.State, status.Message),
         };
+    }
+
+    /// <summary>
+    /// Whether the reader sees every sheet of what the job worked on: the whole reason names sheets, and it is text, so one of them cannot be
+    /// taken out for one reader. A job whose document or project is not known is closed to everybody but an administrator of everything.
+    /// </summary>
+    private async Task<bool> SeesAllOfAsync(AccessProfile profile, string jobId, long? documentId, CancellationToken ct)
+    {
+        if (documentId is { } document)
+        {
+            return (await access.CanReadDocumentAsync(profile, document, ct).ConfigureAwait(false)).IsAllowed
+                   && !await Documents.DocumentSheetVisibility
+                       .IsRestrictedInAsync(access, profile, document, periodKey: 0, ct).ConfigureAwait(false);
+        }
+
+        return profile.AdministersAll
+               || (JobListKinds.ProjectIdOfTarget(jobId) is { } project
+                   && profile.SeesDocumentsOf(project)
+                   && !Documents.DocumentSheetVisibility.HasRestrictions(profile));
     }
 }
 

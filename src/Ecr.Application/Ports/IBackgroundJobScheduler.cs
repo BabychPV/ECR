@@ -665,6 +665,14 @@ public interface IJobProgress
 /// <param name="EstimatedStartAt">
 /// ✎ PERF-10: ОРІЄНТОВНИЙ старт (UTC) — медіана кроку за добу × кроки попереду ÷ місця; <c>null</c> — оцінити нема з чого.
 /// </param>
+/// <param name="ErrorDetails">
+/// The whole reason when <c>error</c> had to leave entries of a list out; <c>null</c> - that one is whole, or
+/// <c>errorDetailsWithheld</c>.
+/// </param>
+/// <param name="ErrorDetailsWithheld">
+/// There is a whole reason, but the reader does not see everything in the document of the job, and the reason may name
+/// such a sheet; <c>null</c> - nothing is withheld.
+/// </param>
 public sealed record JobStatus(
     string JobId,
     string State,
@@ -685,7 +693,9 @@ public sealed record JobStatus(
     IReadOnlyList<int>? WrittenPeriods = null,
     Integration.SourceEvents.SourceEventRemovalBlock? EventRemovalBlocked = null,
     int? QueuePosition = null,
-    DateTime? EstimatedStartAt = null);
+    DateTime? EstimatedStartAt = null,
+    string? ErrorDetails = null,
+    bool? ErrorDetailsWithheld = null);
 
 /// <summary>Ідентифікатор поточної задачі; його несе канал прогресу воркера.</summary>
 /// <remarks>Потрібен задачі, що розкладає роботу на дочірні, щоб позначити їх своїм <c>JobId</c>.</remarks>

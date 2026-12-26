@@ -1540,7 +1540,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             claim, null, ct, ParkedOutcome.Restore, recordRun: true);
 
     /// <inheritdoc />
-    public Task<bool> FailAsync(JobClaimToken claim, string reason, string? errorCode, CancellationToken ct)
+    public Task<bool> FailAsync(JobClaimToken claim, string reason, string? errorCode, CancellationToken ct, string? details = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(errorCode?.Length ?? 0, JobProgress.MaxErrorCodeLength, nameof(errorCode));
@@ -1548,13 +1548,14 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         return OwnedActionAsync(
             """
             UPDATE itg.JobProgress
-            SET [State] = 'Failed', Error = @error, ErrorCode = @errorCode, LeaseUntil = NULL, UpdatedAt = @shown
+            SET [State] = 'Failed', Error = @error, ErrorDetails = @details, ErrorCode = @errorCode, LeaseUntil = NULL, UpdatedAt = @shown
             """,
             claim,
             p =>
             {
                 p.Add("@error", SqlDbType.NVarChar, IJobProgressStore.MaxErrorLength).Value =
                     JobProgressMessageCodec.Shorten(reason, IJobProgressStore.MaxErrorLength);
+                p.Add("@details", SqlDbType.NVarChar, -1).Value = Db(details);
                 p.Add("@errorCode", SqlDbType.VarChar, JobProgress.MaxErrorCodeLength).Value = Db(errorCode);
             },
             ct,
@@ -2311,7 +2312,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             UPDATE itg.JobProgress
             SET [State] = 'Queued', Attempt = 0, ReclaimCount = 0, AvailableAt = SYSUTCDATETIME(),
                 ClaimToken = NULL, LeaseUntil = NULL, CancelRequestedAt = NULL, [Percent] = 0,
-                [Message] = NULL, Error = NULL, ErrorCode = NULL, UpdatedAt = @shown, HeartbeatAt = @shown,
+                [Message] = NULL, Error = NULL, ErrorDetails = NULL, ErrorCode = NULL, UpdatedAt = @shown, HeartbeatAt = @shown,
                 -- Нова серія — і новий відлік стелі відкладень (борг O1).
                 -- ✎ Огляд L1: і поля ланцюжка (PSS-04) — перезапуск рахує всі періоди заново.
                 Payload = CASE WHEN ISJSON(Payload) = 1 AND LEFT(LTRIM(Payload), 1) = NCHAR(123)

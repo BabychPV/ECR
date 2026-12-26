@@ -146,7 +146,7 @@ public sealed class LongJobReasonTests
     }
 
     /// <summary>The refusal of a move to another version: twenty sheets with six approved months each.</summary>
-    private static ConcurrencyConflictException LockedMonths(int sheets = Sheets)
+    internal static ConcurrencyConflictException LockedMonths(int sheets = Sheets)
     {
         var names = Names(sheets);
         var months = names.Keys

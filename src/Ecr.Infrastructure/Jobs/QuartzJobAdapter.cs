@@ -439,7 +439,8 @@ public sealed partial class QuartzJobAdapter(
                         JobRetryPolicy.FailureText(ex, correlationId),
                         clock,
                         CancellationToken.None,
-                        JobRetryPolicy.ErrorCodeOf(ex)))
+                        JobRetryPolicy.ErrorCodeOf(ex),
+                        JobRetryPolicy.FailureDetails(ex)))
                 .ConfigureAwait(false);
 
             LogJobFailed(logger, jobId, typeName ?? "—", ex);
@@ -920,8 +921,8 @@ public sealed partial class QuartzJobAdapter(
 
     private static Task FinishAsync(
         IJobProgressStore? store, string jobId, string state, string? error, IClock clock, CancellationToken ct,
-        string? errorCode = null)
-        => store is null ? Task.CompletedTask : store.FinishAsync(jobId, state, error, clock.UtcNow, ct, errorCode);
+        string? errorCode = null, string? errorDetails = null)
+        => store is null ? Task.CompletedTask : store.FinishAsync(jobId, state, error, clock.UtcNow, ct, errorCode, errorDetails);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId} ({TypeName}) waits: {Limit} jobs of this type are already running; retry in {Delay}.")]
     private static partial void LogJobTypeLimitReached(ILogger logger, string jobId, string typeName, int limit, TimeSpan delay);

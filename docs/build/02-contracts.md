@@ -3190,6 +3190,7 @@ public interface IJobProgressStore
     public Task ReportAsync(string jobId, int percent, string? message, DateTime utcNow, CancellationToken ct);
     public Task FinishAsync(
     public Task<JobStatus?> FindAsync(string jobId, CancellationToken ct);
+    public Task<string?> GetErrorDetailsAsync(string jobId, CancellationToken ct);
 }
 ```
 
@@ -3250,7 +3251,7 @@ public interface IJobQueue
     public Task<LeaseState> RenewAsync(JobClaimToken claim, TimeSpan lease, CancellationToken ct);
     public Task<bool> FenceAsync(JobClaimToken claim, CancellationToken ct);
     public Task<bool> CompleteAsync(JobClaimToken claim, CancellationToken ct);
-    public Task<bool> FailAsync(JobClaimToken claim, string reason, string? errorCode, CancellationToken ct);
+    public Task<bool> FailAsync(JobClaimToken claim, string reason, string? errorCode, CancellationToken ct, string? details = null);
     public Task<bool> RequeueAsync(JobClaimToken claim, TimeSpan delay, CancellationToken ct);
     public Task<bool> AcknowledgeCancelAsync(JobClaimToken claim, CancellationToken ct);
     public Task<CancelOutcome> RequestCancelAsync(string jobId, CancellationToken ct);

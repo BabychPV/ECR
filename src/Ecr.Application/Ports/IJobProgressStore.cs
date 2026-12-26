@@ -90,10 +90,13 @@ public interface IJobProgressStore
     /// <summary>Updates progress.</summary>
     public Task ReportAsync(string jobId, int percent, string? message, DateTime utcNow, CancellationToken ct);
 
-    /// <summary>Records completion; <paramref name="errorCode"/> — the catalog code on failure (BE-08).</summary>
+    /// <summary>
+    /// Records completion; <paramref name="errorCode"/> — the catalog code on failure (BE-08), <paramref name="errorDetails"/> - the whole reason
+    /// when <paramref name="errorMessage"/> had to leave something out.
+    /// </summary>
     public Task FinishAsync(
         string jobId, string state, string? errorMessage, DateTime utcNow, CancellationToken ct,
-        string? errorCode = null);
+        string? errorCode = null, string? errorDetails = null);
 
     /// <summary>
     /// Returns a previously failed job to the "queued" state (D-134, No. 11 T10 #40).
@@ -110,7 +113,16 @@ public interface IJobProgressStore
     public Task<bool> RestartAsync(string jobId, DateTime utcNow, CancellationToken ct);
 
     /// <summary>Job state; <c>null</c> — there is no such job.</summary>
+    /// <remarks>Does not read the whole reason of a failure (<see cref="GetErrorDetailsAsync"/>): the state is polled.</remarks>
     public Task<JobStatus?> FindAsync(string jobId, CancellationToken ct);
+
+    /// <summary>
+    /// The whole reason of a failed job, up to <see cref="MaxErrorDetailsLength"/> characters; <c>null</c> - <c>Error</c> is whole. For the
+    /// details of ONE job; who may see it is decided by the caller.
+    /// </summary>
+    /// <param name="jobId">Job identifier.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<string?> GetErrorDetailsAsync(string jobId, CancellationToken ct);
 
     /// <summary>
     /// Підсумок дочірніх задач, розкладених цим батьком; <c>null</c> — дочірніх немає.

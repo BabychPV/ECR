@@ -51940,6 +51940,16 @@ export interface components {
             /** @description Код каталогу помилок провалу (BE-08). */
             errorCode?: null | string;
             /**
+             * @description The whole reason when `error` had to leave entries of a list out; `null` - that one is whole, or
+             *     `errorDetailsWithheld`.
+             */
+            errorDetails?: null | string;
+            /**
+             * @description There is a whole reason, but the reader does not see everything in the document of the job, and the reason may name
+             *     such a sheet; `null` - nothing is withheld.
+             */
+            errorDetailsWithheld?: null | boolean;
+            /**
              * Format: date-time
              * @description ✎ PERF-10: ОРІЄНТОВНИЙ старт (UTC) — медіана кроку за добу × кроки попереду ÷ місця; `null` — оцінити нема з чого.
              */
