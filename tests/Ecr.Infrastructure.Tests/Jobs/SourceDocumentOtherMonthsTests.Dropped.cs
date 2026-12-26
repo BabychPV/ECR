@@ -108,6 +108,40 @@ public sealed partial class SourceDocumentOtherMonthsTests
         Assert.Equal(January, await ToldMonthsAsync(source));
     }
 
+    /// <summary>
+    /// The page still has October in one row and has lost it in another; March stays as it was. October is told, March is not: the edit has changed
+    /// nothing there. A run of another document says nothing about this page.
+    /// </summary>
+    /// <remarks>MUTATION: leave the row out of the comparison in <c>DroppedMonthsAsync</c> - red: January only; no comparison at all - red with March.</remarks>
+    [Fact]
+    [Trait("Finding", "F247")]
+    public async Task Only_a_month_with_a_lost_number_is_told_beside_the_known_ones()
+    {
+        var source = await SourceAsync();
+        var (_, version) = await MethodologyAsync();
+        var old = await RunAsync(source, version, current: false, (0, 1), (0, 3), (0, 10), (1, 10));
+        _ = await RunAsync(source, version, current: true, (0, 1), (0, 3), (0, 10));
+
+        await using (var host = NewHost())
+        {
+            await new SourceDocumentChangeHook(host.Db, Scheduler(host)).OnSucceededAsync(
+                new ChangedPeriodsDictionary
+                {
+                    [source.DocumentId] = [source.PeriodKey.Value],
+                    SourceMonths = new Dictionary<int, IReadOnlySet<int>> { [source.PeriodKey.Value] = January.ToHashSet() },
+                    ReplacedRuns =
+                    [
+                        new SupersededRun(old, source.PeriodKey.Value, source.DocumentId),
+                        new SupersededRun(old, source.PeriodKey.Value, source.DocumentId + 1),
+                    ],
+                },
+                0,
+                CancellationToken.None);
+        }
+
+        Assert.Equal(JanuaryAndOctober, await ToldMonthsAsync(source));
+    }
+
     /// <summary>The own calculation with the real store of results: the new run has none, and the old one goes out of use.</summary>
     private async Task CalculateWithResultsAsync(TestDocument source)
     {

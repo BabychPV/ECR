@@ -2182,6 +2182,14 @@ public sealed partial class RecalculationJob(
                 completed = asked;
             }
 
+            // F247: their results are still stored, they are removed after the lock of the document.
+            if (supersededRuns.Count > 0)
+            {
+                var replaced = AsChanged(completed);
+                replaced.ReplacedRuns = [.. supersededRuns];
+                completed = replaced;
+            }
+
             await completionHook.OnSucceededAsync(completed, request.SourceHop, ct).ConfigureAwait(false);
             if (completionHook.QueueingFailed && !chainContinues)
             {
