@@ -2900,6 +2900,13 @@
           "name": {
             "description": "Назва.",
             "type": "string"
+          },
+          "shadowOfCode": {
+            "description": "The code of the calculation this one is a shadow of: it only compares the numbers; none - an ordinary calculation.",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -3610,6 +3617,21 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "shadowOfCode": {
+            "description": "Read only: the code of that calculation.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "shadowOfId": {
+            "description": "The calculation this stream repeats only to compare the numbers; none - an ordinary stream.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
             ]
           },
           "slots": {

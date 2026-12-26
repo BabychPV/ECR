@@ -5661,16 +5661,15 @@ SELECT sc.ProjectId, sc.ProjectCode,
   FROM rpt.fn_CalcSubjectMonthState() AS ms
  CROSS APPLY rpt.fn_CalcSubjectMonthScope(ms.CalcSubjectId, ms.PeriodKey) AS sc
   JOIN calc.CalcSubject        AS s   ON s.Id = ms.CalcSubjectId
-  -- ✎ integ-calc-streams-live (огляд #1118 MED): тіньовий потік X_PI (поруч суб'єкт X) — лише для звірки паритету,
-  -- у звіт і експорт не йде: інакше FLERT_INT_SG і FLERT_INT_SG_PI стоять поруч і обсяги подвоюються.
- CROSS APPLY (SELECT CASE WHEN EXISTS (SELECT 1 FROM calc.CalcSubject AS b WHERE s.Code = b.Code + N'_PI') THEN 1 ELSE 0 END AS IsShadow) AS sh
   -- TOP keeps the order: month first, then its results by the index of the subject. As a plain join SQL Server 2022 started from the results of
   -- one month and looked the month up again for every row. The conditions on the month stand inside: the results of a month that is not
   -- reported (project-window 4d: no project under the new rules) are not read at all.
  CROSS APPLY (SELECT TOP (9223372036854775807) q.CalculationRunId, q.MethodologyVersionId, q.SourceRowKey, q.OutputCode, q.Value, q.UnitId
                 FROM calc.CalculationResult AS q
                WHERE q.PeriodKey = ms.PeriodKey AND q.CalcSubjectId = ms.CalcSubjectId AND q.CalculationRunId = ms.CurrentRunId AND q.Kind = 0
-                 AND sc.IsReported = 1 AND sh.IsShadow = 0) AS cr
+                 AND sc.IsReported = 1
+                 -- A shadow stream only compares its numbers with another one: in the reports its volumes would be counted twice.
+                 AND s.ShadowOfId IS NULL) AS cr
   JOIN calc.MethodologyVersion AS mv  ON mv.Id = cr.MethodologyVersionId
   JOIN calc.Methodology        AS m   ON m.Id = mv.MethodologyId
   JOIN uom.Unit                AS u   ON u.Id = cr.UnitId;
