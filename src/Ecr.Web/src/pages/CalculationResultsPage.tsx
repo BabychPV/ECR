@@ -265,7 +265,7 @@ export function CalculationResultsPage(): JSX.Element {
     [filterKey],
   );
 
-  const yearLayout = isYearLayout(documentQuery.data?.templateLayout);
+  const yearLayout = isYearLayout(documentQuery.data?.templateLayout, documentQuery.data?.periodKind);
   const documentKey = documentQuery.data?.businessKey ?? `#${String(documentId)}`;
   const labels = useMemo(() => labelsOf(year), [year]);
   const items = gridItems(tables, loaded, collapsed, open);

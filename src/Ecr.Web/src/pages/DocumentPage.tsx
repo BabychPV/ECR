@@ -348,7 +348,7 @@ export function DocumentPage(): JSX.Element {
     queryFn: () => apiFetch<PeriodCalendarDto>(`/api/v1/projects/${String(gateProjectId ?? 0)}/periods`),
     enabled: unresolved && gateProjectId !== null,
   });
-  const gateYear = isYearLayout(base.data?.templateLayout);
+  const gateYear = isYearLayout(base.data?.templateLayout, base.data?.periodKind);
   const resolved = currentProjectPeriodKey(
     gateYear ? yearAnchorCalendar(gateCalendar.data?.periods) : gateCalendar.data?.periods,
   );
@@ -440,7 +440,7 @@ function DocumentPageBody(): JSX.Element {
    * префіксом `['validation', id, period]`, тож скидання після дій (дозвіл, перевірка) зачіпає обидва. Копія на місяць —
    * запит і ключ як були.
    */
-  const yearDocument = isYearLayout(summary.data?.templateLayout);
+  const yearDocument = isYearLayout(summary.data?.templateLayout, summary.data?.periodKind);
   // perf-doc-open-requests: the panels read once the layout is known (else the check result was read twice: month, then year) and once the
   // period is the final one (a year document opened by a link to a month goes to its anchor).
   const anchorPending = useAnchorPending(summary.data, periodKey);
@@ -801,7 +801,8 @@ function DocumentPageBody(): JSX.Element {
   // ✎ D-474, п. 5: документ із розкладкою «рік, місяці в колонках» — одна копія на рік; без `?periodKey` він
   // відкривається на якорі року поточного періоду, а не на поточному місяці. ✎ LAND-YEAR L7a: явний `?periodKey`
   // місяця теж веде на якір (`yearAnchorOf` нижче); подання за місяцем — власний вибір цілі (`submission-target`).
-  const yearLayout = isYearLayout((summary.data ?? baseSummary.data)?.templateLayout);
+  const card = summary.data ?? baseSummary.data;
+  const yearLayout = isYearLayout(card?.templateLayout, card?.periodKind);
   useProjectCurrentPeriodDefault(
     urlPeriod,
     yearLayout ? yearAnchorCalendar(calendar.data?.periods) : calendar.data?.periods,

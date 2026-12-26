@@ -134,8 +134,10 @@ function takeRecalculation(jobId: string, documentId: number, periodKey: number)
  * re-read, and the old number stood under "Recalculated". Any written month of the page's year IS the page - once, however many there are.
  */
 function pagePeriodsOf(queryClient: QueryClient, documentId: number, periodKey: number, written: readonly number[]): readonly number[] {
-  const card = queryClient.getQueryData<{ readonly templateLayout?: string | null }>(['document', documentId, periodKey]);
-  if (!isYearLayout(card?.templateLayout)) return written;
+  const card = queryClient.getQueryData<{ readonly templateLayout?: string | null; readonly periodKind?: string | null }>(
+    ['document', documentId, periodKey],
+  );
+  if (!isYearLayout(card?.templateLayout, card?.periodKind)) return written;
   const yearOf = (period: number): number => Math.trunc(period / 100);
 
   return [...new Set(written.map((period) => (yearOf(period) === yearOf(periodKey) ? periodKey : period)))];
