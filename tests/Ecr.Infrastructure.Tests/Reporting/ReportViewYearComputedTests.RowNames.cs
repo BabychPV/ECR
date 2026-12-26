@@ -24,7 +24,7 @@ public sealed partial class ReportViewYearComputedTests
 
     private sealed record RowSpec(string Key, RowKind Kind, string? Parent = null, byte? Month = null, string? Xb = null, string? Xc = null, string? Xa = null);
 
-    /// <summary>A heading with a month, two rows under it (the second without a name), the row that adds them up, a balance and a note.</summary>
+    /// <summary>A heading with a month, two rows under it (the second without a name), the row that adds them up, a balance, a note and a heading that adds up.</summary>
     private static readonly RowSpec[] NamedRows =
     [
         new("G", RowKind.Group, Month: 3, Xb: "Group b", Xc: "Group c"),
@@ -33,11 +33,12 @@ public sealed partial class ReportViewYearComputedTests
         new("SUM", RowKind.Item, Xb: "Sum b"),
         new("BAL", RowKind.Balance, Month: 4, Xc: "Balance c"),
         new("NOTE", RowKind.Note, Xb: "Note b", Xc: "Note c"),
+        new("GSUM", RowKind.Group, Xb: "Group sum b"),
     ];
 
     private static readonly string[] NamedValues =
     [
-        "BAL|Balance||4||Balance c", "G|Group||3|Group b|Group c", "I1|Item|G|3|First b|First c", "I2|Item|I1|3||",
+        "BAL|Balance||4||Balance c", "G|Group||3|Group b|Group c", "GSUM|Total|||Group sum b|", "I1|Item|G|3|First b|First c", "I2|Item|I1|3||",
         "NOTE|Note|||Note b|Note c", "SUM|Total|||Sum b|",
     ];
 
@@ -290,7 +291,7 @@ public sealed partial class ReportViewYearComputedTests
         }
 
         // I2 is worked out from its own row: that does not make it a total.
-        foreach (var (key, from) in new[] { ("SUM", "I1"), ("I2", "I2") }.Where(f => built.ContainsKey(f.Item1)))
+        foreach (var (key, from) in new[] { ("SUM", "I1"), ("GSUM", "I1"), ("I2", "I2") }.Where(f => built.ContainsKey(f.Item1)))
         {
             var formula = new FormulaDef(table.Id, FormulaScope.Cell, "1", ExpressionDialect.Template);
             formula.AssignCell(built[key].Id, typed.Id);
