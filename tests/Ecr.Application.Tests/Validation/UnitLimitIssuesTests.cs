@@ -23,6 +23,8 @@ public sealed class UnitLimitIssuesTests
     private static readonly PeriodKey January = new(202601);
 
     /// <summary>Wrong rows of three tables: the first one leaves one finding of the limit, the others need more.</summary>
+    private static readonly string[] CodesOfThreeTables = ["One", "Two", "Three"];
+
     private static readonly int[] RowsOfThreeTables = [UnitLimitIssues.MaxFindings - 1, 3, 4];
 
     private static readonly UnitCatalogSnapshot Catalogue = new(
@@ -291,7 +293,7 @@ public sealed class UnitLimitIssuesTests
     public async Task Only_so_many_are_named_and_the_rest_is_counted()
     {
         var sheet = _builder.Sheet("Lab");
-        var tables = new[] { "One", "Two", "Three" }.Select(code => _builder.Table(sheet, code)).ToList();
+        var tables = CodesOfThreeTables.Select(code => _builder.Table(sheet, code)).ToList();
         foreach (var (table, rows) in tables.Zip(RowsOfThreeTables))
         {
             var column = _builder.Column(table, "Value", unitId: Percent);
