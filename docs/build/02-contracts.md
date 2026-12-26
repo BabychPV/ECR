@@ -5561,6 +5561,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-CFG-0422.condFormatOperand` | 422 | операнд правила не відповідає оператору чи типу колонки (нечислове значення, верхня межа менша за нижню) |
 | `err.ECR-CFG-0422.condFormatOperator` | 422 | невідомий оператор умовного форматування |
 | `err.ECR-REQ-0422.condFormatIfMatch` | 422 | `PUT …/conditional-formats` без `If-Match` (зміну випадку «змінили між читанням і записом» дає `ECR-TMPL-0409 condFormatChanged`) |
+| `err.ECR-CALC-0409.sheetsChangedMeanwhile` | 409 | `POST /documents/{id}/submit`, `…/approve`: another sheet or another month of the document was submitted, approved or returned for edits after the numbers of this sheet were calculated (`documentId`, `periodKey`, `sheetDefId` of that sheet). Nothing is saved; the same request can be repeated. A job keeps `err.ECR-CALC-0409.recalcStateChanged` and repeats by itself |
 | `err.ECR-DOC-0409.reopenWrongState` | 409 | ✎ b31: `POST /documents/{id}/reopen` для аркуша (або копії), що вже в `Draft`: відмова СТАНУ, не прав (`status = Draft`). Без `Document.Reopen` лишається `403 ECR-ACCS-0403 permission` (права — першими, стан чужому не розкривається); `403 reopenDenied` — лише коли відмова не про стан (грант, роль кроку, архів, симуляція) |
 | `err.ECR-DOC-0409.migrateProjectArchived` | 409 | перенос документів на нову версію шаблону: проєкт в архіві (ФВ-7.5) |
 | `err.ECR-DOC-0409.migrateSheetsLocked` | 409 | перенос версії зачепив би подані/затверджені аркуші (LP-32; решта поданих переноситься без змін) |
