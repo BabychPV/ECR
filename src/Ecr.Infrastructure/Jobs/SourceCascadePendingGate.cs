@@ -536,11 +536,11 @@ public sealed partial class SourceCascadePendingGate(
             new("@doc", documentId),
             new("@period", periodKey),
             new("@recalcCode", JobListKinds.RecalculationJobCode),
-            new("@formulaCode", typeof(IFormulaRecalculationJob).FullName!),
-            new("@recalcLike", QueueKey(documentPrefix) + "%"),
-            new("@refreshLike", DbBackgroundJobScheduler.TargetKeyOf<ISourceRefreshJob>(documentPrefix) + "%"),
+            new("@formulaCode", JobListKinds.FormulaRecalculationJobCode),
+            new("@recalcLike", System.Data.SqlDbType.NVarChar, JobProgress.MaxTargetKeyLength) { Value = QueueKey(documentPrefix) + "%" },
+            new("@refreshLike", System.Data.SqlDbType.NVarChar, JobProgress.MaxTargetKeyLength) { Value = DbBackgroundJobScheduler.TargetKeyOf<ISourceRefreshJob>(documentPrefix) + "%" },
             new("@refreshMinutes", (int)(refresh ?? SourceRefreshSettings.Default).MaxHold.TotalMinutes),
-            new("@formulaLike", DbBackgroundJobScheduler.TargetKeyOf<IFormulaRecalculationJob>(documentPrefix) + "formula%"),
+            new("@formulaLike", System.Data.SqlDbType.NVarChar, JobProgress.MaxTargetKeyLength) { Value = DbBackgroundJobScheduler.TargetKeyOf<IFormulaRecalculationJob>(documentPrefix) + "formula%" },
             // varchar as the column: with a SQL collation an nvarchar value converts the column, and the forced seek is refused (error 8622).
             new("@partKind", System.Data.SqlDbType.VarChar, RecalcOutboxItem.KindMaxLength) { Value = RecalcIntents.MethodologyDocument },
             new("@publishKind", System.Data.SqlDbType.VarChar, RecalcOutboxItem.KindMaxLength) { Value = RecalcIntents.MethodologyPublished },
@@ -582,7 +582,7 @@ public sealed partial class SourceCascadePendingGate(
         // ✎ b11 (огляд координатора 24.11): причина — для тексту відмови. Каскад залежних документа (`-dependents…`) —
         // це каскад від зміни джерела (D-567); будь-яка інша власна задача (натискання, -auto, прохід читача, формули,
         // SHEETNAME) — власний перерахунок документа.
-        var own = rows.Where(r => r.Kind == "M" || (r.Kind == "G" && r.RowDocumentId == documentId) || (r.Kind is "R" or "F" && HoldsYear(r, documentPrefix, year))).ToList();
+        var own = rows.Where(r => r.Kind == "M" || (r.Kind == "G" && r.RowDocumentId == documentId) || (r.Kind is "R" or "F" && JobHoldsYear(r.Kind == "F", r.TargetKey, r.Payload, documentId, year))).ToList();
         if (own.Count == 0)
         {
             List<GateRow> registry = [.. rows.Where(r => r.Kind == "G")];
@@ -851,19 +851,20 @@ public sealed partial class SourceCascadePendingGate(
     private sealed record SourceNode(long DocumentId, int TemplateId, int Year);
 
     /// <summary>
-    /// ✎ Огляд b11/b11-2 (A): чи жива задача документа <paramref name="row"/> тримає рік <paramref name="year"/>. Тримає КОЖНА
+    /// ✎ Огляд b11/b11-2 (A): чи жива задача документа тримає рік <paramref name="year"/>. Тримає КОЖНА
     /// задача перерахунку й формул документа, крім тих, чий рік відомо інший: ціль <c>p{рік}MM…</c>/<c>y{рік}…</c>, задача
     /// формул — комірки чи тіло лише іншого року. Рік невідомий (без цілі й payload, тіло не читається) — тримає.
     /// </summary>
-    private static bool HoldsYear(GateRow row, string documentPrefix, int year)
+    /// <remarks>The state of the calculation (<c>DocumentCalcStatusStore</c>) names the jobs by the same rule, so the page stops only what the gate stops.</remarks>
+    internal static bool JobHoldsYear(bool formulas, string? target, string? payload, long documentId, int year)
     {
-        ArgumentNullException.ThrowIfNull(row);
-        if (row.Kind == "F")
+        if (formulas)
         {
-            return FormulaTouchesYear(row.Payload, year);
+            return FormulaTouchesYear(payload, year);
         }
 
-        if (row.TargetKey is { } key && BareTarget(key) is var bare && bare.StartsWith(documentPrefix, StringComparison.Ordinal))
+        var documentPrefix = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"doc{documentId}-");
+        if (target is { } key && BareTarget(key) is var bare && bare.StartsWith(documentPrefix, StringComparison.Ordinal))
         {
             var rest = bare[documentPrefix.Length..];
             if (rest.Length >= 5 && rest[0] is 'p' or 'y'
@@ -873,7 +874,7 @@ public sealed partial class SourceCascadePendingGate(
             }
         }
 
-        return PayloadYear(row.Payload) is not { } payloadYear || payloadYear == year;
+        return PayloadYear(payload) is not { } payloadYear || payloadYear == year;
     }
 
     /// <summary>Рік тіла перерахунку (<c>periodKey</c> чи <c>year</c>); <c>null</c> — невідомо.</summary>
@@ -906,7 +907,7 @@ public sealed partial class SourceCascadePendingGate(
         }
     }
     /// <summary>Чи системна задача формул торкається року: період комірки (<c>cells[].periodKey</c>) чи тіла в році; сумнів — так.</summary>
-    private static bool FormulaTouchesYear(string? payload, int year)
+    internal static bool FormulaTouchesYear(string? payload, int year)
     {
         if (string.IsNullOrEmpty(payload))
         {

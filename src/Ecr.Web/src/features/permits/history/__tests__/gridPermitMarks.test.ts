@@ -85,7 +85,7 @@ describe('withPermitMarks', () => {
   it('j2cell: once split — the glyph and the total', () => {
     const month = seaWaterRow().splitMonths[0]!;
     const split = seaWaterRow({
-      splitMonths: [{ ...month, columnCodes: [], cells: [{ columnCode: 'Feb', total: '12.4', parts: ['5.8', '6.6'], isSplit: true }] }],
+      splitMonths: [{ ...month, columnCodes: [], cells: [{ columnCode: 'Feb', total: '12.4', parts: ['5.8', '6.6'], isSplit: true, isCalculated: false }] }],
     });
     const done = withPermitMarks(columns, slice, permitGridMarksOf(historyOf(split), 701, null), rowKeyOf);
     const { template, properties } = cell(done[1]!, 'R1', '12.4');
@@ -95,8 +95,9 @@ describe('withPermitMarks', () => {
     expect(properties['class']).toBe('ecr-cell-numeric ecr-cell-split-done');
   });
 
-  it('a calculated cell of a row with history explains it is not split; of another row — no note', () => {
+  it('a number of a methodology in a row with history says it stays whole; a zero or another row — no note', () => {
     expect(cell(marked[2]!, 'R1', '3').properties['title']).toBe('permits.history.calculatedNotSplit');
+    expect(cell(marked[2]!, 'R1', '0.0000').properties['title']).toBeUndefined();
     expect(cell(marked[2]!, 'R2', '3').properties['title']).toBeUndefined();
   });
 

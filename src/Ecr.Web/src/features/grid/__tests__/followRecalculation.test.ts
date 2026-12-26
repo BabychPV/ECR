@@ -1,5 +1,5 @@
-import { QueryClient } from '@tanstack/react-query';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { queryKeys } from '@/api/queryKeys';
 import { RecalculationPollMs, followRecalculation, isFollowedJob, settleRecalculation } from '../useCellPatch';
 import { calcStatusPollMs, jobSeenAfterSaveOf, setCalcStatusIfNotNewer } from '@/features/documents/calcStatus/useDocumentCalcStatus';
@@ -22,6 +22,24 @@ function clientWithSlices(): QueryClient {
 
 const stale = (client: QueryClient, key: readonly unknown[]): boolean =>
   client.getQueryState(key)?.isInvalidated === true;
+
+/**
+ * A slice that a grid shows; returns how many times it was read again. ⚠ `stale` says nothing about WHICH months a job wrote: every
+ * invalidation marks the slices of all other months too, only without a request (`invalidateScopes`). What is on the screen changes by a request.
+ */
+function shown(client: QueryClient, queryKey: readonly unknown[]): () => number {
+  let reads = 0;
+  const observer = new QueryObserver(client, {
+    queryKey,
+    queryFn: () => {
+      reads += 1;
+      return Promise.resolve({ rows: [] });
+    },
+    staleTime: Infinity,
+  });
+  onTestFinished(observer.subscribe(() => undefined));
+  return () => reads;
+}
 
 /**
  * ✎ integ-issues-stale-header-2: the end of an edit job that wrote nothing re-reads only `calc-status` (the methodology
@@ -404,6 +422,163 @@ describe('✎ perf phase 2: слідкувач правки чекає зада�
 
     await vi.waitFor(() => expect(invalidatedKeys(invalidate)).toEqual(calcStatusOnly(32, 202609)));
     expect(urls[0]).toContain('/api/v1/jobs/row%231');
+  });
+});
+
+describe('F199: the formulas of another edit of the same person are followed too', () => {
+  const job = (jobId: string, kind: string, state = 'Queued', own = true) => ({ jobId, kind, state, own });
+  const stateWith = (...activeJobs: unknown[]) => ({ calculatedAt: null, resultsStale: false, activeJobs, staleMonths: [] });
+
+  /**
+   * Answers `…/settle` job by job and returns the ids in the order they were asked about; a job without an answer never ends.
+   * `written` - the months a job wrote (September, if not named); `held` - what the answer about a job waits for.
+   */
+  function stubSettle(
+    answers: Record<string, { state: string; calcStatus: unknown }>,
+    written: Record<string, readonly number[]> = {},
+    held: Record<string, Promise<void>> = {},
+  ): string[] {
+    const asked: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const id = decodeURIComponent(/\/jobs\/([^/?]+)/.exec(String(input))?.[1] ?? '');
+        asked.push(id);
+        const answer = answers[id];
+        if (answer === undefined) return new Promise<Response>(() => undefined);
+        await held[id];
+        return new Response(
+          JSON.stringify({ job: { jobId: id, state: answer.state, writtenCount: 1, writtenPeriods: written[id] ?? [202609] }, calcStatus: answer.calcStatus }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }),
+    );
+    return asked;
+  }
+
+  // ⛔ Mutation: follow only the kind `auto` - the second job is never asked about, and its numbers wait for the next poll.
+  it('the job has ended and formulas of the same person are still queued: they are asked about next', async () => {
+    const asked = stubSettle({ 'own#1': { state: 'Succeeded', calcStatus: stateWith(job('own#2', 'formulas')) } });
+
+    followRecalculation(clientWithSlices(), 'own#1', 61, 202609, { settle: true });
+
+    await vi.waitFor(() => expect(asked).toEqual(['own#1', 'own#2']));
+  });
+
+  it('formulas of somebody else are left to the state of the document', async () => {
+    const asked = stubSettle({ 'own#3': { state: 'Succeeded', calcStatus: stateWith(job('other#1', 'formulas', 'Queued', false)) } });
+
+    followRecalculation(clientWithSlices(), 'own#3', 62, 202609, { settle: true });
+
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    await vi.waitFor(() => expect(isFollowedJob('own#3')).toBe(false));
+    expect(asked).toEqual(['own#3']);
+  });
+
+  // ⛔ Mutation: follow the formulas while the asked job still runs - two live jobs send the page to and fro without a pause.
+  it('two live jobs: the page stays with the one it asks about', async () => {
+    vi.useFakeTimers();
+    const answers: Record<string, { state: string; calcStatus: unknown }> = {
+      'own#4': { state: 'Queued', calcStatus: stateWith(job('own#4', 'formulas'), job('own#5', 'formulas')) },
+      'own#5': { state: 'Queued', calcStatus: stateWith(job('own#4', 'formulas'), job('own#5', 'formulas')) },
+    };
+    const asked = stubSettle(answers);
+
+    followRecalculation(clientWithSlices(), 'own#4', 63, 202609, { settle: true });
+
+    for (let i = 0; i < 10; i += 1) await vi.advanceTimersByTimeAsync(20);
+    expect(asked).toEqual(['own#4']);
+
+    // ⚠ The job ends here: a follower left asleep would ask the `fetch` of a later test.
+    answers['own#4'] = { state: 'Succeeded', calcStatus: stateWith() };
+    for (let i = 0; i < 60 && isFollowedJob('own#4'); i += 1) await vi.advanceTimersByTimeAsync(500);
+    expect(isFollowedJob('own#4')).toBe(false);
+    expect(new Set(asked)).toEqual(new Set(['own#4']));
+  });
+
+  /** Two months of one document: the job of September ends while the one of October is still followed for October, which ends when told to. */
+  function twoMonths(documentId: number, first: string, second: string, firstWrote: readonly number[]) {
+    let end: () => void = () => undefined;
+    const secondEnds = new Promise<void>((resolve) => { end = resolve; });
+    const answer = (jobId: string, writtenPeriods: readonly number[], calcStatus: unknown): Response =>
+      new Response(JSON.stringify({ job: { jobId, state: 'Succeeded', writtenCount: 1, writtenPeriods }, calcStatus }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (decodeURIComponent(String(input)).includes(`/jobs/${first}/`)) return answer(first, firstWrote, stateWith(job(second, 'formulas')));
+        await secondEnds;
+        return answer(second, [202610], stateWith());
+      }),
+    );
+    const client = clientWithSlices();
+    followRecalculation(client, second, documentId, 202610, { settle: true });
+    followRecalculation(client, first, documentId, 202609, { settle: true });
+    return { client, end };
+  }
+
+  // ⛔ Mutation: follow the next job before the ended one is settled - September keeps the numbers from before its own calculation.
+  it('each month re-reads what its own job wrote, although the job of the other month is still running', async () => {
+    const { client, end } = twoMonths(71, 'own#71', 'own#72', [202609]);
+    const september = shown(client, other);
+    const october = shown(client, foreignPeriod);
+
+    await vi.waitFor(() => expect(isFollowedJob('own#71')).toBe(false));
+    end();
+
+    await vi.waitFor(() => expect(october()).toBe(1));
+    await vi.waitFor(() => expect(september(), 'the slice of September').toBe(1));
+  });
+
+  // ⛔ The same mutation. The answer about September was read while the job of October still ran, and comes after October has settled it.
+  it('a month re-reads what its own job wrote, although the job it names next has already been settled for the other month', async () => {
+    let answerFirst: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { answerFirst = resolve; });
+    const asked = stubSettle({
+      'own#77': { state: 'Succeeded', calcStatus: stateWith(job('own#78', 'formulas')) },
+      'own#78': { state: 'Succeeded', calcStatus: stateWith() },
+    }, { 'own#78': [202610] }, { 'own#77': held });
+    const client = clientWithSlices();
+    const september = shown(client, other);
+    const october = shown(client, foreignPeriod);
+
+    followRecalculation(client, 'own#77', 74, 202609, { settle: true });
+    followRecalculation(client, 'own#78', 74, 202610, { settle: true });
+    await vi.waitFor(() => expect(october()).toBe(1));
+    expect([asked, september()]).toEqual([['own#77', 'own#78'], 0]);
+    answerFirst();
+
+    await vi.waitFor(() => expect(september()).toBe(1));
+  });
+
+  // ⛔ Mutation: ask again for the month of the follower only - the chip of September shows the ended job until the page is opened anew.
+  it('the state of the other month that names the ended job is asked again', async () => {
+    const { client, end } = twoMonths(72, 'own#73', 'own#74', [202609]);
+    const september = ['document', 72, 202609, 'calc-status'];
+
+    await vi.waitFor(() => expect(client.getQueryData(september)).toMatchObject({ activeJobs: [{ jobId: 'own#74' }] }));
+    expect(stale(client, september)).toBe(false);
+    end();
+
+    await vi.waitFor(() => expect(stale(client, september)).toBe(true));
+  });
+
+  // ⛔ The same mutation. The person saved in September and opened October: only the first job knows that it wrote October.
+  it('the other months that the first job wrote are re-read too, when the page goes on to the next job', async () => {
+    const asked = stubSettle({
+      'own#75': { state: 'Succeeded', calcStatus: stateWith(job('own#76', 'formulas')) },
+      'own#76': { state: 'Succeeded', calcStatus: stateWith() },
+    }, { 'own#75': [202609, 202610] });
+    const client = clientWithSlices();
+    const october = shown(client, foreignPeriod);
+
+    followRecalculation(client, 'own#75', 73, 202609, { settle: true });
+
+    await vi.waitFor(() => expect(asked).toEqual(['own#75', 'own#76']));
+    await vi.waitFor(() => expect(october(), 'the slice of October').toBe(1));
+    await vi.waitFor(() => expect(isFollowedJob('own#76')).toBe(false));
   });
 });
 

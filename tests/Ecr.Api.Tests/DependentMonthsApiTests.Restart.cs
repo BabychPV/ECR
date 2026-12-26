@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Net;
+using Ecr.Api.Startup;
 using Ecr.Application.Ports;
 using Ecr.Application.Workflow;
 using Ecr.Domain.Enums;
@@ -9,6 +10,7 @@ using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Quartz;
 using Xunit;
 
@@ -32,6 +34,15 @@ public sealed partial class DependentMonthsApiTests
         /// <summary>The service is stopped while the job runs, and the database refuses to store what is left for the next process.</summary>
         StoppedAndNotStored,
 
+        /// <summary>The job waits, and the scheduler starts it after the running jobs have been told to stop.</summary>
+        StartedAfterTheSignal,
+
+        /// <summary>The same, and the database refuses to store what is left for the next process: the open row is all there is.</summary>
+        StartedAfterTheSignalAndNotStored,
+
+        /// <summary>The job runs and does not listen: it goes on after it was told to stop.</summary>
+        NotListening,
+
         /// <summary>The process dies while the job runs: nothing is written any more.</summary>
         Killed,
     }
@@ -42,6 +53,9 @@ public sealed partial class DependentMonthsApiTests
     [InlineData(ProcessEnd.StoppedWhileWaiting)]
     [InlineData(ProcessEnd.StoppedWhileRunning)]
     [InlineData(ProcessEnd.StoppedAndNotStored)]
+    [InlineData(ProcessEnd.StartedAfterTheSignal)]
+    [InlineData(ProcessEnd.StartedAfterTheSignalAndNotStored)]
+    [InlineData(ProcessEnd.NotListening)]
     [InlineData(ProcessEnd.Killed)]
     public async Task Recalculation_lost_with_the_process_holds_the_month_and_is_done_by_the_next_one(ProcessEnd end)
     {
@@ -133,19 +147,28 @@ public sealed partial class DependentMonthsApiTests
     /// <summary>A process saves 77 and queues the recalculation; the process ends before the job does.</summary>
     private async Task LoseTheJobAsync(Scenario s, ProcessEnd end)
     {
-        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var work = new StandingFormulas(Listens: end != ProcessEnd.NotListening);
+        var late = end is ProcessEnd.StartedAfterTheSignal or ProcessEnd.StartedAfterTheSignalAndNotStored;
+        var refused = end is ProcessEnd.StoppedAndNotStored or ProcessEnd.StartedAfterTheSignalAndNotStored;
         List<string> jobs;
         using (var app = Boot(services =>
                {
-                   services.AddSingleton(started);
+                   services.AddSingleton(work);
                    services.AddScoped<IFormulaRecalculationJob, StandingFormulaJob>();
-                   if (end == ProcessEnd.StoppedAndNotStored)
+                   if (refused)
                    {
                        services.ConfigureDbContext<EcrDbContext>(options => options.AddInterceptors(new StoringRefused()));
                    }
+
+                   if (late)
+                   {
+                       // Services stop in the reverse order: this one after the signal to the running jobs, and before the scheduler.
+                       var signal = services.Single(d => d.ImplementationType == typeof(RecurringScheduleService));
+                       services.Insert(services.IndexOf(signal), ServiceDescriptor.Singleton<IHostedService, StartsWaitingJobsAtStop>());
+                   }
                }))
         {
-            if (end == ProcessEnd.StoppedWhileWaiting)
+            if (late || end == ProcessEnd.StoppedWhileWaiting)
             {
                 var quartz = await app.Services.GetRequiredService<ISchedulerFactory>().GetScheduler().ConfigureAwait(false);
                 await quartz.Standby().ConfigureAwait(false);
@@ -153,9 +176,9 @@ public sealed partial class DependentMonthsApiTests
 
             using var writer = await SignInAsync(app, s.Writer).ConfigureAwait(false);
             _ = await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(writer, s, (Fuel, 77m))).ConfigureAwait(false);
-            if (end != ProcessEnd.StoppedWhileWaiting)
+            if (!late && end != ProcessEnd.StoppedWhileWaiting)
             {
-                await started.Task.WaitAsync(TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+                await work.Started.Task.WaitAsync(TimeSpan.FromMinutes(1)).ConfigureAwait(false);
             }
 
             await using var db = s.Builder.CreateContext();
@@ -180,8 +203,15 @@ public sealed partial class DependentMonthsApiTests
             var held = $"\"documentId\":{s.Doc.DocumentId},";
             var stored = await db.RecalcOutbox.AnyAsync(o => o.DispatchedAt == null && o.PayloadJson.Contains(held)).ConfigureAwait(false);
             Assert.True(
-                end == ProcessEnd.Killed || stored == (end != ProcessEnd.StoppedAndNotStored),
+                end == ProcessEnd.Killed || stored == !refused,
                 $"The stopped process has {(stored ? "stored" : "not stored")} the recalculation it leaves.");
+
+            // Without an intent only an open row tells the next process what is left. One that is closed is lost for it.
+            var states = await db.JobProgresses.AsNoTracking()
+                .Where(j => jobs.Contains(j.JobId)).Select(j => j.State).ToListAsync().ConfigureAwait(false);
+            Assert.True(
+                states.TrueForAll(state => state != "Failed" && !(refused && state == "Cancelled")),
+                $"{end}: the stopped process leaves its jobs as {string.Join(", ", states)}.");
 
             // All hosts of a test run are one process, so the rows get the identifier of another one: the process that is gone.
             var gone = JobProgressStore.InstanceIdOf(JobProgressStore.CurrentHostName, JobProgressStore.CurrentRole, Guid.NewGuid());
@@ -211,14 +241,41 @@ public sealed partial class DependentMonthsApiTests
                 : ValueTask.FromResult(result);
     }
 
-    /// <summary>A formula job that calculates nothing until it is cancelled.</summary>
-    private sealed class StandingFormulaJob(TaskCompletionSource started) : IFormulaRecalculationJob
+    /// <summary>What the formula job of the ending process does.</summary>
+    /// <param name="Listens">It ends when it is told to.</param>
+    private sealed record StandingFormulas(bool Listens)
     {
+        /// <summary>The job runs.</summary>
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    /// <summary>A formula job that calculates nothing until it is cancelled.</summary>
+    private sealed class StandingFormulaJob(StandingFormulas work) : IFormulaRecalculationJob
+    {
+        /// <summary>Longer than a host may take to stop, and not for ever: the job must not outlive the run of the tests.</summary>
+        private static readonly TimeSpan Longest = TimeSpan.FromSeconds(75);
+
         /// <inheritdoc />
         public async Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
         {
-            started.TrySetResult();
-            await Task.Delay(Timeout.InfiniteTimeSpan, ct).ConfigureAwait(false);
+            work.Started.TrySetResult();
+            await Task.Delay(Longest, work.Listens ? ct : CancellationToken.None).ConfigureAwait(false);
+            throw new TimeoutException("Nobody has stopped the job.");
+        }
+    }
+
+    /// <summary>Lets the waiting jobs start while the host stops, and gives them the time to.</summary>
+    private sealed class StartsWaitingJobsAtStop(ISchedulerFactory quartz, StandingFormulas work) : IHostedService
+    {
+        /// <inheritdoc />
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        /// <inheritdoc />
+        public async Task StopAsync(CancellationToken cancellationToken)
+        {
+            var scheduler = await quartz.GetScheduler(cancellationToken).ConfigureAwait(false);
+            await scheduler.Start(cancellationToken).ConfigureAwait(false);
+            _ = await Task.WhenAny(work.Started.Task, Task.Delay(TimeSpan.FromSeconds(3), cancellationToken)).ConfigureAwait(false);
         }
     }
 }

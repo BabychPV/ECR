@@ -166,6 +166,28 @@ public sealed partial class ReaderMonthMarksTests
         Assert.Equal(id, await LastFailureAsync(s, Jan / 100));
     }
 
+    /// <summary>
+    /// Whether a month was calculated after its failure is read from its runs alone: a month without a line in the calendar of the project must not
+    /// tell a failure that a later run made good.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "sweep-A-4")]
+    [InlineData("""{"periodKey":209602}""")]
+    [InlineData("{}")]
+    public async Task A_later_calculation_takes_the_failure_away_without_the_line_of_the_month_in_the_calendar(string payload)
+    {
+        var s = await ArrangeAsync();
+        await using (var db = s.Builder.CreateContext())
+        {
+            Assert.Equal(1, await db.Database.ExecuteSqlAsync($"DELETE FROM doc.Period WHERE ProjectId = {s.Doc.ProjectId} AND PeriodKey = {Feb}"));
+        }
+
+        var id = await FailAsync(s, payload, EditAt);
+        Assert.Equal(id, await LastFailureAsync(s, Jan / 100));
+        await CalculateAsync(s, Feb, EditAt.AddMinutes(1));
+        Assert.Null(await LastFailureAsync(s, Jan / 100));
+    }
+
     /// <summary>The commands of a header change do not grow with the months.</summary>
     [Fact]
     [Trait("Requirement", "sweep-A-1")]

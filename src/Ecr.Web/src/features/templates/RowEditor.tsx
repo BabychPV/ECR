@@ -1,12 +1,14 @@
 import type { JSX } from 'react';
-import { Alert, Button, NumberInput, Select, Stack, Switch, TextInput } from '@mantine/core';
+import { Alert, Button, NumberInput, Select, Skeleton, Stack, Switch, TextInput } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import { formatMonthName } from '@/shared/format';
 import { useSearchSelect } from '@/shared/theme/menuDefaults';
 import { DialogFooter } from '@/shared/ui/FormModal';
+import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { LocalizedInput } from '@/shared/ui/LocalizedInput';
 import { rowKindLabel } from './enumLabels';
 import { type RowBlocker, type RowDraft, RowKindOptions, whyCannotSaveRow } from './row';
+import { useUnitOptions } from './useUnitOptions';
 
 const MONTHS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
@@ -62,6 +64,11 @@ export function RowEditor({
   const parentValue = parentKey.length === 0 ? null : parentKey;
   // The row list is on the client: Enter takes the single match, Esc returns the search to the chosen one (`useSearchSelect`).
   const parentSearch = useSearchSelect(parentOptions, parentValue);
+
+  // Tables with components in rows and months in columns: only the row can say in what unit its numbers are.
+  const { units, unitOptions } = useUnitOptions(true);
+  const unitValue = draft.unitId === null ? null : String(draft.unitId);
+  const unitSearch = useSearchSelect(unitOptions, unitValue);
 
   return (
     <Stack gap="sm">
@@ -123,6 +130,25 @@ export function RowEditor({
           disabled={disabled}
           clearable
           onChange={(value) => onChange({ ...draft, monthNumber: value === null ? null : Number(value) })}
+        />
+      )}
+
+      {units.error !== null && <ErrorAlert error={units.error} onRetry={() => void units.refetch()} />}
+
+      {units.error === null && units.isPending && <Skeleton height={60} radius="sm" data-unit-select="pending" />}
+
+      {units.error === null && !units.isPending && (
+        <Select
+          label={t('rows.unit')}
+          description={t('rows.unitHint')}
+          placeholder={t('rows.unitNone')}
+          disabled={disabled}
+          clearable
+          nothingFoundMessage={t('columns.unitEmpty')}
+          data={unitOptions}
+          value={unitValue}
+          {...unitSearch}
+          onChange={(value) => onChange({ ...draft, unitId: value === null ? null : Number(value) })}
         />
       )}
 

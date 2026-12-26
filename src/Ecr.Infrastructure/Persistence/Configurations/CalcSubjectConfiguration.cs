@@ -24,6 +24,9 @@ public sealed class CalcSubjectConfiguration : IEntityTypeConfiguration<CalcSubj
 
             // ✎ calc-pi-2b (AC-L): without a methodology it is only a stream (reference: rows without a calculation).
             t.HasCheckConstraint("CK_CalcSubject_Methodology", "[MethodologyId] IS NOT NULL OR [SourceEntityId] IS NOT NULL");
+
+            // F198: a stream is not its own shadow; that a shadow has no shadow is checked when a stream is saved.
+            t.HasCheckConstraint("CK_CalcSubject_ShadowOf", "[ShadowOfId] <> [Id]");
         });
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Code).HasMaxLength(CalcSubject.MaxCodeLength).IsRequired();
@@ -43,6 +46,9 @@ public sealed class CalcSubjectConfiguration : IEntityTypeConfiguration<CalcSubj
                .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubject_Methodology");
         builder.HasOne<Project>().WithMany().HasForeignKey(x => x.SourceProjectId)
                .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubject_SourceProject");
+        builder.HasOne<CalcSubject>().WithMany().HasForeignKey(x => x.ShadowOfId)
+               .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubject_ShadowOf");
+        builder.HasIndex(x => x.ShadowOfId).HasDatabaseName("IX_CalcSubject_ShadowOf").HasFilter("[ShadowOfId] IS NOT NULL");
 
         // ✎ integ-calc-pi-1: the stream is the whole configuration as data (DESIGN calc-universal-pi §2; human 10.12: project + offset).
         builder.Property(x => x.EventIdColumn).HasMaxLength(CalcSubject.MaxColumnLength);

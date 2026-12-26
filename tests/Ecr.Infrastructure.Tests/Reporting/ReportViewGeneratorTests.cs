@@ -59,6 +59,8 @@ public sealed partial class ReportViewGeneratorTests(SqlServerFixture sql)
                 ("_IsArchived", "bit"),
                 // F161: what the template says about a fixed row, behind everything a report may already use; the rows here have English names.
                 ("_RowParentKey", "nvarchar"), ("_RowMonth", "tinyint"), ("_RowKind", "nvarchar"), ("_RowName_en", "nvarchar"),
+                // F170: the name of the sheet in every active language of the application.
+                ("_SheetName_en", "nvarchar"), ("_SheetName_ru", "nvarchar"), ("_SheetName_kz", "nvarchar"),
             ],
             await ColumnsAsync(view));
 

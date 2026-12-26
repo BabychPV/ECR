@@ -28,6 +28,8 @@ public sealed class TemplateVersionConfiguration : IEntityTypeConfiguration<Temp
         builder.Property(x => x.Layout).HasConversion<byte>().HasDefaultValue(TemplateLayout.PerMonthCopies, "DF_TV_Layout");
         // ✎ B75: режим погодження; наявні версії — SubmitApprove (0) іменованим DEFAULT.
         builder.Property(x => x.WorkflowMode).HasConversion<byte>().HasDefaultValue(WorkflowMode.SubmitApprove, "DF_TV_WorkflowMode");
+        // Versions that were published before the limits of units existed keep 0: a warning, not an error.
+        builder.Property(x => x.EnforcesUnitLimits).HasDefaultValue(false, "DF_TV_EnforcesUnitLimits");
         builder.Property(x => x.SourceWorkbookHash).HasColumnType("varbinary(32)");
 
         // DEFAULT-и з іменами за 02a-db-schema.md: безіменне обмеження

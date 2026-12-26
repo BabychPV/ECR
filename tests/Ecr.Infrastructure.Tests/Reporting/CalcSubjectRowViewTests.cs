@@ -31,7 +31,7 @@ namespace Ecr.Infrastructure.Tests.Reporting;
 /// процедурі не відкидати колонку з невідомим джерелом — вʼюха не збирається (Failed) і червоніє «строго за переліком».
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class CalcSubjectRowViewTests(SqlServerFixture sql, ITestOutputHelper output)
+public sealed partial class CalcSubjectRowViewTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private static readonly DateTime Now = new(2026, 12, 11, 0, 0, 0, DateTimeKind.Utc);
 

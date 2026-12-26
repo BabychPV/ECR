@@ -115,7 +115,13 @@ public sealed class SubmitSheetHandler(
     Microsoft.Extensions.Logging.ILogger<SubmitSheetHandler>? logger = null,
 
     // Whether a registry is being saved while the submission begins; `null` - tests.
-    IRegistrySaves? registrySaves = null)
+    IRegistrySaves? registrySaves = null,
+
+    // F82: the numbers a unit can carry; `null` - tests, not checked.
+    IUnitCatalog? units = null,
+
+    // F82: the cells a source fills in, for the text of a finding; `null` - tests.
+    ICellSourceCatalog? cellSources = null)
 {
     /// <summary>
     /// ✎ Огляд H4: стеля повідомлень у тілі відмови подання (як перелік при відкритті, <c>GetRequiredInputsHandler.MaxCells</c>):
@@ -558,6 +564,11 @@ public sealed class SubmitSheetHandler(
         // ФВ-5.19: `Warning` не блокує, але потребує підтвердження подавача.
         var warnings = new List<Validation.ValidationMessage>();
 
+        // F82: a number outside the limits of its unit stops the submission in versions made since the limits exist. In an older version it
+        // is a warning of «Validate» only, so nothing is read for it here.
+        var unitLimits = await Validation.UnitLimitIssues
+            .ForAsync(snapshot.EnforcesUnitLimits ? units : null, cellSources, tables.Values, ct).ConfigureAwait(false);
+
         // ⛔ Обов'язкова колонка (`ColumnDef.IsRequired`), якої НІКОЛИ не
         // торкались редагуванням, не лишає запису в `doc.CellValue`
         // (ФВ-3.8) — і тому не проходить через жодну перевірку на шляху
@@ -577,7 +588,7 @@ public sealed class SubmitSheetHandler(
             }
 
             var requiredColumns = table.Columns.Where(c => !c.IsDeleted && c.IsRequired).ToList();
-            if (table.ValidationRules.Count == 0 && requiredColumns.Count == 0)
+            if (table.ValidationRules.Count == 0 && requiredColumns.Count == 0 && !unitLimits.Applies(table))
             {
                 continue;
             }
@@ -630,6 +641,17 @@ public sealed class SubmitSheetHandler(
             }
 
             blocking.AddRange(Validation.TableValidation.MissingRequiredColumnMessages(table, requiredColumns, cells, rowIds, currentUser.Language));
+
+            if (unitLimits.Applies(table))
+            {
+                // A copy of the sheet keeps the values of all its columns itself: no other month finds them.
+                var scope = await Validation.UnitLimitScope
+                    .ForAsync(sheetCopyId is null ? monthRouter : null, documentId, key, table, ct).ConfigureAwait(false);
+                blocking.AddRange(await unitLimits.FindAsync(
+                        snapshot, table, cellsByInstance.GetValueOrDefault(instance.TableInstanceId) ?? [], rowIds, scope,
+                        currentUser.Language, ct)
+                    .ConfigureAwait(false));
+            }
         }
 
         // ⛔ D-230: зв'язки Check аркуша. Block → Error блокує подання, Warn → Warning (з підтвердженням),
@@ -733,6 +755,13 @@ public sealed class SubmitSheetHandler(
                 blocking, m => Validation.HiddenValidationIssues.CanSee(readable, m));
             var onlyHidden = shown.Count == 1 && Validation.HiddenValidationIssues.IsPlaceholder(shown[0]);
 
+            // F82: the line about the numbers that are not named comes last, whatever the length of the list.
+            List<Validation.ValidationMessage> moreUnitLimits =
+                !onlyHidden && unitLimits.More(snapshot, currentUser.Language) is { } more
+                    && Validation.HiddenValidationIssues.CanSee(readable, more)
+                    ? [more]
+                    : [];
+
             // ⚠ Число — лише разом із видимими: `messageCount` рахує рядки
             // переліку (знеособлене — один рядок), а коли видимих немає, число
             // не несе нічого, крім натяку на обсяг прихованого, — його немає.
@@ -741,12 +770,12 @@ public sealed class SubmitSheetHandler(
                 ["messageKey"] = onlyHidden
                     ? Validation.HiddenValidationIssues.MessageKey
                     : "err.ECR-SUB-4221.validationBlocked",
-                ["messages"] = MessageDetails(shown.Take(MaxRequiredInputMessages)),
+                ["messages"] = MessageDetails([.. shown.Take(MaxRequiredInputMessages), .. moreUnitLimits]),
             };
             if (!onlyHidden)
             {
                 // ✎ Огляд H4: лічильник — усіх (і тих, що не потрапили в перелік через стелю); `truncated` — перелік обрізано.
-                var hiddenByCap = requiredInputsTotal - requiredInputsListed;
+                var hiddenByCap = requiredInputsTotal - requiredInputsListed + unitLimits.Unlisted;
                 var count = shown.Count + hiddenByCap;
                 details["messageCount"] = count.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 if (count > Math.Min(shown.Count, MaxRequiredInputMessages))

@@ -23,7 +23,7 @@ internal readonly record struct DocumentIssueCount(int Errors, int Warnings, boo
 /// <summary>
 /// fx-doc-list-year-issue-counts: the ONE number «issues of a document» for the document list (table and board) and for the
 /// counter «With issues» above it, for a month and for a year. It counts what the Issues panel counts
-/// (<c>documentIssuesModel.ts</c>); the number of a year is the sum of its months.
+/// (<c>documentIssuesModel.ts</c>); the number of a year is the sum of its months, with the numbers shared by the year counted once.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -150,39 +150,41 @@ internal static class DocumentIssueCounts
                                  THEN CHARINDEX(N',' + @issueRowsMarker, e.head) ELSE 0 END AS at) f;
 
         DECLARE @sheets TABLE (d bigint NOT NULL, p int NOT NULL, s int NOT NULL, e int NOT NULL, w int NOT NULL, ie int NOT NULL, iw int NOT NULL,
-                               PRIMARY KEY (d, p, s));
-        INSERT INTO @sheets (d, p, s, e, w, ie, iw)
-        SELECT q.d, q.p, m.s, m.e, m.w, m.ie, m.iw
+                               se int NOT NULL, sw int NOT NULL, PRIMARY KEY (d, p, s));   -- se, sw: of them numbers shared by the year
+        INSERT INTO @sheets (d, p, s, e, w, ie, iw, se, sw)
+        SELECT q.d, q.p, m.s, m.e, m.w, m.ie, m.iw, ISNULL(m.se, 0), ISNULL(m.sw, 0)
         FROM @saved q
-        CROSS APPLY OPENJSON(q.counts, '$.IssueCounts.sheets') WITH (s int, e int, w int, ie int, iw int) m
+        CROSS APPLY OPENJSON(q.counts, '$.IssueCounts.sheets') WITH (s int, e int, w int, ie int, iw int, se int, sw int) m
         WHERE q.counts IS NOT NULL;
 
         -- A check without the counts: from its findings.
         DECLARE @findings TABLE (
             d bigint NOT NULL, p int NOT NULL, t int NOT NULL, r nvarchar(100) COLLATE DATABASE_DEFAULT NULL,
-            isError int NOT NULL, isInput int NOT NULL, isEmpty int NOT NULL);
+            isError int NOT NULL, isInput int NOT NULL, isEmpty int NOT NULL, isShared int NOT NULL);
         IF EXISTS (SELECT 1 FROM @saved s JOIN @checks c ON c.id = s.id WHERE s.counts IS NULL AND c.found > 0)
         BEGIN
-            INSERT INTO @findings (d, p, t, r, isError, isInput, isEmpty)
+            INSERT INTO @findings (d, p, t, r, isError, isInput, isEmpty, isShared)
             SELECT q.d, q.p, m.TableDefId, m.RowKey, CASE WHEN m.Severity = 2 THEN 1 ELSE 0 END,
                    CASE WHEN m.RuleCode = N'{CheckIssueCounts.EmptyRequiredInputRule}' THEN 1 ELSE 0 END,
                    CASE WHEN m.RowKey IS NOT NULL
                          AND m.RuleCode IN (N'{CheckIssueCounts.EmptyRequiredCellRule}', N'{CheckIssueCounts.EmptyRequiredInputRule}')
-                        THEN 1 ELSE 0 END
+                        THEN 1 ELSE 0 END,
+                   CASE WHEN m.Shared IS NULL THEN 0 ELSE 1 END
             FROM @saved q
             JOIN wf.ValidationResult v ON v.Id = q.id
             CROSS APPLY OPENJSON(v.MessagesJson) WITH (
                 Severity int '$.Severity', RuleCode nvarchar(max) '$.RuleCode', TableDefId int '$.TableDefId',
-                RowKey nvarchar(100) '$.RowKey', MessageKey nvarchar(400) '$.MessageKey') m
+                RowKey nvarchar(100) '$.RowKey', MessageKey nvarchar(400) '$.MessageKey',
+                Shared nvarchar(20) '$.Params.{UnitLimitIssues.SharedParameter}') m
             WHERE q.counts IS NULL
               AND m.TableDefId IS NOT NULL
               AND m.RuleCode NOT IN (N'{FormulaErrorIssues.RuleCode}', N'{SheetMonthState.OutdatedRuleCode}')
               AND (m.MessageKey IS NULL
                    OR m.MessageKey NOT IN (SELECT g.value COLLATE DATABASE_DEFAULT FROM OPENJSON(@issueShortLivedGates) g));
 
-            INSERT INTO @sheets (d, p, s, e, w, ie, iw)
+            INSERT INTO @sheets (d, p, s, e, w, ie, iw, se, sw)
             SELECT f.d, f.p, ISNULL(t.SheetDefId, 0), SUM(f.isError), SUM(1 - f.isError),
-                   SUM(f.isInput * f.isError), SUM(f.isInput * (1 - f.isError))
+                   SUM(f.isInput * f.isError), SUM(f.isInput * (1 - f.isError)), SUM(f.isShared * f.isError), SUM(f.isShared * (1 - f.isError))
             FROM @findings f
             LEFT JOIN cfg.TableDef t ON t.Id = f.t
             GROUP BY f.d, f.p, ISNULL(t.SheetDefId, 0);
@@ -201,9 +203,11 @@ internal static class DocumentIssueCounts
             kind nvarchar(32) COLLATE DATABASE_DEFAULT NOT NULL, s int NOT NULL, PRIMARY KEY (d, p, t, copy, r, kind));
         INSERT INTO @problems (d, p, t, copy, r, kind, s)
         SELECT DISTINCT q.DocumentId, q.PeriodKey, q.TableDefId, ISNULL(q.SheetCopyId, 0),
-               CASE WHEN q.Kind = N'{CalculationIssue.YearResultHeldKind}' THEN q.StepCode ELSE q.RowKey END,   -- held: one per column
+               -- held: one per column; a wrong gas composition: one for each
+               CASE WHEN q.Kind IN (N'{CalculationIssue.YearResultHeldKind}', N'{CalculationIssue.CompositionSumKind}') THEN q.StepCode ELSE q.RowKey END,
                CASE WHEN q.Kind IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.MissingInputsKind}',
-                                    N'{CalculationIssue.CategoryRuleRejectedKind}', N'{CalculationIssue.YearResultHeldKind}')
+                                    N'{CalculationIssue.CategoryRuleRejectedKind}', N'{CalculationIssue.YearResultHeldKind}',
+                                    N'{CalculationIssue.CompositionSumKind}')
                     THEN q.Kind ELSE N'{CalculationIssue.NoMatchingRuleKind}' END, s.Id
         FROM @docs x
         JOIN calc.CalculationIssue q ON q.DocumentId = x.d AND q.PeriodKey >= @issueFrom AND q.PeriodKey <= @issueTo
@@ -211,6 +215,12 @@ internal static class DocumentIssueCounts
         JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
         WHERE q.Kind <> N'{CalculationIssue.RowInactiveKind}'
           AND NOT EXISTS (SELECT 1 FROM @excluded h WHERE h.d = q.DocumentId AND h.code = s.Code AND h.copy = ISNULL(q.SheetCopyId, 0));
+
+        -- A wrong gas composition is one of a month, whatever the number of its tables and copies that read it.
+        DELETE o FROM @problems o
+        WHERE o.kind = N'{CalculationIssue.CompositionSumKind}'
+          AND EXISTS (SELECT 1 FROM @problems y
+                      WHERE y.d = o.d AND y.p = o.p AND y.kind = o.kind AND y.r = o.r AND (y.t < o.t OR (y.t = o.t AND y.copy < o.copy)));
 
         -- Sheets whose first month of the year is approved: what is worked out there stays as it is.
         DECLARE @lateFrom int = @issueFrom, @lateTo int = @issueTo, @calculated tinyint = {(int)CellDataType.Calculated};
@@ -266,20 +276,20 @@ internal static class DocumentIssueCounts
             JOIN wf.ValidationResult v ON v.Id = q.id
             WHERE q.counts IS NOT NULL AND CAST(JSON_VALUE(q.counts, '$.IssueCounts.rows') AS int) > LEN(@issueRowsMarker) + 3
               AND EXISTS (SELECT 1 FROM @problems y
-                          WHERE y.d = q.d AND y.p = q.p AND y.copy = 0 AND y.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}', N'{ICalculationIssueStore.YearResultMissing}', N'{ICalculationIssueStore.YearResultOutdated}'));
+                          WHERE y.d = q.d AND y.p = q.p AND y.copy = 0 AND y.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.CompositionSumKind}', N'{CalculationIssue.YearResultHeldKind}', N'{ICalculationIssueStore.YearResultMissing}', N'{ICalculationIssueStore.YearResultOutdated}'));
             DELETE o FROM @problems o
             JOIN @rows q ON q.d = o.d AND q.p = o.p
             CROSS APPLY (SELECT CONCAT(N'"t":', o.t, N',"r":"', REPLACE(STRING_ESCAPE(o.r, 'json'), N'\/', N'/'), N'","i":')
                                 COLLATE Latin1_General_BIN2 AS txt) k
             CROSS APPLY (SELECT CHARINDEX(k.txt, q.txt) AS at) f
-            WHERE o.copy = 0 AND o.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}', N'{ICalculationIssueStore.YearResultMissing}', N'{ICalculationIssueStore.YearResultOutdated}') AND f.at > 0
+            WHERE o.copy = 0 AND o.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.CompositionSumKind}', N'{CalculationIssue.YearResultHeldKind}', N'{ICalculationIssueStore.YearResultMissing}', N'{ICalculationIssueStore.YearResultOutdated}') AND f.at > 0
               AND NOT EXISTS (SELECT 1 FROM @locked l
                               WHERE l.d = o.d AND l.p = o.p AND l.s = o.s AND l.copy = 0
                                 AND (l.yearly = 1 OR SUBSTRING(q.txt, f.at + LEN(k.txt), 1) = N'1'));
             IF EXISTS (SELECT 1 FROM @findings)
                 DELETE o FROM @problems o
                 JOIN @findings n ON n.isEmpty = 1 AND n.d = o.d AND n.p = o.p AND n.t = o.t AND n.r = o.r
-                WHERE o.copy = 0 AND o.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}', N'{ICalculationIssueStore.YearResultMissing}', N'{ICalculationIssueStore.YearResultOutdated}')
+                WHERE o.copy = 0 AND o.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.CompositionSumKind}', N'{CalculationIssue.YearResultHeldKind}', N'{ICalculationIssueStore.YearResultMissing}', N'{ICalculationIssueStore.YearResultOutdated}')
                   AND NOT EXISTS (SELECT 1 FROM @locked l
                                   WHERE l.d = o.d AND l.p = o.p AND l.s = o.s AND l.copy = 0 AND (l.yearly = 1 OR n.isInput = 1));
         END;
@@ -395,11 +405,13 @@ internal static class DocumentIssueCounts
             UNION ALL
             SELECT c.d, 0 AS errors, 0 AS warnings FROM @checks c
             UNION ALL
-            SELECT k.d, k.e - CASE WHEN l.d IS NULL THEN 0 ELSE k.ie END, k.w - CASE WHEN l.d IS NULL THEN 0 ELSE k.iw END
+            SELECT k.d, SUM(k.e - k.se - CASE WHEN l.d IS NULL THEN 0 ELSE k.ie END) + MAX(k.se),   -- shared by the year: once
+                   SUM(k.w - k.sw - CASE WHEN l.d IS NULL THEN 0 ELSE k.iw END) + MAX(k.sw)
             FROM @sheets k
             LEFT JOIN @locked l ON l.d = k.d AND l.p = k.p AND l.s = k.s AND l.copy = 0
             WHERE ISNULL(l.yearly, 0) = 0
               AND NOT EXISTS (SELECT 1 FROM @excluded h JOIN cfg.SheetDef s ON s.Id = k.s WHERE h.d = k.d AND h.code = s.Code AND h.copy = 0)
+            GROUP BY k.d, k.s
             UNION ALL
             SELECT g.d, 0, g.n FROM @waiting g
             UNION ALL

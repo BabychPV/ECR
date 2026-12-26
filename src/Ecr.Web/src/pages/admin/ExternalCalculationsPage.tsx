@@ -154,7 +154,7 @@ function ExternalCalculations(): JSX.Element {
               {s.name}
             </Anchor>
           }
-          secondary={s.code}
+          secondary={(s.shadowOfCode ?? null) === null ? s.code : `${s.code} · ${t('extcalc.shadowOf', { code: s.shadowOfCode ?? '' })}`}
         />
       ),
     },

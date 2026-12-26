@@ -9,6 +9,7 @@ import { hasConfirmed } from './confirmedEdits';
 import { overrideReasonOf } from './overrideReasons';
 import { calculationResultsKey } from '@/features/methodologies/calculationResultsKey';
 import { whenRefreshIssues } from '@/features/calculationIssues/refreshIssuesPiece';
+import { namedJobs } from '@/features/documents/calcStatus/calcStatusModel';
 import { noteDocumentChanged, noteSavedCells } from '@/features/documents/issues/savedEdits';
 
 /*
@@ -334,7 +335,7 @@ export function refreshStaleness(
   const calcStatusQuiet =
     calcStatus !== undefined &&
     calcStatus.calculatedAt !== null &&
-    !(Array.isArray(calcStatus.activeJobs) && calcStatus.activeJobs.length > 0) &&
+    !(Array.isArray(calcStatus.activeJobs) && namedJobs(calcStatus.activeJobs).length > 0) &&
     calcStatus.resultsStale !== true;
   if (!settleFollows && (becameStale || calcStatusQuiet)) void queryClient.invalidateQueries({ queryKey: calcStatusKey, exact: true });
   if (!becameStale) return;

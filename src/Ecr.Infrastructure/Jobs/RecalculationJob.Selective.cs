@@ -601,10 +601,14 @@ public sealed partial class RecalculationJob
     /// <param name="plain">Columns by methodology; methodology 0 - a library, whoever imports it.</param>
     /// <param name="documentId">Document.</param>
     /// <param name="tableDefIds">Its tables.</param>
+    /// <param name="keptOnceOnly">
+    /// F179: ask only of tables kept once a year (<see cref="YearSharedTables"/>). For who asks which periods of the document read a change: with a
+    /// table per month each reads its own. Not for the months of one table, which are all on one page.
+    /// </param>
     /// <param name="ct">Cancellation token.</param>
-    /// <remarks>One command, and a second one only if such a column is named.</remarks>
+    /// <remarks>One command, and a second one only if such a column is named. Without a router nobody can say how a table is kept: every one counts.</remarks>
     private async Task<bool> ReadsMonthColumnByCodeAsync(
-        List<(int MethodologyId, string Column)> plain, long documentId, List<int> tableDefIds, CancellationToken ct)
+        List<(int MethodologyId, string Column)> plain, long documentId, List<int> tableDefIds, bool keptOnceOnly, CancellationToken ct)
     {
         if (plain.Count == 0)
         {
@@ -612,9 +616,16 @@ public sealed partial class RecalculationJob
         }
 
         var names = plain.Select(p => p.Column).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var months = (await db.ColumnDefs
-                .AsNoTracking()
-                .Where(c => tableDefIds.Contains(c.TableDefId) && c.IsMonthColumn && c.MonthNumber != null && !c.IsDeleted && names.Contains(c.Code))
+        var namedColumns = db.ColumnDefs
+            .AsNoTracking()
+            .Where(c => tableDefIds.Contains(c.TableDefId) && c.IsMonthColumn && c.MonthNumber != null && !c.IsDeleted && names.Contains(c.Code));
+        if (keptOnceOnly && monthRouter is not null)
+        {
+            var keptOnce = YearSharedTables.Of(db, monthRouter.AllVersions).Select(t => t.Id);
+            namedColumns = namedColumns.Where(c => keptOnce.Contains(c.TableDefId));
+        }
+
+        var months = (await namedColumns
                 .Select(c => new { c.Code, c.MonthNumber })
                 .Distinct()
                 .ToListAsync(ct)
@@ -715,7 +726,7 @@ public sealed partial class RecalculationJob
                 .ConfigureAwait(false));
         }
 
-        return await ReadsMonthColumnByCodeAsync(plain, documentId, tableDefIds, ct).ConfigureAwait(false);
+        return await ReadsMonthColumnByCodeAsync(plain, documentId, tableDefIds, keptOnceOnly: true, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -809,7 +820,7 @@ public sealed partial class RecalculationJob
                 .ConfigureAwait(false));
         }
 
-        if (await ReadsMonthColumnByCodeAsync(plain, documentId, tableDefIds, ct).ConfigureAwait(false))
+        if (await ReadsMonthColumnByCodeAsync(plain, documentId, tableDefIds, keptOnceOnly: false, ct).ConfigureAwait(false))
         {
             return false;
         }

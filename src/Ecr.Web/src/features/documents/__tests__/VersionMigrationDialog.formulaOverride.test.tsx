@@ -166,6 +166,10 @@ describe('VersionMigrationDialog: ручні значення замість ф�
     expect(itemKindText('YearTotalFormula')).toBe('⟦documents.migrateKindYearTotalFormula⟧');
   });
 
+  it('F82: a version that starts to stop wrong numbers is named', () => {
+    expect(itemKindText('UnitLimitsEnforced')).toBe('⟦documents.migrateKindUnitLimitsEnforced⟧');
+  });
+
   it('months-by-data: the note and the conflict have their own texts', () => {
     expect(itemKindText('TakenByCode')).toBe('⟦documents.migrateKindTakenByCode⟧');
     expect(itemKindText('MonthLinkConflict')).toBe('⟦documents.migrateKindMonthLinkConflict⟧');

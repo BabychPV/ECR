@@ -74,7 +74,9 @@ describe('catalog of feature (j) UI', () => {
 
   it('no key of the section appears elsewhere in the seed', () => {
     const begin = seed.indexOf(marker.rukz);
-    const outside = seed.slice(0, begin) + seed.slice(seed.lastIndexOf(marker.end) + marker.end.length);
+    // The list of changed texts names a key with its former text: that is no second row of the catalog.
+    const outside = (seed.slice(0, begin) + seed.slice(seed.lastIndexOf(marker.end) + marker.end.length))
+      .replace(/INSERT INTO #UiChanged[\s\S]*?;\r?\n/g, '');
     expect([...en.keys()].filter((key) => outside.includes(`N'${key}', N'`))).toEqual([]);
   });
 

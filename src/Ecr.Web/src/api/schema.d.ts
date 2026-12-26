@@ -43709,7 +43709,7 @@ export interface components {
             /**
              * @description Звідки задача (CalcJobKinds): `manual` — кнопка людини, `auto` — автоперерахунок після правки чи
              *     збору даних, `cascade` — залежні від джерела чи довідника, `scheduled` — нічний розклад, перерахунок проєкту,
-             *     правка шапки.
+             *     правка шапки, `formulas` - the formulas of an edit, `owed` - a calculation that has no job of the document yet.
              */
             kind: string;
             /** @description Задачу поставив сам читач. */
@@ -43836,6 +43836,8 @@ export interface components {
             methodologyId: null | number;
             /** @description Назва. */
             name: string;
+            /** @description The code of the calculation this one is a shadow of: it only compares the numbers; none - an ordinary calculation. */
+            shadowOfCode?: null | string;
         };
         /** @description Перелік суб'єктів і права поточного користувача. */
         CalcSubjectListDto: {
@@ -44169,6 +44171,13 @@ export interface components {
             rowMethodologies: components["schemas"]["CalcSubjectRuleDto"][];
             /** @description Розклад синку. */
             scheduleCron: null | string;
+            /** @description Read only: the code of that calculation. */
+            shadowOfCode?: null | string;
+            /**
+             * Format: int32
+             * @description The calculation this stream repeats only to compare the numbers; none - an ordinary stream.
+             */
+            shadowOfId?: null | number;
             /** @description Слоти. */
             slots: components["schemas"]["CalcSubjectSlotDto"][];
             /**
@@ -44427,6 +44436,11 @@ export interface components {
         };
         /** @description Поточні проблеми розрахунку документа за період (AN-69). */
         CalculationIssuesDto: {
+            /**
+             * @description Gas compositions the months were calculated with although their components do not add up to 100 %: one entry for each composition of a
+             *     month; `null` — none.
+             */
+            compositions?: null | components["schemas"]["CompositionIssueDto"][];
             /**
              * Format: int32
              * @description ✎ C-1: скільки видимих комірок з помилкою (корені й залежні) всього; `null` — помилок немає.
@@ -45885,7 +45899,12 @@ export interface components {
         CellSplitValueDto: {
             /** @description The month column. */
             columnCode: string;
-            /** @description Every part holds a value (the cell no longer blocks Submit). */
+            /**
+             * @description F200: the number is calculated. It may be divided and never blocks Submit; its parts without `IsSplit` are out of date.
+             * @default false
+             */
+            isCalculated: boolean;
+            /** @description Every part holds a value (the cell no longer blocks Submit). F200: the parts of a calculated number must also give it. */
             isSplit: boolean;
             /** @description Entered part values by part number (A, B, …); `null` — not entered. */
             parts: unknown[];
@@ -46884,6 +46903,38 @@ export interface components {
              *     них). Немає — це весь зріз.
              */
             totalRows?: null | number;
+        };
+        /** @description A gas composition a month was calculated with, whose components do not add up to 100 %. */
+        CompositionIssueDto: {
+            /**
+             * Format: int64
+             * @description The version of the composition; `null` — the entry stands for the ones that are only counted.
+             */
+            caseEntryId: null | number;
+            /** @description Name of the case; `null` — the reader may not see the compositions. */
+            caseName?: null | string;
+            /**
+             * Format: int32
+             * @description How many compositions the entry stands for; more than one: at least so many.
+             */
+            count: number;
+            /**
+             * Format: int32
+             * @description The month.
+             */
+            periodKey: number;
+            /** @description Name of the stream; `null` — it has none, or the reader may not see the compositions. */
+            streamName?: null | string;
+            /**
+             * Format: decimal
+             * @description Sum of the components at the last calculation, mol %; 0 — it has none; `null` — not one composition.
+             */
+            sum: null | string;
+            /**
+             * Format: date
+             * @description First day of the version; `null` — no limit, or the reader may not see the compositions.
+             */
+            validFrom?: null | string;
         };
         /** @description Обчислена комірка перегляду рядково-локальних формул (HSE401). */
         ComputedCellDto: {
@@ -48933,6 +48984,11 @@ export interface components {
         DocumentSheetState: {
             /** @description Код аркуша (`SheetDef.Code`); він же ключ у `DocumentSummary.SheetStates`. */
             code: string;
+            /**
+             * @description The months of the year of the card that were closed for input when a recalculation changed this sheet in them, with what changed; empty in
+             *     the list of documents. `recalculatedAfterInputClosed` says it of the month of the card only.
+             */
+            inputClosedMarks?: null | components["schemas"]["InputClosedMark"][];
             /** @description Назва аркуша мовами каталогу. */
             nameL10n: components["schemas"]["LocalizedText"];
             /**
@@ -51649,6 +51705,21 @@ export interface components {
              * @description Non-data rows with content (totals, notes).
              */
             skippedRows: number;
+        };
+        /** @description "Recalculated after input closed": the month, and what happened in it. */
+        InputClosedMark: {
+            /**
+             * Format: int32
+             * @description For `yearTotal`: the one other month whose change moved them; `null`: not one, or not known.
+             */
+            causePeriodKey: null | number;
+            /** @description `month`: a number of the month itself changed, or it may have; `yearTotal`: only figures of the year kept in it; `null`: an older entry, not known. */
+            kind: null | string;
+            /**
+             * Format: int32
+             * @description Month closed for input.
+             */
+            periodKey: number;
         };
         /** @description Тіла відповідей, спільні для кількох контролерів. */
         JobAcceptedResponse: {
@@ -59977,6 +60048,8 @@ export interface components {
             rowKind: components["schemas"]["RowKind"];
             /** Format: int32 */
             styleId?: null | number;
+            /** Format: int32 */
+            unitId?: null | number;
         };
         /** @description Рядок зі значеннями. Ключ у Cells — код колонки. */
         RowDto: {
@@ -60800,6 +60873,11 @@ export interface components {
              * @description Стиль рядка (`cfg.StyleDef` цієї версії); `null` — без стилю.
              */
             styleId?: null | number;
+            /**
+             * Format: int32
+             * @description Unit of the numbers of the row, for its cells in columns without a unit; 0 - remove; `null` - keep.
+             */
+            unitId?: null | number;
         };
         /** @description Налаштування аркуша чернетки (`ФВ-2.1`). */
         SaveSheetDefRequest: {
@@ -65065,6 +65143,7 @@ export interface components {
             rowKey: string;
             rowKind: components["schemas"]["RowKind"];
             style: null | string;
+            unit?: null | string;
         };
         /** @description Правило «рядок не рахується». */
         TemplatePackageRowExclusionDto: {
@@ -65247,6 +65326,11 @@ export interface components {
             rowKey: string;
             /** @description Вид рядка: `Item`, `Group`, `Balance`, `Note`. */
             rowKind: string;
+            /**
+             * Format: int32
+             * @description Unit of the numbers of the row, for its cells in columns without a unit; `null` - none.
+             */
+            unitId?: null | number;
         };
         /**
          * @description Структура версії — те, що віддається клієнту й кешується за ключем
@@ -65741,6 +65825,8 @@ export interface components {
             id: number;
             /** @description Базова одиниця розмірності; її коефіцієнти не редагуються. */
             isBase: boolean;
+            /** @description The numbers the unit can carry; changed also in a unit that is used. */
+            limits: components["schemas"]["UnitLimits"];
             /** @description Назва мовами каталогу. */
             nameL10n: {
                 [key: string]: string;
@@ -65756,6 +65842,19 @@ export interface components {
             symbolL10n: {
                 [key: string]: string;
             };
+        };
+        /** @description The least and the greatest number a unit can carry, in the unit itself; the limits themselves are possible. */
+        UnitLimits: {
+            /**
+             * Format: decimal
+             * @description The greatest number; `null` - no upper limit.
+             */
+            max: null | string;
+            /**
+             * Format: decimal
+             * @description The least number; `null` - no lower limit.
+             */
+            min: null | string;
         };
         /** @description Одиниця довідника. */
         UnitRef: {
@@ -65787,6 +65886,16 @@ export interface components {
              * @default false
              */
             isBase: boolean;
+            /**
+             * Format: decimal
+             * @description The greatest number the unit can carry; `null` - no upper limit.
+             */
+            maxValue?: null | string;
+            /**
+             * Format: decimal
+             * @description The least number the unit can carry, in the unit itself; `null` - no lower limit.
+             */
+            minValue?: null | string;
             /** @description Назва мовами каталогу; `null` — не задано. */
             nameL10n?: null | {
                 [key: string]: string;
@@ -66090,6 +66199,7 @@ export interface components {
              * @description Множник; змінюється лише в одиниці без посилань.
              */
             factorToBase: string;
+            limits?: null | components["schemas"]["UnitLimits"];
             /** @description Назва мовами каталогу. */
             nameL10n: {
                 [key: string]: string;

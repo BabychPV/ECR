@@ -58,8 +58,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'permits.history.splitWhy', N'kz', N'Ай бөлінген, себебі жол рұқсаты осы айда ауысты. Әр рұқсат тек өз бөлігін есептейді; жиынтық екі рет есептелмейді.'),
     (N'permits.history.editParts', N'ru', N'Изменить части (Enter)'),
     (N'permits.history.editParts', N'kz', N'Бөліктерді өзгерту (Enter)'),
-    (N'permits.history.calculatedNotSplit', N'ru', N'Вычисляемые значения не делятся: этот месяц учитывается для разрешения, действующего в последний день месяца.'),
-    (N'permits.history.calculatedNotSplit', N'kz', N'Есептелетін мәндер бөлінбейді: бұл ай айдың соңғы күні жарамды рұқсатқа есептеледі.'),
+    (N'permits.history.calculatedNotSplit', N'ru', N'Это число заполняет методика, поделить его пока нельзя: отчёт целиком учитывает его для разрешения, действующего в последний день месяца.'),
+    (N'permits.history.calculatedNotSplit', N'kz', N'Бұл санды әдістеме толтырады, оны әзірге бөлуге болмайды: есеп оны айдың соңғы күні жарамды рұқсатқа толығымен есептейді.'),
     (N'permits.history.hiddenCells', N'ru', N'Часть истории разрешений этого документа относится к ячейкам, которые вам не видны. Уточните её у владельца проекта.'),
     (N'permits.history.hiddenCells', N'kz', N'Осы құжаттағы рұқсаттар тарихының бір бөлігі сізге көрінбейтін ұяшықтарға қатысты. Ол туралы жоба иесінен сұраңыз.'),
     (N'permits.split.title', N'ru', N'Разделить {month} — {row}'),
@@ -106,8 +106,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'permits.history.rowPosition', N'kz', N'{n}-жол'),
     (N'permits.history.rowUnknown', N'ru', N'эта строка'),
     (N'permits.history.rowUnknown', N'kz', N'осы жол'),
-    (N'permits.cell.credited', N'ru', N'{month}: вычисляемое значение не делится — учитывается для {permit}, действующего на {date}.'),
-    (N'permits.cell.credited', N'kz', N'{month}: есептелетін мән бөлінбейді — {date} күні жарамды {permit} рұқсатына есептеледі.'),
+    (N'permits.cell.credited', N'ru', N'{month}: вычисляемое значение не разделено — учитывается для {permit}, действующего на {date}. Разделить его можно на панели «Сведения».'),
+    (N'permits.cell.credited', N'kz', N'{month}: есептелетін мән бөлінбеген — {date} күні жарамды {permit} рұқсатына есептеледі. Оны «Мәліметтер» тақтасында бөлуге болады.'),
     (N'permits.header.historyTitle', N'ru', N'История разрешения в шапке'),
     (N'permits.header.historyTitle', N'kz', N'Тақырыптағы рұқсат тарихы'),
     (N'permits.header.addTitle', N'ru', N'Новое разрешение для шапки документа'),
@@ -196,7 +196,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'permits.history.splitNeeded', N'en', N'The row''s permit changed in this month: enter the part for each permit. Submit is blocked until then.', 1),
     (N'permits.history.splitWhy', N'en', N'Split because the row''s permit changed in this month. Each permit counts only its own part; the total is not counted twice.', 1),
     (N'permits.history.editParts', N'en', N'Edit parts (Enter)', 1),
-    (N'permits.history.calculatedNotSplit', N'en', N'Calculated values are not split: this month counts toward the permit valid on the month''s last day.', 1),
+    (N'permits.history.calculatedNotSplit', N'en', N'This number is filled by a methodology and cannot be divided yet: the report counts it whole to the permit valid on the last day of the month.', 1),
     (N'permits.history.hiddenCells', N'en', N'Part of this document''s permit history is in cells you cannot see. Ask the project owner about it.', 1),
     (N'permits.split.title', N'en', N'Split {month} — {row}', 1),
     (N'permits.split.titleEmpty', N'en', N'Split the month', 1),
@@ -220,7 +220,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'permits.split.action', N'en', N'Split {column}', 1),
     (N'permits.history.rowPosition', N'en', N'row {n}', 1),
     (N'permits.history.rowUnknown', N'en', N'this row', 1),
-    (N'permits.cell.credited', N'en', N'{month}: calculated, not split — credited to {permit}, valid on {date}.', 1),
+    (N'permits.cell.credited', N'en', N'{month}: calculated, not split — credited to {permit}, valid on {date}. It can be divided in the Info panel.', 1),
     (N'permits.header.historyTitle', N'en', N'Permit history of the header field', 1),
     (N'permits.header.addTitle', N'en', N'New permit for the document header', 1),
     (N'permits.header.validFrom', N'en', N'Valid for this document from', 1),
@@ -277,3 +277,29 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
 OPTION (RECOMPILE);
 GO
 -- PERMITS: header-split-rows ── кінець секції ──
+
+-- F200: a formula's number can be divided now, a methodology's number not yet: the two texts above said something else before.
+INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
+SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
+  FROM (VALUES
+    (N'permits.history.calculatedNotSplit', N'en',
+     N'Calculated values are not split: this month counts toward the permit valid on the month''s last day.',
+     N'This number is filled by a methodology and cannot be divided yet: the report counts it whole to the permit valid on the last day of the month.'),
+    (N'permits.history.calculatedNotSplit', N'ru',
+     N'Вычисляемые значения не делятся: этот месяц учитывается для разрешения, действующего в последний день месяца.',
+     N'Это число заполняет методика, поделить его пока нельзя: отчёт целиком учитывает его для разрешения, действующего в последний день месяца.'),
+    (N'permits.history.calculatedNotSplit', N'kz',
+     N'Есептелетін мәндер бөлінбейді: бұл ай айдың соңғы күні жарамды рұқсатқа есептеледі.',
+     N'Бұл санды әдістеме толтырады, оны әзірге бөлуге болмайды: есеп оны айдың соңғы күні жарамды рұқсатқа толығымен есептейді.'),
+    (N'permits.cell.credited', N'en',
+     N'{month}: calculated, not split — credited to {permit}, valid on {date}.',
+     N'{month}: calculated, not split — credited to {permit}, valid on {date}. It can be divided in the Info panel.'),
+    (N'permits.cell.credited', N'ru',
+     N'{month}: вычисляемое значение не делится — учитывается для {permit}, действующего на {date}.',
+     N'{month}: вычисляемое значение не разделено — учитывается для {permit}, действующего на {date}. Разделить его можно на панели «Сведения».'),
+    (N'permits.cell.credited', N'kz',
+     N'{month}: есептелетін мән бөлінбейді — {date} күні жарамды {permit} рұқсатына есептеледі.',
+     N'{month}: есептелетін мән бөлінбеген — {date} күні жарамды {permit} рұқсатына есептеледі. Оны «Мәліметтер» тақтасында бөлуге болады.')
+       ) AS v ([Key], Lang, OldVal, NewVal)
+OPTION (RECOMPILE);
+GO

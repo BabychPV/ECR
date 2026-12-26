@@ -217,6 +217,7 @@ public sealed class SourceDeleteHandlerTests
     [InlineData(SourceDeleteKeys.Approved)]
     [InlineData(SourceDeleteKeys.Archived)]
     [InlineData(SourceDeleteKeys.StreamValue)]
+    [InlineData(SourceDeleteKeys.ShadowExists)]
     [Trait("Requirement", "SRC-DEL-AC-1")]
     public async Task Блок_409_з_переліком_і_без_видалення(string key)
     {
