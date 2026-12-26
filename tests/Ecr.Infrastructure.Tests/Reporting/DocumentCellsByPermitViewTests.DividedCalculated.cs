@@ -115,8 +115,8 @@ public sealed partial class DocumentCellsByPermitViewTests
         => PartsAsync(kit, kit.T, rowKey, kit.Col["CALC"], Period,
             (kit.A, new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 14), a), (kit.B, new DateOnly(2026, 1, 15), new DateOnly(2026, 1, 31), b));
 
-    private Task NumberAsync(Kit kit, string rowKey, decimal value)
-        => QueryAsync($"""
+    private async Task NumberAsync(Kit kit, string rowKey, decimal value)
+        => await QueryAsync($"""
             UPDATE c SET ValueNumeric = {value} FROM doc.CellValue AS c JOIN doc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId
              WHERE c.ColumnDefId = {kit.Col["CALC"]} AND r.RowKey = N'{rowKey}';
             """);
