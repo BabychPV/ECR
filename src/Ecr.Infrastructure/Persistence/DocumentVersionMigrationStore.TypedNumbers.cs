@@ -165,9 +165,10 @@ public sealed partial class DocumentVersionMigrationStore
     public async Task<IReadOnlyList<CellBindingOfVersion>> ListCellBindingsAsync(int sourceVersionId, int targetVersionId, CancellationToken ct)
         => await (
                 from b in db.CellSourceBindings.AsNoTracking()
+                join m in db.EntityFieldMaps.AsNoTracking() on b.EntityFieldMapId equals m.Id
                 join t in db.TableDefs.AsNoTracking() on b.TableDefId equals t.Id
                 join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
-                where b.IsActive && (s.TemplateVersionId == sourceVersionId || s.TemplateVersionId == targetVersionId)
+                where b.IsActive && m.IsActive && (s.TemplateVersionId == sourceVersionId || s.TemplateVersionId == targetVersionId)
                 select new CellBindingOfVersion(s.TemplateVersionId, b.ColumnDefId, b.RowKey))
             .ToListAsync(ct)
             .ConfigureAwait(false);
