@@ -3,6 +3,7 @@ using System.Data.Common;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Ecr.Application.Ports;
+using Ecr.Application.Recalculation;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
@@ -67,6 +68,37 @@ public sealed partial class CrossPeriodFanOutTests
 
         Task<int> EnqueueAsync() => fanOut.EnqueueReadersAsync(
             document.DocumentId, new PeriodKey(202601), [(table.Id, column.Id)], onlyEarlierReaders: false, hops: 1, CancellationToken.None);
+    }
+
+    /// <summary>F201: a job with changed numbers in 12 months asks once on which versions the year stands, as one with a single month; the next job asks again.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(12)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F201")]
+    public async Task A_job_asks_once_on_which_versions_the_year_stands(int changedMonths)
+    {
+        var (document, builder) = await ArrangeAsync();
+        var (_, table, column, _) = ArrangeNarrow(document, kind: 0, offset: 0, tableOfPeriod: _ => 0);
+        ArrangeAllPeriodsHave(document, table.Id);
+        var commands = new ReadingCommands();
+        await using var db = new EcrDbContext(
+            new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(commands).Options);
+        var fanOut = new CrossPeriodFanOut(_rows, _versions, _periods, _jobs, db, null, _metadata);
+
+        for (var job = 1; job <= 2; job++)
+        {
+            using var shared = new RecalculationSharedLoad(_rows, _versions);
+            for (var month = 1; month <= changedMonths; month++)
+            {
+                Assert.Empty(await fanOut.FindReadersAsync(
+                    document.DocumentId, new PeriodKey(202600 + month), [(table.Id, column.Id)], onlyEarlierReaders: false, hops: 1,
+                    CancellationToken.None, shared: shared));
+            }
+
+            Assert.Equal(job, commands.Count);
+        }
     }
 
     /// <summary>
