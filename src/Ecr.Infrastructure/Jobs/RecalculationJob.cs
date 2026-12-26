@@ -3346,7 +3346,7 @@ public sealed partial class RecalculationJob(
             tables, readers, edges,
             MonthColumnReads.Bound(
                 // Whether the document has a copy is asked with its instances: these are the data of the version.
-                bound.Select(b => (b.TableDefId, b.ColumnDefId, b.MethodologyId, b.YearLayout)), tables, fieldReads, edges),
+                bound.Select(b => (b.TableDefId, b.ColumnDefId, b.MethodologyId, b.YearLayout && b.TableDefId < 0)), tables, fieldReads, edges),
             fieldReads, monthNames);
     }
 
