@@ -429,7 +429,7 @@ public sealed partial class RowWindowFetchJobTests
     /// <param name="typedAfter">The journal has a later number under the column of today: the emptying is no longer the last word.</param>
     /// <param name="recordMoves">
     /// The project is the first one to move: the step of the move itself takes the mapping and with it the record. Otherwise another project has taken the
-    /// mapping along before, and the record keeps its column.
+    /// mapping along before, and the record keeps its column (F227: also when the column was renamed).
     /// </param>
     /// <param name="renamed">The first move gives the column another code: 1 - a new one, 2 - that of a column it drops, which has a later number.</param>
     /// <remarks>Mutations: look for the entry under the column of today only; leave out the kept renames; go by the path alone where there is a rename.</remarks>
@@ -440,6 +440,10 @@ public sealed partial class RowWindowFetchJobTests
     [InlineData(1, false, true)]
     [InlineData(2, false, true)]
     [InlineData(2, true, true)]
+    [InlineData(1, false, false, 1)]
+    [InlineData(2, false, false, 1)]
+    [InlineData(2, true, false, 1)]
+    [InlineData(1, false, false, 2)]
     [InlineData(1, false, true, 1)]
     [InlineData(2, false, true, 1)]
     [InlineData(2, true, true, 1)]
@@ -488,7 +492,7 @@ public sealed partial class RowWindowFetchJobTests
 
             if (renamed == 2)
             {
-                await WroteAsync(now[3], "7", read.AddDays(2));
+                await WroteAsync(now[3], "7", read.AddDays(1).AddHours(2));
                 codes[0] = codes[3];
                 codes.RemoveAt(3);
                 now = now[..3];
@@ -512,13 +516,16 @@ public sealed partial class RowWindowFetchJobTests
                     await db.SaveChangesAsync();
                 }
 
-                if (recordMoves)
-                {
-                    await new DocumentVersionMigrationStore(db).RemapEventAndWindowMapsAsync(
-                        doc.ProjectId, new ExtendedMappingRemap([], [new WindowMapRemap(map.Id, table, columns[0], columns[1], columns[2], null)]),
-                        now.Zip(columns).ToDictionary(p => p.First, p => p.Second), CancellationToken.None);
-                }
-
+                const int anotherProject = 0;
+                await new DocumentVersionMigrationStore(db).RemapEventAndWindowMapsAsync(
+                    recordMoves ? doc.ProjectId : anotherProject,
+                    new ExtendedMappingRemap([], [new WindowMapRemap(map.Id, table, columns[0], columns[1], columns[2], null)]),
+                    now.Zip(columns).ToDictionary(p => p.First, p => p.Second), CancellationToken.None);
+                var moved = $$"""{"projectId":{{doc.ProjectId}},"fromVersionId":{{await VersionOfAsync(now[0])}},"toVersionId":{{await VersionOfAsync(columns[0])}}}""";
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO aud.SecurityEvent (ChangedAt, EventType, DetailsJson, ChangedByUserId)
+                    VALUES ({read.AddDays(1).AddHours(10 + number)}, N'DocumentVersionMigrated', {moved}, {stand.HumanId})
+                    """);
                 await transaction.CommitAsync();
                 now = columns;
             }
@@ -539,6 +546,12 @@ public sealed partial class RowWindowFetchJobTests
         {
             await db.RowWindowMaps.Where(m => m.Id == map.Id).ExecuteUpdateAsync(s => s.SetProperty(m => m.IsActive, false));
         }
+
+        async Task<int> VersionOfAsync(int column)
+            => await db.Database.SqlQuery<int>($"""
+                SELECT s.TemplateVersionId AS Value FROM cfg.ColumnDef AS c JOIN cfg.TableDef AS t ON t.Id = c.TableDefId JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+                 WHERE c.Id = {column}
+                """).SingleAsync();
 
         async Task WroteAsync(int column, string? value, DateTime at)
             => await db.Database.ExecuteSqlAsync($"""
