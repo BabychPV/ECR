@@ -20,7 +20,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 [Collection("SqlServer")]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "source-month-change")]
-public sealed class SourceMonthChangeSqlTests(SqlServerFixture sql)
+public sealed partial class SourceMonthChangeSqlTests(SqlServerFixture sql)
 {
     private const int Anchor = 202601;
     private const int Other = 202602;
