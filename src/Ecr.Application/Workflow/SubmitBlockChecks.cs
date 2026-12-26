@@ -139,6 +139,7 @@ public static class SubmitBlockChecks
     /// <remarks>
     /// <c>boundMethodologyIds</c> — методології, прив'язані до таблиць аркуша (порожньо — перевірки немає); <c>sheetTableIds</c> —
     /// живі таблиці аркуша. <c>year</c> - the caller asks several months in one request; <c>null</c> - only this one.
+    /// <c>names</c> - names of the periods; <c>null</c> - they are written as months.
     /// </remarks>
     public static async Task<BusinessRuleException?> FindStaleMethodologyResultsAsync(
         IMethodologyStore methodologies,
@@ -154,7 +155,8 @@ public static class SubmitBlockChecks
         int periodKey,
         CancellationToken ct,
         OldNumbersRead? oldNumbers = null,
-        Documents.Issues.SheetsOfYear? year = null)
+        Documents.Issues.SheetsOfYear? year = null,
+        PeriodNames? names = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(boundMethodologyIds);
@@ -165,8 +167,8 @@ public static class SubmitBlockChecks
             && await oldNumbers.MonthsBehindAsync(reader.Id, ct).ConfigureAwait(false) is { Count: > 0 } months)
         {
             return months.All(m => m == periodKey)
-                ? await StaleSourcesAsync(access, profile, source: null, documentId, new(periodKey), ct, year).ConfigureAwait(false)
-                : await StaleMonthsAsync(access, profile, months, documentId, ct, year).ConfigureAwait(false);
+                ? await StaleSourcesAsync(access, profile, source: null, documentId, new(periodKey), ct, year, names).ConfigureAwait(false)
+                : await StaleMonthsAsync(access, profile, months, documentId, ct, year, names).ConfigureAwait(false);
         }
 
         // At most two sources: from the second on only the whole document helps.
@@ -184,14 +186,14 @@ public static class SubmitBlockChecks
             // Calculating the source calculates the one methodology that reads it. Another one of this sheet may read something else.
             var oneIsEnough = behind.Count == 1
                               && (freshness is { IsStale: false, NeverCalculated: false } || boundMethodologyIds.Count == 1);
-            return await StaleSourcesAsync(access, profile, oneIsEnough ? behind[0].Sheet : null, documentId, new(periodKey), ct, year)
+            return await StaleSourcesAsync(access, profile, oneIsEnough ? behind[0].Sheet : null, documentId, new(periodKey), ct, year, names)
                 .ConfigureAwait(false);
         }
 
         if (!freshness.IsStale)
         {
             return freshness.NeverCalculated
-                ? await NeverCalculatedAsync(access, profile, documentId, periodKey, ct, year).ConfigureAwait(false)
+                ? await NeverCalculatedAsync(access, profile, documentId, periodKey, ct, year, names).ConfigureAwait(false)
                 : null;
         }
 
@@ -201,6 +203,7 @@ public static class SubmitBlockChecks
         var seesAllInputs = freshnessTables is null
             ? readable.HiddenTableIds().Count == 0
             : freshnessTables.All(readable.CanReadTable);
+        var monthText = await PeriodNames.TextAsync(names, [periodKey], ct).ConfigureAwait(false);
 
         return new BusinessRuleException(
             ErrorCodes.SubmitBlocked,
@@ -209,7 +212,7 @@ public static class SubmitBlockChecks
             new Dictionary<string, object?>
             {
                 ["messageKey"] = StaleMethodologyMessageKey,
-                ["month"] = SourceCascadePendingCheck.MonthsText([periodKey]),
+                ["month"] = monthText,
                 ["calculatedAt"] = freshness.CalculatedAt,
                 ["inputsChangedAt"] = seesAllInputs ? freshness.InputsChangedAt : null,
             });
@@ -372,11 +375,12 @@ public static class SubmitBlockChecks
     /// <param name="periodKey">Month.</param>
     /// <param name="ct">Cancellation.</param>
     /// <param name="year">The caller asks several months in one request.</param>
+    /// <param name="names">Names of the periods.</param>
     private static async Task<BusinessRuleException> StaleSourcesAsync(
         IAccessDecisionService access, AccessProfile profile, SheetDef? source, long documentId, PeriodKey periodKey, CancellationToken ct,
-        Documents.Issues.SheetsOfYear? year = null)
+        Documents.Issues.SheetsOfYear? year = null, PeriodNames? names = null)
     {
-        var month = SourceCascadePendingCheck.MonthsText([periodKey.Value]);
+        var month = await PeriodNames.TextAsync(names, [periodKey.Value], ct).ConfigureAwait(false);
         Dictionary<string, object?> details;
         if (source is not null
             && (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(periodKey).CanReadSheet(source.Id)
@@ -403,7 +407,7 @@ public static class SubmitBlockChecks
 
     private static async Task<BusinessRuleException> StaleMonthsAsync(
         IAccessDecisionService access, AccessProfile profile, IReadOnlyList<int> months, long documentId, CancellationToken ct,
-        Documents.Issues.SheetsOfYear? year = null)
+        Documents.Issues.SheetsOfYear? year = null, PeriodNames? names = null)
     {
         const string message = "The sheet cannot be submitted: it reads numbers of other months that are out of date.";
         var seesMonth = Documents.DocumentSheetVisibility.SeesMonthOf(access, profile, documentId);
@@ -421,13 +425,14 @@ public static class SubmitBlockChecks
                 .MayRecalculateWholeAsync(access, profile, documentId, new(month), ct, year).ConfigureAwait(false);
         }
 
+        var monthsText = await PeriodNames.TextAsync(names, months, ct).ConfigureAwait(false);
         return new BusinessRuleException(
             ErrorCodes.SubmitBlocked,
             message,
             new Dictionary<string, object?>
             {
                 ["messageKey"] = mayCalculateAll ? StaleMonthsMessageKey : StaleMonthsNoRightMessageKey,
-                ["months"] = SourceCascadePendingCheck.MonthsText(months),
+                ["months"] = monthsText,
             });
     }
 
@@ -437,17 +442,18 @@ public static class SubmitBlockChecks
     /// </summary>
     private static async Task<BusinessRuleException> NeverCalculatedAsync(
         IAccessDecisionService access, AccessProfile profile, long documentId, int periodKey, CancellationToken ct,
-        Documents.Issues.SheetsOfYear? year = null)
+        Documents.Issues.SheetsOfYear? year = null, PeriodNames? names = null)
     {
         var mayRecalculate = await Documents.RecalculateDocumentHandler
             .MayRecalculateSheetAsync(access, profile, documentId, ct, year).ConfigureAwait(false);
+        var monthText = await PeriodNames.TextAsync(names, [periodKey], ct).ConfigureAwait(false);
         return new BusinessRuleException(
             ErrorCodes.SubmitBlocked,
             "The sheet cannot be submitted: this month was never calculated.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = mayRecalculate ? NeverCalculatedMessageKey : NeverCalculatedNoRightMessageKey,
-                ["month"] = SourceCascadePendingCheck.MonthsText([periodKey]),
+                ["month"] = monthText,
             });
     }
 

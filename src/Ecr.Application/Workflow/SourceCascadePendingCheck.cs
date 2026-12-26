@@ -118,12 +118,13 @@ public static class SourceCascadePendingCheck
     /// <param name="mayRecalculate">Whether the reader may recalculate the whole document; asked only when a publish or the recalculation of an opened month keeps failing.</param>
     /// <param name="maySeeSource">Whether the reader may open the source document (its id); <c>null</c> - no, it is not named.</param>
     /// <param name="seesMonth">Whether the reader sees a month of the document; <c>null</c> - no, opened months are not named.</param>
+    /// <param name="names">Names of the periods; <c>null</c> - they are written as months.</param>
     public static async Task<BusinessRuleException?> FindForSubmissionAsync(
         ISourceCascadePendingGate? gate, long documentId, int periodKey, bool outdated, string action, CancellationToken ct,
         Func<CancellationToken, Task<bool>>? mayRecalculate = null, Func<long, CancellationToken, Task<bool>>? maySeeSource = null,
-        Func<int, CancellationToken, Task<bool>>? seesMonth = null)
+        Func<int, CancellationToken, Task<bool>>? seesMonth = null, PeriodNames? names = null)
     {
-        var pending = await FindAsync(gate, documentId, periodKey, action, ct, mayRecalculate, maySeeSource, seesMonth).ConfigureAwait(false);
+        var pending = await FindAsync(gate, documentId, periodKey, action, ct, mayRecalculate, maySeeSource, seesMonth, names).ConfigureAwait(false);
         if (pending is not null || !outdated)
         {
             return pending;
@@ -152,12 +153,13 @@ public static class SourceCascadePendingCheck
     /// </param>
     /// <param name="maySeeSource">Whether the reader may open the source document (its id); <c>null</c> - no, it is not named.</param>
     /// <param name="seesMonth">Whether the reader sees a month of the document; <c>null</c> - no, opened months are not named.</param>
+    /// <param name="names">Names of the periods; <c>null</c> - they are written as months.</param>
     public static async Task EnsureNotPendingAsync(
         ISourceCascadePendingGate? gate, long documentId, int periodKey, string action, CancellationToken ct,
         Func<CancellationToken, Task<bool>>? mayRecalculate = null, Func<long, CancellationToken, Task<bool>>? maySeeSource = null,
-        Func<int, CancellationToken, Task<bool>>? seesMonth = null)
+        Func<int, CancellationToken, Task<bool>>? seesMonth = null, PeriodNames? names = null)
     {
-        var refusal = await FindAsync(gate, documentId, periodKey, action, ct, mayRecalculate, maySeeSource, seesMonth).ConfigureAwait(false);
+        var refusal = await FindAsync(gate, documentId, periodKey, action, ct, mayRecalculate, maySeeSource, seesMonth, names).ConfigureAwait(false);
         if (refusal is not null)
         {
             throw refusal;
@@ -171,7 +173,7 @@ public static class SourceCascadePendingCheck
     public static async Task<BusinessRuleException?> FindAsync(
         ISourceCascadePendingGate? gate, long documentId, int periodKey, string action, CancellationToken ct,
         Func<CancellationToken, Task<bool>>? mayRecalculate = null, Func<long, CancellationToken, Task<bool>>? maySeeSource = null,
-        Func<int, CancellationToken, Task<bool>>? seesMonth = null)
+        Func<int, CancellationToken, Task<bool>>? seesMonth = null, PeriodNames? names = null)
     {
         if (gate is null)
         {
@@ -218,7 +220,7 @@ public static class SourceCascadePendingCheck
         if (reason == CascadePendingReason.PublishedMethodology
             && await gate.GetPublishHoldAsync(documentId, periodKey, ct).ConfigureAwait(false) is { } hold)
         {
-            return await PublishRefusalAsync(hold, documentId, periodKey, action, mayRecalculate, maySeeSource, ct).ConfigureAwait(false);
+            return await PublishRefusalAsync(hold, documentId, periodKey, action, mayRecalculate, maySeeSource, names, ct).ConfigureAwait(false);
         }
 
         var own = reason == CascadePendingReason.OwnRecalculation;
@@ -243,7 +245,7 @@ public static class SourceCascadePendingCheck
             };
             if (opened is not null && seesAll)
             {
-                details["months"] = MonthsText(opened);
+                details["months"] = await PeriodNames.TextAsync(names, opened, ct).ConfigureAwait(false);
             }
 
             return new BusinessRuleException(
@@ -337,13 +339,9 @@ public static class SourceCascadePendingCheck
         return true;
     }
 
-    /// <summary>Months as a text of a message names them: <c>2026-01, 2026-02</c>.</summary>
-    internal static string MonthsText(IEnumerable<int> periodKeys)
-        => string.Join(", ", periodKeys.Select(p => string.Create(CultureInfo.InvariantCulture, $"{p / 100:D4}-{p % 100:D2}")));
-
     private static async Task<BusinessRuleException> PublishRefusalAsync(
         PublishHold hold, long documentId, int periodKey, string action, Func<CancellationToken, Task<bool>>? mayRecalculate,
-        Func<long, CancellationToken, Task<bool>>? maySeeSource, CancellationToken ct)
+        Func<long, CancellationToken, Task<bool>>? maySeeSource, PeriodNames? names, CancellationToken ct)
     {
         // The rule of the Issues panel (GetCalculationIssuesHandler): a source document is named only to a reader who may open it.
         var named = hold is { FailedAttempts: > 0, SourceDocumentId: { } sourceId } && maySeeSource is not null
@@ -369,7 +367,7 @@ public static class SourceCascadePendingCheck
             details["minutes"] = hold.RetryInMinutes.ToString(CultureInfo.InvariantCulture);
             details["nextAttemptAt"] = hold.NextAttemptAt.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
             details["intentId"] = hold.IntentId.ToString(CultureInfo.InvariantCulture);
-            details["months"] = MonthsText(hold.PeriodKeys);
+            details["months"] = await PeriodNames.TextAsync(names, hold.PeriodKeys, ct).ConfigureAwait(false);
             if (named && hold.SourceDocument is { } source)
             {
                 details["sourceDocument"] = source;

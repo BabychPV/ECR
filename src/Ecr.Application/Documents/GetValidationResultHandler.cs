@@ -88,6 +88,7 @@ public sealed class GetValidationResultHandler(
             ?? await Issues.SheetMonthState
                 .FreshnessAsync(methodologies, documentId, periodKey.Value, tableDefIds: null, ct)
                 .ConfigureAwait(false);
+        var names = year?.Names ?? new Workflow.PeriodNames(periods, documentId);
         IReadOnlyList<ValidationMessage> live = [];
         if (MustAskSheets(freshness) || stored.Exists(m => Workflow.SubmitBlockChecks.IsAboutOtherMonths(m.MessageKey)))
         {
@@ -100,7 +101,7 @@ public sealed class GetValidationResultHandler(
                 var versionId = instances[0].TemplateVersionId;
                 var snapshot = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
                 live = await Issues.SheetMonthState.LiveStaleMessagesAsync(
-                        new Issues.StaleCheckDependencies(methodologies, templateVersions, scriptRuntime, access, profile, periods, monthRouter, workflow),
+                        new Issues.StaleCheckDependencies(methodologies, templateVersions, scriptRuntime, access, profile, periods, monthRouter, workflow, names),
                         snapshot, versionId, instances.Select(i => i.TableDefId).ToHashSet(), documentId, periodKey.Value, ct,
                         year?.Bindings, year?.Freshness ?? new Dictionary<int, CalculationFreshness> { [periodKey.Value] = freshness }, year: year?.Sheets)
                     .ConfigureAwait(false);
@@ -115,7 +116,8 @@ public sealed class GetValidationResultHandler(
             ? await Issues.SheetMonthState.LiveGatesAsync(
                 sourceMonthGate, cascadeGate, documentId, periodKey.Value, ct,
                 token => RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, periodKey, token),
-                SourceDocumentNames.For(access, profile), DocumentSheetVisibility.SeesMonthOf(access, profile, documentId)).ConfigureAwait(false)
+                SourceDocumentNames.For(access, profile), DocumentSheetVisibility.SeesMonthOf(access, profile, documentId),
+                names).ConfigureAwait(false)
             : null;
         return Issues.SheetMonthState.Reconcile(
             stored, live, Issues.SheetMonthState.ValidationCache(validatedAt, freshness), revealChangedAt: !narrowed, gates);
@@ -126,11 +128,13 @@ public sealed class GetValidationResultHandler(
     /// <param name="Instances">Tables of the months whose sheets are asked.</param>
     /// <param name="Bindings">Methodologies of those tables; <c>null</c> - the store knows no approvals (a test double).</param>
     /// <param name="Sheets">What the sheets of those months are asked for.</param>
+    /// <param name="Names">Names of the periods.</param>
     private sealed record YearFacts(
         IReadOnlyDictionary<int, CalculationFreshness> Freshness,
         IReadOnlyDictionary<int, IReadOnlyList<TableInstanceRef>> Instances,
         ResultBindings? Bindings,
-        Issues.SheetsOfYear Sheets);
+        Issues.SheetsOfYear Sheets,
+        Workflow.PeriodNames Names);
 
     private async Task<YearFacts?> ReadFactsAsync(long documentId, IReadOnlyList<int> months, CancellationToken ct)
     {
@@ -142,10 +146,11 @@ public sealed class GetValidationResultHandler(
         var freshness = await Issues.SheetMonthState
             .FreshnessManyAsync(methodologies, documentId, months, tableDefIds: null, ct).ConfigureAwait(false);
         var asked = months.Where(m => freshness.TryGetValue(m, out var f) && MustAskSheets(f)).ToList();
+        var names = new Workflow.PeriodNames(periods, documentId);
         var sheets = new Issues.SheetsOfYear(methodologies, access, documentId, asked);
         if (asked.Count == 0)
         {
-            return new YearFacts(freshness, new Dictionary<int, IReadOnlyList<TableInstanceRef>>(), null, sheets);
+            return new YearFacts(freshness, new Dictionary<int, IReadOnlyList<TableInstanceRef>>(), null, sheets, names);
         }
 
         var instances = await rowStore.GetTableInstancesOfPeriodsAsync(documentId, asked, ct).ConfigureAwait(false);
@@ -153,7 +158,7 @@ public sealed class GetValidationResultHandler(
         var bindings = tables.Count == 0
             ? null
             : await ResultBindings.ReadWithoutVersionsAsync(methodologies, documentId, asked, tables, ct).ConfigureAwait(false);
-        return new YearFacts(freshness, instances, bindings, sheets);
+        return new YearFacts(freshness, instances, bindings, sheets, names);
     }
 
     /// <summary>⛔ A run of one sheet is newer than the changes of the others: the month as a whole looks up to date then.</summary>

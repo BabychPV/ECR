@@ -261,6 +261,12 @@ public interface IPeriodStore
     /// <param name="ct">Токен скасування.</param>
     public Task<bool> IsDocumentProjectArchivedOrArchivingAsync(long documentId, CancellationToken ct);
 
+    /// <summary>What the periods of the document's project are; <c>null</c> - there is no such document, or the store does not say (test doubles).</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<Ecr.Domain.Enums.PeriodKind?> FindPeriodKindAsync(long documentId, CancellationToken ct)
+        => Task.FromResult<Ecr.Domain.Enums.PeriodKind?>(null);
+
     /// <summary>
     /// ✎ integ-calc-trigger-batch (D-118, пакет): <see cref="IsDocumentProjectArchivedOrArchivingAsync"/> для багатьох
     /// документів — ті, чий проєкт архівований або архівується.

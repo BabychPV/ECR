@@ -55,7 +55,9 @@ public sealed class ApproveSheetHandler(
     // A decision to leave an approved value ends when another value is approved; `null` - test factories.
     IWaitingValueStore? waitingValues = null,
     // A sheet that got out of date is approved only with a confirmation of what changed; `null` - test factories.
-    OutOfDateApproval? outOfDate = null)
+    OutOfDateApproval? outOfDate = null,
+    // The kind of the periods, for the names in a refusal; `null` - test factories.
+    IPeriodStore? periods = null)
 {
     /// <summary>✎ Аудит BL-1: ключ відмови «аркуш змінився, відколи погоджувач його відкрив».</summary>
     public const string StateChangedMessageKey = "err.ECR-DOC-0409.approvalStateChanged";
@@ -473,7 +475,8 @@ public sealed class ApproveSheetHandler(
                 .EnsureNotPendingAsync(
                     cascadeGate, documentId, periodKey, "Затвердження", ct,
                     token => Documents.RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, new(periodKey), token),
-                    Documents.SourceDocumentNames.For(access, profile), Documents.DocumentSheetVisibility.SeesMonthOf(access, profile, documentId))
+                    Documents.SourceDocumentNames.For(access, profile), Documents.DocumentSheetVisibility.SeesMonthOf(access, profile, documentId),
+                    new PeriodNames(periods, documentId))
                 .ConfigureAwait(false);
 
             // On any step: every signature is given with this knowledge or not at all.
