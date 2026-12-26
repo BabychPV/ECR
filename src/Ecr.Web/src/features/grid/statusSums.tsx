@@ -16,10 +16,11 @@ export interface ShownSumSource {
   /** A long table: the server's sums (of the loaded rows would be a wrong number, not a partial one); `null` - they are summed here. */
   readonly totals: ReadonlyMap<string, ColumnTotal> | null;
   readonly overlay: Parameters<typeof totalOfColumn>[2];
+  readonly unitName: (unitId: number) => string;
 }
 
 /** «Σ Name: 12 of 40 shown» under the grid: the first column of the filter or sort that can be summed. */
-export function ShownSum({ view, query, result, totals, overlay }: ShownSumSource): JSX.Element | null {
+export function ShownSum({ view, query, result, totals, overlay, unitName }: ShownSumSource): JSX.Element | null {
   const shown = useMemo(() => {
     const code = [...query.filters, ...query.sort]
       .map((item) => item.col)
@@ -29,13 +30,16 @@ export function ShownSum({ view, query, result, totals, overlay }: ShownSumSourc
     const total = totals === null ? totalOfColumn(view, column, overlay) : totals.get(column.code);
     if (totals !== null && total === undefined) return null;
 
-    return { header: column.header, sum: total?.sum ?? '0' };
-  }, [view, query, totals, overlay]);
+    const text = (sum: string): string => formatDecimal(sum) ?? sum;
+    const sum = total?.units?.map((unit) => (unit.unitId === null ? text(unit.sum) : `${text(unit.sum)} ${unitName(unit.unitId)}`)).join(' · ');
+
+    return { header: column.header, sum: sum ?? text(total?.sum ?? '0') };
+  }, [view, query, totals, overlay, unitName]);
   if (shown === null) return null;
 
   return (
     <Text size="xs" c="dimmed" data-testid="grid-status-shown-sum">
-      {t('grid.query.shownSum', { column: shown.header, sum: formatDecimal(shown.sum) ?? shown.sum, shown: result.matched, total: result.total })}
+      {t('grid.query.shownSum', { column: shown.header, sum: shown.sum, shown: result.matched, total: result.total })}
     </Text>
   );
 }

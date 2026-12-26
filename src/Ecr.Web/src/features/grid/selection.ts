@@ -197,6 +197,18 @@ export function selectionOfRangeEvent(
   return { anchor: { rowIndex: range.fromRow, columnIndex: range.fromColumn }, range };
 }
 
+/** Selected cells of the total rows: the columns, and the rows if it is not only the first one (a column has a total for each unit). */
+export interface TotalsSelection {
+  readonly from: number;
+  readonly to: number;
+  readonly rows?: readonly [number, number];
+}
+
+interface Corner {
+  readonly x?: unknown;
+  readonly y?: unknown;
+}
+
 /**
  * Subscribes to the grid's selection events within the container.
  *
@@ -212,7 +224,7 @@ export function trackSelection(
   node: HTMLElement,
   report: (selection: GridSelection) => void,
   pinnedStart: () => number = () => 0,
-  onTotals: (columns: { readonly from: number; readonly to: number } | null) => void = () => undefined,
+  onTotals: (columns: TotalsSelection | null) => void = () => undefined,
 ): () => void {
   // Last viewport that had focus: a fallback if the `setrange` event path did not name one. */
   let lastColType: unknown = 'rgCol';
@@ -221,11 +233,13 @@ export function trackSelection(
     onTotals(null);
     report(selection);
   };
-  const totals = (rowType: unknown, colType: unknown, x: unknown, x1: unknown): void => {
+  const totals = (rowType: unknown, colType: unknown, { x, y }: Corner, { x: x1, y: y1 }: Corner): void => {
     if (isMainRowViewport({ rowType })) return;
     const from = globalColumnOf(colType, x, pinnedStart());
     const to = globalColumnOf(colType, x1, pinnedStart()) ?? from;
-    if (from !== null && to !== null) onTotals({ from: Math.min(from, to), to: Math.max(from, to) });
+    if (from === null || to === null) return;
+    const rows = [Number(y ?? 0), Number(y1 ?? y ?? 0)].sort((a, b) => a - b) as [number, number];
+    onTotals({ from: Math.min(from, to), to: Math.max(from, to), ...(rows[1] === 0 ? {} : { rows }) });
   };
 
   const onFocus = (event: Event): void => {
@@ -235,17 +249,17 @@ export function trackSelection(
     const selection = selectionOfFocusEvent(detail, pinnedStart());
     if (selection !== null) tell(selection);
     else {
-      const { rowType, focus, end } = (detail ?? {}) as { rowType?: unknown; focus?: { x?: unknown }; end?: { x?: unknown } };
-      totals(rowType, detail?.colType, focus?.x, end?.x);
+      const { rowType, focus, end } = (detail ?? {}) as { rowType?: unknown; focus?: Corner; end?: Corner };
+      totals(rowType, detail?.colType, focus ?? {}, end ?? {});
     }
   };
 
   const onRange = (event: Event): void => {
     const colType = viewportOfEvent(event) ?? lastColType;
-    const detail = (event as CustomEvent<unknown>).detail as { type?: unknown; x?: unknown; x1?: unknown } | null;
+    const detail = (event as CustomEvent<unknown>).detail as { type?: unknown; x?: unknown; y?: unknown; x1?: unknown; y1?: unknown } | null;
     // ⛔ The rows of the total row are counted from its own start: its row 0 is not the first row of the table.
     if (detail !== null && !isMainRowViewport({ rowType: detail.type })) {
-      totals(detail.type, colType, detail.x, detail.x1);
+      totals(detail.type, colType, detail, { x: detail.x1, y: detail.y1 });
       return;
     }
     const selection = selectionOfRangeEvent(detail, pinnedStart(), colType);

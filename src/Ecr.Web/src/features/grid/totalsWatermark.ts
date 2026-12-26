@@ -1,4 +1,4 @@
-import { scaledOf, unscale } from './gridTotals';
+import { scaledOf, totalOfUnits, unscale, type ColumnTotal, type UnitTotal } from './gridTotals';
 
 /**
  * doc-server-paging §4 (R5): server totals (`GET …/tables/{id}/totals`) plus the user's own saved edits, each counted
@@ -20,10 +20,43 @@ import { scaledOf, unscale } from './gridTotals';
 export interface ServerColumnTotal {
   readonly sum: number | string;
   readonly count: number;
+  /** E06: the same by the units of the rows; absent - no row of the column has a unit of its own. */
+  readonly units?: readonly { readonly unitId: number | null; readonly sum: number | string; readonly count: number }[] | null;
+}
+
+const UnitMark = '\u0000';
+
+/** What a sum of the rows of one unit is kept under: the deltas and the watermark work with it as with a column. */
+export const unitKey = (columnCode: string, unitId: number | null): string => (unitId === null ? columnCode : `${columnCode}${UnitMark}${String(unitId)}`);
+
+/** The columns of an answer, a column with units as one entry for each of them. */
+export function splitByUnit(columns: ServerTotals['columns']): Record<string, ServerColumnTotal> {
+  return Object.fromEntries(
+    Object.entries(columns).flatMap(([code, total]) =>
+      total.units == null ? [[code, total] as const] : total.units.map((unit) => [unitKey(code, unit.unitId), unit] as const),
+    ),
+  );
+}
+
+/** Back to one total for each column. */
+export function joinUnits(sums: ReadonlyMap<string, { readonly sum: string; readonly count: number }>): Map<string, ColumnTotal> {
+  const units = new Map<string, UnitTotal[]>();
+  for (const [key, { sum, count }] of sums) {
+    const [code = key, unitId] = key.split(UnitMark);
+    const known = units.get(code) ?? [];
+    units.set(code, [...known, { unitId: unitId === undefined ? null : Number(unitId), sum, count }]);
+  }
+
+  return new Map([...units].flatMap(([code, of]) => {
+    const total = totalOfUnits(of);
+
+    return total === null ? [] : [[code, total] as const];
+  }));
 }
 
 /** An own saved edit of one cell, waiting until server totals contain it. */
 export interface TotalsDelta {
+  /** The column, or `unitKey` of it and the unit of the row. */
   readonly columnCode: string;
   /** `new − old` as decimal text (empty counts as 0). */
   readonly delta: string;

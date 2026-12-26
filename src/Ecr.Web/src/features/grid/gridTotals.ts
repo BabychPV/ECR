@@ -1,5 +1,5 @@
 import { hasTotal } from './totalTypes';
-import type { ColumnDto, TableSliceDto } from '@/api/types';
+import type { ColumnDto, RowDto, TableSliceDto } from '@/api/types';
 import { cellKey } from './permissions';
 import { numberLocale } from '@/shared/format';
 import { decimalTextOf } from './rounding';
@@ -40,6 +40,15 @@ export interface ColumnTotal {
   /** Sum of the filled cells — a decimal string in canonical form. */
   readonly sum: string;
   /** How many cells took part in it. */
+  readonly count: number;
+  /** E06: the rows have different units - one sum for each, in the order they first appear. Then `sum` is over all of them and is never shown. */
+  readonly units?: readonly UnitTotal[];
+}
+
+/** The sum of the rows of one unit; `unitId: null` - the rows whose unit is not known. */
+export interface UnitTotal {
+  readonly unitId: number | null;
+  readonly sum: string;
   readonly count: number;
 }
 
@@ -127,6 +136,30 @@ export function addendOf(value: unknown): string | null {
   return decimalTextOf(text);
 }
 
+/**
+ * E06: the unit of a number, where the column has none of its own: that of the unit cell beside it (`unitColumnCode`), else that of the template
+ * row. `null` - not known, or the column has one unit for all its rows.
+ */
+export function unitOf(row: RowDto, column: ColumnDto, valueOf: (columnCode: string) => unknown): number | null {
+  if (column.unitId != null) return null;
+  const beside = column.unitColumnCode == null ? NaN : Number(valueOf(column.unitColumnCode) ?? NaN);
+
+  return Number.isInteger(beside) && beside > 0 ? beside : (row.unitId ?? null);
+}
+
+/** Tables where a template row has a unit. */
+const withRowUnits = new WeakMap<TableSliceDto, boolean>();
+
+/** Whether the rows of the column may have units of their own; without them the column is summed as one. */
+function hasUnitsInRows(slice: TableSliceDto, column: ColumnDto): boolean {
+  if (column.unitId != null) return false;
+  if (column.unitColumnCode != null) return true;
+  let known = withRowUnits.get(slice);
+  if (known === undefined) withRowUnits.set(slice, (known = slice.rows.some((row) => row.unitId != null)));
+
+  return known;
+}
+
 /** Decimal string → integer at scale `scale` (number of digits after the point). */
 export function scaledOf(decimal: string, scale: number): bigint {
   const negative = decimal.startsWith('-');
@@ -182,7 +215,7 @@ export function columnTotals(
     // parses before the first visible cell).
     let total: ColumnTotal | null;
 
-    if (touched.has(column.code)) {
+    if (touched.has(column.code) || (column.unitColumnCode != null && touched.has(column.unitColumnCode))) {
       total = totalOfColumn(slice, column, overlay);
     } else {
       const known = base.get(column.code);
@@ -253,7 +286,8 @@ function carriedTotals(
 
   for (const column of after.columns) {
     const old = known.get(column.code);
-    if (old === undefined) continue;
+    // Units in rows: which unit a changed row had is not kept, so such a column is summed again.
+    if (old === undefined || hasUnitsInRows(before, column) || hasUnitsInRows(after, column)) continue;
     let sum = old?.sum ?? '0';
     let count = old?.count ?? 0;
     for (const i of changed) {
@@ -323,15 +357,36 @@ export function* baseTotalsSteps(slice: TableSliceDto): Steps<void> {
 }
 
 function* columnSteps(slice: TableSliceDto, column: ColumnDto, overlay: TotalsOverlay): Steps<ColumnTotal | null> {
-  const addends: string[] = [];
+  const byUnit = new Map<number | null, string[]>();
+  const unitColumn = column.unitColumnCode == null ? undefined : slice.columns.find((item) => item.code === column.unitColumnCode);
+  const split = hasUnitsInRows(slice, column);
 
   for (let rowIndex = 0; rowIndex < slice.rows.length; rowIndex++) {
     if (rowIndex % StepRows === StepRows - 1) yield;
     const addend = addendAt(slice, rowIndex, column, overlay);
-    if (addend !== null) addends.push(addend);
+    if (addend === null) continue;
+    const row = slice.rows[rowIndex];
+    const unit = split && row !== undefined
+      ? unitOf(row, column, () => (unitColumn === undefined ? null : valueAt(slice, rowIndex, unitColumn, overlay)))
+      : null;
+    const addends = byUnit.get(unit);
+    if (addends === undefined) byUnit.set(unit, [addend]);
+    else addends.push(addend);
   }
 
-  if (addends.length === 0) return null;
+  return totalOfUnits([...byUnit].map(([unitId, addends]) => ({ unitId, sum: sumOf(addends), count: addends.length })));
+}
+
+/** One column out of the sums of its units; a single unit, known or not, is a total as ever. */
+export function totalOfUnits(units: readonly UnitTotal[]): ColumnTotal | null {
+  const [first] = units;
+  if (first === undefined) return null;
+  if (units.length === 1) return { sum: first.sum, count: first.count };
+
+  return { sum: sumOf(units.map((unit) => unit.sum)), count: units.reduce((count, unit) => count + unit.count, 0), units };
+}
+
+function sumOf(addends: readonly string[]): string {
 
   // ⚠ The scale of the sum is the longest fraction among the addends, not `column.scale`:
   // a column may not declare a scale at all, and then reduction to zero
@@ -345,7 +400,7 @@ function* columnSteps(slice: TableSliceDto, column: ColumnDto, overlay: TotalsOv
   let sum = 0n;
   for (const addend of addends) sum += scaledOf(addend, scale);
 
-  return { sum: unscale(sum, scale), count: addends.length };
+  return unscale(sum, scale);
 }
 
 /**
@@ -357,6 +412,30 @@ function* columnSteps(slice: TableSliceDto, column: ColumnDto, overlay: TotalsOv
  * there are no underscores in them.
  */
 export const TotalsRowKey = '__totals';
+
+/** Which of the rows of totals it is; absent - the first. */
+const TotalsAtProp = '__totalsAt';
+
+/** What row number `at` of the totals says of a column: its unit number `at`, or, in the first row, its only total. */
+export function totalAt(total: ColumnTotal | undefined, at: number): ColumnTotal | UnitTotal | undefined {
+  return total?.units === undefined ? (at === 0 ? total : undefined) : total.units[at];
+}
+
+/** The total a cell of a totals row shows. */
+export function totalOfModel(total: ColumnTotal | undefined, model: unknown): ColumnTotal | UnitTotal | undefined {
+  return totalAt(total, Number((model as Record<string, unknown> | null | undefined)?.[TotalsAtProp] ?? 0));
+}
+
+/** The unit such a total is in; `null` - the column has one total, or the unit of these rows is not known. */
+export const unitOfTotal = (total: ColumnTotal | UnitTotal | undefined): number | null =>
+  total !== undefined && 'unitId' in total ? total.unitId : null;
+
+/** The rows of totals: one, and as many more as the column with the most units needs (E06). */
+export function totalsRows(...[slice, totals, caption, labelProp]: [...Parameters<typeof totalsRow>]): GridTotalsRow[] {
+  const most = slice.columns.reduce((rows, column) => Math.max(rows, (showsTotal(column) && totals.get(column.code)?.units?.length) || 1), 1);
+
+  return Array.from({ length: most }, (_, at) => totalsRow(slice, totals, caption, labelProp, at));
+}
 
 /** Totals row in the grid model. */
 export type GridTotalsRow = Record<string, unknown> & { __rowKey: string };
@@ -389,12 +468,13 @@ export function totalsRow(
   totals: ReadonlyMap<string, ColumnTotal>,
   caption: string,
   labelProp: string | null,
+  at = 0,
 ): GridTotalsRow {
-  const row: GridTotalsRow = { __rowKey: TotalsRowKey };
+  const row: GridTotalsRow = { __rowKey: TotalsRowKey, ...(at === 0 ? {} : { [TotalsAtProp]: at }) };
 
   for (const column of slice.columns) {
     // The server's sums are complete: a switched off one is left out here.
-    row[column.code] = (showsTotal(column) ? totals.get(column.code)?.sum : undefined) ?? '';
+    row[column.code] = (showsTotal(column) ? totalAt(totals.get(column.code), at)?.sum : undefined) ?? '';
   }
 
   if (labelProp !== null) {

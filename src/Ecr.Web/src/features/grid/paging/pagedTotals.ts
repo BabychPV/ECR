@@ -1,12 +1,12 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { apiFetch, EcrApiError } from '@/api/client';
 import type { ColumnDto, RowDto, TableSliceDto } from '@/api/types';
-import { addendOf, isTotalableColumn, scaledOf, unscale, type ColumnTotal, type TotalsEdit } from '../gridTotals';
+import { addendOf, isTotalableColumn, scaledOf, unitOf, unscale, type ColumnTotal, type TotalsEdit } from '../gridTotals';
 import { storedOrDefault } from '../rowDefaults';
 import { columnIndexOf, rowIndexOf } from '../rowIndex';
 import { isDataRow } from '../tableQueryBasics';
-import { isSettled, nextTotals, totalsWithDeltas, versionOrder, type ServerTotals, type TotalsDelta } from '../totalsWatermark';
-import { collectOwnEdits, ownEditsOf, stopOwnEdits } from './ownEdits';
+import { isSettled, joinUnits, nextTotals, splitByUnit, totalsWithDeltas, unitKey, versionOrder, type ServerTotals, type TotalsDelta } from '../totalsWatermark';
+import { collectOwnEdits, ownEditsOf, stopOwnEdits, type OwnEdit } from './ownEdits';
 import type { SliceAddress } from './pageCache';
 
 /** Where the totals come from: the whole table (`tableTotals`) or the rows of a filtered view (`serverQuery.viewTotals`). */
@@ -50,7 +50,7 @@ export function createPagedTotals(client: QueryClient, at: SliceAddress, source:
   const covers = source.covers ?? isDataRow;
   let settled: ServerTotals | undefined;
   // What was known of the edited rows while they were loaded: an edit outlives the page of its row.
-  const covered = new Map<string, boolean>();
+  const covered = new Map<string, KnownRow>();
   let status: TotalsStatus = 'loading';
   let asked: object | null = null;
   let request: AbortController | null = null;
@@ -124,8 +124,8 @@ export function createPagedTotals(client: QueryClient, at: SliceAddress, source:
     stop: cancel,
     view(slice, pending, overrides) {
       if (settled === undefined) return new Map();
-      const saved = ownEditsOf(client, at).filter((edit) => covers(edit.after)).flatMap((edit) => deltaOf(edit.column, shownValue(edit.before, edit.column), shownValue(edit.after, edit.column), edit.after.rowVersion));
-      const shown = totalsWithDeltas(settled.columns, settled.watermark, [...saved, ...unsavedDeltas(slice, pending, overrides, covers, covered)]);
+      const saved = ownEditsOf(client, at).filter((edit) => covers(edit.after)).flatMap((edit) => savedDeltas(slice, edit));
+      const shown = joinUnits(totalsWithDeltas(splitByUnit(settled.columns), settled.watermark, [...saved, ...unsavedDeltas(slice, pending, overrides, covers, covered, settled)]));
       for (const code of shown.keys()) if (!columnIndexOf(slice).has(code)) shown.delete(code);
 
       return shown;
@@ -136,8 +136,36 @@ export function createPagedTotals(client: QueryClient, at: SliceAddress, source:
 /** Newer than any watermark: an edit that is only on the screen. */
 const NotSaved = '//////////8=';
 
+interface KnownRow {
+  readonly covered: boolean;
+  readonly row: RowDto;
+}
+
+/** Columns whose numbers are in the unit this column names. */
+const amountsOf = (slice: TableSliceDto, unitColumnCode: string): ColumnDto[] =>
+  slice.columns.filter((column) => column.unitColumnCode === unitColumnCode);
+
+/** The unit of the number of a stored row. */
+function unitIn(slice: TableSliceDto, row: RowDto, column: ColumnDto, edited: (columnCode: string) => unknown = () => undefined): number | null {
+  return unitOf(row, column, (code) => {
+    const unitColumn = columnIndexOf(slice).get(code);
+
+    return edited(code) ?? (unitColumn === undefined ? null : shownValue(row, unitColumn));
+  });
+}
+
+/** A saved number, or a saved unit: the numbers beside it that the same save left as they were go from one unit to the other. */
+function savedDeltas(slice: TableSliceDto, { column, before, after }: OwnEdit): TotalsDelta[] {
+  const moved = column.dataType === 'Unit'
+    ? amountsOf(slice, column.code).filter((amount) => shownValue(before, amount) === shownValue(after, amount))
+    : [column];
+
+  return moved.flatMap((amount) =>
+    deltasOf(amount, shownValue(before, amount), shownValue(after, amount), after.rowVersion, unitIn(slice, before, amount), unitIn(slice, after, amount)));
+}
+
 /** Edits over the cached rows (`pendingStore`, confirmed values) against those rows; a saved edit is in the row already - no delta. */
-function unsavedDeltas(slice: TableSliceDto, pending: ReadonlyMap<string, TotalsEdit>, overrides: ReadonlyMap<string, unknown>, covers: (row: RowDto) => boolean, covered: Map<string, boolean>): TotalsDelta[] {
+function unsavedDeltas(slice: TableSliceDto, pending: ReadonlyMap<string, TotalsEdit>, overrides: ReadonlyMap<string, unknown>, covers: (row: RowDto) => boolean, covered: Map<string, KnownRow>, settled: ServerTotals): TotalsDelta[] {
   const values = new Map<string, unknown>(overrides);
   for (const [key, edit] of pending) values.set(key, edit.value);
   const rows = rowIndexOf(slice);
@@ -152,15 +180,26 @@ function unsavedDeltas(slice: TableSliceDto, pending: ReadonlyMap<string, Totals
     const row = rows.get(rowKey);
     const column = columns.get(key.slice(split + 1));
     if (column === undefined) return [];
-    if (row !== undefined) {
-      covered.set(rowKey, covers(row));
+    if (row !== undefined) covered.set(rowKey, { covered: covers(row), row });
+    const known = covered.get(rowKey);
+    const edited = (code: string): unknown => values.get(`${rowKey}:${code}`);
+    if (column.dataType === 'Unit') {
+      if (known?.covered !== true) return [];
 
-      return covered.get(rowKey) === true ? deltaOf(column, shownValue(row, column), value, NotSaved) : [];
+      return amountsOf(slice, column.code).filter((amount) => !values.has(`${rowKey}:${amount.code}`)).flatMap((amount) => {
+        const number = shownValue(known.row, amount);
+
+        return deltasOf(amount, number, number, NotSaved, unitIn(slice, known.row, amount), unitIn(slice, known.row, amount, edited));
+      });
     }
+    // The unit of a row that was never here is not known: with units in the column its edit waits for the save.
+    if (known === undefined && (column.unitColumnCode != null || settled.columns[column.code]?.units != null)) return [];
+    const units = known === undefined ? ([null, null] as const) : ([unitIn(slice, known.row, column), unitIn(slice, known.row, column, edited)] as const);
+    if (row !== undefined) return known?.covered === true ? deltasOf(column, shownValue(row, column), value, NotSaved, ...units) : [];
     // Its page has left the cache (scrolled away, a refused save): the value the person saw is in the edit itself.
     const { before } = (pending.get(key) ?? {}) as { readonly before?: unknown };
 
-    return before === undefined || !(covered.get(rowKey) ?? covers({ rowKey } as RowDto)) ? [] : deltaOf(column, before ?? '', value, NotSaved);
+    return before === undefined || !(known?.covered ?? covers({ rowKey } as RowDto)) ? [] : deltasOf(column, before ?? '', value, NotSaved, ...units);
   });
 }
 
@@ -168,15 +207,21 @@ function shownValue(row: RowDto, column: ColumnDto): unknown {
   return storedOrDefault(row, column);
 }
 
-function deltaOf(column: ColumnDto, before: unknown, after: unknown, rowVersion: string): TotalsDelta[] {
+function deltasOf(column: ColumnDto, before: unknown, after: unknown, rowVersion: string, unitBefore: number | null, unitAfter: number | null): TotalsDelta[] {
   if (!isTotalableColumn(column)) return [];
   const from = addendOf(before);
   const to = addendOf(after);
   // A manual value taken back: the formula's own value is not known here, it comes with the re-read.
   if (to === null && (column.dataType === 'Formula' || column.dataType === 'Calculated')) return [];
+  if (unitBefore === unitAfter) return deltaOf(unitKey(column.code, unitAfter), from, to, rowVersion);
+
+  return [...deltaOf(unitKey(column.code, unitBefore), from, null, rowVersion), ...deltaOf(unitKey(column.code, unitAfter), null, to, rowVersion)];
+}
+
+function deltaOf(columnCode: string, from: string | null, to: string | null, rowVersion: string): TotalsDelta[] {
   if (from === to) return [];
   const scale = Math.max(...[from, to].map((value) => (value?.includes('.') === true ? value.length - value.indexOf('.') - 1 : 0)));
   const delta = unscale(scaledOf(to ?? '0', scale) - scaledOf(from ?? '0', scale), scale);
 
-  return [{ columnCode: column.code, delta, countDelta: (to === null ? 0 : 1) - (from === null ? 0 : 1), rowVersion }];
+  return [{ columnCode, delta, countDelta: (to === null ? 0 : 1) - (from === null ? 0 : 1), rowVersion }];
 }
