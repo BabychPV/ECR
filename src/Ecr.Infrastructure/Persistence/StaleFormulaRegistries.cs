@@ -64,7 +64,7 @@ internal static class StaleFormulaRegistries
          CROSS APPLY (SELECT TOP (2147483647) m.ChangedAt AS ChangedAt
                         FROM aud.RowChange AS m WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey)))
                        WHERE m.DocumentId = dm.DocumentId AND m.PeriodKey = {period}
-                         AND m.Origin = N'{Application.Documents.CellChangeOrigins.RegistryChanged}') AS m
+                         AND m.Origin IN ({RunlessOrigins})) AS m
          WHERE {NoRunSince("m", "pm.ProjectId", "dm.DocumentId", period)}
         """;
 
