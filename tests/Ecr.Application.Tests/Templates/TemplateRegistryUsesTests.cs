@@ -89,6 +89,54 @@ public sealed class TemplateRegistryUsesTests
         Assert.All(found, f => Assert.Equal((FormulaAttributeCheck.MessageKey, "S1 / T1 / Total"), (f.MessageKey, f.MessageParams!["place"])));
     }
 
+    /// <summary>F218: a path that goes on behind an attribute that is not a reference has nothing to read either.</summary>
+    [Theory]
+    [InlineData("REGFIELD([Fuel], 'RATE.CAP')", "FUEL.RATE")]
+    [InlineData("REGFIELD([Fuel], 'GROUP.RATE.CAP')", "GRP.RATE")]
+    [InlineData("REGSUM('FUEL', ROW.GROUP.RATE.CAP)", "GRP.RATE")]
+    [InlineData("REGFIELD(IF([Cap] > 0, [Fuel], REGFIND('PERMIT', 1)), 'RATE.CAP')", "")]
+    [InlineData("REGFIELD([Fuel], 'GROUP.RATE')", "")]
+    public void Path_behind_an_attribute_that_is_no_reference_is_found(string expression, string expected)
+    {
+        var (version, definitions) = Arrange(expression);
+
+        var found = FormulaAttributeCheck.Run(version, new RealFormulaEngine(), definitions);
+
+        Assert.Equal(expected, string.Join(',', found.Select(f => $"{f.MessageParams!["registry"]}.{f.MessageParams["field"]}")));
+        Assert.All(found, f => Assert.Equal("err.ECR-TMPL-0422.formulaAttributeNoReference", f.MessageKey));
+        Assert.All(
+            FormulaAttributeCheck.ToldTo(found, _ => false),
+            f => Assert.Equal(
+                ("err.ECR-TMPL-0422.formulaAttributeNoReferenceHidden", false),
+                (f.MessageKey, f.MessageParams!.ContainsKey("registry"))));
+    }
+
+    [Fact]
+    public void Path_through_a_reference_to_a_registry_that_is_switched_off_is_not_judged()
+    {
+        var (version, definitions) = Arrange("REGFIELD([Fuel], 'GROUP.RATE')");
+
+        Assert.Empty(FormulaAttributeCheck.Run(version, new RealFormulaEngine(), [.. definitions.Where(d => d.Code != "GRP")]));
+    }
+
+    /// <summary>F218: the active rules of a live table are looked at too, by the code of the rule.</summary>
+    [Theory]
+    [InlineData(true, "S1 / T1 / R1")]
+    [InlineData(false, "")]
+    public void Attribute_that_a_validation_rule_reads_is_found(bool active, string expected)
+    {
+        var (version, definitions) = Arrange("[Cap] + 1");
+        var table = version.Sheets[0].Tables[0];
+        var rule = new ValidationRule(
+            table.Id, EcrCode.Create("R1"), ValidationSeverity.Warning, 1, "REGFIELD([Fuel], 'CAP') > 0", Name("Above zero"));
+        rule.Update(rule.Severity, rule.Scope, rule.Expression, Name("Above zero"), columnDefId: null, isActive: active);
+        table.AddValidationRule(rule);
+
+        var found = FormulaAttributeCheck.Run(version, new RealFormulaEngine(), definitions);
+
+        Assert.Equal(expected, string.Join(',', found.Select(f => f.MessageParams!["place"])));
+    }
+
     [Fact]
     public void Attribute_read_by_a_deleted_formula_is_not_looked_for()
     {

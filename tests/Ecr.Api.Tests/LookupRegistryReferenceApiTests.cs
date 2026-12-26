@@ -199,15 +199,18 @@ public sealed class LookupRegistryReferenceApiTests(SqlServerFixture sql)
     /// <param name="attribute">The attribute the target of the reference has; the formula reads CAP.</param>
     /// <param name="published">Whether the draft is published.</param>
     /// <param name="seesRegistry">Whether the publisher may see registries: the name of one is told only then.</param>
+    /// <param name="inRule">F218: a validation rule of the table reads the attribute, not a formula.</param>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "F95d")]
-    [InlineData("CAP", true, true)]
-    [InlineData("OTHER", false, true)]
-    [InlineData("OTHER", false, false)]
+    [InlineData("CAP", true, true, false)]
+    [InlineData("OTHER", false, true, false)]
+    [InlineData("OTHER", false, false, false)]
+    [InlineData("CAP", true, true, true)]
+    [InlineData("OTHER", false, true, true)]
     public async Task A_formula_through_a_reference_to_an_attribute_that_is_not_there_is_not_published(
-        string attribute, bool published, bool seesRegistry)
+        string attribute, bool published, bool seesRegistry, bool inRule)
     {
         var draft = await ArrangeAsync();
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
@@ -221,10 +224,19 @@ public sealed class LookupRegistryReferenceApiTests(SqlServerFixture sql)
             link.PointTo(target.Id);
             db.RegistryFieldDefs.AddRange(
                 link, new RegistryFieldDef(target.Id, EcrCode.Create(attribute), Name(attribute), CellDataType.Decimal, 1));
-            var formula = new FormulaDef(
-                draft.TableId, FormulaScope.Column, $"REGFIELD(REGFIND('{owner.Code}', 'x'), 'LINK.CAP')", ExpressionDialect.Template);
-            formula.AssignColumn(await db.ColumnDefs.Where(c => c.TableDefId == draft.TableId).Select(c => c.Id).SingleAsync());
-            db.FormulaDefs.Add(formula);
+            var text = $"REGFIELD(REGFIND('{owner.Code}', 'x'), 'LINK.CAP')";
+            if (inRule)
+            {
+                db.ValidationRules.Add(new ValidationRule(
+                    draft.TableId, EcrCode.Create("R_CAP"), ValidationSeverity.Warning, 1, text + " > 0", Name("The capacity is above zero")));
+            }
+            else
+            {
+                var formula = new FormulaDef(draft.TableId, FormulaScope.Column, text, ExpressionDialect.Template);
+                formula.AssignColumn(await db.ColumnDefs.Where(c => c.TableDefId == draft.TableId).Select(c => c.Id).SingleAsync());
+                db.FormulaDefs.Add(formula);
+            }
+
             await db.SaveChangesAsync();
         }
 
