@@ -320,19 +320,19 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         Assert.Equal(made, await ModifiedAsync(beside));
 
         // One column retired: another view and another map, together.
-        await ExecuteAsync($"UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE Id = {v.Cols[YearCode(1, 1)]}");
+        await RetireAsync(v, true, $"Id = {v.Cols[YearCode(1, 1)]}");
         await GenerateAsync(v.VersionId, routing: false);
         Assert.NotEqual(made, await ModifiedAsync(beside));
         Assert.Equal(columns.Count - 1, await SlotsAsync(beside, gone: 0));
         Assert.Equal(1, await SlotsAsync(beside, gone: 1));
 
-        await ExecuteAsync($"UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE TableDefId = {v.TableId} AND CAST(SUBSTRING(Code, 2, 2) AS int) > 5");
+        await RetireAsync(v, true, $"TableDefId = {v.TableId} AND CAST(SUBSTRING(Code, 2, 2) AS int) > 5");
         await GenerateAsync(v.VersionId, routing: false);
         Assert.False(await ExistsAsync(beside));
         Assert.Equal(0, await SlotsAsync(beside));
 
         // A view of somebody else with that name is left alone.
-        await ExecuteAsync($"UPDATE cfg.ColumnDef SET IsDeleted = 0 WHERE TableDefId = {v.TableId}");
+        await RetireAsync(v, false, $"TableDefId = {v.TableId}");
         await ExecuteAsync($"CREATE VIEW rpt.[{beside}] AS SELECT 1 AS Mine");
         await GenerateAsync(v.VersionId, routing: false);
         Assert.Equal("Mine", Assert.Single(await QueryAsync($"SELECT name FROM sys.columns WHERE object_id = OBJECT_ID(N'rpt.[{beside}]')"))[0]);
@@ -363,7 +363,7 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         var gone = YearCode(1, 1);
         Assert.NotNull(expected[gone]);
         expected[gone] = null;
-        await ExecuteAsync($"UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE Id = {v.Cols[gone]}");
+        await RetireAsync(v, true, $"Id = {v.Cols[gone]}");
         await StableOnlyAsync(v);
         Same(expected, Assert.Single(await NamedAsync(mine)));
         await AddMonthColumnsAsync(v, 1, 80, 1);
@@ -406,7 +406,7 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         var mine = $"SELECT * FROM rpt.[{dataset}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'";
         Same(expected, Assert.Single(await NamedAsync(mine)));
 
-        await ExecuteAsync($"UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE TableDefId = {v.TableId} AND CAST(SUBSTRING(Code, 2, 2) AS int) <= 25");
+        await RetireAsync(v, true, $"TableDefId = {v.TableId} AND CAST(SUBSTRING(Code, 2, 2) AS int) <= 25");
         await AddMonthColumnsAsync(v, 1, 80, 2);
         await StableOnlyAsync(v, routing: 1);
         Assert.Contains("(m.Slot - 1) / 10", await DefinitionAsync(stable), StringComparison.Ordinal);
@@ -847,6 +847,13 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
 
     /// <summary>Triggers refuse another structure of a published version; the application clones it. For the places in a view both are the same.</summary>
     private Task FrozenAsync(Version v, bool frozen) => ExecuteAsync($"UPDATE cfg.TemplateVersion SET Status = {(frozen ? 1 : 0)} WHERE Id = {v.VersionId}");
+
+    private async Task RetireAsync(Version v, bool retired, string columns)
+    {
+        await FrozenAsync(v, false);
+        await ExecuteAsync($"UPDATE cfg.ColumnDef SET IsDeleted = {(retired ? 1 : 0)} WHERE {columns}");
+        await FrozenAsync(v, true);
+    }
 
     private async Task<List<Dictionary<string, object?>>> NamedAsync(string query)
     {
