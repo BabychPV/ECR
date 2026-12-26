@@ -4694,7 +4694,7 @@ LEFT JOIN (SELECT oc.PeriodKey, oc.TableRowId, oc.ColumnDefId, MAX(oc.ValueRegis
             WHERE oc.IsEmpty = 0 AND oc.ValueRegistryEntryId IS NOT NULL
             GROUP BY oc.PeriodKey, oc.TableRowId, oc.ColumnDefId) AS bo ON bo.PeriodKey = r.PeriodKey AND bo.TableRowId = r.Id AND bo.ColumnDefId = rp.ColumnDefId
 LEFT JOIN (SELECT bi.DocumentId, bi.TableDefId, ISNULL(bi.SheetCopyId, 0) AS CopyId, bi.PeriodKey / 100 AS YearNo, br.RowKey, b.ColumnDefId,
-                  CAST(MAX(bi.PeriodKey * CAST(4294967296 AS bigint) + b.ValueRegistryEntryId) % 4294967296 AS int) AS ValueRegistryEntryId
+                  CAST(MIN(bi.PeriodKey * CAST(4294967296 AS bigint) + b.ValueRegistryEntryId) % 4294967296 AS int) AS ValueRegistryEntryId
              FROM arc.TableInstance AS bi
              JOIN arc.TableRow AS br ON br.PeriodKey = bi.PeriodKey AND br.TableInstanceId = bi.Id AND br.IsDeleted = 0
              JOIN arc.CellValue AS b ON b.PeriodKey = br.PeriodKey AND b.TableRowId = br.Id AND b.IsEmpty = 0 AND b.ValueRegistryEntryId IS NOT NULL
@@ -4962,7 +4962,7 @@ LEFT JOIN (SELECT oc.PeriodKey, oc.TableRowId, oc.ColumnDefId, MAX(oc.ValueRegis
             WHERE oc.IsEmpty = 0 AND oc.ValueRegistryEntryId IS NOT NULL
             GROUP BY oc.PeriodKey, oc.TableRowId, oc.ColumnDefId) AS bo ON bo.PeriodKey = r.PeriodKey AND bo.TableRowId = r.Id AND bo.ColumnDefId = rp.ColumnDefId
 LEFT JOIN (SELECT bi.DocumentId, bi.TableDefId, ISNULL(bi.SheetCopyId, 0) AS CopyId, bi.PeriodKey / 100 AS YearNo, br.RowKey, b.ColumnDefId,
-                  CAST(MAX(bi.PeriodKey * CAST(4294967296 AS bigint) + b.ValueRegistryEntryId) % 4294967296 AS int) AS ValueRegistryEntryId
+                  CAST(MIN(bi.PeriodKey * CAST(4294967296 AS bigint) + b.ValueRegistryEntryId) % 4294967296 AS int) AS ValueRegistryEntryId
              FROM arc.TableInstance AS bi
              JOIN arc.TableRow AS br ON br.PeriodKey = bi.PeriodKey AND br.TableInstanceId = bi.Id AND br.IsDeleted = 0
              JOIN arc.CellValue AS b ON b.PeriodKey = br.PeriodKey AND b.TableRowId = br.Id AND b.IsEmpty = 0 AND b.ValueRegistryEntryId IS NOT NULL
