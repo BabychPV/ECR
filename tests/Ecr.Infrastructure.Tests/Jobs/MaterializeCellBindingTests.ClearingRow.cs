@@ -1,9 +1,13 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/MaterializeCellBindingTests.ClearingRow.cs
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Dictionaries;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
+using Ecr.Infrastructure.Tests.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -79,6 +83,79 @@ public sealed partial class MaterializeCellBindingTests
 
         Assert.Equal([(202601, column, 744m)], await NumbersAsync(stand));
         Assert.Equal(0, await RowsOfMarchAsync(stand));
+    }
+
+    /// <summary>March is submitted: it takes the values of a source, and a clearing adds no row to it, so it is not held back for one.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "clearing-creates-no-row")]
+    public async Task A_number_of_a_submitted_March_without_its_row_is_taken_back()
+    {
+        var (stand, _) = await TakenBackAsync();
+        await using var cleanup = stand;
+        var march = new ApprovalState(stand.Chain.DocumentId, stand.Chain.SheetDefId, 202603);
+        march.Submit(userId: 1, AfterAll);
+        stand.Db.ApprovalStates.Add(march);
+        await stand.Db.SaveChangesAsync();
+        await using var provider = await YearProviderAsync();
+        await RunMonthAsync(provider, stand, 3);
+
+        Assert.DoesNotContain(await NumbersAsync(stand), n => n.Value is not null);
+        Assert.Equal(0, await RowsOfMarchAsync(stand));
+    }
+
+    /// <summary>
+    /// The number was split between two permits. The parts go with the number, also when its month has no row: parts left behind would be
+    /// taken for the split of the next number and stand in the report by permit instead of it.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "clearing-creates-no-row")]
+    public async Task A_number_taken_back_takes_its_permit_parts_with_it()
+    {
+        var (stand, column) = await TakenBackAsync();
+        await using var cleanup = stand;
+        await SplitBetweenPermitsAsync(stand, column);
+        await using var provider = await YearProviderAsync();
+        await RunMonthAsync(provider, stand, 3);
+
+        Assert.DoesNotContain(await NumbersAsync(stand), n => n.Value is not null);
+        Assert.Equal(0, await RowsOfMarchAsync(stand));
+        Assert.Equal(0, await stand.Db.CellPermitParts.AsNoTracking().CountAsync(p => p.DocumentId == stand.Chain.DocumentId));
+    }
+
+    /// <summary>A permit in the header of the document, changed in the middle of March, and the number of March in two parts.</summary>
+    private static async Task SplitBetweenPermitsAsync(Stand stand, int column)
+    {
+        var db = stand.Db;
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var name = new LocalizedText(new Dictionary<string, string> { ["en"] = "Permit" });
+        var registry = new RegistryDef(EcrCode.Create($"PRM_CR{tag}"), name, isTemporal: true);
+        db.RegistryDefs.Add(registry);
+        await db.SaveChangesAsync();
+        var type = new PermitTypeDef(EcrCode.Create($"CR{tag}"), name, PermitCategory.Air, registry.Id);
+        type.Publish(null, AfterAll);
+        db.PermitTypeDefs.Add(type);
+        var first = new RegistryEntry(registry.Id, EcrCode.Create("P1"), name);
+        var second = new RegistryEntry(registry.Id, EcrCode.Create("P2"), name);
+        db.RegistryEntries.AddRange(first, second);
+        var field = new HeaderFieldDef(stand.Chain.TemplateVersionId, EcrCode.Create("PermitRef"), name, 1, CellDataType.Lookup);
+        field.SetLookup(registry.Id);
+        db.HeaderFieldDefs.Add(field);
+        await db.SaveChangesAsync();
+
+        var (document, table, row) = (stand.Chain.DocumentId, stand.Chain.TableDefId, stand.Chain.RowIds[0]);
+        var rowKey = await db.TableRows.Where(r => r.Id == row).Select(r => r.RowKeyValue).SingleAsync();
+        db.DocumentHeaderValues.Add(new DocumentHeaderValue(document, field.Id, new DocumentHeaderValueData { ValueRegistryEntryId = first.Id }));
+        db.PermitSegments.Add(PermitSegment.ForHeader(
+            document, field.Id, new DateOnly(2026, 3, 16), second.Id, await CellSourceBindingTestKit.AnyUserIdAsync(db), AfterAll));
+        db.CellPermitParts.Add(new CellPermitPart(
+            202603, document, table, null, rowKey, column, 1, first.Id, new DateOnly(2026, 3, 1), new DateOnly(2026, 3, 15), 360m));
+        db.CellPermitParts.Add(new CellPermitPart(
+            202603, document, table, null, rowKey, column, 2, second.Id, new DateOnly(2026, 3, 16), new DateOnly(2026, 3, 31), 384m));
+        await db.SaveChangesAsync();
     }
 
     private async Task<(Stand Stand, int Column)> TakenBackAsync()
