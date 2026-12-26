@@ -18,6 +18,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// </remarks>
 [Collection(SqlServerLargeCollection.Name)]
 public sealed class CalculationFreshnessBigJournalTests(SqlServerFixture sql)
+    : IClassFixture<SqlServerFixture>
 {
     /// <summary>Pages of one question for one month: the statement reads about a hundred, most of them not of the journal.</summary>
     private const long AllowedOfMonth = 500;
