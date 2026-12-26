@@ -22,11 +22,21 @@ public sealed class CellSourceStore(EcrDbContext db, Ecr.Application.Ports.IUnit
     /// <summary>Coverage journal events about the data of one tag for the period, newest first (<see cref="CellSourceHandler.Concerns"/>).</summary>
     /// <remarks>The index holds everything the conditions read: the events of the source in one month are looked through in it until enough of
     /// them are of this tag. ⚠ <c>PeriodKey IS NOT NULL</c> is verbatim the filter of <c>IX_CollectionCoverage_PeriodEvents</c>: with a parameter
-    /// the optimizer does not infer it from <c>PeriodKey = @period</c> for a filtered index.</remarks>
+    /// the optimizer does not infer it from <c>PeriodKey = @period</c> for a filtered index.
+    /// <para>
+    /// F54: JSON is read only where the text holds the number of the mapping or the tag as the codec writes them (<see cref="WrittenAs"/>). A source
+    /// with tens of thousands of events of other tags cost a second of the processor for one opened cell. The text only narrows: what counts is
+    /// still said by the two conditions over the JSON. The search is binary, over capital letters: by the rules of a language it costs more than
+    /// the JSON does.
+    /// </para>
+    /// </remarks>
     public const string PeriodEventsSql = $"""
         SELECT TOP (@take) c.Id, c.[Status], c.Details, c.CoveredFrom
         FROM itg.CollectionCoverage AS c
-        CROSS APPLY (SELECT CASE WHEN ISJSON(c.Details) = 1 THEN c.Details END AS Envelope) AS d
+        CROSS APPLY (SELECT CASE WHEN (CHARINDEX(@mapText COLLATE Latin1_General_100_BIN2, c.Details COLLATE Latin1_General_100_BIN2) > 0
+                                       OR CHARINDEX(UPPER(@pathText COLLATE Latin1_General_100_CI_AS) COLLATE Latin1_General_100_BIN2,
+                                                    UPPER(c.Details COLLATE Latin1_General_100_CI_AS) COLLATE Latin1_General_100_BIN2) > 0)
+                                      AND ISJSON(c.Details) = 1 THEN c.Details END AS Envelope) AS d
         WHERE c.SourceEntityId = @entity AND c.PeriodKey = @period
           AND c.[Status] IS NOT NULL AND c.PeriodKey IS NOT NULL
           AND c.[Status] IN ('{CollectionCoverage.PartialCoverage}', '{CollectionCoverage.SkippedNoData}', '{CollectionCoverage.SkippedPointCeiling}')
@@ -366,6 +376,9 @@ public sealed class CellSourceStore(EcrDbContext db, Ecr.Application.Ports.IUnit
         command.Parameters.Add("@period", SqlDbType.Int).Value = periodKey;
         command.Parameters.Add("@map", SqlDbType.Int).Value = map.MapId;
         command.Parameters.Add("@path", SqlDbType.NVarChar, 4000).Value = map.SourcePath;
+        command.Parameters.Add("@mapText", SqlDbType.NVarChar, 60).Value =
+            WrittenAs("mapId", map.MapId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        command.Parameters.Add("@pathText", SqlDbType.NVarChar, 4000).Value = WrittenAs("field", map.SourcePath);
 
         var result = new List<CellSourceEvent>();
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -379,6 +392,16 @@ public sealed class CellSourceStore(EcrDbContext db, Ecr.Application.Ports.IUnit
         }
 
         return result;
+    }
+
+    /// <summary>A parameter of an event as the text of its envelope holds it, <c>"name":"value"</c>: written by the codec, so its signs are escaped alike.</summary>
+    private static string WrittenAs(string name, string value)
+    {
+        var text = Ecr.Application.Ports.JobProgressMessageCodec.Encode(
+            new Ecr.Application.Ports.JobProgressMessageEnvelope("-", new Dictionary<string, string>(StringComparer.Ordinal) { [name] = value }));
+
+        // {"k":"-","p":{"name":"value"}}
+        return text[text.IndexOf($"\"{name}\"", StringComparison.Ordinal)..^2];
     }
 
     private async Task<SqlCommand> CommandAsync(string sql, CancellationToken ct)
