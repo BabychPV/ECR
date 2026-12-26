@@ -80,8 +80,13 @@ public sealed partial class IntegrationCellPatcher(
     IRecalcOutbox? outbox = null,
 
     // The moves to months in columns, remembered between the loads. `null` (a direct constructor in tests) - each patcher reads them.
-    Caching.MonthMoveMemory? moves = null) : ICellPatcher
+    Caching.MonthMoveMemory? moves = null,
+
+    // How long a write has waited since its plan (OwnerCellsAtCommit); `null` - the time of the machine.
+    TimeProvider? time = null) : ICellPatcher
 {
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+
     /// <summary>Intents of the writes whose recalculation the caller has not queued yet.</summary>
     private List<RecalcIntentTicket> _stored = [];
 
@@ -349,6 +354,7 @@ public sealed partial class IntegrationCellPatcher(
             var writing = new List<Target>();
             Dictionary<Target, PatchCellsOutcome> outcomes;
             HashSet<Target> taken = [];
+            var planned = _time.GetTimestamp();
 
             // ✎ D-603/D-118: slice access conditions are one per attempt: the "confirmation required" filtering in the plan and the handler's decisions
             // ask about the same instances (both outside the write transaction; under the lock the handler reads
@@ -385,7 +391,7 @@ public sealed partial class IntegrationCellPatcher(
                 }
                 else
                 {
-                    (outcomes, taken) = await HandAsync(writing, ct).ConfigureAwait(false);
+                    (outcomes, taken) = await HandAsync(writing, () => _time.GetElapsedTime(planned), ct).ConfigureAwait(false);
                 }
             }
 
@@ -496,16 +502,18 @@ public sealed partial class IntegrationCellPatcher(
     /// written at once: one transaction more, whatever the number of these tables.
     /// </summary>
     /// <param name="writing">Instances with a plan.</param>
+    /// <param name="sincePlan">The time since the plans began to be made.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The outcomes, and the instances left out: they are planned anew.</returns>
-    private async Task<(Dictionary<Target, PatchCellsOutcome> Outcomes, HashSet<Target> Taken)> HandAsync(List<Target> writing, CancellationToken ct)
+    private async Task<(Dictionary<Target, PatchCellsOutcome> Outcomes, HashSet<Target> Taken)> HandAsync(
+        List<Target> writing, Func<TimeSpan> sincePlan, CancellationToken ct)
     {
         var taken = new HashSet<Target>();
         while (writing.Count > 0)
         {
             using var intents = RecalcIntentsAtCommit.Begin(
                 db, outbox, writing.Select(t => (t.ProjectId, new CalculationTarget(t.DocumentId, t.PeriodKey))), _stored);
-            using var owners = OwnerCellsAtCommit.Begin(db, writing.SelectMany(CellsOfOwners));
+            using var owners = OwnerCellsAtCommit.Begin(db, writing.SelectMany(CellsOfOwners), sincePlan);
             try
             {
                 var outcomes = await patch
