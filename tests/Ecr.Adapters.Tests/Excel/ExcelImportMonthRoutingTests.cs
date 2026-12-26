@@ -33,7 +33,7 @@ namespace Ecr.Adapters.Tests.Excel;
 /// аркушів, план подається напряму), плюс роутер, декоратор сховища комірок, <c>RowStore</c> з роутером.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class ExcelImportMonthRoutingTests(SqlServerFixture sql) : IDisposable
+public sealed partial class ExcelImportMonthRoutingTests(SqlServerFixture sql) : IDisposable
 {
     private const int Oct = 202610;
     private const string Token = "q17-routing-apply";
@@ -227,7 +227,8 @@ public sealed class ExcelImportMonthRoutingTests(SqlServerFixture sql) : IDispos
         return JsonSerializer.Serialize(new ImportPlan(world.Doc.DocumentId, Oct, [diff]), Options);
     }
 
-    private (PatchCellsHandler Patch, UnitOfWork Uow) Patch(EcrDbContext db, int projectId, List<(char, int)> seen)
+    private (PatchCellsHandler Patch, UnitOfWork Uow) Patch(
+        EcrDbContext db, int projectId, List<(char, int)> seen, List<SheetPeriod>? sheets = null, IPermitBindingStore? bindings = null)
     {
         var clock = new TestClock(Now);
         var configuration = new ConfigurationBuilder()
@@ -273,10 +274,14 @@ public sealed class ExcelImportMonthRoutingTests(SqlServerFixture sql) : IDispos
         user.UserId.Returns(1);
 
         var cells = new MonthRoutedCellStore(new NormalizedCellStore(db), router, metadata, db);
-        var rows = new RowStore(db, new BulkCellLoader(sql.ConnectionString, 1000), clock, monthRouter: router);
+        var gate = new RecordingGate(new SheetEditGate(db), seen, sheets);
+        var rows = bindings is null
+            ? new RowStore(db, new BulkCellLoader(sql.ConnectionString, 1000), clock, monthRouter: router)
+            : new RowStore(
+                db, new BulkCellLoader(sql.ConnectionString, 1000), clock, structureGate: gate,
+                permits: PermitRows(db, bindings, gate, clock, router), monthRouter: router);
         var uow = new UnitOfWork(
             db, clock, bypass: new AdminBypassRecorder(_bypass, new AuditWriter(db), clock, Substitute.For<ICurrentUser>()));
-        var gate = new RecordingGate(new SheetEditGate(db), seen);
         var registries = new RegistryStore(db);
         var jobs = Substitute.For<IBackgroundJobScheduler>();
 
@@ -284,7 +289,7 @@ public sealed class ExcelImportMonthRoutingTests(SqlServerFixture sql) : IDispos
             cells, rows, new DocumentStore(db), new PeriodStore(db), metadata, access,
             new Ecr.Application.Validation.ValidationEngine(new RealFormulaEngine()),
             new MethodologyStore(db), registries, new DocumentHeaderStore(db), new AuditWriter(db), new AuditReader(db),
-            jobs, uow, user, clock, gate, new UnitCatalog(db), monthRouter: router);
+            jobs, uow, user, clock, gate, new UnitCatalog(db), permitBindings: bindings, monthRouter: router);
 
         return (patch, uow);
     }
@@ -435,17 +440,19 @@ public sealed class ExcelImportMonthRoutingTests(SqlServerFixture sql) : IDispos
     }
 
     /// <summary>Шлюз, що пише послідовність блокувань аркушів.</summary>
-    private sealed class RecordingGate(ISheetEditGate inner, List<(char, int)> seen) : ISheetEditGate
+    private sealed class RecordingGate(ISheetEditGate inner, List<(char, int)> seen, List<SheetPeriod>? sheets = null) : ISheetEditGate
     {
         public async Task<DocumentStatus> EnterEditAsync(long documentId, int sheetDefId, PeriodKey periodKey, CancellationToken ct)
         {
             seen.Add(('E', periodKey.Value));
+            sheets?.Add(new SheetPeriod(sheetDefId, null, periodKey.Value));
             return await inner.EnterEditAsync(documentId, sheetDefId, periodKey, ct);
         }
 
         public async Task<DocumentStatus> EnterEditNoWaitAsync(long documentId, int sheetDefId, PeriodKey periodKey, CancellationToken ct)
         {
             seen.Add(('N', periodKey.Value));
+            sheets?.Add(new SheetPeriod(sheetDefId, null, periodKey.Value));
             return await inner.EnterEditNoWaitAsync(documentId, sheetDefId, periodKey, ct);
         }
 

@@ -507,7 +507,7 @@ describe('ImportPanel: синхронне застосування повтор�
     importBusyRetry.delaysMs = [...Default];
   });
 
-  function busy(): Response {
+  function busy(messageKey = 'err.ECR-DOC-4091.sheetBeingSubmitted'): Response {
     return new Response(
       JSON.stringify({
         type: 'https://ecr/errors/ECR-DOC-4091',
@@ -516,7 +516,7 @@ describe('ImportPanel: синхронне застосування повтор�
         detail: 'busy',
         errorCode: 'ECR-DOC-4091',
         correlationId: 'corr-1',
-        messageKey: 'err.ECR-DOC-4091.sheetBeingSubmitted',
+        messageKey,
       }),
       { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
     );
@@ -578,9 +578,30 @@ describe('ImportPanel: синхронне застосування повтор�
     expect(show).not.toHaveBeenCalledWith(expect.objectContaining({ color: 'statusError' }));
   });
 
+  it('data that are busy once (lockTimeout): applied without the person, no error shown', async () => {
+    const show = vi.spyOn(notifications, 'show');
+    let n = 0;
+    const server = serve(() => {
+      n += 1;
+
+      return n === 1
+        ? busy('err.ECR-DOC-4091.lockTimeout')
+        : new Response(JSON.stringify({ appliedCells: 1, rowVersions: {}, validation: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+    });
+
+    await openPreview();
+    await userEvent.click(screen.getByRole('button', { name: '⟦import.apply⟧' }));
+
+    await vi.waitFor(() => expect(server.applyCalls()).toBe(2));
+    expect(show).not.toHaveBeenCalledWith(expect.objectContaining({ color: 'statusError' }));
+  });
+
   it('постійний 409: рівно 1 + 3 спроби, далі людині показано відмову', async () => {
     const show = vi.spyOn(notifications, 'show');
-    const server = serve(busy);
+    const server = serve(() => busy());
 
     await openPreview();
     await userEvent.click(screen.getByRole('button', { name: '⟦import.apply⟧' }));

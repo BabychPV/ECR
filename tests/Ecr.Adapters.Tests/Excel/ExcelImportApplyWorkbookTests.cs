@@ -313,10 +313,11 @@ public sealed partial class ExcelImportApplyWorkbookTests(SqlServerFixture sql) 
     /// <param name="gates">What stands around the real sheet gate.</param>
     /// <param name="decide">Completes the decisions of the real service.</param>
     /// <param name="decided">Runs once the rights of the workbook are decided, before anything is written.</param>
+    /// <param name="previews">Where the preview is kept; <c>null</c> - it is there forever.</param>
     private (ExcelImporter Importer, PatchCellsHandler Patch) Parts(
         EcrDbContext db, AccessProfile profile, string plan, IBackgroundJobScheduler? jobs = null, IUnitOfWork? uow = null,
         Func<ISheetEditGate, ISheetEditGate>? gates = null, Func<CellAddress, EditDecision, EditDecision>? decide = null,
-        Func<Task>? decided = null)
+        Func<Task>? decided = null, IImportPreviewStore? previews = null)
     {
         var clock = new TestClock(Now);
         var metadata = new MetadataCache(_memory, db);
@@ -368,8 +369,11 @@ public sealed partial class ExcelImportApplyWorkbookTests(SqlServerFixture sql) 
         var user = Substitute.For<ICurrentUser>();
         user.UserId.Returns(1);
 
-        var previews = Substitute.For<IImportPreviewStore>();
-        previews.FindAsync(Token, Arg.Any<CancellationToken>()).Returns(plan);
+        if (previews is null)
+        {
+            previews = Substitute.For<IImportPreviewStore>();
+            previews.FindAsync(Token, Arg.Any<CancellationToken>()).Returns(plan);
+        }
 
         var cells = new NormalizedCellStore(db);
         var rows = new RowStore(db, new BulkCellLoader(sql.ConnectionString, 1000), clock);
