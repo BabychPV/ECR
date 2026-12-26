@@ -2274,20 +2274,24 @@ public sealed class MigrateDocumentVersionHandler(
     internal const string TypedNotRecognisedWarning = "typedNumbersNotRecognised";
 
     /// <summary>
-    /// F183: the columns whose numbers can no longer be told from those of the source after the move (<see cref="TypedNumberDoubts"/>). One command for a
-    /// project without renames; the journal is read only when a column is in doubt, in one command for all documents.
+    /// F183: the columns whose numbers can no longer be told from those of the source after the move (<see cref="TypedNumberDoubts"/>), and those with cells
+    /// that only the new version connects to a source. Two commands for a project without renames; the journal is read only when a column is in doubt or
+    /// newly connected, in one command for all documents.
     /// </summary>
     private async Task<IReadOnlyList<VersionMigrationItem>> TypedNotRecognisedAsync(
         int projectId, TemplateVersionSnapshot from, TemplateVersionSnapshot to, int sourceVersionId, int targetVersionId, VersionMigrationPlan plan,
         CancellationToken ct)
     {
         var byMonth = plan.MonthColumns.Select(c => c.SourceColumnDefId).ToHashSet();
+        var bound = TypedNumberDoubts.NewlyBound(
+            await store.ListCellBindingsAsync(sourceVersionId, targetVersionId, ct).ConfigureAwait(false), plan, targetVersionId);
+        var boundColumns = bound.Select(b => b.SourceColumnId).ToHashSet();
         var history = await store.ReadColumnHistoryAsync(
             projectId, sourceVersionId,
-            [.. plan.ColumnRenames.SelectMany(r => new[] { r.FromColumnDefId, r.ToColumnDefId }).Concat(byMonth).Distinct().Order()], ct).ConfigureAwait(false);
+            [.. plan.ColumnRenames.SelectMany(r => new[] { r.FromColumnDefId, r.ToColumnDefId }).Concat(byMonth).Concat(boundColumns).Distinct().Order()], ct).ConfigureAwait(false);
         var entries = TypedNumberDoubts.Find(
             history, plan.ColumnRenames, plan.Columns.ToDictionary(c => c.SourceColumnDefId, c => c.TargetColumnDefId), byMonth,
-            sourceVersionId, targetVersionId, TypedNumberDoubts.EntriesFollowRenames);
+            sourceVersionId, targetVersionId, TypedNumberDoubts.EntriesFollowRenames, boundColumns);
         if (entries.Count == 0)
         {
             return [];
@@ -2298,7 +2302,7 @@ public sealed class MigrateDocumentVersionHandler(
         var numbers = await store.CountTypedNumbersInDoubtAsync(
             projectId, plan.FromPeriodKey,
             [.. entries.SelectMany(e => e.TargetColumnId is null ? months[e.SourceColumnId].Select(id => e with { TargetColumnId = id }) : [e])],
-            ct).ConfigureAwait(false);
+            bound, ct).ConfigureAwait(false);
         var before = PathsOf(from);
         var after = PathsOf(to);
         var target = plan.Columns.ToDictionary(c => c.SourceColumnDefId, c => c.TargetColumnDefId);

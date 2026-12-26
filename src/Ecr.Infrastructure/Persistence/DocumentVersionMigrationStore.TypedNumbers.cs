@@ -50,7 +50,8 @@ public sealed partial class DocumentVersionMigrationStore
     /// <summary>
     /// The cells with a typed number that no certain entry has replaced by a later number, and that the load may not know as typed: the entry is in doubt, or
     /// a later one says that the cell was emptied. This cell holds a number, so another one was emptied; the load cannot see that. A number the project has
-    /// left behind on another version can no longer be lost: the cell has to hold something.
+    /// left behind on another version can no longer be lost: the cell has to hold something. Also a typed number in a cell that the new version connects
+    /// to a source (<c>@bindings</c>): there only the mark of a manual value holds a number.
     /// </summary>
     /// <remarks>
     /// The last entry of a column is the one with the highest <c>Id</c>, as in <c>IntegrationCellPatcher.ManualCellsSql</c>. The index of the journal is
@@ -67,6 +68,8 @@ public sealed partial class DocumentVersionMigrationStore
         INSERT INTO @entry (EntryId, SourceId, InDoubt) SELECT EntryId, SourceId, MAX(CAST(InDoubt AS int)) FROM @asked GROUP BY EntryId, SourceId;
         DECLARE @place TABLE (SourceId int NOT NULL, ColumnDefId int NOT NULL, PRIMARY KEY (SourceId, ColumnDefId));
         INSERT INTO @place (SourceId, ColumnDefId) SELECT SourceId, SourceId FROM @asked UNION SELECT SourceId, TargetId FROM @asked WHERE TargetId IS NOT NULL;
+        DECLARE @bound TABLE (SourceId int NOT NULL, RowKey nvarchar(100) NOT NULL, MonthNumber int NULL, INDEX IX_bound CLUSTERED (SourceId, RowKey));
+        INSERT INTO @bound (SourceId, RowKey, MonthNumber) SELECT b.s, b.r, b.m FROM OPENJSON(@bindings) WITH (s int, r nvarchar(100), m int) AS b;
         DECLARE @column TABLE (Id int NOT NULL PRIMARY KEY);
         INSERT INTO @column (Id) SELECT DISTINCT EntryId FROM @entry;
         DECLARE @last TABLE (RowId bigint NOT NULL, ColumnDefId int NOT NULL, LastId bigint NOT NULL, ChangedAt datetime2(3) NOT NULL,
@@ -91,7 +94,7 @@ public sealed partial class DocumentVersionMigrationStore
                        COUNT(*) OVER (PARTITION BY l.RowId, e.SourceId) AS Entries
                   FROM @last AS l
                  INNER HASH JOIN @entry AS e ON e.EntryId = l.ColumnDefId) AS k
-         WHERE k.AnyDoubt = 1 OR k.Entries > 1
+         WHERE k.AnyDoubt = 1 OR k.Entries > 1 OR EXISTS (SELECT 1 FROM @bound AS b WHERE b.SourceId = k.SourceId)
         OPTION (RECOMPILE);
         DECLARE @person TABLE (RowId bigint NOT NULL, SourceId int NOT NULL, PRIMARY KEY (RowId, SourceId));
         IF EXISTS (SELECT 1 FROM @cell)
@@ -119,8 +122,16 @@ public sealed partial class DocumentVersionMigrationStore
                                MAX(CASE WHEN s.InDoubt = 0 AND s.IsNumber = 1 THEN s.LastId END) OVER (PARTITION BY s.RowId, s.SourceId) AS NumberId,
                                MAX(CASE WHEN s.IsNumber = 0 THEN s.LastId END) OVER (PARTITION BY s.RowId, s.SourceId) AS EmptiedId
                           FROM @said AS s) AS o
-                 WHERE o.IsTyped = 1 AND o.LastId >= ISNULL(o.NumberId, 0) AND (o.InDoubt = 1 OR o.EmptiedId > o.LastId)
-                   AND EXISTS (SELECT 1 FROM doc.TableRow AS r WHERE r.PeriodKey = o.PeriodKey AND r.Id = o.RowId AND r.IsDeleted = 0)
+                 WHERE o.IsTyped = 1 AND o.LastId >= ISNULL(o.NumberId, 0)
+                   AND EXISTS (SELECT 1 FROM doc.TableRow AS r
+                                WHERE r.PeriodKey = o.PeriodKey AND r.Id = o.RowId AND r.IsDeleted = 0
+                                  AND (o.InDoubt = 1 OR o.EmptiedId > o.LastId
+                                       OR (EXISTS (SELECT 1 FROM @bound AS b
+                                                    WHERE b.SourceId = o.SourceId AND b.RowKey = r.RowKey
+                                                      AND (b.MonthNumber IS NULL OR b.MonthNumber = o.PeriodKey % 100))
+                                           AND NOT EXISTS (SELECT 1 FROM @place AS m
+                                                             JOIN doc.CellFormulaOverride AS f ON f.ColumnDefId = m.ColumnDefId
+                                                            WHERE m.SourceId = o.SourceId AND f.PeriodKey = o.PeriodKey AND f.TableRowId = o.RowId))))
                    AND EXISTS (SELECT 1 FROM @place AS p
                                  JOIN doc.CellValue AS v ON v.ColumnDefId = p.ColumnDefId
                                 WHERE p.SourceId = o.SourceId AND v.PeriodKey = o.PeriodKey AND v.TableRowId = o.RowId AND v.IsEmpty = 0)) AS n
@@ -151,10 +162,22 @@ public sealed partial class DocumentVersionMigrationStore
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<CellBindingOfVersion>> ListCellBindingsAsync(int sourceVersionId, int targetVersionId, CancellationToken ct)
+        => await (
+                from b in db.CellSourceBindings.AsNoTracking()
+                join t in db.TableDefs.AsNoTracking() on b.TableDefId equals t.Id
+                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+                where b.IsActive && (s.TemplateVersionId == sourceVersionId || s.TemplateVersionId == targetVersionId)
+                select new CellBindingOfVersion(s.TemplateVersionId, b.ColumnDefId, b.RowKey))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<int, long>> CountTypedNumbersInDoubtAsync(
-        int projectId, int fromPeriodKey, IReadOnlyCollection<TypedNumberEntry> entries, CancellationToken ct)
+        int projectId, int fromPeriodKey, IReadOnlyCollection<TypedNumberEntry> entries, IReadOnlyCollection<NewlyBoundCell> bound, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(entries);
+        ArgumentNullException.ThrowIfNull(bound);
         if (entries.Count == 0)
         {
             return new Dictionary<int, long>();
@@ -169,6 +192,10 @@ public sealed partial class DocumentVersionMigrationStore
                 new SqlParameter("@projectId", projectId),
                 new SqlParameter("@fromPeriodKey", fromPeriodKey),
                 new SqlParameter("@entries", System.Data.SqlDbType.NVarChar, -1) { Value = asked },
+                new SqlParameter("@bindings", System.Data.SqlDbType.NVarChar, -1)
+                {
+                    Value = JsonSerializer.Serialize(bound.Select(b => new { s = b.SourceColumnId, r = b.RowKey, m = b.Month })),
+                },
                 TemplateParameter(),
                 PrimaryParameter())
             .ToListAsync(ct)

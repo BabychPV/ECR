@@ -109,7 +109,7 @@ public sealed class TypedNumbersInDoubtSqlTests(SqlServerFixture sql)
         var numbers = await new DocumentVersionMigrationStore(db).CountTypedNumbersInDoubtAsync(
             doc.ProjectId, 0,
             [new TypedNumberEntry(source, source, doc.ColumnDefIds[0], InDoubt: true), new TypedNumberEntry(source, source, doc.ColumnDefIds[1], InDoubt: true)],
-            CancellationToken.None);
+            [], CancellationToken.None);
 
         Assert.Equal(1L, numbers.GetValueOrDefault(source));
     }
@@ -149,7 +149,7 @@ public sealed class TypedNumbersInDoubtSqlTests(SqlServerFixture sql)
         var (cell, other) = (doc.ColumnDefIds[1], doc.ColumnDefIds[2]);
         var numbers = await new DocumentVersionMigrationStore(db).CountTypedNumbersInDoubtAsync(
             doc.ProjectId, 0, [new TypedNumberEntry(cell, cell, cell, InDoubt: false), new TypedNumberEntry(other, cell, cell, InDoubt: true)],
-            CancellationToken.None);
+            [], CancellationToken.None);
         return numbers.GetValueOrDefault(cell);
     }
 
