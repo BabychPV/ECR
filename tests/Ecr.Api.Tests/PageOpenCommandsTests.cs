@@ -57,6 +57,12 @@ public sealed partial class PageOpenCommandsTests(SqlServerFixture sql)
         var wrong = new StringBuilder();
         foreach (var (url, ceiling) in Requests(first, document, instance, methodology))
         {
+            // The catalogue of texts looks for a new revision every few seconds, whatever the factory says; a slow run may meet that moment here.
+            if (url.Contains("/ui-strings/", StringComparison.Ordinal))
+            {
+                await OfAsync(client, url).ConfigureAwait(true);
+            }
+
             var (status, commands) = await OfAsync(client, url).ConfigureAwait(true);
 
             // The rows of an approved month are compared with the approved bindings: one command more where the inputs of a table are asked for.
