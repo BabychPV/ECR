@@ -64,7 +64,7 @@ public sealed class StatusNumberingTests
         // довга, широка (_vN), широка стабільна (RPT-STABLE) і «за дозволом» (j5, rpt.v_DocumentCellsByPermit) вʼюхи:
         // статус - колонка в кожній (довга й «за дозволом» — двома гілками, гарячою й архівною, R-1; текст стабільної
         // збирається з однієї голови, тож у файлі вона одна)
-        // fx-one-cell-two-numbers: the long view has two parts more (computed copies of other months) - the same expression, no new numbering.
-        Assert.Equal(8, System.Text.RegularExpressions.Regex.Count(sql, @"COALESCE\(a\.Status, 0\)"));
+        // area-f-owner-month-once: the two parts of the long view with computed copies of other months are gone, so six.
+        Assert.Equal(6, System.Text.RegularExpressions.Regex.Count(sql, @"COALESCE\(a\.Status, 0\)"));
     }
 }
