@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/ReaderMonthMarksTests.Routing.cs
+using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Jobs;
@@ -60,6 +61,35 @@ public sealed partial class ReaderMonthMarksTests
         Assert.Equal([Jan, .. LaterMonths.Append(Feb).Distinct().Order()], ofFew);
         Assert.Equal(Enumerable.Range(Jan, 12), ofYear);
         Assert.Equal(fewCost.Commands, yearCost.Commands);
+    }
+
+    /// <summary>
+    /// The job of the formulas is lost after an edit of a common column, kept in January. The formula of every month reads it from there, so each of
+    /// them has the old number; without the setting only January does.
+    /// </summary>
+    [Theory]
+    [Trait("Finding", "F180")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_lost_job_marks_the_formulas_of_the_months_that_read_a_routed_column(bool routing)
+    {
+        var s = await FormulasOnlyAsync(kind: 0, offset: null);
+        await using (var db = s.Builder.CreateContext())
+        {
+            using var memory = new MemoryCache(new MemoryCacheOptions());
+            var configuration = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { [MonthColumnRouter.EnabledKey] = routing ? "true" : "false" })
+                .Build();
+            var marks = new ReaderMonthMarks(
+                db, new TestClock(DateTime.UtcNow), Substitute.For<ITemplateLayoutRegistry>(), new ScriptRuntimeStore(db),
+                metadata: new MetadataCache(memory, db), router: new MonthColumnRouter(db, configuration));
+            await new FailedFormulaJobMarks(db, marks).OnNotDoneAsync(
+                "lost",
+                JsonSerializer.Serialize(new FormulaRecalculationRequest(0, Jan, [new DirtyCell(1, s.Common, PeriodKey: Jan)], s.Doc.DocumentId)),
+                CancellationToken.None);
+        }
+
+        Assert.Equal(routing ? [Jan, Feb, Mar] : [Jan], await OutOfDateAsync(s));
     }
 
     private async Task<(List<int> Months, ConnectionCost Cost)> AskedAsync(Scenario s, bool routing)

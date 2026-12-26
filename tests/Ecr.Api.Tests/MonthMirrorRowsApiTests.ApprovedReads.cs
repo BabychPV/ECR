@@ -81,6 +81,30 @@ public sealed partial class MonthMirrorRowsApiTests
             },
             beforeStart: s => AddReaderAsync(s, "PLAIN", "M10", byIndex ? "MV" : null));
 
+    /// <summary>
+    /// F180: the same with a page per month and the setting on. A row added in the open October is kept in the first month and in October, once for the year,
+    /// and the approved November does not get it: its number is the one of today, so it is not out of date.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F180")]
+    public async Task A_row_added_in_an_open_month_with_the_setting_on_does_not_call_the_approved_month_out_of_date()
+    {
+        var s = await ArrangeAsync(instanceMonths: [1, 10, 11]).ConfigureAwait(true);
+        await AddReaderAsync(s, "PLAIN", "M10", link: null).ConfigureAwait(true);
+        await ApproveAsync(s, 11, markIsKnown: true).ConfigureAwait(true);
+        var (app, client) = await BootAsync(s, flag: true).ConfigureAwait(true);
+        using var _ = app;
+        using var __ = client;
+        Assert.Empty(await ApprovedMarksAsync(s).ConfigureAwait(true));
+
+        await ExpectAsync(app, HttpStatusCode.Created, PostRowAsync(client, s, Oct, "LATER")).ConfigureAwait(true);
+
+        Assert.Equal([Jan, Oct], (await LiveRowsAsync(s, "LATER").ConfigureAwait(true)).Select(r => r.Period).Order());
+        Assert.Empty(await ApprovedMarksAsync(s).ConfigureAwait(true));
+    }
+
     private static async Task<List<int>> ApprovedMarksAsync(Scenario s)
     {
         await using var db = s.Builder.CreateContext();
