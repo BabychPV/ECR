@@ -132,7 +132,7 @@ public sealed class RptContractTests(SqlServerFixture sql)
 
         // F171: the view with the calculated numbers has the same columns in the same places, and what tells its numbers apart behind them.
         Assert.Equal(
-            [.. earlier, "DataType", "SheetNameL10n", "ColumnMonth", "ColumnKind"],
+            [.. earlier, "DataType", "SheetNameL10n", "ColumnMonth", "ColumnKind", "PartState"],
             (await ColumnsAsync("rpt", "v_DocumentNumbersByPermit")).Select(c => c.Name));
     }
 
