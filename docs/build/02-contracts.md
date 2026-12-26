@@ -9209,3 +9209,14 @@ reopened, or a person leaves the approved one.
 - Projects of that kind made before stay open and unchanged. Their next year is made with the versions they have. Their documents may move to the next version if the present one has month columns too.
 - The page of a document keeps a copy for every period in such a project (`DocumentSummary.PeriodKind`): the address of the second quarter opens it.
 - No new database objects, no migration.
+
+## A library edition and the methodologies that import it (batch 23, F95a, F95b)
+
+- `POST /api/v1/methodologies/{id}/versions/{versionId}/publish` for a library compares its importers before and after the edition: only those that count
+  now (the newest published version, and versions that a month not yet approved takes), directly or through other libraries, on the days of this edition.
+- Refused only when with this edition an importer would read a retired field that it did not read before:
+  `422 ECR-REG-0422`, `messageKey = err.ECR-REG-0422.libraryReadsRetired`, details `library`, `reader`, `fieldCode`, `registryCode`. Until now the refusal
+  was `publishReadsRetired`/`publishMayReadRetired` and named any importer of any library.
+- Otherwise published, and `warnings` (texts, as before) names an importer that read a retired field already and one that cannot be calculated now, with the
+  reason: the first 10, the rest as a number. Without `Calculation.View` only the number. The same texts are in the record of the publication.
+- No new fields in the answer, no migration.

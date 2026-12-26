@@ -134,6 +134,10 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
             .ToListAsync(ct).ConfigureAwait(false);
 
     /// <inheritdoc />
+    public async Task<IReadOnlySet<int>> ListImporterVersionsAsync(int libraryMethodologyId, CancellationToken ct)
+        => (await RegistryUseStore.ImportersOfAsync(db, libraryMethodologyId, ct).ConfigureAwait(false)).Keys.ToHashSet();
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<ScriptSource>> ListScriptSourcesAsync(
         IReadOnlyCollection<int> methodologyVersionIds, CancellationToken ct)
     {
