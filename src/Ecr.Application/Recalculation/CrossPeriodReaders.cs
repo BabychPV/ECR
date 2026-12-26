@@ -112,33 +112,7 @@ public static class CrossPeriodReaders
                 continue;
             }
 
-            switch (dependency.DependsOnKind)
-            {
-                case CrossPeriodKind:
-                    // Читач у періоді r читає r+value; джерело s ⇒ r = s − value.
-                    var reader = sourceSequence - value;
-                    if (reader != sourceSequence && existing.Contains(reader))
-                    {
-                        result.Add(reader);
-                    }
-
-                    break;
-
-                case AbsoluteKind when value == sourceSequence:
-                    // Формула шаблону — одна на всі періоди: читач — будь-який інший період року.
-                    foreach (var sequence in existing)
-                    {
-                        if (sequence != sourceSequence)
-                        {
-                            result.Add(sequence);
-                        }
-                    }
-
-                    break;
-
-                default:
-                    break;
-            }
+            result.UnionWith(existing.Where(month => ReadsOtherMonth(dependency.DependsOnKind, value, month, sourceSequence)));
         }
 
         return result;
@@ -269,14 +243,7 @@ public static class CrossPeriodReaders
                     continue;
                 }
 
-                var readsSource = dependency.DependsOnKind switch
-                {
-                    CrossPeriodKind => readerSequence + value == source.SourceSequence,
-                    AbsoluteKind => value == source.SourceSequence && readerSequence != source.SourceSequence,
-                    _ => false,
-                };
-
-                if (readsSource
+                if (ReadsOtherMonth(dependency.DependsOnKind, value, readerSequence, source.SourceSequence)
                     && dependency.TableDefId == source.TableDefId
                     && ReadsColumn(dependency, source.ColumnDefId))
                 {
@@ -322,6 +289,20 @@ public static class CrossPeriodReaders
 
         return result;
     }
+
+    /// <summary>Whether a formula of the month <paramref name="reader"/> reads the page of the other month <paramref name="source"/>.</summary>
+    /// <param name="kind"><c>FormulaDependency.DependsOnKind</c>.</param>
+    /// <param name="offset"><c>FormulaDependency.PeriodOffset</c>: the offset, or the number of the fixed month.</param>
+    /// <param name="reader">Number of the month in the year.</param>
+    /// <param name="source">Number of the other month.</param>
+    /// <remarks>For a column that every month keeps for itself; otherwise <see cref="ReadsKeptOncePerYear"/>.</remarks>
+    public static bool ReadsOtherMonth(byte kind, short? offset, int reader, int source)
+        => offset is { } value && value != 0 && reader != source && kind switch
+        {
+            CrossPeriodKind => reader + value == source,
+            AbsoluteKind => value == source,
+            _ => false,
+        };
 
     /// <summary>
     /// Whether a formula of the month <paramref name="reader"/> reads a column that one month keeps for the whole year, after an edit on the page of

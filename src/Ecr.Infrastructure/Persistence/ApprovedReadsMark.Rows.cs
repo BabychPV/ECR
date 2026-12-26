@@ -30,7 +30,8 @@ internal static partial class ApprovedReadsMark
     /// <param name="TableCode">Table.</param>
     /// <param name="RowId">The lowest id of these rows, the one of the moment if they were there; 0 - older than any approval.</param>
     /// <param name="At">When the first of them changed.</param>
-    internal sealed record RowsChanged(DateTime Since, int PeriodKey, string TableCode, long RowId, DateTime At);
+    /// <param name="Was">They were there at the moment. A row added since is <c>false</c>, except in a month that was not compared.</param>
+    internal sealed record RowsChanged(DateTime Since, int PeriodKey, string TableCode, long RowId, DateTime At, bool Was);
 
     /// <summary>
     /// The months are counted from the index alone. The records of the months with the fewest, up to <see cref="RowRecords"/> together, are looked up
@@ -81,7 +82,7 @@ internal static partial class ApprovedReadsMark
               FROM @s AS s
               JOIN @w AS w ON w.ChangedAt > s.Since)
         SELECT f.Since AS Since, f.PeriodKey AS PeriodKey, t.Code AS TableCode,
-               MIN(CASE WHEN f.Was = 1 THEN f.FirstId ELSE f.LastId END) AS RowId, MIN(f.At) AS At
+               MIN(CASE WHEN f.Was = 1 THEN f.FirstId ELSE f.LastId END) AS RowId, MIN(f.At) AS At, CAST(f.Was AS bit) AS Was
           FROM (SELECT e.Since, e.PeriodKey, e.TableDefId, e.Was, e.FirstId, e.LastId, e.At
                   FROM ends AS e
                  WHERE e.R = 1 AND (e.Was <> e.IsNow OR (e.Was = 1 AND e.FirstId <> e.LastId))

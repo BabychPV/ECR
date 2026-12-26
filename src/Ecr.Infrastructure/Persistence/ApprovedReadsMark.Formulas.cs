@@ -1,0 +1,439 @@
+// src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.Formulas.cs
+using System.Text.Json;
+using Ecr.Application.Ports;
+using Ecr.Application.Recalculation;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
+using Ecr.Infrastructure.Jobs;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+
+namespace Ecr.Infrastructure.Persistence;
+
+/// <content>
+/// F210: what the formulas of an approved sheet read of other months of the year. Which months: the rule of the calculation itself
+/// (<see cref="CrossPeriodReaders"/>). What was changed: the comparison of the methodologies, in the same command.
+/// </content>
+/// <remarks>
+/// Not marked: an approved month whose total of the year became another one (the total belongs to the year, not to the month), and a value of another
+/// sheet of the same month.
+/// </remarks>
+internal static partial class ApprovedReadsMark
+{
+    private const string FormulasKind = "approved-formula-reads";
+
+    /// <summary>A column of which more rows than this are read by name counts as read in every row: a mark too many, never one that is missing.</summary>
+    private const int NamedRows = 500;
+
+    private const int MonthsOfYear = 12;
+
+    /// <summary>
+    /// What the formulas read, for the approvals of the sheets that read another month. Months: bit m for the record of month m. SheetCopyId: the copy
+    /// whose rows are read, 0 - the original. RowSet: the rows that are read by name, NULL - any.
+    /// </summary>
+    private const string FormulaReadsSql =
+        """
+        DECLARE @f TABLE (N int NOT NULL, ColumnDefId int NOT NULL, Months int NOT NULL, SheetCopyId bigint NOT NULL, RowSet int NULL,
+                          RowMark bigint NULL, TableDefId int NOT NULL, PRIMARY KEY (N, ColumnDefId));
+        INSERT INTO @f (N, ColumnDefId, Months, SheetCopyId, RowSet, RowMark, TableDefId)
+        SELECT N, C, M, Y, S, R, T FROM OPENJSON(@formulas) WITH (N int, C int, M int, Y bigint, S int, R bigint, T int);
+
+        DECLARE @named TABLE (RowSet int NOT NULL, RowKey nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (RowSet, RowKey));
+        INSERT INTO @named (RowSet, RowKey)
+        SELECT DISTINCT S, K COLLATE DATABASE_DEFAULT FROM OPENJSON(@formulaRows) WITH (S int, K nvarchar(100));
+        """;
+
+    /// <summary>
+    /// As <see cref="DiffersSelectSql"/>, for the formulas: only the months they read, and only the rows. A row that is gone counts, nothing tells
+    /// its name any more.
+    /// </summary>
+    private const string FormulaDiffersSql =
+        """
+        UNION ALL
+        SELECT t.N, h.Since
+          FROM @t AS t
+         CROSS APPLY (
+               SELECT TOP (1) f.ChangedAt AS Since
+                 FROM @n AS v
+                 JOIN @f AS k ON k.N = t.N AND k.ColumnDefId = v.ColumnDefId
+                 JOIN cfg.ColumnDef AS d ON d.Id = v.ColumnDefId
+        """
+        + "\n" + FirstRecordSql + "\n"
+        + """
+                WHERE v.PeriodKey / 100 = t.PeriodKey / 100 AND v.ChangedAt > t.Since AND k.Months & POWER(2, v.PeriodKey % 100) <> 0
+                  AND NOT EXISTS (SELECT 1
+                                    FROM doc.TableRow AS r
+                                    JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+                                   WHERE r.PeriodKey = v.PeriodKey AND r.Id = v.TableRowId
+                                     AND (ISNULL(i.SheetCopyId, 0) <> k.SheetCopyId
+                                          OR (k.RowSet IS NOT NULL
+                                              AND NOT EXISTS (SELECT 1 FROM @named AS x WHERE x.RowSet = k.RowSet AND x.RowKey = r.RowKey))))
+        """
+        + "\n" + LateRowSql + "\n" + OtherValueSql
+        + """
+               ) AS h
+        UNION ALL
+        SELECT t.N, t.Since
+          FROM @t AS t
+          JOIN @f AS k ON k.N = t.N AND k.ColumnDefId = 0
+         WHERE EXISTS (SELECT 1 FROM @w AS w
+                        WHERE w.PeriodKey / 100 = t.PeriodKey / 100 AND k.Months & POWER(2, w.PeriodKey % 100) <> 0
+                        GROUP BY w.PeriodKey
+                       HAVING COUNT(*) > @rows AND MIN(w.ChangedAt) > t.CalculationsSince)
+        """;
+
+    /// <summary>
+    /// What the formulas read, by template version of the approved sheets; empty - nothing is approved, <c>null</c> - not known without the versions.
+    /// One command. The rest is kept with the version (<see cref="IMetadataCache.GetDerivedAsync{T}"/>): the graph of the formulas, which the calculation
+    /// of an edit needs too, is read once for each revision.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<int, FormulasOfVersion>?> FormulasAsync(
+        EcrDbContext db, long documentId, IMetadataCache? metadata, IMonthColumnRouter? router, CancellationToken ct)
+    {
+        if (metadata is null)
+        {
+            return null;
+        }
+
+        var versions = await db.ApprovalStates
+            .AsNoTracking()
+            .ExceptWorkflowNone(db)
+            .Where(a => a.DocumentId == documentId && a.Status == DocumentStatus.Approved)
+            .Join(db.SheetDefs, a => a.SheetDefId, s => s.Id, (a, s) => s.TemplateVersionId)
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var graph = new TemplateVersionStore(db, metadata);
+
+        // The setting says which columns are kept once a year, so what was made without it is not the answer with it.
+        var kind = router is { AllVersions: true } ? FormulasKind + "-setting" : FormulasKind;
+        var formulas = new Dictionary<int, FormulasOfVersion>();
+        foreach (var id in versions)
+        {
+            formulas[id] = await metadata
+                .GetDerivedAsync(
+                    id,
+                    kind,
+                    async token => FormulasOfVersion.Of(
+                        await metadata.GetAsync(id, token).ConfigureAwait(false),
+                        await graph.ListFormulaDependenciesAsync(id, token).ConfigureAwait(false),
+                        router),
+                    ct)
+                .ConfigureAwait(false);
+        }
+
+        return formulas;
+    }
+
+    /// <summary>
+    /// The versions of the targets that have no methodology at all: nothing of one is read for them. Asked only if a target reads by a formula;
+    /// otherwise every target has a methodology.
+    /// </summary>
+    private static async Task<HashSet<int>> VersionsWithoutMethodologyAsync(EcrDbContext db, List<Target> targets, CancellationToken ct)
+    {
+        if (!targets.Exists(t => t.FormulaMonths != 0))
+        {
+            return [];
+        }
+
+        var versions = targets.Select(t => t.TemplateVersionId).Distinct().ToList();
+        var bound = await db.SheetDefs
+            .AsNoTracking()
+            .Where(s => versions.Contains(s.TemplateVersionId)
+                        && db.TableDefs.Any(t => t.SheetDefId == s.Id && db.CalculationBindings.Any(b => b.IsActive && b.TableDefId == t.Id)))
+            .Select(s => s.TemplateVersionId)
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return [.. versions.Except(bound)];
+    }
+
+    /// <summary>The structure of a version without a methodology, from memory.</summary>
+    private static VersionReads StructureOf(TemplateVersionSnapshot snapshot)
+    {
+        var tables = snapshot.Sheets.SelectMany(s => s.Tables).Where(t => !t.IsDeleted).ToList();
+        return new VersionReads(tables, [.. tables.SelectMany(t => t.Columns)], [], [], []);
+    }
+
+    /// <summary>
+    /// When the first row that a formula of the approved sheet may read in another month was deleted; <c>null</c> - none. The deletion of a row leaves
+    /// no record of its cells. A row that was added has records of its values, and one without values changes no number.
+    /// </summary>
+    private static DateTime? RowsGone(
+        FormulasOfVersion formulas, VersionReads version, Target target, List<RowsChanged> rows, RowApprovals approvals, bool routed)
+    {
+        DateTime? first = null;
+        foreach (var change in rows.Where(r => r.Was && r.Since == target.Since && r.PeriodKey / 100 == target.PeriodKey / 100 && !(r.At >= first)))
+        {
+            if (version.Tables.Find(t => t.Code == change.TableCode) is { } table
+                && (change.PeriodKey != target.PeriodKey || table.SheetDefId != target.SheetDefId)
+                && ShowsOtherRows(change, table, target.PeriodKey, approvals)
+                && formulas.ReadsRows(target, table.Id, change.PeriodKey % 100, routed))
+            {
+                first = change.At;
+            }
+        }
+
+        return first;
+    }
+
+    /// <summary>The page of an approved month as its formulas see it.</summary>
+    /// <param name="Month">Number of the month.</param>
+    /// <param name="IsCopy">A copy of the sheet: every month keeps its values itself.</param>
+    /// <param name="Routed">The document is one of <see cref="SharedMonthColumns.RoutedAsync"/>.</param>
+    private readonly record struct ReaderPage(int Month, bool IsCopy, bool Routed)
+    {
+        public static ReaderPage Of(Target target, bool routed) => new(target.PeriodKey % 100, target.SheetCopyId is not null, routed);
+    }
+
+    /// <summary>The columns that the formulas of a version read of another month, by the sheet of the formula. Only what may be read at all is kept.</summary>
+    private sealed class FormulasOfVersion
+    {
+        private readonly Dictionary<int, Dictionary<int, ColumnRead>> _sheets;
+        private readonly Dictionary<(int SheetDefId, ReaderPage Page), int> _months = [];
+
+        private FormulasOfVersion(Dictionary<int, Dictionary<int, ColumnRead>> sheets)
+        {
+            _sheets = [];
+            foreach (var (sheet, columns) in sheets)
+            {
+                var read = new Dictionary<int, ColumnRead>();
+                foreach (var page in Pages())
+                {
+                    var months = 0;
+                    foreach (var (id, column) in columns)
+                    {
+                        if (column.Months(page) is var ofColumn and not 0)
+                        {
+                            months |= ofColumn;
+                            read[id] = column;
+                        }
+                    }
+
+                    if (months != 0)
+                    {
+                        _months[(sheet, page)] = months;
+                    }
+                }
+
+                if (read.Count > 0)
+                {
+                    _sheets[sheet] = read;
+                }
+            }
+        }
+
+        /// <summary>The sheets with a formula that reads another month.</summary>
+        public List<int> Sheets => [.. _sheets.Keys];
+
+        /// <summary>The months whose records count for an approved sheet, bit m for month m.</summary>
+        public int MonthsOf(Target target, bool routed) => _months.GetValueOrDefault((target.SheetDefId, ReaderPage.Of(target, routed)));
+
+        /// <summary>How the sheet reads the column; <c>null</c> - not of another month.</summary>
+        public ColumnRead? Of(int sheetDefId, int columnDefId)
+            => _sheets.TryGetValue(sheetDefId, out var columns) ? columns.GetValueOrDefault(columnDefId) : null;
+
+        /// <summary>Whether a row of the table that is gone from the month may be missing in what the approved sheet reads.</summary>
+        public bool ReadsRows(Target target, int tableDefId, int month, bool routed)
+        {
+            var page = ReaderPage.Of(target, routed);
+            return _sheets.TryGetValue(target.SheetDefId, out var columns)
+                   && columns.Values.Any(c => c.TableDefId == tableDefId && c.Rows is null && c.Months(page) is var months and not 0
+                                              && (c.IsShared(page) || (months & (1 << month)) != 0));
+        }
+
+        public static FormulasOfVersion Of(
+            TemplateVersionSnapshot snapshot, IReadOnlyList<FormulaDependency> dependencies, IMonthColumnRouter? router)
+        {
+            var tables = snapshot.Sheets.SelectMany(s => s.Tables).Where(t => !t.IsDeleted).ToDictionary(t => t.Id);
+            var formulas = tables.Values
+                .SelectMany(t => t.Formulas.Where(f => f is { IsDeleted: false, IsSnapshot: false }))
+                .ToDictionary(f => f.Id);
+            var sheets = new Dictionary<int, Dictionary<int, ColumnRead>>();
+            foreach (var dependency in dependencies)
+            {
+                if (dependency.FormulaDefId is not { } formulaId || !formulas.TryGetValue(formulaId, out var formula)
+                    || dependency.TableDefId is not { } tableId || !tables.TryGetValue(tableId, out var source))
+                {
+                    continue;
+                }
+
+                var sheet = tables[formula.TableDefId].SheetDefId;
+                if (!sheets.TryGetValue(sheet, out var columns))
+                {
+                    sheets[sheet] = columns = [];
+                }
+
+                foreach (var column in source.Columns.Where(c => dependency.ReadsColumn(c.Id)))
+                {
+                    if (!columns.TryGetValue(column.Id, out var read))
+                    {
+                        columns[column.Id] = read = new ColumnRead(column, source.SheetDefId == sheet, snapshot, router);
+                    }
+
+                    read.Add(
+                        new Edge(ReaderMonth(formula), dependency.DependsOnKind, dependency.PeriodOffset, dependency.ColumnDefId == column.Id),
+                        dependency.RowKey);
+                }
+            }
+
+            return new FormulasOfVersion(sheets);
+
+            int? ReaderMonth(FormulaDef formula)
+                => formula.ColumnDefId is not { } id
+                    ? ColumnRead.EveryMonth
+                    : snapshot.ColumnsById.TryGetValue(id, out var column) && column.IsMonthColumn ? (int?)column.MonthNumber : null;
+        }
+
+        /// <summary>Every month, the original and a copy, with the setting and without it.</summary>
+        private static IEnumerable<ReaderPage> Pages()
+            => Enumerable.Range(0, MonthsOfYear * 4).Select(i => new ReaderPage(1 + (i / 4), (i & 1) != 0, (i & 2) != 0));
+    }
+
+    /// <param name="ReaderMonth">The month of the column the formula fills; <c>null</c> - a column of no month.</param>
+    /// <param name="Kind"><c>FormulaDependency.DependsOnKind</c>.</param>
+    /// <param name="Offset"><c>FormulaDependency.PeriodOffset</c>.</param>
+    /// <param name="Named">The formula names the column; <c>false</c> - it may be in the condition of the rows.</param>
+    private readonly record struct Edge(int? ReaderMonth, byte Kind, short? Offset, bool Named);
+
+    /// <summary>A column that formulas of one sheet read.</summary>
+    private sealed class ColumnRead(ColumnDef column, bool ownSheet, TemplateVersionSnapshot snapshot, IMonthColumnRouter? router)
+    {
+        /// <summary><see cref="Edge.ReaderMonth"/> of a formula that fills the columns of all months.</summary>
+        public const int EveryMonth = 0;
+
+        private readonly HashSet<Edge> _edges = [];
+        private readonly bool _ofYear = snapshot.YearLayout;
+        private readonly bool _shared = SharedMonthColumns.IsShared(router, snapshot.YearLayout, routed: false, snapshot, column);
+        private readonly bool _sharedIfRouted = SharedMonthColumns.IsShared(router, snapshot.YearLayout, routed: true, snapshot, column);
+        private readonly int? _month = column.IsMonthColumn ? column.MonthNumber : null;
+        private readonly bool _isTotal = column.IsComputed && !column.IsMonthColumn;
+
+        /// <summary>Table of the column.</summary>
+        public int TableDefId { get; } = column.TableDefId;
+
+        /// <summary>The column is on the sheet of the formula.</summary>
+        public bool OwnSheet { get; } = ownSheet;
+
+        /// <summary>The rows that are read, by name; <c>null</c> - any row.</summary>
+        public HashSet<string>? Rows { get; private set; } = new(StringComparer.Ordinal);
+
+        public void Add(Edge edge, string? rowKey)
+        {
+            _edges.Add(edge);
+            if (rowKey is null || Rows is { Count: >= NamedRows })
+            {
+                Rows = null;
+            }
+
+            Rows?.Add(rowKey!);
+        }
+
+        /// <summary>One month keeps the value for the whole year.</summary>
+        public bool IsShared(ReaderPage page) => (page.Routed ? _sharedIfRouted : _shared) && !(page.IsCopy && OwnSheet);
+
+        /// <summary>
+        /// The months whose records of the column count for the page, bit m for month m; 0 - none. Its own records never count: they are what was approved.
+        /// </summary>
+        /// <remarks>
+        /// In a year the page of a month shows the columns of all months, so there only the formulas of the column of the month count. A value kept once
+        /// a year has its records in the month of its column, one of no month in the first month.
+        /// </remarks>
+        public int Months(ReaderPage page)
+        {
+            var shared = IsShared(page);
+            if (shared && _isTotal)
+            {
+                return 0; // The total of the year: decided for all months at once, no month is out of date for it.
+            }
+
+            var months = 0;
+            foreach (var edge in _edges)
+            {
+                if ((_ofYear && !page.IsCopy && edge.ReaderMonth != EveryMonth && edge.ReaderMonth != page.Month)
+                    || (shared && _month is not null && !edge.Named))
+                {
+                    continue;
+                }
+
+                for (var source = 1; source <= MonthsOfYear; source++)
+                {
+                    var reads = shared
+                        ? (_month is { } own ? own == source : source <= page.Month)
+                          && CrossPeriodReaders.ReadsKeptOncePerYear(edge.Kind, edge.Offset, page.Month, source)
+                        : CrossPeriodReaders.ReadsOtherMonth(edge.Kind, edge.Offset, page.Month, source);
+                    if (reads && !(OwnSheet && source == page.Month))
+                    {
+                        months |= 1 << source;
+                    }
+                }
+            }
+
+            return months;
+        }
+    }
+
+    /// <summary>A line of <c>@f</c> (<see cref="FormulaReadsSql"/>).</summary>
+    private sealed record FormulaPair(int N, int C, int M, long Y, int? S, long? R, int T);
+
+    /// <summary>A line of <c>@named</c>.</summary>
+    private sealed record NamedRow(int S, string K);
+
+    /// <summary>The parameters of <see cref="FormulaReadsSql"/>.</summary>
+    private sealed class FormulaPairs
+    {
+        private readonly List<FormulaPair> _pairs = [];
+        private readonly List<NamedRow> _rows = [];
+        private readonly Dictionary<string, int> _sets = new(StringComparer.Ordinal);
+
+        public bool Any => _pairs.Count > 0;
+
+        /// <summary>Column 0: a month with more records than were looked at.</summary>
+        public void AddMonths(int n, int months)
+        {
+            if (months != 0)
+            {
+                _pairs.Add(new FormulaPair(n, 0, months, 0, null, null, 0));
+            }
+        }
+
+        public void Add(int n, int column, Target target, ColumnRead? read, bool routed, long? rowMark)
+        {
+            if (read?.Months(ReaderPage.Of(target, routed)) is not { } months || months == 0)
+            {
+                return;
+            }
+
+            // The mark of the rows is of the original sheet.
+            var copy = read.OwnSheet ? target.SheetCopyId : null;
+            _pairs.Add(new FormulaPair(n, column, months, copy ?? 0, SetOf(read.Rows), copy is null ? rowMark : null, read.TableDefId));
+        }
+
+        public object[] Parameters()
+            => Any
+                ?
+                [
+                    new SqlParameter("@formulas", JsonSerializer.Serialize(_pairs)),
+                    new SqlParameter("@formulaRows", JsonSerializer.Serialize(_rows)),
+                ]
+                : [];
+
+        /// <summary>The number of a set of rows: a sum over the same rows of many columns names them once.</summary>
+        private int? SetOf(HashSet<string>? rows)
+        {
+            if (rows is null)
+            {
+                return null;
+            }
+
+            var key = string.Join('\n', rows.Order(StringComparer.Ordinal));
+            if (!_sets.TryGetValue(key, out var set))
+            {
+                _sets[key] = set = _sets.Count + 1;
+                _rows.AddRange(rows.Select(r => new NamedRow(set, r)));
+            }
+
+            return set;
+        }
+    }
+}
