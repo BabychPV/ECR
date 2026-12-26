@@ -15,5 +15,8 @@ The line goes with the next calculation after the correction. An approved month 
 - Formulas of the template itself that read a composition: only methodologies are watched.
 - A table whose methodology has no rules for rows keeps no findings of a calculation, this one included.
 - Documents calculated before the update say nothing until their next calculation.
+- A calculation without a document (a trial run of a methodology) says nothing.
+- A methodology that loads the composition rows but not the registry of cases is not watched.
+- A condition that looks at the share of a component before it looks at the case can name a composition whose share the number then does not use.
 
-**After the update.** No migration, no new right, no new setting.
+**After the update.** No migration, no new right, no new setting. The report view `rpt.v_CalculationIssue` shows all kinds of findings, so a report on it gets rows of the new kind `CompositionSum`: the sum is in `ErrorCode`, the entry of the case in `StepCode` (`*` stands for the ones that are only counted). A report that wants only the old kinds has to filter by `Kind`.
