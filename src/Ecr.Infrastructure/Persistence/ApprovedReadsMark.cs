@@ -152,7 +152,7 @@ internal static partial class ApprovedReadsMark
           FROM (VALUES (1),(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),(12)) AS m (v)
          CROSS JOIN (SELECT s.partition_number AS P FROM sys.partitions AS s
                       WHERE s.object_id = OBJECT_ID(N'aud.CellChange') AND s.index_id = 1
-                        AND s.partition_number >= $PARTITION.pf_AuditByMonth(@since)) AS p
+                        ) AS p
          CROSS APPLY (SELECT TOP (1) c.ChangedAt
                         FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey)))
                        WHERE m.v <= @last AND c.DocumentId = @document AND c.PeriodKey = @year * 100 + m.v
