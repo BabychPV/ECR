@@ -15,7 +15,8 @@ namespace Ecr.Application.Validation;
 /// <remarks>
 /// <para>
 /// The unit of a cell is the unit of its column, else of its row (components in rows, months in columns). A cell without a unit, or with
-/// a unit without limits, is not checked. Only entered numbers are read: a calculated one is wrong because of the numbers it comes from.
+/// a unit without limits, is not checked. Only entered numbers are read, also one a person put in place of a formula: a calculated one is
+/// wrong because of the numbers it comes from.
 /// </para>
 /// <para>
 /// Severity: an error in versions made since the limits exist (<see cref="TemplateVersionSnapshot.EnforcesUnitLimits"/>), a warning in
@@ -89,7 +90,7 @@ public sealed class UnitLimitIssues
             return [];
         }
 
-        var columns = table.Columns.Where(c => IsEntered(c) && !foreignColumns.Contains(c.Id)).ToDictionary(c => c.Id);
+        var columns = table.Columns.Where(c => IsEntered(table, c) && !foreignColumns.Contains(c.Id)).ToDictionary(c => c.Id);
         var rowKeys = new Dictionary<long, string>(rowIds.Count);
         foreach (var (rowKey, rowId) in rowIds)
         {
@@ -149,15 +150,22 @@ public sealed class UnitLimitIssues
     /// <summary>Units of the cells of the table that people fill in.</summary>
     private static IEnumerable<int> UnitsOf(TableDef table)
     {
-        var entered = table.IsDeleted ? [] : table.Columns.Where(IsEntered).ToList();
+        var entered = table.IsDeleted ? [] : table.Columns.Where(c => IsEntered(table, c)).ToList();
         var ofColumns = entered.Where(c => c.UnitId is not null).Select(c => c.UnitId!.Value);
         return entered.Exists(c => c.UnitId is null)
             ? ofColumns.Concat(table.Rows.Where(r => !r.IsDeleted && r.UnitId is not null).Select(r => r.UnitId!.Value))
             : ofColumns;
     }
 
-    private static bool IsEntered(ColumnDef column)
-        => !column.IsDeleted && column.DataType is CellDataType.Int or CellDataType.Decimal;
+    /// <summary>
+    /// Whether people put numbers into the column: a column for numbers, or a formula that lets a person put a number in its place
+    /// (<see cref="FormulaDef.AllowManualOverride"/>); its own results are left out as calculated ones.
+    /// </summary>
+    private static bool IsEntered(TableDef table, ColumnDef column)
+        => !column.IsDeleted
+           && (column.DataType is CellDataType.Int or CellDataType.Decimal
+               || (column.DataType is CellDataType.Formula
+                   && table.Formulas.Any(f => !f.IsDeleted && f.AllowManualOverride && f.ColumnDefId == column.Id)));
 
     private static ValidationMessage Message(
         bool isError, int tableDefId, string rowKey, RowDef? row, ColumnDef column, UnitRef unit, decimal value, string language)
