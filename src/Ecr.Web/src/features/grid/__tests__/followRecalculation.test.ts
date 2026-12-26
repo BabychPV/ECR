@@ -462,6 +462,75 @@ describe('F199: the formulas of another edit of the same person are followed too
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(asked).toEqual(['own#4']);
   });
+
+  /** Two months of one document: the job of September ends while the one of October is still followed for October, which ends when told to. */
+  function twoMonths(documentId: number, first: string, second: string, firstWrote: readonly number[]) {
+    let end: () => void = () => undefined;
+    const secondEnds = new Promise<void>((resolve) => { end = resolve; });
+    const answer = (jobId: string, writtenPeriods: readonly number[], calcStatus: unknown): Response =>
+      new Response(JSON.stringify({ job: { jobId, state: 'Succeeded', writtenCount: 1, writtenPeriods }, calcStatus }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (decodeURIComponent(String(input)).includes(`/jobs/${first}/`)) return answer(first, firstWrote, stateWith(job(second, 'formulas')));
+        await secondEnds;
+        return answer(second, [202610], stateWith());
+      }),
+    );
+    const client = clientWithSlices();
+    followRecalculation(client, second, documentId, 202610, { settle: true });
+    followRecalculation(client, first, documentId, 202609, { settle: true });
+    return { client, end };
+  }
+
+  // ⛔ Mutation: follow the next job before the ended one is settled - September keeps the numbers from before its own calculation.
+  it('each month re-reads what its own job wrote, although the job of the other month is still running', async () => {
+    const { client, end } = twoMonths(71, 'own#71', 'own#72', [202609]);
+
+    await vi.waitFor(() => expect(isFollowedJob('own#71')).toBe(false));
+    end();
+
+    await vi.waitFor(() => expect(stale(client, foreignPeriod)).toBe(true));
+    expect(stale(client, other), 'the slice of September').toBe(true);
+  });
+
+  // ⛔ Mutation: ask again for the month of the follower only - the chip of September shows the ended job until the page is opened anew.
+  it('the state of the other month that names the ended job is asked again', async () => {
+    const { client, end } = twoMonths(72, 'own#73', 'own#74', [202609]);
+    const september = ['document', 72, 202609, 'calc-status'];
+
+    await vi.waitFor(() => expect(client.getQueryData(september)).toMatchObject({ activeJobs: [{ jobId: 'own#74' }] }));
+    expect(stale(client, september)).toBe(false);
+    end();
+
+    await vi.waitFor(() => expect(stale(client, september)).toBe(true));
+  });
+
+  it('the other months that the first job wrote are re-read too, when the page goes on to the next job', async () => {
+    const client = clientWithSlices();
+    const answers: Record<string, unknown> = {
+      'own#75': { job: { jobId: 'own#75', state: 'Succeeded', writtenCount: 1, writtenPeriods: [202609, 202610] }, calcStatus: stateWith(job('own#76', 'formulas')) },
+      'own#76': { job: { jobId: 'own#76', state: 'Succeeded', writtenCount: 1, writtenPeriods: [202609] }, calcStatus: stateWith() },
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        new Response(JSON.stringify(answers[decodeURIComponent(/\/jobs\/([^/?]+)/.exec(String(input))?.[1] ?? '')]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })),
+    );
+
+    followRecalculation(client, 'own#75', 73, 202609, { settle: true });
+
+    await vi.waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(isFollowedJob('own#76')).toBe(false));
+    expect(stale(client, other)).toBe(true);
+    expect(stale(client, foreignPeriod), 'the slice of October').toBe(true);
+  });
 });
 
 describe('✎ огляд #1078: settle — відкладання в черзі, позначка лише свого збереження, порядок знімків', () => {
