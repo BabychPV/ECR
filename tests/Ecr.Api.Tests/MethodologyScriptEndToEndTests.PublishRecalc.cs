@@ -1,6 +1,7 @@
 // tests/Ecr.Api.Tests/MethodologyScriptEndToEndTests.PublishRecalc.cs
 using System.Net;
 using System.Net.Http.Json;
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Documents;
@@ -136,6 +137,9 @@ public sealed partial class MethodologyScriptEndToEndTests
         await AddGoldenAsync(u.Author, next, s, rowIndex: 0, value: 10m, extra: [], expected: """{"OUT_A":30}""").ConfigureAwait(true);
 
         await using var db = s.Builder.CreateContext();
+        Assert.False(
+            await db.CalculationRuns.AnyAsync(r => r.ProjectId == s.Document.ProjectId && r.PeriodKey == periodKey && r.Status == CalculationRun.CurrentStatus).ConfigureAwait(true),
+            "the month is calculated already");
         var run = new CalculationRun(s.Document.ProjectId, periodKey, triggeredByUserId: null, DateTime.UtcNow, s.Document.DocumentId);
         db.CalculationRuns.Add(run);
         await db.SaveChangesAsync().ConfigureAwait(true);
@@ -145,6 +149,12 @@ public sealed partial class MethodologyScriptEndToEndTests
         {
             Assert.True(published.IsSuccessStatusCode, await published.Content.ReadAsStringAsync().ConfigureAwait(true));
         }
+
+        // The mark itself: the queued calculation of the publication holds the month too, but it may fail.
+        var marks = await db.Database
+            .SqlQuery<DateTime>($"SELECT ChangedAt AS Value FROM aud.RowChange WHERE DocumentId = {s.Document.DocumentId} AND PeriodKey = {periodKey} AND TableRowId = 0 AND Origin = {CellChangeOrigins.MethodologyPublished}")
+            .ToListAsync().ConfigureAwait(true);
+        Assert.True(Assert.Single(marks) > run.StartedAt, "the mark is older than the run");
 
         run.Complete("Succeeded", DateTime.UtcNow, profileJson: null, errorMessage: null);
         run.MakeCurrent();
