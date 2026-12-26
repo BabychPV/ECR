@@ -10,6 +10,7 @@ import {
   type TableTreeItem,
 } from './tableTreeModel';
 import { Icon, tableName, type TableNavigatorProps } from './tableNavigatorParts';
+import { treeNumberWidth } from './treeNumberWidth';
 import './tableNavigatorList.css';
 
 /**
@@ -181,7 +182,7 @@ export function TableNavigator({
           </button>
         </div>
       ) : (
-        <div ref={tree} className="ecr-tnav-tree" role="tree" aria-label={t('grid.tree.label')}>
+        <div ref={tree} className="ecr-tnav-tree" role="tree" aria-label={t('grid.tree.label')} style={treeNumberWidth([String(allTables.length)])}>
           {shown.map((item, index) => {
             const tableId = item.table.tableInstanceId;
             const name = tableName(item.table);
