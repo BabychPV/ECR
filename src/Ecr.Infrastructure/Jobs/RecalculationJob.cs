@@ -2394,7 +2394,7 @@ public sealed partial class RecalculationJob(
 
     /// <summary>What the completion hook is told: the periods, the months of the edit as far as they are known, and the replaced runs.</summary>
     private async Task<IReadOnlyDictionary<long, int[]>> CompletedForHookAsync(
-        RecalculationRequest request, Dictionary<long, int[]> scope, IReadOnlyCollection<SupersededRun> replacedRuns,
+        RecalculationRequest request, Dictionary<long, int[]> scope, List<SupersededRun> replacedRuns,
         InProcessChainScope? chainScope, CancellationToken ct)
     {
         // ✎ PERF-06b (D-572): місяці правки річного/квартального джерела — лише з доказом, що його методології й формули не
