@@ -1017,7 +1017,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
         _lastJob = job;
         try
         {
-            await job.ExecuteAsync(step.PayloadJson, new Progress(messages), CancellationToken.None);
+            await NamingTheStallAsync(() => job.ExecuteAsync(step.PayloadJson, new Progress(messages), CancellationToken.None));
             steps.AddRange(await NewRunPeriodsAsync(DocumentOf(request), before));
             Assert.True(await host.Queue.CompleteAsync(step.Claim, CancellationToken.None));
         }
