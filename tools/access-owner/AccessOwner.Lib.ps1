@@ -310,7 +310,7 @@ function Invoke-AccessHandoffs {
             $recipients = New-Object System.Collections.Generic.List[int]
             $pending = $false
             foreach ($name in $h.Performers) {
-                $found = @((Invoke-AccessApi $Api GET ("/api/v1/documents/$id/edit-assignments/candidates?q=" + [Uri]::EscapeDataString($name))).Json | Where-Object { [string]$_.displayName -ieq $name })
+                $found = @((Invoke-AccessApi $Api GET ("/api/v1/documents/$id/edit-assignments/candidates?q=" + [Uri]::EscapeDataString($name))).Json.items | Where-Object { [string]$_.displayName -ieq $name })
                 if ($found.Count -eq 0 -and -not $Apply -and @($Plan.Users | Where-Object { $_.DisplayName -ieq $name }).Count -eq 1) { $pending = $true; continue }
                 if ($found.Count -ne 1) { throw "${label}: performer '$name' matches $($found.Count) people by display name." }
                 $recipients.Add([int]$found[0].userId)

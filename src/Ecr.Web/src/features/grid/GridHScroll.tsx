@@ -72,10 +72,13 @@ export function GridHScroll({ resolveHost, container, watch }: GridHScrollProps)
         return mapScroll(source.scrollLeft, grid, own);
       };
 
+      // Where the bar stood when it last agreed with the grid.
+      let agreed = trackEl.scrollLeft;
+
       const fromSource = (): void => {
         const target = expectedTrack();
-        if (Math.abs(trackEl.scrollLeft - target) < 1) return;
-        trackEl.scrollLeft = target;
+        if (Math.abs(trackEl.scrollLeft - target) >= 1) trackEl.scrollLeft = target;
+        agreed = trackEl.scrollLeft;
       };
 
       // Own thumb (✎ ui-sheet-bottom): the native scrollbar on overlay systems (macOS, headless) is not drawn,
@@ -95,10 +98,14 @@ export function GridHScroll({ resolveHost, container, watch }: GridHScrollProps)
       };
 
       const layout = (): void => {
+        // ⛔ F102: the browser reports a scroll with the next frame. A bar that has moved since is the person's: taken back here, the table
+        // jumped to its start right after it was opened, and a double click hit another month.
+        const moved = Math.abs(trackEl.scrollLeft - agreed) >= 1;
         const can = source.scrollWidth - source.clientWidth > 1 && source.clientWidth > 0;
         setScrollable(can);
         innerEl.style.width = `${String(can ? spacerWidth(trackEl.clientWidth, source.clientWidth, source.scrollWidth) : 0)}px`;
-        fromSource();
+        if (moved) onTrack();
+        else fromSource();
         paint();
       };
 
@@ -107,6 +114,7 @@ export function GridHScroll({ resolveHost, container, watch }: GridHScrollProps)
       };
 
       const onTrack = (): void => {
+        agreed = trackEl.scrollLeft;
         if (Math.abs(trackEl.scrollLeft - expectedTrack()) < 1) return;
         const { grid, track: own } = ranges();
         const target = mapScroll(trackEl.scrollLeft, own, grid);

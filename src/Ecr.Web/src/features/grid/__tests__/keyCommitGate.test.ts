@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installBodyPasteRedirect } from '../bodyPaste';
 import { deferWhileCommitting, hasWaitingKeys, MaxQueuedKeys, MaxQueuedText, installCopyDefer, installKeyCommitGate, installPasteQueue } from '../keyCommitGate';
+import { closeCellSplit, requestCellSplit } from '@/features/permits/history/splitRequest';
 
 /**
  * T3-01 (P2): a fast sequence `Enter, 1, Enter, Enter, 2, Enter` with no pauses
@@ -1834,6 +1835,30 @@ describe('F65: keys typed right after a double click', () => {
     expect(grid.values).toEqual(['', '', '']);
     expect(grid.container.querySelector('.edit-input-wrapper')).toBeNull();
     expect(lost).toHaveBeenCalledExactlyOnceWith('late');
+    dispose();
+  });
+
+  /** F86: the part of the page with that window comes over a slow network later than the longest wait of the keys. */
+  it.each([
+    { keys: ['7', 'Enter'], told: 1 },
+    { keys: ['ArrowDown', '5', 'Enter'], told: 1 },
+    { keys: ['ArrowDown'], told: 0 },
+  ])('the window was asked for and is not drawn yet: $keys go to no cell, what was typed is told $told time(s)', ({ keys, told }) => {
+    const grid = mountGrid(3, 0, true, false, { revoEvents: true });
+    const lost = vi.fn();
+    const moved = vi.fn();
+    grid.dispose();
+    const dispose = installKeyCommitGate(grid.container, lost);
+    grid.container.addEventListener('focuscell', moved);
+    requestCellSplit({ documentId: 1, periodKey: 202603, tableInstanceId: 2, tableDefId: 3, sheetCopyId: null, rowKey: 'r', columnCode: 'C' });
+    grid.container.dispatchEvent(new CustomEvent('setedit', { bubbles: true }));
+    type(grid, keys, 0);
+    vi.advanceTimersByTime(5000);
+
+    expect(grid.values).toEqual(['', '', '']);
+    expect(moved).not.toHaveBeenCalled();
+    expect(lost).toHaveBeenCalledTimes(told);
+    closeCellSplit();
     dispose();
   });
 

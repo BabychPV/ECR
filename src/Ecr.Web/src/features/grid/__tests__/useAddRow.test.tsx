@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { EcrApiError, SheetBeingSubmittedMessageKey } from '@/api/client';
+import { queryKeys } from '@/api/queryKeys';
 import { addRowRetryDelayMs, shouldRetryAddRow, useAddRow } from '../useAddRow';
 
 /**
@@ -59,6 +60,25 @@ describe('useAddRow', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(showApiError).not.toHaveBeenCalled();
   }, 8000);
+
+  /** F58, F86: the row lies on the server already; an error after that is not its refusal. */
+  it('a step after the added row fails: no refusal is shown, and the table is read again', async () => {
+    fetchMock.mockResolvedValue(json({ rowKey: 'r1' }, 200));
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const read = vi.spyOn(client, 'invalidateQueries');
+    const onAdded = vi.fn(() => {
+      throw new Error('drawing failed');
+    });
+    const { result } = renderHook(() => useAddRow(5, 9, onAdded, 202603), { wrapper });
+
+    act(() => result.current.mutate());
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(onAdded).toHaveBeenCalledTimes(1);
+    expect(showApiError).not.toHaveBeenCalled();
+    expect(read).toHaveBeenCalledWith({ queryKey: queryKeys.slices.one(9, 202603) });
+    logged.mockRestore();
+  });
 
   it('ECR-ROW-0409 не повторюється й показується', async () => {
     fetchMock.mockResolvedValue(

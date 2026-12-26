@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NothingChangedSinceSubmission, changesAreRead } from '@/test/approveDialog';
 import { SheetActions } from '../SheetActions';
 import { sourceRefreshText } from '../sourceRefresh';
+import { createQueryClient } from '@/app/queryClient';
 
 /**
  * fx-submitted-sheet-source-data: the person who approves sees what changed since the submission, and the decision carries the token
@@ -25,7 +26,7 @@ const cell = (newValue: string) => ({
 
 const posts: Record<string, unknown>[] = [];
 
-function show(options: { refuseFirst?: boolean | 'outOfDate'; outOfDate?: (version: number) => unknown; list?: () => Response | Promise<Response> } = {}): void {
+function show(options: { client?: QueryClient; refuseFirst?: boolean | 'outOfDate'; outOfDate?: (version: number) => unknown; list?: () => Response | Promise<Response> } = {}): void {
   posts.length = 0;
   let version = 1;
   vi.stubGlobal(
@@ -67,7 +68,7 @@ function show(options: { refuseFirst?: boolean | 'outOfDate'; outOfDate?: (versi
       return json({});
     }),
   );
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = options.client ?? new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(['document', 1, 202601], {
     businessKey: 'DOC-1', createdAt: '2026-01-01T00:00:00Z', id: 1, nameL10n: null, projectId: 7, sheetCount: 1, sheetStates: { S1: 'Submitted' },
   });
@@ -134,6 +135,39 @@ describe('ApproveModal: the decision belongs to the numbers the person saw', () 
     await waitFor(() => expect(dialog.querySelector('[role="alert"]')).not.toBeNull());
     expect(verb(dialog).disabled).toBe(true);
     expect(posts).toHaveLength(0);
+  });
+
+  const problem = (status: number, errorCode: string): Response =>
+    json({ status, title: 'x', type: 'about:blank', detail: '', instance: '', errorCode, correlationId: 'c' }, status, 'application/problem+json');
+
+  it('h) F108: the first refusal of the server is said at once, with the client of the application; "Try again" says that it reads', async () => {
+    let asked = 0;
+    let answer: (response: Response) => void = () => undefined;
+    show({
+      client: createQueryClient(),
+      list: () => {
+        asked += 1;
+        return asked === 1 ? problem(503, 'ECR-SYS-0503') : new Promise<Response>((resolve) => { answer = resolve; });
+      },
+    });
+    const dialog = await openDialog();
+    await waitFor(() => expect(dialog.querySelector('[role="alert"]')).not.toBeNull(), { timeout: 800 });
+
+    fireEvent.click(await screen.findByRole('button', { name: /common\.retry/ }));
+    await waitFor(() => expect(dialog.querySelector('[role="status"]')?.textContent).toContain('workflow.changesSinceSubmission.reading'));
+    expect(asked).toBe(2);
+    expect(verb(dialog).disabled).toBe(true);
+
+    answer(json({ ...NothingChangedSinceSubmission, token: 't-9' }));
+    await waitFor(() => expect(verb(dialog).disabled).toBe(false));
+  });
+
+  it('i) F108: without the right to see the list the window says so and whom to ask, and offers no repetition that would not help', async () => {
+    show({ list: () => problem(404, 'ECR-DOC-0404') });
+    const dialog = await openDialog();
+    await waitFor(() => expect(dialog.textContent).toContain('workflow.changesSinceSubmission.noRight'));
+    expect(screen.queryByRole('button', { name: /common\.retry/ })).toBeNull();
+    expect(verb(dialog).disabled).toBe(true);
   });
 
   const outOfDate = (hash: string) => ({

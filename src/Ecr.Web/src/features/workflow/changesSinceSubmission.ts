@@ -17,6 +17,8 @@ export function changesSinceSubmissionKey(documentId: number, sheetDefId: number
  * The list the person who approves reads before the decision.
  *
  * ⚠ Never from the cache: the token vouches for the numbers on the screen now, so every opening of the dialog reads again.
+ * ⚠ Not repeated by itself: the pauses between the repetitions follow the server and reach a minute, and all that time the person would
+ * see nothing but that it is being read. The dialog says the refusal at once and offers to read again.
  */
 export function useChangesSinceSubmission(
   documentId: number,
@@ -37,6 +39,7 @@ export function useChangesSinceSubmission(
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor ?? null,
     enabled,
+    retry: false,
     staleTime: 0,
     gcTime: 0,
     refetchOnMount: 'always',

@@ -200,6 +200,7 @@ public sealed class RegistryStore(EcrDbContext db, IClock? clock = null) : IRegi
             where column.LookupRegistryDefId != null && !column.IsDeleted
             join table in db.TableDefs.AsNoTracking() on column.TableDefId equals table.Id
             join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
+            where !table.IsDeleted && !sheet.IsDeleted
             join version in db.TemplateVersions.AsNoTracking() on sheet.TemplateVersionId equals version.Id
             group column by new { RegistryDefId = column.LookupRegistryDefId!.Value, version.TemplateId } into g
             select new { g.Key.RegistryDefId, g.Key.TemplateId, Columns = g.Count() })
@@ -827,9 +828,10 @@ public sealed class RegistryStore(EcrDbContext db, IClock? clock = null) : IRegi
         await AddAsync(
             UsageKinds.TemplateColumn,
             from column in db.ColumnDefs.AsNoTracking()
-            where column.LookupRegistryDefId == registryDefId
+            where column.LookupRegistryDefId == registryDefId && !column.IsDeleted
             join table in db.TableDefs.AsNoTracking() on column.TableDefId equals table.Id
             join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
+            where !table.IsDeleted && !sheet.IsDeleted
             join version in db.TemplateVersions.AsNoTracking()
                 on sheet.TemplateVersionId equals version.Id
             orderby column.Id
@@ -838,6 +840,21 @@ public sealed class RegistryStore(EcrDbContext db, IClock? clock = null) : IRegi
                 table.Code + "." + column.Code,
                 "/admin/templates/" + version.TemplateId + "/versions/" + version.Id,
                 column.HeaderL10n,
+                null))
+            .ConfigureAwait(false);
+
+        await AddAsync(
+            UsageKinds.TemplateHeaderField,
+            from field in db.HeaderFieldDefs.AsNoTracking()
+            where field.LookupRegistryDefId == registryDefId && !field.IsDeleted
+            join version in db.TemplateVersions.AsNoTracking() on field.TemplateVersionId equals version.Id
+            join template in db.Templates.AsNoTracking() on version.TemplateId equals template.Id
+            orderby field.Id
+            select new UsageHit(
+                field.Id,
+                template.Code + "." + field.Code,
+                "/admin/templates/" + version.TemplateId + "/versions/" + version.Id,
+                field.LabelL10n,
                 null))
             .ConfigureAwait(false);
 
