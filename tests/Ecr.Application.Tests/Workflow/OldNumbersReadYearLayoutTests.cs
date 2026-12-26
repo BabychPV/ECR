@@ -50,6 +50,12 @@ public sealed class OldNumbersReadYearLayoutTests
         _methodologies.GetCalculationFreshnessManyAsync(
                 Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Is<IReadOnlyCollection<int>?>(t => t == null), Arg.Any<CancellationToken>())
             .Returns(call => call.ArgAt<IReadOnlyCollection<int>>(1).ToDictionary(m => m, m => _months.GetValueOrDefault(m) ?? Fresh()));
+
+        // As the store answers: true while no month has anything that makes a number of a formula old.
+        _methodologies.NoFormulaIsBehindAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.ArgAt<IReadOnlyCollection<int>>(1).All(m => _months.GetValueOrDefault(m) is not { } state
+                || (state.FormulaRegistries.Count == 0 && state.RegistriesBeforeSheetRun.Count == 0 && state.LostFormulaTables.Count == 0
+                    && state.HeaderChangedAt is null && state.RenamedSheetTables.Count == 0)));
         _periods.FindPeriodStatesAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns(call => call.Arg<IReadOnlyCollection<int>>()
                 .ToDictionary(m => m, m => m >= _firstMonth ? PeriodState.Open : (PeriodState?)null));
@@ -271,7 +277,9 @@ public sealed class OldNumbersReadYearLayoutTests
         Assert.Equal([February], await BehindAsync(_b.Sheet, March));
     }
 
-    /// <summary>The price of an up-to-date year: which months there are and their freshness, one command each, however many sheets are asked.</summary>
+    /// <summary>
+    /// The price of an up-to-date year: which months there are and whether a formula is behind in any of them, one command each, however many sheets are asked.
+    /// </summary>
     [Fact]
     public async Task An_up_to_date_year_costs_two_commands_for_all_sheets()
     {
@@ -283,6 +291,7 @@ public sealed class OldNumbersReadYearLayoutTests
         Assert.Empty(await question.MonthsBehindAsync(_a.Sheet, CancellationToken.None));
 
         Assert.Single(_methodologies.ReceivedCalls());
+        await _methodologies.Received(1).NoFormulaIsBehindAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>());
         Assert.Single(_periods.ReceivedCalls());
         Assert.Empty(_workflow.ReceivedCalls());
         await _versions.DidNotReceiveWithAnyArgs().ListFormulasReadingRegistriesAsync(default, default!, default);
