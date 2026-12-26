@@ -4434,6 +4434,17 @@ SELECT r.Id AS SourceSubstanceId, a.PermitId, a.SourceId, s.NaeId, s.NaeCode, a.
  WHERE pt.Status = 1;
 GO
 
+-- F161: the number of a permit as people write it: the field with the role permit.number, whatever its code is. As in rpt.v_Permit, it is that of today.
+CREATE OR ALTER FUNCTION rpt.fn_PermitNumber (@EntryId int)
+RETURNS TABLE
+AS
+RETURN
+    SELECT MAX(v.ValueString) AS PermitNumber
+      FROM dic.RegistryValue AS v
+      JOIN cfg.RegistryFieldDef AS f ON f.Id = v.RegistryFieldDefId AND f.SystemRole = N'permit.number'
+     WHERE v.RegistryEntryId = @EntryId;
+GO
+
 -- ══ (j5) rpt.v_DocumentCellsByPermit — числові комірки ЗА ДОЗВОЛОМ-ВЛАСНИКОМ (функція (j), людина 08.11) ═════════════════
 -- Сирі дані для SSRS «факт за дозволом»: рядок вʼюхи = (комірка, дозвіл, якому зараховано її значення). Без агрегацій.
 -- Лише числові (Int=1, Decimal=2) непорожні комірки таблиць, що мають колонку дозволу рядка (Lookup на опублікований тип
@@ -4477,7 +4488,9 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        CASE WHEN rwd.MonthNumber IS NOT NULL OR rwd.ParentRowDefId IS NULL OR rwd.IsDeleted = 1 THEN rwd.MonthNumber
             ELSE (SELECT rmo.MonthNumber FROM rpt.fn_MonthUnder(rwd.ParentRowDefId) AS rmo) END AS RowMonth,
        CAST(CASE WHEN tot.RowDefId IS NOT NULL THEN N'Total'
-                 ELSE CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 1 THEN N'Item' WHEN 2 THEN N'Balance' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header' END END AS nvarchar(10)) AS RowKind
+                 ELSE CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 1 THEN N'Item' WHEN 2 THEN N'Balance' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header' END END AS nvarchar(10)) AS RowKind,
+       pe.Code AS PermitEntryCode,
+       COALESCE((SELECT pno.PermitNumber FROM rpt.fn_PermitNumber(pe.Id) AS pno), pe.Code) AS PermitNumber
 FROM doc.CellValue          AS cv
 JOIN doc.TableRow           AS r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId AND r.IsDeleted = 0
 JOIN doc.TableInstance      AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
@@ -4603,7 +4616,9 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        CASE WHEN rwd.MonthNumber IS NOT NULL OR rwd.ParentRowDefId IS NULL OR rwd.IsDeleted = 1 THEN rwd.MonthNumber
             ELSE (SELECT rmo.MonthNumber FROM rpt.fn_MonthUnder(rwd.ParentRowDefId) AS rmo) END AS RowMonth,
        CAST(CASE WHEN tot.RowDefId IS NOT NULL THEN N'Total'
-                 ELSE CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 1 THEN N'Item' WHEN 2 THEN N'Balance' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header' END END AS nvarchar(10)) AS RowKind
+                 ELSE CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 1 THEN N'Item' WHEN 2 THEN N'Balance' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header' END END AS nvarchar(10)) AS RowKind,
+       pe.Code AS PermitEntryCode,
+       COALESCE((SELECT pno.PermitNumber FROM rpt.fn_PermitNumber(pe.Id) AS pno), pe.Code) AS PermitNumber
 FROM arc.CellValue          AS cv
 JOIN arc.TableRow           AS r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId AND r.IsDeleted = 0
 JOIN arc.TableInstance      AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
@@ -4730,7 +4745,9 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        CASE WHEN rwd.MonthNumber IS NOT NULL OR rwd.ParentRowDefId IS NULL OR rwd.IsDeleted = 1 THEN rwd.MonthNumber
             ELSE (SELECT rmo.MonthNumber FROM rpt.fn_MonthUnder(rwd.ParentRowDefId) AS rmo) END AS RowMonth,
        CAST(CASE WHEN tot.RowDefId IS NOT NULL THEN N'Total'
-                 ELSE CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 1 THEN N'Item' WHEN 2 THEN N'Balance' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header' END END AS nvarchar(10)) AS RowKind
+                 ELSE CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 1 THEN N'Item' WHEN 2 THEN N'Balance' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header' END END AS nvarchar(10)) AS RowKind,
+       pe.Code AS PermitEntryCode,
+       COALESCE((SELECT pno.PermitNumber FROM rpt.fn_PermitNumber(pe.Id) AS pno), pe.Code) AS PermitNumber
 FROM rpt.fn_LateYearValues() AS mv
 JOIN doc.TableInstance      AS ti ON ti.PeriodKey = mv.PeriodKey AND ti.DocumentId = mv.DocumentId AND ti.TableDefId = mv.TableDefId AND ti.SheetCopyId IS NULL
 JOIN doc.TableRow           AS r  ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0
@@ -4853,7 +4870,9 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        CASE WHEN rwd.MonthNumber IS NOT NULL OR rwd.ParentRowDefId IS NULL OR rwd.IsDeleted = 1 THEN rwd.MonthNumber
             ELSE (SELECT rmo.MonthNumber FROM rpt.fn_MonthUnder(rwd.ParentRowDefId) AS rmo) END AS RowMonth,
        CAST(CASE WHEN tot.RowDefId IS NOT NULL THEN N'Total'
-                 ELSE CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 1 THEN N'Item' WHEN 2 THEN N'Balance' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header' END END AS nvarchar(10)) AS RowKind
+                 ELSE CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 1 THEN N'Item' WHEN 2 THEN N'Balance' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header' END END AS nvarchar(10)) AS RowKind,
+       pe.Code AS PermitEntryCode,
+       COALESCE((SELECT pno.PermitNumber FROM rpt.fn_PermitNumber(pe.Id) AS pno), pe.Code) AS PermitNumber
 FROM rpt.fn_LateYearValues() AS mv
 JOIN arc.TableInstance      AS ti ON ti.PeriodKey = mv.PeriodKey AND ti.DocumentId = mv.DocumentId AND ti.TableDefId = mv.TableDefId AND ti.SheetCopyId IS NULL
 JOIN arc.TableRow           AS r  ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0

@@ -521,6 +521,57 @@ public sealed class DocumentCellsByPermitViewTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// Two templates with permits of their own: a report names the permit of a number by the code of its entry and by the number written in the field
+    /// with the role <c>permit.number</c>, whatever that field is called; without one by its code, as <c>rpt.v_Permit</c> does. Both are those of
+    /// today, also in a month that was approved before the permit was renumbered. <c>PermitCode</c> stays what it was: the name.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "F161")]
+    public async Task A_report_shows_the_code_and_the_number_the_permit_has_today()
+    {
+        foreach (var (field, number, renumbered) in new[] { ("INVENTED_NO", "XQ-17/4", "XQ-18/1"), ("OTHER_NAME", "77", "78") })
+        {
+            var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+            var kit = await BuildAsync(tag);
+            foreach (var (key, ordinal, permit) in new[] { ("R1", 1, kit.A), ("R2", 2, kit.B) })
+            {
+                var row = await RowAsync(kit, kit.T, key, ordinal);
+                await CellAsync(kit.T, row, kit.Col["PERMIT"], permit: permit);
+                await CellAsync(kit.T, row, kit.Col["M03"], 2m);
+            }
+
+            await using var db = sql.CreateContext();
+            var registryId = await db.RegistryEntries.Where(e => e.Id == kit.A).Select(e => e.RegistryDefId).SingleAsync();
+            foreach (var (code, ordinal, role, value) in new[] { (field, 1, "permit.number", number), ("INVENTED_NOTE", 2, (string?)null, "a note") })
+            {
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO cfg.RegistryFieldDef (RegistryDefId, Code, NameL10n, DataType, Ordinal, IsRequired, IsKey, SystemRole)
+                    VALUES ({registryId}, {code}, {"{\"en\":\"Invented\"}"}, {(byte)CellDataType.String}, {ordinal}, 0, 0, {role});
+                    INSERT INTO dic.RegistryValue (RegistryEntryId, RegistryFieldDefId, ValueString) VALUES ({kit.A}, SCOPE_IDENTITY(), {value});
+                    """);
+            }
+
+            Assert.Equal([$"R1 A A{tag} {number}", $"R2 B B{tag} B{tag}"], await ShownAsync());
+
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status)
+                SELECT {kit.DocumentId}, SheetDefId, {Period}, 2 FROM cfg.TableDef WHERE Id = {kit.T};
+                UPDATE v SET ValueString = {renumbered}
+                  FROM dic.RegistryValue AS v JOIN cfg.RegistryFieldDef AS f ON f.Id = v.RegistryFieldDefId
+                 WHERE v.RegistryEntryId = {kit.A} AND f.Code = {field};
+                """);
+
+            Assert.Equal([$"R1 A A{tag} {renumbered}", $"R2 B B{tag} B{tag}"], await ShownAsync(status: 2));
+
+            async Task<IEnumerable<string>> ShownAsync(int status = 0)
+                => (await QueryAsync($"""
+                    SELECT RowKey, PermitCode, PermitEntryCode, PermitNumber FROM rpt.v_DocumentCellsByPermit
+                     WHERE DocumentId = {kit.DocumentId} AND Status = {status} ORDER BY RowKey
+                    """)).Select(r => string.Join(' ', r));
+        }
+    }
+
+    /// <summary>
     /// Ключ «чинний на кінець місяця» у джерелі «місяць — рядок»: дата береться з МІСЯЦЯ РЯДКА (<c>_Month</c>), а не з
     /// періоду документа. Рядок із дозволом A і зміною на B з 15.03: лютий — A (базовий дозвіл рядка), березень — B.
     /// </summary>
