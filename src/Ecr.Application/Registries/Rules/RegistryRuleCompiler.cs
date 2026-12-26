@@ -287,15 +287,11 @@ public sealed class RegistryRuleCompiler(Parser parser)
         var shapes = new RuleShapes(registries, codesById);
 
         var result = new List<RegistryRuleSaveDto>(wanted.Count);
-        foreach (var sent in wanted)
+        foreach (var rule in wanted)
         {
-            var rule = WithStoredParameters(sent, byId);
             var isKnown = Enum.TryParse<RegistryRuleKind>(rule.RuleKind, ignoreCase: false, out var kind);
             var isSum = isKnown && kind == RegistryRuleKind.Expression && IsChildSum(rule.ParametersJson);
-
-            // A sum rule that is off is not checked, but its condition follows its parameters: the screen shows both.
-            var onlyWritten = isSum && !rule.IsActive && rule.Id is { } known && byId.TryGetValue(known, out var before) && IsChanged(rule, before);
-            if (!isKnown || kind == RegistryRuleKind.UniqueWithin || (!onlyWritten && !NeedsCheck(rule, byId)))
+            if (!isKnown || kind == RegistryRuleKind.UniqueWithin || !NeedsCheck(rule, byId))
             {
                 // Невідомий вид і новий UniqueWithin відхиляє ApplyRules (своїми ключами);
                 // наявний UniqueWithin не виконується (R-5) — перевіряти в ньому нічого.
@@ -314,7 +310,7 @@ public sealed class RegistryRuleCompiler(Parser parser)
                 }
             }
 
-            if (diagnostics.Count == 0 && !onlyWritten)
+            if (diagnostics.Count == 0)
             {
                 await CheckAsync(definition, kind, prepared, shapes, keys, diagnostics, ct).ConfigureAwait(false);
             }
@@ -359,31 +355,6 @@ public sealed class RegistryRuleCompiler(Parser parser)
 
     private static bool IsChildSum(string? parametersJson)
         => string.Equals(RegistryRuleTemplates.TemplateOf(parametersJson), RegistryRuleTemplates.ChildSum, StringComparison.Ordinal);
-
-    /// <summary>
-    /// A sum rule that is sent without parameters. An old tab, or a draft from before they were sent back, does not know them: they stay.
-    /// ⛔ With another condition nobody can tell what is meant, so it is refused: the old condition is not kept without a word.
-    /// </summary>
-    /// <exception cref="BusinessRuleException"><c>ECR-REG-0422</c>, <see cref="SumRuleParametersMissingKey"/>.</exception>
-    private static RegistryRuleSaveDto WithStoredParameters(RegistryRuleSaveDto rule, Dictionary<int, RegistryRuleDef> existing)
-    {
-        if (!string.IsNullOrWhiteSpace(rule.ParametersJson)
-            || rule.Id is not { } id || !existing.TryGetValue(id, out var stored) || !IsChildSum(stored.ParametersJson))
-        {
-            return rule;
-        }
-
-        return string.Equals(stored.Expression, rule.Expression, StringComparison.Ordinal)
-            ? rule with { ParametersJson = stored.ParametersJson }
-            : throw new BusinessRuleException(
-                "ECR-REG-0422",
-                $"The condition of the rule «{stored.Code}» is written from its parameters, and they were not sent.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = SumRuleParametersMissingKey,
-                    ["ruleCode"] = stored.Code,
-                });
-    }
 
     private ParseResult Parse(string expression)
         => parser.Parse(expression ?? string.Empty, ExpressionDialect.Template, ExpressionParseMode.Editor, ExpressionHost.RegistryRule);
