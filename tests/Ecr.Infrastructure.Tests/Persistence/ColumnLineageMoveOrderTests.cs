@@ -3,8 +3,10 @@ using System.Globalization;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
@@ -67,6 +69,29 @@ public sealed class ColumnLineageMoveOrderTests(SqlServerFixture sql)
 
         Assert.Equal(["1A,2B", "1A,2B", "2C"], new[] { "1A", "2B", "2C" }.Select(c => Text(world, ofFirst[world[c]])));
         Assert.Equal(["1A,2C", "2B", "1A,2C"], new[] { "1A", "2B", "2C" }.Select(c => Text(world, ofSecond[world[c]])));
+    }
+
+    /// <summary>
+    /// The project was on version 3, renamed A to B when it moved to version 2, and went on to version 1 without a rename. The renames leave a doubt between
+    /// the two columns of version 1; then the code decides where the source writes.
+    /// </summary>
+    /// <remarks>Mutation: take the only linked column without asking whether another one is doubtful - the number goes into 1A.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F183")]
+    public async Task In_doubt_a_mapping_goes_by_the_code()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(columnCount: 1, rowCount: 1);
+        await using var db = builder.CreateContext();
+        var world = await ArrangeAsync(db, doc, "AB|B|AC|BC", "3A>2B", tables: false);
+        var expected = world["1B"];
+        var table = await db.ColumnDefs.Where(c => c.Id == expected).Select(c => c.TableDefId).SingleAsync();
+
+        var mapped = await new MappingTargetResolver(db).MapColumnsAsync([world["2B"]], table, doc.DocumentId, CancellationToken.None);
+
+        Assert.Equal(expected, Assert.Single(mapped).Value.ColumnDefId);
     }
 
     private async Task HoldsAsync(string versions, string renames, string asked, string expected)
