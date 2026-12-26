@@ -1,4 +1,5 @@
 // tests/Ecr.Api.Tests/ScriptOwnerPeriodReadersRunSqlTests.SecondPress.cs
+using System.Text.RegularExpressions;
 using Ecr.Application.Documents;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -267,7 +268,11 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     [Trait("Requirement", "fx-year-needs-no-second-press")]
     public async Task A_total_of_the_year_that_a_script_reads_costs_one_pass_per_month()
     {
-        const int Ceiling = 1; // Set from the first counted run.
+        // Measured: 1306 commands (once 1305). About 80 are the job of the formula; each of the 12 passes costs about 102: 28 for the configuration
+        // (bindings, versions, reads, units), 28 for the document (tables, rows, cells, periods), 18 for its runs, results and marks, 11 for approvals
+        // and closing, 10 write, 7 are locks, ids and savepoints. Every pass is a job of its own and asks each of them once or twice: none is
+        // repeated per row, column or month. One pass more is over the ceiling.
+        const int Ceiling = 1350;
         var world = await WithTwelveMonthsAsync(await ArrangeEmptyAsync(TemplateLayout.YearWithMonthColumns));
 
         // Formulas all the way: a template formula never reads the result of a methodology (D-69).
@@ -308,7 +313,11 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.Empty(await StaleMonthsAsync(world));
         Assert.True(passes.Distinct().Count() == passes.Count, string.Join(", ", passes));
         Assert.Empty(await PressYearAsync(world, minutes: 30));
-        Assert.True(seen.Count <= Ceiling, $"{passes.Count} passes, {seen.Count} commands");
+        Assert.Equal(12, passes.Count);
+        Assert.True(
+            seen.Count <= Ceiling,
+            $"{passes.Count} passes, {seen.Count} commands; the most frequent:\n"
+            + string.Join("\n", seen.GroupBy(c => c).OrderByDescending(g => g.Count()).Take(15).Select(g => $"{g.Count()} x {Regex.Replace(g.Key, @"\s+", " ")}")));
     }
 
     /// <summary>A recalculation of the year, or of one month, and then all that it has put in the queue; the answer is the months of the passes.</summary>
