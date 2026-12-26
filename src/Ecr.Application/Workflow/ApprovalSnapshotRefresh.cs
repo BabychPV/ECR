@@ -49,7 +49,10 @@ public sealed class ApprovalSnapshotRefresh(
 
     // ✎ C-1 (D-475, PO 12.11 «якщо є помилки то затвердити теж не можна»): стан помилок формул аркуша для блоку
     // затвердження. `null` — тестові фабрики без сховища (блоку немає).
-    IFormulaErrorStore? formulaErrors = null)
+    IFormulaErrorStore? formulaErrors = null,
+
+    // F183: the renames of the moves; null - test factories, the columns are found by their codes only.
+    IColumnPathMapper? columnPaths = null)
 {
     /// <summary>✎ C-1: екземпляри й знімок, прочитані <see cref="RefreshAsync"/> (нуль повторних звернень).</summary>
     private IReadOnlyList<TableInstanceRef>? _sheetInstances;
@@ -359,7 +362,7 @@ public sealed class ApprovalSnapshotRefresh(
     /// <summary>
     /// ⛔ V-3 (аудит 2026-11): зрізу на поточному <c>SheetDefId</c> немає, бо перенос проєкту (LP-32) перемапив стан
     /// аркуша на нову версію, а зріз лишив на старій (доказ). Шукаємо зріз за КОДОМ аркуша й перекладаємо його колонки
-    /// на версію документа — інакше перше затвердження після переносу знімало б «правку погоджувача», якої не було.
+    /// на версію документа (F183: the renames of the moves decide first) — інакше перше затвердження після переносу знімало б «правку погоджувача», якої не було.
     /// </summary>
     /// <returns>Payload (лише клітинки) у колонках поточної версії; <c>null</c> — зрізу немає (як і доти).</returns>
     private async Task<string?> MigratedSheetPayloadAsync(
@@ -378,6 +381,8 @@ public sealed class ApprovalSnapshotRefresh(
         var source = await metadata.GetAsync(foreign.TemplateVersionId, ct).ConfigureAwait(false);
         _submittedBeforeMove = (source, sheetDefId);
         return JsonSerializer.Serialize(
-            SubmissionSnapshotTranslation.Cells(SubmissionPayload.Read(foreignPayload), source, snapshot));
+            await SubmissionSnapshotTranslation
+                .CellsAsync(SubmissionPayload.Read(foreignPayload), source, snapshot, columnPaths, documentId, ct)
+                .ConfigureAwait(false));
     }
 }
