@@ -2133,12 +2133,18 @@ public sealed partial class RecalculationJob(
             // ✎ PERF-06b (D-572): місяці правки річного/квартального джерела — лише з доказом, що його методології й формули не
             // переносять зміну в інші місяці; сумнів — увесь рік.
             IReadOnlyDictionary<long, int[]> completed = scopeByDocument;
-            if (request is { SourceMonths.Length: > 0, PeriodKey: { } autoPeriod }
-                && await SourceKeepsMonthsAsync(request.DocumentId, ct).ConfigureAwait(false))
+            if (request is { SourceMonths.Length: > 0, PeriodKey: { } autoPeriod })
             {
+                var known = new Dictionary<int, IReadOnlySet<int>>
+                {
+                    [autoPeriod] = request.SourceMonths.Where(m => m != SourceDocumentChangeHook.OtherMonths).ToHashSet(),
+                };
+                var proven = !request.SourceMonths.Contains(SourceDocumentChangeHook.OtherMonths)
+                    && await SourceKeepsMonthsAsync(request.DocumentId, ct).ConfigureAwait(false);
                 var withMonths = new ChangedPeriodsDictionary
                 {
-                    SourceMonths = new Dictionary<int, IReadOnlySet<int>> { [autoPeriod] = request.SourceMonths.ToHashSet() },
+                    SourceMonths = proven ? known : null,
+                    SomeSourceMonths = proven ? null : known,
                 };
                 foreach (var (doc, periods) in scopeByDocument)
                 {
@@ -2152,6 +2158,14 @@ public sealed partial class RecalculationJob(
             if (request.PersonEdit || _coversPersonEdit)
             {
                 completed = FromPersonEdit(completed);
+            }
+
+            // F104: asked for by a write that does not say its months, or merged with one.
+            if (request is { RecalculateSubmitted: true, PeriodKey: not null, SourceHop: 0, SourceMonths: not { Length: > 0 }, TriggeredByUserId: null })
+            {
+                var asked = AsChanged(completed);
+                asked.SourceMonthsUnknown = true;
+                completed = asked;
             }
 
             await completionHook.OnSucceededAsync(completed, request.SourceHop, ct).ConfigureAwait(false);
@@ -2335,13 +2349,19 @@ public sealed partial class RecalculationJob(
     /// <summary>The completed periods for the hook, marked as a person's change.</summary>
     private static ChangedPeriodsDictionary FromPersonEdit(IReadOnlyDictionary<long, int[]> completed)
     {
+        var marked = AsChanged(completed);
+        marked.PersonEdit = true;
+        return marked;
+    }
+
+    private static ChangedPeriodsDictionary AsChanged(IReadOnlyDictionary<long, int[]> completed)
+    {
         if (completed is ChangedPeriodsDictionary known)
         {
-            known.PersonEdit = true;
             return known;
         }
 
-        var marked = new ChangedPeriodsDictionary { PersonEdit = true };
+        var marked = new ChangedPeriodsDictionary();
         foreach (var (document, periods) in completed)
         {
             marked[document] = periods;
