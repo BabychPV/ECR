@@ -646,6 +646,36 @@ public sealed partial class DocumentCellsByPermitViewTests(SqlServerFixture sql)
     private sealed record Kit(
         long DocumentId, int T, int H, Dictionary<string, int> Col, int HeaderField, long A, long B, int UserId);
 
+    /// <summary>F248: a permit whose name is no JSON shows its code; its numbers and those of the other permits stay in both views.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F248")]
+    public async Task A_permit_whose_name_is_no_json_shows_its_code_and_keeps_the_numbers()
+    {
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var kit = await BuildAsync(tag);
+        var r1 = await RowAsync(kit, kit.T, "R1", 1);
+        await CellAsync(kit.T, r1, kit.Col["PERMIT"], permit: kit.A);
+        await CellAsync(kit.T, r1, kit.Col["M02"], 4m);
+        var r2 = await RowAsync(kit, kit.T, "R2", 2);
+        await CellAsync(kit.T, r2, kit.Col["PERMIT"], permit: kit.B);
+        await CellAsync(kit.T, r2, kit.Col["M02"], 7m);
+        try
+        {
+            await QueryAsync($"UPDATE dic.RegistryEntry SET DisplayL10n = N'no json' WHERE Id = {kit.A}");
+            foreach (var view in new[] { "v_DocumentNumbersByPermit", "v_DocumentCellsByPermit" })
+            {
+                var rows = await QueryAsync($"SELECT RowKey, PermitCode, ValueNumeric FROM rpt.{view} WHERE DocumentId = {kit.DocumentId} ORDER BY RowKey");
+                Assert.Equal([("R1", $"A{tag}", 4m), ("R2", "B", 7m)], rows.Select(r => ((string)r[0]!, (string)r[1]!, (decimal)r[2]!)).ToList());
+            }
+        }
+        finally
+        {
+            await QueryAsync($$"""UPDATE dic.RegistryEntry SET DisplayL10n = N'{"en":"A"}' WHERE Id = {{kit.A}}""");
+        }
+    }
+
     private async Task<Kit> BuildAsync(string tag)
     {
         await using var db = sql.CreateContext();

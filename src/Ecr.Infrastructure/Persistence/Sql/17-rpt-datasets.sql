@@ -1744,9 +1744,9 @@ SELECT d.Code AS DatasetCode,
        c.Ordinal AS Ordinal,
        c.Kind AS Kind,
        CAST(CASE c.Kind WHEN 0 THEN N'text' WHEN 1 THEN N'number' WHEN 2 THEN N'date' WHEN 3 THEN N'bool' ELSE N'key' END AS nvarchar(10)) AS KindName,
-       CAST(JSON_VALUE(c.NameL10n, N'$.en') AS nvarchar(400)) AS NameEn,
-       CAST(JSON_VALUE(c.NameL10n, N'$.ru') AS nvarchar(400)) AS NameRu,
-       CAST(JSON_VALUE(c.NameL10n, N'$.kz') AS nvarchar(400)) AS NameKz,
+       CAST(JSON_VALUE(CASE WHEN ISJSON(c.NameL10n) = 1 THEN c.NameL10n END, N'$.en') AS nvarchar(400)) AS NameEn,
+       CAST(JSON_VALUE(CASE WHEN ISJSON(c.NameL10n) = 1 THEN c.NameL10n END, N'$.ru') AS nvarchar(400)) AS NameRu,
+       CAST(JSON_VALUE(CASE WHEN ISJSON(c.NameL10n) = 1 THEN c.NameL10n END, N'$.kz') AS nvarchar(400)) AS NameKz,
        CAST(NULL AS int) AS ProjectId,
        CAST(NULL AS nvarchar(64)) AS ProjectCode
   FROM cfg.ReportDataset AS d
