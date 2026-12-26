@@ -55,13 +55,18 @@ public sealed partial class DocumentVersionMigrationStore
     /// <remarks>
     /// The last entry of a column is the one with the highest <c>Id</c>, as in <c>IntegrationCellPatcher.ManualCellsSql</c>. The index of the journal is
     /// read once for each document; the last entries are looked up in the table only for a cell with one in doubt or with several. ⛔ The time of
-    /// an entry has the type of the journal, which is divided by it: with another precision every look-up opens all months. The cell is
-    /// looked for in both versions: a move that was interrupted has put a part of the rows into the other one.
+    /// an entry has the type of the journal, which is divided by it: with another precision every look-up opens all months. Who wrote an entry
+    /// is read from the second index first, once for each document: a cell only the source has written needs no look-up. The number is
+    /// looked for in both versions, by month in the column of each: a move that was interrupted has put a part of the rows into the other one.
     /// </remarks>
     internal const string TypedNumbersInDoubtSql = $"""
-        DECLARE @entry TABLE (EntryId int NOT NULL, SourceId int NOT NULL, TargetId int NULL, InDoubt bit NOT NULL, PRIMARY KEY (EntryId, SourceId));
-        INSERT INTO @entry (EntryId, SourceId, TargetId, InDoubt)
+        DECLARE @asked TABLE (EntryId int NOT NULL, SourceId int NOT NULL, TargetId int NULL, InDoubt bit NOT NULL);
+        INSERT INTO @asked (EntryId, SourceId, TargetId, InDoubt)
         SELECT e.j, e.s, e.t, e.d FROM OPENJSON(@entries) WITH (j int, s int, t int, d bit) AS e;
+        DECLARE @entry TABLE (EntryId int NOT NULL, SourceId int NOT NULL, InDoubt bit NOT NULL, PRIMARY KEY (EntryId, SourceId));
+        INSERT INTO @entry (EntryId, SourceId, InDoubt) SELECT EntryId, SourceId, MAX(CAST(InDoubt AS int)) FROM @asked GROUP BY EntryId, SourceId;
+        DECLARE @place TABLE (SourceId int NOT NULL, ColumnDefId int NOT NULL, PRIMARY KEY (SourceId, ColumnDefId));
+        INSERT INTO @place (SourceId, ColumnDefId) SELECT SourceId, SourceId FROM @asked UNION SELECT SourceId, TargetId FROM @asked WHERE TargetId IS NOT NULL;
         DECLARE @column TABLE (Id int NOT NULL PRIMARY KEY);
         INSERT INTO @column (Id) SELECT DISTINCT EntryId FROM @entry;
         DECLARE @last TABLE (RowId bigint NOT NULL, ColumnDefId int NOT NULL, LastId bigint NOT NULL, ChangedAt datetime2(3) NOT NULL,
@@ -77,37 +82,48 @@ public sealed partial class DocumentVersionMigrationStore
                    AND (@templateId IS NULL OR d.TemplateId = @templateId OR (d.TemplateId IS NULL AND @isPrimary = 1))) AS k
          WHERE k.Place = 1
         OPTION (RECOMPILE);
-        DECLARE @cell TABLE (RowId bigint NOT NULL, SourceId int NOT NULL, LastId bigint NOT NULL, TargetId int NULL, ChangedAt datetime2(3) NOT NULL,
+        DECLARE @cell TABLE (RowId bigint NOT NULL, SourceId int NOT NULL, LastId bigint NOT NULL, ChangedAt datetime2(3) NOT NULL,
                              InDoubt bit NOT NULL, PRIMARY KEY (RowId, SourceId, LastId));
-        INSERT INTO @cell (RowId, SourceId, LastId, TargetId, ChangedAt, InDoubt)
-        SELECT k.RowId, k.SourceId, k.LastId, k.TargetId, k.ChangedAt, k.InDoubt
-          FROM (SELECT l.RowId, e.SourceId, l.LastId, e.TargetId, l.ChangedAt, e.InDoubt,
+        INSERT INTO @cell (RowId, SourceId, LastId, ChangedAt, InDoubt)
+        SELECT k.RowId, k.SourceId, k.LastId, k.ChangedAt, k.InDoubt
+          FROM (SELECT l.RowId, e.SourceId, l.LastId, l.ChangedAt, e.InDoubt,
                        MAX(CASE WHEN e.InDoubt = 1 THEN 1 ELSE 0 END) OVER (PARTITION BY l.RowId, e.SourceId) AS AnyDoubt,
                        COUNT(*) OVER (PARTITION BY l.RowId, e.SourceId) AS Entries
                   FROM @last AS l
                  INNER HASH JOIN @entry AS e ON e.EntryId = l.ColumnDefId) AS k
          WHERE k.AnyDoubt = 1 OR k.Entries > 1
         OPTION (RECOMPILE);
-        DECLARE @said TABLE (RowId bigint NOT NULL, SourceId int NOT NULL, LastId bigint NOT NULL, TargetId int NULL, PeriodKey int NOT NULL,
+        DECLARE @person TABLE (RowId bigint NOT NULL, SourceId int NOT NULL, PRIMARY KEY (RowId, SourceId));
+        IF EXISTS (SELECT 1 FROM @cell)
+            INSERT INTO @person (RowId, SourceId)
+            SELECT DISTINCT k.RowId, k.SourceId
+              FROM doc.Document AS d
+             INNER LOOP JOIN aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId))) ON c.DocumentId = d.Id
+             INNER HASH JOIN @cell AS k ON k.LastId = c.Id
+             WHERE d.ProjectId = @projectId AND c.PeriodKey >= @fromPeriodKey AND c.Origin IN ({CellChangeOrigins.HumanOriginsSql})
+               AND (@templateId IS NULL OR d.TemplateId = @templateId OR (d.TemplateId IS NULL AND @isPrimary = 1))
+            OPTION (RECOMPILE);
+        DECLARE @said TABLE (RowId bigint NOT NULL, SourceId int NOT NULL, LastId bigint NOT NULL, PeriodKey int NOT NULL,
                              InDoubt bit NOT NULL, IsNumber bit NOT NULL, IsTyped bit NOT NULL, PRIMARY KEY (RowId, SourceId, LastId));
-        INSERT INTO @said (RowId, SourceId, LastId, TargetId, PeriodKey, InDoubt, IsNumber, IsTyped)
-        SELECT k.RowId, k.SourceId, k.LastId, k.TargetId, c.PeriodKey, k.InDoubt, IIF(DATALENGTH(c.NewValue) > 0, 1, 0),
+        INSERT INTO @said (RowId, SourceId, LastId, PeriodKey, InDoubt, IsNumber, IsTyped)
+        SELECT k.RowId, k.SourceId, k.LastId, c.PeriodKey, k.InDoubt, IIF(DATALENGTH(c.NewValue) > 0, 1, 0),
                IIF(DATALENGTH(c.NewValue) > 0 AND c.Origin IN ({CellChangeOrigins.HumanOriginsSql}), 1, 0)
-          FROM @cell AS k
+          FROM @person AS p
+         INNER HASH JOIN @cell AS k ON k.RowId = p.RowId AND k.SourceId = p.SourceId
          INNER LOOP JOIN aud.CellChange AS c ON c.ChangedAt = k.ChangedAt AND c.Id = k.LastId
          WHERE c.PeriodKey >= @fromPeriodKey
         OPTION (RECOMPILE);
         SELECT n.SourceId AS ColumnDefId, COUNT_BIG(*) AS Numbers
           FROM (SELECT DISTINCT o.RowId, o.SourceId
-                  FROM (SELECT s.RowId, s.SourceId, s.TargetId, s.PeriodKey, s.LastId, s.InDoubt, s.IsTyped,
+                  FROM (SELECT s.RowId, s.SourceId, s.PeriodKey, s.LastId, s.InDoubt, s.IsTyped,
                                MAX(CASE WHEN s.InDoubt = 0 AND s.IsNumber = 1 THEN s.LastId END) OVER (PARTITION BY s.RowId, s.SourceId) AS NumberId,
                                MAX(CASE WHEN s.IsNumber = 0 THEN s.LastId END) OVER (PARTITION BY s.RowId, s.SourceId) AS EmptiedId
                           FROM @said AS s) AS o
                  WHERE o.IsTyped = 1 AND o.LastId >= ISNULL(o.NumberId, 0) AND (o.InDoubt = 1 OR o.EmptiedId > o.LastId)
                    AND EXISTS (SELECT 1 FROM doc.TableRow AS r WHERE r.PeriodKey = o.PeriodKey AND r.Id = o.RowId AND r.IsDeleted = 0)
-                   AND EXISTS (SELECT 1 FROM doc.CellValue AS v
-                                WHERE v.PeriodKey = o.PeriodKey AND v.TableRowId = o.RowId AND v.ColumnDefId IN (o.SourceId, o.TargetId)
-                                  AND v.IsEmpty = 0)) AS n
+                   AND EXISTS (SELECT 1 FROM @place AS p
+                                 JOIN doc.CellValue AS v ON v.ColumnDefId = p.ColumnDefId
+                                WHERE p.SourceId = o.SourceId AND v.PeriodKey = o.PeriodKey AND v.TableRowId = o.RowId AND v.IsEmpty = 0)) AS n
          GROUP BY n.SourceId
         OPTION (RECOMPILE);
         """;

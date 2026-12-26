@@ -363,7 +363,7 @@ public interface IDocumentVersionMigrationStore
     /// </summary>
     /// <param name="projectId">Project.</param>
     /// <param name="fromPeriodKey">The first month of the move.</param>
-    /// <param name="entries">The columns the entries may name.</param>
+    /// <param name="entries">The columns the entries may name; one with several targets is given once for each.</param>
     /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyDictionary<int, long>> CountTypedNumbersInDoubtAsync(
         int projectId, int fromPeriodKey, IReadOnlyCollection<TypedNumberEntry> entries, CancellationToken ct)

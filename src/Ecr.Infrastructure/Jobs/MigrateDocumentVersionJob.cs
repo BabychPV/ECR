@@ -86,7 +86,7 @@ public sealed class MigrateDocumentVersionJob(
         };
         if (report.TypedNotRecognised is { } typed)
         {
-            // F183: the preview is closed by now, or nobody has looked at one: the result itself names the columns, as many as fit.
+            // F183: the preview is closed by now, or nobody has looked at one: the result itself names the columns.
             await progress.ReportAsync(100, TypedMessage(parameters, typed), ct).ConfigureAwait(false);
             return;
         }
@@ -96,17 +96,41 @@ public sealed class MigrateDocumentVersionJob(
         await progress.ReportKeyAsync(100, "jobs.migrateDone", parameters, ct).ConfigureAwait(false);
     }
 
-    /// <summary>The result that names the columns.</summary>
+    /// <summary>
+    /// The result that names the columns. When not all of them fit into the message, it names the first ones whole, says how many there are and where the
+    /// full list is: a code cut in the middle would be another column.
+    /// </summary>
     internal static string TypedMessage(IReadOnlyDictionary<string, string> parameters, IReadOnlyList<string> columns)
-        => JobProgressMessageCodec.EncodeWithinLimit(
-            new JobProgressMessageEnvelope(
-                "jobs.migrateDoneTyped",
+    {
+        var all = Message("jobs.migrateDoneTyped", string.Join(", ", columns));
+        if (columns.Count > 0 && all.Length <= JobProgressMessageCodec.MaxEncodedLength)
+        {
+            return all;
+        }
+
+        var best = Message("jobs.migrateDoneTypedMore", "\u2014");
+        for (var shown = 1; shown < columns.Count; shown++)
+        {
+            var longer = Message("jobs.migrateDoneTypedMore", string.Join(", ", columns.Take(shown)));
+            if (longer.Length > JobProgressMessageCodec.MaxEncodedLength)
+            {
+                break;
+            }
+
+            best = longer;
+        }
+
+        return best;
+
+        string Message(string key, string named)
+            => JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(
+                key,
                 new Dictionary<string, string>(parameters, StringComparer.Ordinal)
                 {
                     ["count"] = columns.Count.ToString(CultureInfo.InvariantCulture),
-                    ["columns"] = columns.Count == 0 ? "\u2026" : string.Join(", ", columns),
-                }),
-            "columns");
+                    ["columns"] = named,
+                }));
+    }
 
     /// <summary>Пише прогрес окремим скоупом і не частіше за інтервал, окрім зміни стадії.</summary>
     private sealed class ThrottledReporter(IJobProgress inner, IServiceScopeFactory scopes, IClock clock)
