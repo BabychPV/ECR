@@ -1,0 +1,144 @@
+// tests/Ecr.Api.Tests/DocumentVersionMigrationTests.VersionMovesHistory.cs
+using System.Globalization;
+using System.Net;
+using System.Text.Json;
+using Ecr.Application.Ports;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Ecr.Api.Tests;
+
+/// <summary>
+/// F191: the history of a document says that it was moved to another version of the template, and which typed numbers the next load may replace.
+/// Before that only the person who started the move and those who may open the audit trail could learn it.
+/// </summary>
+public sealed partial class DocumentVersionMigrationTests
+{
+    /// <summary>
+    /// Four real moves; the last one names a column. A reader sees who, when, from what to what, and the column. One who may not read the column
+    /// sees the move and does not learn the name; one without a grant on the project gets the answer of a document that does not exist.
+    /// </summary>
+    /// <remarks>Mutations: return the names without asking the limits of the reader - the second reader is red; do not write the record - no moves.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F191")]
+    public async Task The_history_of_the_document_names_its_moves_and_the_typed_numbers_at_risk()
+    {
+        var s = await ArrangeAsync(Target.ColumnRenamed, extraPermission: "Document.View", periodKey: 209909).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        await PublishFirstAsync(db, s).ConfigureAwait(true);
+        var (version, renamed, underTheOldCode) = await ThirdVersionAsync(db, s, renamedAgain: false).ConfigureAwait(true);
+        var third = s with { TargetVersionId = version };
+        var back = s with { TargetVersionId = s.Doc.TemplateVersionId };
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+        await ReportAsync(client, third, dryRun: false, renames: null).ConfigureAwait(true);
+        await TypedAsync(db, s, underTheOldCode).ConfigureAwait(true);
+        await ReportAsync(client, back, dryRun: false, renames: null).ConfigureAwait(true);
+        await ReportAsync(client, s, dryRun: false, ColumnOnlyRenames(s)).ConfigureAwait(true);
+        await ReportAsync(client, third, dryRun: true, renames: null).ConfigureAwait(true);
+        await ReportAsync(client, third, dryRun: false, renames: null).ConfigureAwait(true);
+
+        var seen = await MovesAsync(client, s).ConfigureAwait(true);
+        Assert.True(seen.Status == HttpStatusCode.OK, $"{seen.Status}: {seen.Body} {app.ErrorsText}");
+        var answer = JsonDocument.Parse(seen.Body).RootElement;
+        Assert.False(answer.GetProperty("olderOmitted").GetBoolean());
+        var moves = answer.GetProperty("moves").EnumerateArray().ToList();
+        Assert.Equal(4, moves.Count);
+        Assert.Equal([$"3.0.0.{s.Tag}", $"2.0.0.{s.Tag}"], moves.Take(2).Select(m => m.GetProperty("toVersion").GetString()));
+        var last = moves[0];
+        Assert.Equal($"2.0.0.{s.Tag}", last.GetProperty("fromVersion").GetString());
+        Assert.Equal(s.UserName, last.GetProperty("byDisplayName").GetString());
+        Assert.EndsWith("Z", last.GetProperty("at").GetString(), StringComparison.Ordinal);
+        Assert.Equal(JsonValueKind.Null, last.GetProperty("fromPeriodKey").ValueKind);
+        Assert.Equal($"{s.Doc.SheetCode}.{s.TargetTableCode}.C2X_{s.Tag}", Assert.Single(last.GetProperty("typedColumns").EnumerateArray()).GetString());
+        Assert.False(last.GetProperty("typedColumnsOmitted").GetBoolean());
+        Assert.All(moves.Skip(1), m => Assert.Empty(m.GetProperty("typedColumns").EnumerateArray()));
+
+        using var narrow = await SignedInAsync(app, await InputBlindReaderAsync(s, renamed).ConfigureAwait(true)).ConfigureAwait(true);
+        var hidden = await MovesAsync(narrow, s).ConfigureAwait(true);
+        Assert.True(hidden.Status == HttpStatusCode.OK, $"{hidden.Status}: {hidden.Body} {app.ErrorsText}");
+        Assert.Equal(4, JsonDocument.Parse(hidden.Body).RootElement.GetProperty("moves").GetArrayLength());
+        Assert.DoesNotContain($"C2X_{s.Tag}", hidden.Body, StringComparison.Ordinal);
+
+        var other = await ArrangeAsync(Target.ColumnRenamed, extraPermission: "Document.View", periodKey: 209909).ConfigureAwait(true);
+        using var stranger = await SignedInAsync(app, other.UserName).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.NotFound, (await MovesAsync(stranger, s).ConfigureAwait(true)).Status);
+    }
+
+    /// <summary>The record is a part of the move: when the move fails after the record was written, neither is left.</summary>
+    /// <remarks>Mutation: write the record on a connection of its own, or after the transaction.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F191")]
+    public async Task The_record_of_a_move_that_fails_is_taken_back_with_the_move()
+    {
+        var s = await ArrangeAsync(Target.ColumnRenamed, extraPermission: "Document.View", periodKey: 209909).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        await PublishFirstAsync(db, s).ConfigureAwait(true);
+
+        using (var failing = new EcrApiFactory(sql)
+               {
+                   ExtraServices = services => services.AddScoped<IAuditWriter>(
+                       sp => new FailsAfterTheMoveRecord(ActivatorUtilities.CreateInstance<AuditWriter>(sp))),
+               })
+        using (var client = await SignedInAsync(failing, s.UserName).ConfigureAwait(true))
+        {
+            using var response = await PostWithRenamesAsync(client, s, dryRun: false, ColumnOnlyRenames(s)).ConfigureAwait(true);
+            Assert.True(response.StatusCode == HttpStatusCode.InternalServerError, $"the move did not fail: {response.StatusCode}");
+            Assert.Contains(FailsAfterTheMoveRecord.Marker, failing.ErrorsText, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(0, await RecordsAsync().ConfigureAwait(true));
+
+        // The same move once more, with nothing in its way: exactly one record.
+        using var app = new EcrApiFactory(sql);
+        using var again = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+        await ReportAsync(again, s, dryRun: false, ColumnOnlyRenames(s)).ConfigureAwait(true);
+        Assert.Equal(1, await RecordsAsync().ConfigureAwait(true));
+
+        Task<int> RecordsAsync() => db.Database
+            .SqlQuery<int>($"SELECT COUNT(*) AS Value FROM aud.StructureChange WHERE EntityType = N'Project.VersionMove' AND EntityId = {s.Doc.ProjectId}")
+            .SingleAsync();
+    }
+
+    private static async Task<(HttpStatusCode Status, string Body)> MovesAsync(HttpClient client, Scenario s)
+    {
+        using var response = await client.GetAsync(new Uri(
+            string.Create(CultureInfo.InvariantCulture, $"/api/v1/documents/{s.Doc.DocumentId}/version-moves?periodKey={s.Doc.PeriodKey.Value}"),
+            UriKind.Relative)).ConfigureAwait(false);
+        return (response.StatusCode, await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+    }
+
+    /// <summary>The real writer: the record of the move is written, then the move fails.</summary>
+    private sealed class FailsAfterTheMoveRecord(IAuditWriter inner) : IAuditWriter
+    {
+        public const string Marker = "the move fails after its record (test F191)";
+
+        public Task WriteCellChangesAsync(IReadOnlyList<CellChangeRecord> changes, CancellationToken ct) => inner.WriteCellChangesAsync(changes, ct);
+
+        public async Task WriteStructureChangeAsync(StructureChangeRecord change, CancellationToken ct)
+        {
+            await inner.WriteStructureChangeAsync(change, ct).ConfigureAwait(false);
+            if (change.EntityType == "Project.VersionMove")
+            {
+                throw new InvalidOperationException(Marker);
+            }
+        }
+
+        public Task WriteSecurityEventAsync(SecurityEventRecord evt, CancellationToken ct) => inner.WriteSecurityEventAsync(evt, ct);
+
+        public Task WriteSecurityEventsAsync(IReadOnlyList<SecurityEventRecord> events, CancellationToken ct) => inner.WriteSecurityEventsAsync(events, ct);
+
+        public Task WriteIndependentSecurityEventAsync(SecurityEventRecord evt, CancellationToken ct)
+            => inner.WriteIndependentSecurityEventAsync(evt, ct);
+
+        public Task WritePublicationEventAsync(PublicationEventRecord evt, CancellationToken ct) => inner.WritePublicationEventAsync(evt, ct);
+    }
+}
