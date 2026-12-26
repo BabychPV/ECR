@@ -21,10 +21,14 @@ public sealed partial class DocumentSourceIssuesAnyTests
     public async Task One_partly_approved_month_does_not_read_the_results_of_the_other_documents()
     {
         const int documents = 30;
-        const long Allowed = 60; // five statements about one document
+
+        // Six more statements ask about the month approved in part: which of its sheets are open and which read a source, whether their
+        // templates are frozen, whether their tables have results. Measured 224 pages together on SQL Server, none of them results of the
+        // other documents. Those results are made many enough for reading them to cost far more than this.
+        const long Allowed = 300;
         var w = await ArrangeAsync();
         var asked = await ApprovedConsumersAsync(w, documents);
-        await AddResultsAsync(asked, from: 0, count: 500);
+        await AddResultsAsync(asked, from: 0, count: 5_000);
         await ChangeAsync(w.World.Source.DocumentId, w.BoundColumnId, Approved.AddHours(2));
 
         var whole = await ListPagesAsync(asked, documents);
