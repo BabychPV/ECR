@@ -68,7 +68,8 @@ internal sealed partial class DocumentSourceIssues
     /// minus), the row and the column, so numbers that change places show.
     /// The price (F244): the pages are read as runs of rows, and what is joined to them by a hash, not by a seek for each row or result. A source of
     /// 20 tables with 300 rows on each of twelve pages: 304,117 -> 16,585 pages, with results 2,037,829 -> 327,861. The callers ask for all twelve
-    /// months, and then every number is hashed, as before.
+    /// months, so the hashes are most of the time that is left. <c>ISNULL</c> has them calculated once: SUM of a value that may be null counts its
+    /// nulls too and calculated each hash twice. <c>HASH GROUP</c>: the server expects a few numbers and would sort all of them outside the memory.
     /// </remarks>
     internal static readonly string MonthCopiesSql = string.Create(
         System.Globalization.CultureInfo.InvariantCulture,
@@ -84,9 +85,9 @@ internal sealed partial class DocumentSourceIssues
                ON routed.D = s.D AND routed.Y = s.P / 100
           LEFT HASH JOIN
                (SELECT x.D, x.Y, x.MonthNumber, COUNT_BIG(*) AS Cnt,
-                       SUM(CAST(CAST(SUBSTRING(HASHBYTES('SHA2_256', CAST(x.Page AS binary(4)) + CAST(x.ColumnDefId AS binary(4))
+                       SUM(ISNULL(CAST(CAST(SUBSTRING(HASHBYTES('SHA2_256', CAST(x.Page AS binary(4)) + CAST(x.ColumnDefId AS binary(4))
                                                                      + CAST(x.Number AS binary(20)) + CAST(x.RowKey AS varbinary(400))), 1, 8)
-                                     AS bigint) AS decimal(38, 0))) AS H
+                                     AS bigint) AS decimal(38, 0)), 0)) AS H
                   FROM (SELECT v.D, v.Y, v.PeriodKey AS Page, v.RowKey, v.ColumnDefId, v.MonthNumber, v.ValueNumeric AS Number
                           FROM (SELECT o.D, o.Y, o.T, o.Routed, o.PeriodKey, o.RowKey, o.ColumnDefId, o.ValueNumeric, cd.MonthNumber
                                   FROM ({AskedColumns}) AS cd
@@ -106,15 +107,17 @@ internal sealed partial class DocumentSourceIssues
                                                       AND c.ValueNumeric IS NOT NULL AND c.IsEmpty = 0) AS n
                                                ON n.PeriodKey = pr.PeriodKey AND n.TableRowId = pr.Id) AS o
                                        ON o.ColumnDefId = cd.Id AND cd.MonthNumber <> o.PeriodKey % 100) AS v
-                         WHERE v.Routed = 0
-                            OR NOT EXISTS (SELECT 1
+                         -- CASE, not OR: the numbers of a page for each month pass by without a look at the rest.
+                         WHERE 1 = CASE WHEN v.Routed = 0 THEN 1
+                                        WHEN EXISTS (SELECT 1
                                              FROM doc.TableInstance AS oi WITH (FORCESEEK)
                                             INNER LOOP JOIN doc.TableRow AS o WITH (FORCESEEK)
                                                   ON o.PeriodKey = oi.PeriodKey AND o.TableInstanceId = oi.Id AND o.RowKey = v.RowKey AND o.IsDeleted = 0
                                             INNER LOOP JOIN doc.CellValue AS oc WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId, ColumnDefId)))
                                                   ON oc.PeriodKey = o.PeriodKey AND oc.TableRowId = o.Id AND oc.ColumnDefId = v.ColumnDefId
                                             WHERE oi.PeriodKey = v.Y * 100 + v.MonthNumber AND oi.DocumentId = v.D AND oi.TableDefId = v.T
-                                              AND oi.SheetCopyId IS NULL AND oc.ValueNumeric IS NOT NULL AND oc.IsEmpty = 0)
+                                              AND oi.SheetCopyId IS NULL AND oc.ValueNumeric IS NOT NULL AND oc.IsEmpty = 0) THEN 0
+                                        ELSE 1 END
                         UNION ALL
                         SELECT res.D, res.Y, -res.PeriodKey, res.SourceRowKey, cd.Id, cd.MonthNumber, res.[Value]
                           FROM (SELECT y.D, y.Y, own.PeriodKey, own.TableInstanceId, own.SourceRowKey, own.OutputCode, own.[Value]
@@ -142,6 +145,7 @@ internal sealed partial class DocumentSourceIssues
                                ON rd.TableDefId = pg.T AND rd.RowKey = res.SourceRowKey) AS x
                  GROUP BY x.D, x.Y, x.MonthNumber) AS m
                ON m.D = s.D AND m.Y = s.P / 100 AND m.MonthNumber = s.P % 100
+        OPTION (HASH GROUP)
         """);
 
     /// <summary>The whole statement of the fingerprints. Stands after <see cref="MonthCopiesSql"/>: fields are set in the order of the file.</summary>
