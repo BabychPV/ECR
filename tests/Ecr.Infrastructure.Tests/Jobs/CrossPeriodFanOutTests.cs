@@ -26,7 +26,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// Постановка — <c>EnqueueCoalescedAsync</c> (НЕ <c>EnqueueExclusive</c>: той витісняє задачу, що виконується).
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class CrossPeriodFanOutTests(SqlServerFixture sql)
+public sealed partial class CrossPeriodFanOutTests(SqlServerFixture sql)
 {
     /// <summary>The version of the document in the database: the search asks there which versions the months of the year stand on.</summary>
     private int Version { get; set; }

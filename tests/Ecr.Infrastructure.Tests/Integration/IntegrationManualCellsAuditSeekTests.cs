@@ -138,6 +138,7 @@ public sealed class IntegrationManualCellsAuditSeekTests(SqlServerFixture sql, I
         command.Parameters.Add("@table", System.Data.SqlDbType.Int).Value = doc.TableDefId;
         command.Parameters.Add("@yearFrom", System.Data.SqlDbType.Int).Value = (doc.PeriodKey.Year * 100) + 1;
         command.Parameters.Add("@yearTo", System.Data.SqlDbType.Int).Value = (doc.PeriodKey.Year * 100) + 99;
+        command.Parameters.Add("@renamed", System.Data.SqlDbType.NVarChar, -1).Value = "[]";
 
         var keys = new List<string>();
         var plans = new List<string>();
@@ -155,7 +156,7 @@ public sealed class IntegrationManualCellsAuditSeekTests(SqlServerFixture sql, I
                     {
                         plans.Add(reader.GetString(0));
                     }
-                    else
+                    else if (reader.FieldCount == 1 || reader.GetBoolean(2))
                     {
                         keys.Add(reader.GetString(0));
                     }
