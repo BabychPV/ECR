@@ -233,6 +233,9 @@ public sealed partial class MonthMirrorRowsApiTests
         // What the one command more may cost: SharedReadChangesReaderTests allows the same for a question with no records. Its six table variables
         // alone take 1,360 pages of the catalogue of tempdb, whatever the document holds.
         const int OneQuestion = 1_800;
+
+        // Of the question alone. Ten approvals more are read by the calculation itself too, whatever it calculates: the total, which asks no
+        // question, shows how much that is in this database (the deeper its indexes, the more), and MorePages is its limit.
         const int EachMonth = 20;
 
         // Which columns were added after the approvals (an approval without the column holds no number of it), and what changed since them.
@@ -243,7 +246,8 @@ public sealed partial class MonthMirrorRowsApiTests
         Assert.True(factor[2].Commands <= factor[1].Commands, $"Eleven months ask more than one month does. {seen}");
         Assert.True(total.All(p => p.Pages <= total[0].Pages + MorePages), $"A total reads more with approved months. {seen}");
         Assert.True(factor[1].Pages <= factor[0].Pages + OneQuestion, $"The questions of an approved month read more than their limit. {seen}");
-        Assert.True(factor[2].Pages <= factor[1].Pages + (10 * EachMonth), $"The question is asked for each month again. {seen}");
+        var ownMonths = total[2].Pages - total[1].Pages;
+        Assert.True(factor[2].Pages <= factor[1].Pages + ownMonths + (10 * EachMonth), $"The question is asked for each month again. {seen}");
 
         static string Text(List<(int Commands, long Pages)> price)
             => string.Create(
