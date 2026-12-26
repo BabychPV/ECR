@@ -27,6 +27,9 @@ public sealed class RptPermitCellCostTests(RptPermitCellWorld world) : IClassFix
     /// <summary>In each month of the year: the instance, the row by its key, the rest of that row, and its permit cell.</summary>
     private const int YearSearches = 4 * RptPermitCellWorld.Months;
 
+    /// <summary>The instance of the result, the instance of the row, the row by its key, the rest of that row, its permit cell, and twice the changes of its permit.</summary>
+    private const int ResultSearches = 7;
+
     /// <summary>One shown row against a thousand: the difference is searches by a key only, each as deep as the deepest index.</summary>
     [Theory]
     [InlineData("THOUSAND", OwnSearches, true)]
@@ -44,6 +47,33 @@ public sealed class RptPermitCellCostTests(RptPermitCellWorld world) : IClassFix
         var limit = 1000L * searches * await world.IndexDepthAsync();
         Assert.True(one > 0 && thousand - one <= limit, $"{document}: one row {one} pages, a thousand {thousand}; the limit of the difference is {limit}");
     }
+
+    /// <summary>
+    /// F171: a result of a methodology is given the permit of its row. Its instance, the row by its key, the rest of it, the permit cell and its changes are searched
+    /// for each result, in the year only where the month has none; a rule with an OR in it read all changes of the document for each result instead.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "F171")]
+    [InlineData("THOUSAND", ResultSearches, true)]
+    [InlineData("THOUSAND", ResultSearches, false)]
+    [InlineData("YEAR", ResultSearches + YearSearches, true)]
+    public async Task The_permit_of_a_result_costs_searches_by_a_key(string document, int searches, bool expectsFewCells)
+    {
+        Assert.Equal("1|1", await ResultCountsAsync("ONE"));
+        Assert.Equal("1000|1000", await ResultCountsAsync(document));
+
+        await world.ExpectAsync(expectsFewCells);
+        var one = await world.PagesAsync(Results("ONE"), withChanges: true);
+        var thousand = await world.PagesAsync(Results(document), withChanges: true);
+
+        var limit = 1000L * searches * await world.IndexDepthAsync();
+        Assert.True(one > 0 && thousand - one <= limit, $"{document}: one result {one} pages, a thousand {thousand}; the limit of the difference is {limit}");
+    }
+
+    private Task<string?> ResultCountsAsync(string document)
+        => world.ScalarAsync($"SELECT CONCAT(COUNT(*), N'|', COUNT(PermitId)) FROM rpt.v_CalculationResult WHERE DocumentKey = N'{document}' AND PeriodKey = 202601");
+
+    private static string Results(string document) => $"SELECT * FROM rpt.v_CalculationResult WHERE DocumentKey = N'{document}' AND PeriodKey = 202601";
 
     private Task<string?> CountsAsync(string document)
         => world.ScalarAsync($"SELECT CONCAT(COUNT(*), N'|', COUNT(PermitId)) FROM rpt.v_DocumentCellsByPermit WHERE DocumentKey = N'{document}' AND PeriodKey = 202601");
@@ -75,7 +105,7 @@ public sealed class RptPermitCellWorld : IAsyncLifetime
     /// <summary>Fresh statistics, or tables that say they hold one row: old statistics lead the server to the same mistake.</summary>
     internal async Task ExpectAsync(bool fewCells)
     {
-        foreach (var table in new[] { "doc.TableInstance", "doc.TableRow", "doc.CellValue" })
+        foreach (var table in new[] { "doc.TableInstance", "doc.TableRow", "doc.CellValue", "doc.PermitSegment", "calc.CalculationResult" })
         {
             await ExecuteAsync(fewCells
                 ? $"UPDATE STATISTICS {table} WITH ROWCOUNT = 1, PAGECOUNT = 1;"
@@ -102,8 +132,8 @@ public sealed class RptPermitCellWorld : IAsyncLifetime
                 """))!,
             CultureInfo.InvariantCulture);
 
-    /// <summary>The pages of doc.TableInstance, doc.TableRow and doc.CellValue that the steps of the plan read.</summary>
-    internal async Task<long> PagesAsync(string query)
+    /// <summary>The pages of doc.TableInstance, doc.TableRow and doc.CellValue, if asked also of doc.PermitSegment, that the steps of the plan read.</summary>
+    internal async Task<long> PagesAsync(string query, bool withChanges = false)
     {
         await using var connection = new SqlConnection(_database!.ConnectionString);
         await connection.OpenAsync();
@@ -124,7 +154,9 @@ public sealed class RptPermitCellWorld : IAsyncLifetime
                 foreach (var step in XDocument.Parse(text).Descendants().Where(e => e.Name.LocalName == "RelOp"))
                 {
                     var source = step.Elements().SelectMany(e => e.Elements()).FirstOrDefault(e => e.Name.LocalName == "Object");
-                    if ((string?)source?.Attribute("Schema") == "[doc]" && (string?)source!.Attribute("Table") is ("[TableInstance]" or "[TableRow]" or "[CellValue]"))
+                    if ((string?)source?.Attribute("Schema") == "[doc]"
+                        && ((string?)source!.Attribute("Table") is ("[TableInstance]" or "[TableRow]" or "[CellValue]")
+                            || (withChanges && (string?)source.Attribute("Table") == "[PermitSegment]")))
                     {
                         pages += step.Elements().Where(e => e.Name.LocalName == "RunTimeInformation").Elements()
                             .Sum(t => (long?)t.Attribute("ActualLogicalReads") ?? 0);
@@ -195,5 +227,17 @@ public sealed class RptPermitCellWorld : IAsyncLifetime
         INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueRegistryEntryId, IsEmpty)
         SELECT r.PeriodKey, r.Id, @c, @a, @e, 0 FROM doc.TableRow AS r JOIN #i AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
          WHERE i.DocKey <> N'YEAR' OR i.PeriodKey = 202606;
+        -- A change of the permit in each row of THOUSAND, and in January a result of a methodology for each row of the three.
+        INSERT INTO doc.PermitSegment (DocumentId, TableDefId, RowKey, ColumnDefId, ValidFrom, RegistryEntryId, CreatedByUserId, CreatedAt)
+        SELECT d.Id, @a, CONCAT(N'R', n.No), @c, '20260110', @e, (SELECT MIN(Id) FROM sec.[User]), @t FROM doc.Document AS d CROSS JOIN #n AS n WHERE d.ProjectId = @p AND d.BusinessKey = N'THOUSAND';
+        INSERT INTO calc.Methodology (Code, NameL10n) VALUES (N'PERMITCOST', N'{}');
+        INSERT INTO calc.MethodologyVersion (MethodologyId, Version, Level, Status, CreatedAt, CreatedByUserId) VALUES (SCOPE_IDENTITY(), N'1', 0, 0, @t, 1);
+        DECLARE @m int = SCOPE_IDENTITY();
+        INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt)
+        SELECT @p, 202601, Id, N'Current', @t, @t FROM doc.Document WHERE ProjectId = @p AND BusinessKey IN (N'ONE', N'THOUSAND', N'YEAR');
+        INSERT INTO calc.CalculationResult (Id, PeriodKey, CalculationRunId, MethodologyVersionId, DocumentId, TableInstanceId, SourceRowKey, OutputCode, Value, UnitId)
+        SELECT NEXT VALUE FOR calc.CalculationResultSeq, i.PeriodKey, u.Id, @m, i.DocumentId, i.Id, r.RowKey, N'OUT', r.Ordinal, (SELECT MIN(Id) FROM uom.Unit)
+          FROM #i AS i JOIN calc.CalculationRun AS u ON u.DocumentId = i.DocumentId AND u.PeriodKey = i.PeriodKey
+          JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id;
         """;
 }

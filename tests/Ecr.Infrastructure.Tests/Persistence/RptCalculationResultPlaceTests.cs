@@ -195,8 +195,8 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql)
         const string earlier = "ResultId, ProjectId, ProjectCode, DocumentId, DocumentKey, PeriodKey, MethodologyId, MethodologyCode, MethodologyVersionId, "
             + "MethodologyVersion, OutputCode, SourceRowKey, SubstanceEntryId, Value, UnitId, UnitCode, Kind, KindName, CalculationRunId, RunFinishedAt";
         const string all = earlier + ", TableInstanceId, SheetCode, SheetNameL10n, TableCode, TableNameL10n, SheetCopyOrdinal, Status, RowNameL10n, "
-            + "SubstanceCode, SubstanceNameL10n, IsArchived, _WorkflowMode";
-        string[] added = ["TableInstance", "TableDef", "SheetDef", "DocumentSheet", "ApprovalState", "RowDef", "RegistryEntry", "TemplateVersion"];
+            + "SubstanceCode, SubstanceNameL10n, IsArchived, _WorkflowMode, PermitId, PermitEntryCode, PermitNumber, PermitSource";
+        string[] added = ["TableInstance", "TableDef", "SheetDef", "DocumentSheet", "ApprovalState", "RowDef", "RegistryEntry", "TemplateVersion", "PermitSegment", "ColumnDef", "CellValue"];
 
         long? smaller = null;
         var size = 0;

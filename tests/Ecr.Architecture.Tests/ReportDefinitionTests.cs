@@ -165,7 +165,8 @@ public sealed partial class ReportDefinitionTests
 
     private static bool IsRawDocumentView(string body) =>
         body.Contains("doc.CellValue", StringComparison.Ordinal)
-        || body.Contains("dic.RegistryValue", StringComparison.Ordinal);
+        || body.Contains("dic.RegistryValue", StringComparison.Ordinal)
+        || body.Contains("FROM rpt.v_DocumentNumbersByPermit", StringComparison.Ordinal);   // F171: the typed numbers of that view
 
     private static string SolutionRoot()
     {
