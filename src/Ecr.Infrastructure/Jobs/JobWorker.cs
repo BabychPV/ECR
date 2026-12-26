@@ -844,7 +844,11 @@ public sealed partial class JobWorker(
         }
 
         var lease = new LeaseWatch();
-        using var jobCancel = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+
+        // ⛔ Not a linked source: its callbacks would run on the thread that stops the host, and SqlCommand.Cancel waits for a statement that
+        // is being read. The other jobs would get their cancellation only after it.
+        using var jobCancel = new CancellationTokenSource();
+        using var interrupted = stopping.UnsafeRegister(static source => _ = ((CancellationTokenSource)source!).CancelAsync(), jobCancel);
         using var renewStop = new CancellationTokenSource();
         var renew = RenewLoopAsync(claim, lease, jobCancel, renewStop.Token);
 
