@@ -594,7 +594,7 @@ internal static class PermitHistoryReader
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(unit);
         return [.. NumericColumnsInUnit(table, period, unit).Where(c => cells.TryGetValue(c.Id, out var v)
-                                                                        && PermitMonthCoverage.HasCalculatedData(v) && v.ValueNumeric is not null)];
+                                                                        && IsCalculated(c, cells) && v is { IsEmpty: false, ValueNumeric: not null and not 0m })];
     }
 
     /// <summary>F200: the columns a calculated number of the unit may stand in, whether it stands there now or not.</summary>
@@ -613,14 +613,14 @@ internal static class PermitHistoryReader
                 : [];
     }
 
-    /// <summary>F200: a number the person does not enter: that of a formula column, or a calculated one in any other column.</summary>
+    /// <summary>F200: the number of a formula column, also a manual one in its place, or a calculated number in any other column.</summary>
     /// <param name="column">Column.</param>
     /// <param name="cells">Cells of the row.</param>
     public static bool IsCalculated(ColumnDef column, IReadOnlyDictionary<int, CellValueData> cells)
     {
         ArgumentNullException.ThrowIfNull(column);
         ArgumentNullException.ThrowIfNull(cells);
-        return cells.TryGetValue(column.Id, out var v) && !v.IsEmpty ? v.IsCalculated : column.DataType == CellDataType.Formula;
+        return column.DataType == CellDataType.Formula || (cells.TryGetValue(column.Id, out var v) && v is { IsEmpty: false, IsCalculated: true });
     }
 
     /// <summary>

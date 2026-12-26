@@ -4853,8 +4853,8 @@ CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NOT NULL
 -- F200: the parts of a calculated number divide it only while they give it exactly (`PermitHistoryReader.IsDivided`); else they are out of date and
 -- the number goes whole to the permit of the last day. PartState: 1 - divided, 2 - out of date, 0 - neither. One reading of the parts, as before.
 OUTER APPLY (SELECT CASE WHEN mo.MonthStart IS NOT NULL AND x.Spans >= 2
-                         THEN (SELECT CASE WHEN COUNT(q.ValueNumeric) = x.Spans AND (cv.IsCalculated = 0 OR SUM(q.ValueNumeric) = cv.ValueNumeric) THEN 1
-                                           WHEN COUNT(q.ValueNumeric) > 0 AND cv.IsCalculated = 1 THEN 2 ELSE 0 END
+                         THEN (SELECT CASE WHEN COUNT(q.ValueNumeric) = x.Spans AND (cv.IsCalculated = 0 AND cd.DataType <> 6 OR SUM(q.ValueNumeric) = cv.ValueNumeric) THEN 1
+                                           WHEN COUNT(q.ValueNumeric) > 0 AND (cv.IsCalculated = 1 OR cd.DataType = 6) THEN 2 ELSE 0 END
                                  FROM doc.CellPermitPart AS q
                                 WHERE q.PeriodKey = dt.MonthKey AND q.DocumentId = d.Id AND q.TableDefId = td.Id
                                   AND (q.SheetCopyId = ti.SheetCopyId OR (q.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
@@ -5000,8 +5000,8 @@ CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NOT NULL
 -- F200: the parts of a calculated number divide it only while they give it exactly (`PermitHistoryReader.IsDivided`); else they are out of date and
 -- the number goes whole to the permit of the last day. PartState: 1 - divided, 2 - out of date, 0 - neither. One reading of the parts, as before.
 OUTER APPLY (SELECT CASE WHEN mo.MonthStart IS NOT NULL AND x.Spans >= 2
-                         THEN (SELECT CASE WHEN COUNT(q.ValueNumeric) = x.Spans AND (cv.IsCalculated = 0 OR SUM(q.ValueNumeric) = cv.ValueNumeric) THEN 1
-                                           WHEN COUNT(q.ValueNumeric) > 0 AND cv.IsCalculated = 1 THEN 2 ELSE 0 END
+                         THEN (SELECT CASE WHEN COUNT(q.ValueNumeric) = x.Spans AND (cv.IsCalculated = 0 AND cd.DataType <> 6 OR SUM(q.ValueNumeric) = cv.ValueNumeric) THEN 1
+                                           WHEN COUNT(q.ValueNumeric) > 0 AND (cv.IsCalculated = 1 OR cd.DataType = 6) THEN 2 ELSE 0 END
                                  FROM arc.CellPermitPart AS q
                                 WHERE q.PeriodKey = dt.MonthKey AND q.DocumentId = d.Id AND q.TableDefId = td.Id
                                   AND (q.SheetCopyId = ti.SheetCopyId OR (q.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
@@ -5154,8 +5154,8 @@ CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NOT NULL
 -- F200: the parts of a calculated number divide it only while they give it exactly (`PermitHistoryReader.IsDivided`); else they are out of date and
 -- the number goes whole to the permit of the last day. PartState: 1 - divided, 2 - out of date, 0 - neither. One reading of the parts, as before.
 OUTER APPLY (SELECT CASE WHEN mo.MonthStart IS NOT NULL AND x.Spans >= 2
-                         THEN (SELECT CASE WHEN COUNT(q.ValueNumeric) = x.Spans AND (cv.IsCalculated = 0 OR SUM(q.ValueNumeric) = cv.ValueNumeric) THEN 1
-                                           WHEN COUNT(q.ValueNumeric) > 0 AND cv.IsCalculated = 1 THEN 2 ELSE 0 END
+                         THEN (SELECT CASE WHEN COUNT(q.ValueNumeric) = x.Spans AND (cv.IsCalculated = 0 AND cd.DataType <> 6 OR SUM(q.ValueNumeric) = cv.ValueNumeric) THEN 1
+                                           WHEN COUNT(q.ValueNumeric) > 0 AND (cv.IsCalculated = 1 OR cd.DataType = 6) THEN 2 ELSE 0 END
                                  FROM doc.CellPermitPart AS q
                                 WHERE q.PeriodKey = dt.MonthKey AND q.DocumentId = d.Id AND q.TableDefId = td.Id
                                   AND (q.SheetCopyId = ti.SheetCopyId OR (q.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
@@ -5298,8 +5298,8 @@ CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NOT NULL
 -- F200: the parts of a calculated number divide it only while they give it exactly (`PermitHistoryReader.IsDivided`); else they are out of date and
 -- the number goes whole to the permit of the last day. PartState: 1 - divided, 2 - out of date, 0 - neither. One reading of the parts, as before.
 OUTER APPLY (SELECT CASE WHEN mo.MonthStart IS NOT NULL AND x.Spans >= 2
-                         THEN (SELECT CASE WHEN COUNT(q.ValueNumeric) = x.Spans AND (cv.IsCalculated = 0 OR SUM(q.ValueNumeric) = cv.ValueNumeric) THEN 1
-                                           WHEN COUNT(q.ValueNumeric) > 0 AND cv.IsCalculated = 1 THEN 2 ELSE 0 END
+                         THEN (SELECT CASE WHEN COUNT(q.ValueNumeric) = x.Spans AND (cv.IsCalculated = 0 AND cd.DataType <> 6 OR SUM(q.ValueNumeric) = cv.ValueNumeric) THEN 1
+                                           WHEN COUNT(q.ValueNumeric) > 0 AND (cv.IsCalculated = 1 OR cd.DataType = 6) THEN 2 ELSE 0 END
                                  FROM arc.CellPermitPart AS q
                                 WHERE q.PeriodKey = dt.MonthKey AND q.DocumentId = d.Id AND q.TableDefId = td.Id
                                   AND (q.SheetCopyId = ti.SheetCopyId OR (q.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))

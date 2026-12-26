@@ -373,9 +373,9 @@ public sealed class SaveCellSplitsHandler(
 
         // No pro rata, ever: the total exists only when the user typed every part.
         // F200: the parts of a calculated number are compared with it, so they are taken as they will be stored.
-        IReadOnlyList<decimal?> values = isCalculated ? [.. item.Parts.Select(p => p is { } v ? decimal.Round(v, StoredDecimals) : p)] : item.Parts;
-        decimal? total = values.All(p => p is not null) ? values.Sum(p => p!.Value) : null;
-        if (isCalculated && total is null && values.Any(p => p is not null))
+        IReadOnlyList<decimal?> entered = isCalculated ? [.. item.Parts.Select(p => p is { } v ? decimal.Round(v, StoredDecimals) : p)] : item.Parts;
+        decimal? total = entered.All(p => p is not null) ? entered.Sum(p => p!.Value) : null;
+        if (isCalculated && total is null && entered.Any(p => p is not null))
         {
             throw new BusinessRuleException(
                 ErrorCodes.RequestInvalid,
@@ -389,7 +389,7 @@ public sealed class SaveCellSplitsHandler(
         }
 
         return new Plan(
-            instance, table, column, item.RowKey, item.BaseVersion, unit, parts, values, total,
+            instance, table, column, item.RowKey, item.BaseVersion, unit, parts, entered, total,
             segmentIds, permitColumnId, headerFieldId)
         {
             Decision = decision,
@@ -447,9 +447,10 @@ public sealed class SaveCellSplitsHandler(
                 .ToDictionary(c => (c.Address.TableRowId, c.Address.ColumnDefId), c => c.Value);
             foreach (var plan in table)
             {
-                if (now.GetValueOrDefault((plan.RowId, plan.Column.Id)) is not { IsCalculated: true, ValueNumeric: { } number })
+                if (now.GetValueOrDefault((plan.RowId, plan.Column.Id)) is not { IsEmpty: false, ValueNumeric: { } number } value
+                    || (!value.IsCalculated && plan.Column.DataType != CellDataType.Formula))
                 {
-                    throw PartsInvalid("The cell holds no calculated number.");
+                    throw PartsInvalid("The cell holds no number to divide.");
                 }
 
                 if (plan.Total != number)

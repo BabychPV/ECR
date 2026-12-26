@@ -351,7 +351,7 @@ public static class PermitCoverageIssues
                     .Where(p => p.PeriodKeyValue == monthKey && p.TableDefId == table.Id && p.SheetCopyId == instance.SheetCopyId
                                 && string.Equals(p.RowKey, rowKey, StringComparison.Ordinal) && p.ColumnDefId == cell.Id)
                     .ToList();
-                if (Permits.History.PermitHistoryReader.IsSplit(cellParts, inMonth.Count))
+                if (HasItsParts(cell, rowCells, cellParts, inMonth.Count))
                 {
                     continue;
                 }
@@ -477,7 +477,7 @@ public static class PermitCoverageIssues
                             .Where(p => p.PeriodKeyValue == monthKey && p.TableDefId == table.Id && p.SheetCopyId == instance.SheetCopyId
                                         && string.Equals(p.RowKey, rowKey, StringComparison.Ordinal) && p.ColumnDefId == cell.Id)
                             .ToList();
-                        if (Permits.History.PermitHistoryReader.IsSplit(cellParts, inMonth.Count))
+                        if (HasItsParts(cell, byColumn, cellParts, inMonth.Count))
                         {
                             continue;
                         }
@@ -551,6 +551,13 @@ public static class PermitCoverageIssues
                 Params: parameters));
         }
     }
+
+    /// <summary>The rule of the history page: the parts of a formula's number, also of a manual one in its place, must give it.</summary>
+    private static bool HasItsParts(
+        ColumnDef cell, IReadOnlyDictionary<int, CellValueData> rowCells, List<Domain.Entities.Documents.CellPermitPart> cellParts, int partCount)
+        => Permits.History.PermitHistoryReader.IsCalculated(cell, rowCells)
+            ? Permits.History.PermitHistoryReader.IsDivided(cellParts, partCount, rowCells.GetValueOrDefault(cell.Id))
+            : Permits.History.PermitHistoryReader.IsSplit(cellParts, partCount);
 
     private static string NameOf(Dictionary<long, RegistryEntry> entries, long entryId)
         => !entries.TryGetValue(entryId, out var entry) ? "…"
