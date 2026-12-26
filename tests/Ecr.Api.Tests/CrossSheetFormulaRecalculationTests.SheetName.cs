@@ -49,7 +49,7 @@ public sealed partial class CrossSheetFormulaRecalculationTests
                     new Uri($"/api/v1/template-versions/{s.VersionId}/tables/{s.Document.TableDefId}/formulas/column/{column.Id}", UriKind.Relative),
                     new { dialect = "Template", expression = $"IF(SHEETNAME() = 'Renamed', 2, 1) * [{s.InputColumn}]" }))
             .ConfigureAwait(true);
-        await SheetBReadsAsync(app, client, s, column.Code.Value).ConfigureAwait(true);
+        await SheetBReadsAsync(app, client, s, column.Code).ConfigureAwait(true);
         await ExpectAsync(app, HttpStatusCode.OK, PublishAsync(client, s.VersionId)).ConfigureAwait(true);
         await PatchAsync(app, client, s, (s.RowKeys[0], 10m), (s.RowKeys[1], 0m)).ConfigureAwait(true);
         await ExpectSheetBAsync(app, client, s, out1: 20m, out2: 0m).ConfigureAwait(true);
@@ -102,7 +102,7 @@ public sealed partial class CrossSheetFormulaRecalculationTests
                     new Uri($"/api/v1/template-versions/{s.VersionId}/tables/{s.Document.TableDefId}/formulas/column/{column.Id}", UriKind.Relative),
                     new { dialect = "Template", expression = $"2 * [{s.InputColumn}]" }))
             .ConfigureAwait(true);
-        await SheetBReadsAsync(app, client, s, column.Code.Value).ConfigureAwait(true);
+        await SheetBReadsAsync(app, client, s, column.Code).ConfigureAwait(true);
         await ExpectAsync(app, HttpStatusCode.OK, PublishAsync(client, s.VersionId)).ConfigureAwait(true);
         await PatchAsync(app, client, s, (s.RowKeys[0], 10m), (s.RowKeys[1], 0m)).ConfigureAwait(true);
         await CalculateMonthAsync(app, client, s).ConfigureAwait(true);
