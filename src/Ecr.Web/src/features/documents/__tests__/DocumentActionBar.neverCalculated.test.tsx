@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { showWarning } from '@/shared/ui/notify';
 import { calcStatusKey } from '../calcStatus/useDocumentCalcStatus';
 import { submissionTargetKey } from '@/features/workflow/api';
 import { NarrowScreenQuery } from '@/shared/narrowScreen';
@@ -12,6 +13,8 @@ import type { DocumentLock } from '../documentLock';
  * A sheet nobody has calculated for the month is refused by the server (`ECR-SUB-4221.neverCalculated`). The person hears it before the
  * click: the button is unavailable and says why, and the action that helps is beside it for those who may run it.
  */
+vi.mock('@/shared/ui/notify', async (original) => ({ ...(await original<typeof import('@/shared/ui/notify')>()), showWarning: vi.fn() }));
+
 const Jan = 202601;
 const Feb = 202602;
 
@@ -100,6 +103,7 @@ async function blockedSubmit(): Promise<string> {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.mocked(showWarning).mockClear();
 });
 
 describe('Submit of a sheet never calculated for the month', () => {
@@ -108,6 +112,8 @@ describe('Submit of a sheet never calculated for the month', () => {
     const why = await blockedSubmit();
     expect(why).toContain('workflow.submitNeverCalculated (period=January 2026)');
     expect(why).toContain('workflow.submitNeverCalculated.recalculate');
+    const reason = '⟦workflow.submitNeverCalculated (period=January 2026)⟧ ⟦workflow.submitNeverCalculated.recalculate⟧';
+    await waitFor(() => expect(vi.mocked(showWarning).mock.calls).toEqual([[reason]]));
 
     fireEvent.click(screen.getByTestId('document-head-recalculate-first'));
     await waitFor(() => expect(recalculations).toHaveLength(1));

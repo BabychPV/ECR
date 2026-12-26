@@ -92,6 +92,13 @@ async function blockedSubmit(): Promise<{ readonly submit: HTMLElement; readonly
   };
 }
 
+/** The click says the same as the hint of the button. */
+async function clickSays(submit: HTMLElement, reason: string): Promise<void> {
+  fireEvent.click(submit);
+  await waitFor(() => expect(showWarning).toHaveBeenCalled());
+  expect(vi.mocked(showWarning).mock.calls).toEqual([[reason]]);
+}
+
 const available = (): Promise<void> =>
   waitFor(() => expect(screen.getByTestId('document-submit').getAttribute('aria-disabled')).toBeNull());
 
@@ -118,9 +125,11 @@ describe('Submit of a sheet with an old number', () => {
 
   it('sends the person to the month of the button when that is another one, and never says to press the button that calculates the month on screen', async () => {
     show(Own, Feb);
-    const { why } = await blockedSubmit();
-    expect(why).toContain('⟦workflow.submitResultsOld (period=February 2026)⟧ ⟦workflow.submitNeverCalculated.open (period=February 2026)⟧');
+    const { submit, why } = await blockedSubmit();
+    const reason = '⟦workflow.submitResultsOld (period=February 2026)⟧ ⟦workflow.submitNeverCalculated.open (period=February 2026)⟧';
+    expect(why).toContain(reason);
     expect(why).not.toContain(Text);
+    await clickSays(submit, reason);
     expect(screen.queryByTestId('document-head-recalculate-first')).toBeNull();
   });
 
@@ -130,9 +139,10 @@ describe('Submit of a sheet with an old number', () => {
       addListener: () => undefined, removeListener: () => undefined, dispatchEvent: () => false,
     }));
     show(Own);
-    const { why } = await blockedSubmit();
+    const { submit, why } = await blockedSubmit();
     expect(why).toContain('workflow.submitNeverCalculated.narrow');
     expect(why).not.toContain(Text);
+    await clickSays(submit, '⟦workflow.submitResultsOld (period=January 2026)⟧ ⟦workflow.submitNeverCalculated.narrow⟧');
   });
 
   it('is available again when the other month has been recalculated, without a reload', async () => {
