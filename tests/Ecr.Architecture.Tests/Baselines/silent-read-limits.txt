@@ -23,6 +23,7 @@ told|src/Ecr.Application/Audit/SheetChangesSinceSubmission.cs|ReadCellsAsync(Rec
 told|src/Ecr.Api/Health/SourcesHealthCheck.cs|Take(MaxNamed)|1|the answer has the total; the card says "and N more"
 told|src/Ecr.Application/Calculations/ApprovedBindingNumbers.cs|Take(Examples)|2|examples in a message; the check itself reads everything
 told|src/Ecr.Application/Calculations/BindingOverview.cs|Take(MaxNames)|2|codes named in a line of the summary; the full counts stand next to them and the page says "and N more"
+bounded|src/Ecr.Application/Documents/CalculationYear/CalculationYearViewBuilder.cs|loop<12|1|months of one year
 told|src/Ecr.Application/Documents/Waiting/WaitingIssues.cs|Take(ShownValues)|1|the answer has the total; the screen says "The first 100 of 250" and that a decision is about all of them
 told|src/Ecr.Application/Templates/TemplateConnectionPlan.cs|Take(MaxNames)|1|columns named in a line; the line has their full number and the page says "and N more"
 told|src/Ecr.Application/Calculations/CalculationPlan.cs|Take(ICalculationIssueStore.MaxPerTable)|1|examples kept in the profile of a run
