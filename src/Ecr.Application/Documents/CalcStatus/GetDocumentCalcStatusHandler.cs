@@ -1,4 +1,5 @@
 // src/Ecr.Application/Documents/CalcStatus/GetDocumentCalcStatusHandler.cs
+using System.Diagnostics;
 using Ecr.Application.Common;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
@@ -55,6 +56,9 @@ public sealed class GetDocumentCalcStatusHandler(
     /// чип не відстає від них; правка без задачі видна щонайпізніше через це вікно.
     /// </summary>
     public static readonly TimeSpan CacheLifetime = TimeSpan.FromSeconds(4);
+
+    /// <summary>How long it is remembered when a job was seen: longer than a question to the gate can last.</summary>
+    private static readonly TimeSpan QuestionLifetime = TimeSpan.FromMinutes(1);
 
     /// <summary>Право — як у перерахунку свого документа.</summary>
     public const string Permission = RecalculateDocumentHandler.Permission;
@@ -130,10 +134,10 @@ public sealed class GetDocumentCalcStatusHandler(
                 StartedByDisplayName: hidden ? null : job.CreatedByDisplayName));
         }
 
-        // A job that is seen changes what is owed after it.
+        // A job that is seen changes what is owed after it: what was asked about before this moment is not kept any more.
         if (afterJob || active.Count > 0)
         {
-            cache?.Remove(OwedKey(documentId, key.Value));
+            cache?.Set(OwedKey(documentId, key.Value), new OwedAnswer(Stopwatch.GetTimestamp(), null), QuestionLifetime);
         }
 
         if (active.Count == 0 && await IsOwedAsync(documentId, key.Value, ct).ConfigureAwait(false))
@@ -175,16 +179,26 @@ public sealed class GetDocumentCalcStatusHandler(
         }
 
         var cacheKey = OwedKey(documentId, periodKey);
-        if (cache is not null && cache.TryGetValue(cacheKey, out bool known))
+        if (cache is not null && cache.TryGetValue(cacheKey, out OwedAnswer? known) && known?.Owed is { } answer)
         {
-            return known;
+            return answer;
         }
 
+        var askedAt = Stopwatch.GetTimestamp();
         var owed = await gate.GetPendingReasonAsync(documentId, periodKey, ct).ConfigureAwait(false)
             is not (CascadePendingReason.None or CascadePendingReason.NotQueuedOverdue or CascadePendingReason.SourceRefresh);
-        cache?.Set(cacheKey, owed, CacheLifetime);
+
+        // Answers do not come in the order of the questions: one asked before a job has ended does not take the place of a newer one.
+        if (cache is not null && !(cache.TryGetValue(cacheKey, out OwedAnswer? newer) && newer?.AskedAt > askedAt))
+        {
+            cache.Set(cacheKey, new OwedAnswer(askedAt, owed), CacheLifetime);
+        }
+
         return owed;
     }
+
+    /// <summary>What the gate said and when it was asked; without <c>Owed</c> - a job was seen then, and nothing was asked since.</summary>
+    private sealed record OwedAnswer(long AskedAt, bool? Owed);
 
     private static string OwedKey(long documentId, int periodKey)
         => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"calc-owed:{documentId}:{periodKey}");

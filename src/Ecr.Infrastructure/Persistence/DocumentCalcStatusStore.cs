@@ -31,6 +31,12 @@ public sealed class DocumentCalcStatusStore(
     /// <summary>Стеля задач документа у відповіді (живих задач документа — одиниці; стеля — запобіжник).</summary>
     private const int MaxActive = 20;
 
+    /// <summary>A payload of the formulas up to this size comes with the job itself: about a hundred cells, more than people edit at once by hand.</summary>
+    private const int ShortPayloadBytes = 16_384;
+
+    /// <summary>How long the answer of a long payload is kept.</summary>
+    private static readonly TimeSpan LongPayloadLifetime = TimeSpan.FromMinutes(5);
+
     private const string Queued = "Queued";
     private const string Running = "Running";
     private const string Failed = "Failed";
@@ -78,6 +84,7 @@ public sealed class DocumentCalcStatusStore(
         var named = (await db.Database
                 .SqlQueryRaw<NamedMonth>(ProjectMonthsJobs.LiveMonthsOfDocumentSql, new SqlParameter("@doc", documentId))
                 .ToListAsync(ct).ConfigureAwait(false))
+            .Where(m => m.PeriodKey / 100 == year)
             .ToLookup(m => m.JobId, m => m.PeriodKey);
         var live = db.JobProgresses.AsNoTracking().Where(p => p.State == Queued || p.State == Running);
         var jobs = live.Where(p => p.DocumentId == documentId && (p.JobCode == code || p.JobCode == formulas));
@@ -88,14 +95,15 @@ public sealed class DocumentCalcStatusStore(
             jobs = jobs.Concat(live.Where(p => ids.Contains(p.JobId)));
         }
 
-        // The ceiling counts the jobs of the year: a page full of formulas of other years is followed by the next one. The year stands in the
-        // payload and the gate alone reads it. By the ids already read and not by a place in the order: a job may end in between.
-        var page = await Facts(jobs).ToListAsync(ct).ConfigureAwait(false);
+        // The ceiling counts the jobs of the year: a page full of jobs of other years is followed by the next one. Which year a job holds, the
+        // gate alone says. By the ids already read and not by a place in the order: a job may end in between.
+        var longOnes = new Dictionary<string, LongPayload>(StringComparer.Ordinal);
+        var page = await PageAsync(jobs).ConfigureAwait(false);
         var rows = page.FindAll(OfYear);
         var read = page.ConvertAll(r => r.JobId);
         while (page.Count == MaxActive && rows.Count < MaxActive)
         {
-            page = await Facts(jobs.Where(p => !read.Contains(p.JobId))).ToListAsync(ct).ConfigureAwait(false);
+            page = await PageAsync(jobs.Where(p => !read.Contains(p.JobId))).ConfigureAwait(false);
             rows.AddRange(page.FindAll(OfYear));
             read.AddRange(page.ConvertAll(r => r.JobId));
         }
@@ -106,21 +114,78 @@ public sealed class DocumentCalcStatusStore(
         [
             .. rows.Select(r =>
             {
-                var (done, total, current) = named.Contains(r.JobId) ? (null, null, MonthOf(named[r.JobId])) : ChainOf(r.Payload);
+                var (done, total, current) = named.Contains(r.JobId) ? (null, null, MonthOf(named[r.JobId]))
+                    : longOnes.TryGetValue(r.JobId, out var known) ? (null, null, known.PeriodKey) : ChainOf(r.Payload);
                 return new ActiveRecalculationFact(
                     r.JobId, r.State, r.Percent, r.TargetKey, r.CreatedByUserId, r.Name, r.CreatedAt,
                     r.State == Running ? r.StartedAt : null, done, total, current);
             }),
         ];
 
-        bool OfYear(ActiveRow row) => row.JobCode != formulas || SourceCascadePendingGate.FormulaTouchesYear(row.Payload, year);
+        async Task<List<ActiveRow>> PageAsync(IQueryable<JobProgress> of)
+        {
+            var found = await Facts(of).ToListAsync(ct).ConfigureAwait(false);
+            await AddLongPayloadsAsync(longOnes, found, year, ct).ConfigureAwait(false);
+            return found;
+        }
+
+        bool OfYear(ActiveRow row)
+            => named.Contains(row.JobId)
+               || (longOnes.TryGetValue(row.JobId, out var known)
+                   ? known.HoldsYear
+                   : SourceCascadePendingGate.JobHoldsYear(row.JobCode == formulas, row.TargetKey ?? row.JobId, row.Payload, documentId, year));
     }
+
+    /// <summary>
+    /// What the long payloads of the page say. The formulas of an edit may have <see cref="JobQueueLimits.MaxPayloadLength"/> characters of
+    /// cells, and the state is asked every few seconds: each is read once and its answer kept by its size - while the job lives, cells are only
+    /// added to it. Taking the cells apart in the server costs it more than sending them.
+    /// </summary>
+    private async Task AddLongPayloadsAsync(Dictionary<string, LongPayload> known, List<ActiveRow> page, int year, CancellationToken ct)
+    {
+        var unknown = new List<string>();
+        foreach (var row in page.Where(r => r.LongBytes is not null))
+        {
+            if (cache is not null && cache.TryGetValue(LongPayloadKey(row.JobId, row.LongBytes, year), out LongPayload? kept) && kept is not null)
+            {
+                known[row.JobId] = kept;
+            }
+            else
+            {
+                unknown.Add(row.JobId);
+            }
+        }
+
+        if (unknown.Count == 0)
+        {
+            return;
+        }
+
+        var payloads = await db.JobProgresses.AsNoTracking()
+            .Where(p => unknown.Contains(p.JobId))
+            .Select(p => new { p.JobId, p.Payload, Bytes = EF.Functions.DataLength(p.Payload) })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        foreach (var row in payloads)
+        {
+            var answer = new LongPayload(SourceCascadePendingGate.FormulaTouchesYear(row.Payload, year), ChainOf(row.Payload).Current);
+            known[row.JobId] = answer;
+            cache?.Set(LongPayloadKey(row.JobId, row.Bytes, year), answer, LongPayloadLifetime);
+        }
+    }
+
+    private static string LongPayloadKey(string jobId, int? bytes, int year)
+        => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"calc-long-payload:{jobId}:{bytes}:{year}");
 
     private IQueryable<ActiveRow> Facts(IQueryable<JobProgress> jobs)
         => jobs
             .OrderBy(p => p.CreatedAt)
             .Select(p => new ActiveRow(
-                p.JobId, p.JobCode, p.State, p.Percent, p.TargetKey, p.CreatedByUserId, p.CreatedAt, p.StartedAt, p.Payload,
+                p.JobId, p.JobCode, p.State, p.Percent, p.TargetKey, p.CreatedByUserId, p.CreatedAt, p.StartedAt,
+                p.JobCode == JobListKinds.FormulaRecalculationJobCode && EF.Functions.DataLength(p.Payload) > ShortPayloadBytes ? null : p.Payload,
+                p.JobCode == JobListKinds.FormulaRecalculationJobCode && EF.Functions.DataLength(p.Payload) > ShortPayloadBytes
+                    ? EF.Functions.DataLength(p.Payload)
+                    : null,
                 db.Users.Where(u => u.Id == p.CreatedByUserId).Select(u => u.DisplayName).FirstOrDefault()))
             .Take(MaxActive);
 
@@ -229,7 +294,10 @@ public sealed class DocumentCalcStatusStore(
     /// <summary>A live job as the chip needs it.</summary>
     private sealed record ActiveRow(
         string JobId, string JobCode, string State, int Percent, string? TargetKey, int? CreatedByUserId, DateTime? CreatedAt, DateTime? StartedAt,
-        string? Payload, string? Name);
+        string? Payload, int? LongBytes, string? Name);
+
+    /// <summary>What a payload that is not sent with every answer says: whether the job holds the year, and its month.</summary>
+    private sealed record LongPayload(bool HoldsYear, int? PeriodKey);
 
     /// <summary>A month of the document named by a job of the project.</summary>
     private sealed record NamedMonth(string JobId, string TargetKey, string State, int PeriodKey);
