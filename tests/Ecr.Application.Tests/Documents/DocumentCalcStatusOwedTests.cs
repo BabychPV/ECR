@@ -116,6 +116,45 @@ public sealed class DocumentCalcStatusOwedTests
         Assert.True(await TellsAsync(handler));
     }
 
+    /// <summary>
+    /// A question to the gate that began before the job ended may be answered after the one that began later. Its answer is about the time before
+    /// the job, so it does not take the place of the newer one: the page asks no more after "nothing is owed".
+    /// </summary>
+    /// <remarks>Mutation: keep whatever answer comes last - the second question is told "nothing is owed".</remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "fx-owed-calculation")]
+    public async Task Slow_answer_from_before_a_job_does_not_replace_a_newer_one(bool jobHasJustEnded)
+    {
+        var slow = new TaskCompletionSource<CascadePendingReason>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _gate.GetPendingReasonAsync(DocumentId, Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(_ => slow.Task, _ => Task.FromResult(CascadePendingReason.SourceCascade));
+        using var cache = Cache();
+        var handler = Handler(7, cache);
+        var before = handler.HandleAsync(DocumentId, Period, CancellationToken.None);
+
+        if (jobHasJustEnded)
+        {
+            var after = await handler.HandleAsync(DocumentId, Period, CancellationToken.None, afterJob: true);
+            Assert.Equal([CalcJobKinds.Owed], after.ActiveJobs.Select(j => j.Kind));
+        }
+        else
+        {
+            // The job was seen and has ended since; nobody asked the gate in between.
+            IReadOnlyList<ActiveRecalculationFact> none = [];
+            IReadOnlyList<ActiveRecalculationFact> one =
+                [new ActiveRecalculationFact("job-1", "Running", 0, null, 7, null, DateTime.UnixEpoch, null, null, null, Period)];
+            _store.ActiveAsync(DocumentId, Period / 100, Arg.Any<CancellationToken>()).Returns(one, none);
+            Assert.False(await TellsAsync(handler));
+        }
+
+        slow.SetResult(CascadePendingReason.None);
+        Assert.Empty((await before).ActiveJobs);
+        Assert.True(await TellsAsync(handler));
+    }
+
     /// <summary>The formulas of an edit are not a run of the methodologies: they do not put a month of results out at once, and they reach other months.</summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
