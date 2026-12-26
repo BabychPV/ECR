@@ -92,6 +92,97 @@ SELECT td.Id AS TableDefId, CAST(k.HasMonths AS bit) AS HasMonths,
  WHERE td.LayoutKind IN (0, 3);
 GO
 
+-- F161: what a report may ask about a fixed row (cfg.RowDef): its name in every language it is written in, the row above it, its month, its kind.
+-- The rules stand here once, for the table views of both generators and for the long views.
+-- A total - a row with a number worked out from OTHER rows of the same table and period (cfg.FormulaDependency): added to them it counts twice.
+-- A row worked out from its own cells only is none.
+-- Joined as a set, one line a row (GROUP BY): a report that does not ask for the kind does not read it, one that does reads the formulas once.
+-- Asked for each row (EXISTS), a report of all documents went through the formulas for every cell: more than five minutes instead of 0.3 s.
+CREATE OR ALTER FUNCTION rpt.fn_TotalRows ()
+RETURNS TABLE
+AS
+RETURN
+SELECT f.RowDefId
+  FROM cfg.FormulaDef AS f
+  JOIN cfg.RowDef AS o ON o.Id = f.RowDefId
+  JOIN cfg.FormulaDependency AS dp ON dp.FormulaDefId = f.Id
+ WHERE f.IsDeleted = 0 AND dp.SourceKind = 0 AND dp.DependsOnKind = 0 AND dp.TableDefId = o.TableDefId AND COALESCE(dp.PeriodOffset, 0) = 0
+   AND (dp.RowKey <> o.RowKey OR (dp.RowKey IS NULL AND dp.FilterJson IS NOT NULL))
+ GROUP BY f.RowDefId;
+GO
+
+-- The month of a row without one of its own: that of the nearest row above it (RowMonths in C#). 90 steps: a recursion of more than 100 fails.
+CREATE OR ALTER FUNCTION rpt.fn_MonthAbove (@RowDefId int)
+RETURNS TABLE
+AS
+RETURN
+WITH up AS (
+    SELECT a.ParentRowDefId, a.MonthNumber, 1 AS Steps FROM cfg.RowDef AS a WHERE a.Id = @RowDefId AND a.IsDeleted = 0
+    UNION ALL
+    SELECT b.ParentRowDefId, b.MonthNumber, up.Steps + 1
+      FROM up JOIN cfg.RowDef AS b ON b.Id = up.ParentRowDefId
+     WHERE up.MonthNumber IS NULL AND b.IsDeleted = 0 AND up.Steps < 90)
+SELECT MAX(up.MonthNumber) AS MonthNumber FROM up;
+GO
+
+-- The same for the rows under a row: its own month is read by its key, and only without one the rows above it are gone through. The recursion costs
+-- some thirty pages a row, and nearly every row stands right under the row that has the month.
+CREATE OR ALTER FUNCTION rpt.fn_MonthUnder (@ParentRowDefId int)
+RETURNS TABLE
+AS
+RETURN
+SELECT CASE WHEN p.MonthNumber IS NOT NULL OR p.ParentRowDefId IS NULL THEN p.MonthNumber
+            ELSE (SELECT u.MonthNumber FROM rpt.fn_MonthAbove(p.ParentRowDefId) AS u) END AS MonthNumber
+  FROM cfg.RowDef AS p
+ WHERE p.Id = @ParentRowDefId AND p.IsDeleted = 0;
+GO
+
+-- The languages the names of the rows are written in, a table each. Nobody lists the languages of a template elsewhere, nor does this file.
+CREATE OR ALTER FUNCTION rpt.fn_RowLanguages (@TableDefId int)
+RETURNS TABLE
+AS
+RETURN
+SELECT LOWER(k.Written) COLLATE Latin1_General_BIN2 AS Lang, k.Written
+  FROM (SELECT DISTINCT CAST(j.[key] AS nvarchar(41)) COLLATE Latin1_General_BIN2 AS Written
+          FROM cfg.RowDef AS rd
+         CROSS APPLY OPENJSON(CASE WHEN ISJSON(rd.LabelL10n) = 1 THEN rd.LabelL10n ELSE N'{}' END) AS j
+         WHERE rd.TableDefId = @TableDefId AND j.[type] = 1 AND j.[value] <> N'') AS k
+ WHERE LEN(k.Written) BETWEEN 1 AND 40 AND k.Written NOT LIKE N'%[^A-Za-z0-9-]%';
+GO
+
+-- The columns of a fixed row for a table view (rwd - its cfg.RowDef, joined last by its unique key: a report that asks for none of these columns
+-- does not read it). '' - the table has no fixed rows. The languages come last. One that the view has keeps its place, new ones follow it,
+-- so a language added later moves no column. @Room - how many languages fit beside the other columns (a view holds 1024).
+CREATE OR ALTER FUNCTION rpt.fn_RowColumnsSql (@TableDefIds nvarchar(max), @View sysname, @Room int)
+RETURNS nvarchar(max)
+AS
+BEGIN
+    DECLARE @t TABLE (Id int NOT NULL PRIMARY KEY);
+    INSERT INTO @t (Id) SELECT DISTINCT CAST(j.[value] AS int) FROM OPENJSON(N'[' + @TableDefIds + N']') AS j;
+    IF NOT EXISTS (SELECT 1 FROM cfg.RowDef AS rd JOIN @t AS t ON t.Id = rd.TableDefId)
+        RETURN N'';
+    DECLARE @l TABLE (Lang nvarchar(40) COLLATE Latin1_General_BIN2 NOT NULL, Written nvarchar(40) COLLATE Latin1_General_BIN2 NOT NULL, TableDefId int NOT NULL,
+                      PRIMARY KEY (Lang, Written));
+    INSERT INTO @l (Lang, Written, TableDefId)
+    SELECT l.Lang, l.Written, MIN(t.Id) FROM @t AS t CROSS APPLY rpt.fn_RowLanguages(t.Id) AS l GROUP BY l.Lang, l.Written;
+    RETURN N',
+       (SELECT rup.RowKey FROM cfg.RowDef AS rup WHERE rup.Id = rwd.ParentRowDefId) AS _RowParentKey,
+       CASE WHEN rwd.MonthNumber IS NOT NULL OR rwd.ParentRowDefId IS NULL OR rwd.IsDeleted = 1 THEN rwd.MonthNumber
+            ELSE (SELECT rmo.MonthNumber FROM rpt.fn_MonthUnder(rwd.ParentRowDefId) AS rmo) END AS _RowMonth,
+       CAST(CASE WHEN tot.RowDefId IS NOT NULL THEN N''Total''
+                 ELSE CASE rwd.RowKind WHEN 0 THEN N''Group'' WHEN 1 THEN N''Item'' WHEN 2 THEN N''Balance'' WHEN 3 THEN N''Note'' WHEN 4 THEN N''Header'' END END AS nvarchar(10)) AS _RowKind'
+        + COALESCE((SELECT N',
+       COALESCE(' + (SELECT N'NULLIF(JSON_VALUE(rwd.LabelL10n, N''$."' + w.Written + N'"''), N''''), ' AS [text()] FROM @l AS w WHERE w.Lang = o.Lang
+                      ORDER BY w.Written FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)') + N'NULL) AS ' + QUOTENAME(N'_RowName_' + o.Lang)
+                      FROM (SELECT g.Lang, ROW_NUMBER() OVER (ORDER BY COALESCE(c.column_id, 100000), g.TableDefId, g.Lang) AS No
+                              FROM (SELECT Lang, MIN(TableDefId) AS TableDefId FROM @l GROUP BY Lang) AS g
+                              LEFT JOIN sys.columns AS c ON c.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(@View), N'V')
+                                   AND c.name COLLATE Latin1_General_BIN2 = N'_RowName_' + g.Lang) AS o
+                     WHERE o.No <= @Room
+                     ORDER BY o.No FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'');
+END;
+GO
+
 -- R4, late rows (LateRowRule in C#): is the row later than the approval of its month? Only the first month of the year holds rows added
 -- after its approval, only in the original of the sheet and only rows that somebody added, not rows of the template. In a year layout the
 -- first month carries the values of the whole year, so there the row stays, as on the page. Without a mark nothing is late.
@@ -315,7 +406,13 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
                    THEN CONCAT(N' ', COALESCE(dsh.CopyOrdinal, 1)) ELSE N'' END) AS SheetDisplayName,
        CAST(0 AS bit) AS IsArchived,
        tv.WorkflowMode AS _WorkflowMode,
-       ISNULL(ras.Marked, 0) AS _RecalculatedAfterSubmission
+       ISNULL(ras.Marked, 0) AS _RecalculatedAfterSubmission,
+       rwd.LabelL10n AS RowNameL10n,
+       (SELECT rup.RowKey FROM cfg.RowDef AS rup WHERE rup.Id = rwd.ParentRowDefId) AS RowParentKey,
+       CASE WHEN rwd.MonthNumber IS NOT NULL OR rwd.ParentRowDefId IS NULL OR rwd.IsDeleted = 1 THEN rwd.MonthNumber
+            ELSE (SELECT rmo.MonthNumber FROM rpt.fn_MonthUnder(rwd.ParentRowDefId) AS rmo) END AS RowMonth,
+       CAST(CASE WHEN tot.RowDefId IS NOT NULL THEN N'Total'
+                 ELSE CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 1 THEN N'Item' WHEN 2 THEN N'Balance' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header' END END AS nvarchar(10)) AS RowKind
 FROM doc.CellValue          AS cv
 JOIN doc.TableRow           AS r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId AND r.IsDeleted = 0
 JOIN doc.TableInstance      AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
@@ -339,6 +436,8 @@ LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
                   MAX(CASE WHEN g.CopyOfId IS NOT NULL THEN 1 ELSE 0 END) AS HasCopies
            FROM doc.DocumentSheet AS g GROUP BY g.DocumentId, g.SheetDefId) AS gsn
        ON gsn.DocumentId = d.Id AND gsn.SheetDefId = sd.Id
+LEFT JOIN cfg.RowDef          AS rwd ON rwd.TableDefId = ti.TableDefId AND rwd.RowKey = r.RowKey
+LEFT JOIN rpt.fn_TotalRows() AS tot ON tot.RowDefId = rwd.Id
 WHERE NOT (tv.Layout = 1 AND CASE WHEN cd.IsMonthColumn = 1 THEN ISNULL(cd.MonthNumber, cv.PeriodKey % 100) ELSE 1 END <> cv.PeriodKey % 100
   AND EXISTS (SELECT 1 FROM rpt.fn_OtherMonthOwns(td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own))
   AND cv.IsEmpty = 0
@@ -367,7 +466,13 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
                    THEN CONCAT(N' ', COALESCE(dsh.CopyOrdinal, 1)) ELSE N'' END) AS SheetDisplayName,
        CAST(1 AS bit) AS IsArchived,
        tv.WorkflowMode AS _WorkflowMode,
-       ISNULL(ras.Marked, 0) AS _RecalculatedAfterSubmission
+       ISNULL(ras.Marked, 0) AS _RecalculatedAfterSubmission,
+       rwd.LabelL10n AS RowNameL10n,
+       (SELECT rup.RowKey FROM cfg.RowDef AS rup WHERE rup.Id = rwd.ParentRowDefId) AS RowParentKey,
+       CASE WHEN rwd.MonthNumber IS NOT NULL OR rwd.ParentRowDefId IS NULL OR rwd.IsDeleted = 1 THEN rwd.MonthNumber
+            ELSE (SELECT rmo.MonthNumber FROM rpt.fn_MonthUnder(rwd.ParentRowDefId) AS rmo) END AS RowMonth,
+       CAST(CASE WHEN tot.RowDefId IS NOT NULL THEN N'Total'
+                 ELSE CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 1 THEN N'Item' WHEN 2 THEN N'Balance' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header' END END AS nvarchar(10)) AS RowKind
 FROM arc.CellValue          AS cv
 JOIN arc.TableRow           AS r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId AND r.IsDeleted = 0
 JOIN arc.TableInstance      AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
@@ -391,6 +496,8 @@ LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
                   MAX(CASE WHEN g.CopyOfId IS NOT NULL THEN 1 ELSE 0 END) AS HasCopies
            FROM doc.DocumentSheet AS g GROUP BY g.DocumentId, g.SheetDefId) AS gsn
        ON gsn.DocumentId = d.Id AND gsn.SheetDefId = sd.Id
+LEFT JOIN cfg.RowDef          AS rwd ON rwd.TableDefId = ti.TableDefId AND rwd.RowKey = r.RowKey
+LEFT JOIN rpt.fn_TotalRows() AS tot ON tot.RowDefId = rwd.Id
 WHERE NOT (tv.Layout = 1 AND CASE WHEN cd.IsMonthColumn = 1 THEN ISNULL(cd.MonthNumber, cv.PeriodKey % 100) ELSE 1 END <> cv.PeriodKey % 100
   AND EXISTS (SELECT 1 FROM rpt.fn_OtherMonthOwns(td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own))
   AND cv.IsEmpty = 0
@@ -416,7 +523,13 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
               CASE WHEN gsn.HasCopies = 1 THEN N' 1' ELSE N'' END) AS SheetDisplayName,
        cv.IsArchived,
        tv.WorkflowMode AS _WorkflowMode,
-       ISNULL(ras.Marked, 0) AS _RecalculatedAfterSubmission
+       ISNULL(ras.Marked, 0) AS _RecalculatedAfterSubmission,
+       rwd.LabelL10n AS RowNameL10n,
+       (SELECT rup.RowKey FROM cfg.RowDef AS rup WHERE rup.Id = rwd.ParentRowDefId) AS RowParentKey,
+       CASE WHEN rwd.MonthNumber IS NOT NULL OR rwd.ParentRowDefId IS NULL OR rwd.IsDeleted = 1 THEN rwd.MonthNumber
+            ELSE (SELECT rmo.MonthNumber FROM rpt.fn_MonthUnder(rwd.ParentRowDefId) AS rmo) END AS RowMonth,
+       CAST(CASE WHEN tot.RowDefId IS NOT NULL THEN N'Total'
+                 ELSE CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 1 THEN N'Item' WHEN 2 THEN N'Balance' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header' END END AS nvarchar(10)) AS RowKind
 FROM rpt.fn_LateYearCells() AS cv
 JOIN doc.Document           AS d  ON d.Id = cv.DocumentId
 JOIN doc.Project            AS p  ON p.Id = cv.ProjectId
@@ -433,7 +546,9 @@ LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
                   MAX(CASE WHEN g.CopyOfId IS NULL THEN g.NameOverrideL10n END) AS NameOverride,
                   MAX(CASE WHEN g.CopyOfId IS NOT NULL THEN 1 ELSE 0 END) AS HasCopies
            FROM doc.DocumentSheet AS g GROUP BY g.DocumentId, g.SheetDefId) AS gsn
-       ON gsn.DocumentId = d.Id AND gsn.SheetDefId = sd.Id;
+       ON gsn.DocumentId = d.Id AND gsn.SheetDefId = sd.Id
+LEFT JOIN cfg.RowDef          AS rwd ON rwd.TableDefId = cv.TableDefId AND rwd.RowKey = cv.RowKey
+LEFT JOIN rpt.fn_TotalRows() AS tot ON tot.RowDefId = rwd.Id;
 GO
 
 -- Q-17.slotmap (P3, ON <= 1,2x OFF): READ MODEL слотів вʼюх із маршрутизацією місяців (@MonthRouting = 1). Рядок = (вʼюха,
@@ -631,7 +746,7 @@ BEGIN
             -- ✎ D-573: генератор вʼюх «місяць - рядок» (_m) теж входить: зміна його тексту => перегенерація.
             N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.usp_GenerateMonthView')), N''),
             -- ✎ P5: джерела гарячої й архівної гілок.
-            N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBranchSources')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_YearTables')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ColumnsAddedLater')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_LateColumnSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_OwnerConditionSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewRowBytes')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockPack')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockRefs')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockLists')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_BlockViewName')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthFamilies')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthNames')), N''))), 2),
+            N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBranchSources')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_YearTables')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ColumnsAddedLater')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_LateColumnSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_RowColumnsSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_OwnerConditionSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewRowBytes')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockPack')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockRefs')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockLists')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_BlockViewName')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthFamilies')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthNames')), N''))), 2),
         -- D-474: розкладка версії (Layout = 1 - маршрутизація місяців лише для неї) входить у відбиток: зміна => перегенерація.
         -- B138: режим погодження версії (_WorkflowMode - літерал у тексті вʼюх) теж входить у відбиток.
         N';tpl=', CAST((SELECT t.Id AS i, t.Code AS c, tv.Id AS v, tv.[Version] AS n, tv.Layout AS l, tv.WorkflowMode AS w
@@ -652,6 +767,12 @@ BEGIN
                          JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
                         WHERE tv.Status IN (1, 2) AND sd.IsDeleted = 0 AND td.IsDeleted = 0 AND cd.IsDeleted = 0
                         ORDER BY cd.Id FOR XML RAW(N'r'), TYPE) AS nvarchar(max)),
+        -- The names of the rows bring the columns _RowName_*. A sum, not the languages: to find those in 20,000 names took 0.5 s every time.
+        N';la=', CAST((SELECT td.Id AS t, SUM(CAST(BINARY_CHECKSUM(l.RowKey, l.LabelL10n) AS bigint)) AS w
+                         FROM cfg.TableDef AS td JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
+                         JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
+                         JOIN cfg.RowDef AS l ON l.TableDefId = td.Id
+                        WHERE tv.Status IN (1, 2) AND sd.IsDeleted = 0 AND td.IsDeleted = 0 GROUP BY td.Id ORDER BY td.Id FOR XML RAW(N'r'), TYPE) AS nvarchar(max)),
         -- The names of the months in _mm (rpt.fn_MonthFamilies).
         N';al=', CAST((SELECT l.TableDefId AS t, l.ColumnDefId AS c, l.MonthNumber AS m, l.Alias AS a
                          FROM cfg.MonthInputAlias AS l ORDER BY l.TableDefId, l.ColumnDefId, l.MonthNumber, l.Alias FOR XML RAW(N'r'), TYPE) AS nvarchar(max)),
@@ -695,7 +816,7 @@ WITH g AS (
             COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.usp_GenerateStableViews')), N''), N'|',
             COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewsFingerprintOf')), N''), N'|',
             COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.usp_GenerateMonthView')), N''), N'|',
-            COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBranchSources')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_YearTables')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ColumnsAddedLater')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_LateColumnSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_OwnerConditionSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewRowBytes')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockPack')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockRefs')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockLists')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_BlockViewName')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthFamilies')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthNames')), N''))), 2),
+            COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBranchSources')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_YearTables')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ColumnsAddedLater')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_LateColumnSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_RowColumnsSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_OwnerConditionSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewRowBytes')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockPack')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockRefs')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockLists')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_BlockViewName')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthFamilies')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthNames')), N''))), 2),
         N';rn=', CONVERT(varchar(64), HASHBYTES('SHA2_256', CAST((SELECT r.FromColumnDefId AS f, r.ToColumnDefId AS t, r.IsLegacyGlobal AS g
                                                                      FROM cfg.ColumnRename AS r ORDER BY r.FromColumnDefId, r.ToColumnDefId
                                                                       FOR XML RAW(N'r'), TYPE) AS nvarchar(max))), 2),
@@ -727,6 +848,11 @@ v AS (
                                 JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
                                WHERE sd.TemplateVersionId = tv.Id AND sd.IsDeleted = 0 AND td.IsDeleted = 0 AND cd.IsDeleted = 0
                                ORDER BY cd.Id FOR XML RAW(N'r'), TYPE) AS nvarchar(max)),
+               N';la=', CAST((SELECT td.Id AS t, SUM(CAST(BINARY_CHECKSUM(l.RowKey, l.LabelL10n) AS bigint)) AS w
+                                FROM cfg.TableDef AS td JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
+                                JOIN cfg.RowDef AS l ON l.TableDefId = td.Id
+                               WHERE sd.TemplateVersionId = tv.Id AND sd.IsDeleted = 0 AND td.IsDeleted = 0
+                               GROUP BY td.Id ORDER BY td.Id FOR XML RAW(N'r'), TYPE) AS nvarchar(max)),
                N';al=', CAST((SELECT l.TableDefId AS t, l.ColumnDefId AS c, l.MonthNumber AS m, l.Alias AS a
                                 FROM cfg.MonthInputAlias AS l JOIN cfg.TableDef AS td ON td.Id = l.TableDefId
                                 JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
@@ -977,6 +1103,8 @@ BEGIN
     UPDATE o SET Name = o.Name + N'_M'
       FROM @out AS o
      WHERE o.Kind = 'F' AND EXISTS (SELECT 1 FROM @out AS z WHERE z.Kind <> 'F' AND z.Name = o.Name);
+    -- F161: in W_mm the columns of the row stand behind the ones it had.
+    UPDATE @out SET Ord = Ord + 2000000 WHERE @Full = 1 AND Kind = 'S' AND (Name IN (N'_RowParentKey', N'_RowMonth', N'_RowKind') OR Name LIKE N'[_]RowName[_]%');
     IF EXISTS (SELECT 1 FROM @out GROUP BY Name HAVING COUNT(*) > 1)
         RETURN;   -- Skipped: ім'я не розвести
 
@@ -1512,7 +1640,7 @@ BEGIN
             @plainAgg nvarchar(max), @plainCnt int, @numRef nvarchar(max), @strRef nvarchar(max),
             @famAgg nvarchar(max), @pkExpr nvarchar(16), @rvRef nvarchar(8), @fromSql nvarchar(max), @tiAp nvarchar(max), @rowApply nvarchar(max);
     -- RS (копії аркушів): службові колонки _SheetCopyOrdinal/_SheetDisplayName — у КІНЦІ списку (адитивні, як <Код>_Text).
-    DECLARE @sheetNameLit nvarchar(max), @copyCols nvarchar(max), @sheetGroupJoin nvarchar(max);
+    DECLARE @sheetNameLit nvarchar(max), @copyCols nvarchar(max), @rowCols nvarchar(max), @sheetGroupJoin nvarchar(max);
     -- Q-17.slotmap: агрегати за слотом (pc / sc), літерал імені вʼюхи, бажані рядки rpt.ViewSlot і чи їх треба переписати.
     DECLARE @plainAggS nvarchar(max), @scAggS nvarchar(max), @vnLit nvarchar(300), @useSlots bit, @mapDiff bit, @ddl bit;
     DECLARE @mCodes nvarchar(max), @mNeed bit, @mAction nvarchar(16);   -- ✎ D-573: вʼюха _m
@@ -2151,15 +2279,19 @@ LEFT JOIN doc.DocumentSheet AS dsh ON dsh.Id = ti.SheetCopyId' + @sheetGroupJoin
         -- ✎ P5 (project-window §10.4, рішення П5/П10): _IsArchived - ОСТАННЬОЮ колонкою (адитивна): 0 - гаряча гілка, 1 - архівна.
         SET @copyCols = CONCAT(@copyCols, N',
        CAST({ISARC} AS bit) AS _IsArchived');
+        -- F161: what the row is (rpt.fn_RowColumnsSql); after everything else.
+        SET @rowCols = rpt.fn_RowColumnsSql(CAST(@id AS nvarchar(10)), @view, 1006 - @limCols - @limText);
 
         -- ✎ P5: текст гілки SELECT..WHERE (джерела - підстановками, rpt.fn_ViewBranchSources); вʼюха - гаряча UNION ALL архівна нижче.
         SET @body = CONCAT(N'SELECT p.Id AS _ProjectId, p.Code AS _ProjectCode,
        d.Id AS _DocumentId, d.BusinessKey AS _DocumentKey,
        ', @pkExpr, N' AS _PeriodKey,
        CAST(COALESCE(a.Status, 0) AS tinyint) AS _Status,
-       r.Id AS _RowId, r.RowKey AS _RowKey, r.Ordinal AS _RowOrdinal', @select, @copyCols, N'
+       r.Id AS _RowId, r.RowKey AS _RowKey, r.Ordinal AS _RowOrdinal', @select, @copyCols, @rowCols, N'
 ', @fromSql, N'
-LEFT JOIN rpt.fn_RecalculatedAfterSubmission() AS ras ON ras.ApprovalStateId = a.Id', @lateJoin, @sheetGroupJoin, @joins, N'
+LEFT JOIN rpt.fn_RecalculatedAfterSubmission() AS ras ON ras.ApprovalStateId = a.Id', @lateJoin, @sheetGroupJoin, @joins, CASE WHEN @rowCols <> N'' THEN N'
+LEFT JOIN cfg.RowDef AS rwd ON rwd.TableDefId = ti.TableDefId AND rwd.RowKey = r.RowKey
+LEFT JOIN rpt.fn_TotalRows() AS tot ON tot.RowDefId = rwd.Id' ELSE N'' END, N'
 WHERE ti.TableDefId = ', CAST(@id AS nvarchar(10)),
 -- b14 (D-579, review L-7): a PerPeriodInstance table of a YearWithMonthColumns version is year-scoped (all values live in
 -- the year anchor); the empty rows mirrored into a lazily created month instance (GET periodKey=202611) are not data.
@@ -2908,7 +3040,7 @@ BEGIN
     DECLARE @rvPred bit, @rvRef nvarchar(8), @conflictCodes nvarchar(1500), @hasText bit, @hasId bit, @extra int;
     DECLARE @limText int, @lastRc bit;   -- B6 L8 / B170: column budget; Rc of the latest version of the code
     -- RS (копії аркушів): службові колонки _SheetCopyOrdinal/_SheetDisplayName — у КІНЦІ списку (адитивні).
-    DECLARE @sheetNameCase nvarchar(max), @copyCols nvarchar(max), @sheetGroupJoin nvarchar(max);
+    DECLARE @sheetNameCase nvarchar(max), @copyCols nvarchar(max), @rowCols nvarchar(max), @sheetGroupJoin nvarchar(max);
     -- Q-17.slotmap: як у rpt.usp_GenerateTemplateViews - агрегати за слотом і бажані рядки rpt.ViewSlot (усі Id коду й аліасів).
     DECLARE @plainAggS nvarchar(max), @scAggS nvarchar(max), @vnLit nvarchar(300), @useSlots bit, @mapDiff bit, @ddl bit, @slotAgg nvarchar(max);
     DECLARE @mCodes nvarchar(max), @mNeed bit, @mAction nvarchar(16);   -- ✎ D-573: вʼюха _m
@@ -3728,11 +3860,15 @@ N'SELECT p.Id AS _ProjectId, p.Code AS _ProjectCode,
         -- версії з параметра процедури; ОСТАННЬОЮ колонкою обох гілок. _Status не змінюється.
         -- ✎ B138 / B146 (D-536, людина 16.11): _RecalculatedAfterSubmission - аркуш рядка поданий і після подання перерахований
         -- (rpt.fn_RecalculatedAfterSubmission, приєднана за станом a.Id); ОСТАННЬОЮ колонкою обох гілок, після _WorkflowMode.
+        -- F161: what the row is, of the version of the row (rpt.fn_RowColumnsSql); after everything else.
+        SET @rowCols = rpt.fn_RowColumnsSql(@tids, @view, 1005 - @n - @extra);
         SET @tail = CONCAT(N' AS bit) AS _IsArchived,
        ', @wfCase, N' AS _WorkflowMode,
-       ISNULL(ras.Marked, 0) AS _RecalculatedAfterSubmission
+       ISNULL(ras.Marked, 0) AS _RecalculatedAfterSubmission', @rowCols, N'
 ', @fromSql, N'
-LEFT JOIN rpt.fn_RecalculatedAfterSubmission() AS ras ON ras.ApprovalStateId = a.Id', @lateJoin, @sheetGroupJoin, @joins, N'
+LEFT JOIN rpt.fn_RecalculatedAfterSubmission() AS ras ON ras.ApprovalStateId = a.Id', @lateJoin, @sheetGroupJoin, @joins, CASE WHEN @rowCols <> N'' THEN N'
+LEFT JOIN cfg.RowDef AS rwd ON rwd.TableDefId = ti.TableDefId AND rwd.RowKey = r.RowKey
+LEFT JOIN rpt.fn_TotalRows() AS tot ON tot.RowDefId = rwd.Id' ELSE N'' END, N'
 WHERE ti.TableDefId IN (', @tids, N')',
              -- b14 (D-579, review L-7): empty mirror rows of year-scoped PerPeriodInstance tables, and what the page does not show (as in the versioned view)
              CASE WHEN @ysTids IS NULL THEN N'' ELSE CONCAT(N'
@@ -4335,7 +4471,13 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        CASE WHEN sp.IsSplit = 1 THEN pp.ValueNumeric ELSE cv.ValueNumeric END AS ValueNumeric,
        cv.IsCalculated,
        CAST(COALESCE(a.Status, 0) AS tinyint) AS Status,
-       CAST(0 AS bit) AS IsArchived
+       CAST(0 AS bit) AS IsArchived,
+       rwd.LabelL10n AS RowNameL10n,
+       (SELECT rup.RowKey FROM cfg.RowDef AS rup WHERE rup.Id = rwd.ParentRowDefId) AS RowParentKey,
+       CASE WHEN rwd.MonthNumber IS NOT NULL OR rwd.ParentRowDefId IS NULL OR rwd.IsDeleted = 1 THEN rwd.MonthNumber
+            ELSE (SELECT rmo.MonthNumber FROM rpt.fn_MonthUnder(rwd.ParentRowDefId) AS rmo) END AS RowMonth,
+       CAST(CASE WHEN tot.RowDefId IS NOT NULL THEN N'Total'
+                 ELSE CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 1 THEN N'Item' WHEN 2 THEN N'Balance' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header' END END AS nvarchar(10)) AS RowKind
 FROM doc.CellValue          AS cv
 JOIN doc.TableRow           AS r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId AND r.IsDeleted = 0
 JOIN doc.TableInstance      AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
@@ -4429,6 +4571,8 @@ OUTER APPLY (SELECT q.PartNo, q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNume
                 AND (q.SheetCopyId = ti.SheetCopyId OR (q.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
                 AND q.RowKey = r.RowKey AND q.ColumnDefId = cv.ColumnDefId AND q.PartNo <= sp.Spans) AS pp
 LEFT JOIN dic.RegistryEntry AS pe ON pe.Id = CASE WHEN sp.IsSplit = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END
+LEFT JOIN cfg.RowDef          AS rwd ON rwd.TableDefId = ti.TableDefId AND rwd.RowKey = r.RowKey
+LEFT JOIN rpt.fn_TotalRows() AS tot ON tot.RowDefId = rwd.Id
 WHERE NOT (tv.Layout = 1 AND CASE WHEN cd.IsMonthColumn = 1 THEN ISNULL(cd.MonthNumber, cv.PeriodKey % 100) ELSE 1 END <> cv.PeriodKey % 100
   AND EXISTS (SELECT 1 FROM rpt.fn_OtherMonthOwns(td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own))
   AND cv.IsEmpty = 0 AND cv.ValueNumeric IS NOT NULL
@@ -4453,7 +4597,13 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        CASE WHEN sp.IsSplit = 1 THEN pp.ValueNumeric ELSE cv.ValueNumeric END AS ValueNumeric,
        cv.IsCalculated,
        CAST(COALESCE(a.Status, 0) AS tinyint) AS Status,
-       CAST(1 AS bit) AS IsArchived
+       CAST(1 AS bit) AS IsArchived,
+       rwd.LabelL10n AS RowNameL10n,
+       (SELECT rup.RowKey FROM cfg.RowDef AS rup WHERE rup.Id = rwd.ParentRowDefId) AS RowParentKey,
+       CASE WHEN rwd.MonthNumber IS NOT NULL OR rwd.ParentRowDefId IS NULL OR rwd.IsDeleted = 1 THEN rwd.MonthNumber
+            ELSE (SELECT rmo.MonthNumber FROM rpt.fn_MonthUnder(rwd.ParentRowDefId) AS rmo) END AS RowMonth,
+       CAST(CASE WHEN tot.RowDefId IS NOT NULL THEN N'Total'
+                 ELSE CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 1 THEN N'Item' WHEN 2 THEN N'Balance' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header' END END AS nvarchar(10)) AS RowKind
 FROM arc.CellValue          AS cv
 JOIN arc.TableRow           AS r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId AND r.IsDeleted = 0
 JOIN arc.TableInstance      AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
@@ -4547,6 +4697,8 @@ OUTER APPLY (SELECT q.PartNo, q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNume
                 AND (q.SheetCopyId = ti.SheetCopyId OR (q.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
                 AND q.RowKey = r.RowKey AND q.ColumnDefId = cv.ColumnDefId AND q.PartNo <= sp.Spans) AS pp
 LEFT JOIN dic.RegistryEntry AS pe ON pe.Id = CASE WHEN sp.IsSplit = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END
+LEFT JOIN cfg.RowDef          AS rwd ON rwd.TableDefId = ti.TableDefId AND rwd.RowKey = r.RowKey
+LEFT JOIN rpt.fn_TotalRows() AS tot ON tot.RowDefId = rwd.Id
 WHERE NOT (tv.Layout = 1 AND CASE WHEN cd.IsMonthColumn = 1 THEN ISNULL(cd.MonthNumber, cv.PeriodKey % 100) ELSE 1 END <> cv.PeriodKey % 100
   AND EXISTS (SELECT 1 FROM rpt.fn_OtherMonthOwns(td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own))
   AND cv.IsEmpty = 0 AND cv.ValueNumeric IS NOT NULL
@@ -4572,7 +4724,13 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        CASE WHEN sp.IsSplit = 1 THEN pp.ValueNumeric ELSE cv.ValueNumeric END AS ValueNumeric,
        cv.IsCalculated,
        CAST(COALESCE(a.Status, 0) AS tinyint) AS Status,
-       CAST(0 AS bit) AS IsArchived
+       CAST(0 AS bit) AS IsArchived,
+       rwd.LabelL10n AS RowNameL10n,
+       (SELECT rup.RowKey FROM cfg.RowDef AS rup WHERE rup.Id = rwd.ParentRowDefId) AS RowParentKey,
+       CASE WHEN rwd.MonthNumber IS NOT NULL OR rwd.ParentRowDefId IS NULL OR rwd.IsDeleted = 1 THEN rwd.MonthNumber
+            ELSE (SELECT rmo.MonthNumber FROM rpt.fn_MonthUnder(rwd.ParentRowDefId) AS rmo) END AS RowMonth,
+       CAST(CASE WHEN tot.RowDefId IS NOT NULL THEN N'Total'
+                 ELSE CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 1 THEN N'Item' WHEN 2 THEN N'Balance' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header' END END AS nvarchar(10)) AS RowKind
 FROM rpt.fn_LateYearValues() AS mv
 JOIN doc.TableInstance      AS ti ON ti.PeriodKey = mv.PeriodKey AND ti.DocumentId = mv.DocumentId AND ti.TableDefId = mv.TableDefId AND ti.SheetCopyId IS NULL
 JOIN doc.TableRow           AS r  ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0
@@ -4666,6 +4824,8 @@ OUTER APPLY (SELECT q.PartNo, q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNume
                 AND (q.SheetCopyId = ti.SheetCopyId OR (q.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
                 AND q.RowKey = r.RowKey AND q.ColumnDefId = cv.ColumnDefId AND q.PartNo <= sp.Spans) AS pp
 LEFT JOIN dic.RegistryEntry AS pe ON pe.Id = CASE WHEN sp.IsSplit = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END
+LEFT JOIN cfg.RowDef          AS rwd ON rwd.TableDefId = ti.TableDefId AND rwd.RowKey = r.RowKey
+LEFT JOIN rpt.fn_TotalRows() AS tot ON tot.RowDefId = rwd.Id
 WHERE cv.IsEmpty = 0 AND cv.ValueNumeric IS NOT NULL
   AND (rp.ColumnDefId IS NOT NULL OR hp.HeaderFieldDefId IS NOT NULL)
   AND mv.IsArchived = 0
@@ -4687,7 +4847,13 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        CASE WHEN sp.IsSplit = 1 THEN pp.ValueNumeric ELSE cv.ValueNumeric END AS ValueNumeric,
        cv.IsCalculated,
        CAST(COALESCE(a.Status, 0) AS tinyint) AS Status,
-       CAST(1 AS bit) AS IsArchived
+       CAST(1 AS bit) AS IsArchived,
+       rwd.LabelL10n AS RowNameL10n,
+       (SELECT rup.RowKey FROM cfg.RowDef AS rup WHERE rup.Id = rwd.ParentRowDefId) AS RowParentKey,
+       CASE WHEN rwd.MonthNumber IS NOT NULL OR rwd.ParentRowDefId IS NULL OR rwd.IsDeleted = 1 THEN rwd.MonthNumber
+            ELSE (SELECT rmo.MonthNumber FROM rpt.fn_MonthUnder(rwd.ParentRowDefId) AS rmo) END AS RowMonth,
+       CAST(CASE WHEN tot.RowDefId IS NOT NULL THEN N'Total'
+                 ELSE CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 1 THEN N'Item' WHEN 2 THEN N'Balance' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header' END END AS nvarchar(10)) AS RowKind
 FROM rpt.fn_LateYearValues() AS mv
 JOIN arc.TableInstance      AS ti ON ti.PeriodKey = mv.PeriodKey AND ti.DocumentId = mv.DocumentId AND ti.TableDefId = mv.TableDefId AND ti.SheetCopyId IS NULL
 JOIN arc.TableRow           AS r  ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0
@@ -4781,6 +4947,8 @@ OUTER APPLY (SELECT q.PartNo, q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNume
                 AND (q.SheetCopyId = ti.SheetCopyId OR (q.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
                 AND q.RowKey = r.RowKey AND q.ColumnDefId = cv.ColumnDefId AND q.PartNo <= sp.Spans) AS pp
 LEFT JOIN dic.RegistryEntry AS pe ON pe.Id = CASE WHEN sp.IsSplit = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END
+LEFT JOIN cfg.RowDef          AS rwd ON rwd.TableDefId = ti.TableDefId AND rwd.RowKey = r.RowKey
+LEFT JOIN rpt.fn_TotalRows() AS tot ON tot.RowDefId = rwd.Id
 WHERE cv.IsEmpty = 0 AND cv.ValueNumeric IS NOT NULL
   AND (rp.ColumnDefId IS NOT NULL OR hp.HeaderFieldDefId IS NOT NULL)
   AND mv.IsArchived = 1;
