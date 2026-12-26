@@ -10,8 +10,8 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 public sealed partial class DocumentSourceStateScanTests
 {
     /// <summary>
-    /// The part says for each month what the first instance has for it, and only while the month has no number of its own. A template with an
-    /// instance for each month has no such part, so its recorded states stay as they are.
+    /// The part says for each month what the first instance has for it. In a yearly layout only while the month has no number of its own; with a
+    /// page for each month the reader may take the number of January all the same, so there it always counts (F104).
     /// </summary>
     [Fact]
     [Trait("Finding", "H04")]
@@ -29,8 +29,15 @@ public sealed partial class DocumentSourceStateScanTests
              """);
         await CellsAsync(Period(1), document.TableInstanceId, document.MonthColumnDefIds);
         var statement = DocumentSourceIssues.SourceFingerprintSql + "\n" + DocumentSourceIssues.MonthCopiesSql;
-        Assert.Empty(await PartsAsync());
-        var plain = await ReadsAsync(statement, sources);
+        var plain = await ReadsAsync(DocumentSourceIssues.SourceFingerprintSql, sources);
+        var pages = await PartsAsync();
+        Assert.Equal(12, pages.Count);
+        Assert.Equal("|M:0::", pages[Period(1)]);
+        Assert.All(Enumerable.Range(2, 11), m => Assert.StartsWith($"|M:{rows}:", pages[Period(m)], StringComparison.Ordinal));
+        var ofPages = await ReadsAsync(statement, sources);
+        Assert.True(
+            ofPages - plain < (rows * 12 * 5) + 200,
+            $"{ofPages - plain} pages more for {rows} rows on a page of January: {_lastReads}.");
 
         try
         {
@@ -54,6 +61,10 @@ public sealed partial class DocumentSourceStateScanTests
             Assert.Equal([Period(3)], changed.Where(p => p.Value != first[p.Key]).Select(p => p.Key));
             await CellsAsync(Period(3), march, [column]);
             Assert.StartsWith($"|M:{rows - 1}:", (await PartsAsync())[Period(3)], StringComparison.Ordinal);
+
+            await ExecAsync($"UPDATE cfg.TemplateVersion SET Layout = 0 WHERE Id = {document.TemplateVersionId}");
+            Assert.StartsWith($"|M:{rows}:", (await PartsAsync())[Period(3)], StringComparison.Ordinal);
+            await ExecAsync($"UPDATE cfg.TemplateVersion SET Layout = 1 WHERE Id = {document.TemplateVersionId}");
 
             // The usual source: every month has its numbers itself, the first instance only those of January.
             await ExecAsync($"DELETE doc.CellValue WHERE PeriodKey = {Period(1)} AND TableDefId = {document.TableDefId} AND ColumnDefId <> {document.MonthColumnDefIds[0]}");
