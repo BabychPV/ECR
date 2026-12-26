@@ -283,7 +283,7 @@ public sealed partial class CrossPeriodFanOutTests(SqlServerFixture sql)
 
     private int ThirdVersion { get; set; } = -3;
 
-    /// <summary>The months from this one on stand on a copy of the version, in the database.</summary>
+    /// <summary>The months from this one on stand on a copy of the version, in the database: the tables and the scale of the project.</summary>
     private static async Task<int> MoveMonthsAsync(TestDocumentBuilder builder, TestDocument document, int from)
     {
         await using var db = builder.CreateContext();
@@ -298,6 +298,16 @@ public sealed partial class CrossPeriodFanOutTests(SqlServerFixture sql)
         var first = 202600 + from;
         await db.Database.ExecuteSqlAsync(
             $"UPDATE doc.TableInstance SET TableDefId = {table} WHERE DocumentId = {document.DocumentId} AND PeriodKey >= {first}");
+
+        // As the move does it, in the transaction of the tables: the scale of the project says from which month on the version applies.
+        var templateId = await db.TemplateVersions.Where(v => v.Id == document.TemplateVersionId).Select(v => v.TemplateId).SingleAsync();
+        if (!await db.ProjectTemplateVersions.AnyAsync(v => v.ProjectId == document.ProjectId && v.TemplateId == templateId))
+        {
+            db.ProjectTemplateVersions.Add(new ProjectTemplateVersion(document.ProjectId, templateId, 202601, document.TemplateVersionId));
+        }
+
+        db.ProjectTemplateVersions.Add(new ProjectTemplateVersion(document.ProjectId, templateId, first, version));
+        await db.SaveChangesAsync();
         return version;
     }
 

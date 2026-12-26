@@ -46,14 +46,9 @@ public sealed partial class CrossPeriodFanOutTests
         await using (var setup = builder.CreateContext())
         {
             var templateId = await setup.TemplateVersions.Where(v => v.Id == Version).Select(v => v.TemplateId).SingleAsync();
-            if (entries > 0)
+            if (entries == 1)
             {
                 setup.ProjectTemplateVersions.Add(new ProjectTemplateVersion(document.ProjectId, templateId, 202601, Version));
-            }
-
-            if (entries > 1)
-            {
-                setup.ProjectTemplateVersions.Add(new ProjectTemplateVersion(document.ProjectId, templateId, 202602, OtherVersion));
             }
 
             await setup.SaveChangesAsync();
@@ -73,6 +68,38 @@ public sealed partial class CrossPeriodFanOutTests
 
         Assert.Equal(overMonths ? 1 : 0, count);
         Assert.Equal(asked, commands.Count - before);
+
+        Task<int> EnqueueAsync() => fanOut.EnqueueReadersAsync(
+            document.DocumentId, new PeriodKey(202601), [(table.Id, column.Id)], onlyEarlierReaders: false, hops: 1, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// The jobs run in a process of their own. It has read the scale of versions, then another process moves the later months to a version that has a
+    /// formula over months, and tells only itself. The next change of January is a change for February all the same.
+    /// </summary>
+    /// <remarks>Mutation: a scale kept in the memory of the process answers - no job, and the number of February stays old.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-readers-on-another-version")]
+    public async Task A_move_made_by_another_process_is_seen_by_the_next_change()
+    {
+        var (document, builder) = await ArrangeAsync();
+        var (_, table, column, _) = ArrangeNarrow(document, kind: 0, offset: 0, tableOfPeriod: _ => 0);
+        ArrangeAllPeriodsHave(document, table.Id);
+        await using var ofJobs = builder.CreateContext();
+        using var memoryOfJobs = new MemoryCache(new MemoryCacheOptions());
+        var fanOut = new CrossPeriodFanOut(
+            _rows, _versions, _periods, _jobs, ofJobs, null, _metadata, null, new ProjectVersionTimelineService(memoryOfJobs, ofJobs), memoryOfJobs);
+        Assert.Equal(0, await EnqueueAsync());
+
+        OtherVersion = await MoveMonthsAsync(builder, document, from: 2);
+        _ = ArrangeOtherVersion(document, table.Id, kind: 3, offset: -1);
+        await using var ofRequests = builder.CreateContext();
+        using var memoryOfRequests = new MemoryCache(new MemoryCacheOptions());
+        new ProjectVersionTimelineService(memoryOfRequests, ofRequests).Invalidate(document.ProjectId);
+
+        Assert.Equal(1, await EnqueueAsync());
 
         Task<int> EnqueueAsync() => fanOut.EnqueueReadersAsync(
             document.DocumentId, new PeriodKey(202601), [(table.Id, column.Id)], onlyEarlierReaders: false, hops: 1, CancellationToken.None);
