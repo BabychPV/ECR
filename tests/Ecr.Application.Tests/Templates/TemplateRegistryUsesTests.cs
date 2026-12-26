@@ -71,7 +71,14 @@ public sealed class TemplateRegistryUsesTests
     [InlineData("REGFIELD([Fuel], 'CAP') + REGFIELD([Zone], 'WIDTH')", "FUEL.CAP,ZONE.WIDTH")]
     [InlineData("[Fuel] + 1", "")]
     [InlineData("REGFIELD(IF([Cap] > 0, [Fuel], REGFIND('PERMIT', 1)), 'GROUP')", "")]
-    [InlineData("REGFIELD(IF([Cap] > 0, REGFIND('PERMIT', 1), [Fuel]), 'GROUP')", "PERMIT.GROUP")]
+    [InlineData("REGFIELD(IF([Cap] > 0, REGFIND('PERMIT', 1), [Fuel]), 'GROUP')", "")]
+    [InlineData("REGFIELD(IFERROR(REGFIND('PERMIT', 1), [Fuel]), 'GROUP')", "")]
+    [InlineData("REGFIELD(IFERROR([Fuel], REGFIND('PERMIT', 1)), 'CAP')", "")]
+    [InlineData("REGFIELD(REGFIELD(IF([Cap] > 0, REGFIND('PERMIT', 1), [Fuel]), 'GROUP'), 'RATE')", "")]
+    [InlineData("REGFIELD(IF([Cap] > 0, [Fuel], REGFIND('FUEL', 1)), 'CAP')", "FUEL.CAP")]
+    [InlineData("REGFIELD(IF([Cap] > 0, REGFIELD([Fuel], 'GROUP'), REGFIND('GRP', 1)), 'CAP')", "GRP.CAP")]
+    [InlineData("REGFIELD(IF([Cap] > 0, REGFIND('PERMIT', 1), [Fuel]), 'GROUP') + REGFIELD([Zone], 'CAP')", "ZONE.CAP")]
+    [InlineData("IFERROR(REGFIELD([Fuel], 'CAP'), 0)", "FUEL.CAP")]
     public void Attribute_that_its_registry_does_not_have_is_found(string expression, string expected)
     {
         var (version, definitions) = Arrange(expression);

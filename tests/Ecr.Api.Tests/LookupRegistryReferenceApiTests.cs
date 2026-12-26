@@ -198,13 +198,16 @@ public sealed class LookupRegistryReferenceApiTests(SqlServerFixture sql)
     /// </summary>
     /// <param name="attribute">The attribute the target of the reference has; the formula reads CAP.</param>
     /// <param name="published">Whether the draft is published.</param>
+    /// <param name="seesRegistry">Whether the publisher may see registries: the name of one is told only then.</param>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "F95d")]
-    [InlineData("CAP", true)]
-    [InlineData("OTHER", false)]
-    public async Task A_formula_through_a_reference_to_an_attribute_that_is_not_there_is_not_published(string attribute, bool published)
+    [InlineData("CAP", true, true)]
+    [InlineData("OTHER", false, true)]
+    [InlineData("OTHER", false, false)]
+    public async Task A_formula_through_a_reference_to_an_attribute_that_is_not_there_is_not_published(
+        string attribute, bool published, bool seesRegistry)
     {
         var draft = await ArrangeAsync();
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
@@ -227,7 +230,7 @@ public sealed class LookupRegistryReferenceApiTests(SqlServerFixture sql)
 
         using var app = new EcrApiFactory(sql);
         using var client = await SystemHealthControllerTests.SignedInAsync(
-            sql, app, "Template.View", "Template.Edit", "Template.Publish");
+            sql, app, ["Template.View", "Template.Edit", "Template.Publish", .. seesRegistry ? ["Registry.View"] : Array.Empty<string>()]);
         var response = await PublishAsync(client, draft);
 
         if (published)
@@ -240,7 +243,7 @@ public sealed class LookupRegistryReferenceApiTests(SqlServerFixture sql)
 
         var problem = (await RejectedAsync(response)).ToString();
         Assert.Contains("CAP", problem, StringComparison.Ordinal);
-        Assert.Contains($"RTG{tag}", problem, StringComparison.Ordinal);
+        Assert.Equal(seesRegistry, problem.Contains($"RTG{tag}", StringComparison.Ordinal));
     }
 
     // ── Нерозкриття: заборонений довідник відповідає ТАК САМО, як неіснуючий ──────────
