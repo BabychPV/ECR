@@ -1,5 +1,6 @@
 // tests/Ecr.Application.Tests/Recalculation/ApprovedSheetsPassTests.cs
 using Ecr.Application.Calculations;
+using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Recalculation;
 using Ecr.Application.Security;
@@ -58,6 +59,32 @@ public sealed class ApprovedSheetsPassTests
         var errors = await Service().RecalculateSheetForSubmitAsync(DocumentId, _reader.Id, Period, CancellationToken.None);
 
         Assert.Empty(errors);
+        Assert.Empty(Written());
+    }
+
+    /// <summary>
+    /// The middle sheet is approved after the pass read the month: its cells are not written any more, and the reader was calculated with the numbers it
+    /// does not get. Nothing is written; the job runs again, knows the approval and ends. No command is spent on it before some sheet is approved.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F241")]
+    public async Task A_sheet_approved_while_the_pass_calculates_starts_it_again()
+    {
+        Arrange(storedF: 60m);
+        ApprovedWhenRead();
+        ApprovedWhenWritten(_middle);
+
+        var refused = await Assert.ThrowsAsync<ConcurrencyConflictException>(
+            () => Service().RecalculateAllAsync(DocumentId, Period, CancellationToken.None));
+
+        Assert.Equal("err.ECR-CALC-0409.recalcStateChanged", refused.Details?["messageKey"]);
+        Assert.Empty(Written());
+        await _workflow.DidNotReceive().GetSheetsAsync(Arg.Any<long>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
+
+        ApprovedWhenRead(_middle);
+        await Service().RecalculateAllAsync(DocumentId, Period, CancellationToken.None);
+
         Assert.Empty(Written());
     }
 
