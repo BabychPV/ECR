@@ -16,7 +16,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// table of one month beside 50,000 entries of others, 31 with the index. It is no matter of old statistics, they are fresh here.
 /// Everything the test adds to the journal is rolled back: entries can't be deleted, and later tests would read beside them.
 /// </remarks>
-[Collection("SqlServer")]
+[Collection(SqlServerLargeCollection.Name)]
 public sealed class CalculationFreshnessBigJournalTests(SqlServerFixture sql)
 {
     /// <summary>Pages of one question for one month: the statement reads about a hundred, most of them not of the journal.</summary>
