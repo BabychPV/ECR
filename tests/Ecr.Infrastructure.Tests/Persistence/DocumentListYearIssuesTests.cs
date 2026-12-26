@@ -160,6 +160,34 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
     }
 
     /// <summary>
+    /// A wrong gas composition read by a month is one warning, as in the list of issues, whatever the number of the tables that read it, also in
+    /// a row with another problem; the ones that are not named are one warning together.
+    /// </summary>
+    [Fact]
+    public async Task Wrong_composition_is_one_warning_of_a_month_in_all_its_tables()
+    {
+        const string kind = "CompositionSum";
+        var f = await ArrangeAsync(203005, yearLayout: false);
+        await using var db = f.Builder.CreateContext();
+        var second = new TableDef(
+            f.Document.SheetDefId, EcrCode.Create("T_SECOND"), new LocalizedText(new Dictionary<string, string> { ["en"] = "Second" }), 2,
+            TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+        db.TableDefs.Add(second);
+        await db.SaveChangesAsync();
+        Check(db, f, f.Period, T0, [Finding(f, EmptyRequiredCell, "R1")]);
+        var run = await PurgeKit.AddRunAsync(db, f, "Running", T0);
+        db.CalculationIssues.AddRange(
+            Read(f.Document.TableDefId, "R1", "11", "95"), Read(f.Document.TableDefId, "R2", "12", "0"), Read(f.Document.TableDefId, "R3", "*", null),
+            Read(second.Id, "R1", "11", "95"), Read(second.Id, "R4", "*", null));
+        await db.SaveChangesAsync();
+
+        Assert.Equal((1, 3), await RowAsync(f, new PeriodKeyFilter(f.Period)));
+
+        CalculationIssue Read(int table, string row, string composition, string? sum)
+            => new(f.Document.DocumentId, f.Period, table, null, row, 1, f.MethodologyId, run, T0, kind, composition, sum, 1);
+    }
+
+    /// <summary>
     /// A row added after the approval of the first month has no result of the year: one warning per column, the same in the list of issues,
     /// the row of the document and the summary. A row older than the approval, another month and a returned month give none.
     /// </summary>
