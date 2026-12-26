@@ -281,7 +281,7 @@ public sealed partial class EditAutoRecalculation(
                 continue;
             }
 
-            result.UnionWith((await DocumentMonths.ReadAsync(db, documentId, year, ct).ConfigureAwait(false)).Select(m => m.PeriodKey));
+            result.UnionWith((await MonthsOfDocument.ReadAsync(db, documentId, year, ct).ConfigureAwait(false)).Select(m => m.PeriodKey));
         }
 
         return result.Count == keys.Count ? keys : [.. result.Order()];

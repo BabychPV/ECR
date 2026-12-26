@@ -1,11 +1,11 @@
-// src/Ecr.Infrastructure/Jobs/DocumentMonths.cs
+// src/Ecr.Infrastructure/Jobs/MonthsOfDocument.cs
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Jobs;
 
 /// <summary>The months of a year in which a document has tables, each with the template versions they are of.</summary>
-internal static class DocumentMonths
+internal static class MonthsOfDocument
 {
     /// <summary>One command: a seek for each month of the calendar.</summary>
     /// <remarks>The index begins with the month, so a range over the year reads the tables of every document: 4,848 pages among 1,000 documents.</remarks>
@@ -31,7 +31,7 @@ internal static class DocumentMonths
     }
 }
 
-/// <summary>A line of <see cref="DocumentMonths.ReadAsync"/>.</summary>
+/// <summary>A line of <see cref="MonthsOfDocument.ReadAsync"/>.</summary>
 /// <param name="PeriodKey">Month.</param>
 /// <param name="TemplateVersionId">Version its tables are of.</param>
 internal sealed record MonthOnVersion(int PeriodKey, int TemplateVersionId);

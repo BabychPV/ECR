@@ -666,7 +666,7 @@ public sealed class CrossPeriodFanOut(
             return known;
         }
 
-        var rows = await DocumentMonths.ReadAsync(db, documentId, year, ct).ConfigureAwait(false);
+        var rows = await MonthsOfDocument.ReadAsync(db, documentId, year, ct).ConfigureAwait(false);
         IReadOnlyList<(int Sequence, int TemplateVersionId)> months = [.. rows.Select(r => (r.PeriodKey % 100, r.TemplateVersionId))];
         if (shared is not null)
         {

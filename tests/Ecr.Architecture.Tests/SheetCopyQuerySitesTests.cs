@@ -253,7 +253,7 @@ public sealed partial class SheetCopyQuerySitesTests
             "fx-nightly-dependent-docs: template versions of the source documents - instances of any view (a copy is of the same version)",
         ["src/Ecr.Infrastructure/Jobs/NightlyPassChanges.cs"] =
             "F27: the branches of NightlyInputChangeQuery for all documents of a night, rule unchanged: any copy wakes the document",
-        ["src/Ecr.Infrastructure/Jobs/DocumentMonths.cs"] =
+        ["src/Ecr.Infrastructure/Jobs/MonthsOfDocument.cs"] =
             "which months a document has and on which versions, of the originals and the copies alike: a copy stands on the version of its month",
         ["src/Ecr.Infrastructure/Persistence/FormulaOverrideStore.cs"] = "позначки ручних значень — за Id рядка; лічильник за TableDefId; "
             + "marks kept in another month (ReadRoutedInstanceAsync) - originals only (SheetCopyId IS NULL), a copy is never read this way",

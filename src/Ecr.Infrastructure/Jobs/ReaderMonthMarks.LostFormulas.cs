@@ -76,7 +76,7 @@ public sealed partial class ReaderMonthMarks
         CancellationToken ct)
     {
         var (from, to) = ((year * 100) + 1, (year * 100) + 99);
-        var months = await DocumentMonths.ReadAsync(db, documentId, year, ct).ConfigureAwait(false);
+        var months = await MonthsOfDocument.ReadAsync(db, documentId, year, ct).ConfigureAwait(false);
         if (months.Count == 0)
         {
             return;
