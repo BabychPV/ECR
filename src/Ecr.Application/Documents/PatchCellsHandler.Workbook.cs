@@ -271,6 +271,7 @@ public sealed partial class PatchCellsHandler
             await BlamedAsync(item.Id, async () =>
             {
                 EnforceRowCreationRules(item.Context);
+                EnforceRowLimit(item.Context);
                 await EnsureNoVersionConflictsAsync(item.Context, ct).ConfigureAwait(false);
                 return true;
             }).ConfigureAwait(false);
