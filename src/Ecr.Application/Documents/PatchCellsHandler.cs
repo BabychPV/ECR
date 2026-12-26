@@ -275,6 +275,7 @@ public sealed partial class PatchCellsHandler(
 
                 // ✎ D-461: комірки формул — «ручне значення» (з причиною) чи «повернути формулу».
                 item.Changes = await PlanFormulaOverridesAsync(item.Request, item.Context, changes, ct).ConfigureAwait(false);
+                item.Context.ClearedOnly = ClearedOnlyRows(item.Request, item.Context, item.Changes);
                 item.RequiredInputMessages = await EnforceRequiredInputsAsync(
                         item.Context, item.Changes, item.Request.Origin, ct, memo)
                     .ConfigureAwait(false);
@@ -1109,6 +1110,9 @@ public sealed partial class PatchCellsHandler(
 
         /// <summary>Months that would show the new rows of an integration (<see cref="EditDecision.NewRowMonths"/>): locked, not refused.</summary>
         public SortedSet<int> IntegrationNewRowMonths { get; } = [];
+
+        /// <summary>F110: placeholder ids of missing rows a source only clears cells of (<see cref="ClearedOnlyRows"/>); they are not created.</summary>
+        public HashSet<long> ClearedOnly { get; set; } = [];
 
         /// <summary>The instances for mirrored rows were found under the locks of the document (this attempt of the transaction).</summary>
         public bool MirrorIsPrepared { get; set; }
@@ -2439,10 +2443,8 @@ public sealed partial class PatchCellsHandler(
         }
 
         // F110: a source that takes its numbers back creates no row; the number goes from the month that keeps it.
-        var clearedOnly = ClearedOnlyRows(request, context, planned);
-        List<PatchRow> creations = clearedOnly.Count == 0
-            ? context.Creations
-            : [.. context.Creations.Where((_, i) => !clearedOnly.Contains(PlaceholderRowId(i)))];
+        var clearedOnly = context.ClearedOnly;
+        var creations = RowsToCreate(context);
         if (creations.Count == 0)
         {
             return WithRealRowIds(context, planned, [], clearedOnly);
@@ -2493,6 +2495,12 @@ public sealed partial class PatchCellsHandler(
         cleared.ExceptWith(planned.Upserts.Select(u => u.Address.TableRowId));
         return cleared;
     }
+
+    /// <summary>F110: the missing rows the write really creates.</summary>
+    private static List<PatchRow> RowsToCreate(RequestContext context)
+        => context.ClearedOnly.Count == 0
+            ? context.Creations
+            : [.. context.Creations.Where((_, i) => !context.ClearedOnly.Contains(PlaceholderRowId(i)))];
 
     /// <summary>F110: without the clearings of rows that were not created and whose number no other month keeps.</summary>
     private static CellChangeLists WithoutAbsentRows(CellChangeLists changes)
@@ -4183,7 +4191,7 @@ public sealed partial class PatchCellsHandler(
         // завжди — порядок блокувань незмінний.
         if (context.InstancePeriodGoverns)
         {
-            CheckSheetStatus(status, changes, context.Profile, context.Creations.Count > 0);
+            CheckSheetStatus(status, changes, context.Profile, RowsToCreate(context).Count > 0);
         }
 
         CheckLockedColumnPeriods(
@@ -4549,7 +4557,7 @@ public sealed partial class PatchCellsHandler(
             var anchorRows = await rowStore
                 .GetRowIdsAsync(anchor.TableInstanceId, new PeriodKey(anchor.PeriodKey), ct)
                 .ConfigureAwait(false);
-            CheckRowLimit(context, anchorRows.Count, context.Creations.Count(r => !anchorRows.ContainsKey(r.RowKey)));
+            CheckRowLimit(context, anchorRows.Count, RowsToCreate(context).Count(r => !anchorRows.ContainsKey(r.RowKey)));
             return;
         }
 
@@ -4563,7 +4571,7 @@ public sealed partial class PatchCellsHandler(
     /// <summary>Стеля <c>MaxDynamicRows</c> за числом рядків, прочитаним під блокуванням.</summary>
     private static void CheckRowLimit(RequestContext context, int existing, int? adding = null)
     {
-        var added = adding ?? context.Creations.Count;
+        var added = adding ?? RowsToCreate(context).Count;
         if (context.Table.MaxDynamicRows is { } maxRows && existing + added > maxRows)
         {
             throw DynamicRowLimitExceeded(context.Table, existing, added, maxRows);
@@ -4581,7 +4589,7 @@ public sealed partial class PatchCellsHandler(
     /// Такий батч лишається під спільним блокуванням і не чекає на сусідів.
     /// </remarks>
     private static bool CreatesRowsUnderCeiling(RequestContext context)
-        => context.Creations.Count > 0
+        => RowsToCreate(context).Count > 0
            && context.Table.AllowsDynamicRows
            && context.Table.MaxDynamicRows is not null;
 
