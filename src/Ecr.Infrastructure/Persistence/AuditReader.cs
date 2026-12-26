@@ -935,6 +935,7 @@ public sealed partial class AuditReader(
                 "CONCAT((SELECT d.BusinessKey FROM doc.Document d WHERE d.Id = r.DocumentId), N' · ', "
                 + "r.PeriodKey / 100, N'-', RIGHT(CONCAT(N'0', r.PeriodKey % 100), 2))"),
             ["Project"] = ("doc.Project", "Code"),
+            ["VersionMove"] = ("doc.Project", "Code"), // F191: Project.VersionMove
         };
 
     /// <summary>

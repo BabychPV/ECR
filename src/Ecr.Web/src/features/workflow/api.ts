@@ -25,6 +25,24 @@ export function useWorkflowHistory(
   return useQuery({ ...workflowHistoryQuery(documentId, periodKey, sheetCopyId, year), enabled });
 }
 
+/** One move of the project of the document to another version of the template (F191). */
+export type VersionMove = components['schemas']['DocumentVersionMoveDto'];
+
+/** F191: the moves that touched the period, or its year, newest first; asked by the history dialog only. */
+export function useVersionMoves(
+  documentId: number,
+  periodKey: number,
+  year: boolean,
+): UseQueryResult<components['schemas']['DocumentVersionMovesDto']> {
+  return useQuery({
+    queryKey: ['document', documentId, periodKey, 'version-moves', year],
+    queryFn: () =>
+      apiFetch<components['schemas']['DocumentVersionMovesDto']>(
+        `/api/v1/documents/${String(documentId)}/version-moves?periodKey=${String(periodKey)}${year ? '&year=true' : ''}`,
+      ),
+  });
+}
+
 /** ✎ RS: the event belongs to this sheet — same code AND same copy (`null`/absent = the original). */
 export function isEventOfSheet(event: WorkflowEvent, sheetCode: string, sheetCopyId: number | null): boolean {
   return event.sheetCode === sheetCode && (event.sheetCopyId ?? null) === (sheetCopyId ?? null);

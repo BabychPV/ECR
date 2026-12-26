@@ -293,6 +293,8 @@ public sealed partial class SeedTranslationTests
     [InlineData("audit.operationLabel." + Ecr.Application.Workflow.ApprovedNumbersRecord.Operation)]
     [InlineData("audit.operationLabel.NumbersChanged")] // MonthNumbers.Operation, internal.
     [InlineData("audit.entityLabel." + Ecr.Application.Calculations.RecalculationSkips.AuditEntityType)]
+    [InlineData("audit.operationLabel." + Ecr.Application.Documents.VersionMigration.VersionMoveRecord.Operation)]
+    [InlineData("audit.entityLabel." + Ecr.Application.Documents.VersionMigration.VersionMoveRecord.EntityType)]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Architecture)]
     public void The_operations_of_approved_numbers_have_a_label_in_three_languages(string key)

@@ -15172,6 +15172,78 @@
         ],
         "type": "object"
       },
+      "DocumentVersionMoveDto": {
+        "description": "One move of the project of the document to another version of the template (F191).",
+        "properties": {
+          "at": {
+            "description": "When, UTC.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "byDisplayName": {
+            "description": "Who moved it; `#id` when the user is no longer there.",
+            "type": "string"
+          },
+          "fromPeriodKey": {
+            "description": "The first month that moved; `null` - the whole project.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "fromVersion": {
+            "description": "Number of the version before.",
+            "type": "string"
+          },
+          "toVersion": {
+            "description": "Number of the version after.",
+            "type": "string"
+          },
+          "typedColumns": {
+            "description": "Columns with numbers people typed that the next load of a source may replace, as the move knew them: `SHEET.TABLE.COLUMN`, \"old → new\" where\nthe move changed the code. They are those of all documents of the project. Only columns the reader may see.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "typedColumnsOmitted": {
+            "description": "There were others: the record has a limit, or it cannot be told whether the reader may see them.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "at",
+          "byDisplayName",
+          "fromVersion",
+          "toVersion",
+          "fromPeriodKey",
+          "typedColumns",
+          "typedColumnsOmitted"
+        ],
+        "type": "object"
+      },
+      "DocumentVersionMovesDto": {
+        "description": "Moves of the project of the document to other versions of the template, newest first (F191).",
+        "properties": {
+          "moves": {
+            "description": "The moves; empty - none since the system began to keep them.",
+            "items": {
+              "$ref": "#/components/schemas/DocumentVersionMoveDto"
+            },
+            "type": "array"
+          },
+          "olderOmitted": {
+            "description": "The project has older moves that are not here.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "moves",
+          "olderOmitted"
+        ],
+        "type": "object"
+      },
       "DocumentYearsResponse": {
         "description": "Роки видимих читачеві проєктів — варіанти фільтра «Year» переліку документів.",
         "properties": {
@@ -72748,6 +72820,87 @@
         "summary": "Останній результат перевірки. Право `Document.View`.",
         "tags": [
           "Documents"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}/version-moves": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Document.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Period: only moves that touched it.",
+            "in": "query",
+            "name": "periodKey",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "A document of the year layout: moves that touched any month of the year of the period.",
+            "in": "query",
+            "name": "year",
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentVersionMovesDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentVersionMovesDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentVersionMovesDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "F191: moves of the project of the document to other versions of the template, newest first: who, when, from what to what, and the columns\nwhose typed numbers the next load of a source may replace. Right `Document.View`; only columns the reader may see are named.",
+        "tags": [
+          "DocumentWorkflowHistory"
         ]
       }
     },
