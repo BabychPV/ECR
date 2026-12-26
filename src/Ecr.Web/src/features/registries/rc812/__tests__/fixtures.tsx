@@ -103,6 +103,8 @@ export interface ServerOptions {
   readonly lookupStatus?: number;
   /** Pages of the `STREAM` target registry by cursor (`null` - the first one); by default one page with one entry. */
   readonly lookupPage?: (cursor: string | null) => RegistryRowsPage;
+  /** Who reads the changed values (`GET …/value-readers`); by default - nobody. */
+  readonly readers?: { readonly total: number; readonly mayRead: number; readonly namesShown: boolean; readonly items: unknown[] };
   /** A "through the user's eyes" simulation session (`/me.isSimulation`). */
   readonly simulation?: boolean;
 }
@@ -156,6 +158,7 @@ export function mockServer(options: ServerOptions = {}): SentBatch[] {
         if (!batch.dryRun) committed = true;
         return json((options.batch ?? passed)(batch));
       }
+      if (url.includes('/value-readers')) return json(options.readers ?? { total: 0, mayRead: 0, namesShown: true, items: [] });
       if (url.includes('/definition')) return json(definition);
       if (url.includes('/api/v1/registries/FLARE/rows')) {
         if (options.lookupStatus !== undefined && options.lookupStatus >= 400) {
