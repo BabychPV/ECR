@@ -1,11 +1,14 @@
 // tests/Ecr.Application.Tests/Integration/JobErrorDetailsAccessTests.cs
 using Ecr.Application.Common;
+using Ecr.Application.Errors;
 using Ecr.Application.Integration;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.TestKit;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Xunit;
 
 namespace Ecr.Application.Tests.Integration;
@@ -21,6 +24,9 @@ public sealed class JobErrorDetailsAccessTests
 {
     private const long DocumentId = 42;
     private const string Whole = "Air: 01.2026; Water: 02.2026";
+
+    private static readonly TemplateVersionSnapshot Snapshot =
+        new(1, 0, [], new Dictionary<int, ColumnDef>(), new Dictionary<(int, string), RowDef>());
 
     private readonly IJobProgressStore _store = Substitute.For<IJobProgressStore>();
 
@@ -50,6 +56,46 @@ public sealed class JobErrorDetailsAccessTests
         var status = await ReadAsync(new AccessBuilder().Permission(GetJobStatusHandler.Permission), author: 8, readsDocument: false);
 
         Assert.Equal((null, true), (status.ErrorDetails, status.ErrorDetailsWithheld));
+    }
+
+    /// <summary>
+    /// A project where everybody sees documents of their own: the job names the reader's document, but the reason lists sheets and months of all
+    /// documents of the project. Whoever sees them all gets it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task In_a_project_of_own_documents_the_owner_of_one_does_not_get_it(bool seesAll)
+    {
+        var reader = new AccessBuilder { OwnerScopedProjects = new HashSet<int> { AccessBuilder.ProjectId } }
+            .Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Edit);
+        if (seesAll)
+        {
+            reader.Permission(AccessProfile.ViewAllPermission);
+        }
+
+        var status = await ReadAsync(reader);
+
+        Assert.Equal(seesAll ? (Whole, null) : ((string?)null, (bool?)true), (status.ErrorDetails, status.ErrorDetailsWithheld));
+        Assert.Equal("short", status.Error);
+    }
+
+    /// <summary>The document is gone since: the state of the job is shown as before, the whole reason to an administrator of everything only.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_job_whose_document_was_deleted_still_answers(bool administrator)
+    {
+        var access = new AccessBuilder().Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read);
+        if (administrator)
+        {
+            access.Permission(AccessProfile.AdministerAllPermission);
+        }
+
+        var status = await ReadAsync(access, documentGone: true);
+
+        Assert.Equal(administrator ? (Whole, null) : ((string?)null, (bool?)true), (status.ErrorDetails, status.ErrorDetailsWithheld));
+        Assert.Equal("short", status.Error);
     }
 
     /// <summary>A job that names neither a document nor a project: closed, except to an administrator of everything.</summary>
@@ -83,7 +129,8 @@ public sealed class JobErrorDetailsAccessTests
     }
 
     private async Task<JobStatus> ReadAsync(
-        AccessBuilder reader, int author = 7, bool readsDocument = true, long? documentId = DocumentId, string state = "Failed")
+        AccessBuilder reader, int author = 7, bool readsDocument = true, long? documentId = DocumentId, string state = "Failed",
+        bool documentGone = false)
     {
         var jobs = Substitute.For<IBackgroundJobScheduler>();
         jobs.GetStatusAsync("j1", Arg.Any<CancellationToken>())
@@ -94,6 +141,14 @@ public sealed class JobErrorDetailsAccessTests
         access.BuildProfileAsync(7, Arg.Any<CancellationToken>()).Returns(reader.Build());
         access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
             .Returns(readsDocument ? EditDecision.Allow() : EditDecision.Deny(EditDenyReason.NoGrant));
+        access.ReadScopeAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
+            .Returns(call => DocumentReadScope.For(call.Arg<AccessProfile>(), AccessBuilder.ProjectId, Snapshot, documentOwnerUserId: 7));
+        if (documentGone)
+        {
+            access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
+                .ThrowsAsync(new NotFoundException("ECR-GEN-0404", "gone"));
+        }
+
         var user = Substitute.For<ICurrentUser>();
         user.UserId.Returns(7);
         user.Language.Returns("en");
