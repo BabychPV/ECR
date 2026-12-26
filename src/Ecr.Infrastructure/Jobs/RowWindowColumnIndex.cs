@@ -97,8 +97,9 @@ public sealed class RowWindowColumnIndex(IServiceScopeFactory scopes, IClock clo
                 foreach (var pair in foreign.Where(f => !byTable.ContainsKey(f.TableDefId)).GroupBy(f => f.TableDefId))
                 {
                     var columns = pair.SelectMany(p => byTable[p.MapTableDefId]).Distinct().ToList();
-                    var resolved = await resolver.MapColumnsAsync(columns, pair.Key, documentId: null, ct).ConfigureAwait(false);
-                    byTable[pair.Key] = resolved.Values.Select(r => r.ColumnDefId).ToHashSet();
+
+                    // F183: for all projects at once, so a rename of one of them never takes a column away from another.
+                    byTable[pair.Key] = await resolver.ColumnsOfAnyProjectAsync(columns, pair.Key, ct).ConfigureAwait(false);
                 }
             }
         }

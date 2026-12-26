@@ -56,9 +56,9 @@ public readonly record struct ResolvedColumn(int ColumnDefId, string Code);
 /// помилки й лічить/журналює пропуск. Результат кешується на прогін за (колонка, таблиця екземпляра).
 /// </para>
 /// </remarks>
-public sealed class MappingTargetResolver(EcrDbContext db, IColumnPathMapper? mapper = null)
+public sealed class MappingTargetResolver(EcrDbContext db)
 {
-    private readonly IColumnPathMapper _mapper = mapper ?? new ColumnPathMapper(db);
+    private readonly ColumnPathMapper _mapper = new(db);
     private readonly Dictionary<(int Column, int Table, long? Document), ResolvedColumn?> _cache = [];
     private readonly Dictionary<int, TableColumns> _tables = [];
 
@@ -164,33 +164,58 @@ public sealed class MappingTargetResolver(EcrDbContext db, IColumnPathMapper? ma
         // ⛔ F183: the lineage first. It knows the same path and the renames the project of the document has applied; a code that was given up may stand on a
         // new column, and the same path alone would write the number of the source into that one.
         Lookups++;
-        var lineage = await _mapper.LineageAsync(rest, documentId, ct).ConfigureAwait(false);
-        var unresolved = new Dictionary<int, List<int>>();
+        var lineage = (await _mapper.LineageInDoubtAsync(rest, documentId, ct).ConfigureAwait(false)).ByColumn;
+        var open = new List<int>();
         foreach (var id in rest)
         {
-            var linked = (lineage.GetValueOrDefault(id) ?? []).Where(table.Columns.ContainsKey).ToList();
-            if (linked.Count > 1)
+            var linked = lineage[id].Linked.Where(table.Columns.ContainsKey).ToList();
+            Put(id, linked.Count == 1 ? linked[0] : null);
+            if (documentId is null || linked.Count > 1 || lineage[id].Doubtful.Any(table.Columns.ContainsKey))
             {
-                unresolved[id] = linked;
-            }
-            else
-            {
-                Put(id, linked.Count == 1 ? linked[0] : null);
+                open.Add(id);
             }
         }
 
-        if (unresolved.Count == 0)
+        if (open.Count == 0)
         {
             return;
         }
 
-        // Several candidates: the one with the same path, if it is among them; otherwise nothing is guessed.
+        // In doubt the same path decides, unless the renames prove that it is another column. Without a document nothing is proven: the renames are of all
+        // projects.
         Lookups++;
-        var byPath = await _mapper.MapToVersionAsync([.. unresolved.Keys], versionId, ct).ConfigureAwait(false);
-        foreach (var (id, linked) in unresolved)
+        var byPath = await _mapper.MapToVersionAsync(open, versionId, ct).ConfigureAwait(false);
+        foreach (var id in open)
         {
-            Put(id, byPath.TryGetValue(id, out var local) && linked.Contains(local) ? local : null);
+            if (byPath.TryGetValue(id, out var local) && table.Columns.ContainsKey(local)
+                && (documentId is null || lineage[id].Linked.Contains(local) || lineage[id].Doubtful.Contains(local)))
+            {
+                Put(id, local);
+            }
         }
+    }
+
+    /// <summary>
+    /// Every column of a table that may be one of these for some project: by the path and by the renames of all projects together. For those who watch
+    /// columns and do not write.
+    /// </summary>
+    /// <param name="columnIds">Columns, of any version of the template.</param>
+    /// <param name="tableDefId">Table.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal async Task<HashSet<int>> ColumnsOfAnyProjectAsync(IReadOnlyCollection<int> columnIds, int tableDefId, CancellationToken ct)
+    {
+        var table = await TableAsync(tableDefId, ct).ConfigureAwait(false);
+        Lookups++;
+        var lineage = (await _mapper.LineageInDoubtAsync(columnIds, documentId: null, ct).ConfigureAwait(false)).ByColumn;
+        var result = lineage.Values.SelectMany(l => l.Linked.Concat(l.Doubtful)).ToHashSet();
+        if (table.VersionId is { } versionId)
+        {
+            Lookups++;
+            result.UnionWith((await _mapper.MapToVersionAsync(columnIds, versionId, ct).ConfigureAwait(false)).Values);
+        }
+
+        result.IntersectWith(table.Columns.Keys);
+        return result;
     }
 
     private async Task<TableColumns> TableAsync(int tableDefId, CancellationToken ct)
