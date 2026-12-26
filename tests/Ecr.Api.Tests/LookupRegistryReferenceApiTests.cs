@@ -192,6 +192,60 @@ public sealed class LookupRegistryReferenceApiTests(SqlServerFixture sql)
             $"{(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
     }
 
+    /// <summary>
+    /// F95d: a draft does not keep the target of a reference, so its formula may be left with an attribute that the new target does not
+    /// have. Its publication is refused and names the registry and the attribute; with the attribute there, the same draft is published.
+    /// </summary>
+    /// <param name="attribute">The attribute the target of the reference has; the formula reads CAP.</param>
+    /// <param name="published">Whether the draft is published.</param>
+    /// <param name="seesRegistry">Whether the publisher may see registries: the name of one is told only then.</param>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F95d")]
+    [InlineData("CAP", true, true)]
+    [InlineData("OTHER", false, true)]
+    [InlineData("OTHER", false, false)]
+    public async Task A_formula_through_a_reference_to_an_attribute_that_is_not_there_is_not_published(
+        string attribute, bool published, bool seesRegistry)
+    {
+        var draft = await ArrangeAsync();
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        await using (var db = Context())
+        {
+            var target = new RegistryDef(EcrCode.Create($"RTG{tag}"), Name("The target"), isTemporal: false);
+            var owner = new RegistryDef(EcrCode.Create($"ROW{tag}"), Name("The owner"), isTemporal: false);
+            db.RegistryDefs.AddRange(target, owner);
+            await db.SaveChangesAsync();
+            var link = new RegistryFieldDef(owner.Id, EcrCode.Create("LINK"), Name("LINK"), CellDataType.Lookup, 1);
+            link.PointTo(target.Id);
+            db.RegistryFieldDefs.AddRange(
+                link, new RegistryFieldDef(target.Id, EcrCode.Create(attribute), Name(attribute), CellDataType.Decimal, 1));
+            var formula = new FormulaDef(
+                draft.TableId, FormulaScope.Column, $"REGFIELD(REGFIND('{owner.Code}', 'x'), 'LINK.CAP')", ExpressionDialect.Template);
+            formula.AssignColumn(await db.ColumnDefs.Where(c => c.TableDefId == draft.TableId).Select(c => c.Id).SingleAsync());
+            db.FormulaDefs.Add(formula);
+            await db.SaveChangesAsync();
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SystemHealthControllerTests.SignedInAsync(
+            sql, app, ["Template.View", "Template.Edit", "Template.Publish", .. seesRegistry ? ["Registry.View"] : Array.Empty<string>()]);
+        var response = await PublishAsync(client, draft);
+
+        if (published)
+        {
+            Assert.True(
+                response.StatusCode == HttpStatusCode.OK,
+                $"{(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}\n{app.ErrorsText}");
+            return;
+        }
+
+        var problem = (await RejectedAsync(response)).ToString();
+        Assert.Contains("CAP", problem, StringComparison.Ordinal);
+        Assert.Equal(seesRegistry, problem.Contains($"RTG{tag}", StringComparison.Ordinal));
+    }
+
     // ── Нерозкриття: заборонений довідник відповідає ТАК САМО, як неіснуючий ──────────
 
     [Fact]

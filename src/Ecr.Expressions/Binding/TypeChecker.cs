@@ -130,6 +130,7 @@ public sealed class TypeChecker(Func<string, FunctionSignature?>? signatures = n
                     SymbolKind.Formula => context.GetFormulaRegistry(symbol.Name) is { } formulaTarget
                         ? Typed.Entry(formulaTarget)
                         : Typed.Of(ExpressionValueType.Null),
+                    SymbolKind.Header when context.GetHeaderRegistry(symbol.Name) is { } headerTarget => Typed.Entry(headerTarget),
                     _ => Typed.Of(ExpressionValueType.Null),
                 };
 
@@ -1043,6 +1044,10 @@ public interface IRegistryBindingContext
     /// </summary>
     /// <param name="code">Код формули без <c>!</c>.</param>
     public string? GetFormulaRegistry(string code) => null;
+
+    /// <summary>Registry a lookup field of the document header points to; <c>null</c> - not such a field, or not known.</summary>
+    /// <param name="code">Code of the header field.</param>
+    public string? GetHeaderRegistry(string code) => null;
 
     /// <summary>
     /// ✎ hse400-direct-ref P1: шаблони-джерела для <c>DOCVALUE</c>; <c>null</c> — перевірки, яким потрібна структура

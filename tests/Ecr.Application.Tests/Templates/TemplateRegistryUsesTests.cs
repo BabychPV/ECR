@@ -59,6 +59,45 @@ public sealed class TemplateRegistryUsesTests
                 .Order(StringComparer.Ordinal)));
     }
 
+    /// <summary>F164. Expected: "registry.attribute" of the finding; empty - the formula may be published.</summary>
+    [Theory]
+    [InlineData("REGFIELD([Fuel], 'RATE')", "")]
+    [InlineData("REGFIELD([Fuel], 'group.rate')", "")]
+    [InlineData("REGFIELD([Fuel], 'CAP')", "FUEL.CAP")]
+    [InlineData("REGFIELD([Fuel], 'GROUP.CAP')", "GRP.CAP")]
+    [InlineData("regfield(REGFIND('FUEL', 1), 'GROUP.CAP')", "GRP.CAP")]
+    [InlineData("REGFIELD(HDR.Permit, 'CAP')", "PERMIT.CAP")]
+    [InlineData("REGSUM('FUEL', ROW.GROUP.CAP)", "GRP.CAP")]
+    [InlineData("REGFIELD([Fuel], 'CAP') + REGFIELD([Zone], 'WIDTH')", "FUEL.CAP,ZONE.WIDTH")]
+    [InlineData("[Fuel] + 1", "")]
+    [InlineData("REGFIELD(IF([Cap] > 0, [Fuel], REGFIND('PERMIT', 1)), 'GROUP')", "")]
+    [InlineData("REGFIELD(IF([Cap] > 0, REGFIND('PERMIT', 1), [Fuel]), 'GROUP')", "")]
+    [InlineData("REGFIELD(IFERROR(REGFIND('PERMIT', 1), [Fuel]), 'GROUP')", "")]
+    [InlineData("REGFIELD(IFERROR([Fuel], REGFIND('PERMIT', 1)), 'CAP')", "")]
+    [InlineData("REGFIELD(REGFIELD(IF([Cap] > 0, REGFIND('PERMIT', 1), [Fuel]), 'GROUP'), 'RATE')", "")]
+    [InlineData("REGFIELD(IF([Cap] > 0, [Fuel], REGFIND('FUEL', 1)), 'CAP')", "FUEL.CAP")]
+    [InlineData("REGFIELD(IF([Cap] > 0, REGFIELD([Fuel], 'GROUP'), REGFIND('GRP', 1)), 'CAP')", "GRP.CAP")]
+    [InlineData("REGFIELD(IF([Cap] > 0, REGFIND('PERMIT', 1), [Fuel]), 'GROUP') + REGFIELD([Zone], 'CAP')", "ZONE.CAP")]
+    [InlineData("IFERROR(REGFIELD([Fuel], 'CAP'), 0)", "FUEL.CAP")]
+    public void Attribute_that_its_registry_does_not_have_is_found(string expression, string expected)
+    {
+        var (version, definitions) = Arrange(expression);
+
+        var found = FormulaAttributeCheck.Run(version, new RealFormulaEngine(), definitions);
+
+        Assert.Equal(expected, string.Join(',', found.Select(f => $"{f.MessageParams!["registry"]}.{f.MessageParams["field"]}")));
+        Assert.All(found, f => Assert.Equal((FormulaAttributeCheck.MessageKey, "S1 / T1 / Total"), (f.MessageKey, f.MessageParams!["place"])));
+    }
+
+    [Fact]
+    public void Attribute_read_by_a_deleted_formula_is_not_looked_for()
+    {
+        var (version, definitions) = Arrange("REGFIELD([Fuel], 'CAP')");
+        version.Sheets[0].Tables[0].Formulas[0].SoftDelete();
+
+        Assert.Empty(FormulaAttributeCheck.Run(version, new RealFormulaEngine(), definitions));
+    }
+
     /// <summary>A deleted formula calculates nothing: it reads nothing.</summary>
     [Fact]
     public void Deleted_formula_has_no_uses()

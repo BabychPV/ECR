@@ -4,6 +4,7 @@ using Ecr.Application.Errors;
 using Ecr.Application.Templates.Dto;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
 using Microsoft.Extensions.Logging;
 
 namespace Ecr.Application.Templates;
@@ -319,6 +320,23 @@ public sealed partial class PublishTemplateVersionHandler(
                     diagnostics = [.. diagnostics, .. PublishChecks.FindRegistryMentions(version, code)];
                 }
             }
+        }
+
+        // F164: no document has a value for an attribute that the registry does not have.
+        if (registries is not null && TemplateRegistryUses.MayReadFields(version))
+        {
+            var definitions = await registries.ListDefinitionsAsync(ct).ConfigureAwait(false) ?? [];
+            var missing = FormulaAttributeCheck.Run(version, formulaEngine, definitions);
+            if (missing.Count > 0)
+            {
+                var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
+                missing = FormulaAttributeCheck.ToldTo(
+                    missing,
+                    code => definitions.Any(d => string.Equals(d.Code, code, StringComparison.OrdinalIgnoreCase)
+                                                 && Registries.RegistryAccess.CanAccess(profile, "Registry.View", GrantLevel.Read, d.Id)));
+            }
+
+            diagnostics = [.. diagnostics, .. missing];
         }
 
         // ✎ R-3 (рішення PO 11.11, D-478): код колонки не міняє родину типу між опублікованими версіями шаблону -
