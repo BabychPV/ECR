@@ -81,6 +81,76 @@ public sealed partial class ProjectUnarchiveApiTests
         }
     }
 
+    /// <summary>
+    /// Two people press at once, and both have seen the project in the archive before either opened it. One opens it with its marks, the other is told that
+    /// it is not in the archive any more; without the lock on the project both insert the same marks, and the second gets a server error.
+    /// </summary>
+    /// <remarks>Mutation: do not read the state again under the lock.</remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "project-window")]
+    [Trait("Finding", "F190")]
+    public async Task Of_two_people_who_open_the_project_at_once_the_second_is_told_it_is_open()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await ArchivedDocumentAsync(builder);
+        string[] people =
+        [
+            await ArrangeUserAsync([doc.ProjectId], "Project.Unarchive", "Project.Manage", "Document.View"),
+            await ArrangeUserAsync([doc.ProjectId], "Project.Unarchive", "Project.Manage", "Document.View"),
+        ];
+        await using (var db = builder.CreateContext())
+        {
+            var author = await db.Users.OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
+            await TypedAndCollectedAsync(db, doc, author);
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT itg.ArchiveTransferRequest (Year, Direction, ProjectId, RequestedBy, Reason, Status, CreatedAt, Attempts, Error)
+                VALUES (2026, N'Restore', {doc.ProjectId}, {author}, N'test', N'Failed', SYSUTCDATETIME(), 3, N'TimeoutException');
+                """);
+        }
+
+        // Asked after the state was read and before the transaction: neither goes on until both are here.
+        var both = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var here = 0;
+        async Task<IReadOnlyList<int>> NothingArchivedAsync()
+        {
+            if (Interlocked.Increment(ref here) >= 2)
+            {
+                both.TrySetResult();
+            }
+
+            await both.Task.WaitAsync(TimeSpan.FromSeconds(60));
+            return [];
+        }
+
+        var archived = Substitute.For<IArchivedYearCheck>();
+        archived.ArchivedPeriodKeysAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(_ => NothingArchivedAsync());
+        using var baseApp = new EcrApiFactory(sql);
+        using var app = baseApp.WithWebHostBuilder(b => b.ConfigureTestServices(services => services.AddScoped(_ => archived)));
+        using var first = await SignInAsync(app, baseApp, people[0]);
+        using var second = await SignInAsync(app, baseApp, people[1]);
+        try
+        {
+            var press = new { reason = "again", windowOffsetDays = LongOffset };
+            var answers = await Task.WhenAll(first.PostAsJsonAsync(Url(doc.ProjectId), press), second.PostAsJsonAsync(Url(doc.ProjectId), press));
+            var opened = Array.FindAll(answers, a => a.IsSuccessStatusCode);
+            var refused = Array.FindAll(answers, a => !a.IsSuccessStatusCode);
+            Assert.True(
+                opened.Length == 1 && refused.Length == 1, $"{answers[0].StatusCode}, {answers[1].StatusCode}\n{baseApp.ErrorsText}");
+            using var answer = opened[0];
+            Assert.Equal("Active", (await JsonAsync(baseApp, answer)).GetProperty("state").GetString());
+            await AssertProblemAsync(
+                baseApp, Task.FromResult(refused[0]), System.Net.HttpStatusCode.Conflict, "err.ECR-PRD-0409.unarchiveNotArchived");
+
+            await using var db = builder.CreateContext();
+            Assert.Equal(1, await db.CellFormulaOverrides.CountAsync(o => o.ColumnDefId == doc.ColumnDefIds[1]));
+        }
+        finally
+        {
+            await ExecuteAsync($"DELETE FROM itg.ArchiveTransferRequest WHERE ProjectId = {doc.ProjectId}");
+        }
+    }
+
     private static async Task<TestDocument> ArchivedDocumentAsync(TestDocumentBuilder builder)
     {
         var doc = await builder.BuildAsync(columnCount: 2, rowCount: 2);
