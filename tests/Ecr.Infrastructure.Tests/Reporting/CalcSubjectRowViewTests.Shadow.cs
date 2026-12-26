@@ -36,6 +36,64 @@ public sealed partial class CalcSubjectRowViewTests
             ["the list of streams", "the sources of a dataset", "rpt.cs_*", "rpt.v_CalcSubjectRow", "rpt.v_FlaringResults"],
             await ReportedInAsync("_PI", isShadow: false));
 
+    /// <summary>
+    /// F198: after the marks are filled by the old rule (migration CT02) the reports show the same rows as the text that read the ending of the
+    /// code: a calculation, its shadow, and a stream with the same ending that stands alone.
+    /// </summary>
+    /// <remarks>Mutation: remove the question about <c>ShadowOfId</c> from one of the views - the rows of the shadow are there.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "CALC-PI-AC-4")]
+    public async Task The_mark_gives_the_same_rows_as_the_ending_of_the_code_gave()
+    {
+        const string mark = "s.ShadowOfId IS NULL";
+        const string ending = "NOT EXISTS (SELECT 1 FROM calc.CalcSubject AS old WHERE s.Code = old.Code + N'_PI')";
+
+        // Three streams with the same rows and results; every arrangement has a tag of its own.
+        var compared = (await ArrangeAsync(withMethodology: true)).SubjectId;
+        var shadow = (await new CalcSubjectRowViewTests(sql, output).ArrangeAsync(withMethodology: true)).SubjectId;
+        var alone = (await new CalcSubjectRowViewTests(sql, output).ArrangeAsync(withMethodology: true)).SubjectId;
+        await ExecAsync($"""
+            UPDATE calc.CalcSubject SET Code = N'SAME_{_tag}' WHERE Id = {compared};
+            UPDATE calc.CalcSubject SET Code = N'SAME_{_tag}_PI', ShadowOfId = {compared} WHERE Id = {shadow};
+            UPDATE calc.CalcSubject SET Code = N'ALONE_{_tag}_PI' WHERE Id = {alone};
+            """);
+        var streams = $"CalcSubjectId IN ({compared}, {shadow}, {alone})";
+        foreach (var (view, rows) in new[] { ("rpt.v_CalcSubjectRow", 12), ("rpt.v_FlaringResults", 2) })
+        {
+            var text = await DefinitionAsync(view);
+            Assert.Equal(2, text.Split(mark).Length);
+            var at = text.IndexOf(view, StringComparison.Ordinal);
+            var old = $"rpt.[old_{view[4..]}_{_tag}]";
+            await ExecAsync((text[..at] + old + text[(at + view.Length)..]).Replace(mark, ending, StringComparison.Ordinal));
+            try
+            {
+                Assert.Equal((rows, rows), (
+                    await CountAsync($"SELECT COUNT(*) FROM {old} WHERE {streams}"), await CountAsync($"SELECT COUNT(*) FROM {view} WHERE {streams}")));
+                Assert.Equal(0, await CountAsync($"""
+                    SELECT COUNT(*) FROM ((SELECT * FROM {view} WHERE {streams} EXCEPT SELECT * FROM {old} WHERE {streams})
+                                          UNION ALL
+                                          (SELECT * FROM {old} WHERE {streams} EXCEPT SELECT * FROM {view} WHERE {streams})) AS d
+                    """));
+                Assert.Equal(0, await CountAsync($"SELECT COUNT(*) FROM {view} WHERE CalcSubjectId = {shadow}"));
+            }
+            finally
+            {
+                await ExecAsync($"DROP VIEW IF EXISTS {old};");
+            }
+        }
+
+        foreach (var id in new[] { compared, shadow, alone })
+        {
+            await GenerateAsync(id);
+        }
+
+        Assert.Equal(
+            (true, false, true),
+            (await ViewExistsAsync($"cs_SAME_{_tag}"), await ViewExistsAsync($"cs_SAME_{_tag}_PI"), await ViewExistsAsync($"cs_ALONE_{_tag}_PI")));
+    }
+
     /// <summary>F198: a stream is not its own shadow, and a shadow has no shadow, whichever of the two is saved last.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
