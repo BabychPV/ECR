@@ -37,10 +37,10 @@ public sealed partial class FieldMapConversionStore
 
         -- Where the number of each cell counts, for each month of the project.
         DECLARE @place TABLE (BindingId int NOT NULL, TableDefId int NOT NULL, ColumnDefId int NOT NULL, RowKey nvarchar(100) NOT NULL, Code nvarchar(200) NOT NULL,
-                              ApprovalSheetId int NULL, PeriodKey int NOT NULL, FromKey int NOT NULL, ToKey int NOT NULL, HeldFrom int NOT NULL, HeldTo int NOT NULL,
+                              ApprovalSheetId int NULL, IsMonth bit NOT NULL, PeriodKey int NOT NULL, FromKey int NOT NULL, ToKey int NOT NULL, HeldFrom int NOT NULL, HeldTo int NOT NULL,
                               INDEX IX_place CLUSTERED (TableDefId, PeriodKey, RowKey));
-        INSERT @place (BindingId, TableDefId, ColumnDefId, RowKey, Code, ApprovalSheetId, PeriodKey, FromKey, ToKey, HeldFrom, HeldTo)
-        SELECT a.BindingId, a.TableDefId, a.ColumnDefId, a.RowKey, a.Code, a.ApprovalSheetId, p.PeriodKey,
+        INSERT @place (BindingId, TableDefId, ColumnDefId, RowKey, Code, ApprovalSheetId, IsMonth, PeriodKey, FromKey, ToKey, HeldFrom, HeldTo)
+        SELECT a.BindingId, a.TableDefId, a.ColumnDefId, a.RowKey, a.Code, a.ApprovalSheetId, a.IsMonth, p.PeriodKey,
                CASE WHEN w.ByYear = 1 THEN w.Yr * 100 + 1 ELSE p.PeriodKey END, CASE WHEN w.ByYear = 1 THEN w.Yr * 100 + 99 ELSE p.PeriodKey END,
                CASE WHEN w.ByYear = 1 AND a.IsMonth = 0 THEN w.Yr * 100 + 1 ELSE p.PeriodKey END,
                CASE WHEN w.ByYear = 1 AND a.IsMonth = 0 THEN w.Yr * 100 + 99 ELSE p.PeriodKey END
@@ -56,10 +56,10 @@ public sealed partial class FieldMapConversionStore
         -- The numbers there are. DocumentStatus.Submitted = 1, Approved = 2.
         DECLARE @found TABLE (BindingId int NOT NULL, ColumnDefId int NOT NULL, RowKey nvarchar(100) NOT NULL, Code nvarchar(200) NOT NULL,
                               PeriodKey int NOT NULL, TableRowId bigint NOT NULL, TableInstanceId bigint NOT NULL,
-                              DocumentId bigint NOT NULL, TableDefId int NOT NULL, FromKey int NOT NULL, ToKey int NOT NULL, Marked bit NOT NULL);
-        INSERT @found (BindingId, ColumnDefId, RowKey, Code, PeriodKey, TableRowId, TableInstanceId, DocumentId, TableDefId, FromKey, ToKey, Marked)
+                              DocumentId bigint NOT NULL, TableDefId int NOT NULL, FromKey int NOT NULL, ToKey int NOT NULL, Marked bit NOT NULL, IsMonth bit NOT NULL);
+        INSERT @found (BindingId, ColumnDefId, RowKey, Code, PeriodKey, TableRowId, TableInstanceId, DocumentId, TableDefId, FromKey, ToKey, Marked, IsMonth)
         SELECT a.BindingId, a.ColumnDefId, a.RowKey, a.Code, r.PeriodKey, r.Id, i.Id, i.DocumentId, i.TableDefId, a.FromKey, a.ToKey,
-               CASE WHEN o.TableRowId IS NULL THEN 0 ELSE 1 END
+               CASE WHEN o.TableRowId IS NULL THEN 0 ELSE 1 END, a.IsMonth
           FROM doc.Document AS d
           JOIN doc.TableInstance AS i ON i.DocumentId = d.Id AND i.SheetCopyId IS NULL
           JOIN @place AS a ON a.TableDefId = i.TableDefId AND a.PeriodKey = i.PeriodKey
@@ -108,12 +108,12 @@ public sealed partial class FieldMapConversionStore
 
         -- Whose number it is: that of the month that keeps it, or, when it has none there, of the latest month with one.
         DECLARE @typed TABLE (DocumentId bigint NOT NULL, TableDefId int NOT NULL, RowKey nvarchar(100) NOT NULL, FromKey int NOT NULL,
-                              Code nvarchar(200) NOT NULL);
-        INSERT @typed (DocumentId, TableDefId, RowKey, FromKey, Code)
-        SELECT k.DocumentId, k.TableDefId, k.RowKey, k.FromKey, k.Code
+                              Code nvarchar(200) NOT NULL, PeriodKey int NOT NULL);
+        INSERT @typed (DocumentId, TableDefId, RowKey, FromKey, Code, PeriodKey)
+        SELECT k.DocumentId, k.TableDefId, k.RowKey, k.FromKey, k.Code, k.KeptKey
           FROM (
-        SELECT n.DocumentId, n.TableDefId, n.RowKey, n.FromKey, n.Code, x.IsTyped,
-               ROW_NUMBER() OVER (PARTITION BY n.DocumentId, n.TableDefId, n.RowKey, n.FromKey, n.Code
+        SELECT n.DocumentId, n.TableDefId, n.RowKey, n.FromKey, n.Code, kept.PeriodKey AS KeptKey, x.IsTyped,
+               ROW_NUMBER() OVER (PARTITION BY n.DocumentId, n.TableDefId, n.RowKey, n.FromKey, n.Code, kept.PeriodKey
                                   ORDER BY x.HasNumber DESC, CASE WHEN n.PeriodKey = kept.PeriodKey THEN 1 ELSE 0 END DESC, n.PeriodKey DESC, n.Doubt DESC) AS Place
           FROM (SELECT r.DocumentId, r.TableDefId, r.RowKey, r.FromKey, e.Code, r.PeriodKey, l.ChangedAt, l.Id, e.Doubt,
                        ROW_NUMBER() OVER (PARTITION BY r.DocumentId, r.TableDefId, r.RowKey, r.FromKey, e.Code, r.PeriodKey, e.Doubt,
@@ -125,7 +125,7 @@ public sealed partial class FieldMapConversionStore
                  INNER HASH JOIN @col AS e ON e.ColumnDefId = l.ColumnDefId AND (e.[Month] IS NULL OR e.[Month] = r.PeriodKey % 100)) AS n
          INNER HASH JOIN @found AS kept
             ON kept.DocumentId = n.DocumentId AND kept.TableDefId = n.TableDefId AND kept.RowKey = n.RowKey AND kept.FromKey = n.FromKey
-           AND kept.Code = n.Code AND kept.Marked = 0
+           AND kept.Code = n.Code AND kept.Marked = 0 AND (kept.IsMonth = 0 OR kept.PeriodKey = n.PeriodKey)
          INNER LOOP JOIN aud.CellChange AS lc ON lc.ChangedAt = n.ChangedAt AND lc.Id = n.Id AND lc.PeriodKey = n.PeriodKey
          CROSS APPLY (SELECT CASE WHEN DATALENGTH(lc.NewValue) > 0 THEN 1 ELSE 0 END AS HasNumber,
                              CASE WHEN DATALENGTH(lc.NewValue) > 0 AND lc.Origin IN ({CellChangeOrigins.HumanOriginsSql}) THEN 1 ELSE 0 END AS IsTyped) AS x
@@ -137,6 +137,7 @@ public sealed partial class FieldMapConversionStore
         SELECT f.PeriodKey, f.TableRowId, f.ColumnDefId, f.TableInstanceId, @reason, @user, @at, 1, f.BindingId
           FROM @found AS f
          INNER HASH JOIN @typed AS t ON t.DocumentId = f.DocumentId AND t.TableDefId = f.TableDefId AND t.RowKey = f.RowKey AND t.FromKey = f.FromKey AND t.Code = f.Code
+                                  AND t.PeriodKey = f.PeriodKey
          WHERE f.Marked = 0
         OPTION (RECOMPILE);
         SELECT @@ROWCOUNT AS [Value];

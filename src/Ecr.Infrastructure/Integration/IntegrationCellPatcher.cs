@@ -1774,7 +1774,9 @@ public sealed partial class IntegrationCellPatcher(
     /// in the period's year — a human edit of a column with a foreign owner lies at the owner's physical address.
     /// </summary>
     /// <remarks>
-    /// One month keeps the cell: that of its column, otherwise the first of the year. The other months may have entries from the time when each had a copy
+    /// One month keeps the cell, as <c>MonthColumnRouter.OwnerOf</c> says: that of its column, otherwise the first of the year in the calendar of the
+    /// project. A column whose month the calendar lacks, and a period outside it, stay with the month that is loaded (<c>@period</c>). A month column has
+    /// only the entries of its own month; in a shared one the other months may have entries from the time when each had a copy
     /// of its own. The move to a year layout left the number of the month that keeps the cell, or, when it had none, brought that of the latest month
     /// with one (<c>AnchorFillSql</c>, without an entry). So the last entry of THAT month decides, not the last of the year. An emptying in the
     /// month that keeps the cell counts only when the cell is empty now: otherwise it came before the move that brought the number.
@@ -1787,13 +1789,15 @@ public sealed partial class IntegrationCellPatcher(
           FROM doc.Document AS d
           JOIN doc.Period AS p ON p.ProjectId = d.ProjectId
          WHERE d.Id = @document AND p.PeriodKey BETWEEN @yearFrom AND @yearTo;
-        DECLARE @owner TABLE (Code nvarchar(200) NOT NULL, ColumnDefId int NOT NULL, PeriodKey int NOT NULL, INDEX IX_owner CLUSTERED (Code));
-        INSERT INTO @owner (Code, ColumnDefId, PeriodKey)
-        SELECT c.Code, c.Id, ISNULL(m.PeriodKey, f.PeriodKey)
+        DECLARE @owner TABLE (Code nvarchar(200) NOT NULL, ColumnDefId int NOT NULL, PeriodKey int NOT NULL, IsAlone bit NOT NULL, INDEX IX_owner CLUSTERED (Code));
+        INSERT INTO @owner (Code, ColumnDefId, PeriodKey, IsAlone)
+        SELECT c.Code, c.Id,
+               CASE WHEN f.HasPeriod = 0 THEN @period WHEN c.IsMonthColumn = 1 THEN ISNULL(m.PeriodKey, @period) ELSE f.FirstKey END,
+               CASE WHEN f.HasPeriod = 0 OR c.IsMonthColumn = 1 THEN 1 ELSE 0 END
           FROM cfg.ColumnDef AS c
-         CROSS JOIN (SELECT MIN(a.PeriodKey) AS PeriodKey FROM @month AS a) AS f
+         CROSS JOIN (SELECT MIN(a.PeriodKey) AS FirstKey, ISNULL(MAX(CASE WHEN a.PeriodKey = @period THEN 1 ELSE 0 END), 0) AS HasPeriod FROM @month AS a) AS f
           LEFT JOIN @month AS m ON c.IsMonthColumn = 1 AND m.PeriodKey = @yearFrom - 1 + c.MonthNumber
-         WHERE c.TableDefId = @table AND c.IsDeleted = 0 AND f.PeriodKey IS NOT NULL;
+         WHERE c.TableDefId = @table AND c.IsDeleted = 0;
         WITH last_change AS (
             SELECT c.RowKey, c.ColumnDefId, c.PeriodKey, c.TableRowId, MAX(c.Id) AS LastId,
                    MAX(CASE WHEN DATALENGTH(c.NewValue) > 0 THEN c.Id END) AS NumberId,
@@ -1833,6 +1837,7 @@ public sealed partial class IntegrationCellPatcher(
                    CASE WHEN o.PeriodKey = b.PeriodKey AND b.LastId > ISNULL(b.NumberId, 0) THEN b.LastId END AS EmptiedId
               FROM by_month AS b
               LEFT JOIN @owner AS o ON o.Code = b.Code
+             WHERE o.PeriodKey IS NULL OR o.IsAlone = 0 OR o.PeriodKey = b.PeriodKey
         ), placed AS (
             SELECT j.RowKey, j.Code, j.ColumnDefId, j.IsTyped, j.CountsId, j.FirstTable, j.LastTable,
                    ROW_NUMBER() OVER (PARTITION BY j.RowKey, j.Code ORDER BY j.HasNumber DESC, j.IsOwner DESC, j.PeriodKey DESC) AS Place,
@@ -1862,6 +1867,7 @@ public sealed partial class IntegrationCellPatcher(
             {
                 parameters.Add("@document", System.Data.SqlDbType.BigInt).Value = documentId;
                 parameters.Add("@table", System.Data.SqlDbType.Int).Value = tableDefId;
+                parameters.Add("@period", System.Data.SqlDbType.Int).Value = periodKey.Value;
                 parameters.Add("@yearFrom", System.Data.SqlDbType.Int).Value = (periodKey.Year * 100) + 1;
                 parameters.Add("@yearTo", System.Data.SqlDbType.Int).Value = (periodKey.Year * 100) + 99;
                 parameters.Add("@renamed", System.Data.SqlDbType.NVarChar, -1).Value = renamed;
