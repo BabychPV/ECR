@@ -45,7 +45,7 @@ public sealed partial class DocumentSourceIssuesAnyTests
     public async Task An_approved_quarter_is_marked_when_the_recorded_state_of_its_quarter_was_another_one()
     {
         var w = await ArrangeQuartersAsync();
-        await RecordAsync(w, (prefix, state) => new[] { 1, 2, 3, 4 }
+        await RecordAsync(w, (prefix, state) => Enumerable.Range(1, 4)
             .ToDictionary(n => $"{prefix}{(March / 100 * 100) + n}", n => n == 3 ? "7:7|F2:0::" : state));
 
         Assert.Equal(JulyToSeptember, await MarkedMonthsAsync(w));
