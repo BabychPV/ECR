@@ -243,8 +243,7 @@ public sealed partial class QuartzJobAdapter(
         // свій на `Interrupt` (скасування на цьому інстансі, зупинка хоста), а
         // цей додатково скасовує биття серця, коли рядок закрили ЗЗОВНІ —
         // скасуванням з іншого інстанса.
-        using var interrupted = new OffThreadCancellation(jobId, logger, context.CancellationToken);
-        var jobCancel = interrupted.Source;
+        using var jobCancel = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken);
 
         // ⛔ Биття серця на весь час виконання. Прибирання покинутих
         // (`IJobProgressStore.FailStaleAsync`) відрізняє покинуту задачу від
