@@ -50,11 +50,12 @@ public sealed partial class UnitLimitsApiTests
         }
     }
 
-    /// <summary>The stored finding is read by people with other languages: everyone gets the number, what is possible and what to do.</summary>
+    /// <summary>The stored finding is read by people with other languages: everyone gets the number, what is possible and what to do.
+    /// The unit is shown by its symbol: the seed gives <c>pct_vol</c> no symbol of its own, and the code is no word for a person.</summary>
     [Theory]
-    [InlineData("en", "1000 vol% is not possible, allowed is 0 – 100.")]
-    [InlineData("ru", "невозможно, допустимо 0 – 100. Исправьте значение или единицу в шаблоне, если она неверна.")]
-    [InlineData("kz", "мәні мүмкін емес, рұқсат етілгені: 0 – 100. Мәнді немесе қате болса, үлгідегі бірлікті түзетіңіз.")]
+    [InlineData("en", "1000 % vol is not possible, allowed is 0 – 100.")]
+    [InlineData("ru", "значение 1000 % vol невозможно, допустимо 0 – 100. Исправьте значение или единицу в шаблоне, если она неверна.")]
+    [InlineData("kz", "1000 % vol мәні мүмкін емес, рұқсат етілгені: 0 – 100. Мәнді немесе қате болса, үлгідегі бірлікті түзетіңіз.")]
     public async Task The_stored_finding_is_read_in_the_language_of_the_reader(string language, string expected)
     {
         var s = await ArrangeAsync(share: 1000m, density: 870m).ConfigureAwait(true);
@@ -65,7 +66,7 @@ public sealed partial class UnitLimitsApiTests
 
         var text = Assert.Single(read.RootElement.GetProperty("messages").EnumerateArray()).GetProperty("message").GetString();
         Assert.Contains(expected, text, StringComparison.Ordinal);
-        Assert.Contains("1000", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("pct_vol", text, StringComparison.Ordinal);
     }
 
     /// <summary>

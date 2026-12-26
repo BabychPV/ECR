@@ -213,6 +213,31 @@ public sealed class UnitLimitIssuesTests
     }
 
     /// <summary>
+    /// A unit is shown as the page of units shows it: a symbol an administrator gave stays; without one, or where it repeats the code, the code is
+    /// written for a person. Mutation: put the symbol as it is - the two rows with a repeated code are red.
+    /// </summary>
+    [Theory]
+    [InlineData("pct_vol", null, "% vol")]
+    [InlineData("pct_vol", "pct_vol", "% vol")]
+    [InlineData("kg_per_Sm3", "kg_per_Sm3", "kg/Sm³")]
+    [InlineData("pct_vol", "vol.-%", "vol.-%")]
+    public async Task The_text_never_shows_the_code_of_a_unit(string code, string? symbol, string expected)
+    {
+        var unit = new UnitRef(Percent, code, 1, SymbolL10n: symbol is null ? null : Named(symbol, symbol, symbol), MinValue: 0m, MaxValue: 100m);
+        var units = Substitute.For<IUnitCatalog>();
+        units.GetAsync(Arg.Any<CancellationToken>()).Returns(new UnitCatalogSnapshot(
+            new Dictionary<string, UnitRef>(StringComparer.OrdinalIgnoreCase) { [code] = unit }, new Dictionary<string, int>()));
+        var table = _builder.Table(_builder.Sheet("Lab"), "Gas");
+        Cell(_builder.Row(table, "R1"), _builder.Column(table, "Value", unitId: Percent), 140m);
+        var limits = await UnitLimitIssues.ForAsync(units, _sources, [table], CancellationToken.None);
+
+        var message = Assert.Single(await limits.FindAsync(
+            _builder.Build(), table, _cells, _rows, UnitLimitScope.Everything, "ru", CancellationToken.None));
+
+        Assert.Contains($" 140 {expected} ", message.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// A cell the template closes, or one a source fills in and lets nobody change: the text names who can correct it. Where a person may put
     /// a number in place of the one of the source, the usual text stands.
     /// </summary>

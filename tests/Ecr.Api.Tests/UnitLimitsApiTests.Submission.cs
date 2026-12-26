@@ -147,6 +147,8 @@ public sealed partial class UnitLimitsApiTests
         var possible = await ArrangeAsync(42m, 870m, required: true).ConfigureAwait(true);
         var few = await ArrangeAsync(140m, 870m).ConfigureAwait(true);
         var many = await ArrangeAsync(140m, 870m, rowCount: Rows).ConfigureAwait(true);
+        await FillSharesAsync(plain.Doc, 42m).ConfigureAwait(true);
+        await FillSharesAsync(possible.Doc, 42m).ConfigureAwait(true);
         await FillSharesAsync(few.Doc, 140m).ConfigureAwait(true);
         await FillSharesAsync(many.Doc, 140m).ConfigureAwait(true);
 
