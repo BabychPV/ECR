@@ -63,7 +63,9 @@ internal static class EmptiedWindowCells
           JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
           JOIN cfg.TemplateVersion AS o ON o.Id = s.TemplateVersionId
           JOIN doc.Period AS p ON p.ProjectId = d.ProjectId AND p.PeriodKey = v.PeriodKey AND p.State IN (@open, @grace)
-         CROSS APPLY (SELECT CASE WHEN j.PeriodKind = @monthly AND (o.Layout = @yearLayout OR (@allYearTables = 1 AND t.LayoutKind = @monthsInColumns))
+         CROSS APPLY (SELECT CASE WHEN j.PeriodKind = @monthly
+                                        AND ((o.Layout = @yearLayout AND t.LayoutKind IN (@monthsInColumns, @perPeriod)) -- AnnualPeriodRule.IsKeptOnce
+                                             OR (@allYearTables = 1 AND t.LayoutKind = @monthsInColumns))
                                   THEN 1 ELSE 0 END AS IsYear) AS y
          WHERE NOT EXISTS (SELECT 1 FROM wf.ApprovalState AS a
                             WHERE a.DocumentId = i.DocumentId AND a.SheetDefId = t.SheetDefId AND a.SheetCopyId IS NULL
@@ -182,6 +184,7 @@ internal static class EmptiedWindowCells
         new SqlParameter("@allYearTables", SqlDbType.Bit) { Value = allYearTables },
         new SqlParameter("@yearLayout", SqlDbType.TinyInt) { Value = (byte)TemplateLayout.YearWithMonthColumns },
         new SqlParameter("@monthsInColumns", SqlDbType.TinyInt) { Value = (byte)TableLayoutKind.MonthsInColumns },
+        new SqlParameter("@perPeriod", SqlDbType.TinyInt) { Value = (byte)TableLayoutKind.PerPeriodInstance },
         new SqlParameter("@monthly", SqlDbType.TinyInt) { Value = (byte)PeriodKind.Monthly },
         new SqlParameter("@open", SqlDbType.TinyInt) { Value = (byte)PeriodState.Open },
         new SqlParameter("@grace", SqlDbType.TinyInt) { Value = (byte)PeriodState.Grace },
