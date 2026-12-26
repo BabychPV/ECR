@@ -191,7 +191,7 @@ public sealed partial class ReportViewRecalculatedAfterSubmissionTests(ITestOutp
         await StateAsync(s.DocumentId, s, 209901, null, a => a.Submit(UserId, Now));
         await AuditAsync(s, s.DocumentId, 209901, null, Now.AddMinutes(1), Marked);
 
-        Assert.Equal(250 + 14, (await ColumnNamesAsync(s.Versioned)).Count);   // 9 службових + 250 + 5 (копії, режим, позначка, P5 _IsArchived)
+        Assert.Equal(250 + 17, (await ColumnNamesAsync(s.Versioned)).Count);   // 9 службових + 250 + 5 (копії, режим, позначка, P5 _IsArchived) + 3 (F170: назва аркуша трьома мовами)
         // Оригінал подано й позначено; копія аркуша за той самий період має власний стан (його немає) — 0.
         var read = $"SELECT DISTINCT _RecalculatedAfterSubmission FROM rpt.[{s.Versioned}] WHERE _DocumentId = @d AND _PeriodKey = 209901 AND [C1] = N'v'";
         Assert.Equal([(byte)1], await MarksAsync(read + " AND _SheetCopyOrdinal = 1", s.DocumentId));
