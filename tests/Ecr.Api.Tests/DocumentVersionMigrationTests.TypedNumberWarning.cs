@@ -4,7 +4,10 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -193,6 +196,69 @@ public sealed partial class DocumentVersionMigrationTests
                 Assert.Equal($"{y.TablePath}.{y.FCode}", named.GetProperty("path").GetString());
                 Assert.Equal(1, named.GetProperty("values").GetInt64());
             }
+        }
+        finally
+        {
+            await CleanupYearAsync(y).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
+    /// The new version connects a cell with a typed number to PI. Nothing holds the number there, so the preview names its column. A cell that is
+    /// connected on the present version already, and one with the mark of a manual value, are not named: the move changes nothing for them.
+    /// </summary>
+    /// <remarks>Mutation: do not read the bindings of the new version - the preview says only that the number is moved.</remarks>
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F183")]
+    public async Task The_preview_names_the_column_that_the_new_version_connects_to_a_source(bool connectedBefore, bool manual, bool named)
+    {
+        const int September = 209909;
+        var y = await ArrangeYearAsync(targetMonths: 12).ConfigureAwait(true);
+        try
+        {
+            var row = y.Row1ByPeriod[September];
+            var column = y.Doc.MonthColumnDefIds[8];
+            var mapId = await AddMappingAsync(y.TargetM9).ConfigureAwait(true);
+            await using var db = y.Builder.CreateContext();
+            db.CellSourceBindings.Add(Bound(y.TargetTableDefId, y.TargetM9));
+            if (connectedBefore)
+            {
+                db.CellSourceBindings.Add(Bound(y.Doc.TableDefId, column));
+            }
+
+            if (manual)
+            {
+                var instance = await db.TableRows.AsNoTracking().Where(r => r.PeriodKeyValue == September && r.Id == row).Select(r => r.TableInstanceId)
+                    .SingleAsync().ConfigureAwait(true);
+                db.CellFormulaOverrides.Add(new CellFormulaOverride(
+                    new CellAddress(new PeriodKey(September), row, column), instance, "manual", y.UserId, DateTime.UtcNow));
+            }
+
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue,
+                                            ChangedByUserId, Origin, IsLateEdit, IsOutOfWindow)
+                VALUES ({DateTime.UtcNow.AddHours(-2)}, {September}, {y.Doc.DocumentId}, {row}, {y.Row1Key}, {column}, NULL, N'9', {y.UserId}, {Person}, 0, 0)
+                """).ConfigureAwait(true);
+            var code = await db.ColumnDefs.AsNoTracking().Where(c => c.Id == column).Select(c => c.Code).SingleAsync().ConfigureAwait(true);
+
+            using var app = CreateYearApp();
+            using var client = await SignedInAsync(app, y.UserName).ConfigureAwait(true);
+            using var response = await PostYearAsync(client, y, dryRun: true).ConfigureAwait(true);
+            var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+            Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {body} {app.ErrorsText}");
+            var paths = JsonDocument.Parse(body).RootElement.GetProperty("items").EnumerateArray()
+                .Where(i => i.GetProperty("kind").GetString() == TypedKind).Select(i => i.GetProperty("path").GetString()).ToList();
+            Assert.True(paths.Contains($"{y.TablePath}.{code}") == named, body);
+
+            CellSourceBinding Bound(int table, int target) => CellSourceBinding.Create(
+                mapId, table, target, y.Row1Key, AggregationKind.Sum, isStep: false, CellWindowSpec.CalendarMonth, allowManualOverride: true, y.UserId,
+                DateTime.UtcNow);
         }
         finally
         {
