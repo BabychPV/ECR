@@ -5064,6 +5064,8 @@ In a cell nobody can edit in a document (a read-only column or row, a source bin
 `validation.unit.more` has the number of the rest.
 A number a person put in place of a formula is an entered one; results and column defaults are not compared. Migration UL01 gives the limits
 to units in use where they have none and sets `EnforcesUnitLimits` in drafts; published versions keep 0. A copy and an import enforce.
+`Down` keeps the limits, the units of rows and the versions that refuse in `cfg.KeptUnitLimit`, `cfg.KeptRowUnit`, `cfg.KeptUnitLimitVersion`; the next `Up`
+takes them back.
 
 #### `IUnitStore`
 

@@ -10,8 +10,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
     /// </summary>
     /// <remarks>
     /// The units an installation has already get the limits the seed gives to a new one. A new database has no units at this step, the seed
-    /// inserts them with their limits and never changes them after that: what an administrator sets or takes away stays. The way back loses
-    /// the limits, the units of rows and the marks; no number depends on them. What a person has set is printed before the columns go.
+    /// inserts them with their limits and never changes them after that: what an administrator sets or takes away stays. The way back keeps the
+    /// limits, the units of rows and the marks of versions in the database; the next update takes them back (<see cref="UnitLimitsMigrationSql"/>).
     /// </remarks>
     public partial class UL01UnitLimits : Migration
     {
@@ -23,38 +23,6 @@ namespace Ecr.Infrastructure.Persistence.Migrations
              WHERE Code IN (N''kg_per_m3'', N''mg_per_m3'', N''kg_per_Sm3'', N''mg_per_Sm3'', N''mg_per_Nm3'', N''mg_per_l'')
                AND MinValue IS NULL AND MaxValue IS NULL;
             UPDATE cfg.TemplateVersion SET EnforcesUnitLimits = 1 WHERE Status = 0;';
-            """;
-
-        private const string PrintLost = """
-            EXEC sys.sp_executesql N'
-            DECLARE @ul01Line nvarchar(2000) = (SELECT CONCAT(N''UL01: units with limits, lost by this step: '', COUNT(*))
-                                                  FROM uom.Unit WHERE MinValue IS NOT NULL OR MaxValue IS NOT NULL);
-            PRINT @ul01Line;
-            SET @ul01Line = (SELECT CONCAT(N''UL01: template rows with a unit, lost by this step: '', COUNT(*)) FROM cfg.RowDef WHERE UnitId IS NOT NULL);
-            PRINT @ul01Line;
-            DECLARE ul01Lost CURSOR LOCAL FAST_FORWARD FOR
-                SELECT CONCAT(N''UL01: unit '', u.Code, N'' (id '', u.Id, N''), from '', ISNULL(CONVERT(nvarchar(40), u.MinValue), N''-''),
-                              N'' to '', ISNULL(CONVERT(nvarchar(40), u.MaxValue), N''-''))
-                  FROM uom.Unit AS u
-                 WHERE u.MinValue IS NOT NULL OR u.MaxValue IS NOT NULL
-                UNION ALL
-                SELECT CONCAT(N''UL01: template '', t.Code, N'', version '', v.Version, N'' (id '', v.Id, N''), table '', d.Code,
-                              N'', row '', r.RowKey, N'' (id '', r.Id, N''), unit '', u.Code)
-                  FROM cfg.RowDef AS r
-                  JOIN uom.Unit AS u ON u.Id = r.UnitId
-                  LEFT JOIN cfg.TableDef AS d ON d.Id = r.TableDefId
-                  LEFT JOIN cfg.SheetDef AS s ON s.Id = d.SheetDefId
-                  LEFT JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
-                  LEFT JOIN cfg.Template AS t ON t.Id = v.TemplateId;
-            OPEN ul01Lost;
-            FETCH NEXT FROM ul01Lost INTO @ul01Line;
-            WHILE @@FETCH_STATUS = 0
-            BEGIN
-                PRINT @ul01Line;
-                FETCH NEXT FROM ul01Lost INTO @ul01Line;
-            END
-            CLOSE ul01Lost;
-            DEALLOCATE ul01Lost;';
             """;
 
         /// <inheritdoc />
@@ -95,6 +63,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 nullable: true);
 
             migrationBuilder.Sql(Fill);
+            migrationBuilder.Sql(UnitLimitsMigrationSql.TakeBack);
 
             migrationBuilder.AddCheckConstraint(
                 name: "CK_Unit_Limits",
@@ -122,7 +91,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.Sql(PrintLost);
+            migrationBuilder.Sql(UnitLimitsMigrationSql.Keep);
 
             migrationBuilder.DropForeignKey(
                 name: "FK_RowDef_Unit",
