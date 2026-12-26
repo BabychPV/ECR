@@ -93,6 +93,9 @@ export function itemKindText(kind: string): string {
     // fx-binding-change-marks-months: the numbers of a submitted or approved sheet would come from other bindings.
     case BindingsDiffer:
       return t('documents.migrateKindBindingsDiffer');
+    // F183: the number of values is the number of cells with a number of a person.
+    case 'TypedNotRecognised':
+      return t('documents.migrateKindTypedNotRecognised');
     // An empty cell shows the default value of its column or row, in an approved month too.
     case 'DefaultValue':
       return t('documents.migrateKindDefaultValue');
@@ -564,6 +567,13 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
         // B2 L2 (3b): a header field removed in the new version loses its value for ALL periods - visible BEFORE applying.
         <Alert color="statusWarning" data-migrate-warn-header-lost="">
           {t('documents.migrateWarnHeaderFieldsLost')}
+        </Alert>
+      )}
+
+      {(report.warnings ?? []).some((w) => w.code === 'typedNumbersNotRecognised') && (
+        // F183: after the move the next load may replace numbers a person typed - the columns are the first items of the list.
+        <Alert color="statusWarning" data-migrate-warn-typed="">
+          {t('documents.migrateWarnTypedNotRecognised')}
         </Alert>
       )}
 

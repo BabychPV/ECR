@@ -1315,6 +1315,11 @@ public sealed class MigrateDocumentVersionHandler(
                                     .OrderBy(c => c.SourceColumnDefId).ThenBy(c => c.MonthNumber)
                                     .Select(c => new { o = c.SourceColumnDefId, m = c.MonthNumber, n = c.TargetColumnDefId })
                                     .ToList(),
+
+                            // F183: the columns the person was told about; codes of the template only.
+                            typedNotRecognised = dto.Items.Where(i => i.Kind == TypedNotRecognisedKind).Select(i => i.Path).ToList() is { Count: > 0 } named
+                                ? named
+                                : null,
                             monthTransferredValues = planned.YearTransition ? plan.MonthTransferredValues : (long?)null,
                             recomputedValues = planned.YearTransition ? plan.RecomputedValues : (long?)null,
 
@@ -1804,7 +1809,7 @@ public sealed class MigrateDocumentVersionHandler(
         {
             var planned = await PlanAsync(
                 documentId, projectId, sourceVersionId, target, mode, archived, dryRun: true, renames, acceptGuardedOverwrite, lookupRemaps,
-                allowLockedDocuments, ct).ConfigureAwait(false);
+                allowLockedDocuments, ct, nameTypedNumbers: false).ConfigureAwait(false);
             if (planned.AnchorFill is not { } fill)
             {
                 return null;
@@ -1833,7 +1838,7 @@ public sealed class MigrateDocumentVersionHandler(
         VersionMigrationMode mode, bool archived, bool dryRun,
         IReadOnlyList<VersionMigrationTableRename>? renames, bool acceptGuardedOverwrite,
         IReadOnlyList<VersionMigrationLookupRemap>? lookupRemaps, bool allowLockedDocuments, CancellationToken ct,
-        PreparedAnchorFill? prepared = null)
+        PreparedAnchorFill? prepared = null, bool nameTypedNumbers = true)
     {
         var source = await versions.GetAsync(sourceVersionId, ct).ConfigureAwait(false);
         var from = await metadata.GetAsync(sourceVersionId, ct).ConfigureAwait(false);
@@ -2142,6 +2147,15 @@ public sealed class MigrateDocumentVersionHandler(
             .Concat(differentBindings.Select(d => d.Item).Where(i => changedPaths.Contains(i.Path)))
             .Concat(changes?.Notices ?? []));
 
+        // F183: before them the typed numbers the next load may replace. It refuses nothing: the person can type them again after the move.
+        var typed = nameTypedNumbers
+            ? await TypedNotRecognisedAsync(projectId, from, to, sourceVersionId, target.Id, plan, ct).ConfigureAwait(false)
+            : [];
+        ordered.InsertRange(0, typed);
+        IReadOnlyList<VersionMigrationWarning>? warnings = typed.Count == 0
+            ? range.Warnings
+            : [.. range.Warnings ?? [], new VersionMigrationWarning(TypedNotRecognisedWarning, "documents.migrateWarnTypedNotRecognised")];
+
         var dto = new DocumentVersionMigrationDto(
             documentId, projectId, scope.DocumentIds.Count,
             source.Id, source.Version, target.Id, target.Version,
@@ -2176,7 +2190,7 @@ public sealed class MigrateDocumentVersionHandler(
             Range: Range,
             FromPeriodKey: Range == VersionMigrationRange.FromMonth ? FromPeriodKey : null,
             EffectiveFromPeriodKey: range.Effective,
-            Warnings: range.Warnings,
+            Warnings: warnings,
             LockedOverridesLost: lockedOverrides.Marks == 0 ? null : lockedOverrides.Marks,
             LockedOverrideItems: lockedOverrides.Items.Count == 0 ? null : lockedOverrides.Items,
             MonthTransferredValues: yearTransition ? plan.MonthTransferredValues : null,
@@ -2192,6 +2206,50 @@ public sealed class MigrateDocumentVersionHandler(
         return new PlannedMigration(
             dto, plan, foreignKeys, extendedPlan.Remap with { CollectionMappingIds = collectionPlan.RemapIds }, lookup.Rows,
             lockedSheets, differentBindings, assignmentConflicts, yearTransition, readFill, headerMonths);
+    }
+
+    /// <summary>Kind of a report item: a column with numbers of people that the next load of the source may replace after the move; the number is the cells.</summary>
+    internal const string TypedNotRecognisedKind = "TypedNotRecognised";
+
+    /// <summary>Code of the warning that explains <see cref="TypedNotRecognisedKind"/> and says what to do.</summary>
+    internal const string TypedNotRecognisedWarning = "typedNumbersNotRecognised";
+
+    /// <summary>
+    /// F183: the columns whose numbers can no longer be told from those of the source after the move (<see cref="TypedNumberDoubts"/>). One command for a
+    /// project without renames; the journal is read only when a column is in doubt, in one command for all documents.
+    /// </summary>
+    private async Task<IReadOnlyList<VersionMigrationItem>> TypedNotRecognisedAsync(
+        int projectId, TemplateVersionSnapshot from, TemplateVersionSnapshot to, int sourceVersionId, int targetVersionId, VersionMigrationPlan plan,
+        CancellationToken ct)
+    {
+        var byMonth = plan.MonthColumns.Select(c => c.SourceColumnDefId).ToHashSet();
+        var history = await store.ReadColumnHistoryAsync(
+            projectId, sourceVersionId,
+            [.. plan.ColumnRenames.SelectMany(r => new[] { r.FromColumnDefId, r.ToColumnDefId }).Concat(byMonth).Distinct().Order()], ct).ConfigureAwait(false);
+        var entries = TypedNumberDoubts.Find(
+            history, plan.ColumnRenames, plan.Columns.ToDictionary(c => c.SourceColumnDefId, c => c.TargetColumnDefId), byMonth,
+            sourceVersionId, targetVersionId, TypedNumberDoubts.EntriesFollowRenames);
+        if (entries.Count == 0)
+        {
+            return [];
+        }
+
+        var numbers = await store.CountTypedNumbersInDoubtAsync(projectId, plan.FromPeriodKey, entries, ct).ConfigureAwait(false);
+        var before = PathsOf(from);
+        var after = PathsOf(to);
+        var target = plan.Columns.ToDictionary(c => c.SourceColumnDefId, c => c.TargetColumnDefId);
+        return
+        [
+            .. numbers.Where(n => before.ContainsKey(n.Key))
+                .Select(n => new VersionMigrationItem(
+                    before[n.Key], TypedNotRecognisedKind, ChangeClass.Presentation, n.Value,
+                    NewValue: target.TryGetValue(n.Key, out var id) && after.TryGetValue(id, out var path) && path != before[n.Key] ? $"→ {path}" : null))
+                .OrderBy(i => i.Path, StringComparer.Ordinal),
+        ];
+
+        static Dictionary<int, string> PathsOf(TemplateVersionSnapshot version)
+            => version.Sheets.SelectMany(s => s.Tables.SelectMany(t => t.Columns.Select(c => (c.Id, Path: $"{s.Code}.{t.Code}.{c.Code}"))))
+                .DistinctBy(c => c.Id).ToDictionary(c => c.Id, c => c.Path);
     }
 
     /// <summary>Refusal: the move would replace an entry in the header of a document with approved months.</summary>
