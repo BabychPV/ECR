@@ -170,10 +170,12 @@ public sealed partial class ReaderMonthMarks
             .ConfigureAwait(false);
         var counterparts = new Dictionary<(int From, int TableDefId, int To), VersionCounterpart?>();
 
+        // F180: an edited column that is kept once a year is read by the formulas of every month, as CrossPeriodReaders.ReadsRoutedInput says it.
+        var routed = (await SharedMonthColumns.RoutedAsync(router, [documentId], ct).ConfigureAwait(false)).Contains(documentId);
         var tables = new HashSet<(int, int)>();
         var written = new HashSet<(int Month, int ColumnDefId)>();
-        var next = new Queue<(int Month, int Version, int ColumnDefId)>(
-            edited.Where(e => versions.ContainsKey(e.ColumnDefId)).Select(e => (e.PeriodKey, versions[e.ColumnDefId], e.ColumnDefId)));
+        var next = new Queue<(int Month, int Version, int ColumnDefId, bool Typed)>(
+            edited.Where(e => versions.ContainsKey(e.ColumnDefId)).Select(e => (e.PeriodKey, versions[e.ColumnDefId], e.ColumnDefId, true)));
         foreach (var reader in sources.Where(s => versions.ContainsKey(s.Source.ColumnDefId)).ToLookup(s => s.PeriodKey, s => s.Source))
         {
             foreach (var ofVersion in reader.ToLookup(s => versionOf.GetValueOrDefault(reader.Key, versions[s.ColumnDefId])))
@@ -200,9 +202,14 @@ public sealed partial class ReaderMonthMarks
                     continue;
                 }
 
+                var ofEveryMonth = read.Typed && !graph.OfYear
+                    && SharedMonthColumns.IsShared(router, ofYearVersion: false, routed, graph.Snapshot, graph.Snapshot.ColumnsById[at.ColumnDefId]);
                 foreach (var edge in graph.OfColumn[at.ColumnDefId].Concat(graph.OfTable[at.TableDefId]))
                 {
-                    foreach (var month in graph.OfYear ? [read.Month] : MonthsOf(edge, read.Month, months))
+                    HashSet<int> readers = graph.OfYear ? [read.Month]
+                        : ofEveryMonth && edge is { Kind: SameCell, PeriodOffset: null or 0 } ? months
+                        : MonthsOf(edge, read.Month, months);
+                    foreach (var month in readers)
                     {
                         // A month that has no table of its own is taken for one of the version that was edited.
                         if (versionOf.GetValueOrDefault(month, read.Version) != version)
@@ -236,7 +243,7 @@ public sealed partial class ReaderMonthMarks
             if (written.Add((kept, columnId)))
             {
                 tables.Add((kept, column.TableDefId));
-                next.Enqueue((kept, version, columnId));
+                next.Enqueue((kept, version, columnId, false));
             }
         }
 
