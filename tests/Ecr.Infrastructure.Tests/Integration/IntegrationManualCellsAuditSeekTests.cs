@@ -137,6 +137,45 @@ public sealed class IntegrationManualCellsAuditSeekTests(SqlServerFixture sql, I
         Assert.Empty((await RunAsync(doc, IntegrationCellPatcher.ManualCellsRoutedSql)).RowKeys);
     }
 
+    /// <summary>
+    /// F188: the former column of all months belongs to another column in each month. A number typed in this month holds the column of this month only.
+    /// </summary>
+    /// <remarks>Mutation: join <c>@renamed</c> by the column alone - the column of the next month is held too.</remarks>
+    [Theory]
+    [InlineData(nameof(IntegrationCellPatcher.ManualCellsSql))]
+    [InlineData(nameof(IntegrationCellPatcher.ManualCellsRoutedSql))]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F188")]
+    public async Task A_number_typed_under_the_former_column_holds_the_column_of_its_month_only(string name)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(ct: CancellationToken.None);
+        await using var db = builder.CreateContext();
+        await new AuditWriter(db).WriteCellChangesAsync([Change(doc, 0, 1, NoiseMonths[0], "UserEdit", "R1")], CancellationToken.None);
+        var month = doc.PeriodKey.Value % 100;
+        var other = (month % 12) + 1;
+        var renamed = System.Text.Json.JsonSerializer.Serialize(new[]
+        {
+            new { c = doc.ColumnDefIds[1], n = "THIS", d = false, m = month },
+            new { c = doc.ColumnDefIds[1], n = "OTHER", d = true, m = other },
+        });
+
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync(CancellationToken.None);
+        await using var command = connection.CreateCommand();
+        command.CommandText = name == nameof(IntegrationCellPatcher.ManualCellsSql) ? IntegrationCellPatcher.ManualCellsSql : IntegrationCellPatcher.ManualCellsRoutedSql;
+        AddParameters(command, doc, renamed);
+        var held = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync(CancellationToken.None);
+        while (await reader.ReadAsync(CancellationToken.None))
+        {
+            held.Add($"{reader.GetString(0)}:{reader.GetString(1)}:{reader.GetBoolean(2)}");
+        }
+
+        Assert.Equal(["R1:THIS:True"], held);
+    }
+
     /// <summary>Той самий текст без предиката документа.</summary>
     /// <exception cref="InvalidOperationException">Предиката в тексті немає — міряти нема чого.</exception>
     private static string WithoutDocument(string text)
@@ -160,15 +199,7 @@ public sealed class IntegrationManualCellsAuditSeekTests(SqlServerFixture sql, I
 
         await using var command = connection.CreateCommand();
         command.CommandText = "SET STATISTICS XML ON;\n" + text + "\nSET STATISTICS XML OFF;";
-        command.Parameters.Add("@period", System.Data.SqlDbType.Int).Value = doc.PeriodKey.Value;
-        command.Parameters.Add("@instance", System.Data.SqlDbType.BigInt).Value = doc.TableInstanceId;
-        command.Parameters.Add("@document", System.Data.SqlDbType.BigInt).Value = doc.DocumentId;
-
-        // ⚠ Параметри маршрутизованого тексту (D-462); інші тексти їх не вживають.
-        command.Parameters.Add("@table", System.Data.SqlDbType.Int).Value = doc.TableDefId;
-        command.Parameters.Add("@yearFrom", System.Data.SqlDbType.Int).Value = (doc.PeriodKey.Year * 100) + 1;
-        command.Parameters.Add("@yearTo", System.Data.SqlDbType.Int).Value = (doc.PeriodKey.Year * 100) + 99;
-        command.Parameters.Add("@renamed", System.Data.SqlDbType.NVarChar, -1).Value = "[]";
+        AddParameters(command, doc, "[]");
 
         var keys = new List<string>();
         var plans = new List<string>();
@@ -203,6 +234,19 @@ public sealed class IntegrationManualCellsAuditSeekTests(SqlServerFixture sql, I
             .ToList();
 
         return ([.. keys.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)], ops);
+    }
+
+    private static void AddParameters(SqlCommand command, TestDocument doc, string renamed)
+    {
+        command.Parameters.Add("@period", System.Data.SqlDbType.Int).Value = doc.PeriodKey.Value;
+        command.Parameters.Add("@instance", System.Data.SqlDbType.BigInt).Value = doc.TableInstanceId;
+        command.Parameters.Add("@document", System.Data.SqlDbType.BigInt).Value = doc.DocumentId;
+
+        // ⚠ Параметри маршрутизованого тексту (D-462); інші тексти їх не вживають.
+        command.Parameters.Add("@table", System.Data.SqlDbType.Int).Value = doc.TableDefId;
+        command.Parameters.Add("@yearFrom", System.Data.SqlDbType.Int).Value = (doc.PeriodKey.Year * 100) + 1;
+        command.Parameters.Add("@yearTo", System.Data.SqlDbType.Int).Value = (doc.PeriodKey.Year * 100) + 99;
+        command.Parameters.Add("@renamed", System.Data.SqlDbType.NVarChar, -1).Value = renamed;
     }
 
     /// <summary>Запис журналу про комірку документа.</summary>

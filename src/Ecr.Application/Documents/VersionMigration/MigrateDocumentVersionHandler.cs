@@ -352,7 +352,10 @@ public sealed class MigrateDocumentVersionHandler(
     IRecalcOutbox? recalcOutbox = null,
 
     // Which methodologies read which tables, for the shared columns a move would change. `null` (direct constructor in tests) - none.
-    IScriptRuntimeStore? scripts = null)
+    IScriptRuntimeStore? scripts = null,
+
+    // F190: the marks on typed numbers in cells only the new version binds. `null` (direct constructor in tests) - none.
+    IFieldMapConversionStore? humanCells = null)
 {
     private readonly bool _fromMonthEnabled = migrationOptions?.FromMonthEnabled ?? false;
 
@@ -1354,6 +1357,7 @@ public sealed class MigrateDocumentVersionHandler(
             }
 
             await store.CompleteAsync(projectId, target.Id, plan, onStep, BeforeCellsAsync, innerCt).ConfigureAwait(false);
+            await KeepTypedNumbersAsync(projectId, current, target.Id, plan, planned.YearTransition, profile.UserId, innerCt).ConfigureAwait(false);
 
             // An empty removed row is not journalled, but a formula may count it: its month is queued together with the journalled ones.
             rowChanges = migrationStart is { } start
@@ -1876,7 +1880,7 @@ public sealed class MigrateDocumentVersionHandler(
             monthColumns: await IsYearTransitionAsync(projectId, source, target, ct).ConfigureAwait(false));
         plan = plan with { FromPeriodKey = range.FromPeriodKey, ColumnRenames = RenamePairs(plan, from, to) };
         return new PreparedTypedNumbers(
-            sourceVersionId, await TypedNotRecognisedAsync(projectId, from, to, sourceVersionId, target.Id, plan, ct).ConfigureAwait(false));
+            sourceVersionId, await TypedNotRecognisedAsync(projectId, from, to, sourceVersionId, target, plan, ct).ConfigureAwait(false));
     }
 
     private async Task<bool> IsYearTransitionAsync(int projectId, TemplateVersion source, TemplateVersion target, CancellationToken ct)
@@ -2200,7 +2204,7 @@ public sealed class MigrateDocumentVersionHandler(
         // Read here only for the preview, and when another move has ended since the reading before the locks.
         var typed = typedNumbers?.SourceVersionId == sourceVersionId
             ? typedNumbers.Items
-            : await TypedNotRecognisedAsync(projectId, from, to, sourceVersionId, target.Id, plan, ct).ConfigureAwait(false);
+            : await TypedNotRecognisedAsync(projectId, from, to, sourceVersionId, target, plan, ct).ConfigureAwait(false);
         ordered.InsertRange(0, typed);
 
         // First of all what a submitted or approved month would show differently: it decides whether to return the month to work.
@@ -2274,17 +2278,44 @@ public sealed class MigrateDocumentVersionHandler(
     internal const string TypedNotRecognisedWarning = "typedNumbersNotRecognised";
 
     /// <summary>
+    /// F190: a number typed into a cell that only the new version connects to a source stays, as when a cell is connected by hand (D-603): the move marks
+    /// it as manual. One command says whether there is such a cell; the numbers of all documents are marked in one. ⛔ In the transaction of the move:
+    /// after it a load may write at once, and a mark that failed would be lost without a trace.
+    /// </summary>
+    private async Task KeepTypedNumbersAsync(
+        int projectId, int sourceVersionId, int targetVersionId, VersionMigrationPlan plan, bool yearTransition, int userId, CancellationToken ct)
+    {
+        if (humanCells is null)
+        {
+            return;
+        }
+
+        var bound = TypedNumberDoubts.NewBindings(
+            await store.ListCellBindingsAsync(sourceVersionId, targetVersionId, ct).ConfigureAwait(false), plan, targetVersionId);
+        if (bound.Count > 0)
+        {
+            await humanCells.KeepHumanCellsOfProjectAsync(
+                projectId, [.. bound.Select(b => new ConvertedCellTarget(b.BindingId, b.TableDefId, b.ColumnDefId, b.RowKey))],
+                yearTransition ? plan.MonthColumns : null, Ecr.Application.Sources.CellBindings.CreateCellBindingsHandler.ManualReason, userId, clock.UtcNow, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
     /// F183: the columns whose numbers can no longer be told from those of the source after the move (<see cref="TypedNumberDoubts"/>), and those with cells
     /// that only the new version connects to a source. Two commands for a project without renames; the journal is read only when a column is in doubt or
     /// newly connected, in one command for all documents.
     /// </summary>
     private async Task<IReadOnlyList<VersionMigrationItem>> TypedNotRecognisedAsync(
-        int projectId, TemplateVersionSnapshot from, TemplateVersionSnapshot to, int sourceVersionId, int targetVersionId, VersionMigrationPlan plan,
+        int projectId, TemplateVersionSnapshot from, TemplateVersionSnapshot to, int sourceVersionId, TemplateVersion targetVersion, VersionMigrationPlan plan,
         CancellationToken ct)
     {
+        var targetVersionId = targetVersion.Id;
         var byMonth = plan.MonthColumns.Select(c => c.SourceColumnDefId).ToHashSet();
-        var bound = TypedNumberDoubts.NewlyBound(
-            await store.ListCellBindingsAsync(sourceVersionId, targetVersionId, ct).ConfigureAwait(false), plan, targetVersionId);
+        // The move marks the numbers of these cells except in a submitted or approved month. A version without approval has none, so none is left to name.
+        IReadOnlyList<NewlyBoundCell> bound = targetVersion.WorkflowMode == WorkflowMode.None
+            ? []
+            : TypedNumberDoubts.NewlyBound(
+                await store.ListCellBindingsAsync(sourceVersionId, targetVersionId, ct).ConfigureAwait(false), plan, targetVersionId);
         var boundColumns = bound.Select(b => b.SourceColumnId).ToHashSet();
         var history = await store.ReadColumnHistoryAsync(
             projectId, sourceVersionId,
@@ -2302,7 +2333,7 @@ public sealed class MigrateDocumentVersionHandler(
         var numbers = await store.CountTypedNumbersInDoubtAsync(
             projectId, plan.FromPeriodKey,
             [.. entries.SelectMany(e => e.TargetColumnId is null ? months[e.SourceColumnId].Select(id => e with { TargetColumnId = id }) : [e])],
-            bound, ct).ConfigureAwait(false);
+            bound, to.YearLayout, ct).ConfigureAwait(false);
         var before = PathsOf(from);
         var after = PathsOf(to);
         var target = plan.Columns.ToDictionary(c => c.SourceColumnDefId, c => c.TargetColumnDefId);

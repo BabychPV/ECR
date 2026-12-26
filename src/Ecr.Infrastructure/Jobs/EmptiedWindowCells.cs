@@ -50,15 +50,19 @@ internal static class EmptiedWindowCells
         """;
 
     private const string EmptyCells = $"""
+        DECLARE @renamedBySome int = CASE WHEN EXISTS (SELECT 1 FROM cfg.ColumnRename AS g WHERE g.IsLegacyGlobal = 1) THEN -1 ELSE 0 END;
         SELECT v.PeriodKey, v.TableInstanceId, i.DocumentId, i.TableDefId, d.ProjectId, t.SheetDefId, y.IsYear,
                CASE WHEN y.IsYear = 1
                     THEN (SELECT MIN(f.PeriodKey) FROM doc.Period AS f WHERE f.ProjectId = d.ProjectId AND f.PeriodKey / 100 = v.PeriodKey / 100)
-                    ELSE v.PeriodKey END AS FirstKey
+                    ELSE v.PeriodKey END AS FirstKey,
+               -- 0: no move of the project has renamed a column; -1: only an old pair that names no project may have.
+               ISNULL(q.ProjectId, @renamedBySome) AS NameKey
           INTO #tables
           FROM #asked AS v
           JOIN doc.TableInstance AS i ON i.PeriodKey = v.PeriodKey AND i.Id = v.TableInstanceId AND i.SheetCopyId IS NULL
           JOIN doc.Document AS d ON d.Id = i.DocumentId
           JOIN doc.Project AS j ON j.Id = d.ProjectId
+          LEFT JOIN (SELECT DISTINCT o.ProjectId FROM cfg.ColumnRenameProject AS o) AS q ON q.ProjectId = d.ProjectId
           JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
           JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
           JOIN cfg.TemplateVersion AS o ON o.Id = s.TemplateVersionId
@@ -73,7 +77,7 @@ internal static class EmptiedWindowCells
         CREATE UNIQUE CLUSTERED INDEX IX_tables ON #tables (PeriodKey, TableInstanceId);
 
         -- The month that keeps the cell of each record. Of a failure only the start of the window is known to lie before the clearing.
-        SELECT v.Id, v.RowWindowMapId, w.PeriodKey, w.TableInstanceId, w.TableDefId, w.DocumentId, w.ProjectId, w.SheetDefId, v.RowKey,
+        SELECT v.Id, v.RowWindowMapId, w.PeriodKey, w.TableInstanceId, w.TableDefId, w.DocumentId, w.ProjectId, w.SheetDefId, w.NameKey, v.RowKey,
                tc.Id AS ColumnDefId,
                CASE WHEN tc.IsMonthColumn = 1 THEN ISNULL(month.PeriodKey, w.PeriodKey) ELSE w.FirstKey END AS CellPeriod,
                CASE WHEN {Failed} THEN v.FromUtc ELSE v.RetrievedAt END AS Since
@@ -90,7 +94,7 @@ internal static class EmptiedWindowCells
 
         -- Those whose cell holds nothing. The row has to live in the month of the record as well: it is read there.
         SELECT w.Id, w.RowWindowMapId, w.PeriodKey, w.TableInstanceId, w.TableDefId, w.DocumentId, w.SheetDefId, w.CellPeriod, w.ColumnDefId, w.Since,
-               r.Id AS TableRowId
+               r.Id AS TableRowId, w.NameKey
           INTO #empty
           FROM #records AS w
           JOIN doc.Period AS p ON p.ProjectId = w.ProjectId AND p.PeriodKey = w.CellPeriod AND p.State IN (@open, @grace)
@@ -101,12 +105,102 @@ internal static class EmptiedWindowCells
                                   AND own.IsDeleted = 0
           LEFT JOIN doc.CellValue AS x ON x.PeriodKey = w.CellPeriod AND x.TableRowId = r.Id AND x.ColumnDefId = w.ColumnDefId AND x.IsEmpty = 0
          WHERE x.TableRowId IS NULL;
+
+        -- The columns its entries may stand under: that of today and those it was in the other versions. A move leaves the entries where they are and takes
+        -- the record along, so the record does not say where they stand. By the path; a project whose moves have renamed columns has a key of its own.
+        SELECT DISTINCT w.NameKey, w.ColumnDefId INTO #names FROM #empty AS w;
+        SELECT q.NameKey, q.ColumnDefId, q.ColumnDefId AS EntryColumnId
+          INTO #entries
+          FROM #names AS q;
+        CREATE UNIQUE CLUSTERED INDEX IX_entries ON #entries (NameKey, ColumnDefId, EntryColumnId);
+        INSERT #entries (NameKey, ColumnDefId, EntryColumnId)
+        SELECT q.NameKey, q.ColumnDefId, c.Id
+          FROM #names AS q
+          JOIN cfg.ColumnDef AS nc ON nc.Id = q.ColumnDefId
+          JOIN cfg.TableDef AS nt ON nt.Id = nc.TableDefId
+          JOIN cfg.SheetDef AS ns ON ns.Id = nt.SheetDefId
+          JOIN cfg.TemplateVersion AS nv ON nv.Id = ns.TemplateVersionId
+          JOIN cfg.TemplateVersion AS v ON v.TemplateId = nv.TemplateId AND v.Id <> nv.Id
+          JOIN cfg.SheetDef AS s ON s.TemplateVersionId = v.Id AND s.Code = ns.Code
+          JOIN cfg.TableDef AS t ON t.SheetDefId = s.Id AND t.Code = nt.Code
+          JOIN cfg.ColumnDef AS c ON c.TableDefId = t.Id AND c.Code = nc.Code
+         WHERE q.NameKey = 0;
+
+        -- With renames version by version, away from that of today: the pair the move kept decides, else the same path, unless a move gave it to another
+        -- column. An old pair that does not name its project counts only where the path says nothing.
+        DECLARE @pair TABLE (NameKey int NOT NULL, FromId int NOT NULL, ToId int NOT NULL, IsGlobal bit NOT NULL, PRIMARY KEY (NameKey, FromId, ToId));
+        INSERT @pair (NameKey, FromId, ToId, IsGlobal)
+        SELECT q.NameKey, r.FromColumnDefId, r.ToColumnDefId, CASE WHEN o.ProjectId IS NULL THEN 1 ELSE 0 END
+          FROM (SELECT DISTINCT NameKey FROM #names WHERE NameKey <> 0) AS q
+         CROSS JOIN cfg.ColumnRename AS r
+          LEFT JOIN cfg.ColumnRenameProject AS o
+            ON o.FromColumnDefId = r.FromColumnDefId AND o.ToColumnDefId = r.ToColumnDefId AND o.ProjectId = q.NameKey
+         WHERE o.ProjectId IS NOT NULL OR r.IsLegacyGlobal = 1;
+        DECLARE @end TABLE (NameKey int NOT NULL, Id int NOT NULL, OtherId int NOT NULL, IsGlobal bit NOT NULL, OtherVersionId int NOT NULL,
+                            PRIMARY KEY (NameKey, Id, OtherId));
+        INSERT @end (NameKey, Id, OtherId, IsGlobal, OtherVersionId)
+        SELECT e.NameKey, e.Id, e.OtherId, MIN(CAST(e.IsGlobal AS int)), s.TemplateVersionId
+          FROM (SELECT NameKey, FromId AS Id, ToId AS OtherId, IsGlobal FROM @pair
+                UNION ALL
+                SELECT NameKey, ToId, FromId, IsGlobal FROM @pair) AS e
+          JOIN cfg.ColumnDef AS c ON c.Id = e.OtherId
+          JOIN cfg.TableDef AS t ON t.Id = c.TableDefId
+          JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+         GROUP BY e.NameKey, e.Id, e.OtherId, s.TemplateVersionId;
+        DECLARE @walk TABLE (NameKey int NOT NULL, ColumnDefId int NOT NULL, Way int NOT NULL, TemplateId int NOT NULL, VersionId int NULL, AtId int NOT NULL,
+                             PRIMARY KEY (NameKey, ColumnDefId, Way));
+        INSERT @walk (NameKey, ColumnDefId, Way, TemplateId, VersionId, AtId)
+        SELECT q.NameKey, q.ColumnDefId, w.Way, v.TemplateId, v.Id, q.ColumnDefId
+          FROM #names AS q
+          JOIN cfg.ColumnDef AS c ON c.Id = q.ColumnDefId
+          JOIN cfg.TableDef AS t ON t.Id = c.TableDefId
+          JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+          JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
+         CROSS JOIN (VALUES (-1), (1)) AS w (Way)
+         WHERE q.NameKey <> 0;
+        WHILE EXISTS (SELECT 1 FROM @walk WHERE VersionId IS NOT NULL)
+        BEGIN
+            UPDATE w
+               SET VersionId = CASE WHEN w.Way < 0
+                                    THEN (SELECT MAX(v.Id) FROM cfg.TemplateVersion AS v WHERE v.TemplateId = w.TemplateId AND v.Id < w.VersionId)
+                                    ELSE (SELECT MIN(v.Id) FROM cfg.TemplateVersion AS v WHERE v.TemplateId = w.TemplateId AND v.Id > w.VersionId) END
+              FROM @walk AS w
+             WHERE w.VersionId IS NOT NULL;
+            UPDATE w
+               SET AtId = x.Id
+            OUTPUT inserted.NameKey, inserted.ColumnDefId, inserted.AtId INTO #entries (NameKey, ColumnDefId, EntryColumnId)
+              FROM @walk AS w
+             CROSS APPLY (SELECT TOP (1) f.Id
+                            FROM (SELECT e.OtherId AS Id, CASE WHEN e.IsGlobal = 1 THEN 3 ELSE 1 END AS Rank
+                                    FROM #entries AS n
+                                    JOIN @end AS e ON e.NameKey = n.NameKey AND e.Id = n.EntryColumnId AND e.OtherVersionId = w.VersionId
+                                   WHERE n.NameKey = w.NameKey AND n.ColumnDefId = w.ColumnDefId
+                                  UNION ALL
+                                  SELECT c.Id, 2
+                                    FROM cfg.ColumnDef AS ac
+                                    JOIN cfg.TableDef AS a ON a.Id = ac.TableDefId
+                                    JOIN cfg.SheetDef AS ash ON ash.Id = a.SheetDefId
+                                    JOIN cfg.SheetDef AS s ON s.TemplateVersionId = w.VersionId AND s.Code = ash.Code
+                                    JOIN cfg.TableDef AS t ON t.SheetDefId = s.Id AND t.Code = a.Code
+                                    JOIN cfg.ColumnDef AS c ON c.TableDefId = t.Id AND c.Code = ac.Code
+                                   WHERE ac.Id = w.AtId
+                                     AND NOT EXISTS (SELECT 1
+                                                       FROM @end AS e
+                                                       JOIN #entries AS n ON n.NameKey = w.NameKey AND n.ColumnDefId = w.ColumnDefId
+                                                       JOIN cfg.ColumnDef AS oc ON oc.Id = n.EntryColumnId
+                                                       JOIN cfg.TableDef AS ot ON ot.Id = oc.TableDefId
+                                                       JOIN cfg.SheetDef AS os ON os.Id = ot.SheetDefId AND os.TemplateVersionId = e.OtherVersionId
+                                                      WHERE e.NameKey = w.NameKey AND e.Id = c.Id AND e.IsGlobal = 0)) AS f
+                           ORDER BY f.Rank, f.Id) AS x
+             WHERE w.VersionId IS NOT NULL;
+        END;
         """;
 
     private const string Waiting = $"""
           FROM #empty AS w
+         INNER LOOP JOIN #entries AS n ON n.NameKey = w.NameKey AND n.ColumnDefId = w.ColumnDefId
          INNER LOOP JOIN aud.CellChange AS c WITH (FORCESEEK, INDEX(IX_CellChange_Cell))
-            ON c.DocumentId = w.DocumentId AND c.TableRowId = w.TableRowId AND c.ColumnDefId = w.ColumnDefId AND c.ChangedAt > w.Since
+            ON c.DocumentId = w.DocumentId AND c.TableRowId = w.TableRowId AND c.ColumnDefId = n.EntryColumnId AND c.ChangedAt > w.Since
           JOIN ext.RowWindowMap AS m ON m.Id = w.RowWindowMapId
          WHERE c.PeriodKey = w.CellPeriod
            AND c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND ISNULL(DATALENGTH(c.NewValue), 0) = 0
@@ -118,8 +212,10 @@ internal static class EmptiedWindowCells
                               AND need.TableDefId <> w.TableDefId
                               AND NOT EXISTS (SELECT 1 FROM cfg.ColumnDef AS own
                                                WHERE own.TableDefId = w.TableDefId AND own.Code = need.Code AND own.IsDeleted = 0))
-           AND NOT EXISTS (SELECT 1 FROM aud.CellChange AS later
-                            WHERE later.DocumentId = c.DocumentId AND later.TableRowId = c.TableRowId AND later.ColumnDefId = c.ColumnDefId
+           AND NOT EXISTS (SELECT 1 FROM #entries AS name
+                            INNER LOOP JOIN aud.CellChange AS later WITH (FORCESEEK, INDEX(IX_CellChange_Cell))
+                               ON later.DocumentId = c.DocumentId AND later.TableRowId = c.TableRowId AND later.ColumnDefId = name.EntryColumnId
+                            WHERE name.NameKey = w.NameKey AND name.ColumnDefId = w.ColumnDefId
                               AND later.PeriodKey = c.PeriodKey AND later.Id > c.Id)
            AND NOT EXISTS (SELECT 1 FROM wf.ApprovalState AS a
                             WHERE a.DocumentId = w.DocumentId AND a.SheetDefId = w.SheetDefId AND a.SheetCopyId IS NULL

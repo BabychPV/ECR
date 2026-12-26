@@ -17,7 +17,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// migration <c>D463RawDataReadIndexes</c>). The cell entry is opened by all document users, so
 /// a scan of the coverage journal (millions of intervals per year) on every inspector open is unacceptable.
 /// </remarks>
-public sealed class CellSourceStore(EcrDbContext db, Ecr.Application.Ports.IUnitCatalog units) : ICellSourceStore
+public sealed class CellSourceStore(
+    EcrDbContext db, Ecr.Application.Ports.IUnitCatalog units, Caching.MonthMoveMemory? moves = null) : ICellSourceStore
 {
     /// <summary>Coverage journal events about the data of one tag for the period, newest first (<see cref="CellSourceHandler.Concerns"/>).</summary>
     /// <remarks>The index holds everything the conditions read: the events of the source in one month are looked through in it until enough of
@@ -61,19 +62,20 @@ public sealed class CellSourceStore(EcrDbContext db, Ecr.Application.Ports.IUnit
     /// <remarks>
     /// The rest is as in <see cref="LastWriteSql"/>; a <c>IX_CellChange_Cell</c> seek for each lineage Id. ⛔ F183: an Id that is not certain (<c>d</c>) speaks
     /// only when its last entry is a number a person typed - as the load decides whether it may write (<c>IntegrationCellPatcher</c>). So a cell held
-    /// for that reason says that it was typed.
+    /// for that reason says that it was typed. F188: an Id with a month (<c>m</c>) counts in that month only.
     /// </remarks>
     public const string LastWriteLineageSql = $"""
         SELECT TOP (1) c.Origin, c.NewValue, c.ChangedAt
         FROM doc.TableInstance AS i
         JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = @rowKey
         CROSS APPLY (SELECT TOP (1) cc.Origin, cc.NewValue, cc.ChangedAt, cc.Id
-                     FROM OPENJSON(@columns) WITH (ColumnDefId int '$.c', Doubt bit '$.d') AS j
+                     FROM OPENJSON(@columns) WITH (ColumnDefId int '$.c', Doubt bit '$.d', [Month] int '$.m') AS j
                      CROSS APPLY (SELECT TOP (1) e.Origin, e.NewValue, e.ChangedAt, e.Id
                                   FROM aud.CellChange AS e
                                   WHERE e.DocumentId = @document AND e.TableRowId = r.Id AND e.ColumnDefId = j.ColumnDefId
                                   ORDER BY e.ChangedAt DESC, e.Id DESC) AS cc
-                     WHERE j.Doubt = 0 OR (cc.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND DATALENGTH(cc.NewValue) > 0)
+                     WHERE (j.[Month] IS NULL OR j.[Month] = r.PeriodKey % 100)
+                       AND (j.Doubt = 0 OR (cc.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND DATALENGTH(cc.NewValue) > 0))
                      ORDER BY cc.ChangedAt DESC, cc.Id DESC) AS c
         WHERE i.DocumentId = @document AND i.TableDefId = @table AND i.PeriodKey IN (@period, @owner)
           AND ((@copy IS NULL AND i.SheetCopyId IS NULL) OR i.SheetCopyId = @copy)
@@ -148,20 +150,58 @@ public sealed class CellSourceStore(EcrDbContext db, Ecr.Application.Ports.IUnit
 
         // B49: the column lineage is the same logic as in the inspector History (V-4). There are no other versions, so the query is as before.
         var known = (await new ColumnPathMapper(db).LineageInDoubtAsync([columnDefId], documentId, ct).ConfigureAwait(false)).ByColumn[columnDefId];
-        var lineage = known.Linked.Union(known.Doubtful).ToList();
+        var lineage = known.Linked.Union(known.Doubtful).Select(id => (Id: id, Doubt: known.Doubtful.Contains(id), Month: (int?)null)).ToList();
+        var last = await LastWriteAsync(documentId, tableDefId, rowKey, lineage, periodKeys, sheetCopyId, ct).ConfigureAwait(false);
+        if (last is not null)
+        {
+            return last;
+        }
 
-        await using var command = await CommandAsync(lineage.Count > 1 ? LastWriteLineageSql : LastWriteSql, ct).ConfigureAwait(false);
+        // F188: nothing was written since the months have columns of their own; before, the entry stood under the column of all months.
+        var before = await EntriesOfMonthAsync(documentId, tableDefId, columnDefId, ct).ConfigureAwait(false);
+        return before.Count == 0
+            ? null
+            : await LastWriteAsync(
+                documentId, tableDefId, rowKey, [.. before.Select(e => (e.Id, e.Doubt, (int?)e.Month))], periodKeys, sheetCopyId, ct).ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyList<EntriesUnderCodesOfToday.EntryOfMonth>> EntriesOfMonthAsync(
+        long documentId, int tableDefId, int columnDefId, CancellationToken ct)
+    {
+        var columns = await db.ColumnDefs.AsNoTracking().Where(c => c.TableDefId == tableDefId && !c.IsDeleted)
+            .Select(c => new { c.Id, c.Code, c.IsMonthColumn, c.MonthNumber }).ToListAsync(ct).ConfigureAwait(false);
+        if (columns.Find(c => c.Id == columnDefId) is not { IsMonthColumn: true })
+        {
+            return [];
+        }
+
+        var projectId = await db.Documents.AsNoTracking().Where(d => d.Id == documentId).Select(d => d.ProjectId).SingleAsync(ct).ConfigureAwait(false);
+        var today = columns.ToDictionary(c => c.Id, c => new ColumnOfToday(c.Code, c.IsMonthColumn ? c.MonthNumber : null));
+        var lineage = await new ColumnPathMapper(db).LineageInDoubtAsync(today.Keys.ToList(), documentId, ct).ConfigureAwait(false);
+        return
+        [
+            .. (await new EntriesUnderCodesOfToday(db, moves).OfMonthsAsync(projectId, documentId, [tableDefId], today, lineage.ByColumn, ct).ConfigureAwait(false))
+                .Where(e => e.Column == columnDefId),
+        ];
+    }
+
+    private async Task<CellLastWrite?> LastWriteAsync(
+        long documentId, int tableDefId, string rowKey, List<(int Id, bool Doubt, int? Month)> lineage, IReadOnlyList<int> periodKeys, long? sheetCopyId,
+        CancellationToken ct)
+    {
+        var plain = lineage.Count == 1 && !lineage[0].Doubt && lineage[0].Month is null;
+        await using var command = await CommandAsync(plain ? LastWriteSql : LastWriteLineageSql, ct).ConfigureAwait(false);
         command.Parameters.Add("@document", SqlDbType.BigInt).Value = documentId;
         command.Parameters.Add("@table", SqlDbType.Int).Value = tableDefId;
         command.Parameters.Add("@rowKey", SqlDbType.NVarChar, 100).Value = rowKey;
-        if (lineage.Count > 1)
+        if (!plain)
         {
             command.Parameters.Add("@columns", SqlDbType.NVarChar, -1).Value =
-                System.Text.Json.JsonSerializer.Serialize(lineage.Select(id => new { c = id, d = known.Doubtful.Contains(id) }));
+                System.Text.Json.JsonSerializer.Serialize(lineage.Select(e => new { c = e.Id, d = e.Doubt, m = e.Month }));
         }
         else
         {
-            command.Parameters.Add("@column", SqlDbType.Int).Value = columnDefId;
+            command.Parameters.Add("@column", SqlDbType.Int).Value = lineage[0].Id;
         }
 
         command.Parameters.Add("@period", SqlDbType.Int).Value = periodKeys[0];
