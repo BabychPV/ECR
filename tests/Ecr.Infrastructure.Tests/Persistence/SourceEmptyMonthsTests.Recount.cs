@@ -83,6 +83,54 @@ public sealed partial class SourceEmptyMonthsTests
         Assert.Equal(new DocumentIssueCount(0, 0, AtLeast: true), Assert.Single(over.Counts.Values, c => c.AtLeast));
     }
 
+    /// <summary>TEMP: which statement is asked once more when the kept fingerprint of the source is gone.</summary>
+    [Theory]
+    [InlineData("kept")]
+    [InlineData("cleared")]
+    [InlineData("full")]
+    public async Task Temp_commands_of_one_and_of_a_page(string cache)
+    {
+        var w = await ArrangeAsync(new Options { H2S = 1m });
+        await SaveOwnCheckAsync(w);
+        var documents = new List<long> { w.World.Land.DocumentId };
+        documents.AddRange(await CopyLandAsync(w, 5));
+        await SetSourceAsync(w, 0m);
+        var before = DocumentSourceIssues.CurrentStateCacheSettings;
+        try
+        {
+            if (cache == "full")
+            {
+                // One place, and it is taken by another question: the next number is not kept, the cache only makes room.
+                DocumentSourceIssues.ConfigureStateCache(before with { Limit = 1 });
+                var other = await ArrangeAsync(new Options { H2S = 1m });
+                await SaveOwnCheckAsync(other);
+                await SetSourceAsync(other, 0m);
+                await CommandsAsync(other, [other.World.Land.DocumentId]);
+            }
+
+            var told = new List<string>();
+            var first = DocumentSourceIssues.StateComputations;
+            told.Add($"warm {(await CommandsAsync(w, documents[..2])).Commands}");
+            await Task.Delay(200);
+            if (cache == "cleared")
+            {
+                DocumentSourceIssues.ClearStateCache();
+            }
+
+            foreach (var count in new[] { 1, 5, 6 })
+            {
+                told.Add($"{count}: {(await CommandsAsync(w, documents[..count])).Commands} commands, {DocumentSourceIssues.StateComputations - first} computed");
+                await Task.Delay(200);
+            }
+
+            Assert.Fail(cache + ": " + string.Join("; ", told));
+        }
+        finally
+        {
+            DocumentSourceIssues.ConfigureStateCache(before);
+        }
+    }
+
     /// <summary>What a check of the document saves, all of it: the note about the source and what the check found about it.</summary>
     private async Task SaveOwnCheckAsync(EmptyWorld w)
     {
