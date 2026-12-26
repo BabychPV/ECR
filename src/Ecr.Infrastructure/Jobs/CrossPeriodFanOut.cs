@@ -666,21 +666,7 @@ public sealed class CrossPeriodFanOut(
             return known;
         }
 
-        // A seek for each month of the calendar: the index begins with the month, so a range over the year reads the tables of every document.
-        var (first, last) = ((year * 100) + 1, (year * 100) + 99);
-        var rows = await db.Database
-            .SqlQuery<MonthOnVersion>($"""
-                SELECT DISTINCT p.PeriodKey, s.TemplateVersionId
-                  FROM doc.Document AS d
-                 INNER LOOP JOIN doc.Period AS p ON p.ProjectId = d.ProjectId AND p.PeriodKey BETWEEN {first} AND {last}
-                 INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
-                    ON i.PeriodKey = p.PeriodKey AND i.DocumentId = d.Id
-                 INNER JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
-                 INNER JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
-                 WHERE d.Id = {documentId}
-                """)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+        var rows = await DocumentMonths.ReadAsync(db, documentId, year, ct).ConfigureAwait(false);
         IReadOnlyList<(int Sequence, int TemplateVersionId)> months = [.. rows.Select(r => (r.PeriodKey % 100, r.TemplateVersionId))];
         if (shared is not null)
         {
@@ -689,9 +675,4 @@ public sealed class CrossPeriodFanOut(
 
         return months;
     }
-
-    /// <summary>A line of <see cref="MonthVersionsAsync"/>.</summary>
-    /// <param name="PeriodKey">Month.</param>
-    /// <param name="TemplateVersionId">Version its tables are of.</param>
-    private sealed record MonthOnVersion(int PeriodKey, int TemplateVersionId);
 }

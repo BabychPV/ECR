@@ -281,20 +281,7 @@ public sealed partial class EditAutoRecalculation(
                 continue;
             }
 
-            var from = year * 100;
-            var to = (year + 1) * 100;
-            foreach (var month in await db.TableInstances
-                         .AsNoTracking()
-                         .Where(i => i.DocumentId == documentId && i.PeriodKeyValue > from && i.PeriodKeyValue < to)
-                         .Select(i => i.PeriodKeyValue)
-                         .Distinct()
-                         .OrderBy(k => k)
-                         .Take(100)
-                         .ToListAsync(ct)
-                         .ConfigureAwait(false))
-            {
-                result.Add(month);
-            }
+            result.UnionWith((await DocumentMonths.ReadAsync(db, documentId, year, ct).ConfigureAwait(false)).Select(m => m.PeriodKey));
         }
 
         return result.Count == keys.Count ? keys : [.. result.Order()];

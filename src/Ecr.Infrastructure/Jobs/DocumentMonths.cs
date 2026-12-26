@@ -1,0 +1,37 @@
+// src/Ecr.Infrastructure/Jobs/DocumentMonths.cs
+using Ecr.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace Ecr.Infrastructure.Jobs;
+
+/// <summary>The months of a year in which a document has tables, each with the template versions they are of.</summary>
+internal static class DocumentMonths
+{
+    /// <summary>One command: a seek for each month of the calendar.</summary>
+    /// <remarks>The index begins with the month, so a range over the year reads the tables of every document: 4,848 pages among 1,000 documents.</remarks>
+    /// <param name="db">Context.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="year">Year.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static Task<List<MonthOnVersion>> ReadAsync(EcrDbContext db, long documentId, int year, CancellationToken ct)
+    {
+        var (first, last) = ((year * 100) + 1, (year * 100) + 99);
+        return db.Database
+            .SqlQuery<MonthOnVersion>($"""
+                SELECT DISTINCT p.PeriodKey, s.TemplateVersionId
+                  FROM doc.Document AS d
+                 INNER LOOP JOIN doc.Period AS p ON p.ProjectId = d.ProjectId AND p.PeriodKey BETWEEN {first} AND {last}
+                 INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                    ON i.PeriodKey = p.PeriodKey AND i.DocumentId = d.Id
+                 INNER JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
+                 INNER JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+                 WHERE d.Id = {documentId}
+                """)
+            .ToListAsync(ct);
+    }
+}
+
+/// <summary>A line of <see cref="DocumentMonths.ReadAsync"/>.</summary>
+/// <param name="PeriodKey">Month.</param>
+/// <param name="TemplateVersionId">Version its tables are of.</param>
+internal sealed record MonthOnVersion(int PeriodKey, int TemplateVersionId);

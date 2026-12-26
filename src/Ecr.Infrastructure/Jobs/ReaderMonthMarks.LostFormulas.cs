@@ -76,22 +76,13 @@ public sealed partial class ReaderMonthMarks
         CancellationToken ct)
     {
         var (from, to) = ((year * 100) + 1, (year * 100) + 99);
-        var instances = db.TableInstances.AsNoTracking()
-            .Where(i => i.DocumentId == documentId && i.PeriodKeyValue >= from && i.PeriodKeyValue <= to);
-        var months = await (
-                from i in instances
-                join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
-                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
-                select new { i.PeriodKeyValue, s.TemplateVersionId })
-            .Distinct()
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+        var months = await DocumentMonths.ReadAsync(db, documentId, year, ct).ConfigureAwait(false);
         if (months.Count == 0)
         {
             return;
         }
 
-        var versionOf = months.GroupBy(m => m.PeriodKeyValue).ToDictionary(g => g.Key, g => g.Max(m => m.TemplateVersionId));
+        var versionOf = months.GroupBy(m => m.PeriodKey).ToDictionary(g => g.Key, g => g.Max(m => m.TemplateVersionId));
         var lost = await LostTablesAsync(documentId, versionOf, edited, sources, ct).ConfigureAwait(false);
         if (lost.Count == 0)
         {
