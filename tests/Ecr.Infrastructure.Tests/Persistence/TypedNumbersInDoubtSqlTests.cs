@@ -94,6 +94,26 @@ public sealed class TypedNumbersInDoubtSqlTests(SqlServerFixture sql)
         Assert.Equal(0L, await CountAsync(db, doc));
     }
 
+    /// <summary>The months go to a column each, and an interrupted move has put this number into one of them.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F183")]
+    public async Task A_number_that_already_stands_in_the_column_of_its_month_is_counted()
+    {
+        var (db, doc) = await ArrangeAsync();
+        await using var context = db;
+        var source = doc.ColumnDefIds[2];
+        await JournalAsync(db, doc, source, CellChangeOrigins.UserEdit, "42", hoursAgo: 3);
+
+        var numbers = await new DocumentVersionMigrationStore(db).CountTypedNumbersInDoubtAsync(
+            doc.ProjectId, 0,
+            [new TypedNumberEntry(source, source, doc.ColumnDefIds[0], InDoubt: true), new TypedNumberEntry(source, source, doc.ColumnDefIds[1], InDoubt: true)],
+            CancellationToken.None);
+
+        Assert.Equal(1L, numbers.GetValueOrDefault(source));
+    }
+
     /// <summary>
     /// The journal is divided by <c>ChangedAt datetime2(3)</c>. A variable of another precision is no key of the partition, and each look-up opens all of
     /// them: 98,400 pages instead of 5,135 for 100 documents.

@@ -87,10 +87,7 @@ public sealed class MigrateDocumentVersionJob(
         if (report.TypedNotRecognised is { } typed)
         {
             // F183: the preview is closed by now, or nobody has looked at one: the result itself names the columns, as many as fit.
-            parameters["columns"] = typed.Count == 0 ? "\u2026" : string.Join(", ", typed);
-            await progress
-                .ReportAsync(100, JobProgressMessageCodec.EncodeWithinLimit(new JobProgressMessageEnvelope("jobs.migrateDoneTyped", parameters), "columns"), ct)
-                .ConfigureAwait(false);
+            await progress.ReportAsync(100, TypedMessage(parameters, typed), ct).ConfigureAwait(false);
             return;
         }
 
@@ -98,6 +95,18 @@ public sealed class MigrateDocumentVersionJob(
         parameters["mappingsUnmapped"] = report.MappingsUnmapped.ToString(CultureInfo.InvariantCulture);
         await progress.ReportKeyAsync(100, "jobs.migrateDone", parameters, ct).ConfigureAwait(false);
     }
+
+    /// <summary>The result that names the columns.</summary>
+    internal static string TypedMessage(IReadOnlyDictionary<string, string> parameters, IReadOnlyList<string> columns)
+        => JobProgressMessageCodec.EncodeWithinLimit(
+            new JobProgressMessageEnvelope(
+                "jobs.migrateDoneTyped",
+                new Dictionary<string, string>(parameters, StringComparer.Ordinal)
+                {
+                    ["count"] = columns.Count.ToString(CultureInfo.InvariantCulture),
+                    ["columns"] = columns.Count == 0 ? "\u2026" : string.Join(", ", columns),
+                }),
+            "columns");
 
     /// <summary>Пише прогрес окремим скоупом і не частіше за інтервал, окрім зміни стадії.</summary>
     private sealed class ThrottledReporter(IJobProgress inner, IServiceScopeFactory scopes, IClock clock)
