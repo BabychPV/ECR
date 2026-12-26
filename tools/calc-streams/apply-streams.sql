@@ -104,9 +104,9 @@ BEGIN
 
     SET @why = CASE
         WHEN @code IS NULL OR @code = N'' THEN N'code is empty'
-        -- ✎ огляд #1118 MED: X_PI поруч із X — тіньовий потік (поза звітами й погодженням); каталог не займає цей код сам.
+        -- A shadow stream (out of the reports and the approval) is not changed by the catalogue, whatever its code is.
         WHEN EXISTS (SELECT 1 FROM calc.CalcSubject WHERE Code = @code AND ShadowOfId IS NOT NULL)
-             THEN (SELECT CONCAT(N'code ', @code, N' is reserved for the PI shadow of ', b.Code)
+             THEN (SELECT CONCAT(N'stream ', @code, N' is a shadow of ', b.Code, N': clear its "Shadow of" first')
                      FROM calc.CalcSubject AS c JOIN calc.CalcSubject AS b ON b.Id = c.ShadowOfId WHERE c.Code = @code)
         WHEN @shadows > 1 THEN CONCAT(@code, N' has several shadows: keep one and clear "Shadow of" of the others')
         WHEN @shadowOf IS NOT NULL AND EXISTS (SELECT 1 FROM calc.CalcSubject WHERE Code = @target AND (ShadowOfId IS NULL OR ShadowOfId <> @shadowOfId))

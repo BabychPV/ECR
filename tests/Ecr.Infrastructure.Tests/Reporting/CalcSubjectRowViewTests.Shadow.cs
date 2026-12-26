@@ -1,11 +1,13 @@
 // tests/Ecr.Infrastructure.Tests/Reporting/CalcSubjectRowViewTests.Shadow.cs
 using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
+using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using NSubstitute;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Reporting;
@@ -103,7 +105,11 @@ public sealed partial class CalcSubjectRowViewTests
     {
         var first = (await ArrangeAsync(withMethodology: true)).SubjectId;
         await using var db = Context();
-        var store = new CalcSubjectStreamAdminStore(db, new CalcSubjectSyncStore(db, new CalcSubjectStore(db, null!)));
+        var author = Substitute.For<ICurrentUser>();
+        author.UserId.Returns(1);
+        author.CorrelationId.Returns("shadow-test");
+        var store = new CalcSubjectStreamAdminStore(
+            db, new CalcSubjectSyncStore(db, new CalcSubjectStore(db, null!)), new AuditWriter(db), author, new SystemClock());
         var stream = (await store.LoadAsync(first, default))!;
         Task<int> SaveNewAsync(string name, int? shadowOf)
             => store.SaveAsync(null, stream with { Id = null, Code = $"{name}_{_tag}", ShadowOfId = shadowOf }, default);

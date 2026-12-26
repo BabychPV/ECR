@@ -103,6 +103,21 @@ public sealed class CalcSubjectStreamService(
     /// <summary>F198: the chosen calculation does not exist or is deleted.</summary>
     public const string ShadowBaseMissingKey = "err.ECR-CALC-0422.calcSubjectShadowBaseMissing";
 
+    /// <summary>F198: published datasets read the stream; as a shadow it has no view, and theirs would break.</summary>
+    public const string ShadowInDatasetKey = "err.ECR-CALC-0422.calcSubjectShadowInDataset";
+
+    /// <summary>F198: the stream has approved months; as a shadow they would leave the reports.</summary>
+    public const string ShadowHasApprovedKey = "err.ECR-CALC-0422.calcSubjectShadowHasApproved";
+
+    /// <summary>F198: the shadow and its calculation have the same approved months; without the mark they would be counted twice.</summary>
+    public const string ShadowSameApprovedKey = "err.ECR-CALC-0422.calcSubjectShadowSameApproved";
+
+    /// <summary>F198: the kind of the object in the audit of a change of the mark.</summary>
+    public const string ShadowAuditEntityType = "CalcSubject";
+
+    /// <summary>F198: the operation in the audit of a change of the mark.</summary>
+    public const string ShadowAuditOperation = "ShadowOf";
+
     /// <summary>Sources of a Permit view column: the matching fields of <c>rpt.usp_GenerateCalcSubjectViews</c> (Kind 3).</summary>
     private static readonly HashSet<string> PermitViewSources = new(
         ["PermitNumber", "PermitValidFrom", "PermitValidTo", "PermitLabel", "PermitFlagField", "PermitUnknown", "PermitFormValue"],
@@ -733,7 +748,6 @@ public sealed class CalcSubjectStreamService(
 /// <param name="Projects">Звʼязки з проєктами.</param>
 /// <param name="Query">Запит рядків потоку: один SELECT з межами <c>@PeriodStart</c>/<c>@PeriodEnd</c>, зберігається в <c>calc.CalcSubject.SourceQuery</c>; <c>null</c> — типовий запит вʼюхи (fx-calc-streams-live AC-1).</param>
 /// <param name="QueryOverridden">Лише читання: запит перевизначено ключем налаштувань сервера <c>Sql:CalcSubject:&lt;код&gt;</c> — синк читає його, а не <c>Query</c> (огляд #1118 LOW-3).</param>
-/// <param name="ShadowOfId">The calculation this stream repeats only to compare the numbers; none - an ordinary stream.</param>
 /// <param name="ShadowOfCode">Read only: the code of that calculation.</param>
 public sealed record CalcSubjectStreamDto(
     int? Id,
@@ -764,8 +778,30 @@ public sealed record CalcSubjectStreamDto(
     IReadOnlyList<CalcSubjectProjectLinkDto> Projects,
     string? Query = null,
     bool QueryOverridden = false,
-    int? ShadowOfId = null,
-    string? ShadowOfCode = null);
+    string? ShadowOfCode = null)
+{
+    private int? _shadowOfId;
+    private bool _shadowOfIdSpecified;
+
+    /// <summary>The calculation this stream repeats only to compare the numbers; none - an ordinary stream.</summary>
+    /// <remarks>
+    /// Not a parameter of the constructor on purpose: <c>System.Text.Json</c> calls the init accessor only for a field that was sent, <c>null</c>
+    /// included, so "not sent" (the mark stays) is not "sent empty" (the mark is taken off) - <see cref="ShadowOfIdSpecified"/>.
+    /// </remarks>
+    public int? ShadowOfId
+    {
+        get => _shadowOfId;
+        init
+        {
+            _shadowOfId = value;
+            _shadowOfIdSpecified = true;
+        }
+    }
+
+    /// <summary>Whether <see cref="ShadowOfId"/> was sent, empty or not.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool ShadowOfIdSpecified => _shadowOfIdSpecified;
+}
 
 /// <summary>Слот.</summary>
 /// <param name="Name">Ім'я.</param>

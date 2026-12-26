@@ -16,8 +16,18 @@ SELECT v.[Key], v.Lang, v.Val
     (N'err.ECR-CALC-0422.calcSubjectShadowOfShadow', N'kz', N'{other} өзі басқа есептің көлеңкесі, ал көлеңкенің көлеңкесі болмайды. {other} салыстырылатын есепті таңдаңыз.'),
     (N'err.ECR-CALC-0422.calcSubjectShadowHasShadow', N'ru', N'У потока {code} уже есть своя тень, {other}, а у тени не бывает тени. Сначала очистите поле «Тень расчёта» у {other}, затем сохраните этот поток.'),
     (N'err.ECR-CALC-0422.calcSubjectShadowHasShadow', N'kz', N'{code} ағынының өз көлеңкесі бар: {other}, ал көлеңкенің көлеңкесі болмайды. Алдымен {other} ағынында «Қай есептің көлеңкесі» өрісін тазалаңыз, содан кейін осы ағынды сақтаңыз.'),
-    (N'err.ECR-CALC-0422.calcSubjectShadowBaseMissing', N'ru', N'Выбранного расчёта больше нет или он удалён. Выберите другой или оставьте поле пустым.'),
-    (N'err.ECR-CALC-0422.calcSubjectShadowBaseMissing', N'kz', N'Таңдалған есеп енді жоқ немесе жойылған. Басқасын таңдаңыз немесе өрісті бос қалдырыңыз.')
+    (N'err.ECR-CALC-0422.calcSubjectShadowBaseMissing', N'ru', N'Расчёта {other} больше нет или он удалён. Выберите другой или оставьте поле пустым.'),
+    (N'err.ECR-CALC-0422.calcSubjectShadowBaseMissing', N'kz', N'{other} есебі енді жоқ немесе жойылған. Басқасын таңдаңыз немесе өрісті бос қалдырыңыз.'),
+    (N'err.ECR-CALC-0422.calcSubjectShadowInDataset', N'ru', N'Поток {code} нельзя сделать тенью {other}: его читают опубликованные наборы данных ({datasets}), а у тени нет строк в отчётах, и эти наборы перестали бы работать. Сначала выберите в них {other} и опубликуйте их или выключите их, затем сохраните поток.'),
+    (N'err.ECR-CALC-0422.calcSubjectShadowInDataset', N'kz', N'{code} ағынын {other} есебінің көлеңкесі етуге болмайды: оны жарияланған деректер жиындары оқиды ({datasets}), ал көлеңкенің есептерде жолдары болмайды, сондықтан бұл жиындар жұмысын тоқтатар еді. Алдымен оларда {other} есебін таңдап, жариялаңыз немесе оларды өшіріңіз, содан кейін ағынды сақтаңыз.'),
+    (N'err.ECR-CALC-0422.calcSubjectShadowHasApproved', N'ru', N'Поток {code} нельзя сделать тенью {other}: у него есть согласованные месяцы ({months}), и они исчезли бы из отчётов. Сначала верните эти месяцы в работу, затем сохраните поток. Если месяц вернуть нельзя (его год закрыт), оставьте этот поток обычным и создайте для сравнения новый.'),
+    (N'err.ECR-CALC-0422.calcSubjectShadowHasApproved', N'kz', N'{code} ағынын {other} есебінің көлеңкесі етуге болмайды: оның келісілген айлары бар ({months}), олар есептерден жоғалар еді. Алдымен осы айларды жұмысқа қайтарыңыз, содан кейін ағынды сақтаңыз. Егер айды қайтару мүмкін болмаса (оның жылы жабық), бұл ағынды кәдімгі күйінде қалдырып, салыстыру үшін жаңасын жасаңыз.'),
+    (N'err.ECR-CALC-0422.calcSubjectShadowSameApproved', N'ru', N'Поле «Тень расчёта» у {code} нельзя очистить: у него и у {other} согласованы одни и те же месяцы ({months}), и в отчётах они были бы посчитаны дважды. Сначала верните эти месяцы в работу у {code} или у {other}, затем сохраните поток.'),
+    (N'err.ECR-CALC-0422.calcSubjectShadowSameApproved', N'kz', N'{code} ағынында «Қай есептің көлеңкесі» өрісін тазалауға болмайды: онда да, {other} есебінде де бірдей айлар келісілген ({months}), олар есептерде екі рет саналар еді. Алдымен осы айларды {code} ағынында немесе {other} есебінде жұмысқа қайтарыңыз, содан кейін ағынды сақтаңыз.'),
+    (N'err.ECR-JOB-0409.sourceDeleteShadow', N'ru', N'Удаление заблокировано: есть тени этого расчёта — {list}. Без него они попали бы в отчёты как обычные потоки. Сначала удалите тень (окончательное удаление подождёт, пока она уйдёт из корзины) или очистите у неё поле «Тень расчёта».'),
+    (N'err.ECR-JOB-0409.sourceDeleteShadow', N'kz', N'Жою бұғатталды: бұл есептің көлеңкелері бар — {list}. Онсыз олар есептерге кәдімгі ағын ретінде түсер еді. Алдымен көлеңкені жойыңыз (біржола жою ол себеттен кеткенше күтеді) немесе оның «Қай есептің көлеңкесі» өрісін тазалаңыз.'),
+    (N'rds.check.calcSubjectShadow', N'ru', N'Поток {subject} — тень {base}: он нужен только для сравнения чисел, и наборы данных его не читают. Выберите {base}.'),
+    (N'rds.check.calcSubjectShadow', N'kz', N'{subject} ағыны — {base} есебінің көлеңкесі: ол тек сандарды салыстыру үшін керек, деректер жиындары оны оқымайды. {base} есебін таңдаңыз.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -34,7 +44,12 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-CALC-0422.calcSubjectShadowOfItself', N'en', N'Stream {code} cannot be a shadow of itself. Choose the calculation it is compared with, or leave the field empty.', 1),
     (N'err.ECR-CALC-0422.calcSubjectShadowOfShadow', N'en', N'{other} is itself a shadow of another calculation, and a shadow has no shadow. Choose the calculation that {other} is compared with.', 1),
     (N'err.ECR-CALC-0422.calcSubjectShadowHasShadow', N'en', N'Stream {code} has a shadow itself, {other}, and a shadow has no shadow. First clear "Shadow of" in {other}, then save this stream.', 1),
-    (N'err.ECR-CALC-0422.calcSubjectShadowBaseMissing', N'en', N'The chosen calculation does not exist any more or is deleted. Choose another one, or leave the field empty.', 1)
+    (N'err.ECR-CALC-0422.calcSubjectShadowBaseMissing', N'en', N'Calculation {other} does not exist any more or is deleted. Choose another one, or leave the field empty.', 1),
+    (N'err.ECR-CALC-0422.calcSubjectShadowInDataset', N'en', N'Stream {code} cannot become a shadow of {other}: published datasets read it ({datasets}), and a shadow has no rows in the reports, so these datasets would stop working. First choose {other} in them and publish them, or switch them off, then save this stream.', 1),
+    (N'err.ECR-CALC-0422.calcSubjectShadowHasApproved', N'en', N'Stream {code} cannot become a shadow of {other}: it has approved months ({months}), and they would disappear from the reports. First return these months to work, then save this stream. If a month cannot be returned (its year is closed), leave this stream ordinary and create a new one for the comparison.', 1),
+    (N'err.ECR-CALC-0422.calcSubjectShadowSameApproved', N'en', N'"Shadow of" of {code} cannot be cleared: the same months are approved in it and in {other} ({months}), and the reports would count them twice. First return these months to work in {code} or in {other}, then save this stream.', 1),
+    (N'err.ECR-JOB-0409.sourceDeleteShadow', N'en', N'Deletion is blocked: this calculation has shadows — {list}. Without it they would get into the reports as ordinary streams. First delete the shadow (the purge waits until it has left the trash), or clear its field "Shadow of".', 1),
+    (N'rds.check.calcSubjectShadow', N'en', N'Stream {subject} is a shadow of {base}: it only compares the numbers, and datasets do not read it. Choose {base}.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

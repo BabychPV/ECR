@@ -1,8 +1,13 @@
+using System.Text.Json;
 using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
+using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.ReportDatasets;
 using Ecr.Domain.Enums;
+using Ecr.Infrastructure.Persistence.Deletion;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
@@ -12,8 +17,13 @@ namespace Ecr.Infrastructure.Persistence;
 /// A write is one transaction: the subject, then the parts (slots, rules, view columns, project links and filters) are replaced
 /// entirely. Rows and the sync state are not touched: another range or rule will change on the next sync (range signature).
 /// </remarks>
-public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSyncStore sync) : ICalcSubjectStreamAdminStore
+public sealed class CalcSubjectStreamAdminStore(
+    EcrDbContext db, CalcSubjectSyncStore sync, IAuditWriter? audit = null, ICurrentUser? author = null, IClock? clock = null)
+    : ICalcSubjectStreamAdminStore
 {
+    /// <summary>Datasets named in a refusal; the rest is told as a count.</summary>
+    private const int MaxNamedDatasets = 6;
+
     /// <inheritdoc />
     public async Task<CalcSubjectStreamDto?> LoadAsync(int subjectId, CancellationToken ct)
     {
@@ -52,8 +62,10 @@ public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSync
                 l.ProjectId, l.OffsetBeforeDays, l.OffsetAfterDays,
                 [.. filters.Where(f => f.ProjectId == l.ProjectId).Select(f => new CalcSubjectRuleDto(f.Column, f.Op.ToString(), f.Value))]))],
             string.IsNullOrWhiteSpace(s.SourceQuery) ? null : s.SourceQuery,
-            ShadowOfId: s.ShadowOfId,
-            ShadowOfCode: shadowOf);
+            ShadowOfCode: shadowOf)
+        {
+            ShadowOfId = s.ShadowOfId,
+        };
     }
 
     /// <inheritdoc />
@@ -77,7 +89,7 @@ public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSync
 
             // First in the transaction, before any write: the retirement of a field locks the registry and then reads the rules.
             await RefuseRetiredFlagsAsync(config, ct).ConfigureAwait(false);
-            await RefuseWrongShadowAsync(subjectId, config, ct).ConfigureAwait(false);
+            var shadow = await ShadowChangeAsync(subjectId, config, ct).ConfigureAwait(false);
             CalcSubject subject;
             if (subjectId is { } id)
             {
@@ -99,9 +111,18 @@ public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSync
                 db.CalcSubjects.Add(subject);
             }
 
-            subject.SetShadowOf(config.ShadowOfId);
+            if (shadow is not null)
+            {
+                subject.SetShadowOf(shadow.To?.Id);
+            }
+
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
             var sid = subject.Id;
+            if (shadow is not null)
+            {
+                await WriteShadowChangeAsync(subject, shadow, ct).ConfigureAwait(false);
+            }
+
             short n = 0;
             db.CalcSubjectSlots.AddRange(config.Slots.Select(x => new CalcSubjectSlot(sid, n++, x.Name, x.DataType)));
             n = 0;
@@ -173,59 +194,206 @@ public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSync
     }
 
     /// <summary>
-    /// F198: a stream is not its own shadow, and a shadow has no shadow. Both calculations are locked first: of two saves that would make a chain
-    /// together, the second one sees the first.
+    /// F198: what this save does to the mark "Shadow of"; <c>null</c> - nothing, and then nothing is asked. A mark takes the stream out of the
+    /// reports, and clearing it brings the stream back: what would be lost or counted twice by that is refused with a reason. All calculations
+    /// concerned are locked first: of two saves that would make a chain together, the second one sees the first.
     /// </summary>
-    private async Task RefuseWrongShadowAsync(int? subjectId, CalcSubjectStreamDto config, CancellationToken ct)
+    private async Task<ShadowChange?> ShadowChangeAsync(int? subjectId, CalcSubjectStreamDto config, CancellationToken ct)
     {
-        if (config.ShadowOfId is not { } baseId)
+        // A page opened before the update does not send the field: the mark stays as it is.
+        if (subjectId is not null && !config.ShadowOfIdSpecified)
+        {
+            return null;
+        }
+
+        var wanted = config.ShadowOfId;
+        if (wanted is not null && wanted == subjectId)
+        {
+            throw WrongShadow(CalcSubjectStreamService.ShadowOfItselfKey, config.Code, null);
+        }
+
+        var self = await MarkAsync(subjectId, ct).ConfigureAwait(false);
+        if (self?.ShadowOfId == wanted)
+        {
+            return null;
+        }
+
+        var (first, second, third) = (subjectId ?? 0, wanted ?? 0, self?.ShadowOfId ?? 0);
+        _ = await db.Database
+            .ExecuteSqlAsync(
+                $"DECLARE @held int; SELECT @held = COUNT(*) FROM calc.CalcSubject WITH (UPDLOCK, HOLDLOCK) WHERE Id IN ({first}, {second}, {third});",
+                ct)
+            .ConfigureAwait(false);
+        self = await MarkAsync(subjectId, ct).ConfigureAwait(false);
+        if (self?.ShadowOfId == wanted)
+        {
+            return null;
+        }
+
+        var from = await MarkAsync(self?.ShadowOfId, ct).ConfigureAwait(false);
+        var to = await MarkAsync(wanted, ct).ConfigureAwait(false);
+        if (wanted is { } baseId)
+        {
+            await RefuseWrongBaseAsync(self, config.Code, baseId, to, ct).ConfigureAwait(false);
+            if (from is null)
+            {
+                await RefuseLeavingReportsAsync(self, config.Code, to!, ct).ConfigureAwait(false);
+            }
+        }
+        else if (self is not null && from is not null)
+        {
+            await RefuseCountedTwiceAsync(self, from, ct).ConfigureAwait(false);
+        }
+
+        return new ShadowChange(from, to);
+    }
+
+    private async Task<Mark?> MarkAsync(int? subjectId, CancellationToken ct)
+        => subjectId is not { } id
+            ? null
+            : await db.CalcSubjects.AsNoTracking().Where(s => s.Id == id)
+                .Select(s => new Mark(s.Id, s.Code, s.ShadowOfId, s.DeletedAt)).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+
+    /// <summary>The chosen calculation exists, is not a shadow itself, and the stream has no shadow of its own.</summary>
+    private async Task RefuseWrongBaseAsync(Mark? self, string code, int baseId, Mark? to, CancellationToken ct)
+    {
+        if (to is null || to.DeletedAt is not null)
+        {
+            throw WrongShadow(
+                CalcSubjectStreamService.ShadowBaseMissingKey, code,
+                to?.Code ?? "#" + baseId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        if (to.ShadowOfId is not null)
+        {
+            throw WrongShadow(CalcSubjectStreamService.ShadowOfShadowKey, code, to.Code);
+        }
+
+        if (self is not null
+            && await db.CalcSubjects.AsNoTracking().Where(s => s.ShadowOfId == self.Id).OrderBy(s => s.Code).Select(s => s.Code)
+                .FirstOrDefaultAsync(ct).ConfigureAwait(false) is { } shadow)
+        {
+            throw WrongShadow(CalcSubjectStreamService.ShadowHasShadowKey, code, shadow);
+        }
+    }
+
+    /// <summary>
+    /// An ordinary stream becomes a shadow: its view <c>rpt.cs_</c> is dropped, and its months leave the reports. Refused while a published dataset
+    /// reads the stream (the view of the whole dataset would break) and while it has approved months. The months of archived years are in the same
+    /// table: the archive moves the results, not the state of the month.
+    /// </summary>
+    private async Task RefuseLeavingReportsAsync(Mark? self, string code, Mark to, CancellationToken ct)
+    {
+        var readers = (
+            from source in db.ReportDatasetSources.AsNoTracking()
+            where source.CalcSubjectCode == code
+            join revision in db.ReportDatasetRevisions.AsNoTracking() on source.RevisionId equals revision.Id
+            where revision.Status == ReportDatasetRevisionStatus.Published
+            join dataset in db.ReportDatasets.AsNoTracking() on revision.DatasetId equals dataset.Id
+            where dataset.IsActive
+            select dataset.Code).Distinct();
+        var datasets = await readers.OrderBy(c => c).Take(MaxNamedDatasets + 1).ToListAsync(ct).ConfigureAwait(false);
+        if (datasets.Count > MaxNamedDatasets)
+        {
+            var total = await readers.CountAsync(ct).ConfigureAwait(false);
+            throw WrongShadow(
+                CalcSubjectStreamService.ShadowInDatasetKey, code, to.Code,
+                ("datasets", FormattableString.Invariant($"{string.Join(", ", datasets.GetRange(0, MaxNamedDatasets))}, … ({total})")));
+        }
+
+        if (datasets.Count > 0)
+        {
+            throw WrongShadow(CalcSubjectStreamService.ShadowInDatasetKey, code, to.Code, ("datasets", string.Join(", ", datasets)));
+        }
+
+        var approved = self is null ? [] : await ApprovedMonthsAsync(self.Id, ct).ConfigureAwait(false);
+        if (approved.Count > 0)
+        {
+            throw WrongShadow(
+                CalcSubjectStreamService.ShadowHasApprovedKey, code, to.Code, ("months", SourceDeleteImpactProviders.Months(approved)));
+        }
+    }
+
+    /// <summary>A shadow becomes an ordinary stream: a month approved in both would be in the reports twice.</summary>
+    private async Task RefuseCountedTwiceAsync(Mark self, Mark from, CancellationToken ct)
+    {
+        var own = await ApprovedMonthsAsync(self.Id, ct).ConfigureAwait(false);
+        if (own.Count == 0)
         {
             return;
         }
 
-        if (baseId == subjectId)
+        var both = (await ApprovedMonthsAsync(from.Id, ct).ConfigureAwait(false)).Intersect(own).ToList();
+        if (both.Count > 0)
         {
-            throw WrongShadow(CalcSubjectStreamService.ShadowOfItselfKey, config, null);
-        }
-
-        var self = subjectId ?? 0;
-        _ = await db.Database
-            .ExecuteSqlAsync($"DECLARE @held int; SELECT @held = COUNT(*) FROM calc.CalcSubject WITH (UPDLOCK, HOLDLOCK) WHERE Id IN ({self}, {baseId});", ct)
-            .ConfigureAwait(false);
-        var compared = await db.CalcSubjects.AsNoTracking().Where(s => s.Id == baseId)
-            .Select(s => new { s.Code, s.ShadowOfId, s.DeletedAt }).FirstOrDefaultAsync(ct).ConfigureAwait(false);
-
-        // A shadow whose calculation went to the trash later stays a shadow: its other settings can still be saved.
-        if (compared is null
-            || (compared.DeletedAt is not null
-                && !await db.CalcSubjects.AnyAsync(s => s.Id == self && s.ShadowOfId == baseId, ct).ConfigureAwait(false)))
-        {
-            throw WrongShadow(CalcSubjectStreamService.ShadowBaseMissingKey, config, compared?.Code);
-        }
-
-        if (compared.ShadowOfId is not null)
-        {
-            throw WrongShadow(CalcSubjectStreamService.ShadowOfShadowKey, config, compared.Code);
-        }
-
-        if (await db.CalcSubjects.AsNoTracking().Where(s => s.ShadowOfId == self).OrderBy(s => s.Code).Select(s => s.Code)
-                .FirstOrDefaultAsync(ct).ConfigureAwait(false) is { } shadow)
-        {
-            throw WrongShadow(CalcSubjectStreamService.ShadowHasShadowKey, config, shadow);
+            throw WrongShadow(
+                CalcSubjectStreamService.ShadowSameApprovedKey, self.Code, from.Code, ("months", SourceDeleteImpactProviders.Months(both)));
         }
     }
 
-    private static BusinessRuleException WrongShadow(string messageKey, CalcSubjectStreamDto config, string? other)
-        => new(
-            "ECR-CALC-0422",
-            $"Stream {config.Code} cannot be marked as a shadow ({messageKey}, {other}).",
-            new Dictionary<string, object?>
-            {
-                ["messageKey"] = messageKey,
-                ["field"] = "shadowOfId",
-                ["code"] = config.Code,
-                ["other"] = other,
-            });
+    /// <summary>The approved months, held until the end of the save: an approval waits for it.</summary>
+    private Task<List<int>> ApprovedMonthsAsync(int subjectId, CancellationToken ct)
+    {
+        var approved = (byte)CalcSubjectPeriodStatus.Approved;
+        return db.Database
+            .SqlQuery<int>($"""
+                SELECT PeriodKey AS Value FROM calc.CalcSubjectPeriod WITH (UPDLOCK, HOLDLOCK)
+                 WHERE CalcSubjectId = {subjectId} AND Status = {approved}
+                """)
+            .ToListAsync(ct);
+    }
+
+    /// <summary>Who changed the mark, from what and to what - in the transaction of the change.</summary>
+    private Task WriteShadowChangeAsync(CalcSubject subject, ShadowChange change, CancellationToken ct)
+    {
+        if (audit is null || clock is null || author?.UserId is not { } userId)
+        {
+            throw new InvalidOperationException("The mark \"Shadow of\" is changed only by a signed-in person and with a record in the audit.");
+        }
+
+        string Json(Mark? mark)
+            => JsonSerializer.Serialize(new { calcSubjectCode = subject.Code, shadowOfId = mark?.Id, shadowOfCode = mark?.Code });
+
+        return audit.WriteStructureChangeAsync(
+            new StructureChangeRecord(
+                clock.UtcNow,
+                TemplateVersionId: 0, // a stream belongs to no template version
+                CalcSubjectStreamService.ShadowAuditEntityType,
+                subject.Id,
+                ChangeClass.Guarded,
+                CalcSubjectStreamService.ShadowAuditOperation,
+                Json(change.From),
+                Json(change.To),
+                ChangeReason: null,
+                userId,
+                author.CorrelationId),
+            ct);
+    }
+
+    private static BusinessRuleException WrongShadow(
+        string messageKey, string code, string? other, (string Name, string Value)? list = null)
+    {
+        var details = new Dictionary<string, object?>
+        {
+            ["messageKey"] = messageKey,
+            ["field"] = "shadowOfId",
+            ["code"] = code,
+            ["other"] = other,
+        };
+        if (list is { } named)
+        {
+            details[named.Name] = named.Value;
+        }
+
+        return new BusinessRuleException(
+            "ECR-CALC-0422", $"The mark \"Shadow of\" of stream {code} cannot be changed ({messageKey}, {other}, {list?.Value}).", details);
+    }
+
+    /// <summary>A calculation and its mark.</summary>
+    private sealed record Mark(int Id, string Code, int? ShadowOfId, DateTime? DeletedAt);
+
+    /// <summary>The calculation of the mark before and after a save.</summary>
+    private sealed record ShadowChange(Mark? From, Mark? To);
 
     private async Task DeletePartsAsync(int id, CancellationToken ct)
     {

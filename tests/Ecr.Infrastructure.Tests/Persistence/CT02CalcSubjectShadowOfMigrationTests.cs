@@ -58,7 +58,8 @@ public sealed class CT02CalcSubjectShadowOfMigrationTests(SqlServerFixture sql)
                 """));
         Assert.EndsWith(": 4", Assert.Single(printed, l => l.StartsWith("CT02", StringComparison.Ordinal)), StringComparison.Ordinal);
 
-        // The database itself refuses a stream that is its own shadow, and a calculation that goes away while it has one.
+        // The database itself refuses a stream that is its own shadow, and a calculation that goes away while it has one. The purge from the
+        // trash clears such references itself, so there the refusal is ShadowImpactProvider (SourceDeletionStoreTests).
         Assert.Equal(547, (await Assert.ThrowsAsync<SqlException>(
             () => db.Database.ExecuteSqlRawAsync("UPDATE calc.CalcSubject SET ShadowOfId = Id WHERE Code = N'TWO'"))).Number);
         Assert.Equal(547, (await Assert.ThrowsAsync<SqlException>(

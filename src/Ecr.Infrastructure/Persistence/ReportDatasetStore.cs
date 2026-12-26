@@ -584,6 +584,16 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
             [.. columns.Where(c => c.CalcSubjectId == s.Id).Select(c => new DatasetCalcSubjectColumn(c.ColumnName, c.Kind.ToString(), c.SourceName))]))];
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, string>> ShadowsAsync(IReadOnlyCollection<string> codes, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(codes);
+        var wanted = codes.ToList();
+        return await db.CalcSubjects.AsNoTracking().Where(s => s.ShadowOfId != null && wanted.Contains(s.Code))
+            .Join(db.CalcSubjects.AsNoTracking(), s => s.ShadowOfId, b => b.Id, (s, b) => new { s.Code, Base = b.Code })
+            .ToDictionaryAsync(s => s.Code, s => s.Base, StringComparer.OrdinalIgnoreCase, ct).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// The streams without the shadows (<see cref="Domain.Entities.Calculations.CalcSubject.ShadowOfId"/>): a shadow has no <c>rpt.cs_</c> view and
     /// cannot be the source of a dataset.

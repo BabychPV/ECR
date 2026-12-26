@@ -155,7 +155,7 @@ public sealed class CalcStreamCatalogTests(SqlServerFixture sql)
 
         // ✎ огляд #1118 MED: код X_PI поруч із X зарезервовано за тінню — каталог не займає його власним потоком.
         var reserved = await ApplyAsync(catalog.Replace($"\"{Code("EX_EVENTS")}\"", $"\"{Shadow("EX_UNITS")}\"", StringComparison.Ordinal), "Switch");
-        Assert.Equal(("Skipped", $"code {Shadow("EX_UNITS")} is reserved for the PI shadow of {Code("EX_UNITS")}"), reserved[Shadow("EX_UNITS")]);
+        Assert.Equal(("Skipped", $"stream {Shadow("EX_UNITS")} is a shadow of {Code("EX_UNITS")}: clear its \"Shadow of\" first"), reserved[Shadow("EX_UNITS")]);
     }
 
     /// <summary>
