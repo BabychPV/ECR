@@ -50,7 +50,7 @@ public sealed class ReportViewsJobRepeatTests : IAsyncLifetime
         Assert.Empty(await MadeAsync());
 
         // A change of its template is work again, for that template only.
-        await RetireColumnAsync(first);
+        await ExecuteAsync($"DISABLE TRIGGER cfg.TR_ColumnDef_Immutable ON cfg.ColumnDef; UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE Id = {first.ColumnId}; ENABLE TRIGGER cfg.TR_ColumnDef_Immutable ON cfg.ColumnDef;");
         await RunJobAsync(new ReportViewsTask(first.TemplateId, first.VersionId));
         Assert.Equal(Names(first), await MadeAsync());
         Assert.DoesNotContain(first.Column, await ColumnsAsync(first.View));
@@ -157,7 +157,8 @@ public sealed class ReportViewsJobRepeatTests : IAsyncLifetime
     {
         var t = await TemplateAsync();
         await RunJobAsync(new ReportViewsTask(0, AllTemplates: true));
-        await RetireColumnAsync(t);
+        // The database refuses this change of a published version now; here it only stands for "the views have to change".
+        await ExecuteAsync($"DISABLE TRIGGER cfg.TR_ColumnDef_Immutable ON cfg.ColumnDef; UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE Id = {t.ColumnId}; ENABLE TRIGGER cfg.TR_ColumnDef_Immutable ON cfg.ColumnDef;");
         await using (var hold = await OpenAsync())
         {
             // The wide view is changed first; the one made with it is held, so the run stands there until its time is over.
@@ -212,11 +213,6 @@ public sealed class ReportViewsJobRepeatTests : IAsyncLifetime
 
     private sealed record Made(
         int TemplateId, int VersionId, int TableId, int ColumnId, string Column, string View, List<(byte Month, int ColumnId)> Months);
-
-    /// <summary>Triggers refuse another structure of a published version, so it is a draft for that moment.</summary>
-    private Task RetireColumnAsync(Made t) => ExecuteAsync(
-        $"UPDATE cfg.TemplateVersion SET Status = 0 WHERE Id = {t.VersionId}; UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE Id = {t.ColumnId}; "
-        + $"UPDATE cfg.TemplateVersion SET Status = 1 WHERE Id = {t.VersionId};");
 
     /// <summary>A published template with a text column, a number and a number for each month.</summary>
     private async Task<Made> TemplateAsync()

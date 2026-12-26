@@ -121,6 +121,21 @@ GO
 --     returned, or after its return was cut off, doc.* holds only a part of it, so a row found there proves nothing;
 --   * or the project has no table of the month in doc.*: the move empties doc.* before it closes its run. No run is needed for that.
 -- The return clears the archive in ONE transaction and closes its run after it: from then on the period isn't held, and the month is in doc.*.
+-- rpt.fn_MonthArchived says it for one month (one line: the archive), rpt.fn_ArchivedMonths for all of them.
+CREATE OR ALTER FUNCTION rpt.fn_MonthArchived (@ProjectId int, @PeriodKey int)
+RETURNS TABLE
+AS
+RETURN
+SELECT CAST(1 AS bit) AS IsArchived
+ WHERE EXISTS (SELECT 1 FROM arc.TableInstance AS kept WHERE kept.PeriodKey = @PeriodKey)
+   AND (N'ToArchive' = (SELECT TOP (1) r.Direction FROM itg.ArchiveRun AS r
+                         WHERE r.ProjectId = @ProjectId AND r.[Status] = N'Completed'
+                           AND @PeriodKey BETWEEN r.FromPeriodKey AND r.ToPeriodKey
+                         ORDER BY r.StartedAt DESC, r.Id DESC)
+        OR NOT EXISTS (SELECT 1 FROM doc.TableInstance AS live JOIN doc.Document AS ld ON ld.Id = live.DocumentId
+                        WHERE live.PeriodKey = @PeriodKey AND ld.ProjectId = @ProjectId));
+GO
+
 -- A table that is filled once per part of a view, on purpose: written into the views, the log would be searched for every sheet or row.
 -- Without an archived year it is empty, and so is the archive part.
 CREATE OR ALTER FUNCTION rpt.fn_ArchivedMonths ()
@@ -131,13 +146,7 @@ BEGIN
     INSERT @months (ProjectId, PeriodKey)
     SELECT p.ProjectId, p.PeriodKey
       FROM doc.Period AS p
-     WHERE EXISTS (SELECT 1 FROM arc.TableInstance AS kept WHERE kept.PeriodKey = p.PeriodKey)
-       AND (N'ToArchive' = (SELECT TOP (1) r.Direction FROM itg.ArchiveRun AS r
-                             WHERE r.ProjectId = p.ProjectId AND r.[Status] = N'Completed'
-                               AND p.PeriodKey BETWEEN r.FromPeriodKey AND r.ToPeriodKey
-                             ORDER BY r.StartedAt DESC, r.Id DESC)
-            OR NOT EXISTS (SELECT 1 FROM doc.TableInstance AS live JOIN doc.Document AS ld ON ld.Id = live.DocumentId
-                            WHERE live.PeriodKey = p.PeriodKey AND ld.ProjectId = p.ProjectId));
+     CROSS APPLY rpt.fn_MonthArchived(p.ProjectId, p.PeriodKey) AS x;
     RETURN;
 END;
 GO
@@ -149,7 +158,7 @@ CREATE OR ALTER FUNCTION rpt.fn_LateColumns ()
 RETURNS TABLE
 AS
 RETURN
-SELECT l.ApprovalStateId, l.ColumnDefId, a.DocumentId, a.PeriodKey, a.SheetCopyId, cd.TableDefId, cd.IsMonthColumn, td.LayoutKind, tv.Layout
+SELECT l.ApprovalStateId, l.ColumnDefId, a.DocumentId, a.SheetDefId, a.PeriodKey, a.SheetCopyId, a.Status, cd.TableDefId, cd.IsMonthColumn, td.LayoutKind, tv.Layout
   FROM wf.ApprovedLateColumn AS l
   JOIN wf.ApprovalState AS a ON a.Id = l.ApprovalStateId
   JOIN cfg.ColumnDef AS cd ON cd.Id = l.ColumnDefId
@@ -160,21 +169,26 @@ SELECT l.ApprovalStateId, l.ColumnDefId, a.DocumentId, a.PeriodKey, a.SheetCopyI
 GO
 
 -- F60: a value kept once for the year lies in its first month. When the approval of that month leaves the column out, the value is shown under the
--- first month of the year that has it (ShownIn), once and with the status of that month. No line: every month was approved without the column.
+-- first month of the year that has it (ShownIn), once and with the status of that month. No line: every month was approved without the column. IsArchived
+-- is asked for these months only: to fill rpt.fn_ArchivedMonths once more would double the price of a report of one document, with or without such columns.
 CREATE OR ALTER FUNCTION rpt.fn_LateYearValues ()
 RETURNS TABLE
 AS
 RETURN
-SELECT f.DocumentId, f.PeriodKey, f.TableDefId, f.ColumnDefId, o.ShownIn
+SELECT p.Id AS ProjectId, f.DocumentId, f.PeriodKey, f.TableDefId, f.ColumnDefId, o.ShownIn, CAST(ISNULL(ar.IsArchived, 0) AS bit) AS IsArchived
   FROM rpt.fn_LateColumns() AS f
   JOIN doc.Document AS d ON d.Id = f.DocumentId
   JOIN doc.Project AS p ON p.Id = d.ProjectId AND p.PeriodKind = 0
- CROSS APPLY (SELECT MIN(pe.PeriodKey) AS FirstKey, MIN(CASE WHEN x.ColumnDefId IS NULL THEN pe.PeriodKey END) AS ShownIn
+ CROSS APPLY (SELECT TOP (1) pe.PeriodKey AS ShownIn
                 FROM doc.Period AS pe
-                LEFT JOIN rpt.fn_LateColumns() AS x ON x.DocumentId = f.DocumentId AND x.PeriodKey = pe.PeriodKey AND x.ColumnDefId = f.ColumnDefId
-                                                   AND x.SheetCopyId IS NULL
-               WHERE pe.ProjectId = p.Id AND pe.PeriodKey BETWEEN f.PeriodKey / 100 * 100 + 1 AND f.PeriodKey / 100 * 100 + 12) AS o
- WHERE f.Layout = 1 AND f.LayoutKind IN (0, 3) AND f.IsMonthColumn = 0 AND f.SheetCopyId IS NULL AND o.FirstKey = f.PeriodKey AND o.ShownIn IS NOT NULL;
+               WHERE pe.ProjectId = p.Id AND pe.PeriodKey BETWEEN f.PeriodKey + 1 AND f.PeriodKey / 100 * 100 + 12
+                 AND NOT EXISTS (SELECT 1 FROM wf.ApprovalState AS st JOIN wf.ApprovedLateColumn AS x ON x.ApprovalStateId = st.Id AND x.ColumnDefId = f.ColumnDefId
+                                  WHERE st.DocumentId = f.DocumentId AND st.SheetDefId = f.SheetDefId AND st.PeriodKey = pe.PeriodKey AND st.SheetCopyId IS NULL
+                                    AND st.Status = f.Status)
+               ORDER BY pe.PeriodKey) AS o
+ OUTER APPLY rpt.fn_MonthArchived(p.Id, f.PeriodKey) AS ar
+ WHERE f.Layout = 1 AND f.LayoutKind IN (0, 3) AND f.IsMonthColumn = 0 AND f.SheetCopyId IS NULL
+   AND NOT EXISTS (SELECT 1 FROM doc.Period AS e WHERE e.ProjectId = p.Id AND e.PeriodKey BETWEEN f.PeriodKey / 100 * 100 + 1 AND f.PeriodKey - 1);
 GO
 
 -- F60: the cells of these values, wherever the year lies. Without such columns nothing is read.
@@ -182,24 +196,21 @@ CREATE OR ALTER FUNCTION rpt.fn_LateYearCells ()
 RETURNS TABLE
 AS
 RETURN
-SELECT mv.DocumentId, mv.PeriodKey, mv.ShownIn, mv.TableDefId, mv.ColumnDefId, CAST(0 AS bit) AS IsArchived, r.Id AS RowId, r.RowKey, r.Ordinal,
+SELECT mv.ProjectId, mv.DocumentId, mv.PeriodKey, mv.ShownIn, mv.TableDefId, mv.ColumnDefId, CAST(0 AS bit) AS IsArchived, r.Id AS RowId, r.RowKey, r.Ordinal,
        cv.ValueString, cv.ValueNumeric, cv.ValueDate, cv.ValueBool, cv.ValueRegistryEntryId, cv.ValueUnitId, cv.IsCalculated
   FROM rpt.fn_LateYearValues() AS mv
   JOIN doc.TableInstance AS ti ON ti.PeriodKey = mv.PeriodKey AND ti.DocumentId = mv.DocumentId AND ti.TableDefId = mv.TableDefId AND ti.SheetCopyId IS NULL
   JOIN doc.TableRow AS r ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0
   JOIN doc.CellValue AS cv ON cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id AND cv.ColumnDefId = mv.ColumnDefId AND cv.IsEmpty = 0
-  JOIN doc.Document AS d ON d.Id = mv.DocumentId
-  LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.PeriodKey = ti.PeriodKey
- WHERE am.PeriodKey IS NULL
+ WHERE mv.IsArchived = 0
 UNION ALL
-SELECT mv.DocumentId, mv.PeriodKey, mv.ShownIn, mv.TableDefId, mv.ColumnDefId, CAST(1 AS bit), r.Id, r.RowKey, r.Ordinal,
+SELECT mv.ProjectId, mv.DocumentId, mv.PeriodKey, mv.ShownIn, mv.TableDefId, mv.ColumnDefId, CAST(1 AS bit), r.Id, r.RowKey, r.Ordinal,
        cv.ValueString, cv.ValueNumeric, cv.ValueDate, cv.ValueBool, cv.ValueRegistryEntryId, cv.ValueUnitId, cv.IsCalculated
   FROM rpt.fn_LateYearValues() AS mv
   JOIN arc.TableInstance AS ti ON ti.PeriodKey = mv.PeriodKey AND ti.DocumentId = mv.DocumentId AND ti.TableDefId = mv.TableDefId AND ti.SheetCopyId IS NULL
   JOIN arc.TableRow AS r ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0
   JOIN arc.CellValue AS cv ON cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id AND cv.ColumnDefId = mv.ColumnDefId AND cv.IsEmpty = 0
-  JOIN doc.Document AS d ON d.Id = mv.DocumentId
-  JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.PeriodKey = ti.PeriodKey;
+ WHERE mv.IsArchived = 1;
 GO
 
 -- F60: the columns of a table, not of one month, that another published version of the template does not have, earlier or later: a document can be approved on that
@@ -408,7 +419,7 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        ISNULL(ras.Marked, 0) AS _RecalculatedAfterSubmission
 FROM rpt.fn_LateYearCells() AS cv
 JOIN doc.Document           AS d  ON d.Id = cv.DocumentId
-JOIN doc.Project            AS p  ON p.Id = d.ProjectId
+JOIN doc.Project            AS p  ON p.Id = cv.ProjectId
 JOIN cfg.ColumnDef          AS cd ON cd.Id = cv.ColumnDefId
 JOIN cfg.TableDef           AS td ON td.Id = cv.TableDefId
 JOIN cfg.SheetDef           AS sd ON sd.Id = td.SheetDefId
@@ -4567,8 +4578,7 @@ JOIN doc.TableInstance      AS ti ON ti.PeriodKey = mv.PeriodKey AND ti.Document
 JOIN doc.TableRow           AS r  ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0
 JOIN doc.CellValue          AS cv ON cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id AND cv.ColumnDefId = mv.ColumnDefId
 JOIN doc.Document           AS d  ON d.Id = ti.DocumentId
-JOIN doc.Project            AS p  ON p.Id = d.ProjectId
-LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.PeriodKey = ti.PeriodKey
+JOIN doc.Project            AS p  ON p.Id = mv.ProjectId
 JOIN cfg.ColumnDef          AS cd ON cd.Id = cv.ColumnDefId AND cd.DataType IN (1, 2)
 JOIN cfg.TableDef           AS td ON td.Id = ti.TableDefId
 JOIN cfg.SheetDef           AS sd ON sd.Id = td.SheetDefId
@@ -4658,7 +4668,7 @@ OUTER APPLY (SELECT q.PartNo, q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNume
 LEFT JOIN dic.RegistryEntry AS pe ON pe.Id = CASE WHEN sp.IsSplit = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END
 WHERE cv.IsEmpty = 0 AND cv.ValueNumeric IS NOT NULL
   AND (rp.ColumnDefId IS NOT NULL OR hp.HeaderFieldDefId IS NOT NULL)
-  AND ISNULL(am.PeriodKey, 0) <> ti.PeriodKey
+  AND mv.IsArchived = 0
 UNION ALL
 -- F60: as in rpt.v_DocumentCells; the permit is that of the month the value lies in.
 SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
@@ -4683,8 +4693,7 @@ JOIN arc.TableInstance      AS ti ON ti.PeriodKey = mv.PeriodKey AND ti.Document
 JOIN arc.TableRow           AS r  ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0
 JOIN arc.CellValue          AS cv ON cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id AND cv.ColumnDefId = mv.ColumnDefId
 JOIN doc.Document           AS d  ON d.Id = ti.DocumentId
-JOIN doc.Project            AS p  ON p.Id = d.ProjectId
-LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.PeriodKey = ti.PeriodKey
+JOIN doc.Project            AS p  ON p.Id = mv.ProjectId
 JOIN cfg.ColumnDef          AS cd ON cd.Id = cv.ColumnDefId AND cd.DataType IN (1, 2)
 JOIN cfg.TableDef           AS td ON td.Id = ti.TableDefId
 JOIN cfg.SheetDef           AS sd ON sd.Id = td.SheetDefId
@@ -4774,7 +4783,7 @@ OUTER APPLY (SELECT q.PartNo, q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNume
 LEFT JOIN dic.RegistryEntry AS pe ON pe.Id = CASE WHEN sp.IsSplit = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END
 WHERE cv.IsEmpty = 0 AND cv.ValueNumeric IS NOT NULL
   AND (rp.ColumnDefId IS NOT NULL OR hp.HeaderFieldDefId IS NOT NULL)
-  AND am.PeriodKey = ti.PeriodKey;
+  AND mv.IsArchived = 1;
 GO
 
 -- The rule of the two views until batch 21; nothing reads it any more.
