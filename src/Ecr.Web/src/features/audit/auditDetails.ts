@@ -1,4 +1,5 @@
 import { jobKindLabel } from '@/features/workflow/jobLabel';
+import { t } from '@/shared/i18n';
 
 /**
  * ✎ debt-1109 x10: the security journal «Details» showed raw JSON (`{"roleId":7,"added":["Doc.Read"]}`). A general
@@ -35,6 +36,9 @@ export function humanizeDetailKey(key: string): string {
 
 /** The task `jobId`: `Type-GUID32` or `Type~target~GUID32` (`QuartzJobScheduler`). */
 const JobIdPattern = /^([A-Za-z]\w*)(?:-[0-9a-fA-F]{32}|~[^~]*~[0-9a-fA-F]{32})$/;
+
+/** The columns a move of a document warned about (`DocumentVersionMigrated`): the name of the field does not say what is wrong with them. */
+const TypedNotRecognised = 'typedNotRecognised';
 
 /** An opaque identifier: GUID (with or without dashes). */
 const OpaqueIdPattern = /^(?:[0-9a-fA-F]{32}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/;
@@ -85,7 +89,13 @@ export function auditDetails(raw: string | null | undefined): AuditDetailsView {
   return {
     text: parts.length === 0 ? '—' : parts.map((part) => `${part.name}: ${part.value}`).join(' · '),
     technical,
-    pairs: parts.map((part) => ({ name: humanizeDetailKey(part.name), value: part.value })),
+    pairs: parts
+      // F183: a move that puts no typed number at risk says nothing about it.
+      .filter((part) => part.name !== TypedNotRecognised || part.value !== '—')
+      .map((part) => ({
+        name: part.name === TypedNotRecognised ? t('documents.migrateKindTypedNotRecognised') : humanizeDetailKey(part.name),
+        value: part.value,
+      })),
   };
 }
 

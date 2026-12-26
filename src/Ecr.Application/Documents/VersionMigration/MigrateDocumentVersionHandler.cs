@@ -890,7 +890,12 @@ public sealed class MigrateDocumentVersionHandler(
             ? await AlreadyMigratedAsync(request, ct).ConfigureAwait(false)
             : new VersionMigrationRunResult(
                 dto.ToVersion, dto.DocumentCount, dto.TransferredValues, AlreadyMigrated: false,
-                MappingsRemapped: dto.MappingsRemapped, MappingsUnmapped: dto.MappingsUnmapped);
+                MappingsRemapped: dto.MappingsRemapped, MappingsUnmapped: dto.MappingsUnmapped)
+            {
+                TypedNotRecognised = dto.Warnings?.Any(w => w.Code == TypedNotRecognisedWarning) == true
+                    ? [.. dto.Items.Where(i => i.Kind == TypedNotRecognisedKind).Select(i => i.Path)]
+                    : null,
+            };
     }
 
     private async Task<VersionMigrationRunResult> AlreadyMigratedAsync(Resolved request, CancellationToken ct)

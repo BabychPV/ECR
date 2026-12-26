@@ -30,10 +30,16 @@ export default function VersionMigrationHost({
 }: VersionMigrationHostProps): JSX.Element | null {
   // D-2: the migration task and its completion live here and survive closing the dialog.
   const [jobId, setJobId] = useState<string | null>(null);
-  const job = useMigrationJobCompletion(jobId, opened, () => {
-    setJobId(null);
-    onOpenedChange(false);
-  });
+  const [typedAtRisk, setTypedAtRisk] = useState(false);
+  const job = useMigrationJobCompletion(
+    jobId,
+    opened,
+    () => {
+      setJobId(null);
+      onOpenedChange(false);
+    },
+    typedAtRisk,
+  );
   const jobActive = jobId !== null && (job.data === undefined ? job.error === null : isActiveJob(job.data.state));
 
   const close = () => {
@@ -47,7 +53,15 @@ export default function VersionMigrationHost({
 
   return (
     <Suspense fallback={null}>
-      <VersionMigrationDialog documentId={documentId} onClose={close} jobId={jobId} onJobChange={setJobId} />
+      <VersionMigrationDialog
+        documentId={documentId}
+        onClose={close}
+        jobId={jobId}
+        onJobChange={(id, typed = false) => {
+          setJobId(id);
+          setTypedAtRisk(typed);
+        }}
+      />
     </Suspense>
   );
 }

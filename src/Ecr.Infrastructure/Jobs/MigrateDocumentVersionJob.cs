@@ -78,20 +78,25 @@ public sealed class MigrateDocumentVersionJob(
 
         // ⚠ Результат — у повідомленні прогресу (структурований конверт, мовою читача при GET /jobs):
         // окремого поля результату в `JobStatus` немає й додавати його для всіх задач заради однієї не треба.
-        await progress
-            .ReportKeyAsync(
-                100,
-                "jobs.migrateDone",
-                new Dictionary<string, string>(StringComparer.Ordinal)
-                {
-                    ["version"] = report.ToVersion,
-                    ["documents"] = report.DocumentCount.ToString(CultureInfo.InvariantCulture),
-                    ["values"] = report.TransferredValues.ToString(CultureInfo.InvariantCulture),
-                    ["mappingsRemapped"] = report.MappingsRemapped.ToString(CultureInfo.InvariantCulture),
-                    ["mappingsUnmapped"] = report.MappingsUnmapped.ToString(CultureInfo.InvariantCulture),
-                },
-                ct)
-            .ConfigureAwait(false);
+        var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["version"] = report.ToVersion,
+            ["documents"] = report.DocumentCount.ToString(CultureInfo.InvariantCulture),
+            ["values"] = report.TransferredValues.ToString(CultureInfo.InvariantCulture),
+        };
+        if (report.TypedNotRecognised is { } typed)
+        {
+            // F183: the preview is closed by now, or nobody has looked at one: the result itself names the columns, as many as fit.
+            parameters["columns"] = typed.Count == 0 ? "\u2026" : string.Join(", ", typed);
+            await progress
+                .ReportAsync(100, JobProgressMessageCodec.EncodeWithinLimit(new JobProgressMessageEnvelope("jobs.migrateDoneTyped", parameters), "columns"), ct)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        parameters["mappingsRemapped"] = report.MappingsRemapped.ToString(CultureInfo.InvariantCulture);
+        parameters["mappingsUnmapped"] = report.MappingsUnmapped.ToString(CultureInfo.InvariantCulture);
+        await progress.ReportKeyAsync(100, "jobs.migrateDone", parameters, ct).ConfigureAwait(false);
     }
 
     /// <summary>Пише прогрес окремим скоупом і не частіше за інтервал, окрім зміни стадії.</summary>

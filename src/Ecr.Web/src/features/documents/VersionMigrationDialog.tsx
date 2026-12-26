@@ -131,8 +131,8 @@ export interface VersionMigrationDialogProps {
   /** Background move task held by the page; `null` - no move. */
   readonly jobId: string | null;
 
-  /** The page remembers (or forgets, `null`) the move task. */
-  readonly onJobChange: (jobId: string | null) => void;
+  /** The page remembers (or forgets, `null`) the move task, and whether its report named typed numbers the next load may replace. */
+  readonly onJobChange: (jobId: string | null, typedAtRisk?: boolean) => void;
 }
 
 /**
@@ -228,7 +228,7 @@ export function VersionMigrationDialog({
         range,
         fromPeriodKey: fromPeriod,
       }),
-    onSuccess: (accepted) => onJobChange(accepted.jobId),
+    onSuccess: (accepted) => onJobChange(accepted.jobId, report !== null && namesTypedNumbers(report)),
   });
 
   const job = useJobStatus(jobId);
@@ -471,6 +471,11 @@ export function isOverwriteOffer(report: VersionMigrationReport): boolean {
   );
 }
 
+/** F183: the report names columns with typed numbers the next load may replace. */
+function namesTypedNumbers(report: VersionMigrationReport): boolean {
+  return (report.warnings ?? []).some((w) => w.code === 'typedNumbersNotRecognised');
+}
+
 interface OverwriteOfferProps {
   readonly report: VersionMigrationReport;
   readonly busy: boolean;
@@ -570,7 +575,7 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
         </Alert>
       )}
 
-      {(report.warnings ?? []).some((w) => w.code === 'typedNumbersNotRecognised') && (
+      {namesTypedNumbers(report) && (
         // F183: after the move a load of a source may replace numbers a person typed - the list names the columns by their kind.
         <Alert color="statusWarning" data-migrate-warn-typed="">
           {t('documents.migrateWarnTypedNotRecognised')}
