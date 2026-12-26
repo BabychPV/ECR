@@ -1852,7 +1852,9 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
     /// one text for both readers every edit after the run was looked up in the table for its column (two pages each: 47 000 for 20 000
     /// edits), and the condition behind a flag never let the plan drop that.
     /// ⛔ The index is named: a plan made for a document edited a moment ago walks the journal back from its end and stops at once, but for
-    /// any other document it walks all documents' edits since the run.
+    /// any other document it walks all documents' edits since the run. For the tables of a sheet each entry is looked up for its column, and when the
+    /// document has much of the journal the server took one read of the journal of everybody instead, kept for the question: 272,000 pages for a month with
+    /// three edits beside 50,000 entries of others, 34 with the index. Statistics were fresh.
     /// </remarks>
     /// <param name="period">The month in the statement.</param>
     /// <param name="filterTables">Only the tables of parameter 3.</param>
@@ -1866,19 +1868,17 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
                              AND cd.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({3}) AS j))
               """
             : string.Empty;
-        var cellIndex = filterTables ? string.Empty : " WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))";
-        var rowIndex = filterTables ? string.Empty : " WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))";
         var rowTables = filterTables ? "AND rc.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({3}) AS j)" : string.Empty;
         return $$"""
             ((SELECT MAX(c.ChangedAt)
-                FROM aud.CellChange AS c{{cellIndex}}
+                FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
                WHERE c.DocumentId = {0}
                  AND c.PeriodKey = {{period}}
                  AND c.ChangedAt > r.StartedAt
                  AND c.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
                  {{cellTables}})),
             ((SELECT MAX(rc.ChangedAt)
-                FROM aud.RowChange AS rc{{rowIndex}}
+                FROM aud.RowChange AS rc WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
                WHERE rc.DocumentId = {0}
                  AND rc.PeriodKey = {{period}}
                  AND rc.ChangedAt > r.StartedAt
