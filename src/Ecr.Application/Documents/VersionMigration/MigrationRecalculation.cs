@@ -99,13 +99,15 @@ public static partial class MigrationRecalculation
     /// <param name="projectId">Project.</param>
     /// <param name="targets">Document and period pairs; duplicates are merged.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <param name="sourceMonths">What <see cref="RequestMonthsAsync"/> is told by that job.</param>
     /// <returns>Number of jobs: one per <see cref="ProjectMonthsRecalculationRequest.MaxDocuments"/> documents.</returns>
     public static async Task<int> EnqueueProjectMonthsAsync(
-        IBackgroundJobScheduler jobs, int projectId, IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct)
+        IBackgroundJobScheduler jobs, int projectId, IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct,
+        IReadOnlyList<int>? sourceMonths = null)
     {
         ArgumentNullException.ThrowIfNull(jobs);
 
-        var requests = ProjectMonthsRecalculationRequest.Of(projectId, targets);
+        var requests = ProjectMonthsRecalculationRequest.Of(projectId, targets, sourceMonths);
         foreach (var request in requests)
         {
             await jobs.EnqueueCoalescedDelayedAsync<IProjectMonthsRecalculationJob>(
@@ -125,13 +127,17 @@ public static partial class MigrationRecalculation
     /// <param name="trigger">Recalculation trigger.</param>
     /// <param name="targets">Document and period pairs; duplicates are merged.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <param name="sourceMonths">
+    /// F217: the months of the pages a number was taken from, for a document with one month; 0 - none. <c>null</c> - not known: the documents that
+    /// read this one are asked for the whole year.
+    /// </param>
     /// <returns>Number of requested jobs.</returns>
     /// <remarks>
     /// The origin is a changed setting: the numbers are missing since the document has another template version, and a chain that already
     /// runs has read the old one. The in-memory queue (Development) does not merge months: there it is one job per month, as before.
     /// </remarks>
     public static async Task<int> RequestMonthsAsync(
-        ICalculationTrigger trigger, IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct)
+        ICalculationTrigger trigger, IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct, IReadOnlyList<int>? sourceMonths = null)
     {
         ArgumentNullException.ThrowIfNull(trigger);
         ArgumentNullException.ThrowIfNull(targets);
@@ -147,9 +153,15 @@ public static partial class MigrationRecalculation
                 .Count(queued => queued.JobId is not null);
 
         List<CalculationTarget> single = [.. byYear.Where(g => g.Count() == 1).Select(g => g.Single())];
-        return single.Count == 0
-            ? jobs
-            : jobs + (await trigger.RequestManyAsync(single, CascadeOrigins.SettingsChanged, ct).ConfigureAwait(false)).Count;
+        if (single.Count == 0)
+        {
+            return jobs;
+        }
+
+        var asked = sourceMonths is null
+            ? await trigger.RequestManyAsync(single, CascadeOrigins.SettingsChanged, ct).ConfigureAwait(false)
+            : await trigger.RequestManyAsync(single, sourceMonths, CascadeOrigins.SettingsChanged, ct).ConfigureAwait(false);
+        return jobs + asked.Count;
     }
 
     /// <summary>The first link of the source chain, like a registry change or a methodology publish.</summary>

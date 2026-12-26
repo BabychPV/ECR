@@ -8,8 +8,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// a column per month the source reader (<see cref="SourceDocumentCompositionReader.OwnerFirst"/>) takes March from the instance of March
 /// and, where that has no number, from another one: a year that was moved as one document has all its months in the first instance. The
 /// fingerprint of March covered only the instance of March, so a change of such a number woke nobody (H04). With a page for each month the
-/// pages have all month columns too, and the reader takes the first number it finds, so January's may be the one of March as well (F104). The
-/// same goes for the results of the calculation of January for March.
+/// pages have all month columns too: March is read from its own page and, where that has no number, from the first other one that has
+/// (F104, F217). The same goes for the results of the calculation of January for March.
 /// </summary>
 internal sealed partial class DocumentSourceIssues
 {

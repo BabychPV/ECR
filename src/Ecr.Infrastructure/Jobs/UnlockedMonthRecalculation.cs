@@ -32,6 +32,10 @@ public sealed partial class UnlockedMonthRecalculation(
     {
         ArgumentNullException.ThrowIfNull(scope);
         var targets = await MarkCoreAsync(scope, only: null, addedRows: true, ct).ConfigureAwait(false);
+
+        // F217: opening a month takes no number off a page, so its readers are asked for the months the page holds. Not so after a move to another
+        // template version: it may have taken a number away while the month was closed, so then nothing is said and the whole year is asked for.
+        var sourceMonths = targets.Count == 0 ? SourceDocumentChangeHook.NothingTaken : null;
         if (scope is { Returned: { } sheet, DocumentId: { } document, PeriodKeys: { } returned })
         {
             // A result of the whole year and the rows with a month are worked out in the first month, and the approval of this month kept them.
@@ -86,8 +90,8 @@ public sealed partial class UnlockedMonthRecalculation(
         if (jobs.EnlistsInCallerTransaction)
         {
             var queued = scope.DocumentId is null
-                ? await MigrationRecalculation.EnqueueProjectMonthsAsync(jobs, scope.ProjectId, targets, ct).ConfigureAwait(false)
-                : await MigrationRecalculation.RequestMonthsAsync(trigger, targets, ct).ConfigureAwait(false);
+                ? await MigrationRecalculation.EnqueueProjectMonthsAsync(jobs, scope.ProjectId, targets, ct, sourceMonths).ConfigureAwait(false)
+                : await MigrationRecalculation.RequestMonthsAsync(trigger, targets, ct, sourceMonths).ConfigureAwait(false);
             LogQueued(_logger, targets.Count, queued);
             return null;
         }

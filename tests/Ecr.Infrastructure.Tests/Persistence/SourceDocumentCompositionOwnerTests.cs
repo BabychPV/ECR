@@ -122,6 +122,23 @@ public sealed class SourceDocumentCompositionOwnerTests(SqlServerFixture sql)
         Assert.Contains(rows, r => r.Month == Month && (r.Value == 0.5m || r.Value == 0.6m));
     }
 
+    /// <summary>F217: a version with a page for each month - October is read from the page of October, not from the first page that has a number.</summary>
+    /// <remarks>MUTATION: only the tables of a yearly layout go to <c>OwnerFirst</c> - red, 0.5.</remarks>
+    [Fact]
+    [Trait("Finding", "F217")]
+    public async Task With_a_page_for_each_month_the_page_of_the_month_has_its_number()
+    {
+        var s = await ArrangeAsync(PeriodKind.Monthly, Anchor, March, Owner, yearLayout: false);
+        await WriteAsync(s, Anchor, 0.5m);
+        await WriteAsync(s, Owner, 0.81m);
+
+        var rows = await ReadAsync(s, EmptyResults());
+
+        var october = rows.Where(r => r.Month == Month).Select(r => r.Value).ToList();
+        Assert.Contains(0.81m, october);
+        Assert.DoesNotContain(0.5m, october);
+    }
+
     /// <summary>
     /// land-gas-silent-zero: місяць, де копії показника суперечать (значення не обрано), не «порожній», хоч решта введеного —
     /// нулі; ті самі копії без суперечності (обидві 0) — порожній. Мутація: не відкидати суперечливі місяці — червоне.

@@ -438,6 +438,26 @@ public sealed partial class SourceDocumentChangeHook(
     internal static bool HoldsOtherMonths(PeriodKind kind, TemplateLayout layout, bool monthColumns)
         => kind == PeriodKind.Monthly && layout == TemplateLayout.PerMonthCopies && monthColumns;
 
+    /// <summary>The same for a page of a document whose project is monthly. One command.</summary>
+    /// <param name="db">Database.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Period of the page.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal static async Task<bool> HoldsOtherMonthsAsync(EcrDbContext db, long documentId, int periodKey, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        var layouts = await (
+                from i in db.TableInstances.AsNoTracking()
+                where i.DocumentId == documentId && i.PeriodKeyValue == periodKey && i.SheetCopyId == null
+                join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
+                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+                join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
+                select new { v.Layout, MonthColumns = db.ColumnDefs.Any(c => c.TableDefId == t.Id && c.IsMonthColumn && !c.IsDeleted) })
+            .Distinct()
+            .ToListAsync(ct).ConfigureAwait(false);
+        return layouts.Exists(l => HoldsOtherMonths(PeriodKind.Monthly, l.Layout, l.MonthColumns));
+    }
+
     /// <summary>
     /// F104: the months an edit of a page has changed, always with the month of the page; with <see cref="OtherMonths"/> among them when a changed
     /// column has no month and may reach any. Without the columns nothing is known: all twelve.

@@ -96,14 +96,14 @@ public sealed partial class ProjectMonthsRecalculationJob(
                 });
         }
 
-        var rest = new ProjectMonthsRecalculationRequest(request.ProjectId, [.. failed.OrderBy(d => d.Document)], attempt);
+        var rest = request with { Documents = [.. failed.OrderBy(d => d.Document)], Attempt = attempt };
         LogRemainder(_logger, new AggregateException(errors), request.ProjectId, documents, attempt);
         await jobs.EnqueueCoalescedDelayedAsync<IProjectMonthsRecalculationJob>(
                 ProjectMonthsRecalculationTarget.Of(rest), rest, JobRetryPolicy.DelayBefore(attempt), ct, createdByUserId: null)
             .ConfigureAwait(false);
 
         Task<int> RequestAsync(IReadOnlyList<DocumentMonths> part)
-            => MigrationRecalculation.RequestMonthsAsync(trigger, (request with { Documents = part }).Targets(), ct);
+            => MigrationRecalculation.RequestMonthsAsync(trigger, (request with { Documents = part }).Targets(), ct, request.SourceMonths);
 
         async Task RequestOneAsync(DocumentMonths document)
         {
