@@ -120,7 +120,7 @@ internal static class FullCalculation
 
     /// <summary>
     /// SQL expression: when the sheet was calculated before a month of the approved sheet was approved (<see cref="NumbersBeforeApproval"/>), <c>NULL</c> -
-    /// the run has not taken it over.
+    /// the run has not taken it over. A part of the record that is no object is left out, as <see cref="NumbersBeforeApproval.Read"/> does.
     /// </summary>
     /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
     /// <param name="approvedSheet">Sheet with the approved month as it is written in the statement.</param>
@@ -130,8 +130,8 @@ internal static class FullCalculation
            (SELECT TOP (1) TRY_CONVERT(datetime2(3), bn.[value], 126)
               FROM OPENJSON(CASE WHEN ISJSON({run}.ModulesProfileJson) = 1
                                  THEN JSON_QUERY({run}.ModulesProfileJson, '$.{NumbersBeforeApproval.ProfileKey}') END) AS bg
-             CROSS APPLY OPENJSON(bg.[value], '$.{NumbersBeforeApproval.SheetsKey}') AS bs
-             CROSS APPLY OPENJSON(bg.[value], '$.{NumbersBeforeApproval.NumbersKey}') AS bn
+             CROSS APPLY OPENJSON(CASE WHEN bg.[type] = 5 THEN bg.[value] END, '$.{NumbersBeforeApproval.SheetsKey}') AS bs
+             CROSS APPLY OPENJSON(CASE WHEN bg.[type] = 5 THEN bg.[value] END, '$.{NumbersBeforeApproval.NumbersKey}') AS bn
              WHERE bs.[value] = CAST({approvedSheet} AS nvarchar(12))
                AND bn.[key] IN (CAST({sheetDefId} AS nvarchar(12)), N'{NumbersSince.DocumentKey}')
              ORDER BY CASE WHEN bn.[key] = N'{NumbersSince.DocumentKey}' THEN 1 ELSE 0 END)
