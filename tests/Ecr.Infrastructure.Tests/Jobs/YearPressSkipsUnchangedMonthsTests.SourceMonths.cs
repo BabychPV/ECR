@@ -242,9 +242,9 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     private static async Task<List<int>> NotedAsync(TestDocumentBuilder builder, TestDocument document)
     {
         await using var db = builder.CreateContext();
-        var noted = await new Ecr.Infrastructure.Persistence.DocumentSourceIssues(db, SourceDependencyWorld.Graph(db)).ListDraftsAsync(
-            new Dictionary<long, IReadOnlyList<int>> { [document.DocumentId] = MiddleQuarters }, CancellationToken.None);
-        return [.. noted.Values.SelectMany(rows => rows).Select(r => r.PeriodKey).Distinct().Order()];
+        var noted = await new Ecr.Infrastructure.Persistence.DocumentSourceIssues(db, SourceDependencyWorld.Graph(db))
+            .ListAsync(document.DocumentId, MiddleQuarters, CancellationToken.None, drafts: true);
+        return [.. noted.Select(f => f.Row.PeriodKey).Distinct().Order()];
     }
 
     /// <summary>A project of quarters whose runs recorded the quarters of the source as 01, 04, 07 and 10, as before F231.</summary>
