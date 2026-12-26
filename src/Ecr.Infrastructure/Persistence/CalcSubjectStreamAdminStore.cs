@@ -207,12 +207,15 @@ public sealed class CalcSubjectStreamAdminStore(
         }
 
         var wanted = config.ShadowOfId;
+        var self = await MarkAsync(subjectId, ct).ConfigureAwait(false);
+
+        // The stored code: a save does not change it, whatever the page sent, and the datasets and the view know the stream by it.
+        var code = self?.Code ?? config.Code.Trim();
         if (wanted is not null && wanted == subjectId)
         {
-            throw WrongShadow(CalcSubjectStreamService.ShadowOfItselfKey, config.Code, null);
+            throw WrongShadow(CalcSubjectStreamService.ShadowOfItselfKey, code, null);
         }
 
-        var self = await MarkAsync(subjectId, ct).ConfigureAwait(false);
         if (self?.ShadowOfId == wanted)
         {
             return null;
@@ -232,9 +235,6 @@ public sealed class CalcSubjectStreamAdminStore(
 
         var from = await MarkAsync(self?.ShadowOfId, ct).ConfigureAwait(false);
         var to = await MarkAsync(wanted, ct).ConfigureAwait(false);
-
-        // The stored code: a save does not change it, whatever the page sent, and the datasets and the view know the stream by it.
-        var code = self?.Code ?? config.Code.Trim();
         if (wanted is { } baseId)
         {
             await RefuseWrongBaseAsync(self, code, baseId, to, ct).ConfigureAwait(false);
