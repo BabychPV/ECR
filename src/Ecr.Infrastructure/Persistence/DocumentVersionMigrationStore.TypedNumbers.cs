@@ -52,7 +52,8 @@ public sealed partial class DocumentVersionMigrationStore
     /// a later one says that the cell was emptied. This cell holds a number, so another one was emptied; the load cannot see that. A number the project has
     /// left behind on another version can no longer be lost: the cell has to hold something. Also a typed number in a cell that the new version connects
     /// to a source (<c>@bindings</c>): there only the mark of a manual value holds a number. The move sets it itself (F190), but leaves a submitted or
-    /// approved month as it is: only those are counted, in a year layout (<c>@yearTarget</c>) by any month of the year for a column all months share.
+    /// approved month as it is: only those are counted. In a table kept once a year - by the layout of the target (<c>@yearTarget</c>) or on a server that
+    /// keeps every table with months in columns so (<c>@allVersions</c>) - any month of the year counts for a column all months share.
     /// </summary>
     /// <remarks>
     /// The last entry of a column is the one with the highest <c>Id</c>, as in <c>IntegrationCellPatcher.ManualCellsSql</c>. The index of the journal is
@@ -133,7 +134,9 @@ public sealed partial class DocumentVersionMigrationStore
                                                      JOIN wf.ApprovalState AS a ON a.DocumentId = i.DocumentId AND a.SheetDefId = td.SheetDefId
                                                                                AND a.SheetCopyId IS NULL AND a.Status IN (1, 2)
                                                                                AND (a.PeriodKey = i.PeriodKey
-                                                                                    OR (@yearTarget = 1 AND b.MonthNumber IS NULL AND a.PeriodKey / 100 = i.PeriodKey / 100))
+                                                                                    OR ((@yearTarget = 1 OR (@allVersions = 1 AND td.LayoutKind = 0)) -- TableLayoutKind.MonthsInColumns
+                                                                                        AND b.MonthNumber IS NULL AND a.PeriodKey / 100 = i.PeriodKey / 100
+                                                                                        AND NOT EXISTS (SELECT 1 FROM cfg.ColumnDef AS own WHERE own.Id = b.SourceId AND own.IsMonthColumn = 1)))
                                                     WHERE b.SourceId = o.SourceId AND b.RowKey = r.RowKey
                                                       AND (b.MonthNumber IS NULL OR b.MonthNumber = o.PeriodKey % 100))
                                            AND NOT EXISTS (SELECT 1 FROM @place AS m
@@ -206,6 +209,7 @@ public sealed partial class DocumentVersionMigrationStore
                     Value = JsonSerializer.Serialize(bound.Select(b => new { s = b.SourceColumnId, r = b.RowKey, m = b.Month })),
                 },
                 new SqlParameter("@yearTarget", yearTarget),
+                new SqlParameter("@allVersions", monthRouter?.AllVersions ?? false),
                 TemplateParameter(),
                 PrimaryParameter())
             .ToListAsync(ct)
