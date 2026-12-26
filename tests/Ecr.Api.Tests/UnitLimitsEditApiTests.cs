@@ -65,6 +65,7 @@ public sealed class UnitLimitsEditApiTests(SqlServerFixture sql)
         var problem = await PutAsync(client, unit, new { min = Number(min), max = Number(max) }, HttpStatusCode.UnprocessableEntity).ConfigureAwait(true);
 
         Assert.Equal("err.ECR-UOM-0422.limits", problem.GetProperty("messageKey").GetString());
+        Assert.Equal("The limits are not saved", problem.GetProperty("title").GetString());
         var text = problem.GetProperty("detail").GetString()!;
         Assert.Contains("below", text, StringComparison.Ordinal);
         Assert.DoesNotContain("{", text, StringComparison.Ordinal);
