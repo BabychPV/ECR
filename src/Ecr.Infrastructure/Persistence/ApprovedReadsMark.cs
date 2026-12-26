@@ -683,7 +683,7 @@ internal static partial class ApprovedReadsMark
                 foreach (var column in written.Where(c => c != 0))
                 {
                     var own = same.In(target.TemplateVersionId, column);
-                    if (!lateColumns.IsOlder(target, own))
+                    if (!lateColumns.IsOlderThanRead(target, own))
                     {
                         formulaReads.Add(
                             n, column, target, ofFormulas.Of(target.SheetDefId, own), routed, RowMarkOf(version, own, target.PeriodKey, approvals));

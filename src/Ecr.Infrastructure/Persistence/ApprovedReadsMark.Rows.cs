@@ -185,8 +185,7 @@ internal static partial class ApprovedReadsMark
             : null;
 
     /// <summary>
-    /// The columns that approvals of the document do not have (<see cref="LateColumnRule"/>). As with the rows only where one value serves the whole
-    /// year: with a table per month the value of January is another cell.
+    /// The columns that approvals of the document do not have (<see cref="LateColumnRule"/>).
     /// </summary>
     private static async Task<LateColumns> LateColumnsAsync(EcrDbContext db, long documentId, List<Target> targets, CancellationToken ct)
         => new(await LateColumnReader
@@ -202,14 +201,29 @@ internal static partial class ApprovedReadsMark
     private sealed class LateColumns(IReadOnlyList<LateColumnReader.LateColumnOfApproval> pairs)
     {
         private readonly HashSet<(int PeriodKey, int SheetDefId, int ColumnDefId)> own =
+            [.. pairs.Where(p => p.IsOncePerYear).Select(p => (p.PeriodKey, p.SheetDefId, p.ColumnDefId))];
+
+        /// <summary>The same with the columns of which every month keeps its own value.</summary>
+        private readonly HashSet<(int PeriodKey, int SheetDefId, int ColumnDefId)> ownOfAnyKind =
             [.. pairs.Select(p => (p.PeriodKey, p.SheetDefId, p.ColumnDefId))];
 
         /// <summary>The latest known approval without the column.</summary>
         private readonly Dictionary<int, DateTime> newerThan = pairs
-            .Where(p => p.ApprovedAt is not null)
+            .Where(p => p.IsOncePerYear && p.ApprovedAt is not null)
             .GroupBy(p => p.ColumnDefId)
             .ToDictionary(p => p.Key, p => p.Max(x => x.ApprovedAt!.Value));
 
+        /// <summary>
+        /// For what a formula reads: a formula names its column, so an approval without the column was made without the formula, whichever month it reads.
+        /// Where every month keeps its own value only the pair of the approval itself says so. Its moment does not: another month may have had the column
+        /// before.
+        /// </summary>
+        public bool IsOlderThanRead(Target target, int columnDefId)
+            => (target.SheetCopyId is null && ownOfAnyKind.Contains((target.PeriodKey, target.SheetDefId, columnDefId))) || IsOlder(target, columnDefId);
+
+        /// <summary>
+        /// For what a script reads. As with the rows only where one value serves the whole year: with a table per month the value of January is another cell.
+        /// </summary>
         public bool IsOlder(Target target, int columnDefId)
             => (target.SheetCopyId is null && own.Contains((target.PeriodKey, target.SheetDefId, columnDefId)))
                || (target.NumbersAt is { } at && newerThan.TryGetValue(columnDefId, out var approved) && at <= approved);
