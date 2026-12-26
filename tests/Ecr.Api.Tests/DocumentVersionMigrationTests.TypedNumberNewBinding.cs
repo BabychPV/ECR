@@ -1,6 +1,7 @@
 // tests/Ecr.Api.Tests/DocumentVersionMigrationTests.TypedNumberNewBinding.cs
 using System.Net;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
