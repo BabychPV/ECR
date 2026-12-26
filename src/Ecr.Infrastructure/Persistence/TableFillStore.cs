@@ -71,9 +71,8 @@ public sealed partial class TableFillStore(
 
                 ELSE
                 SELECT t.TableDefId, COUNT(*) AS [RowCount], MAX(t.Id) AS TableInstanceId, CAST(0 AS bit) AS IsArchived,
-                       CAST(CASE WHEN EXISTS (SELECT 1 FROM wf.ApprovalState AS a JOIN wf.ApprovedLateColumn AS m ON m.ApprovalStateId = a.Id
-                                               WHERE a.DocumentId = {0} AND a.PeriodKey >= {1} / 100 * 100 AND a.PeriodKey < {1} / 100 * 100 + 100)
-                                 THEN 1 ELSE 0 END AS bit) AS HasLateColumns
+                """ + "\n" + HasLateColumns + """
+
                 FROM [doc].[TableInstance] t WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
                 JOIN [doc].[TableRow] r WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId)))
                   ON r.PeriodKey = {1} AND r.TableInstanceId = t.Id AND r.IsDeleted = 0
@@ -316,7 +315,7 @@ public sealed partial class TableFillStore(
 /// <param name="RowCount">Скільки живих рядків.</param>
 /// <param name="TableInstanceId">Table instance; an original has one per month.</param>
 /// <param name="IsArchived">The month is the archive's and its rows were counted there; the same for every table of a month.</param>
-/// <param name="HasLateColumns">An approval of the document in the year has late columns, or (archive) it was not asked; the same for every table.</param>
+/// <param name="HasLateColumns">An approval of the document in the year has late columns, asked for a month of the archive too; the same for every table.</param>
 public sealed record TableRowCountRow(int TableDefId, int RowCount, long TableInstanceId, bool IsArchived, bool HasLateColumns);
 
 /// <summary>✎ perf-live-doc96: рядок чисельника заповненості (введені комірки колонки).</summary>

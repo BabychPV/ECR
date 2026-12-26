@@ -14,10 +14,21 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 public sealed partial class TableFillStore
 {
+    /// <summary>
+    /// Whether an approval of the document in the year has late columns: the last column of both branches. Approvals stay where they are when the
+    /// year goes to the archive, so there it is the same question and the same answer.
+    /// </summary>
+    private const string HasLateColumns = """
+        CAST(CASE WHEN EXISTS (SELECT 1 FROM wf.ApprovalState AS a JOIN wf.ApprovedLateColumn AS m ON m.ApprovalStateId = a.Id
+                                WHERE a.DocumentId = {0} AND a.PeriodKey >= {1} / 100 * 100 AND a.PeriodKey < {1} / 100 * 100 + 100)
+                  THEN 1 ELSE 0 END AS bit) AS HasLateColumns
+        """;
+
     /// <summary>Rows by table: the branch for a month of the archive in the statement of the live counts. <c>{0}</c> document, <c>{1}</c> month.</summary>
     private const string ArchivedRowCounts = """
         SELECT t.TableDefId, COUNT(*) AS [RowCount], MAX(t.Id) AS TableInstanceId, CAST(1 AS bit) AS IsArchived,
-               CAST(1 AS bit) AS HasLateColumns
+        """ + "\n" + HasLateColumns + """
+
         FROM arc.TableInstance t
         JOIN arc.TableRow r ON r.PeriodKey = {1} AND r.TableInstanceId = t.Id AND r.IsDeleted = 0
         WHERE t.SheetCopyId IS NULL AND t.DocumentId = {0} AND t.PeriodKey = {1}

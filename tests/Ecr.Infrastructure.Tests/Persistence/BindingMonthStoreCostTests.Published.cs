@@ -217,13 +217,16 @@ public sealed partial class BindingMonthStoreCostTests
         Assert.False(stillPutOff, "the publication is over");
         Assert.Contains($"journal of a document APPLICATION S x {documents}", locks);
 
+        // syscolpars is where the server keeps the last number of an IDENTITY column. The INSERT into aud.RowChange writes it when the numbers it has
+        // set aside are used up (on a new database with the first entries, then every 10,000), and the lock stays until the commit. It is IX on
+        // the table alone: the insert of another person takes the same one and goes on.
         // What the publication took before the marks, once: its place among the publications and the registry its version reads.
         Assert.Contains("order of publications APPLICATION S x 1", locks);
         Assert.All(
             locks.Where(l => !l.Contains(" IS x ", StringComparison.Ordinal) && !l.Contains(" Sch-S x ", StringComparison.Ordinal)),
             l => Assert.Matches(
                 "^((RowChange (OBJECT IX|PAGE IX|KEY X)|journal of a document APPLICATION S) x [0-9]+"
-                + "|(order of publications APPLICATION S|RegistryDef (OBJECT IX|PAGE IU|KEY U)) x 1)$",
+                + "|(order of publications APPLICATION S|RegistryDef (OBJECT IX|PAGE IU|KEY U)|syscolpars OBJECT IX) x 1)$",
                 l));
     }
 

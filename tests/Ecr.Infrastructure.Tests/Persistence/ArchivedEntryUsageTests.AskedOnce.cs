@@ -1,5 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/ArchivedEntryUsageTests.AskedOnce.cs
 using System.Data.Common;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -15,7 +16,8 @@ public sealed partial class ArchivedEntryUsageTests
     /// The archive has no index by entry: each question scans the compressed column of all its cells. So the page of a permit takes the number of
     /// the places and the places from one question, and the fill of a table asks once whose the month is.
     /// </summary>
-    /// <remarks>Mutation: list the places with a second statement, or ask <c>ArchivedDocumentMonth.Question</c> in both statements - red.</remarks>
+    /// <remarks>Mutation: list the places with a second statement, or ask <c>ArchivedDocumentMonth.Question</c> in both statements, or say of every month of
+    /// the archive that it has late columns, or of none - red.</remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -48,6 +50,19 @@ public sealed partial class ArchivedEntryUsageTests
             found.Add($"fill of a table: {fill.Count(c => c.Contains("itg.ArchiveRun", StringComparison.Ordinal))}");
 
             Assert.Equal(["permit in a cell: 1", "permit in a part: 1", "fill of a table: 1"], found);
+
+            // The columns added after an approval are asked for only when there are some, and then they are found in the archive too.
+            var approvedAt = new DateTime(2027, 7, 1, 9, 0, 0, DateTimeKind.Utc);
+            var approval = new ApprovalState(used.Document.DocumentId, used.Document.SheetDefId, Period);
+            approval.Submit(1, approvedAt);
+            approval.Approve(1, approvedAt);
+            db.ApprovalStates.Add(approval);
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlAsync(
+                $"INSERT INTO wf.ApprovedLateColumn (ApprovalStateId, ColumnDefId) VALUES ({approval.Id}, {used.Document.ColumnDefIds[1]})");
+            var table = Assert.Single(await new TableFillStore(db).GetFillCountsAsync(
+                used.Document.DocumentId, new PeriodKey(Period), [], CancellationToken.None));
+            Assert.Equal([used.Document.ColumnDefIds[1]], table.LeftOutColumns);
         }
         finally
         {

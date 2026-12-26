@@ -93,8 +93,14 @@ public sealed partial class SourceDocumentSecondTemplateTests(SqlServerFixture s
             .ReadCompositionAsync(approvedOnly: false, CancellationToken.None, s.ProjectId);
         Assert.Empty(logger.Warnings);
 
-        await db.ColumnDefs.Where(c => c.TableDefId == s.TableDefId && c.IsMonthColumn)
-            .ExecuteUpdateAsync(x => x.SetProperty(c => c.IsDeleted, true));
+        // A template like this is made in a draft: the columns of a published version are closed.
+        var version = await db.TableDefs.Where(t => t.Id == s.TableDefId)
+            .Join(db.SheetDefs, t => t.SheetDefId, sheet => sheet.Id, (_, sheet) => sheet.TemplateVersionId).SingleAsync();
+        await db.Database.ExecuteSqlAsync($"""
+            UPDATE cfg.TemplateVersion SET Status = {(byte)TemplateVersionStatus.Draft} WHERE Id = {version};
+            UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE TableDefId = {s.TableDefId} AND IsMonthColumn = 1;
+            UPDATE cfg.TemplateVersion SET Status = {(byte)TemplateVersionStatus.Published} WHERE Id = {version};
+            """);
         var composition = await new SourceDocumentCompositionReader(db, Results(s), s.TemplateCode, logger: logger)
             .ReadCompositionAsync(approvedOnly: false, CancellationToken.None, s.ProjectId);
 
