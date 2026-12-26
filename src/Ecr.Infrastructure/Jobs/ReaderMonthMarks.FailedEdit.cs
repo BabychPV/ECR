@@ -141,7 +141,7 @@ public sealed partial class ReaderMonthMarks
                 ? ofVersion.Select(id => (id, Spread.SameMonth, false))
                 : WrittenFrom(sources.Where(s => ofVersion.Contains(s.ColumnDefId)), month % 100, edges, snapshot)
                     .Select(id => (id, Spread.SameMonth, true));
-            foreach (var (columnId, spread, written) in Reach(first, edges, snapshot))
+            foreach (var (columnId, spread, written) in Reach(first, edges, snapshot, IsReadByEveryMonth))
             {
                 if (!snapshot.ColumnsById.TryGetValue(columnId, out var column))
                 {
@@ -186,6 +186,12 @@ public sealed partial class ReaderMonthMarks
                     to.Codes.UnionWith(names);
                 }
             }
+
+            // A page per month and a column that the setting keeps once a year: each month has a formula of its own that reads it. In a year layout what
+            // the formula writes is kept once too.
+            bool IsReadByEveryMonth(int columnId)
+                => !ofYearVersion && snapshot.ColumnsById.TryGetValue(columnId, out var typed)
+                   && SharedMonthColumns.IsShared(router, ofYearVersion: false, spoiled.Routed, snapshot, typed);
         }
     }
 
@@ -216,8 +222,13 @@ public sealed partial class ReaderMonthMarks
         => edge.WrittenColumnDefId is { } one ? [one] : columnsOfTable[edge.WrittenTableDefId];
 
     /// <summary>The first columns and every column that is calculated from them, directly or through others.</summary>
+    /// <param name="first">The first columns; not written - typed by a person.</param>
+    /// <param name="edges">What the formulas read.</param>
+    /// <param name="snapshot">Version of the columns.</param>
+    /// <param name="isReadByEveryMonth">Whether the formulas of every month read a typed column from the month that keeps it.</param>
     private static List<(int ColumnDefId, Spread Spread, bool Written)> Reach(
-        IEnumerable<(int ColumnDefId, Spread Spread, bool Written)> first, List<Edge> edges, TemplateVersionSnapshot snapshot)
+        IEnumerable<(int ColumnDefId, Spread Spread, bool Written)> first, List<Edge> edges, TemplateVersionSnapshot snapshot,
+        Func<int, bool> isReadByEveryMonth)
     {
         var columnsOfTable = ColumnsOfTable(snapshot);
         var ofColumn = edges.ToLookup(e => e.ReadColumnDefId);
@@ -226,11 +237,12 @@ public sealed partial class ReaderMonthMarks
         var seen = new HashSet<(int, Spread)>();
         for (var next = 0; next < reached.Count; next++)
         {
-            var (columnId, spread, _) = reached[next];
+            var (columnId, spread, isWritten) = reached[next];
+            var ofEveryMonth = !isWritten && isReadByEveryMonth(columnId);
             var wholeTable = snapshot.ColumnsById.TryGetValue(columnId, out var column) ? ofTable[column.TableDefId] : [];
             foreach (var edge in ofColumn[columnId].Concat(wholeTable))
             {
-                var of = SpreadOf(edge, spread);
+                var of = ofEveryMonth ? Spread.AnyMonth : SpreadOf(edge, spread);
                 foreach (var written in WrittenBy(edge, columnsOfTable))
                 {
                     if (seen.Add((written, of)))
