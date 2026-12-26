@@ -5,6 +5,7 @@ using Ecr.Application.Documents.Dto;
 using Ecr.Application.Integration.RawData;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Workflow;
@@ -320,6 +321,104 @@ public sealed partial class RowWindowFetchJobTests
         output.WriteLine($"without entries of people: {before}; with {entries}: {after}");
         Assert.Equal(before.Commands, after.Commands);
         Assert.True(after.Pages - before.Pages < entries / 10, $"{entries} entries in other tables cost {after.Pages - before.Pages} pages");
+    }
+
+    /// <summary>
+    /// A template of the year keeps a static table, or one with the months in rows, apart for each month, a column of May too: only tables with
+    /// months in columns and with a copy per period go to the month of the column. The emptied cell lies in the month of its window.
+    /// </summary>
+    /// <remarks>Known red: the look went to May, where the table has no such cell.</remarks>
+    [Theory]
+    [InlineData(TableLayoutKind.Static)]
+    [InlineData(TableLayoutKind.MonthsInRows)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F145")]
+    public async Task The_hourly_job_finds_an_emptied_cell_of_a_year_template_in_a_table_that_is_kept_each_month(TableLayoutKind layout)
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId), 5, layout);
+        await using (var db = sql.CreateContext())
+        {
+            var version = await db.TableInstances.Where(i => i.Id == stand.InstanceId)
+                .Join(db.TableDefs, i => i.TableDefId, t => t.Id, (_, t) => t.SheetDefId)
+                .Join(db.SheetDefs, id => id, s => s.Id, (_, s) => s.TemplateVersionId).SingleAsync();
+            await db.TemplateVersions.Where(v => v.Id == version)
+                .ExecuteUpdateAsync(s => s.SetProperty(v => v.Layout, TemplateLayout.YearWithMonthColumns));
+        }
+
+        await stand.Provider.GetRequiredService<ITemplateLayoutRegistry>().RefreshAsync(CancellationToken.None);
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        await RunAsync(stand, new FakeWindowSource(Result(5m)));
+        Assert.Equal(5m, await NumberAsync(stand));
+        Assert.False(await IsQueuedHourlyAsync(stand));
+
+        await HumanWriteAsync(stand, "R1", Emptied(stand, seen: 5m));
+
+        Assert.True(await IsQueuedHourlyAsync(stand));
+    }
+
+    /// <summary>
+    /// The project starts in March: a number of the whole year is kept there, not in January. A person emptied it in March; the window was read in April.
+    /// </summary>
+    /// <remarks>A guard, green from the start. Mutation: take month 1 of the year as the first one instead of the first in the calendar.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F145")]
+    public async Task The_hourly_look_finds_an_emptied_number_of_the_year_in_a_project_that_starts_in_March()
+    {
+        const int march = 202603;
+        const int april = 202604;
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var chain = await builder.BuildAsync(
+            periodKey: march, columnCount: 2, rowCount: 1, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12, ct: CancellationToken.None);
+        var second = await builder.AddPeriodInstanceAsync(chain, new PeriodKey(april));
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+
+        await using var db = sql.CreateContext();
+        await db.Periods.Where(p => p.ProjectId == chain.ProjectId).ExecuteUpdateAsync(s => s.SetProperty(p => p.State, PeriodState.Open));
+        await db.TemplateVersions.Where(v => v.Id == chain.TemplateVersionId)
+            .ExecuteUpdateAsync(s => s.SetProperty(v => v.Layout, TemplateLayout.YearWithMonthColumns));
+
+        // The table gets a mapping of its own; the source is that of the stand, which switches it off again.
+        var target = chain.ColumnDefIds[1];
+        var start = new ColumnDef(chain.TableDefId, EcrCode.Create($"MS_{chain.TableDefId}"), Name("Start"), 20, CellDataType.Date);
+        var end = new ColumnDef(chain.TableDefId, EcrCode.Create($"ME_{chain.TableDefId}"), Name("End"), 21, CellDataType.Date);
+        db.ColumnDefs.AddRange(start, end);
+        await db.SaveChangesAsync();
+        var map = RowWindowMap.Create(
+            await db.ColumnDefs.AsNoTracking().SingleAsync(c => c.Id == target), start, end, null, RowWindowSummaryKind.Average, isStep: false, stand.StdCubicId);
+        db.RowWindowMaps.Add(map);
+        await db.SaveChangesAsync();
+        map.AddSource(null, stand.SourceEntityId, "tag.year", stand.StdCubicId);
+        var read = new DateTime(2026, 4, 10, 0, 0, 0, DateTimeKind.Utc);
+        db.RowWindowValues.Add(new RowWindowValue(
+            april, second.TableInstanceId, second.RowKeys[0], target, map.Id, stand.SourceEntityId, "tag.year",
+            read.AddDays(-2), read.AddDays(-1), RowWindowSummaryKind.Average, stand.StdCubicId, read));
+        await db.SaveChangesAsync();
+        var sought = new EmptiedWindowCells.Table(second.TableInstanceId, april);
+        Assert.DoesNotContain(sought, await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, CancellationToken.None));
+
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin, IsLateEdit)
+            VALUES (@at, @period, @document, @row, @key, @column, N'5', NULL, @human, N'UserEdit', 0);
+            """,
+            new SqlParameter("@at", read.AddDays(1)),
+            new SqlParameter("@period", march),
+            new SqlParameter("@document", chain.DocumentId),
+            new SqlParameter("@row", chain.RowIds[0]),
+            new SqlParameter("@key", second.RowKeys[0]),
+            new SqlParameter("@column", target),
+            new SqlParameter("@human", stand.HumanId));
+        try
+        {
+            Assert.Contains(sought, await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, CancellationToken.None));
+        }
+        finally
+        {
+            await db.RowWindowMaps.Where(m => m.Id == map.Id).ExecuteUpdateAsync(s => s.SetProperty(m => m.IsActive, false));
+        }
     }
 
     /// <summary>The row is deleted in the month of its record and lives on in the month that keeps the cell: no load reads it any more.</summary>

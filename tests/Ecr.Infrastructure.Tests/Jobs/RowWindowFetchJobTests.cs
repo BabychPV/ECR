@@ -738,12 +738,12 @@ public sealed partial class RowWindowFetchJobTests(SqlServerFixture sql, ITestOu
     }
 
     private async Task<Stand> ArrangeAsync(
-        RowWindowSummaryKind summary, Func<UnitIds, (int Source, int Target)> units, int? monthOfTarget = null)
+        RowWindowSummaryKind summary, Func<UnitIds, (int Source, int Target)> units, int? monthOfTarget = null, TableLayoutKind? layout = null)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var chain = await builder.BuildAsync(
             periodKey: 202601, columnCount: 2, rowCount: 0, rowMode: TableRowMode.Dynamic,
-            layoutKind: monthOfTarget is null ? TableLayoutKind.PerPeriodInstance : TableLayoutKind.MonthsInColumns,
+            layoutKind: layout ?? (monthOfTarget is null ? TableLayoutKind.PerPeriodInstance : TableLayoutKind.MonthsInColumns),
             monthColumns: monthOfTarget is null ? 0 : 12, ct: CancellationToken.None);
         if (monthOfTarget is { } other)
         {
