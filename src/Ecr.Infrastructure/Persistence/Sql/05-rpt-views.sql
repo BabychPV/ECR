@@ -215,25 +215,70 @@ SELECT g.DocumentId, g.SheetDefId, MAX(m.Names) AS Names
  GROUP BY g.DocumentId, g.SheetDefId;
 GO
 
--- F170: the columns that add up months of their own table: their formula reads a month column of it, or a column that does (quarters, then the
--- year). Added to the months such a column counts everything twice. One line a column, joined as a set, as rpt.fn_TotalRows.
-CREATE OR ALTER FUNCTION rpt.fn_MonthSumColumns ()
-RETURNS TABLE
-AS
-RETURN
-WITH reads AS (
-    SELECT f.ColumnDefId, s.Id AS ReadId, s.IsMonthColumn
-      FROM cfg.FormulaDef AS f
-      JOIN cfg.FormulaDependency AS dp ON dp.FormulaDefId = f.Id
-      JOIN cfg.ColumnDef AS s ON s.Id = dp.ColumnDefId AND s.TableDefId = f.TableDefId
-     WHERE f.IsDeleted = 0 AND f.ColumnDefId IS NOT NULL AND s.Id <> f.ColumnDefId
-       AND dp.SourceKind = 0 AND dp.DependsOnKind = 0 AND COALESCE(dp.PeriodOffset, 0) = 0)
-SELECT x.ColumnDefId
-  FROM (SELECT r.ColumnDefId FROM reads AS r WHERE r.IsMonthColumn = 1
-        UNION ALL
-        SELECT r.ColumnDefId FROM reads AS r WHERE r.ReadId IN (SELECT q.ColumnDefId FROM reads AS q WHERE q.IsMonthColumn = 1)) AS x
- GROUP BY x.ColumnDefId;
+-- F170: the kind of a column (Month, YearOfMonths, Common). YearOfMonths: its formula reads a month column of its own table, or a column that does, however
+-- long the way is (quarters, the year, a share of it); added to the months such a column counts them again. The answer lies in the formulas of the
+-- template and does not change once a version is published, so it is worked out once and stored: worked out in a view it went through all formulas,
+-- for each cell where the server expected few cells. No row = not worked out yet, and the views say NULL then, never a kind that may be wrong.
+IF OBJECT_ID(N'rpt.ColumnKind', N'U') IS NULL
+    CREATE TABLE rpt.ColumnKind (
+        ColumnDefId int          NOT NULL,
+        Kind        nvarchar(12) NOT NULL,
+        CONSTRAINT PK_ColumnKind PRIMARY KEY CLUSTERED (ColumnDefId));
 GO
+
+-- Writes rpt.ColumnKind: of one published version, or (NULL) of every published version that lacks a column there. Called by rpt.usp_GenerateTemplateViews
+-- and at the end of this script, so an updated database has the kinds before the first report.
+CREATE OR ALTER PROCEDURE rpt.usp_KeepColumnKinds @TemplateVersionId int = NULL
+WITH EXECUTE AS OWNER
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    CREATE TABLE #columns (ColumnDefId int NOT NULL PRIMARY KEY, TableDefId int NOT NULL, IsMonth bit NOT NULL, OfMonths bit NOT NULL);
+    INSERT INTO #columns (ColumnDefId, TableDefId, IsMonth, OfMonths)
+    SELECT c.Id, c.TableDefId, c.IsMonthColumn, 0
+      FROM cfg.TemplateVersion AS v
+      JOIN cfg.SheetDef  AS s ON s.TemplateVersionId = v.Id
+      JOIN cfg.TableDef  AS t ON t.SheetDefId = s.Id
+      JOIN cfg.ColumnDef AS c ON c.TableDefId = t.Id
+     WHERE v.Status IN (1, 2)
+       AND (v.Id = @TemplateVersionId
+            OR (@TemplateVersionId IS NULL
+                AND EXISTS (SELECT 1 FROM cfg.SheetDef AS s2 JOIN cfg.TableDef AS t2 ON t2.SheetDefId = s2.Id JOIN cfg.ColumnDef AS c2 ON c2.TableDefId = t2.Id
+                             WHERE s2.TemplateVersionId = v.Id AND NOT EXISTS (SELECT 1 FROM rpt.ColumnKind AS k WHERE k.ColumnDefId = c2.Id))));
+
+    IF EXISTS (SELECT 1 FROM #columns)
+    BEGIN
+        CREATE TABLE #reads (ReadId int NOT NULL, ColumnDefId int NOT NULL, PRIMARY KEY (ReadId, ColumnDefId));
+        INSERT INTO #reads (ReadId, ColumnDefId)
+        SELECT DISTINCT dp.ColumnDefId, f.ColumnDefId
+          FROM #columns AS c
+          JOIN cfg.FormulaDef        AS f  ON f.TableDefId = c.TableDefId AND f.ColumnDefId = c.ColumnDefId AND f.IsDeleted = 0
+          JOIN cfg.FormulaDependency AS dp ON dp.FormulaDefId = f.Id AND dp.SourceKind = 0 AND dp.DependsOnKind = 0 AND COALESCE(dp.PeriodOffset, 0) = 0
+          JOIN #columns              AS r  ON r.ColumnDefId = dp.ColumnDefId AND r.TableDefId = c.TableDefId AND r.ColumnDefId <> c.ColumnDefId;
+
+        -- From the months on, one step of formulas at a time; ends when a step adds nothing.
+        DECLARE @added int = 1;
+        WHILE @added > 0
+        BEGIN
+            UPDATE c SET OfMonths = 1
+              FROM #columns AS c
+             WHERE c.OfMonths = 0
+               AND EXISTS (SELECT 1 FROM #reads AS d JOIN #columns AS r ON r.ColumnDefId = d.ReadId AND (r.IsMonth = 1 OR r.OfMonths = 1) WHERE d.ColumnDefId = c.ColumnDefId);
+            SET @added = @@ROWCOUNT;
+        END
+
+        MERGE rpt.ColumnKind WITH (HOLDLOCK) AS k
+        USING (SELECT ColumnDefId, CASE WHEN IsMonth = 1 THEN N'Month' WHEN OfMonths = 1 THEN N'YearOfMonths' ELSE N'Common' END AS Kind FROM #columns) AS n
+           ON n.ColumnDefId = k.ColumnDefId
+         WHEN MATCHED AND k.Kind <> n.Kind THEN UPDATE SET Kind = n.Kind
+         WHEN NOT MATCHED THEN INSERT (ColumnDefId, Kind) VALUES (n.ColumnDefId, n.Kind);
+    END
+
+    DELETE k FROM rpt.ColumnKind AS k WHERE NOT EXISTS (SELECT 1 FROM cfg.ColumnDef AS c WHERE c.Id = k.ColumnDefId);
+END;
+GO
+
 
 -- F170: the name of the record (@Kind 5) or of the unit (7) whose key is @Value, in one language: that language, else the default one, else the code.
 CREATE OR ALTER FUNCTION rpt.fn_LinkNameSql (@Kind tinyint, @Value nvarchar(max), @Language nvarchar(8), @DefaultLanguage nvarchar(8))
@@ -558,7 +603,7 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
                  ELSE CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 1 THEN N'Item' WHEN 2 THEN N'Balance' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header' END END AS nvarchar(10)) AS RowKind,
        COALESCE(own.Names, sd.NameL10n) AS SheetNameL10n,
        CASE WHEN cd.IsMonthColumn = 1 THEN cd.MonthNumber END AS ColumnMonth,
-       CAST(CASE WHEN cd.IsMonthColumn = 1 THEN N'Month' WHEN msc.ColumnDefId IS NOT NULL THEN N'YearOfMonths' ELSE N'Common' END AS nvarchar(12)) AS ColumnKind
+       ck.Kind AS ColumnKind
 FROM doc.CellValue          AS cv
 JOIN doc.TableRow           AS r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId AND r.IsDeleted = 0
 JOIN doc.TableInstance      AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
@@ -585,7 +630,7 @@ LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
 LEFT JOIN rpt.fn_OwnSheetNames() AS own ON own.DocumentId = d.Id AND own.SheetDefId = sd.Id
 LEFT JOIN cfg.RowDef          AS rwd ON rwd.TableDefId = ti.TableDefId AND rwd.RowKey = r.RowKey
 LEFT JOIN rpt.fn_TotalRows() AS tot ON tot.RowDefId = rwd.Id
-LEFT JOIN rpt.fn_MonthSumColumns() AS msc ON msc.ColumnDefId = cd.Id
+LEFT JOIN rpt.ColumnKind AS ck ON ck.ColumnDefId = cd.Id
 WHERE NOT (tv.Layout = 1 AND CASE WHEN cd.IsMonthColumn = 1 THEN ISNULL(cd.MonthNumber, cv.PeriodKey % 100) ELSE 1 END <> cv.PeriodKey % 100
   AND EXISTS (SELECT 1 FROM rpt.fn_OtherMonthOwns(td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own))
   AND cv.IsEmpty = 0
@@ -623,7 +668,7 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
                  ELSE CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 1 THEN N'Item' WHEN 2 THEN N'Balance' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header' END END AS nvarchar(10)) AS RowKind,
        COALESCE(own.Names, sd.NameL10n) AS SheetNameL10n,
        CASE WHEN cd.IsMonthColumn = 1 THEN cd.MonthNumber END AS ColumnMonth,
-       CAST(CASE WHEN cd.IsMonthColumn = 1 THEN N'Month' WHEN msc.ColumnDefId IS NOT NULL THEN N'YearOfMonths' ELSE N'Common' END AS nvarchar(12)) AS ColumnKind
+       ck.Kind AS ColumnKind
 FROM arc.CellValue          AS cv
 JOIN arc.TableRow           AS r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId AND r.IsDeleted = 0
 JOIN arc.TableInstance      AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
@@ -650,7 +695,7 @@ LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
 LEFT JOIN rpt.fn_OwnSheetNames() AS own ON own.DocumentId = d.Id AND own.SheetDefId = sd.Id
 LEFT JOIN cfg.RowDef          AS rwd ON rwd.TableDefId = ti.TableDefId AND rwd.RowKey = r.RowKey
 LEFT JOIN rpt.fn_TotalRows() AS tot ON tot.RowDefId = rwd.Id
-LEFT JOIN rpt.fn_MonthSumColumns() AS msc ON msc.ColumnDefId = cd.Id
+LEFT JOIN rpt.ColumnKind AS ck ON ck.ColumnDefId = cd.Id
 WHERE NOT (tv.Layout = 1 AND CASE WHEN cd.IsMonthColumn = 1 THEN ISNULL(cd.MonthNumber, cv.PeriodKey % 100) ELSE 1 END <> cv.PeriodKey % 100
   AND EXISTS (SELECT 1 FROM rpt.fn_OtherMonthOwns(td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own))
   AND cv.IsEmpty = 0
@@ -685,7 +730,7 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
                  ELSE CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 1 THEN N'Item' WHEN 2 THEN N'Balance' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header' END END AS nvarchar(10)) AS RowKind,
        COALESCE(own.Names, sd.NameL10n) AS SheetNameL10n,
        CASE WHEN cd.IsMonthColumn = 1 THEN cd.MonthNumber END AS ColumnMonth,
-       CAST(CASE WHEN cd.IsMonthColumn = 1 THEN N'Month' WHEN msc.ColumnDefId IS NOT NULL THEN N'YearOfMonths' ELSE N'Common' END AS nvarchar(12)) AS ColumnKind
+       ck.Kind AS ColumnKind
 FROM rpt.fn_LateYearCells() AS cv
 JOIN doc.Document           AS d  ON d.Id = cv.DocumentId
 JOIN doc.Project            AS p  ON p.Id = cv.ProjectId
@@ -706,7 +751,7 @@ LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
 LEFT JOIN rpt.fn_OwnSheetNames() AS own ON own.DocumentId = d.Id AND own.SheetDefId = sd.Id
 LEFT JOIN cfg.RowDef          AS rwd ON rwd.TableDefId = cv.TableDefId AND rwd.RowKey = cv.RowKey
 LEFT JOIN rpt.fn_TotalRows() AS tot ON tot.RowDefId = rwd.Id
-LEFT JOIN rpt.fn_MonthSumColumns() AS msc ON msc.ColumnDefId = cd.Id;
+LEFT JOIN rpt.ColumnKind AS ck ON ck.ColumnDefId = cd.Id;
 GO
 
 -- Q-17.slotmap (P3, ON <= 1,2x OFF): READ MODEL слотів вʼюх із маршрутизацією місяців (@MonthRouting = 1). Рядок = (вʼюха,
@@ -1647,6 +1692,9 @@ BEGIN
         THROW 50017, N'rpt.usp_GenerateTemplateViews: @DdlLockTimeoutMs, @DdlMaxAttempts і @DdlTotalBudgetMs мають бути додатними.', 1;
     DECLARE @ddlWrap nvarchar(200) = N'SET LOCK_TIMEOUT ' + CAST(@ddlWait AS nvarchar(10)) + N'; EXEC sys.sp_executesql @d;';
     DECLARE @ddlAttempt int, @blocked int = 0, @blockedWho nvarchar(2000);
+
+    -- F170: before anything that may skip or refuse a view: the long views of the version need the kinds of its columns too.
+    EXEC rpt.usp_KeepColumnKinds @TemplateVersionId;
 
     -- Відбиток входів рахується ДО генерації: зміна шаблону посеред неї не загубиться (наступний старт побачить різницю).
     DECLARE @fp varchar(64) = rpt.fn_ViewsFingerprint(@MonthRouting);
@@ -5299,7 +5347,7 @@ SELECT t.Code AS TemplateCode, tv.[Version] AS TemplateVersion, sd.Code AS Sheet
             (SELECT mv.Name + CASE WHEN EXISTS (SELECT 1 FROM cfg.ColumnDef AS s WHERE s.TableDefId = cd.TableDefId AND s.IsDeleted = 0 AND s.Code = mv.Name) THEN N'_M' ELSE N'' END
                FROM (SELECT CASE WHEN LEN(cd.Code) > 4 AND RIGHT(cd.Code, 4) = N'_M' + RIGHT(N'0' + CAST(cd.MonthNumber AS nvarchar(3)), 2) THEN LEFT(cd.Code, LEN(cd.Code) - 4)
                                  ELSE (SELECT f.Family FROM rpt.fn_MonthFamilies(cd.TableDefId) AS f WHERE f.ColumnDefId = cd.Id) END AS Name) AS mv) END AS MonthViewColumn,
-       CAST(CASE WHEN cd.IsMonthColumn = 1 THEN N'Month' WHEN msc.ColumnDefId IS NOT NULL THEN N'YearOfMonths' ELSE N'Common' END AS nvarchar(12)) AS ColumnKind,
+       ck.Kind AS ColumnKind,
        u.Code AS UnitCode,
        (SELECT n.Name FROM rpt.fn_NameIn(u.NameL10n, u.Code, l.Language, l.DefaultLanguage) AS n) AS UnitName,
        rg.Code AS RegistryCode,
@@ -5313,7 +5361,7 @@ SELECT t.Code AS TemplateCode, tv.[Version] AS TemplateVersion, sd.Code AS Sheet
   JOIN rpt.fn_Languages()  AS l  ON l.IsActive = 1
   LEFT JOIN uom.Unit       AS u  ON u.Id = cd.UnitId
   LEFT JOIN cfg.RegistryDef AS rg ON rg.Id = cd.LookupRegistryDefId
-  LEFT JOIN rpt.fn_MonthSumColumns() AS msc ON msc.ColumnDefId = cd.Id
+  LEFT JOIN rpt.ColumnKind AS ck ON ck.ColumnDefId = cd.Id
  WHERE cd.IsDeleted = 0;
 GO
 
@@ -5807,4 +5855,11 @@ IF OBJECT_ID(N'sec.DataProtectionKey', N'U') IS NOT NULL
     DENY SELECT ON OBJECT::sec.DataProtectionKey TO ecr_viewer;
 IF OBJECT_ID(N'sec.[User]', N'U') IS NOT NULL
     DENY SELECT ON OBJECT::sec.[User] (PasswordHash, SecurityStamp) TO ecr_viewer;
+GO
+
+-- F170: the kinds of the columns of published versions that have none yet (a database that is updated), and the function that worked them out before.
+EXEC rpt.usp_KeepColumnKinds;
+GO
+IF OBJECT_ID(N'rpt.fn_MonthSumColumns', N'IF') IS NOT NULL
+    DROP FUNCTION rpt.fn_MonthSumColumns;
 GO
