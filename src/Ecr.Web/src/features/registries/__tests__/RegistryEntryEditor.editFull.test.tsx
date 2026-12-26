@@ -90,6 +90,7 @@ function serve(): { posted: Record<string, unknown>[]; gets: string[] } {
         gets.push(url);
         return json(Detail);
       }
+      if (url.includes('/api/v1/registries/CHEM/value-readers')) return json({ total: 0, mayRead: 0, namesShown: true, items: [] });
       if (url.endsWith('/api/v1/registries/CHEM/entries') && init?.method === 'POST') {
         posted.push(JSON.parse(String(init.body)) as Record<string, unknown>);
         return json({ id: 7 });

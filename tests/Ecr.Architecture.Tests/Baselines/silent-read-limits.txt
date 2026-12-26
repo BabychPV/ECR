@@ -102,6 +102,7 @@ told|src/Ecr.Application/Projects/ProjectStreamEnforcementHandlers.cs|Take(Proje
 told|src/Ecr.Application/Registries/Deletion/RegistryDeletionHandler.cs|Take(10)|1|the count stands beside the examples
 told|src/Ecr.Application/Registries/GetRegistryEntryUsageHandler.cs|FindEntryDocumentsAsync(UsageResponse.PageSize)|1|the answer has a mark or the total
 told|src/Ecr.Application/Registries/GetRegistryUsageHandler.cs|FindDefinitionUsageAsync(UsageResponse.PageSize)|1|the answer has a mark or the total
+told|src/Ecr.Application/Registries/Retirement/GetRegistryValueReadersHandler.cs|Take(UsageResponse.PageSize)|1|the answer has the total
 told|src/Ecr.Application/Registries/Impact/RegistryImpactHandlers.cs|ListImpactedAsync(IRegistryImpactStore.MaxRows)|1|the answer has a mark or the total
 told|src/Ecr.Application/Registries/Keys/CheckRegistryKeyHandler.cs|Take(SampleLimit)|1|the count stands beside the examples
 told|src/Ecr.Application/Registries/Keys/RegistryKeyEmptyParts.cs|Take(SampleLimit)|1|the count stands beside the examples
