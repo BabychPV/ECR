@@ -153,7 +153,11 @@ public sealed class TableInstanceByIdLookupTests(SqlServerFixture sql) : IDispos
                 join project in db.Projects.AsNoTracking() on document.ProjectId equals project.Id
                 select new Application.Ports.TableInstanceRef(
                     instance.Id, instance.DocumentId, instance.TableDefId,
-                    project.TemplateVersionId, instance.PeriodKeyValue, null, false, document.ProjectId, document.CreatedByUserId))
+                    project.TemplateVersionId, instance.PeriodKeyValue, null, false, document.ProjectId, document.CreatedByUserId)
+                {
+                    // Read with the instance and nothing found, not "not read" (null): these documents have no approval.
+                    HasLateColumns = false,
+                })
             .SingleAsync();
 
     private AccessDecisionService Service(EcrDbContext db)
