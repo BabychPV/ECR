@@ -1,0 +1,147 @@
+// tests/Ecr.Api.Tests/ScriptOwnerPeriodReadersRunSqlTests.Compilations.cs
+using System.Globalization;
+using Ecr.Application.Ports;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Ecr.Api.Tests;
+
+/// <content>
+/// F182: a worker child kept about three compiled methods more after every round of recalculations. A query whose text or shape holds an id is
+/// compiled for every document, month or run, and its compiled form stays.
+/// </content>
+public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
+{
+    private const int CompilationRounds = 36;
+
+    /// <summary>After these rounds every kind of round below was run twice.</summary>
+    private const int CompilationWarmUp = 12;
+
+    /// <summary>Each round has a document of its own, a changed number, another month and new runs; the kinds of rounds repeat every six.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F182")]
+    public async Task A_recalculation_of_another_document_compiles_no_query_anew()
+    {
+        var measured = await CompilationsAsync((_, _) => Task.CompletedTask);
+
+        Assert.True(measured.Later.Length == 0, measured.Text);
+        Assert.True(measured.EntriesAtTheEnd == measured.EntriesAfterWarmUp, measured.Text);
+    }
+
+    /// <summary>The overview of the year is asked after every recalculation: the runs are new each time.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F182")]
+    public async Task The_numbers_of_the_year_after_new_runs_compile_no_query_anew()
+    {
+        var measured = await CompilationsAsync(async (harness, world) =>
+        {
+            foreach (var aggregate in new[] { true, false })
+            {
+                var facts = await harness.UseAsync(s => s.GetRequiredService<ICalculationYearReader>().ReadYearAsync(
+                    new CalculationYearReadRequest(
+                        world.Doc.DocumentId, [Period(1), Period(2), Period(3)], [world.Instances[1], world.Instances[2]],
+                        [world.InputColumns[1]], IncludeRows: !aggregate, SliceResults: !aggregate, Aggregate: aggregate),
+                    CancellationToken.None));
+                Assert.NotEmpty(facts.Runs);
+            }
+        });
+
+        Assert.True(measured.Later.Length == 0, measured.Text);
+        Assert.True(measured.EntriesAtTheEnd == measured.EntriesAfterWarmUp, measured.Text);
+    }
+
+    /// <summary>The recorder itself: a number in the text is a new query each time, a parameter is not.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F182")]
+    public async Task A_number_in_the_text_of_a_query_is_told_as_a_compilation()
+    {
+        await using var harness = NewHarness();
+        using var recorder = new EfCompilationRecorder();
+        for (var i = 1; i <= 4; i++)
+        {
+            recorder.Round = i;
+            await harness.UseAsync(s => s.GetRequiredService<EcrDbContext>().Database
+                .SqlQueryRaw<int>("SELECT " + (182_000 + i).ToString(CultureInfo.InvariantCulture) + " AS Value").ToListAsync());
+            await harness.UseAsync(s => s.GetRequiredService<EcrDbContext>().Database
+                .SqlQueryRaw<int>("SELECT {0} AS Value", 182_000 + i).ToListAsync());
+        }
+
+        Assert.Equal([1, 2, 3, 4], recorder.Compilations.Where(c => c.Query.Contains("SELECT 182", StringComparison.Ordinal)).Select(c => c.Round));
+        Assert.Equal([1], recorder.Compilations.Where(c => c.Query.Contains("SELECT {0}", StringComparison.Ordinal)).Select(c => c.Round));
+    }
+
+    private sealed record Compiled(string Later, int EntriesAfterWarmUp, int EntriesAtTheEnd, string Text);
+
+    private async Task<Compiled> CompilationsAsync(Func<Harness, World, Task> after)
+    {
+        var world = await ArrangeAsync();
+        await SetInputAsync(world, month: 2, 10m);
+        await CloneDocumentAsync(world, CompilationRounds - 1);
+        var worlds = await WorldsOfAsync(world);
+        Assert.Equal(CompilationRounds, worlds.Count);
+
+        await using var harness = NewHarness();
+        await harness.RefreshRegistryAsync();
+        using var recorder = new EfCompilationRecorder();
+        var (entries, methods) = (new List<int>(), new List<int>());
+        var jobs = 0;
+        for (var round = 0; round < CompilationRounds; round++)
+        {
+            recorder.Round = round + 1;
+            var own = worlds[round];
+            var month = (round % 3) + 1;
+            await SetInputAsync(own, month, 100m + round);
+
+            // The first run of a document, then a change of a month and its run with the passes it asks for.
+            await harness.RunAsync(own, round % 2 == 0 ? null : Period(month));
+            jobs += 1 + (await harness.DrainAsync()).Count;
+            await SetInputAsync(own, month, 500m + round);
+            await harness.RunAsync(own, Period(month));
+            jobs += 1 + (await harness.DrainAsync()).Count;
+            await after(harness, own);
+            entries.Add(await harness.UseAsync(s => Task.FromResult(EfCompilationRecorder.CacheEntries(s.GetRequiredService<EcrDbContext>()))));
+            methods.Add(recorder.DynamicMethodsSoFar);
+        }
+
+        // The changes asked for passes of the readers too, so more ran than the two jobs of each round.
+        Assert.True(jobs > CompilationRounds * 2, $"only {jobs} jobs");
+        var later = recorder.From(CompilationWarmUp + 1);
+        var text = string.Create(
+            CultureInfo.InvariantCulture,
+            $"{jobs} jobs in {CompilationRounds} rounds. Queries compiled in each round: {string.Join(' ', Enumerable.Range(1, CompilationRounds).Select(r => recorder.Compilations.Count(c => c.Round == r)))}\nEntries kept after each round: {string.Join(' ', entries)}\nMethods built at run time so far: {string.Join(' ', methods)}\nCompiled after round {CompilationWarmUp}:\n{later}");
+        output.WriteLine(text);
+        return new Compiled(later, entries[CompilationWarmUp - 1], entries[^1], text);
+    }
+
+    /// <summary>The document of the world and its copies, each as a world of its own.</summary>
+    private static async Task<List<World>> WorldsOfAsync(World world)
+    {
+        await using var db = world.Builder.CreateContext();
+        var documents = await db.Documents.AsNoTracking().Where(d => d.ProjectId == world.Doc.ProjectId).OrderBy(d => d.Id).Select(d => d.Id).ToListAsync();
+        var instances = await db.TableInstances.AsNoTracking()
+            .Where(i => documents.Contains(i.DocumentId) && i.TableDefId == world.Doc.TableDefId)
+            .Select(i => new { i.Id, i.DocumentId, i.PeriodKeyValue }).ToListAsync();
+        var ids = instances.ConvertAll(i => i.Id);
+        var rows = await db.TableRows.AsNoTracking().Where(r => ids.Contains(r.TableInstanceId)).Select(r => new { r.Id, r.TableInstanceId }).ToListAsync();
+        var rowOf = rows.ToLookup(r => r.TableInstanceId, r => r.Id);
+        return documents.ConvertAll(id =>
+        {
+            var own = instances.Where(i => i.DocumentId == id).ToDictionary(i => i.PeriodKeyValue % 100, i => i.Id);
+            return world with
+            {
+                Doc = world.Doc with { DocumentId = id, TableInstanceId = own[1] },
+                Instances = own,
+                Rows = own.ToDictionary(i => i.Key, i => rowOf[i.Value].First()),
+            };
+        });
+    }
+}
