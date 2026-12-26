@@ -307,9 +307,26 @@ public sealed partial class FieldMapConversionStore(
             .Select(b => new ConvertedCellTarget(b.Id, b.TableDefId, b.ColumnDefId, b.RowKey))
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        if (cells.Count > 0)
+        if (cells.Count == 0)
+        {
+            return;
+        }
+
+        // One command for the whole project or year: measured 50-60 s for 120 000 typed cells with three entries each, so the limit of ordinary commands
+        // would refuse a large project every time. The night has a longer limit already, and it stays.
+        var previousTimeout = db.Database.GetCommandTimeout();
+        if (previousTimeout is null or (> 0 and < DocumentVersionMigrationStore.ApplyCommandTimeoutSeconds))
+        {
+            db.Database.SetCommandTimeout(DocumentVersionMigrationStore.ApplyCommandTimeoutSeconds);
+        }
+
+        try
         {
             _ = await KeepAsync(cells, CreateCellBindingsHandler.ManualReason, null, at, (fromPeriodKey, toPeriodKey, projectId), ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            db.Database.SetCommandTimeout(previousTimeout);
         }
     }
 

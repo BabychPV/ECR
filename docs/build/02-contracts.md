@@ -4868,7 +4868,8 @@ public interface ISourceEventMapStore
 
 `KeepHumanCellsOfReturnedMonthsAsync(projectId?, fromPeriodKey, toPeriodKey, at)`: the same marks for months that came back from the archive, where a
 connection made meanwhile found no numbers. Submitted and approved months get them too; the mark names the one who made the connection. Called by
-`ArchiveRestoreExecutor` for the whole year (`projectId` is `null`) and by `UnarchiveProjectHandler` for the project it opens.
+`ArchiveRestoreExecutor` for the whole year (`projectId` is `null`) and by `UnarchiveProjectHandler` for the project it opens. The command may run
+for an hour, or as long as the caller allows when that is more; `UnarchiveProjectHandler` locks the project first (`IProjectTemplateStore.LockProjectAsync`).
 
 #### `ICellFillers` - one machine writes a cell
 
