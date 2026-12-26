@@ -162,7 +162,7 @@ public sealed partial class ReportViewYearComputedTests
         }
     }
 
-    /// <param name="Number">The version the document is on.</param>
+    /// <summary>The document, its version (New) and the number of that version.</summary>
     private sealed record LateWorld(string Template, Version New, long Doc, string Number);
 
     /// <summary>
