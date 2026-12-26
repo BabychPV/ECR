@@ -2,6 +2,7 @@ using System.Globalization;
 using Ecr.Application.Common;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Documents.VersionMigration;
@@ -22,7 +23,7 @@ public sealed record DocumentVersionMoveDto(
     bool TypedColumnsOmitted);
 
 /// <summary>Moves of the project of the document to other versions of the template, newest first (F191).</summary>
-/// <param name="Moves">The moves; empty - none since the system began to keep them.</param>
+/// <param name="Moves">The moves since the document was created; empty - none since the system began to keep them.</param>
 /// <param name="OlderOmitted">The project has older moves that are not here.</param>
 public sealed record DocumentVersionMovesDto(IReadOnlyList<DocumentVersionMoveDto> Moves, bool OlderOmitted);
 
@@ -30,13 +31,16 @@ public sealed record DocumentVersionMovesDto(IReadOnlyList<DocumentVersionMoveDt
 /// <remarks>
 /// ⛔ Refused exactly as the card of the document is: the same <c>404</c> for a document of others and for a missing one.
 ///
+/// A move before the document was created did not touch it and is not shown. A move older than the archive threshold of the journal is not shown
+/// either: only the live journal is read.
+///
 /// ⛔ The name of a column the reader may not see is not told, and not that there was one. A code of a version the project has left may belong to a
 /// column that is closed under its present code: it is shown only to one from whom nothing in the document is hidden, others learn that the list is
 /// not whole.
 /// </remarks>
 public sealed class GetDocumentVersionMovesHandler(
     IAuditReader audit,
-    IDocumentStore documents,
+    IRepository<Document, long> documents,
     IAccessDecisionService access,
     ICurrentUser currentUser,
     IMonthColumnRouter? monthRouter = null)
@@ -72,14 +76,19 @@ public sealed class GetDocumentVersionMovesHandler(
         var months = calendar is null
             ? [periodKey]
             : await DocumentVisibility.VisiblePeriodsAsync(access, profile, documentId, calendar, ct).ConfigureAwait(false);
-        var templateId = await documents.FindTemplateIdAsync(documentId, ct).ConfigureAwait(false);
 
-        var olderOmitted = records.Count > MaxMoves;
+        // One command: the template and the age of the document.
+        var document = await documents.FindAsync(documentId, ct).ConfigureAwait(false) ?? throw DocumentVisibility.NotFound(documentId);
+
+        // Newest first: when the first one that is left out is older than the document, all that are left out are.
+        var cut = records.Count > MaxMoves;
+        var olderOmitted = cut && records[MaxMoves].ChangedAt >= document.CreatedAt;
         List<(StructureChangeView Entry, VersionMoveRecord Move)> touched = [];
-        foreach (var entry in records.SkipLast(olderOmitted ? 1 : 0))
+        foreach (var entry in records.SkipLast(cut ? 1 : 0))
         {
-            if (VersionMoveRecord.Read(entry.NewJson) is { } move
-                && (templateId is { } own ? own == move.TemplateId : move.IsMain)
+            if (entry.ChangedAt >= document.CreatedAt
+                && VersionMoveRecord.Read(entry.NewJson) is { } move
+                && (document.TemplateId is { } own ? own == move.TemplateId : move.IsMain)
                 && months.Any(m => m >= move.FromPeriodKey))
             {
                 touched.Add((entry, move));

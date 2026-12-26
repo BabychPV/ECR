@@ -5,6 +5,7 @@ using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.TestKit;
 using NSubstitute;
@@ -19,6 +20,7 @@ public sealed class DocumentVersionMovesTests
     private const int Month = 209903;
     private const int UserId = 7;
     private const int TemplateId = 3;
+    private const int OtherTemplateId = 4;
     private static readonly DateTime At = new(2099, 4, 1, 6, 0, 0, DateTimeKind.Utc);
 
     /// <summary>
@@ -112,6 +114,47 @@ public sealed class DocumentVersionMovesTests
         Assert.Equal(olderOmitted, answer.OlderOmitted);
     }
 
+    /// <summary>
+    /// In a project with two templates a document shows the moves of its own one; a document of the main template may name it or have no template.
+    /// </summary>
+    /// <remarks>Mutation: <c>own == move.TemplateId</c> - always true.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Finding", "F191")]
+    [InlineData(null, "main")]
+    [InlineData(TemplateId, "main")]
+    [InlineData(OtherTemplateId, "other")]
+    public async Task A_document_shows_the_moves_of_its_own_template(int? own, string expected)
+    {
+        var world = new World(
+            denied: false, own, At,
+            Entry(new VersionMoveRecord(TemplateId, true, "1", "main", 0, [], 0)),
+            Entry(new VersionMoveRecord(OtherTemplateId, false, "1", "other", 0, [], 0)));
+
+        var answer = await world.Handler.HandleAsync(DocumentId, Month, year: false, CancellationToken.None).ConfigureAwait(true);
+
+        Assert.Equal(expected, Assert.Single(answer.Moves).ToVersion);
+    }
+
+    /// <summary>A move before the document was created did not touch it; those left out are older still, so nothing is said of them.</summary>
+    /// <remarks>Mutations: do not compare the moments; say "older moves" by the count alone.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Finding", "F191")]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public async Task A_move_before_the_document_was_created_is_not_shown(int createdMinutesLater, bool shown)
+    {
+        var entry = Entry(new VersionMoveRecord(TemplateId, true, "1", "2", 0, [], 0));
+        var world = new World(
+            denied: false, templateId: null, At.AddMinutes(createdMinutesLater),
+            [.. Enumerable.Repeat(entry, GetDocumentVersionMovesHandler.MaxMoves + 1)]);
+
+        var answer = await world.Handler.HandleAsync(DocumentId, Month, year: false, CancellationToken.None).ConfigureAwait(true);
+
+        Assert.Equal((shown ? GetDocumentVersionMovesHandler.MaxMoves : 0, shown), (answer.Moves.Count, answer.OlderOmitted));
+    }
+
     private static StructureChangeView Entry(VersionMoveRecord record) => new(
         At, VersionMoveRecord.EntityType, AccessBuilder.ProjectId, VersionMoveRecord.Operation, null,
         JsonSerializer.Serialize(record, JsonSerializerOptions.Web), null, UserId, "Olena Koval");
@@ -127,6 +170,11 @@ public sealed class DocumentVersionMovesTests
     private sealed class World
     {
         public World(bool denied, params StructureChangeView[] entries)
+            : this(denied, templateId: null, At, entries)
+        {
+        }
+
+        public World(bool denied, int? templateId, DateTime created, params StructureChangeView[] entries)
         {
             var template = new TemplateBuilder();
             var table = template.Table(template.Sheet("S1"), "T1");
@@ -156,7 +204,11 @@ public sealed class DocumentVersionMovesTests
                     Arg.Any<int>(), Arg.Any<CancellationToken>())
                 .Returns(call => entries.Take(call.ArgAt<int>(2)).ToList());
 
-            Handler = new GetDocumentVersionMovesHandler(audit, Substitute.For<IDocumentStore>(), Access, user);
+            var documents = Substitute.For<IRepository<Document, long>>();
+            documents.FindAsync(DocumentId, Arg.Any<CancellationToken>())
+                .Returns(new Document(AccessBuilder.ProjectId, "D", createdByUserId: 1, created, templateId));
+
+            Handler = new GetDocumentVersionMovesHandler(audit, documents, Access, user);
         }
 
         public IAccessDecisionService Access { get; } = Substitute.For<IAccessDecisionService>();

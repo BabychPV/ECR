@@ -15227,7 +15227,7 @@
         "description": "Moves of the project of the document to other versions of the template, newest first (F191).",
         "properties": {
           "moves": {
-            "description": "The moves; empty - none since the system began to keep them.",
+            "description": "The moves since the document was created; empty - none since the system began to keep them.",
             "items": {
               "$ref": "#/components/schemas/DocumentVersionMoveDto"
             },

@@ -49762,7 +49762,7 @@ export interface components {
         };
         /** @description Moves of the project of the document to other versions of the template, newest first (F191). */
         DocumentVersionMovesDto: {
-            /** @description The moves; empty - none since the system began to keep them. */
+            /** @description The moves since the document was created; empty - none since the system began to keep them. */
             moves: components["schemas"]["DocumentVersionMoveDto"][];
             /** @description The project has older moves that are not here. */
             olderOmitted: boolean;
