@@ -133,7 +133,7 @@ public sealed partial class FieldMapConversionStore
 
     /// <inheritdoc />
     public async Task<int> KeepHumanCellsOfProjectAsync(
-        int projectId, int sourceVersionId, IReadOnlyCollection<ConvertedCellTarget> cells, IReadOnlyCollection<VersionMigrationMonthColumn>? monthColumns,
+        int projectId, IReadOnlyCollection<ConvertedCellTarget> cells, IReadOnlyCollection<VersionMigrationMonthColumn>? monthColumns,
         string reason, int userId, DateTime at, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(cells);
@@ -149,9 +149,9 @@ public sealed partial class FieldMapConversionStore
                 .Select(c => new { c.Id, c.Code, c.IsMonthColumn, c.MonthNumber }).ToListAsync(ct).ConfigureAwait(false))
             .ToDictionary(c => c.Id, c => new ColumnOfToday(c.Code, c.IsMonthColumn ? c.MonthNumber : null));
 
-        // This move is not committed: its own map is given, and what is remembered is asked for the version the project leaves.
+        // This move is not committed: its own map is given.
         var entries = monthColumns is null
-            ? new EntriesUnderCodesOfToday(db, moves, versionId: sourceVersionId)
+            ? new EntriesUnderCodesOfToday(db, moves)
             : new EntriesUnderCodesOfToday(db, known: EntriesUnderCodesOfToday.MovesOf(monthColumns));
         var renamed = await entries.OfTablesAsync(projectId, documentId, tables, today, ct).ConfigureAwait(false);
 

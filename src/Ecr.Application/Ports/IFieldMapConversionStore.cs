@@ -72,7 +72,6 @@ public interface IFieldMapConversionStore
     /// submitted or approved month, and with the entries people made under the former columns.
     /// </summary>
     /// <param name="projectId">Project.</param>
-    /// <param name="sourceVersionId">The version it leaves.</param>
     /// <param name="cells">Targets only the new version binds.</param>
     /// <param name="monthColumns">When this move gives each month a column of its own: which one. Otherwise <c>null</c>.</param>
     /// <param name="reason">System reason of the mark.</param>
@@ -81,7 +80,7 @@ public interface IFieldMapConversionStore
     /// <param name="ct">Cancellation.</param>
     /// <returns>How many numbers have got a mark.</returns>
     public Task<int> KeepHumanCellsOfProjectAsync(
-        int projectId, int sourceVersionId, IReadOnlyCollection<ConvertedCellTarget> cells,
+        int projectId, IReadOnlyCollection<ConvertedCellTarget> cells,
         IReadOnlyCollection<Documents.VersionMigration.VersionMigrationMonthColumn>? monthColumns, string reason, int userId, DateTime at, CancellationToken ct);
 }
 

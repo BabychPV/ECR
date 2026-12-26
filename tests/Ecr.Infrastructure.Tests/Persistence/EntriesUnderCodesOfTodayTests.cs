@@ -35,19 +35,46 @@ public sealed class EntriesUnderCodesOfTodayTests(SqlServerFixture sql)
             }.OrderBy(e => (e.Id, e.Month)),
             (await OfMonthsAsync(entries, s)).OrderBy(e => (e.Id, e.Month)));
 
-        // The moves of a project are read once, however many tables the load asks for: an event that comes meanwhile is not seen.
+        // An event that comes meanwhile is seen, by the same load too.
         await EventAsync(s, """[{"o":%F,"m":3,"n":%4}]""");
-        Assert.Equal(4, (await OfMonthsAsync(entries, s)).Count);
-        Assert.Equal(6, (await OfMonthsAsync(new EntriesUnderCodesOfToday(db), s)).Count);
+        Assert.Equal(6, (await OfMonthsAsync(entries, s)).Count);
     }
 
-    /// <summary>The answer of a project is remembered for the version its tables are on, and for no other.</summary>
-    /// <remarks>Mutation: remember it under the project alone.</remarks>
+    /// <summary>
+    /// A second move of the project after the answer was remembered, on the same version of this template too: that of another of its templates, or one
+    /// made by another server. Both servers see it at the next load, also when its transaction ended an hour after the time in its event.
+    /// </summary>
+    /// <remarks>Mutation: answer from the memory without reading the events since.</remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "F188")]
-    public async Task The_moves_are_remembered_for_the_version_of_the_project()
+    public async Task A_move_that_comes_after_the_answer_was_remembered_is_seen()
+    {
+        var s = await ArrangeAsync();
+        await using var db = s.Db;
+        using var one = new MonthMoveMemory();
+        using var other = new MonthMoveMemory();
+        await EventAsync(s, """[{"o":%F,"m":3,"n":%3}]""");
+        foreach (var memory in new[] { one, other })
+        {
+            Assert.Equal(2, (await OfMonthsAsync(new EntriesUnderCodesOfToday(db, memory), s)).Count);
+        }
+
+        await EventAsync(s, """[{"o":%F,"m":4,"n":%4}]""", ago: 60);
+        foreach (var memory in new[] { one, other })
+        {
+            Assert.Equal(4, (await OfMonthsAsync(new EntriesUnderCodesOfToday(db, memory), s)).Count);
+            Assert.Equal(4, (await OfMonthsAsync(new EntriesUnderCodesOfToday(db, memory), s)).Count);
+        }
+    }
+
+    /// <summary>The events before the answer are not read again: this is what the memory is for.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F188")]
+    public async Task Old_events_are_not_read_again()
     {
         var s = await ArrangeAsync();
         await using var db = s.Db;
@@ -55,9 +82,8 @@ public sealed class EntriesUnderCodesOfTodayTests(SqlServerFixture sql)
         await EventAsync(s, """[{"o":%F,"m":3,"n":%3}]""");
         Assert.Equal(2, (await OfMonthsAsync(new EntriesUnderCodesOfToday(db, memory), s)).Count);
 
-        await EventAsync(s, """[{"o":%F,"m":4,"n":%4}]""");
+        await EventAsync(s, """[{"o":%F,"m":4,"n":%4}]""", ago: 3 * 24 * 60);
         Assert.Equal(2, (await OfMonthsAsync(new EntriesUnderCodesOfToday(db, memory), s)).Count);
-        Assert.Equal(4, (await OfMonthsAsync(new EntriesUnderCodesOfToday(db, memory, versionId: s.Doc.TemplateVersionId), s)).Count);
     }
 
     /// <summary>No event says where the months went, or its text is cut: the same columns by the usual code, and every one of them in doubt.</summary>
@@ -122,7 +148,7 @@ public sealed class EntriesUnderCodesOfTodayTests(SqlServerFixture sql)
 
     private int[] _third = [];
 
-    private static async Task<(int TableId, int[] Columns)> VersionAsync(EcrDbContext db, TestDocument doc, string number, int layout, (string Code, int? Month)[] columns)
+    internal static async Task<(int TableId, int[] Columns)> VersionAsync(EcrDbContext db, TestDocument doc, string number, int layout, (string Code, int? Month)[] columns)
     {
         var tableId = await db.Database.SqlQuery<int>($"""
             SET NOCOUNT ON;
@@ -151,7 +177,7 @@ public sealed class EntriesUnderCodesOfTodayTests(SqlServerFixture sql)
         return (tableId[0], [.. ids]);
     }
 
-    private async Task EventAsync(Moves s, string map, bool closed = true)
+    private async Task EventAsync(Moves s, string map, bool closed = true, int ago = 0)
     {
         var text = $$"""{"projectId":{{s.Doc.ProjectId}},"fromVersionId":{{await VersionOfAsync(s.Db, s.SecondF)}},"toVersionId":{{await VersionOfAsync(s.Db, _third[0])}},"monthColumns":"""
             + map.Replace("%F", $"{s.SecondF}", StringComparison.Ordinal).Replace("%3", $"{_third[0]}", StringComparison.Ordinal)
@@ -159,7 +185,7 @@ public sealed class EntriesUnderCodesOfTodayTests(SqlServerFixture sql)
             + (closed ? "}" : string.Empty);
         var user = await CellSourceBindingTestKit.AnyUserIdAsync(s.Db);
         await s.Db.Database.ExecuteSqlAsync($"""
-            INSERT INTO aud.SecurityEvent (ChangedAt, EventType, DetailsJson, ChangedByUserId) VALUES (SYSUTCDATETIME(), N'DocumentVersionMigrated', {text}, {user})
+            INSERT INTO aud.SecurityEvent (ChangedAt, EventType, DetailsJson, ChangedByUserId) VALUES (DATEADD(minute, {-ago}, SYSUTCDATETIME()), N'DocumentVersionMigrated', {text}, {user})
             """);
     }
 

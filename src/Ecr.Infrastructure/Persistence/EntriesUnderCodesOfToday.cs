@@ -28,17 +28,17 @@ internal sealed record ColumnOfToday(string Code, int? Month);
 /// </remarks>
 /// <param name="db">Context.</param>
 /// <param name="memory">Answers kept for the process; <c>null</c> - only for this instance.</param>
-/// <param name="versionId">The version of the template whose remembered answer counts; <c>null</c> - that of the asked tables.</param>
 /// <param name="known">The moves, when the caller knows them.</param>
 internal sealed class EntriesUnderCodesOfToday(
-    EcrDbContext db, MonthMoveMemory? memory = null, int? versionId = null, IReadOnlyList<MonthMove>? known = null)
+    EcrDbContext db, MonthMoveMemory? memory = null, IReadOnlyList<MonthMove>? known = null)
 {
     internal const string None = "[]";
 
-    /// <summary>The maps of all moves of a project to months in columns; a line of zeros says that there was such a move, also when it had no map.</summary>
+    /// <summary>The maps of the moves of a project to months in columns, of all or of those since <c>@after</c>; a line of zeros says that there was such a move, also when it had no map.</summary>
     internal const string MonthMovesSql = $"""
-        DECLARE @since datetime2(3) =
-            (SELECT DATEADD(day, -1, MIN(v.CreatedAt))
+        DECLARE @since datetime2(3) = @after;
+        IF @since IS NULL
+            SET @since = (SELECT DATEADD(day, -1, MIN(v.CreatedAt))
                FROM cfg.TemplateVersion AS v
               WHERE v.Layout = 1
                 AND EXISTS (SELECT 1 FROM cfg.TemplateVersion AS former WHERE former.TemplateId = v.TemplateId AND former.Layout = 0)
@@ -70,7 +70,13 @@ internal sealed class EntriesUnderCodesOfToday(
         => [new MonthMove(0, 0, 0), .. columns.Select(c => new MonthMove(c.SourceColumnDefId, c.MonthNumber, c.TargetColumnDefId))];
 
     private readonly ColumnPathMapper _paths = new(db);
-    private readonly Dictionary<int, IReadOnlyList<MonthMove>> _moves = [];
+    private readonly Dictionary<int, MonthMovesRead> _read = [];
+
+    /// <summary>
+    /// How far behind the remembered answer the events are read again: a move is seen only when its transaction ends, later than the time in its event,
+    /// and the clocks of two servers differ.
+    /// </summary>
+    private static readonly TimeSpan Overlap = TimeSpan.FromDays(1);
 
     /// <summary>The columns of other versions whose code does not say which column they are today, as the <c>@renamed</c> of the queries of the journal.</summary>
     /// <param name="projectId">Project.</param>
@@ -117,7 +123,7 @@ internal sealed class EntriesUnderCodesOfToday(
             return [];
         }
 
-        var moves = known ?? await MovesAsync(projectId, tableIds, ct).ConfigureAwait(false);
+        var moves = known ?? await MovesAsync(projectId, ct).ConfigureAwait(false);
         if (moves.Count == 0)
         {
             return await WithoutMapAsync(documentId, tableIds, months, today, lineage, ct).ConfigureAwait(false);
@@ -177,30 +183,31 @@ internal sealed class EntriesUnderCodesOfToday(
         ];
     }
 
-    /// <summary>The moves of a project. On the same version of the template it has the same ones: each move to months in columns changes the version.</summary>
-    private async Task<IReadOnlyList<MonthMove>> MovesAsync(int projectId, IReadOnlyCollection<int> tableIds, CancellationToken ct)
+    /// <summary>
+    /// The moves of a project: what is remembered and the events since. A move of another template of the project, or one made by another
+    /// server, comes after the answer was remembered, so an answer is never taken without a look at them.
+    /// </summary>
+    private async Task<IReadOnlyList<MonthMove>> MovesAsync(int projectId, CancellationToken ct)
     {
-        if (_moves.TryGetValue(projectId, out var moves))
+        var kept = memory is null ? _read.GetValueOrDefault(projectId) : memory.Find(projectId);
+        var now = TimeProvider.System.GetUtcNow().UtcDateTime;
+        var found = await db.Database
+            .SqlQueryRaw<MonthMove>(
+                MonthMovesSql,
+                new SqlParameter("@projectId", SqlDbType.Int) { Value = projectId },
+                new SqlParameter("@after", SqlDbType.DateTime2) { Value = kept is null ? DBNull.Value : kept.ReadAt - Overlap })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var added = kept is null ? found : [.. found.Except(kept.Moves)];
+        if (kept is not null && added.Count == 0)
         {
-            return moves;
+            return kept.Moves;
         }
 
-        var version = memory is null ? 0 : versionId ?? await (
-            from t in db.TableDefs.AsNoTracking()
-            join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
-            where tableIds.Contains(t.Id)
-            select s.TemplateVersionId).FirstAsync(ct).ConfigureAwait(false);
-        moves = memory?.Find(projectId, version);
-        if (moves is null)
-        {
-            moves = await db.Database
-                .SqlQueryRaw<MonthMove>(MonthMovesSql, new SqlParameter("@projectId", SqlDbType.Int) { Value = projectId })
-                .ToListAsync(ct)
-                .ConfigureAwait(false);
-            memory?.Keep(projectId, version, moves);
-        }
-
-        return _moves[projectId] = moves;
+        var read = new MonthMovesRead(now, kept is null ? found : [.. kept.Moves, .. added]);
+        _read[projectId] = read;
+        memory?.Keep(projectId, read);
+        return read.Moves;
     }
 
     /// <summary>A former column whose entries of a month belong to a column of today.</summary>

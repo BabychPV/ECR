@@ -9,10 +9,15 @@ namespace Ecr.Infrastructure.Caching;
 /// <param name="MonthColumnId">Its column after the move.</param>
 public sealed record MonthMove(int ColumnDefId, int Month, int MonthColumnId);
 
+/// <summary>The moves of a project as they were read.</summary>
+/// <param name="ReadAt">When (UTC); the events since then are read each time.</param>
+/// <param name="Moves">Their pairs.</param>
+public sealed record MonthMovesRead(DateTime ReadAt, IReadOnlyList<MonthMove> Moves);
+
 /// <summary>
 /// Where the months of a project went when it moved to months in columns, read from the event of the move (<c>EntriesUnderCodesOfToday</c>). The table of
-/// the events has no index for it, so the read grows with everything it holds, sign-ins too; the answer cannot change while the project is on the same
-/// version of the template.
+/// the events has no index for it, so reading all of it grows with everything it holds, sign-ins too. Events are never changed or deleted by the
+/// application, so only those after <see cref="MonthMovesRead.ReadAt"/> have to be read again.
 /// </summary>
 /// <remarks>⛔ Own storage with a limit: the oldest answers go when <see cref="MaxPairs"/> are held.</remarks>
 public sealed class MonthMoveMemory : IDisposable
@@ -29,19 +34,15 @@ public sealed class MonthMoveMemory : IDisposable
 
     /// <summary>The remembered moves; <c>null</c> - not asked yet.</summary>
     /// <param name="projectId">Project.</param>
-    /// <param name="versionId">Version of the template its tables are on.</param>
-    public IReadOnlyList<MonthMove>? Find(int projectId, int versionId)
-        => _kept.TryGetValue((projectId, versionId), out IReadOnlyList<MonthMove>? moves) ? moves : null;
+    public MonthMovesRead? Find(int projectId) => _kept.TryGetValue(projectId, out MonthMovesRead? read) ? read : null;
 
     /// <summary>Remembers the moves of a project.</summary>
     /// <param name="projectId">Project.</param>
-    /// <param name="versionId">Version of the template its tables are on.</param>
-    /// <param name="moves">Moves.</param>
-    public void Keep(int projectId, int versionId, IReadOnlyList<MonthMove> moves)
+    /// <param name="read">Its moves.</param>
+    public void Keep(int projectId, MonthMovesRead read)
     {
-        ArgumentNullException.ThrowIfNull(moves);
-        _kept.Set(
-            (projectId, versionId), moves, new MemoryCacheEntryOptions { Size = moves.Count + Overhead, AbsoluteExpirationRelativeToNow = Lifetime });
+        ArgumentNullException.ThrowIfNull(read);
+        _kept.Set(projectId, read, new MemoryCacheEntryOptions { Size = read.Moves.Count + Overhead, AbsoluteExpirationRelativeToNow = Lifetime });
     }
 
     /// <inheritdoc />
