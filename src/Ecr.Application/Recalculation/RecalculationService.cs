@@ -2830,7 +2830,10 @@ public sealed partial class RecalculationService(
                 errors.Fail(
                     targetKey, targetAddress, table.Id, rowKey, formula.Id,
                     result.Value.ErrorCode ?? Ecr.Expressions.ExpressionErrors.BadValue,
-                    FormulaErrorInputs.Format(context.EndTrace(), tablesForInputs));
+                    FormulaErrorInputs.Format(
+                        context.EndTrace(), tablesForInputs,
+                        // A value of another document is not among the inputs, so nobody could tell who may see what was looked for.
+                        result.Value.Miss is { } miss && SourceDocumentLookups.TemplateCodes([parsed.Root]).Count == 0 ? miss : null));
                 continue;
             }
 

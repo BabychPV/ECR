@@ -63,6 +63,14 @@ public readonly record struct ExpressionValue
     /// <summary>Помилка обчислення.</summary>
     public static ExpressionValue Error(string code) => new(ExpressionValueType.Error, null, code);
 
+    /// <summary><c>#N/A</c> of a registry search: the value itself says where was searched and for what, so it goes with it through a formula.</summary>
+    /// <param name="miss">The search that found nothing.</param>
+    public static ExpressionValue NotFound(RegistryMiss miss)
+        => new(ExpressionValueType.Error, miss, ExpressionErrors.NotAvailable);
+
+    /// <summary>The registry search this error comes from; <c>null</c> - not such an error.</summary>
+    public RegistryMiss? Miss => Value as RegistryMiss;
+
     /// <summary>
     /// Чи несе значення подвійну точність, а не <see cref="decimal"/>.
     /// </summary>

@@ -101,7 +101,7 @@ export function mergeSameErrors(errors: readonly FormulaErrorIssue[]): FormulaEr
   for (const error of errors) {
     const key =
       error.kind === 'Error'
-        ? ['E', error.columnCode, error.errorCode, error.formula ?? '', inputsText(error)].join('\u0001')
+        ? ['E', error.columnCode, error.errorCode, error.formula ?? '', inputsText(error), error.miss?.registry ?? '', error.miss?.value ?? ''].join('\u0001')
         : [isNotCalculated(error) ? 'N' : isYearNumber(error) ? 'Y' : isApprovedNumber(error) ? 'A' : 'B', error.rowKey, error.columnCode, error.source?.tableCode, error.source?.rowKey, error.source?.columnCode]
             .map((part) => part ?? '')
             .join('\u0001');
@@ -140,7 +140,7 @@ function describe(error: FormulaErrorIssue): string {
         : t('document.formulaErrors.blockedBy', { source: calcErrorSourceText(error.source) }),
     );
   } else {
-    parts.push(calcErrorCause(error.errorCode));
+    parts.push(calcErrorCause(error.errorCode, error.miss));
   }
 
   if (error.formula !== null && error.formula !== undefined) {
