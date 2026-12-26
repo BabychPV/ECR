@@ -9,7 +9,9 @@ import { expect, test, type Browser } from '@playwright/test';
  * column, the size of the letters and the scale of the screen. The hidden part is drawn once in its colour and once transparent; every
  * pixel that differs is seen by a person.
  */
-const Style = readFileSync(path.resolve('src/shared/theme/cell-states.css'), 'utf8');
+const Style = ['src/shared/theme/cell-states.css', 'src/features/grid/cellEditors.css']
+  .map((file) => readFileSync(path.resolve(file), 'utf8'))
+  .join('\n');
 const Fonts = (
   [
     ['cyrillic', 'U+0301, U+0400-045F'],
@@ -67,12 +69,12 @@ const Kinds: readonly Kind[] = ['', 'required', 'required+count'].flatMap((need)
             (need === '' ? '' : '<span class="ecr-header-required"> *</span>') +
             (need === 'required+count' ? '<button type="button" class="ecr-header-required-count">12</button>' : '');
           const tag = state === 'state button' ? 'button' : 'span';
-          const inner = state === '' ? parts : `<span>${parts}</span>${sr}<${tag} class="ecr-header-month-status">Submitted</${tag}>`;
+          const inner = state === '' ? parts : `<span>${parts}</span>${sr}<${tag} class="ecr-header-month-status${state === 'state button' ? ' ecr-header-month-status--action' : ''}">Submitted</${tag}>`;
 
           return (
             `<span class="ecr-header-name">${inner}</span>` +
             (unit === '' ? '' : `${sr}<span class="ecr-header-unit">t</span>`) +
-            (late === '' ? '' : `${sr}<span class="ecr-header-late">added 05.2026</span>`)
+            (late === '' ? '' : `${sr}<span class="ecr-header-late">Added after the approval</span>`)
           );
         },
       })),
@@ -202,52 +204,62 @@ for (const scale of [1, 1.25, 1.5]) {
   }
 }
 
-/** What a person sees of an element: its rectangle, cut by every box around it that hides what sticks out. */
-test('both pieces of a name that differs at the end are seen, whatever stands next to it', async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 1366, height: 3000 } });
-  try {
-    const page = await context.newPage();
-    const cells = Kinds.flatMap((kind) =>
-      [120, 160].flatMap((width) =>
-        TwoPieceNames.flatMap(([start, end]) =>
-          [false, true].map((numeric) =>
-            cellOf(
-              kind,
-              width,
-              `${numeric ? 'number ' : ''}${end.trim()}`,
-              `<span class="ecr-header-ends"><span class="ecr-header-start">${start}</span><span class="ecr-header-end">${end}</span></span>`,
-              numeric,
-            ),
-          ),
+const twoPieces = (start: string, end: string): string =>
+  `<span class="ecr-header-ends"><span class="ecr-header-start">${start}</span><span class="ecr-header-end">${end}</span></span>`;
+
+for (const fontSize of [12, 14]) {
+  test(`the name and everything next to it are seen in every kind of header (${String(fontSize)} px)`, async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 1366, height: 4000 } });
+    try {
+      const page = await context.newPage();
+      const names = [
+        ...TwoPieceNames.map(([start, end]) => [`two pieces${end}`, twoPieces(start, end)] as const),
+        ...[LongNames[0] ?? '', ShortNames[2] ?? ''].map((name) => [name.slice(0, 12), `<span class="whole">${name}</span>`] as const),
+      ];
+      const cells = Kinds.flatMap((kind) =>
+        [120, 160].flatMap((width) =>
+          names.flatMap(([who, name]) => [false, true].map((numeric) => cellOf(kind, width, `${numeric ? 'number ' : ''}${who}`, name, numeric))),
         ),
-      ),
-    );
-    await page.setContent(pageOf(12, cells));
-    await page.evaluate(() => document.fonts.ready);
-    await page.waitForTimeout(300);
-    const problems = await page.evaluate(() =>
-      Array.from(document.querySelectorAll<HTMLElement>('.rgHeaderCell')).flatMap((header) =>
-        ['.ecr-header-start', '.ecr-header-end'].flatMap((piece) => {
-          const element = header.querySelector<HTMLElement>(piece) as HTMLElement;
-          const whole = element.getBoundingClientRect();
-          let { left, right, top, bottom } = whole;
-          for (let around = element.parentElement; around !== null; around = around.parentElement) {
-            if (getComputedStyle(around).overflow === 'visible') continue;
-            const box = around.getBoundingClientRect();
-            left = Math.max(left, box.left);
-            right = Math.min(right, box.right);
-            top = Math.max(top, box.top);
-            bottom = Math.min(bottom, box.bottom);
-          }
-          const seen = whole.height > 0 && bottom - top >= whole.height * 0.75 && right - left >= 12;
+      );
+      await page.setContent(pageOf(fontSize, cells));
+      await page.evaluate(() => document.fonts.ready);
+      await page.waitForTimeout(300);
+      const problems = await page.evaluate(() => {
+        const parts = ['whole', 'ecr-header-start', 'ecr-header-end', 'ecr-header-required', 'ecr-header-required-count', 'ecr-header-month-status', 'ecr-header-unit', 'ecr-header-late'];
 
-          return seen ? [] : [`${header.dataset['who'] ?? ''} ${piece}: ${(right - left).toFixed(0)} x ${(bottom - top).toFixed(0)} of ${whole.width.toFixed(0)} x ${whole.height.toFixed(0)} px`];
-        }),
-      ),
-    );
+        return Array.from(document.querySelectorAll<HTMLElement>('.rgHeaderCell')).flatMap((header) =>
+          Array.from(header.querySelectorAll<HTMLElement>(parts.map((part) => `.${part}`).join(','))).flatMap((element) => {
+            // The first line of the text, cut by every box around it that hides what sticks out.
+            const range = document.createRange();
+            range.selectNodeContents(element);
+            const line = range.getClientRects()[0];
+            const own = element.getBoundingClientRect();
+            const height = parseFloat(getComputedStyle(element).lineHeight) || own.height;
+            const middle = line === undefined ? own.top : (line.top + line.bottom) / 2;
+            let { left, right } = own;
+            let top = middle - height / 2;
+            let bottom = middle + height / 2;
+            for (let around: HTMLElement | null = element; around !== null; around = around.parentElement) {
+              if (getComputedStyle(around).overflow === 'visible') continue;
+              const box = around.getBoundingClientRect();
+              left = Math.max(left, box.left);
+              right = Math.min(right, box.right);
+              top = Math.max(top, box.top);
+              bottom = Math.min(bottom, box.bottom);
+            }
+            // The end stays whole, the start gives way to it: next to a counter in a narrow column down to nothing.
+            const giveWay = element.classList.contains('ecr-header-start') && header.querySelector('.ecr-header-required-count') !== null;
+            const wide = giveWay ? 0 : element.classList.contains('ecr-header-end') ? own.width - 1 : Math.min(own.width - 1, 12);
+            const seen = line !== undefined && bottom - top >= height * 0.9 && right - left >= wide;
 
-    expect(problems, problems.join('\n')).toEqual([]);
-  } finally {
-    await context.close();
-  }
-});
+            return seen ? [] : [`${header.dataset['who'] ?? ''} ${element.className}: ${(right - left).toFixed(0)} x ${(bottom - top).toFixed(1)} of ${own.width.toFixed(0)} x ${height.toFixed(1)} px`];
+          }),
+        );
+      });
+
+      expect(problems, problems.join('\n')).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+}
