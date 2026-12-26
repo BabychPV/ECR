@@ -667,7 +667,7 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
                 select new { table.Id, Name = sheet.Code + "." + table.Code })
             .ToListAsync();
         var ids = tables.Where(t => offered.Contains(t.Name)).Select(t => t.Id).Order().ToList();
-        Assert.Equal((await FormulaRegistriesAsync(arranged)).Select(r => r.TableDefId).Order(), ids);
+        Assert.Equal((await FormulaRegistriesAsync(arranged)).Select(r => r.TableDefId).Order(), ids.Select(i => (int?)i));
         Assert.Equal(offered.Count, ids.Count);
         return ids;
     }
