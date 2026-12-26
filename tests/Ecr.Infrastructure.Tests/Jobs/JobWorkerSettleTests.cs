@@ -212,8 +212,8 @@ public sealed class JobWorkerSettleTests(SqlServerFixture sql) : DbJobQueueTests
             return await inner.CompleteAsync(claim, ct).ConfigureAwait(false);
         }
 
-        public Task<bool> FailAsync(JobClaimToken claim, string reason, string? errorCode, CancellationToken ct)
-            => inner.FailAsync(claim, reason, errorCode, ct);
+        public Task<bool> FailAsync(JobClaimToken claim, string reason, string? errorCode, CancellationToken ct, string? details = null)
+            => inner.FailAsync(claim, reason, errorCode, ct, details);
 
         public Task<bool> RequeueAsync(JobClaimToken claim, TimeSpan delay, CancellationToken ct)
             => inner.RequeueAsync(claim, delay, ct);

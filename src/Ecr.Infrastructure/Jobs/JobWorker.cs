@@ -1046,7 +1046,7 @@ public sealed partial class JobWorker(
         }
 
         await SettleAsync(claim.JobId, q => q.FailAsync(
-                claim, reason, JobRetryPolicy.ErrorCodeOf(failure), CancellationToken.None))
+                claim, reason, JobRetryPolicy.ErrorCodeOf(failure), CancellationToken.None, JobRetryPolicy.FailureDetails(failure)))
             .ConfigureAwait(false);
     }
 

@@ -20105,6 +20105,20 @@
               "string"
             ]
           },
+          "errorDetails": {
+            "description": "The whole reason when `error` had to leave entries of a list out; `null` - that one is whole, or\n`errorDetailsWithheld`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "errorDetailsWithheld": {
+            "description": "There is a whole reason, but the reader does not see everything in the document of the job, and the reason may name\nsuch a sheet; `null` - nothing is withheld.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "estimatedStartAt": {
             "description": "✎ PERF-10: ОРІЄНТОВНИЙ старт (UTC) — медіана кроку за добу × кроки попереду ÷ місця; `null` — оцінити нема з чого.",
             "format": "date-time",
