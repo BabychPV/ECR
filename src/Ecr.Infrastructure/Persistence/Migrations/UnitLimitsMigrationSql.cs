@@ -22,11 +22,13 @@ public static class UnitLimitsMigrationSql
     /// <summary>Step of <c>Up</c> after the standard limits: takes the copies back, then removes them.</summary>
     /// <remarks>
     /// The guard of published rows is off for its own statement: it takes the returned unit for a change of the structure when it is still the
-    /// one of the new build. A row or a unit deleted meanwhile is left out.
+    /// one of the new build. A row or a unit deleted meanwhile is left out. An error ends the whole step (<c>XACT_ABORT</c>): a runner that goes
+    /// on after the failed statement would drop the only copy.
     /// </remarks>
     public const string TakeBack = """
         IF OBJECT_ID(N'cfg.KeptUnitLimitVersion', N'U') IS NOT NULL
         EXEC(N'
+        SET XACT_ABORT ON;
         UPDATE u
         SET    u.MinValue = k.MinValue, u.MaxValue = k.MaxValue
         FROM   uom.Unit u
