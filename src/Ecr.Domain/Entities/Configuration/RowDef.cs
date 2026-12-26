@@ -57,6 +57,12 @@ public sealed class RowDef : Entity<int>
     /// </summary>
     public byte? MonthNumber { get; private set; }
 
+    /// <summary>
+    /// Unit of the numbers in this row, for the columns that have none of their own (a table with components in rows and months in
+    /// columns); <c>null</c> - the row has no unit. Published versions are never changed, as <see cref="ColumnDef.UnitId"/>.
+    /// </summary>
+    public int? UnitId { get; private set; }
+
     public int? StyleId { get; private set; }
     public bool IsDeleted { get; private set; }
     public DateTime? DeletedAt { get; private set; }
@@ -281,6 +287,10 @@ public sealed class RowDef : Entity<int>
 
         MonthNumber = monthNumber;
     }
+
+    /// <summary>Sets the unit of the row (<see cref="UnitId"/>).</summary>
+    /// <param name="unitId">Unit of <c>uom.Unit</c>; <c>null</c> - none.</param>
+    public void SetUnit(int? unitId) => UnitId = unitId;
 
     /// <summary>Longest <see cref="CalculationTarget"/> (<c>cfg.RowDef.CalculationTarget</c>).</summary>
     public const int MaxCalculationTargetLength = 100;

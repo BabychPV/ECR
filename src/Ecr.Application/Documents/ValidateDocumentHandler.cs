@@ -59,7 +59,10 @@ public sealed class ValidateDocumentHandler(
     IBackgroundJobScheduler? jobs = null,
 
     // When the sheets were submitted (`OldNumbersRead`); `null` - tests.
-    IWorkflowStore? workflow = null)
+    IWorkflowStore? workflow = null,
+
+    // F82: the numbers a unit can carry. `null` - tests, not checked.
+    IUnitCatalog? units = null)
 {
     /// <summary>✎ Огляд H4: стеля знахідок порожніх входів методологій у результаті «Перевірити» (як перелік при відкритті).</summary>
     public const int MaxRequiredInputMessages = 5000;
@@ -171,7 +174,7 @@ public sealed class ValidateDocumentHandler(
         // з'ясовується з кешу метаданих (без походу в базу) ДО читання
         // комірок і рядків — так у пакетні запити нижче йдуть лише таблиці,
         // які реально валідуються, а не всі ~90 таблиць документа.
-        var toValidate = new List<(TableInstanceRef Instance, TableDef Table, TemplateVersionSnapshot Snapshot)>();
+        var known = new List<(TableInstanceRef Instance, TableDef Table, TemplateVersionSnapshot Snapshot)>();
         foreach (var instance in instances)
         {
             var snapshot = await metadata.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false);
@@ -179,16 +182,18 @@ public sealed class ValidateDocumentHandler(
                 .SelectMany(s => s.Tables)
                 .FirstOrDefault(t => t.Id == instance.TableDefId);
 
-            // ⛔ L6-09: і таблиця без правил, але з обов'язковою колонкою — подання
-            // блокує саме її незаповнені комірки, тож «Перевірити» мусить їх показати.
-            if (table is null
-                || (table.ValidationRules.Count == 0 && !table.Columns.Any(c => !c.IsDeleted && c.IsRequired)))
+            if (table is not null)
             {
-                continue;
+                known.Add((instance, table, snapshot));
             }
-
-            toValidate.Add((instance, table, snapshot));
         }
+
+        // ⛔ L6-09: і таблиця без правил, але з обов'язковою колонкою — подання
+        // блокує саме її незаповнені комірки, тож «Перевірити» мусить їх показати.
+        // F82: and a table without any rule whose numbers have a unit with limits.
+        var unitLimits = await UnitLimitIssues.ForAsync(units, known.Select(k => k.Table), ct).ConfigureAwait(false);
+        var toValidate = known.FindAll(k =>
+            k.Table.ValidationRules.Count > 0 || k.Table.Columns.Any(c => !c.IsDeleted && c.IsRequired) || unitLimits.Applies(k.Table));
 
         var instanceIds = toValidate.Select(t => t.Instance.TableInstanceId).ToList();
 
@@ -247,6 +252,14 @@ public sealed class ValidateDocumentHandler(
             var late = month.LateColumnsOf(instance.TableInstanceId);
             messages.AddRange(TableValidation.MissingRequiredColumnMessages(
                 table, [.. table.Columns.Where(c => !c.IsDeleted && c.IsRequired && !late.Contains(c.Id))], cells, rowIds, currentUser.Language));
+
+            if (unitLimits.Applies(table))
+            {
+                messages.AddRange(unitLimits.Messages(
+                    snapshot, table, cellsByInstance.GetValueOrDefault(instance.TableInstanceId) ?? [], rowIds,
+                    await UnitLimitIssues.ForeignColumnsAsync(monthRouter, documentId, periodKey, table, ct).ConfigureAwait(false),
+                    currentUser.Language));
+            }
         }
 
         // ✎ D-577 (L6, Q6; BUG-9): обов'язкові входи методологій по всіх рядках (з введеним значенням чи наперед заданих) —

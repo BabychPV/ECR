@@ -5054,6 +5054,12 @@ public interface IUnitCatalog
 }
 ```
 
+F82, limits of a unit: `UnitRef.MinValue`/`MaxValue` (`uom.Unit`, both may be `null`) are the least and the greatest number the unit can
+carry. `GET`/`PUT /units/{id}` have them as `limits { min, max }`; a body without `limits` keeps them. A row of a template may have a unit
+(`RowDef.UnitId`, `unitId` in the structure and in the body of the row: `0` removes, `null` keeps); it counts for the columns without a unit.
+The check gives a finding `UNIT-LIMIT` (`validation.unit.outside`, `.below`, `.above`) for an entered number outside of them: an error,
+which stops the submission, in versions with `TemplateVersion.EnforcesUnitLimits`, else a warning of the check only. Usage kind: `templateRow`.
+
 #### `IUnitStore`
 
 Заведення нової одиниці довідника `uom.Unit` (UI-аудит, lane 4). Окремий від

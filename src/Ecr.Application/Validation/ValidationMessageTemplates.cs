@@ -123,8 +123,29 @@ public static class ValidationMessageTemplates
     /// <summary>✎ 25.11: спрацювала умова правила доступу.</summary>
     public const string AccessExpression = "validation.access.expression";
 
+    /// <summary>F82: a number outside the least and the greatest number of its unit.</summary>
+    public const string UnitOutside = "validation.unit.outside";
+
+    /// <summary>The same for a unit with a least number only.</summary>
+    public const string UnitBelow = "validation.unit.below";
+
+    /// <summary>The same for a unit with a greatest number only.</summary>
+    public const string UnitAbove = "validation.unit.above";
+
     private static readonly Dictionary<string, (string En, string Ru, string Kz)> Table = new(StringComparer.Ordinal)
     {
+        [UnitOutside] = (
+            "{row}, {column}: {value} {unit} is not possible, allowed is {min} – {max}. Correct the value, or the unit in the template if it is wrong.",
+            "{row}, {column}: значение {value} {unit} невозможно, допустимо {min} – {max}. Исправьте значение или единицу в шаблоне, если она неверна.",
+            "{row}, {column}: {value} {unit} мәні мүмкін емес, рұқсат етілгені: {min} – {max}. Мәнді немесе қате болса, үлгідегі бірлікті түзетіңіз."),
+        [UnitBelow] = (
+            "{row}, {column}: {value} {unit} is not possible, allowed is from {min}. Correct the value, or the unit in the template if it is wrong.",
+            "{row}, {column}: значение {value} {unit} невозможно, допустимо от {min}. Исправьте значение или единицу в шаблоне, если она неверна.",
+            "{row}, {column}: {value} {unit} мәні мүмкін емес, рұқсат етілгені: {min} және одан жоғары. Мәнді немесе қате болса, үлгідегі бірлікті түзетіңіз."),
+        [UnitAbove] = (
+            "{row}, {column}: {value} {unit} is not possible, allowed is up to {max}. Correct the value, or the unit in the template if it is wrong.",
+            "{row}, {column}: значение {value} {unit} невозможно, допустимо до {max}. Исправьте значение или единицу в шаблоне, если она неверна.",
+            "{row}, {column}: {value} {unit} мәні мүмкін емес, рұқсат етілгені: {max} және одан төмен. Мәнді немесе қате болса, үлгідегі бірлікті түзетіңіз."),
         [AccessReadOnly] = (
             "Access rule: read only.",
             "Правило доступа: только чтение.",

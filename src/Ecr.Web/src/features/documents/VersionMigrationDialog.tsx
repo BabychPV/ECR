@@ -87,6 +87,9 @@ export function itemKindText(kind: string): string {
       return t('documents.migrateKindModified');
     case 'Presentation':
       return t('documents.migrateKindPresentation');
+    // The numbers stay as they are, only their unit is now named.
+    case 'UnitRelabeled':
+      return t('documents.migrateKindUnitRelabeled');
     // ✎ D-461: a manual value instead of a formula will not move over as manual — the cell is again calculated by the formula of the target version.
     case 'OverrideLost':
       return t('documents.migrateKindOverrideLost');

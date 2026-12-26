@@ -59977,6 +59977,8 @@ export interface components {
             rowKind: components["schemas"]["RowKind"];
             /** Format: int32 */
             styleId?: null | number;
+            /** Format: int32 */
+            unitId?: null | number;
         };
         /** @description Рядок зі значеннями. Ключ у Cells — код колонки. */
         RowDto: {
@@ -60800,6 +60802,11 @@ export interface components {
              * @description Стиль рядка (`cfg.StyleDef` цієї версії); `null` — без стилю.
              */
             styleId?: null | number;
+            /**
+             * Format: int32
+             * @description Unit of the numbers of the row, for its cells in columns without a unit; 0 - remove; `null` - keep.
+             */
+            unitId?: null | number;
         };
         /** @description Налаштування аркуша чернетки (`ФВ-2.1`). */
         SaveSheetDefRequest: {
@@ -65065,6 +65072,7 @@ export interface components {
             rowKey: string;
             rowKind: components["schemas"]["RowKind"];
             style: null | string;
+            unit?: null | string;
         };
         /** @description Правило «рядок не рахується». */
         TemplatePackageRowExclusionDto: {
@@ -65247,6 +65255,11 @@ export interface components {
             rowKey: string;
             /** @description Вид рядка: `Item`, `Group`, `Balance`, `Note`. */
             rowKind: string;
+            /**
+             * Format: int32
+             * @description Unit of the numbers of the row, for its cells in columns without a unit; `null` - none.
+             */
+            unitId?: null | number;
         };
         /**
          * @description Структура версії — те, що віддається клієнту й кешується за ключем
@@ -65741,6 +65754,8 @@ export interface components {
             id: number;
             /** @description Базова одиниця розмірності; її коефіцієнти не редагуються. */
             isBase: boolean;
+            /** @description The numbers the unit can carry; changed also in a unit that is used. */
+            limits: components["schemas"]["UnitLimits"];
             /** @description Назва мовами каталогу. */
             nameL10n: {
                 [key: string]: string;
@@ -65756,6 +65771,19 @@ export interface components {
             symbolL10n: {
                 [key: string]: string;
             };
+        };
+        /** @description The least and the greatest number a unit can carry, in the unit itself; the limits themselves are possible. */
+        UnitLimits: {
+            /**
+             * Format: decimal
+             * @description The greatest number; `null` - no upper limit.
+             */
+            max: null | string;
+            /**
+             * Format: decimal
+             * @description The least number; `null` - no lower limit.
+             */
+            min: null | string;
         };
         /** @description Одиниця довідника. */
         UnitRef: {
@@ -65787,6 +65815,16 @@ export interface components {
              * @default false
              */
             isBase: boolean;
+            /**
+             * Format: decimal
+             * @description The greatest number the unit can carry; `null` - no upper limit.
+             */
+            maxValue?: null | string;
+            /**
+             * Format: decimal
+             * @description The least number the unit can carry, in the unit itself; `null` - no lower limit.
+             */
+            minValue?: null | string;
             /** @description Назва мовами каталогу; `null` — не задано. */
             nameL10n?: null | {
                 [key: string]: string;
@@ -66090,6 +66128,7 @@ export interface components {
              * @description Множник; змінюється лише в одиниці без посилань.
              */
             factorToBase: string;
+            limits?: null | components["schemas"]["UnitLimits"];
             /** @description Назва мовами каталогу. */
             nameL10n: {
                 [key: string]: string;
