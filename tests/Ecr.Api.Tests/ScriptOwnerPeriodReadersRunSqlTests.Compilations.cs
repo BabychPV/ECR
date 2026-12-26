@@ -89,13 +89,21 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
         await using var db = world.Builder.CreateContext();
         var plans = await db.Database.SqlQueryRaw<PlanOf>("""
+            SET NOCOUNT ON;
+            -- Only the plans of this database are opened: the text of a plan of another one opens that database (Ecr.TestKit.PlanCache).
+            DECLARE @own TABLE (plan_handle varbinary(64) PRIMARY KEY);
+            INSERT @own
+            SELECT cp.plan_handle
+              FROM sys.dm_exec_cached_plans AS cp
+             CROSS APPLY sys.dm_exec_plan_attributes(cp.plan_handle) AS a
+             WHERE a.attribute = N'dbid' AND TRY_CONVERT(int, a.[value]) = DB_ID();
+
             SELECT t.[text] AS [Text], p.query_plan AS [Plan]
-              FROM (SELECT DISTINCT s.plan_handle FROM sys.dm_exec_query_stats AS s) AS q
-             CROSS APPLY sys.dm_exec_sql_text(q.plan_handle) AS t
-             CROSS APPLY sys.dm_exec_text_query_plan(q.plan_handle, DEFAULT, DEFAULT) AS p
-             CROSS APPLY sys.dm_exec_plan_attributes(q.plan_handle) AS a
-             WHERE a.attribute = 'dbid' AND CAST(a.[value] AS int) = DB_ID()
-               AND t.[text] LIKE '%@k AS k%calc.CalculationResult AS r%' AND t.[text] NOT LIKE '%dm_exec_plan_attributes%'
+              FROM @own AS o
+             CROSS APPLY sys.dm_exec_sql_text(o.plan_handle) AS t
+             CROSS APPLY sys.dm_exec_text_query_plan(o.plan_handle, DEFAULT, DEFAULT) AS p
+             WHERE t.[text] LIKE '%@k AS k%calc.CalculationResult AS r%' AND t.[text] NOT LIKE '%dm_exec_plan_attributes%'
+               AND EXISTS (SELECT 1 FROM sys.dm_exec_query_stats AS s WHERE s.plan_handle = o.plan_handle)
             """).ToListAsync();
         var distinct = plans.DistinctBy(p => p.Text).ToList();
         Assert.True(distinct.Count == 5, $"{distinct.Count} texts, not 5 (keys, all numbers, numbers of a page, lines, numbers without an instance):\n{string.Join("\n---\n", distinct.Select(p => p.Text))}");
