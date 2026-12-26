@@ -227,10 +227,69 @@ public static class RegistryForms
             return Single(found);
         }
 
-        // A search inside a search keeps the short text: the key was read from a registry, and only the searched one is named by the error.
-        return args.Skip(1).Any(part => ReadsRow(part, orRegistry: true))
-            ? ExpressionValue.Error(ExpressionErrors.NotAvailable)
-            : ExpressionValue.NotFound(new RegistryMiss(code, parts));
+        return args.All(IsOfRow)
+            ? ExpressionValue.NotFound(new RegistryMiss(code, parts))
+            : ExpressionValue.Error(ExpressionErrors.NotAvailable);
+    }
+
+    /// <summary>
+    /// Functions that only work on their arguments. A list of what is known, not of what is excluded: a new function that reads something
+    /// keeps the short text until somebody adds it here. <c>$key</c> and <c>$month</c> are cells of the row.
+    /// </summary>
+    private static readonly FrozenSet<string> PlainFunctions = new[]
+    {
+        "ABS", "ACOS", "ASIN", "ATAN", "CEILING", "COS", "EXP", "FLOOR", "IEEEREMAINDER", "LN", "LOG", "LOG10", "MAX", "MIN", "POW", "ROUND",
+        "SIGN", "SIN", "SQRT", "TAN", "TRUNCATE", "SUM", "AVERAGE", "COUNT", "PRODUCT", "CONVERT", "CONTAINS", "IN", "IF", "IFS", "IFERROR",
+        "$key", "$month", "$periodEndKey", "$stripSpaces",
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Whether an expression is made only of the row, the period, constants, named formulas and plain functions over them. Only such a key is
+    /// told with the error: any other was read somewhere else, where the reader may have no access.
+    /// </summary>
+    /// <param name="root">Expression.</param>
+    private static bool IsOfRow(AstNode root)
+    {
+        var pending = new Stack<AstNode>();
+        pending.Push(root);
+        while (pending.Count > 0)
+        {
+            switch (pending.Pop())
+            {
+                case LiteralNode or PeriodPropertyNode:
+                case SymbolReferenceNode { Kind: SymbolKind.Argument or SymbolKind.Constant or SymbolKind.Formula }:
+                case CellReferenceNode { SheetCode: null, TableCode: null, Row: RowSelector.Current, IsCrossPeriod: false }:
+                    break;
+
+                case UnaryNode unary:
+                    pending.Push(unary.Operand);
+                    break;
+
+                case BinaryNode binary:
+                    pending.Push(binary.Left);
+                    pending.Push(binary.Right);
+                    break;
+
+                case ConditionalNode conditional:
+                    pending.Push(conditional.Condition);
+                    pending.Push(conditional.WhenTrue);
+                    pending.Push(conditional.WhenFalse);
+                    break;
+
+                case FunctionNode function when PlainFunctions.Contains(function.Name):
+                    foreach (var argument in function.Arguments)
+                    {
+                        pending.Push(argument);
+                    }
+
+                    break;
+
+                default:
+                    return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -562,9 +621,7 @@ public static class RegistryForms
     /// ⛔ Невідомий вид вузла — «читає»: помилитися в бік повного перегляду
     /// коштує бюджету, в інший бік — хибної відповіді.
     /// </remarks>
-    /// <param name="root">Expression.</param>
-    /// <param name="orRegistry">Also <c>true</c> for a call of any registry function.</param>
-    private static bool ReadsRow(AstNode root, bool orRegistry = false)
+    private static bool ReadsRow(AstNode root)
     {
         var pending = new Stack<AstNode>();
         pending.Push(root);
@@ -599,9 +656,6 @@ public static class RegistryForms
                     pending.Push(conditional.WhenTrue);
                     pending.Push(conditional.WhenFalse);
                     break;
-
-                case FunctionNode search when orRegistry && MethodologyNames.Contains(search.Name.ToUpperInvariant()):
-                    return true;
 
                 case FunctionNode function:
                     var own = RowScopeNames.Contains(function.Name) ? Math.Min(1, function.Arguments.Count) : function.Arguments.Count;

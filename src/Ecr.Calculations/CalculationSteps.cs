@@ -147,7 +147,7 @@ internal static class CalculationSteps
                 code,
                 expression,
                 result.ErrorCode!,
-                trace.RecordsFailures ? DetailOf(describe(state), result.Miss) : null,
+                trace.RecordsFailures ? DetailOf(describe(state), result.Miss, expression) : null,
                 source);
             return result;
         }
@@ -180,8 +180,10 @@ internal static class CalculationSteps
         return result;
     }
 
-    private static TraceDetail? DetailOf(TraceDetail? detail, RegistryMiss? miss)
-        => miss is null ? detail : (detail ?? new TraceDetail(null, [])) with { Miss = miss };
+    // As the errors of a table: a step that reads another document names no search, that document has its own access.
+    private static TraceDetail? DetailOf(TraceDetail? detail, RegistryMiss? miss, string? expression)
+        => miss is null || expression is null || expression.Contains(SourceDocumentForms.Name, StringComparison.OrdinalIgnoreCase)
+            ? detail : (detail ?? new TraceDetail(null, [])) with { Miss = miss };
 
     /// <summary>Календарний контекст періоду за режимом версії.</summary>
     /// <param name="periods">Межі періодів.</param>

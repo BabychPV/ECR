@@ -41,11 +41,13 @@ internal sealed class RegistryMissTexts(IRegistryStore? registries)
     /// <summary>What to show; <c>null</c> - nothing recorded, the registry is gone or this person may not read it.</summary>
     /// <param name="search">Recorded search.</param>
     /// <param name="profile">Profile of the reader.</param>
+    /// <param name="projectId">Project of the document: a role limited to it may be denied the registry there; <c>null</c> - not known, nothing is said.</param>
     /// <param name="language">Language of the reader.</param>
-    public RegistryMissDto? Of((string Registry, string Value)? search, AccessProfile profile, string language)
-        => search is { } miss
+    public RegistryMissDto? Of((string Registry, string Value)? search, AccessProfile profile, int? projectId, string language)
+        => search is { } miss && projectId is { } project
            && _known.GetValueOrDefault(miss.Registry) is { } definition
            && RegistryAccess.CanAccess(profile, "Registry.View", GrantLevel.Read, definition.Id)
+           && !RegistryAccess.IsDeniedIn(profile, definition.Id, project)
             ? new RegistryMissDto(definition.NameL10n.Get(language) ?? definition.Code, miss.Value)
             : null;
 }

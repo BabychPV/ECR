@@ -942,7 +942,7 @@ public sealed class GetTableSliceHandler(
             var texts = new Registries.RegistryMissTexts(registries);
             await texts.LoadAsync(searches.Select(s => s.Search.Registry), ct).ConfigureAwait(false);
             var shown = searches
-                .Select(s => (s.Cell, s.Entry, Miss: texts.Of(s.Search, profile, language)))
+                .Select(s => (s.Cell, s.Entry, Miss: texts.Of(s.Search, profile, anyPeriod.ProjectId, language)))
                 .Where(s => s.Miss is not null)
                 .ToList();
             var entries = shown.Select(s => s.Entry).OfType<(int ColumnDefId, long EntryId)>().ToHashSet();

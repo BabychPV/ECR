@@ -614,7 +614,8 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
         _callDepth++;
         try
         {
-            return Evaluate(function.Body, budget);
+            // Inside a function a parameter looks like a named formula, and what was given to it is not known here.
+            return Evaluate(function.Body, budget).WithoutMiss();
         }
         finally
         {

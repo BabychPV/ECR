@@ -84,6 +84,9 @@ public sealed class GetCalculationStepsHandler(
         // What was looked for comes from the inputs: a reader whose inputs are hidden gets neither.
         var shown = steps.Take(MaxSteps).Select(s => (Step: s, Search: scope is null ? StepTraceJson.Search(s) : null)).ToList();
         var misses = new Registries.RegistryMissTexts(registries);
+        int? projectId = shown.Exists(s => s.Search is not null)
+            ? (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).ProjectId
+            : null;
         await misses.LoadAsync(shown.Select(s => s.Search?.Registry).OfType<string>(), ct).ConfigureAwait(false);
 
         return new CalculationStepsDto(
@@ -93,7 +96,7 @@ public sealed class GetCalculationStepsHandler(
             [
                 .. shown.Select(s => StepTraceJson.Describe(s.Step, hideArgumentValues: scope is not null) with
                 {
-                    Miss = misses.Of(s.Search, profile, currentUser.Language),
+                    Miss = misses.Of(s.Search, profile, projectId, currentUser.Language),
                 }),
             ],
             Truncated: steps.Count > MaxSteps);
