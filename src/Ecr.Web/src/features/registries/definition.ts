@@ -79,7 +79,9 @@ export interface RuleDraft {
   readonly ruleKind: string;
   readonly expression: string;
   readonly severity: string;
+  /** What the person who breaks the rule sees, in the language of the screen; the others are in `otherMessages`. */
   readonly message: string;
+  readonly otherMessages?: OtherLanguages | undefined;
   readonly isActive: boolean;
   /**
    * Parameters of the rule as the server returned them, sent back with every save: without them the save would erase what the rule is about
@@ -193,7 +195,20 @@ export function isTolerance(text: string): boolean {
 }
 
 /**
- * Whether the rule is ready to save.
+ * Whether the rule may be saved with the message it has. A new one must say something: an empty message leaves the person in front of a refusal
+ * that names nothing. Rules that were saved without one stay as they are.
+ */
+export function hasRuleMessage(draft: RuleDraft): boolean {
+  return draft.id !== null || draft.message.trim() !== '' || draft.otherMessages !== undefined;
+}
+
+/** Whether the rule is ready to save: it can fire, and it says what is wrong. */
+export function isComplete(draft: RuleDraft): boolean {
+  return canFire(draft) && hasRuleMessage(draft);
+}
+
+/**
+ * Whether the rule has everything it needs to fire.
  *
  * ⛔ An empty predicate is not "a rule without a condition" but a rule that will never
  * fire and will look configured. The server rejects it
@@ -202,7 +217,7 @@ export function isTolerance(text: string): boolean {
  *
  * @param draft The rule in the editing state.
  */
-export function isComplete(draft: RuleDraft): boolean {
+export function canFire(draft: RuleDraft): boolean {
   const sum = sumRuleParameters(draft);
   return (
     draft.code.trim().length > 0
@@ -357,7 +372,7 @@ export function buildSaveRequest(
     ruleKind: rule.ruleKind,
     expression: rule.expression.trim(),
     severity: rule.severity,
-    messageL10n: { values: { [language]: rule.message } },
+    messageL10n: withOtherLanguages(rule.message, language, rule.otherMessages),
     parametersJson: rule.parametersJson ?? null,
     isActive: rule.isActive,
   }));
