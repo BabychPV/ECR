@@ -1,12 +1,14 @@
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Integration;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -105,6 +107,34 @@ public sealed class IntegrationManualCellsAuditSeekTests(SqlServerFixture sql, I
         // ⛔ Головне: бойовий текст не сканує журнал аудиту.
         Assert.NotEmpty(fixedRun.Ops);
         Assert.DoesNotContain(fixedRun.Ops, op => op.Contains("Scan", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The source writes only to the original of a sheet. A number typed into a copy of a table kept once a year does not hold the cell of the original.
+    /// </summary>
+    /// <remarks>Mutation: take <c>i.SheetCopyId IS NULL</c> out of <c>ManualCellsRoutedSql</c> - R1 of the copy is answered.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F175-rest")]
+    public async Task A_number_typed_into_a_sheet_copy_is_not_one_of_the_original()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(ct: CancellationToken.None);
+        await using var db = builder.CreateContext();
+        await new AuditWriter(db).WriteCellChangesAsync([Change(doc, 0, 1, NoiseMonths[0], "UserEdit", "R1")], CancellationToken.None);
+        Assert.Equal(["R1"], (await RunAsync(doc, IntegrationCellPatcher.ManualCellsRoutedSql)).RowKeys);
+
+        var original = new DocumentSheet(doc.DocumentId, doc.SheetDefId);
+        db.DocumentSheets.Add(original);
+        await db.SaveChangesAsync();
+        var copy = original.CreateCopy(2);
+        db.DocumentSheets.Add(copy);
+        await db.SaveChangesAsync();
+        Assert.Equal(1, await db.Database.ExecuteSqlAsync(
+            $"UPDATE doc.TableInstance SET SheetCopyId = {copy.Id} WHERE PeriodKey = {doc.PeriodKey.Value} AND Id = {doc.TableInstanceId}"));
+
+        Assert.Empty((await RunAsync(doc, IntegrationCellPatcher.ManualCellsRoutedSql)).RowKeys);
     }
 
     /// <summary>Той самий текст без предиката документа.</summary>
