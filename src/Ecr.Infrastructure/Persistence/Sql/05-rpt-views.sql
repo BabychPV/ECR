@@ -4813,7 +4813,7 @@ OUTER APPLY (SELECT TOP (1) pc.Id AS ColumnDefId, nc.Id AS NowColumnId
               WHERE pc.TableDefId = td.Id AND pc.IsDeleted = 0 AND pc.DataType = 5
                 AND (pc.LookupRegistryDefId IN (SELECT t.HeaderRegistryDefId FROM cfg.PermitTypeDef AS t WHERE t.Status = 1)
                      OR pc.LookupRegistryDefId IN (SELECT g.RegistryDefId FROM cfg.PermitGroup AS g))
-              ORDER BY CASE WHEN EXISTS (SELECT 1 FROM doc.PermitSegment AS s
+              ORDER BY CASE WHEN EXISTS (SELECT 1 FROM doc.PermitSegment AS s WITH (FORCESEEK)
                                           WHERE s.DocumentId = d.Id AND s.TableDefId = nt.TableDefId AND s.ColumnDefId = nc.Id AND s.RowKey = r.RowKey
                                             AND EXISTS (SELECT s.SheetCopyId INTERSECT SELECT ti.SheetCopyId))
                             THEN 0 ELSE 1 END, pc.Ordinal, pc.Id) AS rp
@@ -4824,12 +4824,13 @@ OUTER APPLY (SELECT TOP (1) hf.Id AS HeaderFieldDefId, hv.ValueRegistryEntryId
               WHERE rp.ColumnDefId IS NULL AND hv.DocumentId = d.Id AND hv.IsEmpty = 0 AND hv.ValueRegistryEntryId IS NOT NULL
                 AND (hf.LookupRegistryDefId IN (SELECT t.HeaderRegistryDefId FROM cfg.PermitTypeDef AS t WHERE t.Status = 1)
                      OR hf.LookupRegistryDefId IN (SELECT g.RegistryDefId FROM cfg.PermitGroup AS g))
-              ORDER BY CASE WHEN EXISTS (SELECT 1 FROM doc.PermitSegment AS s
+              ORDER BY CASE WHEN EXISTS (SELECT 1 FROM doc.PermitSegment AS s WITH (FORCESEEK)
                                           WHERE s.DocumentId = d.Id AND s.HeaderFieldDefId = hf.Id) THEN 0 ELSE 1 END,
                        hf.Ordinal, hf.Id) AS hp
 -- Базовий дозвіл: комірка дозволу того самого рядка, інакше рядка з тим самим RowKey в іншому екземплярі року (Q-17).
 -- The cell of the row itself is asked first, by its key; the year is searched only when the row has none: an instance, its row, the cell of the row,
 -- in that order (TOP (1) keeps it). As one join the server chose the order over the whole view and could go through the rows of all documents a cell.
+-- The row is asked by its key by name, and the changes of the permit with FORCESEEK: with old statistics the server read the whole month or table a cell.
 OUTER APPLY (SELECT TOP (1) oc.ValueRegistryEntryId
                FROM doc.CellValue AS oc
               WHERE oc.PeriodKey = r.PeriodKey AND oc.TableRowId = r.Id AND oc.ColumnDefId = rp.ColumnDefId
@@ -4839,7 +4840,7 @@ CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NULL THEN hp.ValueRegistryEntryI
              SELECT TOP (1) b.ValueRegistryEntryId
                FROM doc.TableInstance AS bi
               CROSS APPLY (SELECT TOP (1) yc.ValueRegistryEntryId
-                             FROM doc.TableRow AS yr
+                             FROM doc.TableRow AS yr WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId, RowKey)))
                             CROSS APPLY (SELECT TOP (1) kc.ValueRegistryEntryId
                                            FROM doc.CellValue AS kc
                                           WHERE kc.PeriodKey = yr.PeriodKey AND kc.TableRowId = yr.Id AND kc.ColumnDefId = rp.ColumnDefId
@@ -4852,11 +4853,11 @@ CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NULL THEN hp.ValueRegistryEntryI
 -- Дозвіл, чинний в останній день місяця/періоду (найпізніша зміна історії з ValidFrom <= AsOf).
 -- F221: the changes of a row and those of the header are looked for apart, each by its key: with an OR all changes of all documents were read for a cell.
 CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NOT NULL
-             THEN (SELECT TOP (1) s.RegistryEntryId FROM doc.PermitSegment AS s
+             THEN (SELECT TOP (1) s.RegistryEntryId FROM doc.PermitSegment AS s WITH (FORCESEEK)
                     WHERE s.DocumentId = d.Id AND s.TableDefId = nt.TableDefId AND s.ColumnDefId = rp.NowColumnId AND s.RowKey = r.RowKey
                       AND s.ValidFrom <= dt.AsOf AND EXISTS (SELECT s.SheetCopyId INTERSECT SELECT ti.SheetCopyId)
                     ORDER BY s.ValidFrom DESC)
-             ELSE (SELECT TOP (1) s.RegistryEntryId FROM doc.PermitSegment AS s
+             ELSE (SELECT TOP (1) s.RegistryEntryId FROM doc.PermitSegment AS s WITH (FORCESEEK)
                     WHERE s.DocumentId = d.Id AND s.HeaderFieldDefId = hp.HeaderFieldDefId AND s.ValidFrom <= dt.AsOf
                     ORDER BY s.ValidFrom DESC) END AS RegistryEntryId) AS sg
 -- Поділ: дозволів у місяці = 1 + змін історії з датою всередині місяця (зміна з 1-го місяць не ділить); комірку поділено,
@@ -4872,10 +4873,10 @@ OUTER APPLY (SELECT CASE WHEN mo.MonthStart IS NOT NULL AND x.Spans >= 2
                                   AND q.RowKey = r.RowKey AND q.ColumnDefId = cv.ColumnDefId AND q.PartNo <= x.Spans)
                          ELSE 0 END AS PartState, x.Spans
                FROM (SELECT 1 + CASE WHEN rp.ColumnDefId IS NOT NULL
-                            THEN (SELECT COUNT(*) FROM doc.PermitSegment AS s
+                            THEN (SELECT COUNT(*) FROM doc.PermitSegment AS s WITH (FORCESEEK)
                                    WHERE s.DocumentId = d.Id AND s.TableDefId = nt.TableDefId AND s.ColumnDefId = rp.NowColumnId AND s.RowKey = r.RowKey
                                      AND s.ValidFrom > mo.MonthStart AND s.ValidFrom <= dt.UnitEnd AND EXISTS (SELECT s.SheetCopyId INTERSECT SELECT ti.SheetCopyId))
-                            ELSE (SELECT COUNT(*) FROM doc.PermitSegment AS s
+                            ELSE (SELECT COUNT(*) FROM doc.PermitSegment AS s WITH (FORCESEEK)
                                    WHERE s.DocumentId = d.Id AND s.HeaderFieldDefId = hp.HeaderFieldDefId
                                      AND s.ValidFrom > mo.MonthStart AND s.ValidFrom <= dt.UnitEnd) END AS Spans) AS x) AS sp
 -- Частини поділеної комірки (для неподіленої — один порожній рядок OUTER APPLY: комірка цілою).
@@ -4966,7 +4967,7 @@ OUTER APPLY (SELECT TOP (1) pc.Id AS ColumnDefId, nc.Id AS NowColumnId
               WHERE pc.TableDefId = td.Id AND pc.IsDeleted = 0 AND pc.DataType = 5
                 AND (pc.LookupRegistryDefId IN (SELECT t.HeaderRegistryDefId FROM cfg.PermitTypeDef AS t WHERE t.Status = 1)
                      OR pc.LookupRegistryDefId IN (SELECT g.RegistryDefId FROM cfg.PermitGroup AS g))
-              ORDER BY CASE WHEN EXISTS (SELECT 1 FROM doc.PermitSegment AS s
+              ORDER BY CASE WHEN EXISTS (SELECT 1 FROM doc.PermitSegment AS s WITH (FORCESEEK)
                                           WHERE s.DocumentId = d.Id AND s.TableDefId = nt.TableDefId AND s.ColumnDefId = nc.Id AND s.RowKey = r.RowKey
                                             AND EXISTS (SELECT s.SheetCopyId INTERSECT SELECT ti.SheetCopyId))
                             THEN 0 ELSE 1 END, pc.Ordinal, pc.Id) AS rp
@@ -4977,7 +4978,7 @@ OUTER APPLY (SELECT TOP (1) hf.Id AS HeaderFieldDefId, hv.ValueRegistryEntryId
               WHERE rp.ColumnDefId IS NULL AND hv.DocumentId = d.Id AND hv.IsEmpty = 0 AND hv.ValueRegistryEntryId IS NOT NULL
                 AND (hf.LookupRegistryDefId IN (SELECT t.HeaderRegistryDefId FROM cfg.PermitTypeDef AS t WHERE t.Status = 1)
                      OR hf.LookupRegistryDefId IN (SELECT g.RegistryDefId FROM cfg.PermitGroup AS g))
-              ORDER BY CASE WHEN EXISTS (SELECT 1 FROM doc.PermitSegment AS s
+              ORDER BY CASE WHEN EXISTS (SELECT 1 FROM doc.PermitSegment AS s WITH (FORCESEEK)
                                           WHERE s.DocumentId = d.Id AND s.HeaderFieldDefId = hf.Id) THEN 0 ELSE 1 END,
                        hf.Ordinal, hf.Id) AS hp
 -- Базовий дозвіл: комірка дозволу того самого рядка, інакше рядка з тим самим RowKey в іншому екземплярі року (Q-17).
@@ -4999,11 +5000,11 @@ CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NULL THEN hp.ValueRegistryEntryI
 -- Дозвіл, чинний в останній день місяця/періоду (найпізніша зміна історії з ValidFrom <= AsOf).
 -- F221: the changes of a row and those of the header are looked for apart, each by its key: with an OR all changes of all documents were read for a cell.
 CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NOT NULL
-             THEN (SELECT TOP (1) s.RegistryEntryId FROM doc.PermitSegment AS s
+             THEN (SELECT TOP (1) s.RegistryEntryId FROM doc.PermitSegment AS s WITH (FORCESEEK)
                     WHERE s.DocumentId = d.Id AND s.TableDefId = nt.TableDefId AND s.ColumnDefId = rp.NowColumnId AND s.RowKey = r.RowKey
                       AND s.ValidFrom <= dt.AsOf AND EXISTS (SELECT s.SheetCopyId INTERSECT SELECT ti.SheetCopyId)
                     ORDER BY s.ValidFrom DESC)
-             ELSE (SELECT TOP (1) s.RegistryEntryId FROM doc.PermitSegment AS s
+             ELSE (SELECT TOP (1) s.RegistryEntryId FROM doc.PermitSegment AS s WITH (FORCESEEK)
                     WHERE s.DocumentId = d.Id AND s.HeaderFieldDefId = hp.HeaderFieldDefId AND s.ValidFrom <= dt.AsOf
                     ORDER BY s.ValidFrom DESC) END AS RegistryEntryId) AS sg
 -- Поділ: дозволів у місяці = 1 + змін історії з датою всередині місяця (зміна з 1-го місяць не ділить); комірку поділено,
@@ -5019,10 +5020,10 @@ OUTER APPLY (SELECT CASE WHEN mo.MonthStart IS NOT NULL AND x.Spans >= 2
                                   AND q.RowKey = r.RowKey AND q.ColumnDefId = cv.ColumnDefId AND q.PartNo <= x.Spans)
                          ELSE 0 END AS PartState, x.Spans
                FROM (SELECT 1 + CASE WHEN rp.ColumnDefId IS NOT NULL
-                            THEN (SELECT COUNT(*) FROM doc.PermitSegment AS s
+                            THEN (SELECT COUNT(*) FROM doc.PermitSegment AS s WITH (FORCESEEK)
                                    WHERE s.DocumentId = d.Id AND s.TableDefId = nt.TableDefId AND s.ColumnDefId = rp.NowColumnId AND s.RowKey = r.RowKey
                                      AND s.ValidFrom > mo.MonthStart AND s.ValidFrom <= dt.UnitEnd AND EXISTS (SELECT s.SheetCopyId INTERSECT SELECT ti.SheetCopyId))
-                            ELSE (SELECT COUNT(*) FROM doc.PermitSegment AS s
+                            ELSE (SELECT COUNT(*) FROM doc.PermitSegment AS s WITH (FORCESEEK)
                                    WHERE s.DocumentId = d.Id AND s.HeaderFieldDefId = hp.HeaderFieldDefId
                                      AND s.ValidFrom > mo.MonthStart AND s.ValidFrom <= dt.UnitEnd) END AS Spans) AS x) AS sp
 -- Частини поділеної комірки (для неподіленої — один порожній рядок OUTER APPLY: комірка цілою).
@@ -5114,7 +5115,7 @@ OUTER APPLY (SELECT TOP (1) pc.Id AS ColumnDefId, nc.Id AS NowColumnId
               WHERE pc.TableDefId = td.Id AND pc.IsDeleted = 0 AND pc.DataType = 5
                 AND (pc.LookupRegistryDefId IN (SELECT t.HeaderRegistryDefId FROM cfg.PermitTypeDef AS t WHERE t.Status = 1)
                      OR pc.LookupRegistryDefId IN (SELECT g.RegistryDefId FROM cfg.PermitGroup AS g))
-              ORDER BY CASE WHEN EXISTS (SELECT 1 FROM doc.PermitSegment AS s
+              ORDER BY CASE WHEN EXISTS (SELECT 1 FROM doc.PermitSegment AS s WITH (FORCESEEK)
                                           WHERE s.DocumentId = d.Id AND s.TableDefId = nt.TableDefId AND s.ColumnDefId = nc.Id AND s.RowKey = r.RowKey
                                             AND EXISTS (SELECT s.SheetCopyId INTERSECT SELECT ti.SheetCopyId))
                             THEN 0 ELSE 1 END, pc.Ordinal, pc.Id) AS rp
@@ -5125,12 +5126,13 @@ OUTER APPLY (SELECT TOP (1) hf.Id AS HeaderFieldDefId, hv.ValueRegistryEntryId
               WHERE rp.ColumnDefId IS NULL AND hv.DocumentId = d.Id AND hv.IsEmpty = 0 AND hv.ValueRegistryEntryId IS NOT NULL
                 AND (hf.LookupRegistryDefId IN (SELECT t.HeaderRegistryDefId FROM cfg.PermitTypeDef AS t WHERE t.Status = 1)
                      OR hf.LookupRegistryDefId IN (SELECT g.RegistryDefId FROM cfg.PermitGroup AS g))
-              ORDER BY CASE WHEN EXISTS (SELECT 1 FROM doc.PermitSegment AS s
+              ORDER BY CASE WHEN EXISTS (SELECT 1 FROM doc.PermitSegment AS s WITH (FORCESEEK)
                                           WHERE s.DocumentId = d.Id AND s.HeaderFieldDefId = hf.Id) THEN 0 ELSE 1 END,
                        hf.Ordinal, hf.Id) AS hp
 -- Базовий дозвіл: комірка дозволу того самого рядка, інакше рядка з тим самим RowKey в іншому екземплярі року (Q-17).
 -- The cell of the row itself is asked first, by its key; the year is searched only when the row has none: an instance, its row, the cell of the row,
 -- in that order (TOP (1) keeps it). As one join the server chose the order over the whole view and could go through the rows of all documents a cell.
+-- The row is asked by its key by name, and the changes of the permit with FORCESEEK: with old statistics the server read the whole month or table a cell.
 OUTER APPLY (SELECT TOP (1) oc.ValueRegistryEntryId
                FROM doc.CellValue AS oc
               WHERE oc.PeriodKey = r.PeriodKey AND oc.TableRowId = r.Id AND oc.ColumnDefId = rp.ColumnDefId
@@ -5140,7 +5142,7 @@ CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NULL THEN hp.ValueRegistryEntryI
              SELECT TOP (1) b.ValueRegistryEntryId
                FROM doc.TableInstance AS bi
               CROSS APPLY (SELECT TOP (1) yc.ValueRegistryEntryId
-                             FROM doc.TableRow AS yr
+                             FROM doc.TableRow AS yr WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId, RowKey)))
                             CROSS APPLY (SELECT TOP (1) kc.ValueRegistryEntryId
                                            FROM doc.CellValue AS kc
                                           WHERE kc.PeriodKey = yr.PeriodKey AND kc.TableRowId = yr.Id AND kc.ColumnDefId = rp.ColumnDefId
@@ -5153,11 +5155,11 @@ CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NULL THEN hp.ValueRegistryEntryI
 -- Дозвіл, чинний в останній день місяця/періоду (найпізніша зміна історії з ValidFrom <= AsOf).
 -- F221: the changes of a row and those of the header are looked for apart, each by its key: with an OR all changes of all documents were read for a cell.
 CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NOT NULL
-             THEN (SELECT TOP (1) s.RegistryEntryId FROM doc.PermitSegment AS s
+             THEN (SELECT TOP (1) s.RegistryEntryId FROM doc.PermitSegment AS s WITH (FORCESEEK)
                     WHERE s.DocumentId = d.Id AND s.TableDefId = nt.TableDefId AND s.ColumnDefId = rp.NowColumnId AND s.RowKey = r.RowKey
                       AND s.ValidFrom <= dt.AsOf AND EXISTS (SELECT s.SheetCopyId INTERSECT SELECT ti.SheetCopyId)
                     ORDER BY s.ValidFrom DESC)
-             ELSE (SELECT TOP (1) s.RegistryEntryId FROM doc.PermitSegment AS s
+             ELSE (SELECT TOP (1) s.RegistryEntryId FROM doc.PermitSegment AS s WITH (FORCESEEK)
                     WHERE s.DocumentId = d.Id AND s.HeaderFieldDefId = hp.HeaderFieldDefId AND s.ValidFrom <= dt.AsOf
                     ORDER BY s.ValidFrom DESC) END AS RegistryEntryId) AS sg
 -- Поділ: дозволів у місяці = 1 + змін історії з датою всередині місяця (зміна з 1-го місяць не ділить); комірку поділено,
@@ -5173,10 +5175,10 @@ OUTER APPLY (SELECT CASE WHEN mo.MonthStart IS NOT NULL AND x.Spans >= 2
                                   AND q.RowKey = r.RowKey AND q.ColumnDefId = cv.ColumnDefId AND q.PartNo <= x.Spans)
                          ELSE 0 END AS PartState, x.Spans
                FROM (SELECT 1 + CASE WHEN rp.ColumnDefId IS NOT NULL
-                            THEN (SELECT COUNT(*) FROM doc.PermitSegment AS s
+                            THEN (SELECT COUNT(*) FROM doc.PermitSegment AS s WITH (FORCESEEK)
                                    WHERE s.DocumentId = d.Id AND s.TableDefId = nt.TableDefId AND s.ColumnDefId = rp.NowColumnId AND s.RowKey = r.RowKey
                                      AND s.ValidFrom > mo.MonthStart AND s.ValidFrom <= dt.UnitEnd AND EXISTS (SELECT s.SheetCopyId INTERSECT SELECT ti.SheetCopyId))
-                            ELSE (SELECT COUNT(*) FROM doc.PermitSegment AS s
+                            ELSE (SELECT COUNT(*) FROM doc.PermitSegment AS s WITH (FORCESEEK)
                                    WHERE s.DocumentId = d.Id AND s.HeaderFieldDefId = hp.HeaderFieldDefId
                                      AND s.ValidFrom > mo.MonthStart AND s.ValidFrom <= dt.UnitEnd) END AS Spans) AS x) AS sp
 -- Частини поділеної комірки (для неподіленої — один порожній рядок OUTER APPLY: комірка цілою).
@@ -5264,7 +5266,7 @@ OUTER APPLY (SELECT TOP (1) pc.Id AS ColumnDefId, nc.Id AS NowColumnId
               WHERE pc.TableDefId = td.Id AND pc.IsDeleted = 0 AND pc.DataType = 5
                 AND (pc.LookupRegistryDefId IN (SELECT t.HeaderRegistryDefId FROM cfg.PermitTypeDef AS t WHERE t.Status = 1)
                      OR pc.LookupRegistryDefId IN (SELECT g.RegistryDefId FROM cfg.PermitGroup AS g))
-              ORDER BY CASE WHEN EXISTS (SELECT 1 FROM doc.PermitSegment AS s
+              ORDER BY CASE WHEN EXISTS (SELECT 1 FROM doc.PermitSegment AS s WITH (FORCESEEK)
                                           WHERE s.DocumentId = d.Id AND s.TableDefId = nt.TableDefId AND s.ColumnDefId = nc.Id AND s.RowKey = r.RowKey
                                             AND EXISTS (SELECT s.SheetCopyId INTERSECT SELECT ti.SheetCopyId))
                             THEN 0 ELSE 1 END, pc.Ordinal, pc.Id) AS rp
@@ -5275,7 +5277,7 @@ OUTER APPLY (SELECT TOP (1) hf.Id AS HeaderFieldDefId, hv.ValueRegistryEntryId
               WHERE rp.ColumnDefId IS NULL AND hv.DocumentId = d.Id AND hv.IsEmpty = 0 AND hv.ValueRegistryEntryId IS NOT NULL
                 AND (hf.LookupRegistryDefId IN (SELECT t.HeaderRegistryDefId FROM cfg.PermitTypeDef AS t WHERE t.Status = 1)
                      OR hf.LookupRegistryDefId IN (SELECT g.RegistryDefId FROM cfg.PermitGroup AS g))
-              ORDER BY CASE WHEN EXISTS (SELECT 1 FROM doc.PermitSegment AS s
+              ORDER BY CASE WHEN EXISTS (SELECT 1 FROM doc.PermitSegment AS s WITH (FORCESEEK)
                                           WHERE s.DocumentId = d.Id AND s.HeaderFieldDefId = hf.Id) THEN 0 ELSE 1 END,
                        hf.Ordinal, hf.Id) AS hp
 -- Базовий дозвіл: комірка дозволу того самого рядка, інакше рядка з тим самим RowKey в іншому екземплярі року (Q-17).
@@ -5297,11 +5299,11 @@ CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NULL THEN hp.ValueRegistryEntryI
 -- Дозвіл, чинний в останній день місяця/періоду (найпізніша зміна історії з ValidFrom <= AsOf).
 -- F221: the changes of a row and those of the header are looked for apart, each by its key: with an OR all changes of all documents were read for a cell.
 CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NOT NULL
-             THEN (SELECT TOP (1) s.RegistryEntryId FROM doc.PermitSegment AS s
+             THEN (SELECT TOP (1) s.RegistryEntryId FROM doc.PermitSegment AS s WITH (FORCESEEK)
                     WHERE s.DocumentId = d.Id AND s.TableDefId = nt.TableDefId AND s.ColumnDefId = rp.NowColumnId AND s.RowKey = r.RowKey
                       AND s.ValidFrom <= dt.AsOf AND EXISTS (SELECT s.SheetCopyId INTERSECT SELECT ti.SheetCopyId)
                     ORDER BY s.ValidFrom DESC)
-             ELSE (SELECT TOP (1) s.RegistryEntryId FROM doc.PermitSegment AS s
+             ELSE (SELECT TOP (1) s.RegistryEntryId FROM doc.PermitSegment AS s WITH (FORCESEEK)
                     WHERE s.DocumentId = d.Id AND s.HeaderFieldDefId = hp.HeaderFieldDefId AND s.ValidFrom <= dt.AsOf
                     ORDER BY s.ValidFrom DESC) END AS RegistryEntryId) AS sg
 -- Поділ: дозволів у місяці = 1 + змін історії з датою всередині місяця (зміна з 1-го місяць не ділить); комірку поділено,
@@ -5317,10 +5319,10 @@ OUTER APPLY (SELECT CASE WHEN mo.MonthStart IS NOT NULL AND x.Spans >= 2
                                   AND q.RowKey = r.RowKey AND q.ColumnDefId = cv.ColumnDefId AND q.PartNo <= x.Spans)
                          ELSE 0 END AS PartState, x.Spans
                FROM (SELECT 1 + CASE WHEN rp.ColumnDefId IS NOT NULL
-                            THEN (SELECT COUNT(*) FROM doc.PermitSegment AS s
+                            THEN (SELECT COUNT(*) FROM doc.PermitSegment AS s WITH (FORCESEEK)
                                    WHERE s.DocumentId = d.Id AND s.TableDefId = nt.TableDefId AND s.ColumnDefId = rp.NowColumnId AND s.RowKey = r.RowKey
                                      AND s.ValidFrom > mo.MonthStart AND s.ValidFrom <= dt.UnitEnd AND EXISTS (SELECT s.SheetCopyId INTERSECT SELECT ti.SheetCopyId))
-                            ELSE (SELECT COUNT(*) FROM doc.PermitSegment AS s
+                            ELSE (SELECT COUNT(*) FROM doc.PermitSegment AS s WITH (FORCESEEK)
                                    WHERE s.DocumentId = d.Id AND s.HeaderFieldDefId = hp.HeaderFieldDefId
                                      AND s.ValidFrom > mo.MonthStart AND s.ValidFrom <= dt.UnitEnd) END AS Spans) AS x) AS sp
 -- Частини поділеної комірки (для неподіленої — один порожній рядок OUTER APPLY: комірка цілою).
@@ -5603,7 +5605,9 @@ GO
 -- arc.TableRow has no search by the key of a row: a search for each result read every row of the instance each time. PermitId empty with a
 -- ColumnDefId says that the row is to be looked for there.
 -- A report asks this for each result, so every step is a search by key: the changes of a row and those of the header apart (with an OR all changes
--- of the document were read each time), and the copies compared by INTERSECT (NULL is the original).
+-- of the document were read each time), and the copies compared by INTERSECT (NULL is the original). The row first, then its cell, each under its own
+-- TOP (1), here and in rpt.fn_PermitOfYear: as one join the server, with old statistics, read the cells of the whole table for each result.
+-- FORCESEEK for the same reason: a table of changes that its statistics call small was read whole for each result; both indexes hold these conditions.
 CREATE OR ALTER FUNCTION rpt.fn_PermitOfRow (
     @ProjectId int, @DocumentId bigint, @TableDefId int, @SheetCopyId bigint, @TableInstanceId bigint, @RowKey nvarchar(100), @PeriodKey int,
     @NowTableDefId int)   -- where the changes lie: rpt.fn_TableNow
@@ -5621,7 +5625,7 @@ SELECT TOP (1) CASE WHEN sg.RegistryEntryId IS NOT NULL THEN sg.RegistryEntryId 
                WHERE pc.TableDefId = @TableDefId AND pc.IsDeleted = 0 AND pc.DataType = 5
                  AND (pc.LookupRegistryDefId IN (SELECT t.HeaderRegistryDefId FROM cfg.PermitTypeDef AS t WHERE t.Status = 1)
                       OR pc.LookupRegistryDefId IN (SELECT g.RegistryDefId FROM cfg.PermitGroup AS g))
-               ORDER BY CASE WHEN EXISTS (SELECT 1 FROM doc.PermitSegment AS s
+               ORDER BY CASE WHEN EXISTS (SELECT 1 FROM doc.PermitSegment AS s WITH (FORCESEEK)
                                            WHERE s.DocumentId = @DocumentId AND s.TableDefId = @NowTableDefId AND s.ColumnDefId = nc.Id AND s.RowKey = @RowKey
                                              AND EXISTS (SELECT s.SheetCopyId INTERSECT SELECT @SheetCopyId))
                              THEN 0 ELSE 1 END, pc.Ordinal, pc.Id) AS rp
@@ -5631,20 +5635,23 @@ SELECT TOP (1) CASE WHEN sg.RegistryEntryId IS NOT NULL THEN sg.RegistryEntryId 
                WHERE rp.ColumnDefId IS NULL AND hv.DocumentId = @DocumentId AND hv.IsEmpty = 0 AND hv.ValueRegistryEntryId IS NOT NULL
                  AND (hf.LookupRegistryDefId IN (SELECT t.HeaderRegistryDefId FROM cfg.PermitTypeDef AS t WHERE t.Status = 1)
                       OR hf.LookupRegistryDefId IN (SELECT g.RegistryDefId FROM cfg.PermitGroup AS g))
-               ORDER BY CASE WHEN EXISTS (SELECT 1 FROM doc.PermitSegment AS s WHERE s.DocumentId = @DocumentId AND s.HeaderFieldDefId = hf.Id) THEN 0 ELSE 1 END,
+               ORDER BY CASE WHEN EXISTS (SELECT 1 FROM doc.PermitSegment AS s WITH (FORCESEEK) WHERE s.DocumentId = @DocumentId AND s.HeaderFieldDefId = hf.Id) THEN 0 ELSE 1 END,
                         hf.Ordinal, hf.Id) AS hp
  CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NOT NULL
-              THEN (SELECT TOP (1) s.RegistryEntryId FROM doc.PermitSegment AS s
+              THEN (SELECT TOP (1) s.RegistryEntryId FROM doc.PermitSegment AS s WITH (FORCESEEK)
                      WHERE s.DocumentId = @DocumentId AND s.TableDefId = @NowTableDefId AND s.ColumnDefId = rp.NowColumnId AND s.RowKey = @RowKey
                        AND s.ValidFrom <= dt.AsOf AND EXISTS (SELECT s.SheetCopyId INTERSECT SELECT @SheetCopyId)
                      ORDER BY s.ValidFrom DESC)
-              ELSE (SELECT TOP (1) s.RegistryEntryId FROM doc.PermitSegment AS s
+              ELSE (SELECT TOP (1) s.RegistryEntryId FROM doc.PermitSegment AS s WITH (FORCESEEK)
                      WHERE s.DocumentId = @DocumentId AND s.HeaderFieldDefId = hp.HeaderFieldDefId AND s.ValidFrom <= dt.AsOf
                      ORDER BY s.ValidFrom DESC) END AS RegistryEntryId) AS sg
- OUTER APPLY (SELECT TOP (1) c.ValueRegistryEntryId
-                FROM doc.TableRow AS w JOIN doc.CellValue AS c ON c.PeriodKey = w.PeriodKey AND c.TableRowId = w.Id AND c.ColumnDefId = rp.ColumnDefId AND c.IsEmpty = 0
-               WHERE sg.RegistryEntryId IS NULL AND c.ValueRegistryEntryId IS NOT NULL
-                 AND w.PeriodKey = @PeriodKey AND w.TableInstanceId = @TableInstanceId AND w.RowKey = @RowKey AND w.IsDeleted = 0) AS bo
+ OUTER APPLY (SELECT TOP (1) k.ValueRegistryEntryId
+                FROM doc.TableRow AS w WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId, RowKey)))
+               CROSS APPLY (SELECT TOP (1) c.ValueRegistryEntryId
+                              FROM doc.CellValue AS c
+                             WHERE c.PeriodKey = w.PeriodKey AND c.TableRowId = w.Id AND c.ColumnDefId = rp.ColumnDefId
+                               AND c.IsEmpty = 0 AND c.ValueRegistryEntryId IS NOT NULL) AS k
+               WHERE sg.RegistryEntryId IS NULL AND w.PeriodKey = @PeriodKey AND w.TableInstanceId = @TableInstanceId AND w.RowKey = @RowKey AND w.IsDeleted = 0) AS bo
  WHERE @TableDefId IS NOT NULL AND (rp.ColumnDefId IS NOT NULL OR hp.HeaderFieldDefId IS NOT NULL);
 GO
 -- F171: the permit the row has in the latest other month of the year that lies in doc.*, a search by key in each month: the month and the record in
@@ -5656,11 +5663,16 @@ AS
 RETURN
 SELECT TOP (1) y.PeriodKey * CAST(4294967296 AS bigint) + b.ValueRegistryEntryId AS MonthAndPermit
   FROM doc.Period AS y
- CROSS APPLY (SELECT TOP (1) c.ValueRegistryEntryId
+ CROSS APPLY (SELECT TOP (1) q.ValueRegistryEntryId
                 FROM doc.TableInstance AS i
-                JOIN doc.TableRow AS w ON w.PeriodKey = i.PeriodKey AND w.TableInstanceId = i.Id AND w.RowKey = @RowKey AND w.IsDeleted = 0
-                JOIN doc.CellValue AS c ON c.PeriodKey = w.PeriodKey AND c.TableRowId = w.Id AND c.ColumnDefId = @ColumnDefId AND c.IsEmpty = 0
-               WHERE i.PeriodKey = y.PeriodKey AND i.DocumentId = @DocumentId AND i.TableDefId = @TableDefId AND c.ValueRegistryEntryId IS NOT NULL
+               CROSS APPLY (SELECT TOP (1) k.ValueRegistryEntryId
+                              FROM doc.TableRow AS w WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId, RowKey)))
+                             CROSS APPLY (SELECT TOP (1) c.ValueRegistryEntryId
+                                            FROM doc.CellValue AS c
+                                           WHERE c.PeriodKey = w.PeriodKey AND c.TableRowId = w.Id AND c.ColumnDefId = @ColumnDefId
+                                             AND c.IsEmpty = 0 AND c.ValueRegistryEntryId IS NOT NULL) AS k
+                             WHERE w.PeriodKey = i.PeriodKey AND w.TableInstanceId = i.Id AND w.RowKey = @RowKey AND w.IsDeleted = 0) AS q
+               WHERE i.PeriodKey = y.PeriodKey AND i.DocumentId = @DocumentId AND i.TableDefId = @TableDefId
                  AND EXISTS (SELECT i.SheetCopyId INTERSECT SELECT @SheetCopyId)) AS b
  WHERE @ColumnDefId IS NOT NULL AND y.ProjectId = @ProjectId AND y.PeriodKey <> @PeriodKey
    AND y.PeriodKey BETWEEN @PeriodKey / 100 * 100 AND @PeriodKey / 100 * 100 + 99
