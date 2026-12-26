@@ -58,8 +58,13 @@ it('a filter, a second filter and clearing them do not work out the row states o
     const element = await waitFor(() => { const el = document.querySelector<HTMLElement>(selector); expect(el).not.toBeNull(); return el!; });
     await act(async () => element.click());
   };
-  await act(() => new Promise((resolve) => setTimeout(resolve, 300))); // names of the entries arrive
-  const before = states.mock.calls.length;
+  // The names of the entries arrive when they arrive: on a busy machine later than any fixed time. Their recount is over when none came for a second.
+  let before = -1;
+  while (before !== states.mock.calls.length) {
+    before = states.mock.calls.length;
+    await act(() => new Promise((resolve) => setTimeout(resolve, 1000)));
+  }
+
   expect(before).toBeGreaterThan(0);
 
   await click('[data-tq-add]');
