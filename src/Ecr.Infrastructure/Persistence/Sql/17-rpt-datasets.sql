@@ -2061,7 +2061,7 @@ BEGIN
                         JoinSql nvarchar(max) NULL);
     -- F170: the names, in every language, after all other columns: one the view has keeps its place, new ones follow. OldId - its place now.
     DECLARE @name TABLE (Name nvarchar(200) NOT NULL PRIMARY KEY, Ord int NOT NULL, LangOrd int NOT NULL, Sql nvarchar(max) NOT NULL, OldId int NULL);
-    DECLARE @names nvarchar(max);
+    DECLARE @names nvarchar(max), @part nvarchar(max);
     DECLARE @seq int, @reg int, @view sysname, @kind tinyint, @oid int, @body nvarchar(max), @sql nvarchar(max), @existing nvarchar(max),
             @objType char(2), @pos int, @lockRes nvarchar(255), @lockRc int, @warn nvarchar(2000),
             @inner nvarchar(max), @outer nvarchar(max), @joins nvarchar(max);
@@ -2112,11 +2112,8 @@ BEGIN
                           SELECT f.Code + N'_Name_' + l.Language, f.Id, N'a.' + QUOTENAME(f.Code) FROM cfg.RegistryFieldDef AS f
                            WHERE f.RegistryDefId = @reg AND f.DataType = 5 AND NOT EXISTS (SELECT 1 FROM @svc AS s WHERE s.Name = f.Code)) AS n
               LEFT JOIN sys.columns AS o ON o.object_id = @oid AND o.name COLLATE DATABASE_DEFAULT = n.Name
-             WHERE l.Language NOT LIKE N'%[^A-Za-z0-9-]%' AND LEN(n.Name) <= 128 AND (l.IsActive = 1 OR o.column_id IS NOT NULL)
+             WHERE l.Language NOT LIKE N'%[^A-Za-z0-9_-]%' AND LEN(n.Name) <= 128 AND (l.IsActive = 1 OR o.column_id IS NOT NULL)
                AND NOT EXISTS (SELECT 1 FROM cfg.RegistryFieldDef AS f WHERE f.RegistryDefId = @reg AND f.Code = n.Name);
-            SET @names = COALESCE((SELECT N',
-       ' + n.Sql + N' AS ' + QUOTENAME(n.Name) FROM @name AS n ORDER BY COALESCE(n.OldId, 100000), n.Ord, n.LangOrd, n.Name
-                                      FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), N'');
 
             -- Поля реєстру. Поле з іменем службової колонки у вʼюху не йде (попередження).
             SELECT @warn = LEFT(CONCAT(N'fields skipped (service column names): ',
@@ -2163,6 +2160,9 @@ BEGIN
                AND NOT EXISTS (SELECT 1 FROM @svc AS s WHERE s.Name = f.Code)
              ORDER BY f.Ordinal, f.Id, x.Part;
 
+            -- A column of a field keeps its name (the code or the unit beside a field may have the name of one of ours).
+            DELETE n FROM @name AS n WHERE EXISTS (SELECT 1 FROM @col AS c WHERE c.Name = n.Name);
+
             -- Колонки, що були у вʼюсі, а поля вже немає: лишаються з NULL свого типу (контракт лише розширюється).
             IF @oid IS NOT NULL
                 INSERT INTO @col (Name, InnerSql, OuterSql, JoinSql)
@@ -2180,6 +2180,18 @@ BEGIN
                    AND NOT EXISTS (SELECT 1 FROM @col AS n WHERE n.Name = c.name)
                    AND NOT EXISTS (SELECT 1 FROM @name AS n WHERE n.Name = c.name COLLATE DATABASE_DEFAULT)
                  ORDER BY c.column_id;
+
+            -- A view holds 1024 columns: the names get the room the other columns leave, the rest is told of.
+            SET @part = NULL;
+            WITH n AS (SELECT Name, ROW_NUMBER() OVER (ORDER BY COALESCE(OldId, 100000), Ord, LangOrd, Name) AS No FROM @name)
+            SELECT @part = rpt.fn_NamesLeftOut((SELECT n.Name AS n FROM n WHERE n.No > 1024 - 8 - (SELECT COUNT(*) FROM @col) ORDER BY n.No FOR JSON PATH));
+            IF @part IS NOT NULL
+                SET @warn = LEFT(CONCAT(@warn + N'; ', @part), 2000);
+            SET @names = COALESCE((SELECT N',
+       ' + x.Sql + N' AS ' + QUOTENAME(x.Name)
+                                     FROM (SELECT n.Sql, n.Name, ROW_NUMBER() OVER (ORDER BY COALESCE(n.OldId, 100000), n.Ord, n.LangOrd, n.Name) AS No FROM @name AS n) AS x
+                                    WHERE x.No <= 1024 - 8 - (SELECT COUNT(*) FROM @col) ORDER BY x.No
+                                      FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), N'');
 
             SET @inner = STUFF((SELECT N', ' + c.InnerSql FROM @col AS c WHERE c.InnerSql IS NOT NULL ORDER BY c.Ord
                                   FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'');
@@ -2393,10 +2405,20 @@ BEGIN
             SELECT f.Code + N'_Name_' + l.Language, f.FirstId, l.Ordinal, rpt.fn_LinkNameSql(5, N'a.' + QUOTENAME(f.Code), l.Language, l.DefaultLanguage), o.column_id
               FROM @code AS f CROSS JOIN rpt.fn_Languages() AS l
               LEFT JOIN sys.columns AS o ON o.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V') AND o.name COLLATE DATABASE_DEFAULT = f.Code + N'_Name_' + l.Language
-             WHERE f.Fam = 5 AND l.Language NOT LIKE N'%[^A-Za-z0-9-]%' AND LEN(f.Code + N'_Name_' + l.Language) <= 128 AND (l.IsActive = 1 OR o.column_id IS NOT NULL)
-               AND NOT EXISTS (SELECT 1 FROM @code AS c WHERE c.Code = f.Code + N'_Name_' + l.Language);
+             WHERE f.Fam = 5 AND l.Language NOT LIKE N'%[^A-Za-z0-9_-]%' AND LEN(f.Code + N'_Name_' + l.Language) <= 128 AND (l.IsActive = 1 OR o.column_id IS NOT NULL)
+               AND NOT EXISTS (SELECT 1 FROM @code AS c WHERE c.Code = f.Code + N'_Name_' + l.Language)
+               AND NOT EXISTS (SELECT 1 FROM @col AS c WHERE c.Name = f.Code + N'_Name_' + l.Language);
+
+            -- A view holds 1024 columns: the names get the room the other columns leave, the rest is told of.
+            SET @part = NULL;
+            WITH n AS (SELECT Name, ROW_NUMBER() OVER (ORDER BY COALESCE(OldId, 100000), Ord, LangOrd, Name) AS No FROM @name)
+            SELECT @part = rpt.fn_NamesLeftOut((SELECT n.Name AS n FROM n WHERE n.No > 1024 - 4 - (SELECT COUNT(*) FROM @col) ORDER BY n.No FOR JSON PATH));
+            IF @part IS NOT NULL
+                SET @warn = LEFT(CONCAT(@warn + N'; ', @part), 2000);
             SET @names = COALESCE((SELECT N',
-       ' + n.Sql + N' AS ' + QUOTENAME(n.Name) FROM @name AS n ORDER BY COALESCE(n.OldId, 100000), n.Ord, n.LangOrd, n.Name
+       ' + x.Sql + N' AS ' + QUOTENAME(x.Name)
+                                     FROM (SELECT n.Sql, n.Name, ROW_NUMBER() OVER (ORDER BY COALESCE(n.OldId, 100000), n.Ord, n.LangOrd, n.Name) AS No FROM @name AS n) AS x
+                                    WHERE x.No <= 1024 - 4 - (SELECT COUNT(*) FROM @col) ORDER BY x.No
                                       FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), N'');
 
             SET @inner = STUFF((SELECT N', ' + c.InnerSql FROM @col AS c WHERE c.InnerSql IS NOT NULL ORDER BY c.Ord

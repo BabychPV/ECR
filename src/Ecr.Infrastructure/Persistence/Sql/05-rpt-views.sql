@@ -154,7 +154,7 @@ SELECT LOWER(k.Written) COLLATE Latin1_General_BIN2 AS Lang, k.Written
           FROM cfg.RowDef AS rd
          CROSS APPLY OPENJSON(CASE WHEN ISJSON(rd.LabelL10n) = 1 THEN rd.LabelL10n ELSE N'{}' END) AS j
          WHERE rd.TableDefId = @TableDefId AND j.[type] = 1 AND j.[value] <> N'') AS k
- WHERE LEN(k.Written) BETWEEN 1 AND 40 AND k.Written NOT LIKE N'%[^A-Za-z0-9-]%';
+ WHERE LEN(k.Written) BETWEEN 1 AND 40 AND k.Written NOT LIKE N'%[^A-Za-z0-9_-]%';
 GO
 
 -- The columns of a fixed row for a table view (rwd - its cfg.RowDef, joined last by its unique key: a report that asks for none of these columns
@@ -185,13 +185,14 @@ SELECT l.Code AS Language, l.Ordinal, l.IsActive, (SELECT MAX(d.Code) FROM sys_e
 GO
 
 -- F170: a name in one language: in that language, else in the default one, else the code. A report never shows an empty name.
--- JSON_VALUE takes a language from a column only since SQL Server 2017, so the text is opened.
+-- JSON_VALUE takes a language from a column only since SQL Server 2017, so the text is opened. Text that is no JSON is no name: the code then,
+-- and the other records keep their names.
 CREATE OR ALTER FUNCTION rpt.fn_NameIn (@Names nvarchar(max), @Code nvarchar(400), @Language nvarchar(8), @DefaultLanguage nvarchar(8))
 RETURNS TABLE
 AS
 RETURN
-SELECT CAST(COALESCE((SELECT MAX(NULLIF(j.[value], N'')) FROM OPENJSON(@Names) AS j WHERE j.[key] COLLATE DATABASE_DEFAULT = @Language),
-                     (SELECT MAX(NULLIF(j.[value], N'')) FROM OPENJSON(@Names) AS j WHERE j.[key] COLLATE DATABASE_DEFAULT = @DefaultLanguage),
+SELECT CAST(COALESCE((SELECT MAX(NULLIF(j.[value], N'')) FROM OPENJSON(CASE WHEN ISJSON(@Names) = 1 THEN @Names END) AS j WHERE j.[key] COLLATE DATABASE_DEFAULT = @Language),
+                     (SELECT MAX(NULLIF(j.[value], N'')) FROM OPENJSON(CASE WHEN ISJSON(@Names) = 1 THEN @Names END) AS j WHERE j.[key] COLLATE DATABASE_DEFAULT = @DefaultLanguage),
                      @Code) AS nvarchar(4000)) AS Name;
 GO
 
@@ -206,10 +207,10 @@ SELECT g.DocumentId, g.SheetDefId, MAX(m.Names) AS Names
   FROM doc.DocumentSheet AS g
   JOIN cfg.SheetDef AS s ON s.Id = g.SheetDefId
  CROSS APPLY (SELECT N'{' + STUFF((SELECT N',"' + STRING_ESCAPE(n.[key], 'json') + N'":"' + STRING_ESCAPE(n.[value], 'json') + N'"'
-                                     FROM (SELECT o.[key], o.[value] FROM OPENJSON(g.NameOverrideL10n) AS o WHERE o.[value] <> N''
+                                     FROM (SELECT o.[key], o.[value] FROM OPENJSON(CASE WHEN ISJSON(g.NameOverrideL10n) = 1 THEN g.NameOverrideL10n END) AS o WHERE o.[value] <> N''
                                            UNION ALL
-                                           SELECT t.[key], t.[value] FROM OPENJSON(s.NameL10n) AS t
-                                            WHERE t.[value] <> N'' AND NOT EXISTS (SELECT 1 FROM OPENJSON(g.NameOverrideL10n) AS o WHERE o.[key] = t.[key] AND o.[value] <> N'')) AS n
+                                           SELECT t.[key], t.[value] FROM OPENJSON(CASE WHEN ISJSON(s.NameL10n) = 1 THEN s.NameL10n END) AS t
+                                            WHERE t.[value] <> N'' AND NOT EXISTS (SELECT 1 FROM OPENJSON(CASE WHEN ISJSON(g.NameOverrideL10n) = 1 THEN g.NameOverrideL10n END) AS o WHERE o.[key] = t.[key] AND o.[value] <> N'')) AS n
                                     ORDER BY n.[key] FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 1, N'') + N'}' AS Names) AS m
  WHERE g.CopyOfId IS NULL AND g.NameOverrideL10n IS NOT NULL
  GROUP BY g.DocumentId, g.SheetDefId;
@@ -292,14 +293,27 @@ BEGIN
 END;
 GO
 
+-- F170: what an administrator is told about the names a view has no room for: how many, and which, as many as fit. @Names - JSON of n. NULL - all fit.
+CREATE OR ALTER FUNCTION rpt.fn_NamesLeftOut (@Names nvarchar(max))
+RETURNS nvarchar(1500)
+AS
+BEGIN
+    DECLARE @list nvarchar(max) = STUFF((SELECT N', ' + n.Name FROM (SELECT CAST(j.[key] AS int) AS No, JSON_VALUE(j.[value], N'$.n') AS Name FROM OPENJSON(@Names) AS j) AS n
+                                          ORDER BY n.No FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 2, N'');
+    RETURN CAST((SELECT COUNT(*) FROM OPENJSON(@Names)) AS nvarchar(10)) + N' names of links, sheets or rows left out, the view has no room for them (1024 columns): '
+           + CASE WHEN LEN(@list) > 1200 THEN LEFT(@list, 1200) + N'...' ELSE @list END;
+END;
+GO
+
 -- F161, F170: the names a table view gives, each in every language: _RowName_ of the fixed row (rwd; the languages it is written in),
 -- _SheetName_ of the sheet as the page shows it (gsn - the name the document gave it), <Code>_Name_ of a link or a unit that is not of one month.
 -- They come last, all in one list: a name the view has keeps its place, whatever kind it is, and new ones follow. A column of the template
--- with such a name keeps it, ours is left out. So is what does not fit: @Room - how many fit beside the other columns (a view holds 1024).
+-- with such a name keeps it, ours is left out; so does the key or the text the view gives beside a column (<Code>_Id, <Code>_Text), whatever the
+-- letters: @Columns - the text of the columns of the view so far. Left out is also what does not fit: @Room - how many fit beside the other columns (a view holds 1024).
 -- @Links - the links and units, JSON of c (code), k (5 link, 7 unit), e (the value in the view). A name is looked up by the key of its record
 -- in the list of columns, so a report that does not ask for it reads nothing.
-CREATE OR ALTER FUNCTION rpt.fn_NameColumnsSql (@TableDefIds nvarchar(max), @ViewName sysname, @Room int, @Links nvarchar(max))
-RETURNS @r TABLE (Sql nvarchar(max) NOT NULL, LeftOut int NOT NULL)
+CREATE OR ALTER FUNCTION rpt.fn_NameColumnsSql (@TableDefIds nvarchar(max), @ViewName sysname, @Room int, @Links nvarchar(max), @Columns nvarchar(max))
+RETURNS @r TABLE (Sql nvarchar(max) NOT NULL, LeftOut nvarchar(1500) NULL)
 AS
 BEGIN
     DECLARE @old int = OBJECT_ID(N'rpt.' + QUOTENAME(@ViewName), N'V');
@@ -325,7 +339,7 @@ BEGIN
 
     DECLARE @lang TABLE (Language nvarchar(8) NOT NULL PRIMARY KEY, Ordinal int NOT NULL, IsActive bit NOT NULL, Def nvarchar(8) NULL, Sheet nvarchar(max) NULL);
     INSERT INTO @lang (Language, Ordinal, IsActive, Def)
-    SELECT l.Language, l.Ordinal, l.IsActive, l.DefaultLanguage FROM rpt.fn_Languages() AS l WHERE l.Language NOT LIKE N'%[^A-Za-z0-9-]%';
+    SELECT l.Language, l.Ordinal, l.IsActive, l.DefaultLanguage FROM rpt.fn_Languages() AS l WHERE l.Language NOT LIKE N'%[^A-Za-z0-9_-]%';
     INSERT INTO @lang (Language, Ordinal, IsActive) VALUES (N'', 0, 0);   -- the code of the sheet
     -- The name of the sheet in the template: a published version does not change, so it stands in the text; different ones by the table of the row.
     DECLARE @w TABLE (Language nvarchar(8) NOT NULL, TableDefId int NOT NULL, Txt nvarchar(max) NOT NULL, PRIMARY KEY (Language, TableDefId));
@@ -357,7 +371,8 @@ BEGIN
      CROSS APPLY (SELECT rpt.fn_LinkNameSql(k.Kind, k.Value, l.Language, l.Def) AS Expr) AS x
      WHERE l.Language <> N'' AND LEN(n.Name) <= 128 AND x.Expr IS NOT NULL
        AND (l.IsActive = 1 OR EXISTS (SELECT 1 FROM sys.columns AS o WHERE o.object_id = @old AND o.name COLLATE DATABASE_DEFAULT = n.Name))
-       AND NOT EXISTS (SELECT 1 FROM cfg.ColumnDef AS cd JOIN @t AS t ON t.Id = cd.TableDefId WHERE cd.IsDeleted = 0 AND cd.Code = n.Name);
+       AND NOT EXISTS (SELECT 1 FROM cfg.ColumnDef AS cd JOIN @t AS t ON t.Id = cd.TableDefId WHERE cd.IsDeleted = 0 AND cd.Code = n.Name)
+       AND CHARINDEX(N' AS ' + QUOTENAME(n.Name), COALESCE(@Columns, N'')) = 0;
 
     DECLARE @o TABLE (No int NOT NULL PRIMARY KEY, Name nvarchar(200) NOT NULL, Expr nvarchar(max) NOT NULL);
     INSERT INTO @o (No, Name, Expr)
@@ -366,7 +381,7 @@ BEGIN
     INSERT INTO @r (Sql, LeftOut)
     SELECT COALESCE((SELECT N',
        ' + o.Expr + N' AS ' + QUOTENAME(o.Name) FROM @o AS o WHERE o.No <= @Room ORDER BY o.No FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N''),
-           (SELECT COUNT(*) FROM @o AS o WHERE o.No > @Room);
+           rpt.fn_NamesLeftOut((SELECT o.Name AS n FROM @o AS o WHERE o.No > @Room ORDER BY o.No FOR JSON PATH));
     RETURN;
 END;
 GO
@@ -1701,7 +1716,7 @@ BEGIN
     DECLARE @fpName sysname = N'ecr.views.fingerprint';
     DECLARE @fpSql nvarchar(400);
 
-    DECLARE @result TABLE (TableDefId int NOT NULL, ViewName sysname NOT NULL, Action nvarchar(16) NOT NULL);
+    DECLARE @result TABLE (TableDefId int NOT NULL, ViewName sysname NOT NULL, Action nvarchar(16) NOT NULL, Warning nvarchar(1500) NULL);
     DECLARE @tables TABLE (
         TableDefId        int NOT NULL PRIMARY KEY,
         SheetDefId        int NOT NULL,
@@ -1861,7 +1876,7 @@ BEGIN
             @plainAgg nvarchar(max), @plainCnt int, @numRef nvarchar(max), @strRef nvarchar(max),
             @famAgg nvarchar(max), @pkExpr nvarchar(16), @rvRef nvarchar(8), @fromSql nvarchar(max), @tiAp nvarchar(max), @rowApply nvarchar(max);
     -- RS (копії аркушів): службові колонки _SheetCopyOrdinal/_SheetDisplayName — у КІНЦІ списку (адитивні, як <Код>_Text).
-    DECLARE @sheetNameLit nvarchar(max), @copyCols nvarchar(max), @rowCols nvarchar(max), @sheetGroupJoin nvarchar(max), @links nvarchar(max), @nameCols nvarchar(max), @namesOut int = 0, @lead nvarchar(20) = N',
+    DECLARE @sheetNameLit nvarchar(max), @copyCols nvarchar(max), @rowCols nvarchar(max), @sheetGroupJoin nvarchar(max), @links nvarchar(max), @nameCols nvarchar(max), @namesOut nvarchar(1500), @lead nvarchar(20) = N',
        ';
     -- Q-17.slotmap: агрегати за слотом (pc / sc), літерал імені вʼюхи, бажані рядки rpt.ViewSlot і чи їх треба переписати.
     DECLARE @plainAggS nvarchar(max), @scAggS nvarchar(max), @vnLit nvarchar(300), @useSlots bit, @mapDiff bit, @ddl bit;
@@ -2507,7 +2522,7 @@ LEFT JOIN doc.DocumentSheet AS dsh ON dsh.Id = ti.SheetCopyId' + @sheetGroupJoin
         SET @links = (SELECT c.Code AS c, c.DataType AS k, SUBSTRING(t.Txt, LEN(@lead + N'.'), LEN(t.Txt) - LEN(@lead + N'.') + 1 - LEN(N' AS ' + QUOTENAME(c.Code))) AS e
                         FROM @cf AS c JOIN @acc AS a ON a.Seq = c.Seq CROSS APPLY (SELECT a.Sel AS Txt) AS t
                        WHERE c.DataType IN (5, 7) AND c.IsMonth = 0 ORDER BY c.Seq FOR JSON PATH);
-        SELECT @nameCols = n.Sql FROM rpt.fn_NameColumnsSql(CAST(@id AS nvarchar(10)), @view, 1006 - @limCols - @limText, @links) AS n;
+        SELECT @nameCols = n.Sql, @namesOut = n.LeftOut FROM rpt.fn_NameColumnsSql(CAST(@id AS nvarchar(10)), @view, 1006 - @limCols - @limText, @links, CONCAT(@select, @selectText)) AS n;
 
         -- ✎ P5: текст гілки SELECT..WHERE (джерела - підстановками, rpt.fn_ViewBranchSources); вʼюха - гаряча UNION ALL архівна нижче.
         SET @body = CONCAT(N'SELECT p.Id AS _ProjectId, p.Code AS _ProjectCode,
@@ -2635,15 +2650,15 @@ UNION ALL
         BEGIN
             SET @blocked = @blocked + 1;
             SET @blockedWho = LEFT(COALESCE(@blockedWho + N', ', N'') + N'rpt.' + @view, 2000);
-            INSERT INTO @result VALUES (@id, @view, N'Blocked');
+            INSERT INTO @result VALUES (@id, @view, N'Blocked', NULL);
             INSERT INTO @bad (TemplateVersionId) VALUES (@tvId);
         END
         ELSE IF @existing IS NULL
-            INSERT INTO @result VALUES (@id, @view, N'Created');
+            INSERT INTO @result VALUES (@id, @view, N'Created', @namesOut);
         ELSE IF @ddl = 1 OR @mapDiff = 1
-            INSERT INTO @result VALUES (@id, @view, N'Altered');
+            INSERT INTO @result VALUES (@id, @view, N'Altered', @namesOut);
         ELSE
-            INSERT INTO @result VALUES (@id, @view, N'Unchanged');
+            INSERT INTO @result VALUES (@id, @view, N'Unchanged', @namesOut);
 
 next_table:
         FETCH NEXT FROM cur_views INTO @id, @sheet, @header, @view, @tvId;
@@ -2721,7 +2736,7 @@ next_table:
         SET @fp = @fp;
     END CATCH
 
-    SELECT TableDefId, N'rpt.' + ViewName AS ViewName, Action FROM @result ORDER BY TableDefId;
+    SELECT TableDefId, N'rpt.' + ViewName AS ViewName, Action, Warning FROM @result ORDER BY TableDefId;
 END;
 GO
 
@@ -3267,7 +3282,7 @@ BEGIN
     DECLARE @rvPred bit, @rvRef nvarchar(8), @conflictCodes nvarchar(1500), @hasText bit, @hasId bit, @extra int;
     DECLARE @limText int, @lastRc bit;   -- B6 L8 / B170: column budget; Rc of the latest version of the code
     -- RS (копії аркушів): службові колонки _SheetCopyOrdinal/_SheetDisplayName — у КІНЦІ списку (адитивні).
-    DECLARE @sheetNameCase nvarchar(max), @copyCols nvarchar(max), @rowCols nvarchar(max), @sheetGroupJoin nvarchar(max), @links nvarchar(max), @nameCols nvarchar(max), @namesOut int = 0, @lead nvarchar(20) = N',
+    DECLARE @sheetNameCase nvarchar(max), @copyCols nvarchar(max), @rowCols nvarchar(max), @sheetGroupJoin nvarchar(max), @links nvarchar(max), @nameCols nvarchar(max), @namesOut nvarchar(1500), @lead nvarchar(20) = N',
        ';
     -- Q-17.slotmap: як у rpt.usp_GenerateTemplateViews - агрегати за слотом і бажані рядки rpt.ViewSlot (усі Id коду й аліасів).
     DECLARE @plainAggS nvarchar(max), @scAggS nvarchar(max), @vnLit nvarchar(300), @useSlots bit, @mapDiff bit, @ddl bit, @slotAgg nvarchar(max);
@@ -4094,7 +4109,7 @@ N'SELECT p.Id AS _ProjectId, p.Code AS _ProjectCode,
         SET @links = (SELECT c.Code AS c, c.LastType AS k, SUBSTRING(t.Txt, LEN(@lead + N'.'), LEN(t.Txt) - LEN(@lead + N'.') + 1 - LEN(N' AS ' + QUOTENAME(c.Code))) AS e
                         FROM @cols AS c JOIN @acc AS a ON a.Seq = c.Seq CROSS APPLY (SELECT a.Sel AS Txt) AS t
                        WHERE c.LastType IN (5, 7) AND c.LastIsMonth = 0 AND c.Conflict = 0 ORDER BY c.Seq FOR JSON PATH);
-        SELECT @nameCols = n.Sql, @namesOut = n.LeftOut FROM rpt.fn_NameColumnsSql(@tids, @view, 1005 - @n - @extra, @links) AS n;
+        SELECT @nameCols = n.Sql, @namesOut = n.LeftOut FROM rpt.fn_NameColumnsSql(@tids, @view, 1005 - @n - @extra, @links, CONCAT(@select, @selectText)) AS n;
         SET @tail = CONCAT(N' AS bit) AS _IsArchived,
        ', @wfCase, N' AS _WorkflowMode,
        ISNULL(ras.Marked, 0) AS _RecalculatedAfterSubmission', @rowCols, @nameCols, N'
@@ -4225,8 +4240,8 @@ UNION ALL
                     SELECT @beside, ColumnDefId, Slot, Grp, Gone FROM @newSlot;
             END
         END
-        IF @namesOut > 0
-            SET @warning = LEFT(CONCAT(@warning + N'; ', @namesOut, N' names of links, sheets or rows left out, the view has no room for them'), 2000);
+        IF @namesOut IS NOT NULL
+            SET @warning = LEFT(CONCAT(@warning + N'; ', @namesOut), 2000);
         SET @warning = CASE WHEN @tight IS NULL THEN @warning ELSE LEFT(@tight + COALESCE(N'; ' + @warning, N''), 2000) END;
         SET @existing = OBJECT_DEFINITION(OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V'));
         SET @pos = CHARINDEX(@marker, @existing);

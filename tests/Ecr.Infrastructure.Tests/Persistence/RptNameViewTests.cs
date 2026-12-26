@@ -243,6 +243,95 @@ public sealed class RptNameViewTests(RptNameWorld world) : IClassFixture<RptName
         Assert.Contains("v_TNW_S_A", world.Warnings, StringComparison.Ordinal);
     }
 
+    /// <summary>A registry with more links than a view can name in all languages: the view is made with every field, and says which names it left out.</summary>
+    [Fact]
+    public async Task A_registry_with_too_many_links_loses_names_and_not_fields()
+    {
+        await world.ExecuteAsync($$"""
+            INSERT INTO cfg.RegistryDef (Code, NameL10n) VALUES (N'FWIDE', N'{}');
+            DECLARE @reg int = SCOPE_IDENTITY();
+            INSERT INTO cfg.RegistryFieldDef (RegistryDefId, Code, NameL10n, DataType, Ordinal, RefRegistryDefId)
+            SELECT TOP (200) @reg, CONCAT(N'L', x.No), N'{}', {{(int)CellDataType.Lookup}}, x.No, @reg
+              FROM (SELECT ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS No FROM sys.all_columns) AS x ORDER BY x.No;
+            """);
+
+        var said = Assert.Single(await world.RowsAsync("EXEC rpt.usp_GenerateRegistryViews @RegistryCode = N'FWIDE'"));
+
+        var columns = await world.ColumnsAsync("reg_FWIDE");
+        Assert.Equal(200, columns.Count(c => c.StartsWith('L') && !c.Contains('_', StringComparison.Ordinal)));
+        Assert.Equal(1024, columns.Count);
+        Assert.StartsWith("reg_FWIDE|Created|", said, StringComparison.Ordinal);
+        var leftOut = LinkNames(said);
+        Assert.NotEmpty(leftOut);
+        Assert.Empty(leftOut.Intersect(columns));
+    }
+
+    /// <summary>The generator of the views of one version tells of the names it left out, by name.</summary>
+    [Fact]
+    public async Task The_views_of_a_version_tell_which_names_they_left_out()
+    {
+        await world.ExecuteAsync($$"""
+            DECLARE @t datetime2 = '2026-01-10', @v int, @a int, @reg int = (SELECT Id FROM cfg.RegistryDef WHERE Code = N'FTNA');
+            INSERT INTO cfg.Template (Code, NameL10n, CreatedAt, CreatedByUserId) VALUES (N'TNV', N'{}', @t, 1);
+            INSERT INTO cfg.TemplateVersion (TemplateId, Version, Status, CreatedAt, CreatedByUserId) VALUES (SCOPE_IDENTITY(), N'1', 0, @t, 1);
+            SET @v = SCOPE_IDENTITY();
+            INSERT INTO cfg.SheetDef (TemplateVersionId, Code, NameL10n, Ordinal) VALUES (@v, N'S', N'{}', 1);
+            INSERT INTO cfg.TableDef (SheetDefId, Code, NameL10n, Ordinal, LayoutKind, RowMode) VALUES (SCOPE_IDENTITY(), N'A', N'{}', 1, 0, 0);
+            SET @a = SCOPE_IDENTITY();
+            INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType, LookupRegistryDefId)
+            SELECT TOP (215) @a, CONCAT(N'L', x.No), N'{}', x.No, {{(int)CellDataType.Lookup}}, @reg
+              FROM (SELECT ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS No FROM sys.all_columns) AS x ORDER BY x.No;
+            UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = @t, PublishedByUserId = 1 WHERE Id = @v;
+            """);
+
+        var said = await world.RowsAsync("""
+            DECLARE @v int = (SELECT v.Id FROM cfg.TemplateVersion AS v JOIN cfg.Template AS t ON t.Id = v.TemplateId WHERE t.Code = N'TNV');
+            EXEC rpt.usp_GenerateTemplateViews @TemplateVersionId = @v, @MonthRouting = 0;
+            """);
+
+        var row = Assert.Single(said).Split('|');
+        var leftOut = LinkNames(row[3]);
+        Assert.NotEmpty(leftOut);
+        Assert.Empty(leftOut.Intersect(await world.ColumnsAsync(row[1]["rpt.".Length..])));
+    }
+
+    /// <summary>The names of links in the text of a warning; the last one may be cut.</summary>
+    private static List<string> LinkNames(string warning) => [.. Regex.Matches(warning, "L[0-9]+_Name_[a-z]+").Select(m => m.Value)];
+
+    /// <summary>A name that is no JSON, written past the application: that record shows its code, the others keep their names.</summary>
+    [Fact]
+    public async Task A_name_that_is_no_json_costs_one_name_and_not_the_view()
+    {
+        var names = """
+            SELECT e.Code, n.Name FROM rpt.v_RegistryEntryName AS n JOIN dic.RegistryEntry AS e ON e.Id = n.Id JOIN cfg.RegistryDef AS d ON d.Id = e.RegistryDefId
+             WHERE d.Code = N'FTNA' AND n.Language = N'en' ORDER BY e.Code
+            """;
+        var before = await world.RowsAsync(names);
+        await world.ExecuteAsync("""
+            UPDATE e SET DisplayL10n = N'no json' FROM dic.RegistryEntry AS e JOIN cfg.RegistryDef AS d ON d.Id = e.RegistryDefId WHERE d.Code = N'FTNA' AND e.Code = N'DSL';
+            UPDATE s SET NameOverrideL10n = N'no json' FROM doc.DocumentSheet AS s JOIN doc.Document AS d ON d.Id = s.DocumentId WHERE d.BusinessKey = N'D1TNA' AND s.CopyOfId IS NULL;
+            """);
+        try
+        {
+            Assert.Equal(["DSL|DSL", "GAS|Gas en"], await world.RowsAsync(names));
+            Assert.Equal(
+                ["D1TNA|{\"en\":\"Sheet's en\",\"ru\":\"Sheet ru\"}", "D2TNA|{\"en\":\"Sheet's en\",\"kz\":\"Own kz\",\"ru\":\"Sheet ru\"}"],
+                await world.RowsAsync("""
+                    SELECT d.BusinessKey, o.Names FROM rpt.fn_OwnSheetNames() AS o JOIN doc.Document AS d ON d.Id = o.DocumentId
+                     WHERE d.BusinessKey LIKE N'D_TNA' ORDER BY d.BusinessKey
+                    """));
+        }
+        finally
+        {
+            await world.ExecuteAsync("""
+                UPDATE e SET DisplayL10n = N'{"ru":"Diesel ru"}' FROM dic.RegistryEntry AS e JOIN cfg.RegistryDef AS d ON d.Id = e.RegistryDefId WHERE d.Code = N'FTNA' AND e.Code = N'DSL';
+                UPDATE s SET NameOverrideL10n = N'{"kz":"Own kz"}' FROM doc.DocumentSheet AS s JOIN doc.Document AS d ON d.Id = s.DocumentId WHERE d.BusinessKey = N'D1TNA' AND s.CopyOfId IS NULL;
+                """);
+        }
+
+        Assert.Equal(before, await world.RowsAsync(names));
+    }
+
     /// <summary>
     /// A report that asks for the earlier columns only does not read what the new ones need, and the names cost the same for each row at any size.
     /// </summary>
@@ -277,24 +366,70 @@ public sealed class RptNameViewTests(RptNameWorld world) : IClassFixture<RptName
     }
 
     /// <summary>
-    /// A language added later: every view made again gets it at the end, nothing else moves, and it is the languages that make the views stale.
+    /// A language added later: every view made again gets it at the end, nothing else moves, and it is the languages that make the views stale. The
+    /// administrator chooses the code; one with an underscore is a language like the others.
     /// </summary>
-    [Fact]
-    public async Task A_language_added_later_comes_last()
+    [Theory]
+    [InlineData("aa")]
+    [InlineData("pt_BR")]
+    public async Task A_language_added_later_comes_last(string language)
     {
         var before = await world.ColumnsAsync("v_TNA_S_A");
-        await world.ExecuteAsync("INSERT INTO sys_ecr.Language (Code, NameNative, Ordinal, IsDefault, IsActive) VALUES (N'aa', N'First', 0, 0, 1)");
+        await world.ExecuteAsync($"INSERT INTO sys_ecr.Language (Code, NameNative, Ordinal, IsDefault, IsActive) VALUES (N'{language}', N'First', 0, 0, 1)");
         try
         {
             await world.ExecuteAsync("EXEC rpt.usp_GenerateStableViews @MonthRouting = 0, @OnlyIfChanged = 1");
-            Assert.Equal([.. before, "_SheetName_aa", "FUEL_Name_aa", "U_Name_aa"], await world.ColumnsAsync("v_TNA_S_A"));
+            Assert.Equal([.. before, $"_SheetName_{language}", $"FUEL_Name_{language}", $"U_Name_{language}"], await world.ColumnsAsync("v_TNA_S_A"));
+
+            await world.ExecuteAsync("EXEC rpt.usp_GenerateRegistryViews @RegistryCode = N'FTNA'; EXEC rpt.usp_GenerateHeaderViews;");
+            Assert.Contains($"_Name_{language}", await world.ColumnsAsync("reg_FTNA"));
+            Assert.Contains($"PLACE_Name_{language}", await world.ColumnsAsync("hdr_TNA"));
         }
         finally
         {
-            await world.ExecuteAsync("DELETE FROM sys_ecr.Language WHERE Code = N'aa'; EXEC rpt.usp_GenerateStableViews @MonthRouting = 0");
+            await world.ExecuteAsync($"""
+                DELETE FROM sys_ecr.Language WHERE Code = N'{language}'; EXEC rpt.usp_GenerateStableViews @MonthRouting = 0;
+                EXEC rpt.usp_GenerateRegistryViews @RegistryCode = N'FTNA'; EXEC rpt.usp_GenerateHeaderViews;
+                """);
         }
 
         Assert.Equal(before, await world.ColumnsAsync("v_TNA_S_A"));
+    }
+
+    /// <summary>
+    /// FUEL and FUEL_Name are both links, and a language has the code id: our FUEL_Name_id would be the FUEL_Name_Id that holds the key of the
+    /// second link. The key keeps its name, and the view is made.
+    /// </summary>
+    [Fact]
+    public async Task A_name_that_a_column_of_the_view_has_already_is_left_out()
+    {
+        await world.ExecuteAsync($$"""
+            DECLARE @t datetime2 = '2026-01-10', @v int, @a int, @reg int = (SELECT Id FROM cfg.RegistryDef WHERE Code = N'FTNA');
+            INSERT INTO cfg.Template (Code, NameL10n, CreatedAt, CreatedByUserId) VALUES (N'TNI', N'{}', @t, 1);
+            INSERT INTO cfg.TemplateVersion (TemplateId, Version, Status, CreatedAt, CreatedByUserId) VALUES (SCOPE_IDENTITY(), N'1', 0, @t, 1);
+            SET @v = SCOPE_IDENTITY();
+            INSERT INTO cfg.SheetDef (TemplateVersionId, Code, NameL10n, Ordinal) VALUES (@v, N'S', N'{}', 1);
+            INSERT INTO cfg.TableDef (SheetDefId, Code, NameL10n, Ordinal, LayoutKind, RowMode) VALUES (SCOPE_IDENTITY(), N'A', N'{}', 1, 0, 0);
+            SET @a = SCOPE_IDENTITY();
+            INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType, LookupRegistryDefId)
+            VALUES (@a, N'FUEL', N'{}', 1, {{(int)CellDataType.Lookup}}, @reg), (@a, N'FUEL_Name', N'{}', 2, {{(int)CellDataType.Lookup}}, @reg);
+            UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = @t, PublishedByUserId = 1 WHERE Id = @v;
+            INSERT INTO sys_ecr.Language (Code, NameNative, Ordinal, IsDefault, IsActive) VALUES (N'id', N'Invented too', 8, 0, 1);
+            """);
+        try
+        {
+            await world.ExecuteAsync("EXEC rpt.usp_GenerateTemplateViews @MonthRouting = 0; EXEC rpt.usp_GenerateStableViews @MonthRouting = 0;");
+            var columns = await world.ColumnsAsync("v_TNI_S_A");
+
+            Assert.Single(columns, c => string.Equals(c, "FUEL_Name_id", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains("FUEL_Name_Id", columns);
+            Assert.Contains("FUEL_Name_Name_id", columns);
+            Assert.Contains("FUEL_Name_ru", columns);
+        }
+        finally
+        {
+            await world.ExecuteAsync("DELETE FROM sys_ecr.Language WHERE Code = N'id'; EXEC rpt.usp_GenerateTemplateViews @MonthRouting = 0; EXEC rpt.usp_GenerateStableViews @MonthRouting = 0;");
+        }
     }
 }
 
