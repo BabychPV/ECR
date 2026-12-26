@@ -248,6 +248,7 @@ public sealed partial class CalculationOutputWriterChunkingDbTests
         output.WriteLine(measured.ToString());
 
         Assert.True(measured.Left < CalculationResultStore.DefaultMaxComparedRows * 200L, measured.ToString());
+        Assert.Fail(measured.ToString());
     }
 
     /// <param name="Rows">Results and inputs of the month.</param>
