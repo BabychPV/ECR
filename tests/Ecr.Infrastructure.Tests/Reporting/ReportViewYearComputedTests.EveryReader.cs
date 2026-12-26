@@ -17,7 +17,7 @@ public sealed partial class ReportViewYearComputedTests
     /// that falls back on the opened month where the owner is empty has R2. Before F71 the typed cases were red for both long views.
     /// </remarks>
     /// <param name="layoutKind">Layout of the table.</param>
-    /// <param name="calculated">Whether February's numbers were calculated; otherwise typed.</param>
+    /// <param name="calculated">Whether February's numbers of SHARED were calculated; otherwise typed.</param>
     /// <param name="deletedInJanuary">January's R2 was deleted and keeps its number; otherwise January never had that row.</param>
     [Theory]
     [Trait("Requirement", "area-f-owner-month-once")]
@@ -48,9 +48,9 @@ public sealed partial class ReportViewYearComputedTests
             await AddCellAsync(doc, v.TableId, january, v.Cols["SHARED"], 11, calculated: false);
             await AddCellAsync(doc, v.TableId, september, v.Cols["PLAIN_M09"], 5, calculated: false);
 
-            // February's copies of both, and its row R2, which January does not have.
+            // February's copies of both, and its row R2, which January does not have. No formula writes PLAIN_M09, so its copy is a typed one.
             await AddCellAsync(doc, v.TableId, february, v.Cols["SHARED"], 100, calculated);
-            await AddCellAsync(doc, v.TableId, february, v.Cols["PLAIN_M09"], 1000, calculated);
+            await AddCellAsync(doc, v.TableId, february, v.Cols["PLAIN_M09"], 1000, calculated: false);
             await AddCellAsync(doc, v.TableId, february, v.Cols["SHARED"], 10000, calculated, rowKey: "R2");
             if (deletedInJanuary)
             {
