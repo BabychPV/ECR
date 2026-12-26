@@ -531,7 +531,7 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
     /// таблиці на комірку) - це ціна заміни IN-списків, а не кратність читання даних, яку стереже межа нижче; тому мапа
     /// рахується окремо (у звіті), а межа - по doc.*.
     /// </remarks>
-    private sealed record Measure(long Reads, long CpuMs, long MapReads = 0, long CellReads = 0, string ByTable = "", long FixedRowReads = 0, long WorktableReads = 0);
+    private sealed record Measure(long Reads, long CpuMs, long MapReads = 0, long CellReads = 0, string ByTable = "", long FixedRowReads = 0, long WorktableReads = 0, long RowReads = 0);
 
     /// <summary>
     /// Вимірює запит: один прогрів (план у кеші), далі 3 заміри - читання останнього, CPU - мінімум (стійко до шуму).
@@ -610,7 +610,7 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
         }
 
         return new Measure(lastReads, best, lastMapReads, lastCellReads, string.Join(", ", byTable.Where(t => t.Value > 0).Select(t => $"{t.Key}={t.Value}")),
-            byTable.GetValueOrDefault("RowDef"), byTable.GetValueOrDefault("Worktable"));
+            byTable.GetValueOrDefault("RowDef"), byTable.GetValueOrDefault("Worktable"), byTable.GetValueOrDefault("TableRow"));
     }
 
     /// <summary>
@@ -747,6 +747,100 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
             OPTION (NO_PERFORMANCE_SPOOL)
             """);
         Assert.True(control.CellReads > CellLimit(offStar), $"the limit {CellLimit(offStar)} does not refuse a year read per column: {control}");
+    }
+
+    /// <summary>
+    /// A report over a small table must not pay for what other projects keep in other tables. The server chose one scan of doc.CellValue and of
+    /// doc.TableRow for the owner months as soon as the other tables had many rows an instance: it takes the average of the whole database for ours.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F252")]
+    public async Task The_pages_do_not_grow_with_the_rows_of_other_projects()
+    {
+        var own = SqlServerFixture.WithOwnDatabase("_othergrow");
+        await own.InitializeAsync();
+        try
+        {
+            await new ReportViewMonthOwnershipTests(own).AssertOtherProjectsCostNothingAsync();
+        }
+        finally
+        {
+            await own.DisposeAsync();
+        }
+    }
+
+    private async Task AssertOtherProjectsCostNothingAsync()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var f = await BuildAsync(columnCount: 2, rowCount: 10);
+        foreach (var m in new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12 })
+        {
+            await builder.AddPeriodInstanceAsync(f.Doc, new PeriodKey(202600 + m));
+        }
+
+        await ExecuteAsync($"""
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric)
+            SELECT r.PeriodKey, r.Id, c.Id, c.TableDefId, r.PeriodKey % 100
+              FROM doc.TableInstance AS ti
+              JOIN doc.TableRow AS r ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id
+              JOIN cfg.ColumnDef AS c ON c.TableDefId = ti.TableDefId AND c.DataType = {(byte)CellDataType.Decimal} AND c.IsDeleted = 0
+             WHERE ti.DocumentId = {f.Doc.DocumentId} AND ti.TableDefId = {f.Doc.TableDefId};
+            """);
+        var other = await builder.BuildAsync(202610, columnCount: 14, rowCount: 2);
+        await GenerateAsync(f);
+        var stable = f.View[..f.View.LastIndexOf("_v", StringComparison.Ordinal)];
+        var slices = new[] { f.View, stable }.SelectMany(v => new[]
+        {
+            $"SELECT * FROM rpt.[{v}] WHERE _PeriodKey = 202610",
+            $"SELECT * FROM rpt.[{v}] WHERE _DocumentId = {f.Doc.DocumentId} AND _PeriodKey = 202610",
+        }).ToList();
+
+        // Ten rows shown and 120 owner rows, each looked up by its key: four pages a lookup at most, two lookups for a shown row.
+        const long cellLimit = 4 * ((2 * 10) + 120);
+        // The rows of 12 owner instances and of the one shown, three pages a lookup, and the row of each shown one.
+        const long rowLimit = 4 * (12 + 1 + 10);
+        foreach (var rows in new[] { 1_500, 43_500 })
+        {
+            await AddRowsAsync(other, rows);
+            foreach (var slice in slices)
+            {
+                var measured = await MeasureAsync(slice);
+                var report = $"{rows} rows more, {slice}: {measured}; limits: cells {cellLimit}, rows {rowLimit}";
+                Assert.True(measured.CellReads > 0 && measured.CellReads <= cellLimit, report);
+                Assert.True(measured.RowReads > 0 && measured.RowReads <= rowLimit, report);
+            }
+        }
+
+        // The other project is large enough to be seen: its cells alone take more pages than the limit.
+        Assert.True(await CountAsync("SELECT SUM(used_page_count) FROM sys.dm_db_partition_stats WHERE object_id = OBJECT_ID(N'doc.CellValue') AND index_id = 1") > 2 * cellLimit);
+    }
+
+    /// <summary>More rows with every cell filled for the one table of another project, and fresh statistics.</summary>
+    private Task AddRowsAsync(TestDocument other, int rows)
+        => ExecuteAsync($"""
+            DECLARE @from int = (SELECT MAX(Ordinal) FROM doc.TableRow WHERE PeriodKey = 202610 AND TableInstanceId = {other.TableInstanceId});
+            INSERT INTO doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, ModifiedAt)
+            SELECT 202610, NEXT VALUE FOR doc.TableRowSeq, {other.TableInstanceId}, CONCAT(N'G', @from + q.N), @from + q.N, SYSUTCDATETIME()
+              FROM (SELECT TOP ({rows}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS q;
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric)
+            SELECT r.PeriodKey, r.Id, c.Id, c.TableDefId, r.Ordinal
+              FROM doc.TableRow AS r JOIN cfg.ColumnDef AS c ON c.TableDefId = {other.TableDefId} AND c.IsDeleted = 0
+             WHERE r.PeriodKey = 202610 AND r.TableInstanceId = {other.TableInstanceId} AND r.Ordinal > @from;
+            UPDATE STATISTICS doc.CellValue;
+            UPDATE STATISTICS doc.TableRow;
+            UPDATE STATISTICS doc.TableInstance;
+            """);
+
+    private async Task ExecuteAsync(string text)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = text;
+        command.CommandTimeout = 300;
+        await command.ExecuteNonQueryAsync();
     }
 
     private async Task<long> CountAsync(string query)
