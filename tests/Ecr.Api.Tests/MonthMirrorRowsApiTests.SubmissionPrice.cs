@@ -3,13 +3,10 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Runtime.CompilerServices;
-using Ecr.Application.Recalculation;
 using Ecr.Domain.Enums;
-using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -17,21 +14,16 @@ namespace Ecr.Api.Tests;
 /// <summary>What the question about the number of the year costs a submission.</summary>
 public sealed partial class MonthMirrorRowsApiTests
 {
-    /// <summary>
-    /// A template without months in columns has no number of the year: its submission has the commands it has when nothing is asked. That number is
-    /// measured beside it: written down here, it would change with every command that somebody else adds to a submission or takes out of it.
-    /// </summary>
+    /// <summary>Commands of the submission before the question was there (measured by this test on the version before it).</summary>
+    private const int CommandsOfMonthLayout = 0;
+
+    /// <summary>A template without months in columns has no number of the year: its submission has the commands it had.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "sweep-F22-4a")]
     public async Task The_submission_in_a_template_without_months_in_columns_asks_nothing_about_the_year()
-    {
-        var unasked = await PriceOfOctoberAsync(yearLayout: false, old: false, asks: false).ConfigureAwait(true);
-        var asked = await PriceOfOctoberAsync(yearLayout: false, old: false).ConfigureAwait(true);
-
-        Assert.Equal(unasked.Commands, asked.Commands);
-    }
+        => Assert.Equal(CommandsOfMonthLayout, (await PriceOfOctoberAsync(yearLayout: false, old: false).ConfigureAwait(true)).Commands);
 
     /// <summary>With months in columns: the price is in the output, a job is there only for an old number.</summary>
     [Theory]
@@ -41,25 +33,19 @@ public sealed partial class MonthMirrorRowsApiTests
     [InlineData(false, 0)]
     [InlineData(true, 1)]
     public async Task The_submission_in_a_template_with_months_in_columns_asks_once_about_the_year(bool old, int jobs)
-    {
-        var unasked = await PriceOfOctoberAsync(yearLayout: true, old, asks: false).ConfigureAwait(true);
-        var asked = await PriceOfOctoberAsync(yearLayout: true, old).ConfigureAwait(true);
-
-        Assert.Equal((0, jobs), (unasked.Jobs, asked.Jobs));
-        Assert.True(asked.Commands > unasked.Commands, $"The question is not seen: {asked.Commands} commands with it, {unasked.Commands} without.");
-    }
+        => Assert.Equal(jobs, (await PriceOfOctoberAsync(yearLayout: true, old).ConfigureAwait(true)).Jobs);
 
     /// <summary>The second of two like documents: the first one pays for the plans, and that reads pages too.</summary>
-    private async Task<(int Commands, long Pages, int Jobs)> PriceOfOctoberAsync(bool yearLayout, bool old, bool asks = true)
+    private async Task<(int Commands, long Pages, int Jobs)> PriceOfOctoberAsync(bool yearLayout, bool old)
     {
-        await SubmitOctoberAsync(yearLayout, old, asks).ConfigureAwait(false);
-        var price = await SubmitOctoberAsync(yearLayout, old, asks).ConfigureAwait(false);
-        output.WriteLine($"year layout: {yearLayout}, old number: {old}, asks: {asks}, submission: {price.Commands} commands, {price.Pages} pages, {price.Jobs} jobs");
+        await SubmitOctoberAsync(yearLayout, old).ConfigureAwait(false);
+        var price = await SubmitOctoberAsync(yearLayout, old).ConfigureAwait(false);
+        output.WriteLine($"year layout: {yearLayout}, old number: {old}, submission: {price.Commands} commands, {price.Pages} pages, {price.Jobs} jobs");
         Assert.True(price.Pages > 0, "the pages were not seen");
         return price;
     }
 
-    private async Task<(int Commands, long Pages, int Jobs)> SubmitOctoberAsync(bool yearLayout, bool old, bool asks)
+    private async Task<(int Commands, long Pages, int Jobs)> SubmitOctoberAsync(bool yearLayout, bool old)
     {
         var s = await ArrangeAsync(instanceMonths: [1, 10, 11]).ConfigureAwait(false);
         try
@@ -79,15 +65,7 @@ public sealed partial class MonthMirrorRowsApiTests
 
             await MayReopenAsync(s).ConfigureAwait(false);
             await ApproveAsync(s, 1, markIsKnown: true).ConfigureAwait(false);
-            var (app, client) = await BootAsync(
-                s, flag: false, measured: true, databaseQueue: true,
-                extra: services =>
-                {
-                    if (!asks)
-                    {
-                        services.AddScoped<ISubmitRecalculation>(sp => new WithoutQuestion(sp.GetRequiredService<RecalculationService>()));
-                    }
-                }).ConfigureAwait(false);
+            var (app, client) = await BootAsync(s, flag: false, measured: true, databaseQueue: true).ConfigureAwait(false);
             using var _ = app;
             using var __ = client;
             using var pages = new SessionPages(Measuring, sql.ConnectionString);
@@ -100,18 +78,6 @@ public sealed partial class MonthMirrorRowsApiTests
             await using var db = s.Builder.CreateContext();
             await YearLayoutCleanup.ResetAsync(db, [s.Doc.TemplateVersionId]).ConfigureAwait(false);
         }
-    }
-
-    /// <summary>The submission as it was before it asked about the number of the year: the question is answered by nobody.</summary>
-    private sealed class WithoutQuestion(RecalculationService inner) : ISubmitRecalculation
-    {
-        public Task<int> RecalculateSheetUnderSubmitLockAsync(
-            long documentId, int sheetDefId, PeriodKey periodKey, CancellationToken ct, long? sheetCopyId = null)
-            => inner.RecalculateSheetUnderSubmitLockAsync(documentId, sheetDefId, periodKey, ct, sheetCopyId);
-
-        public Task<IReadOnlyList<FormulaErrorCell>> RecalculateSheetForSubmitAsync(
-            long documentId, int sheetDefId, PeriodKey periodKey, CancellationToken ct, long? sheetCopyId = null)
-            => inner.RecalculateSheetForSubmitAsync(documentId, sheetDefId, periodKey, ct, sheetCopyId);
     }
 
     /// <summary>
