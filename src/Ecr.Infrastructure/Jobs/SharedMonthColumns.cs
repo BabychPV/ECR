@@ -11,6 +11,7 @@ namespace Ecr.Infrastructure.Jobs;
 /// <remarks>
 /// A version with the year layout keeps every column so. F180: with <c>Collection:MonthColumnRouting</c> every other version keeps the columns of its
 /// tables with months in columns so too, in a project that goes by months, except the computed ones (<see cref="IMonthColumnRouter.OwnerPeriodAsync"/>).
+/// The same rule in SQL is <see cref="YearSharedTables"/>: a change of one belongs into the other.
 /// </remarks>
 internal static class SharedMonthColumns
 {
