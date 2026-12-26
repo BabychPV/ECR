@@ -95,7 +95,7 @@ internal static class LateColumnReader
     }
 
     /// <summary>
-    /// The columns of one value for the whole year that an approval of the document does not have, for every sheet: also one that only reads the
+    /// The columns that an approval of the document does not have, for every sheet; of one value for the whole year also a sheet that only reads the
     /// column (<c>VersionMigrationPlan.LateColumnReaders</c>). One command.
     /// </summary>
     /// <param name="db">Context.</param>
@@ -115,10 +115,19 @@ internal static class LateColumnReader
                 join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
                 join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
                 where a.DocumentId == documentId && a.SheetCopyId == null && periodKeys.Contains(a.PeriodKey)
-                      // The kinds of tables that keep one value for the year, as in MarksSql.
-                      && v.Layout == TemplateLayout.YearWithMonthColumns
-                      && (t.LayoutKind == TableLayoutKind.MonthsInColumns || t.LayoutKind == TableLayoutKind.PerPeriodInstance)
-                select new { a.PeriodKey, a.SheetDefId, a.ApprovedAt, a.Status, v.WorkflowMode, TableDefId = t.Id, m.ColumnDefId })
+                select new
+                {
+                    a.PeriodKey,
+                    a.SheetDefId,
+                    a.ApprovedAt,
+                    a.Status,
+                    v.WorkflowMode,
+                    TableDefId = t.Id,
+                    m.ColumnDefId,
+                    // The kinds of tables that keep one value for the year, as in MarksSql.
+                    IsOncePerYear = v.Layout == TemplateLayout.YearWithMonthColumns
+                                    && (t.LayoutKind == TableLayoutKind.MonthsInColumns || t.LayoutKind == TableLayoutKind.PerPeriodInstance),
+                })
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -126,7 +135,7 @@ internal static class LateColumnReader
         [
             .. marks
                 .Where(m => LateColumnRule.IsLate(new LateColumnMark(0, m.TableDefId, m.ColumnDefId, m.PeriodKey, m.Status, m.WorkflowMode)))
-                .Select(m => new LateColumnOfApproval(m.PeriodKey, m.SheetDefId, m.ColumnDefId, m.ApprovedAt)),
+                .Select(m => new LateColumnOfApproval(m.PeriodKey, m.SheetDefId, m.ColumnDefId, m.ApprovedAt, m.IsOncePerYear)),
         ];
     }
 
@@ -135,7 +144,8 @@ internal static class LateColumnReader
     /// <param name="SheetDefId">The approved sheet; the column may be of another one.</param>
     /// <param name="ColumnDefId">The column.</param>
     /// <param name="ApprovedAt">When the sheet was approved: the column is newer. <c>null</c> - not known.</param>
-    internal sealed record LateColumnOfApproval(int PeriodKey, int SheetDefId, int ColumnDefId, DateTime? ApprovedAt);
+    /// <param name="IsOncePerYear">One value serves the whole year; otherwise every month keeps its own.</param>
+    internal sealed record LateColumnOfApproval(int PeriodKey, int SheetDefId, int ColumnDefId, DateTime? ApprovedAt, bool IsOncePerYear);
 
     /// <summary>A mark as the server sends it.</summary>
     internal sealed record MarkRow(

@@ -426,7 +426,7 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    private EcrApiFactory CreateYearApp()
+    internal EcrApiFactory CreateYearApp()
     {
         Environment.SetEnvironmentVariable(YearRoutingFlag, "false");
         try
@@ -439,7 +439,7 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    private static Task<HttpResponseMessage> PostYearAsync(HttpClient client, YearScenario y, bool dryRun)
+    internal static Task<HttpResponseMessage> PostYearAsync(HttpClient client, YearScenario y, bool dryRun)
         => client.PostAsJsonAsync(
             new Uri($"/api/v1/documents/{y.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/migrate-version", UriKind.Relative),
             new { targetVersionId = y.TargetVersionId, mode = "Safe", dryRun });
@@ -472,13 +472,13 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>B121: річна розкладка в спільній базі вмикала б роутер усім наступним хостам — повертаємо її назад.</summary>
-    private static async Task CleanupYearAsync(YearScenario y)
+    internal static async Task CleanupYearAsync(YearScenario y)
     {
         await using var db = y.Builder.CreateContext();
         await YearLayoutCleanup.ResetAsync(db, [y.TargetVersionId]).ConfigureAwait(false);
     }
 
-    private sealed record YearScenario(
+    internal sealed record YearScenario(
         TestDocumentBuilder Builder,
         TestDocument Doc,
         string UserName,
@@ -504,7 +504,7 @@ public sealed partial class DocumentVersionMigrationTests
     /// <param name="beforeTargetPublish">
     /// ✎ B-static (e): додати в цільову версію ще структуру ДО публікації (опубліковану версію структурно змінювати не можна).
     /// </param>
-    private async Task<YearScenario> ArrangeYearAsync(
+    internal async Task<YearScenario> ArrangeYearAsync(
         int targetMonths, Action<Ecr.Infrastructure.Persistence.EcrDbContext, int>? beforeTargetPublish = null)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);

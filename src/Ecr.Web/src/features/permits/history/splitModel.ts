@@ -23,6 +23,10 @@ export interface SplitCellMark {
   /** Still needs a split: entered data and not every part filled. */
   readonly needsSplit: boolean;
   readonly isSplit: boolean;
+  /** F200: the number is calculated: it may be divided, never must; its parts have to give it exactly. */
+  readonly isCalculated: boolean;
+  /** F200: parts of an earlier calculated number: the report does not use them until the number is divided again. */
+  readonly outOfDate: boolean;
 }
 
 /**
@@ -41,9 +45,11 @@ export interface PermitGridMarks {
   readonly rows: ReadonlyMap<string, RowPermitHistory>;
   /** Calculated month cells of rows with history (no split marks, only «credited to …»). */
   readonly credited: ReadonlyMap<string, CreditedCellMark>;
+  /** F200: the same cells as something to divide - for the dialog and the Inspector. */
+  readonly calculated: ReadonlyMap<string, SplitCellMark>;
 }
 
-export const NoPermitMarks: PermitGridMarks = { cells: new Map(), rows: new Map(), credited: new Map() };
+export const NoPermitMarks: PermitGridMarks = { cells: new Map(), rows: new Map(), credited: new Map(), calculated: new Map() };
 
 export function cellKey(rowKey: string, columnCode: string): string {
   return `${rowKey}:${columnCode}`;
@@ -69,6 +75,7 @@ export function permitGridMarksOf(
 
   const cells = new Map<string, SplitCellMark>();
   const credited = new Map<string, CreditedCellMark>();
+  const calculated = new Map<string, SplitCellMark>();
   for (const row of rows) {
     for (const month of row.splitMonths) {
       const codes = new Set([...month.cells.map((cell) => cell.columnCode), ...month.columnCodes]);
@@ -80,16 +87,21 @@ export function permitGridMarksOf(
         const needsSplit = !isSplit && month.columnCodes.includes(columnCode);
         const anyPart = (cell?.parts ?? []).some((part) => wireDecimal(part) !== null);
         const last = month.parts[month.parts.length - 1];
+        const isCalculated = cell?.isCalculated === true;
+        const mark = { rowKey: row.rowKey, columnCode, month, cell, needsSplit, isSplit, isCalculated, outOfDate: isCalculated && !isSplit && anyPart };
+        // No number, or a zero: nothing to divide.
+        const hasNumber = !isNothing(cell?.total);
+        if (isCalculated && hasNumber && !anyPart) calculated.set(cellKey(row.rowKey, columnCode), mark);
         if (!isSplit && !needsSplit && !anyPart && cell !== null && wireDecimal(cell.total) !== null && last !== undefined) {
           credited.set(cellKey(row.rowKey, columnCode), { month: month.month, permit: last.permit, lastDay: last.dayTo });
           continue;
         }
-        cells.set(cellKey(row.rowKey, columnCode), { rowKey: row.rowKey, columnCode, month, cell, needsSplit, isSplit });
+        cells.set(cellKey(row.rowKey, columnCode), mark);
       }
     }
   }
 
-  return { cells, rows: new Map(rows.map((row) => [row.rowKey, row])), credited };
+  return { cells, rows: new Map(rows.map((row) => [row.rowKey, row])), credited, calculated };
 }
 
 /** `yyyy-MM-dd` → `dd.MM`; anything else as is. */
@@ -164,6 +176,11 @@ export function shortDecimal(text: string | null): string | null {
   return text.replace(/0+$/, '').replace(/\.$/, '');
 }
 
+/** No number, or a zero: there is nothing to divide. */
+export function isNothing(value: unknown): boolean {
+  return (shortDecimal(wireDecimal(value)) ?? '0') === '0';
+}
+
 /** Exact sum of canonical decimals (no float): the month total = A + B. */
 export function addDecimals(values: readonly string[]): string {
   const scale = Math.max(0, ...values.map((value) => value.split('.')[1]?.length ?? 0));
@@ -183,9 +200,31 @@ export function totalOfParts(parts: readonly (string | null)[]): string | null {
   return addDecimals(parts as string[]);
 }
 
+/** F200: what the parts leave of the calculated number; an empty part counts as nothing. `null` — there is no number. */
+export function leftToDivide(number: string | null, parts: readonly (string | null)[]): string | null {
+  if (number === null) return null;
+
+  return addDecimals([number, ...parts.map((part) => (part === null ? '0' : part.startsWith('-') ? part.slice(1) : `-${part}`))]);
+}
+
+/** F200: whose the calculated number is while it is not divided: the permit of the last day. */
+export function wholeTo(mark: SplitCellMark): { permit: string; date: string } {
+  const last = mark.month.parts[mark.month.parts.length - 1];
+
+  return { permit: last?.permit ?? '', date: last === undefined ? '' : dottedDate(last.dayTo) };
+}
+
+/** F200: the numbers of a text about parts of an earlier number, as the wire has them. */
+export function divideNumbers(mark: SplitCellMark): { entered: string; number: string } {
+  const entered = (mark.cell?.parts ?? []).map((part) => wireDecimal(part)).filter((part): part is string => part !== null);
+
+  return { entered: addDecimals(entered), number: shortDecimal(wireDecimal(mark.cell?.total)) ?? '—' };
+}
+
 /**
  * Initial values of the split dialog: the entered parts; for a cell not split yet, part A gets the old single value
- * (default 3 of the mockup, «was X») and the other parts stay empty — the user moves part of it to B.
+ * (default 3 of the mockup, «was X») and the other parts stay empty — the user moves part of it to B. A calculated number
+ * starts empty: nobody has said yet whose it is.
  */
 export function initialParts(mark: SplitCellMark): readonly (string | null)[] {
   const count = mark.month.parts.length;
@@ -194,7 +233,7 @@ export function initialParts(mark: SplitCellMark): readonly (string | null)[] {
     return Array.from({ length: count }, (_, index) => entered[index] ?? null);
   }
 
-  const single = shortDecimal(wireDecimal(mark.cell?.total));
+  const single = mark.isCalculated ? null : shortDecimal(wireDecimal(mark.cell?.total));
 
   return Array.from({ length: count }, (_, index) => (index === 0 ? single : null));
 }

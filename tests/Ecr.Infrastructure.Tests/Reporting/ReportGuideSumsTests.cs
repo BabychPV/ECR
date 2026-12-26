@@ -25,6 +25,7 @@ public sealed partial class ReportGuideSumsTests : IAsyncLifetime
         ["units"] = ["202601 | Diesel | t | 3", "202601 | Petrol | kg | 500", "202602 | Diesel | t | 2"],
         ["empty-rows"] = ["202601 | 1 | 4", "202602 | 2 | 35"],
         ["permits"] = ["PERMIT-1 | 19", "PERMIT-2 | 20"],
+        ["permits-formulas"] = ["PERMIT-1 | 8", "PERMIT-2 | 70"],
         ["year-sheet"] = ["202601 | Oily waste | 1", "202601 | Plastic | 10", "202602 | Oily waste | 2", "202602 | Plastic | 20", "202603 | Oily waste | 4"],
         ["results"] = ["202601 | BOILER_NOX | NOX_KG | kg | 2000", "202601 | BOILER_NOX | NOX_T | t | 2"],
     };
@@ -161,6 +162,7 @@ public sealed partial class ReportGuideSumsTests : IAsyncLifetime
         VALUES (@boilers, 'NOX', N'{"en":"Nitrogen oxides"}', 1, 2, @t, NULL, 0, NULL),
                (@fuel, 'KIND', N'{"en":"Fuel"}', 1, 5, NULL, @fuels, 0, NULL), (@fuel, 'QUANTITY', N'{"en":"Quantity"}', 2, 2, NULL, NULL, 0, NULL), (@fuel, 'UNIT', N'{"en":"Unit"}', 3, 7, NULL, NULL, 0, NULL),
                (@flaring, 'PERMIT', N'{"en":"Permit"}', 1, 5, NULL, @permits, 0, NULL), (@flaring, 'GAS', N'{"en":"Gas burned"}', 2, 2, @t, NULL, 0, NULL),
+               (@flaring, 'CARBON', N'{"en":"Carbon dioxide"}', 3, 6, @t, NULL, 0, NULL),
                (@byMonth, 'KIND', N'{"en":"Waste"}', 1, 5, NULL, @wasteKinds, 0, NULL), (@byMonth, 'WEIGHT_M01', N'{"en":"January"}', 2, 2, @t, NULL, 1, 1),
                (@byMonth, 'WEIGHT_M02', N'{"en":"February"}', 3, 2, @t, NULL, 1, 2), (@byMonth, 'WEIGHT_M03', N'{"en":"March"}', 4, 2, @t, NULL, 1, 3),
                (@byMonth, 'YEAR_TOTAL', N'{"en":"Year"}', 5, 2, @t, NULL, 0, NULL);
@@ -208,6 +210,7 @@ public sealed partial class ReportGuideSumsTests : IAsyncLifetime
                (@flaring, 'PERMIT', 'row-1', 1, NULL, @p1, NULL, 0, 0), (@flaring, 'GAS', 'row-1', 1, 4, NULL, NULL, 0, 0),
                (@flaring, 'PERMIT', 'row-1', 2, NULL, @p1, NULL, 0, 0), (@flaring, 'GAS', 'row-1', 2, 28, NULL, NULL, 0, 0),
                (@flaring, 'PERMIT', 'row-2', 2, NULL, @p2, NULL, 0, 0), (@flaring, 'GAS', 'row-2', 2, 7, NULL, NULL, 0, 0),
+               (@flaring, 'CARBON', 'row-1', 1, 8, NULL, NULL, 1, 0), (@flaring, 'CARBON', 'row-1', 2, 56, NULL, NULL, 1, 0), (@flaring, 'CARBON', 'row-2', 2, 14, NULL, NULL, 1, 0),
                (@byMonth, 'KIND', 'WASTE_1', 1, NULL, @oily, NULL, 0, 0), (@byMonth, 'KIND', 'WASTE_2', 1, NULL, @plastic, NULL, 0, 0),
                (@byMonth, 'WEIGHT_M01', 'WASTE_1', 1, 1, NULL, NULL, 0, 0), (@byMonth, 'WEIGHT_M01', 'WASTE_2', 1, 10, NULL, NULL, 0, 0), (@byMonth, 'WEIGHT_M01', 'TOTAL', 1, 11, NULL, NULL, 1, 0),
                (@byMonth, 'WEIGHT_M02', 'WASTE_1', 2, 2, NULL, NULL, 0, 0), (@byMonth, 'WEIGHT_M02', 'WASTE_2', 2, 20, NULL, NULL, 0, 0), (@byMonth, 'WEIGHT_M02', 'TOTAL', 2, 22, NULL, NULL, 1, 0),

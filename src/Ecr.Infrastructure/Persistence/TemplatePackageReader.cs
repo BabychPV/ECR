@@ -282,6 +282,7 @@ public sealed class TemplatePackageReader(EcrDbContext db) : ITemplatePackageRea
 
         // Лише одиниці, на які справді посилаються колонки версії й поля та значення довідників.
         var unitIds = version.Sheets.SelectMany(s => s.Tables).SelectMany(t => t.Columns).Select(c => c.UnitId)
+            .Concat(version.Sheets.SelectMany(s => s.Tables).SelectMany(t => t.Rows).Select(r => r.UnitId))
             .Concat(registries.SelectMany(r => r.Fields).Select(f => f.UnitId))
             .Concat(registries.SelectMany(r => r.Values).Select(v => v.ValueUnitId))
             .OfType<int>()

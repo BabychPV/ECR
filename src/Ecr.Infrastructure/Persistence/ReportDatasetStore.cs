@@ -584,13 +584,22 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
             [.. columns.Where(c => c.CalcSubjectId == s.Id).Select(c => new DatasetCalcSubjectColumn(c.ColumnName, c.Kind.ToString(), c.SourceName))]))];
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, string>> ShadowsAsync(IReadOnlyCollection<string> codes, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(codes);
+        var wanted = codes.ToList();
+        return await db.CalcSubjects.AsNoTracking().Where(s => s.ShadowOfId != null && wanted.Contains(s.Code))
+            .Join(db.CalcSubjects.AsNoTracking(), s => s.ShadowOfId, b => b.Id, (s, b) => new { s.Code, Base = b.Code })
+            .ToDictionaryAsync(s => s.Code, s => s.Base, StringComparer.OrdinalIgnoreCase, ct).ConfigureAwait(false);
+    }
+
     /// <summary>
-    /// ✎ integ-calc-streams-live (огляд #1118 MED): потоки без тіньових <c>X_PI</c> (поруч суб'єкт <c>X</c>) — тінь лише для
-    /// звірки паритету, вʼюхи <c>rpt.cs_</c> не має і джерелом звітного набору бути не може.
+    /// The streams without the shadows (<see cref="Domain.Entities.Calculations.CalcSubject.ShadowOfId"/>): a shadow has no <c>rpt.cs_</c> view and
+    /// cannot be the source of a dataset.
     /// </summary>
     private IQueryable<Domain.Entities.Calculations.CalcSubject> NotShadow()
-        => db.CalcSubjects.AsNoTracking()
-            .Where(s => !db.CalcSubjects.Any(b => s.Code == b.Code + Domain.Entities.Calculations.CalcSubject.ShadowSuffix));
+        => db.CalcSubjects.AsNoTracking().Where(s => s.ShadowOfId == null);
 
     private async Task<List<DatasetCalcSubject>> ToDatasetSubjectsAsync(List<Domain.Entities.Calculations.CalcSubject> subjects, CancellationToken ct)
     {

@@ -123,6 +123,9 @@ public static class DependencyInjection
                 }
             }));
 
+        // First of all: whatever starts after it stamps by the clock of the database (DatabaseClock, registered below).
+        services.AddHostedService<DatabaseClockRefresher>();
+
         // F-13. Читач архіву, від якого залежать і NormalizedCellStore, і
         // RowStore (фолбек «гаряча схема порожня → перевір arc.*»); Scoped,
         // бо тримає EcrDbContext, а той теж Scoped.
@@ -449,6 +452,7 @@ public static class DependencyInjection
             sp.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>(),
             sp.GetRequiredService<CacheLifetimes>()));
         services.AddSingleton<IAccessProfileInvalidator>(sp => sp.GetRequiredService<Caching.AccessProfileCache>());
+        services.AddSingleton<Caching.MonthMoveMemory>();
         services.AddSingleton<IRegistryEntryCache>(_ => new Caching.RegistryEntryCache(TimeProvider.System));
         // ⛔ V-06: назовні — обгортка, що підставляє профіль суб'єкта під час
         // симуляції. `SimulationService` отримує САМУ службу: обгортці він
@@ -967,7 +971,10 @@ public static class DependencyInjection
         services.AddSingleton<Domain.Services.PeriodStateCalculator>();
 
         services.AddSingleton<ISqlCapabilities>(_ => new SqlCapabilitiesProbe());
-        services.AddSingleton<IClock, SystemClock>();
+
+        // The moments that programs on different machines compare with each other follow the clock of the database.
+        services.AddSingleton(_ => new DatabaseClock(new SystemClock()));
+        services.AddSingleton<IClock>(sp => sp.GetRequiredService<DatabaseClock>());
 
         // ⚠ IExternalDataSink НЕ реєструється: його не існує (D-44).
         return services;

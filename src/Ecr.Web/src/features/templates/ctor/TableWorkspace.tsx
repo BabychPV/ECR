@@ -308,6 +308,7 @@ export function TableWorkspace(props: TableWorkspaceProps): JSX.Element {
                 <TableBindingsPanel
                   table={table}
                   canManage={props.canManagePiBindings === true}
+                  canEditTemplate={props.canEditPresentation}
                   templateVersionId={templateVersionId}
                 />
               </Suspense>

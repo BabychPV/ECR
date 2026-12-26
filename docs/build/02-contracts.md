@@ -1642,6 +1642,12 @@ found by what it adds up and not by its code; of several the strictest counts. `
 count in `deviatingVersions`. `IGasCompositionStore.FindRegistriesWithSumCheckAsync` reads the registries and the rule in one command. A changed
 tolerance changes marks only: it writes nothing and recalculates nothing, an approved month stays as it is.
 
+A month calculated with such a composition (F166): the run notes which of them a methodology really read and stores them as `calc.CalculationIssue` of
+the kind `CompositionSum` (`StepCode` - the entry of the registry of cases, `*` - the ones above 20 of a table; `ErrorCode` - the sum; `AffectedCount` -
+how many the entry stands for). `GET /api/v1/documents/{id}/calculation-issues` returns them apart from `items`, once per month and composition:
+`compositions: [{ periodKey, caseEntryId, sum, count, streamName, caseName, validFrom }]`; the names only with `GasComposition.View`
+(`IGasCompositionStore.ListCaseNamesAsync`, one command). A warning, it refuses nothing.
+
 ```csharp
 // src/Ecr.Application/Ports/IFlertSyncStatusReader.cs
 public interface IFlertCompositionSyncJob : IBackgroundJob;
@@ -4874,7 +4880,7 @@ run and writes one warning with the count and the first few cells.
 
 Налаштування «тег PI → комірка (колонка місяця, рядок) шаблону з власним вікном» (`ext.CellSourceBinding`). Один
 тег живить M1..M12 рядка — кожен місяць своєю прив'язкою. Тег збирає наявний `ext.EntityFieldMap` пари
-(сутність, поле); немає — заводиться «сирий» (адресат — перша колонка запиту, `TargetRowKey NULL`, одиниці колонки;
+(сутність, поле); немає — заводиться «сирий» (адресат — перша колонка запиту, `TargetRowKey NULL`, одиниці колонки, а без неї — рядка: `FindRowUnitIdAsync`;
 `D-118`). Синк значень (`ext.CellSourceValue`) — окремий крок; порт обслуговує лише налаштування. Читання — без
 відстеження й одним запитом (`IX_CellSourceBinding_Table`); журнал — `aud.StructureChange` (`ext.CellSourceBinding`,
 для «сирого» мапінгу — ще й `ext.EntityFieldMap`) в одній транзакції із записом.
@@ -5053,6 +5059,22 @@ public interface IUnitCatalog
     public Task<UnitCatalogSnapshot> GetAsync(CancellationToken ct);
 }
 ```
+
+F82, limits of a unit: `UnitRef.MinValue`/`MaxValue` (`uom.Unit`, both may be `null`) are the least and the greatest number the unit can
+carry. `GET`/`PUT /units/{id}` have them as `limits { min, max }`; a body without `limits` keeps them. A row of a template may have a unit
+(`RowDef.UnitId`, `unitId` in the structure and in the body of the row: `0` removes, `null` keeps); it counts for the columns without a unit.
+The check gives a finding `UNIT-LIMIT` (`validation.unit.outside`, `.below`, `.above`) for an entered number outside of them: an error,
+which stops the submission, in versions with `TemplateVersion.EnforcesUnitLimits`, else a warning of the check only. Usage kind: `templateRow`.
+In a cell nobody can edit in a document (a read-only column or row, a source binding without a number by hand) the keys are
+`validation.unit.lockedOutside`, `.lockedBelow`, `.lockedAbove`: they name who can correct it. One check names at most 5,000 of them,
+`validation.unit.more` has the number of the rest. The text names the unit by its symbol; a unit whose symbol is its code (the seeded ones) is written
+as the pages write it (`UnitSymbolText`, `pct_vol` - `% vol`). A number shared by the year (no month column, no month of the row) is found by the check of every month, as
+by its submission; the finding carries `sharedByYear` in its stored parameters. `GET .../validation?year=true` returns it once, with the first month whose sheet
+is not submitted, and the document list counts it once in a year (`se`, `sw` of the saved counts).
+A number a person put in place of a formula is an entered one; results and column defaults are not compared. Migration UL01 gives the limits
+to units in use where they have none and sets `EnforcesUnitLimits` in drafts; published versions keep 0. A copy and an import enforce.
+`Down` keeps the limits, the units of rows and the versions that refuse in `cfg.KeptUnitLimit`, `cfg.KeptRowUnit`, `cfg.KeptUnitLimitVersion`; the next `Up`
+takes them back.
 
 #### `IUnitStore`
 
@@ -8494,6 +8516,10 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   `EntityId = SheetDefId`, кореляція `sheet-recalc:{documentId}:{sheetDefId}[#{sheetCopyId}]:{periodKey}`) і поле
   `GET /documents/{id}?periodKey=` → `sheets[].recalculatedAfterInputClosed = true` (`bool`, нове поле
   `DocumentSheetState`; у переліку документів — `false`). Зникає з поданням аркуша (запис старший за `SubmittedAt`).
+  D31/D59: `sheets[].inputClosedMarks` gives the same for every closed month of the year of the card:
+  `{ periodKey, kind, causePeriodKey }`, `kind` = `month` (a number of the month itself changed, or it may have), `yearTotal` (only figures of the year
+  kept in it) or `null` (an entry written before the kind was kept); the field is absent when there are no marks and in the list of documents. The entry
+  has `kind` and `causePeriodKey` in `NewJson`.
   Схема бази не змінена.
 - **Чип стану розрахунку** (`GET /documents/{id}/calc-status`): `staleMonths[].lockedReason = "closed"` тепер означає
   «закритий і вікно проєкту закінчилось»; закритий місяць у вікні — `recalculable = true`, `lockedReason = null`.
