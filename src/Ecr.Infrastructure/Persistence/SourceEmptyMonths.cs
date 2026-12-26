@@ -89,21 +89,6 @@ public sealed class SourceEmptyMonths(
         return (await FindAsync(new() { [documentId] = bindings }, ct).ConfigureAwait(false)).GetValueOrDefault(documentId) ?? [];
     }
 
-    /// <summary>
-    /// The same for many documents, by the same rules. The number of commands does not depend on the number of documents, only on the
-    /// number of source documents they read; without an empty month in them nothing about the documents themselves is read.
-    /// </summary>
-    /// <param name="months">Document - its periods; the project has all of them.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>Document - its empty months; a document without one is not in the answer.</returns>
-    internal async Task<Dictionary<long, IReadOnlyList<SourceEmptyMonthRow>>> ListOfDocumentsAsync(
-        IReadOnlyDictionary<long, IReadOnlyList<int>> months, CancellationToken ct)
-        => months.Count == 0 || (await graph.GetAsync(ct).ConfigureAwait(false)).TemplateDependencies.Count == 0
-            ? []
-            : await FindAsync(
-                    await DocumentSourceMonthGate.ConsumerBindingsOfDocumentsAsync(db, graph, months, ct).ConfigureAwait(false), ct)
-                .ConfigureAwait(false);
-
     private async Task<Dictionary<long, IReadOnlyList<SourceEmptyMonthRow>>> FindAsync(
         Dictionary<long, Dictionary<int, List<ConsumerBinding>>> bindings, CancellationToken ct)
     {
