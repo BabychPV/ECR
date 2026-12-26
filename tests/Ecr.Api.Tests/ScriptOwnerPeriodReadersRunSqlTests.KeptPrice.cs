@@ -1,5 +1,7 @@
 // tests/Ecr.Api.Tests/ScriptOwnerPeriodReadersRunSqlTests.KeptPrice.cs
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -40,6 +42,65 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.True(
             alone > 0 && among <= alone + 20,
             $"pages read for a kept answer: {alone} alone, {among} next to 200 template versions of others with 100 columns each");
+    }
+
+    /// <summary>
+    /// Every document with an approved sheet asks for the newest record of each month when it is opened. The journal of the months before the first
+    /// approval holds nothing the answer is made of, so it isn't opened: that would cost two pages for each month of the document in each month of the journal.
+    /// </summary>
+    /// <remarks>
+    /// An empty month of the journal costs nothing, so there are records in 13 of them. They are rolled back: the journal takes no deletion, and the
+    /// other tests that count pages share it.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approved-month-mark")]
+    public async Task The_newest_records_are_not_looked_for_in_the_journal_before_the_first_approval()
+    {
+        var world = await ArrangeAsync();
+        await using var db = world.Builder.CreateContext();
+        await using var undone = await db.Database.BeginTransactionAsync();
+        Assert.Equal(13, await db.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin)
+             SELECT DATEADD(month, m.N, '2026-01-15'), {Period(1)}, {world.Doc.DocumentId}, {world.Rows[1]}, N'r', {world.InputColumns[1]}, N'7', N'8', 7, N'Import'
+               FROM (VALUES (0),(1),(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),(12)) AS m (N)
+             """));
+
+        var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var approved = await PagesOfNewestAsync(db, world, Now);
+        var whole = await PagesOfNewestAsync(db, world, start);
+
+        Assert.True(
+            approved > 0 && whole - approved >= 13 * 12,
+            $"pages read for the newest records: {approved} since the approval, {whole} with the 13 months of the journal before it");
+    }
+
+    /// <summary>Pages of the second reading: the first one also pays for the plan.</summary>
+    private static async Task<long> PagesOfNewestAsync(EcrDbContext db, World world, DateTime since)
+    {
+        async Task<long> SoFarAsync()
+            => (await db.Database
+                .SqlQueryRaw<long>("SELECT s.logical_reads AS Value FROM sys.dm_exec_sessions AS s WHERE s.session_id = @@SPID")
+                .ToListAsync()).Single();
+
+        async Task<long> OneAsync()
+        {
+            var before = await SoFarAsync();
+            await db.Database
+                .SqlQueryRaw<string>(
+                    ApprovedReadsMark.NewestSql,
+                    new SqlParameter("@document", world.Doc.DocumentId),
+                    new SqlParameter("@year", Year),
+                    new SqlParameter("@last", 12),
+                    new SqlParameter("@since", System.Data.SqlDbType.DateTime2) { Value = since })
+                .ToListAsync();
+            return await SoFarAsync() - before;
+        }
+
+        await OneAsync();
+        return await OneAsync();
     }
 
     private static async Task AddForeignVersionsAsync(World world, int versions)
