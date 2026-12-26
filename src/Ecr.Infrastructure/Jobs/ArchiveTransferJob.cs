@@ -83,7 +83,8 @@ public sealed partial class ArchiveTransferJob(
     ArchiveRestoreExecutor? restoreExecutor = null,
     IArchivedCalculationSnapshot? snapshots = null,
     // ✎ integ-archive-test-trigger: ручний запуск (лише тестові стенди) — стиснутий розклад; без реєстрації — вимкнено.
-    ArchiveTransferManualRunOptions? manualRun = null) : IBackgroundJob, IArchiveTransferJob
+    ArchiveTransferManualRunOptions? manualRun = null,
+    IMonthColumnRouter? months = null) : IBackgroundJob, IArchiveTransferJob
 {
     /// <summary>Стан рядка журналу: відкладено до наступної ночі.</summary>
     public const string DeferredStatus = "Deferred";
@@ -412,7 +413,7 @@ public sealed partial class ArchiveTransferJob(
             .ConfigureAwait(false);
         try
         {
-            var run = await (restoreExecutor ?? new ArchiveRestoreExecutor(db, capabilities))
+            var run = await (restoreExecutor ?? new ArchiveRestoreExecutor(db, capabilities, months))
                 .ExecuteAsync(request.ProjectId, from, to, ct)
                 .ConfigureAwait(false);
             db.ChangeTracker.Clear();

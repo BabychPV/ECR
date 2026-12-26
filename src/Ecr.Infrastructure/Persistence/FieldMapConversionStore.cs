@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
+using Ecr.Application.Sources.CellBindings;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Jobs;
@@ -93,11 +94,12 @@ public sealed partial class FieldMapConversionStore(
            AND v.IsEmpty = 0 AND v.IsCalculated = 0
           LEFT JOIN doc.CellFormulaOverride AS o
             ON o.PeriodKey = r.PeriodKey AND o.TableRowId = r.Id AND o.ColumnDefId = a.ColumnDefId
-         WHERE y.Yr IS NULL
-            OR (a.IsMonth = 0 AND i.PeriodKey = y.FirstKey)
-            OR (a.IsMonth = 1 AND (i.PeriodKey % 100 = a.MonthNumber
-                                   OR NOT EXISTS (SELECT 1 FROM doc.Period AS m
-                                                   WHERE m.ProjectId = d.ProjectId AND m.PeriodKey = y.Yr * 100 + a.MonthNumber)))
+         WHERE (@fromPeriod IS NULL OR i.PeriodKey BETWEEN @fromPeriod AND @toPeriod)
+           AND (y.Yr IS NULL
+                OR (a.IsMonth = 0 AND i.PeriodKey = y.FirstKey)
+                OR (a.IsMonth = 1 AND (i.PeriodKey % 100 = a.MonthNumber
+                                       OR NOT EXISTS (SELECT 1 FROM doc.Period AS m
+                                                       WHERE m.ProjectId = d.ProjectId AND m.PeriodKey = y.Yr * 100 + a.MonthNumber))))
         OPTION (RECOMPILE);
 
         DECLARE @typed TABLE (DocumentId bigint NOT NULL, TableDefId int NOT NULL, RowKey nvarchar(100) NOT NULL, FromKey int NOT NULL,
@@ -158,8 +160,9 @@ public sealed partial class FieldMapConversionStore(
         {HumanCellsSql}
         INSERT INTO doc.CellFormulaOverride
             (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetByUserId, SetAt, SourceKind, BindingId)
-        SELECT f.PeriodKey, f.TableRowId, f.ColumnDefId, f.TableInstanceId, @reason, @user, @at, 1, f.BindingId
+        SELECT f.PeriodKey, f.TableRowId, f.ColumnDefId, f.TableInstanceId, @reason, ISNULL(@user, b.CreatedByUserId), @at, 1, f.BindingId
           FROM @found AS f
+          JOIN ext.CellSourceBinding AS b ON b.Id = f.BindingId
          WHERE f.Marked = 0;
         SELECT f.BindingId, COUNT(*) AS Cells FROM @found AS f GROUP BY f.BindingId;
         """;
@@ -267,7 +270,7 @@ public sealed partial class FieldMapConversionStore(
 
         var renamed = await RenamedParameterAsync(cells, ct).ConfigureAwait(false);
         var rows = await db.Database
-            .SqlQueryRaw<HumanCellCount>(CountHumanCellsSql, CellsParameter(cells), AllVersionsParameter(), renamed)
+            .SqlQueryRaw<HumanCellCount>(CountHumanCellsSql, [CellsParameter(cells), AllVersionsParameter(), renamed, .. MonthsParameters(null)])
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -285,21 +288,60 @@ public sealed partial class FieldMapConversionStore(
             return new Dictionary<int, int>();
         }
 
+        return await KeepAsync(cells, reason, userId, at, null, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The same for months that have come back from the archive. A connection made meanwhile, by a person or by the move of a project, has not found their
+    /// numbers there, and into the archive itself nothing is written. The mark names the one who made the connection.
+    /// </summary>
+    /// <param name="fromPeriodKey">First month.</param>
+    /// <param name="toPeriodKey">Last month.</param>
+    /// <param name="at">Now.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal async Task KeepHumanCellsOfReturnedMonthsAsync(int fromPeriodKey, int toPeriodKey, DateTime at, CancellationToken ct)
+    {
+        var originals = db.TableInstances.AsNoTracking().OriginalOnly();
+        var cells = await db.CellSourceBindings.AsNoTracking()
+            .Where(b => b.IsActive && originals.Any(
+                i => i.TableDefId == b.TableDefId && i.PeriodKeyValue >= fromPeriodKey && i.PeriodKeyValue <= toPeriodKey))
+            .Select(b => new ConvertedCellTarget(b.Id, b.TableDefId, b.ColumnDefId, b.RowKey))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (cells.Count > 0)
+        {
+            _ = await KeepAsync(cells, CreateCellBindingsHandler.ManualReason, null, at, (fromPeriodKey, toPeriodKey), ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<Dictionary<int, int>> KeepAsync(
+        IReadOnlyCollection<ConvertedCellTarget> cells, string reason, int? userId, DateTime at, (int From, int To)? range, CancellationToken ct)
+    {
         var renamed = await RenamedParameterAsync(cells, ct).ConfigureAwait(false);
         var rows = await db.Database
             .SqlQueryRaw<MarkedCount>(
                 KeepHumanCellsSql,
-                CellsParameter(cells),
-                AllVersionsParameter(),
-                renamed,
-                new SqlParameter("@reason", SqlDbType.NVarChar, 1000) { Value = reason },
-                new SqlParameter("@user", SqlDbType.Int) { Value = userId },
-                new SqlParameter("@at", SqlDbType.DateTime2) { Value = at })
+                [
+                    CellsParameter(cells),
+                    AllVersionsParameter(),
+                    renamed,
+                    .. MonthsParameters(range),
+                    new SqlParameter("@reason", SqlDbType.NVarChar, 1000) { Value = reason },
+                    new SqlParameter("@user", SqlDbType.Int) { Value = userId is { } user ? user : DBNull.Value },
+                    new SqlParameter("@at", SqlDbType.DateTime2) { Value = at },
+                ])
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
         return rows.ToDictionary(r => r.BindingId, r => r.Cells);
     }
+
+    /// <summary>The months whose numbers are looked for; <c>null</c> - all.</summary>
+    private static SqlParameter[] MonthsParameters((int From, int To)? range) =>
+    [
+        new("@fromPeriod", SqlDbType.Int) { Value = range is { } first ? first.From : DBNull.Value },
+        new("@toPeriod", SqlDbType.Int) { Value = range is { } last ? last.To : DBNull.Value },
+    ];
 
     /// <summary>The setting that keeps the "months in columns" tables of every version once a year.</summary>
     private SqlParameter AllVersionsParameter()
