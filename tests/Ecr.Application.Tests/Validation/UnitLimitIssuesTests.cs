@@ -19,7 +19,6 @@ public sealed class UnitLimitIssuesTests
     private const int Pressure = 13;
     private const int Loss = 14;
     private static readonly PeriodKey January = new(202601);
-    private static readonly HashSet<int> NoForeign = [];
 
     private static readonly UnitCatalogSnapshot Catalogue = new(
         new Dictionary<string, UnitRef>(StringComparer.OrdinalIgnoreCase)
@@ -133,7 +132,36 @@ public sealed class UnitLimitIssuesTests
         Cell(row, january, 140m);
         Cell(row, may, 150m);
 
-        Assert.Equal("Jan", Assert.Single(await FindAsync(table, foreign: [may.Id])).ColumnCode);
+        Assert.Equal("Jan", Assert.Single(await FindAsync(table, scope: new UnitLimitScope(Ids(may), Ids(), Ids(), month: 1))).ColumnCode);
+    }
+
+    /// <summary>
+    /// The first month keeps the numbers of a table with its months in rows: each row is found in its own month, one without a month where the
+    /// caller asks for shared numbers. A month the calendar does not have is nobody's, so its row is a shared one.
+    /// </summary>
+    [Theory]
+    [InlineData(1, true, "JAN,ALWAYS,MARCH")]
+    [InlineData(12, true, "DEC,BELOW,ALWAYS,MARCH")]
+    [InlineData(12, false, "DEC,BELOW")]
+    public async Task A_row_is_checked_in_its_own_month(int month, bool withShared, string found)
+    {
+        var table = _builder.Table(_builder.Sheet("Lab"), "Gas", layout: TableLayoutKind.PerPeriodInstance);
+        var column = _builder.Column(table, "Value", unitId: Percent);
+        foreach (var (key, own) in new[] { ("JAN", 1), ("DEC", 12), ("BELOW", 0), ("ALWAYS", 0), ("MARCH", 3) })
+        {
+            var row = _builder.Row(table, key);
+            row.SetMonthNumber(own == 0 ? null : (byte)own);
+            if (key == "BELOW")
+            {
+                row.SetParent(_builder.Build().RowsByKey[(table.Id, "DEC")].Id);
+            }
+
+            Cell(row, column, 140m);
+        }
+
+        var scope = new UnitLimitScope(Ids(), withShared ? Ids() : Ids(column), new HashSet<int> { 1, 12 }, month);
+
+        Assert.Equal(found.Split(','), (await FindAsync(table, scope: scope)).Select(m => m.RowKey));
     }
 
     /// <summary>A row a person added has no row in the template: only the column can say its unit.</summary>
@@ -217,13 +245,16 @@ public sealed class UnitLimitIssuesTests
     }
 
     private async Task<IReadOnlyList<ValidationMessage>> FindAsync(
-        TableDef table, bool enforces = true, HashSet<int>? foreign = null, string language = "en")
+        TableDef table, bool enforces = true, UnitLimitScope? scope = null, string language = "en")
     {
         var units = Substitute.For<IUnitCatalog>();
         units.GetAsync(Arg.Any<CancellationToken>()).Returns(Catalogue);
         var limits = await UnitLimitIssues.ForAsync(units, [table], CancellationToken.None).ConfigureAwait(false);
-        return limits.Messages(_builder.Build() with { EnforcesUnitLimits = enforces }, table, _cells, _rows, foreign ?? NoForeign, language);
+        return limits.Messages(
+            _builder.Build() with { EnforcesUnitLimits = enforces }, table, _cells, _rows, scope ?? UnitLimitScope.Everything, language);
     }
+
+    private static HashSet<int> Ids(params ColumnDef[] columns) => [.. columns.Select(c => c.Id)];
 
     private void Cell(RowDef row, ColumnDef column, decimal number) => Cell(row, column, new CellValueData { ValueNumeric = number });
 

@@ -642,10 +642,10 @@ public sealed class SubmitSheetHandler(
             if (unitLimits.Applies(table))
             {
                 // A copy of the sheet keeps the values of all its columns itself: no other month finds them.
-                var foreign = await Validation.UnitLimitIssues
-                    .ForeignColumnsAsync(sheetCopyId is null ? monthRouter : null, documentId, key, table, ct).ConfigureAwait(false);
+                var scope = await Validation.UnitLimitScope
+                    .ForAsync(sheetCopyId is null ? monthRouter : null, documentId, key, table, withShared: true, ct).ConfigureAwait(false);
                 blocking.AddRange(unitLimits.Messages(
-                    snapshot, table, cellsByInstance.GetValueOrDefault(instance.TableInstanceId) ?? [], rowIds, foreign, currentUser.Language));
+                    snapshot, table, cellsByInstance.GetValueOrDefault(instance.TableInstanceId) ?? [], rowIds, scope, currentUser.Language));
             }
         }
 

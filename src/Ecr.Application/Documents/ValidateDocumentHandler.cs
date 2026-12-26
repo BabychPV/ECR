@@ -257,7 +257,7 @@ public sealed class ValidateDocumentHandler(
             {
                 messages.AddRange(unitLimits.Messages(
                     snapshot, table, cellsByInstance.GetValueOrDefault(instance.TableInstanceId) ?? [], rowIds,
-                    await UnitLimitIssues.ForeignColumnsAsync(monthRouter, documentId, periodKey, table, ct).ConfigureAwait(false),
+                    await UnitLimitScope.ForAsync(monthRouter, documentId, periodKey, table, withShared: false, ct).ConfigureAwait(false),
                     currentUser.Language));
             }
         }

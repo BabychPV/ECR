@@ -66,31 +66,28 @@ public sealed class UnitLimitIssues
     /// <param name="table">Table.</param>
     /// <param name="cells">Cells of the instance as they are stored, without the defaults of columns.</param>
     /// <param name="rowIds">Rows of the instance: row key to row id.</param>
-    /// <param name="foreignColumns">
-    /// Columns whose value belongs to another month than the checked one (<see cref="ForeignColumnsAsync"/>): that month finds them, else
-    /// one mistake would be counted in every month of the year.
-    /// </param>
+    /// <param name="scope">The cells the checked month answers for (<see cref="UnitLimitScope.ForAsync"/>).</param>
     /// <param name="language">Language of the text made now; a reader gets it in his own (<see cref="ValidationMessageTemplates.Localize"/>).</param>
     public IReadOnlyList<ValidationMessage> Messages(
         TemplateVersionSnapshot snapshot,
         TableDef table,
         IReadOnlyList<CellRecord> cells,
         IReadOnlyDictionary<string, long> rowIds,
-        IReadOnlySet<int> foreignColumns,
+        UnitLimitScope scope,
         string language)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(cells);
         ArgumentNullException.ThrowIfNull(rowIds);
-        ArgumentNullException.ThrowIfNull(foreignColumns);
+        ArgumentNullException.ThrowIfNull(scope);
 
         if (!Applies(table))
         {
             return [];
         }
 
-        var columns = table.Columns.Where(c => IsEntered(table, c) && !foreignColumns.Contains(c.Id)).ToDictionary(c => c.Id);
+        var columns = table.Columns.Where(c => IsEntered(table, c)).ToDictionary(c => c.Id);
         var rowKeys = new Dictionary<long, string>(rowIds.Count);
         foreach (var (rowKey, rowId) in rowIds)
         {
@@ -103,7 +100,8 @@ public sealed class UnitLimitIssues
             // A row that is not in the list does not belong to the checked month (LateRows).
             if (cell.Value is not { IsEmpty: false, IsCalculated: false, ValueNumeric: { } value }
                 || !columns.TryGetValue(cell.Address.ColumnDefId, out var column)
-                || !rowKeys.TryGetValue(cell.Address.TableRowId, out var rowKey))
+                || !rowKeys.TryGetValue(cell.Address.TableRowId, out var rowKey)
+                || !scope.Includes(snapshot, column, rowKey))
             {
                 continue;
             }
@@ -124,27 +122,6 @@ public sealed class UnitLimitIssues
         return [.. found
             .OrderBy(f => f.Row).ThenBy(f => f.Message.RowKey, StringComparer.Ordinal).ThenBy(f => f.Column)
             .Select(f => f.Message)];
-    }
-
-    /// <summary>Columns of the table whose value belongs to another month than the checked one.</summary>
-    /// <param name="router">Owner months of columns; <c>null</c> (tests) or off - every column belongs to the checked month.</param>
-    /// <param name="documentId">Document.</param>
-    /// <param name="period">Checked month.</param>
-    /// <param name="table">Table.</param>
-    /// <param name="ct">Cancellation.</param>
-    /// <remarks>The router remembers the document and the calendar of the year for the request: the number of tables adds no command.</remarks>
-    public static async Task<IReadOnlySet<int>> ForeignColumnsAsync(
-        IMonthColumnRouter? router, long documentId, PeriodKey period, TableDef table, CancellationToken ct)
-    {
-        if (router is not { Enabled: true }
-            || !router.AppliesToTable(table)
-            || await router.GetDocumentAsync(documentId, period, ct).ConfigureAwait(false) is not { } document)
-        {
-            return new HashSet<int>();
-        }
-
-        var foreign = await router.ForeignColumnsAsync(document, table, period, ct).ConfigureAwait(false);
-        return foreign.Select(f => f.Column.Id).ToHashSet();
     }
 
     /// <summary>Units of the cells of the table that people fill in.</summary>
