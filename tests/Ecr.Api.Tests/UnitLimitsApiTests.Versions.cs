@@ -13,6 +13,8 @@ namespace Ecr.Api.Tests;
 /// <summary>F82: the submission in new and older versions, the language of the reader, and a year with the units on its rows.</summary>
 public sealed partial class UnitLimitsApiTests
 {
+    private const int May = 202605;
+
     /// <summary>
     /// A new version stops the submission and says why. In a version published before the limits existed the same number is a warning of the
     /// check, and the submission passes as before.
@@ -73,50 +75,60 @@ public sealed partial class UnitLimitsApiTests
     [Fact]
     public async Task In_a_year_the_unit_of_the_row_finds_a_number_once_in_its_own_month()
     {
-        const int May = 202605;
-        var builder = new TestDocumentBuilder(sql.ConnectionString);
-        var doc = await builder.BuildAsync(
-            January, columnCount: 1, rowCount: 2, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12).ConfigureAwait(true);
-        var inMay = await builder.AddPeriodInstanceAsync(doc, new PeriodKey(May)).ConfigureAwait(true);
-        await using var db = builder.CreateContext();
+        // Left in the first month by an import of the whole year: the value of May is the one May holds.
+        var year = await ArrangeYearAsync(january: 140m, may: 150m, mayLeftInJanuary: 160m).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         try
         {
-            db.DocumentSheets.Add(new DocumentSheet(doc.DocumentId, doc.SheetDefId));
-            foreach (var period in await db.Periods.Where(p => p.ProjectId == doc.ProjectId).ToListAsync().ConfigureAwait(true))
-            {
-                period.AdvanceTo(PeriodState.Open, Now);
-            }
+            await using var session = await OpenAsync(year.Doc.DocumentId, year.User).ConfigureAwait(true);
 
-            var rows = await db.RowDefs.Where(r => r.TableDefId == doc.TableDefId).OrderBy(r => r.Ordinal).ToListAsync().ConfigureAwait(true);
-            rows[0].SetUnit(await UnitIdAsync(db, "pct_vol").ConfigureAwait(true));
-            rows[1].SetUnit(await UnitIdAsync(db, "kg_per_m3").ConfigureAwait(true));
-
-            void Cell(int period, long rowId, int month, decimal value)
-                => db.CellValues.Add(new CellValue(
-                    new CellAddress(new PeriodKey(period), rowId, doc.MonthColumnDefIds[month - 1]), doc.TableDefId,
-                    new CellValueData { ValueNumeric = value }));
-            Cell(January, doc.RowIds[0], 1, 140m);
-            Cell(January, doc.RowIds[1], 1, 870m);
-            Cell(May, inMay.RowIds[0], 5, 150m);
-            Cell(May, inMay.RowIds[1], 5, 870m);
-
-            // Left in the first month by an import of the whole year: the value of May is the one May holds.
-            Cell(January, doc.RowIds[0], 5, 160m);
-            await db.SaveChangesAsync().ConfigureAwait(true);
-            await db.TemplateVersions.Where(v => v.Id == doc.TemplateVersionId)
-                .ExecuteUpdateAsync(u => u.SetProperty(v => v.Layout, TemplateLayout.YearWithMonthColumns)).ConfigureAwait(true);
-
-            var codes = await db.ColumnDefs.Where(c => c.TableDefId == doc.TableDefId && c.IsMonthColumn)
-                .ToDictionaryAsync(c => (int)c.MonthNumber!.Value, c => c.Code).ConfigureAwait(true);
-            await using var session = await OpenAsync(doc.DocumentId, await UserAsync(builder, doc.ProjectId).ConfigureAwait(true)).ConfigureAwait(true);
-
-            Assert.Equal([$"{rows[0].RowKeyValue}.{codes[1]}"], await FoundInAsync(session, January).ConfigureAwait(true));
-            Assert.Equal([$"{rows[0].RowKeyValue}.{codes[5]}"], await FoundInAsync(session, May).ConfigureAwait(true));
+            Assert.Equal([$"{year.Shares}.{year.MonthCodes[1]}"], await FoundInAsync(session, January).ConfigureAwait(true));
+            Assert.Equal([$"{year.Shares}.{year.MonthCodes[5]}"], await FoundInAsync(session, May).ConfigureAwait(true));
         }
         finally
         {
-            await YearLayoutCleanup.ResetAsync(db, [doc.TemplateVersionId]).ConfigureAwait(true);
+            await YearLayoutCleanup.ResetAsync(db, [year.Doc.TemplateVersionId]).ConfigureAwait(true);
         }
+    }
+
+    /// <summary>A document of the year: a row of shares and a row of densities, the months in columns, numbers in January and in May.</summary>
+    private async Task<Year> ArrangeYearAsync(decimal january, decimal may, decimal? mayLeftInJanuary = null)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(
+            January, columnCount: 1, rowCount: 2, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12).ConfigureAwait(false);
+        var inMay = await builder.AddPeriodInstanceAsync(doc, new PeriodKey(May)).ConfigureAwait(false);
+        await using var db = builder.CreateContext();
+        db.DocumentSheets.Add(new DocumentSheet(doc.DocumentId, doc.SheetDefId));
+        foreach (var period in await db.Periods.Where(p => p.ProjectId == doc.ProjectId).ToListAsync().ConfigureAwait(false))
+        {
+            period.AdvanceTo(PeriodState.Open, Now);
+        }
+
+        var rows = await db.RowDefs.Where(r => r.TableDefId == doc.TableDefId).OrderBy(r => r.Ordinal).ToListAsync().ConfigureAwait(false);
+        rows[0].SetUnit(await UnitIdAsync(db, "pct_vol").ConfigureAwait(false));
+        rows[1].SetUnit(await UnitIdAsync(db, "kg_per_m3").ConfigureAwait(false));
+
+        void Cell(int period, long rowId, int month, decimal value)
+            => db.CellValues.Add(new CellValue(
+                new CellAddress(new PeriodKey(period), rowId, doc.MonthColumnDefIds[month - 1]), doc.TableDefId,
+                new CellValueData { ValueNumeric = value }));
+        Cell(January, doc.RowIds[0], 1, january);
+        Cell(January, doc.RowIds[1], 1, 870m);
+        Cell(May, inMay.RowIds[0], 5, may);
+        Cell(May, inMay.RowIds[1], 5, 870m);
+        if (mayLeftInJanuary is { } left)
+        {
+            Cell(January, doc.RowIds[0], 5, left);
+        }
+
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        await db.TemplateVersions.Where(v => v.Id == doc.TemplateVersionId)
+            .ExecuteUpdateAsync(u => u.SetProperty(v => v.Layout, TemplateLayout.YearWithMonthColumns)).ConfigureAwait(false);
+
+        var codes = await db.ColumnDefs.Where(c => c.TableDefId == doc.TableDefId && c.IsMonthColumn)
+            .ToDictionaryAsync(c => (int)c.MonthNumber!.Value, c => c.Code).ConfigureAwait(false);
+        return new Year(doc, rows[0].RowKeyValue, codes, await UserAsync(builder, doc.ProjectId).ConfigureAwait(false));
     }
 
     private static async Task<List<string>> FoundInAsync(Session session, int period)
@@ -126,4 +138,6 @@ public sealed partial class UnitLimitsApiTests
             .Where(m => m.GetProperty("ruleCode").GetString() == RuleCode)
             .Select(m => $"{m.GetProperty("rowKey").GetString()}.{m.GetProperty("columnCode").GetString()}")];
     }
+
+    private sealed record Year(TestDocument Doc, string Shares, IReadOnlyDictionary<int, string> MonthCodes, string User);
 }

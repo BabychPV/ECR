@@ -83,10 +83,12 @@ public sealed partial class UnitLimitsApiTests(SqlServerFixture sql, ITestOutput
     /// <param name="density">Density in the first row.</param>
     /// <param name="units">The two columns have their units.</param>
     /// <param name="required">The share is required, so the check reads the cells of the table anyway.</param>
-    private async Task<Scenario> ArrangeAsync(decimal share, decimal density, bool units = true, bool required = false)
+    /// <param name="rowCount">Rows of the table.</param>
+    private async Task<Scenario> ArrangeAsync(
+        decimal share, decimal density, bool units = true, bool required = false, int rowCount = 2)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
-        var doc = await builder.BuildAsync(January, columnCount: 3, rowCount: 2).ConfigureAwait(false);
+        var doc = await builder.BuildAsync(January, columnCount: 3, rowCount: rowCount).ConfigureAwait(false);
         await using var db = builder.CreateContext();
         db.DocumentSheets.Add(new DocumentSheet(doc.DocumentId, doc.SheetDefId));
         var period = await db.Periods.SingleAsync(p => p.ProjectId == doc.ProjectId && p.PeriodKeyValue == January).ConfigureAwait(false);

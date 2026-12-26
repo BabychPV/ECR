@@ -100,11 +100,27 @@ public sealed class UnitLimitIssuesTests
         Cell(first, column, new CellValueData { ValueNumeric = 140m, IsCalculated = true });
         Cell(second, column, new CellValueData());
         Cell(first, deleted, 140m);
-        Cell(first, formula, 140m);
+        Cell(first, formula, new CellValueData { ValueNumeric = 140m, IsCalculated = true });
         Cell(third, column, 140m);
         _rows.Remove("LATE");
 
         Assert.Empty(await FindAsync(table));
+    }
+
+    /// <summary>A formula that lets a person put a number in its place: that number is entered, the result of the formula is not.</summary>
+    [Theory]
+    [InlineData(FormulaScope.Column)]
+    [InlineData(FormulaScope.Cell)]
+    public async Task A_number_a_person_put_in_place_of_a_formula_is_checked(FormulaScope scope)
+    {
+        var table = _builder.Table(_builder.Sheet("Lab"), "Gas");
+        var column = _builder.Column(table, "Sum", CellDataType.Formula, unitId: Percent);
+        var (first, second) = (_builder.Row(table, "R1"), _builder.Row(table, "R2"));
+        _builder.Formula(table, "1", scope, column, scope == FormulaScope.Cell ? first : null).SetAllowManualOverride(true);
+        Cell(first, column, 140m);
+        Cell(second, column, new CellValueData { ValueNumeric = 140m, IsCalculated = true });
+
+        Assert.Equal("R1", Assert.Single(await FindAsync(table)).RowKey);
     }
 
     /// <summary>The number of another month is found in its own month, once, not in all twelve.</summary>

@@ -45,7 +45,8 @@ public sealed partial class UnitLimitsApiTests
         Assert.Equal((0, 0), (measured.UnitPages, measured.CellPages));
     }
 
-    private async Task<Price> MeasureAsync(string what, Scenario s)
+    /// <summary>The commands and pages of the check, or of <paramref name="path"/> after a check that filled the caches.</summary>
+    private async Task<Price> MeasureAsync(string what, Scenario s, string path = "validate", HttpStatusCode expected = HttpStatusCode.OK)
     {
         await using var session = await OpenAsync(s).ConfigureAwait(false);
         (await session.PostAsync(HttpStatusCode.OK, "validate", new { periodKey = January }).ConfigureAwait(false)).Dispose();
@@ -66,12 +67,19 @@ public sealed partial class UnitLimitsApiTests
                    return mine;
                }))
         {
-            using var request = session.Post("validate", new { periodKey = January });
+            using var request = session.Post(path, path == "submit" ? Sheet(s.Doc) : new { periodKey = January });
             request.Headers.Add("traceparent", $"00-{trace}-{ActivitySpanId.CreateRandom()}-01");
-            (await session.SendAsync(HttpStatusCode.OK, request).ConfigureAwait(false)).Dispose();
+            (await session.SendAsync(expected, request).ConfigureAwait(false)).Dispose();
         }
 
         Assert.NotEmpty(commands);
+        if (path == "submit")
+        {
+            // The pages come from running the commands again, and a submission writes.
+            output.WriteLine($"PRICE {what}: {commands.Count} commands");
+            return new Price(commands.Count, 0, 0, 0);
+        }
+
         var (reads, _, _) = await PagedOpenLoadKit.LogicalReadsAsync(sql.ConnectionString, commands).ConfigureAwait(false);
         output.WriteLine($"PRICE {what}: {commands.Count} commands, {reads.Values.Sum()} pages: {PagedOpenLoadKit.FormatReads(reads)}");
         return new Price(commands.Count, reads.Values.Sum(), reads.GetValueOrDefault("CellValue"), reads.GetValueOrDefault("Unit"));
