@@ -53,7 +53,8 @@ public sealed partial class UnitLimitsApiTests
     [Fact]
     public async Task In_a_year_only_the_month_with_the_number_is_refused()
     {
-        var year = await ArrangeYearAsync(january: 42m, may: 150m).ConfigureAwait(true);
+        // January still holds an old copy of the number of May: it does not stop January.
+        var year = await ArrangeYearAsync(january: 42m, may: 150m, mayLeftInJanuary: 160m).ConfigureAwait(true);
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         try
         {
