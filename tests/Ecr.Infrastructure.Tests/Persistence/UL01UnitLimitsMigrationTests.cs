@@ -10,9 +10,12 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 
 /// <summary>
 /// F82: an installation that is already in use gets the limits of its units, and only versions that are not published yet refuse a
-/// submission because of them. The way back tells what it loses.
+/// submission because of them. The way back keeps all of it for the next update.
 /// </summary>
-/// <remarks>Mutation: leave out <c>WHERE Status = 0</c> in <c>Fill</c> - red, a published version refuses too.</remarks>
+/// <remarks>
+/// Mutations, each red: leave out <c>WHERE Status = 0</c> in <c>Fill</c> (a published version refuses too); leave the keeping step out of
+/// <c>Down</c> or the taking back out of <c>Up</c>.
+/// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage7)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -28,7 +31,7 @@ public sealed class UL01UnitLimitsMigrationTests(SqlServerFixture sql)
         "SELECT STRING_AGG(CONCAT(Version, ':', EnforcesUnitLimits), ',') WITHIN GROUP (ORDER BY Version) FROM cfg.TemplateVersion";
 
     [Fact]
-    public async Task Units_in_use_get_limits_and_only_drafts_refuse()
+    public async Task Units_in_use_get_limits_only_drafts_refuse_and_the_way_back_loses_nothing()
     {
         var cs = await CreateDatabaseAsync("_UL01");
         await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(cs).Options);
@@ -60,24 +63,35 @@ public sealed class UL01UnitLimitsMigrationTests(SqlServerFixture sql)
         Assert.Equal(547, (await Assert.ThrowsAsync<SqlException>(
             () => db.Database.ExecuteSqlRawAsync("UPDATE cfg.RowDef SET UnitId = 987654"))).Number);
 
+        // An administrator sets limits of his own, takes others away and gives a row a unit; then the draft that refuses is published.
         await db.Database.ExecuteSqlRawAsync("""
             UPDATE cfg.RowDef SET UnitId = (SELECT Id FROM uom.Unit WHERE Code = N'own_unit');
             UPDATE uom.Unit SET MaxValue = 7 WHERE Code = N'own_unit';
+            UPDATE uom.Unit SET MinValue = NULL WHERE Code = N'kg_per_m3';
+            UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = SYSUTCDATETIME(), PublishedByUserId = 1 WHERE Version = N'3';
             """);
-        var printed = new List<string>();
-        ((SqlConnection)db.Database.GetDbConnection()).InfoMessage += (_, e) => printed.AddRange(e.Errors.Cast<SqlError>().Select(x => x.Message));
-        await migrator.MigrateAsync(all[index - 1]);
 
-        var lines = printed.Where(l => l.StartsWith("UL01", StringComparison.Ordinal)).ToList();
-        Assert.Equal(6, lines.Count);
-        Assert.EndsWith(": 3", lines[0], StringComparison.Ordinal);
-        Assert.EndsWith(": 1", lines[1], StringComparison.Ordinal);
-        Assert.Contains(lines, l => l.Contains("unit own_unit", StringComparison.Ordinal) && l.Contains("to 7", StringComparison.Ordinal));
-        Assert.Contains(lines, l => l.Contains("row ONE", StringComparison.Ordinal) && l.EndsWith("unit own_unit", StringComparison.Ordinal));
+        // Stands for the guard of published rows (10-triggers.sql), which is still there when the update comes back.
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE TRIGGER cfg.TR_RowDef_Immutable ON cfg.RowDef AFTER UPDATE AS
+            IF EXISTS (SELECT 1 FROM inserted AS i JOIN deleted AS d ON d.Id = i.Id WHERE ISNULL(i.UnitId, -1) <> ISNULL(d.UnitId, -1))
+                THROW 50002, N'A published row stays as it is.', 1;
+            """);
+        await migrator.MigrateAsync(all[index - 1]);
         Assert.Equal("none", await TextAsync(cs, "SELECT ISNULL(CAST(COL_LENGTH(N'cfg.RowDef', N'UnitId') AS varchar(9)), 'none')"));
 
+        // The old build goes on: a new draft, published before the update comes back, had nobody to ask for the rule.
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO cfg.TemplateVersion (TemplateId, Version, Status, CreatedAt, CreatedByUserId, PublishedAt, PublishedByUserId)
+            VALUES (1, N'4', 1, SYSUTCDATETIME(), 1, SYSUTCDATETIME(), 1);
+            """);
         await migrator.MigrateAsync(all[index]);
-        Assert.Equal("kg_per_m3:0:-,own_unit:-:-,pct_vol:0:100", await TextAsync(cs, Units));
+
+        Assert.Equal("kg_per_m3:-:-,own_unit:-:7,pct_vol:0:100", await TextAsync(cs, Units));
+        Assert.Equal("1:0,2:0,3:1,4:0", await TextAsync(cs, Versions));
+        Assert.Equal("own_unit", await TextAsync(cs, "SELECT ISNULL(MAX(u.Code), N'none') FROM cfg.RowDef AS r JOIN uom.Unit AS u ON u.Id = r.UnitId"));
+        Assert.Equal("0", await TextAsync(cs, "SELECT CAST(COUNT(*) AS varchar(9)) FROM sys.tables WHERE name LIKE N'KeptUnit%' OR name = N'KeptRowUnit'"));
+        Assert.Equal("on", await TextAsync(cs, "SELECT IIF(is_disabled = 0, 'on', 'off') FROM sys.triggers WHERE name = N'TR_RowDef_Immutable'"));
     }
 
     private async Task<string> CreateDatabaseAsync(string suffix)
