@@ -258,6 +258,11 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         }
 
         Assert.Empty(await MarkedOverVersionsAsync(world));
+
+        // The approval of April has the column: it has no pair, and the one of March says nothing of it, although both are of one moment.
+        await ApproveAsync(world, 4);
+        await CellAsync(world, 3, column, null, "7", minutes: 1);
+        Assert.Equal([Period(4)], await MarkedOverVersionsAsync(world));
     }
 
     /// <summary>A deleted row leaves no record of its cells, and the sum over the rows is another one. An added row has records of its values.</summary>
