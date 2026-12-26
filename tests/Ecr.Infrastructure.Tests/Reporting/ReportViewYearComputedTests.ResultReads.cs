@@ -52,7 +52,9 @@ public sealed partial class ReportViewYearComputedTests
                     """);
             }
 
-            await ExecuteAsync("UPDATE STATISTICS calc.CalculationResult WITH FULLSCAN;");
+            // The runs grew from 3 to 12, too few for the server to count them again by itself: with the old count it scans all results.
+            // The test asks what the view reads, not how old the statistics are.
+            await ExecuteAsync("UPDATE STATISTICS calc.CalculationRun WITH FULLSCAN; UPDATE STATISTICS calc.CalculationResult WITH FULLSCAN;");
         });
 
     /// <summary>One document and its project are read, <paramref name="change"/> adds data that they don't need, and they are read again.</summary>
