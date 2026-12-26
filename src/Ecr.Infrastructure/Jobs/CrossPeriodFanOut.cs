@@ -74,6 +74,7 @@ public sealed class CrossPeriodFanOut(
     /// власності не застосовується.
     /// </param>
     /// <param name="readerPasses">The passes of reader months that led here (<see cref="ReaderPassHistory"/>).</param>
+    /// <param name="yearVersions">What this job has read of <see cref="RecalculationSharedLoad.YearVersions"/>; <c>null</c> - it is asked.</param>
     /// <returns>Скільки періодів-читачів поставлено.</returns>
     public async Task<int> EnqueueReadersAsync(
         long documentId,
@@ -83,10 +84,11 @@ public sealed class CrossPeriodFanOut(
         int hops,
         CancellationToken ct,
         IReadOnlyCollection<ValueTuple<int, int>>? inputChanged = null,
-        int[]? readerPasses = null)
+        int[]? readerPasses = null,
+        Dictionary<ValueTuple<long, int>, IReadOnlyList<int?>>? yearVersions = null)
     {
         var found = await FindReadersAsync(
-                documentId, source, changed, onlyEarlierReaders, hops, ct, inputChanged, shared: null)
+                documentId, source, changed, onlyEarlierReaders, hops, ct, inputChanged, shared: null, yearVersions)
             .ConfigureAwait(false);
 
         var enqueued = 0;
@@ -207,6 +209,7 @@ public sealed class CrossPeriodFanOut(
     /// <param name="ct">Токен скасування.</param>
     /// <param name="inputChanged">Підмножина <paramref name="changed"/> — введені (не похідні) колонки (Q-17).</param>
     /// <param name="shared">Спільні читання проходу (екземпляри/залежності); <c>null</c> — читати напряму.</param>
+    /// <param name="yearVersions">As in <see cref="EnqueueReadersAsync"/>, for a job without <paramref name="shared"/>.</param>
     /// <returns>Періоди-читачі за зростанням і «джерела зміни», які кожен з них має врахувати.</returns>
     public async Task<IReadOnlyList<(PeriodKey Reader, IReadOnlyList<CrossPeriodSource> Sources)>> FindReadersAsync(
         long documentId,
@@ -216,7 +219,8 @@ public sealed class CrossPeriodFanOut(
         int hops,
         CancellationToken ct,
         IReadOnlyCollection<ValueTuple<int, int>>? inputChanged = null,
-        RecalculationSharedLoad? shared = null)
+        RecalculationSharedLoad? shared = null,
+        Dictionary<ValueTuple<long, int>, IReadOnlyList<int?>>? yearVersions = null)
     {
         ArgumentNullException.ThrowIfNull(changed);
 
@@ -239,7 +243,9 @@ public sealed class CrossPeriodFanOut(
 
         // The months of a year may stand on several versions, and a formula over months may be in one of them only. The months are asked when a formula
         // reads across them; without one, only when the scale of the project says that the year has another version.
-        if (metadata is not null && (months is not null || !await IsYearOnAsync(documentId, source, sources.Versions, ct).ConfigureAwait(false)))
+        if (metadata is not null
+            && (months is not null
+                || !await IsYearOnAsync(documentId, source, sources.Versions, shared?.YearVersions ?? yearVersions, ct).ConfigureAwait(false)))
         {
             months ??= await MonthVersionsAsync(shared, documentId, source.Year, ct).ConfigureAwait(false);
             foreach (var versionId in months.Select(m => m.TemplateVersionId).Distinct().Except(sources.Versions).ToList())
@@ -600,19 +606,35 @@ public sealed class CrossPeriodFanOut(
 
     /// <summary>The whole year stands on the one version the month with the change has: one small command, whatever the document holds.</summary>
     /// <remarks>
-    /// ⛔ Asked each time and never kept: a move writes the scale of the project in the transaction of the tables, but it runs in another process than the
-    /// jobs. With a scale kept for some seconds a change of a month took the year for one version, a formula over months of the new version got no job, and
+    /// ⛔ Asked once by a job (<see cref="RecalculationSharedLoad.YearVersions"/>) and never kept longer: a move writes the scale of the project in the transaction of
+    /// the tables, but it runs in another process than the jobs. With a scale kept for some seconds a change of a month took the year for one version, a formula over months of the new version got no job, and
     /// nothing marked its number later.
     /// </remarks>
-    private async Task<bool> IsYearOnAsync(long documentId, PeriodKey source, IReadOnlyList<int> versionsOfMonth, CancellationToken ct)
+    private async Task<bool> IsYearOnAsync(
+        long documentId, PeriodKey source, IReadOnlyList<int> versionsOfMonth,
+        Dictionary<ValueTuple<long, int>, IReadOnlyList<int?>>? known, CancellationToken ct)
     {
         if (versionsOfMonth.Count != 1)
         {
             return false;
         }
 
-        var (first, last) = ((source.Year * 100) + 1, (source.Year * 100) + 99);
-        var ofYear = await db.Database
+        if (known?.TryGetValue((documentId, source.Year), out var ofYear) != true || ofYear is null)
+        {
+            ofYear = await VersionsOfYearAsync(documentId, source.Year, ct).ConfigureAwait(false);
+            if (known is not null)
+            {
+                known[(documentId, source.Year)] = ofYear;
+            }
+        }
+
+        return ofYear.Count == 1 && ofYear[0] == versionsOfMonth[0];
+    }
+
+    private async Task<IReadOnlyList<int?>> VersionsOfYearAsync(long documentId, int year, CancellationToken ct)
+    {
+        var (first, last) = ((year * 100) + 1, (year * 100) + 99);
+        return await db.Database
             .SqlQuery<int?>($"""
                 SELECT january.VersionId AS Value
                   FROM doc.Document AS d
@@ -631,7 +653,6 @@ public sealed class CrossPeriodFanOut(
                 """)
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        return ofYear.Count == 1 && ofYear[0] == versionsOfMonth[0];
     }
 
     /// <summary>

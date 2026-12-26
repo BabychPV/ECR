@@ -90,14 +90,20 @@ public sealed partial class CrossPeriodFanOutTests
         for (var job = 1; job <= 2; job++)
         {
             using var shared = new RecalculationSharedLoad(_rows, _versions);
+            var ofRecalculation = new Dictionary<ValueTuple<long, int>, IReadOnlyList<int?>>();
             for (var month = 1; month <= changedMonths; month++)
             {
                 Assert.Empty(await fanOut.FindReadersAsync(
                     document.DocumentId, new PeriodKey(202600 + month), [(table.Id, column.Id)], onlyEarlierReaders: false, hops: 1,
                     CancellationToken.None, shared: shared));
+
+                // The job of a recalculation, which shares no other reading.
+                Assert.Equal(0, await fanOut.EnqueueReadersAsync(
+                    document.DocumentId, new PeriodKey(202600 + month), [(table.Id, column.Id)], onlyEarlierReaders: false, hops: 1,
+                    CancellationToken.None, yearVersions: ofRecalculation));
             }
 
-            Assert.Equal(job, commands.Count);
+            Assert.Equal(job * 2, commands.Count);
         }
     }
 
