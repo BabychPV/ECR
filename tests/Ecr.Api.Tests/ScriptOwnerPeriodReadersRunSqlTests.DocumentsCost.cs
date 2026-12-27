@@ -159,6 +159,31 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         }
     }
 
+    /// <summary>
+    /// The limit of parallel plans of the server is kept for ten minutes and then read again, by whichever command comes next. In a part of the run that
+    /// lasts longer that fell between the measurement with one document and the one with twenty: 154 commands and 155.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-readers-documents-cost")]
+    public async Task A_setting_of_the_server_read_again_is_not_counted()
+    {
+        const string own = "SELECT COUNT_BIG(*) AS OwnOnly FROM sys.all_objects";
+
+        var cost = await CostOfAsync("own statement beside the setting", 0, async () =>
+        {
+            await using var connection = new SqlConnection(sql.ConnectionString);
+            await connection.OpenAsync();
+            Assert.NotNull(await StaleMapQueryHintInterceptor.ReadServerDopAsync(connection, null, CancellationToken.None));
+            await using var command = connection.CreateCommand();
+            command.CommandText = own;
+            await command.ExecuteScalarAsync();
+        });
+
+        Assert.Equal([own], cost.Commands);
+    }
+
     /// <summary>The same steps with <paramref name="documents"/> documents of one template, their February submitted.</summary>
     private async Task<List<Cost>> CostsAsync(int documents)
     {
