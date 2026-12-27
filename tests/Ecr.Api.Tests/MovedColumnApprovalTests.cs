@@ -20,6 +20,7 @@ public sealed class MovedColumnApprovalTests(SqlServerFixture sql)
 {
     private const int OpenMonth = 209903;
     private const int ApprovedMonth = 209904;
+    private static readonly string[] ReadColumns = ["C2", "C4"];
 
     /// <summary>The world of a move from a month on, with its application.</summary>
     private readonly DocumentVersionMigrationTests _move = new(sql);
