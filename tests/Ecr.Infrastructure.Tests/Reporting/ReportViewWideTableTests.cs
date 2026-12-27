@@ -705,50 +705,94 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         });
     }
 
-    /// <summary>Every link and unit has its own name in every language: two of one record, one that is empty, a deleted record, records without a name of their own.</summary>
+    /// <summary>
+    /// Every link and unit has its own name in every language: two of one record, one that is empty, a deleted record, records without a name of
+    /// their own. So in a month in work, in an archived one, in a copy of the sheet and in another version of the same view.
+    /// </summary>
     [Fact]
     [Trait("Requirement", "rpt-names-plan")]
     public async Task Each_link_and_unit_of_a_row_has_its_own_name()
     {
+        const int Work = 209901, Archived = 209902;
         var columns = Codes("L", 6, CellDataType.Lookup).Concat(Codes("U", 3, CellDataType.Unit)).Concat(Codes("E", 2, CellDataType.Decimal)).ToList();
         var (templateId, tpl) = await NewTemplateAsync();
-        var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.PerPeriodInstance, columns);
-        var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
-        var (_, r1, r2) = await InstanceAsync(doc, 209901, v.TableId);
-        await ExecuteAsync($$"""
-            DECLARE @reg int = (SELECT MAX(LookupRegistryDefId) FROM cfg.ColumnDef WHERE TableDefId = {{v.TableId}});
-            INSERT INTO dic.RegistryEntry (RegistryDefId, Code, DisplayL10n, CreatedAt, CreatedByUserId)
-            VALUES (@reg, N'A', N'{"en":"A en","ru":"A ru","kz":"A kz"}', '2099-01-01', 1), (@reg, N'B', N'{"en":"B en"}', '2099-01-01', 1),
-                   (@reg, N'C', N'{"ru":"C ru","en":""}', '2099-01-01', 1), (@reg, N'D', N'no json', '2099-01-01', 1);
-            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueRegistryEntryId)
-            SELECT 209901, x.RowId, cd.Id, {{v.TableId}}, e.Id
-              FROM (VALUES ({{r1}}, N'L001', N'A'), ({{r1}}, N'L002', N'B'), ({{r1}}, N'L003', N'C'), ({{r1}}, N'L005', N'A'), ({{r1}}, N'L006', N'D'),
-                           ({{r2}}, N'L001', N'B'), ({{r2}}, N'L006', N'A')) AS x (RowId, Col, Entry)
-              JOIN cfg.ColumnDef AS cd ON cd.TableDefId = {{v.TableId}} AND cd.Code = x.Col
-              JOIN dic.RegistryEntry AS e ON e.RegistryDefId = @reg AND e.Code = x.Entry;
-            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueUnitId)
-            SELECT 209901, {{r1}}, cd.Id, {{v.TableId}}, CASE cd.Code WHEN N'U001' THEN (SELECT MIN(Id) FROM uom.Unit) ELSE (SELECT MAX(Id) FROM uom.Unit) END
-              FROM cfg.ColumnDef AS cd WHERE cd.TableDefId = {{v.TableId}} AND cd.Code IN (N'U001', N'U003');
-            -- A record deleted later keeps its name in the rows that have it.
-            UPDATE dic.RegistryEntry SET IsDeleted = 1, IsActive = 0, DeletedAt = '2099-02-01', DeletedByUserId = 1 WHERE RegistryDefId = @reg AND Code = N'B';
+        var first = await AddColumnsVersionAsync(templateId, TableLayoutKind.PerPeriodInstance, columns);
+        var second = await AddColumnsVersionAsync(templateId, TableLayoutKind.PerPeriodInstance, columns, number: "2");
+        var doc = await NewDocumentAsync(first.VersionId, PeriodKind.Monthly);
+        var other = await NewDocumentAsync(second.VersionId, PeriodKind.Monthly);
+        await NamedCellsAsync(first, doc, Work, null);
+        await NamedCellsAsync(first, doc, Archived, null);
+        await NamedCellsAsync(second, other, Work, null);
+        var copy = Convert.ToInt64((await QueryAsync($"""
+            DECLARE @sheet int = (SELECT SheetDefId FROM cfg.TableDef WHERE Id = {first.TableId}), @own bigint;
+            INSERT INTO doc.DocumentSheet (DocumentId, SheetDefId) VALUES ({doc}, @sheet);
+            SET @own = SCOPE_IDENTITY();
+            INSERT INTO doc.DocumentSheet (DocumentId, SheetDefId, CopyOfId, CopyOrdinal) VALUES ({doc}, @sheet, @own, 2);
+            SELECT CAST(SCOPE_IDENTITY() AS bigint);
+            """))[0][0], CultureInfo.InvariantCulture);
+        await NamedCellsAsync(first, doc, Work, copy);
+        await ExecuteAsync($"""
+            INSERT INTO arc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId)
+            SELECT PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId FROM doc.TableInstance WHERE PeriodKey = {Archived} AND DocumentId = {doc};
+            INSERT INTO arc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
+            SELECT r.PeriodKey, r.Id, r.TableInstanceId, r.RowKey, r.RowDefId, r.Ordinal, r.IsDeleted, r.IsOrphaned, r.ModifiedAt
+              FROM doc.TableRow AS r JOIN arc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId WHERE i.PeriodKey = {Archived} AND i.DocumentId = {doc};
+            INSERT INTO arc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueRegistryEntryId, ValueUnitId, IsCalculated, IsEmpty)
+            SELECT c.PeriodKey, c.TableRowId, c.ColumnDefId, c.TableDefId, c.ValueRegistryEntryId, c.ValueUnitId, c.IsCalculated, c.IsEmpty
+              FROM doc.CellValue AS c JOIN arc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId
+              JOIN arc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId WHERE i.PeriodKey = {Archived} AND i.DocumentId = {doc};
+            DELETE c FROM doc.CellValue AS c JOIN arc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId WHERE c.PeriodKey = {Archived} AND c.TableDefId = {first.TableId};
+            DELETE r FROM doc.TableRow AS r JOIN arc.TableRow AS a ON a.PeriodKey = r.PeriodKey AND a.Id = r.Id WHERE r.PeriodKey = {Archived};
+            DELETE i FROM doc.TableInstance AS i JOIN arc.TableInstance AS a ON a.PeriodKey = i.PeriodKey AND a.Id = i.Id WHERE i.PeriodKey = {Archived} AND i.DocumentId = {doc};
             """);
-        await GenerateAsync(v.VersionId, routing: false);
+        await GenerateAsync(first.VersionId, routing: false);
+        await GenerateAsync(second.VersionId, routing: false);
 
-        foreach (var suffix in new[] { "", "_v1" })
+        var units = await QueryAsync("SELECT COALESCE(NULLIF(JSON_VALUE(u.NameL10n, N'$.\"en\"'), N''), u.Code) FROM uom.Unit AS u WHERE u.Id IN (SELECT MIN(Id) FROM uom.Unit UNION ALL SELECT MAX(Id) FROM uom.Unit) ORDER BY u.Id");
+        string[] mine = [$"{doc}/{Work}/1/False", $"{doc}/{Work}/2/False", $"{doc}/{Archived}/1/True"];
+        foreach (var (suffix, places) in new (string Suffix, string[] Places)[] { ("", [.. mine, $"{other}/{Work}/1/False"]), ("_v1", mine), ("_v2", [$"{other}/{Work}/1/False"]) })
         {
             var view = Sanitize($"v_{tpl}_S_T") + suffix;
-            var rows = (await NamedAsync($"SELECT * FROM rpt.[{view}]")).ToDictionary(r => (string)r["_RowKey"]!, StringComparer.Ordinal);
-            object?[] Names(string row, string language) => [.. columns.Where(c => c.Code[0] == 'L').Select(c => rows[row][$"{c.Code}_Name_{language}"])];
-            Assert.Equal(new object?[] { "A en", "B en", "C", null, "A en", "D" }, Names("R1", "en"));
-            Assert.Equal(new object?[] { "A ru", "B en", "C ru", null, "A ru", "D" }, Names("R1", "ru"));
-            Assert.Equal(new object?[] { "B en", null, null, null, null, "A en" }, Names("R2", "en"));
-            var units = await QueryAsync("SELECT COALESCE(NULLIF(JSON_VALUE(u.NameL10n, N'$.\"en\"'), N''), u.Code) FROM uom.Unit AS u WHERE u.Id IN (SELECT MIN(Id) FROM uom.Unit UNION ALL SELECT MAX(Id) FROM uom.Unit) ORDER BY u.Id");
-            Assert.Equal(new[] { units[0][0], null, units[1][0] }, new[] { rows["R1"]["U001_Name_en"], rows["R1"]["U002_Name_en"], rows["R1"]["U003_Name_en"] });
+            var rows = await NamedAsync($"SELECT * FROM rpt.[{view}]");
+            string Place(Dictionary<string, object?> r)
+                => string.Create(CultureInfo.InvariantCulture, $"{r["_DocumentId"]}/{r["_PeriodKey"]}/{r["_SheetCopyOrdinal"]}/{Convert.ToBoolean(r["_IsArchived"], CultureInfo.InvariantCulture)}");
+            Assert.Equal(places.SelectMany(p => new[] { p + " R1", p + " R2" }).Order(StringComparer.Ordinal), rows.Select(r => Place(r) + " " + r["_RowKey"]).Order(StringComparer.Ordinal));
+            object?[] Names(Dictionary<string, object?> r, string language) => [.. columns.Where(c => c.Code[0] == 'L').Select(c => r[$"{c.Code}_Name_{language}"])];
+            Assert.All(rows.Where(r => (string)r["_RowKey"]! == "R1"), r =>
+            {
+                Assert.Equal(new object?[] { "A en", "B en", "C", null, "A en", "D" }, Names(r, "en"));
+                Assert.Equal(new object?[] { "A ru", "B en", "C ru", null, "A ru", "D" }, Names(r, "ru"));
+                Assert.Equal(new[] { units[0][0], null, units[1][0] }, new[] { r["U001_Name_en"], r["U002_Name_en"], r["U003_Name_en"] });
+            });
+            Assert.All(rows.Where(r => (string)r["_RowKey"]! == "R2"), r => Assert.Equal(new object?[] { "B en", null, null, null, null, "A en" }, Names(r, "en")));
             Assert.Equal(
                 [("nvarchar", (short)8000, true)],
                 (await QueryAsync($"SELECT DISTINCT TYPE_NAME(user_type_id), max_length, is_nullable FROM sys.columns WHERE object_id = OBJECT_ID(N'rpt.[{view}]') AND name LIKE N'[LU]00_[_]Name[_]%'"))
                     .Select(r => ((string)r[0]!, (short)r[1]!, (bool)r[2]!)));
         }
+    }
+
+    /// <summary>Two rows with links and units; the records are those of the registry of the version, made once. B is deleted after it was chosen.</summary>
+    private async Task NamedCellsAsync(Version v, long documentId, int period, long? sheetCopyId)
+    {
+        var (_, r1, r2) = await InstanceAsync(documentId, period, v.TableId, sheetCopyId);
+        await ExecuteAsync($$"""
+            DECLARE @reg int = (SELECT MAX(LookupRegistryDefId) FROM cfg.ColumnDef WHERE TableDefId = {{v.TableId}});
+            IF NOT EXISTS (SELECT 1 FROM dic.RegistryEntry WHERE RegistryDefId = @reg)
+                INSERT INTO dic.RegistryEntry (RegistryDefId, Code, DisplayL10n, CreatedAt, CreatedByUserId)
+                VALUES (@reg, N'A', N'{"en":"A en","ru":"A ru","kz":"A kz"}', '2099-01-01', 1), (@reg, N'B', N'{"en":"B en"}', '2099-01-01', 1),
+                       (@reg, N'C', N'{"ru":"C ru","en":""}', '2099-01-01', 1), (@reg, N'D', N'no json', '2099-01-01', 1);
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueRegistryEntryId)
+            SELECT {{period}}, x.RowId, cd.Id, {{v.TableId}}, e.Id
+              FROM (VALUES ({{r1}}, N'L001', N'A'), ({{r1}}, N'L002', N'B'), ({{r1}}, N'L003', N'C'), ({{r1}}, N'L005', N'A'), ({{r1}}, N'L006', N'D'),
+                           ({{r2}}, N'L001', N'B'), ({{r2}}, N'L006', N'A')) AS x (RowId, Col, Entry)
+              JOIN cfg.ColumnDef AS cd ON cd.TableDefId = {{v.TableId}} AND cd.Code = x.Col
+              JOIN dic.RegistryEntry AS e ON e.RegistryDefId = @reg AND e.Code = x.Entry;
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueUnitId)
+            SELECT {{period}}, {{r1}}, cd.Id, {{v.TableId}}, CASE cd.Code WHEN N'U001' THEN (SELECT MIN(Id) FROM uom.Unit) ELSE (SELECT MAX(Id) FROM uom.Unit) END
+              FROM cfg.ColumnDef AS cd WHERE cd.TableDefId = {{v.TableId}} AND cd.Code IN (N'U001', N'U003');
+            UPDATE dic.RegistryEntry SET IsDeleted = 1, IsActive = 0, DeletedAt = '2099-02-01', DeletedByUserId = 1 WHERE RegistryDefId = @reg AND Code = N'B';
+            """);
     }
 
     private const string NameLookup = "<Object [^>]*Table=\"\\[(RegistryEntry|Unit)\\]\"";
