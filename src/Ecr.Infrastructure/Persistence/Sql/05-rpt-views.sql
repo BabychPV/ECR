@@ -5157,12 +5157,13 @@ OUTER APPLY (SELECT MIN(own.PeriodKey) AS MonthKey
 -- Базовий дозвіл: комірка дозволу того самого рядка, інакше рядка з тим самим RowKey в іншому екземплярі року (Q-17).
 -- The same permit, worked out for the whole set: the archive is a columnstore, where a search for each cell unpacks a part of it each time. Of
 -- several months the last one: the maximum of the month and the value beside it in one number.
+-- F249: the TOP keeps that promise. Without it a server of 2025 worked the year out anew for each shown row: a minute for a thousand rows, now a second.
 LEFT JOIN (SELECT oc.PeriodKey, oc.TableRowId, oc.ColumnDefId, MAX(oc.ValueRegistryEntryId) AS ValueRegistryEntryId
              FROM arc.CellValue AS oc
             WHERE oc.IsEmpty = 0 AND oc.ValueRegistryEntryId IS NOT NULL
             GROUP BY oc.PeriodKey, oc.TableRowId, oc.ColumnDefId) AS bo ON bo.PeriodKey = r.PeriodKey AND bo.TableRowId = r.Id AND bo.ColumnDefId = rp.ColumnDefId
       AND ISNULL(om.MonthKey, r.PeriodKey) = r.PeriodKey
-LEFT JOIN (SELECT bi.DocumentId, bi.TableDefId, ISNULL(bi.SheetCopyId, 0) AS CopyId, bi.PeriodKey / 100 AS YearNo, br.RowKey, b.ColumnDefId,
+LEFT JOIN (SELECT TOP (9223372036854775807) bi.DocumentId, bi.TableDefId, ISNULL(bi.SheetCopyId, 0) AS CopyId, bi.PeriodKey / 100 AS YearNo, br.RowKey, b.ColumnDefId,
                   CAST(MAX(bi.PeriodKey * CAST(4294967296 AS bigint) + b.ValueRegistryEntryId) % 4294967296 AS int) AS ValueRegistryEntryId
              FROM arc.TableInstance AS bi
              JOIN arc.TableRow AS br ON br.PeriodKey = bi.PeriodKey AND br.TableInstanceId = bi.Id AND br.IsDeleted = 0
@@ -5466,12 +5467,13 @@ OUTER APPLY (SELECT MIN(own.PeriodKey) AS MonthKey
 -- Базовий дозвіл: комірка дозволу того самого рядка, інакше рядка з тим самим RowKey в іншому екземплярі року (Q-17).
 -- The same permit, worked out for the whole set: the archive is a columnstore, where a search for each cell unpacks a part of it each time. Of
 -- several months the last one: the maximum of the month and the value beside it in one number.
+-- F249: the TOP keeps that promise. Without it a server of 2025 worked the year out anew for each shown row: a minute for a thousand rows, now a second.
 LEFT JOIN (SELECT oc.PeriodKey, oc.TableRowId, oc.ColumnDefId, MAX(oc.ValueRegistryEntryId) AS ValueRegistryEntryId
              FROM arc.CellValue AS oc
             WHERE oc.IsEmpty = 0 AND oc.ValueRegistryEntryId IS NOT NULL
             GROUP BY oc.PeriodKey, oc.TableRowId, oc.ColumnDefId) AS bo ON bo.PeriodKey = r.PeriodKey AND bo.TableRowId = r.Id AND bo.ColumnDefId = rp.ColumnDefId
       AND ISNULL(om.MonthKey, r.PeriodKey) = r.PeriodKey
-LEFT JOIN (SELECT bi.DocumentId, bi.TableDefId, ISNULL(bi.SheetCopyId, 0) AS CopyId, bi.PeriodKey / 100 AS YearNo, br.RowKey, b.ColumnDefId,
+LEFT JOIN (SELECT TOP (9223372036854775807) bi.DocumentId, bi.TableDefId, ISNULL(bi.SheetCopyId, 0) AS CopyId, bi.PeriodKey / 100 AS YearNo, br.RowKey, b.ColumnDefId,
                   CAST(MAX(bi.PeriodKey * CAST(4294967296 AS bigint) + b.ValueRegistryEntryId) % 4294967296 AS int) AS ValueRegistryEntryId
              FROM arc.TableInstance AS bi
              JOIN arc.TableRow AS br ON br.PeriodKey = bi.PeriodKey AND br.TableInstanceId = bi.Id AND br.IsDeleted = 0
