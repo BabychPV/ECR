@@ -46,17 +46,7 @@ public sealed partial class DependentMonthsApiTests
         var reader = await AddReaderOfQuartersAsync(s).ConfigureAwait(true);
         using var app = Boot();
         using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
-
-        await using (var scope = app.Services.CreateAsyncScope())
-        {
-            await scope.ServiceProvider.GetRequiredService<FailedFormulaJobMarks>()
-                .OnNotDoneAsync(
-                    "lost",
-                    JsonSerializer.Serialize(new FormulaRecalculationRequest(
-                        instances[lost].TableInstanceId, lost, [new DirtyCell(instances[lost].RowIds[0], s.ColumnIds[Fuel])])),
-                    CancellationToken.None)
-                .ConfigureAwait(true);
-        }
+        await LoseTheJobAsync(app, s, instances[lost], lost).ConfigureAwait(true);
 
         await using (var db = s.Builder.CreateContext())
         {
@@ -76,6 +66,85 @@ public sealed partial class DependentMonthsApiTests
         Assert.True(
             answer.StatusCode == (lost == SecondQuarter ? HttpStatusCode.UnprocessableEntity : HttpStatusCode.NoContent),
             $"quarter 2 after a lost job of {lost}: {answer.StatusCode}: {text}\n{app.ErrorsText}");
+    }
+
+    /// <summary>
+    /// The card and the state of the calculation give one answer about the second quarter: it is out of date when its own job was lost, and not because of
+    /// the first quarter, which keeps its own copy.
+    /// </summary>
+    /// <param name="lost">Quarter whose job was lost.</param>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "C06")]
+    [InlineData(SecondQuarter)]
+    [InlineData(Anchor)]
+    public async Task The_card_and_the_state_of_the_calculation_say_the_same_about_a_quarter(int lost)
+    {
+        var s = await ArrangeAsync(rows: 1).ConfigureAwait(true);
+        await MakeYearTableAsync(s, TableLayoutKind.PerPeriodInstance, []).ConfigureAwait(true);
+        var instances = new Dictionary<int, TestPeriodInstance>
+        {
+            [Anchor] = await s.Builder.AddPeriodInstanceAsync(s.Doc, new PeriodKey(Anchor)).ConfigureAwait(true),
+            [SecondQuarter] = await s.Builder.AddPeriodInstanceAsync(s.Doc, new PeriodKey(SecondQuarter)).ConfigureAwait(true),
+        };
+        await AddReaderOfQuartersAsync(s).ConfigureAwait(true);
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await LoseTheJobAsync(app, s, instances[lost], lost).ConfigureAwait(true);
+
+        var card = await ExpectAsync(app, HttpStatusCode.OK, client.GetAsync(
+            new Uri($"/api/v1/documents/{s.Doc.DocumentId}?periodKey={SecondQuarter}", UriKind.Relative))).ConfigureAwait(true);
+        var status = await StatusOfQuarterAsync(app, client, s, SecondQuarter).ConfigureAwait(true);
+
+        Assert.True(
+            JsonDocument.Parse(card).RootElement.GetProperty("resultsStale").GetBoolean() == (lost == SecondQuarter), $"card of quarter 2: {card}");
+        Assert.True(status.GetProperty("resultsStale").GetBoolean() == (lost == SecondQuarter), $"state of quarter 2: {status}");
+    }
+
+    /// <summary>
+    /// G19: the first quarter is approved with all its sheets and the job of its formula is lost. It holds no rows of the open second quarter, so no
+    /// recalculation takes the mark away: it is told as approved, not as one that may be calculated.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "G19")]
+    public async Task An_approved_quarter_whose_job_was_lost_is_not_offered_for_a_recalculation()
+    {
+        var s = await ArrangeAsync(rows: 1).ConfigureAwait(true);
+        await MakeYearTableAsync(s, TableLayoutKind.PerPeriodInstance, []).ConfigureAwait(true);
+        var first = await s.Builder.AddPeriodInstanceAsync(s.Doc, new PeriodKey(Anchor)).ConfigureAwait(true);
+        await s.Builder.AddPeriodInstanceAsync(s.Doc, new PeriodKey(SecondQuarter)).ConfigureAwait(true);
+        var reader = await AddReaderOfQuartersAsync(s).ConfigureAwait(true);
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await SetStatusAsync(s, 1, DocumentStatus.Approved, at: DateTime.UtcNow).ConfigureAwait(true);
+        await SetStatusAsync(s, 1, DocumentStatus.Approved, reader, at: DateTime.UtcNow).ConfigureAwait(true);
+        await LoseTheJobAsync(app, s, first, Anchor).ConfigureAwait(true);
+
+        var status = await StatusOfQuarterAsync(app, client, s, Anchor).ConfigureAwait(true);
+
+        var month = Assert.Single(status.GetProperty("staleMonths").EnumerateArray());
+        Assert.True(
+            !status.GetProperty("resultsStale").GetBoolean() && !month.GetProperty("recalculable").GetBoolean()
+            && month.GetProperty("lockedReason").GetString() == "approved",
+            $"state of quarter 1: {status}");
+    }
+
+    private static async Task<JsonElement> StatusOfQuarterAsync(EcrApiFactory app, HttpClient client, Scenario s, int quarter)
+        => JsonDocument.Parse(await ExpectAsync(app, HttpStatusCode.OK, client.GetAsync(
+                new Uri($"/api/v1/documents/{s.Doc.DocumentId}/calc-status?periodKey={quarter}", UriKind.Relative))).ConfigureAwait(false))
+            .RootElement;
+
+    private static async Task LoseTheJobAsync(EcrApiFactory app, Scenario s, TestPeriodInstance instance, int quarter)
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<FailedFormulaJobMarks>()
+            .OnNotDoneAsync(
+                "lost",
+                JsonSerializer.Serialize(new FormulaRecalculationRequest(
+                    instance.TableInstanceId, quarter, [new DirtyCell(instance.RowIds[0], s.ColumnIds[Fuel])])),
+                CancellationToken.None)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
