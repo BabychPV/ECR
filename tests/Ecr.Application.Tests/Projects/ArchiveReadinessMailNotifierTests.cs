@@ -334,6 +334,26 @@ public sealed class ArchiveReadinessMailNotifierTests
         Assert.Equal(("archive.transfer.failed", "Year 2060 failed", body), (mail.Code, mail.Subject, mail.Body));
     }
 
+    /// <summary>H04: a return that waits for another session says so and what to do; work that did not finish keeps its text.</summary>
+    [Theory]
+    [Trait("Finding", "H04")]
+    [InlineData("SQL 50025", "held: P70 2060")]
+    [InlineData("job-1", "running: job-1")]
+    public async Task A_postponed_return_tells_its_reason_in_words(string reason, string body)
+    {
+        _catalog.Add("en", "notifications.archiveTransfer.restoreDeferred.subject", "Return {year} postponed")
+            .Add("en", "notifications.archiveTransfer.restoreDeferred.body", "running: {reason}")
+            .Add("en", "notifications.archiveTransfer.restoreDeferredHeld.body", "held: {projects} {year}");
+
+        await Notifier().RestoreAsync(
+            ArchiveTransferMail.RestoreDeferred, ProjectId, Owner,
+            new Dictionary<string, string> { ["year"] = "2060", ["projects"] = "P70", ["reason"] = reason },
+            CancellationToken.None);
+
+        var mail = Assert.Single(_queued);
+        Assert.Equal(("archive.transfer.restoreDeferred", "Return 2060 postponed", body), (mail.Code, mail.Subject, mail.Body));
+    }
+
     /// <summary>
     /// ✎ restore-tails: лист ночі повернення — тому, хто просив (навіть без керування проєктом), і власнику; кожному його
     /// мовою; той, хто просив, і є власником — один лист.

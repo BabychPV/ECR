@@ -88,6 +88,54 @@ public sealed class CalculationConsistencyChecksTests(SqlServerFixture sql)
         Assert.Equal(!onlyACopy, finding.Message.Contains(ofApproved, StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// H04: in an archived month only the runs that the archive took are left out. A current run it does not know is still checked: a result of
+    /// a version not in force (R1) and a run without results (R5) are named.
+    /// </summary>
+    /// <remarks>Mutation: leave out the whole month instead of the runs of <c>arc.CalcSnapshotRun</c> - the first pair of assertions fails.</remarks>
+    [Theory]
+    [Trait("Finding", "H04")]
+    [InlineData("R1", 208301)]
+    [InlineData("R5", 208302)]
+    public async Task A_current_run_the_archive_does_not_know_is_checked_in_an_archived_month(string rule, int month)
+    {
+        var world = await World.ArrangeAsync(sql, periodKey: month);
+        var run = await world.CurrentRunAsync();
+        var entity = run;
+        if (rule == "R1")
+        {
+            entity = await world.InsertResultAsync(run, world.FormulasVersionId, world.RowKeys[0]);
+        }
+        else
+        {
+            await world.BindAsync("OUT_A");
+        }
+
+        try
+        {
+            await world.ExecuteAsync($"INSERT arc.CalcSnapshotPeriod (PeriodKey, ArchiveRunId, TakenAt) VALUES ({month}, -1, SYSUTCDATETIME());");
+
+            Assert.Single(await FindingsAsync());
+
+            await world.ExecuteAsync($"INSERT arc.CalcSnapshotRun (PeriodKey, Id, ProjectId, Status) VALUES ({month}, {run}, {world.Doc.ProjectId}, N'Current');");
+
+            Assert.Empty(await FindingsAsync());
+        }
+        finally
+        {
+            await world.ExecuteAsync($"DELETE arc.CalcSnapshotPeriod WHERE PeriodKey = {month}; DELETE arc.CalcSnapshotRun WHERE PeriodKey = {month};");
+        }
+
+        async Task<List<CalcFinding>> FindingsAsync()
+        {
+            var (findings, _) = rule == "R1"
+                ? await Checks().ResultVersionNotEffectiveAsync(1000, CancellationToken.None)
+                : await Checks().CurrentRunNoResultsAsync(1000, CancellationToken.None);
+            var type = rule == "R1" ? CalculationConsistencyChecks.ResultEntity : CalculationConsistencyChecks.RunEntity;
+            return [.. findings.Where(f => f.EntityType == type && f.EntityId == entity)];
+        }
+    }
+
     /// <summary>R3: єдина опублікована версія — Formulas — знахідка; з пізнішою Script — ні.</summary>
     [Theory]
     [InlineData(false)]
@@ -515,10 +563,10 @@ public sealed class CalculationConsistencyChecksTests(SqlServerFixture sql)
 
         private int UnitId { get; set; }
 
-        public static async Task<World> ArrangeAsync(SqlServerFixture sql, bool withScript = true, int rowCount = 4)
+        public static async Task<World> ArrangeAsync(SqlServerFixture sql, bool withScript = true, int rowCount = 4, int periodKey = 202601)
         {
             var builder = new TestDocumentBuilder(sql.ConnectionString);
-            var doc = await builder.BuildAsync(rowCount: rowCount, ct: CancellationToken.None);
+            var doc = await builder.BuildAsync(periodKey: periodKey, rowCount: rowCount, ct: CancellationToken.None);
             var world = new World(sql.ConnectionString, builder, doc);
 
             await using var db = builder.CreateContext();

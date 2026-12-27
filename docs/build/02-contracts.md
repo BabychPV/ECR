@@ -8941,7 +8941,7 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
     перегенерувати (`schema.d.ts` правлено руками під той самий вигляд). Листи диригента (без зміни HTTP): ніч лише з
     поверненнями теж шле `archive.transfer.restoreAnnounced` (03:45) і, якщо задачі не завершились до 04:30,
     `archive.transfer.restoreDeferred` (запит лишається `Pending`) — тому, хто просив, і власнику проєкту (без нього — ролям з
-    керуванням); нічне повернення перевіряє вікно ще раз (П9): якщо запитане вікно закінчувалось би раніше за момент
+    керуванням); архів зайнятий іншим сеансом (50025) — один лист `restoreDeferred` на низку ночей із текстом `restoreDeferredHeld.body`, `restoreAnnounced` у цю низку не шлеться; нічне повернення перевіряє вікно ще раз (П9): якщо запитане вікно закінчувалось би раніше за момент
     повернення + 7 днів, зміщення продовжується мінімально (останній день — день повернення + 7), журнал `Project`/`Unarchive`
     — суфікс причини й `windowExtended`/`requestedWindowOffsetDays` у `NewJson`, лист `archive.transfer.unarchivedWindowExtended`
     замість `unarchived`. Нові коди подій — у `OutboxFlushJob.EventCodes` (через `ArchiveReadinessMailNotifier.EventCodes`).
