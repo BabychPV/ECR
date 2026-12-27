@@ -348,7 +348,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         }
 
         var fresh = await PagesOfOneNumberAsync(world);
-        output.WriteLine($"pages of one calculated number: no approval {none}, one month {one}, twelve {twelve}, with fresh statistics {fresh}");
+        output.WriteLine($"pages of the approvals for one calculated number: no approval {none}, one month {one}, twelve {twelve}, with fresh statistics {fresh}");
         Assert.True(one - none <= 10, $"{none} -> {one}");
         Assert.True(twelve - one <= 11 * 4, $"{one} -> {twelve}");
         Assert.True(fresh - one <= 11 * 4, $"{one} -> {fresh}");
@@ -380,25 +380,24 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         return texts;
     }
 
-    /// <summary>The logical reads of one entry of a calculation, the least of five: a page of the journal may split.</summary>
+    /// <summary>The pages of <c>wf.ApprovalState</c> that one entry of a calculation reads.</summary>
+    /// <remarks>
+    /// Of this table alone: the counter of the session has some 300 pages for one entry, and those of the journal and of tempdb in it do not stay the same
+    /// from one entry to the next. The look-up of the first approval costs two pages here.
+    /// </remarks>
     private static async Task<long> PagesOfOneNumberAsync(World world)
     {
         await using var db = world.Builder.CreateContext();
         await db.Database.OpenConnectionAsync();
-        var least = long.MaxValue;
-        for (var i = 0; i < 5; i++)
-        {
-            var pages = new SessionPages();
-            pages.Start(db.Database.GetDbConnection());
-            await using (var transaction = await db.Database.BeginTransactionAsync())
-            {
-                await new AuditWriter(db).WriteCellChangesAsync([CalculatedNumber(world, "10", "12", minutes: 5)], default);
-                await transaction.CommitAsync();
-            }
-
-            least = Math.Min(least, pages.Stop());
-        }
-
-        return least;
+        var messages = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        ((Microsoft.Data.SqlClient.SqlConnection)db.Database.GetDbConnection()).InfoMessage += (_, e) => messages.Enqueue(e.Message);
+        await db.Database.ExecuteSqlRawAsync("SET LANGUAGE us_english; SET STATISTICS IO ON;");
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await new AuditWriter(db).WriteCellChangesAsync([CalculatedNumber(world, "10", "12", minutes: 5)], default);
+        await transaction.CommitAsync();
+        var read = System.Text.RegularExpressions.Regex.Matches(
+            string.Join('\n', messages), @"Table 'ApprovalState'\. Scan count \d+, logical reads (\d+)");
+        Assert.NotEmpty(read);
+        return read.Sum(m => long.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
     }
 }
