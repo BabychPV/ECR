@@ -910,6 +910,15 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
             .FirstOrDefaultAsync(ct);
 
     /// <inheritdoc />
+    public Task<int?> FindRowUnitIdAsync(int columnDefId, string rowKey, CancellationToken ct)
+        => (from c in db.ColumnDefs.AsNoTracking()
+            where c.Id == columnDefId && (c.DataType == CellDataType.Decimal || c.DataType == CellDataType.Int)
+            join r in db.RowDefs.AsNoTracking() on c.TableDefId equals r.TableDefId
+            where r.RowKeyValue == rowKey && !r.IsDeleted
+            select r.UnitId)
+           .FirstOrDefaultAsync(ct);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<int>> FindProjectIdsUsingColumnAsync(int columnDefId, CancellationToken ct)
     {
         // ⚠ The same path "column → table → instance → document" as in

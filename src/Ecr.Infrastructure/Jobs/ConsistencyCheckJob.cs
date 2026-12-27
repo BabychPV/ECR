@@ -78,6 +78,12 @@ public sealed class ConsistencyCheckJob(
     /// <summary>Entity type of <see cref="RecalculationUnreadableRule"/>.</summary>
     public const string RecalculationEntityType = "itg.RecalcOutbox";
 
+    /// <summary>Rule code: a source fills a cell that has a unit, and its mapping is not set to write in that unit.</summary>
+    public const string SourceUnitNotOfCellRule = "SOURCE_UNIT_NOT_OF_CELL";
+
+    /// <summary>Entity type of <see cref="SourceUnitNotOfCellRule"/>.</summary>
+    public const string FieldMapEntityType = "ext.EntityFieldMap";
+
     /// <summary>Префікс ключа каталогу тексту знахідки; повний ключ — префікс + код правила.</summary>
     /// <remarks>
     /// ⛔ Текст знахідки — КОНВЕРТ <see cref="JobProgressMessageEnvelope"/> (<c>{"k":…,"p":{…}}</c>), той самий, що й
@@ -291,6 +297,8 @@ public sealed class ConsistencyCheckJob(
         Collect(await StaleApprovedDependentsAsync(ct).ConfigureAwait(false), StaleApprovedDependentRule, StaleApprovedDependentCheck.EntityType, true);
 
         Collect(await UnreadableRecalculationsAsync(ct).ConfigureAwait(false), RecalculationUnreadableRule, RecalculationEntityType, true);
+
+        Collect(await SourceUnitsNotOfCellAsync(ct).ConfigureAwait(false), SourceUnitNotOfCellRule, FieldMapEntityType, true);
 
         // ✎ 24.11 (аудит «Consistency issues»): результати розрахунку й методології — R1–R5, R7, R8.
         // ✎ R3 F2 (AC-13/AC-14): провайдер і роутер — з контейнера (без власного кешу); без них — фабрика, звільняється тут.
@@ -697,6 +705,71 @@ public sealed class ConsistencyCheckJob(
     }
 
     private sealed record UnreadableRecalculation(long Id, string DedupKey);
+
+    /// <summary>
+    /// Active mappings that write into a cell with a unit (of the column, and without it of the row) but not in that unit: the number
+    /// of the source lands as it is. New mappings take the unit of the cell, so these were set up before that, or their field fills
+    /// cells with different units. One finding per mapping, with its first such cell; only templates that projects work with.
+    /// </summary>
+    /// <remarks>Price: one command per run over the settings of the integration; no data of documents is read.</remarks>
+    private async Task<List<ConsistencyIssue>> SourceUnitsNotOfCellAsync(CancellationToken ct)
+    {
+        var archived = (byte)ProjectStatus.Archived;
+        var whole = (byte)CellDataType.Int;
+        var fraction = (byte)CellDataType.Decimal;
+        var found = await db.Database
+            .SqlQuery<ForeignUnitRow>(
+                $"""
+                SELECT TOP ({MaxIssues}) f.MapId, f.Field, f.Source, f.TableCode, f.ColumnCode, f.RowKey, f.CellUnit, f.MapUnit
+                  FROM (SELECT m.Id AS MapId, m.SourceField AS Field, e.Code AS Source, t.Code AS TableCode, c.Code AS ColumnCode,
+                               x.RowKey, u.Code AS CellUnit, mu.Code AS MapUnit,
+                               ROW_NUMBER() OVER (PARTITION BY m.Id ORDER BY c.Id, x.RowKey) AS Place
+                          FROM (SELECT o.Id AS MapId, o.TargetColumnDefId AS ColumnDefId, o.TargetRowKey AS RowKey
+                                  FROM ext.EntityFieldMap AS o
+                                 WHERE o.TargetRowKey IS NOT NULL AND o.TargetColumnDefId IS NOT NULL
+                                UNION ALL
+                                SELECT b.EntityFieldMapId, b.ColumnDefId, b.RowKey
+                                  FROM ext.CellSourceBinding AS b
+                                 WHERE b.IsActive = 1) AS x
+                          JOIN ext.EntityFieldMap AS m ON m.Id = x.MapId AND m.IsActive = 1
+                          JOIN ext.SourceEntity AS e ON e.Id = m.SourceEntityId AND e.IsActive = 1
+                          JOIN cfg.ColumnDef AS c ON c.Id = x.ColumnDefId AND c.IsDeleted = 0 AND c.DataType IN ({whole}, {fraction})
+                          JOIN cfg.TableDef AS t ON t.Id = c.TableDefId AND t.IsDeleted = 0
+                          JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId AND s.IsDeleted = 0
+                          LEFT JOIN cfg.RowDef AS r ON r.TableDefId = c.TableDefId AND r.RowKey = x.RowKey AND r.IsDeleted = 0
+                          JOIN uom.Unit AS u ON u.Id = COALESCE(c.UnitId, r.UnitId)
+                          LEFT JOIN uom.Unit AS mu ON mu.Id = m.TargetUnitId
+                         WHERE (m.TargetUnitId IS NULL OR m.TargetUnitId <> u.Id)
+                           AND s.TemplateVersionId IN (
+                                SELECT p.TemplateVersionId FROM doc.Project AS p WHERE p.Status <> {archived}
+                                UNION ALL
+                                SELECT pt.CurrentTemplateVersionId
+                                  FROM doc.ProjectTemplate AS pt
+                                  JOIN doc.Project AS p ON p.Id = pt.ProjectId AND p.Status <> {archived}
+                                UNION ALL
+                                SELECT pv.TemplateVersionId
+                                  FROM doc.ProjectTemplateVersion AS pv
+                                  JOIN doc.Project AS p ON p.Id = pv.ProjectId AND p.Status <> {archived})) AS f
+                 WHERE f.Place = 1
+                 ORDER BY f.MapId
+                """)
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        return found.ConvertAll(f => new ConsistencyIssue(
+            SourceUnitNotOfCellRule, Severity: 2, FieldMapEntityType, f.MapId,
+            FindingText(
+                SourceUnitNotOfCellRule,
+                ("field", f.Field),
+                ("source", f.Source),
+                ("table", f.TableCode),
+                ("column", f.ColumnCode),
+                ("row", f.RowKey),
+                ("unit", f.CellUnit),
+                ("mapUnit", f.MapUnit ?? "—"))));
+    }
+
+    private sealed record ForeignUnitRow(
+        int MapId, string Field, string Source, string TableCode, string ColumnCode, string RowKey, string CellUnit, string? MapUnit);
 
     /// <summary>
     /// Колонки типу <c>Calculated</c>, до яких не веде жодна ЧИННА прив'язка
@@ -1199,6 +1272,7 @@ public sealed class ConsistencyCheckJob(
         NonCurrentRunRowsRule,
         StaleApprovedDependentRule,
         RecalculationUnreadableRule,
+        SourceUnitNotOfCellRule,
         CalculationConsistencyChecks.ResultVersionNotEffectiveRule,
         CalculationConsistencyChecks.EffectiveVersionFormulasRule,
         CalculationConsistencyChecks.RowInputsCompleteNoResultRule,

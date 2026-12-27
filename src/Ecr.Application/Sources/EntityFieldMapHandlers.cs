@@ -279,6 +279,9 @@ public sealed class CreateEntityFieldMapHandler(
     /// <summary>Ключ каталогу відмови «цільова одиниця мапінгу — не одиниця колонки».</summary>
     public const string TargetNotColumnUnitKey = "err.ECR-REQ-0422.fieldMapTargetNotColumnUnit";
 
+    /// <summary>The same refusal when the unit stands on the row.</summary>
+    public const string TargetNotRowUnitKey = "err.ECR-REQ-0422.fieldMapTargetNotRowUnit";
+
     /// <summary>Перевіряє й ставить одиниці межі інтеграції (ФВ-16.9).</summary>
     /// <remarks>
     /// ⛔ F1-02 (аудит 9): форма конфігуратора (<c>CreateMappingModal</c>) одиниць не шле, і мапінг у
@@ -294,17 +297,31 @@ public sealed class CreateEntityFieldMapHandler(
     /// адміністратор приймає (<c>accept-unit-change</c>), і далі конверсія на межі (ФВ-16.10). Тиха
     /// помилка стає видимою паузою, а форма лишається простою.</item>
     /// </list>
-    /// Колонка без одиниці й поле реєстру — поведінка як раніше.
+    /// A column without a unit in a row that has one: the unit of the row is the unit of the cell, and the same rules hold.
+    /// Neither has a unit, or the target is a registry field: as before.
     /// </remarks>
     private async Task ApplyUnitsAsync(EntityFieldMap map, CreateEntityFieldMapCommand command, CancellationToken ct)
     {
         var sourceUnit = command.SourceUnitId;
         var targetUnit = command.TargetUnitId;
 
-        if (map.TargetColumnDefId is { } columnDefId
-            && await sources.FindColumnUnitIdAsync(columnDefId, ct).ConfigureAwait(false) is { } columnUnitId)
+        var (cellUnit, ofRow) = await CellUnitAsync(map.TargetColumnDefId, command.TargetRowKey, ct).ConfigureAwait(false);
+        if (cellUnit is { } cellUnitId)
         {
-            if (targetUnit is { } explicitTarget && explicitTarget != columnUnitId)
+            if (targetUnit is { } explicitTarget && explicitTarget != cellUnitId && ofRow)
+            {
+                throw new BusinessRuleException(
+                    ErrorCodes.RequestInvalid,
+                    $"The target unit of the mapping must be the unit of the row \"{command.TargetRowKey}\": the cell stores its value in it.",
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = TargetNotRowUnitKey,
+                        ["rowKey"] = command.TargetRowKey,
+                        ["unit"] = await sources.FindUnitCodeAsync(cellUnitId, ct).ConfigureAwait(false),
+                    });
+            }
+
+            if (targetUnit is { } explicitUnit && explicitUnit != cellUnitId)
             {
                 throw new BusinessRuleException(
                     ErrorCodes.RequestInvalid,
@@ -312,13 +329,13 @@ public sealed class CreateEntityFieldMapHandler(
                     new Dictionary<string, object?>
                     {
                         ["messageKey"] = TargetNotColumnUnitKey,
-                        ["targetUnitId"] = explicitTarget.ToString(CultureInfo.InvariantCulture),
-                        ["columnUnitId"] = columnUnitId.ToString(CultureInfo.InvariantCulture),
+                        ["targetUnitId"] = explicitUnit.ToString(CultureInfo.InvariantCulture),
+                        ["columnUnitId"] = cellUnitId.ToString(CultureInfo.InvariantCulture),
                     });
             }
 
-            targetUnit = columnUnitId;
-            sourceUnit ??= columnUnitId;
+            targetUnit = cellUnitId;
+            sourceUnit ??= cellUnitId;
         }
 
         if (sourceUnit is null && targetUnit is null)
@@ -365,6 +382,22 @@ public sealed class CreateEntityFieldMapHandler(
             .ConfigureAwait(false);
 
         map.SetUnits(sourceUnit, targetUnit);
+    }
+
+    /// <summary>The unit in which the cell holds its number: of the column, and without it of the row.</summary>
+    private async Task<(int? UnitId, bool OfRow)> CellUnitAsync(int? columnDefId, string? rowKey, CancellationToken ct)
+    {
+        if (columnDefId is not { } column)
+        {
+            return (null, false);
+        }
+
+        if (await sources.FindColumnUnitIdAsync(column, ct).ConfigureAwait(false) is { } ofColumn)
+        {
+            return (ofColumn, false);
+        }
+
+        return rowKey is null ? (null, false) : (await sources.FindRowUnitIdAsync(column, rowKey, ct).ConfigureAwait(false), true);
     }
 
     /// <summary>Складає DTO мапінгу для відповіді.</summary>

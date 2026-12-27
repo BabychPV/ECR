@@ -112,6 +112,9 @@ public sealed class CreateCellBindingsHandler(
     /// <summary>Операція журналу для «сирого» мапінгу, заведеного разом із прив'язками.</summary>
     public const string FieldMapAuditOperation = "CreateEntityFieldMap";
 
+    /// <summary>Audit operation: a field collected without units took the unit of the cell it is bound to.</summary>
+    public const string FieldMapUnitAuditOperation = "DeclareEntityFieldMapUnit";
+
     /// <summary>The reason in the mark of a number that was there before the binding (shown in the hint of the cell).</summary>
     public const string ManualReason = "Entered before the cell was bound to PI";
 
@@ -296,6 +299,10 @@ public sealed class CreateCellBindingsHandler(
                     reason: IntegrationConfigAudit.Reason("integrationAudit.fieldMapCreated", ("field", map.SourceField), ("entity", map.SourceEntityId)),
                     innerCt).ConfigureAwait(false);
             }
+            else if (existingMap is { SourceUnitId: null, TargetUnitId: null, TargetRowKey: null })
+            {
+                await DeclareUnitAsync(existingMap.Id, ordered[0], rowKey, innerCt).ConfigureAwait(false);
+            }
 
             created = Build(map!.Id);
             await store.AddRangeAsync(created, innerCt).ConfigureAwait(false);
@@ -349,15 +356,41 @@ public sealed class CreateCellBindingsHandler(
     private async Task<EntityFieldMap> RawMapAsync(int sourceEntityId, string sourceField, ColumnDef column, string rowKey, CancellationToken ct)
     {
         var map = EntityFieldMap.ToColumn(sourceEntityId, sourceField, column.Id);
-        var declared = await sources.FindColumnUnitIdAsync(column.Id, ct).ConfigureAwait(false)
-                       ?? await store.FindRowUnitIdAsync(column.TableDefId, rowKey, ct).ConfigureAwait(false);
-        if (declared is { } unitId)
+        if (await UnitOfCellAsync(column, rowKey, ct).ConfigureAwait(false) is { } unitId)
         {
             // F1-02: оголошення одиниці колонки — перший збір звірить її з UOM атрибута (ФВ-16.9).
             map.SetUnits(unitId, unitId);
         }
 
         return map;
+    }
+
+    private async Task<int?> UnitOfCellAsync(ColumnDef column, string rowKey, CancellationToken ct)
+        => await sources.FindColumnUnitIdAsync(column.Id, ct).ConfigureAwait(false)
+           ?? await store.FindRowUnitIdAsync(column.TableDefId, rowKey, ct).ConfigureAwait(false);
+
+    /// <summary>
+    /// A field that is collected already, without units, and fills no cell yet takes the unit of the cell, as a new one does: without it the
+    /// number of the source would land as it is. A field that fills other cells keeps its units: they would change there too.
+    /// </summary>
+    private async Task DeclareUnitAsync(int fieldMapId, ColumnDef column, string rowKey, CancellationToken ct)
+    {
+        if (await UnitOfCellAsync(column, rowKey, ct).ConfigureAwait(false) is not { } unitId
+            || await store.FieldMapHasBindingsAsync(fieldMapId, ct).ConfigureAwait(false)
+            || await sources.FindFieldMapAsync(fieldMapId, ct).ConfigureAwait(false)
+                is not { SourceUnitId: null, TargetUnitId: null, TargetRowKey: null } map)
+        {
+            return;
+        }
+
+        var before = IntegrationConfigAudit.Snapshot(map);
+        map.SetUnits(unitId, unitId);
+        await store.SaveAsync(ct).ConfigureAwait(false);
+        await IntegrationConfigAudit.WriteAsync(
+            audit, clock, currentUser, IntegrationConfigAudit.FieldMapType, map.Id, FieldMapUnitAuditOperation,
+            before, IntegrationConfigAudit.Snapshot(map),
+            IntegrationConfigAudit.Reason("integrationAudit.fieldMapUnitAccepted", ("field", map.SourceField)),
+            ct).ConfigureAwait(false);
     }
 
     private static int CurrentYear(DateTime utcNow, string zoneId)
