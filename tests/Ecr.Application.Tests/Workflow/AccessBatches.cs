@@ -20,6 +20,20 @@ internal static class AccessBatches
                 access, call.Arg<IReadOnlyList<AccessProfile>>(), call.ArgAt<long>(1), call.ArgAt<int>(2), call.ArgAt<PeriodKey>(3), call.Arg<CancellationToken>()));
         access.CanReadDocumentOfManyAsync(Arg.Any<IReadOnlyList<AccessProfile>>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
             .Returns(call => ReadsAsync(access, call.Arg<IReadOnlyList<AccessProfile>>(), call.ArgAt<long>(1), call.Arg<CancellationToken>()));
+        access.ReadScopeOfManyAsync(Arg.Any<IReadOnlyList<AccessProfile>>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
+            .Returns(call => ScopesAsync(access, call.Arg<IReadOnlyList<AccessProfile>>(), call.ArgAt<long>(1), call.Arg<CancellationToken>()));
+    }
+
+    private static async Task<IReadOnlyList<DocumentReadScope>> ScopesAsync(
+        IAccessDecisionService access, IReadOnlyList<AccessProfile> profiles, long documentId, CancellationToken ct)
+    {
+        var result = new List<DocumentReadScope>(profiles.Count);
+        foreach (var profile in profiles)
+        {
+            result.Add(await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false));
+        }
+
+        return result;
     }
 
     private static async Task<IReadOnlyList<EditDecision>> ReadsAsync(

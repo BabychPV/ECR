@@ -335,6 +335,48 @@ public static class DocumentVisibility
     }
 
     /// <summary>
+    /// Which of the people, who all see the document, see its sheet: the rule of <see cref="RequireSheetVisibleAsync"/> with one question for
+    /// all of them. Nobody is asked about who has no restrictions.
+    /// </summary>
+    /// <param name="documents">Store of documents.</param>
+    /// <param name="access">Access decisions.</param>
+    /// <param name="profiles">People who see the document.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="sheetDefId">Sheet.</param>
+    /// <param name="period">Period of the sheet.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The ones of <paramref name="profiles"/> who see the sheet, in the same order.</returns>
+    public static async Task<IReadOnlyList<AccessProfile>> WhoSeesSheetAsync(
+        IDocumentStore documents, IAccessDecisionService access, IReadOnlyList<AccessProfile> profiles, long documentId,
+        int sheetDefId, Ecr.Domain.ValueObjects.PeriodKey period, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documents);
+        ArgumentNullException.ThrowIfNull(access);
+        ArgumentNullException.ThrowIfNull(profiles);
+
+        var asked = profiles.Where(DocumentSheetVisibility.HasRestrictions).ToList();
+        if (asked.Count == 0)
+        {
+            return profiles;
+        }
+
+        var hidden = new HashSet<AccessProfile>(ReferenceEqualityComparer.Instance);
+        var inDocument = await documents.HasSheetAsync(documentId, sheetDefId, ct).ConfigureAwait(false);
+        var scopes = await access.ReadScopeOfManyAsync(asked, documentId, ct).ConfigureAwait(false);
+        for (var i = 0; i < asked.Count; i++)
+        {
+            var scope = scopes[i].InPeriod(period);
+            if ((DocumentSheetVisibility.HasRestrictionsWhereGrantsApply(asked[i]) || DocumentSheetVisibility.Restricts(asked[i], scope))
+                && (!inDocument || !scope.CanReadSheet(sheetDefId)))
+            {
+                hidden.Add(asked[i]);
+            }
+        }
+
+        return [.. profiles.Where(p => !hidden.Contains(p))];
+    }
+
+    /// <summary>
     /// ЄДИНА відповідь «документа немає» для мутацій рядків (D3-A, S-4): ВІДСУТНІЙ екземпляр, екземпляр ЧУЖОГО
     /// документа, недоступний документ і схована таблиця — один і той самий текст і деталі, байт у байт.
     /// </summary>

@@ -1452,6 +1452,46 @@ public sealed class AccessDecisionService(
     {
         ArgumentNullException.ThrowIfNull(profile);
 
+        var (projectId, ownerUserId, snapshot) = await ReadBasisAsync(documentId, ct).ConfigureAwait(false);
+
+        // ✎ D-443: межі документа з наданнями учасника саме в ньому (лише для профілю-учасника; заборона проєкту
+        // перемагає — тоді межі як за ролями, тобто закриті).
+        var grants = profile.DeniesProject(projectId)
+            ? NoGrants
+            : await ParticipationGrantsAsync(profile, [documentId], ct).ConfigureAwait(false);
+
+        return DocumentReadScope.ForParticipant(
+            profile, projectId, snapshot, grants.TryGetValue(documentId, out var mine) ? mine : null, ownerUserId);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>The document, its structure and the assignments are read once for all the people.</remarks>
+    public async Task<IReadOnlyList<DocumentReadScope>> ReadScopeOfManyAsync(
+        IReadOnlyList<AccessProfile> profiles, long documentId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(profiles);
+
+        if (profiles.Count == 0)
+        {
+            return [];
+        }
+
+        var (projectId, ownerUserId, snapshot) = await ReadBasisAsync(documentId, ct).ConfigureAwait(false);
+        var assigned = profiles
+            .Where(p => p.HasDocumentParticipations && !p.IsIntegrationWriter && !p.DeniesProject(projectId)).Select(p => p.UserId).ToHashSet();
+        var now = clock.UtcNow;
+        var many = assigned.Count == 0
+            ? null
+            : await EditAssignmentFactsReader.LoadManyAsync(db, documentId, assigned, now, ct).ConfigureAwait(false);
+        var active = many is null ? null : await ActiveOfManyAsync(documentId, many, now, ct).ConfigureAwait(false);
+
+        return [.. profiles.Select(p => DocumentReadScope.ForParticipant(
+            p, projectId, snapshot, assigned.Contains(p.UserId) ? active?.GetValueOrDefault(p.UserId) : null, ownerUserId))];
+    }
+
+    /// <summary>What the scope of any reader of the document is made from: its project, its owner and the structure of its versions.</summary>
+    private async Task<(int ProjectId, int OwnerUserId, TemplateVersionSnapshot Snapshot)> ReadBasisAsync(long documentId, CancellationToken ct)
+    {
         var scope = await db.Documents
             .AsNoTracking()
             .Where(d => d.Id == documentId)
@@ -1478,15 +1518,7 @@ public sealed class AccessDecisionService(
 
         var snapshot = await ProjectReadSnapshotAsync(scope.ProjectId, scope.TemplateVersionId, scope.Multi, ct).ConfigureAwait(false);
 
-        // ✎ D-443: межі документа з наданнями учасника саме в ньому (лише для профілю-учасника; заборона проєкту
-        // перемагає — тоді межі як за ролями, тобто закриті).
-        var grants = profile.DeniesProject(scope.ProjectId)
-            ? NoGrants
-            : await ParticipationGrantsAsync(profile, [documentId], ct).ConfigureAwait(false);
-
-        return DocumentReadScope.ForParticipant(
-            profile, scope.ProjectId, snapshot, grants.TryGetValue(documentId, out var mine) ? mine : null,
-            scope.CreatedByUserId);
+        return (scope.ProjectId, scope.CreatedByUserId, snapshot);
     }
 
     /// <summary>

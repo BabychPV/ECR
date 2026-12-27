@@ -166,6 +166,25 @@ public interface IAccessDecisionService
     /// <param name="ct">Токен скасування.</param>
     public Task<DocumentReadScope> ReadScopeAsync(AccessProfile profile, long documentId, CancellationToken ct);
 
+    /// <summary><see cref="ReadScopeAsync"/> of one document for many people.</summary>
+    /// <param name="profiles">Profiles of the people.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A scope for each profile, in the same order, equal to the single one.</returns>
+    public async Task<IReadOnlyList<DocumentReadScope>> ReadScopeOfManyAsync(
+        IReadOnlyList<AccessProfile> profiles, long documentId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(profiles);
+
+        var result = new List<DocumentReadScope>(profiles.Count);
+        foreach (var profile in profiles)
+        {
+            result.Add(await ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false));
+        }
+
+        return result;
+    }
+
     /// <summary>
     /// D-443: межі читання КІЛЬКОХ документів одним викликом — для переліку, де документи, відкриті наданням
     /// учасника, мають кожен свої межі (межі одного проєкту на них не годяться).
