@@ -1558,6 +1558,9 @@ SELECT m._PeriodKey, e.Name_en, SUM(m.WEIGHT) AS Weight
 У `rpt.v_CalculationResult` поруч лежать остаточні результати (`Kind = 0`) і проміжні кроки (`Kind = 1`), а одна величина може бути записана у двох
 одиницях. Беріть лише `Kind = 0` і не додавайте різні `OutputCode`.
 
+Якщо від методики відʼєднали колонку, коли проєкт місяця вже закінчився, представлення `rpt.v_CalculationResult` і далі показує старі результати цього
+місяця без жодної позначки: місяць перерахують, лише коли його знову відкриють. Сторінка документа й звіти за колонками таких чисел не показують.
+
 <!-- sum-example: results -->
 ```sql
 SELECT r.PeriodKey, r.MethodologyCode, r.OutputCode, r.UnitCode, SUM(r.Value) AS Result
