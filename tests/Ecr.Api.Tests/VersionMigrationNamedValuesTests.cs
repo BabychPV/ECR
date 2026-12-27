@@ -16,11 +16,12 @@ namespace Ecr.Api.Tests;
 public sealed class VersionMigrationNamedValuesTests(SqlServerFixture sql)
 {
     [Theory]
-    [InlineData("en", "Old list", "New list")]
-    [InlineData("ru", "Старый список", "Новый список")]
+    [InlineData("en", "% vol", "kg/m³", "Old list", "New list")]
+    [InlineData("ru", "% об.", "кг/м3", "Старый список", "Новый список")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task The_preview_says_the_symbol_of_a_unit_and_the_name_of_a_registry(string language, string before, string after)
+    public async Task The_preview_says_the_symbol_of_a_unit_and_the_name_of_a_registry(
+        string language, string unitBefore, string unitAfter, string before, string after)
     {
         // A published version doesn't let its columns change: the target is published after the unit is set.
         var s = await new DocumentVersionMigrationTests(sql)
@@ -61,7 +62,7 @@ public sealed class VersionMigrationNamedValuesTests(SqlServerFixture sql)
         Assert.True(response.IsSuccessStatusCode, $"{response.StatusCode}: {body} {app.ErrorsText}");
 
         using var report = JsonDocument.Parse(body);
-        Assert.Equal(("% vol", "kg/m³"), Change("UnitId"));
+        Assert.Equal((unitBefore, unitAfter), Change("UnitId"));
         Assert.Equal((before, after), Change("LookupRegistryDefId"));
 
         (string? Before, string? After) Change(string field)
