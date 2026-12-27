@@ -1,6 +1,7 @@
 // tests/Ecr.Api.Tests/RemovedFormulaMoveTests.OpenAgain.cs
 using Ecr.Application.Recalculation;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -96,12 +97,15 @@ public sealed partial class RemovedFormulaMoveTests
         Assert.Equal((42m, ""), await NumberAsync(db, s).ConfigureAwait(true));
     }
 
-    private async Task CalculateAsync(DocumentVersionMigrationTests.Scenario s)
+    private async Task CalculateAsync(DocumentVersionMigrationTests.Scenario s, params int[] months)
     {
         using var app = new EcrApiFactory(sql);
         await using var scope = app.Services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<RecalculationService>()
-            .RecalculateAllAsync(s.Doc.DocumentId, s.Doc.PeriodKey, CancellationToken.None).ConfigureAwait(false);
+        foreach (var month in months.DefaultIfEmpty(s.Doc.PeriodKey.Value))
+        {
+            await scope.ServiceProvider.GetRequiredService<RecalculationService>()
+                .RecalculateAllAsync(s.Doc.DocumentId, new PeriodKey(month), CancellationToken.None).ConfigureAwait(false);
+        }
     }
 
     /// <summary>The number of the first row, and the reasons of the entries that say it is gone.</summary>

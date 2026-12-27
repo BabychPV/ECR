@@ -130,11 +130,12 @@ public sealed partial class DocumentVersionMigrationTests
     /// only that there are more differences.
     /// </summary>
     [Theory]
-    [InlineData(false, "209905=Red 209910=Blue")]
-    [InlineData(true, "")]
+    [InlineData(false, "Blue", "209905=Red 209910=Blue")]
+    [InlineData(false, "Red", "209905=Red (R1) 209910=Red (B1)")]
+    [InlineData(true, "Blue", "")]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "pc2-role-months")]
-    public async Task The_differences_name_the_entries_of_a_registry_the_reader_sees(bool closed, string told)
+    public async Task The_differences_name_the_entries_of_a_registry_the_reader_sees(bool closed, string second, string told)
     {
         var y = await ArrangeYearAsync(targetMonths: 12).ConfigureAwait(true);
         try
@@ -144,12 +145,12 @@ public sealed partial class DocumentVersionMigrationTests
             List<string> ids;
             await using (var db = y.Builder.CreateContext())
             {
-                var registry = new Ecr.Domain.Entities.Dictionaries.RegistryDef(
+                var registry = new Ecr.Domain.Entities.Configuration.RegistryDef(
                     EcrCode.Create($"DIF_{Guid.NewGuid():N}"[..20]), Name("Colours"), isTemporal: false);
                 db.RegistryDefs.Add(registry);
                 await db.SaveChangesAsync().ConfigureAwait(true);
                 var red = new Ecr.Domain.Entities.Dictionaries.RegistryEntry(registry.Id, EcrCode.Create("R1"), Name("Red"));
-                var blue = new Ecr.Domain.Entities.Dictionaries.RegistryEntry(registry.Id, EcrCode.Create("B1"), Name("Blue"));
+                var blue = new Ecr.Domain.Entities.Dictionaries.RegistryEntry(registry.Id, EcrCode.Create("B1"), Name(second));
                 db.RegistryEntries.AddRange(red, blue);
                 await db.SaveChangesAsync().ConfigureAwait(true);
                 ids = [$"\"#{red.Id}\"", $"\"#{blue.Id}\""];

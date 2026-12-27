@@ -403,7 +403,7 @@ public sealed partial class DocumentVersionMigrationTests
     /// The only period of the scenario is closed for input; the project window decides whether it may be recalculated
     /// (the same set-up as the test of a closed period after a formula migration).
     /// </summary>
-    private async Task ProjectWindowAsync(Scenario s, bool open)
+    internal async Task ProjectWindowAsync(Scenario s, bool open)
     {
         var now = new DateTime(2026, 1, 16, 9, 0, 0, DateTimeKind.Utc);
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
@@ -464,7 +464,7 @@ public sealed partial class DocumentVersionMigrationTests
         return stale;
     }
 
-    private static async Task<int> ResultVersionAsync(EcrDbContext db)
+    internal static async Task<int> ResultVersionAsync(EcrDbContext db)
     {
         var methodology = new Methodology(EcrCode.Create($"MR_{Guid.NewGuid():N}"[..11].ToUpperInvariant()), Name("m"));
         db.Methodologies.Add(methodology);
@@ -481,7 +481,7 @@ public sealed partial class DocumentVersionMigrationTests
     /// row <paramref name="rowKey"/> of <paramref name="instanceId"/> (null - a result recorded without its table).
     /// </summary>
     /// <remarks><paramref name="scope"/> is what the run calculated: the document, <c>sheet:{id}</c>, or null - not recorded.</remarks>
-    private static async Task ResultRunAsync(
+    internal static async Task ResultRunAsync(
         EcrDbContext db, Scenario s, int versionId, DateTime startedAt, long? instanceId = null, string rowKey = "row-1",
         string? scope = "doc")
     {
@@ -502,7 +502,7 @@ public sealed partial class DocumentVersionMigrationTests
             """).ConfigureAwait(false);
     }
 
-    private static Task<int> SupersedeRunsAsync(EcrDbContext db, Scenario s)
+    internal static Task<int> SupersedeRunsAsync(EcrDbContext db, Scenario s)
         => db.Database.ExecuteSqlInterpolatedAsync(
             $"UPDATE calc.CalculationRun SET Status = N'Superseded' WHERE ProjectId = {s.Doc.ProjectId} AND Status = N'Current';");
 
