@@ -46,7 +46,9 @@
       "staleCalculations.spec.ts",
       "numberFormat.spec.ts",
       "templateLayout.spec.ts",
-      "docHeadDiscussionPlace.spec.ts"
+      "docHeadDiscussionPlace.spec.ts",
+      "headerHiddenLine.spec.ts",
+      "headRowsNoJump.spec.ts"
     ],
     "3": [
       "uiMinorP3.spec.ts",
@@ -123,7 +125,8 @@
       "permitNumberFit.spec.ts",
       "documentsOwnerFilter.spec.ts",
       "documentsNoApproval.spec.ts",
-      "docHeadGeometry.spec.ts"
+      "docHeadGeometry.spec.ts",
+      "tableStaysPut.spec.ts"
     ],
     "5": [
       "screenshots.spec.ts",
@@ -165,7 +168,10 @@
       "dependencyGraph.spec.ts",
       "idleReload.spec.ts",
       "uxB48Meds.spec.ts",
-      "docNoPageScroll.spec.ts"
+      "docNoPageScroll.spec.ts",
+      "documentScreenFindings.spec.ts",
+      "typedSeriesHiddenLive.spec.ts",
+      "filteredSortedKeysLive.spec.ts"
     ],
     "6": [
       "tableChatLiveRefresh.spec.ts",
@@ -197,7 +203,15 @@
       "inspectorLockedRows.spec.ts",
       "securityExpiredRole.spec.ts",
       "idlePolling.spec.ts",
-      "gridToolbarStatuses.spec.ts"
+      "gridToolbarStatuses.spec.ts",
+      "gridScreenFindings.spec.ts",
+      "tableQueryFilterSort.spec.ts",
+      "docHeadMonthActions.spec.ts",
+      "tableQueryResponsive.spec.ts"
+    ],
+    "7": [
+      "enterThenTypeLive.spec.ts",
+      "pasteAfterKeyLive.spec.ts"
     ]
   }
 }
