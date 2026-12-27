@@ -556,8 +556,8 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
     [Trait("Requirement", "rpt-wide-view-row-size")]
     [InlineData("")]
     [InlineData("; type conflict across versions, exposed as nvarchar: A, B")]
-    [InlineData("; 188 names of links, sheets or rows left out, the view has no room for them (1024 columns): L1_Name_en, L1_Name_ru")]
-    [InlineData("; type conflict across versions, exposed as nvarchar: A; 2 names of links, sheets or rows left out, the view has no room for them (1024 columns): L1_Name_en")]
+    [InlineData("; 188 names of links, sheets or rows left out, the view has no room for them (1024 columns, a row of 8060 bytes): L1_Name_en, L1_Name_ru")]
+    [InlineData("; type conflict across versions, exposed as nvarchar: A; 2 names of links, sheets or rows left out, the view has no room for them (1024 columns, a row of 8060 bytes): L1_Name_en")]
     public void The_remark_about_the_width_ends_before_what_else_was_said(string beside)
         => Assert.Equal(
             "template T, sheet S, table A: 9000 bytes, the limit is 8060",
@@ -770,6 +770,92 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
                 (await QueryAsync($"SELECT DISTINCT TYPE_NAME(user_type_id), max_length, is_nullable FROM sys.columns WHERE object_id = OBJECT_ID(N'rpt.[{view}]') AND name LIKE N'[LU]00_[_]Name[_]%'"))
                     .Select(r => ((string)r[0]!, (short)r[1]!, (bool)r[2]!)));
         }
+    }
+
+    /// <summary>
+    /// A report tool sorts, groups, joins and copies whole rows, and the server keeps rows of 8,060 bytes at most for that (error 511). The names go
+    /// into a view only while a filled row fits: long names, filled texts and all numbers. What finds no room is told, and no number is lost.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "rpt-names-row-size")]
+    [InlineData(300, "all")]
+    [InlineData(368, "some")]
+    [InlineData(425, "none")]
+    public async Task A_filled_row_with_names_can_be_sorted_grouped_joined_and_copied(int numbers, string named)
+    {
+        const int Period = 209901, Links = 3;
+        var languages = (await QueryAsync("SELECT Code FROM sys_ecr.Language WHERE IsActive = 1 ORDER BY Ordinal")).Select(r => (string)r[0]!).ToList();
+        var columns = Codes("E", numbers, CellDataType.Decimal).Concat(Codes("S", 5, CellDataType.String)).Concat(Codes("L", Links, CellDataType.Lookup)).ToList();
+        var (templateId, tpl) = await NewTemplateAsync();
+        var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.PerPeriodInstance, columns);
+        var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
+        var values = columns.ToDictionary(c => c.Code, c => c.Type switch { CellDataType.Decimal => Number(7, 2), CellDataType.String => new string('t', 35), _ => (object?)null }, StringComparer.Ordinal);
+        await SeedPeriodAsync(doc, v, null, Period, columns, values);
+        var longNames = JsonSerializer.Serialize(languages.ToDictionary(l => l, l => new string('n', 72) + l, StringComparer.Ordinal));
+        await ExecuteAsync($$"""
+            DECLARE @reg int = (SELECT MAX(LookupRegistryDefId) FROM cfg.ColumnDef WHERE TableDefId = {{v.TableId}}), @entry bigint;
+            INSERT INTO dic.RegistryEntry (RegistryDefId, Code, DisplayL10n, CreatedAt, CreatedByUserId) VALUES (@reg, N'A', N'{{longNames}}', '2099-01-01', 1);
+            SET @entry = SCOPE_IDENTITY();
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueRegistryEntryId)
+            SELECT {{Period}}, r.Id, cd.Id, {{v.TableId}}, @entry
+              FROM doc.TableRow AS r JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+              JOIN cfg.ColumnDef AS cd ON cd.TableDefId = i.TableDefId AND cd.LookupRegistryDefId IS NOT NULL
+             WHERE i.DocumentId = {{doc}} AND i.TableDefId = {{v.TableId}} AND r.RowKey = N'R1';
+            INSERT INTO doc.DocumentSheet (DocumentId, SheetDefId, NameOverrideL10n) SELECT {{doc}}, SheetDefId, N'{{longNames}}' FROM cfg.TableDef WHERE Id = {{v.TableId}};
+            """);
+        await GenerateAsync(v.VersionId, routing: false);
+        var said = string.Join('\n', (await QueryAsync($"EXEC rpt.usp_GenerateStableViews @TemplateVersionId = {v.VersionId}, @MonthRouting = 0")).Select(r => string.Join('|', r)));
+
+        var stable = Sanitize($"v_{tpl}_S_T");
+        foreach (var view in new[] { stable, stable + "_v1" })
+        {
+            var all = (await QueryAsync($"SELECT name FROM sys.columns WHERE object_id = OBJECT_ID(N'rpt.[{view}]') ORDER BY column_id")).Select(r => (string)r[0]!).ToList();
+            var names = all.Where(c => c.Contains("_Name_", StringComparison.Ordinal) || c.StartsWith("_SheetName_", StringComparison.Ordinal)).ToList();
+            Assert.All(names.GroupBy(n => n[..n.LastIndexOf('_')], StringComparer.Ordinal), g => Assert.Equal(languages.Count, g.Count()));   // in all languages or in none
+            var most = (Links + 1) * languages.Count;
+            Assert.True(named switch { "all" => names.Count == most, "none" => names.Count == 0, _ => names.Count > 0 && names.Count < most }, $"{view}: {names.Count} names of {most}, expected {named}");
+            Assert.Equal(numbers, all.Count(c => c.Length == 4 && c[0] == 'E'));
+
+            var list = string.Join(", ", all.Select(c => $"[{c}]"));
+            foreach (var query in new[]
+                     {
+                         $"SELECT * FROM rpt.[{view}] ORDER BY _RowOrdinal DESC, _RowKey",
+                         $"SELECT DISTINCT * FROM rpt.[{view}]",
+                         $"SELECT {list} FROM rpt.[{view}] GROUP BY {list}",
+                         $"SELECT a.* FROM rpt.[{view}] AS a INNER HASH JOIN (SELECT DISTINCT RowKey FROM doc.TableRow) AS k ON k.RowKey = a._RowKey",
+                         $"SELECT * INTO #copy FROM rpt.[{view}]; SELECT * FROM #copy",
+                     })
+            {
+                var row = Assert.Single(await NamedAsync(query), r => (string)r["_RowKey"]! == "R1");
+                Same(values.Where(e => e.Value is not null).ToDictionary(e => e.Key, e => e.Value, StringComparer.Ordinal), row);
+                Assert.All(names, n => Assert.Equal(new string('n', 72) + n[(n.LastIndexOf('_') + 1)..], row[n]));
+            }
+        }
+
+        Assert.Equal(named != "all", said.Contains("a row of 8060 bytes", StringComparison.Ordinal) && said.Contains($"L{Links:000}_Name_{languages[0]}", StringComparison.Ordinal));
+    }
+
+    /// <summary>A report reads a name by its column: a view that has a name keeps it when a newer version of the table is too wide for names.</summary>
+    [Fact]
+    [Trait("Requirement", "rpt-names-row-size")]
+    public async Task A_name_a_view_has_stays_when_the_table_gets_wider()
+    {
+        var links = Codes("L", 2, CellDataType.Lookup);
+        var (templateId, tpl) = await NewTemplateAsync();
+        var narrow = await AddColumnsVersionAsync(templateId, TableLayoutKind.PerPeriodInstance, [.. links, .. Codes("E", 5, CellDataType.Decimal)]);
+        await GenerateAsync(narrow.VersionId, routing: false);
+        var stable = Sanitize($"v_{tpl}_S_T");
+        Task<List<object?[]>> NamesAsync(string view)
+            => QueryAsync($"SELECT name FROM sys.columns WHERE object_id = OBJECT_ID(N'rpt.[{view}]') AND (name LIKE N'%[_]Name[_]%' OR name LIKE N'[_]SheetName[_]%') ORDER BY name");
+        var before = await NamesAsync(stable);
+        Assert.NotEmpty(before);
+
+        var wide = await AddColumnsVersionAsync(templateId, TableLayoutKind.PerPeriodInstance, [.. links, .. Codes("E", 430, CellDataType.Decimal)], number: "2");
+        await GenerateAsync(wide.VersionId, routing: false);
+
+        Assert.Equal(before.Select(r => r[0]), (await NamesAsync(stable)).Select(r => r[0]));
+        Assert.True(await ExistsAsync(stable + "_v2"));
+        Assert.Empty(await NamesAsync(stable + "_v2"));
     }
 
     /// <summary>Two rows with links and units; the records are those of the registry of the version, made once. B is deleted after it was chosen.</summary>
