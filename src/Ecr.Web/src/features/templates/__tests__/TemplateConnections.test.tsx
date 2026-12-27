@@ -133,7 +133,7 @@ describe('TemplateConnections', () => {
       </Harness>,
     );
 
-    expect(await screen.findByText('Formulas combine amounts in different units: 4')).toBeTruthy();
+    expect(await screen.findByText('Formulas combine or compare amounts in different units: 4')).toBeTruthy();
     const lines = [...document.querySelectorAll('[data-mixed-units] li')].map((line) => line.textContent ?? '');
     expect(lines).toHaveLength(2);
     expect(lines[0]).toContain('Waste · Totals: A, B, and 1 more');

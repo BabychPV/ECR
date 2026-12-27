@@ -14,12 +14,13 @@ using Ecr.Expressions.Parsing;
 namespace Ecr.Application.Templates;
 
 /// <summary>
-/// F264: formulas that combine amounts of rows with different units (tonnes to kilograms), as they are. The unit of a row is found by
+/// F264: formulas that combine or compare amounts of rows with different units (tonnes to kilograms), as they are. The unit of a row is found by
 /// <see cref="RowUnits"/>; the check of units refuses only what the columns say by themselves.
 /// </summary>
 /// <remarks>
 /// A warning and not a refusal: a template that could be published before still can be. A factor may be a conversion made by hand, so an
-/// amount that is multiplied or divided is not looked at, and <c>CONVERT</c> is the answer to the warning.
+/// amount that is multiplied or divided is not looked at, and <c>CONVERT</c> is the answer to the warning. A computed column without a unit
+/// of its own may hold such a result: it is looked at only when its formula shows that it keeps the unit of the row.
 /// </remarks>
 public static class MixedUnitFormulas
 {
@@ -44,6 +45,7 @@ public static class MixedUnitFormulas
         var structure = PublishChecks.Snapshot(version);
         var tables = PublishChecks.LiveTables(version.Sheets).ToDictionary(t => t.Id);
         var names = catalogue.Units.Values.DistinctBy(u => u.Id).ToDictionary(u => u.Id);
+        var kept = new KeptUnits(structure, formulaEngine);
         var found = new List<MixedUnitsDto>();
         foreach (var sheet in version.Sheets.Where(s => !s.IsDeleted).OrderBy(s => s.Ordinal))
         {
@@ -54,7 +56,7 @@ public static class MixedUnitFormulas
                 {
                     if (NameOf(table, formula) is { } name
                         && formulaEngine.Parse(formula.Expression, formula.Dialect).Expression is { } parsed
-                        && new Walk(structure, tables, table, formula).Of(parsed.Root) is { } units)
+                        && new Walk(structure, tables, kept, table, formula).Of(parsed.Root) is { } units)
                     {
                         mixed.Add((name, units.Known, units.Chosen));
                     }
@@ -86,7 +88,7 @@ public static class MixedUnitFormulas
 
     /// <summary>The walk over one formula.</summary>
     private sealed class Walk(
-        TemplateVersionSnapshot structure, Dictionary<int, TableDef> tables, TableDef own, FormulaDef formula)
+        TemplateVersionSnapshot structure, Dictionary<int, TableDef> tables, KeptUnits kept, TableDef own, FormulaDef formula)
     {
         private static readonly RangeExpander Ranges = new();
 
@@ -123,6 +125,14 @@ public static class MixedUnitFormulas
 
                 case BinaryNode { Operator: BinaryOperator.Add or BinaryOperator.Subtract } sum:
                     return Combined([sum.Left, sum.Right]);
+
+                case BinaryNode
+                {
+                    Operator: BinaryOperator.Equal or BinaryOperator.NotEqual or BinaryOperator.Greater or BinaryOperator.GreaterOrEqual
+                        or BinaryOperator.Less or BinaryOperator.LessOrEqual
+                } compared:
+                    Settle(Combined([compared.Left, compared.Right]));
+                    return Amounts.None;
 
                 case BinaryNode other:
                     return Separate([other.Left, other.Right]);
@@ -264,14 +274,68 @@ public static class MixedUnitFormulas
                     : [string.Empty, "*"],
             };
 
-        /// <summary>The amounts of a reference: a column with numbers.</summary>
+        /// <summary>The amounts of a reference: a column with numbers whose unit is known or is that of the row.</summary>
         private ColumnDef? Column(CellReferenceNode reference)
         {
             var column = reference.ColumnSelector is "{Month}" or "{Period}"
                 ? own.Columns.FirstOrDefault(c => c.Id == formula.ColumnDefId)
                 : SnapshotReferences.Column(structure, reference, own.Id);
-            return column?.DataType is CellDataType.Int or CellDataType.Decimal or CellDataType.Formula or CellDataType.Calculated ? column : null;
+            return column is not null && IsNumber(column) && tables.TryGetValue(column.TableDefId, out var table)
+                   && (column.UnitId is not null || kept.Has(table, column))
+                ? column
+                : null;
         }
+    }
+
+    private static bool IsNumber(ColumnDef column)
+        => column.DataType is CellDataType.Int or CellDataType.Decimal or CellDataType.Formula or CellDataType.Calculated;
+
+    /// <summary>
+    /// Which columns without a unit of their own hold amounts in the unit of the row: those a person fills, and the computed ones whose formula
+    /// only copies, adds or rounds such amounts of the same row.
+    /// </summary>
+    private sealed class KeptUnits(TemplateVersionSnapshot structure, IFormulaEngine formulaEngine)
+    {
+        private readonly Dictionary<int, bool> _known = [];
+        private readonly List<ExpressionDiagnostic> _tooDeep = [];
+
+        public bool Has(TableDef table, ColumnDef column)
+        {
+            if (_known.TryGetValue(column.Id, out var known))
+            {
+                return known;
+            }
+
+            // A column that reads itself shows nothing.
+            _known[column.Id] = false;
+            var formulas = table.Formulas
+                .Where(f => !f.IsDeleted && f.Scope == FormulaScope.Column && f.ColumnDefId == column.Id)
+                .ToList();
+            var computed = column.DataType is CellDataType.Formula or CellDataType.Calculated;
+            return _known[column.Id] = formulas.Count == 0
+                ? !computed
+                : formulas.TrueForAll(f => formulaEngine.Parse(f.Expression, f.Dialect).Expression is { } parsed && Keeps(parsed.Root, table, column));
+        }
+
+        private bool Keeps(AstNode node, TableDef table, ColumnDef column)
+            => TraversalStackGuard.TryEnter(node, _tooDeep) && node switch
+            {
+                CellReferenceNode { Row: RowSelector.Current } reference
+                    => SnapshotReferences.Column(structure, reference, table.Id) is { UnitId: null } read
+                       && read.TableDefId == table.Id && IsNumber(read)
+                       && RowUnits.UnitColumnOf(table, read, static _ => true)?.Id == RowUnits.UnitColumnOf(table, column, static _ => true)?.Id
+                       && Has(table, read),
+                UnaryNode unary => Keeps(unary.Operand, table, column),
+                BinaryNode { Operator: BinaryOperator.Add or BinaryOperator.Subtract } sum
+                    => Keeps(sum.Left, table, column) && Keeps(sum.Right, table, column),
+                FunctionNode { Arguments.Count: > 0 } function => function.Name.ToUpperInvariant() switch
+                {
+                    "SUM" => function.Arguments.All(a => Keeps(a, table, column)),
+                    "ROUND" or "ABS" => Keeps(function.Arguments[0], table, column),
+                    _ => false,
+                },
+                _ => false,
+            };
     }
 
     /// <param name="Terms">The amounts.</param>
