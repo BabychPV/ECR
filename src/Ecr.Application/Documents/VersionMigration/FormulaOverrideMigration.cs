@@ -75,8 +75,8 @@ public static class FormulaOverrideMigration
                 continue;
             }
 
-            // P61: a rollup writes over the typed number, and the number of a methodology is shown in its place.
-            if (fillers?.Replaces(columnId) == true)
+            // P61: the number of a methodology is shown in place of the typed one. A rollup never writes over it.
+            if (fillers?.Results.Contains(columnId) == true)
             {
                 lost.Add(mark);
                 continue;

@@ -43,7 +43,10 @@ public sealed partial class ApprovedMarkForecast
     {
         ArgumentNullException.ThrowIfNull(move);
         if (!await db.ApprovalStates.AnyAsync(
-                a => a.Status == DocumentStatus.Approved && db.Documents.Any(d => d.Id == a.DocumentId && d.ProjectId == move.ProjectId), ct).ConfigureAwait(false))
+                a => a.Status == DocumentStatus.Approved && db.Documents.Any(d => d.Id == a.DocumentId && d.ProjectId == move.ProjectId)
+                     && !(move.TargetHasNoApproval && a.PeriodKey >= move.FromPeriodKey
+                          && db.SheetDefs.Any(s => s.Id == a.SheetDefId && s.TemplateVersionId == move.SourceVersionId)),
+                ct).ConfigureAwait(false))
         {
             return false;
         }

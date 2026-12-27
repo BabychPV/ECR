@@ -53,6 +53,9 @@ public sealed record ApprovedMarkQuestion(
     /// <summary>The documents that move.</summary>
     public IReadOnlyCollection<long> Documents { get; init; } = [];
 
+    /// <summary>The target version has no approval: the approvals of the months that move mean nothing after it. Those of other templates and of earlier months do.</summary>
+    public bool TargetHasNoApproval { get; init; }
+
     /// <summary>Cells that a new or another formula, or a rollup, calculates.</summary>
     public IReadOnlyCollection<MovedCells> Calculated { get; init; } = [];
 

@@ -20,6 +20,9 @@ export function cellChangeReasonText(reason: string | null | undefined): string 
       return t('audit.reasonVersionMigration');
     case 'Version migration: no formula':
       return t('audit.reasonVersionMigrationNoFormula');
+    // Point 61: a move or a calculation emptied a calculated cell (`ColumnsWithoutFormula.Reason`).
+    case 'No formula':
+      return t('audit.reasonNoFormula');
     // F13: the reason of a calculated total (`LateRows.LeftOutReason`).
     case 'Rows added after approval left out':
       return t('audit.reasonLateRowsLeftOut');

@@ -264,7 +264,12 @@ public sealed record NonMonthConflictItem(
 /// <summary>Значення комірки в одному місяці (✎ LAND-YEAR L3, <see cref="NonMonthConflictItem"/>).</summary>
 /// <param name="PeriodKey">Період.</param>
 /// <param name="Value">Значення текстом (число — інваріантною культурою, дата — ISO 8601, запис довідника — <c>#id</c>).</param>
-public sealed record NonMonthConflictValue(int PeriodKey, string? Value);
+public sealed record NonMonthConflictValue(int PeriodKey, string? Value)
+{
+    /// <summary>The entry of a registry behind the text. For the server: the reader gets its name, or nothing of a registry closed for them.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public long? RegistryEntryId { get; init; }
+}
 
 /// <summary>Комірка, значення якої перезапише нова комірочна формула (ACC-OW).</summary>
 /// <param name="SheetCode">Код аркуша вихідної версії.</param>
@@ -1626,7 +1631,7 @@ public sealed class MigrateDocumentVersionHandler(
             return false;
         }
 
-        var closed = await ClosedMonthsAsync(
+        var closed = await periods.FindClosedMonthsAsync(
             await store.ListDocumentIdsAsync(projectId, ct).ConfigureAwait(false),
             [.. (await store.ListPeriodKeysAsync(projectId, ct).ConfigureAwait(false)).Where(p => p >= plan.FromPeriodKey)], ct).ConfigureAwait(false);
 
@@ -1647,7 +1652,7 @@ public sealed class MigrateDocumentVersionHandler(
                         .. numbers.Select(n => new CellChangeRecord(
                             now, new CellAddress(new Domain.ValueObjects.PeriodKey(n.PeriodKey), n.TableRowId, n.ColumnDefId), n.DocumentId, n.RowKey,
                             OldValue: n.ValueNumeric?.ToString(CultureInfo.InvariantCulture) ?? n.ValueString, NewValue: null, userId,
-                            CellChangeOrigins.Recalculation, IsLateEdit: false, CorrelationId: null, Reason: FormulaOverrideMigration.UnformulatedReason)),
+                            CellChangeOrigins.Recalculation, IsLateEdit: false, CorrelationId: null, Reason: ColumnsWithoutFormula.Reason)),
                     ],
                     ct).ConfigureAwait(false);
             }
@@ -1655,24 +1660,6 @@ public sealed class MigrateDocumentVersionHandler(
         while (taken.Count == NumbersWithoutFormulaPortion);
 
         return any;
-    }
-
-    /// <summary>
-    /// The months each document may not be typed into, by the rule of its template and with the months opened for one document alone. One command a month,
-    /// whatever the number of documents.
-    /// </summary>
-    private async Task<IReadOnlyCollection<CalculationTarget>> ClosedMonthsAsync(
-        IReadOnlyCollection<long> documentIds, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
-    {
-        var closed = new List<CalculationTarget>();
-        foreach (var period in periodKeys)
-        {
-            var states = await periods.FindPeriodStatesOfDocumentsAsync(documentIds, period, ct).ConfigureAwait(false);
-            closed.AddRange(states.Where(s => s.Value is null or PeriodState.Closed)
-                .Select(s => new CalculationTarget(s.Key, new Domain.ValueObjects.PeriodKey(period))));
-        }
-
-        return closed;
     }
 
     /// <summary>
@@ -2120,11 +2107,12 @@ public sealed class MigrateDocumentVersionHandler(
 
         // Asked once for the marks and for the numbers without a formula below; without either nothing is asked.
         var withoutFormula = ColumnsWithoutFormula.Of(from, to, plan);
-        var fillers = marks.Count == 0 && withoutFormula.Count == 0
+        var toInput = ColumnsWithoutFormula.Of(from, to, plan, input: true);
+        var fillers = marks.Count == 0 && withoutFormula.Count == 0 && toInput.Count == 0
             ? ColumnFillers.None
             : await store.ReadFillersAsync(
                 [
-                    .. withoutFormula.Select(c => c.TargetColumnDefId)
+                    .. withoutFormula.Concat(toInput).Select(c => c.TargetColumnDefId)
                         .Concat(marks.Select(m => overrideMap.GetValueOrDefault(m.Address.ColumnDefId, m.Address.ColumnDefId)))
                         .Concat(marks.Count == 0 ? [] : plan.MonthColumns.Select(c => c.TargetColumnDefId)).Distinct(),
                 ],
@@ -2136,14 +2124,34 @@ public sealed class MigrateDocumentVersionHandler(
         }
 
         // Point 61: the numbers that go with their formulas are named before the person confirms. Nothing is asked without such a column.
-        // A column with another filler shows another number and not an empty cell, as after any change of a formula.
-        withoutFormula = [.. withoutFormula.Where(c => !fillers.Replaces(c.TargetColumnDefId))];
+        // A rollup writes another number into its column, as after any change of a formula. A methodology writes none, so there the number goes as well.
+        withoutFormula = [.. withoutFormula.Where(c => !fillers.Totals.Contains(c.TargetColumnDefId))];
+        toInput = [.. toInput.Where(c => !fillers.Replaces(c.TargetColumnDefId))];
+        IReadOnlyCollection<CalculationTarget>? closed = null;
         if (withoutFormula.Count > 0)
         {
-            var closed = await ClosedMonthsAsync(
-                scope.DocumentIds, [.. range.PeriodKeys.Where(p => p >= range.FromPeriodKey)], ct).ConfigureAwait(false);
-            var numbers = await store.CountNumbersWithoutFormulaAsync(projectId, range.FromPeriodKey, withoutFormula, closed, ct).ConfigureAwait(false);
-            plan = plan with { Items = [.. plan.Items, .. ColumnsWithoutFormula.Items(numbers, from)] };
+            closed = await periods.FindClosedMonthsAsync(scope.DocumentIds, range.PeriodKeys, ct).ConfigureAwait(false);
+            var numbers = await store.CountNumbersWithoutFormulaAsync(
+                projectId, range.FromPeriodKey, withoutFormula, [.. closed.Where(c => c.PeriodKey.Value >= range.FromPeriodKey)], ct).ConfigureAwait(false);
+
+            // A methodology goes on giving the number, so a month opened again shows that one and nothing is left to take away.
+            var results = withoutFormula.Where(c => fillers.Results.Contains(c.TargetColumnDefId)).Select(c => c.SourceColumnDefId).ToHashSet();
+            plan = plan with
+            {
+                Items =
+                [
+                    .. plan.Items,
+                    .. ColumnsWithoutFormula.Items(numbers.Where(n => !n.Held), from),
+                    .. ColumnsWithoutFormula.Items(
+                        numbers.Where(n => n.Held && !results.Contains(n.SourceColumnDefId)), from, ColumnsWithoutFormula.KeptItemKind),
+                ],
+            };
+        }
+
+        if (toInput.Count > 0)
+        {
+            var numbers = await store.CountNumbersWithoutFormulaAsync(projectId, range.FromPeriodKey, toInput, [], ct).ConfigureAwait(false);
+            plan = plan with { Items = [.. plan.Items, .. ColumnsWithoutFormula.Items(numbers, from, ColumnsWithoutFormula.InputItemKind)] };
         }
 
         if (yearTransition && marks.Count > lostOverrides.Count)
@@ -2422,13 +2430,13 @@ public sealed class MigrateDocumentVersionHandler(
         // F268: only for the person who is about to confirm; the move itself makes the marks.
         IReadOnlyList<ApprovedMonthToMark> toMark = [];
         var owed = false;
-        if (approvedMarks is not null && dryRun && target.WorkflowMode != WorkflowMode.None)
+        if (approvedMarks is not null && dryRun)
         {
             var move = MovedNumbers.Of(
                 projectId, from, to, plan, scope.LockedSheetRefs ?? [], range.PeriodKeys,
-                await ClosedMonthsAsync(scope.DocumentIds, [.. range.PeriodKeys], ct).ConfigureAwait(false),
+                closed ?? await periods.FindClosedMonthsAsync(scope.DocumentIds, range.PeriodKeys, ct).ConfigureAwait(false),
                 fillers, [.. LostColumns(lostOverrides, plan)], await store.ListBindingsAsync(source.Id, target.Id, ct).ConfigureAwait(false))
-                with { Documents = scope.DocumentIds };
+                with { Documents = scope.DocumentIds, TargetHasNoApproval = target.WorkflowMode == WorkflowMode.None };
             toMark = await approvedMarks.FindAsync(move, ct).ConfigureAwait(false);
             owed = await approvedMarks.CalculationOwedAsync(move, ct).ConfigureAwait(false);
         }
@@ -3123,7 +3131,9 @@ public sealed class MigrateDocumentVersionHandler(
     private async Task<(DocumentVersionMigrationDto Dto, bool AnyHidden)> SeenByAsync(
         AccessProfile profile, DocumentVersionMigrationDto dto, IReadOnlyList<IReadOnlyList<int>> differenceColumns, CancellationToken ct)
     {
-        dto = await MarksSeenAsync(profile, await DifferencesSeenAsync(profile, dto, differenceColumns, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+        dto = await EntriesSeenAsync(
+            profile, await DifferencesSeenAsync(profile, dto, differenceColumns, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+        dto = await MarksSeenAsync(profile, dto, ct).ConfigureAwait(false);
         IReadOnlyList<LockedSheetItem> all = [.. dto.LockedSheetItems ?? [], .. dto.LockedOverrideItems ?? []];
         if (all.Count == 0 || !DocumentSheetVisibility.HasRestrictions(profile))
         {
@@ -3178,6 +3188,37 @@ public sealed class MigrateDocumentVersionHandler(
         var columns = lost.Select(m => m.Address.ColumnDefId).ToHashSet();
         return plan.Columns.Where(c => columns.Contains(c.SourceColumnDefId)).Select(c => c.TargetColumnDefId)
             .Union(plan.MonthColumns.Where(c => columns.Contains(c.SourceColumnDefId)).Select(c => c.TargetColumnDefId));
+    }
+
+    /// <summary>
+    /// The entries of registries in the differences, by name. Of a registry closed for the reader nothing is told: neither a value nor that the cell differs.
+    /// </summary>
+    private async Task<DocumentVersionMigrationDto> EntriesSeenAsync(AccessProfile profile, DocumentVersionMigrationDto dto, CancellationToken ct)
+    {
+        var ids = (dto.NonMonthConflicts ?? []).SelectMany(c => c.Values).Select(v => v.RegistryEntryId).OfType<long>().ToHashSet();
+        if (ids.Count == 0)
+        {
+            return dto;
+        }
+
+        // An entry that isn't found has no registry to ask about, so it is not told either.
+        var names = (await registries.FindEntriesByIdsAsync(ids, ct).ConfigureAwait(false))
+            .Where(e => !Registries.RegistryAccess.IsDeniedIn(profile, e.RegistryDefId, dto.ProjectId))
+            .ToDictionary(e => e.Id, e => e.DisplayL10n.Get(currentUser.Language) is { Length: > 0 } name ? name : e.Code);
+        var seen = dto.NonMonthConflicts!.Where(c => c.Values.All(v => v.RegistryEntryId is not { } id || names.ContainsKey(id)))
+            .Select(c => c with { Values = [.. c.Values.Select(v => v.RegistryEntryId is { } id ? v with { Value = names[id] } : v)] })
+            .ToList();
+        return seen.Count == dto.NonMonthConflicts!.Count
+            ? dto with { NonMonthConflicts = seen }
+            : dto with
+            {
+                NonMonthConflicts = seen.Count == 0 ? null : seen,
+                Warnings =
+                [
+                    .. (dto.Warnings ?? []).Where(w => w.Code != MoreDifferencesWarning),
+                    new VersionMigrationWarning(MoreDifferencesWarning, "documents.migrateWarnMoreDifferences"),
+                ],
+            };
     }
 
     /// <summary>

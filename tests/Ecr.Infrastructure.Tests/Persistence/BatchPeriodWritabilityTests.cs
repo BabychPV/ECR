@@ -78,5 +78,30 @@ public sealed class BatchPeriodWritabilityTests(SqlServerFixture sql)
         {
             Assert.Equal(PeriodState.Grace, batch[209902]);
         }
+
+        // Several documents and months: one command, the same answer as one by one.
+        var other = await builder.BuildAsync(periodKey: 209901);
+        var counter = new DbCommandCounter();
+        await using var counted = new EcrDbContext(
+            new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(counter).Options);
+        var many = withClock ? new PeriodStore(counted, new TestClock(Now)) : new PeriodStore(counted);
+        var closed = await many.FindClosedMonthsAsync([document.DocumentId, other.DocumentId], keys, CancellationToken.None);
+        Assert.Equal(1, counter.Tally.Snapshot().Total);
+
+        var expected = new List<string>();
+        foreach (var id in new[] { document.DocumentId, other.DocumentId })
+        {
+            foreach (var key in keys)
+            {
+                if (await store.FindPeriodStateAsync(id, key, CancellationToken.None) is null or PeriodState.Closed)
+                {
+                    expected.Add($"{id} {key}");
+                }
+            }
+        }
+
+        Assert.Equal(expected.Order(StringComparer.Ordinal), closed.Select(c => $"{c.DocumentId} {c.PeriodKey.Value}").Order(StringComparer.Ordinal));
+        Assert.Contains($"{other.DocumentId} 209904", expected);
+        Assert.Equal(!withClock, expected.Contains($"{document.DocumentId} 209902"));
     }
 }

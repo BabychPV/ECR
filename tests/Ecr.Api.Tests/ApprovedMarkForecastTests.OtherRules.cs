@@ -43,7 +43,7 @@ public sealed partial class ApprovedMarkForecastTests
         using var client = await SignedInAsync(app, w.S.UserName).ConfigureAwait(true);
         var others = await CheckAsync(w, client).ConfigureAwait(true);
 
-        Assert.NotNull(asked.Question);
+        Assert.True(asked.Question?.TargetHasNoApproval);
         Assert.Equal(1, others.GetProperty("approvedMarkMonths").GetInt32());
     }
 

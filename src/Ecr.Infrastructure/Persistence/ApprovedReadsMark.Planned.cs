@@ -33,8 +33,9 @@ internal static partial class ApprovedReadsMark
     /// <param name="Open">Months the calculation writes: some page of the sheet is neither approved nor closed.</param>
     /// <param name="Working">Those of them that are not submitted either.</param>
     /// <param name="Approved">Months with an approved page.</param>
+    /// <param name="Closed">Months closed for the document.</param>
     /// <param name="HasCopy">The document has a copy of the sheet; every month of it keeps its own cells.</param>
-    private readonly record struct SheetMonths(int Open, int Working, int Approved, bool HasCopy);
+    private readonly record struct SheetMonths(int Open, int Working, int Approved, int Closed, bool HasCopy);
 
     /// <summary>The approved months a move will mark, with the sheets by the code of now.</summary>
     /// <param name="db">Context.</param>
@@ -52,6 +53,7 @@ internal static partial class ApprovedReadsMark
         }
 
         var approvals = await ApprovedOfProjectAsync(db, move, ct).ConfigureAwait(false);
+        approvals.RemoveAll(a => move.TargetHasNoApproval && a.PeriodKey >= move.FromPeriodKey && a.TemplateVersionId == move.SourceVersionId);
         if (approvals.Count == 0)
         {
             return [];
@@ -283,15 +285,17 @@ internal static partial class ApprovedReadsMark
                             continue;
                         }
 
-                        var (open, working, held) = (0, 0, 0);
+                        var (open, working, held, shut) = (0, 0, 0, 0);
                         foreach (var period in moved[year])
                         {
                             var bit = 1 << (period % 100);
+                            var isClosed = closed.Contains((document.Key, period));
+                            shut |= isClosed ? bit : 0;
                             if (approved.Contains((document.Key, sheet, page.CopyId, period)))
                             {
                                 held |= bit;
                             }
-                            else if (!closed.Contains((document.Key, period)))
+                            else if (!isClosed)
                             {
                                 open |= bit;
                                 working |= submitted.Contains((document.Key, sheet, page.CopyId, period)) ? 0 : bit;
@@ -301,11 +305,12 @@ internal static partial class ApprovedReadsMark
                         pass |= open;
                         var before = sheets.GetValueOrDefault(sheet);
                         sheets[sheet] = new SheetMonths(
-                            before.Open | open, before.Working | working, before.Approved | held, before.HasCopy || page.CopyId is not null);
+                            before.Open | open, before.Working | working, before.Approved | held, before.Closed | shut,
+                            before.HasCopy || page.CopyId is not null);
                     }
 
                     var key = string.Join(';', sheets.OrderBy(s => s.Key).Select(s => FormattableString.Invariant(
-                        $"{s.Key}:{s.Value.Open}:{s.Value.Working}:{s.Value.Approved}:{s.Value.HasCopy}")));
+                        $"{s.Key}:{s.Value.Open}:{s.Value.Working}:{s.Value.Approved}:{s.Value.Closed}:{s.Value.HasCopy}")));
                     _months[(document.Key, year)] = (
                         FormattableString.Invariant($"{_routed.Contains(document.Key)}|{_withCopies.Contains(document.Key)}|{key}"), sheets, pass);
                 }
@@ -579,9 +584,9 @@ internal static partial class ApprovedReadsMark
         /// <summary>The number of the cell goes: only where nobody has signed it.</summary>
         public void Empty(MovedCells cell)
         {
-            // What all months share stays while one of them is signed.
+            // What all months share stays while one of them is signed or closed.
             if (columns.TryGetValue(cell.ColumnDefId, out var at) && sheets.TryGetValue(at.Table.SheetDefId, out var months)
-                && (!ofYear || months.HasCopy || at.Column.IsMonthColumn || (months.Approved == 0 && months.Working == months.Open)))
+                && (!ofYear || months.HasCopy || at.Column.IsMonthColumn || ((months.Approved | months.Closed) == 0 && months.Working == months.Open)))
             {
                 Add(Written, cell, RecordsOf(at.Column, months, months.Working));
             }

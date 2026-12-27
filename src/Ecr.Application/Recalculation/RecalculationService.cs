@@ -1048,7 +1048,16 @@ public sealed partial class RecalculationService(
         // могло змінитися без жодної залежної формули. Прапор — з наявного знімка (0 нових запитів).
         var relationsActive = relationRecalculator is not null && snapshot.HasActiveRollupOrCheck;
 
-        if (targets.Count == 0 && !relationsActive)
+        // P61: only a full pass of a month empties what no formula gives any more. A submission holds its sheet and leaves the numbers as they are.
+        var unfilled = dirty is null && crossPeriodSources is null && copyPass is null && heldSheet is null
+            ? (await ColumnsWithoutFormulaAsync(snapshot, ct).ConfigureAwait(false))
+                .Where(c => tables.GetValueOrDefault(snapshot.ColumnsById[c.TargetColumnDefId].TableDefId) is { } table
+                            && table.SheetDefId == (sheetDefId ?? copyScope?.SheetDefId ?? table.SheetDefId)
+                            && ownedElsewhere?.GetValueOrDefault(table.Id)?.Contains(c.TargetColumnDefId) != true)
+                .ToList()
+            : [];
+
+        if (targets.Count == 0 && !relationsActive && unfilled.Count == 0)
         {
             return null;
         }
@@ -1066,6 +1075,14 @@ public sealed partial class RecalculationService(
         if (evaluationState is { AwaitingOpen: true })
         {
             await DropAwaitingOpenErrorsAsync(allInstances, periodKey, ct).ConfigureAwait(false);
+            return null;
+        }
+
+        var withoutFormula = unfilled.Count == 0
+            ? []
+            : await NumbersWithoutFormulaAsync(instance.DocumentId, periodKey, evaluationState?.State, !snapshot.WorkflowNone, unfilled, ct).ConfigureAwait(false);
+        if (targets.Count == 0 && !relationsActive && withoutFormula.Count == 0)
+        {
             return null;
         }
 
@@ -1112,7 +1129,8 @@ public sealed partial class RecalculationService(
         // і позначок немає, не платить НІЧОГО — ні читання позначок, ні блокування перед записом. «Позначки є» —
         // похідне від версії (один EXISTS на ревізію знімка, `GetDerivedAsync`): позначка з'являється лише за
         // увімкненого прапорця, а перемикач піднімає ревізію, тож після вимкнення EXISTS перечитується.
-        var overridesActive = targets.Count > 0
+        // P61: a relation asks as well, its target may hold a typed number and no formula.
+        var overridesActive = (targets.Count > 0 || relationsActive)
             && await OverridesActiveAsync(snapshot, formulas.Values.Select(f => f.Formula), ct).ConfigureAwait(false);
         IReadOnlySet<CellAddress>? overridden = !overridesActive
             ? null
@@ -1324,6 +1342,7 @@ public sealed partial class RecalculationService(
         // в порядку обчислення — саме її значення вже лежить у контексті й
         // його читають залежні формули, тож база й каскад не розходяться.
         var byInstance = new Dictionary<long, Dictionary<CellAddress, CellRecord>>();
+        var emptied = Empty(withoutFormula, snapshot, periodKey, instanceByTable, rowIdsByTable, values, byInstance);
         var approvedRows = formulaErrors is not null && (rowMonths is { Approved.Count: > 0 } || sharedLocks is { HasAny: true })
             ? new ApprovedRows(rowMonths?.Approved ?? new HashSet<(int TableDefId, string RowKey)>())
             : null;
@@ -1588,6 +1607,12 @@ public sealed partial class RecalculationService(
                     continue;
                 }
 
+                // P61: a typed number stays, as with a formula, and what reads the cell goes by it and not by the total.
+                if (overridden?.Contains(relationWrite.Record.Address) == true)
+                {
+                    continue;
+                }
+
                 var keyOfTarget = rowKeyByRowIdByInstance.GetValueOrDefault(relationWrite.TargetInstanceId)
                     ?.GetValueOrDefault(relationWrite.Record.Address.TableRowId);
                 if (keyOfTarget is not null)
@@ -1797,6 +1822,7 @@ public sealed partial class RecalculationService(
         {
             ApprovedSheets = approvedSheets?.Sheets ?? (readsApprovals ? new HashSet<int>() : null),
             LeavesLateRowsOut = leavesLateRowsOut,
+            WithoutFormula = emptied.Count == 0 ? null : (unfilled, !snapshot.WorkflowNone, emptied),
         };
     }
 
@@ -2111,6 +2137,8 @@ public sealed partial class RecalculationService(
                 }
             }
 
+            await EnsureStillWithoutFormulaAsync(pending, token).ConfigureAwait(false);
+
             // ⛔ O2 (ФВ-9.8, замір I2). Доти тіло нижче виконувалося НА КОЖЕН
             // екземпляр: `ReadCellsAsync` → `MERGE doc.CellValue` →
             // `INSERT aud.CellChange`, тобто 3 × N_таблиць звернень на
@@ -2213,7 +2241,7 @@ public sealed partial class RecalculationService(
                     instance.DocumentId, batch, rowKeyByRowIdByInstance, RecordIsLate, now, token, overridesActive,
                     SubmitCorrelationOf(heldSheet)
                         ?? (pending.StartedAt is { } startedAt ? Calculations.CalculationMark.Of(periodKey.Value, startedAt) : null),
-                    switchMarks, pending.LeavesLateRowsOut)
+                    switchMarks, pending.LeavesLateRowsOut, pending.WithoutFormula?.Cells)
                     .ConfigureAwait(false);
             }
 
@@ -2342,6 +2370,9 @@ public sealed partial class RecalculationService(
 
         /// <summary>Totals over rows of which some were added after the approval: the record of their number says that those are left out.</summary>
         public IReadOnlySet<CellAddress>? LeavesLateRowsOut { get; init; }
+
+        /// <summary>P61: columns that nothing fills, and the cells of them that are emptied; <c>null</c> - none.</summary>
+        public (IReadOnlyList<Documents.VersionMigration.ColumnWithoutFormula> Columns, bool Approvals, IReadOnlySet<CellAddress> Cells)? WithoutFormula { get; init; }
     }
 
     /// <summary>✎ C-1 (далі C-5, C-11): що завантажувач періодів бере й віддає понад значення комірок.</summary>
@@ -2470,6 +2501,7 @@ public sealed partial class RecalculationService(
     /// <param name="correlationId">✎ PERF-01 (L-a): позначка записів перерахунку подання (<see cref="SubmitCorrelationOf"/>); <c>null</c> — інший прогін.</param>
     /// <param name="marks">Marks of the manual values of all batches of the switch, taken in one order; <c>null</c> - every batch takes its own.</param>
     /// <param name="leavesLateRowsOut">Cells calculated without the rows added after the approval; the journal says so. <c>null</c> - none.</param>
+    /// <param name="withoutFormula">Cells emptied because nothing fills them any more; the journal says so. <c>null</c> - none.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⚠ Виконується ВСЕРЕДИНІ транзакції запису, під спільними блокуваннями
@@ -2493,7 +2525,8 @@ public sealed partial class RecalculationService(
         bool lockOverrides = false,
         string? correlationId = null,
         SwitchMarks? marks = null,
-        IReadOnlySet<CellAddress>? leavesLateRowsOut = null)
+        IReadOnlySet<CellAddress>? leavesLateRowsOut = null,
+        IReadOnlySet<CellAddress>? withoutFormula = null)
     {
         // ⚠ Старі значення читаються ДО запису — після `ApplyBatchAsync` їх уже
         // немає ніде, а саме вони й становлять половину запису аудиту
@@ -2553,7 +2586,8 @@ public sealed partial class RecalculationService(
                     Origin: "Recalculation",
                     isLateEdit(item.Target, r),
                     CorrelationId: correlationId,
-                    Reason: leavesLateRowsOut?.Contains(r.Address) == true ? Security.LateRows.LeftOutReason : null));
+                    Reason: leavesLateRowsOut?.Contains(r.Address) == true ? Security.LateRows.LeftOutReason
+                        : withoutFormula?.Contains(r.Address) == true ? Documents.VersionMigration.ColumnsWithoutFormula.Reason : null));
             })],
             ct).ConfigureAwait(false);
 

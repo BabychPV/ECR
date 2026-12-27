@@ -31,14 +31,15 @@ public sealed record NumberWithoutFormula(
 /// <summary>How many numbers of a column a move would take away in a month.</summary>
 /// <param name="SourceColumnDefId">Column of the source version.</param>
 /// <param name="PeriodKey">Month.</param>
+/// <param name="Held">The month is submitted, approved or closed (of a number of the year: some month of it), so the numbers stay.</param>
 /// <param name="Numbers">Numbers.</param>
-public sealed record NumbersWithoutFormulaCount(int SourceColumnDefId, int PeriodKey, long Numbers);
+public sealed record NumbersWithoutFormulaCount(int SourceColumnDefId, int PeriodKey, bool Held, long Numbers);
 
 /// <summary>
 /// What gives columns of a version their numbers besides the formulas of the template (<see cref="FormulaOverridePolicy"/>, <see cref="FormulaOutputs"/>): the one
 /// answer to "who fills this column" for the preview, the marks of typed numbers and the numbers that are taken away.
 /// </summary>
-/// <param name="Totals">A rollup of another table writes the cell, over whatever stands there.</param>
+/// <param name="Totals">A rollup of another table writes the cell, over the calculated number that stands there; a typed one it leaves alone.</param>
 /// <param name="Results">A methodology gives the number. It is never written into the cell, but what stands there is not shown (<see cref="Calculations.CalculatedCellOverlay"/>).</param>
 /// <remarks>A source fills no computed column: a binding is refused there, and the load of a mapping leaves such a cell out.</remarks>
 public sealed record ColumnFillers(IReadOnlySet<int> Totals, IReadOnlySet<int> Results)
@@ -46,7 +47,7 @@ public sealed record ColumnFillers(IReadOnlySet<int> Totals, IReadOnlySet<int> R
     /// <summary>Only the formulas.</summary>
     public static ColumnFillers None { get; } = new(new HashSet<int>(), new HashSet<int>());
 
-    /// <summary>Neither of them knows a number a person typed over the calculated one.</summary>
+    /// <summary>Whether the column shows another calculated number once its formula is gone.</summary>
     /// <param name="columnDefId">Column.</param>
     public bool Replaces(int columnDefId) => Totals.Contains(columnDefId) || Results.Contains(columnDefId);
 }
@@ -60,11 +61,22 @@ internal static class ColumnsWithoutFormula
     /// <summary>Kind of the item of the preview.</summary>
     public const string ItemKind = "NumberWithoutFormula";
 
+    /// <summary>The numbers of submitted, approved and closed months: they stay until such a month is open again and calculated.</summary>
+    public const string KeptItemKind = "NumberKeptWithoutFormula";
+
+    /// <summary>The column is an input column now: the calculated numbers stay, and people can correct them.</summary>
+    public const string InputItemKind = "CalculatedNumberInInput";
+
+    /// <summary>Reason in the journal when a move or a calculation empties such a cell.</summary>
+    public const string Reason = "No formula";
+
     /// <summary>The computed columns whose formula the target version does not have. An input column keeps its number: a person can correct it.</summary>
     /// <param name="from">Source version.</param>
     /// <param name="to">Target version.</param>
     /// <param name="plan">Which column becomes which.</param>
-    public static IReadOnlyList<ColumnWithoutFormula> Of(TemplateVersionSnapshot from, TemplateVersionSnapshot to, VersionMigrationPlan plan)
+    /// <param name="input"><c>true</c> - the columns that have become input columns instead.</param>
+    public static IReadOnlyList<ColumnWithoutFormula> Of(
+        TemplateVersionSnapshot from, TemplateVersionSnapshot to, VersionMigrationPlan plan, bool input = false)
     {
         var before = Tables(from).Where(t => t.Formulas.Any(f => !f.IsDeleted)).ToDictionary(t => t.Id);
         if (before.Count == 0)
@@ -80,7 +92,7 @@ internal static class ColumnsWithoutFormula
                      .OrderBy(c => c.TargetColumnDefId))
         {
             if (!from.ColumnsById.TryGetValue(sourceId, out var source) || !before.TryGetValue(source.TableDefId, out var sourceTable)
-                || !to.ColumnsById.TryGetValue(targetId, out var target) || target is not { IsDeleted: false, IsComputed: true }
+                || !to.ColumnsById.TryGetValue(targetId, out var target) || target is not { IsDeleted: false } || target.IsComputed == input
                 || !after.TryGetValue(target.TableDefId, out var table))
             {
                 continue;
@@ -100,12 +112,39 @@ internal static class ColumnsWithoutFormula
         return found;
     }
 
+    /// <summary>
+    /// The same in the version a document stands on: the computed columns with rows no formula of it fills, whatever took the formula away. The rows some
+    /// formula does fill are the exceptions.
+    /// </summary>
+    /// <param name="version">The version.</param>
+    public static IReadOnlyList<ColumnWithoutFormula> In(TemplateVersionSnapshot version)
+    {
+        var layout = version.YearLayout ? TemplateLayout.YearWithMonthColumns : TemplateLayout.PerMonthCopies;
+        var found = new List<ColumnWithoutFormula>();
+        foreach (var table in version.Sheets.Where(s => !s.IsDeleted).SelectMany(s => s.Tables).Where(t => !t.IsDeleted))
+        {
+            foreach (var column in table.Columns.Where(c => c is { IsDeleted: false, IsComputed: true }))
+            {
+                if (FilledBy(table, column) is { All: false } filled)
+                {
+                    found.Add(new ColumnWithoutFormula(
+                        column.Id, column.Id, Month: 0, PublishChecks.HasOneValueForYear(layout, table.LayoutKind, column.IsMonthColumn), AllRows: true,
+                        [.. filled.Rows.Order(StringComparer.Ordinal)]));
+                }
+            }
+        }
+
+        return found;
+    }
+
     /// <summary>One item for a column of the source version: how many numbers go, and in which months.</summary>
     /// <param name="counts">Numbers by column and month.</param>
     /// <param name="source">Source version.</param>
-    public static IEnumerable<VersionMigrationItem> Items(IReadOnlyList<NumbersWithoutFormulaCount> counts, TemplateVersionSnapshot source)
+    /// <param name="kind">What becomes of the numbers.</param>
+    public static IEnumerable<VersionMigrationItem> Items(
+        IEnumerable<NumbersWithoutFormulaCount> counts, TemplateVersionSnapshot source, string kind = ItemKind)
         => counts.GroupBy(c => c.SourceColumnDefId).OrderBy(g => g.Key).Select(g => new VersionMigrationItem(
-            FormulaOverrideMigration.PathOf(source, source.ColumnsById[g.Key]), ItemKind, ChangeClass.Presentation, g.Sum(c => c.Numbers),
+            FormulaOverrideMigration.PathOf(source, source.ColumnsById[g.Key]), kind, ChangeClass.Presentation, g.Sum(c => c.Numbers),
             NewValue: Permits.Validity.PermitMonthCoverage.DescribePeriods(g.Select(c => c.PeriodKey).Distinct().Order())));
 
     /// <summary>Whether a formula fills the column in every row, and in which rows formulas of a row or of a cell do.</summary>

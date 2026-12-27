@@ -34,26 +34,30 @@ public sealed partial class DocumentVersionMigrationStore
         """;
 
     /// <summary>
-    /// The numbers: calculated, not typed by a person. A submitted, approved or closed month keeps its own; a number that a year sheet keeps once is shown in
-    /// all months, so one such month of the year keeps it. The same text before the move, for the preview, and after it.
+    /// The numbers: calculated, not typed by a person. Held: a submitted, approved or closed month keeps its own; a number that a year sheet keeps once is shown
+    /// in all months, so one such month of the year keeps it. The same text before the move, for the preview, after it, and for a calculation of one month of one
+    /// document (@documentId).
     /// </summary>
     private const string WithoutFormulaNumbersSql = """
           FROM doc.Document AS d
-          JOIN doc.TableInstance AS i ON i.DocumentId = d.Id AND i.PeriodKey >= @fromPeriodKey
+          JOIN doc.TableInstance AS i ON i.DocumentId = d.Id AND i.PeriodKey >= @fromPeriodKey AND i.PeriodKey <= @toPeriodKey
           JOIN @column AS k ON k.TableDefId = i.TableDefId AND (k.Mon = 0 OR k.Mon = i.PeriodKey % 100)
           JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
           JOIN doc.CellValue AS v ON v.PeriodKey = r.PeriodKey AND v.TableRowId = r.Id AND v.ColumnDefId = k.Id
-         WHERE d.ProjectId = @projectId AND v.IsCalculated = 1
+         CROSS APPLY (SELECT CAST(CASE
+               WHEN @approvals = 1 AND EXISTS (SELECT 1 FROM wf.ApprovalState AS a
+                             WHERE a.DocumentId = i.DocumentId AND a.SheetDefId = k.SheetDefId AND a.Status IN (1, 2)
+                               AND (a.SheetCopyId = i.SheetCopyId OR (a.SheetCopyId IS NULL AND i.SheetCopyId IS NULL))
+                               AND (a.PeriodKey = i.PeriodKey OR (k.OnceForYear = 1 AND a.PeriodKey / 100 = i.PeriodKey / 100)))
+                 OR EXISTS (SELECT 1 FROM @closed AS p
+                             WHERE p.DocumentId = d.Id
+                               AND (p.PeriodKey = i.PeriodKey OR (k.OnceForYear = 1 AND p.PeriodKey / 100 = i.PeriodKey / 100)))
+               THEN 1 ELSE 0 END AS bit) AS Held) AS h
+         WHERE (@documentId IS NULL OR d.Id = @documentId) AND (@projectId IS NULL OR d.ProjectId = @projectId) AND v.IsCalculated = 1
            AND (@templateId IS NULL OR d.TemplateId = @templateId OR (d.TemplateId IS NULL AND @isPrimary = 1))
            AND k.AllRows = CASE WHEN EXISTS (SELECT 1 FROM @row AS f WHERE f.N = k.N AND f.RowKey = r.RowKey) THEN 0 ELSE 1 END
            AND NOT EXISTS (SELECT 1 FROM doc.CellFormulaOverride AS o
                             WHERE o.PeriodKey = v.PeriodKey AND o.TableRowId = v.TableRowId AND o.ColumnDefId = v.ColumnDefId)
-           AND NOT EXISTS (SELECT 1 FROM wf.ApprovalState AS a
-                            WHERE a.DocumentId = i.DocumentId AND a.SheetDefId = k.SheetDefId AND a.Status IN (1, 2)
-                              AND (a.SheetCopyId = i.SheetCopyId OR (a.SheetCopyId IS NULL AND i.SheetCopyId IS NULL))
-                              AND (a.PeriodKey = i.PeriodKey OR (k.OnceForYear = 1 AND a.PeriodKey / 100 = i.PeriodKey / 100)))
-           AND NOT EXISTS (SELECT 1 FROM @closed AS p
-                            WHERE p.DocumentId = d.Id AND (p.PeriodKey = i.PeriodKey OR (k.OnceForYear = 1 AND p.PeriodKey / 100 = i.PeriodKey / 100)))
         """;
 
     /// <summary>One portion of the numbers, with the parts by permit that divided them.</summary>
@@ -67,6 +71,7 @@ public sealed partial class DocumentVersionMigrationStore
 
         """ + WithoutFormulaNumbersSql + """
 
+           AND h.Held = 0
         OPTION (RECOMPILE);
         DELETE v
           FROM @gone AS g
@@ -84,17 +89,31 @@ public sealed partial class DocumentVersionMigrationStore
     /// <summary>How many a person sees now, by column of the source version and month. A cell stands in one of the columns the list names for it.</summary>
     internal const string CountNumbersWithoutFormulaSql = WithoutFormulaColumnsSql + """
 
-        SELECT k.SourceId AS SourceColumnDefId, i.PeriodKey, COUNT_BIG(*) AS Numbers
+        SELECT k.SourceId AS SourceColumnDefId, i.PeriodKey, h.Held, COUNT_BIG(*) AS Numbers
 
         """ + WithoutFormulaNumbersSql + """
 
            AND r.IsDeleted = 0 AND v.IsEmpty = 0
-         GROUP BY k.SourceId, i.PeriodKey
+         GROUP BY k.SourceId, i.PeriodKey, h.Held
+        OPTION (RECOMPILE);
+        """;
+
+    /// <summary>Those of one month of a document that hold something.</summary>
+    internal const string ReadNumbersWithoutFormulaSql = WithoutFormulaColumnsSql + """
+
+        SELECT v.PeriodKey, v.TableRowId, v.ColumnDefId, i.DocumentId, r.RowKey, v.ValueNumeric, v.ValueString
+
+        """ + WithoutFormulaNumbersSql + """
+
+           AND h.Held = 0 AND r.IsDeleted = 0 AND v.IsEmpty = 0
         OPTION (RECOMPILE);
         """;
 
     /// <inheritdoc />
-    public async Task<ColumnFillers> ReadFillersAsync(IReadOnlyCollection<int> columnDefIds, CancellationToken ct)
+    public Task<ColumnFillers> ReadFillersAsync(IReadOnlyCollection<int> columnDefIds, CancellationToken ct) => FillersAsync(db, columnDefIds, ct);
+
+    /// <summary><see cref="ReadFillersAsync"/>, also for a calculation.</summary>
+    internal static async Task<ColumnFillers> FillersAsync(EcrDbContext db, IReadOnlyCollection<int> columnDefIds, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(columnDefIds);
         if (columnDefIds.Count == 0)
@@ -126,6 +145,25 @@ public sealed partial class DocumentVersionMigrationStore
             rollups.Where(r => string.Equals(targets[r.MapJson ?? string.Empty], r.Code, StringComparison.Ordinal)).Select(r => r.ColumnDefId).ToHashSet(),
             bound.ToHashSet());
     }
+
+    /// <summary>The numbers of one month of a document that nothing gives any more; the month is not closed.</summary>
+    internal static async Task<IReadOnlyList<NumberWithoutFormula>> NumbersWithoutFormulaOfMonthAsync(
+        EcrDbContext db, long documentId, int periodKey, bool approvals, IReadOnlyList<ColumnWithoutFormula> columns, CancellationToken ct)
+        => await db.Database
+            .SqlQueryRaw<NumberWithoutFormula>(
+                ReadNumbersWithoutFormulaSql,
+                [
+                    .. ColumnParameters([.. columns.Select(c => (c, c.TargetColumnDefId))], closed: [], moved: true),
+                    new SqlParameter("@approvals", approvals),
+                    new SqlParameter("@documentId", documentId),
+                    new SqlParameter("@projectId", System.Data.SqlDbType.Int) { Value = DBNull.Value },
+                    new SqlParameter("@fromPeriodKey", periodKey),
+                    new SqlParameter("@toPeriodKey", periodKey),
+                    new SqlParameter("@templateId", System.Data.SqlDbType.Int) { Value = DBNull.Value },
+                    new SqlParameter("@isPrimary", false),
+                ])
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
 
     private sealed record RollupInto(int ColumnDefId, string Code, string? MapJson);
 
@@ -168,13 +206,25 @@ public sealed partial class DocumentVersionMigrationStore
             .ConfigureAwait(false);
     }
 
-    /// <summary>After the move a column of a month holds that month alone, so the month is asked only before it.</summary>
     private object[] WithoutFormulaParameters(
         int projectId, int fromPeriodKey, IReadOnlyList<(ColumnWithoutFormula Column, int Id)> columns, IReadOnlyCollection<CalculationTarget> closed, bool moved)
         =>
         [
+            .. ColumnParameters(columns, closed, moved),
+            new SqlParameter("@approvals", true),
+            new SqlParameter("@documentId", System.Data.SqlDbType.BigInt) { Value = DBNull.Value },
             new SqlParameter("@projectId", projectId),
             new SqlParameter("@fromPeriodKey", fromPeriodKey),
+            new SqlParameter("@toPeriodKey", int.MaxValue),
+            TemplateParameter(),
+            PrimaryParameter(),
+        ];
+
+    /// <summary>After the move a column of a month holds that month alone, so the month is asked only before it.</summary>
+    private static object[] ColumnParameters(
+        IReadOnlyList<(ColumnWithoutFormula Column, int Id)> columns, IReadOnlyCollection<CalculationTarget> closed, bool moved)
+        =>
+        [
             new SqlParameter("@columns", System.Data.SqlDbType.NVarChar, -1)
             {
                 Value = JsonSerializer.Serialize(
@@ -192,7 +242,5 @@ public sealed partial class DocumentVersionMigrationStore
                 Value = JsonSerializer.Serialize(closed.Select(t => new { d = t.DocumentId, p = t.PeriodKey.Value })),
             },
             new SqlParameter("@moved", moved),
-            TemplateParameter(),
-            PrimaryParameter(),
         ];
 }
