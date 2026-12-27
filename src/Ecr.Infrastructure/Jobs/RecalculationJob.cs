@@ -1715,7 +1715,8 @@ public sealed partial class RecalculationJob(
                                             .ConfigureAwait(false);
                                     }
 
-                                    if (yearHolds.TryGetValue(period, out var ofYear))
+                                    // The new run has no rows of its own then: every number of the year would count as vanished.
+                                    if (!presentStays && yearHolds.TryGetValue(period, out var ofYear))
                                     {
                                         await YearResultChangesAsync(run.Id, period, ofYear, request, heldSheets, attemptChanges, changedNumbers, token)
                                             .ConfigureAwait(false);
