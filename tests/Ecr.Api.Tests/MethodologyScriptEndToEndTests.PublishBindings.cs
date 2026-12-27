@@ -91,6 +91,8 @@ public sealed partial class MethodologyScriptEndToEndTests
         var answer = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
         Assert.True(response.StatusCode == (yearLayout ? HttpStatusCode.UnprocessableEntity : HttpStatusCode.OK), answer);
         Assert.Equal(yearLayout, answer.Contains("noBoundOutput", StringComparison.Ordinal));
+        // The refusal names the column: "nothing is bound" alone would puzzle.
+        Assert.True(yearLayout == answer.Contains(Ecr.Application.Calculations.ColumnLeftForYear.TextKey, StringComparison.Ordinal), answer);
         Assert.Equal(yearLayout ? 0 : 1, (await ActiveBindingsAsync(s, m.MethodologyId).ConfigureAwait(true)).Count);
     }
 
