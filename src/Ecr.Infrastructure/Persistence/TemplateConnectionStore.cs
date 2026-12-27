@@ -66,6 +66,8 @@ public sealed class TemplateConnectionStore(EcrDbContext db) : ITemplateConnecti
                 [.. links[t.TableDefId].Select(a => a.Alias).Distinct(StringComparer.OrdinalIgnoreCase)])
             {
                 MonthLinks = [.. links[t.TableDefId].Select(a => new MonthLink(a.Alias, a.MonthNumber, a.ColumnDefId))],
+                Layout = t.Layout,
+                LayoutKind = t.LayoutKind,
             }),
         ];
     }

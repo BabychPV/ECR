@@ -430,10 +430,10 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
 
     private static string Json<T>(T value) => JsonSerializer.Serialize(value);
 
-    private async Task<World> WorldAsync()
+    private async Task<World> WorldAsync(params Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor[] interceptors)
     {
         var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(ct: CancellationToken.None);
-        var db = sql.CreateContext();
+        var db = sql.CreateContext(interceptors);
         db.Database.SetCommandTimeout(300);
         return new World(doc, db, await db.Database.BeginTransactionAsync());
     }

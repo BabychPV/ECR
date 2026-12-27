@@ -321,6 +321,39 @@ public sealed class BindingOverviewTests
             OutputColumnUnits.Warning(null, published.LeftForUnit[1]));
     }
 
+    /// <summary>
+    /// E17: a column kept once for the year takes no result of a month, so a publication does not connect it by its name. It names the column, and the
+    /// page does not promise it. A binding of such a column from before stays, and nobody speaks of it again.
+    /// </summary>
+    [Theory]
+    [InlineData(TemplateLayout.YearWithMonthColumns, TableLayoutKind.MonthsInColumns, false, false)]
+    [InlineData(TemplateLayout.YearWithMonthColumns, TableLayoutKind.PerPeriodInstance, false, false)]
+    [InlineData(TemplateLayout.YearWithMonthColumns, TableLayoutKind.MonthsInRows, false, true)]
+    [InlineData(TemplateLayout.PerMonthCopies, TableLayoutKind.MonthsInColumns, false, true)]
+    [InlineData(TemplateLayout.YearWithMonthColumns, TableLayoutKind.MonthsInColumns, true, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Finding", "E17")]
+    public async Task A_column_kept_once_for_the_year_is_not_connected_by_its_name(
+        TemplateLayout layout, TableLayoutKind kind, bool boundBefore, bool takes)
+    {
+        Script("rows from T1;\noutput OUT_A : t = row.Hours;");
+        AddLive(100, "T1", Column(1, "OUT_A"), Column(2, "OUT_A_M02", 2));
+        _live[0] = _live[0] with { Layout = layout, LayoutKind = kind };
+        var before = new List<CalculationBinding>();
+        if (boundBefore)
+        {
+            Bind(100, 1, "OUT_A");
+            before.Add(new CalculationBinding(100, 1, MethodologyId, "OUT_A", "{}"));
+        }
+
+        var published = await PublishAsync(before);
+
+        Assert.Equal(takes ? [1, 2] : [2], _facts.Select(f => f.ColumnDefId).Order());
+        Assert.Equal(["OUT_A"], published.BoundOutputCodes);
+        Assert.Equal(takes ? [] : [new ColumnLeftForYear("OUT_A", "T1", "OUT_A", "1." + Current)], published.LeftForYear);
+        Assert.DoesNotContain(Assert.Single((await SummaryAsync()).TemplateVersions).Issues, i => i.State == BindingState.NotConnected);
+    }
+
     /// <summary>The same problem in several tables is one line; another set of outputs is another line.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
@@ -521,9 +554,9 @@ public sealed class BindingOverviewTests
     }
 
     /// <summary>Runs the real publication step over the same tables and keeps what it added.</summary>
-    private async Task<ScriptMaterialization> PublishAsync()
+    private async Task<ScriptMaterialization> PublishAsync(IReadOnlyList<CalculationBinding>? before = null)
     {
-        _bindings.ListAsync(MethodologyId, Arg.Any<CancellationToken>()).Returns(new List<CalculationBinding>());
+        _bindings.ListAsync(MethodologyId, Arg.Any<CancellationToken>()).Returns(before ?? []);
         _bindings.When(b => b.Add(Arg.Any<CalculationBinding>())).Do(call =>
         {
             var added = call.Arg<CalculationBinding>();

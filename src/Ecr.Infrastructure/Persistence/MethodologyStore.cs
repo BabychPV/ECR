@@ -910,6 +910,8 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
                     VersionId = version.Id,
                     TemplateId = template.Id,
                     TemplateCode = template.Code,
+                    version.Layout,
+                    table.LayoutKind,
                 })
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -979,6 +981,8 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
                 [.. aliases.Where(a => a.TableDefId == l.TableDefId).Select(a => a.Alias).Distinct(StringComparer.OrdinalIgnoreCase)])
             {
                 MonthLinks = [.. aliases.Where(a => a.TableDefId == l.TableDefId).Select(a => new Domain.Services.MonthLink(a.Alias, a.MonthNumber, a.ColumnDefId))],
+                Layout = l.Layout,
+                LayoutKind = l.LayoutKind,
             }),
         ];
     }

@@ -931,6 +931,12 @@ public sealed record LiveTable(
     /// <summary>The same links with their columns (<c>cfg.MonthInputAlias</c>): the name and which column holds it in a month.</summary>
     public IReadOnlyList<MonthLink> MonthLinks { get; init; } = [];
 
+    /// <summary>Layout of the version.</summary>
+    public Ecr.Domain.Enums.TemplateLayout Layout { get; init; }
+
+    /// <summary>Layout of the table.</summary>
+    public Ecr.Domain.Enums.TableLayoutKind LayoutKind { get; init; }
+
     /// <summary>Which name each month column of the table holds.</summary>
     /// <param name="monthCodes">Naming of month columns that the template does not link.</param>
     public MonthColumnNames MonthNames(MonthColumnCodes monthCodes)

@@ -36,6 +36,9 @@ public sealed record ScriptMaterialization(
     /// <summary>Columns that this publication leaves without the result because of their unit; the version before did not fill them either.</summary>
     public IReadOnlyList<ColumnLeftForUnit> LeftForUnit { get; init; } = [];
 
+    /// <summary>Columns kept once for the year: they have the name of a result, and a result belongs to a month.</summary>
+    public IReadOnlyList<ColumnLeftForYear> LeftForYear { get; init; } = [];
+
     /// <summary>
     /// Asks again about retired registry fields and keeps the rows of the registries locked until the commit; call right before
     /// the version is published.
