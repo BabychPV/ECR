@@ -970,7 +970,7 @@ describe('«Approve» і місяць джерела HSE400 (борг коорд
   it('J17: a source of quarters is named by its quarter: for a month of the year sheet, for the page and for Submit', async () => {
     show({ 4: { status: 'Submitted', decide: true, source: Feb, sourceKind: 'Quarterly' } });
     const month = await approveButton('April 2026');
-    await waitFor(() => expect(describedText(month)).toContain('workflow.approveSourceNotApproved (period=April 2026, source=Q2 2026)'));
+    await waitFor(() => expect(describedText(month)).toContain('workflow.approveSourceNotApproved (period=April 2026, source=⟦periods.quarterOf (quarter=2, year=2026)⟧)'));
     cleanup();
 
     const target = { periodKey: Jan, state: 'Open', sheetStatus: 'Submitted', submittable: false, unapprovedSourcePeriodKey: null };
@@ -983,7 +983,7 @@ describe('«Approve» і місяць джерела HSE400 (борг коорд
       },
     );
     const page = await screen.findByRole('button', { name: '⟦workflow.approvePeriod (period=January 2026)⟧' });
-    await waitFor(() => expect(describedText(page)).toContain('workflow.approveSourceNotApproved (period=January 2026, source=Q1 2026)'));
+    await waitFor(() => expect(describedText(page)).toContain('workflow.approveSourceNotApproved (period=January 2026, source=⟦periods.quarterOf (quarter=1, year=2026)⟧)'));
     cleanup();
 
     show(
@@ -1003,7 +1003,7 @@ describe('«Approve» і місяць джерела HSE400 (борг коорд
       },
     );
     const submit = await screen.findByTestId('document-submit');
-    await waitFor(() => expect(describedText(submit)).toContain('workflow.submitSourceNotApproved (period=February 2026, source=Q1 2026)'));
+    await waitFor(() => expect(describedText(submit)).toContain('workflow.submitSourceNotApproved (period=February 2026, source=⟦periods.quarterOf (quarter=1, year=2026)⟧)'));
   });
 
   it('річний документ: інший місяць-ціль (джерело затверджене) — «Approve» знову доступна', async () => {
