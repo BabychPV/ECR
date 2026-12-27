@@ -127,6 +127,8 @@ function page(items: RegistryRow[]): unknown {
 export interface Server {
   readonly batches: { code: string; dryRun: string | null; body: RegistryBatchRequest }[];
   readonly rowQueries: string[];
+  /** What was asked of `value-readers`: `CODE?field=…`. */
+  readonly readersAsked: string[];
 }
 
 /** Stand variants. */
@@ -143,10 +145,12 @@ export interface ServerOptions {
   readonly pagedCases?: boolean;
   /** A "through the user's eyes" simulation session (`/me.isSimulation`). */
   readonly simulation?: boolean;
+  /** How many formulas and scripts read the changed values (F246). */
+  readonly readers?: number;
 }
 
 export function mockServer(permissions: string[], options: ServerOptions = {}): Server {
-  const server: Server = { batches: [], rowQueries: [] };
+  const server: Server = { batches: [], rowQueries: [], readersAsked: [] };
   const definitions: Record<string, RegistryDefinitionDto> = options.threeLevels === true
     ? { STREAM: Streams, STREAM_CASE: CasesOfStream, GAS_COMPOSITION: Composition, COMPONENT: Component }
     : { STREAM_CASE: Cases, GAS_COMPOSITION: Composition, COMPONENT: Component };
@@ -175,8 +179,13 @@ export function mockServer(permissions: string[], options: ServerOptions = {}): 
 
       if (path.endsWith('/api/v1/registries')) return json(Object.values(definitions).map(listed));
 
-      const match = /\/api\/v1\/registries\/([^/]+)\/(definition|rows|entries\/batch)$/.exec(path);
+      const match = /\/api\/v1\/registries\/([^/]+)\/(definition|rows|entries\/batch|value-readers)$/.exec(path);
       const code = decodeURIComponent(match?.[1] ?? '');
+
+      if (match?.[2] === 'value-readers') {
+        server.readersAsked.push(`${code}?${url.searchParams.toString()}`);
+        return json({ total: options.readers ?? 0, mayRead: 0, namesShown: false, items: [] });
+      }
 
       if (match?.[2] === 'definition') return json(definitions[code]);
 

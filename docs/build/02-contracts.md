@@ -5328,6 +5328,8 @@ public interface IRegistrySaves
 
 Блокування не взято за `Database:SheetLockTimeoutSeconds` (типово 30 с) або запит став жертвою дедлоку — `409 ECR-DOC-4091` з `messageKey` `err.ECR-DOC-4091.sheetBeingSubmitted` (чекала правка чи перерахунок) або `err.ECR-DOC-4091.sheetBeingEdited` (чекало подання). Стан, який повтором минає, тому 409, а не 423 (`Locked` у цьому API — заблокований обліковий запис) і не 503 (сервіс справний): те саме сімейство, що `ECR-CELL-0409`, — «ваш запит розминувся з чужою дією над тим самим ресурсом» (`SheetEditGateTimeoutTests`).
 
+✎ H06: зміна складу газу бере спільні блокування ПОДАНИХ аркушів зачеплених місяців, які читають довідники складу (`IGasCompositionStore.WaitForApprovalsAsync`), і лише потім питає замкнені місяці: затвердження, що саме триває, інакше не видно, доки воно не зафіксоване. Не дочекалась — `409 ECR-DOC-4091`, `err.ECR-DOC-4091.gasCompositionBeingApproved`.
+
 ```csharp
 public interface ISheetEditGate
 {
@@ -5487,7 +5489,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `ECR-REG-0422` | 422 | перемикання `SourceKind` у відкритому періоді (ФВ-8.9) |
 | `ECR-REG-4091` | 409 | довідник із таким кодом уже є |
 | `ECR-REG-4092` | 409 | конфлікт складеного ключа довідника (ФВ-8.15, D-151): інший живий запис уже має ті самі значення полів ключа; для темпорального довідника — у вікні чинності, що перетинається. Випадок каже `messageKey`: `keyTaken`, `keyWindowOverlap` (RT-10a); подробиці `key`, `keyText`, `entryId`, `entryCode` конфліктного запису. `existingDuplicates` (RT-11) — публікація опису з новим або знову ввімкненим ключем на даних, де кілька живих записів уже мають однакове значення ключа; подробиці `key`, `groups`, `checked`, `sample` (до 20 груп `{keyText, entries:[{id, code}]}`), той самий алгоритм, що `POST /registries/{code}/keys/check` |
-| `ECR-REG-4093` | 409 | запис довідника змінено іншим після читання (`D-166`): `baseVersion` рядка не збігся з його `PeriodStart`. У пакеті `POST …/entries/batch` (RT-14) — помилка рядка `entryChanged` з подробицями `entryId`, `entryCode`, а не відповідь 409 |
+| `ECR-REG-4093` | 409 | запис довідника змінено іншим після читання (`D-166`): `baseVersion` рядка не збігся з його `PeriodStart`. У пакеті `POST …/entries/batch` (RT-14) — помилка рядка `entryChanged` з подробицями `entryId`, `entryCode`, а не відповідь 409. ✎ D01: `POST …/entries` з `baseVersion` (= `version` з `GET …/entries/{id}`) — саме 409; без `baseVersion` версія не звіряється |
 | `ECR-REG-4221` | 422 | порушено правило довідника рівня `Error` (ФВ-8.18, RT-17a): upsert `POST …/entries`, пакет `POST …/entries/batch` без `dryRun` чи імпорт CSV відкочено цілком. `messageKey` `ruleViolated`, подробиці `rule`, `entryCode`, `message` першого порушення і `violations[]` (`{entryId, entryCode, rule, severity, messageKey, params}`) — усі порушення рівня `Error`, зокрема правила батька композиції, яке зачепила зміна дитини. Рівні `Info`/`Warning` запис не зупиняють і їдуть у `warnings[]`/`rules[]` відповіді |
 | `ECR-UOM-0404` | 404 | одиниці з таким кодом немає в довіднику |
 | `ECR-UOM-0422` | 422 | конверсія одиниць неможлива. Заголовок нейтральний, випадок каже `messageKey`-подробиця: різні розмірності (ФВ-16.3, `incompatibleDimensions`), нульовий множник одиниці на конверсії (`zeroFactor`), явна конверсія не для цієї пари (`explicitConversionMismatch`), множник ≤ 0 на заведенні чи зміні одиниці (`factorMustBePositive`, BE-15) |

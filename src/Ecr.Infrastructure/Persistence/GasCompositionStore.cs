@@ -1,23 +1,30 @@
 // src/Ecr.Infrastructure/Persistence/GasCompositionStore.cs
+using System.Data;
+using System.Diagnostics;
 using System.Text.Json;
+using Ecr.Application.Errors;
 using Ecr.Application.GasComposition;
 using Ecr.Application.Ports;
 using Ecr.Application.Registries.Flert;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
+using Ecr.Domain.Errors;
 using Ecr.Domain.ValueObjects;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>Реалізація <see cref="IGasCompositionStore"/> над довідниками складу газу (D-NEW).</summary>
 /// <param name="db">Контекст.</param>
+/// <param name="policy">How long to wait for the lock of a sheet; <c>null</c> - as <see cref="SheetEditGatePolicy.Default"/>.</param>
 /// <remarks>
 /// ⚠ Читає довідники напряму (поля за кодом), а не через загальний перелік записів: сторінці потрібні три рівні разом
 /// (потік → версії → рядки складу), і пакетне читання тут — три запити на всю базу (523 потоки, ~1 000 версій).
 /// </remarks>
-public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
+public sealed class GasCompositionStore(EcrDbContext db, SheetEditGatePolicy? policy = null) : IGasCompositionStore
 {
     /// <summary>The registries are found by their system role (data), not by a code written here.</summary>
     private static readonly string[] Roles =
@@ -296,14 +303,10 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
         }
 
         // Asked first: inside the statement below they would be looked up again for every document of every month.
-        var versions = await db.RegistryUses.AsNoTracking().Named()
-            .Where(use => use.SourceKind == RegistryUse.MethodologyVersionSource && registryIds.Contains(use.RegistryDefId))
-            .Select(use => use.SourceId)
-            .Distinct()
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+        var versions = await ReadingVersionsAsync(registryIds, ct).ConfigureAwait(false);
 
         var readers = await RegistryImpactStore.FormulaReadersAsync(db, registryIds, ct).ConfigureAwait(false);
+        var asked = Stopwatch.StartNew();
 
         // A formula of a template leaves no result of a run: its months are found by its tables, as in DependentsAsync. The approval is that of the
         // sheet with the formula, or of its copy, which has the formulas too: another approved sheet keeps its number whatever the list says.
@@ -324,16 +327,22 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
                                                        && s.Status == DocumentStatus.Approved),
             };
 
-        var rows = await byFormula
+        var live = byFormula
             .Where(r => r.Closed || r.Approved)
             .Select(r => new { r.PeriodKey, r.PeriodStart, r.PeriodEnd, r.Closed })
-            .Distinct()
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+            .Distinct();
+        var rows = await live.ToListAsync(ct).ConfigureAwait(false);
 
-        // After the live tables: a year that is moved to the archive between the two commands is in the second answer. A year returned from it while
-        // the question runs may be in neither; the next question finds it among the live ones.
-        var others = await OtherLocksAsync(registryIds, versions, ct).ConfigureAwait(false);
+        // After the live tables: a year that is moved to the archive between the two commands is in the second answer.
+        var others = await OtherLocksAsync(registryIds, versions, asked.Elapsed, ct).ConfigureAwait(false);
+
+        // H05: a year that came back from it meanwhile may be in neither. It is among the live ones now, so once more is enough.
+        if (others.RemoveAll(r => r.PeriodKey == CameBack) > 0)
+        {
+            rows.AddRange(await live.ToListAsync(ct).ConfigureAwait(false));
+            others.AddRange(await OtherLocksAsync(registryIds, versions, asked.Elapsed, ct).ConfigureAwait(false));
+            others.RemoveAll(r => r.PeriodKey == CameBack);
+        }
 
         return [.. rows
             .Select(r => (r.PeriodKey, r.PeriodStart, r.PeriodEnd, r.Closed))
@@ -348,6 +357,104 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
             .ThenBy(p => p.Start)];
     }
 
+    /// <summary>Methodology versions that name one of the reference lists.</summary>
+    private Task<List<int>> ReadingVersionsAsync(List<int> registryIds, CancellationToken ct)
+        => db.RegistryUses.AsNoTracking().Named()
+            .Where(use => use.SourceKind == RegistryUse.MethodologyVersionSource && registryIds.Contains(use.RegistryDefId))
+            .Select(use => use.SourceId)
+            .Distinct()
+            .ToListAsync(ct);
+
+    /// <summary>
+    /// The sheets in review in the months of the change that show a number of the lists: by a methodology (the original of any sheet of a document
+    /// with its results, as in the question about locked months) or by a formula on the sheet or its copy. Their locks are those of
+    /// <see cref="SheetEditGate"/>, shared like the lock of an edit: an approval holds its sheet alone from its first action to its commit.
+    /// Taken in one order, with one time for all of them, and stopped at the first refusal.
+    /// </summary>
+    private static readonly string EnterSubmittedSheets = $"""
+        SET NOCOUNT ON;
+        DECLARE @until datetime2(3) = DATEADD(millisecond, @LockTimeout, SYSUTCDATETIME());
+        DECLARE @read TABLE (Id int NOT NULL PRIMARY KEY);
+        INSERT INTO @read (Id) SELECT DISTINCT CAST(j.[value] AS int) FROM OPENJSON(@Versions) AS j;
+        DECLARE @formulaSheets TABLE (SheetDefId int NOT NULL PRIMARY KEY);
+        INSERT INTO @formulaSheets (SheetDefId)
+        SELECT DISTINCT t.SheetDefId
+          FROM cfg.RegistryUse AS u
+          JOIN cfg.FormulaDef AS f ON f.Id = u.SourceId AND f.IsDeleted = 0
+          JOIN cfg.TableDef AS t ON t.Id = f.TableDefId
+         WHERE u.SourceKind = @TemplateFormula
+           AND u.RegistryDefId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON(@Registries) AS j);
+
+        DECLARE @sheets TABLE (Ord int IDENTITY(1, 1) NOT NULL PRIMARY KEY, [Resource] nvarchar(255) NOT NULL);
+        INSERT INTO @sheets ([Resource])
+        SELECT {SheetEditGate.ResourceSql("s.DocumentId", "s.SheetDefId", "s.PeriodKey", "s.SheetCopyId")}
+          FROM wf.ApprovalState AS s
+          JOIN doc.Document AS d ON d.Id = s.DocumentId
+          JOIN doc.Period AS p ON p.ProjectId = d.ProjectId AND p.PeriodKey = s.PeriodKey
+         WHERE s.Status = @Submitted
+           AND p.PeriodEnd >= @From AND (@To IS NULL OR p.PeriodStart < @To)
+           AND (s.SheetDefId IN (SELECT f.SheetDefId FROM @formulaSheets AS f)
+                OR (s.SheetCopyId IS NULL
+                    AND EXISTS (SELECT 1 FROM @read AS v
+                                  JOIN calc.CalculationResult AS r ON r.PeriodKey = s.PeriodKey AND r.DocumentId = s.DocumentId
+                                                                   AND r.MethodologyVersionId = v.Id)))
+         ORDER BY s.DocumentId, s.SheetDefId, s.PeriodKey, s.SheetCopyId;
+
+        DECLARE @count int = @@ROWCOUNT, @ord int = 0, @code int = 0, @name nvarchar(255), @wait int;
+        WHILE @ord < @count AND @code >= 0
+        BEGIN
+            SET @ord += 1;
+            SELECT @name = [Resource] FROM @sheets WHERE Ord = @ord;
+            SET @wait = DATEDIFF(millisecond, SYSUTCDATETIME(), @until);
+            IF @wait < 0 SET @wait = 0;
+            EXEC @code = sp_getapplock @Resource = @name, @LockMode = 'Shared', @LockOwner = 'Transaction', @LockTimeout = @wait;
+        END;
+
+        SET @Result = @code;
+        """;
+
+    /// <inheritdoc />
+    public async Task WaitForApprovalsAsync(GasRegistryIds ids, DateOnly from, DateOnly? to, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        var transaction = db.Database.CurrentTransaction
+                          ?? throw new InvalidOperationException("The locks of the sheets end with the transaction: outside one they protect nothing.");
+        List<int> registryIds = [.. ids.All];
+        var versions = await ReadingVersionsAsync(registryIds, ct).ConfigureAwait(false);
+        var timeout = (policy ?? SheetEditGatePolicy.Default).LockTimeout;
+
+        await using var command = db.Database.GetDbConnection().CreateCommand();
+        command.Transaction = transaction.GetDbTransaction();
+        command.CommandText = EnterSubmittedSheets;
+        command.Parameters.Add(new SqlParameter("@Registries", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(registryIds) });
+        command.Parameters.Add(new SqlParameter("@Versions", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(versions) });
+        command.Parameters.Add(new SqlParameter("@TemplateFormula", SqlDbType.TinyInt) { Value = RegistryUse.TemplateFormulaSource });
+        command.Parameters.Add(new SqlParameter("@Submitted", SqlDbType.TinyInt) { Value = (byte)DocumentStatus.Submitted });
+        command.Parameters.Add(new SqlParameter("@From", SqlDbType.Date) { Value = from.ToDateTime(TimeOnly.MinValue) });
+        command.Parameters.Add(new SqlParameter("@To", SqlDbType.Date) { Value = to is { } end ? end.ToDateTime(TimeOnly.MinValue) : DBNull.Value });
+        command.Parameters.Add(new SqlParameter("@LockTimeout", SqlDbType.Int) { Value = (int)Math.Min(int.MaxValue, timeout.TotalMilliseconds) });
+        var result = new SqlParameter("@Result", SqlDbType.Int) { Direction = ParameterDirection.Output };
+        command.Parameters.Add(result);
+
+        // Longer than the wait for the locks: the server answers with its code before the client gives up.
+        command.CommandTimeout = (int)Math.Ceiling(timeout.TotalSeconds) + 30;
+        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+
+        var code = (int)result.Value!;
+        if (code is SheetEditGate.LockTimedOut or SheetEditGate.LockDeadlockVictim)
+        {
+            throw new ConcurrencyConflictException(
+                ErrorCodes.SheetBusy,
+                "A sheet calculated from the gas composition is being approved: nothing is written, try again in a moment.",
+                new Dictionary<string, object?> { ["messageKey"] = GasCompositionRules.BeingApprovedKey });
+        }
+
+        if (code < 0)
+        {
+            throw new InvalidOperationException($"Could not take the lock of a sheet in review: sp_getapplock returned {code}.");
+        }
+    }
+
     /// <summary>
     /// Locked months with results of the methodologies, live or in the archive, and with archived tables of a template formula. A year that was moved to
     /// the archive has neither results nor tables among the live ones, but its approvals and its periods stay where they were. One command.
@@ -359,9 +466,15 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
     /// the versions and, where the versions were used, the documents, not the results. A month with the mark of a finished copy is read in the
     /// archive, any other among the live results, as in <c>arc.v_CalcResultEff</c>. Archived tables count in any
     /// copy: one that a broken move left behind can lock a month too many, never one too few.
+    /// <para>
+    /// H05: a row with <see cref="CameBack"/> says that a return from the archive took its copy away since the question began. The run of the return
+    /// notes its last month in the transaction that empties the archive, so this part sees both or neither.
+    /// </para>
     /// </remarks>
-    private Task<List<FoundLock>> OtherLocksAsync(List<int> registryIds, List<int> versions, CancellationToken ct)
+    private Task<List<FoundLock>> OtherLocksAsync(List<int> registryIds, List<int> versions, TimeSpan sinceAsked, CancellationToken ct)
     {
+        // A little more than measured: the times of the server are rounded.
+        var ago = (int)sinceAsked.TotalMilliseconds + 100;
         var ids = JsonSerializer.Serialize(registryIds);
         var read = JsonSerializer.Serialize(versions);
         const byte closed = (byte)PeriodState.Closed;
@@ -369,6 +482,7 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
         return db.Database
             .SqlQuery<FoundLock>($"""
                 SET NOCOUNT ON;
+                DECLARE @asked datetime2(3) = DATEADD(millisecond, -{ago}, SYSUTCDATETIME());
                 DECLARE @read TABLE (Id int NOT NULL PRIMARY KEY);
                 INSERT INTO @read (Id) SELECT DISTINCT CAST(j.[value] AS int) FROM OPENJSON({read}) AS j;
                 DECLARE @used TABLE (PeriodKey int NOT NULL, Id int NOT NULL, PRIMARY KEY (PeriodKey, Id));
@@ -424,9 +538,17 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
                                   AND ((used.SheetDefId IS NULL AND s.SheetCopyId IS NULL)
                                        OR (s.SheetDefId = used.SheetDefId
                                            AND (s.SheetCopyId = used.SheetCopyId OR (s.SheetCopyId IS NULL AND used.SheetCopyId IS NULL)))))
+                 UNION ALL
+                SELECT {CameBack}, CAST('00010101' AS date), CAST('00010101' AS date), CAST(0 AS bit)
+                 WHERE EXISTS (SELECT 1 FROM itg.ArchiveRun AS b
+                                WHERE b.Direction = N'FromArchive' AND b.LastDonePeriodKey = b.ToPeriodKey
+                                  AND (b.Status = N'Running' OR b.FinishedAt >= @asked))
                 """)
             .ToListAsync(ct);
     }
+
+    /// <summary>Not a month: a year came back from the archive while the question ran.</summary>
+    private const int CameBack = 0;
 
     /// <summary>A locked month.</summary>
     private sealed record FoundLock(int PeriodKey, DateOnly PeriodStart, DateOnly PeriodEnd, bool Closed);

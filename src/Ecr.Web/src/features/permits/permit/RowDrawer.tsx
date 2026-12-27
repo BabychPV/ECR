@@ -2,6 +2,8 @@ import { useState, type JSX } from 'react';
 import { Button, Drawer, Group, Stack, Text } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
+import { ReadersQuestionAlert } from '@/features/registries/readers/ReadersQuestionAlert';
+import { useSaveWithReaders } from '@/features/registries/readers/useSaveWithReaders';
 import { serverMessage } from '@/features/registries/rc816/serverMessage';
 import { saveBatch, type RegistryBatchItem, type RegistryBatchResult } from '@/features/registries/rows/api';
 import { t } from '@/shared/i18n';
@@ -136,7 +138,13 @@ export function RowDrawer({
     },
     onError: showApiError,
   });
-  const saving = usePendingLoading(write.isPending);
+  // F246: a changed value of a row that exists - first which formulas and scripts read it.
+  const change = loaded === null ? null : updateRowItem('save', loaded, fields, form, original);
+  const checked = useSaveWithReaders(registryCode, Object.keys(change?.values ?? {}), !readOnly && !write.isPending, () => {
+    // The row can be edited on while the question is open.
+    if (change !== null && verify()) write.mutate({ items: [change], addNext: false });
+  });
+  const saving = usePendingLoading(write.isPending || checked.asking);
 
   const remove = useMutation<RegistryBatchResult, Error, LoadedRow>({
     mutationKey: ['permits', 'item', permit.id, 'row-delete', registryCode],
@@ -166,8 +174,8 @@ export function RowDrawer({
     });
   }
 
-  function submit(addNext: boolean): void {
-    if (write.isPending || readOnly) return;
+  /** Checks the form and says what is wrong in it. */
+  function verify(): boolean {
     const found: Record<string, string> = {};
     const messages: string[] = [];
 
@@ -199,18 +207,17 @@ export function RowDrawer({
 
     setErrors(found);
     setFormErrors(messages);
-    if (Object.keys(found).length > 0 || messages.length > 0) return;
 
-    const item =
-      loaded === null
-        ? newRowItem('save', permit.id, fields, form)
-        : updateRowItem('save', loaded, fields, form, original);
+    return Object.keys(found).length === 0 && messages.length === 0;
+  }
+
+  function submit(addNext: boolean): void {
+    if (write.isPending || readOnly || !verify()) return;
+
+    if (loaded === null) write.mutate({ items: [newRowItem('save', permit.id, fields, form)], addNext });
     // Nothing changed: do not send an empty batch, just close.
-    if (item === null) {
-      onClose();
-      return;
-    }
-    write.mutate({ items: [item], addNext });
+    else if (change === null) onClose();
+    else checked.request();
   }
 
   const title = isNew ? t('permits.page.row.newTitle') : String(loaded.row[fields[0]?.column.code ?? ''] ?? loaded.row.id);
@@ -250,6 +257,7 @@ export function RowDrawer({
             {t('permits.page.row.requiredNote')}
           </Text>
         )}
+        <ReadersQuestionAlert question={checked.question} />
         <Group justify="space-between" gap="xs">
           {loaded !== null && !readOnly ? (
             <Button variant="outline" color="statusError" disabled={remove.isPending} onClick={() => remove.mutate(loaded)}>

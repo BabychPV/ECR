@@ -1,5 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/GasCompositionStoreLockTests.cs
 using Ecr.Application.Calculations.RegistryReads;
+using Ecr.Application.Errors;
 using Ecr.Application.GasComposition;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
@@ -412,6 +413,60 @@ public sealed class GasCompositionStoreLockTests(SqlServerFixture sql, Xunit.Abs
         Assert.Contains(
             await db.RegistryUses.AsNoTracking().Where(u => u.SourceKind == 1 && u.SourceId == version.Id).ToListAsync(),
             u => u.FormulaCode!.Contains('(', StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// H06: a sheet in review whose numbers a methodology calculated from the composition. While it is being approved, a change of that month does
+    /// not begin and one of a later month does; while the composition is being changed, the approval does not begin, until the change is committed.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "H06")]
+    public async Task A_change_and_an_approval_of_a_month_that_reads_the_composition_do_not_overlap(bool approvalFirst)
+    {
+        var f = await ArrangeAsync(PeriodState.Open);
+        int sheet;
+        await using (var db = Context())
+        {
+            sheet = await db.TableInstances.Where(i => i.DocumentId == f.DocumentId)
+                .Join(db.TableDefs, i => i.TableDefId, t => t.Id, (_, t) => t.SheetDefId).FirstAsync();
+            var submitted = new ApprovalState(f.DocumentId, sheet, f.PeriodKey);
+            submitted.Submit(1, Now);
+            db.ApprovalStates.Add(submitted);
+            await db.SaveChangesAsync();
+        }
+
+        var policy = new SheetEditGatePolicy(TimeSpan.FromMilliseconds(300));
+        await using var approving = Context();
+        await using var changing = Context();
+        await using var approval = await approving.Database.BeginTransactionAsync();
+        await using var change = await changing.Database.BeginTransactionAsync();
+        var gate = new SheetEditGate(approving, policy);
+        var store = new GasCompositionStore(changing, policy);
+        var (first, last) = f.Bounds;
+        if (approvalFirst)
+        {
+            await gate.EnterSubmitAsync(f.DocumentId, sheet, new PeriodKey(f.PeriodKey), CancellationToken.None);
+
+            await store.WaitForApprovalsAsync(f.Ids, last.AddDays(1), null, CancellationToken.None);
+            var busy = await Assert.ThrowsAsync<ConcurrencyConflictException>(
+                () => store.WaitForApprovalsAsync(f.Ids, first, null, CancellationToken.None));
+            Assert.Equal(GasCompositionRules.BeingApprovedKey, busy.Details!["messageKey"]);
+            await approval.CommitAsync();
+            await store.WaitForApprovalsAsync(f.Ids, first, null, CancellationToken.None);
+        }
+        else
+        {
+            await store.WaitForApprovalsAsync(f.Ids, first, null, CancellationToken.None);
+
+            await Assert.ThrowsAsync<ConcurrencyConflictException>(
+                () => gate.EnterSubmitAsync(f.DocumentId, sheet, new PeriodKey(f.PeriodKey), CancellationToken.None));
+            await change.CommitAsync();
+            await gate.EnterSubmitAsync(f.DocumentId, sheet, new PeriodKey(f.PeriodKey), CancellationToken.None);
+        }
     }
 
     private async Task<IReadOnlyList<GasLockedPeriod>> LockedAsync(GasRegistryIds ids)

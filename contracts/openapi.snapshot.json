@@ -33326,6 +33326,13 @@
             },
             "description": "Значення полів: код поля → текст в інваріантному форматі, який приймає\n`POST …/entries`; `null` — поле не заповнене.",
             "type": "object"
+          },
+          "version": {
+            "description": "Version for `RegistryEntryUpsertDto.BaseVersion` of the next save; `null` - the names of a document, without values.",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -33600,6 +33607,13 @@
             "description": "Чи записано зміни.",
             "type": "boolean"
           },
+          "changedFields": {
+            "description": "Codes of every field the file changes in existing records, also of the changes not shown in `Changes`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "changes": {
             "description": "Зміни значень полів НАЯВНИХ записів, які файл приносить (у перевірці `dryRun`) або приніс:\nстаре й нове значення текстом; не більше за 1000 (Y5-07).",
             "items": {
@@ -33776,6 +33790,13 @@
       "RegistryEntryUpsertDto": {
         "description": "Створення або оновлення запису довідника.",
         "properties": {
+          "baseVersion": {
+            "description": "Version the form was opened with (`RegistryEntryDetailDto.Version`). Another one in the database is `409 entryChanged`;\n`null` - not compared.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "code": {
             "description": "Стабільний код; не змінюється при перейменуванні (`ФВ-8.8`).",
             "type": "string"

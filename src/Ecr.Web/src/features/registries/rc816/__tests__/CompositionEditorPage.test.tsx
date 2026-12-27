@@ -106,6 +106,28 @@ describe('CompositionEditorPage: master-detail без введення іден�
     ]);
   });
 
+  it('F246: a changed value that formulas read is saved only after the answer; the check asks nothing', async () => {
+    const server = mockServer(['Registry.View', 'Registry.EditData'], { readers: 1 });
+    show();
+    await screen.findByRole('button', { name: 'E77' });
+    const top = document.querySelector<HTMLElement>('[data-rc816-panel="STREAM_CASE"]') as HTMLElement;
+    fireEvent.change(within(top).getAllByRole('textbox', { name: 'CASE_NAME' })[0] as HTMLElement, { target: { value: 'Renamed' } });
+
+    fireEvent.click(within(top).getByRole('button', { name: /registries\.rc816\.check/ }));
+    await waitFor(() => expect(server.batches.map((batch) => batch.dryRun)).toEqual(['true']));
+    expect(server.readersAsked).toEqual([]);
+
+    const save = within(top).getByRole('button', { name: /registries\.rc816\.save/ });
+    await waitFor(() => expect(save.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(save);
+    const saveAnyway = await within(top).findByRole('button', { name: /registries\.readers\.saveAnyway/ });
+    expect(server.readersAsked).toEqual(['STREAM_CASE?field=CASE_NAME']);
+    expect(server.batches).toHaveLength(1);
+
+    fireEvent.click(saveAnyway);
+    await waitFor(() => expect(server.batches.map((batch) => batch.dryRun)).toEqual(['true', 'false']));
+  });
+
   it('поки склад не збережено, інший кейс обрати не можна — правки не губляться мовчки', async () => {
     mockServer(['Registry.View', 'Registry.EditData']);
     show();

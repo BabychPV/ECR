@@ -5,6 +5,8 @@ import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { components } from '@/api/schema';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
+import { ReadersQuestionAlert } from '@/features/registries/readers/ReadersQuestionAlert';
+import { useSaveWithReaders } from '@/features/registries/readers/useSaveWithReaders';
 import { invalidateRegistryTree } from '@/features/registries/tree/useRegistryTree';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
@@ -94,7 +96,7 @@ export function NodeAttributesForm(props: NodeAttributesFormProps): JSX.Element 
   const pending = usePendingLoading(detail.isPending && target.mode === 'edit');
 
   if (target.mode === 'create') {
-    return <Form {...props} initial={EmptyNodeForm} parentEntryId={target.parent === null ? null : Number(target.parent.id)} />;
+    return <Form {...props} initial={EmptyNodeForm} initialVersion={null} parentEntryId={target.parent === null ? null : Number(target.parent.id)} />;
   }
 
   if (detail.error !== null && detail.error !== undefined) {
@@ -105,7 +107,7 @@ export function NodeAttributesForm(props: NodeAttributesFormProps): JSX.Element 
     return pending ? <Skeleton height={160} radius="sm" data-nae-form="pending" /> : <div aria-busy="true" data-nae-form="pending" />;
   }
 
-  return <Form {...props} initial={formOfDetail(detail.data)} parentEntryId={detail.data.parentEntryId} />;
+  return <Form {...props} initial={formOfDetail(detail.data)} initialVersion={detail.data.version ?? null} parentEntryId={detail.data.parentEntryId} />;
 }
 
 function Form({
@@ -120,12 +122,19 @@ function Form({
   onCancel,
   onOpenNode,
   initial,
+  initialVersion,
   parentEntryId,
-}: NodeAttributesFormProps & { readonly initial: NodeFormState; readonly parentEntryId: number | null }): JSX.Element {
+}: NodeAttributesFormProps & {
+  readonly initial: NodeFormState;
+  readonly initialVersion: string | null;
+  readonly parentEntryId: number | null;
+}): JSX.Element {
   const queryClient = useQueryClient();
   // Base state: what is saved on the server. After saving an edit it is taken from the server response anew, because the server
   // normalizes values (number `36_pod` -> `0036_pod`) and derives the region and district.
   const [baseline, setBaseline] = useState<NodeFormState>(initial);
+  // D01: the version of `baseline`, not of the last read: a read behind an open form is not what the person sees.
+  const [version, setVersion] = useState(initialVersion);
   const [code, setCode] = useState(initial.code);
   const [display, setDisplay] = useState<LocalizedValue>({ ...initial.display });
   const [values, setValues] = useState<Record<string, string>>({ ...initial.values });
@@ -157,14 +166,30 @@ function Form({
     [readOnly],
   );
 
+  const body = buildNodeBody({ registryId, fields: inputFields, target, parentEntryId, initial: baseline, current, codeAutomatic, version });
+  const adopt = (next: NodeFormState, nextVersion: string | null): void => {
+    setBaseline(next);
+    setVersion(nextVersion);
+    setCode(next.code);
+    setDisplay({ ...next.display });
+    setValues({ ...next.values });
+  };
+
+  // The record was read again behind the form (moved, changed by somebody): what nobody has typed into shows it. A typed form stays as it is,
+  // and its save is refused by the version.
+  const adoptRef = useRef(() => adopt(initial, initialVersion));
+  adoptRef.current = () => adopt(initial, initialVersion);
+  const outdated = initialVersion !== version && !dirty;
+  useEffect(() => {
+    if (outdated) adoptRef.current();
+  }, [outdated]);
+
   const save = useMutation({
     mutationFn: () =>
       apiFetch<EntryIdResponse>(`/api/v1/registries/${encodeURIComponent(registryCode)}/entries`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(
-          buildNodeBody({ registryId, fields: inputFields, target, parentEntryId, initial: baseline, current, codeAutomatic }),
-        ),
+        body: JSON.stringify(body),
       }),
     onSuccess: async (result) => {
       await invalidateRegistryTree(queryClient, registryCode);
@@ -176,11 +201,7 @@ function Form({
             queryFn: () => apiFetch<NodeDetail>(detailPath(registryCode, Number(target.node.id))),
             staleTime: 0,
           });
-          const next = formOfDetail(fresh);
-          setBaseline(next);
-          setCode(next.code);
-          setDisplay({ ...next.display });
-          setValues({ ...next.values });
+          adopt(formOfDetail(fresh), fresh.version ?? null);
         } catch {
           // Saved, but re-reading failed: the form stays with the entered values, the next opening will read from the server.
         }
@@ -197,14 +218,21 @@ function Form({
       showApiError(error);
     },
   });
-  const loading = usePendingLoading(save.isPending);
+  // F246: the region and area codes the server passes on to the sources below are the same fields, so they are asked about too.
+  const checked = useSaveWithReaders(
+    registryCode,
+    target.mode === 'edit' ? Object.keys(body.values) : [],
+    !readOnly && !save.isPending && !hasProblems(problems),
+    () => save.mutate(),
+  );
+  const loading = usePendingLoading(save.isPending || checked.asking);
 
   const submit = (): void => {
     if (save.isPending || readOnly) return;
     setTried(true);
     if (hasProblems(problems)) return;
     setServerProblem(null);
-    save.mutate();
+    checked.request();
   };
 
   const parentLabel =
@@ -343,6 +371,8 @@ function Form({
             )}
           </Stack>
         </Fieldset>
+
+        <ReadersQuestionAlert question={checked.question} />
 
         {!readOnly && (
           <Group justify="flex-end">

@@ -49,10 +49,10 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
     private const string ExclusiveMode = "Exclusive";
 
     /// <summary><c>sp_getapplock</c>: очікування вичерпано.</summary>
-    private const int LockTimedOut = -1;
+    internal const int LockTimedOut = -1;
 
     /// <summary><c>sp_getapplock</c>: запит обрано жертвою дедлоку.</summary>
-    private const int LockDeadlockVictim = -3;
+    internal const int LockDeadlockVictim = -3;
 
     private readonly TimeSpan _lockTimeout = (policy ?? SheetEditGatePolicy.Default).LockTimeout;
     private readonly TimeSpan _otherMonthsTimeout = (policy ?? SheetEditGatePolicy.Default).OtherMonthsTimeout;

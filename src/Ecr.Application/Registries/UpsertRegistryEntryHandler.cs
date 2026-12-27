@@ -30,7 +30,8 @@ public sealed class UpsertRegistryEntryHandler(
     Rules.IRegistryRuleEngine? rules = null,
     IRegistryHierarchyStore? hierarchy = null,
     Nae.NaeTreeNodePolicy? nae = null,
-    FlaringRegistryLock? flaring = null)
+    FlaringRegistryLock? flaring = null,
+    IRegistryRowsQuery? rows = null)
 {
     // ⚠ `nae` (типи вузлів НАЕ, людина 03.11) — правила дерева НАЕ: назва en, похідні RegionCode/AreaCode, унікальність номера
     // в області. Контейнер підставляє його завжди; без нього (ручні тести) дерево НАЕ пишеться як звичайний довідник.
@@ -84,6 +85,9 @@ public sealed class UpsertRegistryEntryHandler(
     /// <exception cref="BusinessRuleException">
     /// Код зайнятий або невалідний; <c>422 ECR-REG-4221</c> — порушено правило рівня <c>Error</c>
     /// (власне правило запису або правило батька композиції), запис відкочено.
+    /// </exception>
+    /// <exception cref="ConcurrencyConflictException">
+    /// <c>409 ECR-REG-4093 entryChanged</c>: the record was changed after <c>dto.BaseVersion</c> was read; nothing is written.
     /// </exception>
     public async Task<RegistryEntryUpsertResult> HandleWithWarningsAsync(
         RegistryEntryUpsertDto dto, string? registryCode, CancellationToken ct)
@@ -249,6 +253,8 @@ public sealed class UpsertRegistryEntryHandler(
         await uow.ExecuteInTransactionAsync(
             async token =>
             {
+                await RequireBaseVersionAsync(definition, entry, dto.BaseVersion, token).ConfigureAwait(false);
+
                 // N2: the placement was validated before the transaction; take the tree lock (the row move/retire write) and
                 // validate once more on fresh data, so a concurrent move cannot slip a cycle or a wrong level past the check.
                 if (placement is { } p && hierarchy is not null)
@@ -278,6 +284,42 @@ public sealed class UpsertRegistryEntryHandler(
             ct).ConfigureAwait(false);
 
         return new RegistryEntryUpsertResult(entry.Id, check.Warnings);
+    }
+
+    /// <summary>
+    /// D01: the record is still the one the form was opened with. Like the batch of the grid: the definition is locked first, then the
+    /// record, and the version is read after that, so a save of another person is either seen here or waits for this one.
+    /// </summary>
+    /// <exception cref="ConcurrencyConflictException"><c>ECR-REG-4093 entryChanged</c>.</exception>
+    private async Task RequireBaseVersionAsync(RegistryDef definition, RegistryEntry entry, string? baseVersion, CancellationToken ct)
+    {
+        if (baseVersion is null || !entry.IsPersisted)
+        {
+            return;
+        }
+
+        var query = rows ?? throw new InvalidOperationException("IRegistryRowsQuery is required to compare the version of a record.");
+        if (await registries.LockDefinitionIsStaleAsync(definition.Id, definition.DefinitionVersion, ct).ConfigureAwait(false))
+        {
+            throw SaveRegistryDefinitionHandler.DefinitionChanged(definition);
+        }
+
+        await query.LockEntriesAsync([entry.Id], ct).ConfigureAwait(false);
+        var slice = await query.ReadRowsAsync([entry.Id], asOfUtc: null, ct).ConfigureAwait(false);
+
+        // A version that cannot be read is "another one" too: a client can only send what the server gave it.
+        if (!Rows.RegistryRowVersion.TryDecode(baseVersion, out var opened) || slice.Versions.GetValueOrDefault(entry.Id) != opened)
+        {
+            throw new ConcurrencyConflictException(
+                Domain.Errors.ErrorCodes.RegistryEntryChanged,
+                $"Entry {entry.Code} was changed after it was opened.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-REG-4093.entryChanged",
+                    ["entryId"] = entry.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["entryCode"] = entry.Code,
+                });
+        }
     }
 
     /// <summary>

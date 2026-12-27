@@ -1109,6 +1109,10 @@ UPDATE t
     (N'err.ECR-REG-4092.keyWindowOverlap', N'en', N'Another entry ({entryCode}) already has {key} = {keyText} for an overlapping validity period.', N'Another entry ({entryCode}) already has {key} = {keyText} for an overlapping validity period. A NEW entry whose validity window starts AFTER the old one ends is required.'),
     (N'err.ECR-REG-4092.keyWindowOverlap', N'ru', N'У другой записи ({entryCode}) уже есть {key} = {keyText} в пересекающемся периоде действия.', N'У другой записи ({entryCode}) уже есть {key} = {keyText} в пересекающемся периоде действия. Нужна НОВАЯ запись, срок действия которой начинается ПОСЛЕ окончания срока старой.'),
     (N'err.ECR-REG-4092.keyWindowOverlap', N'kz', N'Басқа жазбада ({entryCode}) қиылысатын қолданыс кезеңінде {key} = {keyText} мәні бұрыннан бар.', N'Басқа жазбада ({entryCode}) қиылысатын қолданыс кезеңінде {key} = {keyText} мәні бұрыннан бар. Қолданыс мерзімі ескісі аяқталғаннан КЕЙІН басталатын ЖАҢА жазба қажет.'),
+    -- D01: the refusal says what to do next.
+    (N'err.ECR-REG-4093.entryChanged', N'en', N'Entry {entryCode} was changed after you opened it.', N'Entry {entryCode} was changed after you opened it. Nothing was saved: load it again and repeat your change.'),
+    (N'err.ECR-REG-4093.entryChanged', N'ru', N'Запись {entryCode} была изменена после того, как вы её открыли.', N'Запись {entryCode} была изменена после того, как вы её открыли. Ничего не сохранено: загрузите её заново и повторите изменение.'),
+    (N'err.ECR-REG-4093.entryChanged', N'kz', N'{entryCode} жазбасы Сіз оны ашқаннан кейін өзгертілді.', N'{entryCode} жазбасы Сіз оны ашқаннан кейін өзгертілді. Ештеңе сақталмады: оны қайта жүктеп, өзгерісті қайталаңыз.'),
     -- COLL:r11l6 AN-96: плитка рахує ШАБЛОНИ з опублікованою версією (matchesStat), а не версії; kz лишається за термінологом.
     (N'templates.stat.published', N'en', N'published versions', N'with a published version'),
     (N'templates.stat.published', N'ru', N'опубликованных версий', N'с опубликованной версией'),
@@ -5172,7 +5176,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'err.ECR-REG-0422.entryCodeAutomatic', N'ru', N'Коды записей этого справочника присваиваются автоматически: оставьте код новой записи пустым.'),
     (N'err.ECR-REQ-0422.registryRowsFilter', N'ru', N'Нельзя отфильтровать справочник «{registryCode}» по условию {field} = «{value}»: поле не существует или значение не соответствует его типу.'),
     (N'err.ECR-REG-4093', N'ru', N'Изменено другим пользователем'),
-    (N'err.ECR-REG-4093.entryChanged', N'ru', N'Запись {entryCode} была изменена после того, как вы её открыли.'),
+    (N'err.ECR-REG-4093.entryChanged', N'ru', N'Запись {entryCode} была изменена после того, как вы её открыли. Ничего не сохранено: загрузите её заново и повторите изменение.'),
     (N'err.ECR-REQ-0422.batchTooLarge', N'ru', N'Максимум строк в пакете: {max}; в этом пакете: {count}.'),
     (N'err.ECR-REQ-0422.batchItemInvalid', N'ru', N'Строку пакета «{clientRowId}» нельзя обработать: у каждой строки должно быть действие upsert или delete, для удаления нужен идентификатор записи, а запись может встречаться в пакете только один раз.'),
     (N'expr.registryUnknown', N'ru', N'Справочник «{registry}» не существует.'),
@@ -7977,7 +7981,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'err.ECR-REG-0422.entryCodeAutomatic', N'kz', N'Бұл анықтамалық жазбаларының кодтары автоматты түрде беріледі: жаңа жазбаның кодын бос қалдырыңыз.'),
     (N'err.ECR-REQ-0422.registryRowsFilter', N'kz', N'«{registryCode}» анықтамалығын {field} = «{value}» шарты бойынша сүзу мүмкін емес: өріс жоқ немесе мән оның түріне сәйкес келмейді.'),
     (N'err.ECR-REG-4093', N'kz', N'Басқа пайдаланушы өзгертті'),
-    (N'err.ECR-REG-4093.entryChanged', N'kz', N'{entryCode} жазбасы Сіз оны ашқаннан кейін өзгертілді.'),
+    (N'err.ECR-REG-4093.entryChanged', N'kz', N'{entryCode} жазбасы Сіз оны ашқаннан кейін өзгертілді. Ештеңе сақталмады: оны қайта жүктеп, өзгерісті қайталаңыз.'),
     (N'err.ECR-REQ-0422.batchTooLarge', N'kz', N'Пакеттегі жолдардың ең көп саны: {max}; бұл пакетте: {count}.'),
     (N'err.ECR-REQ-0422.batchItemInvalid', N'kz', N'Пакеттің «{clientRowId}» жолын өңдеу мүмкін емес: әр жолда upsert немесе delete әрекеті болуы тиіс, жою үшін жазба идентификаторы қажет, ал жазба пакетте тек бір рет кездесуі мүмкін.'),
     (N'expr.registryUnknown', N'kz', N'«{registry}» анықтамалығы жоқ.'),
