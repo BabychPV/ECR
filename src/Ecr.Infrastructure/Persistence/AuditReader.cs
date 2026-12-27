@@ -833,6 +833,36 @@ public sealed partial class AuditReader(
         return rows;
     }
 
+    /// <summary>One seek in each month of the archive since <c>@since</c> (<c>IX_StructureChange_Entity</c>); it stops at the first record.</summary>
+    internal const string ArchivedStructureChangeSql = """
+        SELECT CAST(CASE WHEN EXISTS (SELECT 1 FROM arc.AuditStructureChange AS a
+                                       WHERE a.EntityType = @type AND a.EntityId = @id AND a.ChangedAt >= @since)
+                         THEN 1 ELSE 0 END AS bit);
+        """;
+
+    /// <inheritdoc />
+    public Task<bool> HasArchivedStructureChangeAsync(string entityType, int entityId, DateTime since, CancellationToken ct)
+        => WithArchiveFallbackAsync(
+            async withArchive =>
+            {
+                if (!withArchive)
+                {
+                    return false;
+                }
+
+                await using var connection = new SqlConnection(db.Database.GetConnectionString());
+                await connection.OpenAsync(ct).ConfigureAwait(false);
+                await using var command = connection.CreateCommand();
+                command.CommandText = ArchivedStructureChangeSql;
+                command.Parameters.Add("@type", SqlDbType.NVarChar, 64).Value = entityType;
+                command.Parameters.Add("@id", SqlDbType.Int).Value = entityId;
+                var from = command.Parameters.Add("@since", SqlDbType.DateTime2);
+                from.Scale = 3;
+                from.Value = since;
+                return (bool)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
+            },
+            log);
+
     /// <inheritdoc />
     public async Task<IReadOnlyList<StructureChangeView>> ReadRegistrySetSwitchesAsync(
         string registryCode, int limit, CancellationToken ct)

@@ -424,6 +424,17 @@ public interface IAuditReader
         IReadOnlyList<string> entityTypes, int entityId, int limit, CancellationToken ct);
 
     /// <summary>
+    /// B18: whether the archive of the journal holds a change of this entity since a moment. <see cref="ReadStructureChangesAsync"/> reads only what is not
+    /// archived yet, so its caller has to say that the list is not whole.
+    /// </summary>
+    /// <param name="entityType">Type of the entity.</param>
+    /// <param name="entityId">Entity.</param>
+    /// <param name="since">The moment, UTC.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns><c>false</c> also when the account of the service may not read the archive; that is in the log of the service.</returns>
+    public Task<bool> HasArchivedStructureChangeAsync(string entityType, int entityId, DateTime since, CancellationToken ct);
+
+    /// <summary>
     /// Source set switches (<c>SwitchSourceSet</c>, <c>FR-13.10</c>) that name a registry.
     /// </summary>
     /// <remarks>
