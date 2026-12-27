@@ -311,7 +311,8 @@ public static class RecalcIntents
 /// them. The dispatcher takes each part in its own short transaction, and a part that fails is retried without the others.
 /// <para>
 /// G06: a calculation that ran during the publication may have read the version from before. Its months are marked again here, with the parts: a failure or
-/// a stopped process leaves the intent waiting, and with it the look. Two commands when nothing ran, one of them for the tables of the methodology.
+/// a stopped process leaves the intent waiting, and with it the look. A month that had no numbers yet is queued with the others. Three commands when
+/// nothing ran, one of them for the tables of the methodology.
 /// </para>
 /// </remarks>
 public sealed class MethodologyPublishedIntentHandler(
@@ -337,7 +338,6 @@ public sealed class MethodologyPublishedIntentHandler(
         }
 
         var plan = await MethodologyPublishRecalculation.PlanAsync(bindings, methodology, version, ct).ConfigureAwait(false);
-        await outbox.AddDueAsync(RecalcIntents.MethodologyDocument, [.. plan.Select(RecalcIntents.ForMethodologyDocument)], ct).ConfigureAwait(false);
         if (p.At is { } at && bindingMonths is { } months && clock is { } utc)
         {
             var tables = await bindings.ListReachedTablesAsync(methodology.Id, ct).ConfigureAwait(false);
@@ -347,8 +347,14 @@ public sealed class MethodologyPublishedIntentHandler(
                     token => OverlappingRunMark.ListInForceAsync(months, recalculation, tables, at, utc.UtcNow, methodology, version, token),
                     published: true)
                 .ConfigureAwait(false);
+
+            // Marked by the publication or just now, but without numbers: the plan has only the calculated months.
+            var going = await months.ListCalculatedDuringAsync(tables, at, utc.UtcNow, ct).ConfigureAwait(false);
+            plan = MethodologyPublishRecalculation.WithGoing(
+                plan, going.Where(m => ReferenceEquals(methodology.VersionOn(m.PeriodEnd), version)), methodology.Id);
         }
 
+        await outbox.AddDueAsync(RecalcIntents.MethodologyDocument, [.. plan.Select(RecalcIntents.ForMethodologyDocument)], ct).ConfigureAwait(false);
         return new RecalcIntentOutcome(
             true, new PublishRecalculationOutcome(plan.Sum(p => p.PeriodKeys.Count), plan.Count, FailedPeriods: 0, Failed: false));
     }
