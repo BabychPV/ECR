@@ -581,6 +581,18 @@ public sealed class ImportDiffBuilder
                     continue;
                 }
 
+                // F-06, the same rule for a number the reader accepts and the write does not (`ColumnDef.ValidateValue`, item 6): a
+                // fraction or a number outside int32 in an integer column was an ordinary change, and Apply refused the whole workbook.
+                if (definition.DataType == CellDataType.Int && IsNumberOutsideInteger(incoming, culture))
+                {
+                    rejected.Add(new ImportRejection(
+                        row.RowKey, column.Code, CellValueReader.TypeMismatch,
+                        "The column takes whole numbers within the 32-bit range only.",
+                        table.Code, table.NameL10n, ImportMessageKeys.ExpectsInteger, excelCell));
+
+                    continue;
+                }
+
                 if (TypeMismatch(incoming, definition, culture) is { } mismatch)
                 {
                     rejected.Add(new ImportRejection(
@@ -906,6 +918,11 @@ public sealed class ImportDiffBuilder
 
         return double.IsFinite(raw) ? raw.ToString("R", CultureInfo.InvariantCulture) : text;
     }
+
+    /// <summary>A number that <see cref="Read"/> could not return as an <c>int</c>: a fraction (kept as text) or outside int32.</summary>
+    private static bool IsNumberOutsideInteger(object incoming, CultureInfo culture)
+        => incoming is decimal
+           || (incoming is string text && CultureNumberReader.Read(text, culture).Kind == NumberTextKind.Number);
 
     /// <summary>The column holds a number (<c>ValueNumeric</c>).</summary>
     private static bool IsNumeric(ColumnDef definition)
@@ -1277,6 +1294,9 @@ public static class ImportMessageKeys
     /// - the file must be opened and saved in Excel.
     /// </summary>
     public const string FormulaWithoutResult = "err.ECR-CELL-0422.importFormulaWithoutResult";
+
+    /// <summary>A fraction or a number outside int32 in an integer column.</summary>
+    public const string ExpectsInteger = "err.ECR-CELL-0422.importExpectsInteger";
 
     /// <summary>The workbook value cannot be read as true/false.</summary>
     public const string ExpectsBoolean = "err.ECR-CELL-0422.importExpectsBoolean";

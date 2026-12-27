@@ -73,18 +73,29 @@ public sealed class ExcelServerCultureTests
 
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Finding", "F-06")]
     [InlineData("uk-UA")]
     [InlineData("ru-RU")]
-    public void A_fraction_in_an_integer_column_is_refused_with_the_same_reason(string server)
+    [InlineData("")]
+    public void An_integer_column_refuses_in_the_preview_what_the_write_refuses(string server)
     {
-        // The number is not ambiguous: only its text with the decimal comma of the server ("1,234") looked so.
-        TableDiff Run() => Import(CellDataType.Int, sheet => sheet.Cell(2, 1).Value = 1.234, null, XLDataType.Number);
+        // Under a decimal comma the number 1.234 had the text "1,234" and was refused as ambiguous; elsewhere it passed as a change
+        // and Apply refused the whole workbook (ColumnDef.ValidateValue, item 6).
+        var diff = Under(server, () => Import(
+            CellDataType.Int,
+            sheet =>
+            {
+                sheet.Cell(2, 1).Value = 1.234;
+                sheet.Cell(2, 2).SetValue("12,5");
+                sheet.Cell(2, 3).Value = 5_000_000_000d;
+                sheet.Cell(2, 4).Value = 12;
+            },
+            null,
+            XLDataType.Number, XLDataType.Text, XLDataType.Number, XLDataType.Number));
 
-        var expected = Assert.Single(Under(string.Empty, Run).Rejected);
-        var actual = Assert.Single(Under(server, Run).Rejected);
-
-        Assert.Equal(expected.MessageKey, actual.MessageKey);
-        Assert.Equal(expected.Message, actual.Message);
+        Assert.Equal(12, Assert.Single(diff.Changes).NewValue);
+        Assert.Equal(["C1", "C2", "C3"], diff.Rejected.Select(rejection => rejection.ColumnCode));
+        Assert.All(diff.Rejected, rejection => Assert.Equal(ImportMessageKeys.ExpectsInteger, rejection.MessageKey));
     }
 
     [Theory]
