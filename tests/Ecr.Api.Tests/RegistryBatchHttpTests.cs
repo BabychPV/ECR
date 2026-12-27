@@ -269,6 +269,52 @@ public sealed class RegistryBatchHttpTests(SqlServerFixture sql)
             .Where(v => v.RegistryEntryId == id && v.ValueString != null).Select(v => v.ValueString).SingleAsync());
     }
 
+    /// <summary>
+    /// D01: two people open the validity of one record. Who changes the end after somebody else has changed it is refused and told so; the
+    /// first day, changed by another person meanwhile, is a field of its own.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task The_second_change_of_the_validity_of_one_record_does_not_replace_the_first()
+    {
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, "Registry.View", "Registry.EditData");
+        var fixture = await SeedAsync(RegistryCodeMode.Manual);
+        var id = await CreateAsync(client, fixture, "E1", "10");
+        var opened = await FormVersionAsync(client, fixture, id);
+        await Task.Delay(20);
+
+        var (first, firstBody) = await SaveValidityAsync(client, fixture, id, opened, null, "2027-01-01");
+        Assert.True(first == HttpStatusCode.OK, $"{first}: {firstBody}\n{app.ErrorsText}");
+
+        var (second, secondBody) = await SaveValidityAsync(client, fixture, id, opened, null, "2028-01-01");
+        Assert.True(second == HttpStatusCode.Conflict, $"{second}: {secondBody}\n{app.ErrorsText}");
+        Assert.Equal("err.ECR-REG-4093.entryFieldsChanged", secondBody.GetProperty("messageKey").GetString());
+        Assert.Equal("Valid to", secondBody.GetProperty("fieldNames").GetString());
+        Assert.Equal((null, new DateOnly(2027, 1, 1)), await ValidityAsync(id));
+
+        var (other, otherBody) = await SaveValidityAsync(client, fixture, id, opened, "2026-02-01", null);
+        Assert.True(other == HttpStatusCode.OK, $"{other}: {otherBody}\n{app.ErrorsText}");
+        Assert.Equal((new DateOnly(2026, 2, 1), new DateOnly(2027, 1, 1)), await ValidityAsync(id));
+    }
+
+    private static async Task<(HttpStatusCode Status, JsonElement Body)> SaveValidityAsync(
+        HttpClient client, Fixture fixture, long id, string? baseVersion, string? from, string? to)
+    {
+        var response = await client.PostAsJsonAsync(
+            new Uri($"/api/v1/registries/{fixture.Code}/entries/{id}/validity", UriKind.Relative), new { from, to, baseVersion });
+        var text = await response.Content.ReadAsStringAsync();
+        return (response.StatusCode, text.Length == 0 ? default : JsonDocument.Parse(text).RootElement.Clone());
+    }
+
+    private async Task<(DateOnly? From, DateOnly? To)> ValidityAsync(long id)
+    {
+        await using var db = new EcrDbContext(Options());
+        var entry = await db.RegistryEntries.AsNoTracking().SingleAsync(e => e.Id == id);
+        return (entry.ValidFrom, entry.ValidTo);
+    }
+
     /// <summary>D01: both saves on their way at the same moment - one is written, the other is refused.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
