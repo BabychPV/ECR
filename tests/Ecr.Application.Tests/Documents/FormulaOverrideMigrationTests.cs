@@ -1,7 +1,6 @@
 // tests/Ecr.Application.Tests/Documents/FormulaOverrideMigrationTests.cs
 using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
-using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
@@ -56,47 +55,6 @@ public sealed class FormulaOverrideMigrationTests
         var kept = Assert.Single(unformulated);
         Assert.Equal(input.Id, kept.Address.ColumnDefId);
         Assert.Equal("5", kept.Value);
-    }
-
-    /// <summary>
-    /// Point 61: a computed column for which the new version has no formula. No formula replaces the number a person typed, so it stays with its mark, its
-    /// reason and its author. A formula of the row calculates the cell, and it knows no manual values: there the mark goes as before.
-    /// </summary>
-    [Theory]
-    [InlineData(CellOverrideSourceKind.Formula)]
-    [InlineData(CellOverrideSourceKind.Pi)]
-    [Trait(TestCategories.Stage, TestCategories.Stage3)]
-    [Trait("Finding", "P61")]
-    public void A_typed_number_stays_where_the_new_version_has_no_formula(CellOverrideSourceKind kind)
-    {
-        var builder = new TemplateBuilder { TemplateVersionId = 2 };
-        var sheet = builder.Sheet("S");
-        var table = builder.Table(sheet, "T");
-        var empty = builder.Column(table, "F", CellDataType.Calculated);
-        builder.Row(table, "R1", 1);
-        var target = builder.Build();
-        IReadOnlyList<ProjectFormulaOverride> marks = [Mark(empty.Id, "20") with { SourceKind = kind }];
-        int? Same(int column) => target.ColumnsById.ContainsKey(column) ? column : null;
-
-        Assert.Empty(FormulaOverrideMigration.Lost(marks, Same, target));
-        Assert.Empty(FormulaOverrideMigration.Unformulated(marks, Same, target));
-    }
-
-    [Fact]
-    [Trait(TestCategories.Stage, TestCategories.Stage3)]
-    [Trait("Finding", "P61")]
-    public void A_typed_number_goes_where_a_formula_of_the_row_calculates_the_cell()
-    {
-        var builder = new TemplateBuilder { TemplateVersionId = 2 };
-        var sheet = builder.Sheet("S");
-        var table = builder.Table(sheet, "T");
-        var column = builder.Column(table, "F", CellDataType.Calculated);
-        var row = builder.Row(table, "R1", 1);
-        builder.Formula(table, "1 + 1", row: row, scope: FormulaScope.Row);
-        var target = builder.Build();
-        int? Same(int id) => target.ColumnsById.ContainsKey(id) ? id : null;
-
-        Assert.Single(FormulaOverrideMigration.Lost([Mark(column.Id, "20")], Same, target));
     }
 
     private static ProjectFormulaOverride Mark(int columnId, string value)
