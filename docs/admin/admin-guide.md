@@ -1498,7 +1498,8 @@ SELECT c.PermitNumber, SUM(c.ValueNumeric) AS Gas
 - Колонка з формулою шаблону - `rpt.v_DocumentNumbersByPermit`. Це ті самі колонки й рядки плюс числа формул, а в кінці `DataType` (6 - формула), `SheetNameL10n`,
   `ColumnMonth`, `ColumnKind` (`Month`, `YearOfMonths`, `Common`; як у `rpt.v_DocumentCells`) і `PartState` (нижче).
 - Колонка, яку заповнює методика, - `rpt.v_CalculationResultByPermit` (нижче). У `rpt.v_CalculationResult` кожен результат цілий, а в кінці стоїть дозвіл,
-  чинний в останній день місяця: `PermitId`, `PermitEntryCode`, `PermitNumber` і `PermitSource`.
+  чинний в останній день місяця: `PermitId`, `PermitEntryCode`, `PermitNumber` і `PermitSource`. У річному аркуші, де місяці - рядки,
+  це останній день місяця рядка, а не першого місяця року.
 
 Система сама не ділить розраховане число: воно ціле належить дозволу, чинному в останній день місяця, навіть якщо введені числа того самого рядка поділено. Тому
 частки введених і розрахованих чисел за одним дозволом можуть різнитися. Число формули шаблону або методики людина може поділити сама: клітинка, панель Info («Сведения»), кнопка
