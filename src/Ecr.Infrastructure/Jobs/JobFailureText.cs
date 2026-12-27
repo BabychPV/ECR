@@ -30,6 +30,12 @@ namespace Ecr.Infrastructure.Jobs;
 /// </remarks>
 internal static class JobFailureText
 {
+    /// <summary>
+    /// A detail of the exception: the envelope of the whole reason, when the reason itself must not say something to everybody who may open the
+    /// job. It goes to <see cref="DetailsForStored"/> only.
+    /// </summary>
+    public const string WholeReasonDetail = "wholeReason";
+
     /// <summary>Номери помилок SQL Server, що означають порушення обмеження.</summary>
     /// <remarks>
     /// 2627 — PRIMARY KEY / UNIQUE constraint, 2601 — унікальний індекс,
@@ -88,13 +94,20 @@ internal static class JobFailureText
     /// </summary>
     /// <param name="error">The exception of the job.</param>
     /// <returns>
-    /// <c>null</c> - there is nothing to add: the reason fits, or it is a plain sentence without lists, which is only shortened.
+    /// The envelope in <see cref="WholeReasonDetail"/> when the job gives one. <c>null</c> - there is nothing to add: the reason
+    /// fits, or it is a plain sentence without lists, which is only shortened.
     /// </returns>
     public static string? DetailsForStored(Exception error)
     {
         ArgumentNullException.ThrowIfNull(error);
 
-        return Envelope(DetailsOf(error)) is { } reason
+        var details = DetailsOf(error);
+        if (details is not null && details.TryGetValue(WholeReasonDetail, out var own) && own is string whole)
+        {
+            return whole.Length <= IJobProgressStore.MaxErrorDetailsLength ? whole : null;
+        }
+
+        return Envelope(details) is { } reason
                && Encode(reason.Key, reason.Parameters).Length > IJobProgressStore.MaxErrorLength
             ? EncodeWhole(reason.Key, reason.Parameters, IJobProgressStore.MaxErrorDetailsLength)
             : null;
@@ -119,6 +132,7 @@ internal static class JobFailureText
 
         var parameters = Ecr.Application.Localization.MessageNames.ForStorage(details);
         parameters.Remove("messageKey");
+        parameters.Remove(WholeReasonDetail);
         return (messageKey, parameters);
     }
 
