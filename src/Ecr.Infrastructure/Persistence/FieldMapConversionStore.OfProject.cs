@@ -79,7 +79,8 @@ public sealed partial class FieldMapConversionStore
         INSERT @name (ColumnDefId, Code, Doubt, [Month], Visit, FromTime, ToTime, FirstKey, LastKey)
         SELECT j.c, j.n, j.d, j.m, {EntriesUnderCodesOfToday.StayValuesSql}
           FROM OPENJSON(@renamed) WITH (c int, n nvarchar(200), d bit, m int, {EntriesUnderCodesOfToday.StayColumnsSql}) AS j;
-        DECLARE @col TABLE (ColumnDefId int NOT NULL, Code nvarchar(200) NOT NULL, Doubt bit NOT NULL, [Month] int NULL, Visit int NULL, INDEX IX_col CLUSTERED (ColumnDefId));
+        -- No index: it is read whole, and it holds every column of the template with an asked code.
+        DECLARE @col TABLE (ColumnDefId int NOT NULL, Code nvarchar(200) NOT NULL, Doubt bit NOT NULL, [Month] int NULL, Visit int NULL);
         INSERT @col (ColumnDefId, Code, Doubt, [Month], Visit)
         SELECT k.ColumnDefId, k.Code, k.Doubt, k.[Month], k.Visit FROM @name AS k WHERE k.Code IN (SELECT a.Code FROM @asked AS a)
         UNION
@@ -142,7 +143,7 @@ public sealed partial class FieldMapConversionStore
          WHERE k.Place = 1 AND k.IsTyped = 1
         OPTION (RECOMPILE);
 
-        -- In portions, and past a mark set meanwhile, as in KeepHumanCellsSql: this command is always in the transaction of the move.
+        -- In portions, as in KeepHumanCellsSql. A mark set since @found was read meets the key, and the command runs once more (AgainAfterACollisionAsync).
         DECLARE @mark TABLE (Place int IDENTITY(1, 1) NOT NULL PRIMARY KEY, PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL,
                              TableInstanceId bigint NOT NULL, BindingId int NOT NULL, SetByUserId int NOT NULL);
         INSERT @mark (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, BindingId, SetByUserId)
@@ -156,9 +157,7 @@ public sealed partial class FieldMapConversionStore
         DECLARE @from int = 1, @last_mark int = (SELECT MAX(m.Place) FROM @mark AS m), @marked int = 0, @added int, @error int;
         WHILE @from <= @last_mark
         BEGIN
-            {InsertMarksSql}
-               AND NOT EXISTS (SELECT 1 FROM doc.CellFormulaOverride AS o WITH (UPDLOCK, ROWLOCK, FORCESEEK) WHERE {SameMarkSql})
-             ORDER BY m.Place;
+            {InsertMarksSql};
             SELECT @error = @@ERROR, @added = @@ROWCOUNT;
             IF @error <> 0 BREAK;
             SET @marked += @added;
