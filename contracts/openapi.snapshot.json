@@ -51954,6 +51954,14 @@
               "array"
             ]
           },
+          "numbers": {
+            "description": "How many issues the finding stands for: the line about the numbers that are not listed; `null` - one.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "periodKey": {
             "description": "✎ LAND-YEAR L6: лише `GET …/validation?year=true` — період прогону перевірки, що дав зауваження (місяць року);\n`null` — відповідь одного періоду.",
             "format": "int32",

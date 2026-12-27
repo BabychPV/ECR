@@ -486,7 +486,8 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
             : severity === 'error'
               ? t('inspector.issues.why.blocksSubmit')
               : t('inspector.issues.why.warning'),
-      count: counted.length,
+      // F12: the line about the numbers that are not listed stands for all of them, as in the document list.
+      count: counted.reduce((sum, entry) => sum + (entry.finding?.numbers ?? 1), 0),
       unit: table === null || first.rowKey === null ? 'issues' : required ? 'cells' : 'rows',
       atLeast: false,
       entries,

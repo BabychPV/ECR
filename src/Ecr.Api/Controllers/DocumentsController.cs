@@ -1351,10 +1351,11 @@ public sealed record ValidationResultResponse(
 /// не віддаються (значення джерела Check — лише в збереженому результаті). Знеособлене «приховане» віддається ключем
 /// <c>err.ECR-SUB-4221.hiddenIssues</c>.
 /// </param>
+/// <param name="Numbers">How many issues the finding stands for: the line about the numbers that are not listed; <c>null</c> - one.</param>
 public sealed record ValidationFindingDto(
     string Severity, string RuleCode, string Message, int TableDefId, string? RowKey, string? ColumnCode, bool BlocksSave,
     string? DisplayCode = null, int? PeriodKey = null, string? ColumnHeader = null, IReadOnlyList<string>? Methodologies = null,
-    string? MessageKey = null)
+    string? MessageKey = null, int? Numbers = null)
 {
     /// <summary>
     /// A response finding from a validation message - ONE mapping for "Validate", the stored result and the year.
@@ -1369,7 +1370,8 @@ public sealed record ValidationFindingDto(
             message.Severity.ToString(), message.RuleCode, message.Message,
             message.TableDefId, message.RowKey, message.ColumnCode, message.BlocksSave,
             DisplayCodeOf(message.RuleCode), periodKey, message.ColumnHeader, message.Methodologies,
-            Ecr.Application.Validation.HiddenValidationIssues.PublicKeyOf(message));
+            Ecr.Application.Validation.HiddenValidationIssues.PublicKeyOf(message),
+            Ecr.Application.Validation.UnitLimitIssues.NumbersOf(message) is > 1 and var numbers ? numbers : null);
     }
 
     private const string RelationPrefix = "REL-";

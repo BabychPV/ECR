@@ -66667,6 +66667,11 @@ export interface components {
             methodologies?: null | string[];
             /**
              * Format: int32
+             * @description How many issues the finding stands for: the line about the numbers that are not listed; `null` - one.
+             */
+            numbers?: null | number;
+            /**
+             * Format: int32
              * @description ✎ LAND-YEAR L6: лише `GET …/validation?year=true` — період прогону перевірки, що дав зауваження (місяць року);
              *     `null` — відповідь одного періоду.
              */
