@@ -373,9 +373,7 @@ public sealed class RefreshPermitBindingHandler(
             .DistinctBy(s => s.Code)
             .ToDictionary(s => s.Code, s => s.NameL10n, StringComparer.Ordinal);
 
-        var kind = await periods.FindPeriodKindAsync(documentId, ct).ConfigureAwait(false);
-
-        return result with { Warnings = [.. result.Warnings.Select(w => PermitWarningNames.Named(w, kept, names, kind))] };
+        return result with { Warnings = [.. result.Warnings.Select(w => PermitWarningNames.Named(w, kept, names))] };
     }
 
     private async Task EnsureAssignmentsHoldAsync(

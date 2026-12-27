@@ -1,6 +1,5 @@
 using Ecr.Application.Localization;
 using Ecr.Application.Security;
-using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Permits.Bindings;
@@ -18,10 +17,8 @@ public static class PermitWarningNames
     /// <param name="issue">Warning of the service.</param>
     /// <param name="months">Sheet code and month that block the cells.</param>
     /// <param name="names">Names of the sheets by code. ⛔ Only of sheets the person may see; the others stay by code.</param>
-    /// <param name="kind">Kind of the periods of the project; <c>null</c> - months.</param>
     public static PermitBindingIssue Named(
-        PermitBindingIssue issue, IReadOnlyCollection<(string Sheet, int Period)> months, IReadOnlyDictionary<string, LocalizedText> names,
-        PeriodKind? kind = null)
+        PermitBindingIssue issue, IReadOnlyCollection<(string Sheet, int Period)> months, IReadOnlyDictionary<string, LocalizedText> names)
     {
         ArgumentNullException.ThrowIfNull(issue);
         ArgumentNullException.ThrowIfNull(months);
@@ -33,7 +30,7 @@ public static class PermitWarningNames
         }
 
         var args = new Dictionary<string, string>(issue.Args, StringComparer.Ordinal);
-        MessageNames.Store(args, "months", DependentMonthsRule.Describe(months, names, kind));
+        MessageNames.Store(args, "months", DependentMonthsRule.Describe(months, names));
 
         return issue with { Args = args };
     }

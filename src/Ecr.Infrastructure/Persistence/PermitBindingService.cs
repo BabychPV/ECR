@@ -645,8 +645,7 @@ public sealed partial class PermitBindingService(
 
         if (ofApprovedMonth > 0)
         {
-            var months = Application.Security.DependentMonthsRule.Describe(
-                approvedMonths, await periods.FindPeriodKindAsync(documentId, ct).ConfigureAwait(false));
+            var months = Application.Security.DependentMonthsRule.Describe(approvedMonths);
             warnings.Add(new PermitBindingIssue(
                 "binding.warning.approvedMonths",
                 new Dictionary<string, string>

@@ -23,8 +23,7 @@ public sealed partial class PermitRuntimeRowsTests
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(2)]
-    [InlineData(1, PeriodKind.Quarterly)]
-    public async Task Refresh_names_in_the_warning_only_the_sheets_the_person_may_see(int hidden, PeriodKind kind = PeriodKind.Monthly)
+    public async Task Refresh_names_in_the_warning_only_the_sheets_the_person_may_see(int hidden)
     {
         var scene = await ArrangeAsync();
         await using var _ = scene.H;
@@ -60,12 +59,11 @@ public sealed partial class PermitRuntimeRowsTests
                 var sheet = await db.SheetDefs.Where(s => s.Id == id).Select(s => new { s.Code, s.NameL10n }).SingleAsync();
                 var name = sheet.NameL10n.Get("en")!;
                 Assert.NotEqual(sheet.Code, name);
-                expected.Add($"{(denied.Contains(id) ? sheet.Code : name)}: {(kind == PeriodKind.Quarterly ? "Q2 2026" : "02.2026")}");
+                expected.Add($"{(denied.Contains(id) ? sheet.Code : name)}: 02.2026");
                 secrets.AddRange([sheet.Code, name]);
             }
 
             await db.SaveChangesAsync();
-            await db.Projects.Where(p => p.Id == scene.ProjectId).ExecuteUpdateAsync(u => u.SetProperty(p => p.PeriodKind, kind));
         }
 
         await SetPermitLimitAsync(scene, scene.Permit.RowEntryIds[0], 99m);
