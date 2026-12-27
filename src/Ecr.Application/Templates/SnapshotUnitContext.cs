@@ -20,6 +20,13 @@ namespace Ecr.Application.Templates;
 public sealed class SnapshotUnitContext(
     TemplateVersionSnapshot snapshot, UnitCatalogSnapshot units) : IUnitContext
 {
+    /// <summary>Table that holds the expression; <c>null</c> - not known (the editor without a table).</summary>
+    public int? OwnTableDefId { get; private init; }
+
+    /// <summary>The same units for an expression of one table: a name without a table is a column of it.</summary>
+    /// <param name="tableDefId">Table that holds the expression.</param>
+    public SnapshotUnitContext OfTable(int tableDefId) => new(snapshot, units) { OwnTableDefId = tableDefId };
+
     /// <inheritdoc />
     public int? GetReferenceUnit(CellReferenceNode reference)
     {
@@ -70,16 +77,5 @@ public sealed class SnapshotUnitContext(
     /// проблем публікації.
     /// </remarks>
     private ColumnDef? Column(CellReferenceNode reference)
-        // ⛔ Код таблиці не унікальний між аркушами (T7_00 є і в Water Report, і в 7.0): посилання
-        // `[SHEET].[TABLE]…` шукає колонку лише в аркуші SHEET, як і ReferenceResolver (інакше SUM по
-        // m3 і thousand_m3 з різних аркушів дає хибне ECR-TMPL-4223).
-        => PublishChecks.LiveTables(snapshot.Sheets.Where(s => reference.SheetCode is null
-                                                               || string.Equals(
-                                                                   s.Code, reference.SheetCode, StringComparison.OrdinalIgnoreCase)))
-            .Where(t => reference.TableCode is null
-                        || string.Equals(t.Code, reference.TableCode, StringComparison.OrdinalIgnoreCase))
-            .SelectMany(t => t.Columns)
-            .FirstOrDefault(c => !c.IsDeleted
-                                 && string.Equals(
-                                     c.Code, reference.ColumnSelector, StringComparison.OrdinalIgnoreCase));
+        => SnapshotReferences.Column(snapshot, reference, OwnTableDefId);
 }

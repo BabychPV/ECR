@@ -422,13 +422,16 @@ public static class PublishChecks
         // 3. Типи сумісні в кожній операції.
         if (scope.TypeContext is { } typeContext)
         {
-            new TypeChecker().Check(root, typeContext, diagnostics);
+            // A name without a table is a column of the table of the expression, as in the calculation.
+            var types = typeContext is SnapshotTypeContext ofVersion && site.TableDefId is { } typesOf ? ofVersion.OfTable(typesOf) : typeContext;
+            new TypeChecker().Check(root, types, diagnostics);
         }
 
         // 9, 10. Одиниці сумісні або є явний CONVERT.
         if (scope.UnitContext is { } unitContext)
         {
-            new UnitChecker().Check(root, unitContext, diagnostics);
+            var columnUnits = unitContext is SnapshotUnitContext ofVersion && site.TableDefId is { } unitsOf ? ofVersion.OfTable(unitsOf) : unitContext;
+            new UnitChecker().Check(root, columnUnits, diagnostics);
         }
 
         return new ExpressionCheckResult(parsed.Expression, dependencies);
