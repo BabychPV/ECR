@@ -5,8 +5,8 @@
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
-    (N'err.ECR-JOB-0409.sourceDeleteApproved', N'ru', N'Удаление заблокировано: есть согласованные данные — {list}. Сначала верните эти месяцы или документы в работу.'),
-    (N'err.ECR-JOB-0409.sourceDeleteApproved', N'kz', N'Жою бұғатталды: келісілген деректер бар — {list}. Алдымен осы айларды немесе құжаттарды жұмысқа қайтарыңыз.'),
+    (N'err.ECR-JOB-0409.sourceDeleteApproved', N'ru', N'Удаление заблокировано: есть согласованные данные — {list}. Сначала верните эти периоды или документы в работу.'),
+    (N'err.ECR-JOB-0409.sourceDeleteApproved', N'kz', N'Жою бұғатталды: келісілген деректер бар — {list}. Алдымен осы кезеңдерді немесе құжаттарды жұмысқа қайтарыңыз.'),
     (N'err.ECR-JOB-0409.sourceDeleteArchived', N'ru', N'Удаление заблокировано: есть архивные данные — {list}. Архив не изменяется и не удаляется.'),
     (N'err.ECR-JOB-0409.sourceDeleteArchived', N'kz', N'Жою бұғатталды: мұрағаттық деректер бар — {list}. Мұрағат өзгертілмейді және жойылмайды.'),
     (N'err.ECR-JOB-0409.sourceDeleteStreamValue', N'ru', N'Удаление заблокировано: методики читают этот поток через STREAMVALUE — {list}. Сначала измените эти методики.'),
@@ -42,7 +42,7 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'err.ECR-JOB-0409.sourceDeleteApproved', N'en', N'Deletion is blocked: approved data uses it — {list}. Reopen these months or documents first.', 1),
+    (N'err.ECR-JOB-0409.sourceDeleteApproved', N'en', N'Deletion is blocked: approved data uses it — {list}. Reopen these periods or documents first.', 1),
     (N'err.ECR-JOB-0409.sourceDeleteArchived', N'en', N'Deletion is blocked: archived data uses it — {list}. Archived data is never changed or deleted.', 1),
     (N'err.ECR-JOB-0409.sourceDeleteStreamValue', N'en', N'Deletion is blocked: methodologies read this stream with STREAMVALUE — {list}. Change those methodologies first.', 1),
     (N'err.ECR-JOB-0409.deleteBusy', N'en', N'Collection, sync or calculation is running now ({list}). Try again when it finishes.', 1),

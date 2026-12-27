@@ -4,7 +4,7 @@ INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'err.ECR-DOC-0409.waitingSourceChanged', N'en', N'The source has brought other values since you opened the list. Nothing was hidden. Look at the list again and decide.', 1),
-    (N'err.ECR-DOC-0409.waitingApprovalChanged', N'en', N'The month was reopened or approved again since you opened the list. Nothing was hidden. Look at the list again and decide.', 1),
+    (N'err.ECR-DOC-0409.waitingApprovalChanged', N'en', N'The period was reopened or approved again since you opened the list. Nothing was hidden. Look at the list again and decide.', 1),
     (N'err.ECR-DOC-0409.waitingAlreadyDecided', N'en', N'Somebody has already decided this. The list is up to date now.', 1),
     (N'err.ECR-DOC-0409.waitingListChanged', N'en', N'The list has changed since you opened it. Nothing was hidden. Look at it again and decide.', 1),
     (N'issues.waiting.titleSeveral', N'en', N'{months} approved months hold back new values of the source: {count}', 1),
@@ -59,8 +59,8 @@ SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'err.ECR-DOC-0409.waitingSourceChanged', N'ru', N'Источник за это время дал другие значения. Ничего не скрыто. Посмотрите список ещё раз и решите.'),
     (N'err.ECR-DOC-0409.waitingSourceChanged', N'kz', N'Осы уақытта дереккөз басқа мәндер берді. Ештеңе жасырылған жоқ. Тізімді қайта қарап, шешіңіз.'),
-    (N'err.ECR-DOC-0409.waitingApprovalChanged', N'ru', N'За это время месяц переоткрыли или утвердили заново. Ничего не скрыто. Посмотрите список ещё раз и решите.'),
-    (N'err.ECR-DOC-0409.waitingApprovalChanged', N'kz', N'Осы уақытта ай қайта ашылды немесе қайта бекітілді. Ештеңе жасырылған жоқ. Тізімді қайта қарап, шешіңіз.'),
+    (N'err.ECR-DOC-0409.waitingApprovalChanged', N'ru', N'За это время период переоткрыли или утвердили заново. Ничего не скрыто. Посмотрите список ещё раз и решите.'),
+    (N'err.ECR-DOC-0409.waitingApprovalChanged', N'kz', N'Осы уақытта кезең қайта ашылды немесе қайта бекітілді. Ештеңе жасырылған жоқ. Тізімді қайта қарап, шешіңіз.'),
     (N'err.ECR-DOC-0409.waitingAlreadyDecided', N'ru', N'Это решение уже принял кто-то другой. Список обновлён.'),
     (N'err.ECR-DOC-0409.waitingAlreadyDecided', N'kz', N'Бұл шешімді басқа адам қабылдап қойған. Тізім жаңартылды.'),
     (N'err.ECR-DOC-0409.waitingListChanged', N'ru', N'Список за это время изменился. Ничего не скрыто. Посмотрите его ещё раз и решите.'),

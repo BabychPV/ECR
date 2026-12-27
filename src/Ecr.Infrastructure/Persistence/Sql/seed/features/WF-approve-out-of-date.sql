@@ -27,7 +27,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'workflow.outOfDate.historyNeverCalculated', N'en', N'Approved although the month had not been calculated.', 1),
     (N'err.ECR-DOC-0409.approvalOutOfDate', N'en', N'The numbers of this sheet are out of date: changes after the calculation: {count}. The approval was not recorded. Open the sheet, press Approve, read what changed and confirm, or press “Return for edits” to have the sheet calculated again.', 1),
     (N'err.ECR-DOC-0409.approvalOutOfDateChanged', N'en', N'What you confirmed is not the same any more: changes after the calculation: {count}. The approval was not recorded. Read the list again and repeat the decision.', 1),
-    (N'err.ECR-DOC-0409.approvalMonthMoved', N'en', N'Something was calculated or written in this month while your approval was waiting, so the approval was not recorded. Look at the numbers and what changed, and press Approve again.', 1)
+    (N'err.ECR-DOC-0409.approvalMonthMoved', N'en', N'Something was calculated or written in this period while your approval was waiting, so the approval was not recorded. Look at the numbers and what changed, and press Approve again.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
@@ -83,8 +83,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'err.ECR-DOC-0409.approvalOutOfDate', N'kz', N'Бұл парақтағы сандар ескірген: есептеуден кейінгі өзгерістер: {count}. Бекіту жазылмады. Парақты ашып, «Бекіту» түймесін басыңыз, не өзгергенін оқып, растаңыз немесе парақты қайта есептеу үшін «Жұмысқа қайтару» түймесін басыңыз.'),
     (N'err.ECR-DOC-0409.approvalOutOfDateChanged', N'ru', N'То, что вы подтвердили, уже изменилось: изменений после расчёта: {count}. Утверждение не записано. Прочитайте список ещё раз и повторите решение.'),
     (N'err.ECR-DOC-0409.approvalOutOfDateChanged', N'kz', N'Сіз растаған деректер енді басқа: есептеуден кейінгі өзгерістер: {count}. Бекіту жазылмады. Тізімді қайта оқып, шешімді қайталаңыз.'),
-    (N'err.ECR-DOC-0409.approvalMonthMoved', N'ru', N'Пока утверждение ждало, в этом месяце что-то рассчитали или записали, поэтому оно не записано. Посмотрите на числа и на то, что изменилось, и нажмите «Утвердить» ещё раз.'),
-    (N'err.ECR-DOC-0409.approvalMonthMoved', N'kz', N'Бекіту күтіп тұрғанда осы айда бірдеңе есептелді немесе жазылды, сондықтан бекіту жазылмады. Сандарды және не өзгергенін қарап, «Бекіту» түймесін қайта басыңыз.')
+    (N'err.ECR-DOC-0409.approvalMonthMoved', N'ru', N'Пока утверждение ждало, в этом периоде что-то рассчитали или записали, поэтому оно не записано. Посмотрите на числа и на то, что изменилось, и нажмите «Утвердить» ещё раз.'),
+    (N'err.ECR-DOC-0409.approvalMonthMoved', N'kz', N'Бекіту күтіп тұрғанда осы кезеңде бірдеңе есептелді немесе жазылды, сондықтан бекіту жазылмады. Сандарды және не өзгергенін қарап, «Бекіту» түймесін қайта басыңыз.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO

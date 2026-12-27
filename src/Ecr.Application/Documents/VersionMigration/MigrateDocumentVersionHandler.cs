@@ -3100,9 +3100,9 @@ public sealed class MigrateDocumentVersionHandler(
                     "err.ECR-DOC-0409.migrateSheetsLocked" =>
                         $"Перенос зачепив би подані або затверджені аркуші: {dto.LockedSheetsAffected}. Спершу поверніть їх у роботу.",
                     "err.ECR-DOC-0409.migrateLockedMonths" =>
-                        $"The move would change values that submitted or approved months show: {NamedMonths.WithHidden(DependentMonthsRule.Describe((dto.LockedSheetItems ?? []).Where(i => i.Affected).Select(i => (i.SheetCode, i.PeriodKey)), kind), anyHidden)}. Return them to work first.",
+                        $"The move would change values that submitted or approved periods show: {NamedMonths.WithHidden(DependentMonthsRule.Describe((dto.LockedSheetItems ?? []).Where(i => i.Affected).Select(i => (i.SheetCode, i.PeriodKey)), kind), anyHidden)}. Return them to work first.",
                     "err.ECR-DOC-0409.migrateLockedNewCalculated" =>
-                        $"Approved months would show a number nobody approved in new columns: {DescribeColumns(dto.Items)}. Return the months to work first, or add the results from the next year on.",
+                        $"Approved periods would show a number nobody approved in new columns: {DescribeColumns(dto.Items)}. Return the periods to work first, or add the results from the next year on.",
                     _ => "Перенос зняв би ручні значення замість формул на поданих або затверджених аркушах: значень "
                          + $"{dto.LockedOverridesLost}, аркушів {dto.LockedOverrideSheets ?? 0}. Спершу поверніть їх у роботу.",
                 },

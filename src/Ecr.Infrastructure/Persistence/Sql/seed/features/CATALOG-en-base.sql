@@ -715,7 +715,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-SUB-4221.orphanedRows',          N'en', N'The sheet cannot be submitted: {rowCount} row(s) lost their registry entry.', 1),
     (N'err.ECR-SUB-4221.validationBlocked',     N'en', N'The sheet cannot be submitted: {messageCount} blocking validation error(s).', 1),
     -- F-02/F-05 follow-up: a bound methodology result is stale (inputs changed after the calculation run) — submission is blocked until a recalculation.
-    (N'err.ECR-SUB-4221.staleMethodologyResults', N'en', N'The sheet cannot be submitted: its results are out of date — the inputs of the document or its template version changed after the calculation run. Month to recalculate: {month}. Press Recalculate, wait until it ends, then submit again. If you have no right to recalculate, ask someone who may view the whole project to press Recalculate.', 1),
+    (N'err.ECR-SUB-4221.staleMethodologyResults', N'en', N'The sheet cannot be submitted: its results are out of date — the inputs of the document or its template version changed after the calculation run. Period to recalculate: {month}. Press Recalculate, wait until it ends, then submit again. If you have no right to recalculate, ask someone who may view the whole project to press Recalculate.', 1),
     (N'err.ECR-PRD-4223.reopenPeriodFirst',     N'en', N'Period {periodKey} is closed: reopen the period first, then the sheet.', 1),
     (N'err.ECR-DOC-0409.reopenWrongState',      N'en', N'Only a submitted or approved sheet can be returned to work; the sheet is {status}.', 1),
     (N'err.ECR-DOC-0409.submitWrongState',      N'en', N'Only a draft or rejected sheet can be submitted; the sheet is {status}.', 1),
@@ -1254,7 +1254,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'deny.ArchivingInProgress',        N'en', N'Archiving is running: writing is temporarily unavailable.', 1),
     (N'deny.BusinessRule',               N'en', N'A domain rule blocks this change.', 1),
     (N'deny.SimulationReadOnly',         N'en', N'Permission simulation: writing is disabled regardless of permissions.', 1),
-    (N'deny.OutsidePermitWindow',        N'en', N'Outside the permit validity window: the permit did not cover this month.', 1),
+    (N'deny.OutsidePermitWindow',        N'en', N'Outside the permit validity window: the permit did not cover this period.', 1),
     (N'deny.InsufficientGrantLevel',     N'en', N'Your grant level is too low for this action: ask for a higher grant level, not a new grant.', 1),
     (N'deny.Unknown',                    N'en', N'Editing is blocked: {reason}.', 1),
     (N'password.title',                  N'en', N'Change password', 1),

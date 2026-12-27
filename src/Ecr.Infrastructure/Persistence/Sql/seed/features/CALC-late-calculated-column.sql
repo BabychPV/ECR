@@ -48,13 +48,13 @@ SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
      N'Бұл бүкіл жылға бір мән, ол бірінші айда есептеледі: {months}. Бұл ай жол немесе баған қосылғанға дейін бекітілген, сондықтан ол үшін есептеу болған жоқ. Сан шығуы үшін парақты осы ай бойынша нобайға қайтарыңыз: қайта есептеу өзі басталады. Ол үшін құжаттарды қайтару құқығы керек; ол сізде болмаса, құқығы бар адамнан сұраңыз. Жабық кезеңді алдымен ашу керек.'),
     (N'err.ECR-DOC-0409.migrateLockedNewCalculated', N'en',
      N'The new version adds calculated columns: {columns}. Approved months would show a number nobody approved: {months}. Add the columns as ones that people fill in, or add them in the template of the next year. Or return these months to work, move the documents, then approve the months again.',
-     N'In the new version approved months would show a number nobody approved in these new columns: {columns}. Months: {months}. Return these months to work, move the documents, then approve the months again. Or add the results to these columns in the template of the next year.'),
+     N'In the new version approved periods would show a number nobody approved in these new columns: {columns}. Periods: {months}. Return these periods to work, move the documents, then approve the periods again. Or add the results to these columns in the template of the next year.'),
     (N'err.ECR-DOC-0409.migrateLockedNewCalculated', N'ru',
      N'Новая версия добавляет вычисляемые колонки: {columns}. Утверждённые месяцы показали бы число, которое никто не утверждал: {months}. Добавьте эти колонки как заполняемые людьми или добавьте их в шаблоне следующего года. Либо верните эти месяцы в работу, перенесите документы и утвердите месяцы снова.',
-     N'В новой версии утверждённые месяцы показали бы в новых колонках число, которое никто не утверждал: {columns}. Месяцы: {months}. Верните эти месяцы в работу, перенесите документы и утвердите месяцы снова. Либо добавьте результаты в эти колонки в шаблоне следующего года.'),
+     N'В новой версии утверждённые периоды показали бы в новых колонках число, которое никто не утверждал: {columns}. Периоды: {months}. Верните эти периоды в работу, перенесите документы и утвердите периоды снова. Либо добавьте результаты в эти колонки в шаблоне следующего года.'),
     (N'err.ECR-DOC-0409.migrateLockedNewCalculated', N'kz',
      N'Жаңа нұсқа есептелетін бағандар қосады: {columns}. Бекітілген айлар ешкім бекітпеген санды көрсетер еді: {months}. Бұл бағандарды адамдар толтыратын етіп қосыңыз немесе келесі жылдың үлгісінде қосыңыз. Немесе осы айларды жұмысқа қайтарып, құжаттарды көшіріңіз де, айларды қайта бекітіңіз.',
-     N'Жаңа нұсқада бекітілген айлар жаңа бағандарда ешкім бекітпеген санды көрсетер еді: {columns}. Айлар: {months}. Осы айларды жұмысқа қайтарып, құжаттарды көшіріңіз де, айларды қайта бекітіңіз. Немесе бұл бағандарға нәтижелерді келесі жылдың үлгісінде қосыңыз.')
+     N'Жаңа нұсқада бекітілген кезеңдер жаңа бағандарда ешкім бекітпеген санды көрсетер еді: {columns}. Кезеңдер: {months}. Осы кезеңдерді жұмысқа қайтарып, құжаттарды көшіріңіз де, кезеңдерді қайта бекітіңіз. Немесе бұл бағандарға нәтижелерді келесі жылдың үлгісінде қосыңыз.')
        ) AS v ([Key], Lang, OldVal, NewVal)
 OPTION (RECOMPILE);
 GO
