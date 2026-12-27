@@ -192,6 +192,13 @@ public sealed partial class FormulaRecalculationJob(
         // зупиняється за `CrossPeriodFanOut.MaxHops` (розбіжний цикл `x = [Period:#2].x + 1`); `MaxPasses` — запас.
         var passes = 0;
         (int Slot, PeriodWork Item)? current = null;
+
+        // The months to work out from other months that came with the job.
+        var given = work.SelectMany(p => p.Value.Sources.Select(source => (p.Key, source))).ToHashSet();
+
+        // What the current month may have committed and nobody has heard of yet, and the token it is told with: the job's own, until that is cancelled.
+        Func<Task>? untold = null;
+        var telling = ct;
         try
         {
             while (work.Count > 0 && passes < MaxPasses)
@@ -222,6 +229,7 @@ public sealed partial class FormulaRecalculationJob(
                 // ✎ B79: річна розкладка — подані МІСЯЦІ року, чиє не-місячне число прогін змінив (воно живе в якорі й
                 // пишеться за агрегатом року): позначка кожному такому місяцю, а не лише періоду прогону.
                 var submittedYearWritten = new HashSet<(int PeriodKey, int SheetDefId)>();
+                untold = TellCommittedAsync;
                 try
                 {
                     if (!item.Dirty.IsEmpty)
@@ -339,6 +347,7 @@ public sealed partial class FormulaRecalculationJob(
                 periodColumns.UnionWith(item.Dirty.Seeds.Select(s => s.ColumnDefId));
 
                 await TellAsync(changed, submittedWritten, submittedYearWritten).ConfigureAwait(false);
+                untold = null;
 
                 // ✎ recalc-window (план §6 п. 4): чернетки місяця, закритого для вводу, чиї числа змінив каскад.
                 await TwiceAsync(() => SubmittedSheetRecalcLog
@@ -353,6 +362,7 @@ public sealed partial class FormulaRecalculationJob(
                 {
                     var ofCopies = new HashSet<(int TableDefId, int ColumnDefId)>();
                     var submittedCopies = new HashSet<(int SheetDefId, long? CopyId)>();
+                    untold = () => TellAsync(ofCopies, submittedCopies, []);
                     ExceptionDispatchInfo? failure = null;
                     try
                     {
@@ -377,6 +387,7 @@ public sealed partial class FormulaRecalculationJob(
                     // A column of the original that changed as well has its readers already: they are worked out later, from the copies too.
                     ofCopies.ExceptWith(changed);
                     await TellAsync(ofCopies, submittedCopies, []).ConfigureAwait(false);
+                    untold = null;
                     changed.UnionWith(ofCopies);
                     failure?.Throw();
                 }
@@ -415,7 +426,7 @@ public sealed partial class FormulaRecalculationJob(
                     // An edit is followed by the recalculation of every month it wrote (OnEditedAsync); nothing followed the formulas of a run.
                     if (!ofEdit && readerMonths is not null)
                     {
-                        foreach (var reader in await readerMonths.TakeMarkedByRunAsync(documentId, ct).ConfigureAwait(false))
+                        foreach (var reader in await readerMonths.TakeMarkedByRunAsync(documentId, telling).ConfigureAwait(false))
                         {
                             writtenPeriods.Add(slot);
                             readerPasses[reader] = ReaderPassHistory.Union(readerPasses.GetValueOrDefault(reader), item.ReaderPasses);
@@ -444,7 +455,7 @@ public sealed partial class FormulaRecalculationJob(
                     foreach (var (markPeriod, markSheets) in marks.OrderBy(m => m.Key))
                     {
                         await SubmittedSheetRecalcLog
-                            .WriteAsync(db, audit, clock, documentId, markPeriod, markSheets, ct)
+                            .WriteAsync(db, audit, clock, documentId, markPeriod, markSheets, telling)
                             .ConfigureAwait(false);
                     }
 
@@ -455,7 +466,7 @@ public sealed partial class FormulaRecalculationJob(
                     {
                         var readers = await fanOut
                             .FindReadersAsync(
-                                documentId, periodKey, columns, onlyEarlierReaders: false, item.Hops + 1, ct, inputColumns, shared)
+                                documentId, periodKey, columns, onlyEarlierReaders: false, item.Hops + 1, telling, inputColumns, shared)
                             .ConfigureAwait(false);
 
                         foreach (var (reader, readerSources) in readers)
@@ -513,11 +524,26 @@ public sealed partial class FormulaRecalculationJob(
             await AnnounceAsync(writtenPeriods, ct).ConfigureAwait(false);
             throw;
         }
-        catch (Exception) when (writtenPeriods.Count > 0)
+        catch (Exception) when (writtenPeriods.Count > 0 || untold is not null)
         {
             // Cancelled: the job may never run again, and its token is of no use any more.
             db.ChangeTracker.Clear();
             using var limit = new CancellationTokenSource(CancelledAnnouncementLimit);
+            telling = limit.Token;
+            try
+            {
+                await MarkNotWorkedOutAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                if (logger is not null)
+                {
+                    LogNotTold(logger, ex, documentId);
+                }
+
+                db.ChangeTracker.Clear();
+            }
+
             try
             {
                 await AnnounceAsync(writtenPeriods, limit.Token).ConfigureAwait(false);
@@ -528,6 +554,27 @@ public sealed partial class FormulaRecalculationJob(
             }
 
             throw;
+        }
+
+        // A cancelled job queues nothing. The months it has found and not worked out keep their old numbers, and run again it finds the months it has
+        // written unchanged: they are marked, as those of a job that was lost. Not those the job was given: they come with it again, and if it never runs
+        // again FailedFormulaJobMarks marks them.
+        async Task MarkNotWorkedOutAsync()
+        {
+            if (untold is { } tell)
+            {
+                await tell().ConfigureAwait(false);
+            }
+
+            (int, CrossPeriodSource)[] found = [.. postponed.Concat(work.Select(p => (Slot: p.Key, Item: p.Value)))
+                .Concat(current is { } stopped ? [stopped] : Array.Empty<(int Slot, PeriodWork Item)>())
+                .SelectMany(p => p.Item.Sources.Select(source => (p.Slot, source)))
+                .Distinct()
+                .Where(p => !given.Contains(p))];
+            if (readerMonths is not null && found.Length > 0)
+            {
+                await readerMonths.OnEditFailedAsync(documentId, [], found, telling).ConfigureAwait(false);
+            }
         }
 
         // A copy that is being submitted, or whose data are locked, holds up only itself: the job comes back and finds it from the typed cells
