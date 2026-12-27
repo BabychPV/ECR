@@ -292,7 +292,39 @@ public sealed partial class SupersededResultsSweepJob(
             outcome = outcome with { RunIndexes = false };
         }
 
+        outcome = options.DeleteEnabled
+            ? await DeleteOfDeletedTablesAsync(purger, options, outcome, deleteUntilUtc, ct).ConfigureAwait(false)
+            : outcome with { ResultsOfDeletedTables = await purger.CountOfDeletedTablesAsync(ct).ConfigureAwait(false) };
+
         return outcome with { StatusHistogram = histogram, RecoveryModel = recovery };
+    }
+
+    /// <summary>I24: after the runs, with what is left of the night's budget, the numbers of tables that are no more.</summary>
+    private async Task<SupersededSweepOutcome> DeleteOfDeletedTablesAsync(
+        SupersededResultsPurger purger, SupersededPurgeOptions options, SupersededSweepOutcome outcome, DateTime? deleteUntilUtc,
+        CancellationToken ct)
+    {
+        if (outcome.StopReason is not (null or SupersededSweepOutcome.SubmissionGoingOn)
+            || await purger.CountOfDeletedTablesAsync(ct).ConfigureAwait(false) == 0)
+        {
+            return outcome;
+        }
+
+        var budget = new SupersededResultsPurger.Budget(options.MaxBatchesPerRun - outcome.Batches);
+        var guard = await GuardAsync(purger, options, budget, deleteUntilUtc, ct).ConfigureAwait(false);
+        var removed = await purger.PurgeOfDeletedTablesAsync(budget, guard.BetweenBatches, ct).ConfigureAwait(false);
+        if (removed > 0)
+        {
+            LogOfDeletedTables(logger, removed);
+        }
+
+        return outcome with
+        {
+            ResultsOfDeletedTables = removed,
+            Batches = outcome.Batches + budget.Done,
+            Complete = outcome.Complete && budget.CanContinue,
+            StopReason = budget.StopReason ?? (budget.CanContinue ? outcome.StopReason : "maxBatches"),
+        };
     }
 
     /// <summary>Dry-run основної форми: скільки рядків і прогонів було б видалено.</summary>
@@ -845,6 +877,12 @@ public sealed partial class SupersededResultsSweepJob(
     private static partial void LogLogBackupRequired(ILogger logger, double used, int threshold);
 
     [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Clean-up of results: {Rows} numbers removed whose table is no more - the copy of their sheet was deleted and the reports still "
+            + "added them up. Approved and archived months were not touched.")]
+    private static partial void LogOfDeletedTables(ILogger logger, int rows);
+
+    [LoggerMessage(
         Level = LogLevel.Information,
         Message = "Прибирання рядків неактуальних прогонів: перебудовано індекси {Periods} партицій і оновлено статистику.")]
     private static partial void LogRebuilt(ILogger logger, int periods);
@@ -880,6 +918,12 @@ public sealed record SupersededSweepOutcome(string Mode)
 
     /// <summary>Видалено рядків за таблицями.</summary>
     public IReadOnlyDictionary<string, long> Deleted { get; init; } = new Dictionary<string, long>();
+
+    /// <summary>
+    /// I24: numbers of present runs removed (a dry run: found) because their table is no more: the copy of the sheet was deleted. Never those of an
+    /// approved or an archived month.
+    /// </summary>
+    public int ResultsOfDeletedTables { get; init; }
 
     /// <summary>Скільки партицій мають неактуальні прогони.</summary>
     public int Periods { get; init; }
@@ -973,6 +1017,7 @@ public sealed record SupersededSweepOutcome(string Mode)
                 candidates = Candidates,
                 runCandidates = RunCandidates,
                 deleted = Deleted,
+                resultsOfDeletedTables = ResultsOfDeletedTables,
                 periods = Periods,
                 batches = Batches,
                 complete = Complete,
