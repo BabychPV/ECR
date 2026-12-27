@@ -61,6 +61,33 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.Equal([Period(3)], await MarkedAsync(world));
     }
 
+    /// <summary>
+    /// The clock of the approver is far ahead of the database. What a calculation commits while the approval is open is written with a moment right after the
+    /// approval, not with one of the database, which would be before it, and not with one far away.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", ApprovalOrdered)]
+    public async Task A_calculation_that_saw_an_approval_ahead_of_the_database_is_right_after_it()
+    {
+        var world = await ArrangeSubmittedAsync(3);
+        await using var db = world.Builder.CreateContext();
+        Assert.True(await db.Database.SqlQuery<int>($"SELECT DATEDIFF(DAY, SYSUTCDATETIME(), {Now}) AS Value").SingleAsync() > 1);
+        await ApproveByPersonAsync(world, 3, minutes: 20, () => WriteCalculatedAsync(world, "10", "12", minutes: 15));
+
+        var written = await db.Database
+            .SqlQuery<int>(
+                $"""
+                 SELECT DATEDIFF(SECOND, {Now.AddMinutes(20)}, MAX(c.ChangedAt)) AS Value
+                   FROM aud.CellChange AS c
+                  WHERE c.DocumentId = {world.Doc.DocumentId} AND c.Origin = {CellChangeOrigins.Recalculation}
+                 """)
+            .SingleAsync();
+        Assert.InRange(written, 0, 300);
+        Assert.Equal([Period(3)], await MarkedAsync(world));
+    }
+
     /// <summary>A calculation took its moment, March is approved and committed, and only then the calculation writes what it has found.</summary>
     /// <param name="ofMethodology">As in <see cref="A_calculation_that_commits_while_the_approval_is_open_marks_the_month"/>.</param>
     [Theory]

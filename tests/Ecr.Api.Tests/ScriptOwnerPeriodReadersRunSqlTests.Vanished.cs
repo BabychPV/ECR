@@ -254,16 +254,22 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     /// <summary>
     /// The category is changed, then the project moves to another version of the template, and February is calculated for the first time after that. A move
     /// leaves the records of the journal where they are, under the column of the version it left. The row showed 20 and shows nothing now, so March, approved
-    /// with that 20, is out of date, as without the move. A change of another column before the move is no change of the category.
+    /// with that 20, is out of date, as without the move. A change of another column before the move is no change of the category, whether that column kept
+    /// its code or was renamed too.
     /// </summary>
+    /// <param name="former">Code of the changed column in the version that was left.</param>
+    /// <param name="renamed">What the project has renamed.</param>
+    /// <param name="expected">Records and marks.</param>
     [Theory]
-    [InlineData("CAT", false, 1)]
-    [InlineData("CATOLD", true, 1)]
-    [InlineData("CATOLD", false, 0)]
+    [InlineData("CAT", Renamed.Nothing, 1)]
+    [InlineData("CATOLD", Renamed.ToCategory, 1)]
+    [InlineData("CATOLD", Renamed.ToCategoryOneVersionLater, 1)]
+    [InlineData("CATOLD", Renamed.ToAnotherColumn, 0)]
+    [InlineData("CATOLD", Renamed.Nothing, 0)]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "a691-7")]
-    public async Task An_approved_month_is_told_when_the_category_changed_before_a_move_to_another_version(string former, bool renamed, int expected)
+    public async Task An_approved_month_is_told_when_the_category_changed_before_a_move_to_another_version(string former, Renamed renamed, int expected)
     {
         var world = await ArrangeReadersAsync(Change.InputOfTheYear, Library.None);
         await CalculateYearAsync(world);
@@ -278,25 +284,15 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             await db.SaveChangesAsync();
 
             // The version the project has left, with its own id of the column; the document stands on the version of today.
-            var version = await new Ecr.Infrastructure.Persistence.TemplateVersionStore(db).CloneAsync(
-                world.Doc.TemplateVersionId, FormattableString.Invariant($"7.{Guid.NewGuid().GetHashCode() & 0xFFFFFF}.0.1"), 1, Now, CancellationToken.None);
-            left = await db.ColumnDefs
-                .Where(c => c.Code == "CAT"
-                            && db.TableDefs.Any(t => t.Id == c.TableDefId && t.Code == world.TableCode
-                                                     && db.SheetDefs.Any(s => s.Id == t.SheetDefId && s.TemplateVersionId == version)))
-                .Select(c => c.Id)
-                .SingleAsync();
-            if (former != "CAT")
+            left = await FormerColumnAsync(world, db, former);
+            if (renamed != Renamed.Nothing)
             {
-                await db.Database.ExecuteSqlAsync($"UPDATE cfg.ColumnDef SET Code = {former} WHERE Id = {left}");
-            }
-
-            if (renamed)
-            {
+                var from = renamed == Renamed.ToCategoryOneVersionLater ? await FormerColumnAsync(world, db, former) : left;
+                var to = renamed == Renamed.ToAnotherColumn ? world.InputColumns[2] : category;
                 await db.Database.ExecuteSqlAsync(
                     $"""
                      INSERT cfg.ColumnRenameProject (FromColumnDefId, ToColumnDefId, ProjectId)
-                     VALUES ({left}, {category}, {world.Doc.ProjectId})
+                     VALUES ({from}, {to}, {world.Doc.ProjectId})
                      """);
             }
         }
@@ -318,6 +314,37 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             recorded == expected && marked.Length == expected,
             $"the category became 'oil' under the former column '{former}'; written down {recorded} times, expected {expected}; called out of date: "
             + $"{(marked.Length == 0 ? "none" : string.Join(", ", marked))}");
+    }
+
+    /// <summary>What the project has renamed on its way to the version of today.</summary>
+    public enum Renamed
+    {
+        /// <summary>No column.</summary>
+        Nothing,
+
+        /// <summary>The changed column became the category.</summary>
+        ToCategory,
+
+        /// <summary>The changed column kept its code in the next version and became the category in the one after it.</summary>
+        ToCategoryOneVersionLater,
+
+        /// <summary>The changed column became another one.</summary>
+        ToAnotherColumn,
+    }
+
+    /// <summary>The category column in a further version of the template, with the code it had there.</summary>
+    private static async Task<int> FormerColumnAsync(World world, Ecr.Infrastructure.Persistence.EcrDbContext db, string code)
+    {
+        var version = await new Ecr.Infrastructure.Persistence.TemplateVersionStore(db).CloneAsync(
+            world.Doc.TemplateVersionId, FormattableString.Invariant($"7.{Guid.NewGuid().GetHashCode() & 0xFFFFFF}.0.1"), 1, Now, CancellationToken.None);
+        var column = await db.ColumnDefs
+            .Where(c => c.Code == "CAT"
+                        && db.TableDefs.Any(t => t.Id == c.TableDefId && t.Code == world.TableCode
+                                                 && db.SheetDefs.Any(s => s.Id == t.SheetDefId && s.TemplateVersionId == version)))
+            .Select(c => c.Id)
+            .SingleAsync();
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.ColumnDef SET Code = {code} WHERE Id = {column}");
+        return column;
     }
 
     /// <summary>
