@@ -115,6 +115,39 @@ public sealed class RegistryMissVisibilityTests
         Assert.Equal(("#N/A", told ? "Streams|Gas B" : null), Told(await StepAsync(reader, Trace)));
     }
 
+    /// <summary>
+    /// The panel follows the rights of the reader: a step that rests on a registry is shown to who may read that registry, the others are told
+    /// that a part is not shown. A step recorded before says nothing of registries; it counts as such a step for who is denied one.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "trace-dependencies")]
+    [InlineData(Reader.OfEverything, "\"registries\":[\"STREAMS\"],", true)]
+    [InlineData(Reader.WithAGrantOnTheRegistry, "\"registries\":[\"STREAMS\"],", true)]
+    [InlineData(Reader.WithoutTheRegistry, "\"registries\":[\"STREAMS\"],", false)]
+    [InlineData(Reader.DeniedTheRegistry, "\"registries\":[\"STREAMS\"],", false)]
+    [InlineData(Reader.DeniedTheRegistryInThisProject, "\"registries\":[\"STREAMS\"],", false)]
+    [InlineData(Reader.DeniedTheRegistry, "\"registries\":[],", true)]
+    [InlineData(Reader.OfEverything, "\"registries\":null,", true)]
+    [InlineData(Reader.DeniedTheRegistry, "\"registries\":null,", false)]
+    [InlineData(Reader.OfEverything, "", true)]
+    [InlineData(Reader.WithoutTheRegistry, "", true)]
+    [InlineData(Reader.DeniedTheRegistry, "", false)]
+    [InlineData(Reader.DeniedTheRegistryInThisProject, "", false)]
+    public async Task The_panel_follows_the_rights_of_the_reader(Reader reader, string registries, bool shown)
+    {
+        var trace = $$"""
+            {"v":1,{{registries}}"inputs":[{"kind":"arg","code":"A","value":"5"},{"kind":"formula","code":"f","value":"0.7"}],"depends":[],"reads":[{"tables":[501],"columns":["V"],"conditions":[],"rows":1,"row":null,"value":"2","unit":null,"times":1}]}
+            """;
+
+        var step = await StepAsync(reader, trace, 0.7m);
+
+        Assert.Equal(shown ? "A=5,f=0.7" : "A=5,f=", string.Join(',', step.Inputs.Select(i => $"{i.Code}={i.Value}")));
+        Assert.Equal(shown ? "0.7" : null, step.Value);
+        Assert.Equal(shown, step.Reads is { Count: 1 });
+        Assert.Equal(!shown, step.ReadsHidden);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public async Task What_was_recorded_before_is_shown_as_before_and_reads_no_registry()
@@ -258,7 +291,7 @@ public sealed class RegistryMissVisibilityTests
             .HandleAsync(Document, Period, null, CancellationToken.None);
     }
 
-    private async Task<CalculationStepDto> StepAsync(Reader reader, string trace)
+    private async Task<CalculationStepDto> StepAsync(Reader reader, string trace, decimal? value = null)
     {
         var rows = Substitute.For<IRowStore>();
         rows.ResolveTableInstanceAsync(TableInstance, Arg.Any<CancellationToken>())
@@ -267,7 +300,7 @@ public sealed class RegistryMissVisibilityTests
         results.ReadCurrentRunProfileAsync(Document, Period, Arg.Any<CancellationToken>()).Returns(new CurrentRunProfile(1, Since, null));
         var traces = Substitute.For<ICalculationTraceReader>();
         traces.ReadRowStepsAsync(1, Period, Document, TableInstance, "R7", Arg.Any<int>(), Arg.Any<CancellationToken>())
-              .Returns([new CalculationStepRecord(1, 1, "X", "REGFIND('STREAMS', row.A)", null, trace, MaskedZeroReason.None, null)]);
+              .Returns([new CalculationStepRecord(1, 1, "X", "REGFIND('STREAMS', row.A)", value, trace, MaskedZeroReason.None, null)]);
 
         var answer = await Built<GetCalculationStepsHandler>(traces, results, rows, Access(Profile(reader)), User(), _registries)
             .HandleAsync(Document, Period, TableInstance, "R7", CancellationToken.None);
