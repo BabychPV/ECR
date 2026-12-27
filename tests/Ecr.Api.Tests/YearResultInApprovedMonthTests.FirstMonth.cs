@@ -80,7 +80,7 @@ public sealed partial class YearResultInApprovedMonthTests
 
         await EditAsync(30m, press);
         Assert.Single(await HeldAsync(writer, w));
-        await EditAsync(20m, press);
+        await EditAsync(press ? 20m : null, press);
         Assert.Single(await HeldAsync(writer, w));
 
         await EditAsync(10m, press);
@@ -88,7 +88,7 @@ public sealed partial class YearResultInApprovedMonthTests
         Assert.Empty(await HeldAsync(writer, w));
         Assert.Equal(inList, await IssuesInListAsync(writer, w));
 
-        async Task EditAsync(decimal value, bool pressed)
+        async Task EditAsync(decimal? value, bool pressed)
         {
             await PatchMayAsync(app, writer, w, value);
             if (pressed)
