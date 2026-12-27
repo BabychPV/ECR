@@ -99,6 +99,26 @@ public sealed class RptArchivedPermitCellTests(RptArchivedPermitCellWorld world,
     }
 
     /// <summary>
+    /// The same for the results of methodologies: the month of the result first, then the other months. Worked out for the whole archive, a report of one
+    /// document reserved memory for all of it (85 MB with 780,000 archived rows, now 7 MB) and did not finish in a minute.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "F171")]
+    [InlineData("rpt.v_CalculationResult", "HUNDRED", 100)]
+    [InlineData("rpt.v_CalculationResult", "THOUSAND", 1000)]
+    [InlineData("rpt.v_CalculationResultByPermit", "THOUSAND", 1000)]
+    public async Task A_result_of_an_archived_year_reads_its_own_months_and_no_others(string view, string document, int rows)
+    {
+        await world.ExpectAsync(fewRows: false);
+
+        var (shown, taken) = await world.RowsTakenAsync(document, alias: "[w]", view: view);
+
+        output.WriteLine($"{taken} rows of the archive for {shown} results");
+        Assert.Equal(rows, shown);
+        Assert.InRange(taken, rows, rows * 8L);
+    }
+
+    /// <summary>
     /// F229: the archive changes no number and no permit. Tables of a layout by month and of a year layout, months in columns or one per period, the permit
     /// column with a month of its own or without; forty rows each, the permits differ from month to month, some are missing, some rows are deleted.
     /// </summary>
@@ -298,13 +318,14 @@ public sealed class RptArchivedPermitCellWorld : IAsyncLifetime
     /// <param name="hint">A further hint for the query.</param>
     /// <param name="alias">Only the steps that read a table under this name.</param>
     /// <param name="list">The document is asked for in a list.</param>
-    internal async Task<(int Shown, long Taken)> RowsTakenAsync(string? document, string? hint = null, string? alias = null, bool list = false)
+    /// <param name="view">View.</param>
+    internal async Task<(int Shown, long Taken)> RowsTakenAsync(string? document, string? hint = null, string? alias = null, bool list = false, string view = "rpt.v_DocumentCellsByPermit")
     {
         await using var connection = await OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandTimeout = 300;
         command.CommandText =
-            "SET STATISTICS XML ON; SELECT * FROM rpt.v_DocumentCellsByPermit WHERE "
+            $"SET STATISTICS XML ON; SELECT * FROM {view} WHERE "
             + (document is null ? "DocumentKey LIKE N'OTHER%'" : list ? "DocumentId IN (SELECT Id FROM doc.Document WHERE BusinessKey = @document)" : "DocumentKey = @document") + " AND PeriodKey = 202601 "
             + (hint is null ? "OPTION (RECOMPILE);" : $"OPTION (RECOMPILE, {hint});");
         command.Parameters.AddWithValue("@document", (object?)document ?? DBNull.Value);
@@ -442,6 +463,16 @@ public sealed class RptArchivedPermitCellWorld : IAsyncLifetime
         UNION ALL
         SELECT r.PeriodKey, r.Id, r.PermitColumn, r.TableDefId, NULL, e.Id, 0, 0
           FROM #rows AS r JOIN dic.RegistryEntry AS e ON e.RegistryDefId = @reg AND e.Code = r.Permit JOIN #n AS n ON n.No <= r.Permits;
+
+        -- One result of a methodology for each row of the two documents of the price.
+        INSERT INTO calc.Methodology (Code, NameL10n) VALUES (N'ARCPERMIT', N'{}');
+        INSERT INTO calc.MethodologyVersion (MethodologyId, Version, Level, Status, CreatedAt, CreatedByUserId) VALUES (SCOPE_IDENTITY(), N'1', 0, 0, @t, 1);
+        DECLARE @mv int = SCOPE_IDENTITY();
+        INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt)
+        SELECT d.ProjectId, 202600 + n.No, d.Id, N'Current', @t, @t FROM doc.Document AS d JOIN #n AS n ON n.No <= {{Months}} WHERE d.BusinessKey IN (N'HUNDRED', N'THOUSAND');
+        INSERT INTO calc.CalculationResult (Id, PeriodKey, CalculationRunId, MethodologyVersionId, DocumentId, TableInstanceId, SourceRowKey, OutputCode, Value, UnitId)
+        SELECT NEXT VALUE FOR calc.CalculationResultSeq, r.PeriodKey, u.Id, @mv, u.DocumentId, r.TableInstanceId, r.RowKey, N'OUT', r.No, (SELECT MIN(Id) FROM uom.Unit)
+          FROM #rows AS r JOIN doc.Document AS d ON d.BusinessKey = r.DocKey JOIN calc.CalculationRun AS u ON u.DocumentId = d.Id AND u.PeriodKey = r.PeriodKey;
 
         -- The permit of the header: A, from February on B.
         INSERT INTO doc.DocumentHeaderValue (DocumentId, HeaderFieldDefId, ValueRegistryEntryId)
