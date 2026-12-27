@@ -32,6 +32,8 @@ public sealed class ReportViewsHealthCheck(
     /// <summary>Скільки символів причин потрапляє в опис картки.</summary>
     private const int MaxDetailsLength = 1500;
 
+    private static string Short(string text) => text.Length > MaxDetailsLength ? text[..MaxDetailsLength] + "…" : text;
+
     /// <inheritdoc />
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken)
     {
@@ -75,20 +77,41 @@ public sealed class ReportViewsHealthCheck(
             return HealthCheckResult.Healthy(waiting, new Dictionary<string, object>(StringComparer.Ordinal) { ["waitingRuns"] = failures.Count });
         }
 
-        // The views are there and work; only a report that takes all columns of such a table at once may be refused. Not Degraded.
-        if (failures.Count == 0 && status.TooWide() is { Count: > 0 } wide)
+        // The views are there and work: what one of them cannot give is said, with the way to get it. Not Degraded.
+        if (failures.Count == 0)
         {
-            var tables = string.Join(" | ", wide);
-            var tooWide = await Text(
-                "health.reportviews.tooWide",
-                "Report views are generated. Some tables may be too wide for a report that takes all their columns at once: {tables}. "
-                + "If such a report is refused, take fewer columns into one data set, or split the table in the template.",
-                new Dictionary<string, string>(StringComparer.Ordinal)
-                {
-                    ["tables"] = tables.Length > MaxDetailsLength ? tables[..MaxDetailsLength] + "…" : tables,
-                },
-                cancellationToken).ConfigureAwait(false);
-            return HealthCheckResult.Healthy(tooWide, new Dictionary<string, object>(StringComparer.Ordinal) { ["tooWide"] = wide.Count });
+            var said = new List<string>();
+            var counts = new Dictionary<string, object>(StringComparer.Ordinal);
+            if (status.TooWide() is { Count: > 0 } wide)
+            {
+                counts["tooWide"] = wide.Count;
+                said.Add(await Text(
+                    "health.reportviews.tooWide",
+                    "Report views are generated. Some tables may be too wide for a report that takes all their columns at once: {tables}. "
+                    + "If such a report is refused, take fewer columns into one data set, or split the table in the template.",
+                    new Dictionary<string, string>(StringComparer.Ordinal) { ["tables"] = Short(string.Join(" | ", wide)) },
+                    cancellationToken).ConfigureAwait(false));
+            }
+
+            if (status.NamesLeftOut() is { Count: > 0 } nameless)
+            {
+                counts["namesLeftOut"] = nameless.Count;
+                said.Add(await Text(
+                    "health.reportviews.namesLeftOut",
+                    "Some wide report views have no room for all name columns (names of links, units and sheets), so these are left out: {views}. "
+                    + "All numbers and ids are there. To get a name, join rpt.v_RegistryEntryName or rpt.v_UnitName by the id. "
+                    + "The first lines of each view list its missing names.",
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["views"] = Short(string.Join(", ", nameless.Select(v => $"rpt.{v.Key} ({v.Value.ToString(CultureInfo.InvariantCulture)})"))),
+                    },
+                    cancellationToken).ConfigureAwait(false));
+            }
+
+            if (said.Count > 0)
+            {
+                return HealthCheckResult.Healthy(string.Join(" ", said), counts);
+            }
         }
 
         if (failures.Count == 0)
