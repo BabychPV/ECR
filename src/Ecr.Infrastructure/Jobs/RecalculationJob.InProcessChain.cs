@@ -135,7 +135,8 @@ public sealed partial class RecalculationJob
 
     /// <summary>
     /// <see cref="BindingsAsync"/> of an in-process chain: once for the step and the rest of the plan (main's year job read
-    /// them once for the year); a step outside it (a month the plan gained later) reads its own.
+    /// them once for the year); a step outside it (a month the plan gained later) reads its own. G09: a later step asks whether the bindings are still
+    /// those of the plan, one short command a month: a month without a run is not marked by the change, so it has to be calculated with the new ones.
     /// </summary>
     /// <returns>The plan and whether it was read now (logged once).</returns>
     private async Task<(BindingPlan Plan, bool Read)> BindingsOnceAsync(
@@ -147,7 +148,8 @@ public sealed partial class RecalculationJob
             return (await BindingsAsync(request, periods, skippedSheets, ct).ConfigureAwait(false), true);
         }
 
-        if (scope.Bindings is { } known && periods.All(scope.BindingPeriods.Contains))
+        if (scope.Bindings is { } known && periods.All(scope.BindingPeriods.Contains)
+            && await BindingStampAsync(known.Tables, ct).ConfigureAwait(false) == known.BindingStamp)
         {
             return (known, false);
         }
@@ -159,4 +161,12 @@ public sealed partial class RecalculationJob
         scope.BindingPeriods.UnionWith(all);
         return (plan, true);
     }
+
+    /// <summary>The stamp of the active bindings of the tables as it is now (<see cref="BindingPlan.BindingStamp"/>).</summary>
+    private Task<long> BindingStampAsync(IReadOnlyList<int> tableDefIds, CancellationToken ct)
+        => tableDefIds.Count == 0
+            ? Task.FromResult(0L)
+            : db.CalculationBindings.AsNoTracking()
+                .Where(b => b.IsActive && tableDefIds.Contains(b.TableDefId))
+                .SumAsync(b => (long)b.Id * b.Id, ct);
 }
