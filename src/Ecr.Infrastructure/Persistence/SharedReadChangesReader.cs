@@ -357,12 +357,24 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
         SELECT t.TableRowId, t.ColumnDefId
           FROM OPENJSON(@totals) WITH (TableRowId bigint, ColumnDefId int, FirstLateRow bigint) AS t
           JOIN @added AS a ON a.TableRowId = t.FirstLateRow
+          JOIN cfg.ColumnDef AS n ON n.Id = t.ColumnDefId
          OUTER APPLY (SELECT TOP (1) c.Id, c.Reason
                         FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt)))
                        WHERE c.DocumentId = @document AND c.TableRowId = t.TableRowId AND c.ColumnDefId = t.ColumnDefId AND c.ChangedAt >= ISNULL(a.At, '0001-01-01')
                          AND c.Origin = N'{CellChangeOrigins.Recalculation}'
                        ORDER BY c.ChangedAt DESC, c.Id DESC) AS w
-         WHERE (w.Id IS NOT NULL OR a.At IS NULL) AND ISNULL(w.Reason, N'') <> N'{LateRows.LeftOutReason}'
+         -- A move keeps the row and gives the cell the column of the new version; the journal keeps the old one. The same code is the same
+         -- column. A record under a code the present version doesn't have may be of this total too: then nobody can tell.
+         OUTER APPLY (SELECT TOP (1) c.Id, c.Reason, CASE WHEN o.Code = n.Code THEN 0 ELSE 1 END AS OtherCode
+                        FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId)))
+                        JOIN cfg.ColumnDef AS o ON o.Id = c.ColumnDefId
+                       WHERE w.Id IS NULL AND c.DocumentId = @document AND c.TableRowId = t.TableRowId AND c.ColumnDefId <> t.ColumnDefId
+                         AND c.ChangedAt >= ISNULL(a.At, '0001-01-01') AND c.Origin = N'{CellChangeOrigins.Recalculation}'
+                         AND (o.Code = n.Code
+                              OR NOT EXISTS (SELECT 1 FROM cfg.ColumnDef AS p WHERE p.TableDefId = n.TableDefId AND p.Code = o.Code AND p.IsDeleted = 0))
+                       ORDER BY OtherCode, c.ChangedAt DESC, c.Id DESC) AS v
+         WHERE (w.Id IS NOT NULL OR v.Id IS NOT NULL OR a.At IS NULL)
+           AND (v.OtherCode = 1 OR COALESCE(w.Reason, v.Reason, N'') <> N'{LateRows.LeftOutReason}')
         OPTION (LOOP JOIN);
         """;
 
@@ -411,6 +423,12 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
     /// One command. The moment of a row costs the index entries of the journal of rows between the approval and the row, once for each table the
     /// totals read; each total then costs one search by its cell in the months of the journal since that moment. The totals are cells the
     /// calculation has in memory anyway.
+    /// <para>
+    /// Two steps cost more, at every calculation that asks. After a move to another version the entry of the late row is searched without its
+    /// table: every entry of the first month between the approval and the row, and all entries since the approval if it is never found. A total
+    /// without a record under its present column reads the records of its row since the late row; one that is held after a move is not written,
+    /// so it does that until January is returned. Neither price is measured.
+    /// </para>
     /// </remarks>
     public async Task<IReadOnlySet<CellAddress>> CountedWithLateRowsAsync(
         long documentId, PeriodKey firstPeriod, IReadOnlyCollection<TotalOverLateRows> totals, CancellationToken ct)
