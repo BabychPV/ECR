@@ -387,7 +387,7 @@ public sealed partial class DocumentVersionMigrationTests
     /// The views of a template version. The job of the host over all templates makes the same views and may take a template over; the generator then
     /// asks to come again later (<see cref="Ecr.Infrastructure.Jobs.JobDeferredException"/>), as the queue does. After the last attempt its reason is the failure.
     /// </summary>
-    private static async Task GenerateViewsAsync(Ecr.Infrastructure.Reporting.ReportViewGenerator generator, int templateVersionId)
+    internal static async Task GenerateViewsAsync(Ecr.Infrastructure.Reporting.ReportViewGenerator generator, int templateVersionId)
     {
         const int attempts = 10;
         for (var attempt = 1; ; attempt++)
