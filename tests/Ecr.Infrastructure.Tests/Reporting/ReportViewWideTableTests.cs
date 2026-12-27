@@ -621,6 +621,42 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
             preview.Rows.Select(r => (Convert.ToInt64(r[at.IndexOf("_DocumentId")], CultureInfo.InvariantCulture), (string)r[at.IndexOf("_RowKey")]!)));
     }
 
+    /// <summary>
+    /// Every view of a year sheet with 1,000 calculated columns, the most a view takes, answers a report that asks for all columns: the time goes
+    /// into the plan, there are no rows. Processor time, not the clock. A plan asked for as XML takes minutes to send and says nothing of a report.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "rpt-wide-view-row-size")]
+    public async Task A_report_of_all_columns_of_the_widest_year_sheet_is_planned_in_seconds()
+    {
+        const int LimitMs = 30_000;   // measured: 9,400 to 11,700 for each of the five views on 2025
+        var columns = Codes("K", 1000, CellDataType.Calculated).Select((c, i) => c with { Month = (byte)((i % 12) + 1) }).ToList();
+        var (templateId, tpl) = await NewTemplateAsync();
+        var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, columns);
+        await SetLayoutAsync(v.VersionId, 1);
+        await BindAsync(v, columns);
+        await GenerateAsync(v.VersionId, routing: false);
+        var views = (await QueryAsync($"SELECT name FROM sys.views WHERE schema_id = SCHEMA_ID(N'rpt') AND name LIKE N'v[_]{tpl}[_]%' ORDER BY name"))
+            .Select(r => (string)r[0]!).ToList();
+        Assert.Contains($"v_{tpl}_S_T", views);
+        Assert.Contains($"v_{tpl}_S_T_v1", views);
+
+        var used = new List<(string View, int Ms)>();
+        foreach (var view in views)
+        {
+            await using var connection = new SqlConnection(_sql.ConnectionString + ";Pooling=false");
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandTimeout = 300;
+            command.CommandText = $"SELECT * FROM rpt.[{view}] OPTION (RECOMPILE)";
+            await command.ExecuteNonQueryAsync();
+            command.CommandText = "SELECT cpu_time FROM sys.dm_exec_sessions WHERE session_id = @@SPID";
+            used.Add((view, Convert.ToInt32(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture)));
+        }
+
+        Assert.True(used.All(u => u.Ms < LimitMs), $"processor time, the limit is {LimitMs} ms: {string.Join(", ", used.Select(u => $"{u.View} {u.Ms}"))}");
+    }
+
     /// <summary>AC-P: the preview of a wide data set runs the same number of statements for one document and for two hundred.</summary>
     [Fact]
     [Trait("Requirement", "rpt-wide-view-row-size")]
