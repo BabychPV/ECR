@@ -9244,12 +9244,19 @@ reopened, or a person leaves the approved one.
 - A column without a unit of its own whose rows have different units shows one total for each unit, in the order the units first appear, and no sum
   over them. Nothing is converted; units are compared by id. Rows without a unit have a total of their own, without a unit. A column with one unit in
   all its rows, or with none known, has one total as before.
-- The unit of a number: the cell in the unit column that stands right after its column (a hidden or denied one is not used), else `RowDef.UnitId`.
+- The unit of a number: the cell in the unit column that follows its group of number columns ("amount, amount, unit": both amounts; a text column
+  between ends the group; a number column with a unit of its own keeps it; a hidden or denied unit column is not used), else `RowDef.UnitId`.
   `RowUnits` is the only place that knows it. The page gets it as `ColumnDto.unitColumnCode` and `RowDto.unitId` (compact row: `u`).
 - `ColumnTotalDto.units: [{ unitId, sum, count }]` in `GET …/totals` and in the totals of `POST …/query`; absent when no row of the column has a unit
-  of its own. `sum` and `count` stay over all rows: the sum of a selected column of a long table is taken from them.
-- Such columns are read with their unit column by the projected read and not summed by the database: one projected read
-  more with its question about the archive, whatever the number of rows, and nothing for a table without them. Exports and reports have no totals of columns. The sum of cells a person selects still goes over units.
+  of its own. `sum` and `count` stay over all rows and are not shown.
+- The database groups by column and unit: one statement for each unit column (one if only template rows have units), one more if an unfilled cell has
+  a number by default, one question about the archive for each; nothing for a table without such columns. One line for each column and unit comes
+  back, whatever the number of rows. Measured with 14,400 rows, warm: 1.3 s for one column, 2.3-4.3 s for 60 (the plain sum of 60 columns: 1.3 s), on a busy PC.
+  Read cell by cell as before: methodology numbers, month columns of another period, columns with row defaults, cells with text, the archive.
+- With rows added after the approval of the first month (F13) the late rows are taken off the total of their unit; a unit that had only them is gone.
+- The sum and the average of cells or whole columns that a person selects follow the same rule: one for each unit, also when the columns have
+  different units of their own; the count is over all. One unit, or none known: one sum, without a name, as before.
+- Exports and reports have no totals of columns.
 
 ## A project of quarters is not made with month columns (batch 23, F250)
 

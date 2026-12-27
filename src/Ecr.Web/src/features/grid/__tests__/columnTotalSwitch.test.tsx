@@ -183,7 +183,7 @@ describe('F193: the total of a column is switched off in the template', () => {
     };
     render(
       <MantineProvider>
-        <SelectionSums source={source} totals={columnTotals(view)} totalsNote={null}>
+        <SelectionSums unitName={String} source={source} totals={columnTotals(view)} totalsNote={null}>
           nothing
         </SelectionSums>
       </MantineProvider>,

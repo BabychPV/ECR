@@ -1755,15 +1755,21 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     return (serverTotals?.status === 'ready' && loaded !== undefined ? serverTotals.view?.(loaded, pending, overrides) : undefined) ?? new Map();
   }, [totalsStatus, serverTotals, localTotals, filteredView, fullSlice, paged.view, pending, overrides]);
 
-  // E06: totals by the units of the rows are named also where no column holds a unit; the same request as above.
-  const totalUnits = useMemo(() => [...totals.values()].some((total) => total.units !== undefined), [totals]);
+  // E06: sums by the units of the rows are named also where no column holds a unit; the same request as above. A long table: its rows may not be
+  // here yet, the totals know it.
+  const rowUnits = useMemo(() => baseView?.rows.some((row) => row.unitId != null) === true, [baseView]);
+  const totalUnits = useMemo(() => [...totals.values()].some((total) => total.units !== undefined || total.unit !== undefined), [totals]);
   useQuery({
     queryKey: queryKeys.units.all(),
     queryFn: () => apiFetch<UnitRef[]>('/api/v1/units'),
-    enabled: totalUnits,
+    enabled: rowUnits || totalUnits,
     staleTime: 60 * 60 * 1000,
   });
-  const unitName = useCallback((unitId: number) => unitCellDisplay(unitId, units.data), [units.data]);
+  // The unit of a whole column needs no list: its name came with the table.
+  const unitName = useCallback(
+    (unitId: number) => baseView?.columns.find((column) => column.unitId === unitId)?.unitSymbol ?? unitCellDisplay(unitId, units.data),
+    [baseView, units.data],
+  );
 
   // ⛔ `P2`: columns do NOT depend on the totals map directly. It is needed only by the totals cell
   // tooltip, and a new map (deferred computation, every edit) would rebuild
@@ -4445,6 +4451,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           shownSum={shownSum}
           totals={longTable ? totals : null}
           totalsNote={totalsNote}
+          unitName={unitName}
         />
       )}
 

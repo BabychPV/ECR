@@ -43,6 +43,8 @@ export interface ColumnTotal {
   readonly count: number;
   /** E06: the rows have different units - one sum for each, in the order they first appear. Then `sum` is over all of them and is never shown. */
   readonly units?: readonly UnitTotal[];
+  /** E06: the unit that all these rows have, where the column has none of its own; absent - none is known. The total is shown as ever. */
+  readonly unit?: number;
 }
 
 /** The sum of the rows of one unit; `unitId: null` - the rows whose unit is not known. */
@@ -389,7 +391,7 @@ function* columnSteps(slice: TableSliceDto, column: ColumnDto, overlay: TotalsOv
 export function totalOfUnits(units: readonly UnitTotal[]): ColumnTotal | null {
   const [first] = units;
   if (first === undefined) return null;
-  if (units.length === 1) return { sum: first.sum, count: first.count };
+  if (units.length === 1) return { sum: first.sum, count: first.count, ...(first.unitId === null ? {} : { unit: first.unitId }) };
 
   return { sum: sumOf(units.map((unit) => unit.sum)), count: units.reduce((count, unit) => count + unit.count, 0), units };
 }
