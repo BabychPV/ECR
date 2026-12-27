@@ -356,22 +356,8 @@ public static class PermitCoverageIssues
                     continue;
                 }
 
-                var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
-                {
-                    ["month"] = unit.Label,
-                    ["column"] = MessageNames.Text(cell.HeaderL10n, language, cell.Code),
-                    ["permits"] = permits,
-                };
-                messages.Add(new ValidationMessage(
-                    ValidationSeverity.Error,
-                    SplitRuleCode,
-                    ValidationMessageTemplates.Render(ValidationMessageTemplates.PermitSplitNeeded, language, parameters),
-                    table.Id,
-                    rowKey,
-                    cell.Code,
-                    BlocksSave: false,
-                    MessageKey: ValidationMessageTemplates.PermitSplitNeeded,
-                    Params: parameters));
+                messages.Add(SplitMessage(
+                    table.Id, rowKey, cell, unit.Label, permits, rowCells.GetValueOrDefault(cell.Id)?.ValueNumeric, cellParts, inMonth.Count, language));
             }
         }
 
@@ -482,22 +468,8 @@ public static class PermitCoverageIssues
                             continue;
                         }
 
-                        var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
-                        {
-                            ["month"] = unit.Label,
-                            ["column"] = MessageNames.Text(cell.HeaderL10n, language, cell.Code),
-                            ["permits"] = permits,
-                        };
-                        messages.Add(new ValidationMessage(
-                            ValidationSeverity.Error,
-                            SplitRuleCode,
-                            ValidationMessageTemplates.Render(ValidationMessageTemplates.PermitSplitNeeded, language, parameters),
-                            table.Id,
-                            rowKey,
-                            cell.Code,
-                            BlocksSave: false,
-                            MessageKey: ValidationMessageTemplates.PermitSplitNeeded,
-                            Params: parameters));
+                        messages.Add(SplitMessage(
+                            table.Id, rowKey, cell, unit.Label, permits, byColumn.GetValueOrDefault(cell.Id)?.ValueNumeric, cellParts, inMonth.Count, language));
                     }
                 }
             }
@@ -554,6 +526,39 @@ public static class PermitCoverageIssues
                 MessageKey: ValidationMessageTemplates.PermitPartsOutOfDate,
                 Params: parameters));
         }
+    }
+
+    /// <summary>The number of a shared month has to be divided: it has no parts yet, or all its parts are there and give another number.</summary>
+    private static ValidationMessage SplitMessage(
+        int tableDefId, string rowKey, ColumnDef cell, string month, string permits, decimal? number,
+        List<Domain.Entities.Documents.CellPermitPart> cellParts, int partCount, string language)
+    {
+        var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["month"] = month,
+            ["column"] = MessageNames.Text(cell.HeaderL10n, language, cell.Code),
+            ["permits"] = permits,
+        };
+        var key = ValidationMessageTemplates.PermitSplitNeeded;
+        if (Permits.History.PermitHistoryReader.IsSplit(cellParts, partCount))
+        {
+            var entered = cellParts.Where(p => p.PartNo <= partCount).Sum(p => p.ValueNumeric ?? 0m);
+            key = ValidationMessageTemplates.PermitSplitDiffers;
+            parameters["number"] = Permits.History.PermitHistoryReader.Shown(number);
+            parameters["entered"] = Permits.History.PermitHistoryReader.Shown(entered);
+            parameters["difference"] = Permits.History.PermitHistoryReader.Shown(number - entered);
+        }
+
+        return new ValidationMessage(
+            ValidationSeverity.Error,
+            SplitRuleCode,
+            ValidationMessageTemplates.Render(key, language, parameters),
+            tableDefId,
+            rowKey,
+            cell.Code,
+            BlocksSave: false,
+            MessageKey: key,
+            Params: parameters);
     }
 
     /// <summary>The rule of the history page: the parts of a formula's number, also of a manual one in its place, must give it.</summary>
