@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { t } from '@/shared/i18n';
 import { formatTime } from '@/shared/format';
 import { afterFormulasOf, type AfterFormulas } from './calcStatusModel';
+import { afterFormulasText } from './afterFormulasText';
 import { useOwnRecalculation } from './ownRecalculation';
 import { calcStatusQuery, knowsJobsOfLastEdit, validCalcStatus } from './useDocumentCalcStatus';
 
@@ -28,23 +29,6 @@ const Marks = {
   owed: 'owed',
   unread: 'unread',
 } as const satisfies Partial<Record<AfterFormulas, string>>;
-
-function wordsOf(state: Exclude<AfterFormulas, 'checking' | 'done'>): string {
-  switch (state) {
-    case 'calculating':
-      return t('grid.formulasReady.calculating');
-    case 'otherMonths':
-      return t('grid.formulasReady.otherMonths');
-    case 'failed':
-      return t('grid.formulasReady.failed');
-    case 'stale':
-      return t('grid.formulasReady.stale');
-    case 'owed':
-      return t('grid.formulasReady.owed');
-    case 'unread':
-      return t('grid.formulasReady.unread');
-  }
-}
 
 /**
  * F80: the line above a table after an edit. It used to follow only the formulas and said «Recalculated» while the header, which follows
@@ -73,7 +57,7 @@ function Line({
 
   const [mark, text] = ((): readonly [string, string] => {
     if (state === 'checking') return ['running', t('grid.recalculating')];
-    if (state !== 'done') return [Marks[state], wordsOf(state)];
+    if (state !== 'done') return [Marks[state], afterFormulasText(state)];
     if (problem === 'notRead') return ['notRead', t('grid.recalculatedNotRead')];
     if (problem === 'held') return ['held', t('grid.recalculatedHeld')];
     return ['succeeded', t('grid.recalculated', { time: run?.endedAt == null ? formulasAt : formatTime(new Date(run.endedAt)) })];

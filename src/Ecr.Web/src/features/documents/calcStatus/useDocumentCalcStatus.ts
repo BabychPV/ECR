@@ -73,6 +73,11 @@ function noteMoments(client: QueryClient, documentId: number, periodKey: number,
   }
 }
 
+/** Whether the server read `a` before `b`, by its own clock; without the moments (an older server) nothing is known. */
+function readEarlier(a: DocumentCalcStatus, b: DocumentCalcStatus | undefined): boolean {
+  return a.readAt != null && b?.readAt != null && Date.parse(a.readAt) < Date.parse(b.readAt);
+}
+
 /** The formulas of an edit have ended, and no answer read after that is at hand: ask the server. */
 export function askCalcStatusAgain(client: QueryClient, documentId: number, periodKey: number): void {
   noteMoments(client, documentId, periodKey, { notBefore: Date.now() });
@@ -95,6 +100,8 @@ export function calcStatusQuery(documentId: number, periodKey: number) {
       // The state that came with the end of an edit's job (`settle`) is newer than this question.
       const newer = momentsOf(client, documentId, periodKey).readAt > askedAt ? client.getQueryData<DocumentCalcStatus>(calcStatusKey(documentId, periodKey)) : undefined;
       if (newer !== undefined) return newer;
+      const shown = client.getQueryData<DocumentCalcStatus>(calcStatusKey(documentId, periodKey));
+      if (shown !== undefined && readEarlier(answer, shown)) return shown;
       noteMoments(client, documentId, periodKey, { readAt: askedAt });
 
       return answer;
@@ -188,7 +195,7 @@ export function setCalcStatusIfNotNewer(
 ): boolean {
   const key = calcStatusKey(documentId, periodKey);
   const updatedAt = queryClient.getQueryState(key)?.dataUpdatedAt ?? 0;
-  if (updatedAt > askedAt) return false;
+  if (updatedAt > askedAt || readEarlier(data, queryClient.getQueryData<DocumentCalcStatus>(key))) return false;
   queryClient.setQueryData(key, data);
   noteMoments(queryClient, documentId, periodKey, { readAt: askedAt });
   return true;
@@ -199,13 +206,22 @@ export function setCalcStatusIfNotNewer(
  * the edit has left behind; an answer the chip got while the server was waiting does not. Before, that one stayed («newer» by the time it
  * came), the wait window was closed (`markRecalcSeenAfterSave`), and the header learned of the run 15 s later or not at all.
  *
- * @returns Whether it was put; `false` - the answer has no state (an older server).
+ * An answer can also stay long on its way: what the server has read later, by its own clock, is not put back.
+ *
+ * @returns `put`; `newer` - the page has a state read later, which knows those jobs too; `none` - the answer has no state (an older server).
  */
-export function setCalcStatusOfEndedJob(queryClient: QueryClient, documentId: number, periodKey: number, data: DocumentCalcStatus): boolean {
-  if (validCalcStatus(data) === undefined) return false;
-  queryClient.setQueryData(calcStatusKey(documentId, periodKey), data);
+export function setCalcStatusOfEndedJob(
+  queryClient: QueryClient,
+  documentId: number,
+  periodKey: number,
+  data: DocumentCalcStatus,
+): 'put' | 'newer' | 'none' {
+  if (validCalcStatus(data) === undefined) return 'none';
+  const key = calcStatusKey(documentId, periodKey);
+  const newer = readEarlier(data, queryClient.getQueryData<DocumentCalcStatus>(key));
+  if (!newer) queryClient.setQueryData(key, data);
   noteMoments(queryClient, documentId, periodKey, { readAt: Date.now() });
-  return true;
+  return newer ? 'newer' : 'put';
 }
 
 /** ✎ DOCUX L4: the document's calculation state from the server; polled while there is a job or results are stale. */

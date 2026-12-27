@@ -7,8 +7,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'grid.formulasReady.failed', N'en', N'Formulas ready, but the last recalculation of the document failed: see the calculation state at the top of the page', 1),
     (N'grid.formulasReady.stale', N'en', N'Formulas ready, but the results of the methodologies are out of date: recalculate the sheet', 1),
     (N'grid.formulasReady.unread', N'en', N'Formulas ready; whether the methodologies are calculated could not be read: reload the page', 1),
-    (N'document.head.waitOtherMonths', N'en', N'Wait: recalculating other months', 1),
-    (N'document.notices.submitWaitsOtherMonths', N'en', N'Other months of the document are still being recalculated — the sheet can be submitted or approved as soon as they finish (usually within a minute)', 1)
+    (N'document.head.waitOtherMonths', N'en', N'Wait: recalculating other months', 1)
   ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
@@ -26,9 +25,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'grid.formulasReady.unread', N'ru', N'Формулы готовы; не удалось узнать, рассчитаны ли методологии: обновите страницу'),
     (N'grid.formulasReady.unread', N'kz', N'Формулалар дайын; әдістемелердің есептелгенін білу мүмкін болмады: бетті жаңартыңыз'),
     (N'document.head.waitOtherMonths', N'ru', N'Подождите: пересчёт других месяцев'),
-    (N'document.head.waitOtherMonths', N'kz', N'Күтіңіз: басқа айлар қайта есептелуде'),
-    (N'document.notices.submitWaitsOtherMonths', N'ru', N'Другие месяцы документа ещё пересчитываются — лист можно будет подать или утвердить сразу после окончания (обычно в течение минуты)'),
-    (N'document.notices.submitWaitsOtherMonths', N'kz', N'Құжаттың басқа айлары әлі қайта есептелуде — аяқталған соң парақты бірден тапсыруға немесе бекітуге болады (әдетте бір минут ішінде)')
+    (N'document.head.waitOtherMonths', N'kz', N'Күтіңіз: басқа айлар қайта есептелуде')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
