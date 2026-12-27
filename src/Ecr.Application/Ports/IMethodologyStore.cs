@@ -909,7 +909,11 @@ public sealed record ScriptOutputRow(string Code, int UnitId, int Ordinal, bool 
 /// <param name="MonthNumber">Номер місяця 1..12 для місячної колонки.</param>
 /// <param name="UnitId">Одиниця колонки.</param>
 public sealed record LiveColumn(
-    int Id, string Code, Ecr.Domain.Enums.CellDataType DataType, bool IsMonthColumn, byte? MonthNumber, int? UnitId);
+    int Id, string Code, Ecr.Domain.Enums.CellDataType DataType, bool IsMonthColumn, byte? MonthNumber, int? UnitId)
+{
+    /// <summary>The column has one value for the whole year (<see cref="Templates.PublishChecks.HasOneValueForYear"/>), so the result of a month has no place.</summary>
+    public bool IsOnceForYear { get; init; }
+}
 
 /// <summary>Таблиця з останньої опублікованої версії шаблону (MS, план 5.3).</summary>
 /// <param name="TemplateId">Шаблон.</param>
