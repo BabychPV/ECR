@@ -9278,6 +9278,7 @@ reopened, or a person leaves the approved one.
   14,400 rows (F11, SQL Server 2022 Developer, warm, a busy PC): 12 pairs "amount, unit" 128,000 pages and 2.1 s, one statement for each pair took
   1,294,000 pages and 9.3 s; 60 number columns before one unit column 111,000 pages and 3 s, one pair 108,000 pages and 0.7 s, as before: the unit
   is looked up once for each row and unit column, not for each number. A statement may take 3 % of the memory for queries (35 MB there, 14 MB used).
+  Each question makes its own plan (11-114 ms): the plan of a table of five rows took 24.6 s for 14,400 rows on 2019 Express, its own 2.4 s.
   Read cell by cell as before: methodology numbers, month columns of another period, columns with row defaults, cells with text, the archive.
 - With rows added after the approval of the first month (F13) the late rows are taken off the total of their unit; a unit that had only them is gone.
 - The sum and the average of cells or whole columns that a person selects follow the same rule: one for each unit, also when the columns have

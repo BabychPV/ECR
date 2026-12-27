@@ -78,9 +78,10 @@ public sealed class TableTotalsReader(EcrDbContext db, ArchiveAwareCellReader? a
 
     /// <summary>
     /// F11: the server doesn't know how many columns the parameter names and would set aside ten to fifty times the memory it uses (up to
-    /// 402 MB measured, 10 MB used); many people open a table at once.
+    /// 402 MB measured, 10 MB used); many people open a table at once. A new plan for each question (11-114 ms measured): one made for a table of
+    /// five rows took 24.6 s instead of 2.4 s for 14,400 rows, because it had the memory of five.
     /// </summary>
-    private const string OneThreadLittleMemory = " OPTION (MAXDOP 1, MAX_GRANT_PERCENT = 3);";
+    private const string OneThreadLittleMemory = " OPTION (RECOMPILE, MAXDOP 1, MAX_GRANT_PERCENT = 3);";
 
     /// <summary>
     /// E06: numbers by column and unit where all columns take their unit from one place. The unit is looked up below the numbering of the rows,
