@@ -730,7 +730,7 @@ public sealed partial class SqlDataSource(
         {
             return new BusinessRuleException(
                 SourceUnavailable,
-                $"SQL-джерело {source.Code} закрило з'єднання під час входу (помилка SQL Server {number}, кореляція {LogConnectFailure(source.Code, raw, number, known)}); подробиці — в журналі сервера.",
+                $"SQL source {source.Code} closed the connection during the sign-in (SQL Server error {number}, correlation {LogConnectFailure(source.Code, raw, number, known)}); the server log has the details.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-INT-0503.signInDropped",
