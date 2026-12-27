@@ -370,6 +370,8 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
          WHERE a.At IS NULL;
 
         -- LeftOut: what the last calculation says; NULL - there is no record under the present column.
+        -- The index is one for each month, so it gives no order over them, and it doesn't know the reason: read in one step, every record of the total was
+        -- looked up before the newest was chosen. So the records are put in order from the index alone (TOP cuts nothing), then looked up from the newest.
         DECLARE @total TABLE (TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, FirstLateRow bigint NOT NULL, LeftOut int NULL,
                               PRIMARY KEY (TableRowId, ColumnDefId, FirstLateRow));
         INSERT INTO @total (TableRowId, ColumnDefId, FirstLateRow, LeftOut)
@@ -378,10 +380,13 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
                   FROM OPENJSON(@totals) WITH (TableRowId bigint, ColumnDefId int, FirstLateRow bigint) AS j) AS t
           JOIN @added AS a ON a.TableRowId = t.FirstLateRow
          OUTER APPLY (SELECT TOP (1) CASE WHEN c.Reason = N'{LateRows.LeftOutReason}' THEN 1 ELSE 0 END AS LeftOut
-                        FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt)))
-                       WHERE c.DocumentId = @document AND c.TableRowId = t.TableRowId AND c.ColumnDefId = t.ColumnDefId AND c.ChangedAt >= ISNULL(a.At, '0001-01-01')
-                         AND c.Origin = N'{CellChangeOrigins.Recalculation}'
-                       ORDER BY c.ChangedAt DESC, c.Id DESC) AS w
+                        FROM (SELECT TOP (2147483647) k.ChangedAt, k.Id
+                                FROM aud.CellChange AS k WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt)))
+                               WHERE k.DocumentId = @document AND k.TableRowId = t.TableRowId AND k.ColumnDefId = t.ColumnDefId AND k.ChangedAt >= ISNULL(a.At, '0001-01-01')
+                               ORDER BY k.ChangedAt DESC, k.Id DESC) AS i
+                       INNER LOOP JOIN aud.CellChange AS c WITH (FORCESEEK (PK_CellChange (ChangedAt, Id))) ON c.ChangedAt = i.ChangedAt AND c.Id = i.Id
+                       WHERE c.Origin = N'{CellChangeOrigins.Recalculation}'
+                       ORDER BY i.ChangedAt DESC, i.Id DESC) AS w
         OPTION (LOOP JOIN);
 
         -- A move keeps the row and gives the cell the column of the new version; the journal keeps the old one. The same code is the same column.
@@ -410,11 +415,14 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
           JOIN cfg.ColumnDef AS n ON n.Id = t.ColumnDefId
          OUTER APPLY (SELECT TOP (1) o.Lost, z.LeftOut
                         FROM @older AS o
-                       CROSS APPLY (SELECT TOP (1) c.ChangedAt, c.Id, CASE WHEN c.Reason = N'{LateRows.LeftOutReason}' THEN 1 ELSE 0 END AS LeftOut
-                                      FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt)))
-                                     WHERE c.DocumentId = @document AND c.TableRowId = o.TableRowId AND c.ColumnDefId = o.ColumnDefId AND c.ChangedAt >= ISNULL(a.At, '0001-01-01')
-                                       AND c.Origin = N'{CellChangeOrigins.Recalculation}'
-                                     ORDER BY c.ChangedAt DESC, c.Id DESC) AS z
+                       CROSS APPLY (SELECT TOP (1) i.ChangedAt, i.Id, CASE WHEN c.Reason = N'{LateRows.LeftOutReason}' THEN 1 ELSE 0 END AS LeftOut
+                                      FROM (SELECT TOP (2147483647) k.ChangedAt, k.Id
+                                              FROM aud.CellChange AS k WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt)))
+                                             WHERE k.DocumentId = @document AND k.TableRowId = o.TableRowId AND k.ColumnDefId = o.ColumnDefId AND k.ChangedAt >= ISNULL(a.At, '0001-01-01')
+                                             ORDER BY k.ChangedAt DESC, k.Id DESC) AS i
+                                     INNER LOOP JOIN aud.CellChange AS c WITH (FORCESEEK (PK_CellChange (ChangedAt, Id))) ON c.ChangedAt = i.ChangedAt AND c.Id = i.Id
+                                     WHERE c.Origin = N'{CellChangeOrigins.Recalculation}'
+                                     ORDER BY i.ChangedAt DESC, i.Id DESC) AS z
                        WHERE t.LeftOut IS NULL AND o.TableRowId = t.TableRowId AND o.ColumnDefId <> t.ColumnDefId AND (o.Code = n.Code OR o.Lost = 1)
                        ORDER BY o.Lost, z.ChangedAt DESC, z.Id DESC) AS v
          WHERE (t.LeftOut IS NOT NULL OR v.LeftOut IS NOT NULL OR a.At IS NULL)
