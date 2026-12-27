@@ -165,39 +165,6 @@ internal static partial class ApprovedReadsMark
                 .ToDictionary(a => (a.SheetDefId, a.PeriodKey)));
     }
 
-    /// <summary>The pages of the approved copies: a copy that has none in a month reads the original there.</summary>
-    private sealed class CopyPages(HashSet<(long SheetCopyId, int PeriodKey, string TableCode)> pages)
-    {
-        public static CopyPages None { get; } = new([]);
-
-        /// <summary>Whether a script of the approved sheet reads the page; one of which the copy is not known is read by everybody.</summary>
-        /// <param name="target">The approved sheet.</param>
-        /// <param name="sheetCopyId">The copy the page is on, 0 - the original.</param>
-        /// <param name="periodKey">Its month.</param>
-        /// <param name="tableCode">Its table.</param>
-        public bool IsRead(Target target, long? sheetCopyId, int periodKey, string tableCode)
-            => sheetCopyId is not { } copy || copy == (target.SheetCopyId ?? 0)
-               || (copy == 0 && !pages.Contains((target.SheetCopyId ?? 0, periodKey, tableCode)));
-    }
-
-    /// <summary>Nothing is asked of a document whose approved sheets are all originals.</summary>
-    private static async Task<CopyPages> CopyPagesAsync(EcrDbContext db, long documentId, List<Target> targets, CancellationToken ct)
-    {
-        var copies = targets.Select(t => t.SheetCopyId).OfType<long>().Distinct().ToList();
-        return copies.Count == 0
-            ? CopyPages.None
-            : new CopyPages(
-            [
-                .. (await db.TableInstances
-                        .AsNoTracking()
-                        .Where(i => i.DocumentId == documentId && i.SheetCopyId != null && copies.Contains(i.SheetCopyId.Value))
-                        .Join(db.TableDefs, i => i.TableDefId, t => t.Id, (i, t) => new { i.SheetCopyId, i.PeriodKeyValue, t.Code })
-                        .ToListAsync(ct)
-                        .ConfigureAwait(false))
-                    .Select(i => (i.SheetCopyId!.Value, i.PeriodKeyValue, i.Code)),
-            ]);
-    }
-
     private static readonly IReadOnlyDictionary<int, long> NoMirrors = new Dictionary<int, long>();
 
     /// <summary>
@@ -281,8 +248,8 @@ internal static partial class ApprovedReadsMark
             .ToListAsync(ct);
 
     /// <summary>
-    /// When the first row that the approved sheet may read was added or deleted; <c>null</c> - none. A changed row counts as a change of every column of
-    /// its table, so the same rule as for a value says who reads it and from which months.
+    /// When the first row that a methodology of the approved sheet may read was added or deleted; <c>null</c> - none. A changed row counts as
+    /// a change of every column of its table, so the same rule as for a value says who reads it and from which months.
     /// </summary>
     /// <remarks>
     /// A table is known by its code: after a migration the journal still names the table of the version of before. <paramref name="approvals"/>:
@@ -290,7 +257,7 @@ internal static partial class ApprovedReadsMark
     /// </remarks>
     private static async Task<DateTime?> RowsReadAsync(
         EcrDbContext db, ScriptRuntimeStore runtime, IReadOnlyList<MethodologyEdge> edges, VersionReads version, Target target,
-        List<RowsChanged> rows, RowApprovals approvals, CopyPages copies,
+        List<RowsChanged> rows, RowApprovals approvals,
         Dictionary<(int Version, int Sheet, int Month, int Table), bool> known, CancellationToken ct)
     {
         DateTime? first = null;
@@ -300,7 +267,7 @@ internal static partial class ApprovedReadsMark
             var table = version.Tables.Find(t => t.Code == change.TableCode);
             if (table is null || (change.PeriodKey == target.PeriodKey && table.SheetDefId == target.SheetDefId)
                 || (change.PeriodKey > target.PeriodKey && !target.OtherMonths)
-                || !copies.IsRead(target, change.SheetCopyId, change.PeriodKey, change.TableCode)
+                || change.SheetCopyId > 0 // No methodology reads a page of a copy.
                 || !ShowsOtherRows(change, table, target.PeriodKey, approvals))
             {
                 continue;

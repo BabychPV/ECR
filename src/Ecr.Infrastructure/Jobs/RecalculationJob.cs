@@ -5372,7 +5372,7 @@ public sealed partial class RecalculationJob(
                 .ConfigureAwait(false)));
         }
 
-        // fx-held-year-submitted-false-mark: a sheet copy has results of its own and shows them itself.
+        // fx-held-year-submitted-false-mark: only the original has results of a methodology, so it alone can be shown by other months.
         var elsewhere = await ShownByOtherMonthsAsync(
                 period,
                 changesOf

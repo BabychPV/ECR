@@ -453,7 +453,8 @@ internal static partial class ApprovedReadsMark
                 }
             }
 
-            return _bound.Contains(versionId)
+            // No methodology calculates a copy.
+            return approval.SheetCopyId is null && _bound.Contains(versionId)
                    && await ReadsByMethodologyAsync(approval, versionId, sheet, month, [.. written.Select(c => (c.Own!.Value, c.Months))], ct)
                        .ConfigureAwait(false);
         }
@@ -508,7 +509,7 @@ internal static partial class ApprovedReadsMark
         /// </summary>
         private async Task<bool> HasOtherVersionAsync(PlannedApproval approval, CancellationToken ct)
         {
-            if (move.Results.Count == 0 || !Moves(approval) || !_bound.Contains(move.TargetVersionId))
+            if (move.Results.Count == 0 || approval.SheetCopyId is not null || !Moves(approval) || !_bound.Contains(move.TargetVersionId))
             {
                 return false;
             }
