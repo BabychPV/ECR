@@ -1,7 +1,9 @@
 using System.Text.Json;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -42,9 +44,7 @@ public sealed class VersionMigrationNamedValuesTests(SqlServerFixture sql)
             Header(s.TargetVersionId, next.Id);
             await db.SaveChangesAsync().ConfigureAwait(true);
 
-            (await db.TemplateVersions.SingleAsync(v => v.Id == s.TargetVersionId).ConfigureAwait(true))
-                .Publish(1, new DateTime(2026, 1, 16, 9, 0, 0, DateTimeKind.Utc));
-            await db.SaveChangesAsync().ConfigureAwait(true);
+            await PublishAsync(db, s.TargetVersionId).ConfigureAwait(true);
 
             void Header(int versionId, int registryId)
             {
@@ -54,14 +54,7 @@ public sealed class VersionMigrationNamedValuesTests(SqlServerFixture sql)
             }
         }
 
-        using var app = new EcrApiFactory(sql);
-        using var client = await DocumentVersionMigrationTests.SignedInAsync(app, s.UserName).ConfigureAwait(true);
-        client.DefaultRequestHeaders.AcceptLanguage.ParseAdd(language);
-        using var response = await DocumentVersionMigrationTests.PostAsync(client, s, "Safe", dryRun: true).ConfigureAwait(true);
-        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
-        Assert.True(response.IsSuccessStatusCode, $"{response.StatusCode}: {body} {app.ErrorsText}");
-
-        using var report = JsonDocument.Parse(body);
+        using var report = await PreviewAsync(s, language).ConfigureAwait(true);
         Assert.Equal((unitBefore, unitAfter), Change("UnitId"));
         Assert.Equal((before, after), Change("LookupRegistryDefId"));
 
@@ -70,6 +63,64 @@ public sealed class VersionMigrationNamedValuesTests(SqlServerFixture sql)
             var item = Assert.Single(report.RootElement.GetProperty("items").EnumerateArray(), i => i.GetProperty("field").GetString() == field);
             return (item.GetProperty("oldValue").GetString(), item.GetProperty("newValue").GetString());
         }
+    }
+
+    /// <summary>Changed default values of a row: the names of the columns, what each was and becomes, and an entry of a registry by its name.</summary>
+    /// <remarks>Mutation: leave the defaults as they are stored - red with the JSON.</remarks>
+    [Theory]
+    [InlineData("en", "Status: Running → Stopped")]
+    [InlineData("ru", "Состояние: Работает → Остановлен")]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task The_preview_says_the_changed_default_values_of_a_row_column_by_column(string language, string expected)
+    {
+        var s = await new DocumentVersionMigrationTests(sql)
+            .ArrangeAsync(DocumentVersionMigrationTests.Target.OnlyLabels, publishTarget: false).ConfigureAwait(true);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            var registry = new RegistryDef(EcrCode.Create($"STA_{Guid.NewGuid():N}"[..20]), Name("States", "Состояния"), isTemporal: false);
+            db.RegistryDefs.Add(registry);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            db.RegistryEntries.AddRange(
+                new RegistryEntry(registry.Id, EcrCode.Create("RUN"), Name("Running", "Работает")),
+                new RegistryEntry(registry.Id, EcrCode.Create("STOP"), Name("Stopped", "Остановлен")));
+
+            var status = $"STATUS_{s.Tag}";
+            foreach (var (tableId, state) in new[] { (s.Doc.TableDefId, "RUN"), (s.TargetTableDefId, "STOP") })
+            {
+                var column = new ColumnDef(tableId, EcrCode.Create(status), Name("Status", "Состояние"), 9, CellDataType.Lookup);
+                column.SetLookup(registry.Id);
+                db.ColumnDefs.Add(column);
+                (await db.RowDefs.Where(r => r.TableDefId == tableId).OrderBy(r => r.Ordinal).FirstAsync().ConfigureAwait(true))
+                    .SetCellDefaults(new Dictionary<string, string> { [status] = state });
+            }
+
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            await PublishAsync(db, s.TargetVersionId).ConfigureAwait(true);
+        }
+
+        using var report = await PreviewAsync(s, language).ConfigureAwait(true);
+        var item = Assert.Single(report.RootElement.GetProperty("items").EnumerateArray(), i => i.GetProperty("kind").GetString() == "DefaultValue");
+        Assert.Equal(("RowDefaults", null, expected), (
+            item.GetProperty("field").GetString(), item.GetProperty("oldValue").GetString(), item.GetProperty("newValue").GetString()));
+    }
+
+    private async Task<JsonDocument> PreviewAsync(DocumentVersionMigrationTests.Scenario s, string language)
+    {
+        using var app = new EcrApiFactory(sql);
+        using var client = await DocumentVersionMigrationTests.SignedInAsync(app, s.UserName).ConfigureAwait(false);
+        client.DefaultRequestHeaders.AcceptLanguage.ParseAdd(language);
+        using var response = await DocumentVersionMigrationTests.PostAsync(client, s, "Safe", dryRun: true).ConfigureAwait(false);
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        Assert.True(response.IsSuccessStatusCode, $"{response.StatusCode}: {body} {app.ErrorsText}");
+        return JsonDocument.Parse(body);
+    }
+
+    private static async Task PublishAsync(EcrDbContext db, int versionId)
+    {
+        (await db.TemplateVersions.SingleAsync(v => v.Id == versionId).ConfigureAwait(false))
+            .Publish(1, new DateTime(2026, 1, 16, 9, 0, 0, DateTimeKind.Utc));
+        await db.SaveChangesAsync().ConfigureAwait(false);
     }
 
     private static LocalizedText Name(string en, string ru) => new(new Dictionary<string, string> { ["en"] = en, ["ru"] = ru });

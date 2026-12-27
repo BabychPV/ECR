@@ -40,6 +40,8 @@ const items = [
   change('BOUND', 'Bindings', 'M1: OUT', null),
   change('BLANK', 'Name', '', 'en: New'),
   change('LINK', 'MonthLink', 'GAS', 'OIL'),
+  // The server says these column by column.
+  change('ROWDEF', 'RowDefaults', null, 'Flow: 1 → 2; Status: — → Stopped'),
 ];
 
 const expected: Record<string, Record<string, string>> = {
@@ -50,7 +52,7 @@ const expected: Record<string, Record<string, string>> = {
     ROWS2: 'Rows: Added by the person filling in the form → Fixed by the template', LAYOUT: 'Layout: Months in columns → Months in rows',
     LAYOUT2: 'Layout: Static (independent of period) → Separate instance per period', MONTH: 'Column month: Not tied to a month → March',
     LOCK: 'Read-only: no → yes', OPEN: 'Read-only: yes → no', CODE: 'Code: OLD → NEW', COUNT: 'Formulas: — → 4', BOUND: 'Bindings: M1: OUT → —',
-    BLANK: 'Name: — → en: New', LINK: 'Linked to the name: GAS → OIL',
+    BLANK: 'Name: — → en: New', LINK: 'Linked to the name: GAS → OIL', ROWDEF: 'Default value: Flow: 1 → 2; Status: — → Stopped',
   },
   ru: {
     MUST: 'Обязательный: Необязательный → Обязательный', TYPE: 'Тип данных: Текст → Число', SUM: 'Показывать итог: нет → да',
@@ -59,7 +61,7 @@ const expected: Record<string, Record<string, string>> = {
     ROWS2: 'Строки: Добавляет тот, кто заполняет форму → Заданы шаблоном', LAYOUT: 'Макет: Месяцы в столбцах → Месяцы в строках',
     LAYOUT2: 'Макет: Статичный (не зависит от периода) → Отдельный экземпляр на каждый период', MONTH: 'Месяц столбца: Не привязан к месяцу → Март',
     LOCK: 'Только чтение: нет → да', OPEN: 'Только чтение: да → нет', CODE: 'Код: OLD → NEW', COUNT: 'Формулы: — → 4', BOUND: 'Привязки: M1: OUT → —',
-    BLANK: 'Название: — → en: New', LINK: 'Связан с именем: GAS → OIL',
+    BLANK: 'Название: — → en: New', LINK: 'Связан с именем: GAS → OIL', ROWDEF: 'Значение по умолчанию: Flow: 1 → 2; Status: — → Stopped',
   },
   kz: {
     MUST: 'Міндетті: Міндетті емес → Міндетті', TYPE: 'Деректер түрі: Мәтін → Сан', SUM: 'Жиынын көрсету: жоқ → иә', HIDE: 'Жасырын: жоқ → иә', CELL: 'Формула: Қолмен енгізу → Формула', NAME: 'Тақырыбы: required → formula',
@@ -68,7 +70,7 @@ const expected: Record<string, Record<string, string>> = {
     ROWS2: 'Жолдар: Форманы толтыратын адам қосады → Үлгіде белгіленген', LAYOUT: 'Орналасуы: Айлар бағандарда → Айлар жолдарда',
     LAYOUT2: 'Орналасуы: Статикалық (кезеңге тәуелсіз) → Әр кезеңге жеке дана', MONTH: 'Баған айы: Айға байланыстырылмаған → Наурыз',
     LOCK: 'Тек оқу: жоқ → иә', OPEN: 'Тек оқу: иә → жоқ', CODE: 'Код: OLD → NEW', COUNT: 'Формулалар: — → 4', BOUND: 'Байланыстырулар: M1: OUT → —',
-    BLANK: 'Атауы: — → en: New', LINK: 'Байланысқан атауы: GAS → OIL',
+    BLANK: 'Атауы: — → en: New', LINK: 'Байланысқан атауы: GAS → OIL', ROWDEF: 'Әдепкі мән: Flow: 1 → 2; Status: — → Stopped',
   },
 };
 
