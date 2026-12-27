@@ -559,6 +559,8 @@ public sealed partial class RecalculationService(
             .ConfigureAwait(false);
     }
 
+    private static readonly IReadOnlySet<long> NoLateRows = new HashSet<long>();
+
     /// <summary>Спільне тіло повного прогону документа (або одного аркуша).</summary>
     private async Task<int> RecalculateDocumentAsync(
         long documentId, PeriodKey periodKey, int? sheetDefId, (int SheetDefId, long? CopyId)? heldSheet,
@@ -1165,6 +1167,24 @@ public sealed partial class RecalculationService(
             }
         }
 
+        // F13: a row added after the approval of its sheet is not in the month, so no sum takes it, also in a pass that writes approved months;
+        // the return to work brings it in. The row itself still gets its own numbers. One command, only where a month is approved and something
+        // goes over the rows of a table.
+        var lateRows = evaluationState is { HasApprovedSheet: true } && copyScope is null
+                       && (relationsActive || tablesWithNonLocalTarget.Count > 0)
+            ? await rowStore
+                .GetLateRowIdsAsync(
+                    [.. instances.Where(i => i.SheetCopyId is null).Select(i => i.TableInstanceId)], periodKey, Security.LateRowsOf.Month, ct)
+                .ConfigureAwait(false)
+            : NoLateRows;
+        var countedRows = lateRows.Count == 0
+            ? rowIdsByTable
+            : rowIdsByTable.ToDictionary(
+                table => table.Key,
+                table => table.Value.Values.Any(lateRows.Contains)
+                    ? table.Value.Where(row => !lateRows.Contains(row.Value)).ToDictionary(row => row.Key, row => row.Value, StringComparer.Ordinal)
+                    : table.Value);
+
         // ⛔ `CAL-02`: читається ЗАМИКАННЯ, а не документ. Скоуп рахується після
         // вибору цілей — саме цілі й визначають, що потрібно прочитати.
         var scope = RecalculationReadScope.Compute(
@@ -1276,7 +1296,7 @@ public sealed partial class RecalculationService(
             => new(
                 snapshot, values, headerValues,
                 periodContext,
-                catalogue, rowIdsByTable, fields,
+                catalogue, countedRows, fields,
                 formulaDependencies: dependencies,
                 logger: logger,
                 registries: templateRegistries,
@@ -1444,6 +1464,7 @@ public sealed partial class RecalculationService(
                     {
                         PendingApproved = pending[true].ToDictionary(r => r.Address),
                         Keeps = approvedSheets is null ? null : approvedSheets.Keeps,
+                        LateRows = lateRows,
                     },
                     ct)
                 .ConfigureAwait(false);

@@ -54976,6 +54976,8 @@ export interface components {
              *     перерахунок (`RecalculationJobId`); `null` - перегляду немає.
              */
             computedCells?: null | components["schemas"]["ComputedCellDto"][];
+            /** @description F13: new rows that approved months do not take; `null` - every month takes them. */
+            leftOut?: null | components["schemas"]["RowsLeftOutDto"];
             /**
              * @description Адреси `rowKey:columnCode` комірок, записаних за політикою `Warn`
              *     поза вікном доступу (`ФВ-2.16`, `D-239`): у журналі вони
@@ -60418,6 +60420,8 @@ export interface components {
         };
         /** @description Створений рядок динамічної таблиці. */
         RowKeyResponse: {
+            /** @description F13: the approved months that do not take the row; `null` - every month takes it. */
+            leftOut?: null | components["schemas"]["RowsLeftOutDto"];
             /**
              * @description Задача формул нового рядка (колонки `SHEETNAME()`); `null` — задачі немає. Клієнт стежить за нею, як за
              *     `recalculationJobId` PATCH.
@@ -60623,6 +60627,20 @@ export interface components {
             rowKeys: string[];
             /** @description Token the client holds; `null` - none. */
             rowset?: null | string;
+        };
+        /** @description F13: new rows that approved months do not take. They count there only after the month is returned to work. */
+        RowsLeftOutDto: {
+            /** @description There are others, which he may not see. */
+            hiddenMonths: boolean;
+            /** @description The approved months the reader may see, named by the kind of the periods of the project; `null` - he sees none of them. */
+            months: null | string;
+            /** @description The first of the rows, as the table shows them: the number of the row, never a technical key. */
+            rowNames: string[];
+            /**
+             * Format: int32
+             * @description How many rows there are.
+             */
+            rows: number;
         };
         /** @description Запит на прогін перевірки узгодженості. */
         RunConsistencyCheckRequest: {

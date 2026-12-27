@@ -258,6 +258,10 @@ export function applyPatchLocally(
       marks.recordOutOfWindow(request.tableInstanceId, request.periodKey, outOfWindow),
     );
   }
+
+  // F13: rows added after a month was approved are not in it; the person is told. The text is behind `import()` for the same reason.
+  const { leftOut } = response;
+  if (leftOut != null) void import('./rowsLeftOut').then((told) => told.tellRowsLeftOut(leftOut));
 }
 
 /**

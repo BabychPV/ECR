@@ -45,6 +45,9 @@ public sealed record RelationRunInput(
 
     /// <summary>Whether a column of a table is of an approved sheet and is not written; <c>null</c> - none is.</summary>
     public Func<int, int, bool>? Keeps { get; init; }
+
+    /// <summary>F13: rows added after the approval of their sheet (<c>LateRowRule</c>): no sum takes them; as targets they get their own numbers.</summary>
+    public IReadOnlySet<long> LateRows { get; init; } = new HashSet<long>();
 }
 
 /// <summary>Запис Rollup у комірку приймача (рівень комірки, готовий для <c>byInstance</c> перерахунку).</summary>
@@ -154,6 +157,7 @@ public sealed partial class RelationRecalculator(
             : input.Pending.Concat(input.PendingApproved).ToDictionary(p => p.Key, p => p.Value);
         var stored = new Dictionary<CellAddress, CellValueData>();
         var instanceOfRow = new Dictionary<(int TableDefId, string RowKey), (long InstanceId, long RowId)>();
+        var lateRows = new HashSet<(int TableDefId, string RowKey)>();
 
         // ✎ C-5 (рішення PO 11.11, 02b §6.3): агрегат Rollup бачить дефолт незаповненої комірки джерела й приймача.
         var defaultSet = defaults is null
@@ -198,11 +202,28 @@ public sealed partial class RelationRecalculator(
             foreach (var (rowKey, rowId) in rowIds)
             {
                 instanceOfRow[(instance.TableDefId, rowKey)] = (instance.TableInstanceId, rowId);
+                if (input.LateRows.Contains(rowId))
+                {
+                    lateRows.Add((instance.TableDefId, rowKey));
+                }
             }
         }
 
         IReadOnlyList<RelationWrite> Rollups(IReadOnlyList<RollupRelation> of, Dictionary<int, List<RelationRow>> rows)
-            => ComputeRollups(of, rows.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<RelationRow>)kv.Value));
+            => lateRows.Count == 0
+                ? ComputeRollups(of, rows.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<RelationRow>)kv.Value))
+                : [.. of.OrderBy(r => r.Code, StringComparer.Ordinal).SelectMany(r => ComputeRollups([r], WithoutLateSources(r, rows)))];
+
+        Dictionary<int, IReadOnlyList<RelationRow>> WithoutLateSources(RollupRelation relation, Dictionary<int, List<RelationRow>> rows)
+        {
+            var result = rows.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<RelationRow>)kv.Value);
+            if (rows.TryGetValue(relation.SourceTableDefId, out var source))
+            {
+                result[relation.SourceTableDefId] = [.. source.Where(r => !lateRows.Contains((relation.SourceTableDefId, r.RowKey)))];
+            }
+
+            return result;
+        }
 
         bool IsKept(RollupRelation relation)
             => input.Keeps is { } keeps

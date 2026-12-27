@@ -233,6 +233,7 @@ answer|RetiredFieldReadDto|OwnCheck
 answer|ReturnedSheetItemDto|OwnCheck
 answer|RoleScopeDto|NotADocumentMonth
 answer|RowPermitHistoryDto|OwnCheck
+answer|RowsLeftOutDto|Shared
 answer|SessionSettingsView|NotADocumentMonth
 answer|SheetActivityItem|OwnCheck
 answer|SheetPeriodWaiverView|WholeProject

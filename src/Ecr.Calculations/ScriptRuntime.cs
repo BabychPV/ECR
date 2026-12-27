@@ -58,7 +58,7 @@ internal sealed class InstanceData(
 internal sealed record AliasRow(string RowKey, IReadOnlyDictionary<string, CalculationArgument> Arguments, InstanceData Instance);
 
 /// <summary>Rows of a table a script reads.</summary>
-/// <param name="All">Rows of the whole year; a number of the year counts them.</param>
+/// <param name="All">Rows of the whole year; a number of the year counts them. Without those the calculated sheet itself got after its approval.</param>
 /// <param name="OfMonth">
 /// Rows of the month: without those that another, approved sheet does not have. The very same list if there are none such.
 /// </param>
@@ -604,7 +604,7 @@ public sealed class ScriptRuntime
             chosen = [.. matching.Where(i => i.SheetCopyId is null)];
         }
 
-        var late = await LateRowsAsync(chosen, current.Reference, instances, ct).ConfigureAwait(false);
+        var (late, ownTables) = await LateRowsAsync(chosen, current.Reference, instances, ct).ConfigureAwait(false);
         var result = new List<AliasRow>();
         var ofMonth = new List<AliasRow>();
         var tables = new List<InstanceData>(chosen.Count);
@@ -655,9 +655,15 @@ public sealed class ScriptRuntime
                 }
 
                 var rowKey = input.SourceRowKey ?? string.Empty;
+                var isLate = rowIds.TryGetValue(rowKey, out var rowId) && late.Contains(rowId);
+                if (isLate && ownTables.Contains(instance.TableInstanceId))
+                {
+                    continue;
+                }
+
                 var row = new AliasRow(rowKey, ArgumentsOf(input.Arguments, data.Calculated.GetValueOrDefault(rowKey)), data);
                 result.Add(row);
-                if (!rowIds.TryGetValue(rowKey, out var rowId) || !late.Contains(rowId))
+                if (!isLate)
                 {
                     ofMonth.Add(row);
                 }
@@ -672,34 +678,40 @@ public sealed class ScriptRuntime
     private static readonly AliasRows NoAliasRows = new(NoRowsOfAlias, NoRowsOfAlias);
 
     /// <summary>
-    /// The rows that another, approved sheet of the month does not have: they were added to the year after its approval, and the sheet neither shows nor
-    /// counts them (<see cref="Ecr.Application.Security.LateRowRule"/>). The sheet that is calculated itself takes the rows of the whole year, and so does a
-    /// number of the year (<see cref="OutputsOfYearAsync"/>).
+    /// The rows an approved sheet of the month does not have: they were added to the year after its approval, and the sheet neither shows nor counts
+    /// them (<see cref="Ecr.Application.Security.LateRowRule"/>). A number of the year (<see cref="OutputsOfYearAsync"/>) takes those of another sheet.
+    /// F13: those of the calculated sheet itself (<c>Own</c>, its tables) count nowhere before the month is returned to work.
     /// </summary>
-    private async Task<IReadOnlySet<long>> LateRowsAsync(
+    private async Task<(IReadOnlySet<long> Rows, IReadOnlySet<long> Own)> LateRowsAsync(
         List<TableInstanceRef> read, TableInstanceRef current, IReadOnlyList<TableInstanceRef> instances, CancellationToken ct)
     {
         var own = await SheetOfAsync(current, ct).ConfigureAwait(false);
         var others = new List<long>();
+        var ownTables = new HashSet<long>();
         foreach (var instance in read.Where(i => i.SheetCopyId is null))
         {
             if (await SheetOfAsync(instance, ct).ConfigureAwait(false) != own)
             {
                 others.Add(instance.TableInstanceId);
             }
+            else if (current.SheetCopyId is null)
+            {
+                ownTables.Add(instance.TableInstanceId);
+            }
         }
 
-        if (others.Count == 0)
+        if (others.Count + ownTables.Count == 0)
         {
-            return NoRows;
+            return (NoRows, ownTables);
         }
 
         // In a run one question for all tables of the month, whichever of them its scripts read.
-        return _phaseReads is { } reads
+        var late = _phaseReads is { } reads
             ? await reads.LateRowsAsync(
                     _documentId, _periodKey, () => AskAsync([.. instances.Where(i => i.SheetCopyId is null).Select(i => i.TableInstanceId)]))
                 .ConfigureAwait(false)
-            : await AskAsync(others).ConfigureAwait(false);
+            : await AskAsync([.. others, .. ownTables]).ConfigureAwait(false);
+        return (late, ownTables);
 
         Task<IReadOnlySet<long>> AskAsync(List<long> ids)
             => _data.Rows.GetLateRowIdsAsync(ids, _periodKey, Ecr.Application.Security.LateRowsOf.Month, ct);
