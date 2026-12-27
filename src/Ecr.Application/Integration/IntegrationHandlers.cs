@@ -169,7 +169,10 @@ public sealed class GetJobStatusHandler(
     IUiStringCatalog catalog,
     IJobProgressStore? progressStore = null,
     IJobQueuePosition? queuePosition = null,
-    Localization.ReadableNames? names = null)
+    Localization.ReadableNames? names = null,
+
+    // The sheets of the document of a job, for the months its message names; `null` - factories of tests.
+    IDocumentStore? documents = null)
 {
     /// <summary>Право на перегляд стану системи (`02-contracts.md` §9).</summary>
     public const string Permission = "System.ViewHealth";
@@ -242,8 +245,11 @@ public sealed class GetJobStatusHandler(
             }
         }
 
+        // Months outside the role are not named; what is computed from the message below still reads it as it is stored.
+        var months = new JobMonthsByRight(access, profile, documents);
         var resolvedMessage = await JobProgressMessageResolver
-            .ResolveAsync(catalog, currentUser.Language, status.Message, ct)
+            .ResolveAsync(
+                catalog, currentUser.Language, await months.MessageAsync(status.Message, status.DocumentId, ct).ConfigureAwait(false), ct)
             .ConfigureAwait(false);
 
         // ⛔ Розклад на дочірні задачі (P4): батько `Succeeded` = «розкладено», не «пораховано».
@@ -279,7 +285,7 @@ public sealed class GetJobStatusHandler(
             EstimatedStartAt = position?.EstimatedStartAt,
             Message = resolvedMessage,
             // ✎ fx-live-1214-texts AC-2: помилка проваленої задачі — конвертом ключа каталогу (мовою читача тут); старий текст — як є.
-            Error = await ReasonAsync(status.Error).ConfigureAwait(false),
+            Error = await ReasonAsync(await months.MessageAsync(status.Error, status.DocumentId, ct).ConfigureAwait(false)).ConfigureAwait(false),
             ResultUrl = JobResultUrl.For(
                 profile, jobId, null, status.State, status.Message, status.DocumentId),
             CreatedByUserId = createdByUserId,
@@ -289,7 +295,9 @@ public sealed class GetJobStatusHandler(
             // ⚠ AN-108 / P2-02: з СИРОГО конверта — `Message` вище вже перекладений, `written` із нього не дістати.
             WrittenCount = FormulaRecalcOutcome.WrittenCountOf(status.State, status.Message),
             // L3: періоди, де задача формул документа справді записала; порожньо = невідомо -> null.
-            WrittenPeriods = FormulaRecalcOutcome.WrittenPeriodsOf(status.State, status.Message) is { Count: > 0 } wp
+            WrittenPeriods = await months
+                .SeenAsync(FormulaRecalcOutcome.WrittenPeriodsOf(status.State, status.Message), status.DocumentId, ct)
+                .ConfigureAwait(false) is { Count: > 0 } wp
                 ? wp
                 : null,
             // D-464: блок ліміту видалення синку подій — теж із сирого конверта.
@@ -390,7 +398,10 @@ public sealed class ListJobsHandler(
     IAccessDecisionService access,
     ICurrentUser currentUser,
     IUiStringCatalog catalog,
-    IJobQueuePosition? queuePosition = null)
+    IJobQueuePosition? queuePosition = null,
+
+    // The sheets of the document of a job, for the months its message names; `null` - factories of tests.
+    IDocumentStore? documents = null)
 {
     /// <summary>✎ PERF-10: стеля задач переліку, яким рахується місце в черзі (по запиту на задачу).</summary>
     public const int MaxPositioned = 10;
@@ -580,11 +591,20 @@ public sealed class ListJobsHandler(
 
         var items = await jobs.ListRecentAsync(filter with { Before = cursor }, limit ?? MaxLimit, ct).ConfigureAwait(false);
 
-        var messages = await JobProgressMessageResolver
-            .ResolveManyAsync(catalog, currentUser.Language, [.. items.Select(i => i.Message)], ct)
-            .ConfigureAwait(false);
-
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
+
+        // The same rule as in the state of one job; the limits of all documents of the page are read once, together.
+        var months = new JobMonthsByRight(access, profile, documents);
+        await months.ReadLimitsAsync(items.Select(i => (i.Message, i.DocumentId)), ct).ConfigureAwait(false);
+        var shown = new List<string?>(items.Count);
+        foreach (var item in items)
+        {
+            shown.Add(await months.MessageAsync(item.Message, item.DocumentId, ct).ConfigureAwait(false));
+        }
+
+        var messages = await JobProgressMessageResolver
+            .ResolveManyAsync(catalog, currentUser.Language, shown, ct)
+            .ConfigureAwait(false);
 
         // ✎ PERF-10 (D-564c): «Мої задачі» — місце й орієнтовний старт задач, що чекають у черзі (перші MaxPositioned).
         var positions = new Dictionary<string, JobQueuePosition>(StringComparer.Ordinal);

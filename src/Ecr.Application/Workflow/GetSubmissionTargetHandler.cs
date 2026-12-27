@@ -423,7 +423,8 @@ public sealed class GetSubmissionTargetHandler(
             .. gated.Periods.Select(p => p.PeriodKey).Concat(gated.Months.Select(m => m.PeriodKey))
                 .Concat(candidates.OfType<int>()).Distinct(),
         ];
-        var visible = await DocumentVisibility.VisiblePeriodsAsync(access, profile, documentId, keys, ct).ConfigureAwait(false);
+        var visible = await DocumentVisibility.VisiblePeriodsAsync(
+            access, profile, documents, documentId, keys, ct, (shared.ReadScope, shared.IncludedSheets)).ConfigureAwait(false);
         if (visible.Count == keys.Count)
         {
             return new SubmissionTargetDto(

@@ -51,7 +51,10 @@ public sealed class GetCalculationIssuesHandler(
     IGasCompositionStore? compositions = null,
 
     // Registries of the searches that found nothing; `null` - factories of tests.
-    IRegistryStore? registries = null)
+    IRegistryStore? registries = null,
+
+    // The sheets of the document, for the months of a year; `null` - factories of tests.
+    IDocumentStore? documents = null)
 {
     // The handler lives as long as one request: the months of a year share what is read.
     private readonly Registries.RegistryMissTexts misses = new(registries);
@@ -109,7 +112,7 @@ public sealed class GetCalculationIssuesHandler(
         // ✎ b30 (огляд R3 HIGH-1): рік — лише місяці, у яких читач бачить документ (і проблеми рядків, і проблеми джерела).
         var months = year
             && await YearDocumentPeriods.ResolveAsync(monthRouter, documentId, view, ct).ConfigureAwait(false) is { } all
-            ? await DocumentVisibility.VisiblePeriodsAsync(access, profile, documentId, all, ct).ConfigureAwait(false)
+            ? await DocumentVisibility.VisiblePeriodsAsync(access, profile, documents, documentId, all, ct).ConfigureAwait(false)
             : null;
         if (months is null)
         {
@@ -279,10 +282,20 @@ public sealed class GetCalculationIssuesHandler(
         static IReadOnlyList<SourceIssueRow> SourcesOf(SourceIssueRow row)
             => row.PerSource is { } sources ? [.. sources.Select(s => s with { Kind = row.Kind })] : [row];
 
+        // The moment is the earliest approval of all the sheets of the row, so it is told only to who sees each of them whole, as in the
+        // history of the workflow.
         SourceIssueRow OfSeenSheets(SourceIssueRow row)
-            => row.ApprovedSheets is null
-                ? row
-                : row with { ApprovedSheets = [.. row.ApprovedSheets.Where(s => scope.InPeriod(new PeriodKey(row.PeriodKey)).CanReadSheet(s.SheetDefId))] };
+        {
+            var month = scope.InPeriod(new PeriodKey(row.PeriodKey));
+            var whole = row.ApprovedSheets is { } sheets
+                ? sheets.All(s => month.SeesWholeSheet(s.SheetDefId))
+                : !DocumentSheetVisibility.IsProjectNarrowed(month);
+            return row with
+            {
+                ApprovedAt = whole ? row.ApprovedAt : null,
+                ApprovedSheets = row.ApprovedSheets is null ? null : [.. row.ApprovedSheets.Where(s => month.CanReadSheet(s.SheetDefId))],
+            };
+        }
     }
 
     /// <summary>

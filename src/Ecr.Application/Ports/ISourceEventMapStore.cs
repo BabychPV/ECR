@@ -26,7 +26,17 @@ public sealed record SourceEventLinkFilter(
     IReadOnlyCollection<SourceEventLinkStatus> Statuses,
     DateTime? FromUtc,
     DateTime? ToUtc,
-    int? PeriodKey);
+    int? PeriodKey)
+{
+    /// <summary>Months of which the reader does not see the rows; empty - he sees every month of the maps.</summary>
+    public IReadOnlyList<SourceEventHiddenMonths> HiddenMonths { get; init; } = [];
+}
+
+/// <summary>Months in which the reader does not see the table of a map. An event without a row is left out when it ran in one of them.</summary>
+/// <param name="MapIds">Maps.</param>
+/// <param name="From">First month.</param>
+/// <param name="To">Last month, included.</param>
+public sealed record SourceEventHiddenMonths(IReadOnlyList<int> MapIds, int From, int To);
 
 /// <summary>Рядок таблиці подій із даними мапінгу й документа, потрібними для показу.</summary>
 /// <param name="Link">Зв'язок «подія ↔ рядок».</param>

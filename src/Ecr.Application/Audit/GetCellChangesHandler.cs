@@ -165,7 +165,8 @@ public sealed class GetCellChangesHandler(
         // V-4: той самий набір, що пішов у SQL (видимі + їхній родовід), а не лише колонки поточної версії.
         var shown = visibleSet is null
             ? result.Items
-            : [.. result.Items.Where(c => visibleSet.Contains(c.ColumnDefId))];
+            : [.. result.Items.Where(c => visibleSet.Contains(c.ColumnDefId)
+                && (filter.MonthColumns is not { } months || months.Any(m => m.Holds(c.PeriodKey, c.ColumnDefId))))];
 
         // ✎ DOCUX: довідникова комірка — назвою запису поруч із id (одне пакетне звернення на сторінку).
         var labelled = await LookupValueLabels.WithLabelsAsync(shown, registries, ct).ConfigureAwait(false);
@@ -360,7 +361,7 @@ public sealed class GetCellChangesHandler(
     /// </para>
     /// </remarks>
     private async Task<(CellChangeFilter Filter, IReadOnlySet<int>? Visible)> WithVisibleLineageAsync(
-        CellChangeFilter filter, DocumentReadScope? readable, CancellationToken ct)
+        CellChangeFilter filter, ReaderLimits? readable, CancellationToken ct)
     {
         var (widened, visible, _, _) = await WithVisibleLineageAsync3(filter, readable, ct).ConfigureAwait(false);
         return (widened, visible);
@@ -375,7 +376,7 @@ public sealed class GetCellChangesHandler(
     /// </summary>
     private async Task<(
         CellChangeFilter Filter, IReadOnlySet<int>? Visible, IReadOnlyDictionary<int, IReadOnlyList<int>>? Lineages, bool MayMiss)>
-        WithVisibleLineageAsync3(CellChangeFilter filter, DocumentReadScope? readable, CancellationToken ct)
+        WithVisibleLineageAsync3(CellChangeFilter filter, ReaderLimits? readable, CancellationToken ct)
     {
         if (readable is null)
         {
@@ -386,7 +387,7 @@ public sealed class GetCellChangesHandler(
         if (columns is null)
         {
             var plain = readable.VisibleColumnIds();
-            return (filter with { VisibleColumnIds = plain }, plain.ToHashSet(), null, false);
+            return (filter with { VisibleColumnIds = plain, MonthColumns = readable.MonthColumns(plain, null) }, plain.ToHashSet(), null, false);
         }
 
         if (filter.IsSingleCell)
@@ -395,7 +396,8 @@ public sealed class GetCellChangesHandler(
             var (certain, open) = await columns.LineageWithDoubtAsync([cell], filter.DocumentId, ct).ConfigureAwait(false);
             var lineage = certain.GetValueOrDefault(cell) ?? [cell];
             var own = lineage.ToHashSet();
-            return (filter with { VisibleColumnIds = lineage, ColumnLineage = lineage }, own, null, MayMiss([cell], open, own));
+            var months = readable.MonthColumns([cell], new Dictionary<int, IReadOnlyList<int>> { [cell] = lineage });
+            return (filter with { VisibleColumnIds = lineage, ColumnLineage = lineage, MonthColumns = months }, own, null, MayMiss([cell], open, own));
         }
 
         var visible = readable.VisibleColumnIds();
@@ -406,7 +408,7 @@ public sealed class GetCellChangesHandler(
 
         var (lineages, inDoubt) = await columns.LineageWithDoubtAsync(visible, filter.DocumentId, ct).ConfigureAwait(false);
         IReadOnlyList<int> widened = [.. visible.Concat(lineages.Values.SelectMany(v => v)).Distinct().Order()];
-        var result = filter with { VisibleColumnIds = widened };
+        var result = filter with { VisibleColumnIds = widened, MonthColumns = readable.MonthColumns(visible, lineages) };
         var shown = widened.ToHashSet();
         IReadOnlyList<int> asked = visible;
         var listed = shown;
@@ -451,7 +453,7 @@ public sealed class GetCellChangesHandler(
     /// </para>
     /// </remarks>
     private async Task<(CellChangeFilter Filter, bool Empty)> RouteToOwnerPeriodAsync(
-        CellChangeFilter filter, DocumentReadScope? readable, CancellationToken ct)
+        CellChangeFilter filter, ReaderLimits? readable, CancellationToken ct)
     {
         if (monthRouter is not { Enabled: true } || metadata is null || !filter.IsSingleCell
             || filter.PeriodKey is not { } viewedKey || filter.DocumentId is not { } documentId
@@ -490,7 +492,7 @@ public sealed class GetCellChangesHandler(
             return (filter, false);
         }
 
-        if (readable is not null && !readable.InPeriod(owner).CanReadColumn(columnId))
+        if (readable is not null && !readable.Scope.InPeriod(owner).CanReadColumn(columnId))
         {
             return (filter, true);
         }
@@ -523,7 +525,7 @@ public sealed class GetCellChangesHandler(
     /// </para>
     /// </remarks>
     private async Task<CellChangeFilter> AddOwnerPeriodColumnsAsync(
-        CellChangeFilter filter, DocumentReadScope? readable, CancellationToken ct)
+        CellChangeFilter filter, ReaderLimits? readable, CancellationToken ct)
     {
         if (filter.IsSingleCell || readable is null || filter.PeriodKey is not { } viewedKey
             || filter.DocumentId is not { } documentId || filter.VisibleColumnIds is not { } visible)
@@ -533,7 +535,7 @@ public sealed class GetCellChangesHandler(
 
         var owners = await OwnerPeriodColumns
             .CollectAsync(
-                monthRouter, metadata, readable, documentId, new PeriodKey(viewedKey), visible, ct,
+                monthRouter, metadata, readable.Scope, documentId, new PeriodKey(viewedKey), visible, ct,
                 onlyColumnId: filter.ColumnDefId)
             .ConfigureAwait(false);
 
@@ -598,7 +600,7 @@ public sealed class GetCellChangesHandler(
     /// Право, вікно й доступ до документа; повертає межі читання документа (<c>null</c> — наскрізний
     /// журнал без <c>documentId</c>) і ознаку «порожньо» (колонка адреси прихована).
     /// </summary>
-    private async Task<(DocumentReadScope? Readable, bool Empty, CellChangeFilter Filter)> AuthorizeAsync(
+    private async Task<(ReaderLimits? Readable, bool Empty, CellChangeFilter Filter)> AuthorizeAsync(
         CellChangeFilter filter, CursorRequest? page, CancellationToken ct)
     {
         var userId = currentUser.UserId
@@ -737,7 +739,8 @@ public sealed class GetCellChangesHandler(
             // забороною (своєю, таблиці чи аркуша) — порожня історія, як у
             // комірки, яку ніхто не правив: 404 чи 403 тут сказали б, що
             // колонка існує й щось приховано.
-            var readable = await access.ReadScopeAsync(profile, id, ct).ConfigureAwait(false);
+            // The limits are those of the asked month, as in the grid; without a month - of each month of a change.
+            var readable = new ReaderLimits(await access.ReadScopeAsync(profile, id, ct).ConfigureAwait(false), filter.PeriodKey);
 
             if (filter.ColumnDefId is { } column && !readable.CanReadColumn(column))
             {
@@ -760,7 +763,7 @@ public sealed class GetCellChangesHandler(
     }
 
     /// <summary>Колонка поточної версії документа, яку читач бачить і яка в родоводі <paramref name="column"/>; інакше <c>null</c>.</summary>
-    private async Task<int?> ResolveCurrentColumnAsync(DocumentReadScope readable, int column, long? documentId, CancellationToken ct)
+    private async Task<int?> ResolveCurrentColumnAsync(ReaderLimits readable, int column, long? documentId, CancellationToken ct)
     {
         if (columns is null)
         {
@@ -769,5 +772,58 @@ public sealed class GetCellChangesHandler(
 
         var lineage = (await columns.LineageAsync([column], documentId, ct).ConfigureAwait(false)).GetValueOrDefault(column);
         return lineage?.Where(id => id != column && readable.CanReadColumn(id)).Cast<int?>().FirstOrDefault();
+    }
+
+    /// <summary>What the reader sees of the document in the months of one request.</summary>
+    private sealed class ReaderLimits
+    {
+        private readonly IReadOnlyList<(int From, int To, DocumentReadScope Scope)> _spans;
+
+        /// <param name="scope">Limits without a period.</param>
+        /// <param name="periodKey">Month of the request; <c>null</c> - none, then the limits are asked month by month.</param>
+        public ReaderLimits(DocumentReadScope scope, int? periodKey)
+        {
+            Scope = periodKey is { } key && new PeriodKey(key).IsValid ? scope.InPeriod(new PeriodKey(key)) : scope;
+            _spans = periodKey is null ? scope.MonthSpans() : [(0, int.MaxValue, Scope)];
+        }
+
+        /// <summary>Limits of the month of the request, or without a period.</summary>
+        public DocumentReadScope Scope { get; }
+
+        /// <summary>Whether the reader sees the column in a month of the request.</summary>
+        public bool CanReadColumn(int columnDefId) => _spans.Any(s => s.Scope.CanReadColumn(columnDefId));
+
+        /// <summary>The columns the reader sees in at least one month of the request.</summary>
+        public IReadOnlyList<int> VisibleColumnIds()
+            => _spans.Count == 1
+                ? _spans[0].Scope.VisibleColumnIds()
+                : [.. _spans.SelectMany(s => s.Scope.VisibleColumnIds()).Distinct().Order()];
+
+        /// <summary>The visible columns month by month; <c>null</c> - the same in every month, or the request is for one.</summary>
+        /// <param name="columns">Columns the request is about.</param>
+        /// <param name="lineages">The same columns in other template versions.</param>
+        public IReadOnlyList<CellChangeMonthColumns>? MonthColumns(
+            IReadOnlyList<int> columns, IReadOnlyDictionary<int, IReadOnlyList<int>>? lineages)
+        {
+            if (_spans.Count == 1)
+            {
+                return null;
+            }
+
+            var groups = _spans
+                .Select(s => (Span: (s.From, s.To), Seen: columns.Where(s.Scope.CanReadColumn).ToArray()))
+                .GroupBy(s => string.Join(',', s.Seen), StringComparer.Ordinal)
+                .ToList();
+            return groups.Count == 1
+                ? null
+                :
+                [
+                    .. groups.Select(g => (Spans: g.Select(s => s.Span).ToList(), g.First().Seen))
+                        .Where(g => g.Seen.Length > 0)
+                        .Select(g => new CellChangeMonthColumns(
+                            g.Spans,
+                            [.. g.Seen.Concat(g.Seen.SelectMany(c => lineages?.GetValueOrDefault(c) ?? [])).Distinct().Order()])),
+                ];
+        }
     }
 }

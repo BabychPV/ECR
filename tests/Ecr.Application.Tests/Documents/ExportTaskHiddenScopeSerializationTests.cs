@@ -5,6 +5,7 @@ using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.TestKit;
 using Xunit;
+using NamedMonths = Ecr.Application.Security.NamedMonths;
 
 namespace Ecr.Application.Tests.Documents;
 

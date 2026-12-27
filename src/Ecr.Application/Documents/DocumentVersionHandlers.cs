@@ -186,12 +186,9 @@ public sealed class CompareDocumentVersionsHandler(
         var ownerBlocked = await OwnerScopeMask
             .BlockedColumnIdsAsync(monthRouter, metadata, readable, documentId, key, ct).ConfigureAwait(false);
 
-        // ⚠ Q-17: з прапором роль, звужена періодами, читає колонки В ПЕРІОДІ порівняння (D-214) — межі «без періоду»
-        // для неї порожні. Прапор вимкнено — як було (поведінка не змінюється).
-        // ✎ D-474: маршрутизація — властивість версії шаблону документа, тож питаємо про ДОКУМЕНТ.
-        var routed = monthRouter is { Enabled: true }
-            && await monthRouter.GetDocumentAsync(documentId, key, ct).ConfigureAwait(false) is not null;
-        var columnScope = routed ? readable.InPeriod(key) : readable;
+        // The limits are those of the compared month, as in the grid: without a period a role limited to months reads nothing, and its
+        // refusals are not applied (D-214).
+        var columnScope = readable.InPeriod(key);
 
         return await DiffAsync(
             documentId, key, from, toId, columnScope, ownerBlocked,

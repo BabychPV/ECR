@@ -114,9 +114,9 @@ public sealed class GetDocumentCalcStatusHandler(
         if (scope is { } limits)
         {
             var monthsClosed = profile.ProjectsSeenWithinScope().Any()
-                               || !Enumerable.Range(1, 12).All(m => DocumentSheetVisibility.SeesMonth(limits, (key.Year * 100) + m));
+                               || !Enumerable.Range(1, 12).All(m => DocumentSheetVisibility.SeesMonth(limits, (key.Year * 100) + m, sheetCodes: null));
             bool Shown(int? period, int? author)
-                => period is { } p ? DocumentSheetVisibility.SeesMonth(limits, p) : !monthsClosed || (me is not null && author == me);
+                => period is { } p ? DocumentSheetVisibility.SeesMonth(limits, p, sheetCodes: null) : !monthsClosed || (me is not null && author == me);
             jobs = [.. jobs.Where(j => Shown(j.CurrentPeriodKey, j.CreatedByUserId))];
             failure = failures.FirstOrDefault(f => Shown(f.PeriodKey, f.CreatedByUserId));
         }

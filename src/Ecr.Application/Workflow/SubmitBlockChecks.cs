@@ -156,7 +156,7 @@ public static class SubmitBlockChecks
         CancellationToken ct,
         OldNumbersRead? oldNumbers = null,
         Documents.Issues.SheetsOfYear? year = null,
-        PeriodNames? names = null)
+        PeriodNames? names = null, IDocumentStore? documents = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(boundMethodologyIds);
@@ -168,7 +168,7 @@ public static class SubmitBlockChecks
         {
             return months.All(m => m == periodKey)
                 ? await StaleSourcesAsync(access, profile, source: null, documentId, new(periodKey), ct, year, names).ConfigureAwait(false)
-                : await StaleMonthsAsync(access, profile, months, documentId, ct, year, names).ConfigureAwait(false);
+                : await StaleMonthsAsync(access, profile, documents, months, documentId, ct, year, names).ConfigureAwait(false);
         }
 
         // At most two sources: from the second on only the whole document helps.
@@ -406,33 +406,33 @@ public static class SubmitBlockChecks
     }
 
     private static async Task<BusinessRuleException> StaleMonthsAsync(
-        IAccessDecisionService access, AccessProfile profile, IReadOnlyList<int> months, long documentId, CancellationToken ct,
+        IAccessDecisionService access, AccessProfile profile, IDocumentStore? documents, IReadOnlyList<int> months, long documentId, CancellationToken ct,
         Documents.Issues.SheetsOfYear? year = null, PeriodNames? names = null)
     {
         const string message = "The sheet cannot be submitted: it reads numbers of other months that are out of date.";
-        var seesMonth = Documents.DocumentSheetVisibility.SeesMonthOf(access, profile, documentId);
+        // Which month is behind is not told to a person whose role does not reach it.
+        if (await Documents.NamedMonths.TextAsync(documentId, months, Documents.NamedMonths.For(access, profile, documents), ct, names)
+                .ConfigureAwait(false)
+            is not { } named)
+        {
+            return new BusinessRuleException(
+                ErrorCodes.SubmitBlocked, message, new Dictionary<string, object?> { ["messageKey"] = StaleMonthsHiddenMessageKey });
+        }
+
         var mayCalculateAll = true;
         foreach (var month in months)
         {
-            // Which month is behind is not told to a person whose role does not reach it.
-            if (!await seesMonth(month, ct).ConfigureAwait(false))
-            {
-                return new BusinessRuleException(
-                    ErrorCodes.SubmitBlocked, message, new Dictionary<string, object?> { ["messageKey"] = StaleMonthsHiddenMessageKey });
-            }
-
             mayCalculateAll = mayCalculateAll && await Documents.RecalculateDocumentHandler
                 .MayRecalculateWholeAsync(access, profile, documentId, new(month), ct, year).ConfigureAwait(false);
         }
 
-        var monthsText = await PeriodNames.TextAsync(names, months, ct).ConfigureAwait(false);
         return new BusinessRuleException(
             ErrorCodes.SubmitBlocked,
             message,
             new Dictionary<string, object?>
             {
                 ["messageKey"] = mayCalculateAll ? StaleMonthsMessageKey : StaleMonthsNoRightMessageKey,
-                ["months"] = monthsText,
+                ["months"] = named,
             });
     }
 

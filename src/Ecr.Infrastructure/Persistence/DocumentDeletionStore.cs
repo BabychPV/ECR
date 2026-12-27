@@ -86,10 +86,9 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
         var ordered = rows
             .OrderBy(r => r.UserId).ThenBy(r => r.PeriodKey)
             .ThenBy(r => r.SheetCode, StringComparer.Ordinal).ThenBy(r => r.TableCode, StringComparer.Ordinal)
-            .Take(DocumentLostData.MaxRows)
             .Select(r => new DocumentLostDataRow(r.UserId, r.DisplayName, r.SheetCode, r.TableCode, r.PeriodKey, r.Edits))
             .ToList();
-        return new DocumentLostData(rows.Sum(r => r.Edits), ordered, rows.Count > DocumentLostData.MaxRows);
+        return new DocumentLostData(rows.Sum(r => r.Edits), ordered, Truncated: false);
     }
 
     private sealed record LostRow(

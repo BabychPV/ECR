@@ -165,7 +165,7 @@ public sealed partial class DenyLeakGuardTests
         ["src/Ecr.Application/Documents/DocumentHeaderHandlers.cs | деталь headerFieldCode | field.Code"] =
             (3, "те саме, що текст"),
         ["src/Ecr.Application/Documents/DocumentHeaderHandlers.cs | текст | monthsText"] =
-            (1, "rule h1: календарні місяці з числовими даними документа — лише таблиць і колонок, які автор ЧИТАЄ (HiddenTableIds/HiddenColumnIds виключено з DocumentMonthsWithDataAsync); не назва колонки і не значення"),
+            (1, "rule h1: календарні місяці з числовими даними документа — лише ті, дані яких автор ЧИТАЄ в самому місяці (SeenDataMonthsAsync), решта — «…»; не назва колонки і не значення"),
         ["src/Ecr.Application/Documents/DocumentHeaderHandlers.cs | деталь months | monthsText"] =
             (1, "те саме, що текст"),
         ["src/Ecr.Application/Documents/PatchCellsHandler.PermitValidity.cs | деталь columnCode | permitColumnCode"] =
@@ -188,6 +188,54 @@ public sealed partial class DenyLeakGuardTests
             (1, "echo of the column code of the request itself, after RequireTableVisibleAsync: the same text for a code that does not exist"),
         ["src/Ecr.Application/Permits/History/PermitHistorySupport.cs | текст | fieldCode"] =
             (1, "echo of the header field code of the request itself; a header field is neither a column nor a table"),
+        ["src/Ecr.Application/Documents/DeleteDocumentHandler.cs | текст | period.PeriodKeyValue"] =
+            (1, "a closed month with data of the document: named only when the person sees it (NamedMonths.Month), otherwise the text has no month"),
+        ["src/Ecr.Application/Documents/DeleteDocumentHandler.cs | деталь periodKey | period.PeriodKeyValue.ToString(CultureInfo.InvariantCulture)"] =
+            (1, "the same month"),
+        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | NamedMonths.WithHidden(DependentMonthsRule.Describe((dto.LockedSheetItems ?? []).Where(i => i.Affected).Select(i => (i.SheetCode, i.PeriodKey))), anyHidden)"] =
+            (1, "sheets and months the reader sees only (SeenByAsync); the rest is told as hidden"),
+        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | i.SheetCode"] =
+            (2, "sheets and months the reader sees only (SeenByAsync); the rest is told as hidden"),
+        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | VersionMigrationLookupRemaps.MaxHeaderValues"] =
+            (1, "a constant limit"),
+        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | c.Code"] =
+            (1, "a code from the definition of the template, which the person edits (Template.Edit is asked first); no value"),
+        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | s.Code"] =
+            (1, "a code from the definition of the template, which the person edits (Template.Edit is asked first); no value"),
+        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | t.Code"] =
+            (1, "a code from the definition of the template, which the person edits (Template.Edit is asked first); no value"),
+        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | src.Code"] =
+            (1, "code of a header field of the template, the same right"),
+        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | c.Name"] =
+            (1, "name of a link between month columns of the template, the same right"),
+        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | i.NewValue"] =
+            (1, "the path of the column in the new version of the template, not a value of a cell"),
+        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | dto.LostValues"] =
+            (1, "a number, no value and no month"),
+        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | guardedValues"] =
+            (1, "a number, no value and no month"),
+        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | plan.TransferredValues"] =
+            (1, "a number, no value and no month"),
+        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | names.Count - NamedColumns"] =
+            (1, "a number, no value and no month"),
+        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | c.SheetCode"] =
+            (1, "address of a cell whose months differ, only where the reader sees it in the months that differ (DifferencesSeenAsync)"),
+        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | c.TableCode"] =
+            (1, "address of a cell whose months differ, only where the reader sees it in the months that differ (DifferencesSeenAsync)"),
+        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | c.ColumnCode"] =
+            (1, "address of a cell whose months differ, only where the reader sees it in the months that differ (DifferencesSeenAsync)"),
+        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | деталь transferredValues | plan.TransferredValues.ToString(CultureInfo.InvariantCulture)"] =
+            (1, "a number of values in the summary of a move, told to the person with Template.Edit who makes it"),
+        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | деталь lostValues | dto.LostValues.ToString(CultureInfo.InvariantCulture)"] =
+            (1, "a number of values, no value and no month"),
+        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | деталь guardedValues | guardedValues.ToString(CultureInfo.InvariantCulture)"] =
+            (1, "a number of values, no value and no month"),
+        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | деталь bindings | DescribeNames(unboundResults ?? [])"] =
+            (1, "names from the definition of the template, which the person edits (Template.Edit is asked first)"),
+        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | деталь methodologyKeyList | foreignKeys.Count > 0 ? MessageNames.Listed(foreignKeys) : null"] =
+            (1, "keys of methodologies in the template, the same right"),
+        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | деталь name | monthLinkConflicts?.Select(c => c.Name).FirstOrDefault()"] =
+            (1, "a link between month columns of the template, the same right"),
         ["src/Ecr.Application/Documents/DocumentHeaderHandlers.cs | текст | missingCode"] =
             (1, "D-12: поле шапки, яке пише сам автор запиту (неіснуючий запис довідника); шапка — не Column/Table"),
         ["src/Ecr.Application/Documents/DocumentHeaderHandlers.cs | деталь headerFieldCode | missingCode"] =
@@ -205,8 +253,6 @@ public sealed partial class DenyLeakGuardTests
         ["src/Ecr.Application/Workflow/SubmitBlockChecks.cs | деталь sheetName | source.NameL10n"] = (1, "the name of the same sheet"),
         ["src/Ecr.Application/Workflow/SubmitBlockChecks.cs | деталь month | monthText"] =
             (2, "the month the person submits: a key of a period, no column and no value"),
-        ["src/Ecr.Application/Workflow/SubmitBlockChecks.cs | деталь months | monthsText"] =
-            (1, "year and number of the months to be recalculated, no sheet and no value; only when the person sees every one of them (DocumentSheetVisibility.SeesMonth), otherwise the refusal names none"),
         ["src/Ecr.Application/Workflow/OutOfDateApproval.cs | текст | r.Code"] =
             (1, "code of a registry, not of a table or column; it goes into the hash of the facts only"),
         ["src/Ecr.Application/Documents/SlicePermissionMaps.cs | текст | code"] =

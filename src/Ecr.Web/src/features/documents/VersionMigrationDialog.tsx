@@ -558,12 +558,19 @@ function lockedItemText(item: LockedItem): string {
 }
 
 /** A list of sheets that is a part says how many more there are and how to see them. */
-function MoreSheets({ total, shown }: { readonly total: number; readonly shown: number }): JSX.Element | null {
+function MoreSheets({ total, shown, unseen, of }: {
+  readonly total: number;
+  readonly shown: number;
+  readonly unseen: boolean;
+  readonly of: 'locked' | 'overrides';
+}): JSX.Element | null {
   if (total <= shown) return null;
 
   return (
-    <Text size="xs" c="dimmed" role="note">
-      {t('documents.migrateMoreSheets', { count: total - shown })}
+    <Text size="xs" c="dimmed" role="note" data-migrate-more={of}>
+      {unseen
+        ? t('documents.migrateMoreLockedSheets', { count: total - shown })
+        : t('documents.migrateMoreSheets', { count: total - shown })}
     </Text>
   );
 }
@@ -576,6 +583,8 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
   const hidden = report.items.length - shown.length;
   const affected = (report.lockedSheetItems ?? []).filter((item) => item.affected).slice(0, ShownItems);
   const overridden = (report.lockedOverrideItems ?? []).slice(0, ShownItems);
+  // Sheets this person does not see: returning the listed ones does not bring them into the list.
+  const unseen = (report.warnings ?? []).some((warning) => warning.code === 'moreLockedSheets');
 
   return (
     <Stack gap="xs" data-migrate-report="">
@@ -617,6 +626,20 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
         // F183: after the move a load of a source may replace numbers a person typed - the list names the columns by their kind.
         <Alert color="statusWarning" data-migrate-warn-typed="">
           {t('documents.migrateWarnTypedNotRecognised')}
+        </Alert>
+      )}
+
+      {(report.warnings ?? []).some((w) => w.code === 'moreDifferences') && (
+        // The list of the differing months has only the cells this person sees: say that there are more and who can look.
+        <Alert color="statusWarning" data-migrate-warn-more-differences="">
+          {t('documents.migrateWarnMoreDifferences')}
+        </Alert>
+      )}
+
+      {(report.warnings ?? []).some((w) => w.code === 'moreLockedSheets') && (
+        // The lists of submitted and approved sheets have only the months this person sees: say that there are more and who can look.
+        <Alert color="statusWarning" data-migrate-warn-more-locked="">
+          {t('documents.migrateWarnMoreLockedSheets')}
         </Alert>
       )}
 
@@ -675,7 +698,7 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
                     {lockedItemText(item)}
                   </Anchor>
                 ))}
-                <MoreSheets total={report.lockedSheetsAffected ?? 0} shown={affected.length} />
+                <MoreSheets total={report.lockedSheetsAffected ?? 0} shown={affected.length} unseen={unseen} of="locked" />
               </Stack>
             )}
             {(report.lockedOverridesLost ?? 0) > 0 && (
@@ -686,7 +709,7 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
                     {lockedItemText(item)}
                   </Text>
                 ))}
-                <MoreSheets total={report.lockedOverrideSheets ?? overridden.length} shown={overridden.length} />
+                <MoreSheets total={report.lockedOverrideSheets ?? overridden.length} shown={overridden.length} unseen={unseen} of="overrides" />
               </Stack>
             )}
             {report.blockedGrantCount !== null && report.blockedGrantCount !== undefined && report.blockedGrantCount > 0 && (

@@ -157,6 +157,39 @@ public sealed class GetCalculationIssuesSourceIssuesTests
     }
 
     /// <summary>
+    /// The moment of a row about two approved sheets is the earliest of the two. A reader who sees only one of them is not given that moment
+    /// as the approval of his sheet.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "pc2-role-months")]
+    public async Task The_moment_of_a_row_is_that_of_the_sheets_it_names(bool limited)
+    {
+        var template = new TemplateBuilder();
+        var (later, earlier) = (template.Sheet("LATER"), template.Sheet("EARLIER"));
+        template.Table(later, "T1");
+        template.Table(earlier, "T2");
+        var rights = new AccessBuilder { UserId = 9 }
+            .Permission(GetCalculationIssuesHandler.Permission)
+            .Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read);
+        var profile = (limited ? rights.Deny(ResourceKind.Sheet, earlier.Id) : rights).Build();
+        SourceIssueSheet Named(Ecr.Domain.Entities.Configuration.SheetDef sheet, string name)
+            => new(sheet.Id, new Ecr.Domain.ValueObjects.LocalizedText(new Dictionary<string, string> { ["en"] = name }));
+        var handler = Arrange(
+            [Changed with { ApprovedSheets = [Named(later, "Later"), Named(earlier, "Earlier")] }], sourceVisible: true, out _, out var access);
+        access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(profile);
+        access.ReadScopeAsync(Arg.Any<AccessProfile>(), Document, Arg.Any<CancellationToken>())
+              .Returns(DocumentReadScope.For(profile, AccessBuilder.ProjectId, template.Build()));
+
+        var issue = Assert.Single((await handler.HandleAsync(Document, Period, null, CancellationToken.None)).SourceIssues!);
+
+        Assert.Equal(limited ? "Later" : "Later, Earlier", string.Join(", ", issue.ApprovedSheets!.Select(s => s.Values["en"])));
+        Assert.Equal(!limited, issue.ApprovedAt == LandApproved);
+    }
+
+    /// <summary>
     /// One month, one kind, two sources. A change after the approval: a row for each source the reader may open and one, without a name, for
     /// all the others. Any other kind stays one row, because the document list counts such months once; it names a source he may open.
     /// </summary>

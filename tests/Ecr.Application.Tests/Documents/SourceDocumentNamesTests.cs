@@ -9,6 +9,7 @@ using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using NSubstitute;
 using Xunit;
+using NamedMonths = Ecr.Application.Documents.NamedMonths;
 
 namespace Ecr.Application.Tests.Documents;
 
@@ -47,7 +48,8 @@ public sealed class SourceDocumentNamesTests
         {
             var named = source == open;
             var month = await SourceMonthApprovalCheck.FindAsync(MonthGate(source), Document, Anchor, "Submit", CancellationToken.None, maySee);
-            var publish = await SourceCascadePendingCheck.FindAsync(PublishGate(source), Document, Anchor, "Submit", CancellationToken.None, null, maySee);
+            var publish = await SourceCascadePendingCheck.FindAsync(PublishGate(source), Document, Anchor, "Submit", CancellationToken.None, null, maySee,
+                NamedMonths.For(access, profile, documents: null));
 
             Assert.Equal(named ? SourceMonthApprovalCheck.MessageKey : SourceMonthApprovalCheck.HiddenMessageKey, month!.Details!["messageKey"]);
             Assert.Equal(

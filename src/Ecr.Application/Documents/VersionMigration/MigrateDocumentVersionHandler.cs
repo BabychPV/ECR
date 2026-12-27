@@ -582,14 +582,15 @@ public sealed class MigrateDocumentVersionHandler(
             var planned = await PlanAsync(
                 documentId, request.ProjectId, request.SourceVersionId, request.Target, mode, request.Archived,
                 dryRun: true, renames, acceptGuardedOverwrite, lookupRemaps, allowLockedDocuments, ct).ConfigureAwait(false);
-            return planned.Dto;
+            return (await SeenByAsync(request.Profile, planned.Dto, planned.DifferenceColumns, ct).ConfigureAwait(false)).Dto;
         }
 
         // Синхронний шлях без приймача прогресу завжди дає звіт (збіг версій там — виняток, не "вже перенесено").
-        return (await ApplyAsync(
+        var applied = await ApplyAsync(
                 request, documentId, mode, renames, acceptGuardedOverwrite, lookupRemaps, allowLockedDocuments,
                 onProgress: null, ct)
-            .ConfigureAwait(false))!;
+            .ConfigureAwait(false);
+        return (await SeenByAsync(request.Profile, applied!, [], ct).ConfigureAwait(false)).Dto;
     }
 
     /// <summary>
@@ -1133,7 +1134,14 @@ public sealed class MigrateDocumentVersionHandler(
             // The one refusal of every way that writes the header. An archived project says more about itself.
             if (planned.HeaderMonths is { Count: > 0 } headerMonths && !dto.Refusals.Contains("projectArchived"))
             {
-                throw HeaderApprovalRule.Refusal([.. headerMonths.Select(m => (m.SheetCode, m.PeriodKey))], sheetNames);
+                var named = await SeenItemsAsync(
+                    request.Profile,
+                    [.. headerMonths.Select(m => new LockedSheetItem(m.DocumentId, m.SheetCode, m.PeriodKey, nameof(DocumentStatus.Approved), Affected: true))],
+                    innerCt).ConfigureAwait(false);
+                var anyMonthHidden = named.Count < headerMonths.Count;
+                throw HeaderApprovalRule.Refusal(
+                    [.. named.Select(m => (m.SheetCode, m.PeriodKey))], sheetNames,
+                    anyMonthHidden ? HeaderApprovalRule.AndHiddenMessageKey : HeaderApprovalRule.MessageKey, anyMonthHidden);
             }
 
             var unbound = dto.Refusals.Contains("bindingsNotMapped")
@@ -1141,9 +1149,10 @@ public sealed class MigrateDocumentVersionHandler(
                         current, plan.Columns.ToDictionary(c => c.SourceColumnDefId, c => c.TargetColumnDefId), MonthColumnMap(plan), innerCt)
                     .ConfigureAwait(false)
                 : [];
+            var (told, anyHidden) = await SeenByAsync(request.Profile, dto, planned.DifferenceColumns, innerCt).ConfigureAwait(false);
             ThrowIfRefused(
-                dto, foreignKeys, plan.RenameConflicts, acceptGuardedOverwrite, plan.LookupGuardedValues,
-                planned.AssignmentConflicts, plan.MonthLinkConflicts, sheetNames, unbound);
+                told, foreignKeys, plan.RenameConflicts, acceptGuardedOverwrite, plan.LookupGuardedValues,
+                planned.AssignmentConflicts, plan.MonthLinkConflicts, sheetNames, unbound, anyHidden);
 
             // ⛔ Без підтвердженого бекапу великий перенос не стартує: частина комірок фіксується діапазонами, відкат -
             // лише відновленням з копії. Перевіряється ДО маркера - відмова нічого не залишає.
@@ -1797,6 +1806,18 @@ public sealed class MigrateDocumentVersionHandler(
         })];
     }
 
+    /// <summary>For each difference the columns of the old version its column comes from: the limits of a reader are set on them.</summary>
+    private static List<IReadOnlyList<int>> SourceColumnsOf(VersionMigrationAnchorFill fill, VersionMigrationPlan plan)
+    {
+        if (fill.Conflicts.Count == 0)
+        {
+            return [];
+        }
+
+        var sources = plan.Columns.ToLookup(c => c.TargetColumnDefId, c => c.SourceColumnDefId);
+        return [.. fill.Conflicts.Select(c => (IReadOnlyList<int>)[.. sources[c.ColumnDefId]])];
+    }
+
     /// <summary>RPT-STABLE B2: позначки ручних значень лише в періодах, які перенос зачіпає (0 - усі).</summary>
     private static IReadOnlyList<ProjectFormulaOverride> InScope(IReadOnlyList<ProjectFormulaOverride> marks, int fromPeriodKey)
         => fromPeriodKey == 0 ? marks : [.. marks.Where(m => m.Address.PeriodKey.Value >= fromPeriodKey)];
@@ -1818,7 +1839,11 @@ public sealed class MigrateDocumentVersionHandler(
         int AssignmentConflicts = 0,
         bool YearTransition = false,
         VersionMigrationAnchorFill? AnchorFill = null,
-        IReadOnlyList<ApprovedSheetMonth>? HeaderMonths = null);
+        IReadOnlyList<ApprovedSheetMonth>? HeaderMonths = null)
+    {
+        /// <summary>For each of <see cref="DocumentVersionMigrationDto.NonMonthConflicts"/>, in its order: the columns the values are read from today.</summary>
+        public IReadOnlyList<IReadOnlyList<int>> DifferenceColumns { get; init; } = [];
+    }
 
     /// <summary>What the first month of a year needs, read before the documents are locked.</summary>
     /// <param name="State">The mark of the content before the reading (<see cref="IDocumentVersionMigrationStore.ReadContentStateAsync"/>).</param>
@@ -2292,7 +2317,10 @@ public sealed class MigrateDocumentVersionHandler(
 
         return new PlannedMigration(
             dto, plan, foreignKeys, extendedPlan.Remap with { CollectionMappingIds = collectionPlan.RemapIds }, lookup.Rows,
-            lockedSheets, differentBindings, assignmentConflicts, yearTransition, readFill, headerMonths);
+            lockedSheets, differentBindings, assignmentConflicts, yearTransition, readFill, headerMonths)
+        {
+            DifferenceColumns = SourceColumnsOf(anchorFill, plan),
+        };
     }
 
     /// <summary>Kind of a report item: a column with numbers of people that the next load of the source may replace after the move; the number is the cells.</summary>
@@ -2300,6 +2328,12 @@ public sealed class MigrateDocumentVersionHandler(
 
     /// <summary>Code of the warning that explains <see cref="TypedNotRecognisedKind"/> and says what to do.</summary>
     internal const string TypedNotRecognisedWarning = "typedNumbersNotRecognised";
+
+    /// <summary>Code of the warning that the months differ in more cells than the list has for this reader.</summary>
+    internal const string MoreDifferencesWarning = "moreDifferences";
+
+    /// <summary>Submitted or approved sheets the move reaches are in months the reader does not see.</summary>
+    private const string MoreLockedSheetsWarning = "moreLockedSheets";
 
     /// <summary>
     /// F190: a number typed into a cell that only the new version connects to a source stays, as when a cell is connected by hand (D-603): the move marks
@@ -2890,6 +2924,98 @@ public sealed class MigrateDocumentVersionHandler(
     }
 
     /// <summary>
+    /// The report for one reader: a submitted or approved sheet is listed with its month only when the reader sees that sheet in that month
+    /// of that document, and a difference of the months with the months in which he sees the cell. The numbers and the reasons of a refusal stay,
+    /// and a warning says that there are more differences, or more sheets.
+    /// </summary>
+    /// <param name="profile">Rights of the reader.</param>
+    /// <param name="dto">The whole report.</param>
+    /// <param name="differenceColumns"><see cref="PlannedMigration.DifferenceColumns"/>.</param>
+    /// <param name="ct">Cancellation.</param>
+    private async Task<(DocumentVersionMigrationDto Dto, bool AnyHidden)> SeenByAsync(
+        AccessProfile profile, DocumentVersionMigrationDto dto, IReadOnlyList<IReadOnlyList<int>> differenceColumns, CancellationToken ct)
+    {
+        dto = await DifferencesSeenAsync(profile, dto, differenceColumns, ct).ConfigureAwait(false);
+        IReadOnlyList<LockedSheetItem> all = [.. dto.LockedSheetItems ?? [], .. dto.LockedOverrideItems ?? []];
+        if (all.Count == 0 || !DocumentSheetVisibility.HasRestrictions(profile))
+        {
+            return (dto, false);
+        }
+
+        var seen = (await SeenItemsAsync(profile, all, ct).ConfigureAwait(false)).ToHashSet();
+        if (seen.Count == all.Distinct().Count())
+        {
+            return (dto, false);
+        }
+
+        var anyHidden = all.Any(i => i.Affected && !seen.Contains(i));
+        return (dto with
+            {
+                Warnings = anyHidden
+                    ? [.. dto.Warnings ?? [], new VersionMigrationWarning(MoreLockedSheetsWarning, "documents.migrateWarnMoreLockedSheets")]
+                    : dto.Warnings,
+                LockedSheetItems = dto.LockedSheetItems is null ? null : [.. dto.LockedSheetItems.Where(seen.Contains)],
+                LockedOverrideItems = dto.LockedOverrideItems is null ? null : [.. dto.LockedOverrideItems.Where(seen.Contains)],
+            }, anyHidden);
+    }
+
+    /// <summary>
+    /// The differences with the values of the months the reader sees. A cell stays in the list only while two of those values differ:
+    /// a difference is one between months he sees. A column that is not known is not shown.
+    /// </summary>
+    private async Task<DocumentVersionMigrationDto> DifferencesSeenAsync(
+        AccessProfile profile, DocumentVersionMigrationDto dto, IReadOnlyList<IReadOnlyList<int>> columns, CancellationToken ct)
+    {
+        if (dto.NonMonthConflicts is not { Count: > 0 } all || !DocumentSheetVisibility.HasRestrictions(profile))
+        {
+            return dto;
+        }
+
+        var scopes = await access.ReadScopesAsync(profile, [.. all.Select(c => c.DocumentId).Distinct()], ct).ConfigureAwait(false);
+        var seen = new List<NonMonthConflictItem>(all.Count);
+        var anyHidden = false;
+        for (var i = 0; i < all.Count; i++)
+        {
+            var item = all[i];
+            var sources = i < columns.Count ? columns[i] : [];
+            List<NonMonthConflictValue> values = scopes.TryGetValue(item.DocumentId, out var scope) && sources.Count > 0
+                ? [.. item.Values.Where(v => new PeriodKey(v.PeriodKey) is { IsValid: true } month && sources.All(scope.InPeriod(month).CanReadColumn))]
+                : [];
+            anyHidden |= values.Count < item.Values.Count;
+            if (values.Select(v => v.Value).Distinct(StringComparer.Ordinal).Skip(1).Any())
+            {
+                seen.Add(values.Count == item.Values.Count ? item : item with { Values = values });
+            }
+        }
+
+        return anyHidden
+            ? dto with
+            {
+                NonMonthConflicts = seen.Count == 0 ? null : seen,
+                Warnings = [.. dto.Warnings ?? [], new VersionMigrationWarning(MoreDifferencesWarning, "documents.migrateWarnMoreDifferences")],
+            }
+            : dto;
+    }
+
+    /// <summary>Of sheets with their months, those the reader sees; the limits of all documents are read once.</summary>
+    private async Task<IReadOnlyList<LockedSheetItem>> SeenItemsAsync(
+        AccessProfile profile, IReadOnlyList<LockedSheetItem> items, CancellationToken ct)
+    {
+        if (items.Count == 0 || !DocumentSheetVisibility.HasRestrictions(profile))
+        {
+            return items;
+        }
+
+        var scopes = await access.ReadScopesAsync(profile, [.. items.Select(i => i.DocumentId).Distinct()], ct).ConfigureAwait(false);
+        return
+        [
+            .. items.Where(i => scopes.TryGetValue(i.DocumentId, out var scope)
+                && new PeriodKey(i.PeriodKey).IsValid
+                && scope.InPeriod(new PeriodKey(i.PeriodKey)).CanReadSheetCode(NamedMonths.SheetCodeOf(i.SheetCode))),
+        ];
+    }
+
+    /// <summary>
     /// Whether every value a month would show anew stands in a column the version adds. A shared one refuses nothing where the approval holds
     /// its bindings, so these are columns of a month with a result, or approvals from before the bindings were held.
     /// </summary>
@@ -2904,7 +3030,7 @@ public sealed class MigrateDocumentVersionHandler(
         DocumentVersionMigrationDto dto, IReadOnlyList<string> foreignKeys, IReadOnlyList<string>? renameConflicts = null,
         bool acceptGuardedOverwrite = false, long lookupGuardedValues = 0, int assignmentConflicts = 0,
         IReadOnlyList<VersionMigrationMonthLinkConflict>? monthLinkConflicts = null, IReadOnlyDictionary<string, LocalizedText>? sheetNames = null,
-        IReadOnlyList<string>? unboundResults = null)
+        IReadOnlyList<string>? unboundResults = null, bool anyHidden = false)
     {
         // ACC-OW: значення під новою формулою за згодою не «змінюють тлумачення» — у відмові лишається решта.
         var guardedValues = acceptGuardedOverwrite ? dto.GuardedValues - (dto.GuardedOverwritable ?? 0L) : dto.GuardedValues;
@@ -2935,7 +3061,7 @@ public sealed class MigrateDocumentVersionHandler(
                     "err.ECR-DOC-0409.migrateSheetsLocked" =>
                         $"Перенос зачепив би подані або затверджені аркуші: {dto.LockedSheetsAffected}. Спершу поверніть їх у роботу.",
                     "err.ECR-DOC-0409.migrateLockedMonths" =>
-                        $"The move would change values that submitted or approved months show: {DependentMonthsRule.Describe((dto.LockedSheetItems ?? []).Where(i => i.Affected).Select(i => (i.SheetCode, i.PeriodKey)))}. Return them to work first.",
+                        $"The move would change values that submitted or approved months show: {NamedMonths.WithHidden(DependentMonthsRule.Describe((dto.LockedSheetItems ?? []).Where(i => i.Affected).Select(i => (i.SheetCode, i.PeriodKey))), anyHidden)}. Return them to work first.",
                     "err.ECR-DOC-0409.migrateLockedNewCalculated" =>
                         $"Approved months would show a number nobody approved in new columns: {DescribeColumns(dto.Items)}. Return the months to work first, or add the results from the next year on.",
                     _ => "Перенос зняв би ручні значення замість формул на поданих або затверджених аркушах: значень "
@@ -2943,7 +3069,15 @@ public sealed class MigrateDocumentVersionHandler(
                 },
                 new Dictionary<string, object?>
                 {
-                    ["messageKey"] = messageKey,
+                    // The numbers are those of the whole move; when the person does not see all of its sheets, the text says that and who can look.
+                    ["messageKey"] = !anyHidden ? messageKey : messageKey switch
+                    {
+                        "err.ECR-DOC-0409.migrateSheetsLocked" => "err.ECR-DOC-0409.migrateSheetsLockedMore",
+                        "err.ECR-DOC-0409.migrateLockedMonths" => "err.ECR-DOC-0409.migrateLockedMonthsMore",
+                        "err.ECR-DOC-0409.migrateLockedNewCalculated" => "err.ECR-DOC-0409.migrateLockedNewCalculatedMore",
+                        "err.ECR-DOC-0409.migrateLockedOverrides" => "err.ECR-DOC-0409.migrateLockedOverridesMore",
+                        _ => messageKey,
+                    },
 
                     // ⚠ `lockedSheets` — параметр тексту повідомлення: з LP-32 це кількість ЗАЧЕПЛЕНИХ аркушів
                     // (раніше — усіх поданих); перенесені без змін у відмову не входять.
@@ -2962,12 +3096,14 @@ public sealed class MigrateDocumentVersionHandler(
                     // The same sheets and months for the text: GAS: 01.2026, 03.2026; GAS (2): 03.2026.
                     ["months"] = dto.LockedSheetItems is null
                         ? null
-                        : DependentMonthsRule.Describe(dto.LockedSheetItems.Where(i => i.Affected).Select(i => (i.SheetCode, i.PeriodKey))),
+                        : NamedMonths.WithHidden(
+                            DependentMonthsRule.Describe(dto.LockedSheetItems.Where(i => i.Affected).Select(i => (i.SheetCode, i.PeriodKey))), anyHidden),
 
                     // In the sentence the sheets have their names (MessageNames.SheetMonths), a copy with its number.
                     ["sheetMonths"] = dto.LockedSheetItems is null
                         ? null
-                        : DescribeLocked([.. dto.LockedSheetItems.Where(i => i.Affected)], sheetNames ?? new Dictionary<string, LocalizedText>()),
+                        : NamedMonths.WithHidden(
+                            DescribeLocked([.. dto.LockedSheetItems.Where(i => i.Affected)], sheetNames ?? new Dictionary<string, LocalizedText>()), anyHidden),
 
                     // Codes of the first columns, for the text; no values.
                     ["columns"] = DescribeColumns(dto.Items),
@@ -3021,7 +3157,9 @@ public sealed class MigrateDocumentVersionHandler(
                                         : dto.Refusals.Contains("assignmentsConflict")
                                             ? "err.ECR-SCHM-0422.migrateAssignmentsConflict"
                                             : dto.Refusals.Contains("nonMonthConflict") && dto.LostValues == 0 && guardedValues == 0
-                                                ? "err.ECR-SCHM-0422.migrateNonMonthConflict"
+                                                ? dto.Warnings?.Any(w => w.Code == MoreDifferencesWarning) == true
+                                                    ? "err.ECR-SCHM-0422.migrateNonMonthConflictMore"
+                                                    : "err.ECR-SCHM-0422.migrateNonMonthConflict"
                                                 : "err.ECR-SCHM-0422.migrateDataLoss",
                 ["lostValues"] = dto.LostValues.ToString(CultureInfo.InvariantCulture),
                 ["lockedDocumentCount"] = dto.LockedDocumentCount > 0

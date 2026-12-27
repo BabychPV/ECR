@@ -198,7 +198,7 @@ public sealed class DocumentSheetCopyHandler(
 
             var copy = await copies.FindAsync(documentId, sheetCopyId, innerCt).ConfigureAwait(false)
                        ?? throw CopyNotFound(documentId, sheetCopyId);
-            await RequireVisibleSheetAsync(profile, documentId, copy.SheetDefId, innerCt).ConfigureAwait(false);
+            var readable = await RequireVisibleSheetAsync(profile, documentId, copy.SheetDefId, innerCt).ConfigureAwait(false);
 
             if (!copy.IsCopy)
             {
@@ -213,6 +213,17 @@ public sealed class DocumentSheetCopyHandler(
             }
 
             var blocking = await copies.FindBlockingStateAsync(documentId, sheetCopyId, innerCt).ConfigureAwait(false);
+            if (blocking is not null && !NamedMonths.Sheet(readable, blocking.PeriodKey, copy.SheetDefId))
+            {
+                throw new DomainException(
+                    ErrorCodes.DocumentSubmitted,
+                    $"Copy {copy.Ordinal} of sheet {copy.SheetDefId} is submitted or approved in a period the person does not see.",
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = "err.ECR-DOC-0409.sheetCopyHasWorkflowHidden",
+                    });
+            }
+
             if (blocking is not null)
             {
                 throw new DomainException(
@@ -458,13 +469,15 @@ public sealed class DocumentSheetCopyHandler(
     }
 
     /// <summary>Аркуш, схований від читача, для нього не існує (як і в решті обробників документа).</summary>
-    private async Task RequireVisibleSheetAsync(AccessProfile profile, long documentId, int sheetDefId, CancellationToken ct)
+    private async Task<DocumentReadScope> RequireVisibleSheetAsync(AccessProfile profile, long documentId, int sheetDefId, CancellationToken ct)
     {
         var readable = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
         if (!readable.CanReadSheet(sheetDefId))
         {
             throw SheetNotFound(documentId, sheetDefId);
         }
+
+        return readable;
     }
 
     private async Task<bool> IsCopyableAsync(long documentId, int sheetDefId, CancellationToken ct)

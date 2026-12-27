@@ -136,6 +136,12 @@ public static class JobRetryPolicy
         "err.ECR-DOC-0409.migrateLockedOverrides", // ✎ V-7
         "err.ECR-DOC-0409.migrateLockedMonths",
         "err.ECR-DOC-0409.migrateLockedNewCalculated",
+
+        // The same refusals for a person who does not see all of the sheets.
+        "err.ECR-DOC-0409.migrateSheetsLockedMore",
+        "err.ECR-DOC-0409.migrateLockedOverridesMore",
+        "err.ECR-DOC-0409.migrateLockedMonthsMore",
+        "err.ECR-DOC-0409.migrateLockedNewCalculatedMore",
     };
 
     /// <summary>
