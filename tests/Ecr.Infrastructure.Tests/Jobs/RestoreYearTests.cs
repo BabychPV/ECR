@@ -595,10 +595,6 @@ public sealed partial class RestoreYearTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// Прибирає частини цього документа з гарячої схеми: тест «Архівація_і_розархівація_переносять_частини…» у тому
-    /// самому періоді рахує частини періоду ЦІЛКОМ, а процедури переносять партицію разом із чужими документами.
-    /// </summary>
-    /// <summary>
     /// F200: a part of a number of a methodology goes into the archive and comes back with the result it names. A live part that names another result is
     /// another part, whatever its value: the return stops and the archive stays as it was.
     /// </summary>
@@ -648,6 +644,10 @@ public sealed partial class RestoreYearTests(SqlServerFixture sql)
                 """);
     }
 
+    /// <summary>
+    /// Прибирає частини цього документа з гарячої схеми: тест «Архівація_і_розархівація_переносять_частини…» у тому
+    /// самому періоді рахує частини періоду ЦІЛКОМ, а процедури переносять партицію разом із чужими документами.
+    /// </summary>
     private Task DropPartsAsync(TestDocument doc, int period)
         => ExecuteAsync($"DELETE FROM doc.CellPermitPart WHERE PeriodKey = {period} AND DocumentId = {doc.DocumentId}");
 
