@@ -456,7 +456,8 @@ public sealed partial class CalculationResultStore(
         // I24: the same command asks for the tables of a run of one document that are gone (project runs are not made any more). The row of a
         // copy is read with a shared lock until the commit: a deletion of the copy that is still open is waited for, one that comes later waits
         // (DocumentSheetCopyStore). The copies are gone through in the order of their ids (TOP keeps the order, the forced seek asks one after the
-        // other), as the deletion does, or each side could hold a copy the other waits for. CopyOfId is asked for and not only the row: the foreign key would let the server leave the join out.
+        // other), as the deletion does, or each side could hold a copy the other waits for. CopyOfId is asked for and not only the row:
+        // the foreign key would let the server leave the join out.
         var (ofDocument, inMonth) = (run.DocumentId ?? 0L, run.PeriodKey ?? 0);
         var stored = await db.Database
             .SqlQuery<StoredRun>(
