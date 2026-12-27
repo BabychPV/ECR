@@ -440,7 +440,7 @@ public sealed partial class RowWindowFetchJobTests
             read.AddDays(-2), read.AddDays(-1), RowWindowSummaryKind.Average, stand.StdCubicId, read));
         await db.SaveChangesAsync();
         var sought = new EmptiedWindowCells.Table(second.TableInstanceId, april);
-        Assert.DoesNotContain(sought, await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, CancellationToken.None));
+        Assert.DoesNotContain(sought, await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, DateTime.UtcNow, null, CancellationToken.None));
 
         await db.Database.ExecuteSqlRawAsync(
             """
@@ -456,7 +456,7 @@ public sealed partial class RowWindowFetchJobTests
             new SqlParameter("@human", stand.HumanId));
         try
         {
-            Assert.Contains(sought, await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, CancellationToken.None));
+            Assert.Contains(sought, await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, DateTime.UtcNow, null, CancellationToken.None));
         }
         finally
         {
@@ -523,7 +523,7 @@ public sealed partial class RowWindowFetchJobTests
         {
             await WroteAsync(target, null, read.AddDays(1));
             var sought = new EmptiedWindowCells.Table(doc.TableInstanceId, march);
-            Assert.Contains(sought, await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, CancellationToken.None));
+            Assert.Contains(sought, await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, DateTime.UtcNow, null, CancellationToken.None));
 
             // The columns the mapping needs, and the other one.
             int[] now = [target, start.Id, end.Id, doc.ColumnDefIds[0]];
@@ -583,7 +583,7 @@ public sealed partial class RowWindowFetchJobTests
                 await WroteAsync(today, "8", read.AddDays(2));
             }
 
-            Assert.Equal(!typedAfter, (await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, CancellationToken.None)).Contains(sought));
+            Assert.Equal(!typedAfter, (await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, DateTime.UtcNow, null, CancellationToken.None)).Contains(sought));
         }
         finally
         {
@@ -643,8 +643,8 @@ public sealed partial class RowWindowFetchJobTests
 
         async Task<ConnectionCost> OfTableAsync()
         {
-            Assert.Single(await EmptiedWindowCells.OfTableAsync(db, false, stand.InstanceId, 202601, CancellationToken.None)); // compiles the statement
-            return await ConnectionCost.OfAsync(db, () => EmptiedWindowCells.OfTableAsync(db, false, stand.InstanceId, 202601, CancellationToken.None));
+            Assert.Single(await EmptiedWindowCells.OfTableAsync(db, false, stand.InstanceId, 202601, DateTime.UtcNow, null, CancellationToken.None)); // compiles the statement
+            return await ConnectionCost.OfAsync(db, () => EmptiedWindowCells.OfTableAsync(db, false, stand.InstanceId, 202601, DateTime.UtcNow, null, CancellationToken.None));
         }
     }
 
@@ -728,7 +728,7 @@ public sealed partial class RowWindowFetchJobTests
         await LeaveWindowOpenAsync(stand);
         await using var db = sql.CreateContext();
         Assert.Contains(
-            await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, CancellationToken.None),
+            await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, DateTime.UtcNow, null, CancellationToken.None),
             t => t.TableInstanceId == stand.InstanceId);
 
         var jobs = Substitute.For<IBackgroundJobScheduler>();
@@ -805,8 +805,8 @@ public sealed partial class RowWindowFetchJobTests
 
     private static async Task<ConnectionCost> LookAsync(EcrDbContext db)
     {
-        _ = await EmptiedWindowCells.TablesAsync(db, false, 1, CancellationToken.None); // compiles the statement
-        return await ConnectionCost.OfAsync(db, () => EmptiedWindowCells.TablesAsync(db, false, 1, CancellationToken.None));
+        _ = await EmptiedWindowCells.TablesAsync(db, false, 1, DateTime.UtcNow, null, CancellationToken.None); // compiles the statement
+        return await ConnectionCost.OfAsync(db, () => EmptiedWindowCells.TablesAsync(db, false, 1, DateTime.UtcNow, null, CancellationToken.None));
     }
 
     /// <summary>One portion of one row; returns how many sources still have rows to be read.</summary>

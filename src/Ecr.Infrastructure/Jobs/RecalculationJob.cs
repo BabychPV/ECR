@@ -5215,7 +5215,8 @@ public sealed partial class RecalculationJob(
                            ORDER BY p.Id DESC) AS prev
              WHERE calc.CalculationRun.Id = {runId}
                AND prev.CellChangeWatermark IS NOT NULL
-               AND NOT EXISTS (SELECT 1 FROM aud.CellChange AS c
+               AND NOT EXISTS (SELECT 1
+                                 FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
                                 WHERE c.DocumentId = {documentId} AND c.PeriodKey = {period}
                                   AND c.ChangedAt >= DATEADD(second, -{CellChangeSkewSeconds}, prev.Ended)
                                   AND c.Id > prev.CellChangeWatermark)

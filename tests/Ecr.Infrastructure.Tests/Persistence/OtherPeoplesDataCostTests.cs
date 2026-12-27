@@ -283,7 +283,7 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
         await CompareAsync(
             w, "ext.RowWindowValue", 100, 19_900, true,
             n => WindowValuesAsync(w.Db, n, map: 1_000_002, 201901),
-            async () => Assert.Empty(await EmptiedWindowCells.TablesAsync(w.Db, false, 100, CancellationToken.None)));
+            async () => Assert.Empty(await EmptiedWindowCells.TablesAsync(w.Db, false, 100, DateTime.UtcNow, null, CancellationToken.None)));
     }
 
     private static Task<int> WindowValuesAsync(EcrDbContext db, int count, int map, int period)

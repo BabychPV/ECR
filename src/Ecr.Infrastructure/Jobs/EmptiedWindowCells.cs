@@ -3,6 +3,8 @@ using System.Data;
 using Ecr.Application.Documents;
 using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
+using Ecr.Application.Projects;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
@@ -48,10 +50,12 @@ internal static class EmptiedWindowCells
           INTO #asked
           FROM ext.RowWindowValue AS v
          WHERE {Asked}
+           -- H09: the partitions of closed months are not read.
+           AND v.PeriodKey IN (SELECT p.PeriodKey FROM doc.Period AS p WHERE p.State IN (@open, @grace))
         """;
 
     private const string EmptyCells = $"""
-        SELECT v.PeriodKey, v.TableInstanceId, i.DocumentId, i.TableDefId, d.ProjectId, t.SheetDefId, y.IsYear,
+        SELECT v.PeriodKey, v.TableInstanceId, i.DocumentId, i.TableDefId, d.ProjectId, t.SheetDefId, y.IsYear, o.TemplateId,
                CASE WHEN y.IsYear = 1
                     THEN (SELECT MIN(f.PeriodKey) FROM doc.Period AS f WHERE f.ProjectId = d.ProjectId AND f.PeriodKey / 100 = v.PeriodKey / 100)
                     ELSE v.PeriodKey END AS FirstKey
@@ -75,7 +79,7 @@ internal static class EmptiedWindowCells
 
         -- The month that keeps the cell of each record. Of a failure only the start of the window is known to lie before the clearing.
         SELECT v.Id, v.RowWindowMapId, w.PeriodKey, w.TableInstanceId, w.TableDefId, w.DocumentId, w.ProjectId, w.SheetDefId, v.RowKey,
-               tc.Id AS ColumnDefId,
+               tc.Id AS ColumnDefId, w.TemplateId, CAST(CASE WHEN w.IsYear = 1 AND tc.IsMonthColumn = 0 THEN 1 ELSE 0 END AS bit) AS OfYear,
                CASE WHEN tc.IsMonthColumn = 1 THEN ISNULL(month.PeriodKey, w.PeriodKey) ELSE w.FirstKey END AS CellPeriod,
                CASE WHEN {Failed} THEN v.FromUtc ELSE v.RetrievedAt END AS Since
           INTO #records
@@ -99,7 +103,7 @@ internal static class EmptiedWindowCells
 
         -- Those whose cell holds nothing. The row has to live in the month of the record as well: it is read there.
         SELECT w.Id, w.RowWindowMapId, w.PeriodKey, w.TableInstanceId, w.TableDefId, w.DocumentId, w.SheetDefId, w.CellPeriod, w.ColumnDefId, w.Since,
-               r.Id AS TableRowId, w.ProjectId
+               r.Id AS TableRowId, w.ProjectId, w.TemplateId, w.OfYear
           INTO #empty
           FROM #records AS w
           JOIN doc.Period AS p ON p.ProjectId = w.ProjectId AND p.PeriodKey = w.CellPeriod AND p.State IN (@open, @grace)
@@ -231,7 +235,7 @@ internal static class EmptiedWindowCells
         {Tables}
                    AND v.PeriodKey = @period AND v.TableInstanceId = @instance;
         {EmptyCells}
-        SELECT DISTINCT w.Id AS Value
+        SELECT DISTINCT w.Id, w.TableInstanceId, w.PeriodKey, w.DocumentId, w.ProjectId, w.TemplateId, w.CellPeriod, w.OfYear
         {Waiting};
         """;
 
@@ -240,25 +244,32 @@ internal static class EmptiedWindowCells
         SET NOCOUNT ON;
         {Tables};
         {EmptyCells}
-        SELECT TOP (@take) w.TableInstanceId, w.PeriodKey
+        SELECT TOP (@take) CAST(0 AS bigint) AS Id, w.TableInstanceId, w.PeriodKey, w.DocumentId, w.ProjectId, w.TemplateId, w.CellPeriod, w.OfYear
         {Waiting}
-         GROUP BY w.TableInstanceId, w.PeriodKey
+         GROUP BY w.TableInstanceId, w.PeriodKey, w.DocumentId, w.ProjectId, w.TemplateId, w.CellPeriod, w.OfYear
          ORDER BY NEWID();
         """;
+
+    /// <summary>An emptied cell, or the cells of a table in one month: <c>CellPeriod</c> keeps them, <c>OfYear</c> - they belong to the whole year.</summary>
+    internal sealed record Found(
+        long Id, long TableInstanceId, int PeriodKey, long DocumentId, int ProjectId, int TemplateId, int CellPeriod, bool OfYear);
 
     /// <summary>A table to be asked for again.</summary>
     internal sealed record Table(long TableInstanceId, int PeriodKey);
 
-    /// <summary>Records of one table and month whose cell a person emptied since. One command.</summary>
+    /// <summary>Records of one table and month whose cell a person emptied since. One command, and those of <see cref="WritableAsync"/>.</summary>
     /// <param name="db">Context.</param>
     /// <param name="allYearTables">The installation keeps every table with months in columns once a year (<see cref="IMonthColumnRouter.AllVersions"/>).</param>
     /// <param name="tableInstanceId">Table.</param>
     /// <param name="periodKey">Month.</param>
+    /// <param name="now">Moment of the decision.</param>
+    /// <param name="defaults">Window of the installation.</param>
     /// <param name="ct">Cancellation token.</param>
     internal static async Task<HashSet<long>> OfTableAsync(
-        EcrDbContext db, bool allYearTables, long tableInstanceId, int periodKey, CancellationToken ct)
-        => [.. await db.Database
-            .SqlQueryRaw<long>(
+        EcrDbContext db, bool allYearTables, long tableInstanceId, int periodKey, DateTime now, IProjectWindowDefaults? defaults, CancellationToken ct)
+    {
+        var found = await db.Database
+            .SqlQueryRaw<Found>(
                 OfTableSql,
                 [
                     .. Shared(allYearTables),
@@ -266,17 +277,113 @@ internal static class EmptiedWindowCells
                     new SqlParameter("@instance", SqlDbType.BigInt) { Value = tableInstanceId },
                 ])
             .ToListAsync(ct)
-            .ConfigureAwait(false)];
+            .ConfigureAwait(false);
+        return [.. (await WritableAsync(db, found, now, defaults, ct).ConfigureAwait(false)).Select(f => f.Id)];
+    }
 
-    /// <summary>Tables that hold such a cell, at most <paramref name="take"/>. One command.</summary>
+    /// <summary>Tables that hold such a cell, at most <paramref name="take"/>. One command, and those of <see cref="WritableAsync"/>.</summary>
     /// <param name="db">Context.</param>
     /// <param name="allYearTables">The installation keeps every table with months in columns once a year (<see cref="IMonthColumnRouter.AllVersions"/>).</param>
     /// <param name="take">Limit.</param>
+    /// <param name="now">Moment of the decision.</param>
+    /// <param name="defaults">Window of the installation.</param>
     /// <param name="ct">Cancellation token.</param>
-    internal static Task<List<Table>> TablesAsync(EcrDbContext db, bool allYearTables, int take, CancellationToken ct)
-        => db.Database
-            .SqlQueryRaw<Table>(TablesSql, [.. Shared(allYearTables), new SqlParameter("@take", SqlDbType.Int) { Value = take }])
-            .ToListAsync(ct);
+    internal static async Task<List<Table>> TablesAsync(
+        EcrDbContext db, bool allYearTables, int take, DateTime now, IProjectWindowDefaults? defaults, CancellationToken ct)
+    {
+        var found = await db.Database
+            .SqlQueryRaw<Found>(TablesSql, [.. Shared(allYearTables), new SqlParameter("@take", SqlDbType.Int) { Value = take }])
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return [.. (await WritableAsync(db, found, now, defaults, ct).ConfigureAwait(false)).Select(f => new Table(f.TableInstanceId, f.PeriodKey)).Distinct()];
+    }
+
+    /// <summary>
+    /// F145b: without the cells whose month (or year) the template of the document has closed while the project keeps it open. Nobody can write there, the
+    /// integration neither, so the source would be asked every hour for nothing. An exception for the document keeps the cell in.
+    /// </summary>
+    /// <remarks>
+    /// One command if no project here has a template with a rule of its own, else three, however many cells there are. The rule is that of the write:
+    /// <see cref="Security.TemplateRuleFacts"/> for a month, <see cref="Security.YearEditWindowFacts"/> for the year.
+    /// </remarks>
+    private static async Task<List<Found>> WritableAsync(
+        EcrDbContext db, List<Found> found, DateTime now, IProjectWindowDefaults? defaults, CancellationToken ct)
+    {
+        if (found.Count == 0)
+        {
+            return found;
+        }
+
+        var projects = found.Select(f => f.ProjectId).Distinct().ToList();
+        var ruled = await (
+                from pt in db.ProjectTemplates.AsNoTracking()
+                where projects.Contains(pt.ProjectId) && pt.RuleKind != ProjectTemplateRuleKind.Inherit
+                join p in db.Projects.AsNoTracking() on pt.ProjectId equals p.Id
+                where p.Status == ProjectStatus.Active
+                from pp in db.PeriodPolicies.Where(x => (int?)x.Id == pt.PeriodPolicyId).DefaultIfEmpty()
+                select new
+                {
+                    pt.ProjectId,
+                    pt.TemplateId,
+                    p.Status,
+                    p.PeriodKind,
+                    p.PeriodStart,
+                    p.PeriodEnd,
+                    p.WindowOffsetDays,
+                    p.TimeZoneId,
+                    Rule = new Security.TemplateRuleRow
+                    {
+                        Kind = pt.RuleKind,
+                        WindowOffsetDays = pt.WindowOffsetDays,
+                        YearEndAutoReopen = pt.YearEndAutoReopen,
+                        OpenOffsetDays = (int?)pp!.OpenOffsetDays,
+                        GraceOffsetDays = (int?)pp!.GraceOffsetDays,
+                        HardCloseOffsetDays = (int?)pp!.HardCloseOffsetDays,
+                    },
+                })
+            .ToDictionaryAsync(r => (r.ProjectId, r.TemplateId), ct)
+            .ConfigureAwait(false);
+        var asked = found.Where(f => ruled.ContainsKey((f.ProjectId, f.TemplateId))).ToList();
+        if (asked.Count == 0)
+        {
+            return found;
+        }
+
+        var ruledProjects = asked.Select(f => f.ProjectId).Distinct().ToList();
+        var keys = asked.Select(f => f.CellPeriod).Distinct().ToList();
+        var documents = asked.Select(f => f.DocumentId).Distinct().ToList();
+        var periods = await db.Periods.AsNoTracking()
+            .Where(p => ruledProjects.Contains(p.ProjectId) && keys.Contains(p.PeriodKeyValue))
+            .ToDictionaryAsync(p => (p.ProjectId, p.PeriodKeyValue), ct)
+            .ConfigureAwait(false);
+        var reopened = (await db.DocumentPeriodReopens.AsNoTracking()
+                .Where(r => documents.Contains(r.DocumentId) && keys.Contains(r.PeriodKeyValue) && r.ClosedAt == null && r.OpenUntil > now)
+                .Select(r => new { r.DocumentId, r.PeriodKeyValue })
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .Select(r => (r.DocumentId, r.PeriodKeyValue))
+            .ToHashSet();
+        var offset = await ProjectWindowResolution.SystemOffsetDaysAsync(defaults, ct).ConfigureAwait(false);
+
+        var states = new Dictionary<(int ProjectId, int TemplateId, int CellPeriod, bool OfYear), PeriodState>();
+        foreach (var key in asked.Select(f => (f.ProjectId, f.TemplateId, f.CellPeriod, f.OfYear)).Distinct())
+        {
+            var r = ruled[(key.ProjectId, key.TemplateId)];
+            var period = periods[(key.ProjectId, key.CellPeriod)];
+            states[key] = key.OfYear
+                ? Security.YearEditWindowFacts.Decide(
+                    r.Rule.Kind, r.Status, r.PeriodKind, r.WindowOffsetDays, offset, r.TimeZoneId, key.CellPeriod / 100, now, r.Rule.WindowOffsetDays)
+                  ?? period.State
+                : await Security.TemplateRuleFacts.PeriodStateAsync(
+                        period.State, r.Rule, period, projectActive: true,
+                        new ProjectWindowFacts(r.PeriodStart, r.PeriodEnd, r.WindowOffsetDays, r.TimeZoneId), resolver: null, defaults, now, ct)
+                    .ConfigureAwait(false);
+        }
+
+        return found.FindAll(f => !states.TryGetValue((f.ProjectId, f.TemplateId, f.CellPeriod, f.OfYear), out var state)
+                                  || state is PeriodState.Open or PeriodState.Grace
+                                  || reopened.Contains((f.DocumentId, f.CellPeriod)));
+    }
 
     private static object[] Shared(bool allYearTables) =>
     [
