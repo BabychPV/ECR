@@ -51,7 +51,7 @@ namespace Ecr.Application.Tests.Calculations;
 /// ⚠ Запис ребер у SQL (<c>RegistryUseStore</c>) і тест
 /// <c>Публікація_записує_використання</c> — окремий крок на реальній БД; тут — порт у пам'яті.
 /// </remarks>
-public sealed class MethodologyRegistryPublishTests
+public sealed partial class MethodologyRegistryPublishTests
 {
     private const int Author = 7;
     private const int Reviewer = 9;
