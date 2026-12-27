@@ -89,16 +89,8 @@ public sealed partial class OtherPeoplesDataCostTests
             () => Task.CompletedTask,
             count: () => PagesOfTableAsync(
                 w.Db, table, DocumentSourceIssues.LegacyStatesSql, AskedOfFormer(w)));
-        var results = await FirstAsync(
-            w.Db,
-            """
-             DECLARE @state TABLE (Period int, Kind nvarchar(10), Value nvarchar(max), Instance bigint);
-             INSERT @state EXEC sys.sp_executesql @text, N'@doc bigint, @periods nvarchar(max), @tables nvarchar(max), @ftab nvarchar(max)', @doc, @periods, @tables, @ftab;
-             SELECT COUNT_BIG(*) FROM @state WHERE Kind = N'F';
-             """,
-            column: 0,
-            [.. AskedOfFormer(w), new SqlParameter("@text", DocumentSourceIssues.LegacyStatesSql)]);
-        Assert.Equal(2, results);
+        var rows = await RowsOfFormerAsync(w, DocumentSourceIssues.LegacyStatesSql);
+        Assert.Equal(2, rows.Count(r => r.StartsWith("F:", StringComparison.Ordinal)));
     }
 
     /// <summary>
@@ -185,30 +177,32 @@ public sealed partial class OtherPeoplesDataCostTests
               FROM (VALUES (N'OTHER_MONTH', 2, @page), (N'COPY', 3, @copy), (N'GONE', 4, CAST(9000000000000000000 AS bigint)), (N'NOWHERE', 5, NULL)) AS r (O, V, I);
             """);
 
-        var now = await RowsOfAsync(DocumentSourceIssues.LegacyStatesSql);
-        var before = await RowsOfAsync(FormerStatesSql);
+        var now = await RowsOfFormerAsync(w, DocumentSourceIssues.LegacyStatesSql);
+        var before = await RowsOfFormerAsync(w, FormerStatesSql);
 
         // Of a copy the application took nothing from what the former text gave: the pages it asked for were those of originals.
         var copied = Assert.Single(before, r => r.Contains("|COPY|", StringComparison.Ordinal));
         Assert.Equal(before.Where(r => r != copied), now);
         Assert.Contains(now, r => r.Contains("|OTHER_MONTH|", StringComparison.Ordinal));
         Assert.Equal(3, now.Count(r => r.StartsWith("F:", StringComparison.Ordinal)));
+    }
 
-        async Task<List<string>> RowsOfAsync(string text)
+    /// <summary>The rows of a form of the former state, <c>Kind:Period:Value</c>. Columns go by name: INSERT ... EXEC breaks when the statement gets or loses one.</summary>
+    private static async Task<List<string>> RowsOfFormerAsync(World w, string text)
+    {
+        await using var command = (SqlCommand)w.Db.Database.GetDbConnection().CreateCommand();
+        command.Transaction = (SqlTransaction)w.Db.Database.CurrentTransaction!.GetDbTransaction();
+        command.CommandText = text;
+        command.Parameters.AddRange(AskedOfFormer(w));
+        await using var reader = await command.ExecuteReaderAsync();
+        var (kind, period, value) = (reader.GetOrdinal("Kind"), reader.GetOrdinal("Period"), reader.GetOrdinal("Value"));
+        var rows = new List<string>();
+        while (await reader.ReadAsync())
         {
-            await using var command = (SqlCommand)w.Db.Database.GetDbConnection().CreateCommand();
-            command.Transaction = (SqlTransaction)w.Db.Database.CurrentTransaction!.GetDbTransaction();
-            command.CommandText = text;
-            command.Parameters.AddRange(AskedOfFormer(w));
-            await using var reader = await command.ExecuteReaderAsync();
-            var rows = new List<string>();
-            while (await reader.ReadAsync())
-            {
-                rows.Add($"{reader.GetString(1)}:{reader.GetInt32(0)}:{reader.GetString(2)}");
-            }
-
-            return [.. rows.Order(StringComparer.Ordinal)];
+            rows.Add($"{reader.GetString(kind)}:{reader.GetInt32(period)}:{reader.GetString(value)}");
         }
+
+        return [.. rows.Order(StringComparer.Ordinal)];
     }
 
     private const string FormerStatesSql =
