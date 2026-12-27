@@ -792,18 +792,7 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
         var values = columns.ToDictionary(c => c.Code, c => c.Type switch { CellDataType.Decimal => Number(7, 2), CellDataType.String => new string('t', 35), _ => (object?)null }, StringComparer.Ordinal);
         await SeedPeriodAsync(doc, v, null, Period, columns, values);
-        var longNames = JsonSerializer.Serialize(languages.ToDictionary(l => l, l => new string('n', 72) + l, StringComparer.Ordinal));
-        await ExecuteAsync($$"""
-            DECLARE @reg int = (SELECT MAX(LookupRegistryDefId) FROM cfg.ColumnDef WHERE TableDefId = {{v.TableId}}), @entry bigint;
-            INSERT INTO dic.RegistryEntry (RegistryDefId, Code, DisplayL10n, CreatedAt, CreatedByUserId) VALUES (@reg, N'A', N'{{longNames}}', '2099-01-01', 1);
-            SET @entry = SCOPE_IDENTITY();
-            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueRegistryEntryId)
-            SELECT {{Period}}, r.Id, cd.Id, {{v.TableId}}, @entry
-              FROM doc.TableRow AS r JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
-              JOIN cfg.ColumnDef AS cd ON cd.TableDefId = i.TableDefId AND cd.LookupRegistryDefId IS NOT NULL
-             WHERE i.DocumentId = {{doc}} AND i.TableDefId = {{v.TableId}} AND r.RowKey = N'R1';
-            INSERT INTO doc.DocumentSheet (DocumentId, SheetDefId, NameOverrideL10n) SELECT {{doc}}, SheetDefId, N'{{longNames}}' FROM cfg.TableDef WHERE Id = {{v.TableId}};
-            """);
+        await FillNamesAsync(v, doc, Period, languages);
         await GenerateAsync(v.VersionId, routing: false);
         var said = string.Join('\n', (await QueryAsync($"EXEC rpt.usp_GenerateStableViews @TemplateVersionId = {v.VersionId}, @MonthRouting = 0")).Select(r => string.Join('|', r)));
 
@@ -837,6 +826,39 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         Assert.Equal(named != "all", said.Contains("a row of 8060 bytes", StringComparison.Ordinal) && said.Contains($"L{Links:000}_Name_{languages[0]}", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// The view with a row for each month gives month columns of any other code twice: as they are and once more under the name of their value. An
+    /// empty number is as long as a full one, so the names of links leave room for these too.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "rpt-names-row-size")]
+    public async Task A_filled_row_of_the_view_of_months_can_be_sorted_when_its_values_have_columns_of_their_own()
+    {
+        const int Period = 209901, Values = 32;
+        var languages = (await QueryAsync("SELECT Code FROM sys_ecr.Language WHERE IsActive = 1 ORDER BY Ordinal")).Select(r => (string)r[0]!).ToList();
+        var numbers = Enumerable.Range(0, Values * 12).Select(i => new WideColumn(string.Create(CultureInfo.InvariantCulture, $"E{i + 1:000}"), CellDataType.Decimal, (byte)((i % 12) + 1))).ToList();
+        var columns = numbers.Concat(Codes("L", 3, CellDataType.Lookup)).ToList();
+        var (templateId, tpl) = await NewTemplateAsync();
+        var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, columns);
+        await SetLayoutAsync(v.VersionId, 1);
+        await ExecuteAsync($"""
+            INSERT INTO cfg.MonthInputAlias (TableDefId, ColumnDefId, MonthNumber, Alias)
+            SELECT TableDefId, Id, MonthNumber, CONCAT(N'VAL', (Ordinal - 1) / 12) FROM cfg.ColumnDef WHERE TableDefId = {v.TableId} AND IsMonthColumn = 1;
+            """);
+        var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
+        await SeedPeriodAsync(doc, v, null, Period, columns, columns.ToDictionary(c => c.Code, c => c.Type == CellDataType.Decimal ? Number(7, 2) : (object?)null, StringComparer.Ordinal));
+        await FillNamesAsync(v, doc, Period, languages);
+        await GenerateAsync(v.VersionId, routing: false);
+
+        var months = Sanitize($"v_{tpl}_S_T") + "_mm";
+        Assert.True(await ExistsAsync(months));
+        var rows = (await NamedAsync($"SELECT * FROM rpt.[{months}] ORDER BY _RowKey, _Month")).Where(r => (string)r["_RowKey"]! == "R1").ToList();
+
+        Assert.Contains(rows, r => Convert.ToInt32(r["_Month"], CultureInfo.InvariantCulture) == 0);
+        Assert.Contains(rows, r => Equals(r["VAL31"], Number(7, 2)));
+        Assert.Equal(rows.Count, (await NamedAsync($"SELECT DISTINCT * FROM rpt.[{months}]")).Count(r => (string)r["_RowKey"]! == "R1"));
+    }
+
     /// <summary>A report reads a name by its column: a view that has a name keeps it when a newer version of the table is too wide for names.</summary>
     [Fact]
     [Trait("Requirement", "rpt-names-row-size")]
@@ -860,6 +882,23 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         Assert.Equal(before.Select(r => r[0]), (await NamesAsync(stable)).Select(r => r[0]));
         Assert.True(await ExistsAsync(stable + "_v2"));
         Assert.Empty(await NamesAsync(stable + "_v2"));
+    }
+
+    /// <summary>Names of 74 letters in every language for the sheet and for a record that every link of row R1 points at.</summary>
+    private async Task FillNamesAsync(Version v, long doc, int period, List<string> languages)
+    {
+        var longNames = JsonSerializer.Serialize(languages.ToDictionary(l => l, l => new string('n', 72) + l, StringComparer.Ordinal));
+        await ExecuteAsync($$"""
+            DECLARE @reg int = (SELECT MAX(LookupRegistryDefId) FROM cfg.ColumnDef WHERE TableDefId = {{v.TableId}}), @entry bigint;
+            INSERT INTO dic.RegistryEntry (RegistryDefId, Code, DisplayL10n, CreatedAt, CreatedByUserId) VALUES (@reg, N'A', N'{{longNames}}', '2099-01-01', 1);
+            SET @entry = SCOPE_IDENTITY();
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueRegistryEntryId)
+            SELECT {{period}}, r.Id, cd.Id, {{v.TableId}}, @entry
+              FROM doc.TableRow AS r JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+              JOIN cfg.ColumnDef AS cd ON cd.TableDefId = i.TableDefId AND cd.LookupRegistryDefId IS NOT NULL
+             WHERE i.DocumentId = {{doc}} AND i.TableDefId = {{v.TableId}} AND r.RowKey = N'R1';
+            INSERT INTO doc.DocumentSheet (DocumentId, SheetDefId, NameOverrideL10n) SELECT {{doc}}, SheetDefId, N'{{longNames}}' FROM cfg.TableDef WHERE Id = {{v.TableId}};
+            """);
     }
 
     /// <summary>Two rows with links and units; the records are those of the registry of the version, made once. B is deleted after it was chosen.</summary>
