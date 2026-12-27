@@ -21,15 +21,16 @@ internal static partial class BindingChangeRecalculation
     internal sealed record Kept(IRecalcOutbox? Outbox, IReadOnlyList<RecalcIntentTicket> Tickets)
     {
         /// <summary>The recalculation is queued, or stored in another way.</summary>
-        /// <param name="failed">Documents and years that are still to be queued.</param>
-        public Task DoneAsync(IReadOnlySet<(long DocumentId, int Year)>? failed = null)
+        /// <param name="failed">Documents and years that are still to be queued; <c>null</c> - none.</param>
+        /// <param name="ct">Cancellation token. The change is saved by now: a request that is cancelled must not leave its months to be queued twice.</param>
+        public Task DoneAsync(IReadOnlySet<(long DocumentId, int Year)>? failed, CancellationToken ct)
             => Outbox is null || Tickets.Count == 0
                 ? Task.CompletedTask
                 : Outbox.DoneByCallerAsync(
                     failed is null or { Count: 0 }
                         ? Tickets
                         : [.. Tickets.Where(t => RecalcIntents.Read<PublishRecalculationPart>(t.PayloadJson) is var part && !failed.Contains((part.DocumentId, part.Year)))],
-                    CancellationToken.None);
+                    ct);
     }
 
     /// <summary>
@@ -93,7 +94,7 @@ internal static partial class BindingChangeRecalculation
                     ct)
                 .ConfigureAwait(false))
             .Where(q => q.JobId is not null).ToList();
-        await kept.DoneAsync(failed).ConfigureAwait(false);
+        await kept.DoneAsync(failed, CancellationToken.None).ConfigureAwait(false);
 
         if (log is not null && log.IsEnabled(LogLevel.Information))
         {

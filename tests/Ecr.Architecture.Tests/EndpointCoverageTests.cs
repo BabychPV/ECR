@@ -687,6 +687,8 @@ public sealed partial class EndpointCoverageTests
             "shared/ui/StatusBadge.tsx", StatusKeys("project"), "c3: «лише активний проєкт (цей: {status})»."),
         new("pages/projects/ProjectLifecycleTab.tsx", "statusKey('project', project.status)", 1,
             "shared/ui/StatusBadge.tsx", StatusKeys("project"), "c2: «лише чернетка без документів (цей: {status}, …)»."),
+        new("features/documents/VersionMigrationDialog.tsx", "statusKey('sheet', item.status)", 1,
+            "shared/ui/StatusBadge.tsx", StatusKeys("sheet"), "The state of a submitted or approved sheet in the report of a move."),
         new("pages/DocumentsPage.tsx", "statusKey('project', project.status)", 1,
             "shared/ui/StatusBadge.tsx", StatusKeys("project"), "g2: проєкти порожнього року з їхнім статусом."),
         new("features/notifications/RulesMatrixPanel.tsx", "statusKey('severity', value)", 1,
@@ -803,6 +805,8 @@ public sealed partial class EndpointCoverageTests
         new("features/registries/rc812/RegistryDataGrid.tsx", "problem.messageKey", 1, null, [],
             "messageKey рядка звіту пакета записів довідника (ФВ-8.12, RegistryBatchRowError) — "
             + "ключі валідації RegistryBatchHandler/UpsertRegistryEntryHandler, клієнт їх не перелічує."),
+        new("shared/ui/problemText.ts", "`permission.${right}`", 1, null, PermissionLabelKeys,
+            "The name of the right a refusal asks for, beside its code; only through hasText."),
         new("shared/ui/problemText.ts", "problem.title", 1, null, [], "title problem+json, коли він — ключ каталогу."),
         new("shared/ui/problemText.ts", "titleKey", 1, null, [],
             "X5-02: `<messageKey>.title`, коли сервер не прочитав каталог (title = код); лише через hasText."),

@@ -21,6 +21,7 @@ told|src/Ecr.Api/Health/ReportDatasetsHealthCheck.cs|Take(MaxListed)|2|names in 
 told|src/Ecr.Api/Health/SourceTrashHealthCheck.cs|Take(MaxCodes)|1|the count stands beside the examples
 told|src/Ecr.Application/Audit/SheetChangesSinceSubmission.cs|ReadCellsAsync(RecordsPerPage)|1|the rest is behind "load more", and the count says "at least"
 told|src/Ecr.Api/Health/SourcesHealthCheck.cs|Take(MaxNamed)|1|the answer has the total; the card says "and N more"
+told|src/Ecr.Application/Templates/PublishChecks.cs|Take(UnitConflictSample)|1|dots stand after the examples when there are more
 told|src/Ecr.Infrastructure/Jobs/MigrateDocumentVersionJob.cs|break at JobProgressMessageCodec.MaxEncodedLength|1|the message gives the number of all columns and says where the full list is
 told|src/Ecr.Application/Calculations/ApprovedBindingNumbers.cs|Take(Examples)|2|examples in a message; the check itself reads everything
 told|src/Ecr.Application/Calculations/BindingOverview.cs|Take(MaxNames)|2|codes named in a line of the summary; the full counts stand next to them and the page says "and N more"
@@ -139,7 +140,7 @@ told|src/Ecr.Application/Workflow/SubmitSheetHandler.cs|Take(MaxRequiredInputMes
 told|src/Ecr.Infrastructure/Integration/PiAfNaeReader.cs|loop<MaxDepth|1|the listing is marked as incomplete
 told|src/Ecr.Infrastructure/Jobs/ArchiveTamperCheck.cs|Take(MaxRuns)|1|the pass is marked as incomplete
 told|src/Ecr.Infrastructure/Jobs/CalcSubjectRunJob.cs|Take(5)|1|the count stands beside the examples
-told|src/Ecr.Infrastructure/Jobs/CalculationConsistencyChecks.cs|Take(MaxConfigRows)|8|a rule that reaches it is marked as incomplete and closes no old finding
+told|src/Ecr.Infrastructure/Jobs/CalculationConsistencyChecks.cs|Take(MaxConfigRows)|10|a rule that reaches it is marked as incomplete and closes no old finding
 told|src/Ecr.Infrastructure/Jobs/CalculationConsistencyChecks.cs|Take(MaxRowFindingsPerDocumentPeriod)|1|findings named one by one; the rest is one finding with a number
 told|src/Ecr.Infrastructure/Jobs/CalculationConsistencyChecks.cs|Take(MaxRowsPerDocumentPeriod)|4|a rule that reaches it is marked as incomplete and closes no old finding
 told|src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs|RunAllAsync(MaxIssues)|2|a full rule is marked incomplete and closes no old finding
@@ -160,6 +161,7 @@ told|src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.CellBindings.cs|Tak
 told|src/Ecr.Infrastructure/Jobs/NotificationJob.cs|Take(MaxDigestItems)|6|every kind of failure has its places, the rest is counted in the digest
 told|src/Ecr.Infrastructure/Jobs/PeriodStateJob.cs|Take(MaxDetailItems)|2|items kept in the details; the number is separate
 told|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(NoMatchingRuleRowsShown)|4|row numbers named in a message that carries the full count
+told|src/Ecr.Infrastructure/Jobs/SupersededResultsSweepJob.cs|KeptOfDeletedTablesAsync(SupersededSweepOutcome.KeptInLimit)|1|the number of all kept results stands beside the examples
 told|src/Ecr.Infrastructure/Persistence/ArchivedCalculationSnapshotStore.cs|TOP(CalculationResultStore.LimitOf)|1|refused, not cut (ECR-CALC-0422, resultsTooLarge, with document, period and ceiling): one row above the ceilings of n tables always means one table above its own (AnyTableOver)
 told|src/Ecr.Infrastructure/Persistence/CalcSubjectStore.cs|Take(ICalcSubjectStore.MaxIssues)|1|the run keeps the number of all rejected rows
 told|src/Ecr.Infrastructure/Persistence/CalculationIssueStore.cs|Take(ICalculationIssueStore.MaxPerTable)|1|issues of one table; the number of dropped ones is returned and written to the run

@@ -9275,3 +9275,10 @@ reopened, or a person leaves the approved one.
 
 - `GET .../calculation-issues`: `items[].kind = InputsByMonth` - instead of `MissingInputs` when the run lacked an input that the table keeps by month
   and the period has several months (a quarter, a year). `columns` are the month columns of the period, filled or not. Not stored; no command more.
+
+## ✎ 2026-12-27 Two ports of batch 23
+
+- `IApprovalOrder`: which comes first, an approval or what a calculation writes. The approval says that it is being given and asks whether a calculation
+  of the document has written something that is not committed yet; it waits for nobody.
+- `IThingNameStore`: names of the things a message knows by number (project, documents, source entity, data source). It only reads, one command a call;
+  `ReadableNames` decides before the call whether the reader may see the name.

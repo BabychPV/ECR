@@ -161,6 +161,7 @@ text|validation.permit.headerMonthsNotCovered|OwnCheck
 text|validation.permit.monthsNotCovered|OwnCheck
 text|validation.permit.partialMonth|OwnCheck
 text|validation.permit.partsOutOfDate|OwnCheck
+text|validation.permit.splitDiffers|OwnCheck
 text|validation.permit.splitNeeded|OwnCheck
 answer|ApprovalQueueItemDto|OwnCheck
 answer|ArchivePendingDocumentSheet|WholeProject
@@ -172,6 +173,7 @@ answer|CalcStaleMonthDto|OwnCheck
 answer|CalcSubjectPeriodDto|NotADocumentMonth
 answer|CalcSubjectSourceYearDto|NotADocumentMonth
 answer|CalcSubjectSyncStateDto|NotADocumentMonth
+answer|CalculationStepReadColumnDto|OwnCheck
 answer|CalculationYearMonthDto|OwnCheck
 answer|CalculationYearSummaryDto|OwnCheck
 answer|CampaignDocumentsResponse|Echo
