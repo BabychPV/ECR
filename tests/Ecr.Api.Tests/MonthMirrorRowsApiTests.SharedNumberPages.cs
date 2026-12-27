@@ -1,0 +1,132 @@
+// tests/Ecr.Api.Tests/MonthMirrorRowsApiTests.SharedNumberPages.cs
+using System.Data;
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
+
+namespace Ecr.Api.Tests;
+
+public sealed partial class MonthMirrorRowsApiTests
+{
+    /// <summary>
+    /// Pages of each command of one session, so that a price over its limit names what it is made of. The count of a session is read from another
+    /// connection before each command: by then the one before it has ended.
+    /// <para>
+    /// A command that declares table variables counts with the pages of its statements. Its session also reads the catalogue of tempdb for the
+    /// variables, and more than twice as much whenever the server makes the plan anew. Both depend on the server at that moment, neither on the
+    /// document: they are printed, not judged.
+    /// </para>
+    /// </summary>
+    private sealed partial class CommandPages : IDisposable
+    {
+        private readonly List<(string Text, long Before)> _commands = [];
+        private readonly SqlConnection _asking;
+        private readonly SqlClientCommandCounter _listener;
+        private readonly int _session;
+        private readonly DateTime _since;
+
+        public CommandPages(string connectionString, int session)
+        {
+            _session = session;
+            _asking = new SqlConnection(new SqlConnectionStringBuilder(connectionString) { Pooling = false }.ConnectionString);
+            _asking.Open();
+            _since = Ask<DateTime>("SELECT SYSDATETIME()");
+            _listener = new SqlClientCommandCounter(new CommandTally(), command =>
+            {
+                if (Measuring.Value is { Value: true } measuring && command.Connection is SqlConnection { } used && used.ServerProcessId == _session)
+                {
+                    measuring.Value = false;   // The question of the test itself is no command of the calculation.
+                    try
+                    {
+                        _commands.Add((command.CommandText, Ask<long>("SELECT logical_reads FROM sys.dm_exec_sessions WHERE session_id = @id")));
+                    }
+                    finally
+                    {
+                        measuring.Value = true;
+                    }
+                }
+
+                return false;
+            });
+        }
+
+        /// <summary>The pages that are judged, and the commands with theirs; the last command ends at <paramref name="after"/>.</summary>
+        public (long Pages, string Table) Read(long after)
+        {
+            var (sum, text) = (0L, new StringBuilder());
+            for (var i = 0; i < _commands.Count; i++)
+            {
+                var session = (i + 1 < _commands.Count ? _commands[i + 1].Before : after) - _commands[i].Before;
+                var pages = TableVariable().IsMatch(_commands[i].Text) ? StatementPages(_commands[i].Text) : session;
+                sum += pages;
+                text.Append(CultureInfo.InvariantCulture, $"{pages,7}  {(pages == session ? string.Empty : $"(session {session})  ")}{Short(_commands[i].Text)}\n");
+            }
+
+            if (_commands.Exists(c => c.Text.Contains("DECLARE @byCalculation", StringComparison.Ordinal)))
+            {
+                // What the statements do not explain is the declaration of the table variables, and the plan when it was made anew.
+                text.Append("the statements of the question of the approved months (pages, plans made for it, plan made at):\n")
+                    .Append(Ask<string>(
+                        """
+                        SELECT ISNULL(STRING_AGG(CONVERT(nvarchar(max), CONCAT(RIGHT(CONCAT(SPACE(7), q.last_logical_reads), 7), N'  ', q.plan_generation_num, N'  ',
+                                          CONVERT(nchar(12), q.creation_time, 114), N'  ',
+                                          LEFT(SUBSTRING(t.text, q.statement_start_offset / 2 + 1, 400), 400))), NCHAR(30))
+                                   WITHIN GROUP (ORDER BY q.statement_start_offset), N'none kept by the server')
+                          FROM sys.dm_exec_query_stats AS q
+                         CROSS APPLY sys.dm_exec_sql_text(q.sql_handle) AS t
+                         CROSS APPLY sys.dm_exec_plan_attributes(q.plan_handle) AS a
+                         WHERE a.attribute = N'dbid' AND CONVERT(int, a.value) = DB_ID() AND q.last_logical_reads > 0 AND q.last_execution_time >= @since
+                           AND t.text LIKE N'%DECLARE @byCalculation bit%' AND t.text NOT LIKE N'%dm_exec_query_stats%'
+                        """).Split('\u001e').Select(Short).Aggregate((a, b) => $"{a}\n{b}")).Append('\n');
+            }
+
+            return (sum, text.ToString());
+        }
+
+        /// <summary>Pages of the statements of a command that has just run, each at its last run.</summary>
+        private long StatementPages(string command)
+        {
+            var pages = Ask<long>(
+                """
+                SELECT ISNULL(SUM(x.Pages), -1)
+                  FROM (SELECT q.last_logical_reads AS Pages,
+                               ROW_NUMBER() OVER (PARTITION BY q.statement_start_offset ORDER BY q.last_execution_time DESC) AS N
+                          FROM sys.dm_exec_query_stats AS q
+                         CROSS APPLY sys.dm_exec_sql_text(q.sql_handle) AS t
+                         CROSS APPLY sys.dm_exec_plan_attributes(q.plan_handle) AS a
+                         WHERE a.attribute = N'dbid' AND CONVERT(int, a.value) = DB_ID() AND q.last_execution_time >= @since
+                           AND CHARINDEX(@command, t.text) > 0) AS x
+                 WHERE x.N = 1
+                """, command);
+            Assert.True(pages >= 0, $"The server kept no plan of a command that has just run, so its pages are unknown: {Short(command)}");
+            return pages;
+        }
+
+        [GeneratedRegex(@"\bDECLARE\s+@\w+\s+TABLE\b", RegexOptions.IgnoreCase)]
+        private static partial Regex TableVariable();
+
+        public void Dispose()
+        {
+            _listener.Dispose();
+            _asking.Dispose();
+        }
+
+        private static string Short(string text)
+        {
+            var line = Regex.Replace(text.Trim(), @"\s+", " ");
+            return line.Length > 170 ? line[..170] : line;
+        }
+
+        private T Ask<T>(string sql, string text = "")
+        {
+            using var command = _asking.CreateCommand();
+            command.CommandText = sql;
+            command.Parameters.AddWithValue("@id", _session);
+            command.Parameters.Add(new SqlParameter("@since", SqlDbType.DateTime2) { Value = _since == default ? DateTime.UnixEpoch : _since });
+            command.Parameters.Add(new SqlParameter("@command", SqlDbType.NVarChar, -1) { Value = text });
+            return (T)command.ExecuteScalar()!;
+        }
+    }
+}
