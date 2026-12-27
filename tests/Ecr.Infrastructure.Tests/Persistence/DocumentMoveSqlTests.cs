@@ -185,7 +185,7 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
             Assert.Contains("waitingValues (", error.Message, StringComparison.Ordinal);
             Assert.DoesNotContain("unknownReference", error.Message, StringComparison.Ordinal);
             Assert.Contains("The target project is monthly", error.Message, StringComparison.Ordinal);
-            Assert.Contains("Not held back by an approved month: 1.", error.Message, StringComparison.Ordinal);
+            Assert.Contains("Not held back by an approved period: 1.", error.Message, StringComparison.Ordinal);
             Assert.DoesNotContain("Reopen for edits", error.Message, StringComparison.Ordinal);
             Assert.Equal(before, await StateAsync(w));
             Assert.Equal(waiting, await WaitingAsync(w));
