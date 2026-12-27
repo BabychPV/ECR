@@ -176,7 +176,7 @@ public sealed class StepTableReadsTests
             .Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read);
         return (reader switch
         {
-            Reader.OfAnotherTable => builder.Deny(ResourceKind.Column, _own.Columns.First().Id),
+            Reader.OfAnotherTable => builder.Deny(ResourceKind.Column, _own.Columns[0].Id),
             Reader.WithoutTheTable => builder.Deny(ResourceKind.Table, _other.Id),
             Reader.WithoutTheColumn => builder.Deny(ResourceKind.Column, _value.Id),
             Reader.WithoutAColumnOfTheRow => builder.Deny(ResourceKind.Column, _ofRow.Id),
