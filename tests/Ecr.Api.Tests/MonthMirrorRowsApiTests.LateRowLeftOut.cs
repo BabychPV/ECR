@@ -384,7 +384,8 @@ public sealed partial class MonthMirrorRowsApiTests
         var table = await db.ColumnDefs.Where(c => c.Id == column).Select(c => c.TableDefId).SingleAsync().ConfigureAwait(false);
         var instance = await db.TableInstances.Where(i => i.DocumentId == s.Doc.DocumentId && i.TableDefId == table && i.PeriodKeyValue == Jan)
             .Select(i => i.Id).SingleAsync().ConfigureAwait(false);
-        var id = await new BulkCellLoader(sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableRowSeq", 1, CancellationToken.None).ConfigureAwait(false);
+        var id = await new Ecr.Infrastructure.Persistence.BulkCellLoader(sql.ConnectionString, 1000)
+            .ReserveIdsAsync("doc.TableRowSeq", 1, CancellationToken.None).ConfigureAwait(false);
         db.TableRows.Add(new TableRow(new PeriodKey(Jan), id, instance, RowKey.Create("LATEELSE"), 90, Now));
         await db.SaveChangesAsync().ConfigureAwait(false);
         await db.Database.ExecuteSqlAsync($"""
