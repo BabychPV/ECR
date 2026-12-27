@@ -1,5 +1,6 @@
 // src/Ecr.Infrastructure/Persistence/GasCompositionStore.cs
 using System.Data;
+using System.Diagnostics;
 using System.Text.Json;
 using Ecr.Application.Errors;
 using Ecr.Application.GasComposition;
@@ -305,6 +306,7 @@ public sealed class GasCompositionStore(EcrDbContext db, SheetEditGatePolicy? po
         var versions = await ReadingVersionsAsync(registryIds, ct).ConfigureAwait(false);
 
         var readers = await RegistryImpactStore.FormulaReadersAsync(db, registryIds, ct).ConfigureAwait(false);
+        var asked = Stopwatch.StartNew();
 
         // A formula of a template leaves no result of a run: its months are found by its tables, as in DependentsAsync. The approval is that of the
         // sheet with the formula, or of its copy, which has the formulas too: another approved sheet keeps its number whatever the list says.
@@ -325,16 +327,22 @@ public sealed class GasCompositionStore(EcrDbContext db, SheetEditGatePolicy? po
                                                        && s.Status == DocumentStatus.Approved),
             };
 
-        var rows = await byFormula
+        var live = byFormula
             .Where(r => r.Closed || r.Approved)
             .Select(r => new { r.PeriodKey, r.PeriodStart, r.PeriodEnd, r.Closed })
-            .Distinct()
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+            .Distinct();
+        var rows = await live.ToListAsync(ct).ConfigureAwait(false);
 
-        // After the live tables: a year that is moved to the archive between the two commands is in the second answer. A year returned from it while
-        // the question runs may be in neither; the next question finds it among the live ones.
-        var others = await OtherLocksAsync(registryIds, versions, ct).ConfigureAwait(false);
+        // After the live tables: a year that is moved to the archive between the two commands is in the second answer.
+        var others = await OtherLocksAsync(registryIds, versions, asked.Elapsed, ct).ConfigureAwait(false);
+
+        // H05: a year that came back from it meanwhile may be in neither. It is among the live ones now, so once more is enough.
+        if (others.RemoveAll(r => r.PeriodKey == CameBack) > 0)
+        {
+            rows.AddRange(await live.ToListAsync(ct).ConfigureAwait(false));
+            others.AddRange(await OtherLocksAsync(registryIds, versions, asked.Elapsed, ct).ConfigureAwait(false));
+            others.RemoveAll(r => r.PeriodKey == CameBack);
+        }
 
         return [.. rows
             .Select(r => (r.PeriodKey, r.PeriodStart, r.PeriodEnd, r.Closed))
@@ -458,9 +466,15 @@ public sealed class GasCompositionStore(EcrDbContext db, SheetEditGatePolicy? po
     /// the versions and, where the versions were used, the documents, not the results. A month with the mark of a finished copy is read in the
     /// archive, any other among the live results, as in <c>arc.v_CalcResultEff</c>. Archived tables count in any
     /// copy: one that a broken move left behind can lock a month too many, never one too few.
+    /// <para>
+    /// H05: a row with <see cref="CameBack"/> says that a return from the archive took its copy away since the question began. The run of the return
+    /// notes its last month in the transaction that empties the archive, so this part sees both or neither.
+    /// </para>
     /// </remarks>
-    private Task<List<FoundLock>> OtherLocksAsync(List<int> registryIds, List<int> versions, CancellationToken ct)
+    private Task<List<FoundLock>> OtherLocksAsync(List<int> registryIds, List<int> versions, TimeSpan sinceAsked, CancellationToken ct)
     {
+        // A little more than measured: the times of the server are rounded.
+        var ago = (int)sinceAsked.TotalMilliseconds + 100;
         var ids = JsonSerializer.Serialize(registryIds);
         var read = JsonSerializer.Serialize(versions);
         const byte closed = (byte)PeriodState.Closed;
@@ -468,6 +482,7 @@ public sealed class GasCompositionStore(EcrDbContext db, SheetEditGatePolicy? po
         return db.Database
             .SqlQuery<FoundLock>($"""
                 SET NOCOUNT ON;
+                DECLARE @asked datetime2(3) = DATEADD(millisecond, -{ago}, SYSUTCDATETIME());
                 DECLARE @read TABLE (Id int NOT NULL PRIMARY KEY);
                 INSERT INTO @read (Id) SELECT DISTINCT CAST(j.[value] AS int) FROM OPENJSON({read}) AS j;
                 DECLARE @used TABLE (PeriodKey int NOT NULL, Id int NOT NULL, PRIMARY KEY (PeriodKey, Id));
@@ -523,9 +538,17 @@ public sealed class GasCompositionStore(EcrDbContext db, SheetEditGatePolicy? po
                                   AND ((used.SheetDefId IS NULL AND s.SheetCopyId IS NULL)
                                        OR (s.SheetDefId = used.SheetDefId
                                            AND (s.SheetCopyId = used.SheetCopyId OR (s.SheetCopyId IS NULL AND used.SheetCopyId IS NULL)))))
+                 UNION ALL
+                SELECT {CameBack}, CAST('00010101' AS date), CAST('00010101' AS date), CAST(0 AS bit)
+                 WHERE EXISTS (SELECT 1 FROM itg.ArchiveRun AS b
+                                WHERE b.Direction = N'FromArchive' AND b.LastDonePeriodKey = b.ToPeriodKey
+                                  AND (b.Status = N'Running' OR b.FinishedAt >= @asked))
                 """)
             .ToListAsync(ct);
     }
+
+    /// <summary>Not a month: a year came back from the archive while the question ran.</summary>
+    private const int CameBack = 0;
 
     /// <summary>A locked month.</summary>
     private sealed record FoundLock(int PeriodKey, DateOnly PeriodStart, DateOnly PeriodEnd, bool Closed);
