@@ -23,8 +23,12 @@ public sealed partial class ScriptMethodologyRunSqlTests
     /// Стеля на ВСІ 8 prepare (4 методології × 2 прогони): зелене значення 26 команд (3,25 на прив'язку; дизайн AC-4 — ≤ 6)
     /// + 1 команда запасу. Число детерміноване; запас лише на одне можливе додаткове читання метаданих (напр. розщеплення
     /// запиту одиниць), а будь-яка регресія «на прив'язку» додає ≥ 8 команд і стелю ламає (мутант без кешу задачі — 49).
+    /// <para>
+    /// 28 since C01 (a result is stored in the unit of its column): one command of the job more, for all its methodologies together. It is not a part of
+    /// the batch of the scales: that one gives a row per output, this one a row per output and table, with a limit of its own.
+    /// </para>
     /// </summary>
-    private const int PrepareCommandsCeiling = 27;
+    private const int PrepareCommandsCeiling = 28;
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
