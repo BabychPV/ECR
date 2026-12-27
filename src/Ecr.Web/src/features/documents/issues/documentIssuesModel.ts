@@ -948,7 +948,7 @@ function gateWhy(gate: GateKind): string {
 }
 
 /** Kinds of calculation problems that are NOT a consequence of an empty required cell (the row's own cause). */
-const ConsequenceExempt: ReadonlySet<string> = new Set(['StepError', 'RowInactive', 'YearResultHeld', 'YearResultMissing', 'YearResultOutdated']);
+const ConsequenceExempt: ReadonlySet<string> = new Set(['StepError', 'InputsByMonth', 'RowInactive', 'YearResultHeld', 'YearResultMissing', 'YearResultOutdated']);
 
 /** Whether the required-value item absorbs the rows not included in calculation (keys `"{instance}|{row}"`). */
 function absorbsCalc(item: IssueItem, absorbed: ReadonlySet<string>): boolean {
@@ -1106,6 +1106,14 @@ function calcText(
       return {
         problem: t('inspector.issues.calc.missingInputs.problem'),
         why: params.indicators.length > 0 ? t('inspector.issues.calc.missingInputs.whyColumns', { columns: params.indicators }) : t('inspector.issues.calc.missingInputs.why'),
+      };
+    case 'inputsByMonth':
+      return {
+        problem: t('inspector.issues.calc.inputsByMonth.problem'),
+        why:
+          params.indicators.length > 0
+            ? t('inspector.issues.calc.inputsByMonth.whyColumns', { columns: params.indicators })
+            : t('inspector.issues.calc.inputsByMonth.why'),
       };
     case 'rejected':
       return { problem: t('inspector.issues.calc.rejected.problem'), why: t('inspector.issues.calc.rejected.why') };

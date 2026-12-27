@@ -130,7 +130,7 @@ export function UnmatchedRowsBanner({
           {t(narrow ? 'document.unmatchedRows.hintNarrow' : 'document.unmatchedRows.hint')}
         </Text>
       )}
-      {groups.some((group) => group.rejected && !group.missingInputs) && (
+      {groups.some((group) => group.rejected && !group.missingInputs && !group.inputsByMonth) && (
         <Text size="sm" mt="xs" data-testid="document-rejected-rows-hint">
           {t('document.rejectedRows.hint')}
         </Text>
@@ -138,6 +138,11 @@ export function UnmatchedRowsBanner({
       {groups.some((group) => group.missingInputs) && (
         <Text size="sm" mt="xs" data-testid="document-missing-input-rows-hint">
           {t('document.missingInputRows.hint')}
+        </Text>
+      )}
+      {groups.some((group) => group.inputsByMonth) && (
+        <Text size="sm" mt="xs" data-testid="document-inputs-by-month-rows-hint">
+          {t('document.inputsByMonthRows.hint')}
         </Text>
       )}
       {groups.some((group) => group.stepError) && (
@@ -196,7 +201,7 @@ export function UnmatchedRowsBanner({
               {!group.inactive && (
                 <Group gap="xs" wrap="wrap">
                   {shown.map((row, index) => {
-                    const label = rowLabel(row, group.rejected);
+                    const label = rowLabel(row, group.rejected && !group.inputsByMonth);
                     const tableInstanceId = group.tableInstanceId;
                     // ✎ Fresh look 08.11: links are separated by a visible « · », otherwise «Row 2: «Coal» Row 3: «Oil»» reads as one phrase.
                     const separator =

@@ -206,6 +206,31 @@ public sealed class CalculationRejectionReasonsMonthAliasTests
             Assert.Single(result.Items).Columns!.Select(c => c.Code));
     }
 
+    /// <summary>
+    /// A period of several months has no single value of an input that is kept by month. All the cells may be filled, and "fill them in" helps nobody: the
+    /// issue is of its own kind and names the month columns of the period, filled or not.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [InlineData(1, 12, "Land_RunningHoursMonthly", "InputsByMonth", 12)]
+    [InlineData(7, 9, "Land_RunningHoursMonthly", "InputsByMonth", 3)]
+    [InlineData(9, 9, "Land_RunningHoursMonthly", "MissingInputs", 1)]
+    [InlineData(1, 12, "Land_Density", "MissingInputs", 1)]
+    public async Task An_input_kept_by_month_is_not_asked_for_in_a_longer_period(int from, int to, string argument, string kind, int columns)
+    {
+        const int key = 202601;
+        var world = new World
+        {
+            Arguments = [argument],
+            Key = key,
+            Dates = new PeriodBounds(new DateOnly(2026, from, 1), new DateOnly(2026, to, 28)),
+        };
+
+        var item = Assert.Single((await world.Handler().HandleAsync(Document, key, null, CancellationToken.None)).Items);
+
+        Assert.Equal((kind, columns), (item.Kind, item.Columns!.Count));
+    }
+
     private const int SecondQuarterKey = 202602;
 
     private static GetCalculationIssuesHandler SecondQuarter(params string[] arguments) => new World

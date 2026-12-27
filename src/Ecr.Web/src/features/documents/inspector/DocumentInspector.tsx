@@ -22,7 +22,6 @@ import { useTableStatus } from '@/features/documents/api';
 import { attentionForPeriod, useAttentionFocus, useTableAttention, type TableAttention } from '@/features/grid/rowAttentionStore';
 import { formatDateOnly } from '@/shared/format/dateOnly';
 import { usePeriodName } from '@/features/documents/documentPeriod';
-import { formatPeriodKey } from '@/shared/format/periodKey';
 import { yearLabel } from '@/features/documents/yearLayout';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
@@ -853,6 +852,7 @@ function CellHistory({
   cell: InspectedCell | null;
 }): JSX.Element {
   const window12 = useMemo(historyWindow, []);
+  const periodName = usePeriodName();
   const history = useCellChanges(
     {
       ...window12,
@@ -913,7 +913,7 @@ function CellHistory({
           its own month — history from its period is not "common to all months of the year"; the list is the same, no note. */}
       {ownerPeriod !== null && (cell.ownerPeriodKey ?? null) === null && (
         <Text size="xs" c="dimmed" px="sm" pt="xs" data-inspector-owner-period={ownerPeriod}>
-          {t('inspector.history.ownerPeriodNote', { period: formatPeriodKey(ownerPeriod) || String(ownerPeriod) })}
+          {t('inspector.history.ownerPeriodNote', { period: periodName(ownerPeriod) })}
         </Text>
       )}
       <TruncatedListNote list={{ items, nextCursor: history.data.nextCursor }} />
@@ -1019,6 +1019,7 @@ function InfoTab({
    */
   year?: { readonly messages: readonly ValidationFindingDto[] | null };
 }): JSX.Element {
+  const periodName = usePeriodName();
   // ⚠ The same query key as in `SheetFillSummary`: no extra request.
   const status = useTableStatus(documentId, periodKey);
   // ✎ DOCUX: "Calculated by" / "Read by" — column origin from the slice (contract doc-ux-server, D-577).
@@ -1064,7 +1065,7 @@ function InfoTab({
       : [
           {
             label: t('inspector.info.period'),
-            value: cell.ownerPeriodKey == null ? yearLabel(periodKey) : formatPeriodKey(cell.ownerPeriodKey) || String(cell.ownerPeriodKey),
+            value: cell.ownerPeriodKey == null ? yearLabel(periodKey) : periodName(cell.ownerPeriodKey),
           },
         ]),
     { label: t('inspector.info.table'), value: tableTitleOf(table) },

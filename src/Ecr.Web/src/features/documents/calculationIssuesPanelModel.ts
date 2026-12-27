@@ -54,6 +54,8 @@ export type IssueCauseKind =
   | 'unmatched'
   | 'rejected'
   | 'missingInputs'
+  /** One value is asked for an input that is kept by month, in a period of several months. */
+  | 'inputsByMonth'
   | 'stepError'
   /** One value for the whole year was not renewed: an approved month shows it. */
   | 'yearHeld'
@@ -338,6 +340,8 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
         ? 'stepError'
         : group.missingInputs
           ? 'missingInputs'
+          : group.inputsByMonth
+          ? 'inputsByMonth'
           : group.rejected
             ? 'rejected'
             : 'unmatched';
@@ -381,6 +385,7 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
     blocked: 7,
     stepError: 8,
     missingInputs: 9,
+    inputsByMonth: 9,
     rejected: 10,
     unmatched: 11,
     yearMissing: 12,

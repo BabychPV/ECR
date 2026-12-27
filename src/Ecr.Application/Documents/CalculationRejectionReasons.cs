@@ -17,7 +17,8 @@ namespace Ecr.Application.Documents;
 /// Порожні колонки рядка, які згадує правило категорії (через формули й бібліотеки); обчислювана колонка шаблону
 /// замінена порожньою колонкою, з якої вона рахується. Порожньо — назвати нічого (або хоч одна прихована від читача).
 /// </param>
-internal sealed record CalculationRejectionReason(string? RuleCode, IReadOnlyList<CalculationRejectionColumn> Columns);
+/// <param name="ByMonth">The input is kept by month and the period has several: there is nothing to fill, the methodology asks for one value.</param>
+internal sealed record CalculationRejectionReason(string? RuleCode, IReadOnlyList<CalculationRejectionColumn> Columns, bool ByMonth = false);
 
 /// <summary>Що назвати людині: колонку цієї таблиці або вхід, якого серед колонок таблиці немає (AN-164b).</summary>
 /// <param name="Code">Код колонки (перехід на комірку) або код аргументу формули.</param>
@@ -429,7 +430,19 @@ internal sealed class CalculationRejectionReasons(
                 : [.. await arguments.OfAsync(versionId, bounds.PeriodEnd, allFormulas, ct).ConfigureAwait(false)];
             var named = new List<ColumnDef>();
             var inputs = new List<string>();
-            Collect(onlyEmpty: true, nonColumnInputs: fromRun is not null);
+
+            // A period of several months has no single value of an input kept by month, whether its cells are filled or not. Only the arguments of
+            // the run say so: the guess from the formulas also has the ones that are read month by month.
+            List<string> monthly = fromRun is not null && months.Count > 1
+                ? [.. argumentList.Where(a => !byCode.ContainsKey(a) && ColumnsOf(a).Any(c => c.Column is not null))]
+                : [];
+            var byMonth = monthly.Count > 0;
+            if (byMonth)
+            {
+                argumentList = monthly;
+            }
+
+            Collect(onlyEmpty: !byMonth, nonColumnInputs: fromRun is not null);
 
             // AN-164c (приймання F13 #834, doc 96 T7b_00 S1_6/S2_7/S3_9 → columns = null): рядок, закритий правилом без
             // жодного значення, мусить назвати, що заповнити. Прогону з аргументами може не бути (аркушний перерахунок
@@ -440,17 +453,17 @@ internal sealed class CalculationRejectionReasons(
             //      колонки, CalculationInputBuilder);
             //   2) колонки, які читає методологія за місяць періоду, навіть заповнені (що перевірити);
             //   3) колонки введення місяця періоду (місячні або названі місяцем), спершу порожні.
-            if (allFormulas && named.Count == 0 && inputs.Count == 0)
+            if (allFormulas && !byMonth && named.Count == 0 && inputs.Count == 0)
             {
                 Collect(onlyEmpty: true, nonColumnInputs: true);
             }
 
-            if (allFormulas && named.Count == 0 && inputs.Count == 0)
+            if (allFormulas && !byMonth && named.Count == 0 && inputs.Count == 0)
             {
                 Collect(onlyEmpty: false, nonColumnInputs: true);
             }
 
-            if (allFormulas && named.Count == 0 && inputs.Count == 0)
+            if (allFormulas && !byMonth && named.Count == 0 && inputs.Count == 0)
             {
                 var monthInputs = columns
                     .Where(c => MonthOf(c) is { } own && months.Contains(own) && !c.IsComputed && !c.IsReadOnly)
@@ -525,7 +538,8 @@ internal sealed class CalculationRejectionReasons(
                         .. inputs.Distinct(StringComparer.OrdinalIgnoreCase)
                             .Select(code => new CalculationRejectionColumn(code, new LocalizedText(), null)),
                     ]
-                    : []);
+                    : [],
+                byMonth);
         }
 
         return result;

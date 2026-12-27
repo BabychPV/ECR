@@ -9265,3 +9265,8 @@ reopened, or a person leaves the approved one.
   At most five versions, by code; `versionCount` counts all. `approvedVersion = null` - no version was valid for the month at the approval.
 - `null` for a month that is not marked as approved and for a reader without `Calculation.View`.
 - Nothing is stored and there is no command more: the names come with the versions that were read before.
+
+## ✎ 2026-12-27 An input kept by month in a period of several months
+
+- `GET .../calculation-issues`: `items[].kind = InputsByMonth` - instead of `MissingInputs` when the run lacked an input that the table keeps by month
+  and the period has several months (a quarter, a year). `columns` are the month columns of the period, filled or not. Not stored; no command more.

@@ -5,9 +5,11 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { DocumentPeriodContext } from '@/features/documents/documentPeriod';
 import { DocumentLockBanner } from '@/features/documents/DocumentLockBanner';
+import { SheetLog } from '@/features/documents/inspector/SheetLog';
 import { LockedRows } from '@/features/documents/inspector/LockedRows';
 import { ReopenedMonthsChip } from '@/features/documents/periodReopen/ReopenedMonthsChip';
 import { SheetActions } from '@/features/workflow/SheetActions';
+import { WorkflowHistory } from '@/features/workflow/WorkflowHistory';
 
 /**
  * The key of a period is its number in the year: 202602 is February in a project of months and the second quarter in a project of quarters.
@@ -41,6 +43,40 @@ const Summary = {
 
 const Until = '2026-11-12T21:00:00Z';
 
+const Submitted = {
+  at: '2026-07-02T10:00:00Z',
+  byDisplayName: 'author',
+  fromState: 'Draft',
+  periodKey: 202602,
+  reason: null,
+  sheetCode: 'S1',
+  sheetCopyId: null,
+  stepOrdinal: null,
+  toState: 'Submitted',
+};
+
+const LogEntry = {
+  at: '2026-07-02T10:00:00Z',
+  byDisplayName: 'author',
+  kind: 'Workflow',
+  periodKey: 202602,
+  action: 'Submit',
+  origin: 'UserEdit',
+  rowKey: null,
+  rowLabelL10n: null,
+  columnDefId: null,
+  columnCode: null,
+  columnHeaderL10n: null,
+  columnDataType: null,
+  tableCode: null,
+  tableNameL10n: null,
+  oldValue: null,
+  newValue: null,
+  fromState: null,
+  toState: null,
+  reason: null,
+};
+
 const Places: Record<string, JSX.Element> = {
   'the button that reopens the period of a locked row': (
     <LockedRows
@@ -72,6 +108,8 @@ const Places: Record<string, JSX.Element> = {
       timeZoneId="UTC"
     />
   ),
+  'the history of the year': <WorkflowHistory embedded documentId={1} periodKey={202601} year />,
+  'the log of a sheet of the year': <SheetLog documentId={1} periodKey={202601} sheet={{ sheetDefId: 42, code: 'S1', name: 'Sheet' }} year />,
   'the submit button': <SheetActions documentId={1} sheetDefId={42} periodKey={202602} state="Draft" />,
 };
 
@@ -82,6 +120,8 @@ function show(place: JSX.Element, kind: string | null): void {
       const url = String(input);
       if (url.includes('/api/v1/me')) return json(User);
       if (url.includes('period-reopen')) return json({ periodKey: 202602, active: null, canOpen: true, denial: null, defaultOpenUntil: Until });
+      if (url.includes('/workflow/history')) return json([Submitted]);
+      if (url.includes('/activity')) return json({ items: [LogEntry], nextCursor: null });
       return json(null);
     }),
   );

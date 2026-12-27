@@ -26,11 +26,13 @@ public sealed class OutputColumnUnits
     private readonly Dictionary<(string Output, int TableDefId), int> _units;
     private readonly Dictionary<int, byte> _dimensions;
     private readonly UnitCatalogSnapshot _catalog;
+    private readonly Dictionary<int, string> _codes;
 
     private OutputColumnUnits(Dictionary<(string Output, int TableDefId), int> units, UnitCatalogSnapshot catalog)
     {
         _units = units;
         _catalog = catalog;
+        _codes = catalog.Units.Values.GroupBy(u => u.Id).ToDictionary(g => g.Key, g => g.First().Code);
         _dimensions = catalog.Units.Values.Where(HasDimension).GroupBy(u => u.Id).ToDictionary(g => g.Key, g => g.First().DimensionId);
     }
 
@@ -195,6 +197,10 @@ public sealed class OutputColumnUnits
         };
         return UiStringResolver.Format(strings is null ? NotConnectedText : UiStringResolver.Resolve(strings, NotConnectedKey), values);
     }
+
+    /// <summary>Code of a unit, for a step of a calculation.</summary>
+    /// <param name="unitId">Unit.</param>
+    public string NameOf(int unitId) => _codes.GetValueOrDefault(unitId, NoName);
 
     /// <summary>Code of a unit.</summary>
     /// <param name="unitId">Unit.</param>

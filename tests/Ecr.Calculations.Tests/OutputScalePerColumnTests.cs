@@ -84,6 +84,22 @@ public sealed class OutputScalePerColumnTests
         Assert.Equal(((decimal)expected, expectedUnitId), (value.Value, value.UnitId));
     }
 
+    /// <summary>The formula gives 1/3 (t) and the page shows 333.33 (kg): the steps say where the second number comes from, and only then.</summary>
+    [Theory]
+    [InlineData(3, "stored in kg", 333.33)]
+    [InlineData(4, null, null)]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    public async Task The_steps_name_the_number_that_is_stored_in_another_unit(int tableDefId, string? expression, double? stored)
+    {
+        var output = await RunOutputAsync(2, outputUnitId: 2, tableDefId, [new OutputColumnUnit("total", 3, 1)], TraceLevel.Full);
+
+        var last = output.Trace[^1];
+        Assert.Equal("Total", last.StepCode);
+        Assert.Equal(stored is null ? 1 : 2, output.Trace.Count);
+        Assert.Equal(expression ?? "@Jan / 3", last.Expression);
+        Assert.True(stored is null || last.Value == (decimal)stored);
+    }
+
     /// <summary>Значення з шістнадцятьма знаками — те, що дає замовчування.</summary>
     private const decimal DefaultScaleValue = 0.3333333333333333m;
 
@@ -117,6 +133,10 @@ public sealed class OutputScalePerColumnTests
 
     private static async Task<CalculationOutputValue> RunValueAsync(
         byte? scale, int outputUnitId = 1, int? tableDefId = null, IReadOnlyList<OutputColumnUnit>? columnUnits = null)
+        => Assert.Single((await RunOutputAsync(scale, outputUnitId, tableDefId, columnUnits, TraceLevel.Off)).Values);
+
+    private static async Task<CalculationOutput> RunOutputAsync(
+        byte? scale, int outputUnitId, int? tableDefId, IReadOnlyList<OutputColumnUnit>? columnUnits, TraceLevel traceLevel)
     {
         var formula = new MethodologyFormula(VersionId, EcrCode.Create("Total"), "@Jan / 3");
         formula.SetEvaluationOrder(1);
@@ -154,7 +174,7 @@ public sealed class OutputScalePerColumnTests
             Level: CalculationLevel.Configuration,
             NumericMode: NumericMode.Strict,
             CalendarMode: CalendarMode.Actual,
-            TraceLevel: TraceLevel.Off);
+            TraceLevel: traceLevel);
 
         var input = new CalculationInput(
             descriptor,
@@ -167,9 +187,7 @@ public sealed class OutputScalePerColumnTests
             TableDefId = tableDefId,
         };
 
-        var output = await module.ExecuteAsync(input, CancellationToken.None);
-
-        return Assert.Single(output.Values);
+        return await module.ExecuteAsync(input, CancellationToken.None);
     }
 
     private static IPeriodStore Periods()
