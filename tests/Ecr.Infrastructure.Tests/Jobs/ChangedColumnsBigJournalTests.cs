@@ -22,9 +22,15 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 public sealed class ChangedColumnsBigJournalTests(SqlServerFixture sql)
     : IClassFixture<SqlServerFixture>
 {
-    private const long Document = 9_140_000_007;
     private const int Month = 202601;
     private static readonly DateTime RunAt = new(2026, 9, 10, 12, 0, 0, DateTimeKind.Utc);
+    private static int _cases;
+
+    /// <summary>
+    /// A document of its own for each case, and the next number for "other documents". Entries that are rolled back stay in the index until the
+    /// server cleans up: 24,000 of them under the same document cost the next case 190 pages more.
+    /// </summary>
+    private readonly long _document = 9_140_000_000 + (10L * Interlocked.Increment(ref _cases));
 
     /// <summary>MUTATION: without the index named - the first is red; with the index for any number of entries - the second.</summary>
     [Theory]
@@ -35,11 +41,11 @@ public sealed class ChangedColumnsBigJournalTests(SqlServerFixture sql)
         await using var db = sql.CreateContext();
         db.Database.SetCommandTimeout(300);
         await using var transaction = await db.Database.BeginTransactionAsync();
-        await AddAsync(db, Document, 24_000, 11, CellChangeOrigins.Recalculation, RunAt.AddDays(-4), stepSeconds: 5);
-        await AddAsync(db, Document, writtenByRun, 12, CellChangeOrigins.Recalculation, RunAt.AddMinutes(-10));
+        await AddAsync(db, _document, 24_000, 11, CellChangeOrigins.Recalculation, RunAt.AddDays(-4), stepSeconds: 5);
+        await AddAsync(db, _document, writtenByRun, 12, CellChangeOrigins.Recalculation, RunAt.AddMinutes(-10));
         var seen = await LastAsync(db);
-        await AddAsync(db, Document, 3, 13, CellChangeOrigins.UserEdit, RunAt.AddDays(20));
-        await AddAsync(db, Document + 1, 50_000, 14, CellChangeOrigins.UserEdit, RunAt.AddMinutes(5), stepSeconds: 50);
+        await AddAsync(db, _document, 3, 13, CellChangeOrigins.UserEdit, RunAt.AddDays(20));
+        await AddAsync(db, _document + 1, 50_000, 14, CellChangeOrigins.UserEdit, RunAt.AddMinutes(5), stepSeconds: 50);
         await db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS aud.CellChange;");
 
         // The first call compiles the plan, the second one is the price.
@@ -63,11 +69,11 @@ public sealed class ChangedColumnsBigJournalTests(SqlServerFixture sql)
         await using var db = sql.CreateContext();
         db.Database.SetCommandTimeout(300);
         await using var transaction = await db.Database.BeginTransactionAsync();
-        await AddAsync(db, Document, 24_000, 11, CellChangeOrigins.Recalculation, RunAt.AddDays(-4), stepSeconds: 5);
+        await AddAsync(db, _document, 24_000, 11, CellChangeOrigins.Recalculation, RunAt.AddDays(-4), stepSeconds: 5);
         var seen = await LastAsync(db);
-        await AddAsync(db, Document, 3, 13, CellChangeOrigins.UserEdit, RunAt.AddMinutes(1));
-        await AddAsync(db, Document + 1, 50_000, 14, CellChangeOrigins.UserEdit, RunAt.AddMinutes(5), stepSeconds: 50);
-        await AddAsync(db, Document, 150, 15, CellChangeOrigins.Recalculation, RunAt.AddDays(31));
+        await AddAsync(db, _document, 3, 13, CellChangeOrigins.UserEdit, RunAt.AddMinutes(1));
+        await AddAsync(db, _document + 1, 50_000, 14, CellChangeOrigins.UserEdit, RunAt.AddMinutes(5), stepSeconds: 50);
+        await AddAsync(db, _document, 150, 15, CellChangeOrigins.Recalculation, RunAt.AddDays(31));
         await db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS aud.CellChange;");
 
         await AskAsync(db, seen, seen);
@@ -88,24 +94,24 @@ public sealed class ChangedColumnsBigJournalTests(SqlServerFixture sql)
     {
         await using var db = sql.CreateContext();
         await using var transaction = await db.Database.BeginTransactionAsync();
-        await AddAsync(db, Document, entries, 21, CellChangeOrigins.UserEdit, RunAt.AddMinutes(-20)); // seen with the inputs
+        await AddAsync(db, _document, entries, 21, CellChangeOrigins.UserEdit, RunAt.AddMinutes(-20)); // seen with the inputs
         var inputs = await LastAsync(db);
-        await AddAsync(db, Document, entries, 22, CellChangeOrigins.UserEdit, RunAt.AddMinutes(-15)); // typed while the run calculated
-        await AddAsync(db, Document, entries, 23, CellChangeOrigins.Recalculation, RunAt.AddMinutes(-10)); // written by the run
-        await AddAsync(db, Document, entries, 24, CellChangeOrigins.Recalculation, RunAt.AddMinutes(-5), CellChangeOrigins.SubmitRecalculationCorrelation);
-        await AddAsync(db, Document, entries, 25, CellChangeOrigins.Recalculation, RunAt.AddHours(-3), CellChangeOrigins.SubmitRecalculationCorrelation);
+        await AddAsync(db, _document, entries, 22, CellChangeOrigins.UserEdit, RunAt.AddMinutes(-15)); // typed while the run calculated
+        await AddAsync(db, _document, entries, 23, CellChangeOrigins.Recalculation, RunAt.AddMinutes(-10)); // written by the run
+        await AddAsync(db, _document, entries, 24, CellChangeOrigins.Recalculation, RunAt.AddMinutes(-5), CellChangeOrigins.SubmitRecalculationCorrelation);
+        await AddAsync(db, _document, entries, 25, CellChangeOrigins.Recalculation, RunAt.AddHours(-3), CellChangeOrigins.SubmitRecalculationCorrelation);
         var seen = await LastAsync(db);
-        await AddAsync(db, Document, entries, 26, CellChangeOrigins.CalcError, RunAt.AddHours(2));
-        await AddAsync(db, Document, entries, 27, CellChangeOrigins.Import, RunAt.AddDays(3));
-        await AddAsync(db, Document, entries, 28, CellChangeOrigins.UserEdit, RunAt.AddHours(-3)); // written later, stamped too long before
-        await AddAsync(db, Document + 1, entries, 29, CellChangeOrigins.UserEdit, RunAt.AddHours(2));
+        await AddAsync(db, _document, entries, 26, CellChangeOrigins.CalcError, RunAt.AddHours(2));
+        await AddAsync(db, _document, entries, 27, CellChangeOrigins.Import, RunAt.AddDays(3));
+        await AddAsync(db, _document, entries, 28, CellChangeOrigins.UserEdit, RunAt.AddHours(-3)); // written later, stamped too long before
+        await AddAsync(db, _document + 1, entries, 29, CellChangeOrigins.UserEdit, RunAt.AddHours(2));
 
         Assert.Equal([22, 24, 26, 27], (await AskAsync(db, seen, inputs)).Order());
     }
 
-    private static Task<List<int>> AskAsync(EcrDbContext db, long seen, long inputs)
+    private Task<List<int>> AskAsync(EcrDbContext db, long seen, long inputs)
         => ChangedColumnsOfMonth.ReadAsync(
-            db, Document, Month, new(seen, inputs, RunAt.AddHours(-1), RunAt.AddHours(-1), RunAt.AddHours(-1)), CancellationToken.None);
+            db, _document, Month, new(seen, inputs, RunAt.AddHours(-1), RunAt.AddHours(-1), RunAt.AddHours(-1)), CancellationToken.None);
 
     private static Task<int> AddAsync(
         EcrDbContext db, long document, int entries, int column, string origin, DateTime from, string? correlation = null, int stepSeconds = 0)
