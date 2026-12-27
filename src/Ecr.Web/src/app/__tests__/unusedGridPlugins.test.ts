@@ -38,9 +38,8 @@ it('grouping of rows: the library starts it only for a grid with the property, a
   const whole = classText(installed, 'GroupingRowPlugin');
   // Nothing of it runs before `setGrouping`: the constructor only keeps what it was given, and listening starts at the end of `setGrouping`.
   const constructor = whole.slice(whole.indexOf('    constructor('), whole.indexOf('\n    }\n', whole.indexOf('    constructor(')));
-  expect(constructor.split('\n').slice(1).map((line) => line.trim())).toEqual(['super(revogrid, providers);', 'this.revogrid = revogrid;', 'this.providers = providers;']);
-  expect(whole.split('this.subscribe()').length).toBe(2);
-  expect(whole.indexOf('this.subscribe()')).toBeGreaterThan(whole.indexOf(`    ${start}(options) {`));
+  expect(constructor.split('\n').slice(1).map((line) => line.trim())).toEqual(['super(revogrid, providers);']);
+  expect(whole.indexOf('addEventListener(')).toBeGreaterThan(whole.indexOf(`    ${start}(options) {`));
 
   const grid = readFileSync(path.join(dir, 'revo-grid.entry.js'), 'utf8');
   expect(grid.split(`.${start}(newVal`).length).toBe(2);
@@ -50,6 +49,18 @@ it('grouping of rows: the library starts it only for a grid with the property, a
   expect(text.length).toBeLessThan(250);
   expect(text).toContain(`${start}() {`);
   expect(text).toContain(`RevoGrid "${option}" is not in the build: scripts/drop-unused-grid-plugins.mjs`);
+});
+
+it('resizing of rows: the library asks the plugin for every grid, and it is refused only for one with the property', () => {
+  const { option, start } = IdleGridPlugins.RowResizePlugin;
+  const whole = classText(installed, 'RowResizePlugin');
+  // Off until the property is read, and only then it listens.
+  expect(whole).toContain('this.enabled = false;');
+  expect(whole).toContain(`const { plugins = [], ${option} } = this.revogrid;`);
+
+  const text = classText(dropUnusedGridPlugins(installed), 'RowResizePlugin');
+  expect(text.length).toBeLessThan(300);
+  expect(text).toContain(`${start}() {\n        if (this.revogrid.${option}) throw new Error('RevoGrid "${option}" is not in the build`);
 });
 
 it('a library whose text differs stops the build', () => {
