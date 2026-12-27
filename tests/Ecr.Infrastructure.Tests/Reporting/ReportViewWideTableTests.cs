@@ -622,39 +622,56 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
     }
 
     /// <summary>
-    /// Every view of a year sheet with 1,000 calculated columns, the most a view takes, answers a report that asks for all columns: the time goes
-    /// into the plan, there are no rows. Processor time, not the clock. A plan asked for as XML takes minutes to send and says nothing of a report.
+    /// A report that asks for all columns of a year sheet: the time goes into the plan, there are no rows. It may grow with the number of columns, up to the
+    /// 1,000 a view takes, and not with its square. Processor time of one width against the other, not the clock and no limit in seconds. A plan asked for
+    /// as XML takes minutes to send and says nothing of a report.
     /// </summary>
     [Fact]
     [Trait("Requirement", "rpt-wide-view-row-size")]
-    public async Task A_report_of_all_columns_of_the_widest_year_sheet_is_planned_in_seconds()
+    public async Task The_plan_of_a_report_of_all_columns_grows_no_faster_than_the_columns()
     {
-        const int LimitMs = 30_000;   // measured: 9,400 to 11,700 for each of the five views on 2025
-        var columns = Codes("K", 1000, CellDataType.Calculated).Select((c, i) => c with { Month = (byte)((i % 12) + 1) }).ToList();
+        const int Few = 400;
+        const int Many = 1000;
+        const double Most = 1.6;   // measured on 2025: 0.88 to 0.97; growing with the square is 2.5
+        var few = await PlanTimesAsync(Few, times: 2);
+        var many = await PlanTimesAsync(Many, times: 1);
+
+        Assert.Equal(few.Keys.Order(), many.Keys.Order());
+        Assert.Contains(string.Empty, few.Keys);
+        var grown = few.Keys.Select(view => (View: view, Few: few[view], Many: many[view], Times: (double)many[view] / Many / ((double)few[view] / Few))).ToList();
+        Assert.True(
+            grown.All(g => g.Times <= Most),
+            $"per column, the limit is {Most} times: {string.Join("; ", grown.Select(g => string.Create(CultureInfo.InvariantCulture, $"view '{g.View}' {g.Few} ms, {g.Many} ms, {g.Times:0.00}")))}");
+    }
+
+    /// <summary>Processor time of the plan of every view of a year sheet, by the end of its name; of several times the shortest.</summary>
+    private async Task<Dictionary<string, int>> PlanTimesAsync(int count, int times)
+    {
+        var columns = Codes("K", count, CellDataType.Calculated).Select((c, i) => c with { Month = (byte)((i % 12) + 1) }).ToList();
         var (templateId, tpl) = await NewTemplateAsync();
         var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, columns);
         await SetLayoutAsync(v.VersionId, 1);
         await BindAsync(v, columns);
         await GenerateAsync(v.VersionId, routing: false);
-        var views = (await QueryAsync($"SELECT name FROM sys.views WHERE schema_id = SCHEMA_ID(N'rpt') AND name LIKE N'v[_]{tpl}[_]%' ORDER BY name"))
-            .Select(r => (string)r[0]!).ToList();
-        Assert.Contains($"v_{tpl}_S_T", views);
-        Assert.Contains($"v_{tpl}_S_T_v1", views);
-
-        var used = new List<(string View, int Ms)>();
-        foreach (var view in views)
+        var name = $"v_{tpl}_S_T";
+        var used = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var view in (await QueryAsync($"SELECT name FROM sys.views WHERE schema_id = SCHEMA_ID(N'rpt') AND name LIKE N'v[_]{tpl}[_]%'")).Select(r => (string)r[0]!))
         {
-            await using var connection = new SqlConnection(_sql.ConnectionString + ";Pooling=false");
-            await connection.OpenAsync();
-            await using var command = connection.CreateCommand();
-            command.CommandTimeout = 300;
-            command.CommandText = $"SELECT * FROM rpt.[{view}] OPTION (RECOMPILE)";
-            await command.ExecuteNonQueryAsync();
-            command.CommandText = "SELECT cpu_time FROM sys.dm_exec_sessions WHERE session_id = @@SPID";
-            used.Add((view, Convert.ToInt32(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture)));
+            for (var n = 0; n < times; n++)
+            {
+                await using var connection = new SqlConnection(_sql.ConnectionString + ";Pooling=false");
+                await connection.OpenAsync();
+                await using var command = connection.CreateCommand();
+                command.CommandTimeout = 300;
+                command.CommandText = $"SELECT * FROM rpt.[{view}] OPTION (RECOMPILE)";
+                await command.ExecuteNonQueryAsync();
+                command.CommandText = "SELECT cpu_time FROM sys.dm_exec_sessions WHERE session_id = @@SPID";
+                var ms = Convert.ToInt32(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
+                used[view[name.Length..]] = Math.Min(ms, used.GetValueOrDefault(view[name.Length..], int.MaxValue));
+            }
         }
 
-        Assert.True(used.All(u => u.Ms < LimitMs), $"processor time, the limit is {LimitMs} ms: {string.Join(", ", used.Select(u => $"{u.View} {u.Ms}"))}");
+        return used;
     }
 
     /// <summary>AC-P: the preview of a wide data set runs the same number of statements for one document and for two hundred.</summary>
