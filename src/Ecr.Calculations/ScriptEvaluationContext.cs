@@ -150,7 +150,7 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
     }
 
     private IRegistrySnapshot? Tracked(IRegistrySnapshot? snapshot)
-        => snapshot is not null && _recordsDetail ? new TrackedRegistries(snapshot, this) : snapshot;
+        => snapshot is not null && _recordsDetail ? new TrackedRegistries(snapshot, code => _dependencies.AddRegistry(code)) : snapshot;
 
     /// <summary>Таблиці-псевдоніми скрипта для поточного екземпляра.</summary>
     internal void SetAliasRows(CompiledScript script, string alias, IReadOnlyList<AliasRow> rows, IReadOnlyList<InstanceData> tables)
@@ -1152,43 +1152,6 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
             ExpressionValueType.Date => ((DateTime)value.Value!).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             _ => value.Value as string,
         };
-
-    /// <summary>The registries; every read is noted for the step being worked out.</summary>
-    private sealed class TrackedRegistries(IRegistrySnapshot inner, ScriptEvaluationContext owner) : IRegistrySnapshot
-    {
-        public IReadOnlyList<long>? GetEntries(string registryCode)
-        {
-            owner._dependencies.AddRegistry(registryCode);
-            return inner.GetEntries(registryCode);
-        }
-
-        public IReadOnlyList<long>? FindByPrimaryKey(string registryCode, IReadOnlyList<ExpressionValue> keyParts)
-        {
-            owner._dependencies.AddRegistry(registryCode);
-            return inner.FindByPrimaryKey(registryCode, keyParts);
-        }
-
-        public IReadOnlyList<long>? FindReferencing(string registryCode, string lookupFieldCode, long targetEntryId)
-        {
-            owner._dependencies.AddRegistry(registryCode);
-            return inner.FindReferencing(registryCode, lookupFieldCode, targetEntryId);
-        }
-
-        public IReadOnlyList<long>? FindReferencingBoth(
-            string registryCode, string firstLookupFieldCode, long firstTarget, string secondLookupFieldCode, long secondTarget)
-        {
-            owner._dependencies.AddRegistry(registryCode);
-            return inner.FindReferencingBoth(registryCode, firstLookupFieldCode, firstTarget, secondLookupFieldCode, secondTarget);
-        }
-
-        public ExpressionValue GetField(long entryId, string fieldCode)
-        {
-            owner._dependencies.AddRegistry(inner.RegistryOf(entryId));
-            return inner.GetField(entryId, fieldCode);
-        }
-
-        public string? RegistryOf(long entryId) => inner.RegistryOf(entryId);
-    }
 
     private sealed record Frame(CompiledScript Script, LibraryProgram? Library, Dictionary<string, ExpressionValue>? Parameters);
 

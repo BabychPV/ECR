@@ -479,10 +479,14 @@ public sealed class GenericCalculationModule(
             formulasByCode.TryAdd(formula.Code, formula);
         }
 
+        // A recorded step says which registries it rests on.
+        var tracked = trace.RecordsFailures && !input.OmitTraceDetail ? new FormulaRegistries() : null;
+        var registries = tracked is null ? binding.Registries : tracked.Track(binding.Registries);
+
         // ⛔ HSE301 L: бібліотечні формули рахуються в контексті ЦЬОГО рядка — Row-формули
         // бібліотеки до Row-формул версії, формули речовини — на початку кожної речовини.
         var library = binding.Libraries is { } libraries
-            ? new LibraryRun(this, libraries, input, arguments, period, units, binding.Registries, numeric, trace)
+            ? new LibraryRun(this, libraries, input, arguments, period, units, registries, tracked, numeric, trace)
             : null;
 
         library?.AddInputUnits(formulasByCode);
@@ -503,9 +507,10 @@ public sealed class GenericCalculationModule(
             arguments,
             rowConstants,
             units,
-            binding.Registries,
+            registries,
             library is null ? null : name => library.Resolve(name, rowPhase: true))
         {
+            Tracked = tracked,
             SourceDocuments = binding.SourceDocuments,
         };
         var rowScope = new TraceScope(input, formulasByCode, rowConstantUnits, SubstanceEntryId: null);
@@ -536,11 +541,14 @@ public sealed class GenericCalculationModule(
                 ruleArguments,
                 rowConstants,
                 units,
-                binding.Registries,
-                library is null ? null : name => library.Resolve(name, rowPhase: true));
+                registries,
+                library is null ? null : name => library.Resolve(name, rowPhase: true))
+            {
+                Tracked = tracked,
+            };
             foreach (var formula in rowFormulas)
             {
-                ruleContext.SetFormulaResult(formula.Code, rowContext.GetFormulaResult(formula.Code));
+                ruleContext.TakeFormulaResult(formula.Code, rowContext);
             }
         }
 
@@ -621,12 +629,15 @@ public sealed class GenericCalculationModule(
                 trace.EnterSubstance(substance?.SubstanceEntryId);
 
                 var perSubstance = new MethodologyEvaluationContext(
-                    period, ruleArgumentValues, rowConstants, units, binding.Registries,
+                    period, ruleArgumentValues, rowConstants, units, registries,
                     library is null ? null : name => library.Resolve(name, rowPhase: true),
-                    currentSubstanceCode: substanceCode);
+                    currentSubstanceCode: substanceCode)
+                {
+                    Tracked = tracked,
+                };
                 foreach (var formula in rowFormulas)
                 {
-                    perSubstance.SetFormulaResult(formula.Code, rowContext.GetFormulaResult(formula.Code));
+                    perSubstance.TakeFormulaResult(formula.Code, rowContext);
                 }
 
                 substanceCategory = EvaluateSubstanceCategoryRule(categoryRule, perSubstance, numeric, trace);
@@ -644,10 +655,11 @@ public sealed class GenericCalculationModule(
                 constantUnits, substanceCategory, substanceCode: substanceCode);
 
             var context = new MethodologyEvaluationContext(
-                period, arguments, resolved, units, binding.Registries,
+                period, arguments, resolved, units, registries,
                 library is null ? null : name => library.Resolve(name, rowPhase: false),
                 currentSubstanceCode: substanceCode)
             {
+                Tracked = tracked,
                 SourceDocuments = binding.SourceDocuments,
             };
             var scope = new TraceScope(input, formulasByCode, constantUnits, substance?.SubstanceEntryId);
@@ -661,7 +673,7 @@ public sealed class GenericCalculationModule(
             // Row-результати — готові, не перераховуються: саме заради цього D-176.
             foreach (var formula in rowFormulas)
             {
-                context.SetFormulaResult(formula.Code, rowContext.GetFormulaResult(formula.Code));
+                context.TakeFormulaResult(formula.Code, rowContext);
             }
 
             foreach (var formula in substanceFormulas)
@@ -938,21 +950,32 @@ public sealed class GenericCalculationModule(
         // ⛔ Режим версії передається явно (`I.7`): без нього рушій рахував
         // `Legacy` у `decimal`, де ані `NaN`, ані нескінченності не існує, —
         // тобто маскувати ніже було б нічого.
-        var result = formulaEngine
-            .Evaluate(parsed.Expression, context, numeric.Mode)
-            .Value;
+        var outer = context.Tracked?.Begin();
+        try
+        {
+            var result = formulaEngine
+                .Evaluate(parsed.Expression, context, numeric.Mode)
+                .Value;
 
-        return CalculationSteps.FinishStep(
-            formula.Code,
-            formula.Expression,
-            result,
-            numeric,
-            trace,
-            visible,
-            source,
-            (module: this, formula, parsed: parsed.Expression, context, numeric, scope),
-            static state => state.module.Describe(
-                state.formula, state.parsed, state.context, state.numeric, state.scope));
+            return CalculationSteps.FinishStep(
+                formula.Code,
+                formula.Expression,
+                result,
+                numeric,
+                trace,
+                visible,
+                source,
+                (module: this, formula, parsed: parsed.Expression, context, numeric, scope),
+                static state => state.module.Describe(
+                    state.formula, state.parsed, state.context, state.numeric, state.scope));
+        }
+        finally
+        {
+            if (context.Tracked is { } tracked)
+            {
+                context.KeepRegistries(formula.Code, tracked.End(outer));
+            }
+        }
     }
 
     /// <summary>Що формула прочитала: одиниця результату й входи для <c>TraceJson</c> v1.</summary>
@@ -1003,7 +1026,8 @@ public sealed class GenericCalculationModule(
             });
         }
 
-        return new TraceDetail(UnitCode(formula.OutputUnitId), inputs);
+        // After the inputs: another formula may be worked out only when it is described.
+        return new TraceDetail(UnitCode(formula.OutputUnitId), inputs, Registries: context.Tracked?.ToRecord());
     }
 
     /// <summary>Код одиниці за Id; невідома одиниця — <c>null</c>, а не вигаданий код.</summary>
@@ -1066,6 +1090,7 @@ public sealed class GenericCalculationModule(
         Expressions.PeriodContext period,
         UnitTable units,
         Expressions.Evaluation.IRegistrySnapshot? registries,
+        FormulaRegistries? tracked,
         NumericPolicy numeric,
         TraceRecorder trace)
     {
@@ -1191,7 +1216,10 @@ public sealed class GenericCalculationModule(
             context = new MethodologyEvaluationContext(
                 period, arguments, constants, units, registries,
                 name => ResolveIn(library, context, scope, rowPhase, name),
-                currentSubstanceCode: rowPhase ? null : _substanceCode);
+                currentSubstanceCode: rowPhase ? null : _substanceCode)
+            {
+                Tracked = tracked,
+            };
 
             return context;
         }
@@ -1323,7 +1351,10 @@ public sealed class GenericCalculationModule(
             throw Failed(rule, rule.ParseError ?? "unparseable expression");
         }
 
+        var tracked = rowContext.Tracked;
+        var outer = tracked?.Begin();
         var value = formulaEngine.Evaluate(rule.Expression, rowContext, numeric.Mode).Value;
+        tracked?.FollowRule(tracked.End(outer));
 
         if (value.IsError)
         {
@@ -1346,7 +1377,9 @@ public sealed class GenericCalculationModule(
         }
 
         // Крок «ключ категорії» — лише на Full: успішний крок без числа в `ErrorsOnly` не пишеться.
-        trace.Step("CategoryRule", $"{rule.Text} → {key}", value: null);
+        trace.Step(
+            CalculationStepRecord.CategoryRuleCode, $"{rule.Text}{CalculationStepRecord.KeyMark}{key}", value: null,
+            detail: tracked is null ? null : new TraceDetail(null, [], Registries: tracked.ToRecord()));
 
         return key;
     }

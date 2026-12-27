@@ -87,7 +87,7 @@ public sealed class GetCalculationStepsHandler(
         var shown = steps.Take(MaxSteps).Select(s => (Step: s, Search: scope is null ? StepTraceJson.Search(s) : null)).ToList();
         var misses = new Registries.RegistryMissTexts(registries);
 
-        // Who may read every registry is asked nothing more.
+        // Who is denied no registry is asked nothing more.
         var registryLimits = Registries.RegistryAccess.HasLimits(profile);
         var ofRegistries = registryLimits ? shown.ConvertAll(s => StepTableReads.RegistriesOf(s.Step)) : [];
         int? projectId = registryLimits || shown.Exists(s => s.Search is not null)
@@ -109,11 +109,12 @@ public sealed class GetCalculationStepsHandler(
                 .ConfigureAwait(false)
             : scope;
 
-        // The registries are common to all documents: they are asked for every reader, also for who sees the whole document.
+        // The registries are common to all documents: they are asked for every reader, also for who sees the whole document. As on the page, only
+        // a denial hides.
         bool WithoutRegistry(int step)
             => registryLimits && projectId is { } project
                && (ofRegistries[step].Recorded
-                   ? ofRegistries[step].Codes is not { } codes || codes.Any(c => !misses.MayRead(c, profile, project))
+                   ? ofRegistries[step].Codes is not { } codes || codes.Any(c => !misses.ShowsNumbersOf(c, profile, project))
                    : Registries.RegistryAccess.IsDeniedAny(profile, project));
 
         return new CalculationStepsDto(
@@ -127,7 +128,8 @@ public sealed class GetCalculationStepsHandler(
                     var withoutRegistry = WithoutRegistry(i);
                     var hidden = withoutRegistry || (recorded[i].TellsMore && !reads.MayRead(recorded[i], readable));
                     return StepTraceJson.Describe(
-                        s.Step, hideArgumentValues: scope is not null, plainInputsOnly: hidden, hideWorkedOut: withoutRegistry) with
+                        s.Step, hideArgumentValues: scope is not null, plainInputsOnly: hidden, hideWorkedOut: withoutRegistry,
+                        onPage: scope is null && s.Step.IsResult) with
                     {
                         Miss = misses.Of(s.Search, profile, projectId, currentUser.Language),
                         Reads = hidden ? null : reads.Named(recorded[i], currentUser.Language),
@@ -235,8 +237,9 @@ internal static class StepTraceJson
     /// <param name="hideArgumentValues">Не віддавати значення аргументів-комірок (читач з обмеженнями).</param>
     /// <param name="plainInputsOnly">Leave out the inputs read by month.</param>
     /// <param name="hideWorkedOut">Leave out what was worked out: the value of the step and of its variables and constants.</param>
+    /// <param name="onPage">The page of the document shows this reader the result of the step: its value stays.</param>
     public static CalculationStepDto Describe(
-        CalculationStepRecord step, bool hideArgumentValues, bool plainInputsOnly = false, bool hideWorkedOut = false)
+        CalculationStepRecord step, bool hideArgumentValues, bool plainInputsOnly = false, bool hideWorkedOut = false, bool onPage = false)
     {
         string? error = null;
         var inputs = new List<CalculationStepInputDto>();
@@ -250,6 +253,9 @@ internal static class StepTraceJson
                     using var doc = JsonDocument.Parse(json);
                     var root = doc.RootElement;
                     error = Text(root, "error");
+
+                    // A formula of a library is not the result with the same code.
+                    onPage &= !root.TryGetProperty("source", out _);
                     if (root.TryGetProperty("inputs", out var list) && list.ValueKind == JsonValueKind.Array)
                     {
                         foreach (var input in list.EnumerateArray())
@@ -282,8 +288,10 @@ internal static class StepTraceJson
             step.Id,
             step.StepOrder,
             step.StepCode,
-            step.Expression,
-            hideWorkedOut ? null : step.Value?.ToString(CultureInfo.InvariantCulture),
+            hideWorkedOut && step.StepCode == CalculationStepRecord.CategoryRuleCode
+                ? step.Expression?.Split(CalculationStepRecord.KeyMark, 2)[0]
+                : step.Expression,
+            hideWorkedOut && !onPage ? null : step.Value?.ToString(CultureInfo.InvariantCulture),
             error,
             Failed: error is not null && !string.Equals(error, "#NULL", StringComparison.Ordinal),
             hideWorkedOut || step.Masked == Domain.Enums.MaskedZeroReason.None ? null : step.Masked.ToString(),

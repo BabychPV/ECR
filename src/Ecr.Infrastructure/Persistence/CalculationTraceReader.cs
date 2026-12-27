@@ -34,7 +34,7 @@ public sealed class CalculationTraceReader(EcrDbContext db) : ICalculationTraceR
             .ConfigureAwait(false);
 
         return steps.ConvertAll(s => new CalculationStepRecord(
-            s.Id, s.StepOrder, s.StepCode, s.Expression, s.Value, s.TraceJson, s.Masked, s.SubstanceEntryId));
+            s.Id, s.StepOrder, s.StepCode, s.Expression, s.Value, s.TraceJson, s.Masked, s.SubstanceEntryId, s.ResultId is not null));
     }
 
     /// <inheritdoc />

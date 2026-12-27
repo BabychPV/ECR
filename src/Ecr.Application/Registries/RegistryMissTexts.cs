@@ -49,11 +49,17 @@ internal sealed class RegistryMissTexts(IRegistryStore? registries)
             ? new RegistryMissDto(definition.NameL10n.Get(language) ?? definition.Code, miss.Value)
             : null;
 
-    /// <summary>Whether this person may read the registry; one that is gone or was not loaded is not shown.</summary>
+    /// <summary>
+    /// Whether numbers that rest on the registry are shown: only a denial hides them, as on the page of the document. A registry that is gone or
+    /// was not loaded counts as denied for who is denied one.
+    /// </summary>
     /// <param name="code">Code of the registry.</param>
     /// <param name="profile">Profile of the reader.</param>
     /// <param name="projectId">Project of the document.</param>
-    public bool MayRead(string code, AccessProfile profile, int projectId) => Readable(code, profile, projectId) is not null;
+    public bool ShowsNumbersOf(string code, AccessProfile profile, int projectId)
+        => _known.GetValueOrDefault(code) is { } definition
+            ? !RegistryAccess.IsDeniedIn(profile, definition.Id, projectId)
+            : !RegistryAccess.IsDeniedAny(profile, projectId);
 
     private RegistryDef? Readable(string code, AccessProfile profile, int projectId)
         => _known.GetValueOrDefault(code) is { } definition

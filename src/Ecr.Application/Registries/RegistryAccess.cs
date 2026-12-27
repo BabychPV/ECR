@@ -314,13 +314,12 @@ public static class RegistryAccess
             : profile.LevelFor(ResourceKind.Registry, registryDefId) >= minLevel;
 
     /// <summary>
-    /// Whether the registries have to be asked one by one for this reader; <c>false</c> - every one is open. By the declared denials: one that
-    /// an administrator of everything passes leaves its trace when the registry is asked.
+    /// Whether the registries have to be asked one by one for this reader; <c>false</c> - this reader is denied none. By the declared denials:
+    /// one that an administrator of everything passes leaves its trace when the registry is asked.
     /// </summary>
     /// <param name="profile">Profile of the reader.</param>
     internal static bool HasLimits(AccessProfile profile)
-        => !PermissionCheck.IsGranted(profile, "Registry.View")
-           || profile.DeclaredDenies.Any(k => k.StartsWith(KeyPrefix, StringComparison.Ordinal))
+        => profile.DeclaredDenies.Any(k => k.StartsWith(KeyPrefix, StringComparison.Ordinal))
            || profile.DeclaredScoped.Values.Any(s => s.RegistryDenies.Count > 0);
 
     /// <summary>Whether the reader is denied some registry, everywhere or in this project.</summary>
