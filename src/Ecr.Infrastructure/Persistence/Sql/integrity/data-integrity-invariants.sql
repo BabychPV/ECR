@@ -13,10 +13,6 @@
 --
 -- "Effective current result" (the rows every reader shows, CurrentRunSelection.Effective): a document row of a Current run that
 -- is either the document's own run, or a project run (DocumentId NULL) while the document has no own Current run of that period.
--- "res": the results a rule reads. All projects - the whole table, the server chooses how. One project with few results ("size") - a
--- seek per run: left to itself the server at times scans the results of everybody and drops the foreign ones by a bitmap. One project
--- with many - the server chooses again: a seek reads three pages for every row then. The seek is by the run alone: a result of another
--- month than its run is a fault to be found (CALC_PERIOD_MIXED_RUNS), so the month must not narrow it.
 -- Only SELECT: no INSERT/UPDATE/DELETE/MERGE/EXEC/DDL (guarded by DataIntegrityInvariantsTests).
 
 -- @rule CALC_DUPLICATE_CURRENT_RESULT
@@ -28,28 +24,13 @@ WITH cur AS (
       FROM calc.CalculationRun AS r
      WHERE r.Status = N'Current' AND r.ProjectId IS NOT NULL AND @CalcSubjectId IS NULL
        AND (@ProjectId IS NULL OR r.ProjectId = @ProjectId)),
-size AS (
-    SELECT COUNT(*) AS n
-      FROM (SELECT TOP (5001) r.Id
-              FROM cur AS r
-              JOIN calc.CalculationResult AS cr WITH (FORCESEEK (IX_CalculationResult_Run (CalculationRunId))) ON cr.CalculationRunId = r.Id
-             WHERE @ProjectId IS NOT NULL) AS few),
-res AS (
-    SELECT cr.Id, cr.CalculationRunId, cr.DocumentId, cr.PeriodKey, cr.TableInstanceId, cr.SourceRowKey,
-           cr.MethodologyVersionId, cr.OutputCode, cr.SubstanceEntryId, cr.Kind
-      FROM calc.CalculationResult AS cr
-     WHERE @ProjectId IS NULL OR (SELECT n FROM size) > 5000
-    UNION ALL
-    SELECT cr.Id, cr.CalculationRunId, cr.DocumentId, cr.PeriodKey, cr.TableInstanceId, cr.SourceRowKey,
-           cr.MethodologyVersionId, cr.OutputCode, cr.SubstanceEntryId, cr.Kind
-      FROM cur AS r
-      JOIN calc.CalculationResult AS cr WITH (FORCESEEK (IX_CalculationResult_Run (CalculationRunId))) ON cr.CalculationRunId = r.Id
-     WHERE @ProjectId IS NOT NULL AND (SELECT n FROM size) <= 5000),
 docRows AS (
     SELECT cr.CalculationRunId, cr.DocumentId, cr.PeriodKey, cr.TableInstanceId, cr.SourceRowKey, cr.MethodologyVersionId,
            cr.OutputCode, cr.SubstanceEntryId, cr.Kind, COUNT_BIG(*) AS n, MIN(cr.Id) AS FirstId
-      FROM res AS cr
+      FROM calc.CalculationResult AS cr
      WHERE cr.DocumentId IS NOT NULL AND @CalcSubjectId IS NULL
+       -- One project: only the results of its runs. For all projects (the nightly pass) the condition falls away and the plan stays.
+       AND (@ProjectId IS NULL OR cr.CalculationRunId IN (SELECT c.Id FROM cur AS c))
      GROUP BY cr.CalculationRunId, cr.DocumentId, cr.PeriodKey, cr.TableInstanceId, cr.SourceRowKey, cr.MethodologyVersionId,
               cr.OutputCode, cr.SubstanceEntryId, cr.Kind),
 subjectRows AS (
@@ -145,27 +126,12 @@ WITH cur AS (
        AND (r.CalcSubjectId IS NULL OR @ProjectId IS NULL)
        AND (@ProjectId IS NULL OR r.ProjectId = @ProjectId)
        AND (@CalcSubjectId IS NULL OR r.CalcSubjectId = @CalcSubjectId)),
-size AS (
-    SELECT COUNT(*) AS n
-      FROM (SELECT TOP (5001) r.Id
-              FROM cur AS r
-              JOIN calc.CalculationResult AS cr WITH (FORCESEEK (IX_CalculationResult_Run (CalculationRunId))) ON cr.CalculationRunId = r.Id
-             WHERE @ProjectId IS NOT NULL) AS few),
-res AS (
-    SELECT cr.Id, cr.CalculationRunId, cr.DocumentId, cr.PeriodKey
-      FROM calc.CalculationResult AS cr
-     WHERE @ProjectId IS NULL OR (SELECT n FROM size) > 5000
-    UNION ALL
-    SELECT cr.Id, cr.CalculationRunId, cr.DocumentId, cr.PeriodKey
-      FROM cur AS r
-      JOIN calc.CalculationResult AS cr WITH (FORCESEEK (IX_CalculationResult_Run (CalculationRunId))) ON cr.CalculationRunId = r.Id
-     WHERE @ProjectId IS NOT NULL AND (SELECT n FROM size) <= 5000),
 mixed AS (
     SELECT MIN(cr.Id) AS EntityId, cr.PeriodKey, cr.DocumentId, MIN(cr.CalculationRunId) AS RunId,
            CONCAT(N'runs ', MIN(cr.CalculationRunId), N'..', MAX(cr.CalculationRunId)) AS Info,
            COUNT(DISTINCT cr.CalculationRunId) AS Cnt
       FROM cur AS r
-      JOIN res AS cr ON cr.CalculationRunId = r.Id
+      JOIN calc.CalculationResult AS cr ON cr.CalculationRunId = r.Id
      WHERE r.ProjectId IS NOT NULL AND cr.DocumentId IS NOT NULL
        AND (r.DocumentId = cr.DocumentId
             OR (r.DocumentId IS NULL
@@ -176,7 +142,7 @@ mixed AS (
     SELECT MIN(cr.Id), cr.PeriodKey, MIN(cr.DocumentId), r.Id,
            CONCAT(N'run period ', r.PeriodKey), COUNT(*)
       FROM cur AS r
-      JOIN res AS cr ON cr.CalculationRunId = r.Id AND cr.PeriodKey <> r.PeriodKey
+      JOIN calc.CalculationResult AS cr ON cr.CalculationRunId = r.Id AND cr.PeriodKey <> r.PeriodKey
      WHERE r.PeriodKey IS NOT NULL
      GROUP BY r.Id, r.PeriodKey, cr.PeriodKey)
 SELECT TOP (@Limit + 1) EntityId, PeriodKey, DocumentId, RunId, Info, Cnt FROM mixed ORDER BY EntityId
@@ -188,25 +154,10 @@ WITH cur AS (
       FROM calc.CalculationRun AS r
      WHERE r.Status = N'Current' AND r.ProjectId IS NOT NULL AND @CalcSubjectId IS NULL
        AND (@ProjectId IS NULL OR r.ProjectId = @ProjectId)),
-size AS (
-    SELECT COUNT(*) AS n
-      FROM (SELECT TOP (5001) r.Id
-              FROM cur AS r
-              JOIN calc.CalculationResult AS cr WITH (FORCESEEK (IX_CalculationResult_Run (CalculationRunId))) ON cr.CalculationRunId = r.Id
-             WHERE @ProjectId IS NOT NULL) AS few),
-res AS (
-    SELECT cr.Id, cr.CalculationRunId, cr.DocumentId, cr.PeriodKey, cr.TableInstanceId, cr.SourceRowKey
-      FROM calc.CalculationResult AS cr
-     WHERE @ProjectId IS NULL OR (SELECT n FROM size) > 5000
-    UNION ALL
-    SELECT cr.Id, cr.CalculationRunId, cr.DocumentId, cr.PeriodKey, cr.TableInstanceId, cr.SourceRowKey
-      FROM cur AS r
-      JOIN calc.CalculationResult AS cr WITH (FORCESEEK (IX_CalculationResult_Run (CalculationRunId))) ON cr.CalculationRunId = r.Id
-     WHERE @ProjectId IS NOT NULL AND (SELECT n FROM size) <= 5000),
 eff AS (
     SELECT cr.Id, cr.CalculationRunId, cr.DocumentId, cr.PeriodKey, cr.TableInstanceId, cr.SourceRowKey
       FROM cur AS r
-      JOIN res AS cr ON cr.CalculationRunId = r.Id
+      JOIN calc.CalculationResult AS cr ON cr.CalculationRunId = r.Id
      WHERE cr.DocumentId IS NOT NULL
        -- H04: the live rows of an archived month wait for their removal; its tables are gone and nobody reads the rows.
        AND NOT EXISTS (SELECT 1 FROM arc.CalcSnapshotRun AS s JOIN arc.CalcSnapshotPeriod AS m ON m.PeriodKey = s.PeriodKey
