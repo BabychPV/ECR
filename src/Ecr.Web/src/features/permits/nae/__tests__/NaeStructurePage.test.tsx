@@ -194,6 +194,32 @@ describe('NaeStructurePage', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'registries.readers.saveAnyway' }));
     await waitFor(() => expect(posts()).toHaveLength(1));
   });
+
+  it('D01: the save names the version the node was opened with, and the next save the version read after it', async () => {
+    let version = 'v1';
+    const usual = vi.mocked(apiFetch).getMockImplementation()!;
+    vi.mocked(apiFetch).mockImplementation(async (path: string, init?: RequestInit) => {
+      const answer = await usual(path, init);
+      if (path.endsWith('/entries') && init?.method === 'POST') version = 'v2';
+
+      return (path.endsWith('/entries/3') ? { ...(answer as object), version } : answer) as never;
+    });
+    mountPage('?node=3');
+    const form = await screen.findByRole('form', { name: 'permits.nae.form.editTitle' });
+    const save = within(form).getByRole('button', { name: 'common.save' }) as HTMLButtonElement;
+
+    fireEvent.change(within(form).getByLabelText(/NAE code/), { target: { value: '1086' } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]?.body['baseVersion']).toBe('v1');
+
+    // The form took over what the server answered: nothing is unsaved.
+    await waitFor(() => expect(save.disabled).toBe(true));
+    fireEvent.change(within(form).getByLabelText(/NAE code/), { target: { value: '1087' } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    expect(posts()[1]?.body['baseVersion']).toBe('v2');
+  });
 });
 
 describe('CreateNodeModal', () => {
