@@ -8,8 +8,11 @@ using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
 
-/// <summary>F200: the parts there are stay as they were; the way back takes away only the parts of numbers of methodologies, and says how many.</summary>
-/// <remarks>Mutation: remove the DELETE of <c>RemoveDivided</c> - red, parts that belong to nothing stay.</remarks>
+/// <summary>
+/// F200: the parts there are stay as they were; the way back takes only the parts of numbers of methodologies out of the way, says how many, and keeps them
+/// for the next update.
+/// </summary>
+/// <remarks>Mutation: remove the DELETE of <see cref="CellPermitPartResultMigrationSql.Keep"/> - red, parts that belong to nothing stay.</remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -74,7 +77,79 @@ public sealed class PP01CellPermitPartResultMigrationTests(SqlServerFixture sql)
         await migrator.MigrateAsync(all[index]);
         Assert.Equal("4|128|4", await TextAsync(cs, Columns));
         Assert.Equal("([MethodologyId] IS NOT NULL)|14", await TextAsync(cs, Index));
-        Assert.Equal(before, await TextAsync(cs, Parts));
+        Assert.Equal(before, await TextAsync(cs, Parts));  // The documents of the kept parts do not exist (any more).
+        Assert.Equal("", await TextAsync(cs, "SELECT ISNULL(OBJECT_NAME(OBJECT_ID(N'doc.KeptResultPart')), '')"));
+    }
+
+    /// <summary>
+    /// The division of an approved month can be made by nobody a second time, so it survives a way back and the next update. That of a month in the archive as
+    /// well, also when the older version, which knows no names, gave the year back meanwhile.
+    /// </summary>
+    /// <remarks>Mutation: take the INSERT, or one of the UPDATEs, out of <see cref="CellPermitPartResultMigrationSql.TakeBack"/> - red.</remarks>
+    [Fact]
+    public async Task The_way_back_and_the_next_update_keep_the_division_of_approved_and_of_archived_months()
+    {
+        const string named = """
+            SELECT ISNULL(STRING_AGG(CONCAT(DocumentId, '/', PartNo, '=', CONVERT(varchar(60), ValueNumeric), '/', RegistryEntryId, '/', DayFrom, '/', MethodologyId, '/',
+                                            OutputCode, '/', SubstanceEntryId), ', ') WITHIN GROUP (ORDER BY DocumentId, PartNo), '')
+              FROM {0}.CellPermitPart WHERE MethodologyId IS NOT NULL
+            """;
+        const int archived = 202706;
+        const string noName = "{}";
+        var own = SqlServerFixture.WithOwnDatabase("_PP01back");
+        await own.InitializeAsync();
+        var cs = own.ConnectionString;
+        await using var db = own.CreateContext();
+        var builder = new TestDocumentBuilder(cs);
+        var approvedDoc = await builder.BuildAsync(ct: CancellationToken.None);
+        var archivedDoc = await builder.BuildAsync(periodKey: archived, ct: CancellationToken.None);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO cfg.RegistryDef (Code, NameL10n) VALUES (N'PP01', {noName});
+            INSERT INTO dic.RegistryEntry (RegistryDefId, Code, DisplayL10n, CreatedAt, CreatedByUserId) VALUES (SCOPE_IDENTITY(), N'A', {noName}, '2026-01-10', 1);
+            """);
+        foreach (var doc in new[] { approvedDoc, archivedDoc })
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO doc.CellPermitPart (PeriodKey, DocumentId, TableDefId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo, ValueNumeric,
+                                                MethodologyId, OutputCode, SubstanceEntryId)
+                SELECT {doc.PeriodKey.Value}, {doc.DocumentId}, {doc.TableDefId}, N'R1', {doc.ColumnDefIds[1]}, x.No, (SELECT MAX(Id) FROM dic.RegistryEntry),
+                       x.DayFrom, x.DayTo, x.No * 5.5, 7, N'OUT', CASE x.No WHEN 2 THEN 9 END
+                  FROM (VALUES (1, '2026-01-01', '2026-01-14'), (2, '2026-01-15', '2026-01-31')) AS x (No, DayFrom, DayTo);
+                """);
+        }
+
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedAt)
+            VALUES ({approvedDoc.DocumentId}, {approvedDoc.SheetDefId}, {approvedDoc.PeriodKey.Value}, 2, '2026-02-01');
+            UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01' WHERE Id = {archivedDoc.ProjectId};
+            EXEC arc.usp_ArchiveYear @ProjectId = {archivedDoc.ProjectId}, @FromPeriodKey = {archived}, @ToPeriodKey = {archived};
+            """);
+        var live = await TextAsync(cs, named.Replace("{0}", "doc", StringComparison.Ordinal));
+        var old = await TextAsync(cs, named.Replace("{0}", "arc", StringComparison.Ordinal));
+        Assert.StartsWith($"{approvedDoc.DocumentId}/1=5.5", live, StringComparison.Ordinal);
+        Assert.StartsWith($"{archivedDoc.DocumentId}/1=5.5", old, StringComparison.Ordinal);
+
+        var before = db.Database.GetMigrations().TakeWhile(m => !m.EndsWith("_PP01CellPermitPartResult", StringComparison.Ordinal)).Last();
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync(before);
+        Assert.Equal("0", await TextAsync(cs, "SELECT CONVERT(varchar(9), COUNT(*)) FROM doc.CellPermitPart"));
+
+        await migrator.MigrateAsync();
+        Assert.Equal(live, await TextAsync(cs, named.Replace("{0}", "doc", StringComparison.Ordinal)));
+        Assert.Equal(old, await TextAsync(cs, named.Replace("{0}", "arc", StringComparison.Ordinal)));
+
+        // The older version gives the year back as it knows it: without the names.
+        await migrator.MigrateAsync(before);
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO doc.CellPermitPart (PeriodKey, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo, ValueNumeric)
+            SELECT PeriodKey, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo, ValueNumeric FROM arc.CellPermitPart;
+            DELETE FROM arc.CellPermitPart;
+            """);
+        await migrator.MigrateAsync();
+        Assert.Equal($"{live}, {old}", await TextAsync(cs, named.Replace("{0}", "doc", StringComparison.Ordinal)));
+        Assert.Equal("", await TextAsync(cs, named.Replace("{0}", "arc", StringComparison.Ordinal)));
+        Assert.Equal("4", await TextAsync(cs, "SELECT CONVERT(varchar(9), COUNT(*)) FROM doc.CellPermitPart"));
+        await own.DisposeAsync();
     }
 
     private async Task<string> CreateDatabaseAsync(string suffix)

@@ -217,16 +217,23 @@ public sealed class ArchiveTamperDetectionTests(SqlServerFixture sql)
         }
     }
 
-    /// <summary>F200: the reference of a year archived before the parts could name a result stays true: the hash of such parts is the one it was.</summary>
+    /// <summary>
+    /// F200: kind 4 is the hash it was before a part could name a result, for every part, with a name or without: the reference of a year archived earlier stays
+    /// true, and so does that of a year archived now for the older version after a way back, which knows no kind 12. The names are kind 12.
+    /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "F200")]
-    public async Task The_hash_of_parts_without_a_result_is_the_one_it_was()
+    public async Task The_hash_of_a_part_does_not_depend_on_the_result_it_names()
     {
         var doc = await ArrangeArchivedAsync(withExtras: true);
         try
         {
+            Assert.Equal(0, await NamesAsync());
+            await ExecuteAsync($"UPDATE arc.CellPermitPart SET MethodologyId = 7, OutputCode = N'X' WHERE PeriodKey = {Period} AND DocumentId = {doc.DocumentId} AND PartNo = 2;");
+            Assert.Equal(1, await NamesAsync());
+
             await using var connection = new SqlConnection(sql.ConnectionString);
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
@@ -249,6 +256,15 @@ public sealed class ArchiveTamperDetectionTests(SqlServerFixture sql)
         finally
         {
             await RestoreAsync(doc.ProjectId);
+        }
+
+        async Task<int> NamesAsync()
+        {
+            await using var connection = new SqlConnection(sql.ConnectionString);
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"SELECT COUNT(*) FROM arc.ArchiveRowHash WHERE Kind = 12 AND PeriodKey = {Period};";
+            return (int)(await command.ExecuteScalarAsync())!;
         }
     }
 
