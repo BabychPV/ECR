@@ -18,6 +18,20 @@ internal static class AccessBatches
                 Arg.Any<KnownStepRole?>(), Arg.Any<CancellationToken>())
             .Returns(call => DecisionsAsync(
                 access, call.Arg<IReadOnlyList<AccessProfile>>(), call.ArgAt<long>(1), call.ArgAt<int>(2), call.ArgAt<PeriodKey>(3), call.Arg<CancellationToken>()));
+        access.CanReadDocumentOfManyAsync(Arg.Any<IReadOnlyList<AccessProfile>>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
+            .Returns(call => ReadsAsync(access, call.Arg<IReadOnlyList<AccessProfile>>(), call.ArgAt<long>(1), call.Arg<CancellationToken>()));
+    }
+
+    private static async Task<IReadOnlyList<EditDecision>> ReadsAsync(
+        IAccessDecisionService access, IReadOnlyList<AccessProfile> profiles, long documentId, CancellationToken ct)
+    {
+        var result = new List<EditDecision>(profiles.Count);
+        foreach (var profile in profiles)
+        {
+            result.Add(await access.CanReadDocumentAsync(profile, documentId, ct).ConfigureAwait(false));
+        }
+
+        return result;
     }
 
     private static async Task<IReadOnlyDictionary<int, AccessProfile>> ProfilesAsync(

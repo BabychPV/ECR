@@ -122,6 +122,11 @@ public sealed class SimulationAwareAccessDecisionService(
         => inner.CanReadDocumentsAsync(profile, documentIds, ct);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<EditDecision>> CanReadDocumentOfManyAsync(
+        IReadOnlyList<AccessProfile> profiles, long documentId, CancellationToken ct)
+        => inner.CanReadDocumentOfManyAsync(profiles, documentId, ct);
+
+    /// <inheritdoc />
     public IDisposable ReuseSliceContexts(bool rowsStayAsTheyAre = false) => inner.ReuseSliceContexts(rowsStayAsTheyAre);
 
     /// <inheritdoc />

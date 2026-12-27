@@ -76,6 +76,66 @@ public sealed class CanReadDocumentsBatchTests(SqlServerFixture sql) : IDisposab
         }
     }
 
+    /// <summary>One document and many people: the same answers as one by one, and as many commands for eleven people as for two.</summary>
+    [Theory]
+    [InlineData(Way.ProjectGrant, true)]
+    [InlineData(Way.Assignment, true)]
+    [InlineData(Way.AssignmentOfPersonWithoutRights, false)]
+    [InlineData(Way.ExpiredAssignment, false)]
+    [InlineData(Way.AssignmentInDeniedProject, false)]
+    [InlineData(Way.DeputyOfItsSheet, true)]
+    [InlineData(Way.DeputyOfAnotherSheet, false)]
+    [InlineData(Way.Nothing, false)]
+    public async Task One_document_and_many_people_are_answered_as_one_by_one(Way way, bool opens)
+    {
+        // The assignment in the second document keeps the profile of the reader on the long way.
+        var (reader, documents) = await ArrangeAsync([way, Way.Assignment]);
+        try
+        {
+            await using var db = sql.CreateContext();
+            var service = Service(db);
+            var document = documents[0].DocumentId;
+            var known = await service.BuildProfileAsync(reader, CancellationToken.None);
+            var nobody = await service.BuildProfileAsync(await UserAsync(db), CancellationToken.None);
+            AccessProfile[] two = [nobody, known];
+            AccessProfile[] eleven = [nobody, .. Enumerable.Repeat(known, 10)];
+            _ = await service.CanReadDocumentOfManyAsync(two, document, CancellationToken.None);   // the caches of the profiles
+
+            using var counter = new SqlClientCommandCounter(new CommandTally(), _ => Measuring.Value);
+            var (few, ofTwo) = await AskAsync(two);
+            var (many, ofEleven) = await AskAsync(eleven);
+
+            Assert.Equal([false, opens], few.Select(d => d.IsAllowed));
+            Assert.Equal([false, .. Enumerable.Repeat(opens, 10)], many.Select(d => d.IsAllowed));
+            Assert.True(ofTwo is > 0 and <= 8, $"two people: {ofTwo} commands");
+            Assert.True(ofEleven == ofTwo, $"two people: {ofTwo} commands, eleven: {ofEleven}");
+            for (var i = 0; i < two.Length; i++)
+            {
+                var single = await service.CanReadDocumentAsync(two[i], document, CancellationToken.None);
+                Assert.Equal((single.IsAllowed, single.Reason), (few[i].IsAllowed, few[i].Reason));
+            }
+
+            async Task<(IReadOnlyList<EditDecision> Decisions, int Commands)> AskAsync(AccessProfile[] asked)
+            {
+                counter.Tally.Reset();
+                Measuring.Value = true;
+                try
+                {
+                    var decisions = await service.CanReadDocumentOfManyAsync(asked, document, CancellationToken.None);
+                    return (decisions, counter.Tally.Snapshot().Total);
+                }
+                finally
+                {
+                    Measuring.Value = false;
+                }
+            }
+        }
+        finally
+        {
+            await CleanAsync(documents);
+        }
+    }
+
     [Fact]
     public async Task A_person_without_roles_reads_none_and_an_empty_list_asks_nothing()
     {

@@ -415,16 +415,37 @@ public sealed partial class SheetWorkflowNotifier(
         var found = new List<int>();
         foreach (var portion in Capped(eventCode, candidates, documentId).Chunk(CandidatesPerBatch))
         {
-            foreach (var profile in await ProfilesAsync(portion, ct).ConfigureAwait(false))
+            var profiles = await ProfilesAsync(portion, ct).ConfigureAwait(false);
+            var decisions = await ReadDecisionsAsync(profiles, documentId, ct).ConfigureAwait(false);
+            for (var i = 0; i < decisions.Count; i++)
             {
-                if (await SeesSheetAsync(profile, documentId, sheetDefId, periodKey, ct).ConfigureAwait(false))
+                if (decisions[i].IsAllowed
+                    && await SeesSheetOfVisibleAsync(profiles[i], documentId, sheetDefId, periodKey, ct).ConfigureAwait(false))
                 {
-                    found.Add(profile.UserId);
+                    found.Add(profiles[i].UserId);
                 }
             }
         }
 
         return found;
+    }
+
+    /// <summary>Whether each of the people sees the document; empty - there is nobody to ask about, or no such document.</summary>
+    private async Task<IReadOnlyList<EditDecision>> ReadDecisionsAsync(List<AccessProfile> profiles, long documentId, CancellationToken ct)
+    {
+        if (profiles.Count == 0)
+        {
+            return [];
+        }
+
+        try
+        {
+            return await access.CanReadDocumentOfManyAsync(profiles, documentId, ct).ConfigureAwait(false);
+        }
+        catch (NotFoundException)
+        {
+            return [];
+        }
     }
 
     /// <summary>The profiles of a portion in its order; a person whose account is switched off has none and gets no mail.</summary>
@@ -436,25 +457,9 @@ public sealed partial class SheetWorkflowNotifier(
     }
 
     /// <summary>
-    /// Видимість документа й аркуша — ті самі перевірки, що й на маршрутах аркуша
-    /// (<see cref="Documents.DocumentVisibility"/>): «не знайдено» для дії = «без листа» тут.
+    /// Whether the person sees the sheet of a document that the person sees: the check of the sheet routes
+    /// (<see cref="Documents.DocumentVisibility"/>), where "not found" means "no mail" here.
     /// </summary>
-    private async Task<bool> SeesSheetAsync(
-        AccessProfile profile, long documentId, int sheetDefId, PeriodKey periodKey, CancellationToken ct)
-    {
-        try
-        {
-            await Documents.DocumentVisibility.RequireVisibleAsync(access, profile, documentId, ct).ConfigureAwait(false);
-        }
-        catch (NotFoundException)
-        {
-            return false;
-        }
-
-        return await SeesSheetOfVisibleAsync(profile, documentId, sheetDefId, periodKey, ct).ConfigureAwait(false);
-    }
-
-    /// <summary>The second half of <see cref="SeesSheetAsync"/>: the sheet of a document that the person sees.</summary>
     private async Task<bool> SeesSheetOfVisibleAsync(
         AccessProfile profile, long documentId, int sheetDefId, PeriodKey periodKey, CancellationToken ct)
     {
