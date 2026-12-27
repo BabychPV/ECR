@@ -193,13 +193,80 @@ public sealed class RegistryBatchHttpTests(SqlServerFixture sql)
         var (second, secondBody) = await SaveFormAsync(client, fixture, id, opened, "8");
         Assert.True(second == HttpStatusCode.Conflict, $"{second}: {secondBody}\n{app.ErrorsText}");
         Assert.Equal("ECR-REG-4093", secondBody.GetProperty("errorCode").GetString());
-        Assert.Equal("err.ECR-REG-4093.entryChanged", secondBody.GetProperty("messageKey").GetString());
+        // The refusal names the field both have changed.
+        Assert.Equal("err.ECR-REG-4093.entryFieldsChanged", secondBody.GetProperty("messageKey").GetString());
+        Assert.Equal("T", secondBody.GetProperty("fieldNames").GetString());
         Assert.Equal(7m, await TemperatureAsync(id));
 
         // Opened again, the same change is saved.
         var (again, againBody) = await SaveFormAsync(client, fixture, id, await FormVersionAsync(client, fixture, id), "8");
         Assert.True(again == HttpStatusCode.OK, $"{again}: {againBody}\n{app.ErrorsText}");
         Assert.Equal(8m, await TemperatureAsync(id));
+    }
+
+    /// <summary>
+    /// D01: two people open the form of one record and change different fields. Both changes stay, the untouched name in the second form
+    /// does not go back over the new one, and no one is asked to type again.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Two_forms_of_one_record_with_different_fields_are_both_saved()
+    {
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, "Registry.View", "Registry.EditData");
+        var fixture = await SeedAsync(RegistryCodeMode.Manual);
+        var id = await CreateAsync(client, fixture, "E1", "10");
+        await SaveFormAsync(client, fixture, id, await FormVersionAsync(client, fixture, id), "5");
+
+        var opened = await FormVersionAsync(client, fixture, id);
+        await Task.Delay(20);
+
+        var (first, firstBody) = await SaveFormAsync(
+            client, fixture, id, opened, new() { ["en"] = "Renamed", ["ru"] = "Second name" }, new() { ["T_C"] = "7" });
+        Assert.True(first == HttpStatusCode.OK, $"{first}: {firstBody}\n{app.ErrorsText}");
+
+        var (second, secondBody) = await SaveFormAsync(
+            client, fixture, id, opened, new() { ["en"] = "Entry" }, new() { ["STREAM"] = "11" });
+        Assert.True(second == HttpStatusCode.OK, $"{second}: {secondBody}\n{app.ErrorsText}");
+
+        await using var db = new EcrDbContext(Options());
+        var saved = await db.RegistryEntries.AsNoTracking().SingleAsync(e => e.Id == id);
+        Assert.Equal("Renamed", saved.DisplayL10n.Get("en"));
+        Assert.Equal("Second name", saved.DisplayL10n.Get("ru"));
+        Assert.Equal(7m, await TemperatureAsync(id));
+        Assert.Equal("11", await db.RegistryValues.AsNoTracking()
+            .Where(v => v.RegistryEntryId == id && v.ValueString != null).Select(v => v.ValueString).SingleAsync());
+
+        // The name is a field like the others: a third form of that time cannot replace the new one.
+        var (third, thirdBody) = await SaveFormAsync(client, fixture, id, opened, new() { ["en"] = "Another" }, new() { ["STREAM"] = "11" });
+        Assert.True(third == HttpStatusCode.Conflict, $"{third}: {thirdBody}\n{app.ErrorsText}");
+        Assert.Equal("Name, Stream", thirdBody.GetProperty("fieldNames").GetString());
+    }
+
+    /// <summary>D01: different fields of one record, both saves on their way at the same moment - both changes stay.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Two_saves_of_different_fields_at_the_same_moment_are_both_kept()
+    {
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, "Registry.View", "Registry.EditData");
+        var fixture = await SeedAsync(RegistryCodeMode.Manual);
+        var id = await CreateAsync(client, fixture, "E1", "10");
+        await SaveFormAsync(client, fixture, id, await FormVersionAsync(client, fixture, id), "5");
+        var opened = await FormVersionAsync(client, fixture, id);
+        await Task.Delay(20);
+
+        var saves = await Task.WhenAll(
+            SaveFormAsync(client, fixture, id, opened, "7"),
+            SaveFormAsync(client, fixture, id, opened, new() { ["en"] = "Entry" }, new() { ["STREAM"] = "11" }));
+
+        Assert.All(saves, s => Assert.True(s.Status == HttpStatusCode.OK, $"{s.Status}: {s.Body}\n{app.ErrorsText}"));
+        Assert.Equal(7m, await TemperatureAsync(id));
+        await using var db = new EcrDbContext(Options());
+        Assert.Equal("11", await db.RegistryValues.AsNoTracking()
+            .Where(v => v.RegistryEntryId == id && v.ValueString != null).Select(v => v.ValueString).SingleAsync());
     }
 
     /// <summary>D01: both saves on their way at the same moment - one is written, the other is refused.</summary>
@@ -480,8 +547,12 @@ public sealed class RegistryBatchHttpTests(SqlServerFixture sql)
     }
 
     /// <summary>The save of the form of one record: only the changed field, and the version the form was opened with.</summary>
-    private static async Task<(HttpStatusCode Status, JsonElement Body)> SaveFormAsync(
+    private static Task<(HttpStatusCode Status, JsonElement Body)> SaveFormAsync(
         HttpClient client, Fixture fixture, long id, string? baseVersion, string temperature)
+        => SaveFormAsync(client, fixture, id, baseVersion, new() { ["en"] = "Entry" }, new() { ["T_C"] = temperature });
+
+    private static async Task<(HttpStatusCode Status, JsonElement Body)> SaveFormAsync(
+        HttpClient client, Fixture fixture, long id, string? baseVersion, Dictionary<string, string> names, Dictionary<string, object?> values)
     {
         var response = await client.PostAsJsonAsync(
             new Uri($"/api/v1/registries/{fixture.Code}/entries", UriKind.Relative),
@@ -490,9 +561,9 @@ public sealed class RegistryBatchHttpTests(SqlServerFixture sql)
                 id,
                 registryDefId = fixture.DefinitionId,
                 code = $"E1{fixture.Tag}",
-                display = new { values = new Dictionary<string, string> { ["en"] = "Entry" } },
+                display = new { values = names },
                 parentEntryId = (long?)null,
-                values = new Dictionary<string, object?> { ["T_C"] = temperature },
+                values,
                 baseVersion,
             });
         var text = await response.Content.ReadAsStringAsync();
