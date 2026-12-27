@@ -341,12 +341,14 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
                    new CommandTally(),
                    command =>
                    {
-                       if (CountedRun.Value)
+                       // The setting of the server is read again every ten minutes, whatever is measured: it belongs to no step.
+                       var counted = CountedRun.Value && command.CommandText != StaleMapQueryHintInterceptor.ServerDopSql;
+                       if (counted)
                        {
                            seen.Enqueue(command.CommandText);
                        }
 
-                       return CountedRun.Value;
+                       return counted;
                    }))
         {
             CountedRun.Value = true;
