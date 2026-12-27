@@ -116,15 +116,18 @@ public sealed class RegistryMissVisibilityTests
     }
 
     /// <summary>
-    /// The panel follows the rights of the reader: a step that rests on a registry is shown to who may read that registry, the others are told
-    /// that a part is not shown. A step recorded before says nothing of registries; it counts as such a step for who is denied one.
+    /// The panel follows the rights of the reader and says the same as the page: only who is denied a registry is told that a part of a step
+    /// is not shown. A step recorded before says nothing of registries; it counts as such a step for who is denied one.
     /// </summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Requirement", "trace-dependencies")]
     [InlineData(Reader.OfEverything, "\"registries\":[\"STREAMS\"],", true)]
     [InlineData(Reader.WithAGrantOnTheRegistry, "\"registries\":[\"STREAMS\"],", true)]
-    [InlineData(Reader.WithoutTheRegistry, "\"registries\":[\"STREAMS\"],", false)]
+    [InlineData(Reader.WithoutTheRegistry, "\"registries\":[\"STREAMS\"],", true)]
+    [InlineData(Reader.WithoutTheRegistry, "\"registries\":[\"GONE\"],", true)]
+    [InlineData(Reader.WithoutTheRegistry, "\"registries\":null,", true)]
+    [InlineData(Reader.DeniedTheRegistry, "\"registries\":[\"GONE\"],", false)]
     [InlineData(Reader.DeniedTheRegistry, "\"registries\":[\"STREAMS\"],", false)]
     [InlineData(Reader.DeniedTheRegistryInThisProject, "\"registries\":[\"STREAMS\"],", false)]
     [InlineData(Reader.DeniedTheRegistry, "\"registries\":[],", true)]
@@ -146,6 +149,40 @@ public sealed class RegistryMissVisibilityTests
         Assert.Equal(shown ? "0.7" : null, step.Value);
         Assert.Equal(shown, step.Reads is { Count: 1 });
         Assert.Equal(!shown, step.ReadsHidden);
+    }
+
+    /// <summary>A result of the page keeps its number in the panel; a value of a library with the same code is not that result.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "trace-dependencies")]
+    [InlineData(Reader.DeniedTheRegistry, "\"registries\":[\"STREAMS\"],", true, "0.7")]
+    [InlineData(Reader.DeniedTheRegistryInThisProject, "\"registries\":[\"STREAMS\"],", true, "0.7")]
+    [InlineData(Reader.DeniedTheRegistry, "", true, "0.7")]
+    [InlineData(Reader.DeniedTheRegistry, "\"registries\":[\"STREAMS\"],", false, null)]
+    [InlineData(Reader.DeniedTheRegistry, "\"source\":{\"methodology\":\"LIB\",\"versionId\":7},\"registries\":[\"STREAMS\"],", true, null)]
+    public async Task A_result_of_the_page_keeps_its_number(Reader reader, string part, bool isResult, string? value)
+    {
+        var trace = $$"""{"v":1,{{part}}"inputs":[{"kind":"arg","code":"A","value":"5"},{"kind":"formula","code":"f","value":"0.35"}]}""";
+
+        var step = await StepAsync(reader, trace, 0.7m, isResult);
+
+        Assert.Equal(value, step.Value);
+        Assert.Equal("A=5,f=", string.Join(',', step.Inputs.Select(i => $"{i.Code}={i.Value}")));
+        Assert.True(step.ReadsHidden);
+    }
+
+    /// <summary>The step of the category rule carries the key in its text: the key follows the same rights.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "trace-dependencies")]
+    [InlineData(Reader.OfEverything, "REGFIELD(@A, 'K') → K1")]
+    [InlineData(Reader.DeniedTheRegistry, "REGFIELD(@A, 'K')")]
+    public async Task The_key_of_a_category_follows_the_rights_of_the_reader(Reader reader, string expression)
+    {
+        var step = await StepAsync(
+            reader, """{"v":1,"inputs":[],"registries":["STREAMS"]}""", code: "CategoryRule", expression: "REGFIELD(@A, 'K') → K1");
+
+        Assert.Equal(expression, step.Expression);
     }
 
     [Fact]
@@ -291,7 +328,9 @@ public sealed class RegistryMissVisibilityTests
             .HandleAsync(Document, Period, null, CancellationToken.None);
     }
 
-    private async Task<CalculationStepDto> StepAsync(Reader reader, string trace, decimal? value = null)
+    private async Task<CalculationStepDto> StepAsync(
+        Reader reader, string trace, decimal? value = null, bool isResult = false, string code = "X",
+        string expression = "REGFIND('STREAMS', row.A)")
     {
         var rows = Substitute.For<IRowStore>();
         rows.ResolveTableInstanceAsync(TableInstance, Arg.Any<CancellationToken>())
@@ -300,11 +339,19 @@ public sealed class RegistryMissVisibilityTests
         results.ReadCurrentRunProfileAsync(Document, Period, Arg.Any<CancellationToken>()).Returns(new CurrentRunProfile(1, Since, null));
         var traces = Substitute.For<ICalculationTraceReader>();
         traces.ReadRowStepsAsync(1, Period, Document, TableInstance, "R7", Arg.Any<int>(), Arg.Any<CancellationToken>())
-              .Returns([new CalculationStepRecord(1, 1, "X", "REGFIND('STREAMS', row.A)", value, trace, MaskedZeroReason.None, null)]);
+              .Returns([Recorded(code, expression, value, trace, isResult)]);
 
         var answer = await Built<GetCalculationStepsHandler>(traces, results, rows, Access(Profile(reader)), User(), _registries)
             .HandleAsync(Document, Period, TableInstance, "R7", CancellationToken.None);
         return Assert.Single(answer.Steps);
+    }
+
+    // The last part is absent in a record that doesn't say yet whether the step is a result.
+    private static CalculationStepRecord Recorded(string code, string expression, decimal? value, string trace, bool isResult)
+    {
+        var constructor = Assert.Single(typeof(CalculationStepRecord).GetConstructors());
+        object?[] parts = [1L, 1, code, expression, value, trace, MaskedZeroReason.None, null, isResult];
+        return (CalculationStepRecord)constructor.Invoke(parts[..constructor.GetParameters().Length]);
     }
 
     // By the types of the parameters: the same test runs on a handler that doesn't take the registries yet. The others stay absent.
