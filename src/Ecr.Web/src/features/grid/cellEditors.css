@@ -186,8 +186,10 @@
   text-underline-offset: 2px;
 }
 
-/* J11: the line is 13 px high, a click is taken by the lower 24 px of the head (WCAG 2.5.8). The box is that of the head, not of the button;
- * the edge that changes the width of the column stays free, and so do the name and the unit: a click on their text is one on the header. */
+/* J11: the line is 13 px high, a click is taken by the lower 24 px of the head. The box is that of the head, not of the button; the edge that
+ * changes the width of the column stays free, and so do the name and the unit: a click on their text is one on the header. Under a name of two
+ * lines nothing is left but the line itself, less than 24 px. There WCAG 2.5.8 is met by its exception "Equivalent": the button of the same month
+ * in the strip above the sheet makes the same choice (`useActionMonth`) and answers to 24 px (`.ecr-month-strip-btn::after`). */
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-month-status--action::after {
   position: absolute;
   inset: auto 8px 0 0;

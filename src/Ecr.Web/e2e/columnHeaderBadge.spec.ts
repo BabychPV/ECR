@@ -466,6 +466,7 @@ for (const width of [1366, 1600]) {
               if (document.elementFromPoint(x, middle) !== status) problems.push(`${who}: a click on the text of the state does not reach it`);
             }
             // The texts of the name and of the unit belong to the header, so 24 px are asked for where neither stands: beside them, or without them.
+            // Under a name of two lines there is no such place: the equal choice in the strip of months has the 24 px (the last test of this file).
             const free = Array.from({ length: 60 }, (_, step) => header.getBoundingClientRect().left + 2 + step * 2);
             const high = Math.max(...free.map((x) => height(status, x, middle + 1)));
             const lines = nameLines(header);
@@ -499,3 +500,28 @@ for (const width of [1366, 1600]) {
     });
   }
 }
+
+/** Where a name of two lines leaves the state less than 24 px, the button of the same month in the strip is the equal way (WCAG 2.5.8, "Equivalent"). */
+test('J11: every month of the strip answers to 24 x 24 px, in one row and in two', async ({ page }) => {
+  const style = readFileSync(path.resolve('src/features/documents/header/docHead.css'), 'utf8');
+  for (const width of [620, 320]) {
+    await page.setContent(`<!doctype html><style>* { box-sizing: border-box; } button { margin: 0; padding: 0; } ${style}</style>
+      <div style="padding:20px"><div class="ecr-month-strip" style="width:${String(width)}px">${Array.from({ length: 12 }, (_, month) =>
+        `<button class="ecr-month-strip-btn" data-strip-cell="submitted" data-month="${String(month + 1)}"><span class="ecr-month-strip-name">Mon</span></button>`).join('')}</div></div>`);
+    const small = await page.evaluate(() => {
+      const reach = (element: Element, stepX: number, stepY: number): number => {
+        const box = element.getBoundingClientRect();
+        let steps = 0;
+        const from = { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
+        for (const way of [-0.25, 0.25]) for (let at = 1; document.elementFromPoint(from.x + stepX * way * at, from.y + stepY * way * at)?.closest('button') === element; at += 1) steps += 1;
+
+        return steps / 4;
+      };
+
+      return Array.from(document.querySelectorAll<HTMLElement>('.ecr-month-strip-btn'))
+        .map((button) => ({ month: button.dataset['month'], wide: reach(button, 1, 0), high: reach(button, 0, 1) }))
+        .filter((button) => button.wide < 23.5 || button.high < 23.5);
+    });
+    expect(small, `strip of ${String(width)} px`).toEqual([]);
+  }
+});

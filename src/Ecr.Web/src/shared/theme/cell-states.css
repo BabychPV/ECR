@@ -1030,6 +1030,10 @@
 }
 
 /* So the counter stands at the edge of the column, and the line of the state ends before it: 41 px are three digits with their distance. */
+:root revo-grid[theme] revogr-header .rgHeaderCell:not(.ecr-header-numeric) > .header-content:has(.ecr-header-name:not(:last-child) > .ecr-header-month-status):has(.ecr-header-required-count) {
+  flex-grow: 1;
+}
+
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-month-status):has(.ecr-header-required-count):not(:last-child) > .ecr-header-month-status {
   max-width: calc(100% - 41px);
 }
