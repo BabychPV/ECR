@@ -65,36 +65,54 @@ public sealed class TableTotalsReader(EcrDbContext db, ArchiveAwareCellReader? a
     private const string OneThread = " OPTION (MAXDOP 1);";
 
     /// <summary>
-    /// E06: the live rows with their unit (the cell of the unit column, an unfilled one by the default of the column, else the template row) and
-    /// their place on the page. The database groups by the unit: one line for each column and unit comes back, whatever the number of rows.
+    /// E06: the live rows with the unit of their template row and their place on the page. The database groups by the unit: one line for each
+    /// column and unit comes back, whatever the number of rows.
     /// </summary>
-    private const string RowsWithUnit = """
+    private const string RowsWithPlace = """
          FROM (
-               SELECT r.Id,
-                      COALESCE(u.ValueUnitId, CASE WHEN u.TableRowId IS NULL THEN @defaultUnit END, d.UnitId) AS UnitId,
-                      ROW_NUMBER() OVER (ORDER BY ISNULL(d.Ordinal, 2147483647), r.Id) AS Place
+               SELECT r.Id, d.UnitId, ROW_NUMBER() OVER (ORDER BY ISNULL(d.Ordinal, 2147483647), r.Id) AS Place
                  FROM doc.TableRow r
-                 LEFT JOIN doc.CellValue u WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId, ColumnDefId)))
-                   ON u.PeriodKey = r.PeriodKey AND u.PeriodKey = @period AND u.TableRowId = r.Id AND u.ColumnDefId = @unitColumn
                  LEFT JOIN cfg.RowDef d ON d.TableDefId = @table AND d.RowKey = r.RowKey AND d.IsDeleted = 0
                 WHERE r.PeriodKey = @period AND r.TableInstanceId = @instance AND r.IsDeleted = 0
         """ + RowsPlace + ") x";
 
-    private const string UnitNumbersSql = """
-        SELECT c.ColumnDefId, x.UnitId, SUM(c.ValueNumeric), COUNT(c.ValueNumeric), COUNT(*), SUM(CAST(c.IsEmpty AS int))
+    /// <summary>F11: the unit of a row for the column <c>p</c>: its cell in that unit column (an unfilled one by the default), else the template row.</summary>
+    private const string UnitOfRow = """
 
-        """ + RowsWithUnit + """
+          LEFT JOIN doc.CellValue u WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId, ColumnDefId)))
+            ON u.PeriodKey = @period AND u.TableRowId = x.Id AND u.ColumnDefId = p.UnitColumn
+         CROSS APPLY (SELECT COALESCE(u.ValueUnitId, CASE WHEN u.TableRowId IS NULL THEN p.DefaultUnit END, x.UnitId) AS UnitId) v
+
+        """;
+
+    /// <summary>
+    /// The server doesn't know how many columns the parameter names and would set aside ten times the memory it uses (402 MB measured, 10 MB
+    /// used); many people open a table at once.
+    /// </summary>
+    private const string OneThreadLittleMemory = " OPTION (MAXDOP 1, MAX_GRANT_PERCENT = 3);";
+
+    private const string UnitNumbersSql = """
+        SELECT c.ColumnDefId, v.UnitId, SUM(c.ValueNumeric), COUNT(c.ValueNumeric), COUNT(*), SUM(CAST(c.IsEmpty AS int))
+
+        """ + RowsWithPlace + """
 
           JOIN doc.CellValue c WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId))) ON c.PeriodKey = @period AND c.TableRowId = x.Id
-         WHERE c.ColumnDefId IN (SELECT j.value FROM OPENJSON(@columns) WITH (value int '$') j)
-         GROUP BY c.ColumnDefId, x.UnitId
+          JOIN OPENJSON(@columns) WITH (ColumnDefId int '$.c', UnitColumn int '$.u', DefaultUnit int '$.d') p ON p.ColumnDefId = c.ColumnDefId
+        """ + UnitOfRow + """
+         GROUP BY c.ColumnDefId, v.UnitId
          ORDER BY c.ColumnDefId, MIN(CASE WHEN c.ValueNumeric IS NOT NULL THEN x.Place END)
-        """ + OneThread;
+        """ + OneThreadLittleMemory;
 
     private const string UnitRowsSql = """
-        SELECT x.UnitId, COUNT(*)
+        SELECT p.UnitColumn, v.UnitId, COUNT(*)
 
-        """ + RowsWithUnit + " GROUP BY x.UnitId ORDER BY MIN(x.Place)" + OneThread;
+        """ + RowsWithPlace + """
+
+         CROSS JOIN OPENJSON(@places) WITH (UnitColumn int '$.u', DefaultUnit int '$.d') p
+        """ + UnitOfRow + """
+         GROUP BY p.UnitColumn, v.UnitId
+         ORDER BY p.UnitColumn, MIN(x.Place)
+        """ + OneThreadLittleMemory;
 
     private const string CellsOfTable = """
 
@@ -203,11 +221,10 @@ public sealed class TableTotalsReader(EcrDbContext db, ArchiveAwareCellReader? a
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<UnitCellGroup>?> UnitGroupsAsync(
-        long tableInstanceId, PeriodKey periodKey, IReadOnlyCollection<int> columnDefIds, RowUnitSource units, bool withRows,
+        long tableInstanceId, PeriodKey periodKey, int tableDefId, IReadOnlyCollection<UnitOfColumn> columns,
         IReadOnlyCollection<long>? rowIds, IReadOnlyCollection<long> exceptRowIds, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(columnDefIds);
-        ArgumentNullException.ThrowIfNull(units);
+        ArgumentNullException.ThrowIfNull(columns);
         ArgumentNullException.ThrowIfNull(exceptRowIds);
 
         if (await IsArchivedAsync(tableInstanceId, periodKey, ct).ConfigureAwait(false))
@@ -216,20 +233,16 @@ public sealed class TableTotalsReader(EcrDbContext db, ArchiveAwareCellReader? a
         }
 
         var (of, bindRows) = Chosen(tableInstanceId, periodKey, rowIds, exceptRowIds);
-        void BindUnits(SqlParameterCollection p)
+        void BindJson(SqlParameterCollection p, string name, string value)
         {
             bindRows(p);
-            p.Add("@table", SqlDbType.Int).Value = units.TableDefId;
-            p.Add("@unitColumn", SqlDbType.Int).Value = (object?)units.UnitColumnDefId ?? DBNull.Value;
-            p.Add("@defaultUnit", SqlDbType.Int).Value = (object?)units.DefaultUnitId ?? DBNull.Value;
+            p.Add("@table", SqlDbType.Int).Value = tableDefId;
+            p.Add(name, SqlDbType.NVarChar, -1).Value = value;
         }
 
         var groups = new List<UnitCellGroup>();
-        await RunAsync(of(UnitNumbersSql), p =>
-        {
-            BindUnits(p);
-            p.Add("@columns", SqlDbType.NVarChar, -1).Value = JsonSerializer.Serialize(columnDefIds);
-        }, async reader =>
+        var named = JsonSerializer.Serialize(columns.Select(c => new { c = c.ColumnDefId, u = c.UnitColumnDefId, d = c.DefaultUnitId }));
+        await RunAsync(of(UnitNumbersSql), p => BindJson(p, "@columns", named), async reader =>
         {
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
@@ -240,13 +253,17 @@ public sealed class TableTotalsReader(EcrDbContext db, ArchiveAwareCellReader? a
 
             return true;
         }, ct).ConfigureAwait(false);
-        if (withRows)
+        if (columns.Any(c => c.WithRows))
         {
-            await RunAsync(of(UnitRowsSql), BindUnits, async reader =>
+            var places = JsonSerializer.Serialize(
+                columns.Where(c => c.WithRows).DistinctBy(c => c.UnitColumnDefId).Select(c => new { u = c.UnitColumnDefId, d = c.DefaultUnitId }));
+            await RunAsync(of(UnitRowsSql), p => BindJson(p, "@places", places), async reader =>
             {
                 while (await reader.ReadAsync(ct).ConfigureAwait(false))
                 {
-                    groups.Add(new UnitCellGroup(null, reader.IsDBNull(0) ? null : reader.GetInt32(0), 0, 0, reader.GetInt32(1), 0));
+                    groups.Add(new UnitCellGroup(
+                        null, reader.IsDBNull(1) ? null : reader.GetInt32(1), 0, 0, reader.GetInt32(2), 0,
+                        reader.IsDBNull(0) ? null : reader.GetInt32(0)));
                 }
 
                 return true;
