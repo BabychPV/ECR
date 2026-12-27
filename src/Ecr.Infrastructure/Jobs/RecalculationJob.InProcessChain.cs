@@ -149,7 +149,7 @@ public sealed partial class RecalculationJob
         }
 
         if (scope.Bindings is { } known && periods.All(scope.BindingPeriods.Contains)
-            && await BindingStampAsync(known.Tables, ct).ConfigureAwait(false) == known.BindingStamp)
+            && await SameBindingsAsync(known, ct).ConfigureAwait(false))
         {
             return (known, false);
         }
@@ -162,11 +162,8 @@ public sealed partial class RecalculationJob
         return (plan, true);
     }
 
-    /// <summary>The stamp of the active bindings of the tables as it is now (<see cref="BindingPlan.BindingStamp"/>).</summary>
-    private Task<long> BindingStampAsync(IReadOnlyList<int> tableDefIds, CancellationToken ct)
-        => tableDefIds.Count == 0
-            ? Task.FromResult(0L)
-            : db.CalculationBindings.AsNoTracking()
-                .Where(b => b.IsActive && tableDefIds.Contains(b.TableDefId))
-                .SumAsync(b => (long)b.Id * b.Id, ct);
+    /// <summary>Whether the tables of the plan are bound to the same methodologies now: the pairs themselves, no digest of them.</summary>
+    private async Task<bool> SameBindingsAsync(BindingPlan plan, CancellationToken ct)
+        => plan.Tables.Count == 0
+           || plan.Pairs.SequenceEqual(await BindingPairsAsync(db, plan.Tables, ct).ConfigureAwait(false));
 }

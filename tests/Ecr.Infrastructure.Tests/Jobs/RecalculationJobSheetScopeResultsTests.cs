@@ -234,7 +234,7 @@ public sealed partial class RecalculationJobSheetScopeResultsTests(SqlServerFixt
         await RunJobAsync(arranged, SheetRequest(arranged, arranged.Document.SheetDefId), label: 2_000m);
 
         // Було (RC14, P2-C приймальної): лишався лише A|2001 для першого аркуша - рядок A другого аркуша зникав.
-        Assert.Equal(["A|2001", "A|2001", "B|1001"], await ShapeAsync(arranged));
+        Assert.Equal(["A|1001", "A|2001", "B|1001"], await ShapeAsync(arranged));
     }
 
     [Fact]
@@ -250,7 +250,7 @@ public sealed partial class RecalculationJobSheetScopeResultsTests(SqlServerFixt
         await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 2_000m);
         await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 3_000m);
 
-        Assert.Equal(["A|3001", "A|3001", "B|1001"], await ShapeAsync(arranged));
+        Assert.Equal(["A|1001", "A|3001", "B|1001"], await ShapeAsync(arranged));
     }
 
     /// <summary>
@@ -370,24 +370,33 @@ public sealed partial class RecalculationJobSheetScopeResultsTests(SqlServerFixt
     }
 
     /// <summary>
-    /// D-557, шлях legacy: результати до D-401 не мають <c>TableInstanceId</c> (NULL) — затверджений екземпляр у такому
-    /// документі не відрізнити за результатами, тож він лишається за старим правилом (рахується), а не губить числа
-    /// (перенос за екземплярами нічого б не знайшов).
+    /// The numbers of an approved sheet were calculated before the results kept their table instance, and its methodology fills an open sheet too. The
+    /// approved numbers stay as they are, a table without a number gets none, and the open sheet is calculated, also when it is done again.
     /// </summary>
     /// <remarks>
-    /// ⛔ МУТАЦІЙНИЙ ДОКАЗ: у <c>BindingsAsync</c> прибрати <c>legacyPeriods</c>/<c>attributed</c> (<c>IsApproved</c> = лише «аркуш затверджено») —
-    /// затверджений екземпляр виключено з розрахунку, а переносити нема що: рядок A затвердженого аркуша зникає, червоний.
+    /// Mutations: calculate the approved table where results without an instance exist - A|2001 twice; carry over by the instance only - the number of the
+    /// approved sheet is gone.
     /// </remarks>
-    [Fact]
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D-2")]
-    public async Task Результати_без_екземпляра_таблиці_не_гублять_числа_затвердженого_аркуша()
+    public async Task Результати_без_екземпляра_таблиці_не_гублять_числа_затвердженого_аркуша(bool hasNumber)
     {
         var arranged = await ArrangeAsync(submitSecondSheet: false, sharedMethodology: true);
         await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m, stampTables: true);
         await using (var db = arranged.Builder.CreateContext())
         {
+            if (!hasNumber)
+            {
+                await db.CalculationResults
+                    .Where(r => r.DocumentId == arranged.Document.DocumentId && r.OutputCode == "tonsA"
+                                && r.TableInstanceId != arranged.Document.TableInstanceId)
+                    .ExecuteDeleteAsync();
+            }
+
             await db.CalculationResults
                 .Where(r => r.DocumentId == arranged.Document.DocumentId)
                 .ExecuteUpdateAsync(s => s.SetProperty(r => r.TableInstanceId, (long?)null));
@@ -396,8 +405,11 @@ public sealed partial class RecalculationJobSheetScopeResultsTests(SqlServerFixt
         await SubmitSecondSheetAsync(arranged);
         await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 2_000m, stampTables: true);
 
-        // Старе правило: обидві таблиці спільної методології перераховано, жодне число не зникло.
-        Assert.Equal(["A|2001", "A|2001", "B|1001"], await ShapeAsync(arranged));
+        string[] approved = hasNumber ? ["A|1001"] : [];
+        Assert.Equal([.. approved, "A|2001", "B|1001"], await ShapeAsync(arranged));
+
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 3_000m, stampTables: true);
+        Assert.Equal([.. approved, "A|3001", "B|1001"], await ShapeAsync(arranged));
     }
 
     /// <summary>
@@ -1540,6 +1552,12 @@ public sealed partial class RecalculationJobSheetScopeResultsTests(SqlServerFixt
             var sharedMethodologyId = versions.Keys.First();
             db.CalculationBindings.Add(new CalculationBinding(
                 table2.Id, column2.Id, sharedMethodologyId, versions[sharedMethodologyId].Output, "{}"));
+
+            // The rows that the results of WritingRunner name.
+            var rowId = await loader.ReserveIdsAsync("doc.TableRowSeq", 2, CancellationToken.None);
+            db.TableRows.AddRange(
+                new TableRow(document.PeriodKey, rowId, document.TableInstanceId, RowKey.Create($"I{document.TableInstanceId}"), 90, Now),
+                new TableRow(document.PeriodKey, rowId + 1, instance2Id, RowKey.Create($"I{instance2Id}"), 90, Now));
             await db.SaveChangesAsync();
         }
 

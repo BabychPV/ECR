@@ -1611,6 +1611,7 @@ public sealed partial class RecalculationJob(
                         var presentStays = false;
                         var verdictsOfAttempt = new List<string>();
                         IReadOnlyList<RecalcIntentTicket> leftToDo = [];
+                        IReadOnlyList<(int SheetDefId, long? SheetCopyId, bool OnlyYearTotal)> closedOfFormulas = [];
                         await runs
                             .CompleteAsync(
                                 run.Id, profile, ct, carryOvers.GetValueOrDefault(period),
@@ -1622,6 +1623,7 @@ public sealed partial class RecalculationJob(
                                     presentStays = false;
                                     verdictsOfAttempt.Clear();
                                     leftToDo = [];
+                                    closedOfFormulas = [];
                                     var pendingFormulas = deferredFormulas?.HasPending(period) == true;
 
                                     // ⛔ Review MED-2 (AN-139, X6-02): the formulas take the document structure - first, while
@@ -1781,9 +1783,17 @@ public sealed partial class RecalculationJob(
                                             .ConfigureAwait(false);
                                     }
 
+                                    if (formulaOutputs is { ChangedColumns.Count: > 0 } written && submittedChanges.IsInputClosed(request.DocumentId, period))
+                                    {
+                                        closedOfFormulas = await SubmittedSheetRecalcLog
+                                            .InputClosedScopesAsync(db, request.DocumentId, period, written.ChangedColumns, token)
+                                            .ConfigureAwait(false);
+                                    }
+
                                     leftToDo = await StoreSwitchedMonthAsync(
                                             request, period, run.Id, previousRunIds.GetValueOrDefault(period),
-                                            mayBeRead && (!presentStays || formulaOutputs?.ChangedColumns.Count > 0), attemptChanges, formulaOutputs, token)
+                                            mayBeRead && (!presentStays || formulaOutputs?.ChangedColumns.Count > 0), attemptChanges, formulaOutputs,
+                                            closedOfFormulas, token)
                                         .ConfigureAwait(false);
                                 },
                                 purgeLater: supersededRuns)
@@ -1811,7 +1821,7 @@ public sealed partial class RecalculationJob(
                         if (formulaOutputs is not null)
                         {
                             deferredFormulas!.Committed(period);
-                            await FormulasWrittenAsync(request, period, formulaOutputs, submittedChanges, chain, yearVersions, ct)
+                            await FormulasWrittenAsync(request, period, formulaOutputs, submittedChanges, chain, yearVersions, ct, closedOfFormulas)
                                 .ConfigureAwait(false);
                         }
 
@@ -3651,9 +3661,10 @@ public sealed partial class RecalculationJob(
     /// </remarks>
     private async Task NoteInputClosedFormulaChangesAsync(
         long documentId, int period, HashSet<(int TableDefId, int ColumnDefId)> changed, SubmittedSheetChanges marks,
-        CancellationToken ct)
+        CancellationToken ct, IReadOnlyList<(int SheetDefId, long? SheetCopyId, bool OnlyYearTotal)>? known = null)
     {
-        foreach (var scope in await SubmittedSheetRecalcLog.InputClosedScopesAsync(db, documentId, period, changed, ct).ConfigureAwait(false))
+        foreach (var scope in known
+                     ?? await SubmittedSheetRecalcLog.InputClosedScopesAsync(db, documentId, period, changed, ct).ConfigureAwait(false))
         {
             marks.AddInputClosed(documentId, period, scope.SheetDefId, scope.SheetCopyId, scope.OnlyYearTotal);
         }
@@ -3680,25 +3691,10 @@ public sealed partial class RecalculationJob(
         foreach (var group in changes.InputClosedItems.GroupBy(c => (c.DocumentId, c.PeriodKey)))
         {
             var (documentId, periodKey) = group.Key;
-            var decided = (await db.ApprovalStates
-                    .AsNoTracking()
-                    .ExceptWorkflowNone(db)
-                    .Where(a => a.DocumentId == documentId && a.PeriodKey == periodKey
-                                && (a.Status == Domain.Enums.DocumentStatus.Approved
-                                    || a.Status == Domain.Enums.DocumentStatus.Submitted))
-                    .Select(a => new { a.SheetDefId, a.SheetCopyId })
-                    .OrderBy(s => s.SheetDefId).ThenBy(s => s.SheetCopyId)
-                    .ToListAsync(ct)
-                    .ConfigureAwait(false))
-                .Select(a => (a.SheetDefId, a.SheetCopyId))
-                .ToHashSet();
-
             written += await SubmittedSheetRecalcLog
-                .WriteAsync(
-                    db, audit, clock, documentId, periodKey,
-                    [.. group.Select(c => (c.SheetDefId, c.SheetCopyId)).Where(s => !decided.Contains(s))], ct,
-                    changedByUserId: request.TriggeredByUserId ?? 0, source: source, inputClosed: true,
-                    onlyYearTotal: group.Where(c => c.OnlyYearTotal).Select(c => (c.SheetDefId, c.SheetCopyId)).ToHashSet())
+                .WriteInputClosedSheetsAsync(
+                    db, audit, clock, documentId, periodKey, [.. group.Select(c => (c.SheetDefId, c.SheetCopyId, c.OnlyYearTotal))], ct,
+                    changedByUserId: request.TriggeredByUserId ?? 0, source: source, stored: _storedEntries)
                 .ConfigureAwait(false);
         }
 
@@ -3737,7 +3733,7 @@ public sealed partial class RecalculationJob(
     {
         if ((changes.Count == 0 && changes.InputClosedCount == 0) || audit is null)
         {
-            return changes.Count == 0;
+            return changes.Count == 0 && changes.InputClosedCount == 0;
         }
 
         try
@@ -3751,7 +3747,7 @@ public sealed partial class RecalculationJob(
                     .WriteAsync(
                         db, audit, clock, group.Key.DocumentId, group.Key.PeriodKey,
                         [.. group.Select(c => (c.SheetDefId, c.SheetCopyId))], deadline,
-                        changedByUserId: request.TriggeredByUserId ?? 0, source: "interruptedRun")
+                        changedByUserId: request.TriggeredByUserId ?? 0, source: "interruptedRun", stored: _storedEntries)
                     .ConfigureAwait(false);
             }
 
@@ -3927,9 +3923,9 @@ public sealed partial class RecalculationJob(
         // ✎ recalc-window (план §6 п. 4): чернетки, чиї числа прогін змінив у місяці, закритому для вводу.
         await InputClosedLogAsync(request, changes, "run", ct).ConfigureAwait(false);
 
-        if (audit is not null && entries.Count > 0)
+        if (audit is not null)
         {
-            await audit.WriteStructureChangesAsync(entries, ct).ConfigureAwait(false);
+            await SubmittedSheetRecalcLog.WriteEntriesAsync(db, audit, request.DocumentId, entries, _storedEntries, ct).ConfigureAwait(false);
         }
 
         return (skipped, recalculated);
@@ -4071,9 +4067,11 @@ public sealed partial class RecalculationJob(
     /// <param name="chain">The run is a chain step of the database queue.</param>
     /// <param name="yearVersions">What this job has read of the versions of its years.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <param name="closed">The changed sheets of a month closed for input, when the switch has read them; <c>null</c> - they are read here.</param>
     private async Task FormulasWrittenAsync(
         RecalculationRequest request, int period, FormulaWriteOutputs outputs, SubmittedSheetChanges submittedChanges,
-        bool chain, Dictionary<ValueTuple<long, int>, IReadOnlyList<int?>> yearVersions, CancellationToken ct)
+        bool chain, Dictionary<ValueTuple<long, int>, IReadOnlyList<int?>> yearVersions, CancellationToken ct,
+        IReadOnlyList<(int SheetDefId, long? SheetCopyId, bool OnlyYearTotal)>? closed = null)
     {
         submittedChanges.AddRange(request.DocumentId, period, outputs.SubmittedWritten);
         foreach (var (month, sheetDefId) in outputs.SubmittedYearWritten)
@@ -4088,7 +4086,7 @@ public sealed partial class RecalculationJob(
 
         if (submittedChanges.IsInputClosed(request.DocumentId, period))
         {
-            await NoteInputClosedFormulaChangesAsync(request.DocumentId, period, outputs.ChangedColumns, submittedChanges, ct)
+            await NoteInputClosedFormulaChangesAsync(request.DocumentId, period, outputs.ChangedColumns, submittedChanges, ct, closed)
                 .ConfigureAwait(false);
         }
 
@@ -4209,35 +4207,35 @@ public sealed partial class RecalculationJob(
     /// а не обрізання.
     /// </remarks>
     /// <exception cref="InvalidOperationException">Пар більше за <see cref="MaxBindings"/>.</exception>
-    /// <param name="stamp">G09: what the active bindings of the tables were for this month; other bindings are read again, not shared.</param>
     internal static async Task<List<BindingRow>> BindingPairsAsync(
-        EcrDbContext db, IReadOnlyCollection<int> tableDefIds, CancellationToken ct, long stamp = 0)
+        EcrDbContext db, IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(tableDefIds);
         var ids = tableDefIds.Distinct().Order().ToList();
 
-        // PR5 AC-7: once per press, not per month (a whole-document press is one job), as long as nobody changes them.
-        var pairs = await CalculationJobCache.SharedReadAsync(
-                string.Create(CultureInfo.InvariantCulture, $"binding-pairs:{stamp}:") + string.Join(',', ids),
-                async () => (IReadOnlyList<BindingRow>)[.. (await db.CalculationBindings
-                    .AsNoTracking()
-                    .Where(b => b.IsActive && ids.Contains(b.TableDefId))
-                    .Select(b => new { b.TableDefId, b.MethodologyId })
-                    .Distinct()
-                    .OrderBy(p => p.TableDefId).ThenBy(p => p.MethodologyId)
-                    .Take(MaxBindings + 1)
-                    .ToListAsync(ct)
-                    .ConfigureAwait(false)).Select(p => new BindingRow(p.TableDefId, p.MethodologyId))],
-                ct)
+        var pairs = await db.CalculationBindings
+            .AsNoTracking()
+            .Where(b => b.IsActive && ids.Contains(b.TableDefId))
+            .Select(b => new { b.TableDefId, b.MethodologyId })
+            .Distinct()
+            .OrderBy(p => p.TableDefId).ThenBy(p => p.MethodologyId)
+            .Take(MaxBindings + 1)
+            .ToListAsync(ct)
             .ConfigureAwait(false);
+        return Whole([.. pairs.Select(p => new BindingRow(p.TableDefId, p.MethodologyId))]);
+    }
+
+    /// <summary>The pairs, or a refusal when there are more of them than a run takes.</summary>
+    private static List<BindingRow> Whole(List<BindingRow> pairs)
+    {
         if (pairs.Count > MaxBindings)
         {
             throw new InvalidOperationException(
                 $"More than {MaxBindings} 'table x methodology' pairs in the run: the run does not silently truncate bindings.");
         }
 
-        return [.. pairs];
+        return pairs;
     }
 
     /// <summary>
@@ -4354,21 +4352,31 @@ public sealed partial class RecalculationJob(
         // окремі параметри): фактичний план на EcrPerfI2, док 326 — 12 seek'ів, 40 читань.
         // Додатковий `IN (SELECT PeriodKey FROM doc.Period)` дав би 24 seek'и / 64 читання,
         // тобто гірше, — тому не доданий.
-        // G09: a change of a binding marks the months that have a run. A month the job has not begun has none, so with the month's own instances comes
-        // a stamp of the active bindings of the table (the sum of the squared ids): a binding switched on or off since gives another one.
-        var instances = await db.TableInstances
-            .AsNoTracking()
-            .OriginalOnly()   // RS: методології прив'язані до таблиць оригіналу; копії рахує лише фаза формул
-            .Where(i => i.DocumentId == request.DocumentId
-                        && scopeKeys.Contains(i.PeriodKeyValue))
-            .OrderBy(i => i.PeriodKeyValue)
-            .ThenBy(i => i.Id)
-            .Select(i => new InstanceRow(
-                i.Id, i.TableDefId, i.PeriodKeyValue,
-                db.TableDefs.Where(td => td.Id == i.TableDefId).Select(td => td.SheetDefId).FirstOrDefault(),
-                db.CalculationBindings.Where(b => b.TableDefId == i.TableDefId && b.IsActive).Sum(b => (long)b.Id * b.Id)))
+        // G09: a change of a binding marks the months that have a run. A month the job has not begun has none, so the methodologies of the tables come
+        // with the month's own instances, one row each: nothing about them is kept from an earlier month of the job.
+        var read = await (
+                from i in db.TableInstances
+                    .AsNoTracking()
+                    .OriginalOnly()   // RS: методології прив'язані до таблиць оригіналу; копії рахує лише фаза формул
+                where i.DocumentId == request.DocumentId && scopeKeys.Contains(i.PeriodKeyValue)
+                from methodologyId in db.CalculationBindings
+                    .Where(b => b.TableDefId == i.TableDefId && b.IsActive)
+                    .Select(b => (int?)b.MethodologyId)
+                    .Distinct()
+                    .DefaultIfEmpty()
+                orderby i.PeriodKeyValue, i.Id
+                select new
+                {
+                    i.Id,
+                    i.TableDefId,
+                    i.PeriodKeyValue,
+                    SheetDefId = db.TableDefs.Where(td => td.Id == i.TableDefId).Select(td => td.SheetDefId).FirstOrDefault(),
+                    MethodologyId = methodologyId,
+                })
             .ToListAsync(ct)
             .ConfigureAwait(false);
+        List<InstanceRow> instances =
+            [.. read.Select(r => new InstanceRow(r.Id, r.TableDefId, r.PeriodKeyValue, r.SheetDefId)).Distinct()];
 
         if (instances.Count == 0)
         {
@@ -4376,9 +4384,14 @@ public sealed partial class RecalculationJob(
         }
 
         var tableDefIds = instances.Select(i => i.TableDefId).Distinct().ToList();
-        var stamp = instances.DistinctBy(i => i.TableDefId).Sum(i => i.BindingStamp);
-
-        var bindings = await BindingPairsAsync(db, tableDefIds, ct, stamp).ConfigureAwait(false);
+        var bindings = Whole(
+        [
+            .. read.Where(r => r.MethodologyId is not null)
+                .Select(r => new BindingRow(r.TableDefId, r.MethodologyId!.Value))
+                .Distinct()
+                .OrderBy(b => b.TableDefId)
+                .ThenBy(b => b.MethodologyId),
+        ]);
 
         // R4: an approved month keeps the methodologies it was approved with. Without this a binding switched off later would leave
         // the results of the approved sheet out of the next run for good. Read only when the months have approved sheets at all.
@@ -4472,26 +4485,23 @@ public sealed partial class RecalculationJob(
         // ✎ D-557: СПІЛЬНА методологія (прив'язана і до затвердженої, і до незатвердженої таблиці) рахується на
         // незатверджених, а затверджені екземпляри лишаються зі старими числами: результат має `TableInstanceId`, тож
         // прив'язку затвердженого екземпляра прогін не рахує, а її результати переносяться (`CarryOverInstances`).
-        // ⚠ Результати до D-401 не мають `TableInstanceId` (NULL) — їх не віднести до таблиці, тож затверджений екземпляр
-        // без власних результатів у документі, де такі «безприв'язні» є, лишається за старим правилом (рахується).
-        var approvedIds = instances.Where(i => skippedSheets.TryGetValue(i.PeriodKeyValue, out var approved)
-                                               && approved.Contains(i.SheetDefId)).Select(i => i.Id)
-                                   .Union(heldPairs.Select(p => p.Row.Id)).ToList();
+        // An approved sheet is never calculated. A result without a table instance (before D-401) is carried over to the instance that shows it, by the key
+        // of the row (CarryOverResultsAsync). Only the methodologies that nothing but an approval holds ask whether such results exist.
+        var heldIds = heldPairs.Select(p => p.Row.Id).Distinct().ToList();
         // ⛔ Джерело результатів — те саме, що в `CarryOverResultsAsync` (`CurrentRunSelection`: документний прогін
         // періоду має перевагу над проєктним). ✎ D-560: з перечитуванням прогонів (прибирання витіснених одразу).
-        var (attributed, legacyPeriods) = approvedIds.Count == 0
-            ? ([], [])
-            : await CurrentRunSelection.ApprovedAttributionAsync(
+        var legacyPeriods = heldIds.Count == 0
+            ? []
+            : (await CurrentRunSelection.ApprovedAttributionAsync(
                     db,
                     request.DocumentId,
-                    [.. instances.Where(i => approvedIds.Contains(i.Id)).Select(i => i.PeriodKeyValue).Distinct()],
-                    approvedIds,
+                    [.. heldPairs.Select(p => p.Row.PeriodKeyValue).Distinct()],
+                    heldIds,
                     ct)
-                .ConfigureAwait(false);
+                .ConfigureAwait(false)).LegacyPeriods;
 
         bool IsApproved(InstanceRow row)
-            => skippedSheets.TryGetValue(row.PeriodKeyValue, out var approved) && approved.Contains(row.SheetDefId)
-               && (attributed.Contains(row.Id) || !legacyPeriods.Contains(row.PeriodKeyValue));
+            => skippedSheets.TryGetValue(row.PeriodKeyValue, out var approved) && approved.Contains(row.SheetDefId);
 
         var carryInstances = new Dictionary<int, (HashSet<int> Methodologies, HashSet<long> Instances)>();
         foreach (var i in instances.Where(IsApproved))
@@ -4563,10 +4573,8 @@ public sealed partial class RecalculationJob(
 
         // D2-03: аркуші, чиї таблиці прогін перерахував методологіями, — їх перевіряє `GuardSheetsAsync`.
         // Also those that a run of one sheet calculates along, a shared methodology or a reader: approved meanwhile, they keep their numbers.
-        // Not one that was approved before and is calculated all the same, its results have no table instance: it would be refused for ever.
         var activeSheets = instances
-            .Where(i => !(skippedSheets.TryGetValue(i.PeriodKeyValue, out var approved) && approved.Contains(i.SheetDefId))
-                        && byPeriod.TryGetValue(i.PeriodKeyValue, out var periodBindings)
+            .Where(i => byPeriod.TryGetValue(i.PeriodKeyValue, out var periodBindings)
                         && periodBindings.Any(b => b.TableInstanceId == i.Id))
             .GroupBy(i => i.PeriodKeyValue)
             .ToDictionary(
@@ -4576,7 +4584,7 @@ public sealed partial class RecalculationJob(
         return new BindingPlan(byPeriod, carryByPeriod, recomputedOnSubmitted, activeSheets, partialByPeriod, blockedReaders)
         {
             Tables = tableDefIds,
-            BindingStamp = stamp,
+            Pairs = bindings,
             CarryOverInstances = carryInstances.ToDictionary(
                 pair => pair.Key,
                 pair => (IReadOnlyCollection<int>)[.. pair.Value.Methodologies.Order()],
@@ -4749,8 +4757,8 @@ public sealed partial class RecalculationJob(
         /// <summary>Tables whose bindings the plan has read.</summary>
         public IReadOnlyList<int> Tables { get; init; } = [];
 
-        /// <summary>G09: what their active bindings were (<see cref="InstanceRow.BindingStamp"/>, summed over the tables).</summary>
-        public long BindingStamp { get; init; }
+        /// <summary>G09: the methodologies those tables were bound to, ordered as <see cref="BindingPairsAsync"/> gives them.</summary>
+        public IReadOnlyList<BindingRow> Pairs { get; init; } = [];
 
         /// <summary>✎ D-557: спільні методології періоду, чиї результати ЗАТВЕРДЖЕНИХ екземплярів переносяться (а не рахуються).</summary>
         public IReadOnlyDictionary<int, IReadOnlyCollection<int>> CarryOverInstances { get; init; }
@@ -6222,8 +6230,7 @@ public sealed partial class RecalculationJob(
     /// <param name="TableDefId">Опис таблиці.</param>
     /// <param name="PeriodKeyValue">Період екземпляра.</param>
     /// <param name="SheetDefId">Аркуш, якому належить таблиця екземпляра.</param>
-    /// <param name="BindingStamp">Sum of the squared ids of the active bindings of the table.</param>
-    private sealed record InstanceRow(long Id, int TableDefId, int PeriodKeyValue, int SheetDefId, long BindingStamp);
+    private sealed record InstanceRow(long Id, int TableDefId, int PeriodKeyValue, int SheetDefId);
 
     /// <summary>Прив'язка методології до опису таблиці.</summary>
     internal sealed record BindingRow(int TableDefId, int MethodologyId);

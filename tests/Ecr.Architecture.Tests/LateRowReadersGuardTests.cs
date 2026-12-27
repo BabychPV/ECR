@@ -109,6 +109,7 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/AuditReader.PermitLabels.cs"] = (Use.Known, 2, "Label of the row of an audit record."),
         ["src/Ecr.Infrastructure/Persistence/AuditReader.SubmittedSheet.cs"] = (Use.Known, 2, "Rows of the changes since a submission, and rows of other months to leave out; a sheet that waits for a decision has no approval a row could be later than."),
         ["src/Ecr.Infrastructure/Persistence/AuditReader.cs"] = (Use.Known, 1, "Key of the row of an audit record."),
+        ["src/Ecr.Infrastructure/Persistence/CalculationResultStore.WithoutInstance.cs"] = (Use.Known, 1, "The row of a result of an approved sheet, by its key: the result is copied as it is."),
         ["src/Ecr.Infrastructure/Persistence/CalculationResultStore.Year.cs"] = (Use.Open, 4, "Rows and cells for the year view, which shows the late rows of the first month."),
         ["src/Ecr.Infrastructure/Persistence/CellSourceStore.cs"] = (Use.Known, 2, "Source of one cell the user opened."),
         ["src/Ecr.Infrastructure/Persistence/CellStyleStore.cs"] = (Use.Known, 2, "Colours by row id; a row that is not shown shows none."),

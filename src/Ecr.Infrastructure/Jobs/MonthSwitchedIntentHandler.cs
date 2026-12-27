@@ -10,7 +10,8 @@ namespace Ecr.Infrastructure.Jobs;
 
 /// <summary>
 /// G10: a calculation has put a new run into use and could not finish. What it had left to do (<see cref="RecalcIntents.MonthSwitched"/>): tell the
-/// documents that read the month, and mark the submitted sheets whose numbers have changed. The month itself is not calculated again.
+/// documents that read the month, mark the submitted sheets whose numbers have changed, and note the changed drafts of a month closed for input. The month
+/// itself is not calculated again.
 /// </summary>
 /// <remarks>
 /// Both may be done twice: the jobs of the readers are coalesced, and a sheet with a mark from after the switch gets no second one. A sheet approved in
@@ -44,6 +45,7 @@ public sealed class MonthSwitchedIntentHandler(EcrDbContext db, IRecalculationCo
         }
 
         await MarkAsync(p, ct).ConfigureAwait(false);
+        await NoteClosedAsync(p, ct).ConfigureAwait(false);
         return new RecalcIntentOutcome(true);
     }
 
@@ -104,10 +106,30 @@ public sealed class MonthSwitchedIntentHandler(EcrDbContext db, IRecalculationCo
             await SubmittedSheetRecalcLog
                 .WriteAsync(
                     db, audit, clock, p.DocumentId, month.Key, [.. month.Select(s => (s.SheetDefId, s.SheetCopyId))], ct,
-                    changedByUserId: p.UserId ?? 0, source: "interruptedRun")
+                    changedByUserId: p.UserId ?? 0, source: "interruptedRun",
+                    stored: Stored(p, month.Select(s => (s.SheetDefId, s.SheetCopyId, s.PeriodKey))))
                 .ConfigureAwait(false);
         }
     }
+
+    /// <summary>Drafts of a month closed for input; a sheet submitted or approved in between gets no entry of this kind, as when the job writes it.</summary>
+    private async Task NoteClosedAsync(RecalcIntents.MonthSwitchedPayload p, CancellationToken ct)
+    {
+        foreach (var month in (p.ClosedSheets ?? []).GroupBy(s => s.PeriodKey).OrderBy(g => g.Key))
+        {
+            await SubmittedSheetRecalcLog
+                .WriteInputClosedSheetsAsync(
+                    db, audit, clock, p.DocumentId, month.Key, [.. month.Select(s => (s.SheetDefId, s.SheetCopyId, s.OnlyYearTotal))], ct,
+                    changedByUserId: p.UserId ?? 0, source: "interruptedRun",
+                    stored: Stored(p, month.Select(s => (s.SheetDefId, s.SheetCopyId, s.PeriodKey))))
+                .ConfigureAwait(false);
+        }
+    }
+
+    private static Dictionary<string, DateTime> Stored(
+        RecalcIntents.MonthSwitchedPayload p, IEnumerable<(int SheetDefId, long? SheetCopyId, int PeriodKey)> sheets)
+        => sheets.ToDictionary(
+            s => RecalculationSkips.AuditCorrelation(p.DocumentId, s.SheetDefId, s.PeriodKey, s.SheetCopyId), _ => p.At, StringComparer.Ordinal);
 
     private sealed record UnmarkedSheet(int SheetDefId, long? SheetCopyId, int PeriodKey);
 }

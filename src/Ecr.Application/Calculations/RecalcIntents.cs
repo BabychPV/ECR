@@ -53,7 +53,10 @@ public static class RecalcIntents
     /// <summary>A calculation has put a new run of a month into use: tell its readers and mark its submitted sheets, if the calculation could not.</summary>
     public const string MonthSwitched = "MonthSwitched";
 
-    /// <summary>More sheets are not listed in one intent of <see cref="MonthSwitched"/>: then all sheets submitted at that moment are marked.</summary>
+    /// <summary>
+    /// More sheets are not listed in one intent of <see cref="MonthSwitched"/>: then all sheets submitted at that moment are marked, and the sheets of a
+    /// month closed for input go into further intents.
+    /// </summary>
     internal const int MostSwitchedSheets = 200;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -168,23 +171,32 @@ public static class RecalcIntents
     internal static RecalcIntent ForTemplateConnected(TemplateConnectedPayload payload)
         => Create(TemplateConnected, Invariant($"version{payload.TemplateVersionId}:{payload.Since.Ticks}"), payload);
 
-    /// <summary>Intent of <see cref="MonthSwitched"/>.</summary>
+    /// <summary>Intents of <see cref="MonthSwitched"/>: one, or more when a month closed for input has very many sheets.</summary>
     /// <remarks>
     /// The run is in the key: only this switch knows which run it has replaced, so a later one must not take its place. Longer lists are not cut: the
     /// readers of the whole year are told, or every submitted sheet of it is marked.
     /// </remarks>
     /// <param name="payload">What the switch has changed.</param>
-    public static RecalcIntent ForSwitchedMonth(MonthSwitchedPayload payload)
+    public static IReadOnlyList<RecalcIntent> ForSwitchedMonth(MonthSwitchedPayload payload)
     {
         ArgumentNullException.ThrowIfNull(payload);
+        var closed = (payload.ClosedSheets ?? []).Chunk(MostSwitchedSheets).ToList();
         var bounded = payload with
         {
             SourceMonths = payload.SourceMonths.Count > 12 ? [] : payload.SourceMonths,
             SourceMonthsUnknown = payload.SourceMonthsUnknown || payload.SourceMonths.Count > 12,
             Sheets = payload.Sheets.Count > MostSwitchedSheets ? [] : payload.Sheets,
             AllSubmitted = payload.AllSubmitted || payload.Sheets.Count > MostSwitchedSheets,
+            ClosedSheets = closed.Count > 0 ? closed[0] : null,
         };
-        return Create(MonthSwitched, Invariant($"doc{payload.DocumentId}:run{payload.RunId}"), bounded);
+        var key = Invariant($"doc{payload.DocumentId}:run{payload.RunId}");
+        return
+        [
+            Create(MonthSwitched, key, bounded),
+            .. closed.Skip(1).Select((sheets, i) => Create(
+                MonthSwitched, Invariant($"{key}:closed{i + 1}"),
+                bounded with { TellReaders = false, Sheets = [], AllSubmitted = false, ClosedSheets = sheets })),
+        ];
     }
 
     /// <summary>Reads a payload.</summary>
@@ -260,15 +272,24 @@ public static class RecalcIntents
     /// <param name="Sheets">Submitted sheets with a changed number.</param>
     /// <param name="AllSubmitted">Too many to list: all that were submitted.</param>
     /// <param name="UserId">Who asked for the calculation.</param>
+    /// <param name="ClosedSheets">Sheets with a changed number in a month closed for input; <c>null</c> - none.</param>
     public sealed record MonthSwitchedPayload(
         long DocumentId, int PeriodKey, long RunId, long? ReplacedRunId, DateTime At, bool TellReaders, int SourceHop, bool PersonEdit,
-        IReadOnlyList<int> SourceMonths, bool SourceMonthsUnknown, IReadOnlyList<SwitchedSheet> Sheets, bool AllSubmitted, int? UserId);
+        IReadOnlyList<int> SourceMonths, bool SourceMonthsUnknown, IReadOnlyList<SwitchedSheet> Sheets, bool AllSubmitted, int? UserId,
+        IReadOnlyList<ClosedSheet>? ClosedSheets = null);
 
     /// <summary>A sheet of <see cref="MonthSwitchedPayload"/>.</summary>
     /// <param name="SheetDefId">Sheet.</param>
     /// <param name="SheetCopyId">Copy of the sheet; <c>null</c> - the original.</param>
     /// <param name="PeriodKey">Its month.</param>
     public sealed record SwitchedSheet(int SheetDefId, long? SheetCopyId, int PeriodKey);
+
+    /// <summary>A sheet of <see cref="MonthSwitchedPayload"/> in a month closed for input.</summary>
+    /// <param name="SheetDefId">Sheet.</param>
+    /// <param name="SheetCopyId">Copy of the sheet; <c>null</c> - the original.</param>
+    /// <param name="PeriodKey">Its month.</param>
+    /// <param name="OnlyYearTotal">Only a number of the year that is kept in this month has changed.</param>
+    public sealed record ClosedSheet(int SheetDefId, long? SheetCopyId, int PeriodKey, bool OnlyYearTotal);
 
     /// <summary>Payload of <see cref="DocumentPeriods"/>.</summary>
     public sealed record DocumentPeriodsPayload(

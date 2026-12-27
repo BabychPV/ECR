@@ -32,7 +32,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "fx-binding-change-marks-months")]
-public sealed class ClosedProjectBindingChangeTests(SqlServerFixture sql)
+public sealed partial class ClosedProjectBindingChangeTests(SqlServerFixture sql)
 {
     private static readonly DateTime Now = new(2026, 5, 1, 8, 0, 0, DateTimeKind.Utc);
 

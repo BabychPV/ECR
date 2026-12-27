@@ -5,6 +5,7 @@ using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -748,18 +749,35 @@ public sealed partial class CalculationResultStore(
                         && currentRunIds.Contains(r.CalculationRunId)
                         && versionIds.Contains(r.MethodologyVersionId));
 
-        // ✎ D-557: shared methodology - only results of approved instances are carried over.
-        if (tableInstanceIds is not null)
+        // ✎ D-557: shared methodology - only results of approved instances are carried over; those without an instance by the key of the row.
+        var instanceIds = tableInstanceIds?.Distinct().ToList() ?? [];
+        SqlParameter[] WithoutInstance() => WithoutInstanceSource(periodKey, documentId, currentRunIds, versionIds, instanceIds);
+        var ofRows = 0;
+        int ofInstances;
+        if (tableInstanceIds is null)
         {
-            var instanceIds = tableInstanceIds.ToList();
-            sourceQuery = sourceQuery.Where(r => r.TableInstanceId != null && instanceIds.Contains(r.TableInstanceId.Value));
+            ofInstances = await sourceQuery.CountAsync(ct).ConfigureAwait(false);
+        }
+        else
+        {
+            var found = await sourceQuery
+                .Where(r => r.TableInstanceId == null || instanceIds.Contains(r.TableInstanceId.Value))
+                .GroupBy(r => r.TableInstanceId == null)
+                .Select(g => new { WithoutInstance = g.Key, Rows = g.Count() })
+                .ToDictionaryAsync(g => g.WithoutInstance, g => g.Rows, ct)
+                .ConfigureAwait(false);
+            ofInstances = found.GetValueOrDefault(false);
+            ofRows = found.ContainsKey(true) ? await CountWithoutInstanceAsync(WithoutInstance, ct).ConfigureAwait(false) : 0;
+            sourceQuery = ofRows > 0
+                ? sourceQuery.Where(r => r.TableInstanceId == null || instanceIds.Contains(r.TableInstanceId.Value))
+                : sourceQuery.Where(r => r.TableInstanceId != null && instanceIds.Contains(r.TableInstanceId.Value));
         }
 
         // ⛔ N2-04: above the ceiling - a refusal, not a silent truncation. Earlier `Take(MaxResults)` lost the tail:
         // the run became current, and part of the numbers of carried-over sheets vanished from reading without any sign.
         // The refusal fails the run (`Failed`, the text of its own exception goes into `ErrorMessage`), while the previous
         // run stays current: the switch (`SwitchCurrentRunAsync`) comes after the carry-over.
-        var total = await sourceQuery.CountAsync(ct).ConfigureAwait(false);
+        var total = ofInstances + ofRows;
         if (total > CarryOverMaxResults)
         {
             throw new BusinessRuleException(
@@ -805,7 +823,7 @@ public sealed partial class CalculationResultStore(
         var runs = JsonSerializer.Serialize(currentRunIds);
         var versions = JsonSerializer.Serialize(versionIds);
         var allInstances = tableInstanceIds is null ? 1 : 0;
-        var instances = JsonSerializer.Serialize(tableInstanceIds?.Distinct() ?? []);
+        var instances = JsonSerializer.Serialize(instanceIds);
         var copied = await db.Database.ExecuteSqlAsync(
                 $"""
                 INSERT INTO calc.CalculationResult
@@ -824,7 +842,10 @@ public sealed partial class CalculationResultStore(
                 ct)
             .ConfigureAwait(false);
 
-        return copied;
+        // A failure here fails the switch with everything it has written.
+        return ofRows == 0
+            ? copied
+            : copied + await CopyWithoutInstanceAsync(WithoutInstance, calculationRunId, nextId + ofInstances, ct).ConfigureAwait(false);
     }
 
     /// <summary>How many times to repeat the selection and locking of the source runs if currency changed between them.</summary>

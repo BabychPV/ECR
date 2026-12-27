@@ -89,6 +89,29 @@ public sealed partial class RecalcOutboxTests
         Assert.Equal(1, await CountAsync("DispatchedAt IS NULL"));
     }
 
+    /// <summary>
+    /// The dispatcher stores a part that a caller holds already: nobody comes back for it any more, so it does not wait for the time of the caller.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "G06")]
+    public async Task A_part_of_a_caller_that_is_due_for_another_change_does_not_wait_for_the_caller()
+    {
+        await ClearAsync();
+        var clock = new TestClock(Start);
+        var handler = new CountingHandler();
+        await using var db = Context();
+        var outbox = Outbox(db, clock, enlist: true, handler);
+        var held = await StoreAsync(db, outbox, [], "a");
+
+        await new UnitOfWork(db).ExecuteInTransactionAsync(
+            t => outbox.AddDueAsync(CountingHandler.TestKind, [Work("a")], t), CancellationToken.None);
+        await outbox.DoneByCallerAsync(held, CancellationToken.None);
+
+        Assert.Equal(1, await outbox.DispatchOnceAsync(CancellationToken.None));
+        Assert.Equal(1, handler.Calls);
+    }
+
     private static RecalcIntent Work(string key) => new(CountingHandler.TestKind, key, $$"""{"work":"{{key}}"}""");
 
     private static async Task<IReadOnlyList<RecalcIntentTicket>> StoreAsync(

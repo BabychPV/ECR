@@ -114,7 +114,8 @@ public interface ICalculationResultStore
     /// </remarks>
     /// <param name="tableInstanceIds">
     /// ✎ D-557: only the results of these table instances (a methodology SHARED with an approved sheet, recalculated on
-    /// other tables, while the approved ones keep the old numbers); <c>null</c> — all methodology instances.
+    /// other tables, while the approved ones keep the old numbers); <c>null</c> — all methodology instances. A result without an instance
+    /// goes to each of these instances that has its row and no number of its own for it: this is what the page shows there.
     /// </param>
     public Task<int> CarryOverResultsAsync(
         long calculationRunId, long documentId, IReadOnlyCollection<int> methodologyIds, CancellationToken ct,
