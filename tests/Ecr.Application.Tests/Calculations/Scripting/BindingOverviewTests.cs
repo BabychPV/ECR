@@ -256,6 +256,8 @@ public sealed class BindingOverviewTests
         _facts.Clear();
         var refusal = await Assert.ThrowsAsync<BusinessRuleException>(PublishAsync);
         Assert.Equal("err.ECR-CALC-0422.outputUnitOfOtherDimension", refusal.Details!["messageKey"]);
+        Assert.Equal("T2", refusal.Details["table"]);
+        Assert.Equal("1." + Current, refusal.Details["version"]);
         Assert.Equal([1], _facts.Select(f => f.ColumnDefId));
     }
 
@@ -280,6 +282,38 @@ public sealed class BindingOverviewTests
         Bind(100, 2, "OUT_A");
         var version = Assert.Single((await SummaryAsync()).TemplateVersions);
         Assert.Equal(2, Assert.Single(version.Issues, i => i.State == BindingState.SeveralUnits).Counts.Columns);
+    }
+
+    /// <summary>
+    /// The version published before gave the same result to the same tables, and the columns stand in a published template that nobody can change: the next
+    /// publication goes through, connects what fits and names the rest. A result or a table that is new in this version is still refused.
+    /// </summary>
+    [Theory]
+    [InlineData("OUT_A", ScriptTestKit.Tonne, "T1, T2", true)]
+    [InlineData("OUT_A", ScriptTestKit.Gram, "T1, T2", false)]
+    [InlineData("OUT_B", ScriptTestKit.Tonne, "T1, T2", false)]
+    [InlineData("OUT_A", ScriptTestKit.Tonne, "T1", false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    public async Task A_pair_from_before_does_not_stop_the_next_publication(string output, int unitId, string tables, bool isOld)
+    {
+        AddLive(100, "T1", Column(1, "OUT_A") with { UnitId = ScriptTestKit.Kg }, Column(3, "OUT_A_M02", 2) with { UnitId = ScriptTestKit.Tonne });
+        AddLive(200, "T2", Column(2, "OUT_A") with { UnitId = ScriptTestKit.CubicMetre });
+        var before = ScriptTestKit.WithId(
+            new MethodologyVersion(MethodologyId, "0.9", CalculationLevel.Configuration, 1, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), MethodologyEngine.Script),
+            40);
+        _store.GetPublishedVersionsAsync(MethodologyId, Arg.Any<CancellationToken>()).Returns(new List<MethodologyVersion> { before });
+        _store.GetOutputsAsync(40, Arg.Any<CancellationToken>()).Returns(new List<MethodologyOutput> { new(40, EcrCode.Create(output), unitId) });
+        _store.GetScriptAsync(40, Arg.Any<CancellationToken>()).Returns(
+            new MethodologyScript($"rows from {tables};\noutput OUT_A : t = row.Hours;", null, MethodologyEngine.Script, false, NumericMode.Strict));
+
+        if (!isOld)
+        {
+            await Assert.ThrowsAsync<BusinessRuleException>(PublishAsync);
+            return;
+        }
+
+        await PublishAsync();
+        Assert.Equal([1], _facts.Select(f => f.ColumnDefId));
     }
 
     /// <summary>The same problem in several tables is one line; another set of outputs is another line.</summary>
