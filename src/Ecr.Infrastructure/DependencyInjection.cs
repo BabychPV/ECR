@@ -607,8 +607,8 @@ public static class DependencyInjection
         services.AddScoped<IRecalcIntentHandler, Jobs.OpenedPeriodIntentHandler>(); // A2
         services.AddScoped<IRecalcIntentHandler>(sp => sp.GetRequiredService<Application.Calculations.MethodologyPublishedIntentHandler>()); // A3
         services.AddScoped<IRecalcIntentHandler, Jobs.MethodologyDocumentIntentHandler>(); // A3: one document and year
-        services.AddScoped<IRecalcIntentHandler, Application.Calculations.ChangedSettingsIntentHandler>(); // a binding or a row filter
-        services.AddScoped<IRecalcIntentHandler, Application.Templates.TemplateConnectedIntentHandler>(); // new result columns of a template
+        services.AddScoped<IRecalcIntentHandler>(sp => sp.GetRequiredService<Application.Calculations.ChangedSettingsIntentHandler>()); // a binding or a row filter
+        services.AddScoped<IRecalcIntentHandler>(sp => sp.GetRequiredService<Application.Templates.TemplateConnectedIntentHandler>()); // new result columns of a template
         services.AddScoped<IRecalcIntentHandler, Jobs.SourceApprovalIntentHandler>(); // A4
         services.AddScoped<IRecalcIntentHandler, Jobs.SourceStateIntentHandler>(); // another state of a source
         services.AddScoped<IRecalcIntentHandler, Jobs.MonthSwitchedIntentHandler>(); // a calculation that ended after its switch
