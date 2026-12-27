@@ -11,13 +11,18 @@ namespace Ecr.Infrastructure.Persistence;
 /// <summary>Point 61: the numbers of formulas that the new version does not have (<see cref="ColumnsWithoutFormula"/>).</summary>
 public sealed partial class DocumentVersionMigrationStore
 {
-    /// <summary>The columns, N is their place in the list, with their table and sheet; and the rows of each.</summary>
+    /// <summary>
+    /// The columns, N is their place in the list; and the rows of each. Id is the column of the cells, CellTableDefId and SheetDefId are of its version: the
+    /// numbers, their parts by permit and the approvals have been moved when they are taken. The tables of the months change version later, so theirs is
+    /// always the table of the source column.
+    /// </summary>
     private const string WithoutFormulaColumnsSql = """
-        DECLARE @column TABLE (N int NOT NULL PRIMARY KEY, Id int NOT NULL, TableDefId int NOT NULL, SheetDefId int NOT NULL, Mon int NOT NULL,
-                               OnceForYear bit NOT NULL, AllRows bit NOT NULL);
-        INSERT INTO @column (N, Id, TableDefId, SheetDefId, Mon, OnceForYear, AllRows)
-        SELECT j.n, j.c, c.TableDefId, t.SheetDefId, j.m, j.o, j.a
-          FROM OPENJSON(@columns) WITH (n int, c int, m int, o bit, a bit) AS j
+        DECLARE @column TABLE (N int NOT NULL PRIMARY KEY, Id int NOT NULL, TableDefId int NOT NULL, CellTableDefId int NOT NULL, SheetDefId int NOT NULL,
+                               Mon int NOT NULL, OnceForYear bit NOT NULL, AllRows bit NOT NULL);
+        INSERT INTO @column (N, Id, TableDefId, CellTableDefId, SheetDefId, Mon, OnceForYear, AllRows)
+        SELECT j.n, j.c, s.TableDefId, c.TableDefId, t.SheetDefId, j.m, j.o, j.a
+          FROM OPENJSON(@columns) WITH (n int, s int, c int, m int, o bit, a bit) AS j
+          JOIN cfg.ColumnDef AS s ON s.Id = j.s
           JOIN cfg.ColumnDef AS c ON c.Id = j.c
           JOIN cfg.TableDef AS t ON t.Id = c.TableDefId;
         DECLARE @row TABLE (N int NOT NULL, RowKey nvarchar(100) NOT NULL, PRIMARY KEY (N, RowKey));
@@ -54,13 +59,15 @@ public sealed partial class DocumentVersionMigrationStore
         DECLARE @gone TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, DocumentId bigint NOT NULL,
                              TableDefId int NOT NULL, SheetCopyId bigint NULL, RowKey nvarchar(100) NOT NULL, ValueNumeric decimal(34, 16) NULL,
                              ValueString nvarchar(max) NULL, PRIMARY KEY (PeriodKey, TableRowId, ColumnDefId));
-        DELETE TOP (@batch) v
-        OUTPUT deleted.PeriodKey, deleted.TableRowId, deleted.ColumnDefId, i.DocumentId, i.TableDefId, i.SheetCopyId, r.RowKey, deleted.ValueNumeric,
-               deleted.ValueString
-          INTO @gone (PeriodKey, TableRowId, ColumnDefId, DocumentId, TableDefId, SheetCopyId, RowKey, ValueNumeric, ValueString)
+        INSERT INTO @gone (PeriodKey, TableRowId, ColumnDefId, DocumentId, TableDefId, SheetCopyId, RowKey, ValueNumeric, ValueString)
+        SELECT TOP (@batch) v.PeriodKey, v.TableRowId, v.ColumnDefId, i.DocumentId, k.CellTableDefId, i.SheetCopyId, r.RowKey, v.ValueNumeric, v.ValueString
 
         """ + WithoutFormulaNumbersSql + """
 
+        OPTION (RECOMPILE);
+        DELETE v
+          FROM @gone AS g
+          JOIN doc.CellValue AS v ON v.PeriodKey = g.PeriodKey AND v.TableRowId = g.TableRowId AND v.ColumnDefId = g.ColumnDefId
         OPTION (RECOMPILE);
         DELETE p
           FROM @gone AS g
@@ -146,7 +153,7 @@ public sealed partial class DocumentVersionMigrationStore
             new SqlParameter("@columns", System.Data.SqlDbType.NVarChar, -1)
             {
                 Value = JsonSerializer.Serialize(
-                    columns.Select((c, n) => new { n, c = idOf(c), m = moved ? 0 : c.Month, o = c.OnceForYear, a = c.AllRows })),
+                    columns.Select((c, n) => new { n, s = c.SourceColumnDefId, c = idOf(c), m = moved ? 0 : c.Month, o = c.OnceForYear, a = c.AllRows })),
             },
             new SqlParameter("@rows", System.Data.SqlDbType.NVarChar, -1)
             {

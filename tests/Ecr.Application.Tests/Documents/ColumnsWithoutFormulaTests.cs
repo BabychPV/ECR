@@ -23,11 +23,13 @@ public sealed class ColumnsWithoutFormulaTests
     [InlineData(CellDataType.Decimal, FormulaScope.Column, null, null)] // a person can type here
     [InlineData(CellDataType.Calculated, null, null, null)] // no formula before: somebody else fills it
     [InlineData(CellDataType.Calculated, FormulaScope.Column, FormulaScope.Cell, "all but R")] // one cell still has a formula
-    [InlineData(CellDataType.Calculated, FormulaScope.Column, FormulaScope.Row, "all but R")] // so has one row
-    [InlineData(CellDataType.Calculated, FormulaScope.Row, null, "only R")] // the other rows never had a formula
+    [InlineData(CellDataType.Formula, FormulaScope.Column, FormulaScope.Row, "all but R")] // so has one row
+    [InlineData(CellDataType.Calculated, FormulaScope.Column, FormulaScope.Row, "all but ")] // the total of a row does not fill such a column
+    [InlineData(CellDataType.Calculated, FormulaScope.Row, null, null)] // nor did it before: the number is somebody else's
+    [InlineData(CellDataType.Formula, FormulaScope.Row, null, "only R")] // the other rows never had a formula
     [InlineData(CellDataType.Calculated, FormulaScope.Cell, null, "only R")]
-    [InlineData(CellDataType.Calculated, FormulaScope.Row, FormulaScope.Cell, null)]
-    [InlineData(CellDataType.Calculated, FormulaScope.Row, FormulaScope.Column, null)]
+    [InlineData(CellDataType.Formula, FormulaScope.Row, FormulaScope.Cell, null)]
+    [InlineData(CellDataType.Formula, FormulaScope.Row, FormulaScope.Column, null)]
     public void A_computed_column_counts_when_its_formula_is_gone(CellDataType type, FormulaScope? before, FormulaScope? after, string? expected)
     {
         var from = Version(1, type, before);

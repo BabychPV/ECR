@@ -96,7 +96,7 @@ public sealed class RemovedFormulaMoveTests(SqlServerFixture sql)
         }
     }
 
-    /// <summary>A formula of a row that names no column fills every calculated column of the row; where the new version has it still, the number stays.</summary>
+    /// <summary>A formula of a row that names no column fills the columns of the row that take a number; where the new version has it still, the number stays.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -148,9 +148,10 @@ public sealed class RemovedFormulaMoveTests(SqlServerFixture sql)
         var (from, to) = (s.Doc.ColumnDefIds[1], s.TargetColumns["C2"]);
         int? column = scope == FormulaScope.Column ? from : null;
         int? row = scope == FormulaScope.Row ? s.Doc.RowDefIds[0] : null;
+        var type = scope == FormulaScope.Row ? CellDataType.Formula : CellDataType.Calculated;
         await db.Database.ExecuteSqlAsync(
             $"""
-             UPDATE cfg.ColumnDef SET DataType = {(byte)CellDataType.Calculated} WHERE Id IN ({from}, {to});
+             UPDATE cfg.ColumnDef SET DataType = {(byte)type} WHERE Id IN ({from}, {to});
              INSERT INTO cfg.FormulaDef (TableDefId, ColumnDefId, RowDefId, Scope, Dialect, Expression)
              VALUES ({s.Doc.TableDefId}, {column}, {row}, {(byte)scope}, 0, N'6 * 7');
              UPDATE doc.CellValue SET IsCalculated = 1 WHERE PeriodKey = {s.Doc.PeriodKey.Value} AND ColumnDefId = {from};

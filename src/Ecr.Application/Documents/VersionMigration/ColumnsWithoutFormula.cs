@@ -68,8 +68,8 @@ internal static class ColumnsWithoutFormula
                 continue;
             }
 
-            var (wasAll, wasRows) = FilledBy(sourceTable, sourceId);
-            var (isAll, isRows) = FilledBy(table, targetId);
+            var (wasAll, wasRows) = FilledBy(sourceTable, source);
+            var (isAll, isRows) = FilledBy(table, target);
             var rows = wasAll ? isRows : [.. wasRows.Except(isRows, StringComparer.Ordinal)];
             if (!isAll && (wasAll || rows.Count > 0))
             {
@@ -91,10 +91,13 @@ internal static class ColumnsWithoutFormula
             NewValue: Permits.Validity.PermitMonthCoverage.DescribePeriods(g.Select(c => c.PeriodKey).Distinct().Order())));
 
     /// <summary>Whether a formula fills the column in every row, and in which rows formulas of a row or of a cell do.</summary>
-    private static (bool All, HashSet<string> Rows) FilledBy(TableDef table, int columnDefId)
+    /// <remarks>A formula of a row that names no column fills only the columns that take a number (<see cref="FormulaOutputs.TotalsOfRows"/>).</remarks>
+    private static (bool All, HashSet<string> Rows) FilledBy(TableDef table, ColumnDef column)
     {
+        var takesTotals = FormulaTargetTypes.Accepts(column.DataType, Ecr.Expressions.Ast.ExpressionValueType.Number);
         var rows = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var formula in table.Formulas.Where(f => !f.IsDeleted && (f.ColumnDefId is null || f.ColumnDefId == columnDefId)))
+        foreach (var formula in table.Formulas.Where(
+                     f => !f.IsDeleted && (f.ColumnDefId == column.Id || (f.ColumnDefId is null && (takesTotals || f.Scope != FormulaScope.Row)))))
         {
             if (formula.Scope == FormulaScope.Column)
             {

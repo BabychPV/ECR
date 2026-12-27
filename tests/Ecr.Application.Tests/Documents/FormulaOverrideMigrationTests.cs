@@ -90,7 +90,7 @@ public sealed class FormulaOverrideMigrationTests
         var builder = new TemplateBuilder { TemplateVersionId = 2 };
         var sheet = builder.Sheet("S");
         var table = builder.Table(sheet, "T");
-        var column = builder.Column(table, "F", CellDataType.Calculated);
+        var column = builder.Column(table, "F", CellDataType.Formula);
         var row = builder.Row(table, "R1", 1);
         builder.Formula(table, "1 + 1", row: row, scope: FormulaScope.Row);
         var target = builder.Build();
