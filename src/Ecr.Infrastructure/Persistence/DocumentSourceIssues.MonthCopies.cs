@@ -52,6 +52,8 @@ internal sealed partial class DocumentSourceIssues
     /// minus), the row and the column, so numbers that change places show.
     /// The price (F244, F253): the rows and the numbers of a page are two ranges of their keys, merged as they are read, so nothing of them is kept in
     /// memory; a page whose rows are scattered (as in <see cref="SourceTokenSql"/>) is read row by row. The results come last in every hash join of their part.
+    /// The <c>TOP</c> of the page's numbers cuts nothing: without it the server may join the month columns to the pages first and read each page once for
+    /// every asked month (twelve pages of 100 rows: 132 reads of a page, 2,675 pages in all, instead of 12 and some 500).
     /// <c>ISNULL</c> has each hash calculated once: SUM of a value that may be null counts its nulls too and calculated it twice.
     /// The hints: <c>HASH GROUP</c>, since the server expects a few numbers and would sort all of them; <c>NO_PERFORMANCE_SPOOL</c>, or it writes all
     /// numbers to a work table; <c>DISABLE_OPTIMIZED_NESTED_LOOP</c>: no sort of the results before they are looked up; <c>MAX_GRANT_PERCENT</c>:
@@ -79,7 +81,7 @@ internal sealed partial class DocumentSourceIssues
                           FROM (SELECT o.D, o.Y, o.T, o.Routed, o.PeriodKey, o.RowKey, o.ColumnDefId, o.ValueNumeric, cd.MonthNumber
                                   FROM ({AskedColumns}) AS cd
                                  INNER HASH JOIN
-                                       (SELECT pg.D, pg.Y, pg.T, pg.Routed, pg.PeriodKey, n.RowKey, n.ColumnDefId, n.ValueNumeric
+                                       (SELECT TOP (9223372036854775807) pg.D, pg.Y, pg.T, pg.Routed, pg.PeriodKey, n.RowKey, n.ColumnDefId, n.ValueNumeric
                                           FROM ({Pages}) AS pg
                                          CROSS APPLY (SELECT COUNT_BIG(*) AS N, MIN(l.Id) AS Lo, MAX(l.Id) AS Hi
                                                         FROM doc.TableRow AS l WITH (FORCESEEK, INDEX (IX_TableRow_Live))
