@@ -52,7 +52,31 @@ internal static partial class ApprovedReadsMark
         DECLARE @named TABLE (RowSet int NOT NULL, RowKey nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (RowSet, RowKey));
         INSERT INTO @named (RowSet, RowKey)
         SELECT DISTINCT S, K COLLATE DATABASE_DEFAULT FROM OPENJSON(@formulaRows) WITH (S int, K nvarchar(100));
-        """;
+        """
+        + ColumnsReadSql + "@f" + ColumnsReadEndSql + "\n" + TypedReadSql;
+
+    /// <summary>
+    /// The records that typed a value over a calculated one or took it away (<c>@h</c>), each with the record of people before it. Usually there are few.
+    /// </summary>
+    private const string TypedReadSql =
+        """
+
+        DECLARE @h TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, ChangedAt datetime2(3) NOT NULL, Id bigint NOT NULL,
+                          TakenAway bit NOT NULL, HandBefore datetime2(3) NULL, OriginBefore nvarchar(32) NULL,
+                          PRIMARY KEY (PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id));
+        INSERT INTO @h (PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id, TakenAway, HandBefore, OriginBefore)
+        SELECT x.PeriodKey, x.TableRowId, x.ColumnDefId, x.ChangedAt, x.Id,
+        """
+        + " CASE WHEN x.Origin = N'" + CellChangeOrigins.FormulaRestored + "' THEN 1 ELSE 0 END, x.HandBefore, x.OriginBefore\n"
+        + """
+          FROM (SELECT w.PeriodKey, w.TableRowId, w.ColumnDefId, w.ChangedAt, w.Id, w.Origin,
+                       LAG(w.ChangedAt) OVER (PARTITION BY w.PeriodKey, w.TableRowId, w.ColumnDefId ORDER BY w.ChangedAt, w.Id) AS HandBefore,
+                       LAG(w.Origin) OVER (PARTITION BY w.PeriodKey, w.TableRowId, w.ColumnDefId ORDER BY w.ChangedAt, w.Id) AS OriginBefore
+                  FROM @w AS w
+                 WHERE w.Origin NOT IN (
+        """
+        + CellChangeOrigins.NotInputOriginsSql + ")) AS x\n"
+        + "         WHERE x.Origin IN (N'" + CellChangeOrigins.FormulaOverride + "', N'" + CellChangeOrigins.FormulaRestored + "')\nOPTION (RECOMPILE);";
 
     /// <summary>
     /// The end of the window (<see cref="WindowSql"/>): in a month with more records than it holds, all records of the cells that a person typed over a total
@@ -92,28 +116,33 @@ internal static partial class ApprovedReadsMark
 
     /// <summary>
     /// Of a total: the value is a typed one, or a typed one was approved and is taken away. No calculation writes over a typed value, so the first record
-    /// after the approval that is not of one tells what was approved: taken away - a typed number. Typed - either; then the last such record before the
-    /// approval tells it, by the key of the cell. That is asked only for a cell where a number was typed and taken away since.
+    /// after the approval that is not of one tells what was approved (<see cref="TypedReadSql"/>): taken away - a typed number. Typed - either; then the
+    /// last such record before the approval tells it, by the key of the cell where the window does not hold it. That is asked only for a cell where a
+    /// number was typed and taken away since.
     /// </summary>
     private const string TypedSql =
-        "           AND (k.Typed = 0 OR v.Origin NOT IN (N'" + CellChangeOrigins.Recalculation + "', N'" + CellChangeOrigins.FormulaRestored + "')\n"
-        + "                OR EXISTS (\n"
-        + "                   SELECT 1\n"
-        + "                     FROM (SELECT TOP (1) c.Origin FROM @w AS c\n"
-        + "                            WHERE c.PeriodKey = v.PeriodKey AND c.TableRowId = v.TableRowId AND c.ColumnDefId = v.ColumnDefId\n"
-        + "                              AND c.ChangedAt > t.Since AND c.Origin NOT IN (" + CellChangeOrigins.NotInputOriginsSql + ")\n"
-        + "                            ORDER BY c.ChangedAt, c.Id) AS a\n"
-        + "                    WHERE N'" + CellChangeOrigins.FormulaRestored + "' = a.Origin\n"
-        + "                       OR (N'" + CellChangeOrigins.FormulaOverride + "' = a.Origin AND N'" + CellChangeOrigins.FormulaOverride + "' = (\n"
-        + "                          SELECT TOP (1) b.Origin\n"
-        + "                            FROM (SELECT v.ColumnDefId AS C UNION SELECT o.C FROM @same AS o WHERE o.K = v.ColumnDefId) AS n\n"
-        + "                           CROSS APPLY (SELECT TOP (1) j.Origin, j.ChangedAt, j.Id\n"
-        + "                                          FROM aud.CellChange AS j WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt)))\n"
-        + "                                         WHERE j.DocumentId = @document AND j.TableRowId = v.TableRowId AND j.ColumnDefId = n.C\n"
-        + "                                           AND j.PeriodKey = v.PeriodKey AND j.ChangedAt <= t.Since\n"
-        + "                                           AND j.Origin NOT IN (" + CellChangeOrigins.NotInputOriginsSql + ")\n"
-        + "                                         ORDER BY j.ChangedAt DESC, j.Id DESC) AS b\n"
-        + "                           ORDER BY b.ChangedAt DESC, b.Id DESC))))";
+        """
+                  AND (k.Typed = 0 OR v.LastTyped = 1
+                       OR EXISTS (
+                          SELECT 1
+                            FROM @h AS h
+                           WHERE h.PeriodKey = v.PeriodKey AND h.TableRowId = v.TableRowId AND h.ColumnDefId = v.ColumnDefId
+                             AND h.ChangedAt > t.Since AND (h.HandBefore IS NULL OR h.HandBefore <= t.Since)
+        """
+        + "\n                     AND (h.TakenAway = 1 OR N'" + CellChangeOrigins.FormulaOverride + "' = ISNULL(h.OriginBefore, (\n"
+        + """
+                                  SELECT TOP (1) b.Origin
+                                    FROM (SELECT v.ColumnDefId AS C UNION SELECT o.C FROM @same AS o WHERE o.K = v.ColumnDefId) AS n
+                                   CROSS APPLY (SELECT TOP (1) j.Origin, j.ChangedAt, j.Id
+                                                  FROM aud.CellChange AS j WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt)))
+                                                 WHERE j.DocumentId = @document AND j.TableRowId = v.TableRowId AND j.ColumnDefId = n.C
+                                                   AND j.PeriodKey = v.PeriodKey AND j.ChangedAt <= t.Since
+        """
+        + "\n                                           AND j.Origin NOT IN (" + CellChangeOrigins.NotInputOriginsSql + ")\n"
+        + """
+                                                 ORDER BY j.ChangedAt DESC, j.Id DESC) AS b
+                                   ORDER BY b.ChangedAt DESC, b.Id DESC)))))
+        """;
 
     /// <summary>
     /// As <see cref="DiffersSelectSql"/>, for the formulas: only the months they read, and only the rows. A row that is gone counts, nothing tells
@@ -125,34 +154,32 @@ internal static partial class ApprovedReadsMark
         SELECT t.N, h.Since
           FROM @t AS t
          CROSS APPLY (
-               SELECT TOP (1) f.ChangedAt AS Since
-                 FROM @n AS v
-                 JOIN @f AS k ON k.N = t.N AND k.ColumnDefId = v.ColumnDefId
-                 JOIN cfg.ColumnDef AS d ON d.Id = v.ColumnDefId
+               SELECT TOP (1) v.Since
+                 FROM @f AS k
+                INNER HASH JOIN
         """
-        + "\n" + FirstRecordSql + "\n"
+        + "\n" + ChangedCellsSql + "\n"
         + """
-                WHERE v.PeriodKey / 100 = t.PeriodKey / 100 AND v.ChangedAt > t.Since AND k.Months & POWER(2, v.PeriodKey % 100) <> 0
+                WHERE k.N = t.N AND v.PeriodKey / 100 = t.PeriodKey / 100 AND k.Months & POWER(2, v.PeriodKey % 100) <> 0
                   AND NOT EXISTS (SELECT 1
-                                    FROM doc.TableRow AS r
-                                    JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+                                    FROM doc.TableRow AS r WITH (FORCESEEK)
+                                    JOIN doc.TableInstance AS i WITH (FORCESEEK) ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
                                    WHERE r.PeriodKey = v.PeriodKey AND r.Id = v.TableRowId
                                      AND (ISNULL(i.SheetCopyId, 0) <> k.SheetCopyId
                                           OR (k.RowSet IS NOT NULL
                                               AND NOT EXISTS (SELECT 1 FROM @named AS x WHERE x.RowSet = k.RowSet AND x.RowKey = r.RowKey))))
         """
         + "\n" + TypedSql
-        + "\n" + LateRowSql + "\n" + OtherValueSql
+        + "\n" + LateRowSql + "\n"
         + """
                ) AS h
         UNION ALL
         SELECT t.N, t.Since
           FROM @t AS t
           JOIN @f AS k ON k.N = t.N AND k.ColumnDefId = 0
-         WHERE EXISTS (SELECT 1 FROM @w AS w
-                        WHERE w.Older = 0 AND w.PeriodKey / 100 = t.PeriodKey / 100 AND k.Months & POWER(2, w.PeriodKey % 100) <> 0
-                        GROUP BY w.PeriodKey
-                       HAVING COUNT(*) > @rows AND MIN(w.ChangedAt) > t.CalculationsSince)
+         WHERE EXISTS (SELECT 1 FROM @o AS o
+                        WHERE o.PeriodKey / 100 = t.PeriodKey / 100 AND k.Months & POWER(2, o.PeriodKey % 100) <> 0
+                          AND o.Oldest > t.CalculationsSince)
         """;
 
     /// <summary>
