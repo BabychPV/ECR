@@ -5,20 +5,37 @@
  * The library does lose its selection: kept (`preventDefault` on `beforefocuslost`), its listeners on `document` would let Delete and Ctrl+V
  * pressed anywhere on the page act on the table.
  *
- * The frame is seen only where Ctrl+C gives these cells: the focus is in the block of the table (its toolbar, its bars), not in a field. It
- * goes for good with the next selection in any table and when the cells under it get another size or number (columns, rows, density, frozen
- * columns).
+ * The frame is seen only where Ctrl+C gives these cells: in the block of the table (its toolbar, its bars, their menus), not in a field. While
+ * another table is used it waits; it goes for good with the next choice in this one and when the cells under it get another size or number
+ * (columns, rows, density, frozen columns).
  */
+import { CellsChosenEvent } from './selection';
 
-/** The block whose copy and paste belong to this table: the container of the grid with its toolbar and bars. */
-const blockOf = (node: HTMLElement): HTMLElement => node.parentElement ?? node;
-
-/** Ctrl+C gives the cells of this table: the focus is in its block and not in a field (as `isTextField` of the copy). */
-function copies(node: HTMLElement): boolean {
+/** Where Ctrl+C goes: to the focus, and with nothing in focus to the text the person clicked. */
+function copyTarget(): Element | null {
   const active = document.activeElement;
+  if (active !== null && active !== document.body) return active;
+  const caret = document.getSelection()?.focusNode ?? null;
 
-  return blockOf(node).contains(active) && (active?.closest('input,textarea,select,[contenteditable="true"]') ?? null) === null;
+  return caret instanceof Element ? caret : (caret?.parentElement ?? null);
 }
+
+/** Ctrl+C gives the cells of this table: it goes to the block (the container of the grid with its toolbar and bars) and not to a field. */
+function copies(node: HTMLElement): boolean {
+  const target = copyTarget();
+  // As `isTextField` of the copy.
+  if (target === null || target.closest('input,textarea,select,[contenteditable="true"]') !== null) return false;
+  const block = node.parentElement ?? node;
+  if (block.contains(target)) return true;
+
+  // A menu of the toolbar stands elsewhere in the page; React sends its copy to the block.
+  return Array.from(block.querySelectorAll('[aria-controls]')).some((opener) => document.getElementById(opener.getAttribute('aria-controls') ?? '')?.contains(target) === true);
+}
+
+/** Other cells of this table are chosen: by the person, or by the code. */
+const Chosen = ['focuscell', 'setrange', CellsChosenEvent];
+/** Ctrl+C may go elsewhere now. */
+const Moved = ['focusin', 'focusout', 'selectionchange'];
 
 const sizeOf = (layer: HTMLElement): string => `${String(layer.offsetWidth)}x${String(layer.offsetHeight)}`;
 
@@ -62,18 +79,13 @@ export function installKeptFrame(node: HTMLElement): () => void {
   };
 
   node.addEventListener('beforefocuslost', onLost);
-  // In any table: the keys act on the last one chosen.
-  document.addEventListener('focuscell', drop);
-  document.addEventListener('setrange', drop);
-  document.addEventListener('focusin', show);
-  document.addEventListener('focusout', show);
+  for (const chosen of Chosen) node.addEventListener(chosen, drop);
+  for (const moved of Moved) document.addEventListener(moved, show);
 
   return () => {
     drop();
     node.removeEventListener('beforefocuslost', onLost);
-    document.removeEventListener('focuscell', drop);
-    document.removeEventListener('setrange', drop);
-    document.removeEventListener('focusin', show);
-    document.removeEventListener('focusout', show);
+    for (const chosen of Chosen) node.removeEventListener(chosen, drop);
+    for (const moved of Moved) document.removeEventListener(moved, show);
   };
 }
