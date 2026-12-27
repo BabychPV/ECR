@@ -461,6 +461,33 @@ public sealed class OldNumbersReadTests
     }
 
     /// <summary>
+    /// A was submitted after the change while some registry was being saved, so nobody can tell whether the change is in its numbers, and then approved.
+    /// B may hold the number of before, and nothing but B itself can still be calculated: C is held until that is done, and not longer. A change after
+    /// the submission is in no number of A.
+    /// </summary>
+    [Fact]
+    public async Task An_approved_source_submitted_while_a_registry_was_being_saved_leaves_its_readers_old()
+    {
+        Reads(_b, _a, Cell);
+        Reads(_c, _b, Cell);
+        _months[March] = Since(new ChangedFormulaRegistry("R1", _a.Table)) with { ApprovedSheets = [_a.Sheet] };
+        _submitted[(_a.Sheet, March)] = new(SubmissionReadAt.BeforeAnyChange, Found.AddMinutes(5), Approved: true);
+        Assert.Equal([March], await BehindAsync(_c.Sheet));
+        Assert.Empty(await BehindAsync(_b.Sheet)); // Its own submission takes the number of A.
+
+        _submitted[(_b.Sheet, March)] = At(Found.AddMinutes(6));
+        Assert.Empty(await BehindAsync(_c.Sheet));
+
+        _submitted.Remove((_b.Sheet, March));
+        _months[March] = _months[March] with { RunStartedAt = Found.AddMinutes(10) };
+        Assert.Empty(await BehindAsync(_c.Sheet));
+
+        _months[March] = Since(new ChangedFormulaRegistry("R1", _a.Table)) with { ApprovedSheets = [_a.Sheet] };
+        _submitted[(_a.Sheet, March)] = new(SubmissionReadAt.BeforeAnyChange, Found.AddMinutes(-5), Approved: true);
+        Assert.Empty(await BehindAsync(_c.Sheet));
+    }
+
+    /// <summary>
     /// A was submitted before the change, recalculated alone after it, and approved: B holds the old number of A. A run of the document that calculated
     /// both ends it, and the next run of one sheet, after which nobody can tell what the one before it did, brings no refusal back.
     /// </summary>

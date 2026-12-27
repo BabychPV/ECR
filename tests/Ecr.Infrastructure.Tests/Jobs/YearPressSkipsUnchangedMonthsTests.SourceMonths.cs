@@ -172,7 +172,8 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         _withGraph = true;
         var openSheet = 0;
         var (builder, document) = await ArrangeAsync(
-            async created => openSheet = await SecondSheetAsync(new TestDocumentBuilder(Sql.ConnectionString), created));
+            async created => openSheet = await SecondSheetAsync(
+                new TestDocumentBuilder(Sql.ConnectionString), created, createdAt: Baseline.AddDays(-2))); // Within the hour before the runs it counts as a change.
         await ConsumerReadsSourceAsync(builder, document, "month");
         await RecordQuartersAsBeforeAsync(builder, document);
         await ApproveMonthAsync(builder, document, 202602);

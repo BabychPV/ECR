@@ -41,6 +41,9 @@ public sealed partial class ProjectTemplateVersionReadGuardTests
         // direct-ref P4: «чи жива виведена версія шаблону» — чинна версія незаархівованого проєкту (поряд — пара і шкала періодів).
         ["src/Ecr.Infrastructure/Persistence/SourceBindingDropSql.cs"] = (1, Kind.Current),
 
+        // G10: only the main template of the project, for a document that names none; no version is asked.
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.SwitchedMonth.cs"] = (1, Kind.Current),
+
         // Нові документи/періоди й аудит - за чинною версією.
         ["src/Ecr.Application/Documents/GetDocumentTemplateHandler.cs"] = (1, Kind.Current),
         ["src/Ecr.Application/Periods/ReopenPeriodHandler.cs"] = (1, Kind.Current),

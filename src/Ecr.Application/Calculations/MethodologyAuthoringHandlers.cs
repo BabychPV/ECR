@@ -699,7 +699,8 @@ public sealed class SetMethodologyRowActivityFilterHandler(
     ICalculationBindingStore bindings,
     IBindingMonthStore bindingMonths,
     ICalculationTrigger recalculation,
-    ILogger<SetMethodologyRowActivityFilterHandler>? logger = null)
+    ILogger<SetMethodologyRowActivityFilterHandler>? logger = null,
+    IRecalcOutbox? outbox = null)
 {
     /// <summary>Право на публікацію методологій (`02-contracts.md` §9).</summary>
     public const string Permission = "Calculation.Publish";
@@ -740,19 +741,31 @@ public sealed class SetMethodologyRowActivityFilterHandler(
         DateTime changedAt = default;
         IReadOnlyList<CalculatedTableMonth> months = [];
         var written = 0;
+        RecalcIntentRef? intent = null;
         await uow.ExecuteInTransactionAsync(
-            async token => (changedAt, months, written) = await SaveAsync(methodology, before, token).ConfigureAwait(false), ct).ConfigureAwait(false);
+            async token => (changedAt, months, written, intent) = await SaveAsync(methodology, before, token).ConfigureAwait(false), ct).ConfigureAwait(false);
 
         // The change is saved: a request that is cancelled now must not leave the months without their recalculation.
+        if (outbox is not null && intent is { } stored)
+        {
+            if (!await ChangedSettingsIntentHandler.DispatchNowAsync(outbox, stored).ConfigureAwait(false))
+            {
+                await QueueAsync(methodology, months).ConfigureAwait(false);
+            }
+
+            return result;
+        }
+
         await EnqueueAsync(methodology, changedAt, months, written).ConfigureAwait(false);
 
         return result;
     }
 
     /// <summary>
-    /// The filter, the registry it uses, the record of the change and the marks: all or nothing. Returns the moment, the months and how many marks were written.
+    /// The filter, the registry it uses, the record of the change and the marks: all or nothing. Returns the moment, the months, how many marks were written
+    /// and the intent that looks for the calculations going on meanwhile.
     /// </summary>
-    private async Task<(DateTime ChangedAt, IReadOnlyList<CalculatedTableMonth> Months, int Written)> SaveAsync(
+    private async Task<(DateTime ChangedAt, IReadOnlyList<CalculatedTableMonth> Months, int Written, RecalcIntentRef? Intent)> SaveAsync(
         Methodology methodology, string? before, CancellationToken ct)
     {
         var changedAt = clock.UtcNow;
@@ -780,9 +793,19 @@ public sealed class SetMethodologyRowActivityFilterHandler(
                 ChangedByUserId: currentUser.UserId ?? 0,
                 CorrelationId: currentUser.CorrelationId);
         await audit.WriteStructureChangeAsync(record, ct).ConfigureAwait(false);
-        var written = await bindingMonths.MarkAsync(await TablesAsync(methodology, ct).ConfigureAwait(false), months, ct).ConfigureAwait(false);
+        var tables = await TablesAsync(methodology, ct).ConfigureAwait(false);
+        var written = await bindingMonths.MarkAsync(tables, months, ct).ConfigureAwait(false);
+        var intent = tables.Count == 0 || !methodology.Versions.Any(v => v.Engine == MethodologyEngine.Formulas)
+            ? null
+            : await outbox
+                .TryAddAsync(
+                    RecalcIntents.ForChangedSettings(
+                        $"filter{methodology.Id}",
+                        new RecalcIntents.ChangedSettingsPayload(methodology.Id, tables, changedAt, Marked: written > 0, FormulasOnly: true)),
+                    ct)
+                .ConfigureAwait(false);
 
-        return (changedAt, months, written);
+        return (changedAt, months, written, intent);
     }
 
     /// <summary>Tables of the active bindings: the filter reaches no other.</summary>
@@ -801,7 +824,7 @@ public sealed class SetMethodologyRowActivityFilterHandler(
             .Where(m => methodology.VersionOn(m.PeriodEnd)?.Engine == MethodologyEngine.Formulas)];
 
     /// <summary>
-    /// Marks the months of a calculation that ran during the save and queues the months that may be recalculated. Never throws: the
+    /// Without an intent: marks the months of a calculation that ran during the save and queues the months that may be recalculated. Never throws: the
     /// filter is already saved, and a month that was not queued stays marked.
     /// </summary>
     private async Task EnqueueAsync(Methodology methodology, DateTime changedAt, IReadOnlyList<CalculatedTableMonth> months, int written)
@@ -818,6 +841,19 @@ public sealed class SetMethodologyRowActivityFilterHandler(
                          ?? months;
             }
 
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
+        {
+            BindingChangeRecalculation.NotQueued(logger, ex, $"Row filter of methodology {methodology.Id}");
+        }
+
+        await QueueAsync(methodology, months).ConfigureAwait(false);
+    }
+
+    private async Task QueueAsync(Methodology methodology, IReadOnlyList<CalculatedTableMonth> months)
+    {
+        try
+        {
             var working = months.Where(m => !m.Approved).ToList();
             if (working.Count > 0)
             {
@@ -962,7 +998,8 @@ public sealed class SaveCalculationBindingHandler(
     ILogger<SaveCalculationBindingHandler>? logger = null,
     IBackgroundJobScheduler? jobs = null,
     IMetadataCache? metadata = null,
-    IMonthColumnRouter? monthRouter = null)
+    IMonthColumnRouter? monthRouter = null,
+    IRecalcOutbox? outbox = null)
 {
     /// <summary>Право на редагування правил прив'язки (`02-contracts.md` §9).</summary>
     /// <remarks>
@@ -1009,6 +1046,7 @@ public sealed class SaveCalculationBindingHandler(
 
         SavedBinding? saved = null;
         int? reads = null;
+        RecalcIntentRef? intent = null;
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
@@ -1033,6 +1071,17 @@ public sealed class SaveCalculationBindingHandler(
             {
                 await RegistryUseTask.QueueAsync(jobs, bound, inTransaction: true, innerCt).ConfigureAwait(false);
             }
+
+            // The last statement: a calculation that begins before the commit is looked for after it, however often that fails.
+            intent = saved.Question is { } altered && bindingMonths is not null
+                ? await outbox
+                    .TryAddAsync(
+                        RecalcIntents.ForChangedSettings(
+                            $"binding{saved.Binding.Id}",
+                            new RecalcIntents.ChangedSettingsPayload(methodologyId, [altered.TableDefId], saved.ChangedAt, Marked: saved.Written > 0)),
+                        innerCt)
+                    .ConfigureAwait(false)
+                : null;
         }, ct).ConfigureAwait(false);
         if (jobs is not null && reads is { } later)
         {
@@ -1041,7 +1090,14 @@ public sealed class SaveCalculationBindingHandler(
 
         var months = saved!.Months;
         // A calculation that ran during the save: its months are marked and listed again.
-        if (saved.Question is { } question && bindingMonths is not null)
+        if (outbox is not null && intent is { } stored)
+        {
+            if (await ChangedSettingsIntentHandler.DispatchNowAsync(outbox, stored).ConfigureAwait(false))
+            {
+                return saved.Binding;
+            }
+        }
+        else if (saved.Question is { } question && bindingMonths is not null)
         {
             try
             {

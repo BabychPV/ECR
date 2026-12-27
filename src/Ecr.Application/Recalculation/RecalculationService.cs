@@ -1786,6 +1786,9 @@ public sealed partial class RecalculationService(
         // ✎ B79: подані місяці року, чиє не-місячне число цей прогін записав (річна розкладка); так само — після коміту.
         var yearNow = submittedYearWritten is null ? null : new HashSet<(int PeriodKey, int SheetDefId)>();
 
+        // Told after the commit as well: a pass that is rolled back has changed nothing.
+        var changedNow = changedColumns is null ? null : new HashSet<(int TableDefId, int ColumnDefId)>();
+
         // ⚠ Один запис на екземпляр: перерахунок торкається десятків комірок,
         // і окрема транзакція на кожну перетворила б фонову задачу на джерело
         // блокувань саме тоді, коли документ активно правлять.
@@ -2014,8 +2017,9 @@ public sealed partial class RecalculationService(
 
             applied = batch.Sum(item => item.Records.Count);
 
-            if (changedColumns is not null)
+            if (changedNow is not null)
             {
+                changedNow.Clear();
                 var tableOfInstance = instances.ToDictionary(t => t.TableInstanceId, t => t.TableDefId);
                 foreach (var (target, records) in batch)
                 {
@@ -2026,7 +2030,7 @@ public sealed partial class RecalculationService(
 
                     foreach (var record in records)
                     {
-                        changedColumns.Add((changedTable, record.Address.ColumnDefId));
+                        changedNow.Add((changedTable, record.Address.ColumnDefId));
                     }
                 }
             }
@@ -2114,6 +2118,11 @@ public sealed partial class RecalculationService(
         if (submittedNow is { Count: > 0 })
         {
             submittedWritten!.UnionWith(submittedNow);
+        }
+
+        if (changedNow is { Count: > 0 })
+        {
+            changedColumns!.UnionWith(changedNow);
         }
 
         if (yearNow is { Count: > 0 })

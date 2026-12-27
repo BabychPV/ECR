@@ -36,6 +36,9 @@ public sealed class TemplateOutputConnector(
     IRecalcOutbox? outbox = null,
     IBindingMonthStore? bindingMonths = null)
 {
+    /// <summary>The commit follows the stored intent sooner than this.</summary>
+    private static readonly TimeSpan CommitTakes = TimeSpan.FromMinutes(1);
+
     /// <summary>What the publication would connect now, and what stays empty.</summary>
     /// <param name="templateVersionId">Template version.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -94,18 +97,19 @@ public sealed class TemplateOutputConnector(
     /// </remarks>
     /// <param name="plan">Plan.</param>
     /// <param name="ct">Cancellation token.</param>
-    public async Task QueueAsync(TemplateConnectionPlan plan, CancellationToken ct)
+    /// <returns>The intent that looks after the commit for the calculations going on meanwhile; <c>null</c> - none is stored.</returns>
+    public async Task<RecalcIntentRef?> QueueAsync(TemplateConnectionPlan plan, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(plan);
         if (outbox is null || plan.Connected.Count == 0)
         {
-            return;
+            return null;
         }
 
         var years = (await store.ListDocumentYearsAsync(plan.TemplateVersionId, ct).ConfigureAwait(false)).ToHashSet();
         if (years.Count == 0)
         {
-            return;
+            return null;
         }
 
         var documents = years.Select(y => y.DocumentId).Distinct().ToList();
@@ -137,11 +141,12 @@ public sealed class TemplateOutputConnector(
             ct).ConfigureAwait(false);
         if (bindingMonths is null)
         {
-            return;
+            return null;
         }
 
         var tables = TablesOf(plan);
-        var going = await GoingInReachAsync(bindingMonths, plan, tables, years, asked, clock.UtcNow, ct).ConfigureAwait(false);
+        var going = await GoingInReachAsync(
+            bindingMonths, plan.TemplateVersionId, MethodologiesOf(plan), plan.Versions, tables, years, asked, clock.UtcNow, ct).ConfigureAwait(false);
         var calculatedMonths = months.Count == 0
             ? []
             : (await bindingMonths.ListCalculatedAsync(tables, ct).ConfigureAwait(false)).Where(m => months.ContainsKey((m.DocumentId, m.PeriodKey)));
@@ -150,6 +155,13 @@ public sealed class TemplateOutputConnector(
         {
             await bindingMonths.MarkAsync(tables, marked, ct).ConfigureAwait(false);
         }
+
+        return await outbox
+            .AddAsync(
+                RecalcIntents.ForTemplateConnected(
+                    new RecalcIntents.TemplateConnectedPayload(plan.TemplateVersionId, tables, [.. MethodologiesOf(plan).Order()], asked, clock.UtcNow)),
+                ct)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -157,36 +169,73 @@ public sealed class TemplateOutputConnector(
     /// empty. <see cref="QueueAsync"/> has marked the calculations it saw; one that began between it and the commit is marked here.
     /// </summary>
     /// <remarks>
-    /// ⚠ Limits, as in <see cref="OverlappingRunMark"/>: the mark of a run that began in the last moments of the publication is lost if the process stops between
-    /// the commit and here, and a run that had read the new bindings already is marked too, then the month is calculated once more. One command when nothing ran.
+    /// The stored intent does it and is repeated until it succeeds (<see cref="TemplateConnectedIntentHandler"/>). Without one (no document has the version, no
+    /// outbox) it is done here, once. ⚠ A run that had read the new bindings already is marked too, then the month is calculated once more.
     /// </remarks>
     /// <param name="plan">Plan of the publication.</param>
+    /// <param name="intent">What <see cref="QueueAsync"/> has stored.</param>
     /// <param name="since">Before the publication began.</param>
     /// <param name="until">Right after its commit.</param>
     /// <param name="ct">Cancellation token.</param>
-    public async Task MarkCalculatedMeanwhileAsync(TemplateConnectionPlan plan, DateTime since, DateTime until, CancellationToken ct)
+    public async Task MarkCalculatedMeanwhileAsync(
+        TemplateConnectionPlan plan, RecalcIntentRef? intent, DateTime since, DateTime until, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(plan);
+        if (outbox is not null && intent is { } stored)
+        {
+            _ = await outbox.DispatchNowAsync(stored, ct).ConfigureAwait(false);
+            return;
+        }
+
         if (bindingMonths is null || plan.Connected.Count == 0)
         {
             return;
         }
 
         var tables = TablesOf(plan);
-        var reached = await GoingInReachAsync(bindingMonths, plan, tables, years: null, since, until, ct).ConfigureAwait(false);
+        var reached = await GoingInReachAsync(
+            bindingMonths, plan.TemplateVersionId, MethodologiesOf(plan), plan.Versions, tables, years: null, since, until, ct).ConfigureAwait(false);
         if (reached.Count > 0)
         {
             await bindingMonths.MarkAsync(tables, reached, ct).ConfigureAwait(false);
         }
     }
 
+    /// <summary>The mark of the stored intent. One command when nothing ran, two more otherwise.</summary>
+    /// <remarks>
+    /// Repeated much later it must not mark a month that was calculated since with the new bindings: only a run counts that began before the commit, which
+    /// follows the storing of the intent at once (<see cref="CommitTakes"/>).
+    /// </remarks>
+    /// <param name="connected">What the publication has connected.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal async Task MarkGoingAsync(RecalcIntents.TemplateConnectedPayload connected, CancellationToken ct)
+    {
+        if (bindingMonths is null)
+        {
+            return;
+        }
+
+        var (now, committed) = (clock.UtcNow, connected.Stored + CommitTakes);
+        var reached = await GoingInReachAsync(
+                bindingMonths, connected.TemplateVersionId, [.. connected.Methodologies], versions: null, [.. connected.Tables], years: null,
+                connected.Since, committed < now ? committed : now, ct)
+            .ConfigureAwait(false);
+        if (reached.Count > 0)
+        {
+            await bindingMonths.MarkAsync(connected.Tables, reached, ct).ConfigureAwait(false);
+        }
+    }
+
+    private static HashSet<int> MethodologiesOf(TemplateConnectionPlan plan)
+        => [.. plan.Connected.Select(c => c.Fits[0].Methodology.MethodologyId)];
+
     private static List<int> TablesOf(TemplateConnectionPlan plan)
         => [.. plan.Connected.Select(c => c.Column.TableDefId).Distinct().Order()];
 
     /// <summary>The months that were being calculated then and get results of the plan. One command when nothing ran.</summary>
     private async Task<IReadOnlyList<CalculatedTableMonth>> GoingInReachAsync(
-        IBindingMonthStore marks, TemplateConnectionPlan plan, List<int> tables, HashSet<DocumentYear>? years, DateTime since, DateTime until,
-        CancellationToken ct)
+        IBindingMonthStore marks, int templateVersionId, HashSet<int> connected, IReadOnlyList<MethodologyVersionInfo>? versions, List<int> tables,
+        HashSet<DocumentYear>? years, DateTime since, DateTime until, CancellationToken ct)
     {
         var months = await marks.ListCalculatedDuringAsync(tables, since, until, ct).ConfigureAwait(false);
         if (months.Count == 0)
@@ -194,13 +243,13 @@ public sealed class TemplateOutputConnector(
             return [];
         }
 
-        years ??= [.. await store.ListDocumentYearsAsync(plan.TemplateVersionId, ct).ConfigureAwait(false)];
-        var connected = plan.Connected.Select(c => c.Fits[0].Methodology.MethodologyId).ToHashSet();
-        var own = plan.Versions.Where(v => connected.Contains(v.MethodologyId)).GroupBy(v => v.MethodologyId).Select(g => g.ToList()).ToList();
+        years ??= [.. await store.ListDocumentYearsAsync(templateVersionId, ct).ConfigureAwait(false)];
+        versions ??= await store.ListMethodologyVersionsAsync(ct).ConfigureAwait(false);
+        var own = versions.Where(v => connected.Contains(v.MethodologyId)).GroupBy(v => v.MethodologyId).Select(g => g.ToList()).ToList();
         return
         [
             .. months.Where(m => years.Contains(new DocumentYear(m.DocumentId, m.PeriodKey / 100))
-                                 && own.Exists(versions => PublishedScripts.InForce(versions, m.PeriodEnd) is not null)),
+                                 && own.Exists(of => PublishedScripts.InForce(of, m.PeriodEnd) is not null)),
         ];
     }
 

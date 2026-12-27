@@ -1,0 +1,125 @@
+// src/Ecr.Infrastructure/Jobs/RecalculationJob.SwitchedMonth.cs
+using Ecr.Application.Calculations;
+using Ecr.Application.Ports;
+using Ecr.Application.Recalculation;
+using Microsoft.EntityFrameworkCore;
+
+namespace Ecr.Infrastructure.Jobs;
+
+/// <summary>
+/// G10: the documents that read a month are told, and its submitted sheets are marked, only after the switch of the runs. A process that ends in between
+/// takes both with it, and the next calculation can't see them: it compares with the new run. So the switch stores what is left to do
+/// (<see cref="RecalcIntents.MonthSwitched"/>), and the job closes it when it has done it itself.
+/// </summary>
+/// <remarks>Price: a month of a source, or one with a changed number in a submitted sheet, one command in the switch and one at the end. No other pays.</remarks>
+public sealed partial class RecalculationJob
+{
+    /// <summary>The template of the document of this job, read with the question whether the document exists; <c>null</c> - not known.</summary>
+    private int? _documentTemplateId;
+
+    /// <summary>Whether the document exists. Its template comes with the answer.</summary>
+    private async Task<bool> DocumentExistsAsync(long documentId, CancellationToken ct)
+    {
+        var found = await db.Documents.AsNoTracking()
+            .Where(d => d.Id == documentId)
+            .Select(d => new
+            {
+                Template = d.TemplateId ?? db.Projects
+                    .Where(p => p.Id == d.ProjectId)
+                    .Join(db.TemplateVersions, p => p.TemplateVersionId, v => v.Id, (_, v) => (int?)v.TemplateId)
+                    .FirstOrDefault(),
+            })
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        _documentTemplateId = found?.Template;
+        return found is not null;
+    }
+
+    /// <summary>
+    /// Whether another document may read the one of this job. No command: the links are in the memory of the process (the hook asks for the same ones at
+    /// the end of the job).
+    /// </summary>
+    private async Task<bool> MayBeReadAsync(RecalculationRequest request, CancellationToken ct)
+    {
+        if (outbox is null || gateCache is null || completionHook is null || request.DocumentId <= 0
+            || request.SourceHop >= RegistryImpactRecalculationRequest.MaxHops)
+        {
+            return false;
+        }
+
+        var gate = await gateCache.GetAsync(db, ct).ConfigureAwait(false);
+        return gate.Links.Count > 0
+            && (_documentTemplateId is not { } template || gate.Links.Any(l => l.SourceTemplateId == template));
+    }
+
+    /// <summary>Stores what is left to do after the switch of a month. Within the transaction of the switch, its last statement.</summary>
+    /// <param name="request">The job.</param>
+    /// <param name="period">The month.</param>
+    /// <param name="runId">The run that comes into use.</param>
+    /// <param name="replacedRunId">The run it replaces.</param>
+    /// <param name="tellReaders">The numbers of a source may have changed.</param>
+    /// <param name="results">Submitted sheets with a changed result.</param>
+    /// <param name="formulas">What the formulas have written.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>What the job closes when it has done it; empty - nothing is left to do.</returns>
+    private async Task<IReadOnlyList<RecalcIntentTicket>> StoreSwitchedMonthAsync(
+        RecalculationRequest request, int period, long runId, long? replacedRunId, bool tellReaders, SubmittedSheetChanges results,
+        FormulaWriteOutputs? formulas, CancellationToken ct)
+    {
+        if (outbox is null || request.DocumentId <= 0)
+        {
+            return [];
+        }
+
+        // The sheet of the approver of the current step is his own work (M5): no mark, as in the journal of the sheets.
+        RecalcIntents.SwitchedSheet[] sheets =
+        [
+            .. results.Items
+                .Where(s => s.DocumentId == request.DocumentId)
+                .Select(s => new RecalcIntents.SwitchedSheet(s.SheetDefId, s.SheetCopyId, s.PeriodKey))
+                .Concat((formulas?.SubmittedWritten ?? []).Select(s => new RecalcIntents.SwitchedSheet(s.SheetDefId, s.CopyId, period)))
+                .Concat((formulas?.SubmittedYearWritten ?? []).Select(s => new RecalcIntents.SwitchedSheet(s.SheetDefId, null, s.PeriodKey)))
+                .Where(s => request.ApproverSheets?.Contains(s.SheetDefId) != true)
+                .Distinct(),
+        ];
+        if (!tellReaders && sheets.Length == 0)
+        {
+            return [];
+        }
+
+        return await outbox
+            .AddForCallerAsync(
+                RecalcIntents.MonthSwitched,
+                [
+                    RecalcIntents.ForSwitchedMonth(
+                        new RecalcIntents.MonthSwitchedPayload(
+                            request.DocumentId, period, runId, replacedRunId, clock.UtcNow, tellReaders, request.SourceHop,
+                            request.PersonEdit || _coversPersonEdit,
+                            [.. (request.SourceMonths ?? []).Where(m => m != SourceDocumentChangeHook.OtherMonths).Distinct().Order()],
+                            NobodySaysTheMonths(request), sheets, AllSubmitted: false, request.TriggeredByUserId)),
+                ],
+                [], ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>F104: asked for by a write that does not say its months, or merged with one.</summary>
+    private static bool NobodySaysTheMonths(RecalculationRequest request)
+        => request is { RecalculateSubmitted: true, PeriodKey: not null, SourceHop: 0, SourceMonths: not { Length: > 0 }, TriggeredByUserId: null };
+
+    /// <summary>The readers are told and the sheets are marked: nothing is left for the dispatcher.</summary>
+    private Task CloseSwitchedMonthsAsync(IReadOnlyCollection<RecalcIntentTicket> tickets, CancellationToken ct)
+        => outbox is null || tickets.Count == 0 ? Task.CompletedTask : outbox.DoneByCallerAsync(tickets, ct);
+
+    /// <summary>The same after an interruption, which is what the job reports: an intent that stays open is only done once more.</summary>
+    private async Task CloseAfterInterruptionAsync(IReadOnlyCollection<RecalcIntentTicket> tickets, CancellationToken deadline)
+    {
+        try
+        {
+            await CloseSwitchedMonthsAsync(tickets, deadline).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // The time for the end of the job is over; the dispatcher finds the intent.
+        }
+    }
+}

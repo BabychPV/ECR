@@ -440,6 +440,32 @@ public sealed partial class RecalculationJobSheetScopeResultsTests(SqlServerFixt
     }
 
     /// <summary>
+    /// A person calculates one sheet; its methodology fills a submitted sheet too, which is approved while the methodologies are calculated. The
+    /// approved numbers stay: the switch is refused, and the next attempt leaves that sheet out.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "D2-03")]
+    public async Task A_sheet_calculated_along_and_approved_meanwhile_keeps_its_numbers()
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false, sharedMethodology: true);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m, stampTables: true);
+        var oneSheet = SheetRequest(arranged, arranged.Document.SheetDefId);
+
+        var thrown = await Record.ExceptionAsync(() => RunJobAsync(
+            arranged, oneSheet, label: 2_000m, during: () => SubmitSecondSheetAsync(arranged), stampTables: true));
+
+        Assert.Equal(["A|1001", "A|1001", "B|1001"], await ShapeAsync(arranged));
+        var error = Assert.IsType<ConcurrencyConflictException>(thrown);
+        Assert.Equal("err.ECR-CALC-0409.recalcStateChanged", error.Details?["messageKey"]);
+        Assert.Equal(arranged.SecondSheetId.ToString(System.Globalization.CultureInfo.InvariantCulture), error.Details?["sheetDefId"]);
+
+        await RunJobAsync(arranged, oneSheet, label: 3_000m, stampTables: true);
+        Assert.Equal(["A|1001", "A|3001", "B|1001"], await ShapeAsync(arranged));
+    }
+
+    /// <summary>
     /// AN-105 / D2-03: період ЗАКРИТО (задача станів) під час методологічної фази —
     /// прогін без погодження S1 у закритий період актуальним не стає.
     /// </summary>

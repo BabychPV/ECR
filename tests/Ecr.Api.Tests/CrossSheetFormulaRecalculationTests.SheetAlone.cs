@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
@@ -11,6 +12,8 @@ using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -74,6 +77,39 @@ public sealed partial class CrossSheetFormulaRecalculationTests
 
         var (after, answer) = await SubmitAsync(client, s, c.SheetDefId).ConfigureAwait(true);
         Assert.True(after == HttpStatusCode.NoContent, $"Nothing is behind any more: {(int)after} {answer}\n{app.ErrorsText}");
+    }
+
+    /// <summary>
+    /// The calculation of A stops at the moment it marks the sheets that read A, and the queue repeats it. The new number of A must not be there without the
+    /// mark: the repeat would find no changed number and mark nobody.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F216")]
+    public async Task A_calculation_that_stops_at_the_mark_marks_when_it_is_repeated()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        var column = await AddHeaderFieldAsync(s, value: 3m).ConfigureAwait(true);
+        var stop = new StopsAtTheMark();
+        using var app = new EcrApiFactory(sql)
+        {
+            ExtraServices = services => services.ConfigureDbContext<EcrDbContext>(options => options.AddInterceptors(stop)),
+        };
+        using var client = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+        await PublishAloneAsync(app, client, s, column).ConfigureAwait(true);
+        await PatchAsync(app, client, s, (s.RowKeys[0], 10m), (s.RowKeys[1], 0m)).ConfigureAwait(true);
+        await ExpectSheetBAsync(app, client, s, out1: 60m, out2: 0m).ConfigureAwait(true);
+        var sheetB = await SheetBAsync(s).ConfigureAwait(true);
+        await ChangeInputUnseenAsync(s, from: 10m, to: 20m).ConfigureAwait(true);
+
+        stop.Arm();
+        await RecalculateAsync(app, client, s, s.Document.SheetDefId).ConfigureAwait(true);
+
+        Assert.True(stop.Stopped, "The calculation has not come to the mark.");
+        await ExpectSheetBAsync(app, client, s, out1: 60m, out2: 0m).ConfigureAwait(true);
+        Assert.Equal([sheetB], await SheetsBehindAsync(s).ConfigureAwait(true));
+        Assert.True(await IsOutOfDateAsync(s).ConfigureAwait(true), "sheet B holds the number of A of before");
     }
 
     /// <summary>
@@ -307,5 +343,32 @@ public sealed partial class CrossSheetFormulaRecalculationTests
                  ORDER BY t.SheetDefId
                 """)
             .ToListAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>Stops the first command after <see cref="Arm"/> that marks a sheet whose formulas have not been worked out.</summary>
+    private sealed class StopsAtTheMark : DbCommandInterceptor
+    {
+        private int _armed;
+
+        /// <summary>It has stopped one.</summary>
+        public bool Stopped { get; private set; }
+
+        /// <summary>From now on.</summary>
+        public void Arm() => Interlocked.Exchange(ref _armed, 1);
+
+        /// <inheritdoc />
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("INSERT aud.RowChange", StringComparison.Ordinal)
+                && command.Parameters.Cast<DbParameter>().Any(p => p.Value is CellChangeOrigins.FormulasNotWorkedOut)
+                && Interlocked.Exchange(ref _armed, 0) == 1)
+            {
+                Stopped = true;
+                throw new InvalidOperationException("The process stops here.");
+            }
+
+            return ValueTask.FromResult(result);
+        }
     }
 }

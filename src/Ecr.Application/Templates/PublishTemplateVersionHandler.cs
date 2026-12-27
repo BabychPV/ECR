@@ -101,11 +101,12 @@ public sealed partial class PublishTemplateVersionHandler(
         // структурних обробниках.
         var templateId = 0;
         var connections = TemplateConnectionPlan.Empty;
+        RecalcIntentRef? intent = null;
         var began = clock.UtcNow;
         await uow.ExecuteInTransactionAsync(
             async token =>
             {
-                (templateId, connections) = await PublishLockedAsync(templateVersionId, userId, reason, token).ConfigureAwait(false);
+                (templateId, connections, intent) = await PublishLockedAsync(templateVersionId, userId, reason, token).ConfigureAwait(false);
 
                 // The bindings of the version take effect now, whoever wrote them: the methodologies may reach registries of its tables.
                 if (jobs is not null)
@@ -114,7 +115,7 @@ public sealed partial class PublishTemplateVersionHandler(
                 }
             },
             ct).ConfigureAwait(false);
-        await MarkCalculatedMeanwhileAsync(connections, began).ConfigureAwait(false);
+        await MarkCalculatedMeanwhileAsync(connections, intent, began).ConfigureAwait(false);
         if (jobs is not null)
         {
             await RegistryUseTask.QueueAsync(jobs, templateVersionId, inTransaction: false, ct).ConfigureAwait(false);
@@ -175,8 +176,9 @@ public sealed partial class PublishTemplateVersionHandler(
         }
     }
 
-    /// <summary>Публікація під блоком рядка версії, усередині транзакції; повертає шаблон версії й підключені колонки.</summary>
-    private async Task<(int TemplateId, TemplateConnectionPlan Connections)> PublishLockedAsync(int templateVersionId, int userId, string reason, CancellationToken ct)
+    /// <summary>Публікація під блоком рядка версії, усередині транзакції; повертає шаблон версії, підключені колонки й намір позначити їхні місяці.</summary>
+    private async Task<(int TemplateId, TemplateConnectionPlan Connections, RecalcIntentRef? Intent)> PublishLockedAsync(
+        int templateVersionId, int userId, string reason, CancellationToken ct)
     {
         // ⚠ Стан, повернений блоком, тут не перевіряється окремо: відмову
         // для вже опублікованої версії дає `version.Publish` нижче тим самим
@@ -475,12 +477,9 @@ public sealed partial class PublishTemplateVersionHandler(
             ct).ConfigureAwait(false);
 
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
-        if (connector is not null)
-        {
-            await connector.QueueAsync(connections, ct).ConfigureAwait(false);
-        }
+        var intent = connector is null ? null : await connector.QueueAsync(connections, ct).ConfigureAwait(false);
 
-        return (version.TemplateId, connections);
+        return (version.TemplateId, connections, intent);
     }
 
     /// <summary>
@@ -514,7 +513,7 @@ public sealed partial class PublishTemplateVersionHandler(
     }
 
     /// <summary>After the commit, so never thrown and never cancelled: the version is published.</summary>
-    private async Task MarkCalculatedMeanwhileAsync(TemplateConnectionPlan connections, DateTime began)
+    private async Task MarkCalculatedMeanwhileAsync(TemplateConnectionPlan connections, RecalcIntentRef? intent, DateTime began)
     {
         if (connector is null)
         {
@@ -523,7 +522,7 @@ public sealed partial class PublishTemplateVersionHandler(
 
         try
         {
-            await connector.MarkCalculatedMeanwhileAsync(connections, began, clock.UtcNow, CancellationToken.None).ConfigureAwait(false);
+            await connector.MarkCalculatedMeanwhileAsync(connections, intent, began, clock.UtcNow, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
