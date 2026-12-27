@@ -231,11 +231,12 @@ public sealed partial class MonthMirrorRowsApiTests
             CultureInfo.InvariantCulture,
             $"total: {Text(total)}; total * factor: {Text(factor)}; cfg.TemplateVersion: versions={versions} pages={versionPages}");
         output.WriteLine("SHARED-PRICE " + seen);
-        output.WriteLine($"none:\n{factor[0].Table}\none:\n{factor[1].Table}");
+        output.WriteLine($"none:\n{factor[0].Table}\none:\n{factor[1].Table}\neleven:\n{factor[2].Table}");
 
-        // What the one command more may cost: SharedReadChangesReaderTests allows the same for a question with no records. Its six table variables
-        // alone take 1,360 pages of the catalogue of tempdb, whatever the document holds.
-        const int OneQuestion = 1_800;
+        // What the two commands more may read: 100 to 140 pages were measured, 70 to 105 of them in the statements of the question. A statement that
+        // reads the journal, the calculations or the versions whole takes thousands. What the server reads to set up the six table variables of the
+        // question is not in it (CommandPages): 1,220 pages on one server and 1,510 on another, and up to 2,600 more when it makes the plan anew.
+        const int OneQuestion = 300;
 
         // An approved month is one state more in the commands that read the states of the document, with the version of that month: 4 pages in a
         // total alone in its database, 9 beside the data of 300 tests. Another kind of formula reads the whole states once more: 14 pages.
@@ -327,13 +328,12 @@ public sealed partial class MonthMirrorRowsApiTests
                         $"UPDATE doc.CellValue SET ValueNumeric = {october} WHERE PeriodKey = {Oct} AND ColumnDefId = {column}").ConfigureAwait(false));
 
                     using var table = new CommandPages(sql.ConnectionString, ((SqlConnection)db.Database.GetDbConnection()).ServerProcessId);
-                    var before = await SessionPagesAsync(db).ConfigureAwait(false);
                     var commands = await MeasureAsync(() => scope.ServiceProvider.GetRequiredService<RecalculationService>()
                         .RecalculateAllAsync(s.Doc.DocumentId, new PeriodKey(Jan), CancellationToken.None)).ConfigureAwait(false);
                     var after = await SessionPagesAsync(db).ConfigureAwait(false);
-                    var found = table.Format(after);
+                    var (pages, found) = table.Read(after);
                     Assert.Equal((5m + october) * (factor ? 2 : 1), await SharedAsync(client, page).ConfigureAwait(false));
-                    return (commands.Total, after - before, found);
+                    return (commands.Total, pages, found);
                 }
             },
             beforeStart: async s =>
