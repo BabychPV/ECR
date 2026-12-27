@@ -93,6 +93,31 @@ public sealed partial class DocumentPermitHistoryTests
         }
     }
 
+    /// <summary>
+    /// The check tells of parts that are out of date also where the row holds no number but that of the methodology: under a permit of the row, and in a row
+    /// without any stored cell under the permit of the header.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F200")]
+    [InlineData("year")]
+    [InlineData(null)]
+    public async Task Parts_out_of_date_are_found_in_a_row_without_stored_numbers(string? rowBase)
+    {
+        var (s, _, versionId) = await ArrangeResultAsync(rowBase, typed: false).ConfigureAwait(true);
+        await ResultsAsync(s, versionId, placed: true, (12m, s.FebId)).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+        await (rowBase is null ? ShareByHeaderAsync(client, s, app) : ShareJanuaryAsync(client, s, app)).ConfigureAwait(true);
+        await DivideAsync(client, s, 5m, 7m, app).ConfigureAwait(true);
+        Assert.DoesNotContain(await FindingsAsync(client, s).ConfigureAwait(true), f => f.Column == s.DataColumnCode);
+
+        await ResultsAsync(s, versionId, placed: true, (14m, s.FebId)).ConfigureAwait(true);
+
+        var finding = Assert.Single(await FindingsAsync(client, s).ConfigureAwait(true), f => f.Column == s.DataColumnCode);
+        Assert.Equal((PartsRule, "Warning"), (finding.Rule, finding.Severity));
+    }
+
     /// <summary>A number that is not one result, or whose row a report cannot find, stays whole; the page and the refusal say why.</summary>
     [Theory]
     [Trait(TestCategories.Category, TestCategories.Integration)]

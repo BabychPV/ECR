@@ -26,6 +26,12 @@ public sealed class PP01CellPermitPartResultMigrationTests(SqlServerFixture sql)
                       COL_LENGTH(N'doc.CellPermitPart', N'SubstanceEntryId'))
         """;
 
+    /// <summary>What the report by permit searches a result by: only the parts of results stand in it, all it asks for with them.</summary>
+    private const string Index = """
+        SELECT ISNULL((SELECT CONCAT(i.filter_definition, '|', (SELECT COUNT(*) FROM sys.index_columns AS k WHERE k.object_id = i.object_id AND k.index_id = i.index_id))
+                         FROM sys.indexes AS i WHERE i.object_id = OBJECT_ID(N'doc.CellPermitPart') AND i.name = N'IX_CellPermitPart_Result'), '')
+        """;
+
     [Fact]
     public async Task The_way_back_takes_only_the_parts_of_results_and_prints_how_many()
     {
@@ -46,6 +52,7 @@ public sealed class PP01CellPermitPartResultMigrationTests(SqlServerFixture sql)
         await migrator.MigrateAsync(all[index]);
 
         Assert.Equal("4|128|4", await TextAsync(cs, Columns));
+        Assert.Equal("([MethodologyId] IS NOT NULL)|14", await TextAsync(cs, Index));
         Assert.Equal(before, await TextAsync(cs, Parts));
         Assert.Equal("0", await TextAsync(cs, "SELECT CONVERT(varchar(9), COUNT(*)) FROM doc.CellPermitPart WHERE COALESCE(MethodologyId, SubstanceEntryId, LEN(OutputCode)) IS NOT NULL"));
         await db.Database.ExecuteSqlRawAsync("""
@@ -61,10 +68,12 @@ public sealed class PP01CellPermitPartResultMigrationTests(SqlServerFixture sql)
 
         Assert.EndsWith(": 3, documents: 2", Assert.Single(printed, l => l.StartsWith("PP01", StringComparison.Ordinal)), StringComparison.Ordinal);
         Assert.Equal("||", await TextAsync(cs, Columns));
+        Assert.Equal("", await TextAsync(cs, Index));
         Assert.Equal(before, await TextAsync(cs, Parts));
 
         await migrator.MigrateAsync(all[index]);
         Assert.Equal("4|128|4", await TextAsync(cs, Columns));
+        Assert.Equal("([MethodologyId] IS NOT NULL)|14", await TextAsync(cs, Index));
         Assert.Equal(before, await TextAsync(cs, Parts));
     }
 

@@ -93,6 +93,45 @@ public sealed class RptPermitCellCostTests(RptPermitCellWorld world) : IClassFix
         Assert.True(many <= 3 * inLiveMonth, $"1000 archived results {many} pages, 1000 of a live month {inLiveMonth}");
     }
 
+    /// <summary>
+    /// F200: a report of one month by permit pays for the parts of its own results only. The parts of other projects in the same month change what one search
+    /// by a key costs, by the depth of the index of the parts at most, and nothing else; gathered for the whole database, a thousand divided cells cost
+    /// thousands of pages for a single result. All pages of the session are counted, those inside functions too: a plan does not show them.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "F200")]
+    [InlineData("ONE", 1, true)]
+    [InlineData("ONE", 1, false)]
+    [InlineData("THOUSAND", 1000, true)]
+    [InlineData("THOUSAND", 1000, false)]
+    public async Task Parts_in_other_projects_do_not_make_a_report_by_permit_dearer(string document, int results, bool expectsFewCells)
+    {
+        var report = $"SELECT * FROM rpt.v_CalculationResultByPermit WHERE DocumentKey = N'{document}' AND PeriodKey = 202601";
+        Assert.Equal($"{results}|0", await world.ScalarAsync($"SELECT CONCAT(COUNT(*), N'|', SUM(CAST(IsPart AS int))) FROM ({report}) AS r"));
+        try
+        {
+            var pages = new Dictionary<int, long>();
+            foreach (var cells in new[] { 0, 1000, 10000 })
+            {
+                await world.DivideInAnotherProjectAsync(cells);
+                await world.ExpectAsync(expectsFewCells);
+                pages[cells] = await world.SessionPagesAsync(report);
+            }
+
+            var limit = results * int.Parse((await world.ScalarAsync(PartsDepth))!, CultureInfo.InvariantCulture);
+            Assert.True(
+                pages[0] > 0 && pages[1000] - pages[0] <= limit && pages[10000] - pages[0] <= limit,
+                $"{document}: {string.Join(", ", pages.Select(p => $"{p.Key} divided cells elsewhere - {p.Value} pages"))}; the limit of the difference is {limit}");
+        }
+        finally
+        {
+            await world.DivideInAnotherProjectAsync(0);
+        }
+    }
+
+    private const string PartsDepth =
+        "SELECT MAX(index_depth) FROM sys.dm_db_index_physical_stats(DB_ID(), OBJECT_ID(N'doc.CellPermitPart'), NULL, NULL, 'LIMITED')";
+
     private Task<string?> ArchivedCountsAsync(string document)
         => world.ScalarAsync($"SELECT CONCAT(COUNT(*), N'|', COUNT(PermitId), N'|', SUM(CAST(IsArchived AS int))) FROM rpt.v_CalculationResult WHERE DocumentKey = N'{document}' AND PeriodKey = 202401");
 
@@ -144,11 +183,56 @@ public sealed class RptPermitCellWorld : IAsyncLifetime
     /// <summary>Fresh statistics, or tables that say they hold one row: old statistics lead the server to the same mistake.</summary>
     internal async Task ExpectAsync(bool fewCells)
     {
-        foreach (var table in new[] { "doc.TableInstance", "doc.TableRow", "doc.CellValue", "doc.PermitSegment", "calc.CalculationResult" })
+        foreach (var table in new[] { "doc.TableInstance", "doc.TableRow", "doc.CellValue", "doc.PermitSegment", "calc.CalculationResult", "doc.CellPermitPart" })
         {
             await ExecuteAsync(fewCells
                 ? $"UPDATE STATISTICS {table} WITH ROWCOUNT = 1, PAGECOUNT = 1;"
                 : $"DBCC UPDATEUSAGE (0, N'{table}') WITH COUNT_ROWS, NO_INFOMSGS; UPDATE STATISTICS {table} WITH FULLSCAN;");
+        }
+    }
+
+    /// <summary>So many cells of January of the asked year divided in two, all in a document of the other project; those of the call before are taken away.</summary>
+    internal Task DivideInAnotherProjectAsync(int cells)
+        => ExecuteAsync($"""
+            DELETE FROM doc.CellPermitPart;
+            INSERT INTO doc.CellPermitPart (PeriodKey, DocumentId, TableDefId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo, ValueNumeric, MethodologyId, OutputCode)
+            SELECT 202601, d.Id, c.TableDefId, CONCAT(N'X', n.No), c.Id, x.PartNo, (SELECT MIN(Id) FROM dic.RegistryEntry), x.DayFrom, x.DayTo, n.No, m.Id, N'OUT'
+              FROM (SELECT TOP ({cells}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS No FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
+              JOIN doc.Document AS d ON d.BusinessKey = N'ROWS1000'
+              JOIN doc.Project AS p ON p.Id = d.ProjectId
+              JOIN cfg.SheetDef AS s ON s.TemplateVersionId = p.TemplateVersionId
+              JOIN cfg.TableDef AS t ON t.SheetDefId = s.Id
+              JOIN cfg.ColumnDef AS c ON c.TableDefId = t.Id AND c.Code = N'Q'
+              JOIN calc.Methodology AS m ON m.Code = N'PERMITCOST'
+             CROSS JOIN (VALUES (1, '2026-01-01', '2026-01-09'), (2, '2026-01-10', '2026-01-31')) AS x (PartNo, DayFrom, DayTo);
+            """);
+
+    /// <summary>All pages the second run of a query reads: the first one makes the plan. What a function reads inside is counted as well.</summary>
+    internal async Task<long> SessionPagesAsync(string query)
+    {
+        await using var connection = new SqlConnection(_database!.ConnectionString);
+        await connection.OpenAsync();
+        await RunAsync();
+        var before = await ReadAsync();
+        await RunAsync();
+        return await ReadAsync() - before;
+
+        async Task<long> ReadAsync()
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT logical_reads FROM sys.dm_exec_sessions WHERE session_id = @@SPID;";
+            return (long)(await command.ExecuteScalarAsync())!;
+        }
+
+        async Task RunAsync()
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = query;
+            command.CommandTimeout = 300;
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+            }
         }
     }
 

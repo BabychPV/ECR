@@ -1,7 +1,5 @@
-using Ecr.Domain.Entities.Documents;
-using Ecr.Domain.ValueObjects;
+using Ecr.Domain.Enums;
 using Ecr.TestKit;
-using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Reporting;
@@ -14,13 +12,17 @@ public sealed partial class DocumentCellsByPermitViewTests
 {
     /// <summary>
     /// R1 is divided. R2 of one permit has parts left from an earlier history. R3 has none, R4 lacks the second part, R5 is divided in the column of March.
-    /// The sum over all rows is always that of the results: live, in the middle of a transfer and archived.
+    /// The sum over all rows is always that of the results: live, in the middle of a transfer and archived. The parts of the March column lie under March,
+    /// which is no period of the project; a transfer of a year of quarters or of years leaves them where they were, so the last look is without them in the archive.
     /// </summary>
-    [Fact]
+    [Theory]
+    [InlineData(PeriodKind.Monthly, "2026-01-31")]
+    [InlineData(PeriodKind.Quarterly, "2026-03-31")]
+    [InlineData(PeriodKind.Yearly, "2026-12-31")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "F200")]
-    public async Task A_divided_result_is_reported_by_its_parts_and_every_other_one_whole()
+    public async Task A_divided_result_is_reported_by_its_parts_and_every_other_one_whole(PeriodKind kind, string periodEnd)
     {
         var kit = await CalculatedAsync();
         foreach (var (key, ordinal, change) in new[] { ("R4", 4, new DateOnly(2026, 1, 15)), ("R5", 5, new DateOnly(2026, 3, 15)) })
@@ -29,18 +31,18 @@ public sealed partial class DocumentCellsByPermitViewTests
             await SegmentAsync(kit, kit.T, key, change, kit.B);
         }
 
-        await using (var db = sql.CreateContext())
-        {
-            var projectId = await db.Documents.Where(d => d.Id == kit.DocumentId).Select(d => d.ProjectId).SingleAsync();
-            db.Periods.Add(new Period(projectId, new PeriodKey(Period + 2), 3, new DateOnly(2026, 3, 1), new DateOnly(2026, 3, 31)));
-            await db.SaveChangesAsync();
-        }
+        await QueryAsync($"""
+            DECLARE @project int = (SELECT ProjectId FROM doc.Document WHERE Id = {kit.DocumentId});
+            UPDATE doc.Project SET PeriodKind = {(int)kind} WHERE Id = @project;
+            UPDATE doc.Period SET PeriodEnd = '{periodEnd}' WHERE ProjectId = @project;
+            """);
 
         var methodologyId = await StoredResultsAsync(kit);
         var before = await EarlierViewsAsync(kit);
         Assert.All(await ByPermitAsync(kit), line => Assert.EndsWith("|None", line, StringComparison.Ordinal));
 
         var (a, b) = (kit.A, kit.B);
+        var ofR3 = kind == PeriodKind.Monthly ? a : b;   // it changes in February
         await PartsAsync(kit, kit.T, "R1", kit.Col["RES"], Period,
             (a, new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 14), 0.0000000000000001m), (b, new DateOnly(2026, 1, 15), new DateOnly(2026, 1, 31), 99.9999999999999999m));
         await PartsAsync(kit, kit.T, "R2", kit.Col["RES"], Period,
@@ -53,7 +55,7 @@ public sealed partial class DocumentCellsByPermitViewTests
         string[] expected =
         [
             $"R1|{a}|0.0000000000000001|1|100.0000000000000000|Valid", $"R1|{b}|99.9999999999999999|2|100.0000000000000000|Valid",
-            $"R2|{a}|30.0000000000000000||30.0000000000000000|None", $"R3|{a}|5.0000000000000000||5.0000000000000000|None",
+            $"R2|{a}|30.0000000000000000||30.0000000000000000|None", $"R3|{ofR3}|5.0000000000000000||5.0000000000000000|None",
             $"R4|{b}|-8.0000000000000000||-8.0000000000000000|OutOfDate",
             $"R5|{a}|4.0000000000000000|1|9.0000000000000000|Valid", $"R5|{b}|5.0000000000000000|2|9.0000000000000000|Valid",
         ];
@@ -62,15 +64,19 @@ public sealed partial class DocumentCellsByPermitViewTests
         try
         {
             await CopyToArchiveAsync(kit);
-            // March went with its year too: another table has it, this one stands in January.
-            await QueryAsync($"""
-                INSERT INTO arc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
-                VALUES ({Period + 2}, NEXT VALUE FOR doc.TableInstanceSeq, {kit.DocumentId}, {kit.H}, '2026-01-10', '2026-01-10');
-                """);
             Assert.Equal(expected, await ByPermitAsync(kit));
             await RemoveLiveAsync(kit);
             Assert.Equal(expected, await ByPermitAsync(kit));
             Assert.Equal(before.Count, (await EarlierViewsAsync(kit)).Count);
+
+            await QueryAsync($"""
+                INSERT INTO doc.CellPermitPart (PeriodKey, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo, ValueNumeric,
+                                                MethodologyId, OutputCode, SubstanceEntryId)
+                SELECT PeriodKey, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo, ValueNumeric, MethodologyId, OutputCode, SubstanceEntryId
+                  FROM arc.CellPermitPart WHERE DocumentId = {kit.DocumentId} AND PeriodKey = {Period + 2};
+                DELETE FROM arc.CellPermitPart WHERE DocumentId = {kit.DocumentId} AND PeriodKey = {Period + 2};
+                """);
+            Assert.Equal(expected, await ByPermitAsync(kit));
         }
         finally
         {
