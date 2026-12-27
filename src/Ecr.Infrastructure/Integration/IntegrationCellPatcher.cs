@@ -1963,6 +1963,11 @@ public sealed partial class IntegrationCellPatcher(
     {
         var key = (target.ProjectId, target.TableDefId);
         var known = _renamed.GetValueOrDefault(key);
+        if (known is not null && known.LastMove != await LastMoveAsync().ConfigureAwait(false))
+        {
+            // Before the entries are read: the lines from before the move may leave out the only ones there are.
+            known = null;
+        }
 
         // Lines that don't hold for every entry may hide an older one: then the entries are read as they are first.
         var first = known is not null && known.Since == DateTime.MinValue ? known.Lines : EntriesUnderCodesOfToday.None;
@@ -1972,8 +1977,7 @@ public sealed partial class IntegrationCellPatcher(
             return entries;
         }
 
-        var last = await _entries.LastMoveAsync(target.ProjectId, batch.Select(t => t.ProjectId), ct).ConfigureAwait(false);
-        if (known is null || known.LastMove != last || entries.Oldest < known.Since)
+        if (known is null || entries.Oldest < known.Since)
         {
             if (known is null && entries.Tables.All(t => t == target.TableDefId)
                 && !await _entries.MayReturnAsync(target.ProjectId, batch.Select(t => t.ProjectId), ct).ConfigureAwait(false))
@@ -1981,13 +1985,7 @@ public sealed partial class IntegrationCellPatcher(
                 return entries;
             }
 
-            if (first != EntriesUnderCodesOfToday.None)
-            {
-                // The lines from before the move may have left the oldest entry out.
-                first = EntriesUnderCodesOfToday.None;
-                entries = await read(first).ConfigureAwait(false);
-            }
-
+            var last = await LastMoveAsync().ConfigureAwait(false);
             var (lines, since) = await _entries.OfTablesSinceAsync(
                 target.ProjectId, target.DocumentId, [target.TableDefId],
                 target.ColumnById.ToDictionary(c => c.Key, c => new ColumnOfToday(c.Value.Code, c.Value.IsMonthColumn ? c.Value.MonthNumber : null)),
@@ -1996,6 +1994,9 @@ public sealed partial class IntegrationCellPatcher(
         }
 
         return known.Lines == first ? entries : await read(known.Lines).ConfigureAwait(false);
+
+        // One command for the projects of the batch, however often it is asked.
+        Task<long?> LastMoveAsync() => _entries.LastMoveAsync(target.ProjectId, batch.Select(t => t.ProjectId), ct);
     }
 
     /// <summary>Executes the "human edits" query on its own connection: <c>rowKey:columnCode</c>.</summary>
