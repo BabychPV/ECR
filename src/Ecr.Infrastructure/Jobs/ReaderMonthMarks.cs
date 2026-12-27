@@ -210,6 +210,22 @@ public sealed partial class ReaderMonthMarks(
         return _pass is { } pass && SharedMonthColumns.Any(layouts, router) ? MarkReadersAsync(pass, edited, inputs: true, ct) : Task.CompletedTask;
     }
 
+    /// <summary>The same with the rows of the cells: a month that does not have them is not marked.</summary>
+    /// <param name="edited">Edited cells: document, month they are kept under, column, row.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task OnMonthInputsAsync(
+        IEnumerable<(long DocumentId, int PeriodKey, int ColumnDefId, long TableRowId)> edited, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(edited);
+        if (_pass is not { } pass || !SharedMonthColumns.Any(layouts, router))
+        {
+            return Task.CompletedTask;
+        }
+
+        var rows = edited.ToLookup(c => (c.DocumentId, c.PeriodKey, c.ColumnDefId), c => c.TableRowId);
+        return MarkReadersAsync(pass, rows.Select(c => c.Key), inputs: true, ct, rows);
+    }
+
     /// <summary>What the methodologies of the document read: read once per edit.</summary>
     /// <param name="documentId">Document.</param>
     /// <param name="year">Year.</param>
