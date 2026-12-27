@@ -669,21 +669,24 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         var languages = Convert.ToInt32((await QueryAsync("SELECT COUNT(*) FROM sys_ecr.Language WHERE IsActive = 1"))[0][0], CultureInfo.InvariantCulture);
         Assert.True(languages > 1, $"{languages} languages");
         var found = new Dictionary<string, List<(int Lookups, int Joins)>>(StringComparer.Ordinal);
-        foreach (var links in new[] { 1, 6 })
+        foreach (var links in new[] { 2, 6 })
         {
             var columns = Codes("L", links, CellDataType.Lookup).Concat(Codes("U", links, CellDataType.Unit)).Concat(Codes("E", 24, CellDataType.Decimal)).ToList();
             var (templateId, tpl) = await NewTemplateAsync();
             var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, columns);
             await SetLayoutAsync(v.VersionId, 1);
             await GenerateAsync(v.VersionId, routing: false);
-            foreach (var suffix in new[] { "", "_v1" })
+            foreach (var suffix in new[] { "", "_v1", "_m" })
             {
                 var view = Sanitize($"v_{tpl}_S_T") + suffix;
                 Assert.Equal(
                     links * 2 * languages,
                     (int)(await QueryAsync($"SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'rpt.[{view}]') AND name LIKE N'[LU]00_[_]Name[_]%'"))[0][0]!);
+
+                // The view of months carries the names through its list of months: a report that asks for none must not look them up there either.
+                Assert.DoesNotMatch(NameLookup, await PlanAsync($"SELECT _RowKey, E001 FROM rpt.[{view}]"));
                 var plan = await PlanAsync($"SELECT * FROM rpt.[{view}]");
-                var lookups = Regex.Count(plan, "<Object [^>]*Table=\"\\[(RegistryEntry|Unit)\\]\"");
+                var lookups = Regex.Count(plan, NameLookup);
                 var joins = Regex.Count(plan, "<RelOp [^>]*LogicalOp=\"[^\"]*(Join|Apply)\"");
                 Assert.True(joins > 0, "no join in the plan");
                 if (!found.TryGetValue(suffix, out var list))
@@ -713,9 +716,7 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
         var (_, r1, r2) = await InstanceAsync(doc, 209901, v.TableId);
         await ExecuteAsync($$"""
-            DECLARE @reg int;
-            INSERT INTO cfg.RegistryDef (Code, NameL10n) VALUES (N'N{{tpl}}', N'{}');
-            SET @reg = SCOPE_IDENTITY();
+            DECLARE @reg int = (SELECT MAX(LookupRegistryDefId) FROM cfg.ColumnDef WHERE TableDefId = {{v.TableId}});
             INSERT INTO dic.RegistryEntry (RegistryDefId, Code, DisplayL10n, CreatedAt, CreatedByUserId)
             VALUES (@reg, N'A', N'{"en":"A en","ru":"A ru","kz":"A kz"}', '2099-01-01', 1), (@reg, N'B', N'{"en":"B en"}', '2099-01-01', 1),
                    (@reg, N'C', N'{"ru":"C ru","en":""}', '2099-01-01', 1), (@reg, N'D', N'no json', '2099-01-01', 1);
@@ -749,6 +750,8 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
                     .Select(r => ((string)r[0]!, (short)r[1]!, (bool)r[2]!)));
         }
     }
+
+    private const string NameLookup = "<Object [^>]*Table=\"\\[(RegistryEntry|Unit)\\]\"";
 
     /// <summary>The estimated plan of a query, as XML; nothing is run.</summary>
     private async Task<string> PlanAsync(string query)
@@ -815,9 +818,20 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         var table = new TableDef(sheet.Id, EcrCode.Create("T"), Name("T"), 1, kind, TableRowMode.Fixed);
         db.TableDefs.Add(table);
         await db.SaveChangesAsync();
+        var registry = 0;
+        if (wanted.Any(c => c.Type == CellDataType.Lookup))
+        {
+            registry = (int)(await QueryAsync($"INSERT INTO cfg.RegistryDef (Code, NameL10n) OUTPUT inserted.Id VALUES (N'WIDE{version.Id}', N'{{}}')"))[0][0]!;
+        }
+
         var columns = wanted.Select((c, i) =>
         {
             var column = new ColumnDef(table.Id, EcrCode.Create(c.Code), Name(c.Code), i + 1, c.Type);
+            if (c.Type == CellDataType.Lookup)
+            {
+                column.SetLookup(registry);
+            }
+
             if (c.Month is { } month)
             {
                 column.SetMonth(true, month);
