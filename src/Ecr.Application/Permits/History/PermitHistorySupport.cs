@@ -592,6 +592,7 @@ internal static class PermitHistoryReader
     /// <param name="cells">Комірки рядка.</param>
     /// <param name="skip">Колонки, які пропустити.</param>
     /// <param name="unit">Одиниця поділу.</param>
+    /// <remarks>A number a person put in place of the one of a formula is entered too, as in a table with month columns.</remarks>
     public static IReadOnlyList<ColumnDef> DataCellsInUnit(
         TableDef table, PeriodKey period, IReadOnlyDictionary<int, CellValueData> cells, IReadOnlySet<int> skip, PermitSplitUnit unit)
     {
@@ -600,7 +601,7 @@ internal static class PermitHistoryReader
         IEnumerable<ColumnDef> candidates = monthColumns.Count > 0
             ? monthColumns.Where(c => period.Year == unit.First.Year && c.MonthNumber == unit.First.Month)
             : unit.PartKey == period.Value   // місячний проєкт: Month(m).PartKey = YYYYMM = PeriodKey лише для свого місяця
-                ? table.Columns.Where(c => !c.IsDeleted && c.DataType is CellDataType.Decimal or CellDataType.Int)
+                ? table.Columns.Where(c => !c.IsDeleted && c.DataType is CellDataType.Decimal or CellDataType.Int or CellDataType.Formula)
                 : [];
         return [.. candidates.Where(c => !skip.Contains(c.Id)
                                          && cells.TryGetValue(c.Id, out var v) && PermitMonthCoverage.HasData(v) && v.ValueNumeric is not null)];
