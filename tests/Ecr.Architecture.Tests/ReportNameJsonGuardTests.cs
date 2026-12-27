@@ -50,6 +50,36 @@ public sealed partial class ReportNameJsonGuardTests
         Assert.Empty(Exceptions.Keys.Except(found));
     }
 
+    /// <summary>Every way to read a name without a question that the guard knows. A text put together from variables cannot be seen by a pattern.</summary>
+    /// <param name="read">A read of a name.</param>
+    /// <param name="caught">Whether the guard must name it.</param>
+    [Theory]
+    [InlineData("JSON_VALUE(x.NameL10n, N'$.en')", true)]
+    [InlineData("JSON_VALUE(CAST(x.NameL10n AS nvarchar(max)), N'$.en')", true)]
+    [InlineData("JSON_VALUE(COALESCE(x.NameL10n, N'{}'), N'$.en')", true)]
+    [InlineData("JSON_VALUE(COALESCE(CAST(x.NameL10n AS nvarchar(max)), N'{}'), N'$.en')", true)]
+    [InlineData("JSON_VALUE(x.[NameL10n], N'$.en')", true)]
+    [InlineData("JSON_VALUE([x].[NameL10n], N'$.en')", true)]
+    [InlineData("json_value(x.NameL10n, N'$.en')", true)]
+    [InlineData("OPENJSON (x.NameL10n)", true)]
+    [InlineData("JSON_VALUE(CASE WHEN ISJSON(x.NameL10n) = 1 THEN y.NameL10n END, N'$.en')", true)]
+    [InlineData("JSON_VALUE(CASE WHEN ISJSON(x.Code) = 1 THEN x.NameL10n END, N'$.en')", true)]
+    [InlineData("JSON_VALUE(CASE WHEN ISJSON(x.NameL10n) = 1 THEN x.NameL10n END, N'$.en')", false)]
+    [InlineData("OPENJSON(CASE WHEN ISJSON(x.NameL10n) = 1 THEN x.NameL10n ELSE N'{}' END)", false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Finding", "F248")]
+    public void The_guard_sees_every_form_of_a_name_read_without_the_question(string read, bool caught)
+        => Assert.Equal(caught, NameRead().IsMatch(read) || OtherTextRead().IsMatch(read));
+
+    /// <param name="head">The head of a batch.</param>
+    [Theory]
+    [InlineData("CREATE OR ALTER VIEW rpt.v_X")]
+    [InlineData("CREATE VIEW [rpt].[v_X]")]
+    [InlineData("create  view rpt.v_X")]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Finding", "F248")]
+    public void The_guard_knows_a_view_however_it_is_written(string head) => Assert.Matches(View(), "\n" + head + "\nAS SELECT 1 AS X");
+
     /// <summary>
     /// The views and the calculation open the values of a stream row without a question, because one place writes them, with a JSON writer. A second
     /// writer has to do the same, or the views have to ask.
