@@ -34,12 +34,16 @@ public static class VersionMigrationDefaultTexts
     /// <param name="plan">Pairs of tables, columns and rows.</param>
     /// <param name="units">Units; <c>null</c> - a unit stays as it is.</param>
     /// <param name="registries">Registries.</param>
-    /// <param name="isHidden">Whether the reader may not see the registry with this id: its entries are not named and not read.</param>
+    /// <param name="groups">Members of the groups, asked for afresh: another node may have changed them; <c>null</c> - there are no groups.</param>
+    /// <param name="isHidden">
+    /// Whether the reader may not see the registry with this id: its entries are not named and not read. One hidden member hides those of its group.
+    /// </param>
     /// <param name="language">Language of the reader.</param>
     /// <param name="ct">Cancellation.</param>
     public static async Task<IReadOnlyList<VersionMigrationItem>> ResolveAsync(
         IReadOnlyList<VersionMigrationItem> items, TemplateVersionSnapshot from, TemplateVersionSnapshot to, VersionMigrationPlan plan,
-        IUnitCatalog? units, IRegistryStore registries, Func<int, bool> isHidden, string language, CancellationToken ct)
+        IUnitCatalog? units, IRegistryStore registries, Permits.Groups.IPermitGroupResolver? groups, Func<int, bool> isHidden, string language,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(from);
@@ -62,12 +66,20 @@ public static class VersionMigrationDefaultTexts
             .. items.Where(i => i.Field == nameof(ColumnDef.DefaultValue) && columns.ContainsKey(i.Path))
                 .SelectMany(i => new[] { (columns[i.Path].From, i.OldValue), (columns[i.Path].To, i.NewValue) }),
         ];
-        var entries = await EntryNamesAsync(shown, registries, isHidden, language, ct).ConfigureAwait(false);
+        if (groups is not null
+            && shown.Exists(v => v.Column is { DataType: CellDataType.Lookup, LookupRegistryDefId: not null } && !string.IsNullOrWhiteSpace(v.Text)))
+        {
+            await groups.EnsureFreshAsync(ct).ConfigureAwait(false);
+        }
+
+        var entries = await EntryNamesAsync(shown, registries, IsHidden, language, ct).ConfigureAwait(false);
         var unitsById = units is not null && shown.Exists(v => v.Column?.DataType == CellDataType.Unit && !string.IsNullOrWhiteSpace(v.Text))
             ? (await units.GetAsync(ct).ConfigureAwait(false)).Units.Values.ToDictionary(u => u.Id)
             : null;
 
         return [.. items.Select(Said)];
+
+        bool IsHidden(int registry) => isHidden(registry) || groups?.MemberRegistryIds(registry).Any(isHidden) == true;
 
         VersionMigrationItem Said(VersionMigrationItem item)
         {
@@ -108,7 +120,7 @@ public static class VersionMigrationDefaultTexts
             var name = column switch
             {
                 { DataType: CellDataType.Lookup, LookupRegistryDefId: { } registry } =>
-                    isHidden(registry) ? VersionMigrationItemNames.NoAccess : entries.GetValueOrDefault((registry, text)),
+                    IsHidden(registry) ? VersionMigrationItemNames.NoAccess : entries.GetValueOrDefault((registry, text)),
 
                 // A column of units keeps the id of the unit, as its cells do; a row can't have a default there (ValidateCellDefaultsAsync).
                 { DataType: CellDataType.Unit } => int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var id)

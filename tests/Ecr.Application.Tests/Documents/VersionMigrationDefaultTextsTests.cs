@@ -13,7 +13,8 @@ namespace Ecr.Application.Tests.Documents;
 /// <summary>J01: changed default values are said for a person in the preview of a move, those of a row column by column.</summary>
 /// <remarks>
 /// Mutations: leave out <c>?? source?.DefaultValue</c> - the default of the column is red; pair the columns by code only - the renamed column is
-/// red; leave out <c>MaxColumns</c> or <c>MaxLength</c> - the long text is red; leave out one <c>isHidden</c> - the hidden registry is red; look a
+/// red; leave out <c>MaxColumns</c> or <c>MaxLength</c> - the long text is red; leave out one <c>IsHidden</c> - the hidden registry is red; leave out
+/// <c>EnsureFreshAsync</c> or the members - the group with a hidden registry is red; look a
 /// unit up by its code - the unit of a column is red; give an item that isn't resolved back as it came - the last two are red.
 /// </remarks>
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -33,6 +34,7 @@ public sealed class VersionMigrationDefaultTextsTests
     private readonly IUnitCatalog _units = Substitute.For<IUnitCatalog>();
     private readonly IRegistryStore _registries = Substitute.For<IRegistryStore>();
     private int _hidden;
+    private FakePermitGroupResolver? _groups;
 
     public VersionMigrationDefaultTextsTests()
     {
@@ -85,6 +87,24 @@ public sealed class VersionMigrationDefaultTextsTests
         var text = await TextAsync("en", new() { ["FLOW"] = "1", ["STATE"] = "RUN" }, new() { ["FLOW"] = "2", ["STATE"] = "STOP" });
 
         Assert.Equal("Flow: 1 → 2; State: {noAccess} → {noAccess}", text);
+        await _registries.DidNotReceive().FindEntriesByCodesAsync(
+            Arg.Any<int>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>The column takes the entries of a group, and a registry the reader may not see joined it on another node.</summary>
+    [Fact]
+    public async Task An_entry_of_a_group_with_a_hidden_registry_has_no_name_and_no_code()
+    {
+        _hidden = 41;
+        var groups = new FakePermitGroupResolver().WithGroup(States, [42]);
+        groups.OnEnsureFresh = () => groups.WithGroup(States, [41, 42]);
+        _groups = groups;
+
+        Assert.Equal("Flow: 1 → 2", await TextAsync("en", new() { ["FLOW"] = "1" }, new() { ["FLOW"] = "2" }));
+        Assert.Equal(0, groups.EnsureFreshCalls);
+
+        Assert.Equal("State: {noAccess} → {noAccess}", await TextAsync("en", new() { ["STATE"] = "RUN" }, new() { ["STATE"] = "STOP" }));
+        Assert.Equal(1, groups.EnsureFreshCalls);
         await _registries.DidNotReceive().FindEntriesByCodesAsync(
             Arg.Any<int>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>());
     }
@@ -221,7 +241,7 @@ public sealed class VersionMigrationDefaultTextsTests
     private Task<IReadOnlyList<VersionMigrationItem>> ResolveAsync(
         VersionMigrationPlan plan, TemplateVersionSnapshot from, TemplateVersionSnapshot to, string language)
         => VersionMigrationDefaultTexts.ResolveAsync(
-            plan.Items, from, to, plan, _units, _registries, id => id == _hidden, language, CancellationToken.None);
+            plan.Items, from, to, plan, _units, _registries, _groups, id => id == _hidden, language, CancellationToken.None);
 
     private static TemplateVersionSnapshot Version(
         int id, int firstId, string flow, string? flowDefault, Dictionary<string, string>? defaults, Dictionary<string, string>? ofColumns = null,

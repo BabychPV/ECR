@@ -13,7 +13,8 @@ namespace Ecr.Application.Tests.Documents;
 /// <summary>J01: units and registries in the preview of a move have names, each catalogue is read once.</summary>
 /// <remarks>
 /// Mutations: look a unit up only by its id - the declared relabel is red; leave out <c>FindDefinitionByIdAsync</c> - the switched off
-/// registry is red; leave out <c>isHidden</c> - the hidden one is red; leave out the members of a group - the group with a hidden one is red; take the first name instead of the reader's language - ru is red.
+/// registry is red; leave out <c>isHidden</c> - the hidden one is red; leave out the members of a group - the group with a hidden one is red; leave out
+/// <c>EnsureFreshAsync</c> - the group changed on another node is red; take the first name instead of the reader's language - ru is red.
 /// </remarks>
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 public sealed class VersionMigrationItemNamesTests
@@ -88,28 +89,49 @@ public sealed class VersionMigrationItemNamesTests
     [InlineData(52, 0, true, 1, null)]
     [InlineData(62, 2, false, 0, 1)]
     [InlineData(99, 2, false, 1, null)]
-    public void The_entries_of_a_hidden_registry_are_only_counted(int hidden, int unmapped, bool truncated, int notUsable, int? notUsableTotal)
+    public async Task The_entries_of_a_hidden_registry_are_only_counted(int hidden, int unmapped, bool truncated, int notUsable, int? notUsableTotal)
     {
-        var item = new LookupRemapReportItem(
-            new VersionMigrationLookupTarget("header", "PLACE"), Applied: true, MappedValues: 3, UnmappedValues: 7, MappedEntries: 1, UnmappedEntries: 2,
-            UnmappedEntryIds: [101, 102], UnmappedTruncated: false, TargetNotUsable: [new LookupRemapNotUsable(201, "inactive")]);
-
         // Both fields point to a group of two registries.
         var groups = new FakePermitGroupResolver().WithGroup(5, [51, 52]).WithGroup(6, [61, 62]);
 
-        var seen = Assert.Single(VersionMigrationItemNames.LookupReportFor([item], Version(1, 5), Version(2, 6), groups, id => id == hidden));
+        var seen = Assert.Single(await VersionMigrationItemNames.LookupReportForAsync(
+            [MapWithEntries()], VersionWithPlace(1, 5), VersionWithPlace(2, 6), groups, id => id == hidden, CancellationToken.None));
 
         Assert.Equal((unmapped, truncated, notUsable, notUsableTotal), (
             seen.UnmappedEntryIds.Count, seen.UnmappedTruncated, seen.TargetNotUsable.Count, seen.TargetNotUsablePart?.Total));
         Assert.Equal((3L, 7L, 1, 2), (seen.MappedValues, seen.UnmappedValues, seen.MappedEntries, seen.UnmappedEntries));
+    }
 
-        static TemplateVersionSnapshot Version(int id, int registry)
-        {
-            var field = new HeaderFieldDef(
-                id, EcrCode.Create("PLACE"), new LocalizedText(new Dictionary<string, string> { ["en"] = "Place" }), 0, CellDataType.Lookup);
-            field.SetLookup(registry);
-            return new TemplateBuilder { TemplateVersionId = id }.Build() with { HeaderFields = [field] };
-        }
+    /// <summary>A hidden registry joined the group on another node: the members are asked for afresh before the ids are told, and only when there are some.</summary>
+    [Fact]
+    public async Task A_group_changed_on_another_node_hides_the_entries_at_once()
+    {
+        var groups = new FakePermitGroupResolver().WithGroup(5, [51]);
+        groups.OnEnsureFresh = () => groups.WithGroup(5, [51, 52]);
+        var item = MapWithEntries();
+
+        await ForAsync(item with { UnmappedEntryIds = [], TargetNotUsable = [] });
+        Assert.Equal(0, groups.EnsureFreshCalls);
+
+        Assert.Empty((await ForAsync(item)).UnmappedEntryIds);
+        Assert.Equal(1, groups.EnsureFreshCalls);
+
+        async Task<LookupRemapReportItem> ForAsync(LookupRemapReportItem one)
+            => Assert.Single(await VersionMigrationItemNames.LookupReportForAsync(
+                [one], VersionWithPlace(1, 5), VersionWithPlace(2, 6), groups, id => id == 52, CancellationToken.None));
+    }
+
+    private static LookupRemapReportItem MapWithEntries()
+        => new(
+            new VersionMigrationLookupTarget("header", "PLACE"), Applied: true, MappedValues: 3, UnmappedValues: 7, MappedEntries: 1, UnmappedEntries: 2,
+            UnmappedEntryIds: [101, 102], UnmappedTruncated: false, TargetNotUsable: [new LookupRemapNotUsable(201, "inactive")]);
+
+    private static TemplateVersionSnapshot VersionWithPlace(int id, int registry)
+    {
+        var field = new HeaderFieldDef(
+            id, EcrCode.Create("PLACE"), new LocalizedText(new Dictionary<string, string> { ["en"] = "Place" }), 0, CellDataType.Lookup);
+        field.SetLookup(registry);
+        return new TemplateBuilder { TemplateVersionId = id }.Build() with { HeaderFields = [field] };
     }
 
     private Task<IReadOnlyList<VersionMigrationItem>> NamedAsync(string language, params VersionMigrationItem[] items)
