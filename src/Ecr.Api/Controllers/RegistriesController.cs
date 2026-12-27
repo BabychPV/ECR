@@ -461,8 +461,9 @@ public sealed class RegistriesController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var affected = await setValidity
-            .HandleAsync(code, id, request.From, request.To, ct)
+        // D01: a save of another person at the same moment is compared once more, in a fresh scope.
+        var affected = await retry
+            .RunAsync(setValidity, setValidity => setValidity.HandleAsync(code, id, request.From, request.To, ct, request.BaseVersion))
             .ConfigureAwait(false);
 
         // The number of affected rows is returned: whoever narrowed the window must
@@ -546,7 +547,11 @@ public sealed record SwitchSourceKindRequest(
 /// <summary>Запит на зміну вікна дії запису довідника.</summary>
 /// <param name="From">Початок дії; <c>null</c> — без обмеження.</param>
 /// <param name="To">Кінець дії; <c>null</c> — без обмеження.</param>
-public sealed record SetValidityRequest(DateOnly? From, DateOnly? To);
+/// <param name="BaseVersion">
+/// Version the dates were read with (<c>RegistryEntryDetailDto.Version</c>). A date of this save that was changed since is
+/// <c>409 entryFieldsChanged</c>; <c>null</c> - not compared.
+/// </param>
+public sealed record SetValidityRequest(DateOnly? From, DateOnly? To, string? BaseVersion = null);
 
 /// <summary>Нова версія опису довідника після збереження.</summary>
 /// <param name="DefinitionVersion">Версія опису; росте від зміни складу полів і правил.</param>

@@ -41148,6 +41148,13 @@
       "SetValidityRequest": {
         "description": "Запит на зміну вікна дії запису довідника.",
         "properties": {
+          "baseVersion": {
+            "description": "Version the dates were read with (`RegistryEntryDetailDto.Version`). A date of this save that was changed since is\n`409 entryFieldsChanged`; `null` - not compared.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "from": {
             "description": "Початок дії; `null` — без обмеження.",
             "format": "date",

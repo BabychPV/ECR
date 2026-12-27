@@ -388,12 +388,34 @@ export function ValidityEditor({
 
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-  const [loadedFor, setLoadedFor] = useState<number | null>(null);
+  // What the dialog was opened with; `version` is `undefined` until the record itself has been read.
+  const [opening, setOpening] = useState<{ readonly id: number; readonly version?: string | null } | null>(null);
 
-  if (entry !== null && loadedFor !== entry.id) {
-    setLoadedFor(entry.id);
+  // D01: the list the dialog was opened from may be old. The dates and the version of the save are those of the record as it is now.
+  const detail = useQuery({
+    queryKey: registryEntryKey(registryCode, entry?.id ?? 0),
+    queryFn: () =>
+      apiFetch<RegistryEntryDetailDto>(
+        `/api/v1/registries/${encodeURIComponent(registryCode)}/entries/${String(entry?.id ?? 0)}`,
+      ),
+    enabled: entry !== null,
+    gcTime: 0,
+    staleTime: 0,
+  });
+
+  if (entry === null) {
+    // The next opening reads the record again, also when it is the same one.
+    if (opening !== null) setOpening(null);
+  } else if (opening?.id !== entry.id) {
+    setOpening({ id: entry.id });
     setFrom(entry.validFrom ?? '');
     setTo(entry.validTo ?? '');
+  } else if (opening.version === undefined && detail.data !== undefined && !detail.isFetching) {
+    // Once: a later read behind the open dialog must not pass the typed dates off as an answer to somebody else's.
+    setOpening({ id: entry.id, version: detail.data.version ?? null });
+    // A date typed while the record was being read stays.
+    if (from === (entry.validFrom ?? '')) setFrom(detail.data.validFrom ?? '');
+    if (to === (entry.validTo ?? '')) setTo(detail.data.validTo ?? '');
   }
 
   const save = useMutation({
@@ -407,6 +429,7 @@ export function ValidityEditor({
             // string: the server's `DateOnly?` tells them apart, and `''` would give 400.
             from: from.length === 0 ? null : from,
             to: to.length === 0 ? null : to,
+            baseVersion: opening?.version ?? null,
           } satisfies SetValidityRequest),
         },
       ),
@@ -423,6 +446,8 @@ export function ValidityEditor({
 
   return (
     <Modal opened={entry !== null} onClose={onClose} title={t('registries.validity')}>
+      {detail.error !== null && <ErrorAlert error={detail.error} onRetry={() => void detail.refetch()} />}
+
       <Suspense fallback={<Skeleton height="var(--ecr-ctl-height)" />}>
         <DateOnlyInput
           label={t('registries.validFrom')}
@@ -444,6 +469,7 @@ export function ValidityEditor({
           {t('common.cancel')}
         </Button>
         <Button
+          disabled={entry !== null && opening?.version === undefined}
           loading={saveLoading}
           onClick={() => {
             // ⛔ B145b: a closing dialog (`entry` already cleared, `Modal` still ~200 ms in the DOM) sends no request —

@@ -58698,7 +58698,7 @@ export interface components {
         RegistryEntryUpsertDto: {
             /**
              * @description Version the form was opened with (`RegistryEntryDetailDto.Version`). A field of this save that was changed since is
-             * `409 entryFieldsChanged`, changes of other fields stay;
+             *     `409 entryFieldsChanged`, changes of other fields stay;
              *     `null` - not compared.
              */
             baseVersion?: null | string;
@@ -61946,6 +61946,11 @@ export interface components {
         };
         /** @description Запит на зміну вікна дії запису довідника. */
         SetValidityRequest: {
+            /**
+             * @description Version the dates were read with (`RegistryEntryDetailDto.Version`). A date of this save that was changed since is
+             *     `409 entryFieldsChanged`; `null` - not compared.
+             */
+            baseVersion?: null | string;
             /**
              * Format: date
              * @description Початок дії; `null` — без обмеження.
