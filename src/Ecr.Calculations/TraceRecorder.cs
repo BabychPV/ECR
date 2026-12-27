@@ -273,9 +273,9 @@ public sealed record TraceTableRead(
 /// <param name="Cell">Адреса комірки — лише для <c>@Arg</c>.</param>
 /// <param name="SubstanceEntryId">Речовина, для якої резолвилася константа.</param>
 /// <param name="PeriodOffset">Зсув періоду; ненульовий лише для <c>[Period-1].X</c>.</param>
-/// <param name="ByMonthOnly">
-/// The step reads the cell by month (<c>row.X[m]</c>) and not by the code of its column. The step shows it; it takes no row of the stored
-/// inputs of the run, which would be one per row and month.
+/// <param name="ShownOnly">
+/// The step reads the cell only by month (<c>row.X[m]</c>) or inside <c>a ? b : c</c>. The step shows it; it takes no row of the stored inputs
+/// of the run, which would grow by one per row and month.
 /// </param>
 public sealed record TraceInput(
     TraceInputKind Kind,
@@ -285,7 +285,7 @@ public sealed record TraceInput(
     TraceCell? Cell = null,
     long? SubstanceEntryId = null,
     int PeriodOffset = 0,
-    bool ByMonthOnly = false);
+    bool ShownOnly = false);
 
 /// <summary>Комірка, з якої прийшов аргумент.</summary>
 /// <param name="TableInstanceId">Таблиця документа.</param>
