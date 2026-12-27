@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
+using Ecr.Infrastructure.Jobs;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
