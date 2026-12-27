@@ -77,16 +77,18 @@ public sealed class DocumentCalcStatusStore(
         ];
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<ActiveRecalculationFact>> ActiveAsync(long documentId, int year, CancellationToken ct)
+    public async Task<ActiveRecalculations> ActiveAsync(long documentId, int year, CancellationToken ct)
     {
         var (code, formulas) = (JobListKinds.RecalculationJobCode, JobListKinds.FormulaRecalculationJobCode);
 
         // First the jobs of the project that name the document, then its own: a job that hands over in between is seen there.
-        var named = (await db.Database
-                .SqlQueryRaw<NamedMonth>(ProjectMonthsJobs.LiveMonthsOfDocumentSql, new SqlParameter("@doc", documentId))
-                .ToListAsync(ct).ConfigureAwait(false))
-            .Where(m => m.PeriodKey / 100 == year)
-            .ToLookup(m => m.JobId, m => m.PeriodKey);
+        var months = await db.Database
+            .SqlQueryRaw<NamedMonth>(NamedMonthsSql, new SqlParameter("@doc", documentId))
+            .ToListAsync(ct).ConfigureAwait(false);
+        var readAt = DateTime.SpecifyKind(months[0].ReadAt, DateTimeKind.Utc);
+        var named = months
+            .Where(m => m.JobId is not null && m.PeriodKey / 100 == year)
+            .ToLookup(m => m.JobId!, m => m.PeriodKey!.Value);
         var live = db.JobProgresses.AsNoTracking().Where(p => p.State == Queued || p.State == Running);
         var jobs = live.Where(p => p.DocumentId == documentId && (p.JobCode == code || p.JobCode == formulas));
         if (named.Count > 0)
@@ -111,7 +113,7 @@ public sealed class DocumentCalcStatusStore(
 
         rows.RemoveRange(Math.Min(rows.Count, MaxActive), Math.Max(0, rows.Count - MaxActive));
 
-        return
+        return new ActiveRecalculations(readAt,
         [
             .. rows.Select(r =>
             {
@@ -121,7 +123,7 @@ public sealed class DocumentCalcStatusStore(
                     r.JobId, r.State, r.Percent, r.TargetKey, r.CreatedByUserId, r.Name, r.CreatedAt,
                     r.State == Running ? r.StartedAt : null, done, total, current);
             }),
-        ];
+        ]);
 
         async Task<List<ActiveRow>> PageAsync(IQueryable<JobProgress> of)
         {
@@ -300,8 +302,16 @@ public sealed class DocumentCalcStatusStore(
     /// <summary>What a payload that is not sent with every answer says: whether the job holds the year, and its month.</summary>
     private sealed record LongPayload(bool HoldsYear, int? PeriodKey);
 
-    /// <summary>A month of the document named by a job of the project.</summary>
-    private sealed record NamedMonth(string JobId, string TargetKey, string State, int PeriodKey);
+    /// <summary>
+    /// The moment of the reading and the months of the document named by jobs of its project: one statement, so the moment costs no trip of its
+    /// own. Without such a job it is one row with the moment alone.
+    /// </summary>
+    private static readonly string NamedMonthsSql =
+        "SELECT clock.ReadAt, months.JobId, months.PeriodKey\n  FROM (SELECT SYSUTCDATETIME() AS ReadAt) AS clock\n OUTER APPLY (\n"
+        + ProjectMonthsJobs.LiveMonthsOfDocumentSql + "\n) AS months";
+
+    /// <summary>A month of the document named by a job of the project; without a job only the moment.</summary>
+    private sealed record NamedMonth(DateTime ReadAt, string? JobId, int? PeriodKey);
 
     /// <summary>
     /// Шкала ланцюжка року з payload кроку (черга в базі, D-561/D-564): зроблені місяці, разом, місяць кроку. Quartz (payload

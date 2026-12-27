@@ -73,8 +73,10 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests
             Substitute.For<IDocumentSheetCopyStore>()));
         var clock = Substitute.For<IClock>();
         clock.UtcNow.Returns(HoldNow);
+        var store = Substitute.For<IDocumentCalcStatusStore>();
+        store.ActiveAsync(document.DocumentId, March / 100, Arg.Any<CancellationToken>()).Returns(new ActiveRecalculations(HoldNow, []));
         return new GetDocumentCalcStatusHandler(
-            access, user, Substitute.For<IDocumentCalcStatusStore>(), stale, clock, cache: cache, gate: gate);
+            access, user, store, stale, clock, cache: cache, gate: gate);
     }
 
     private sealed class StoppedTime : ISystemClock

@@ -673,17 +673,17 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
             var connection = (SqlConnection)db.Database.GetDbConnection();
             await connection.OpenAsync().ConfigureAwait(true);
             connection.StatisticsEnabled = true;
-            Assert.Single(await store.ActiveAsync(s.Document.DocumentId, 2025, default).ConfigureAwait(true));
-            Assert.Empty(await store.ActiveAsync(s.Document.DocumentId, Anchor / 100, default).ConfigureAwait(true));
+            Assert.Single((await store.ActiveAsync(s.Document.DocumentId, 2025, default).ConfigureAwait(true)).Jobs);
+            Assert.Empty((await store.ActiveAsync(s.Document.DocumentId, Anchor / 100, default).ConfigureAwait(true)).Jobs);
 
             connection.ResetStatistics();
-            var again = Assert.Single(await store.ActiveAsync(s.Document.DocumentId, 2025, default).ConfigureAwait(true));
+            var again = Assert.Single((await store.ActiveAsync(s.Document.DocumentId, 2025, default).ConfigureAwait(true)).Jobs);
             Assert.Equal(202503, again.CurrentPeriodKey);
             Assert.InRange((long)connection.RetrieveStatistics()["BytesReceived"]!, 1, 20_000);
 
             var more = payload.Replace("],", $",{{\"rowId\":1,\"columnDefId\":1,\"periodKey\":{Num(Anchor)}}}],", StringComparison.Ordinal);
             await db.JobProgresses.Where(p => p.JobId == id).ExecuteUpdateAsync(u => u.SetProperty(p => p.Payload, more)).ConfigureAwait(true);
-            Assert.Single(await store.ActiveAsync(s.Document.DocumentId, Anchor / 100, default).ConfigureAwait(true));
+            Assert.Single((await store.ActiveAsync(s.Document.DocumentId, Anchor / 100, default).ConfigureAwait(true)).Jobs);
         }
         finally
         {

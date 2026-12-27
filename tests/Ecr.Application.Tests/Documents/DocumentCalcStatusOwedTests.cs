@@ -23,6 +23,11 @@ public sealed class DocumentCalcStatusOwedTests
     private readonly IDocumentCalcStatusStore _store = Substitute.For<IDocumentCalcStatusStore>();
     private readonly ManualClock _time = new();
 
+    public DocumentCalcStatusOwedTests()
+        => _store.ActiveAsync(DocumentId, Period / 100, Arg.Any<CancellationToken>()).Returns(Read([]));
+
+    private static ActiveRecalculations Read(IReadOnlyList<ActiveRecalculationFact> jobs) => new(DateTime.UnixEpoch, jobs);
+
     /// <summary>Two people, five questions each: the gate is asked once in the lifetime of the answer, whichever answer it is.</summary>
     /// <remarks>Mutation: do not keep the answer of the gate - 10 questions instead of 1.</remarks>
     [Theory]
@@ -85,7 +90,7 @@ public sealed class DocumentCalcStatusOwedTests
         IReadOnlyList<ActiveRecalculationFact> none = [];
         IReadOnlyList<ActiveRecalculationFact> one =
             [new ActiveRecalculationFact("job-1", "Running", 0, null, 7, null, DateTime.UnixEpoch, null, null, null, Period)];
-        _store.ActiveAsync(DocumentId, Period / 100, Arg.Any<CancellationToken>()).Returns(none, one, none);
+        _store.ActiveAsync(DocumentId, Period / 100, Arg.Any<CancellationToken>()).Returns(Read(none), Read(one), Read(none));
         Holds(CascadePendingReason.None);
         using var cache = Cache();
         var handler = Handler(7, cache);
@@ -146,7 +151,7 @@ public sealed class DocumentCalcStatusOwedTests
             IReadOnlyList<ActiveRecalculationFact> none = [];
             IReadOnlyList<ActiveRecalculationFact> one =
                 [new ActiveRecalculationFact("job-1", "Running", 0, null, 7, null, DateTime.UnixEpoch, null, null, null, Period)];
-            _store.ActiveAsync(DocumentId, Period / 100, Arg.Any<CancellationToken>()).Returns(one, none);
+            _store.ActiveAsync(DocumentId, Period / 100, Arg.Any<CancellationToken>()).Returns(Read(one), Read(none));
             Assert.False(await TellsAsync(handler));
         }
 

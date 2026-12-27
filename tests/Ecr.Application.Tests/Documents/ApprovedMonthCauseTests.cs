@@ -65,7 +65,7 @@ public sealed class ApprovedMonthCauseTests
         var name = new LocalizedText(new Dictionary<string, string> { ["en"] = "Gas" });
         var cause = new ApprovedReadsCause(true, [new ApprovedVersionChange(3, "GAS", name, "1.0", "2.0", Now)], 6);
         var store = Substitute.For<IDocumentCalcStatusStore>();
-        store.ActiveAsync(DocumentId, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(Array.Empty<ActiveRecalculationFact>());
+        store.ActiveAsync(DocumentId, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new ActiveRecalculations(Now, []));
         store.LastFailuresAsync(DocumentId, Arg.Any<DateTime>(), Arg.Any<CancellationToken>()).Returns(Array.Empty<RecalculationFailureFact>());
         store.ApprovedReadsChangedAsync(DocumentId, Arg.Any<CancellationToken>()).Returns(new[] { new StaleMonthFact(March, Now, cause) });
 
