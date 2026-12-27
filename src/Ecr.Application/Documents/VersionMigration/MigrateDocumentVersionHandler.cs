@@ -3204,10 +3204,17 @@ public sealed class MigrateDocumentVersionHandler(
         // An entry that isn't found has no registry to ask about, so it is not told either.
         var names = (await registries.FindEntriesByIdsAsync(ids, ct).ConfigureAwait(false))
             .Where(e => !Registries.RegistryAccess.IsDeniedIn(profile, e.RegistryDefId, dto.ProjectId))
-            .ToDictionary(e => e.Id, e => e.DisplayL10n.Get(currentUser.Language) is { Length: > 0 } name ? name : e.Code);
+            .ToDictionary(e => e.Id, e => (Name: e.DisplayL10n.Get(currentUser.Language) is { Length: > 0 } name ? name : e.Code, e.Code));
         var seen = dto.NonMonthConflicts!.Where(c => c.Values.All(v => v.RegistryEntryId is not { } id || names.ContainsKey(id)))
-            .Select(c => c with { Values = [.. c.Values.Select(v => v.RegistryEntryId is { } id ? v with { Value = names[id] } : v)] })
+            .Select(c => c with { Values = [.. c.Values.Select(v => v.RegistryEntryId is { } id ? v with { Value = Told(c, id) } : v)] })
             .ToList();
+
+        // Two entries of one name are told apart by the code: otherwise the cell would look the same in both months.
+        string Told(NonMonthConflictItem cell, long id)
+            => cell.Values.Any(v => v.RegistryEntryId is { } other && other != id && names[other].Name == names[id].Name)
+                ? $"{names[id].Name} ({names[id].Code})"
+                : names[id].Name;
+
         return seen.Count == dto.NonMonthConflicts!.Count
             ? dto with { NonMonthConflicts = seen }
             : dto with

@@ -4,6 +4,7 @@ using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
 using Ecr.Application.Templates;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
@@ -60,6 +61,30 @@ public sealed partial class DocumentVersionMigrationStore
                             WHERE o.PeriodKey = v.PeriodKey AND o.TableRowId = v.TableRowId AND o.ColumnDefId = v.ColumnDefId)
         """;
 
+    /// <summary>The parts by permit of the cells in @gone.</summary>
+    private const string ForgetPermitPartsSql = """
+        DELETE p
+          FROM @gone AS g
+          JOIN doc.CellPermitPart AS p
+            ON p.PeriodKey = g.PeriodKey AND p.DocumentId = g.DocumentId AND p.TableDefId = g.TableDefId AND p.RowKey = g.RowKey
+               AND p.ColumnDefId = g.ColumnDefId AND (p.SheetCopyId = g.SheetCopyId OR (p.SheetCopyId IS NULL AND g.SheetCopyId IS NULL))
+        OPTION (RECOMPILE);
+        """;
+
+    /// <summary>The same for the cells a calculation of a month has emptied.</summary>
+    internal const string ForgetPermitPartsOfMonthSql = """
+        DECLARE @gone TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, DocumentId bigint NOT NULL,
+                             TableDefId int NOT NULL, SheetCopyId bigint NULL, RowKey nvarchar(100) NOT NULL,
+                             PRIMARY KEY (PeriodKey, TableRowId, ColumnDefId));
+        INSERT INTO @gone (PeriodKey, TableRowId, ColumnDefId, DocumentId, TableDefId, SheetCopyId, RowKey)
+        SELECT r.PeriodKey, r.Id, j.c, i.DocumentId, i.TableDefId, i.SheetCopyId, r.RowKey
+          FROM OPENJSON(@cells) WITH (r bigint, c int) AS j
+          JOIN doc.TableRow AS r ON r.PeriodKey = @periodKey AND r.Id = j.r
+          JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+        OPTION (RECOMPILE);
+
+        """ + ForgetPermitPartsSql;
+
     /// <summary>One portion of the numbers, with the parts by permit that divided them.</summary>
     internal const string TakeNumbersWithoutFormulaSql = WithoutFormulaColumnsSql + """
 
@@ -77,12 +102,9 @@ public sealed partial class DocumentVersionMigrationStore
           FROM @gone AS g
           JOIN doc.CellValue AS v ON v.PeriodKey = g.PeriodKey AND v.TableRowId = g.TableRowId AND v.ColumnDefId = g.ColumnDefId
         OPTION (RECOMPILE);
-        DELETE p
-          FROM @gone AS g
-          JOIN doc.CellPermitPart AS p
-            ON p.PeriodKey = g.PeriodKey AND p.DocumentId = g.DocumentId AND p.TableDefId = g.TableDefId AND p.RowKey = g.RowKey
-               AND p.ColumnDefId = g.ColumnDefId AND (p.SheetCopyId = g.SheetCopyId OR (p.SheetCopyId IS NULL AND g.SheetCopyId IS NULL))
-        OPTION (RECOMPILE);
+
+        """ + ForgetPermitPartsSql + """
+
         SELECT PeriodKey, TableRowId, ColumnDefId, DocumentId, RowKey, ValueNumeric, ValueString FROM @gone;
         """;
 
@@ -164,6 +186,21 @@ public sealed partial class DocumentVersionMigrationStore
                 ])
             .ToListAsync(ct)
             .ConfigureAwait(false);
+
+    /// <summary>The parts by permit of the cells a calculation has emptied.</summary>
+    internal static Task<int> ForgetPermitPartsAsync(EcrDbContext db, int periodKey, IReadOnlyCollection<CellAddress> cells, CancellationToken ct)
+        => cells.Count == 0
+            ? Task.FromResult(0)
+            : db.Database.ExecuteSqlRawAsync(
+                ForgetPermitPartsOfMonthSql,
+                [
+                    new SqlParameter("@periodKey", periodKey),
+                    new SqlParameter("@cells", System.Data.SqlDbType.NVarChar, -1)
+                    {
+                        Value = JsonSerializer.Serialize(cells.Select(c => new { r = c.TableRowId, c = c.ColumnDefId })),
+                    },
+                ],
+                ct);
 
     private sealed record RollupInto(int ColumnDefId, string Code, string? MapJson);
 

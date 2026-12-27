@@ -568,7 +568,7 @@ public sealed class RelationRollupRecalculationTests(SqlServerFixture sql)
     }
 
     /// <summary>What is derived from a version is read every time; the rest is as in the other tests.</summary>
-    private sealed class LoadingCache(IMetadataCache inner) : IMetadataCache
+    internal sealed class LoadingCache(IMetadataCache inner) : IMetadataCache
     {
         public Task<TemplateVersionSnapshot> GetAsync(int templateVersionId, CancellationToken ct) => inner.GetAsync(templateVersionId, ct);
 

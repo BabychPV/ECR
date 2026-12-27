@@ -2245,6 +2245,11 @@ public sealed partial class RecalculationService(
                     .ConfigureAwait(false);
             }
 
+            if (pending.WithoutFormula is { } gone)
+            {
+                await formulaOverrides!.ForgetPermitPartsAsync(periodKey, gone.Cells, token).ConfigureAwait(false);
+            }
+
             if (marks is not null && (marks.Touched || approved!.Count > 0))
             {
                 // A row with a month of its own that is in the pass is written: those of approved months are apart (ApprovedRows).

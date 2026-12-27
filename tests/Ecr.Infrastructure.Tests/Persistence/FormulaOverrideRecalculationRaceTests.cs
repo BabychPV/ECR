@@ -563,7 +563,7 @@ public sealed class FormulaOverrideRecalculationRaceTests(SqlServerFixture sql)
 
         var metadata = Substitute.For<IMetadataCache>();
         metadata.GetAsync(doc.TemplateVersionId, Arg.Any<CancellationToken>()).Returns(snapshot);
-        return metadata;
+        return new RelationRollupRecalculationTests.LoadingCache(metadata);
     }
 
     private static ColumnDef Column(TestDocument doc, int ordinal, string code, CellDataType type)

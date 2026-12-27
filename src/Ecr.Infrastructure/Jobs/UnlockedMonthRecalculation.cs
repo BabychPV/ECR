@@ -6,6 +6,7 @@ using Ecr.Application.Documents;
 using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
@@ -39,7 +40,7 @@ public sealed partial class UnlockedMonthRecalculation(
         if (scope is { Returned: { } sheet, DocumentId: { } document, PeriodKeys: { } returned })
         {
             // A result of the whole year and the rows with a month are worked out in the first month, and the approval of this month kept them.
-            var again = (await WithFirstMonthAsync(scope.ProjectId, returned, sheet.SheetDefId, ct).ConfigureAwait(false))
+            var again = (await WithFirstMonthAsync(scope.ProjectId, returned, db.SheetDefs.Where(s => s.Id == sheet.SheetDefId), ct).ConfigureAwait(false))
                 .Select(p => new CalculationTarget(document, new PeriodKey(p)))
                 .Except(targets)
                 .ToList();
@@ -54,6 +55,20 @@ public sealed partial class UnlockedMonthRecalculation(
                     .ConfigureAwait(false);
                 targets = [.. targets, .. added];
             }
+        }
+        else if (scope is { InsideOpenWindow: true, DocumentId: { } opened, PeriodKeys: { } keys })
+        {
+            // Nothing is out of date here: a closed month was calculated all the time. Only a number nothing gives any more was kept, and it goes now.
+            var sheets = db.SheetDefs.Where(s => db.TableInstances.Any(
+                i => i.DocumentId == opened && keys.Contains(i.PeriodKeyValue) && db.TableDefs.Any(t => t.Id == i.TableDefId && t.SheetDefId == s.Id)));
+            targets = await trigger
+                .FilterRecalculableAsync(
+                    [
+                        .. (await WithFirstMonthAsync(scope.ProjectId, keys, sheets, ct).ConfigureAwait(false))
+                            .Select(p => new CalculationTarget(opened, new PeriodKey(p))).Union(targets),
+                    ], ct)
+                .ConfigureAwait(false);
+            sourceMonths = null;
         }
         else if (scope.Returned is null)
         {
@@ -101,12 +116,12 @@ public sealed partial class UnlockedMonthRecalculation(
 
     /// <summary>
     /// Which months write what is returned: the returned months, and the first month of their year when the sheet keeps something of them there -
-    /// a methodology result or a formula in a column without a month, or rows that have the returned month (<see cref="RowMonthAnchors"/>). Such a column
-    /// counts also when it is bound to nothing now: the approval kept its number, and what reads that number has to be calculated without it.
+    /// a number in a computed column without a month, or rows that have the returned month (<see cref="RowMonthAnchors"/>). Such a column counts also when
+    /// nothing fills it now, no methodology and no formula: the approval kept its number, and what reads that number has to be calculated without it.
     /// </summary>
     /// <remarks>⛔ The one rule for a return: what is worked out in the first month for another reason is added here, not queued beside it.</remarks>
     private async Task<IReadOnlyCollection<int>> WithFirstMonthAsync(
-        int projectId, IReadOnlyCollection<int> returned, int sheetDefId, CancellationToken ct)
+        int projectId, IReadOnlyCollection<int> returned, IQueryable<SheetDef> sheets, CancellationToken ct)
     {
         var months = returned.Select(p => new PeriodKey(p).Sequence).Distinct().ToList();
         var ofTheYear = NumbersOfYear.TablesOf(db.FormulaDefs, db.ColumnDefs, db.TableRelations);
@@ -114,8 +129,9 @@ public sealed partial class UnlockedMonthRecalculation(
                 from t in db.TableDefs.AsNoTracking()
                 join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
                 join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
-                where s.Id == sheetDefId && !t.IsDeleted && v.Layout == TemplateLayout.YearWithMonthColumns
-                      && (db.ColumnDefs.Any(c => c.TableDefId == t.Id && !c.IsMonthColumn && !c.IsDeleted && c.DataType == CellDataType.Calculated)
+                where sheets.Any(x => x.Id == s.Id) && !t.IsDeleted && v.Layout == TemplateLayout.YearWithMonthColumns
+                      && (db.ColumnDefs.Any(c => c.TableDefId == t.Id && !c.IsMonthColumn && !c.IsDeleted
+                                                    && (c.DataType == CellDataType.Calculated || c.DataType == CellDataType.Formula))
                           || ofTheYear.Contains(t.Id)
                           || (t.LayoutKind == TableLayoutKind.PerPeriodInstance
                               && db.RowDefs.Any(r => r.TableDefId == t.Id && !r.IsDeleted && r.MonthNumber != null

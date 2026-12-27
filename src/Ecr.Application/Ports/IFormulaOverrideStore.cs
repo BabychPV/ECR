@@ -45,6 +45,12 @@ public interface IFormulaOverrideStore
         long documentId, PeriodKey periodKey, bool approvals, IReadOnlyList<ColumnWithoutFormula> columns, CancellationToken ct)
         => Task.FromResult<IReadOnlyList<NumberWithoutFormula>>([]);
 
+    /// <summary>The parts by permit that divided the numbers of these cells of a month go, as in the move of a project. One command.</summary>
+    /// <param name="periodKey">Month.</param>
+    /// <param name="cells">Cells that were emptied.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task ForgetPermitPartsAsync(PeriodKey periodKey, IReadOnlyCollection<CellAddress> cells, CancellationToken ct) => Task.CompletedTask;
+
     /// <summary>Позначки екземпляра таблиці (лише наявних рядків) з іменем автора — для підказки в сітці.</summary>
     public Task<IReadOnlyList<FormulaOverrideMark>> ReadInstanceAsync(
         long tableInstanceId, PeriodKey periodKey, CancellationToken ct);

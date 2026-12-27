@@ -120,6 +120,10 @@ public sealed class FormulaOverrideStore(EcrDbContext db) : IFormulaOverrideStor
         => DocumentVersionMigrationStore.NumbersWithoutFormulaOfMonthAsync(db, documentId, periodKey.Value, approvals, columns, ct);
 
     /// <inheritdoc />
+    public Task ForgetPermitPartsAsync(PeriodKey periodKey, IReadOnlyCollection<CellAddress> cells, CancellationToken ct)
+        => DocumentVersionMigrationStore.ForgetPermitPartsAsync(db, periodKey.Value, cells, ct);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<FormulaOverrideMark>> ReadInstanceAsync(
         long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
     {
