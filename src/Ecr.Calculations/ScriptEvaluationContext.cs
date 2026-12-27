@@ -529,7 +529,8 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
 
             case "$agg":
                 result = args.Count == 1 && args[0].AsNumber() is { } index
-                    ? Aggregate((int)index, budget)
+                    // The rows of the other table are not among the inputs of the step.
+                    ? Aggregate((int)index, budget).WithoutMiss()
                     : ExpressionValue.Error(ExpressionErrors.BadValue);
                 return true;
 
