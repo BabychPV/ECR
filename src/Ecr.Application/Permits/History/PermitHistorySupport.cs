@@ -155,7 +155,7 @@ internal sealed record PermitHistoryRow(
 internal readonly record struct RowSegmentTarget(int TableDefId, int ColumnDefId)
 {
     /// <summary>
-    /// Колонка дозволу версії екземпляра → її відповідник за шляхом у версії документа (<see cref="IColumnPathMapper"/>, як
+    /// Колонка дозволу версії екземпляра → її відповідник у версії документа (<see cref="PermitColumnTwins"/>, як
     /// переклад читання <see cref="SegmentTranslation"/>, лише у зворотний бік). Версії збігаються, немає відповідника або
     /// немає залежностей (тести) — Id як є.
     /// </summary>
@@ -188,15 +188,10 @@ internal readonly record struct RowSegmentTarget(int TableDefId, int ColumnDefId
             return own;
         }
 
-        var map = await mapper.MapToVersionAsync([column.Id], segmentsVersionId, ct).ConfigureAwait(false);
-        if (!map.TryGetValue(column.Id, out var mapped))
-        {
-            // Колонки в чинній версії немає: перенос прибрав і її історію — пишемо, як до B2, на Id екземпляра.
-            return own;
-        }
-
+        // Колонки в чинній версії немає: перенос прибрав і її історію — пишемо, як до B2, на Id екземпляра.
         var current = await metadata.GetAsync(segmentsVersionId, ct).ConfigureAwait(false);
-        return current.ColumnsById.TryGetValue(mapped, out var target) ? new RowSegmentTarget(target.TableDefId, mapped) : own;
+        var map = await PermitColumnTwins.InVersionAsync([column.Id], documentId, current, mapper, ct).ConfigureAwait(false);
+        return map.TryGetValue(column.Id, out var mapped) ? new RowSegmentTarget(current.ColumnsById[mapped].TableDefId, mapped) : own;
     }
 }
 
@@ -648,6 +643,68 @@ internal static class PermitHistoryReader
 }
 
 /// <summary>
+/// F10, B12: the permit column in another version of the document. A move may give the column or its table another code and takes the permit changes along,
+/// so the same code is not enough: the renames the moves of the document's project kept come first (<see cref="IColumnPathMapper.LineageAsync"/>). The
+/// report views do the same in <c>rpt.fn_PermitColumnsNow</c>.
+/// </summary>
+internal static class PermitColumnTwins
+{
+    /// <summary>The columns as they stand in <paramref name="target"/>; a column that version does not have is absent.</summary>
+    /// <remarks>Nothing is asked when all of them are of that version; else one command, and one more in a project with renames.</remarks>
+    /// <param name="columnIds">Permit columns of any version.</param>
+    /// <param name="documentId">Document: only the renames of its project count.</param>
+    /// <param name="target">Snapshot of the wanted version.</param>
+    /// <param name="mapper">Columns of the other versions.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Column → column of <paramref name="target"/>.</returns>
+    public static async Task<Dictionary<int, int>> InVersionAsync(
+        IReadOnlyCollection<int> columnIds, long documentId, TemplateVersionSnapshot target, IColumnPathMapper mapper, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(columnIds);
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(mapper);
+        var twins = columnIds.Where(target.ColumnsById.ContainsKey).Distinct().ToDictionary(id => id, id => id);
+        var others = columnIds.Where(id => !twins.ContainsKey(id)).Distinct().ToList();
+        if (others.Count == 0)
+        {
+            return twins;
+        }
+
+        var lineage = await mapper.LineageAsync(others, documentId, ct).ConfigureAwait(false);
+        var several = new Dictionary<int, List<int>>();
+        foreach (var id in others)
+        {
+            List<int> there = lineage.TryGetValue(id, out var linked)
+                ? [.. linked.Where(c => target.ColumnsById.TryGetValue(c, out var column) && !column.IsDeleted)]
+                : [];
+            if (there.Count == 1)
+            {
+                twins[id] = there[0];
+            }
+            else if (there.Count > 1)
+            {
+                several[id] = there;
+            }
+        }
+
+        if (several.Count > 0)
+        {
+            // Several columns of that version lead to this one: only the one under the same codes is certain.
+            var sameCodes = await mapper.MapToVersionAsync([.. several.Keys], target.TemplateVersionId, ct).ConfigureAwait(false);
+            foreach (var (id, there) in several)
+            {
+                if (sameCodes.TryGetValue(id, out var same) && there.Contains(same))
+                {
+                    twins[id] = same;
+                }
+            }
+        }
+
+        return twins;
+    }
+}
+
+/// <summary>
 /// ✎ B2 L2 (знахідка 6): переклад Id цілей сегментів історії дозволу у версію ПЕРІОДУ. Сегменти (<c>doc.PermitSegment</c>) після
 /// переносу «з місяця» лежать на Id ЧИННОЇ версії для всіх періодів, а екземпляри таблиць, комірки й знімок старого періоду —
 /// на старій; без перекладу історія дозволу старого місяця порожня.
@@ -690,8 +747,7 @@ internal sealed class SegmentTranslation
         var columnIds = segments.Select(s => s.Segment.ColumnDefId).OfType<int>().Distinct().ToList();
         var columnMap = columnIds.Count == 0
             ? new Dictionary<int, int>()
-            : (await mapper.MapToVersionAsync(columnIds, period.TemplateVersionId, ct).ConfigureAwait(false))
-                .ToDictionary(p => p.Key, p => p.Value);
+            : await PermitColumnTwins.InVersionAsync(columnIds, segments[0].Segment.DocumentId, period, mapper, ct).ConfigureAwait(false);
         var tableMap = TablesOf(columnMap, period);
 
         var fieldByCode = period.HeaderFields.Where(f => !f.IsDeleted).GroupBy(f => f.Code, StringComparer.Ordinal)
@@ -724,14 +780,14 @@ internal sealed class SegmentTranslation
     {
         ArgumentNullException.ThrowIfNull(segments);
         ArgumentNullException.ThrowIfNull(period);
-        var columnIds = segments.Select(s => s.ColumnDefId).OfType<int>().Distinct().ToList();
+        var rows = segments.Where(s => s.ColumnDefId is not null).ToList();
+        var columnIds = rows.Select(s => s.ColumnDefId!.Value).Distinct().ToList();
         if (mapper is null || columnIds.TrueForAll(period.ColumnsById.ContainsKey))
         {
             return Identity;
         }
 
-        var columnMap = (await mapper.MapToVersionAsync(columnIds, period.TemplateVersionId, ct).ConfigureAwait(false))
-            .ToDictionary(p => p.Key, p => p.Value);
+        var columnMap = await PermitColumnTwins.InVersionAsync(columnIds, rows[0].DocumentId, period, mapper, ct).ConfigureAwait(false);
         return new SegmentTranslation(columnMap, TablesOf(columnMap, period), null);
     }
 

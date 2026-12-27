@@ -235,12 +235,56 @@ public sealed class ClosedProjectBindingChangeTests(SqlServerFixture sql)
         Assert.Equal(!months, await check.CalculationBindings.AnyAsync(b => b.TableDefId == f.Document.TableDefId && b.MethodologyId == other));
     }
 
+    /// <summary>
+    /// E17: the result of a methodology belongs to a month, and a column kept once for the year cannot hold it. A version with such a binding is not
+    /// published, so a published one takes none either; its month columns do, and a draft may still change its layout.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, true)]
+    [Trait("Finding", "E17")]
+    public async Task A_column_kept_once_for_the_year_takes_no_methodology_in_a_published_version(bool published, bool monthColumn, bool taken)
+    {
+        var f = await ArrangeAsync();
+        var other = await PublishedMethodologyAsync(f.Builder, "YC", Now.AddDays(-10));
+        await using var db = f.Builder.CreateContext();
+        await db.Database.ExecuteSqlAsync($"""
+            UPDATE cfg.TableDef SET LayoutKind = {(byte)TableLayoutKind.MonthsInColumns} WHERE Id = {f.Document.TableDefId};
+            UPDATE cfg.ColumnDef SET DataType = {(byte)CellDataType.Calculated}, IsMonthColumn = {monthColumn}, MonthNumber = {(monthColumn ? (int?)1 : null)}
+             WHERE Id = {f.Document.ColumnDefIds[1]};
+            UPDATE cfg.TemplateVersion SET Layout = {(byte)TemplateLayout.YearWithMonthColumns} WHERE Id = {f.Document.TemplateVersionId};
+            """);
+        if (published)
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = {Now}, PublishedByUserId = 1 WHERE Id = {f.Document.TemplateVersionId}");
+        }
+
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        var save = () => SaveBindingAsync(db, f, other, new MetadataCache(memory, db));
+
+        if (taken)
+        {
+            await save();
+        }
+        else
+        {
+            var refused = await Assert.ThrowsAsync<BusinessRuleException>(save);
+            Assert.Equal("err.ECR-TMPL-0422.yearLayoutNonMonthBinding", refused.Details!["messageKey"]);
+        }
+
+        await using var check = f.Builder.CreateContext();
+        Assert.Equal(taken, await check.CalculationBindings.AnyAsync(b => b.TableDefId == f.Document.TableDefId && b.MethodologyId == other));
+    }
+
     private static async Task SaveBindingAsync(
         EcrDbContext db, Fixture f, int methodologyId, IMetadataCache? metadata = null, IMonthColumnRouter? router = null,
         ICalculationTrigger? trigger = null)
     {
         var column = f.Document.ColumnDefIds[1];
-        await db.Database.ExecuteSqlAsync($"UPDATE cfg.ColumnDef SET DataType = {(byte)CellDataType.Calculated} WHERE Id = {column};");
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE cfg.ColumnDef SET DataType = {(byte)CellDataType.Calculated} WHERE Id = {column} AND DataType <> {(byte)CellDataType.Calculated};");
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(9, Arg.Any<CancellationToken>())
             .Returns(new AccessBuilder { UserId = 9 }.Permission(SaveCalculationBindingHandler.Permission).Build());

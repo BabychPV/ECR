@@ -1,7 +1,10 @@
 using Ecr.Application.ReportDatasets;
 using Ecr.Domain.Entities.ReportDatasets;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Reporting;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Reporting;
@@ -318,6 +321,66 @@ public sealed partial class ReportViewYearComputedTests
         finally
         {
             await CleanupAsync();
+        }
+    }
+
+    /// <summary>
+    /// The bounds begin in one year and end in another: the year between them lies inside whole, so its total is the number of the months asked for
+    /// and stands, with the lowest status of these months. The year that the bounds cut has none.
+    /// </summary>
+    [Theory]
+    [InlineData("Y_TOTAL", "R1")]
+    [InlineData("SHARED", "R2")] // a formula of one cell
+    [Trait("Requirement", "area-f-owner-month-once")]
+    [Trait("Finding", "E13")]
+    public async Task Bounds_over_a_whole_year_keep_its_total(string total, string rowKey)
+    {
+        try
+        {
+            var (tpl, v, doc) = await YearSheetAsync(layout: 1, firstMonth: 1, computed: true, sharedInR2: FormulaScope.Cell);
+            await using (var db = _sql.CreateContext())
+            {
+                var projectId = await db.Documents.Where(d => d.Id == doc).Select(d => d.ProjectId).FirstAsync();
+                for (byte month = 1; month <= 12; month++)
+                {
+                    var start = new DateOnly(2098, month, 1);
+                    db.Periods.Add(new Period(projectId, PeriodKey.Create(2098, month), month, start, start.AddMonths(1).AddDays(-1)));
+                }
+
+                await db.SaveChangesAsync();
+            }
+
+            for (var month = 1; month <= 12; month++)
+            {
+                await InstanceAsync(doc, 209800 + month, v.TableId);
+            }
+
+            await AddCellAsync(doc, v.TableId, 209801, v.Cols[total], 16, calculated: true, rowKey);
+            await AddCellAsync(doc, v.TableId, 209809, v.Cols["N_M09"], 16, calculated: false, rowKey);
+            await AddCellAsync(doc, v.TableId, 209901, v.Cols[total], 17, calculated: true, rowKey);
+            await StatesAsync(doc, v.TableId, (209801, 2), (209809, 0));
+
+            // Such bounds are refused for a year sheet; a data set has them from the time the template was monthly.
+            await SetLayoutAsync(v.VersionId, 0);
+            await GenerateAsync(v.VersionId, routing: false);
+            var view = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, "N_M01", total, from: 209706, to: 209906);
+            await SetLayoutAsync(v.VersionId, 1);
+            await GenerateAsync(v.VersionId, routing: false);
+            await using (var db = _sql.CreateContext())
+            {
+                await new ReportDatasetViewGenerator(db).GenerateAsync(null, default);
+            }
+
+            var rows = await QueryAsync(
+                $"SELECT _PeriodKey, [Shared], _Status FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'{rowKey}' ORDER BY _PeriodKey");
+
+            Assert.Equal([(209801, (decimal?)16m), (209901, null)], rows.Select(r => ((int)r[0]!, (decimal?)r[1])));
+            Assert.Equal((byte)0, (byte)rows[0][2]!);   // January is approved, September, a part of the total, is a draft
+        }
+        finally
+        {
+            await StatesAsync(_documents.Count == 0 ? 0 : _documents[^1], 0);
+            await CleanupAsync(209801);
         }
     }
 

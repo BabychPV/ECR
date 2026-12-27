@@ -103,8 +103,8 @@ public sealed partial class ProjectTemplateVersionB74GuardTests
         ["src/Ecr.Infrastructure/Persistence/EntriesUnderCodesOfToday.cs"] = 1,
 
         // F222: under which table and column the permit changes of a row lie TODAY: a move takes them along for all months, so the present version is meant.
-        // The version of the month itself comes from its instance.
-        ["src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql"] = 5,
+        // The version of the month itself comes from its instance. The sixth: the same version, where the way of the renames begins (F10, B12).
+        ["src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql"] = 6,
     };
 
     [Fact]

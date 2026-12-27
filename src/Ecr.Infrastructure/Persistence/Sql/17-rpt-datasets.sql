@@ -377,7 +377,8 @@ GO
 --   * rows of monthly versions and of copies of a sheet stay as they are;
 --   * _PeriodKey - the first period of the year, also when the table was opened later; see rpt.fn_DatasetYearList for the filters.
 -- @Used - text that names the columns taken as <alias>.[Column]; only those are in the result. Bounds of the source go inside. When they cut a year
--- in two, its row has the values of the months inside them and what was entered for the whole year, but no total of the year.
+-- in two, its row has the values of the months inside them and what was entered for the whole year, but no total of the year; a year that lies
+-- inside them whole keeps its total.
 CREATE OR ALTER PROCEDURE rpt.usp_DatasetYearSource
     @TemplateCode nvarchar(100), @SheetCode nvarchar(100), @TableCode nvarchar(100), @ObjectId int, @Alias sysname, @Used nvarchar(max),
     @From int, @To int, @Sql nvarchar(max) OUTPUT
@@ -428,6 +429,11 @@ BEGIN
     DECLARE @wide bit = CASE WHEN (SELECT SUM(Bytes) FROM @col) > 6000 THEN 1 ELSE 0 END;
     -- @cut: bounds inside a year (area-f-owner-month-once). The row stays one for the year; the months outside the bounds give it nothing.
     DECLARE @cut nvarchar(100) = CASE WHEN @From % 100 <> 1 OR @To % 100 <> 12 THEN CONCAT(N' BETWEEN ', COALESCE(@From, 0), N' AND ', COALESCE(@To, 999912)) END;
+    -- @cutYear: the row belongs to a year the bounds cut in two (E13); the years between the first and the last whole one lie inside the bounds.
+    DECLARE @wholeFrom int = CASE WHEN @From % 100 <> 1 THEN @From / 100 + 1 ELSE COALESCE(@From / 100, 0) END,
+            @wholeTo int = CASE WHEN @To % 100 <> 12 THEN @To / 100 - 1 ELSE COALESCE(@To / 100, 9999) END;
+    DECLARE @cutYear nvarchar(100) = N'p.IsYear = 1' + CASE WHEN @wholeFrom <= @wholeTo
+        THEN CONCAT(N' AND w.[_PeriodKey] / 100 NOT BETWEEN ', @wholeFrom, N' AND ', @wholeTo) ELSE N'' END;
     UPDATE @col
        SET Pack = CASE WHEN Bytes = 0 THEN N'{0}'
                        WHEN @wide = 1 AND TypeName LIKE N'%date%' THEN N'CONVERT(varchar(60), {0}, 126)'
@@ -481,11 +487,11 @@ BEGIN
            AND n.Name COLLATE DATABASE_DEFAULT IN (
                SELECT cd.Code FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y
                  JOIN cfg.ColumnDef AS cd ON cd.TableDefId = y.TableDefId AND cd.IsDeleted = 0 AND cd.DataType IN (1, 2));
-    -- A total of the year adds up all its months: with bounds inside the year it is not the number of the months asked for, so there is none.
+    -- A total of the year adds up all its months: in a year the bounds cut it is not the number of the months asked for, so there is none.
     IF @cut IS NOT NULL
         UPDATE n
-           SET Cond = CASE WHEN n.IsTotal = 1 THEN N'p.IsFirst = 1 AND p.IsYear = 0'
-                           ELSE N'p.IsFirst = 1 AND NOT (p.IsYear = 1 AND ('
+           SET Cond = CASE WHEN n.IsTotal = 1 THEN N'p.IsFirst = 1 AND NOT (' + @cutYear + N')'
+                           ELSE N'p.IsFirst = 1 AND NOT (' + @cutYear + N' AND ('
                                 + REPLACE(REPLACE(CONCAT(CASE WHEN t.Id IS NOT NULL THEN @totalRows END, CASE WHEN t.Id IS NOT NULL AND c.Id IS NOT NULL THEN N' OR ' END, c.Rows),
                                                   N'a.[_TemplateVersion]', N'w.[_TemplateVersion]'), N'a.[_RowKey]', N'w.[_RowKey]') + N'))' END
           FROM @col AS n LEFT JOIN @rowTotal AS t ON t.Id = n.Id LEFT JOIN @cell AS c ON c.Id = n.Id

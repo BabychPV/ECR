@@ -1211,6 +1211,10 @@ public sealed class SaveCalculationBindingHandler(
         if (isActive && existing?.IsActive != true && templateVersionId is { } ofVersion)
         {
             await RequireNoMonthsInRowsAsync(ofVersion, column, ct).ConfigureAwait(false);
+            if (lockedStatus is TemplateVersionStatus.Published or TemplateVersionStatus.Deprecated)
+            {
+                await RequireNotOnceForYearAsync(ofVersion, columnDefId, column, ct).ConfigureAwait(false);
+            }
         }
 
         // ⛔ F-09: вихід мусить бути оголошений хоч однією версією методології.
@@ -1587,6 +1591,40 @@ public sealed class SaveCalculationBindingHandler(
                 ["tableName"] = table.NameL10n.Labelled(table.Code),
                 ["columnCode"] = column.Code,
                 ["columnName"] = (column.Header ?? new()).Labelled(column.Code),
+            });
+    }
+
+    /// <summary>
+    /// E17: a column kept once for the year has no place for the result of a month, and one that is approved would hold back the number of the others.
+    /// Publishing refuses the same (<c>PublishChecks.CheckYearLayoutPeriodDependence</c>), so it is asked here only of a version that is published
+    /// already: a draft may still change its layout.
+    /// </summary>
+    private async Task RequireNotOnceForYearAsync(int templateVersionId, int columnDefId, BoundColumnRef column, CancellationToken ct)
+    {
+        if (metadata is null)
+        {
+            return;
+        }
+
+        var snapshot = await metadata.GetAsync(templateVersionId, ct).ConfigureAwait(false);
+        var table = snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == column.TableDefId);
+        if (table is null
+            || !snapshot.YearLayout
+            || !snapshot.ColumnsById.TryGetValue(columnDefId, out var target)
+            || !Templates.PublishChecks.HasOneValueForYear(TemplateLayout.YearWithMonthColumns, table.LayoutKind, target.IsMonthColumn))
+        {
+            return;
+        }
+
+        throw new BusinessRuleException(
+            Domain.Errors.ErrorCodes.TemplateInvalid,
+            $"Column {column.Code} of table {table.Code} is kept once for the year: the monthly result of a methodology cannot be bound to it.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-TMPL-0422.yearLayoutNonMonthBinding",
+                ["tableCode"] = table.Code,
+                ["count"] = "1",
+                ["columns"] = column.Code,
             });
     }
 

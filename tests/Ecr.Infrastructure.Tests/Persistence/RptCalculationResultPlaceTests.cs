@@ -7,6 +7,7 @@ using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -75,6 +76,22 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql)
                 SELECT CAST(CAST(r.Value AS int) AS nvarchar(20)) FROM rpt.v_CalculationResult AS r
                  WHERE r.DocumentId IN ({first.DocumentId}, {second.DocumentId}) AND r.Status = 2 ORDER BY r.Value
                 """));
+    }
+
+    /// <summary>I24: the numbers of a deleted copy leave with it; a report by document or by sheet would go on adding them up.</summary>
+    [Fact]
+    [Trait("Finding", "I24")]
+    public async Task A_deleted_copy_of_a_sheet_takes_its_results_along()
+    {
+        var doc = await FirstAsync(LivePeriod);
+        await using (var db = sql.CreateContext())
+        {
+            var copy = await db.DocumentSheets.AsNoTracking().Where(s => s.DocumentId == doc.DocumentId && s.CopyOfId != null).Select(s => s.Id).SingleAsync();
+            await new DocumentSheetCopyStore(db).DeleteCopyAsync(doc.DocumentId, copy, CancellationToken.None);
+        }
+
+        // Those of the original stay, and so does the one that never said where it stands.
+        Assert.Equal([.. FirstPlaces.Where(p => p[..2] is not ("30" or "40"))], await PlacesAsync(doc.DocumentId, "xc"));
     }
 
     /// <summary>
