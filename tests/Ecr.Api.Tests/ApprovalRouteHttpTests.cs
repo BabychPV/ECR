@@ -144,12 +144,18 @@ public sealed class ApprovalRouteHttpTests(SqlServerFixture sql)
             .ConfigureAwait(true);
         using var put = await reader.PutAsJsonAsync(RouteOf(stand.ProjectId), new { roleIds = stand.RoleIds }).ConfigureAwait(true);
 
-        var refusal = await RefusalAsync(app, put, HttpStatusCode.Forbidden, "ECR-AUTH-0403").ConfigureAwait(true);
-        using var problem = JsonDocument.Parse(refusal.Body);
-        var detail = problem.RootElement.GetProperty("detail").GetString();
-        Assert.Contains($"\"{(sees ? name : stand.ProjectId.ToString(System.Globalization.CultureInfo.InvariantCulture))}\"", detail, StringComparison.Ordinal);
+        // A project the person does not see answers as one that does not exist (S17).
+        var refusal = sees
+            ? await RefusalAsync(app, put, HttpStatusCode.Forbidden, "ECR-AUTH-0403").ConfigureAwait(true)
+            : await RefusalAsync(app, put, HttpStatusCode.NotFound, "ECR-PRJ-0404").ConfigureAwait(true);
         Assert.Equal(sees, refusal.Body.Contains(name, StringComparison.Ordinal));
-        Assert.Contains("administrator", detail, StringComparison.Ordinal);
+        if (sees)
+        {
+            using var problem = JsonDocument.Parse(refusal.Body);
+            var detail = problem.RootElement.GetProperty("detail").GetString();
+            Assert.Contains($"\"{name}\"", detail, StringComparison.Ordinal);
+            Assert.Contains("administrator", detail, StringComparison.Ordinal);
+        }
     }
 
     [Fact]
