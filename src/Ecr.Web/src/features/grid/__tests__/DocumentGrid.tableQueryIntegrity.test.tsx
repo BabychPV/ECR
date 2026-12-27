@@ -4,7 +4,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ColumnDto, TableSliceDto } from '@/api/types';
-import { cancelAutosave, useDocumentPending } from '../autosave';
+import { cancelAutosave } from '../autosave';
+import { useDocumentPending } from '../documentPending';
 import { pendingSlice, resetPending } from '../pendingStore';
 import { applyQuery } from '@/features/grid/tableQuery';
 import { language } from '@/shared/i18n';

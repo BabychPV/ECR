@@ -5,7 +5,8 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ColumnRegular } from '@revolist/revogrid';
 import type { ColumnDto, TableSliceDto } from '@/api/types';
-import { cancelAutosave, useDocumentPending } from '../autosave';
+import { cancelAutosave } from '../autosave';
+import { useDocumentPending } from '../documentPending';
 import { pendingSlice, resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 

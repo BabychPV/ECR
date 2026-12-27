@@ -6,6 +6,8 @@ export const pastePiece = lazyPiece<PastePiece>(() => import('./pastePlan'), 'gr
 /** The search and the list of a cell that is chosen from a list (`listCellEditor.ts`). */
 export type ListEditorPiece = typeof import('./listEditorField');
 export const listEditorPiece = lazyPiece<ListEditorPiece>(() => import('./listEditorField'), 'grid.listNotLoaded');
+/** The content of «+ Filter»: loaded beside its bar, asked for at the click. */
+export const filterEditorPiece = lazyPiece<typeof import('./FilterEditor')>(() => import('./FilterEditor'), 'grid.filterNotLoaded');
 /** A copy over rows that are not read yet: loaded with a table longer than one page. */
 export const copyPiece = lazyPiece<typeof import('./paging/copyUnread')>(() => import('./paging/copyUnread'), 'grid.copyNotRead');
 export const revealPiece = lazyPiece<typeof import('./cellReveal')>(() => import('./cellReveal'), 'grid.goToCellNotLoaded');

@@ -1,14 +1,8 @@
 import { useMemo, useRef, useState, type JSX, type KeyboardEvent } from 'react';
 import { Progress } from '@mantine/core';
 import { t } from '@/shared/i18n';
-import {
-  countText,
-  filterTableTree,
-  sheetProgress,
-  tableNumber,
-  type TableFillState,
-  type TableTreeItem,
-} from './tableTreeModel';
+import { countText, filterTableTree, sheetProgress } from './tableTreeFilter';
+import { tableNumber, type TableFillState, type TableTreeItem } from './tableTreeModel';
 import { Icon, tableName, type TableNavigatorProps } from './tableNavigatorParts';
 import { treeNumberWidth } from './treeNumberWidth';
 import './tableNavigatorList.css';

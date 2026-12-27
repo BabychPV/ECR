@@ -2,13 +2,8 @@ import type { JSX, ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import {
-  cancelAutosave,
-  holdRejectedEdits,
-  noteSaveSucceeded,
-  resetFailedSaves,
-  useDocumentPending,
-} from '../autosave';
+import { cancelAutosave, holdRejectedEdits, noteSaveSucceeded, resetFailedSaves } from '../autosave';
+import { useDocumentPending } from '../documentPending';
 import { putPendingEdit, putPendingEdits, resetPending } from '../pendingStore';
 import type { PendingEdit } from '../useCellPatch';
 

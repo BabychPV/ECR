@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDebouncer, registerUnloadFlush } from '../autosave';
+import { createDebouncer } from '../autosave';
+import { registerUnloadFlush } from '../documentPending';
 
 /**
  * Autosave (`B-35`, `#38`).
