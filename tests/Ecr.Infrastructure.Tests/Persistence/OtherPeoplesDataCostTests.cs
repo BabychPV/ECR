@@ -286,6 +286,9 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
         await w.Db.Database.ExecuteSqlRawAsync("ALTER TABLE ext.RowWindowValue NOCHECK CONSTRAINT ALL;");
         await w.Db.Periods.Where(p => p.PeriodKeyValue < 202001).ExecuteUpdateAsync(s => s.SetProperty(p => p.State, PeriodState.Closed));
 
+        await w.Db.Periods.Where(p => p.ProjectId == w.Doc.ProjectId && p.PeriodKeyValue == w.Doc.PeriodKey.Value)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.State, PeriodState.Open)); // An open month, or the values are not asked for at all.
+
         // The old months share a partition with the closed one: each open month is one seek there, a level deeper when the partition has grown.
         var open = await w.Db.Periods.Where(p => p.State == PeriodState.Open || p.State == PeriodState.Grace).Select(p => p.PeriodKeyValue).Distinct().CountAsync();
         await CompareAsync(
