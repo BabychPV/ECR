@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -61,15 +62,22 @@ public sealed partial class MonthMirrorRowsApiTests
     /// <summary>
     /// A total of the year from the time when late rows still counted: January is approved with 7, of which 3 are of a late row. No calculation that
     /// starts by itself changes it: neither the one of the whole project, which the night and a publication order too, nor the cascade after an edit of
-    /// October. Only the one an administrator orders for approved months does, and it leaves the late row out.
+    /// October or of the late row itself, whichever comes first. The total says that it would be another number today. Only the calculation an
+    /// administrator orders for approved months changes it, and it leaves the late row out.
     /// </summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "F13")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task An_approved_total_that_holds_a_late_row_changes_only_when_approved_months_are_ordered(bool byFormula)
+    [InlineData(false, "button of the project")]
+    [InlineData(true, "button of the project")]
+    [InlineData(false, "edit in October")]
+    [InlineData(true, "edit in October")]
+    [InlineData(false, "late row 5")]
+    [InlineData(true, "late row 5")]
+    [InlineData(false, "late row 0")]
+    [InlineData(true, "late row 0")]
+    public Task An_approved_total_that_holds_a_late_row_changes_only_when_approved_months_are_ordered(bool byFormula, string first)
     {
         var total = 0;
         return OnYearlyPageAsync(
@@ -78,23 +86,74 @@ public sealed partial class MonthMirrorRowsApiTests
             {
                 await ExpectAsync(app, HttpStatusCode.OK, page.PatchNewRowAsync(client, "LATER", ("M10", "3"))).ConfigureAwait(true);
                 await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(true);
-                await using (var db = s.Builder.CreateContext())
-                {
-                    Assert.Equal(1, await db.CellValues.Where(c => c.ColumnDefId == total && c.PeriodKeyValue == Jan)
-                        .ExecuteUpdateAsync(u => u.SetProperty(c => c.ValueNumeric, 7m)).ConfigureAwait(true));
-                }
+                await CountedWithLateRowAsync(s, total, 7m).ConfigureAwait(true);
 
-                foreach (var trigger in new[] { "button of the project", "button of the project", "edit in October" })
+                foreach (var trigger in new[] { first, "button of the project", "edit in October", "late row 5" }.Distinct().Append("button of the project"))
                 {
-                    await AskForCalculationAsync(s, app, client, trigger).ConfigureAwait(true);
+                    if (trigger.StartsWith("late row ", StringComparison.Ordinal))
+                    {
+                        var late = await RowOnPageAsync(client, page, "LATER").ConfigureAwait(true);
+                        await ExpectAsync(app, HttpStatusCode.OK, page.PatchSeenRowAsync(client, late, ("M10", trigger[9..]))).ConfigureAwait(true);
+                    }
+                    else
+                    {
+                        await AskForCalculationAsync(s, app, client, trigger).ConfigureAwait(true);
+                    }
+
                     await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(true);
                     var now = await SumOfYearAsync(s, total).ConfigureAwait(true);
                     Assert.True(now == 7m, $"{trigger}: the approved total of 7 is {now}. {await StateAsync(s).ConfigureAwait(true)}");
+                    await using var db = s.Builder.CreateContext();
+                    Assert.Equal(
+                        [Ecr.Domain.Entities.Calculations.FormulaError.YearApprovedCode],
+                        await db.FormulaErrors.Where(e => e.DocumentId == s.Doc.DocumentId && e.ColumnDefId == total)
+                            .Select(e => e.ErrorCode).ToListAsync().ConfigureAwait(true));
                 }
 
                 await ApprovedTooAsync(app, s).ConfigureAwait(true);
                 await UntilAsync(async () => await SumOfYearAsync(s, total).ConfigureAwait(false) != 7m).ConfigureAwait(true);
                 Assert.Equal(300m, await SumOfYearAsync(s, total).ConfigureAwait(true)); // What the edit of October has typed into the approved row.
+            },
+            beforeStart: async s =>
+            {
+                total = await AddSumOfYearAsync(s, "M10", byFormula).ConfigureAwait(true);
+                await AddOpenSheetAsync(s).ConfigureAwait(true);
+            });
+    }
+
+    /// <summary>
+    /// A total that was never calculated with the late row follows the input of the open months, as without such a row (owner, 22.12): after the
+    /// row was added, and again after the total was calculated beside it. An edit of the late row changes nothing.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F13")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task A_total_calculated_without_the_late_row_goes_on_following_the_open_months(bool byFormula)
+    {
+        var total = 0;
+        return OnYearlyPageAsync(
+            [1],
+            async (s, app, client, page) =>
+            {
+                await ExpectAsync(app, HttpStatusCode.OK, page.PatchNewRowAsync(client, "LATER", ("M10", "3"))).ConfigureAwait(true);
+                foreach (var october in new[] { 300m, 301m })
+                {
+                    await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(true);
+                    await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, Oct, s.RowKey, ("M10", october))).ConfigureAwait(true);
+                    await UntilAsync(async () => await SumOfYearAsync(s, total).ConfigureAwait(false) == october).ConfigureAwait(true);
+                    Assert.Equal(october, await SumOfYearAsync(s, total).ConfigureAwait(true));
+
+                    await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(true);
+                    var late = await RowOnPageAsync(client, page, "LATER").ConfigureAwait(true);
+                    await ExpectAsync(
+                        app, HttpStatusCode.OK,
+                        page.PatchSeenRowAsync(client, late, ("M10", october == 300m ? "5" : "6"))).ConfigureAwait(true);
+                    await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(true);
+                    Assert.Equal(october, await SumOfYearAsync(s, total).ConfigureAwait(true));
+                }
             },
             beforeStart: async s =>
             {
@@ -241,6 +300,26 @@ public sealed partial class MonthMirrorRowsApiTests
         await using var db = s.Builder.CreateContext();
         return await db.CellValues.AsNoTracking().Where(c => c.ColumnDefId == column && c.PeriodKeyValue == Jan)
             .Select(c => c.ValueNumeric).SingleOrDefaultAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// What a calculation from the time when late rows still counted has left: the number, and its record in the journal, later than the row.
+    /// </summary>
+    private static async Task CountedWithLateRowAsync(Scenario s, int column, decimal number)
+    {
+        await using var db = s.Builder.CreateContext();
+        var cell = await db.CellValues.AsNoTracking().Where(c => c.ColumnDefId == column && c.PeriodKeyValue == Jan)
+            .Select(c => new { c.TableRowId, c.ValueNumeric }).SingleAsync().ConfigureAwait(false);
+        await db.CellValues.Where(c => c.ColumnDefId == column && c.PeriodKeyValue == Jan)
+            .ExecuteUpdateAsync(u => u.SetProperty(c => c.ValueNumeric, number)).ConfigureAwait(false);
+        var (was, now) = (cell.ValueNumeric?.ToString(CultureInfo.InvariantCulture), number.ToString(CultureInfo.InvariantCulture));
+        Assert.Equal(1, await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin)
+            SELECT DATEADD(MILLISECOND, 1, MAX(r.ChangedAt)), {Jan}, {s.Doc.DocumentId}, {cell.TableRowId}, N'R', {column}, {was}, {now}, 1, N'Recalculation'
+              FROM aud.RowChange AS r
+             WHERE r.DocumentId = {s.Doc.DocumentId}
+            HAVING COUNT(*) > 0
+            """).ConfigureAwait(false));
     }
 
     /// <summary>What an administrator orders: the calculation of January, approved sheets too.</summary>
