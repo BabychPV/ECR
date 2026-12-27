@@ -16,7 +16,7 @@ namespace Ecr.Api.Tests;
 /// so a number that stays could never be corrected.
 /// </summary>
 [Collection("SqlServer")]
-public sealed class RemovedFormulaMoveTests(SqlServerFixture sql)
+public sealed partial class RemovedFormulaMoveTests(SqlServerFixture sql)
 {
     private const string Kind = "NumberWithoutFormula";
 
@@ -124,14 +124,7 @@ public sealed class RemovedFormulaMoveTests(SqlServerFixture sql)
         var s = await _moves.ArrangeAsync(DocumentVersionMigrationTests.Target.OnlyLabels, publishTarget: false).ConfigureAwait(true);
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         await PublishAsync(db, s, FormulaScope.Column, stays: false, yearLayout: false).ConfigureAwait(true);
-        await db.Database.ExecuteSqlAsync(
-            $"""
-             UPDATE doc.CellValue SET IsCalculated = 0, ValueNumeric = 20
-              WHERE PeriodKey = {s.Doc.PeriodKey.Value} AND TableRowId = {s.Doc.RowIds[0]} AND ColumnDefId = {s.Doc.ColumnDefIds[1]}
-             """).ConfigureAwait(true);
-        db.CellFormulaOverrides.Add(new CellFormulaOverride(
-            new CellAddress(s.Doc.PeriodKey, s.Doc.RowIds[0], s.Doc.ColumnDefIds[1]), s.Doc.TableInstanceId, "measured", s.UserId, DateTime.UtcNow));
-        await db.SaveChangesAsync().ConfigureAwait(true);
+        await TypeOverFormulaAsync(db, s).ConfigureAwait(true);
 
         var (named, left, journal) = await MoveAsync(s).ConfigureAwait(true);
 
@@ -139,6 +132,19 @@ public sealed class RemovedFormulaMoveTests(SqlServerFixture sql)
         var target = s.TargetColumns["C2"];
         Assert.Equal("measured", await db.CellFormulaOverrides.AsNoTracking()
             .Where(o => o.TableRowId == s.Doc.RowIds[0] && o.ColumnDefId == target).Select(o => o.Reason).SingleOrDefaultAsync().ConfigureAwait(true));
+    }
+
+    /// <summary>A person has typed 20 over the formula of C2 in the first row.</summary>
+    private static async Task TypeOverFormulaAsync(Ecr.Infrastructure.Persistence.EcrDbContext db, DocumentVersionMigrationTests.Scenario s)
+    {
+        await db.Database.ExecuteSqlAsync(
+            $"""
+             UPDATE doc.CellValue SET IsCalculated = 0, ValueNumeric = 20
+              WHERE PeriodKey = {s.Doc.PeriodKey.Value} AND TableRowId = {s.Doc.RowIds[0]} AND ColumnDefId = {s.Doc.ColumnDefIds[1]}
+             """).ConfigureAwait(false);
+        db.CellFormulaOverrides.Add(new CellFormulaOverride(
+            new CellAddress(s.Doc.PeriodKey, s.Doc.RowIds[0], s.Doc.ColumnDefIds[1]), s.Doc.TableInstanceId, "measured", s.UserId, DateTime.UtcNow));
+        await db.SaveChangesAsync().ConfigureAwait(false);
     }
 
     /// <summary>C2 is calculated in both versions and holds 42 in the first row; the old version has a formula for it, the new one only if it stays.</summary>
