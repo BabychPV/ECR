@@ -62,25 +62,7 @@ public sealed partial class RemovedFormulaMoveTests(SqlServerFixture sql)
         var s = await _moves.ArrangeAsync(
             DocumentVersionMigrationTests.Target.OnlyLabels, submitted: approved, publishTarget: false, approved: approved).ConfigureAwait(true);
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
-        var (project, period) = (s.Doc.ProjectId, s.Doc.PeriodKey.Value);
-        if (month is Month.OtherApproved or Month.OtherClosed)
-        {
-            await new TestDocumentBuilder(sql.ConnectionString).AddPeriodInstanceAsync(s.Doc, new PeriodKey(period + 1)).ConfigureAwait(true);
-        }
-
-        if (month == Month.OtherApproved)
-        {
-            await db.Database.ExecuteSqlAsync(
-                $"UPDATE wf.ApprovalState SET PeriodKey = {period + 1} WHERE DocumentId = {s.Doc.DocumentId}").ConfigureAwait(true);
-        }
-
-        if (month is Month.Closed or Month.OtherClosed)
-        {
-            var closed = month == Month.Closed ? period : period + 1;
-            await db.Database.ExecuteSqlAsync(
-                $"UPDATE doc.Period SET State = {(byte)PeriodState.Closed} WHERE ProjectId = {project} AND PeriodKey = {closed}").ConfigureAwait(true);
-        }
-
+        await HoldAsync(db, s, month).ConfigureAwait(true);
         await PublishAsync(db, s, FormulaScope.Column, stays: false, yearLayout).ConfigureAwait(true);
 
         var (named, left, journal) = await MoveAsync(s).ConfigureAwait(true);
@@ -92,7 +74,30 @@ public sealed partial class RemovedFormulaMoveTests(SqlServerFixture sql)
         {
             var template = await db.Templates.Where(t => t.Id == s.Doc.TemplateId).Select(t => t.Code).SingleAsync().ConfigureAwait(true);
             await DocumentVersionMigrationTests.GenerateViewsAsync(new ReportViewGenerator(db), s.TargetVersionId).ConfigureAwait(true);
-            Assert.Null(await _moves.StableValueAsync($"v_{template}_{s.Doc.SheetCode}_{s.SourceTableCode}", $"C2_{s.Tag}", project).ConfigureAwait(true));
+            Assert.Null(await _moves.StableValueAsync($"v_{template}_{s.Doc.SheetCode}_{s.SourceTableCode}", $"C2_{s.Tag}", s.Doc.ProjectId).ConfigureAwait(true));
+        }
+    }
+
+    /// <summary>Puts the month that holds the numbers into its state; an approval of the scenario is of the month with the numbers.</summary>
+    private async Task HoldAsync(Ecr.Infrastructure.Persistence.EcrDbContext db, DocumentVersionMigrationTests.Scenario s, Month month)
+    {
+        var (project, period) = (s.Doc.ProjectId, s.Doc.PeriodKey.Value);
+        if (month is Month.OtherApproved or Month.OtherClosed)
+        {
+            await new TestDocumentBuilder(sql.ConnectionString).AddPeriodInstanceAsync(s.Doc, new PeriodKey(period + 1)).ConfigureAwait(false);
+        }
+
+        if (month == Month.OtherApproved)
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE wf.ApprovalState SET PeriodKey = {period + 1} WHERE DocumentId = {s.Doc.DocumentId}").ConfigureAwait(false);
+        }
+
+        if (month is Month.Closed or Month.OtherClosed)
+        {
+            var closed = month == Month.Closed ? period : period + 1;
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE doc.Period SET State = {(byte)PeriodState.Closed} WHERE ProjectId = {project} AND PeriodKey = {closed}").ConfigureAwait(false);
         }
     }
 
@@ -155,7 +160,7 @@ public sealed partial class RemovedFormulaMoveTests(SqlServerFixture sql)
     /// <summary>C2 is calculated in both versions and holds 42 in the first row; the old version has a formula for it, the new one only if it stays.</summary>
     private static async Task PublishAsync(
         Ecr.Infrastructure.Persistence.EcrDbContext db, DocumentVersionMigrationTests.Scenario s, FormulaScope scope, bool stays, bool yearLayout,
-        CellDataType? dataType = null)
+        CellDataType? dataType = null, bool toInput = false)
     {
         var (from, to) = (s.Doc.ColumnDefIds[1], s.TargetColumns["C2"]);
         int? column = scope == FormulaScope.Row ? null : from;
@@ -163,7 +168,8 @@ public sealed partial class RemovedFormulaMoveTests(SqlServerFixture sql)
         var type = dataType ?? (scope == FormulaScope.Column ? CellDataType.Calculated : CellDataType.Formula);
         await db.Database.ExecuteSqlAsync(
             $"""
-             UPDATE cfg.ColumnDef SET DataType = {(byte)type} WHERE Id IN ({from}, {to});
+             UPDATE cfg.ColumnDef SET DataType = CASE WHEN Id = {to} THEN {(byte)(toInput ? CellDataType.Decimal : type)} ELSE {(byte)type} END
+              WHERE Id IN ({from}, {to});
              INSERT INTO cfg.FormulaDef (TableDefId, ColumnDefId, RowDefId, Scope, Dialect, Expression)
              VALUES ({s.Doc.TableDefId}, {column}, {row}, {(byte)scope}, 0, N'6 * 7');
              UPDATE doc.CellValue SET IsCalculated = 1 WHERE PeriodKey = {s.Doc.PeriodKey.Value} AND ColumnDefId = {from};
