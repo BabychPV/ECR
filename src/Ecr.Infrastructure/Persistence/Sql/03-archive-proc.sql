@@ -80,84 +80,156 @@ BEGIN
 END;
 GO
 
--- F-11 (рішення власника 17.12: «так, прибирати, але БЕЗ ЖОДНОЇ втрати даних»): гарячі результати розрахунку
--- заархівованих періодів, які вже лежать у знімку `arc.CalculationResult` (P4).
+-- F-11, H04: the live results of archived months that already lie in `arc.CalculationResult` leave `calc.CalculationResult`, in portions.
 --
--- ⛔ Видаляється ЛИШЕ рядок, що має в архіві ТОТОЖНОГО двійника: той самий ключ (PeriodKey, Id) і рівні до біта всі
---    колонки (`INTERSECT`, рядки — `Latin1_General_BIN2`). Це сильніше за суму чи CHECKSUM: звіряється кожен рядок, а не
---    агрегат. Хоч один кандидат без двійника — 50019, НІЧОГО не видалено (у транзакції викликача відкочується й вона).
--- ⚠ Кандидат — рівно та вибірка, яку копіює КРОК 1 `usp_ArchiveYear`: період із маркером `arc.CalcSnapshotPeriod`,
---    рядок документа (`DocumentId` NOT NULL), прогін зі знімка `arc.CalcSnapshotRun`. Результати суб'єктів розрахунку,
---    замінених/невдалих прогонів і періодів без маркера (архів до P4, П6) лишаються живими — знімка в них немає, і
---    `arc.v_CalcResultEff` читає їх наживо.
--- ⚠ `UPDLOCK, HOLDLOCK` — між звіркою і `DELETE` у вибірку не ляже новий рядок і не зміниться наявний (RCSI інакше
---    звіряв би знімок версії, а не те, що видаляється; той самий прийом, що TABLOCKX у ЗАПОБІЖНИКУ 3).
--- ⚠ Ідемпотентна: другий виклик не знаходить кандидатів (0 = 0). Вкладається в транзакцію викликача (`BEGIN TRAN`
---    лише збільшує лічильник), тож у КРОЦІ 2 `usp_ArchiveYear` прибирання фіксується РАЗОМ із маркером: або періоди
---    читаються зі знімка й гарячих копій немає, або (відкат) не змінилося нічого.
--- Викликають `usp_ArchiveYear` (КРОК 2 і гілка «вже заархівовано» — дочищення років, перенесених до F-11) і
--- `usp_RestoreYear` (відкат Z6-01). Вручну — DBA, для років, заархівованих до цієї версії.
+-- The archive is the answer of a month from the moment its mark is there (`arc.CalcSnapshotPeriod`), and no reader looks at the live rows of
+-- the documents of such a month. So a stop after any portion leaves full numbers, and the next call takes the rest; with nothing left it
+-- changes nothing.
+--
+-- - A row goes only if the archive holds the identical one (same key, every column, texts by `Latin1_General_BIN2`). One row of a month
+--   without it: nothing of that month is removed, the other months are done, then 50019.
+-- - Candidates are what step 1 of `usp_ArchiveYear` copies: marked month, row of a document, run of the snapshot. Results of calc subjects,
+--   of superseded runs and of months without a mark stay.
+-- - 2000 rows in a transaction: above 5000 locks SQL Server locks the whole table (page locks are off), and every recalculation would wait.
+-- - One transfer, return or removal at a time (`arc.transfer`). When another session has it, the removal leaves: @Purged is NULL.
+-- - @CheckOnly = 1 compares and removes nothing: step 2 of `usp_ArchiveYear` asks before the archive becomes the answer.
+--
+-- Other processes remember for 30 seconds which months are archived (`ArchivedCalculationSnapshotStore.MarkerLifetime`), so the application
+-- calls this a minute after the mark. By hand: also not earlier.
 CREATE OR ALTER PROCEDURE arc.usp_PurgeArchivedCalcResults
     @FromPeriodKey int,
     @ToPeriodKey   int,
-    @Purged        bigint = NULL OUTPUT
+    @Purged        bigint = NULL OUTPUT,
+    @CheckOnly     bit = 0
 WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @hot bigint, @twins bigint, @deleted bigint = 0;
+    DECLARE @portionSize int = 2000;
+    DECLARE @lock int, @k int, @hot bigint, @twins bigint, @last bigint, @deleted bigint = 0, @n int, @bad nvarchar(400) = N'';
+    DECLARE @months TABLE (PeriodKey int NOT NULL PRIMARY KEY);
+    DECLARE @portion TABLE (Id bigint NOT NULL PRIMARY KEY);
 
-    BEGIN TRAN;
+    SET @Purged = NULL;
 
-        SELECT @hot = COUNT_BIG(*), @twins = COUNT_BIG(tw.One)
-        FROM calc.CalculationResult AS cr WITH (UPDLOCK, HOLDLOCK)
-        OUTER APPLY (SELECT TOP (1) 1 AS One
-                       FROM arc.CalculationResult AS a
-                      WHERE a.PeriodKey = cr.PeriodKey AND a.Id = cr.Id
-                        AND EXISTS (SELECT a.CalculationRunId, a.MethodologyVersionId, a.DocumentId,
-                                           a.SourceRowKey COLLATE Latin1_General_BIN2, a.SubstanceEntryId,
-                                           a.OutputCode COLLATE Latin1_General_BIN2, a.Value, a.UnitId,
-                                           CAST(a.Kind AS int), a.TableInstanceId, a.CalcSubjectId
-                                    INTERSECT
-                                    SELECT cr.CalculationRunId, cr.MethodologyVersionId, cr.DocumentId,
-                                           cr.SourceRowKey COLLATE Latin1_General_BIN2, cr.SubstanceEntryId,
-                                           cr.OutputCode COLLATE Latin1_General_BIN2, cr.Value, cr.UnitId,
-                                           CAST(cr.Kind AS int), cr.TableInstanceId, cr.CalcSubjectId)) AS tw
-        WHERE cr.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey
-          AND cr.DocumentId IS NOT NULL
-          AND EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS m WHERE m.PeriodKey = cr.PeriodKey)
-          AND EXISTS (SELECT 1 FROM arc.CalcSnapshotRun AS s
-                       WHERE s.PeriodKey = cr.PeriodKey AND s.Id = cr.CalculationRunId);
+    IF @CheckOnly = 0
+    BEGIN
+        EXEC @lock = sp_getapplock @Resource = N'arc.transfer', @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 0;
+        IF @lock < 0
+            RETURN;
+    END;
 
-        IF @hot <> @twins
+    BEGIN TRY
+        -- Only months that still have something: a finished month costs one look by the index of the run.
+        INSERT INTO @months (PeriodKey)
+        SELECT m.PeriodKey
+        FROM arc.CalcSnapshotPeriod AS m
+        WHERE m.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey
+          AND EXISTS (SELECT 1
+                        FROM arc.CalcSnapshotRun AS s
+                       INNER LOOP JOIN calc.CalculationResult AS cr WITH (FORCESEEK) ON cr.PeriodKey = s.PeriodKey AND cr.CalculationRunId = s.Id
+                       WHERE s.PeriodKey = m.PeriodKey AND cr.DocumentId IS NOT NULL);
+
+        SELECT @k = MIN(PeriodKey) FROM @months;
+        WHILE @k IS NOT NULL
         BEGIN
-            DECLARE @msg nvarchar(600) =
-                N'Гарячі результати розрахунку ' + CAST(@FromPeriodKey AS nvarchar(10)) + N'..'
-                + CAST(@ToPeriodKey AS nvarchar(10)) + N' не збігаються зі знімком arc.CalculationResult: кандидатів '
-                + CAST(@hot AS nvarchar(20)) + N', з тотожним двійником ' + CAST(@twins AS nvarchar(20))
-                + N'. Нічого не видалено.';
+            -- The archive has no key to look a row up by: its copy of the month gets one. The archive of a marked month does not change here.
+            DROP TABLE IF EXISTS #arc;
+            SELECT a.Id, a.CalculationRunId, a.MethodologyVersionId, a.DocumentId, a.SourceRowKey, a.SubstanceEntryId, a.OutputCode, a.Value,
+                   a.UnitId, a.Kind, a.TableInstanceId, a.CalcSubjectId
+            INTO #arc
+            FROM arc.CalculationResult AS a
+            WHERE a.PeriodKey = @k;
+            CREATE CLUSTERED INDEX IX_arc ON #arc (Id);
+
+            SELECT @hot = COUNT_BIG(*), @twins = COUNT_BIG(tw.One)
+            FROM calc.CalculationResult AS cr
+            OUTER APPLY (SELECT TOP (1) 1 AS One
+                           FROM #arc AS a
+                          WHERE a.Id = cr.Id
+                            AND EXISTS (SELECT a.CalculationRunId, a.MethodologyVersionId, a.DocumentId,
+                                   a.SourceRowKey COLLATE Latin1_General_BIN2, a.SubstanceEntryId,
+                                   a.OutputCode COLLATE Latin1_General_BIN2, a.Value, a.UnitId,
+                                   CAST(a.Kind AS int), a.TableInstanceId, a.CalcSubjectId
+                            INTERSECT
+                            SELECT cr.CalculationRunId, cr.MethodologyVersionId, cr.DocumentId,
+                                   cr.SourceRowKey COLLATE Latin1_General_BIN2, cr.SubstanceEntryId,
+                                   cr.OutputCode COLLATE Latin1_General_BIN2, cr.Value, cr.UnitId,
+                                   CAST(cr.Kind AS int), cr.TableInstanceId, cr.CalcSubjectId)) AS tw
+            WHERE cr.PeriodKey = @k AND cr.DocumentId IS NOT NULL
+              AND EXISTS (SELECT 1 FROM arc.CalcSnapshotRun AS s WHERE s.PeriodKey = @k AND s.Id = cr.CalculationRunId)
+            OPTION (RECOMPILE);
+
+            IF @hot <> @twins
+                SET @bad = LEFT(CONCAT(@bad, N' ', @k, N' (', @hot, N'/', @twins, N')'), 400);
+
+            IF @CheckOnly = 0 AND @hot = @twins
+            BEGIN
+                SET @last = 0;
+                WHILE 1 = 1
+                BEGIN
+                    DELETE FROM @portion;
+                    INSERT INTO @portion (Id)
+                    SELECT TOP (@portionSize) cr.Id
+                    FROM calc.CalculationResult AS cr
+                    WHERE cr.PeriodKey = @k AND cr.Id > @last AND cr.DocumentId IS NOT NULL
+                      AND EXISTS (SELECT 1 FROM arc.CalcSnapshotRun AS s WHERE s.PeriodKey = @k AND s.Id = cr.CalculationRunId)
+                    ORDER BY cr.Id;
+
+                    IF NOT EXISTS (SELECT 1 FROM @portion) BREAK;
+                    SELECT @last = MAX(Id) FROM @portion;
+
+                    -- The mark and the twin once more, in the transaction that removes.
+                    BEGIN TRAN;
+                        DELETE cr
+                        FROM @portion AS p
+                        INNER LOOP JOIN calc.CalculationResult AS cr ON cr.PeriodKey = @k AND cr.Id = p.Id
+                        WHERE EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS m WITH (HOLDLOCK) WHERE m.PeriodKey = @k)
+                          AND EXISTS (SELECT 1 FROM #arc AS a
+                                       WHERE a.Id = cr.Id
+                                         AND EXISTS (SELECT a.CalculationRunId, a.MethodologyVersionId, a.DocumentId,
+                                                a.SourceRowKey COLLATE Latin1_General_BIN2, a.SubstanceEntryId,
+                                                a.OutputCode COLLATE Latin1_General_BIN2, a.Value, a.UnitId,
+                                                CAST(a.Kind AS int), a.TableInstanceId, a.CalcSubjectId
+                                         INTERSECT
+                                         SELECT cr.CalculationRunId, cr.MethodologyVersionId, cr.DocumentId,
+                                                cr.SourceRowKey COLLATE Latin1_General_BIN2, cr.SubstanceEntryId,
+                                                cr.OutputCode COLLATE Latin1_General_BIN2, cr.Value, cr.UnitId,
+                                                CAST(cr.Kind AS int), cr.TableInstanceId, cr.CalcSubjectId));
+                        SET @n = @@ROWCOUNT;
+                    COMMIT;
+
+                    SET @deleted = @deleted + @n;
+                    IF @n <> (SELECT COUNT(*) FROM @portion)
+                    BEGIN
+                        SET @bad = LEFT(CONCAT(@bad, N' ', @k), 400);
+                        BREAK;
+                    END;
+                END;
+            END;
+
+            SELECT @k = MIN(PeriodKey) FROM @months WHERE PeriodKey > @k;
+        END;
+
+        IF @bad <> N''
+        BEGIN
+            DECLARE @msg nvarchar(1000) =
+                N'Live calculation results differ from their archive copy (month, live rows, identical rows):' + @bad
+                + N'. The live rows of these months were not removed.';
             THROW 50019, @msg, 1;
         END;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK;
+        IF @CheckOnly = 0
+            EXEC sp_releaseapplock @Resource = N'arc.transfer', @LockOwner = 'Session';
+        THROW;
+    END CATCH;
 
-        IF @hot > 0
-        BEGIN
-            DELETE cr
-            FROM calc.CalculationResult AS cr
-            WHERE cr.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey
-              AND cr.DocumentId IS NOT NULL
-              AND EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS m WHERE m.PeriodKey = cr.PeriodKey)
-              AND EXISTS (SELECT 1 FROM arc.CalcSnapshotRun AS s
-                           WHERE s.PeriodKey = cr.PeriodKey AND s.Id = cr.CalculationRunId);
-            SET @deleted = @@ROWCOUNT;
-
-            -- Під UPDLOCK/HOLDLOCK вибірка змінитися не може; перевірка — захист у глибину.
-            IF @deleted <> @hot
-                THROW 50019, N'Кількість видалених гарячих результатів не збіглася зі звіреною. Нічого не видалено.', 1;
-        END;
-
-    COMMIT;
+    IF @CheckOnly = 0
+        EXEC sp_releaseapplock @Resource = N'arc.transfer', @LockOwner = 'Session';
 
     SET @Purged = @deleted;
 END;
@@ -167,7 +239,9 @@ CREATE OR ALTER PROCEDURE arc.usp_ArchiveYear
     @ProjectId     int,
     @FromPeriodKey int,
     @ToPeriodKey   int,
-    @BatchSize     int = 500000
+    @BatchSize     int = 500000,
+    -- H04: 0 - the live results stay and `usp_PurgeArchivedCalcResults` takes them later (the application, a minute after the mark).
+    @RemoveResults bit = 1
 WITH EXECUTE AS OWNER
 AS
 BEGIN
@@ -318,6 +392,13 @@ BEGIN
         THROW 50023, @noKeys, 1;
     END;
 
+    -- H04: one transfer, return or removal of results at a time. Of two transfers of one year the second would clear the archive after the first
+    -- has emptied the source. The lock belongs to the session, so a crash leaves nothing behind (the journal does: rows `Running`).
+    DECLARE @lock int;
+    EXEC @lock = sp_getapplock @Resource = N'arc.transfer', @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 0;
+    IF @lock < 0
+        THROW 50025, N'Another transfer to the archive, return from it or removal of archived results is running now. Nothing was changed. Start again when it has ended.', 1;
+
     ------------------------------------------------------------------------
     -- ЖУРНАЛ — на КОЖЕН зачеплений проєкт, а не лише на @ProjectId.
     --
@@ -431,7 +512,8 @@ BEGIN
     BEGIN
         -- F-11: рік, перенесений до прибирання гарячих копій (знімок є, копії лишилися), дочищається тут — та сама
         -- порядкова звірка; розбіжність — 50019, прогін `Failed`, нічого не видалено. Без маркера (архів до P4) — 0.
-        EXEC arc.usp_PurgeArchivedCalcResults @FromPeriodKey = @FromPeriodKey, @ToPeriodKey = @ToPeriodKey;
+        IF @RemoveResults = 1
+            EXEC arc.usp_PurgeArchivedCalcResults @FromPeriodKey = @FromPeriodKey, @ToPeriodKey = @ToPeriodKey;
 
         UPDATE itg.ArchiveRun
            SET Status = N'Completed', FinishedAt = SYSUTCDATETIME(),
@@ -440,6 +522,7 @@ BEGIN
          WHERE Id IN (SELECT RunId FROM @Runs);
 
         UPDATE doc.Project SET IsArchiving = 0 WHERE Id IN (SELECT ProjectId FROM @Runs);
+        EXEC sp_releaseapplock @Resource = N'arc.transfer', @LockOwner = 'Session';
         RETURN;
     END;
 
@@ -1034,12 +1117,48 @@ BEGIN
         WHERE k.p % 100 BETWEEN 1 AND 12
           AND NOT EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS m WHERE m.PeriodKey = k.p);
 
-        -- F-11 (рішення власника 17.12): гарячі копії результатів знімка — геть, у ТІЙ САМІЙ транзакції, що маркер і
-        -- звільнення партицій, і лише після порядкової звірки з архівом (`usp_PurgeArchivedCalcResults`). Розбіжність —
-        -- 50019: відкочується весь КРОК 2 (дані, ключі, маркер), прогін `Failed`, гаряче джерело ціле.
-        DECLARE @calcPurged bigint;
-        EXEC arc.usp_PurgeArchivedCalcResults
-             @FromPeriodKey = @FromPeriodKey, @ToPeriodKey = @ToPeriodKey, @Purged = @calcPurged OUTPUT;
+        -- H04: from this commit on the archive is the answer, so it has to hold what is live now: the current runs of each month marked here and
+        -- as many results as they have, and for every live row the identical one. Otherwise 50019: all of step 2 is undone, the run is `Failed`.
+        -- The current runs are locked until the commit, last of all and only by project and month: with HOLDLOCK also the places in
+        -- UX_CalculationRun_Current where a first one would go. So no run becomes current between this check and the mark. What comes after the
+        -- commit comes after the archiving: the archive does not change any more.
+        DECLARE @firstRun bigint = (SELECT MIN(RunId) FROM @Runs WHERE ProjectId = @ProjectId);
+
+        EXEC arc.usp_PurgeArchivedCalcResults @FromPeriodKey = @FromPeriodKey, @ToPeriodKey = @ToPeriodKey, @CheckOnly = 1;
+
+        -- The rows are counted (and compared above) before the lock: the range it takes can reach the first month of the next project, whose
+        -- calculation must not wait for the reading of a year. The results of a finished run do not change, only a new run brings others.
+        IF (SELECT COUNT_BIG(*)
+              FROM arc.CalculationResult AS a
+              JOIN arc.CalcSnapshotPeriod AS m ON m.PeriodKey = a.PeriodKey AND m.ArchiveRunId = @firstRun
+             WHERE a.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey)
+           <> (SELECT COUNT_BIG(*)
+                 FROM calc.CalculationResult AS cr
+                 JOIN arc.CalcSnapshotRun AS s ON s.PeriodKey = cr.PeriodKey AND s.Id = cr.CalculationRunId
+                 JOIN arc.CalcSnapshotPeriod AS m ON m.PeriodKey = cr.PeriodKey AND m.ArchiveRunId = @firstRun
+                WHERE cr.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey AND cr.DocumentId IS NOT NULL)
+            THROW 50019, N'The calculation results changed after they were copied to the archive. Nothing was taken out of the documents. Start the transfer again.', 1;
+
+        IF EXISTS (SELECT 1
+                     FROM arc.CalcSnapshotPeriod AS m
+                    CROSS JOIN doc.Project AS p
+                    INNER LOOP JOIN calc.CalculationRun AS r WITH (HOLDLOCK, FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey)))
+                       ON r.ProjectId = p.Id AND r.PeriodKey = m.PeriodKey AND r.Status = N'Current'
+                    WHERE m.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey AND m.ArchiveRunId = @firstRun
+                      AND NOT EXISTS (SELECT 1 FROM arc.CalcSnapshotRun AS s WHERE s.PeriodKey = m.PeriodKey AND s.Id = r.Id))
+           OR EXISTS (SELECT s.PeriodKey, s.Id
+                        FROM arc.CalcSnapshotRun AS s
+                        JOIN arc.CalcSnapshotPeriod AS m ON m.PeriodKey = s.PeriodKey AND m.ArchiveRunId = @firstRun
+                       WHERE s.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey
+                         AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS r WITH (HOLDLOCK, FORCESEEK) WHERE r.Id = s.Id AND r.Status = N'Current'))
+            THROW 50019, N'The calculation results changed after they were copied to the archive. Nothing was taken out of the documents. Start the transfer again.', 1;
+
+        -- In the same commit as the data: readers of cells take the side that the last `Completed` run names. A stop between the two would leave
+        -- them in the emptied tables. The mark gets the time of now, not of before the comparison (minutes in a big year): the removal counts from it.
+        DECLARE @done datetime2(3) = SYSUTCDATETIME();
+        UPDATE arc.CalcSnapshotPeriod SET TakenAt = @done WHERE ArchiveRunId = @firstRun;
+        UPDATE itg.ArchiveRun SET Status = N'Completed', FinishedAt = @done WHERE Id IN (SELECT RunId FROM @Runs);
+        UPDATE doc.Project SET IsArchiving = 0 WHERE Id IN (SELECT ProjectId FROM @Runs);
 
     COMMIT;
 
@@ -1072,6 +1191,7 @@ BEGIN
          WHERE Id IN (SELECT RunId FROM @Runs);
 
         UPDATE doc.Project SET IsArchiving = 0 WHERE Id IN (SELECT ProjectId FROM @Runs);
+        EXEC sp_releaseapplock @Resource = N'arc.transfer', @LockOwner = 'Session';
         THROW;
     END CATCH;
 
@@ -1152,12 +1272,27 @@ BEGIN
     END CATCH;
 
     UPDATE itg.ArchiveRun
-       SET Status = N'Completed', FinishedAt = SYSUTCDATETIME(),
-           ChecksumSourceJson = @fingerprint, ChecksumTargetJson = @fingerprint,
+       SET ChecksumSourceJson = @fingerprint, ChecksumTargetJson = @fingerprint,
            ErrorMessage = CASE WHEN @fingerprintError IS NULL THEN ErrorMessage
                                ELSE LEFT(ISNULL(ErrorMessage + N' | ', N'') + @fingerprintError, 2000) END
      WHERE Id IN (SELECT RunId FROM @Runs);
-    UPDATE doc.Project SET IsArchiving = 0 WHERE Id IN (SELECT ProjectId FROM @Runs);
+
+    -- H04: the live copies, in transactions of their own. The year is in the archive already, so a failure here does not make the run `Failed`:
+    -- the rest is taken by the next call.
+    IF @RemoveResults = 1
+    BEGIN
+        BEGIN TRY
+            EXEC arc.usp_PurgeArchivedCalcResults @FromPeriodKey = @FromPeriodKey, @ToPeriodKey = @ToPeriodKey;
+        END TRY
+        BEGIN CATCH
+            IF @@TRANCOUNT > 0 ROLLBACK;
+            INSERT INTO aud.ConsistencyIssue (DetectedAt, Severity, RuleCode, EntityType, EntityId, Message)
+            VALUES (SYSUTCDATETIME(), 2, N'ARCHIVE_GAP', N'Period', @FromPeriodKey,
+                    LEFT(N'The year is in the archive, but not all live copies of its calculation results were removed: ' + ERROR_MESSAGE(), 2000));
+        END CATCH;
+    END;
+
+    EXEC sp_releaseapplock @Resource = N'arc.transfer', @LockOwner = 'Session';
 END;
 GO
 
@@ -1195,6 +1330,12 @@ BEGIN
     -- нескінченний цикл копіювання. До журналу: нічого не змінено.
     IF @BatchSize IS NULL OR @BatchSize < 1
         THROW 50015, N'@BatchSize має бути додатним числом.', 1;
+
+    -- H04: one transfer, return or removal of results at a time. See `usp_ArchiveYear`. The lock belongs to the session, so a crash leaves nothing behind (the journal does: rows `Running`).
+    DECLARE @lock int;
+    EXEC @lock = sp_getapplock @Resource = N'arc.transfer', @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 0;
+    IF @lock < 0
+        THROW 50025, N'Another transfer to the archive, return from it or removal of archived results is running now. Nothing was changed. Start again when it has ended.', 1;
 
     ------------------------------------------------------------------------
     -- ЖУРНАЛ — на КОЖЕН проєкт, чиї дані повертаються, а не лише на @ProjectId.
@@ -1431,31 +1572,38 @@ BEGIN
         -- збою і рік, заархівований до F-11 (копії ще на місці), нічого не дублюють; тотожність звіряє КРОК 2.
         -- ⚠ FK_CRes_Run: прогони `calc.CalculationRun` не переносяться, тож вони на місці; зниклий прогін — помилка
         --    ключа, архів цілий (КРОК 2 не почався), прогін `Failed`.
+        -- H04: in portions of at most 2000 rows, each a transaction of its own: above 5000 locks SQL Server locks the whole table, and every
+        -- calculation of any month would wait. Until step 2 the mark is there, so nobody reads the rows that are back already; after a stop the
+        -- next return adds the rest, or the nightly removal takes them away again. The archive has no key to go along, its copy of the month has.
         IF EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod WHERE PeriodKey = @k)
         BEGIN
-            SET @lastId = NULL;
+            DROP TABLE IF EXISTS #back;
+            SELECT a.Id, a.CalculationRunId, a.MethodologyVersionId, a.DocumentId, a.SourceRowKey, a.SubstanceEntryId, a.OutputCode, a.Value,
+                   a.UnitId, a.Kind, a.TableInstanceId, a.CalcSubjectId
+            INTO #back
+            FROM arc.CalculationResult AS a
+            WHERE a.PeriodKey = @k;
+            CREATE CLUSTERED INDEX IX_back ON #back (Id);
+
+            SELECT @lastId = MIN(Id) - 1 FROM #back;
             WHILE 1 = 1
             BEGIN
                 SET @hiId = NULL;
                 SELECT @hiId = MAX(b.Id)
-                FROM (SELECT TOP (@BatchSize) Id FROM arc.CalculationResult
-                       WHERE PeriodKey = @k AND (@lastId IS NULL OR Id > @lastId)
-                       ORDER BY Id) AS b
-                OPTION (RECOMPILE);
+                FROM (SELECT TOP (CASE WHEN @BatchSize < 2000 THEN @BatchSize ELSE 2000 END) Id FROM #back WHERE Id > @lastId ORDER BY Id) AS b;
 
                 IF @hiId IS NULL BREAK;
 
                 INSERT INTO calc.CalculationResult
                     (PeriodKey, Id, CalculationRunId, MethodologyVersionId, DocumentId, SourceRowKey, SubstanceEntryId,
                      OutputCode, Value, UnitId, Kind, TableInstanceId, CalcSubjectId)
-                SELECT a.PeriodKey, a.Id, a.CalculationRunId, a.MethodologyVersionId, a.DocumentId, a.SourceRowKey,
+                SELECT @k, a.Id, a.CalculationRunId, a.MethodologyVersionId, a.DocumentId, a.SourceRowKey,
                        a.SubstanceEntryId, a.OutputCode, a.Value, a.UnitId, a.Kind, a.TableInstanceId, a.CalcSubjectId
-                FROM arc.CalculationResult AS a
-                WHERE a.PeriodKey = @k
-                  AND (@lastId IS NULL OR a.Id > @lastId) AND a.Id <= @hiId
+                FROM #back AS a
+                WHERE a.Id > @lastId AND a.Id <= @hiId
                   AND NOT EXISTS (SELECT 1 FROM calc.CalculationResult AS d
-                                   WHERE d.PeriodKey = a.PeriodKey AND d.Id = a.Id)
-                OPTION (RECOMPILE);
+                                   WHERE d.PeriodKey = @k AND d.Id = a.Id)
+                OPTION (LOOP JOIN);
 
                 SET @lastId = @hiId;
             END;
@@ -1696,6 +1844,15 @@ BEGIN
         DELETE FROM arc.CalcSnapshotRun     WHERE PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey;
         DELETE FROM arc.CalcSnapshotBinding WHERE PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey;
 
+        -- H04: in the same commit as the data. A stop between the two would leave the emptied archive as the answer of the journal.
+        UPDATE itg.ArchiveRun
+           SET Status = N'Completed', FinishedAt = SYSUTCDATETIME(),
+               ErrorMessage = CASE WHEN @moved = 0 AND ErrorMessage IS NULL
+                                   THEN N'Архів діапазону порожній: період уже повернуто або не архівувався.'
+                                   ELSE ErrorMessage END
+         WHERE Id IN (SELECT RunId FROM @Runs);
+        UPDATE doc.Project SET IsArchiving = 0 WHERE Id IN (SELECT ProjectId FROM @Runs);
+
     COMMIT;
 
     END TRY
@@ -1927,15 +2084,10 @@ BEGIN
         --    (`EditRules`: `ArchivingInProgress`), доки повтор не доведе повернення.
         IF @undoFailed = 0
             UPDATE doc.Project SET IsArchiving = 0 WHERE Id IN (SELECT ProjectId FROM @Runs);
+        EXEC sp_releaseapplock @Resource = N'arc.transfer', @LockOwner = 'Session';
         THROW;
     END CATCH;
 
-    UPDATE itg.ArchiveRun
-       SET Status = N'Completed', FinishedAt = SYSUTCDATETIME(),
-           ErrorMessage = CASE WHEN @moved = 0 AND ErrorMessage IS NULL
-                               THEN N'Архів діапазону порожній: період уже повернуто або не архівувався.'
-                               ELSE ErrorMessage END
-     WHERE Id IN (SELECT RunId FROM @Runs);
-    UPDATE doc.Project SET IsArchiving = 0 WHERE Id IN (SELECT ProjectId FROM @Runs);
+    EXEC sp_releaseapplock @Resource = N'arc.transfer', @LockOwner = 'Session';
 END;
 GO

@@ -2,6 +2,7 @@
 using System.Globalization;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Tests.Persistence;
@@ -153,6 +154,33 @@ public sealed class StaleApprovedDependentCheckTests(SqlServerFixture sql)
         Assert.Equal(world.Source.DocumentId.ToString(CultureInfo.InvariantCulture), envelope.Params["sourceDocumentId"]);
         Assert.Equal(March.ToString(CultureInfo.InvariantCulture), envelope.Params["sourcePeriodKey"]);
         Assert.Equal(DocumentSourceIssues.ReasonReapproved, envelope.Params["reason"]);
+    }
+
+    /// <summary>J17: in a project of quarters the finding names the quarter of the document and the quarter of the source, and says that they are quarters.</summary>
+    [Fact]
+    [Trait("Finding", "J17")]
+    public async Task The_finding_says_the_kind_of_its_periods()
+    {
+        var world = await SourceIssueWorld.ArrangeAsync(sql, DocumentSourceState.ApprovedOnly);
+        await using (var db = sql.CreateContext())
+        {
+            await db.Projects.Where(p => p.Id == world.Land.ProjectId || p.Id == world.Source.ProjectId)
+                .ExecuteUpdateAsync(u => u.SetProperty(p => p.PeriodKind, PeriodKind.Quarterly));
+        }
+
+        await SourceIssueWorld.AddStateAsync(sql, world.Land.DocumentId, world.Land.SheetDefId, March, T0, T1);
+        await SourceIssueWorld.AddStateAsync(sql, world.Source.DocumentId, world.Source.SheetDefId, March, T0, T2);
+        var land = await LandStateAsync(world.Land.DocumentId);
+
+        await RunJobAsync();
+
+        var finding = await FindingAsync(land);
+        Assert.True(JobProgressMessageCodec.TryDecode(finding!.Value.Message, out var envelope), finding.Value.Message);
+        var quarter = March.ToString(CultureInfo.InvariantCulture);
+        Assert.Equal((quarter, quarter), (envelope.Params!["periodKey"], envelope.Params["sourcePeriodKey"]));
+        Assert.Equal(
+            (nameof(PeriodKind.Quarterly), nameof(PeriodKind.Quarterly)),
+            (envelope.Params.GetValueOrDefault("periodKind"), envelope.Params.GetValueOrDefault("sourcePeriodKind")));
     }
 
     private async Task<List<StaleApprovedDependent>> OwnAsync(long documentId)

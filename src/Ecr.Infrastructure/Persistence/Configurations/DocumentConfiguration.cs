@@ -242,7 +242,8 @@ public sealed class DocumentConfiguration : IEntityTypeConfiguration<Document>
                .WithMany()
                .HasForeignKey(x => x.TemplateId)
                .HasConstraintName("FK_Document_Template");
-        builder.HasIndex(x => x.TemplateId).HasDatabaseName("IX_Document_Template");
+        // With the project: the documents of a template in one project are asked for beside those of all others (SourceDocumentCompositionReader).
+        builder.HasIndex(x => new { x.TemplateId, x.ProjectId }).HasDatabaseName("IX_Document_Template");
 
         builder.Navigation(x => x.Sheets).UsePropertyAccessMode(PropertyAccessMode.Field);
 

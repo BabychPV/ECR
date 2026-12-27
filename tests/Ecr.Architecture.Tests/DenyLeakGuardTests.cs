@@ -198,7 +198,7 @@ public sealed partial class DenyLeakGuardTests
             (1, "a closed month with data of the document: named only when the person sees it (NamedMonths.Month), otherwise the text has no month"),
         ["src/Ecr.Application/Documents/DeleteDocumentHandler.cs | деталь periodKey | period.PeriodKeyValue.ToString(CultureInfo.InvariantCulture)"] =
             (1, "the same month"),
-        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | NamedMonths.WithHidden(DependentMonthsRule.Describe((dto.LockedSheetItems ?? []).Where(i => i.Affected).Select(i => (i.SheetCode, i.PeriodKey))), anyHidden)"] =
+        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | NamedMonths.WithHidden(DependentMonthsRule.Describe((dto.LockedSheetItems ?? []).Where(i => i.Affected).Select(i => (i.SheetCode, i.PeriodKey)), kind), anyHidden)"] =
             (1, "sheets and months the reader sees only (SeenByAsync); the rest is told as hidden"),
         ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | i.SheetCode"] =
             (2, "sheets and months the reader sees only (SeenByAsync); the rest is told as hidden"),

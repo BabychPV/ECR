@@ -31,6 +31,7 @@ public static partial class ServiceAccountGrants
     [
         "arc.usp_ArchiveYear", "arc.usp_EnsureAuditPartitions", "arc.usp_ArchiveAudit",
         "arc.usp_RestoreYear", // ✎ project-window (етап 7, P8a): нічне повернення року з архіву (ArchiveRestoreExecutor)
+        "arc.usp_PurgeArchivedCalcResults", // H04: the nightly removal of live results that are in the archive (ArchivedResultRemoval)
         "rpt.usp_GenerateTemplateViews", "rpt.usp_GenerateStableViews",
         "rpt.usp_GenerateDatasetViews", "rpt.usp_DescribeDatasetSource", "rpt.usp_PreviewDataset", "rpt.usp_DatasetViewState",
         "rpt.usp_DatasetOutOfRangeRows", "rpt.usp_GenerateRegistryViews", "rpt.usp_GenerateHeaderViews",

@@ -81,7 +81,7 @@ describe('Календар політики — доступність', { timeo
       await screen.findByRole('button', { name: 'Water balance (WAT)' });
 
       // Змінена чернетка — щоб у скан потрапило й попередження про збереження.
-      fireEvent.change(screen.getByRole('textbox', { name: 'Locks after month end' }), { target: { value: '40' } });
+      fireEvent.change(screen.getByRole('textbox', { name: 'Locks after period end' }), { target: { value: '40' } });
       await screen.findByText('If you save now');
 
       const violations = await findViolations(document.body);

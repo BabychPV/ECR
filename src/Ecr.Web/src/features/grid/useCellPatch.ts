@@ -295,15 +295,15 @@ async function settleJob(
     ? ((own.find((run) => run.kind === 'auto') ?? own.find((run) => run.kind === FormulasKind))?.jobId ?? null)
     : null;
   if (next !== null) followedAutoRuns.add(next);
-  const statusTaken = ended
+  const put = ended
     ? setCalcStatusOfEndedJob(queryClient, documentId, periodKey, settled.calcStatus)
-    : setCalcStatusIfNotNewer(queryClient, documentId, periodKey, settled.calcStatus, askedAt);
+    : setCalcStatusIfNotNewer(queryClient, documentId, periodKey, settled.calcStatus, askedAt) ? 'put' : 'none';
   const fresh = freshOfSettle(settled, asked, periodKey);
   // The server reads the slices after `calcStatus`: they are newer than what the page has just learned from it. If the page knows a newer
   // state, only the start of the request is sure.
-  const readAt = statusTaken ? Date.now() : askedAt;
+  const readAt = put === 'put' ? Date.now() : askedAt;
   for (const slice of fresh.slices ?? []) noteSliceRead(slice, readAt);
-  return { job: settled.job, fresh, statusTaken, next };
+  return { job: settled.job, fresh, statusTaken: put !== 'none', next };
 }
 
 /**

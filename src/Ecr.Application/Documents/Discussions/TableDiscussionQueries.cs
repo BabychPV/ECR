@@ -22,7 +22,8 @@ public sealed class TableDiscussionQueries(
     ITableDiscussionStore store,
     IDocumentSheetCopyStore sheetCopies,
     IEditAssignmentManagementStore candidateSource,
-    IClock clock)
+    IClock clock,
+    IPeriodStore? periods = null)
 {
     /// <summary>People offered at once; a longer name narrows the list.</summary>
     private const int MaxMentions = 20;
@@ -303,7 +304,7 @@ public sealed class TableDiscussionQueries(
 
                 if (items.Count == size)
                 {
-                    return new TableDiscussionMentionTasksDto(items, Common.ListPart.Open(items.Count, more: true));
+                    return await TasksAsync(items, more: true, ct).ConfigureAwait(false);
                 }
 
                 items.Add(new TableDiscussionMentionTaskDto(
@@ -313,7 +314,7 @@ public sealed class TableDiscussionQueries(
 
             if (rows.Count < take)
             {
-                return new TableDiscussionMentionTasksDto(items, Common.ListPart.Open(items.Count, more: false));
+                return await TasksAsync(items, more: false, ct).ConfigureAwait(false);
             }
 
             read += rows.Count;
@@ -322,7 +323,14 @@ public sealed class TableDiscussionQueries(
 
         // The last one looked through may be the last of all: one row more answers it.
         var more = (await store.MyMentionsAsync(userId, before, 1, ct).ConfigureAwait(false)).Count > 0;
-        return new TableDiscussionMentionTasksDto(items, Common.ListPart.Open(items.Count, more));
+        return await TasksAsync(items, more, ct).ConfigureAwait(false);
+    }
+
+    private async Task<TableDiscussionMentionTasksDto> TasksAsync(List<TableDiscussionMentionTaskDto> items, bool more, CancellationToken ct)
+    {
+        var kinds = await PeriodKindNames.OfAsync(periods, items.Select(i => i.DocumentId), ct).ConfigureAwait(false);
+        return new TableDiscussionMentionTasksDto(
+            [.. items.Select(i => i with { PeriodKind = kinds.GetValueOrDefault(i.DocumentId) })], Common.ListPart.Open(items.Count, more));
     }
 
     /// <summary>What the person may read in the documents of <paramref name="rows"/> not asked yet: one batch for all of them.</summary>

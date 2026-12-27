@@ -123,9 +123,10 @@ public sealed record TableDiscussionMentionCandidatesDto(
 /// <param name="CreatedAt">Коли написано (UTC).</param>
 /// <param name="SheetCopyId">TC02: згадка в чаті копії аркуша (<c>doc.DocumentSheet.Id</c> копії); <c>null</c> — в чаті оригінала.</param>
 /// <param name="SheetCode">✎ Порція 6: аркуш таблиці — посилання веде саме на неї.</param>
+/// <param name="PeriodKind">Name of the <c>PeriodKind</c> of the project: 202602 is February or the second quarter; <c>null</c> - not known.</param>
 public sealed record TableDiscussionMentionTaskDto(
     long MessageId, long DocumentId, string TableCode, int PeriodKey, int AuthorUserId, string AuthorName,
-    string Snippet, DateTime CreatedAt, long? SheetCopyId = null, string? SheetCode = null);
+    string Snippet, DateTime CreatedAt, long? SheetCopyId = null, string? SheetCode = null, string? PeriodKind = null);
 
 /// <summary>Непрочитані згадки поточного користувача, найновіші першими.</summary>
 /// <param name="Items">Згадки в таблицях, які користувач досі бачить.</param>

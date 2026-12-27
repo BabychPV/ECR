@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Integration;
 using Ecr.Domain.Entities.Security;
@@ -15,6 +16,7 @@ using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -671,23 +673,85 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
             var connection = (SqlConnection)db.Database.GetDbConnection();
             await connection.OpenAsync().ConfigureAwait(true);
             connection.StatisticsEnabled = true;
-            Assert.Single(await store.ActiveAsync(s.Document.DocumentId, 2025, default).ConfigureAwait(true));
-            Assert.Empty(await store.ActiveAsync(s.Document.DocumentId, Anchor / 100, default).ConfigureAwait(true));
+            Assert.Single((await store.ActiveAsync(s.Document.DocumentId, 2025, default).ConfigureAwait(true)).Jobs);
+            Assert.Empty((await store.ActiveAsync(s.Document.DocumentId, Anchor / 100, default).ConfigureAwait(true)).Jobs);
 
             connection.ResetStatistics();
-            var again = Assert.Single(await store.ActiveAsync(s.Document.DocumentId, 2025, default).ConfigureAwait(true));
+            var again = Assert.Single((await store.ActiveAsync(s.Document.DocumentId, 2025, default).ConfigureAwait(true)).Jobs);
             Assert.Equal(202503, again.CurrentPeriodKey);
             Assert.InRange((long)connection.RetrieveStatistics()["BytesReceived"]!, 1, 20_000);
 
             var more = payload.Replace("],", $",{{\"rowId\":1,\"columnDefId\":1,\"periodKey\":{Num(Anchor)}}}],", StringComparison.Ordinal);
             await db.JobProgresses.Where(p => p.JobId == id).ExecuteUpdateAsync(u => u.SetProperty(p => p.Payload, more)).ConfigureAwait(true);
-            Assert.Single(await store.ActiveAsync(s.Document.DocumentId, Anchor / 100, default).ConfigureAwait(true));
+            Assert.Single((await store.ActiveAsync(s.Document.DocumentId, Anchor / 100, default).ConfigureAwait(true)).Jobs);
         }
         finally
         {
             await using var db = s.Builder.CreateContext();
             await db.JobProgresses.Where(p => p.JobId == id).ExecuteDeleteAsync().ConfigureAwait(true);
             await ReleaseAsync(s).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
+    /// F80: the page keeps the answer that was read later, and the answers may come from two web servers. The moment is of the clock they share,
+    /// so a server whose clock is ahead does not hold the answers of the others back. The clock of a server is ours here, as it is while the
+    /// difference to the database is not known. Each server is asked once: a second answer of one may come from its memory, and is as old as that.
+    /// </summary>
+    /// <remarks>Mutation: take the moment from the clock of the program - the second answer is ten minutes older than the first.</remarks>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F80")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Answers_of_two_servers_with_different_clocks_keep_the_order_they_were_read_in(bool busy)
+    {
+        var s = await ArrangeAsync(yearLayout: false).ConfigureAwait(true);
+        var id = $"IRecalculationJob~doc{Num(s.Document.DocumentId)}-p{Num(s.Document.PeriodKey.Value)}~{Guid.NewGuid():N}";
+        try
+        {
+            using var ahead = Server(TimeSpan.FromMinutes(5));
+            using var behind = Server(TimeSpan.FromMinutes(-5));
+            using var aheadToo = Server(TimeSpan.FromMinutes(5));
+            using var first = await SignedInAsync(ahead, s.UserName).ConfigureAwait(true);
+            using var second = await SignedInAsync(behind, s.UserName).ConfigureAwait(true);
+            using var third = await SignedInAsync(aheadToo, s.UserName).ConfigureAwait(true);
+
+            // After the start of the servers: one whose clock is ahead takes a job from before it for one that was left behind.
+            if (busy)
+            {
+                await QueuedAsync(s, id, JobListKinds.RecalculationJobCode, payload: null).ConfigureAwait(true);
+            }
+
+            var from = await DatabaseNowAsync().ConfigureAwait(true);
+            var read = new List<DateTime>();
+            foreach (var client in new[] { first, second, third })
+            {
+                var answer = await StatusAsync(client, s.Document.DocumentId, s.Document.PeriodKey.Value).ConfigureAwait(true);
+                Assert.Equal(busy ? 1 : 0, answer.GetProperty("activeJobs").GetArrayLength());
+                Assert.EndsWith("Z", answer.GetProperty("readAt").GetString(), StringComparison.Ordinal);
+                read.Add(answer.GetProperty("readAt").GetDateTime());
+            }
+
+            var to = await DatabaseNowAsync().ConfigureAwait(true);
+            Assert.Equal(read.Order(), read);
+            Assert.All(read, at => Assert.InRange(at, from, to));
+        }
+        finally
+        {
+            await using var db = s.Builder.CreateContext();
+            await db.JobProgresses.Where(p => p.JobId == id).ExecuteDeleteAsync().ConfigureAwait(true);
+            await ReleaseAsync(s).ConfigureAwait(true);
+        }
+
+        EcrApiFactory Server(TimeSpan difference)
+            => new(sql) { ExtraServices = services => services.AddSingleton<IClock>(new TestClock(DateTime.UtcNow + difference)) };
+
+        async Task<DateTime> DatabaseNowAsync()
+        {
+            await using var db = s.Builder.CreateContext();
+            var now = await db.Database.SqlQueryRaw<DateTime>("SELECT SYSUTCDATETIME() AS Value").SingleAsync().ConfigureAwait(true);
+            return DateTime.SpecifyKind(now, DateTimeKind.Utc);
         }
     }
 

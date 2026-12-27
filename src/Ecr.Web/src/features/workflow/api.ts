@@ -125,6 +125,7 @@ export function expandCompactTarget(compact: CompactTarget): SubmissionTarget {
             canRecall: state.canRecall,
             canReturn: state.canReturn,
             unapprovedSourcePeriodKey: state.unapprovedSourcePeriodKey ?? null,
+            unapprovedSourcePeriodKind: state.unapprovedSourcePeriodKind ?? null,
           },
         ];
   });
@@ -135,6 +136,7 @@ export function expandCompactTarget(compact: CompactTarget): SubmissionTarget {
     periods: compact.periods,
     monthColumns,
     anchorUnapprovedSourcePeriodKey: compact.anchorUnapprovedSourcePeriodKey ?? null,
+    anchorUnapprovedSourcePeriodKind: compact.anchorUnapprovedSourcePeriodKind ?? null,
     monthColumnCodes: compact.monthColumnCodes ?? null,
   } as SubmissionTarget;
 }

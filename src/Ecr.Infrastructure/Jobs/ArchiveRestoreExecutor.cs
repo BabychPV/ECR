@@ -23,6 +23,9 @@ public class ArchiveRestoreExecutor(EcrDbContext db, ISqlCapabilities capabiliti
     /// <summary>Номери <c>THROW</c> запобіжників <c>arc.usp_RestoreYear</c>, що спрацьовують ДО будь-якого запису.</summary>
     public static readonly IReadOnlySet<int> GuardErrorNumbers = new HashSet<int> { 50015 };
 
+    /// <summary>H04: another session transfers, returns or removes right now. Nothing was changed; the return waits for the next night.</summary>
+    public const int BusyErrorNumber = 50025;
+
     /// <summary>Повертає діапазон з архіву і повертає прогін ініціатора; <c>null</c> — рядка прогону немає.</summary>
     /// <param name="projectId">Проєкт-ініціатор (журнал процедура пише всім проєктам діапазону).</param>
     /// <param name="fromPeriodKey">Перший період.</param>

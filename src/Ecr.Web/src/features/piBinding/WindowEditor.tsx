@@ -1,9 +1,9 @@
 import { useState, type JSX } from 'react';
-import { Alert, Group, NumberInput, Radio, SimpleGrid, Skeleton, Stack, Table, Text } from '@mantine/core';
+import { Alert, Group, NumberInput, Radio, Skeleton, Stack, Table, Text } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { useQuery } from '@tanstack/react-query';
 import { t } from '@/shared/i18n';
-import { FieldRow } from '@/shared/ui/FieldRow';
+import { AlignedFields } from '@/shared/ui/FieldRow';
 import { problemText } from '@/shared/ui/problemText';
 import { previewCellWindow, type CellWindow } from './bindingApi';
 import { cellBindingKeys } from './bindingQueries';
@@ -153,7 +153,7 @@ export function WindowEditor({ value, onChange, tableDefId, disabled = false, mo
 
       {preset === 'monthEnd' && (
         <Stack gap="xs">
-          <FieldRow>
+          <AlignedFields columns={2} maw={530}>
             {(['start', 'end'] as const).map((side) => (
               <NumberInput
                 key={side}
@@ -181,7 +181,7 @@ export function WindowEditor({ value, onChange, tableDefId, disabled = false, mo
                 maw={260}
               />
             ))}
-          </FieldRow>
+          </AlignedFields>
           <Text size="xs" c="dimmed">
             {t('piBinding.window.monthEnd')}
           </Text>
@@ -189,7 +189,7 @@ export function WindowEditor({ value, onChange, tableDefId, disabled = false, mo
       )}
 
       {preset === 'custom' && (
-        <SimpleGrid cols={3} spacing="xs">
+        <AlignedFields columns={3}>
           {Parts.map(({ part, min, max }) => (
             <NumberInput
               key={part}
@@ -202,7 +202,7 @@ export function WindowEditor({ value, onChange, tableDefId, disabled = false, mo
               onChange={(raw) => setPart(part, raw)}
             />
           ))}
-        </SimpleGrid>
+        </AlignedFields>
       )}
 
       <Group justify="space-between" align="flex-end" mt="xs">

@@ -130,9 +130,10 @@ describe('a calculated number divided between permits', () => {
     const old = show({ parts: ['5', '6'] });
     expect([old.state, old.title]).toEqual(['out-of-date', expect.stringContaining('permits.divide.outOfDate')]);
     expect(old.text).toContain('12.4');
-    // F04: the server asks to divide what a person put in place of the formula's number.
+    // F04: the server asks to divide what a person put in place of the formula's number. That number is not calculated, and it isn't called so.
     const manual = show({}, ['Feb']);
-    expect(manual.title).toContain('permits.divide.why');
+    expect(manual.title).toContain('permits.divide.typedOver');
+    expect(manual.title).not.toContain('permits.divide.why');
     expect(manual.title).not.toContain('permits.divide.divided');
   });
 });

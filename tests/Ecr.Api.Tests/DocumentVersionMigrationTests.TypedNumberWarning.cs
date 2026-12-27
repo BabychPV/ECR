@@ -125,6 +125,8 @@ public sealed partial class DocumentVersionMigrationTests
         await TypedAsync(db, s, underTheOldCode).ConfigureAwait(true);
         await ReportAsync(client, back, dryRun: false, renames: null).ConfigureAwait(true);
         await ReportAsync(client, s, dryRun: false, ColumnOnlyRenames(s)).ConfigureAwait(true);
+        // B09: the warning about typed numbers does not take the place of what the move did with the mappings of the sources.
+        var mapping = await AddMappingAsync(s.TargetColumns["C1"]).ConfigureAwait(true);
 
         watch.InTransaction.Clear();
         var accepted = await client.PostAsJsonAsync(
@@ -147,6 +149,8 @@ public sealed partial class DocumentVersionMigrationTests
         var message = job.GetProperty("message").GetString();
         Assert.Contains(column, message, StringComparison.Ordinal);
         Assert.Contains("type its number again", message, StringComparison.Ordinal);
+        Assert.Contains("Source mappings moved to the new version: 1; paused mappings left on the old version: 0.", message, StringComparison.Ordinal);
+        Assert.NotEqual(s.TargetColumns["C1"], await MappingColumnAsync(mapping).ConfigureAwait(true));
 
         var details = await db.Database
             .SqlQuery<string>($"SELECT ISNULL(DetailsJson, N'') AS Value FROM aud.SecurityEvent WHERE EventType = N'DocumentVersionMigrated' AND ChangedByUserId = {s.UserId}")

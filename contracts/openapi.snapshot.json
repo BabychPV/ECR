@@ -6825,6 +6825,13 @@
             "format": "int32",
             "type": "integer"
           },
+          "periodKind": {
+            "description": "Name of the `PeriodKind` of the project (J17), filled by the list; `null` - not known.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "reason": {
             "description": "✎ D-461: причина ручного значення замість формули (`aud.CellChange.Reason`, `Origin = FormulaOverride`);\n`null` — інші походження.",
             "type": [
@@ -9822,6 +9829,13 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "anchorUnapprovedSourcePeriodKind": {
+            "description": "As in SubmissionTargetDto.",
+            "type": [
+              "null",
+              "string"
             ]
           },
           "monthColumnCodes": {
@@ -13702,6 +13716,14 @@
             "description": "Період запиту (місяць на екрані).",
             "format": "int32",
             "type": "integer"
+          },
+          "readAt": {
+            "description": "When the server began to read this state (UTC). Answers do not come in the order they were read; the page keeps the later one (F80).",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "resultsStale": {
             "description": "Застаріло хоч в одному місяці, який МОЖНА перерахувати (Q3, рішення людини 26.11): застарілість закритих, ще не\nвідкритих, затверджених місяців і архівованого проєкту — не попередження, а довідка (IReadOnlyList&lt;CalcStaleMonthDto&gt; DocumentCalcStatusDto.StaleMonths з\n`recalculable = false`). `null` — не визначено (ResultsStaleUndeterminedReason? DocumentCalcStatusDto.ResultsStaleUndetermined).",
@@ -23915,6 +23937,51 @@
         ],
         "type": "object"
       },
+      "MixedUnitsDto": {
+        "description": "Formulas of one table that combine amounts of rows with different units.",
+        "properties": {
+          "chosenInRows": {
+            "description": "A person chooses the unit in each row, so it may be any.",
+            "type": "boolean"
+          },
+          "formulas": {
+            "description": "Number of formulas.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "namesL10n": {
+            "description": "Columns of the first formulas; for a formula of a whole row, the row.",
+            "items": {
+              "$ref": "#/components/schemas/LocalizedText"
+            },
+            "type": "array"
+          },
+          "sheetNameL10n": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Sheet name."
+          },
+          "tableNameL10n": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Table name."
+          },
+          "unitsL10n": {
+            "description": "The units the template gives; empty when each row gets its unit in the document.",
+            "items": {
+              "$ref": "#/components/schemas/LocalizedText"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "sheetNameL10n",
+          "tableNameL10n",
+          "namesL10n",
+          "formulas",
+          "unitsL10n",
+          "chosenInRows"
+        ],
+        "type": "object"
+      },
       "MonthColumnRefDto": {
         "description": "✎ W15z M4: місячна колонка таблиці аркуша — код і місяць (без стану).",
         "properties": {
@@ -23987,6 +24054,13 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "unapprovedSourcePeriodKind": {
+            "description": "Name of the `PeriodKind` of the project of the source (J17); `null` - no obstacle, or not known.",
+            "type": [
+              "null",
+              "string"
             ]
           }
         },
@@ -24131,6 +24205,13 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "unapprovedSourcePeriodKind": {
+            "description": "As in MonthColumnStatusDto.",
+            "type": [
+              "null",
+              "string"
             ]
           }
         },
@@ -44745,9 +44826,16 @@
             ]
           },
           "sourcePeriodKey": {
-            "description": "Місяць документа-джерела `yyyyMM`.",
+            "description": "Period of the source document that has the month (J17): 202602 is February or the second quarter.",
             "format": "int32",
             "type": "integer"
+          },
+          "sourcePeriodKind": {
+            "description": "Name of the `PeriodKind` of the project of the source; `null` - not known, the key is a month.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "sourceProjectCode": {
             "description": "Код проєкту документа-джерела; `null` — читач не може відкрити документ-джерело.",
@@ -45568,6 +45656,13 @@
               "null",
               "integer"
             ]
+          },
+          "unapprovedSourcePeriodKind": {
+            "description": "Name of the `PeriodKind` of the project of the source (J17); `null` - no obstacle, or not known.",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -45587,6 +45682,13 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "anchorUnapprovedSourcePeriodKind": {
+            "description": "Name of the `PeriodKind` of the project of that source (J17); `null` - no obstacle, or not known.",
+            "type": [
+              "null",
+              "string"
             ]
           },
           "monthColumnCodes": {
@@ -45858,6 +45960,13 @@
             "description": "Month.",
             "format": "int32",
             "type": "integer"
+          },
+          "periodKind": {
+            "description": "Name of the `PeriodKind` of the project; `null` - a publication stored before it was written.",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -46235,6 +46344,13 @@
             "description": "Період повідомлення.",
             "format": "int32",
             "type": "integer"
+          },
+          "periodKind": {
+            "description": "Name of the `PeriodKind` of the project: 202602 is February or the second quarter; `null` - not known.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "sheetCode": {
             "description": "✎ Порція 6: аркуш таблиці — посилання веде саме на неї.",
@@ -47525,13 +47641,21 @@
             "description": "Result columns that stay empty.",
             "format": "int32",
             "type": "integer"
+          },
+          "mixedUnits": {
+            "description": "Formulas that combine amounts of rows with different units.",
+            "items": {
+              "$ref": "#/components/schemas/MixedUnitsDto"
+            },
+            "type": "array"
           }
         },
         "required": [
           "connectedColumns",
           "leftColumns",
           "connected",
-          "left"
+          "left",
+          "mixedUnits"
         ],
         "type": "object"
       },
@@ -53402,6 +53526,13 @@
             "description": "Звітний період.",
             "format": "int32",
             "type": "integer"
+          },
+          "periodKind": {
+            "description": "Name of the `PeriodKind` of the project (J17), filled by the list; `null` - not known.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "sheetCode": {
             "description": "Код аркуша; `null` — визначення вже немає.",

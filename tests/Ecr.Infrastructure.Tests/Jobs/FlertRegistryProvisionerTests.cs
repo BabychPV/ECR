@@ -51,7 +51,7 @@ public sealed class FlertRegistryProvisionerTests(SqlServerFixture sql)
         {
             var defs = await db.RegistryDefs.AsNoTracking().Include(d => d.Fields)
                 .Where(d => d.Code.EndsWith(_tag)).ToDictionaryAsync(d => d.Code);
-            // D-NEW: власник складу — ECR.
+            // D-610: власник складу — ECR.
             Assert.Equal(RegistrySourceKind.Local, defs[Codes.Stream].SourceKind);
             Assert.Equal(RegistrySourceKind.Local, defs[Codes.Case].SourceKind);
             Assert.Equal(RegistrySourceKind.Local, defs[Codes.Composition].SourceKind);
@@ -132,7 +132,7 @@ public sealed class FlertRegistryProvisionerTests(SqlServerFixture sql)
         await using var provider = BuildProvider();
         var first = await EnsureAsync(provider);
 
-        // Стан стенда до D-NEW: дзеркало External і без поля FLERT_ALIASES.
+        // Стан стенда до D-610: дзеркало External і без поля FLERT_ALIASES.
         await using (var db = Context())
         {
             var ids = new[] { first.Stream!.Id, first.Case!.Id, first.Composition!.Id };

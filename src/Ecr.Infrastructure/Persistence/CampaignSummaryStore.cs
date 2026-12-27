@@ -89,7 +89,7 @@ public sealed class CampaignSummaryStore(EcrDbContext db, IProjectWindowDefaults
     /// Totals over ALL projects of the period, grouped by term, time zone and readiness.
     /// </summary>
     /// <remarks>
-    /// ✎ P-1124-3 (D-NEW): the reporting slice counter and the "slice exists" condition were removed together with the slices -
+    /// ✎ P-1124-3 (D-609): the reporting slice counter and the "slice exists" condition were removed together with the slices -
     /// "done" = all documents approved.
     ///
     /// ⚠ Groups, not one number per class: "overdue/at risk"

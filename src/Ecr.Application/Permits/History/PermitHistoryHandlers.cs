@@ -376,7 +376,7 @@ public sealed class AddHeaderPermitHandler(
         var segment = PermitSegment.ForHeader(documentId, header.Field.Id, request.ValidFrom, next.Id, header.Profile.UserId, now);
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
-            await header.EnterWriteAsync(documentId, request.ValidFrom, documentGate, workflowFacts, access, documents, metadata, innerCt)
+            await header.EnterWriteAsync(documentId, request.ValidFrom, documentGate, workflowFacts, access, documents, metadata, periods, innerCt)
                 .ConfigureAwait(false);
 
             // ⛔ D-1: та сама шкала шапки, на якій рахувались дата й розрив, — під UPDLOCK+HOLDLOCK до коміту.
@@ -470,7 +470,7 @@ public sealed class UndoHeaderPermitHandler(
         var now = clock.UtcNow;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
-            await header.EnterWriteAsync(documentId, last.ValidFrom, documentGate, workflowFacts, access, documents, metadata, innerCt)
+            await header.EnterWriteAsync(documentId, last.ValidFrom, documentGate, workflowFacts, access, documents, metadata, periods, innerCt)
                 .ConfigureAwait(false);
 
             PermitHistoryRules.EnsureUnchanged(

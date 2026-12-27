@@ -193,7 +193,7 @@ export function WorkflowEventsPanel({ from, to }: { from: string; to: string }):
                         {event.sheetCode ?? `#${String(event.sheetDefId)}`}
                       </Text>
                       <Text size="xs" c="var(--ecr-muted)" title={String(event.periodKey)}>
-                        {formatPeriodKey(event.periodKey) || String(event.periodKey)}
+                        {formatPeriodKey(event.periodKey, event.periodKind ?? undefined) || String(event.periodKey)}
                       </Text>
                     </Table.Td>
                     <Table.Td title={commentText(event) ?? undefined} data-audit-comment="">

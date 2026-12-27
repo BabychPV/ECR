@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Gas composition (D-NEW, human 24.11): streams, cases and composition versions - owned by ECR. Read right
+/// Gas composition (D-610, human 24.11): streams, cases and composition versions - owned by ECR. Read right
 /// <c>GasComposition.View</c>, changes - <c>GasComposition.Edit</c>.
 /// </summary>
 /// <remarks>⚠ У FLERT тут не пишеться нічого: FLERT лише читається один раз імпортом (<c>POST import</c>).</remarks>

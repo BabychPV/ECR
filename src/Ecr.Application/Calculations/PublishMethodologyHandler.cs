@@ -47,7 +47,7 @@ public sealed class PublishMethodologyHandler(
     ISourceDocumentValues? sourceDocuments = null,
     // ✎ no-hardcode PR3: ребра DOCVALUE версії (шаблон, таблиця, довідник R) у cfg.FormulaDependency.
     IMethodologySourceReadStore? sourceReads = null,
-    // Template batch AC-3 (D-NEW 20.12): range recalculation after publish; absent (manual assembly, tests) — none.
+    // Template batch AC-3 (D-614 20.12): range recalculation after publish; absent (manual assembly, tests) — none.
     ICalculationTrigger? recalculation = null,
     Microsoft.Extensions.Logging.ILogger<PublishMethodologyHandler>? logger = null,
     // fx-binding-change-marks-months: a binding that would alter approved months is added switched off; absent (tests) - no check.
@@ -244,7 +244,7 @@ public sealed class PublishMethodologyHandler(
             },
             ct).ConfigureAwait(false);
 
-        // D-NEW (human 20.12, template batch AC-3): the published version's range is recalculated — only the periods it is
+        // D-614 (human 20.12, template batch AC-3): the published version's range is recalculated — only the periods it is
         // valid for, never closed periods (FV-9.7) and never approved sheets (B79): both rules live in RequestManyAsync.
         // fx-publish-failed-run-counts AC-2: the outcome (queued periods, failures) goes back to the publisher.
         var recalculationOutcome = await QueueRangeRecalculationAsync(methodology, version, ct).ConfigureAwait(false);

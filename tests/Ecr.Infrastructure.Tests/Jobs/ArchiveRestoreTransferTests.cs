@@ -72,6 +72,8 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
     private const int RetryCancelledYear = 2079;
     private const int MigratedYear = 2066;
     private const int CalculatedYear = 2062;
+    private const int BusyYear = 2057;
+    private const int BusyOtherYear = 2058;
     private const int Offset = 900; // кінець 2070 + 900 днів — далеко за «сьогодні» тестів.
 
     private static readonly DateTime Now = new(2072, 1, 10, 3, 45, 0, DateTimeKind.Utc);
@@ -309,6 +311,72 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// H04: another session transfers, returns or removes at this moment (50025). The request waits for the next night, no attempt is counted, and
+    /// the night goes on with the next request. The requester is told once, not every night; a night with another outcome begins a new series.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "H04")]
+    public async Task A_return_that_finds_another_session_at_work_waits_costs_no_attempt_and_is_told_once()
+    {
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(BusyYear), Key(BusyOtherYear));
+        var first = await ReadyProjectAsync(BusyYear, 57m);
+        var second = await ReadyProjectAsync(BusyOtherYear, 58m);
+        long[] requests = [await EnqueueAsync(first.ProjectId, BusyYear, Offset), await EnqueueAsync(second.ProjectId, BusyOtherYear, Offset)];
+        try
+        {
+            await using var other = new SqlConnection(sql.ConnectionString + ";Pooling=false");
+            await other.OpenAsync();
+            await using var hold = other.CreateCommand();
+            hold.CommandText = "EXEC sp_getapplock @Resource = N'arc.transfer', @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 0;";
+            await hold.ExecuteNonQueryAsync();
+            var fromId = await LastStepIdAsync();
+            var run = Arrange(BusyYear, requests);
+
+            await run.Job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+
+            Assert.Equal([first.ProjectId, second.ProjectId], run.Executor.Calls.Order());
+            Assert.Equal(
+                [("plan", "Succeeded"), ("announced", "Succeeded"), ("paused", "Succeeded"), ("restoreDeferred", ArchiveTransferJob.DeferredStatus), ("restoreDeferred", ArchiveTransferJob.DeferredStatus), ("cleared", "Succeeded")],
+                await StepsAsync(fromId));
+            foreach (var id in requests)
+            {
+                Assert.Equal(ArchiveRestoreStatus.Pending, await ScalarAsync<string>($"SELECT Status FROM itg.ArchiveTransferRequest WHERE Id = {id}"));
+                Assert.Equal(0, await ScalarAsync<int>($"SELECT Attempts FROM itg.ArchiveTransferRequest WHERE Id = {id}"));
+            }
+
+            Assert.Empty(run.Mails);
+            Assert.Equal(2, run.RestoreMails.Count(m => m.Kind == ArchiveTransferMail.RestoreDeferred && m.Args["reason"] == "SQL 50025"));
+            Assert.Equal(2, run.RestoreMails.Count(m => m.Kind == ArchiveTransferMail.RestoreAnnounced));
+            Assert.Null(await StateAsync());
+
+            // The next night the session still holds the lock: both requests are tried, nobody gets a mail again.
+            run.RestoreMails.Clear();
+            await run.Job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+
+            Assert.Equal(4, run.Executor.Calls.Count);
+            Assert.Empty(run.RestoreMails.Select(m => m.Kind));
+
+            // A night with another outcome lies between: the first request is told again, the second is not.
+            await ExecuteAsync($$$"""
+                INSERT itg.MaintenanceRun (JobCode, StartedAt, FinishedAt, Status, DetailsJson)
+                VALUES (N'{{{ArchiveTransferJob.Code}}}', SYSUTCDATETIME(), SYSUTCDATETIME(), N'Failed', N'{"step":"restoreFailed","details":{"requestId":{{{requests[0]}}},"year":2057}}');
+                """);
+            await run.Job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+
+            Assert.Equal(
+                [(ArchiveTransferMail.RestoreAnnounced, first.ProjectId), (ArchiveTransferMail.RestoreDeferred, first.ProjectId)],
+                run.RestoreMails.Select(m => (m.Kind, m.ProjectId)));
+        }
+        finally
+        {
+            foreach (var id in requests)
+            {
+                await CleanupAsync(id);
+            }
+        }
+    }
+
+    /// <summary>
     /// ✎ archive-tails: скасований до ночі запит диригент не бере — ні процедури, ні паузи, проєкт в архіві, рядок
     /// лишається <c>Cancelled</c>; архів побайтно той самий. Перенесення вимкнене — рік проєкту не переїде замість повернення.
     /// </summary>
@@ -440,7 +508,7 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
             await again.Job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
 
             Assert.Equal(
-                [("plan", "Succeeded"), ("announced", "Succeeded"), ("paused", "Succeeded"), ("transferred", "Succeeded"), ("cleared", "Succeeded")],
+                [("plan", "Succeeded"), ("announced", "Succeeded"), ("paused", "Succeeded"), ("transferred", "Succeeded"), ("cleared", "Succeeded"), ("resultsRemoved", "Succeeded")],
                 await StepsAsync(fromId));
             Assert.Null(await StateAsync());
 

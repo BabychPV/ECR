@@ -10,7 +10,7 @@ SET QUOTED_IDENTIFIER ON;
 GO
 
 -- src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql
--- ✎ P-1124-3 (D-NEW, людина 24.11): вʼюху зрізу `rpt.v_WaterReport_v1` і таблиці зрізів (`rpt.ReportDef`, `ReportVersion`,
+-- ✎ P-1124-3 (D-609, людина 24.11): вʼюху зрізу `rpt.v_WaterReport_v1` і таблиці зрізів (`rpt.ReportDef`, `ReportVersion`,
 -- `ReportSnapshot`, `ReportRow`) прибрано міграцією P1124RemoveReportSnapshots: звіти SSRS будуються лише із сирого шару нижче.
 
 -- ══ B138 / B146 (D-536): позначка «перераховано після подання» для вʼюх сирих даних ════════
@@ -615,7 +615,7 @@ GO
 -- ⚠ Статус подання аркуша (`Status`: 0 Draft, 1 Submitted, 2 Approved,
 -- 3 Rejected; немає стану — 0) — КОЛОНКА, а не фільтр: сирі дані віддаються
 -- всі, а звіт регулятору обирає `Status = 2` сам. Це свідоме відхилення від
--- «фільтр у вʼюсі» (ФВ-10.11), яке стосувалося зрізів звітності (прибрані P-1124-3, D-NEW).
+-- «фільтр у вʼюсі» (ФВ-10.11), яке стосувалося зрізів звітності (прибрані P-1124-3, D-609).
 --
 -- ✎ R-1 (рішення PO 11.11, D-498): гаряча гілка (`doc.*`, IsArchived = 0) UNION ALL архівна (`arc.*`, IsArchived = 1) —
 -- лише місяці, що лежать в архіві. ✎ 2026-12-25 (fx-archive-return-cut-off): де лежить місяць, каже rpt.fn_ArchivedMonths, а не
@@ -1952,7 +1952,7 @@ BEGIN
     DECLARE @slot TABLE (ColumnDefId int NOT NULL, Slot int NOT NULL, Mo int NULL, PRIMARY KEY (ColumnDefId, Slot));
     -- D-474: маршрутизація місяців версії поточної вʼюхи (@MonthRouting = 1 або cfg.TemplateVersion.Layout = 1).
     DECLARE @mr bit;
-    -- ✎ LAND-YEAR L5 (D-NEW): обчислювані колонки (Formula 6, Calculated 8) версії з Layout = 1 (YearWithMonthColumns) мають
+    -- ✎ LAND-YEAR L5 (D-544): обчислювані колонки (Formula 6, Calculated 8) версії з Layout = 1 (YearWithMonthColumns) мають
     -- того самого власника, що й введені (MonthColumnRouter.OwnerOf з RoutesComputedVersion): місячна C_Mm - екземпляр періоду m,
     -- не-місячна - якір року; власна копія рядка перегляду ЗАТІНЕНА повністю (MonthRoutedCellStore), Calculated - число
     -- актуального прогону періоду-власника (CalculatedCellOverlay L2b). Спадковий прапор @MonthRouting сам обчислюваних
@@ -2341,7 +2341,7 @@ OUTER APPLY (' + @scHead + N'SELECT ' + STUFF(@scAggS, 1, 2, N'') + N' FROM doc.
         -- so runs are restricted to ti.PeriodKey and the join ru -> cr is forced to LOOP: the optimizer then seeks IX_CalculationResult_DocRun on all
         -- THREE key columns (PeriodKey, DocumentId, CalculationRunId) and reads only the rows of the Current runs. Without the hint the plan seeks
         -- (PeriodKey, DocumentId) and filters the run above the seek, i.e. reads every Superseded run of the document-period (Land: 4.47 M rows).
-        -- ✎ L5b (D-NEW): числа прогонів ВЛАСНИКІВ маршрутизованих Calculated (orv) - ОДИН раз НАБОРОМ по (документ, рік, RowKey), як fam:
+        -- ✎ L5b (D-544): числа прогонів ВЛАСНИКІВ маршрутизованих Calculated (orv) - ОДИН раз НАБОРОМ по (документ, рік, RowKey), як fam:
         -- екземпляр-оригінал таблиці у періоді-власнику (мапа слотів fm: Mo = місяць екземпляра або 0 = якір року) -> АКТУАЛЬНИЙ прогін ЦЬОГО
         -- періоду (документний > проєктний, правило ReadCurrentAsync / EffectiveRuns) -> результати партиції періоду цього прогону для
         -- прив'язок колонки ({} - уся таблиця). «Свій» > загальний (D-401), TryCombine і найбільший Id прив'язки - як у rv. Рядки без
@@ -2840,7 +2840,7 @@ GO
 -- Result set: ViewName, Action (Created / Altered / Unchanged), Warning (nullable).
 -- AN-155d: @OnlyIfChanged = 1 — як у rpt.usp_GenerateTemplateViews (власна розширена властивість `ecr.stableviews.fingerprint`);
 -- пропуск повертає один рядок (N'', N'Skipped', NULL).
--- ⛔ B126 (D-NEW): записувачі стабільних вʼюх ШАБЛОНУ серіалізуються. Раніше прогін «усі шаблони» (старт застосунку) знімав
+-- ⛔ B126 (D-525): записувачі стабільних вʼюх ШАБЛОНУ серіалізуються. Раніше прогін «усі шаблони» (старт застосунку) знімав
 -- перелік опублікованих версій на початку, а вʼюху шаблону писав через секунди-хвилини, у циклі по всіх шаблонах; паралельна
 -- генерація шаблону після публікації писала свіжий стан РАНІШЕ, і застарілий знімок перетирав її (вʼюха без нової версії до
 -- наступної перегенерації). Тепер:
@@ -2855,7 +2855,7 @@ GO
 --   * з версією замок чекає @LockTimeoutMs, далі 50423 (повторюваний збій). Очікування і генерація ділять ОДНУ стелю команди
 --     клієнта: ReportViewGenerator передає половину своєї стелі (60 с -> 30 с, 300 с -> 150 с), друга половина - генерації;
 --     типове значення 30 с - та сама половина типової стелі 60 с (DBA через sqlcmd без стелі теж не чекає безкінечно).
--- ⛔ F41 (D-NEW, replaces two points above): TABLE BY TABLE. The wide view, its _b, _m, _mm and its map of places change in one short transaction
+-- ⛔ F41 (D-615, replaces two points above): TABLE BY TABLE. The wide view, its _b, _m, _mm and its map of places change in one short transaction
 --   of their own, right after their texts are built, so a reader waits for one table and not for the template (up to 201 s before).
 --   * The lock of the template belongs to the TRANSACTION and is taken again for each table: a call cut off by anybody (time limit, cancel, lost
 --     connection, a tool with a pool) is rolled back by the server and holds nobody up. Between two tables another run may come in. It has read
@@ -2951,7 +2951,7 @@ BEGIN
         TemplateCode nvarchar(64) NOT NULL, SheetCode nvarchar(64) NOT NULL, TableCode nvarchar(64) NOT NULL,
         VersionText nvarchar(20) NOT NULL, LayoutKind tinyint NOT NULL, HasMonths bit NOT NULL, GroupId int NULL, Routed bit NOT NULL, Rc bit NOT NULL);
     -- D-474: Routed - маршрутизація місяців ВЕРСІЇ таблиці: прапор (усі версії) або розкладка версії YearWithMonthColumns (1).
-    -- ✎ L5 (D-NEW): Rc - маршрутизація ОБЧИСЛЮВАНИХ колонок (Formula/Calculated) версії: лише Layout = 1, прапор її не дає.
+    -- ✎ L5 (D-544): Rc - маршрутизація ОБЧИСЛЮВАНИХ колонок (Formula/Calculated) версії: лише Layout = 1, прапор її не дає.
     INSERT INTO @gt (TableDefId, SheetDefId, TemplateVersionId, TemplateId, TemplateCode, SheetCode, TableCode, VersionText, LayoutKind, HasMonths, Routed, Rc)
     SELECT td.Id, sd.Id, tv.Id, t.Id, t.Code, sd.Code, td.Code, tv.[Version],
            COALESCE(yt.ReadAs, td.LayoutKind), COALESCE(yt.HasMonths, 0),   -- as in the _vN procedure
@@ -5739,7 +5739,7 @@ SELECT t.Code AS TemplateCode, tv.[Version] AS TemplateVersion, sd.Code AS Sheet
  WHERE cd.IsDeleted = 0;
 GO
 
--- ══ P-1124-3 (D-NEW, людина 24.11): результати розрахунків і методології для SSRS ══════════════════════════════
+-- ══ P-1124-3 (D-609, людина 24.11): результати розрахунків і методології для SSRS ══════════════════════════════
 -- «зауваж що дані розрахунків методологія тощо мають бути доступні для ssrs». Зрізи звітності прибрано; що раніше SSRS міг
 -- отримати лише через зріз (результати методологій), тепер — сирими вʼюхами, як і комірки документів (рішення 30.09: сирі
 -- дані, групує й фільтрує SSRS). Розшифровки Id — тут-таки (коди проєкту, документа, методології, одиниці), щоб звіт не

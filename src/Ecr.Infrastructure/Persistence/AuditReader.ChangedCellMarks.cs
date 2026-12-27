@@ -525,7 +525,7 @@ public sealed partial class AuditReader : IChangedCellMarkStore
     /// The revision of the dependency graph (<c>MethodologyRegistryEdges</c>) wouldn't do: it is one for all templates and doesn't see a
     /// changed rule. The sum of the digests doesn't depend on the order.
     /// </remarks>
-    private const string ChangedMarkSql = """
+    internal const string ChangedMarkSql = """
         -- The columns are of one sheet, in one or two versions of the template. By variables: as a part of the query below it scanned all
         -- columns, 595 pages instead of 5.
         DECLARE @low int, @high int;
@@ -547,14 +547,15 @@ public sealed partial class AuditReader : IChangedCellMarkStore
         -- the records of the whole year. A sheet without rules doesn't pay for it.
         IF @ruled = 1
             SELECT @year = COUNT_BIG(*)
-              FROM aud.CellChange AS c
-             WHERE c.DocumentId = @documentId AND c.ChangedAt > @since
-               AND c.PeriodKey IN (SELECT m.p / 100 * 100 + n.v
-                                     FROM OPENJSON(@months) WITH (p int) AS m
-                                    CROSS JOIN (VALUES (1),(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),(12)) AS n (v));
+              FROM (SELECT DISTINCT m.p / 100 * 100 + n.v AS PeriodKey
+                      FROM OPENJSON(@months) WITH (p int) AS m
+                     CROSS JOIN (VALUES (1),(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),(12)) AS n (v)) AS y
+             INNER LOOP JOIN aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
+                ON c.DocumentId = @documentId AND c.PeriodKey = y.PeriodKey AND c.ChangedAt > @since;
 
         SELECT m.p,
-               (SELECT COUNT_BIG(*) FROM aud.CellChange AS c
+               (SELECT COUNT_BIG(*)
+                  FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
                  WHERE c.DocumentId = @documentId AND c.PeriodKey = m.p AND c.ChangedAt > @since AND c.ChangedAt > m.s),
                (SELECT MAX(r.Id) FROM calc.CalculationRun AS r
                  WHERE r.ProjectId = (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = @documentId)

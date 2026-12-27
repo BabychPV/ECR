@@ -16,6 +16,7 @@ import { locksDataActions, type DocumentLock } from '@/features/documents/docume
 import { recalcBlockOf, serverEligibility } from './recalcAvailability';
 import { calcStatusKey, calcStatusQuery, refreshRuns } from '@/features/documents/calcStatus/useDocumentCalcStatus';
 import { onlyOtherMonths, OwedKind } from '@/features/documents/calcStatus/calcStatusModel';
+import { afterFormulasText } from '@/features/documents/calcStatus/afterFormulasText';
 import { useJobFollowed } from '@/features/documents/calcStatus/followedJobs';
 import { calculationIssuesKey, calculationIssuesYearKey, getCalculationIssues } from '@/features/calculationIssues/api';
 import { issueWarningCount } from './issueWarning';
@@ -505,7 +506,7 @@ interface MonthState {
   /** Return an approved month to work. */
   readonly canReturn: boolean;
   /** An HSE400 source month, not yet approved, because of which the server will reject the approval of this (submitted) month. */
-  readonly unapprovedSource: number | null;
+  readonly unapprovedSource: UnapprovedSource | null;
 }
 
 /**
@@ -518,6 +519,15 @@ const isOwnCalculation = (job: { readonly kind: string }): boolean => job.kind !
 function isOwnResultsOld(finding: { readonly messageKey?: string | null } | null | undefined): boolean {
   return finding?.messageKey === 'err.ECR-SUB-4221.staleMethodologyResults';
 }
+
+/** A period of the source that is not approved, and what the periods of its project are: 202602 is February or the second quarter (J17). */
+interface UnapprovedSource {
+  readonly key: number;
+  readonly kind: string | null;
+}
+
+const unapprovedSourceOf = (key: number | null | undefined, kind: string | null | undefined): UnapprovedSource | null =>
+  key == null ? null : { key, kind: kind ?? null };
 
 /** ✎ D-6: the states of the months of the yearly sheet in ascending order - from `monthColumns` (columns of different tables of one month are merged). */
 function monthStatesOf(data: SubmissionTarget | undefined): readonly MonthState[] {
@@ -533,7 +543,7 @@ function monthStatesOf(data: SubmissionTarget | undefined): readonly MonthState[
       canDecide: (seen?.canDecide ?? false) || column.canDecide === true,
       canRecall: (seen?.canRecall ?? false) || column.canRecall === true,
       canReturn: (seen?.canReturn ?? false) || column.canReturn === true,
-      unapprovedSource: seen?.unapprovedSource ?? column.unapprovedSourcePeriodKey ?? null,
+      unapprovedSource: seen?.unapprovedSource ?? unapprovedSourceOf(column.unapprovedSourcePeriodKey, column.unapprovedSourcePeriodKind),
     });
   }
 
@@ -799,8 +809,9 @@ export function useSheetActions({
   const queryClient = useQueryClient();
   const session = useSession();
   const periodLabel = usePeriodName();
-  // The source can belong to another project; only the same period is known to be of the same kind.
-  const sourceLabel = (source: number, own: number): string => (source === own ? periodLabel(source) : periodNameOf(source));
+  // The source can belong to another project. Without its kind (an older server) only the same period is known to be of the same kind.
+  const sourceLabel = ({ key, kind }: UnapprovedSource, own: number): string =>
+    kind === null && key === own ? periodLabel(key) : periodNameOf(key, kind);
 
   // A snapshot of this render's address: what the operator sees at the moment of the click (N3-01).
   const here: ActionTarget = { sheetDefId, periodKey, sheetName, sheetCopyId };
@@ -1698,10 +1709,8 @@ export function useSheetActions({
   const maySubmit = lock !== 'projectArchived' && mayWorkflow('submit');
   const canSubmit = submitPeriod !== null && maySubmit;
   // ✎ D-6 (item 11): the HSE400 source month for the submission TARGET (not for the open period) is not approved - the server will refuse.
-  const unapprovedSource =
-    submitPeriod === null
-      ? null
-      : (target?.periods.find((period) => period.periodKey === submitPeriod)?.unapprovedSourcePeriodKey ?? null);
+  const submitTarget = submitPeriod === null ? undefined : target?.periods.find((period) => period.periodKey === submitPeriod);
+  const unapprovedSource = unapprovedSourceOf(submitTarget?.unapprovedSourcePeriodKey, submitTarget?.unapprovedSourcePeriodKind);
   const earlierPeriodKey: number | null =
     submitPeriod === null ? null : (submittable.find((key) => key < submitPeriod) ?? null);
   // A subscription without its own request: the calculation state is read by the chip (`CalcStatusChip`), here - the same cache.
@@ -1737,7 +1746,7 @@ export function useSheetActions({
   const formulasRun = useJobFollowed(documentId);
   const waitsForNumbers = ownRecalcPending || formulasRun;
   const waitsForOthers = (month: number | null): boolean =>
-    !recalcRunning && !formulasRun && month !== null && onlyOtherMonths(ownJobs, month);
+    !recalcRunning && !formulasRun && calcStatus.data?.year == null && month !== null && onlyOtherMonths(ownJobs, month);
   const recalcWaitText = (month: number | null): string | null => {
     if (!waitsForNumbers) return null;
     if (waitsForOthers(month)) return t('document.head.waitOtherMonths');
@@ -1746,8 +1755,12 @@ export function useSheetActions({
       ? t('document.head.waitRecalculating', { done: ownJob.stepDone, total: ownJob.stepTotal })
       : t('document.head.waitRecalculatingNoStep');
   };
-  const recalcWaitReason = (month: number | null): string | null =>
-    !waitsForNumbers ? null : waitsForOthers(month) ? t('document.notices.submitWaitsOtherMonths') : t('document.notices.submitWaitsRecalc');
+  // The sentence of the line above the table (`RecalculatedLine`), so that the two places never say different things.
+  const recalcWaitReason = (month: number | null): string | null => {
+    if (!waitsForNumbers) return null;
+    const what = formulasRun && !recalcRunning ? t('grid.recalculating') : afterFormulasText(waitsForOthers(month) ? 'otherMonths' : 'calculating');
+    return t('document.notices.submitWaitsFor', { what });
+  };
 
   /*
    * ✎ D-441 "skeleton flicker": `keepPreviousData` (`useSubmissionTarget`) holds the answer of the previous
@@ -1793,7 +1806,7 @@ export function useSheetActions({
     ? (months.find((m) => m.periodKey === decideMonthKey)?.unapprovedSource ?? null)
     : // ⛔ L2: the page period - also when it is closed (`periods[]` has only open ones): a separate answer field.
       anchorMode && !submissionTarget.isPlaceholderData && state === 'Submitted'
-      ? (submissionTarget.data?.anchorUnapprovedSourcePeriodKey ?? null)
+      ? unapprovedSourceOf(submissionTarget.data?.anchorUnapprovedSourcePeriodKey, submissionTarget.data?.anchorUnapprovedSourcePeriodKind)
       : null;
   const approveTargetPeriod = monthly ? decideMonthKey : periodKey;
   const approveBlockedReason =

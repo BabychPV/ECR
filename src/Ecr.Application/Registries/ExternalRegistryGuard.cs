@@ -33,7 +33,7 @@ public static class ExternalRegistryGuard
     public const string ArchivedMessageKey = "err.ECR-REG-0409.registryArchived";
 
     /// <summary>
-    /// Ключ каталогу відмови для довідників складу газу (D-NEW): «змінюйте на сторінці Склад газу». Замінив
+    /// Ключ каталогу відмови для довідників складу газу (D-610): «змінюйте на сторінці Склад газу». Замінив
     /// <c>externalSourceFlert</c> («змінюйте у FLERT», <c>D-476</c>): власник складу тепер ECR.
     /// </summary>
     public const string GasCompositionMessageKey = "err.ECR-REG-0409.managedByGasComposition";
@@ -112,13 +112,13 @@ public static class ExternalRegistryGuard
                 });
         }
 
-        // D-NEW: склад газу — власність ECR, але писати його можна лише сторінкою «Склад газу» (незалежно від SourceKind:
+        // D-610: склад газу — власність ECR, але писати його можна лише сторінкою «Склад газу» (незалежно від SourceKind:
         // і колишнє дзеркало External, і Local): там шкала версій без перетинів, замкнені періоди й перевірка Σ.
         if (IsGasCompositionRegistry(definition))
         {
             throw new BusinessRuleException(
                 ErrorCodes.RegistryEntryInUse,
-                $"Записи довідника «{definition.Code}» — склад газу: змінюйте їх на сторінці «Склад газу» (D-NEW).",
+                $"Записи довідника «{definition.Code}» — склад газу: змінюйте їх на сторінці «Склад газу» (D-610).",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = GasCompositionMessageKey,

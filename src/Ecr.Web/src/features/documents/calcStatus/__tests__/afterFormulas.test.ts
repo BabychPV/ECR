@@ -62,7 +62,7 @@ describe('F80: the texts', () => {
   const seed = `${readSeedEnCatalog()}\n${readSeedSql()}`;
   const keys = [
     'grid.formulasReady.calculating', 'grid.formulasReady.otherMonths', 'grid.formulasReady.failed', 'grid.formulasReady.stale',
-    'grid.formulasReady.unread', 'document.head.waitOtherMonths', 'document.notices.submitWaitsOtherMonths',
+    'grid.formulasReady.unread', 'document.head.waitOtherMonths', 'document.notices.submitWaitsFor',
   ];
   it.each(keys.flatMap((key) => ['en', 'ru', 'kz'].map((lang) => [key, lang])))('%s %s', (key, lang) => {
     expect(seed).toContain(`(N'${String(key)}', N'${String(lang)}', N'`);

@@ -316,6 +316,87 @@ public sealed class RecalculationJobRegistryAsOfTests(SqlServerFixture sql)
         await run.WaitAsync(TimeSpan.FromSeconds(60));
     }
 
+    /// <summary>
+    /// I21: three registries are being saved when the run comes, and the saves end one after another. Each has its own time to end, so the run waits
+    /// for one after the other, is not put off, and takes its moment after the last of them.
+    /// </summary>
+    /// <remarks>Mutation: take <c>AwaitRegistryWritersAsync</c> out of the job, or ask only for the first registry - the run ends too early, red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-mark-order")]
+    public async Task A_run_waits_for_three_registries_one_after_another_and_begins_after_the_last()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var document = await builder.BuildAsync();
+        var saves = new Dictionary<int, (SqlConnection Connection, SqlTransaction Transaction)>();
+        try
+        {
+            for (var i = 0; i < 3; i++)
+            {
+                var registry = await CreateRegistryAsync(builder, "I21", readByMethodology: true);
+                var writer = new SqlConnection(sql.ConnectionString);
+                await writer.OpenAsync();
+                saves.Add(await SessionIdAsync(writer), (writer, await BeginRegistryWriteAsync(writer, registry)));
+            }
+
+            var clock = new CommitProbeClock(DateTime.UtcNow);
+            await using var db = builder.CreateContext();
+            var job = new RecalculationJob(db, new RecordingRunner(), RunHandler(), Formulas(), clock);
+            var run = Task.Run(() => job.ExecuteAsync(Request(document), NoOpProgress.Instance, CancellationToken.None));
+
+            // Whichever registry is asked first: the save that holds the run is the one that ends.
+            var open = saves.Keys.ToList();
+            while (open.Count > 0)
+            {
+                var holds = await BlockerAsync(open, run, TimeSpan.FromSeconds(60));
+                Assert.True(holds is not null, $"The run did not wait for {open.Count} of three saves.");
+                open.Remove(holds.Value);
+                clock.Committed = open.Count == 0;
+                await saves[holds.Value].Transaction.CommitAsync();
+            }
+
+            await run.WaitAsync(TimeSpan.FromSeconds(60));
+            Assert.NotEmpty(clock.Reads);
+            Assert.All(clock.Reads, committed => Assert.True(committed));
+        }
+        finally
+        {
+            foreach (var (connection, transaction) in saves.Values)
+            {
+                await transaction.DisposeAsync();
+                await connection.DisposeAsync();
+            }
+        }
+    }
+
+    /// <summary>The first of the sessions that somebody waits for; <c>null</c> - the job ended, or the time is over.</summary>
+    private async Task<int?> BlockerAsync(IReadOnlyCollection<int> sessions, Task job, TimeSpan timeout)
+    {
+        await using var probe = new SqlConnection(sql.ConnectionString);
+        await probe.OpenAsync();
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline && !job.IsCompleted)
+        {
+            await using var command = probe.CreateCommand();
+            command.CommandText = "SELECT DISTINCT CAST(blocking_session_id AS int) FROM sys.dm_exec_requests WHERE blocking_session_id > 0;";
+            await using (var reader = await command.ExecuteReaderAsync())
+            {
+                while (await reader.ReadAsync())
+                {
+                    if (sessions.Contains(reader.GetInt32(0)))
+                    {
+                        return reader.GetInt32(0);
+                    }
+                }
+            }
+
+            await Task.Delay(50);
+        }
+
+        return null;
+    }
+
     private static RecalculationRequest Request(TestDocument document)
         => new(
             ProjectId: document.ProjectId,

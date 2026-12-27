@@ -182,7 +182,7 @@ function SwitchedOffBindings({
                   target="_blank"
                   rel="noreferrer"
                 >
-                  {t('methodologies.switchedOffMonth', { document: month.documentId, period: formatPeriodKey(month.periodKey) })}
+                  {t('methodologies.switchedOffMonth', { document: month.documentId, period: formatPeriodKey(month.periodKey, month.periodKind ?? undefined) })}
                 </Anchor>
               ))}
               {more > 0 && (

@@ -165,26 +165,29 @@ public sealed class SourceDocumentCompositionReader(
             var months = System.Text.Json.JsonSerializer.Serialize(all.SelectMany(y => Enumerable.Range(1, 12).Select(m => (y * 100) + m)));
             var gaps = System.Text.Json.JsonSerializer.Serialize(
                 all.SelectMany(y => new[] { new[] { y * 100, y * 100 }, new[] { (y * 100) + 13, (y * 100) + 99 } }));
-            var read = await db.Database.SqlQuery<LiveInstance>($"""
-                    WITH src AS (SELECT d.Id, CAST(CASE WHEN p.PeriodKind = {(byte)PeriodKind.Monthly} THEN 1 ELSE 0 END AS bit) AS Monthly
+
+            // A condition of its own for the project: the index of the templates is sought by both.
+            var ofProject = projectId is null ? string.Empty : "AND d.ProjectId = {4}";
+            var read = await db.Database.SqlQuery<LiveInstance>(System.Runtime.CompilerServices.FormattableStringFactory.Create($$"""
+                    WITH src AS (SELECT d.Id, CAST(CASE WHEN p.PeriodKind = {0} THEN 1 ELSE 0 END AS bit) AS Monthly
                                    FROM doc.Document AS d WITH (INDEX (IX_Document_Template), FORCESEEK)
                                   INNER LOOP JOIN doc.Project AS p ON p.Id = d.ProjectId
-                                  WHERE (d.TemplateId = {templateId} OR d.TemplateId IS NULL)
-                                    AND ({projectId} IS NULL OR d.ProjectId = {projectId}) AND p.ExcludeFromSources = 0)
+                                  WHERE (d.TemplateId = {1} OR d.TemplateId IS NULL)
+                                    {{ofProject}} AND p.ExcludeFromSources = 0)
                     SELECT i.Id, i.DocumentId, i.TableDefId, i.PeriodKey AS PeriodKeyValue, src.Monthly
                       FROM src
-                     CROSS JOIN OPENJSON({months}) WITH (PeriodKey int '$') AS k
+                     CROSS JOIN OPENJSON({2}) WITH (PeriodKey int '$') AS k
                      INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
                            ON i.PeriodKey = k.PeriodKey AND i.DocumentId = src.Id
                      WHERE i.SheetCopyId IS NULL
                     UNION ALL
                     SELECT i.Id, i.DocumentId, i.TableDefId, i.PeriodKey, src.Monthly
                       FROM src
-                     CROSS JOIN OPENJSON({gaps}) WITH (Lo int '$[0]', Hi int '$[1]') AS g
+                     CROSS JOIN OPENJSON({3}) WITH (Lo int '$[0]', Hi int '$[1]') AS g
                      INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey)))
                            ON i.PeriodKey >= g.Lo AND i.PeriodKey <= g.Hi AND i.DocumentId = src.Id
                      WHERE i.SheetCopyId IS NULL
-                    """).ToListAsync(ct).ConfigureAwait(false);
+                    """, (byte)PeriodKind.Monthly, templateId, months, gaps, projectId)).ToListAsync(ct).ConfigureAwait(false);
             return [.. read.Where(i => streamByTable.ContainsKey(i.TableDefId))
                 .Select(i => new SourceInstance(i.Id, i.DocumentId, i.TableDefId, i.PeriodKeyValue, i.Monthly, null))];
         }

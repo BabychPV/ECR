@@ -16,9 +16,15 @@ export async function waitCalcIdle(
       async () => {
         const status = await request.get(`/api/v1/documents/${String(documentId)}/calc-status?periodKey=${String(periodKey)}`);
         if (!status.ok()) return `calc-status ${String(status.status())}`;
-        const body = (await status.json()) as { activeJobs?: unknown[]; resultsStale?: boolean | null };
+        const body = (await status.json()) as {
+          activeJobs?: unknown[];
+          resultsStale?: boolean | null;
+          sourceRefresh?: { state?: string } | null;
+        };
+        // The newest values of the source are on their way: the server refuses a submission until then.
+        const refreshing = body.sourceRefresh != null && body.sourceRefresh.state !== 'Failed';
 
-        return (body.activeJobs?.length ?? 0) === 0 && body.resultsStale !== true ? 'idle' : 'pending';
+        return (body.activeJobs?.length ?? 0) === 0 && body.resultsStale !== true && !refreshing ? 'idle' : 'pending';
       },
       { message: `перерахунок документа ${String(documentId)} не завершився за ${String(timeout / 1000)} с`, timeout, intervals: [1_000, 2_000, 3_000] },
     )
@@ -30,7 +36,7 @@ export async function waitCalcIdle(
  * message, not by its words: five specs looked for «recalculated», the text was improved, and all of them stopped waiting (run 51430932400).
  */
 export const waitsForRecalculation = (body: string): boolean =>
-  /err\.ECR-SUB-4221\.(ownRecalculationPending|projectRecalculationPending|registryRecalculationPending|sourceCascadePending|publishWaiting|publishFailing|publishSourceFailing|publishNotPrepared|openedMonthFailing|queueFailing|queueSourceFailing)/.test(body);
+  /err\.ECR-SUB-4221\.(ownRecalculationPending|projectRecalculationPending|registryRecalculationPending|sourceCascadePending|sourceRefreshPending|publishWaiting|publishFailing|publishSourceFailing|publishNotPrepared|openedMonthFailing|queueFailing|queueSourceFailing)/.test(body);
 
 /**
  * ✎ fx-test-flakes (liveStatus.spec.ts:227, ECR-SUB-4221 «being recalculated» на 9-й секунді): calc-status показує лише

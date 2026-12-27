@@ -23,6 +23,11 @@ public sealed class DocumentCalcStatusOwedTests
     private readonly IDocumentCalcStatusStore _store = Substitute.For<IDocumentCalcStatusStore>();
     private readonly ManualClock _time = new();
 
+    public DocumentCalcStatusOwedTests()
+        => _store.ActiveAsync(DocumentId, Period / 100, Arg.Any<CancellationToken>()).Returns(Read([]));
+
+    private static ActiveRecalculations Read(IReadOnlyList<ActiveRecalculationFact> jobs) => new(DateTime.UnixEpoch, jobs);
+
     /// <summary>Two people, five questions each: the gate is asked once in the lifetime of the answer, whichever answer it is.</summary>
     /// <remarks>Mutation: do not keep the answer of the gate - 10 questions instead of 1.</remarks>
     [Theory]
@@ -85,7 +90,7 @@ public sealed class DocumentCalcStatusOwedTests
         IReadOnlyList<ActiveRecalculationFact> none = [];
         IReadOnlyList<ActiveRecalculationFact> one =
             [new ActiveRecalculationFact("job-1", "Running", 0, null, 7, null, DateTime.UnixEpoch, null, null, null, Period)];
-        _store.ActiveAsync(DocumentId, Period / 100, Arg.Any<CancellationToken>()).Returns(none, one, none);
+        _store.ActiveAsync(DocumentId, Period / 100, Arg.Any<CancellationToken>()).Returns(Read(none), Read(one), Read(none));
         Holds(CascadePendingReason.None);
         using var cache = Cache();
         var handler = Handler(7, cache);
@@ -114,6 +119,35 @@ public sealed class DocumentCalcStatusOwedTests
         var status = await handler.HandleAsync(DocumentId, Period, CancellationToken.None, afterJob: true);
         Assert.Equal([CalcJobKinds.Owed], status.ActiveJobs.Select(j => j.Kind));
         Assert.True(await TellsAsync(handler));
+    }
+
+    /// <summary>
+    /// F80: the page keeps the answer with the later moment. "Nothing is owed" from the memory of the server is as old as the question to the
+    /// gate, so a poll that began later does not win over the end of a job that was read in between.
+    /// </summary>
+    /// <remarks>Mutation: say the moment of the poll - it is later than that of the end of the job.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Finding", "F80")]
+    public async Task Answer_from_memory_is_as_old_as_the_question_to_the_gate()
+    {
+        var start = _time.Now.UtcDateTime;
+        _store.ActiveAsync(DocumentId, Period / 100, Arg.Any<CancellationToken>()).Returns(
+            new ActiveRecalculations(start, []), new ActiveRecalculations(start.AddSeconds(3), []), new ActiveRecalculations(start.AddSeconds(2), []));
+        Holds(CascadePendingReason.None);
+        using var cache = Cache();
+        var handler = Handler(7, cache);
+
+        var asked = await handler.HandleAsync(DocumentId, Period, CancellationToken.None);
+        var polled = await handler.HandleAsync(DocumentId, Period, CancellationToken.None);
+        Holds(CascadePendingReason.SourceCascade);
+        var settled = await handler.HandleAsync(DocumentId, Period, CancellationToken.None, afterJob: true);
+
+        Assert.Equal((start, start), (asked.ReadAt, polled.ReadAt));
+        Assert.Empty(polled.ActiveJobs);
+        Assert.Equal([CalcJobKinds.Owed], settled.ActiveJobs.Select(j => j.Kind));
+        Assert.Equal(start.AddSeconds(2), settled.ReadAt);
+        Assert.True(settled.ReadAt > polled.ReadAt);
     }
 
     /// <summary>
@@ -146,7 +180,7 @@ public sealed class DocumentCalcStatusOwedTests
             IReadOnlyList<ActiveRecalculationFact> none = [];
             IReadOnlyList<ActiveRecalculationFact> one =
                 [new ActiveRecalculationFact("job-1", "Running", 0, null, 7, null, DateTime.UnixEpoch, null, null, null, Period)];
-            _store.ActiveAsync(DocumentId, Period / 100, Arg.Any<CancellationToken>()).Returns(one, none);
+            _store.ActiveAsync(DocumentId, Period / 100, Arg.Any<CancellationToken>()).Returns(Read(one), Read(none));
             Assert.False(await TellsAsync(handler));
         }
 

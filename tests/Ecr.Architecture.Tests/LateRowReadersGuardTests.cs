@@ -16,7 +16,7 @@ namespace Ecr.Architecture.Tests;
 /// </para>
 /// <para>Mutation: add <c>db.TableRows</c> to any other file, or remove a line of the list - red.</para>
 /// </remarks>
-public sealed partial class LateRowReadersGuardTests
+public sealed class LateRowReadersGuardTests
 {
     /// <summary>What a place has to do with a late row.</summary>
     private enum Use
@@ -208,7 +208,7 @@ public sealed partial class LateRowReadersGuardTests
     {
         var root = Root();
         var silent = Reviewed
-            .Where(r => r.Value.Use == Use.Shown && !Asks().IsMatch(File.ReadAllText(Path.Combine(root, r.Key))))
+            .Where(r => r.Value.Use == Use.Shown && !Asks.IsMatch(File.ReadAllText(Path.Combine(root, r.Key))))
             .Select(r => r.Key)
             .Order(StringComparer.Ordinal)
             .ToList();
@@ -261,7 +261,7 @@ public sealed partial class LateRowReadersGuardTests
         => text.Split('\n')
             .Select(l => l.Trim())
             .Where(l => !l.StartsWith("//", StringComparison.Ordinal) && !l.StartsWith("--", StringComparison.Ordinal))
-            .Sum(l => Read().Count(Tail().Replace(l, string.Empty)));
+            .Sum(l => Read.Count(Tail.Replace(l, string.Empty)));
 
     private static string Root()
     {
@@ -274,14 +274,16 @@ public sealed partial class LateRowReadersGuardTests
         return directory?.FullName ?? throw new InvalidOperationException("Ecr.sln was not found.");
     }
 
-    [GeneratedRegex(
-        @"\.TableRows\b|\bSet<TableRow>\(|\.GetRow(?:s|Ids|Versions)\w*Async\(|\b(?:doc|arc)\]?\.\[?TableRow\b(?!"")",
-        RegexOptions.None, matchTimeoutMilliseconds: 1000)]
-    private static partial Regex Read();
+    // No match limit: it is wall-clock time, so a paused thread fails the guard. NonBacktracking is linear without one.
+    private static readonly Regex Read = new(
+        @"\.TableRows\b|\bSet<TableRow>\(|\.GetRow(?:s|Ids|Versions)\w*Async\(|\b(?:doc|arc)\]?\.\[?TableRow(?:[^\w""]|$)",
+        RegexOptions.NonBacktracking);
 
-    [GeneratedRegex(@"\bLateRows\s*\.(?:LeaveOut|Content)Async\(|\bLateRowRule\.IsLate\(|\.GetLateRowIdsAsync\(|\bLateRowReader\b|\brpt\.fn_LateRow\(", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
-    private static partial Regex Asks();
+    private static readonly Regex Asks = new(
+        @"\bLateRows\s*\.(?:LeaveOut|Content)Async\(|\bLateRowRule\.IsLate\(|\.GetLateRowIdsAsync\(|\bLateRowReader\b|\brpt\.fn_LateRow\(",
+        RegexOptions.NonBacktracking);
 
-    [GeneratedRegex(@"\s(?://|--).*$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
-    private static partial Regex Tail();
+    private static readonly Regex Tail = new(
+        @"\s(?://|--).*$",
+        RegexOptions.NonBacktracking);
 }

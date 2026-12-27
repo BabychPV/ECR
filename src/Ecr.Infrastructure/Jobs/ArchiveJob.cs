@@ -195,12 +195,14 @@ public class ArchiveYearExecutor(EcrDbContext db, ISqlCapabilities capabilities)
             // те саме з застосунку впала б на правах, і — гірше — зробила б
             // половину.
             await db.Database.ExecuteSqlRawAsync(
-                "EXEC arc.usp_ArchiveYear @ProjectId, @FromPeriodKey, @ToPeriodKey, @BatchSize",
+                "EXEC arc.usp_ArchiveYear @ProjectId, @FromPeriodKey, @ToPeriodKey, @BatchSize, @RemoveResults",
                 [
                     new SqlParameter("@ProjectId", projectId),
                     new SqlParameter("@FromPeriodKey", fromPeriodKey),
                     new SqlParameter("@ToPeriodKey", toPeriodKey),
                     new SqlParameter("@BatchSize", capabilities.ArchiveBatchSize),
+                    // H04: the live results go in portions with the next nightly conductor (ArchivedResultRemoval).
+                    new SqlParameter("@RemoveResults", false),
                 ],
                 ct).ConfigureAwait(false);
         }

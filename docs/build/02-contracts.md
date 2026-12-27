@@ -1625,7 +1625,7 @@ public interface IExternalConnectionCheck
 }
 ```
 
-✎ 2026-11-12 (`D-476`, FLERT F3) → ✎ 2026-11-24 (D-NEW): склад газу — власник ECR. Щоденного синку й «Синхронізувати
+✎ 2026-11-12 (`D-476`, FLERT F3) → ✎ 2026-11-24 (D-610): склад газу — власник ECR. Щоденного синку й «Синхронізувати
 зараз» немає; `POST /api/v1/gas-composition/import` (`GasComposition.Edit` + `Integration.Manage`) → `202 JobAcceptedResponse`
 (злита постановка `IFlertCompositionSyncJob`, лише в порожню базу); стан останнього прогону — у відповіді
 `GET /api/v1/gas-composition/streams` (`import.lastRun`, той самий `FlertSyncRunDto`).
@@ -5360,7 +5360,7 @@ public interface IRegistrySaves
 
 Перерахунок формул шаблону (`RecalculationService`, обидва входи — `FormulaRecalculationJob` і `RecalculationJob`) бере спільні блокування ВСІХ аркушів, у які пише, першою дією своєї транзакції запису, у порядку ключа «документ × аркуш × період» (у межах прогону — `SheetDefId` за зростанням), і не пише в аркуш, стан якого під блокуванням `Submitted`/`Approved` (ФВ-9.17: подане змінює лише Reopen). Закриває стан «зріз подання каже одне обчислене число, жива комірка поданого аркуша — інше» (`SubmitRecalculationRaceTests`).
 
-✎ 2026-12-01 (D-NEW, P-1201-SUBMIT-LOCK): правку погоджувача скасовано — подане не править ніхто, тож винятку нижче в нових задачах немає (поле `approverSheetDefId` читається лише зі старих тіл черги). ✎ D-442 (борг AN-129): виняток один — правка погоджувача поточного кроку (`Origin = ApproverEdit`). Її насіння в задачі `FormulaRecalculationJob` несе `approverSheetDefId` (поле `cells[]`, лише для такої правки), і `FormulaRecalculationJob` пише в САМЕ цей аркуш, поки він під блокуванням `Submitted` (не `Approved`): погоджувач бачить свіжі формули до затвердження. Інші подані/затверджені аркуші каскад і далі пропускає; затвердження, як і доти, перераховує аркуш під своїм винятковим блокуванням і знімає новий зріз, якщо комірки змінилися. Excel-імпорт поданий аркуш не пише: перегляд показує погоджувачеві такі комірки відмовою `deny.DocumentSubmitted` — тією самою, що й застосування.
+✎ 2026-12-01 (D-611, P-1201-SUBMIT-LOCK): правку погоджувача скасовано — подане не править ніхто, тож винятку нижче в нових задачах немає (поле `approverSheetDefId` читається лише зі старих тіл черги). ✎ D-442 (борг AN-129): виняток один — правка погоджувача поточного кроку (`Origin = ApproverEdit`). Її насіння в задачі `FormulaRecalculationJob` несе `approverSheetDefId` (поле `cells[]`, лише для такої правки), і `FormulaRecalculationJob` пише в САМЕ цей аркуш, поки він під блокуванням `Submitted` (не `Approved`): погоджувач бачить свіжі формули до затвердження. Інші подані/затверджені аркуші каскад і далі пропускає; затвердження, як і доти, перераховує аркуш під своїм винятковим блокуванням і знімає новий зріз, якщо комірки змінилися. Excel-імпорт поданий аркуш не пише: перегляд показує погоджувачеві такі комірки відмовою `deny.DocumentSubmitted` — тією самою, що й застосування.
 
 Подання саме перераховує формули шаблону СВОГО аркуша (`ISubmitRecalculation`, той самий `RecalculationService`, звужений до аркуша × періоду) під своїм винятковим блокуванням, до валідації й зрізу: каскадна задача після правки могла ще стояти в черзі, а після подання поданий аркуш вона пропускає. Спільного блокування свого аркуша цей прогін не бере (той самий власник); інші аркуші документа, які читають його формули, читаються в останньому зафіксованому стані без блокувань.
 
@@ -6281,17 +6281,17 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/sources/{id}/stream-config` | `Integration.Manage` (integ-pi-source-wizard lane 5: поля потоку розрахунку з ролей колонок; без запису) | 7 |
 | `POST` | `/api/v1/sources/{id}/collect` | `Integration.Manage` | 5 |
 | `GET` | `/api/v1/sources/{id}/mapping/preview` | `Integration.Manage` | 5 |
-| `GET` | `/api/v1/gas-composition/streams` | `GasComposition.View` (D-NEW: потоки зі зведенням версій, `canEdit`/`canImport`, стан разового імпорту FLERT) | 8 |
-| `GET` | `/api/v1/gas-composition/components` | `GasComposition.View` (D-NEW: компоненти для редактора складу, з групою показу) | 8 |
-| `GET` | `/api/v1/gas-composition/streams/{id}` | `GasComposition.View` (D-NEW: потік, кейси, версії з компонентами й замкненими періодами) | 8 |
-| `POST` | `/api/v1/gas-composition/streams` | `GasComposition.Edit` (D-NEW: новий потік, Id = найбільший + 1) | 8 |
-| `PUT` | `/api/v1/gas-composition/streams/{id}` | `GasComposition.Edit` (D-NEW: атрибути потоку; поля, які читають розрахунки, — лише без замкнених версій) | 8 |
-| `DELETE` | `/api/v1/gas-composition/streams/{id}` | `GasComposition.Edit` (D-NEW: логічне видалення потоку з версіями; 409 — замкнено або є посилання) | 8 |
-| `POST` | `/api/v1/gas-composition/streams/{id}/versions` | `GasComposition.Edit` (D-NEW: нова версія кейсу з 1-го числа місяця; версія, що містить дату, обрізається) | 8 |
-| `PUT` | `/api/v1/gas-composition/streams/{id}/cases` | `GasComposition.Edit` (D-NEW: перейменування кейсу — усіх версій) | 8 |
-| `PUT` | `/api/v1/gas-composition/versions/{versionId}` | `GasComposition.Edit` (D-NEW: значення і/або місяць версії; сусід тягнеться) | 8 |
-| `DELETE` | `/api/v1/gas-composition/versions/{versionId}` | `GasComposition.Edit` (D-NEW: видалення версії; попередня продовжується) | 8 |
-| `POST` | `/api/v1/gas-composition/import` | `GasComposition.Edit` + `Integration.Manage` (D-NEW: разовий імпорт FLERT лише в порожню базу; `202 JobAcceptedResponse`, 409 — дані вже є) | 8 |
+| `GET` | `/api/v1/gas-composition/streams` | `GasComposition.View` (D-610: потоки зі зведенням версій, `canEdit`/`canImport`, стан разового імпорту FLERT) | 8 |
+| `GET` | `/api/v1/gas-composition/components` | `GasComposition.View` (D-610: компоненти для редактора складу, з групою показу) | 8 |
+| `GET` | `/api/v1/gas-composition/streams/{id}` | `GasComposition.View` (D-610: потік, кейси, версії з компонентами й замкненими періодами) | 8 |
+| `POST` | `/api/v1/gas-composition/streams` | `GasComposition.Edit` (D-610: новий потік, Id = найбільший + 1) | 8 |
+| `PUT` | `/api/v1/gas-composition/streams/{id}` | `GasComposition.Edit` (D-610: атрибути потоку; поля, які читають розрахунки, — лише без замкнених версій) | 8 |
+| `DELETE` | `/api/v1/gas-composition/streams/{id}` | `GasComposition.Edit` (D-610: логічне видалення потоку з версіями; 409 — замкнено або є посилання) | 8 |
+| `POST` | `/api/v1/gas-composition/streams/{id}/versions` | `GasComposition.Edit` (D-610: нова версія кейсу з 1-го числа місяця; версія, що містить дату, обрізається) | 8 |
+| `PUT` | `/api/v1/gas-composition/streams/{id}/cases` | `GasComposition.Edit` (D-610: перейменування кейсу — усіх версій) | 8 |
+| `PUT` | `/api/v1/gas-composition/versions/{versionId}` | `GasComposition.Edit` (D-610: значення і/або місяць версії; сусід тягнеться) | 8 |
+| `DELETE` | `/api/v1/gas-composition/versions/{versionId}` | `GasComposition.Edit` (D-610: видалення версії; попередня продовжується) | 8 |
+| `POST` | `/api/v1/gas-composition/import` | `GasComposition.Edit` + `Integration.Manage` (D-610: разовий імпорт FLERT лише в порожню базу; `202 JobAcceptedResponse`, 409 — дані вже є) | 8 |
 | `GET` | `/api/v1/calc-subjects` | `Calculation.View` (integ-calc-subject: розрахунки без документа; `canRun`/`canApprove` у відповіді) | 5 |
 | `POST` | `/api/v1/calc-subjects/{id}/inputs` | `Integration.Manage` і `Calculation.ManageSourceBinding` (integ-pi-source-wizard lane 5, «Add input from PI»: джерело потоку з ролей сутності, решта конфігурації без змін; колонки перевіряються як при зміні потоку) | 7 |
 | `GET` | `/api/v1/calc-subjects/{id}/periods` | `Calculation.View` (стани періодів суб'єкта; 404 — невідомий суб'єкт) | 5 |
@@ -6377,7 +6377,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/cell-bindings/window-preview` | `Integration.View` | 7 |
 | `POST` | `/api/v1/cell-bindings/convert-legacy` | `Integration.Manage` | 7 |
 | `GET` | `/api/v1/campaign/documents` | `Report.ViewCampaign` | 5 |
-| — | ~~`/api/v1/reports*`~~ (описи звітів, зрізи: перелік, побудова, перевірка, рядки, XLSX) | ✎ 2026-11-24, `D-NEW` (P-1124-3): прибрано разом із конструктором звітів; звітність — SSRS над сирим шаром `rpt.*` | — |
+| — | ~~`/api/v1/reports*`~~ (описи звітів, зрізи: перелік, побудова, перевірка, рядки, XLSX) | ✎ 2026-11-24, `D-609` (P-1124-3): прибрано разом із конструктором звітів; звітність — SSRS над сирим шаром `rpt.*` | — |
 | `GET` | `/api/v1/languages` | — (будь-який автентифікований) | 3 |
 | `GET` | `/api/v1/public/bootstrap` | — (анонімний) | 7 |
 | `POST` | `/api/v1/csp-report` | — (анонімний; приймач звітів CSP від браузера, S14) | 7 |
@@ -6858,7 +6858,7 @@ public sealed class NotFoundException(string errorCode, string message)
 > `OutboxDispatcher` лишає події в черзі без спроби. Умова одна —
 > `SmtpNotificationSender.IsConfigured`.
 
-> ✎ **2026-11-24, `D-NEW` (P-1124-3): ендпоінти `/api/v1/reports*` і порт `IReportSnapshotBuilder` прибрано разом із конструктором звітів і зрізами. Абзаци нижче про `/reports` — історія рішень.**
+> ✎ **2026-11-24, `D-609` (P-1124-3): ендпоінти `/api/v1/reports*` і порт `IReportSnapshotBuilder` прибрано разом із конструктором звітів і зрізами. Абзаци нижче про `/reports` — історія рішень.**
 >
 > ✎ **R7 — `GET /reports/snapshots/{id}/export.xlsx`.** Книга приходить
 > ВІДПОВІДДЮ, без `202` і фонової задачі: аркуш плаский, стеля —
@@ -8941,7 +8941,7 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
     перегенерувати (`schema.d.ts` правлено руками під той самий вигляд). Листи диригента (без зміни HTTP): ніч лише з
     поверненнями теж шле `archive.transfer.restoreAnnounced` (03:45) і, якщо задачі не завершились до 04:30,
     `archive.transfer.restoreDeferred` (запит лишається `Pending`) — тому, хто просив, і власнику проєкту (без нього — ролям з
-    керуванням); нічне повернення перевіряє вікно ще раз (П9): якщо запитане вікно закінчувалось би раніше за момент
+    керуванням); архів зайнятий іншим сеансом (50025) — один лист `restoreDeferred` на низку ночей із текстом `restoreDeferredHeld.body`, `restoreAnnounced` у цю низку не шлеться; нічне повернення перевіряє вікно ще раз (П9): якщо запитане вікно закінчувалось би раніше за момент
     повернення + 7 днів, зміщення продовжується мінімально (останній день — день повернення + 7), журнал `Project`/`Unarchive`
     — суфікс причини й `windowExtended`/`requestedWindowOffsetDays` у `NewJson`, лист `archive.transfer.unarchivedWindowExtended`
     замість `unarchived`. Нові коди подій — у `OutboxFlushJob.EventCodes` (через `ArchiveReadinessMailNotifier.EventCodes`).

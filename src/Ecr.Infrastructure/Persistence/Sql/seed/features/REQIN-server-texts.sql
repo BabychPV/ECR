@@ -17,8 +17,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'validation.access.periodOutsideWindow', N'kz', N'{period} кезеңі енгізу терезесінен тыс.'),
     (N'validation.access.periodTooFar', N'ru', N'Период {period} дальше, чем на {offset} от текущего {current}.'),
     (N'validation.access.periodTooFar', N'kz', N'{period} кезеңі ағымдағы {current} кезеңінен {offset} кезеңнен артық қашықта.'),
-    (N'validation.access.monthOutsideValidity', N'ru', N'Месяц {month} вне срока действия ({from} — {to}).'),
-    (N'validation.access.monthOutsideValidity', N'kz', N'{month} айы жарамдылық мерзімінен тыс ({from} — {to}).'),
+    (N'validation.access.monthOutsideValidity', N'ru', N'{month}: вне срока действия ({from} — {to}).'),
+    (N'validation.access.monthOutsideValidity', N'kz', N'{month} кезеңі жарамдылық мерзімінен тыс ({from} — {to}).'),
     (N'validation.access.expression', N'ru', N'Правило доступа: {expression}.'),
     (N'validation.access.expression', N'kz', N'Қол жеткізу ережесі: {expression}.')
        ) AS v ([Key], Lang, Val)
@@ -37,7 +37,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'validation.access.headerRow', N'en', N'A header row is not filled in.', 1),
     (N'validation.access.periodOutsideWindow', N'en', N'Period {period} is outside the data entry window.', 1),
     (N'validation.access.periodTooFar', N'en', N'Period {period} is more than {offset} away from the current period {current}.', 1),
-    (N'validation.access.monthOutsideValidity', N'en', N'Month {month} is outside the validity period ({from} — {to}).', 1),
+    (N'validation.access.monthOutsideValidity', N'en', N'{month} is outside the validity period ({from} — {to}).', 1),
     (N'validation.access.expression', N'en', N'Access rule: {expression}.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);

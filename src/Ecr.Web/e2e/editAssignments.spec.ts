@@ -64,7 +64,7 @@ test.describe('Передача місяця: власник → виконав�
     const admin = await asUser(browser, Admin);
     await openDrawer(admin);
 
-    const assign = admin.getByRole('button', { name: /Assign month|Передать месяц/ });
+    const assign = admin.getByRole('button', { name: /Assign period|Передать период/ });
     // Корінь `[data-panel]` без розміру (Playwright вважає його hidden) - дивимось на сам діалог шторки.
     const drawer = admin.locator('[data-panel="edit-assignments"] [role="dialog"]');
     const wizardBody = admin.getByTestId('wizard-step-body');
@@ -97,7 +97,7 @@ test.describe('Передача місяця: власник → виконав�
     const admin = await asUser(browser, Admin);
     await openDrawer(admin);
 
-    await admin.getByRole('button', { name: /Assign month|Передать месяц/ }).click();
+    await admin.getByRole('button', { name: /Assign period|Передать период/ }).click();
     // Mantine Chip ховає <input> поза в'юпортом (`check()` падає «outside of the viewport»): клікаємо по підпису чипа,
     // а що січень справді обрано - перевіряємо за станом прихованого чекбокса.
     await admin.getByRole('dialog').getByText(/^(January|Январь)$/).click();

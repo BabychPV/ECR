@@ -497,7 +497,7 @@ public sealed class RunCalculationHandler(
                 .ConfigureAwait(false);
         }
 
-        // ✎ P-1124-3 (D-NEW): позначка «зріз звітності застарів» (ФВ-10.5) і її запис у журнал прибрані разом
+        // ✎ P-1124-3 (D-609): позначка «зріз звітності застарів» (ФВ-10.5) і її запис у журнал прибрані разом
         // зі зрізами — звітність лише SSRS над сирим шаром rpt.*.
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
         return superseded;

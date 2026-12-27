@@ -489,7 +489,7 @@ public sealed class PatchDocumentHeaderHandler(
         // The header belongs to every month of the document.
         var states = await HeaderApprovalRule.InForceAsync(documents, documentId, facts.SheetStates, ct).ConfigureAwait(false);
         await HeaderApprovalRule
-            .EnsureNoApprovedMonthAsync(access, documents, metadata, profile, documentId, states, _ => true, ct).ConfigureAwait(false);
+            .EnsureNoApprovedMonthAsync(access, documents, metadata, profile, documentId, states, _ => true, periods, ct).ConfigureAwait(false);
 
         // ⛔ Причина відмови не називає стан (і наявність) схованого від читача аркуша: найсуворіший
         // стан рахується по видимих, а схований поданий/погоджений аркуш дає ту саму загальну

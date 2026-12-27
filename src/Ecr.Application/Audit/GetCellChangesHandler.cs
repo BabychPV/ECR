@@ -28,7 +28,8 @@ public sealed class GetCellChangesHandler(
     // ✎ DOCUX (огляд UI 27.11): назви записів довідника для довідникових колонок (LookupValueLabels).
     IRegistryStore? registries = null,
     // ✎ DOCUX (b19): номер рядка на екрані (CellChangeRowPositions) — у порядку зрізу, не `doc.TableRow.Ordinal`.
-    IRowStore? rows = null)
+    IRowStore? rows = null,
+    IPeriodStore? periods = null)
 {
     /// <summary>Право, без якого ЗАГАЛЬНИЙ журнал не віддається.</summary>
     public const string Permission = "Security.ViewAudit";
@@ -171,6 +172,9 @@ public sealed class GetCellChangesHandler(
         // ✎ DOCUX: довідникова комірка — назвою запису поруч із id (одне пакетне звернення на сторінку).
         var labelled = await LookupValueLabels.WithLabelsAsync(shown, registries, ct).ConfigureAwait(false);
         labelled = await CellChangeRowPositions.WithScreenPositionsAsync(labelled, rows, metadata, ct).ConfigureAwait(false);
+
+        var kinds = await PeriodKindNames.OfAsync(periods, labelled.Select(c => c.DocumentId), ct).ConfigureAwait(false);
+        labelled = [.. labelled.Select(c => c with { PeriodKind = kinds.GetValueOrDefault(c.DocumentId) })];
 
         return (result with { Items = labelled, TotalCount = total }, mayMiss);
     }

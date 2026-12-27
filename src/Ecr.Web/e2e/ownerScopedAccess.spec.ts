@@ -282,7 +282,7 @@ test.describe('Режим власника документа (P-1129-ACCESS)', 
     await expect(page.getByTestId('my-tasks-validation')).toBeVisible({ timeout: 30_000 });
     await page.keyboard.press('Escape');
     await openDrawer(page);
-    await expect(page.getByRole('button', { name: /Assign month/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Assign period/ })).toHaveCount(0);
     await page.getByTestId('edit-assignments-months').getByRole('button', { name: /Actions for/ }).first().click();
     await expect(page.getByRole('menuitem', { name: 'Approve' })).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'Remove' })).toHaveCount(0);

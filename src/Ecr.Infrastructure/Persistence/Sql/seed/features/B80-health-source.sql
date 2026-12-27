@@ -6,16 +6,16 @@ SELECT v.[Key], v.Lang, v.Val
     (N'health.facts.hse400Source', N'kz', N'{template} бастапқы үлгісі: рұқсат'),
     (N'health.facts.hse400Source.any', N'ru', N'Все введённые данные (утверждение не требуется)'),
     (N'health.facts.hse400Source.any', N'kz', N'Барлық енгізілген деректер (бекіту қажет емес)'),
-    (N'health.facts.hse400Source.approvedOnly', N'ru', N'Только утверждённые месяцы'),
-    (N'health.facts.hse400Source.approvedOnly', N'kz', N'Тек бекітілген айлар'),
+    (N'health.facts.hse400Source.approvedOnly', N'ru', N'Только утверждённые периоды'),
+    (N'health.facts.hse400Source.approvedOnly', N'kz', N'Тек бекітілген кезеңдер'),
     (N'health.facts.hse400Source.approvedMonths', N'ru', N'утверждено месяцев: {count} из 12'),
     (N'health.facts.hse400Source.approvedMonths', N'kz', N'бекітілген айлар: 12-ден {count}'),
-    (N'health.hse400SourceWarning.title', N'ru', N'Не все месяцы шаблона-источника {template} утверждены'),
-    (N'health.hse400SourceWarning.title', N'kz', N'{template} бастапқы үлгісінің барлық айлары бекітілмеген'),
-    (N'health.hse400SourceWarning.textAny', N'ru', N'Расчёты, которые читают {template}, ещё берут все введённые данные, включая неутверждённые месяцы. Утвердите месяцы, затем переключите допуск на «Только утверждённые месяцы».'),
-    (N'health.hse400SourceWarning.textAny', N'kz', N'{template} үлгісін оқитын есептеулер әлі де барлық енгізілген деректерді, соның ішінде бекітілмеген айларды алады. Айларды бекітіп, рұқсатты «Тек бекітілген айлар» күйіне ауыстырыңыз.'),
-    (N'health.hse400SourceWarning.textApprovedOnly', N'ru', N'Месяц с введёнными данными {template} не утверждён: у расчётов, которые его читают, нет данных за этот месяц. Утвердите месяц в документе {template}.'),
-    (N'health.hse400SourceWarning.textApprovedOnly', N'kz', N'{template} деректері енгізілген ай бекітілмеген: оны оқитын есептеулерде бұл ай үшін дерек жоқ. {template} құжатында айды бекітіңіз.')
+    (N'health.hse400SourceWarning.title', N'ru', N'Не все периоды шаблона-источника {template} утверждены'),
+    (N'health.hse400SourceWarning.title', N'kz', N'{template} бастапқы үлгісінің барлық кезеңдері бекітілмеген'),
+    (N'health.hse400SourceWarning.textAny', N'ru', N'Расчёты, которые читают {template}, ещё берут все введённые данные, включая неутверждённые периоды. Утвердите периоды, затем переключите допуск на «Только утверждённые периоды».'),
+    (N'health.hse400SourceWarning.textAny', N'kz', N'{template} үлгісін оқитын есептеулер әлі де барлық енгізілген деректерді, соның ішінде бекітілмеген кезеңдерді алады. Кезеңдерді бекітіп, рұқсатты «Тек бекітілген кезеңдер» күйіне ауыстырыңыз.'),
+    (N'health.hse400SourceWarning.textApprovedOnly', N'ru', N'Период с введёнными данными {template} не утверждён: у расчётов, которые его читают, нет данных за этот период. Утвердите период в документе {template}.'),
+    (N'health.hse400SourceWarning.textApprovedOnly', N'kz', N'{template} деректері енгізілген кезең бекітілмеген: оны оқитын есептеулерде бұл кезең үшін дерек жоқ. {template} құжатында кезеңді бекітіңіз.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -26,11 +26,11 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'health.facts.hse400Source', N'en', N'Source template {template}: gate', 1),
     (N'health.facts.hse400Source.any', N'en', N'All entered data (approval not required)', 1),
-    (N'health.facts.hse400Source.approvedOnly', N'en', N'Approved months only', 1),
+    (N'health.facts.hse400Source.approvedOnly', N'en', N'Approved periods only', 1),
     (N'health.facts.hse400Source.approvedMonths', N'en', N'{count} of 12 months approved', 1),
-    (N'health.hse400SourceWarning.title', N'en', N'Not every month of source template {template} is approved', 1),
-    (N'health.hse400SourceWarning.textAny', N'en', N'Calculations that read {template} still use all entered data, including months that are not approved. Approve the months, then switch the gate to «Approved months only».', 1),
-    (N'health.hse400SourceWarning.textApprovedOnly', N'en', N'A month with entered {template} data is not approved, so calculations that read it have no data for that month. Approve the month in the {template} document.', 1)
+    (N'health.hse400SourceWarning.title', N'en', N'Not every period of source template {template} is approved', 1),
+    (N'health.hse400SourceWarning.textAny', N'en', N'Calculations that read {template} still use all entered data, including periods that are not approved. Approve the periods, then switch the gate to «Approved periods only».', 1),
+    (N'health.hse400SourceWarning.textApprovedOnly', N'en', N'A period with entered {template} data is not approved, so calculations that read it have no data for that period. Approve the period in the {template} document.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

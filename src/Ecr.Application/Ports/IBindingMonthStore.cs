@@ -1,3 +1,5 @@
+using Ecr.Domain.Enums;
+
 namespace Ecr.Application.Ports;
 
 /// <summary>
@@ -115,7 +117,9 @@ public sealed record ChangedCondition(string Before, string After);
 /// <param name="PeriodKey">Month.</param>
 /// <param name="SheetDefId">Sheet.</param>
 /// <param name="SheetCopyId">Copy of the sheet; <c>null</c> - the original.</param>
-public sealed record ApprovedSheetNumbers(long DocumentId, int PeriodKey, int SheetDefId, long? SheetCopyId);
+/// <param name="PeriodKind">What the periods of its project are: the key of a quarter is not a month.</param>
+public sealed record ApprovedSheetNumbers(
+    long DocumentId, int PeriodKey, int SheetDefId, long? SheetCopyId, PeriodKind PeriodKind = PeriodKind.Monthly);
 
 /// <summary>A submitted sheet in a month whose cells are filled or emptied by a switched binding.</summary>
 /// <param name="DocumentId">Document.</param>

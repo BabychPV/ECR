@@ -202,7 +202,7 @@ public sealed partial class CalculationOutputWriterChunkingDbTests
     /// The project has made more calculations since the present run than are looked through for a failed one: the month is written as without the
     /// comparison. The present run itself and two runs of other months are three.
     /// </summary>
-    /// <remarks>MUTATION: <c>s.Nr &gt; {MaxRunsSince}</c> is gone from <c>MayStayAsync</c> - red in the second row.</remarks>
+    /// <remarks>MUTATION: the count of the runs since is gone from <c>MayStayAsync</c> - red in the second row.</remarks>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]

@@ -64,6 +64,16 @@ public sealed class SourceQuarterSubmissionTests(SqlServerFixture sql)
             new Uri("/api/v1/login/local", UriKind.Relative), new { userName, password = Password }).ConfigureAwait(true);
         Assert.True(login.IsSuccessStatusCode, $"Sign-in: {login.StatusCode}: {app.ErrorsText}");
 
+        // The page knows it before the click, and so do the issues: the quarter of the source and that it is one.
+        var target = await JsonAsync(client, $"/api/v1/documents/{world.Land.DocumentId}/submission-target?sheetDefId={world.Land.SheetDefId}&periodKey={ThirdQuarter}").ConfigureAwait(true);
+        var month = target.GetProperty("periods").EnumerateArray().Single(p => p.GetProperty("periodKey").GetInt32() == ThirdQuarter);
+        Assert.Equal(
+            named is null ? "none" : $"{ThirdQuarter} Quarterly", SourceOf(month, "unapprovedSourcePeriodKey", "unapprovedSourcePeriodKind"));
+        var issues = await JsonAsync(client, $"/api/v1/documents/{world.Land.DocumentId}/calculation-issues?periodKey={ThirdQuarter}").ConfigureAwait(true);
+        var sources = issues.TryGetProperty("sourceIssues", out var list) && list.ValueKind == JsonValueKind.Array ? list.EnumerateArray().ToList() : [];
+        Assert.Equal(named is null, sources.Count == 0);
+        Assert.All(sources, s => Assert.Equal($"{ThirdQuarter} Quarterly", SourceOf(s, "sourcePeriodKey", "sourcePeriodKind")));
+
         client.DefaultRequestHeaders.AcceptLanguage.ParseAdd(language);
         using var response = await client.PostAsJsonAsync(
             new Uri(string.Create(CultureInfo.InvariantCulture, $"/api/v1/documents/{world.Land.DocumentId}/submit"), UriKind.Relative),
@@ -85,6 +95,20 @@ public sealed class SourceQuarterSubmissionTests(SqlServerFixture sql)
             Assert.NotEqual(HttpStatusCode.Forbidden, response.StatusCode);
             Assert.DoesNotContain("sourceMonthNotApproved", body, StringComparison.Ordinal);
         }
+    }
+
+    private static string SourceOf(JsonElement row, string key, string kind)
+        => row.TryGetProperty(key, out var period) && period.ValueKind == JsonValueKind.Number
+            ? $"{period.GetInt32().ToString(CultureInfo.InvariantCulture)} {(row.TryGetProperty(kind, out var name) ? name.GetString() : "no kind")}"
+            : "none";
+
+    private static async Task<JsonElement> JsonAsync(HttpClient client, string path)
+    {
+        using var response = await client.GetAsync(new Uri(path, UriKind.Relative)).ConfigureAwait(false);
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        Assert.True(response.IsSuccessStatusCode, $"{path}: {response.StatusCode}: {body}");
+        using var answer = JsonDocument.Parse(body);
+        return answer.RootElement.Clone();
     }
 
     private async Task<string> UserAsync(int projectId)

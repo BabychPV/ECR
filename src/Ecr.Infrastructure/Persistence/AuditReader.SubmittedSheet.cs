@@ -219,6 +219,27 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
                     ON t.PeriodKey = e.PeriodKey AND t.TableDefId = e.TableDefId
         """;
 
+    /// <summary>The mark. The rows first: a record written in between makes the mark older than the sheet, never newer.</summary>
+    internal const string SubmittedMarkSql = TablesOfTheSheet + $"""
+        -- By itself and with the index named: the price must not hang on what the server expects of the journal of the others.
+        DECLARE @records bigint = (
+            SELECT COUNT_BIG(*)
+              FROM (SELECT DISTINCT CAST([value] AS int) AS PeriodKey FROM OPENJSON(@periods)) AS m
+             INNER LOOP JOIN aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
+                ON c.DocumentId = @documentId AND c.PeriodKey = m.PeriodKey AND c.ChangedAt > @since);
+        SELECT @records,
+               ISNULL(MAX(CASE WHEN w.Word = N'{SourceRefreshWords.Results}' THEN w.Id END), 0),
+               ISNULL(SUM(CASE WHEN w.Word = N'{SourceRefreshWords.Results}' AND w.Id > @known THEN w.N END), 0),
+               ISNULL(MAX(CASE WHEN w.Word = N'{SourceRefreshWords.RowsWaitToAdd}' THEN w.N END), 0),
+               ISNULL(MAX(CASE WHEN w.Word = N'{SourceRefreshWords.RowsWaitToRemove}' THEN w.N END), 0),
+               (SELECT ISNULL(SUM(t.N), 0) FROM @tables AS t)
+          FROM (SELECT e.Id, LEFT(e.Reason, CHARINDEX(N'=', e.Reason + N'=') - 1) AS Word,
+                       TRY_CAST(SUBSTRING(e.Reason, CHARINDEX(N'=', e.Reason + N'=') + 1, 20) AS int) AS N
+                  FROM wf.ApprovalEvent AS e
+                 WHERE e.DocumentId = @documentId AND e.PeriodKey = @period AND e.[At] >= @since AND e.SheetDefId = @sheet
+                   AND e.Action = @action AND (e.SheetCopyId = @copy OR (e.SheetCopyId IS NULL AND @copy IS NULL))) AS w;
+        """;
+
     /// <inheritdoc />
     public async Task<SubmittedSheetMark> ReadMarkAsync(SubmittedSheetScope scope, long knownResultNote, CancellationToken ct)
     {
@@ -234,22 +255,7 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
         command.Parameters.Add("@action", SqlDbType.TinyInt).Value = (byte)ApprovalAction.SourceRefreshed;
         AddPeriods(scope, command);
 
-        // The rows first: a record written in between makes the mark older than the sheet, never newer.
-        command.CommandText = TablesOfTheSheet + $"""
-            SELECT (SELECT COUNT_BIG(*) FROM aud.CellChange AS c
-                     WHERE c.DocumentId = @documentId AND c.ChangedAt > @since
-                       AND c.PeriodKey IN (SELECT CAST([value] AS int) FROM OPENJSON(@periods))),
-                   ISNULL(MAX(CASE WHEN w.Word = N'{SourceRefreshWords.Results}' THEN w.Id END), 0),
-                   ISNULL(SUM(CASE WHEN w.Word = N'{SourceRefreshWords.Results}' AND w.Id > @known THEN w.N END), 0),
-                   ISNULL(MAX(CASE WHEN w.Word = N'{SourceRefreshWords.RowsWaitToAdd}' THEN w.N END), 0),
-                   ISNULL(MAX(CASE WHEN w.Word = N'{SourceRefreshWords.RowsWaitToRemove}' THEN w.N END), 0),
-                   (SELECT ISNULL(SUM(t.N), 0) FROM @tables AS t)
-              FROM (SELECT e.Id, LEFT(e.Reason, CHARINDEX(N'=', e.Reason + N'=') - 1) AS Word,
-                           TRY_CAST(SUBSTRING(e.Reason, CHARINDEX(N'=', e.Reason + N'=') + 1, 20) AS int) AS N
-                      FROM wf.ApprovalEvent AS e
-                     WHERE e.DocumentId = @documentId AND e.PeriodKey = @period AND e.[At] >= @since AND e.SheetDefId = @sheet
-                       AND e.Action = @action AND (e.SheetCopyId = @copy OR (e.SheetCopyId IS NULL AND @copy IS NULL))) AS w;
-            """;
+        command.CommandText = SubmittedMarkSql;
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         await reader.ReadAsync(ct).ConfigureAwait(false);
         return new SubmittedSheetMark(

@@ -110,8 +110,8 @@ describe('Сід покриває ВЕСЬ каталог прав (U-11)', () =
   // ✎ 2026-11-19: the 51st — `Calculation.RecalculateApprovedDependents` (B80 N5, recalculation of approved dependents;
   // ru/kz/en names in the seed — the "every permission has a name" check below).
   // ✎ 2026-11-24: −4 — removed `Report.BuildSnapshot`, `Report.ViewSnapshot`, `Report.Export`, `Report.EditDefinition`
-  // (P-1124-3, D-NEW: reporting snapshots and the report builder removed, reports are in SSRS).
-  // ✎ 2026-11-25: +2 — `GasComposition.View`, `GasComposition.Edit` (D-NEW, the "Gas composition" page; ru/kz/en names —
+  // (P-1124-3, D-609: reporting snapshots and the report builder removed, reports are in SSRS).
+  // ✎ 2026-11-25: +2 — `GasComposition.View`, `GasComposition.Edit` (D-610, the "Gas composition" page; ru/kz/en names —
   // seed/features/GAS-composition.sql). Total 51 − 4 + 2 = 49 (batch b12 merge).
   // ✎ 2026-11-25: the 50th — `Project.DeleteWithData` (deleting a project with data; ru/kz/en names —
   // seed/features/PURGE-project-with-data.sql).

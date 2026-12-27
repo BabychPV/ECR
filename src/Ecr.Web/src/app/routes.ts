@@ -522,7 +522,7 @@ export const routes = {
       skeletonShape: 'form',
     },
   },
-  /** Склад газу (D-NEW, людина 24.11: «Додай в бічній панелі пункт»): потоки, кейси, версії складу — власник ECR. */
+  /** Склад газу (D-610, людина 24.11: «Додай в бічній панелі пункт»): потоки, кейси, версії складу — власник ECR. */
   adminGasComposition: {
     id: 'admin-gas-composition',
     path: '/admin/gas-composition',

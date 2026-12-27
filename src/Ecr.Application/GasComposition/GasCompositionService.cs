@@ -21,7 +21,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Ecr.Application.GasComposition;
 
 /// <summary>
-/// Сторінка «Склад газу» (D-NEW, людина 24.11): потоки, кейси і версії складу — власник ECR. Дані живуть у довідниках
+/// Сторінка «Склад газу» (D-610, людина 24.11): потоки, кейси і версії складу — власник ECR. Дані живуть у довідниках
 /// <c>STREAM</c> → <c>STREAM_CASE</c> → <c>GAS_COMPOSITION</c> (форма, яку читають методології, не змінюється); писати їх
 /// можна лише тут — загальні редактори довідників відмовляють (<see cref="ExternalRegistryGuard"/>).
 /// </summary>
@@ -1083,6 +1083,10 @@ public sealed partial class GasCompositionService(
     private static IReadOnlyList<int> Normalized(IReadOnlyList<int> registryIds, IReadOnlyList<int> pair)
         => registryIds.Intersect(pair).Any() ? [.. registryIds.Union(pair)] : registryIds;
 
+    /// <summary>
+    /// The month of a calculation subject. Its keys are always months (<c>RunCalcSubjectHandler</c> refuses another one); a period of a project
+    /// can be a quarter or a year and is never found this way, only by its dates or its year.
+    /// </summary>
     private static int? PeriodKey(DateOnly? date) => date is { } d ? (d.Year * 100) + d.Month : null;
 
     /// <summary>✎ integ-flert-ui: ціль злиття проходу перерахунку суб'єктів за зміною складу.</summary>

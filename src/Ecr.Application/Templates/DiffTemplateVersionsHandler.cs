@@ -214,6 +214,7 @@ public sealed class DiffTemplateVersionsHandler(
         }
     }
 
+    // These words, "optional" and "required" are translated by the client (diffValueLabel in enumLabels.ts).
     private static string TotalText(ColumnDef column) => column.ShowsTotal ? "total shown" : "no total";
 
     private void CompareRows(

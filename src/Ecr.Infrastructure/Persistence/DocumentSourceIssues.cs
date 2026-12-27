@@ -22,8 +22,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// <para>
 /// ⚠ Затвердження місяця СПОЖИВАЧА — на рівні документ × період: період затверджено, якщо стани оригіналів УСІХ його
 /// аркушів (<c>SheetCopyId = null</c>) є і всі <c>Approved</c>; момент — НАЙРАНІШИЙ <c>ApprovedAt</c> серед них
-/// (консервативно: аркуш, затверджений раніше за повторне затвердження джерела, уже застарів). Копії аркушів не
-/// враховуються. Місяці періоду — за періодичністю проєкту споживача (<see cref="DocumentSourceGate.OwnedMonths"/>).
+/// (консервативно: аркуш, затверджений раніше за повторне затвердження джерела, уже застарів). Копії аркушів тут не
+/// враховуються (a source in the state <c>Any</c> is judged per approved sheet, copies too). Місяці періоду — за періодичністю проєкту споживача (<see cref="DocumentSourceGate.OwnedMonths"/>).
 /// </para>
 /// <para>
 /// ⛔ За <c>Any</c> — один дрібний запит (чи є хоч одна зв'язка <c>ApprovedOnly</c>) і нічого більше.
@@ -107,8 +107,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
 
         bool Approved(int periodKey)
         {
-            var own = states.Where(s => s.PeriodKey == periodKey).ToList();
-            return own.Count > 0 && own.TrueForAll(s => s.Status == DocumentStatus.Approved);
+            return OriginalsApproved(states.FindAll(s => s.PeriodKey == periodKey));
         }
 
         if (drafts)
@@ -161,9 +160,10 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
 
             var own = states.Where(s => s.PeriodKey == periodKey).ToList();
             var approved = Approved(periodKey);
-            var monthApprovedAt = approved && !drafts ? own.Min(s => s.ApprovedAt) : null;
+            var originals = own.FindAll(s => s.CopyId is null);
+            var monthApprovedAt = approved && !drafts ? originals.Min(s => s.ApprovedAt) : null;
             var sheetsApprovedAt = drafts ? null : EarliestApproval(own);
-            var stateId = own.Count == 0 ? (long?)null : own.Min(s => s.Id);
+            var stateId = originals.Count == 0 ? (long?)null : originals.Min(s => s.Id);
             var year = periodKey / 100;
 
             foreach (var binding in bindings)
@@ -194,7 +194,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
                                     ISourceIssueReader.SourceChangedAfterApproval, periodKey, month, (year * 100) + month, vanished,
                                     gone.ProjectCode, gone.DocumentKey, null, older.ApprovedAt, null) { DataChanged = true },
                                 ReasonChanged,
-                                stateId) { SheetDefIds = older.SheetDefIds }));
+                                stateId) { Sheets = older.Sheets }));
                     }
 
                     continue;
@@ -252,9 +252,13 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
                     findings.Add(new SourceIssueFinding(
                         new SourceIssueRow(
                             kind, periodKey, month, (year * 100) + month, source.DocumentId, facts.ProjectCode,
-                            facts.DocumentKey, sourceApprovedAt, stale?.ApprovedAt ?? approvedAt, changedAt) { DataChanged = reason == ReasonChanged },
+                            facts.DocumentKey, sourceApprovedAt, stale?.ApprovedAt ?? approvedAt, changedAt)
+                        {
+                            DataChanged = reason == ReasonChanged,
+                            SourcePeriodKind = source.PeriodKind,
+                        },
                         reason,
-                        stateId) { SheetDefIds = stale?.SheetDefIds });
+                        stateId) { Sheets = stale?.Sheets });
                 }
             }
         }
@@ -695,12 +699,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
     }
 
     /// <summary>Період-власник місяця за періодичністю проєкту (те саме правило, що <see cref="DocumentSourceGate.OwnedMonths"/>).</summary>
-    internal static int OwnerPeriod(PeriodKind kind, int year, int month) => (year * 100) + kind switch
-    {
-        PeriodKind.Yearly => 1,
-        PeriodKind.Quarterly => ((month - 1) / 3) + 1,
-        _ => month,
-    };
+    internal static int OwnerPeriod(PeriodKind kind, int year, int month) => SourcePeriods.OwnerOf(kind, (year * 100) + month);
 
     /// <summary>
     /// F231: whether the run recorded the quarters of the source before the update, under the numbers 01, 04, 07 and 10, and so has nothing for
@@ -891,8 +890,8 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
 /// <param name="StateId">Найменший id стану оригіналу аркуша споживача за період (сутність знахідки); <c>null</c> — станів немає.</param>
 internal sealed record SourceIssueFinding(SourceIssueRow Row, string? Reason, long? StateId)
 {
-    /// <summary>The approved sheets that hold the older numbers; <c>null</c> - the row is about the month as a whole.</summary>
-    public IReadOnlyList<int>? SheetDefIds { get; init; }
+    /// <summary>The approved sheets that hold the older numbers, copies apart; <c>null</c> - the row is about the month as a whole.</summary>
+    public IReadOnlyList<(int SheetDefId, long? CopyId)>? Sheets { get; init; }
 
     /// <summary>The findings of several sources this one was joined from; <c>null</c> - there is one source.</summary>
     public IReadOnlyList<SourceIssueFinding>? PerSource { get; init; }

@@ -50,7 +50,8 @@ public sealed partial class RowWindowFetchJob(
     ICoverageJournal? coverage = null,
     ILogger<RowWindowFetchJob>? logger = null,
     Application.Documents.Waiting.WaitingValueRecorder? waiting = null,
-    IMonthColumnRouter? monthRouter = null) : IRowWindowFetchJob
+    IMonthColumnRouter? monthRouter = null,
+    IProjectWindowDefaults? windowDefaults = null) : IRowWindowFetchJob
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -59,6 +60,9 @@ public sealed partial class RowWindowFetchJob(
     private bool _conflicts;
     private DateTime? _conflictsSince;
     private HashSet<long> _emptied = [];
+
+    // G21: records of rows that met an edit in an earlier portion of this pass; they are read again once every other row had its turn.
+    private readonly HashSet<long> _met = [];
 
     /// <summary>Код задачі в черзі.</summary>
     public static string Code => "row-window-fetch";
@@ -193,7 +197,7 @@ public sealed partial class RowWindowFetchJob(
         if (context.Current.Count > 0)
         {
             _emptied = await EmptiedWindowCells
-                .OfTableAsync(db, monthRouter?.AllVersions == true, instance.Id, request.PeriodKey, ct)
+                .OfTableAsync(db, monthRouter?.AllVersions == true, instance.Id, request.PeriodKey, now, windowDefaults, ct)
                 .ConfigureAwait(false);
         }
 
@@ -214,10 +218,24 @@ public sealed partial class RowWindowFetchJob(
         foreach (var view in views)
         {
             var done = await FetchMapAsync(
-                    view, instance, periodKey, zone, now, units, context, budget, triedSince, left, totals, ct)
+                    view, instance, periodKey, zone, now, units, context, budget, triedSince, goesOn, again: false, left, totals, ct)
                 .ConfigureAwait(false);
             applied += done.Applied;
             budget -= done.Fetched;
+        }
+
+        // G21: the rows that met an edit in this pass come last and never keep it going: what does not fit waits for the repeat below. Otherwise the
+        // pass of a table where more rows than one portion are being edited began anew without a pause.
+        if (_met.Count > 0 && left.Count == 0)
+        {
+            foreach (var view in views)
+            {
+                var done = await FetchMapAsync(
+                        view, instance, periodKey, zone, now, units, context, budget, triedSince, goesOn, again: true, left, totals, ct)
+                    .ConfigureAwait(false);
+                applied += done.Applied;
+                budget -= done.Fetched;
+            }
         }
 
         // The rows were changed at every attempt: the same windows again, whatever their age and also in a pass that has just tried them
@@ -422,6 +440,8 @@ public sealed partial class RowWindowFetchJob(
         RowContext context,
         int budget,
         DateTime? triedSince,
+        bool goesOn,
+        bool again,
         HashSet<int> left,
         Totals totals,
         CancellationToken ct)
@@ -452,6 +472,11 @@ public sealed partial class RowWindowFetchJob(
                      .Select(r => (Row: r, Current: context.Current.GetValueOrDefault((r.Key.ToUpperInvariant(), view.Target))))
                      .OrderBy(r => r.Current?.RetrievedAt ?? DateTime.MinValue))
         {
+            if (again && !(current is not null && _met.Contains(current.Id)))
+            {
+                continue;
+            }
+
             row.Cells.TryGetValue(view.Start, out var startCell);
             row.Cells.TryGetValue(view.End, out var endCell);
             if (row.Cells.Count == 0 && current is null)
@@ -528,9 +553,24 @@ public sealed partial class RowWindowFetchJob(
                 continue;
             }
 
+            if (goesOn && !again && triedSince is { } pass && current is { Status: RowWindowValueStatus.SourceError, ErrorCode: WriteConflictCode }
+                && current.RetrievedAt >= pass)
+            {
+                _met.Add(current.Id);
+                continue;
+            }
+
             if (reads++ >= budget)
             {
-                left.Add(source.SourceEntityId);
+                if (again)
+                {
+                    _conflicts = true;
+                }
+                else
+                {
+                    left.Add(source.SourceEntityId);
+                }
+
                 continue;
             }
 

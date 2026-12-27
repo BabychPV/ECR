@@ -93,7 +93,10 @@ public sealed partial class ArchiveTransferJob(
     public const string RefusedStatus = "Refused";
 
     /// <summary>Номери <c>THROW</c> запобіжників <c>arc.usp_ArchiveYear</c>, що спрацьовують ДО будь-якого запису.</summary>
-    public static readonly IReadOnlySet<int> GuardErrorNumbers = new HashSet<int> { 50012, 50013, 50016, 50017 };
+    public static readonly IReadOnlySet<int> GuardErrorNumbers = new HashSet<int> { 50012, 50013, 50016, 50017, 50025 };
+
+    /// <summary>A live result of an archived month differs from its archive copy: this month waits for a person, the others go on.</summary>
+    private const int ArchivedResultsDiffer = 50019;
 
     private const string RunningState = "Running";
 
@@ -151,6 +154,16 @@ public sealed partial class ArchiveTransferJob(
             LogManualRun(log, run.RequestedBy, manual.AnnounceLead, manual.DrainTimeout);
         }
 
+        await RunNightAsync(ct).ConfigureAwait(false);
+
+        // H04: every night, with or without a transfer, and after the pause: small transactions that nobody waits for.
+        await RemoveLiveResultsAsync(ct).ConfigureAwait(false);
+        await progress.ReportAsync(100, null, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    /// <summary>Plan, announcement, pause, returns, transfers.</summary>
+    private async Task RunNightAsync(CancellationToken ct)
+    {
         var started = clock.UtcNow;
         var plan = await planning.PlanAsync(started, ct).ConfigureAwait(false);
         IReadOnlyList<ArchiveRestoreRequest> pending = restores is null || unarchiving is null
@@ -167,7 +180,6 @@ public sealed partial class ArchiveTransferJob(
                     .ConfigureAwait(false);
             }
 
-            await progress.ReportAsync(100, null, ct).ConfigureAwait(false);
             return;
         }
 
@@ -181,7 +193,6 @@ public sealed partial class ArchiveTransferJob(
         var candidates = plan.Candidates.Where(c => !restoring.Contains(c.Year)).ToList();
         if (candidates.Count == 0 && pending.Count == 0)
         {
-            await progress.ReportAsync(100, null, ct).ConfigureAwait(false);
             return;
         }
 
@@ -205,6 +216,11 @@ public sealed partial class ArchiveTransferJob(
             // ✎ restore-tails: і ніч лише з поверненнями оголошується листом — тому, хто просив, і власнику (ролям з керуванням).
             foreach (var request in pending)
             {
+                if (await ToldOfHeldArchiveAsync(request.Id, ct).ConfigureAwait(false))
+                {
+                    continue; // H04: that mail said that every night tries again
+                }
+
                 await RestoreMailAsync(ArchiveTransferMail.RestoreAnnounced, request, new() { ["startsAt"] = Utc(startsAt) }, ct)
                     .ConfigureAwait(false);
             }
@@ -258,8 +274,55 @@ public sealed partial class ArchiveTransferJob(
             // ⛔ Стан видаляється ЗАВЖДИ — і на збої, і на скасуванні: пауза не має пережити диригента.
             await ClearStateAsync().ConfigureAwait(false);
         }
+    }
 
-        await progress.ReportAsync(100, null, CancellationToken.None).ConfigureAwait(false);
+    /// <summary>
+    /// H04: the live calculation results of archived months go in portions, also those a stop left behind on another night. A step of the journal
+    /// for each month that had some; a failure touches neither the archive nor the night: the rows are invisible and stay for the next one.
+    /// </summary>
+    private async Task RemoveLiveResultsAsync(CancellationToken ct)
+    {
+        var removal = new ArchivedResultRemoval(db);
+        int? month = null;
+        try
+        {
+            var leftovers = await removal.MonthsAsync(ct).ConfigureAwait(false);
+            var wait = ArchivedResultRemoval.WaitFor(leftovers);
+            if (wait > TimeSpan.Zero)
+            {
+                await steps.Delay(wait, ct).ConfigureAwait(false);
+            }
+
+            foreach (var next in leftovers)
+            {
+                month = next.PeriodKey;
+                try
+                {
+                    if (await removal.RemoveAsync(next.PeriodKey, ct).ConfigureAwait(false) is { } removed)
+                    {
+                        await StepAsync("resultsRemoved", "Succeeded", new { period = next.PeriodKey, rows = removed }, ct).ConfigureAwait(false);
+                    }
+                }
+                catch (SqlException ex) when (ex.Number == ArchivedResultsDiffer)
+                {
+                    await RemovalFailedAsync(next.PeriodKey, ex).ConfigureAwait(false);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            await RemovalFailedAsync(month, ex).ConfigureAwait(false);
+        }
+    }
+
+    private async Task RemovalFailedAsync(int? month, Exception ex)
+    {
+        LogRemovalFailed(log, month, ex);
+        await StepAsync(
+                "resultsNotRemoved", MaintenanceRunFailure.FailedStatus,
+                new { period = month, errorNumber = (ex as SqlException)?.Number, error = ex.GetType().Name },
+                CancellationToken.None)
+            .ConfigureAwait(false);
     }
 
     /// <summary>Під паузою: план ще раз (між 03:45 і 04:00 рік міг перестати бути готовим) і перенесення кандидатів.</summary>
@@ -451,6 +514,20 @@ public sealed partial class ArchiveTransferJob(
                 .ConfigureAwait(false);
             return true;
         }
+        catch (SqlException ex) when (ex.Number == ArchiveRestoreExecutor.BusyErrorNumber)
+        {
+            // H04: nothing is wrong with the request. It stays in the queue as it is, no attempt is counted, the night goes on.
+            LogRestoreBusy(log, request.Year, ex);
+            db.ChangeTracker.Clear();
+            // One mail for a series of such nights, before the step that remembers it: a stop between the two costs a second mail, not the only one.
+            var told = await ToldOfHeldArchiveAsync(request.Id, CancellationToken.None).ConfigureAwait(false)
+                       || await RestoreMailAsync(
+                               ArchiveTransferMail.RestoreDeferred, request, new() { ["reason"] = Sql(ex.Number) }, CancellationToken.None)
+                           .ConfigureAwait(false);
+            await StepAsync("restoreDeferred", DeferredStatus, new { requestId = request.Id, year = request.Year, errorNumber = ex.Number, told }, CancellationToken.None)
+                .ConfigureAwait(false);
+            return true;
+        }
         catch (SqlException ex) when (ArchiveRestoreExecutor.GuardErrorNumbers.Contains(ex.Number))
         {
             LogRestoreRefused(log, request.Year, ex.Number, ex);
@@ -611,7 +688,8 @@ public sealed partial class ArchiveTransferJob(
     /// ✎ restore-tails: лист про нічне повернення (оголошено / відкладено) — тому, хто просив, і власнику проєкту (ролям з
     /// керуванням). Збій листа ніч не зупиняє: крок уже в журналі обслуговування.
     /// </summary>
-    private async Task RestoreMailAsync(
+    /// <returns>Whether the mail is in the queue.</returns>
+    private async Task<bool> RestoreMailAsync(
         ArchiveTransferMail kind, ArchiveRestoreRequest request, Dictionary<string, string> args, CancellationToken ct)
     {
         try
@@ -628,12 +706,33 @@ public sealed partial class ArchiveTransferJob(
 
             await notifier.RestoreAsync(kind, request.ProjectId, request.RequestedBy, args, ct).ConfigureAwait(false);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             db.ChangeTracker.Clear();
             LogMailFailed(log, kind, request.Year, ex);
+            return false;
         }
+    }
+
+    /// <summary>
+    /// H04: the last thing that happened to this request was a night on which another session held the archive (50025), and the requester knows it.
+    /// Any other outcome in between ends the series.
+    /// </summary>
+    private async Task<bool> ToldOfHeldArchiveAsync(long requestId, CancellationToken ct)
+    {
+        var code = Code;
+        var mark = string.Create(CultureInfo.InvariantCulture, $"\"requestId\":{requestId},");
+        var last = await db.MaintenanceRuns.AsNoTracking()
+            .Where(r => r.JobCode == code && r.DetailsJson != null && r.DetailsJson.Contains(mark))
+            .OrderByDescending(r => r.Id)
+            .Select(r => r.DetailsJson!)
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        return last is not null
+               && last.Contains("\"step\":\"restoreDeferred\"", StringComparison.Ordinal)
+               && last.Contains("\"told\":true", StringComparison.Ordinal);
     }
 
     private static object Describe(ArchiveTransferYearPlan year)
@@ -680,6 +779,9 @@ public sealed partial class ArchiveTransferJob(
     [LoggerMessage(Level = LogLevel.Error, Message = "Archive transfer: manual run rejected - it is disabled ({Key} != true); nothing changed.")]
     private static partial void LogManualDisabled(ILogger logger, string key);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "Archive transfer: live calculation results of the archived month {PeriodKey} were not all removed. The archive is complete and is what everybody reads; the next night goes on.")]
+    private static partial void LogRemovalFailed(ILogger logger, int? periodKey, Exception exception);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Archive transfer: step {Step} - {Status}.")]
     private static partial void LogStep(ILogger logger, string step, string status);
 
@@ -721,6 +823,9 @@ public sealed partial class ArchiveTransferJob(
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Archive restore: year {Year} - procedure safeguard refused (SQL {Number}); archive unchanged.")]
     private static partial void LogRestoreRefused(ILogger logger, int year, int number, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Archive restore: year {Year} - another session works on the archive; nothing changed, the request waits for the next night.")]
+    private static partial void LogRestoreBusy(ILogger logger, int year, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Archive restore: year {Year} (project {ProjectId}) - failure; the rest of the night is not executed.")]
     private static partial void LogRestoreFailed(ILogger logger, int year, int projectId, Exception? exception);

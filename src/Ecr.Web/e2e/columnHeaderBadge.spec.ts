@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
 import { signIn } from './multiSheet';
@@ -18,7 +18,7 @@ import { signIn } from './multiSheet';
  * шапки. 123 рядки: колонка 1 порожня в одному (лічильник 1), колонка 2 — у дванадцяти (12), колонка 3 — у всіх (123).
  * Дані одноразові. ⛔ Без стенда файл ПАДАЄ (вхід/API), а не пропускається (honesty-guard).
  */
-test.describe.configure({ mode: 'serial', timeout: 600_000 });
+test.describe.configure({ timeout: 600_000 });
 
 const Stamp = Date.now().toString(36).toUpperCase().slice(-6);
 const TableCode = `TCH${Stamp}`;
@@ -229,8 +229,25 @@ async function measure(page: Page): Promise<BadgeGeometry[]> {
         if (style.overflowY !== 'visible' && (box.top < r.top - eps || box.bottom > r.bottom + eps)) problems.push(`обрізається по висоті предком ${label}: ${box.top.toFixed(1)}–${box.bottom.toFixed(1)} проти ${r.top.toFixed(1)}–${r.bottom.toFixed(1)}`);
         if (style.overflowX !== 'visible' && (box.left < r.left - eps || box.right > r.right + eps)) problems.push(`обрізається по ширині предком ${label}: ${box.left.toFixed(1)}–${box.right.toFixed(1)} проти ${r.left.toFixed(1)}–${r.right.toFixed(1)}`);
       }
+      // J11: the ring is lower than 24 px, what answers to a click is not. The columns out of the window can't be asked.
+      const middle = { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
+      if (document.elementFromPoint(middle.x, middle.y) === badge) {
+        const hits = (dx: number, dy: number): number => {
+          let steps = 0;
+          while (steps < 100 && document.elementFromPoint(middle.x + dx * steps * 0.5, middle.y + dy * steps * 0.5) === badge) steps += 1;
+
+          return steps * 0.5;
+        };
+        const high = hits(0, -1) + hits(0, 1);
+        const wide = hits(-1, 0) + hits(1, 0);
+        if (high < 23.5 || wide < 23.5) problems.push(`target ${wide.toFixed(1)} x ${high.toFixed(1)} px, not 24`);
+      }
       if (badge.scrollWidth > badge.clientWidth + 1) problems.push(`число обрізане: scrollWidth ${String(badge.scrollWidth)} > clientWidth ${String(badge.clientWidth)}`);
-      if (badge.scrollHeight > badge.clientHeight + 1) problems.push(`число обрізане по висоті: ${String(badge.scrollHeight)} > ${String(badge.clientHeight)}`);
+      // The number itself, not `scrollHeight`: that one counts the area of the click too, which is higher than the ring on purpose.
+      const digits = document.createRange();
+      digits.selectNodeContents(badge);
+      const number = digits.getBoundingClientRect();
+      if (number.top < box.top - eps || number.bottom > box.bottom + eps) problems.push(`число обрізане по висоті: ${number.top.toFixed(1)}–${number.bottom.toFixed(1)} проти ${box.top.toFixed(1)}–${box.bottom.toFixed(1)}`);
       // Зірочка поруч — теж видима.
       const star = badge.parentElement?.querySelector<HTMLElement>('.ecr-header-required') ?? null;
       if (star !== null) {
@@ -243,9 +260,15 @@ async function measure(page: Page): Promise<BadgeGeometry[]> {
         const nameBox = name.getBoundingClientRect();
         if (nameBox.bottom > cellBox.bottom + eps || nameBox.top < cellBox.top - eps) problems.push('блок назви вилізає за комірку');
         const lineHeight = parseFloat(getComputedStyle(name).lineHeight);
-        const range = document.createRange();
-        range.selectNodeContents(name);
-        for (const rect of Array.from(range.getClientRects())) {
+        // The lines of the text only: the box of the name reaches above its first line on purpose (F220, room for the marks over the capitals).
+        const lines: DOMRect[] = [];
+        const texts = document.createTreeWalker(name, NodeFilter.SHOW_TEXT);
+        while (texts.nextNode() !== null) {
+          const range = document.createRange();
+          range.selectNodeContents(texts.currentNode);
+          lines.push(...Array.from(range.getClientRects()));
+        }
+        for (const rect of lines) {
           if (rect.height === 0 || rect.width === 0) continue;
           const hiddenTop = nameBox.top - rect.top;
           const hiddenBottom = rect.bottom - nameBox.bottom;
@@ -294,8 +317,9 @@ async function measureAllHeaders(page: Page): Promise<string[]> {
   });
 }
 
-async function openAndMeasure(page: Page, width: number, theme: 'light' | 'dark', documentId: number, anchor: number): Promise<void> {
+async function openAndMeasure(page: Page, width: number, theme: 'light' | 'dark', language: string, documentId: number, anchor: number): Promise<void> {
   await page.setViewportSize({ width, height: 900 });
+  await preference(page, 'language', language);
   await preference(page, 'theme', theme);
   await page.goto(`/documents/${String(documentId)}?periodKey=${String(anchor)}`);
   await expect(page.locator('revo-grid').first()).toBeVisible({ timeout: 60_000 });
@@ -308,10 +332,10 @@ async function openAndMeasure(page: Page, width: number, theme: 'light' | 'dark'
   const header = page.locator('revo-grid revogr-header').first();
   await header.scrollIntoViewIfNeeded();
   const geometry = await measure(page);
-  await shot(page, `col-header-badge-${String(width)}-${theme}`);
+  await shot(page, `col-header-badge-${String(width)}-${theme}-${language}`);
   const everything = await measureAllHeaders(page);
-  expect(everything, `підписи шапки обрізані @${String(width)} ${theme}:\n${everything.join('\n')}`).toEqual([]);
-  const bad = geometry.filter((g) => g.problems.length > 0).map((g) => `«${g.text}» (${g.code}) @${String(width)} ${theme}: ${g.problems.join('; ')}`);
+  expect(everything, `підписи шапки обрізані @${String(width)} ${theme} ${language}:\n${everything.join('\n')}`).toEqual([]);
+  const bad = geometry.filter((g) => g.problems.length > 0).map((g) => `«${g.text}» (${g.code}) @${String(width)} ${theme} ${language}: ${g.problems.join('; ')}`);
   expect(bad, `лічильник у шапці обрізаний:\n${bad.join('\n')}`).toEqual([]);
   // Висота шапки не росте від довгої назви з лічильником: усі комірки шапки однієї висоти.
   const heights = await page.locator('revo-grid revogr-header .rgHeaderCell').evaluateAll((cells) =>
@@ -326,7 +350,7 @@ test('column header badge (any width, theme, 1–3 digits) is fully visible and 
   try {
     for (const width of [1366, 1600]) {
       for (const theme of ['light', 'dark'] as const) {
-        await openAndMeasure(page, width, theme, arranged.documentId, arranged.anchor);
+        for (const language of ['ru', 'kz', 'en']) await openAndMeasure(page, width, theme, language, arranged.documentId, arranged.anchor);
       }
     }
     // Закріплені колонки (меню «View»): та сама перевірка на останньому стані сторінки (1600, dark) і на 1366.
@@ -346,5 +370,158 @@ test('column header badge (any width, theme, 1–3 digits) is fully visible and 
     }
   } finally {
     await preference(page, 'theme', 'light');
+    await preference(page, 'language', 'en');
+  }
+});
+
+/** The style of the grid on a page of its own (as in `headerHiddenLine.spec.ts`): the cases need no document, only the width of a column. */
+const HeaderStyle = ['src/shared/theme/cell-states.css', 'src/features/grid/cellEditors.css'].map((file) => readFileSync(path.resolve(file), 'utf8')).join('\n');
+const HeaderFrame = `
+  * { box-sizing: border-box; }
+  :root { --ecr-sunken: #fff; --ecr-text: #000; --ecr-border-strong: #ccc; --ecr-muted: #555; --mantine-font-family-monospace: monospace; }
+  :root[data-mantine-color-scheme='dark'] { --ecr-sunken: #222; --ecr-text: #eee; color-scheme: dark; }
+  body { margin: 0; font-family: Arial, sans-serif; font-size: 12px; }
+  button { font: inherit; }
+  revo-grid, revogr-header { display: block; }
+  .rgHeaderCell { position: relative; float: left; display: flex; height: 45px; padding: 0 10px; overflow: hidden; line-height: 45px; }
+  .header-content { flex: 0 1 auto; overflow: hidden; white-space: nowrap; }`;
+const HeaderWords = [
+  { language: 'en', names: ['Fuel', 'Running hours of the main pump'], state: 'Submitted', unit: 'MJ/st. m3', late: 'Added after the approval' },
+  { language: 'ru', names: ['Йод', 'Часы работы главного насоса'], state: 'Утверждён', unit: 'ст. м3/сут', late: 'Добавлена после утверждения' },
+  { language: 'kz', names: ['Су', 'Негізгі сорғының жұмыс сағаттары'], state: 'Тапсырылған', unit: 'ст. м3/тәул', late: 'Бекітілгеннен кейін қосылған' },
+];
+
+for (const width of [1366, 1600]) {
+  for (const theme of ['light', 'dark'] as const) {
+    test(`J11: the state of a month stands under the name, answers to 24 px, and the unit is whole (${String(width)}, ${theme})`, async ({ page }) => {
+      const cells = HeaderWords.flatMap((word) =>
+        word.names.flatMap((name) =>
+          ['text', 'button'].flatMap((state) =>
+            ['', 'unit', 'late', 'unit late'].flatMap((lines) =>
+              ['', 'count'].flatMap((count) =>
+                [false, true].map((numeric) => {
+                  const tag = state === 'button' ? 'button' : 'span';
+                  const number = count === '' ? '' : '<span class="ecr-header-required"> *</span><button type="button" class="ecr-header-required-count">7</button>';
+
+                  // 140 px is the width of a column nobody has changed (`DefaultColumnWidth`).
+                  return (
+                    `<div class="rgHeaderCell${numeric ? ' ecr-header-numeric' : ''}" data-who="${word.language} ${name.slice(0, 7)}, ${state}, ${lines}, ${count}, ${numeric ? 'number' : 'text'}" style="width:140px">` +
+                    `<div class="header-content"><span class="ecr-header-two-line"><span class="ecr-header-name"><span><span>${name}</span>${number}</span><span class="ecr-header-sr">, </span>` +
+                    `<${tag} class="ecr-header-month-status${state === 'button' ? ' ecr-header-month-status--action' : ''}">${word.state}</${tag}></span>` +
+                    (lines.includes('unit') ? `<span class="ecr-header-unit">${word.unit}</span>` : '') +
+                    (lines.includes('late') ? `<span class="ecr-header-late">${word.late}</span>` : '') +
+                    '</span></div></div>'
+                  );
+                }),
+              ),
+            ),
+          ),
+        ),
+      );
+      await page.setViewportSize({ width, height: 1600 });
+      await page.setContent(
+        `<style>${HeaderFrame}</style><style>${HeaderStyle}</style><revo-grid theme="compact"><revogr-header>${cells.join('')}</revogr-header></revo-grid>`,
+      );
+      await page.evaluate((scheme) => document.documentElement.setAttribute('data-mantine-color-scheme', scheme), theme);
+      const result = await page.evaluate(() => {
+        const problems: string[] = [];
+        let asked = 0;
+        const textOf = (element: Element): DOMRect => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+
+          return range.getClientRects()[0] ?? element.getBoundingClientRect();
+        };
+        /** The lines of the name that are seen (a longer name has a hidden one below its box). */
+        const nameLines = (header: Element): DOMRect[] => {
+          const text = header.querySelector('.ecr-header-name > span > span') as Element;
+          const box = text.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(text);
+
+          return Array.from(range.getClientRects()).filter((line) => (line.top + line.bottom) / 2 < box.bottom);
+        };
+        /** How many px of the vertical line through `x` answer for the element. */
+        const height = (element: Element, x: number, y: number): number => {
+          let px = 0;
+          for (const step of [-0.5, 0.5]) for (let at = y; document.elementFromPoint(x, at) === element; at += step) px += 0.5;
+
+          return px;
+        };
+        for (const header of Array.from(document.querySelectorAll<HTMLElement>('.rgHeaderCell'))) {
+          const who = header.dataset['who'] ?? '';
+          const numeric = header.classList.contains('ecr-header-numeric');
+          const name = textOf(header.querySelector('.ecr-header-name > span > span') as Element);
+          const count = header.querySelector('.ecr-header-required-count');
+          const status = header.querySelector('.ecr-header-month-status') as Element;
+          const state = textOf(status);
+          // In a column of numbers the lines end at one edge; with an asterisk or a counter the name is not the last on its line.
+          const apart = numeric ? state.right - name.right : state.left - name.left;
+          if ((!numeric || count === null) && Math.abs(apart) > 1) problems.push(`${who}: the state stands ${apart.toFixed(1)} px from the name`);
+          const unit = header.querySelector('.ecr-header-unit');
+          const middle = (state.top + state.bottom) / 2;
+          if (status.tagName === 'BUTTON') {
+            asked += 1;
+            for (const x of [state.left + 3, state.right - 3]) {
+              if (document.elementFromPoint(x, middle) !== status) problems.push(`${who}: a click on the text of the state does not reach it`);
+            }
+            // The texts of the name and of the unit belong to the header, so 24 px are asked for where neither stands: beside them, or without them.
+            // Under a name of two lines there is no such place: the equal choice in the strip of months has the 24 px (the last test of this file).
+            const free = Array.from({ length: 60 }, (_, step) => header.getBoundingClientRect().left + 2 + step * 2);
+            const high = Math.max(...free.map((x) => height(status, x, middle + 1)));
+            const lines = nameLines(header);
+            if (high < 23.5 && lines.length < 2) problems.push(`${who}: the state answers to ${high.toFixed(1)} px`);
+            for (const text of [...lines, ...(unit === null ? [] : [textOf(unit)])]) {
+              const at = document.elementFromPoint(text.left + Math.min(text.width, 40) / 2, (text.top + text.bottom) / 2);
+              if (at === null || at === status || !header.contains(at)) problems.push(`${who}: a click on the name or the unit goes to the state`);
+            }
+          }
+          if (status.scrollWidth > status.clientWidth + 1) problems.push(`${who}: the state is cut, ${String(status.clientWidth)} of ${String(status.scrollWidth)} px`);
+          if (count !== null) {
+            asked += 1;
+            const ring = count.getBoundingClientRect();
+            const high = height(count, (ring.left + ring.right) / 2, (ring.top + ring.bottom) / 2);
+            // Under the middle of the counter: its click must not take the line of the state.
+            const under = (ring.left + ring.right) / 2;
+            if (status.tagName === 'BUTTON' && under > state.left && under < state.right && document.elementFromPoint(under, state.top + 2) === count) {
+              problems.push(`${who}: the counter takes the clicks of the state below it`);
+            }
+            if (high < 23.5 || ring.width < 23.5) problems.push(`${who}: the counter answers to ${ring.width.toFixed(1)} x ${high.toFixed(1)} px`);
+          }
+          if (unit !== null && unit.scrollWidth > unit.clientWidth) problems.push(`${who}: the unit is cut, ${String(unit.clientWidth)} of ${String(unit.scrollWidth)} px`);
+        }
+
+        return { asked, problems };
+      });
+
+      await shot(page, `month-header-lines-${String(width)}-${theme}`);
+      expect(result.asked).toBeGreaterThan(100);
+      expect(result.problems, result.problems.join('\n')).toEqual([]);
+    });
+  }
+}
+
+/** Where a name of two lines leaves the state less than 24 px, the button of the same month in the strip is the equal way (WCAG 2.5.8, "Equivalent"). */
+test('J11: every month of the strip answers to 24 x 24 px, in one row and in two', async ({ page }) => {
+  const style = readFileSync(path.resolve('src/features/documents/header/docHead.css'), 'utf8');
+  for (const width of [620, 320]) {
+    await page.setContent(`<!doctype html><style>* { box-sizing: border-box; } button { margin: 0; padding: 0; } ${style}</style>
+      <div style="padding:20px"><div class="ecr-month-strip" style="width:${String(width)}px">${Array.from({ length: 12 }, (_, month) =>
+        `<button class="ecr-month-strip-btn" data-strip-cell="submitted" data-month="${String(month + 1)}"><span class="ecr-month-strip-name">Mon</span></button>`).join('')}</div></div>`);
+    const small = await page.evaluate(() => {
+      const reach = (element: Element, stepX: number, stepY: number): number => {
+        const box = element.getBoundingClientRect();
+        let steps = 0;
+        const from = { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
+        for (const way of [-0.25, 0.25]) for (let at = 1; document.elementFromPoint(from.x + stepX * way * at, from.y + stepY * way * at)?.closest('button') === element; at += 1) steps += 1;
+
+        return steps / 4;
+      };
+
+      return Array.from(document.querySelectorAll<HTMLElement>('.ecr-month-strip-btn'))
+        .map((button) => ({ month: button.dataset['month'], wide: reach(button, 1, 0), high: reach(button, 0, 1) }))
+        .filter((button) => button.wide < 23.5 || button.high < 23.5);
+    });
+    expect(small, `strip of ${String(width)} px`).toEqual([]);
   }
 });

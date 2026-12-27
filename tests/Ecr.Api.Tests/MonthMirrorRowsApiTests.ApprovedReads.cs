@@ -255,7 +255,8 @@ public sealed partial class MonthMirrorLateRowsTests
         var id = s.Doc.DocumentId;
         var done = (await db.Database.SqlQuery<int>($"""
             SELECT COUNT(*) AS [Value] FROM itg.JobProgress
-             WHERE (DocumentId = {id} OR TargetKey LIKE CONCAT('%doc', {id}, '-%')) AND State = 'Succeeded'
+             WHERE (DocumentId = {id} OR JobId LIKE CONCAT('%doc', {id}, '-%') OR TargetKey LIKE CONCAT('%doc', {id}, '-%'))
+               AND State = 'Succeeded'
             """).ToListAsync().ConfigureAwait(false)).Single();
         return done > 0 && await NothingRunsAsync(s).ConfigureAwait(false);
     }

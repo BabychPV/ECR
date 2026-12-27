@@ -3,6 +3,7 @@ using Ecr.Application.Errors;
 using Ecr.Application.GasComposition;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -98,6 +99,67 @@ public sealed class GasCompositionArchivedLockTests(SqlServerFixture sql, ITestO
                 Assert.Contains(Assert.Single(locked).Label, refusal.Message, StringComparison.Ordinal);
                 Assert.Contains("2043", refusal.Message, StringComparison.Ordinal);
             }
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlAsync($"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
+        }
+
+        Assert.Equal(expected, await LockedAsync(registry));
+    }
+
+    /// <summary>
+    /// H07: an open month in the archive with the table of a sheet copy, whose formula reads the list. The copy has its own approval: with it the
+    /// month is locked before the move, in the archive and after the return; with the approval of the original sheet it is not.
+    /// </summary>
+    /// <remarks>
+    /// Mutation in <c>OtherLocksAsync</c>: compare the approval by <c>SheetDefId</c> alone - the case of the original is red; ask for
+    /// <c>SheetCopyId IS NULL</c> alone - the case of the copy is red.
+    /// </remarks>
+    [Theory]
+    [InlineData(204308, true)]
+    [InlineData(204309, false)]
+    public async Task A_month_in_the_archive_is_locked_by_the_approval_of_the_copy_that_reads_the_list(int period, bool approveCopy)
+    {
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, period, period);
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: period, rowCount: 1, ct: CancellationToken.None);
+        await using var db = sql.CreateContext();
+        db.Database.SetCommandTimeout(SetUpSeconds);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty)
+            VALUES ({period}, {doc.RowIds[0]}, {doc.ColumnDefIds[1]}, {doc.TableDefId}, 10.5, 0, 0);
+            """);
+        var original = await db.DocumentSheets.SingleOrDefaultAsync(s => s.DocumentId == doc.DocumentId && s.CopyOfId == null);
+        if (original is null)
+        {
+            original = new DocumentSheet(doc.DocumentId, doc.SheetDefId);
+            db.DocumentSheets.Add(original);
+            await db.SaveChangesAsync();
+        }
+
+        var copy = original.CreateCopy(2);
+        db.DocumentSheets.Add(copy);
+        await db.SaveChangesAsync();
+        Assert.Equal(1, await db.TableInstances.Where(i => i.DocumentId == doc.DocumentId)
+            .ExecuteUpdateAsync(s => s.SetProperty(i => i.SheetCopyId, copy.Id)));
+
+        var registry = await ReadByFormulaAsync(db, doc);
+        await db.Periods.Where(p => p.ProjectId == doc.ProjectId).ExecuteUpdateAsync(s => s.SetProperty(p => p.State, PeriodState.Open));
+        var approval = new ApprovalState(doc.DocumentId, doc.SheetDefId, period, approveCopy ? copy.Id : null);
+        approval.Submit(1, Now);
+        approval.Approve(1, Now);
+        db.ApprovalStates.Add(approval);
+        await db.SaveChangesAsync();
+
+        (int, string)[] expected = approveCopy ? [(period, GasLockedPeriod.Approved)] : [];
+        Assert.Equal(expected, await LockedAsync(registry));
+
+        await db.Database.ExecuteSqlAsync($"UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01' WHERE Id = {doc.ProjectId};");
+        await db.Database.ExecuteSqlAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
+        try
+        {
+            Assert.False(await db.TableInstances.AnyAsync(i => i.DocumentId == doc.DocumentId), "The tables are still live.");
+            Assert.Equal(expected, await LockedAsync(registry));
         }
         finally
         {

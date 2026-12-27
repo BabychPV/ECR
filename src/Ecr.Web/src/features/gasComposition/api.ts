@@ -3,7 +3,7 @@ import { formatMonthYear } from '@/shared/format';
 import type { components } from '@/api/schema';
 
 /**
- * Gas composition (D-NEW, human 24.11): streams → cases → composition versions, the owner is ECR. The server —
+ * Gas composition (D-610, human 24.11): streams → cases → composition versions, the owner is ECR. The server —
  * `GasCompositionController` (`/api/v1/gas-composition/*`); the rules of the version scale, Σ and closed periods are there.
  */
 export type GasStreamList = components['schemas']['GasStreamListDto'];

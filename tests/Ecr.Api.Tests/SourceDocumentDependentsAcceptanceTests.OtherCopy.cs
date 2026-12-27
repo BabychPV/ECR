@@ -3,6 +3,8 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Application.Calculations;
+using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Workflow;
@@ -198,7 +200,10 @@ public sealed partial class SourceDocumentDependentsAcceptanceTests
         db.ApprovalStates.Add(approval);
         await db.SaveChangesAsync().ConfigureAwait(true);
 
-        await CalculateByHandAsync(app, s).ConfigureAwait(true);
+        // A press for the approved month itself is refused; a press for the whole year passes over it.
+        var refused = await Assert.ThrowsAsync<BusinessRuleException>(() => CalculateByHandAsync(app, s)).ConfigureAwait(true);
+        Assert.Equal(nameof(RecalculationWriteDenial.SheetsSubmitted), refused.Details!["denial"]);
+        await CalculateByHandAsync(app, s, wholeYear: true).ConfigureAwait(true);
         await SettledAsync(db, s).ConfigureAwait(true);
         Assert.Equal(1m, await ShownInConsumerAsync(db, s).ConfigureAwait(true));
         Assert.DoesNotContain(ISourceIssueReader.SourceChangedAfterApproval, await PanelAsync(app, client, s).ConfigureAwait(true));
@@ -286,11 +291,12 @@ public sealed partial class SourceDocumentDependentsAcceptanceTests
             .Select(c => c.ValueNumeric)
             .FirstOrDefaultAsync();
 
-    private static async Task CalculateByHandAsync(EcrApiFactory app, Scenario s)
+    private static async Task CalculateByHandAsync(EcrApiFactory app, Scenario s, bool wholeYear = false)
     {
         await using var scope = app.Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<IRecalculationJob>().ExecuteAsync(
-            new RecalculationRequest(s.Source.ProjectId, s.Consumer.DocumentId, PeriodKeyValue, TriggeredByUserId: null, ForceFull: true),
+            new RecalculationRequest(s.Source.ProjectId, s.Consumer.DocumentId, wholeYear ? null : PeriodKeyValue, TriggeredByUserId: null,
+                Year: wholeYear ? Year : null, ForceFull: true),
             new Silent(), CancellationToken.None).ConfigureAwait(false);
     }
 

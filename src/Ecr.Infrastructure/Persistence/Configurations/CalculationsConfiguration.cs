@@ -661,8 +661,17 @@ public sealed class CalculationRunConfiguration : IEntityTypeConfiguration<Calcu
         // (the first one's filter is `Current`, the second starts with `ProjectId`), so every minute the query
         // scanned the whole `calc.CalculationRun` (millions of runs). A filtered index on `Running` has rows only
         // for runs going right now (a handful), so the query is a seek over a few rows.
+        // The included columns say whose month a run is of: a mark and a saved binding ask that of each (OutOfDateMarks, BindingMonthStore, JournalOrder).
         builder.HasIndex(x => x.StartedAt, "IX_CalculationRun_Running")
+               .IncludeProperties(x => new { x.ProjectId, x.PeriodKey, x.DocumentId })
                .HasFilter("[Status] = 'Running'");
+
+        // I05: the current runs of one month, asked by every list of documents (StaleResultsMapCache.RunPartAsync). The key of
+        // UX_CalculationRun_Current begins with the project, so the runs of all months were read. The rest of that key is here too: the server may take
+        // this index for the run of one document, and without it looks up every run of the month.
+        builder.HasIndex(x => new { x.PeriodKey, x.ProjectId, x.DocumentId, x.CalcSubjectId }, "IX_CalculationRun_CurrentMonth")
+               .IncludeProperties(x => x.FinishedAt)
+               .HasFilter("[Status] = 'Current'");
 
         builder.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId)
                .HasConstraintName("FK_CR_Project");

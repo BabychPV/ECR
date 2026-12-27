@@ -196,6 +196,7 @@ public sealed class RefusalsNameThingsTests
     [Trait("Finding", "H03")]
     [InlineData("notifications.archiveTransfer.failedInUse.body")]
     [InlineData("notifications.archiveTransfer.failedLostKey.body")]
+    [InlineData("notifications.archiveTransfer.restoreDeferredHeld.body")]
     public void The_mail_about_a_failed_move_has_words_in_each_language(string key)
     {
         foreach (var language in RefusalSentences.Languages)

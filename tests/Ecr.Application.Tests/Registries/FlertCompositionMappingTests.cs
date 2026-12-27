@@ -144,12 +144,12 @@ public sealed class FlertCompositionMappingTests
         Assert.Equal(FlertIssueSeverity.Warning, conflict.Severity);
         Assert.Equal("C10_20220101.CO", conflict.Subject);
 
-        // D-NEW: імпорт без втрат — розбіжне значення довгої колонки FLERT лишається на версії (рівні дублі — ні).
+        // D-610: імпорт без втрат — розбіжне значення довгої колонки FLERT лишається на версії (рівні дублі — ні).
         Assert.Equal("Carbon_Monoxide=2", Assert.Single(mirror.Cases).FlertAliases);
     }
 
     /// <remarks>
-    /// D-NEW, знайдено імпортом на копії live 24.11: прапорці FLERT — <c>smallint</c>, тобто <see cref="short"/> із
+    /// D-610, знайдено імпортом на копії live 24.11: прапорці FLERT — <c>smallint</c>, тобто <see cref="short"/> із
     /// SqlDataReader. Мутація: прибрати гілку <c>short</c> у <c>RowReader.Bool</c> — тест червоний (<c>unreadableValue</c>).
     /// </remarks>
     [Fact]

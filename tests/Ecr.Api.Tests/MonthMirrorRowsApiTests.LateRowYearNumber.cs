@@ -111,8 +111,9 @@ public abstract partial class MonthMirrorTestsBase
         await using var db = s.Builder.CreateContext();
         var id = s.Doc.DocumentId;
         var jobs = await db.Database.SqlQuery<string>($"""
-            SELECT CONCAT(JobCode, ' ', State, ' ', TargetKey, ' ', Message, ' ', Error, ' ', LEFT(Payload, 600)) AS Value
-              FROM itg.JobProgress WHERE DocumentId = {id} OR TargetKey LIKE CONCAT('%doc', {id}, '-%')
+            SELECT CONCAT(JobId, ' ', State, ' ', TargetKey, ' ', Message, ' ', Error, ' ', LEFT(Payload, 600)) AS Value
+              FROM itg.JobProgress
+             WHERE DocumentId = {id} OR JobId LIKE CONCAT('%doc', {id}, '-%') OR TargetKey LIKE CONCAT('%doc', {id}, '-%')
             """).ToListAsync().ConfigureAwait(false);
         var errors = await db.FormulaErrors.AsNoTracking().Where(e => e.DocumentId == id)
             .Select(e => $"{e.RowKey} {e.Kind} {e.ErrorCode}").ToListAsync().ConfigureAwait(false);

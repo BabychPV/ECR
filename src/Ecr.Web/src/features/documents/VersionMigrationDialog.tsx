@@ -13,6 +13,7 @@ import { useSettledAction } from '@/features/grid/settleEdits';
 import { JobErrorDetails } from '@/features/jobs/JobErrorDetails';
 import { isActiveJob } from '@/features/jobs/myTasks';
 import { useJobStatus } from '@/features/jobs/useJobStatus';
+import { migrationChangeText } from './migrationChangeText';
 import {
   BackupConfirmationThreshold,
   getVersionMigrationTargets,
@@ -795,7 +796,7 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
                   {item.path}
                   {item.field !== null && item.field !== undefined && (
                     <Text span size="xs" c="dimmed">
-                      {` ${item.field}: ${item.oldValue ?? '—'} → ${item.newValue ?? '—'}`}
+                      {` ${migrationChangeText(item.field, item.oldValue, item.newValue)}`}
                     </Text>
                   )}
                   {(item.field === null || item.field === undefined) && item.newValue !== null && item.newValue !== undefined && (

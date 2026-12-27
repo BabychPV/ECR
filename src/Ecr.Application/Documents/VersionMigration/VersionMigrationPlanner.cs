@@ -416,7 +416,7 @@ public static partial class VersionMigrationPlanner
             foreach (var added in Live(otherSheet.Tables)
                          .Where(t => Live(sheet.Tables).All(s => s.Code != t.Code) && !renamedTargets.Contains(t.Id)))
             {
-                var defaultValue = ShownDefault(added);
+                var defaultValue = ShownDefault(added)?.Value;
                 items.Add(new(
                     $"{sheet.Code}.{added.Code}", "Added", ChangeClass.Safe, 0,
                     defaultValue is null ? null : nameof(ColumnDef.DefaultValue), null, defaultValue));
@@ -634,16 +634,32 @@ public static partial class VersionMigrationPlanner
 
     private static bool IsAdded(VersionMigrationItem item) => string.Equals(item.Kind, "Added", StringComparison.Ordinal);
 
-    /// <summary>A default value the rows of an added table show at once; <c>null</c> - it has no such value or no rows of its own.</summary>
-    private static string? ShownDefault(TableDef table)
+    /// <summary>
+    /// A default value the rows of an added table show at once, and its column; <c>null</c> - it has no such value or no rows of its own.
+    /// </summary>
+    internal static (ColumnDef Column, string Value)? ShownDefault(TableDef table)
     {
         var rows = Live(table.Rows).ToList();
         var columns = Live(table.Columns).Where(c => !c.IsHidden).ToList();
-        return rows.Count == 0
-            ? null
-            : columns.Select(c => c.DefaultValue).FirstOrDefault(v => !string.IsNullOrEmpty(v))
-              ?? rows.SelectMany(r => r.CellDefaults).Where(d => columns.Any(c => string.Equals(c.Code, d.Key, StringComparison.Ordinal)))
-                  .Select(d => d.Value).FirstOrDefault(v => !string.IsNullOrEmpty(v));
+        if (rows.Count == 0)
+        {
+            return null;
+        }
+
+        if (columns.Find(c => !string.IsNullOrEmpty(c.DefaultValue)) is { } own)
+        {
+            return (own, own.DefaultValue!);
+        }
+
+        foreach (var (code, value) in rows.SelectMany(r => r.CellDefaults))
+        {
+            if (!string.IsNullOrEmpty(value) && columns.Find(c => string.Equals(c.Code, code, StringComparison.Ordinal)) is { } column)
+            {
+                return (column, value);
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
