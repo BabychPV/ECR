@@ -1054,6 +1054,95 @@ public sealed class SupersededResultsSweepJobTests(SweepDatabase database) : ICl
         await db.SaveChangesAsync();
     }
 
+    /// <summary>
+    /// I24: numbers of a copy of a sheet that was deleted before its deletion took them along. They go in portions, never in an approved or an
+    /// archived month; a number whose table is there and one that does not say its table stay, and the second pass finds nothing.
+    /// </summary>
+    /// <remarks>Mutation: take one of the conditions out of <c>OfDeletedTablesSql</c> - the case of that month is red.</remarks>
+    [Theory]
+    [InlineData(202611, "SELECT 1", 3)]
+    [InlineData(202612, "INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, SheetCopyId, Status, ApprovedAt) VALUES ({0}, {1}, {2}, NULL, 2, '2026-10-28')", 0)]
+    [InlineData(202701, "UPDATE doc.Project SET Status = 4 WHERE Id = {3}", 0)]
+    [InlineData(
+        202702,
+        "INSERT INTO arc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId) "
+        + "SELECT PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId FROM doc.TableInstance WHERE PeriodKey = {2} AND DocumentId = {0}",
+        0)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "I24")]
+    public async Task Numbers_of_deleted_tables_go_in_portions_and_only_in_open_months(int period, string state, int expected)
+    {
+        var (stand, run) = await ArrangeDeletedTableAsync(period);
+        await ExecuteAsync(string.Format(
+            System.Globalization.CultureInfo.InvariantCulture, state, stand.Document.DocumentId, stand.Document.SheetDefId, period, stand.Document.ProjectId));
+
+        var counted = await RunAsync(PurgeKit.On(batch: 2) with { DeleteEnabled = false });
+        Assert.Equal(expected, OfDeletedTables(counted));
+        Assert.Equal(5, await ResultsOfAsync(stand, run));
+
+        var first = await RunAsync(PurgeKit.On(batch: 2));
+        Assert.Equal((expected, true), (OfDeletedTables(first), first.Complete));
+        Assert.Equal(expected == 0 ? 0 : 2, first.Batches);
+        Assert.Equal(5 - expected, await ResultsOfAsync(stand, run));
+
+        var second = await RunAsync(PurgeKit.On(batch: 2));
+        Assert.Equal((0, 0, true), (OfDeletedTables(second), second.Batches, second.Complete));
+    }
+
+    /// <summary>The month is approved while the pass is going on: the deletion waits for the approval and then leaves the month as it is.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "I24")]
+    public async Task A_month_approved_during_the_pass_keeps_its_numbers()
+    {
+        var (stand, run) = await ArrangeDeletedTableAsync(202703);
+        await using var approving = stand.Builder.CreateContext();
+        await using var approval = await approving.Database.BeginTransactionAsync();
+        await approving.Database.ExecuteSqlAsync($"""
+            INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, SheetCopyId, Status, ApprovedAt)
+            VALUES ({stand.Document.DocumentId}, {stand.Document.SheetDefId}, {202703}, NULL, 2, '2026-10-28')
+            """);
+
+        var pass = RunAsync(PurgeKit.On());
+        await Task.Delay(TimeSpan.FromSeconds(2));
+        await approval.CommitAsync();
+
+        Assert.Equal(0, OfDeletedTables(await pass));
+        Assert.Equal(5, await ResultsOfAsync(stand, run));
+    }
+
+    /// <summary>A present run of a document: three numbers of a table that is no more, one of a table that is there, one that says no table.</summary>
+    private async Task<(PurgeStand Stand, long Run)> ArrangeDeletedTableAsync(int period)
+    {
+        _ = await ArrangeAsync(period);
+        await RunAsync(PurgeKit.On());
+        var stand = await PurgeKit.ArrangeAsync(database.ConnectionString, period);
+        var run = await AddRunWithRowsAsync(stand, "Current", T0, 5, 0, 0);
+        await using var db = stand.Builder.CreateContext();
+        await db.Database.ExecuteSqlAsync($"""
+            UPDATE calc.CalculationResult
+               SET TableInstanceId = CASE WHEN SourceRowKey IN (N'R-1', N'R-2', N'R-3') THEN {stand.Document.TableInstanceId + 1_000_000_000}
+                                          WHEN SourceRowKey = N'R-4' THEN {stand.Document.TableInstanceId} END
+             WHERE CalculationRunId = {run}
+            """);
+        return (stand, run);
+    }
+
+    /// <summary>What the pass says about them in the record of the job.</summary>
+    private static int OfDeletedTables(SupersededSweepOutcome outcome)
+    {
+        using var details = System.Text.Json.JsonDocument.Parse(outcome.ToJson());
+        return details.RootElement.TryGetProperty("resultsOfDeletedTables", out var count) ? count.GetInt32() : -1;
+    }
+
+    private static async Task<int> ResultsOfAsync(PurgeStand stand, long run)
+    {
+        await using var db = stand.Builder.CreateContext();
+        return await db.CalculationResults.AsNoTracking().CountAsync(r => r.CalculationRunId == run);
+    }
+
     private async Task<SupersededSweepOutcome> RunAsync(
         SupersededPurgeOptions options, Func<CancellationToken, Task<double?>>? logUsed = null, DateTime? now = null,
         string? logReuseWait = "NOTHING")
