@@ -2092,7 +2092,9 @@ public sealed class PublishMethodologyHandler(
         {
             _publishIntent = await recalcOutbox
                 .TryAddAsync(
-                    RecalcIntents.ForMethodologyPublish(methodology.Id, version.Id, _publishMarks?.At, _publishMarks?.Months.Count > 0), ct)
+                    RecalcIntents.ForMethodologyPublish(
+                        methodology.Id, version.Id, _publishMarks?.At, _publishMarks?.Months.Count > 0, stored: clock.UtcNow),
+                    ct)
                 .ConfigureAwait(false);
         }
     }

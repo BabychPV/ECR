@@ -38,8 +38,8 @@ public sealed class TemplateOutputConnector(
     IBindingMonthStore? bindingMonths = null,
     ICalculationTrigger? recalculation = null)
 {
-    /// <summary>The commit follows the stored intent sooner than this.</summary>
-    private static readonly TimeSpan CommitTakes = TimeSpan.FromMinutes(1);
+    /// <summary>The commit follows the stored intent sooner than this; the publication of a methodology takes it too.</summary>
+    internal static readonly TimeSpan CommitTakes = TimeSpan.FromMinutes(1);
 
     /// <summary>What the publication would connect now, and what stays empty.</summary>
     /// <param name="templateVersionId">Template version.</param>
