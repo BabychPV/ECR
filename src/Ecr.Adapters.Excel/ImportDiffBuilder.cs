@@ -216,7 +216,7 @@ public sealed class ImportDiffBuilder
                     // is what is typed into the workbook; before that `GetString()` evaluated it to find out whether the result is empty).
                     if (!cell.IsEmpty()
                         && (ImportCellReader.IsFormulaWithoutResult(cell)
-                            || ImportCellReader.Value(cell).ToString(CultureInfo.CurrentCulture).Trim().Length > 0))
+                            || ImportCellReader.Value(cell).ToString(CultureInfo.InvariantCulture).Trim().Length > 0))
                     {
                         rejected.Add(new ImportRejection(
                             row.RowKey, column.Code, "ECR-ACCS-0403",
@@ -714,10 +714,11 @@ public sealed class ImportDiffBuilder
         }
 
         // ⛔ CNT-1: below - only the value from the file (`ImportCellReader`), no `GetString()`, `TryGetValue` or `DataType`
-        // of the cell itself: each of them evaluates a formula without a stored result. Text - the same as `GetString()`
-        // gave (current process culture), for a cell without a formula - byte for byte (`ClosedXmlFormulaEvaluationTests`).
+        // of the cell itself: each of them evaluates a formula without a stored result.
+        // The text never depends on the culture of the server: a time with a fraction of a second in a text column was stored as
+        // `0:00:01,5` or `0:00:01.5` by the API machine (`ExcelServerCultureTests`).
         var value = ImportCellReader.Value(cell);
-        var raw = value.ToString(CultureInfo.CurrentCulture);
+        var raw = value.ToString(CultureInfo.InvariantCulture);
         var text = raw.Trim();
 
         switch (definition.DataType)
