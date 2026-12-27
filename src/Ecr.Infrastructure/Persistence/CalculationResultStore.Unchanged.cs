@@ -202,11 +202,11 @@ public sealed partial class CalculationResultStore
                                            AND e.At >= DATEADD(second, -{DecisionSkewSeconds}, r.StartedAt))
                         AND NOT EXISTS (SELECT 1 FROM calc.CalculationStep AS s
                                          WHERE s.PeriodKey = r.PeriodKey AND s.CalculationRunId = r.Id)
-                        AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS x
+                        AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS x WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
                                          WHERE x.ProjectId = r.ProjectId AND x.PeriodKey = r.PeriodKey AND x.Status = N'Current'
                                            AND x.DocumentId IS NULL AND x.Id > r.Id)
-                        AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS x
-                                         WHERE x.Status = N'Running' AND x.ProjectId = r.ProjectId AND x.PeriodKey = r.PeriodKey
+                        AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS x WITH (FORCESEEK (IX_CalculationRun_Running (StartedAt)))
+                                         WHERE x.Status = N'Running' AND x.StartedAt >= '19000101' AND x.ProjectId = r.ProjectId AND x.PeriodKey = r.PeriodKey
                                            AND (x.DocumentId = r.DocumentId OR x.DocumentId IS NULL) AND x.Id > r.Id AND x.Id <> n.Id)
                         -- Two conditions: joined by OR, every run of the project since was looked up for its document, not the failed ones alone.
                         AND (SELECT COUNT(*)
