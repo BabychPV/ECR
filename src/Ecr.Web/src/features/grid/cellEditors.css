@@ -181,8 +181,18 @@
   padding: 0;
   font-family: inherit;
   cursor: pointer;
+  text-align: inherit;
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+
+/* J11: the line is 13 px high, a click is taken by the lower 24 px of the head (WCAG 2.5.8). The box is that of the head, not of the button;
+ * the edge that changes the width of the column stays free. */
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-month-status--action::after {
+  position: absolute;
+  inset: auto 8px 0 0;
+  height: 24px;
+  content: '';
 }
 
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-month-status--action:focus-visible {
