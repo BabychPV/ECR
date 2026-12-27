@@ -284,7 +284,7 @@ public sealed partial class MonthMirrorRowsApiTests
             {
                 Assert.Contains(202611, (await LiveRowsAsync(s, $"LATER{i}").ConfigureAwait(false)).Select(r => r.Period));
             }
-        }).ConfigureAwait(false);
+        }, cachesStay: true).ConfigureAwait(false);
         return seen!;
     }
 
@@ -358,7 +358,7 @@ public sealed partial class MonthMirrorRowsApiTests
     /// <summary>A yearly document with tables of January, October and November, opened as its page opens it.</summary>
     private async Task OnYearlyPageAsync(
         int[] approved, Func<Scenario, EcrApiFactory, HttpClient, YearlyPage, Task> act, string? requiredColumn = null, bool databaseQueue = false,
-        Func<Scenario, Task>? beforeStart = null, Func<Scenario, Action<IServiceCollection>>? services = null)
+        Func<Scenario, Task>? beforeStart = null, Func<Scenario, Action<IServiceCollection>>? services = null, bool cachesStay = false)
     {
         var s = await ArrangeAsync(instanceMonths: [1, 10, 11]).ConfigureAwait(false);
         try
@@ -386,7 +386,7 @@ public sealed partial class MonthMirrorRowsApiTests
                 await ApproveAsync(s, month, markIsKnown: true).ConfigureAwait(false);
             }
 
-            var (app, client) = await BootAsync(s, flag: false, measured: true, databaseQueue, services?.Invoke(s)).ConfigureAwait(false);
+            var (app, client) = await BootAsync(s, flag: false, measured: true, databaseQueue, services?.Invoke(s), cachesStay).ConfigureAwait(false);
             using var _ = app;
             using var __ = client;
 

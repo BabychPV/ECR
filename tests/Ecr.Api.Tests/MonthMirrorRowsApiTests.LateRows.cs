@@ -139,7 +139,7 @@ public sealed partial class MonthMirrorRowsApiTests
             await ApproveAsync(s, month, markIsKnown: true).ConfigureAwait(false);
         }
 
-        var (app, client) = await BootAsync(s, flag: true, measured: true).ConfigureAwait(false);
+        var (app, client) = await BootAsync(s, flag: true, measured: true, cachesStay: true).ConfigureAwait(false);
         using var _ = app;
         using var __ = client;
         await ExpectAsync(app, HttpStatusCode.OK, PatchNewRowAsync(client, s, Oct, "WARMUP", ("PLAIN", 1m))).ConfigureAwait(false);
@@ -238,7 +238,10 @@ public sealed partial class MonthMirrorRowsApiTests
 
     private static async Task<CommandTallySnapshot> MeasureAsync(Func<Task> action)
     {
-        using var counter = new SqlClientCommandCounter(new CommandTally(), _ => Measuring.Value is { Value: true });
+        // The setting of the server is read again every ten minutes, whatever is measured.
+        using var counter = new SqlClientCommandCounter(
+            new CommandTally(),
+            command => Measuring.Value is { Value: true } && command.CommandText != StaleMapQueryHintInterceptor.ServerDopSql);
         counter.Tally.Reset();
         var flag = new StrongBox<bool>(true);
         Measuring.Value = flag;

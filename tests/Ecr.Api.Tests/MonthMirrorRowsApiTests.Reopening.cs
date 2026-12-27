@@ -105,7 +105,7 @@ public sealed partial class MonthMirrorRowsApiTests
     {
         var s = await ArrangeAsync(instanceMonths: [1, 10, 11]).ConfigureAwait(false);
         await MayReopenAsync(s).ConfigureAwait(false);
-        var (app, client) = await BootAsync(s, flag: true, measured: true).ConfigureAwait(false);
+        var (app, client) = await BootAsync(s, flag: true, measured: true, cachesStay: true).ConfigureAwait(false);
         using var _ = app;
         using var __ = client;
         var keys = Enumerable.Range(0, rows).Select(i => $"HIDDEN{i}").ToArray();
