@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ProjectLifecycleTab } from '@/pages/projects/ProjectLifecycleTab';
 import { addDays } from '@/features/projects/policyPreviewDates';
-import { siteToday } from '@/features/projects/archive/unarchiveApi';
+import { siteToday, unarchiveStateKey } from '@/features/projects/archive/unarchiveApi';
 import { testTheme } from '@/test/render';
 
 /**
@@ -37,6 +37,8 @@ interface Options {
   /** H14: the press starts a job (or the job is already there), and these are the answers about it, one for each reading; the last one stays. */
   readonly returns?: readonly (Record<string, unknown> | null)[];
   readonly startsJob?: boolean;
+  /** What the state says once somebody has asked to stop the return. */
+  readonly afterStop?: Record<string, unknown>;
 }
 
 interface Sent {
@@ -44,8 +46,8 @@ interface Sent {
   readonly body: unknown;
 }
 
-function respond(options: Options = {}): { sent: Sent[]; stateReads: number; cancels: number } {
-  const state = { sent: [] as Sent[], stateReads: 0, cancels: 0 };
+function respond(options: Options = {}): { sent: Sent[]; stateReads: number; cancels: number; stops: string[] } {
+  const state = { sent: [] as Sent[], stateReads: 0, cancels: 0, stops: [] as string[] };
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -56,6 +58,10 @@ function respond(options: Options = {}): { sent: Sent[]; stateReads: number; can
           headers: { 'Content-Type': code >= 400 ? 'application/problem+json' : 'application/json' },
         });
 
+      if (init?.method === 'POST' && url.includes('/api/v1/jobs/')) {
+        state.stops.push(url);
+        return json({ jobId: 'job-1' }, 202);
+      }
       if (url.endsWith('/unarchive')) {
         if (init?.method === 'DELETE') {
           state.cancels += 1;
@@ -81,7 +87,10 @@ function respond(options: Options = {}): { sent: Sent[]; stateReads: number; can
             options.pending === true && state.cancels === 0
               ? { requestId: '5', year: 2025, windowOffsetDays: 60, requestedAtUtc: '2027-03-01T08:00:00Z', attempts: options.attempts ?? 0 }
               : null,
-          return: options.returns?.[Math.min(state.stateReads, options.returns.length) - 1] ?? null,
+          return:
+            state.stops.length > 0 && options.afterStop !== undefined
+              ? options.afterStop
+              : (options.returns?.[Math.min(state.stateReads, options.returns.length) - 1] ?? null),
         });
       }
       if (url.includes('/api/v1/me')) {
@@ -144,11 +153,11 @@ function respond(options: Options = {}): { sent: Sent[]; stateReads: number; can
   return state;
 }
 
-function show(): void {
+function show(client: QueryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })): void {
   render(
     <MantineProvider theme={testTheme}>
       <MemoryRouter initialEntries={['/projects/7/lifecycle']}>
-        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <QueryClientProvider client={client}>
           <ProjectLifecycleTab projectId={7} />
         </QueryClientProvider>
       </MemoryRouter>
@@ -329,7 +338,7 @@ describe('ProjectLifecycleTab: повернення з архіву (P8b)', () =
   );
 
   const job = (state: string, more: Record<string, unknown> = {}): Record<string, unknown> => ({
-    jobId: 'job-1', state, percent: 0, message: null, error: null, updatedAtUtc: '2027-03-01T08:00:00Z', ...more,
+    jobId: 'job-1', state, percent: 0, message: null, error: null, updatedAtUtc: '2027-03-01T08:00:00Z', mayStop: false, ...more,
   });
   const panel = (): HTMLElement | null => document.querySelector('[data-unarchive-return]');
 
@@ -381,6 +390,55 @@ describe('ProjectLifecycleTab: повернення з архіву (P8b)', () =
       show();
       await waitFor(() => expect(panel()?.textContent).toBe('⟦projects.unarchiveReturn.stopped⟧'));
       await waitFor(() => expect(screen.getByRole('button', { name: Action }).hasAttribute('disabled')).toBe(false));
+    },
+    Slow,
+  );
+
+  // Mutations: stop at the first click; leave the page without the end of the return.
+  it(
+    'whoever may stop the return stops it on this page, after a question that says what happens',
+    async () => {
+      const state = respond({ returns: [job('Running', { percent: 40, mayStop: true })], afterStop: job('Cancelled') });
+      show();
+      await waitFor(() => expect(panel()?.getAttribute('data-unarchive-return')).toBe('Running'));
+      fireEvent.click(within(panel() as HTMLElement).getByRole('button', { name: '⟦projects.unarchiveReturn.stop⟧' }));
+
+      const question = await screen.findByRole('dialog', { name: '⟦projects.unarchiveReturn.stopTitle (code=LANDUI2025)⟧' });
+      expect(question.textContent).toContain('⟦projects.unarchiveReturn.stopText⟧');
+      expect(state.stops).toEqual([]);
+      fireEvent.click(within(question).getByRole('button', { name: '⟦projects.unarchiveReturn.stop⟧' }));
+
+      await waitFor(() => expect(state.stops).toEqual(['/api/v1/jobs/job-1/cancel']));
+      await waitFor(() => expect(panel()?.textContent).toBe('⟦projects.unarchiveReturn.stopped⟧'));
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog', { name: '⟦projects.unarchiveReturn.stopTitle (code=LANDUI2025)⟧' })).toBeNull(),
+      );
+    },
+    Slow,
+  );
+
+  // Mutation: show the button to everybody who sees the return.
+  it(
+    'who may not stop the return sees its progress without the button',
+    async () => {
+      respond({ returns: [job('Running', { percent: 40 })] });
+      show();
+      await waitFor(() => expect(panel()).not.toBeNull());
+      expect(within(panel() as HTMLElement).queryByRole('button')).toBeNull();
+    },
+    Slow,
+  );
+
+  // Mutation: take the return from the cache whatever the list says.
+  it(
+    'a project that is open is not "being returned", although the last answer about its return says so',
+    async () => {
+      respond({ status: 'Active' });
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      client.setQueryData(unarchiveStateKey(7), { projectId: 7, pending: null, return: job('Running', { percent: 95, mayStop: true }) });
+      show(client);
+      await screen.findByRole('button', { name: '⟦projects.lifecycle.archive⟧' });
+      expect(panel()).toBeNull();
     },
     Slow,
   );

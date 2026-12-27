@@ -73,6 +73,7 @@ function respond(): ServerState {
             startedAt: '2026-11-08T09:00:00Z',
             documentId: 51,
             errorCode: null,
+            canRepeat: true,
             fanOutParentJobId: 'IRecalculationJob~project7-year~1',
           },
         ]);

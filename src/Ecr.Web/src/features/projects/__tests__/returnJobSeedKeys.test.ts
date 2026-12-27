@@ -34,10 +34,23 @@ describe('texts of a return from the archive that runs as a job', () => {
       'projects.unarchiveReturn.runningReason': '',
       'projects.unarchiveReturn.failed': 'error',
       'projects.unarchiveReturn.stopped': '',
+      'projects.unarchiveReturn.stop': '',
+      'projects.unarchiveReturn.stopping': '',
+      'projects.unarchiveReturn.stopTitle': 'code',
+      'projects.unarchiveReturn.stopText': '',
+      'err.ECR-AUTH-0403.unarchiveStarterLostRight': '',
+      'err.ECR-PRD-0409.unarchiveRunning': '',
+      'err.ECR-JOB-0409.unarchiveStoppedBefore': '',
     });
     for (const other of [ru, kz]) {
       expect([...other.keys()].sort()).toEqual([...en.keys()].sort());
       expect([...en].filter(([key, text]) => placeholders(other.get(key)) !== placeholders(text))).toEqual([]);
+    }
+  });
+
+  it('send nobody to "My tasks" to stop it: there is no such button there', () => {
+    for (const texts of [rows('en'), rows('ru'), rows('kz')]) {
+      expect([...texts.values()].filter((text) => /My tasks|Моих задачах|Менің тапсырмаларым/.test(text))).toEqual([]);
     }
   });
 });
