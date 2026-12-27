@@ -34,12 +34,16 @@ public sealed class ListDocumentsMonthLimitsWorkTests
         var one = await QuestionsAsync(documents: 1, ownerDecides);
         var ten = await QuestionsAsync(documents: 10, ownerDecides);
 
-        Assert.True(one > 0);
-        Assert.Equal(one, ten);
+        Assert.True(one.Limits > 0);
+        Assert.Equal(one.Limits, ten.Limits);
+
+        // Whether a document is in the list of the reader at all is asked before any limits: once a document, and only whether its project is denied.
+        // That one look is all a further document may cost, whatever the number of months.
+        Assert.Equal(one.All + (10 - 1), ten.All);
 
         // 1 project, 3 sheets, 12 tables, 240 columns: every resource is decided once or twice, not once for each month.
         const int Decisions = 3 + 12 + 240;
-        Assert.InRange(one, Decisions, Decisions * 4 * 2);
+        Assert.InRange(one.All, Decisions, Decisions * 4 * 2);
     }
 
     /// <summary>
@@ -107,7 +111,7 @@ public sealed class ListDocumentsMonthLimitsWorkTests
         Assert.Contains(seen, s => !s.Item1 && s.Item2);
     }
 
-    private static async Task<int> QuestionsAsync(int documents, bool ownerDecides)
+    private static async Task<(int Limits, int All)> QuestionsAsync(int documents, bool ownerDecides)
     {
         var (snapshot, _) = Template(sheets: 3, tables: 4, columns: 20);
         var denies = new CountingSet();
@@ -126,7 +130,7 @@ public sealed class ListDocumentsMonthLimitsWorkTests
 
         Assert.Equal(documents, rows.Count);
         Assert.All(rows, r => Assert.Equal(Changed, r.ModifiedAt));
-        return denies.Asked;
+        return (denies.AskedBelowProject, denies.Asked);
     }
 
     private static (TemplateVersionSnapshot Snapshot, List<string> Resources) Template(int sheets, int tables, int columns)
@@ -229,11 +233,15 @@ public sealed class ListDocumentsMonthLimitsWorkTests
 
         public int Asked { get; private set; }
 
+        /// <summary>The questions about a sheet, a table or a column: the work on the limits.</summary>
+        public int AskedBelowProject { get; private set; }
+
         public int Count => 0;
 
         public bool Contains(string item)
         {
             Asked++;
+            AskedBelowProject += item.StartsWith($"{ResourceKind.Project}:", StringComparison.Ordinal) ? 0 : 1;
             return false;
         }
 
