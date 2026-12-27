@@ -19,7 +19,7 @@ namespace Ecr.Api.Tests;
 /// </summary>
 /// <remarks>
 /// MUTATIONS (each turns a test here red): the unit of the first pair for all of them; the default unit of another pair; the rows of a unit
-/// counted over all pairs; one statement for each pair; the unit cell looked up for each number instead of each row.
+/// counted over all pairs; one statement for each pair; the unit cell looked up for each number instead of each row; no <c>RECOMPILE</c>.
 /// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage3)]
@@ -45,6 +45,22 @@ public sealed class TableTotalsUnitColumnsCostTests(PagingDatabase database) : I
         Assert.True(
             one.Commands.Count == twelve.Commands.Count,
             $"1 pair: {one.Commands.Count}, 12 pairs: {twelve.Commands.Count}\n" + string.Join("\n---\n", twelve.Commands));
+    }
+
+    /// <summary>
+    /// A plan made for a table of five rows must not serve one of 14,400: with the memory of five rows it took 24.6 s instead of 2.4 s
+    /// (SQL Server 2019 Express; the pages are the same, so only the text can be held here). Both kinds of statement, for numbers and for rows.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(12)]
+    public async Task The_size_of_another_table_does_not_choose_the_plan(int pairs)
+    {
+        var read = await TotalsAsync(pairs).ConfigureAwait(true);
+
+        var byUnit = read.Commands.Where(text => text.Contains("DefaultUnit", StringComparison.OrdinalIgnoreCase)).ToList();
+        Assert.Equal(2, byUnit.Count);
+        Assert.All(byUnit, text => Assert.Contains("RECOMPILE", text, StringComparison.Ordinal));
     }
 
     [Theory]
