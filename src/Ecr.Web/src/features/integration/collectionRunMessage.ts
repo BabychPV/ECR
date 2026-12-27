@@ -280,6 +280,8 @@ function adapterRefusal(key: string, params: Record<string, string>): string | n
       return t('err.ECR-INT-0503.endpointDriverNotAllowed', params);
     case 'err.ECR-INT-0503.connectFailed':
       return t('err.ECR-INT-0503.connectFailed', params);
+    case 'err.ECR-INT-0503.signInDropped':
+      return t('err.ECR-INT-0503.signInDropped', params);
     // P-1126-SRCCRED (H2): with a login and password a non-transport open failure is not retried and does not switch the address.
     case 'err.ECR-INT-0503.connectFailedNoRetry':
       return t('err.ECR-INT-0503.connectFailedNoRetry', params);

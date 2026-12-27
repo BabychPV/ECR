@@ -319,6 +319,8 @@ public sealed partial class MaterializeCollectedDataJob
             }
         }
 
+        await KeepNumbersTypedMeanwhileAsync(cells, ct).ConfigureAwait(false);
+
         var startedAt = clock?.UtcNow;
         var zone = SiteTimeZone.Create(timeZoneId).ToTimeZoneInfo();
         var unitFailures = new List<string>();

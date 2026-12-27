@@ -8,7 +8,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// <remarks>
 /// ⚠ Bindings are changed by the step 3 API WITHOUT raising the version revision: its handlers reset the version cache
 /// (<see cref="InvalidateTableAsync"/>) after the commit, and the set anyway lives no longer than the revision window (<c>shortLived</c>) -
-/// insurance for other instances to which the reset did not reach.
+/// insurance for other instances to which the reset did not reach. A number typed there meanwhile gets its mark from the next fold
+/// (<c>MaterializeCollectedDataJob.TypedMeanwhile</c>).
 /// </remarks>
 public sealed class CellSourceCatalog(EcrDbContext db, IMetadataCache metadata) : ICellSourceCatalog
 {

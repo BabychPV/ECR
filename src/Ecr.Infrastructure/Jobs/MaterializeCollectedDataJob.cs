@@ -68,7 +68,10 @@ public sealed partial class MaterializeCollectedDataJob(
     IBackgroundJobScheduler? jobs = null,
 
     // What the newest folds came to. `null` (a direct constructor in tests) - a refresh folds each time.
-    SourceFoldMarks? marks = null) : IMaterializeCollectedDataJob
+    SourceFoldMarks? marks = null,
+
+    // Numbers typed into a cell while another process did not know its binding. `null` (a direct constructor in tests) - not looked for.
+    IFieldMapConversionStore? typedNumbers = null) : IMaterializeCollectedDataJob
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 

@@ -83,6 +83,8 @@ function render(key: string, params: Record<string, string>): string | null {
       return t('consistency.finding.STALE_APPROVED_DEPENDENT', params);
     case 'consistency.finding.RECALCULATION_UNREADABLE':
       return t('consistency.finding.RECALCULATION_UNREADABLE', params);
+    case 'consistency.finding.SOURCE_UNIT_NOT_OF_CELL':
+      return t('consistency.finding.SOURCE_UNIT_NOT_OF_CELL', params);
     // ✎ 24.11 (audit "Consistency issues"): rules of calculation results and methodologies.
     case 'consistency.finding.CALC_RESULT_VERSION_NOT_EFFECTIVE':
       return t('consistency.finding.CALC_RESULT_VERSION_NOT_EFFECTIVE', params);

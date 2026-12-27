@@ -230,6 +230,15 @@ public interface ICollectionStore
     public Task<int?> FindColumnUnitIdAsync(int columnDefId, CancellationToken ct);
 
     /// <summary>
+    /// Unit of the row (<c>RowDef.UnitId</c>) for a number of this column; <c>null</c> - the row has none, or the column does not hold numbers.
+    /// The unit of the column goes before it.
+    /// </summary>
+    /// <param name="columnDefId">Column; the row is of its table.</param>
+    /// <param name="rowKey">Row key.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<int?> FindRowUnitIdAsync(int columnDefId, string rowKey, CancellationToken ct);
+
+    /// <summary>
     /// Projects a mapping to this column can write to (S3 of the security audit).
     /// </summary>
     /// <remarks>

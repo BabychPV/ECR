@@ -16,6 +16,7 @@ export const ConsistencyRuleCodes = [
   'NON_CURRENT_RUN_ROWS',
   'STALE_APPROVED_DEPENDENT',
   'RECALCULATION_UNREADABLE',
+  'SOURCE_UNIT_NOT_OF_CELL',
   'CALC_RESULT_VERSION_NOT_EFFECTIVE',
   'EFFECTIVE_VERSION_FORMULAS',
   'ROW_INPUTS_COMPLETE_NO_RESULT',
@@ -61,6 +62,8 @@ export function ruleLabel(code: string): string {
       return t('consistency.rule.STALE_APPROVED_DEPENDENT');
     case 'RECALCULATION_UNREADABLE':
       return t('consistency.rule.RECALCULATION_UNREADABLE');
+    case 'SOURCE_UNIT_NOT_OF_CELL': // hardcode-ok: server rule code
+      return t('consistency.rule.SOURCE_UNIT_NOT_OF_CELL');
     case 'CALC_RESULT_VERSION_NOT_EFFECTIVE':
       return t('consistency.rule.CALC_RESULT_VERSION_NOT_EFFECTIVE');
     case 'EFFECTIVE_VERSION_FORMULAS':

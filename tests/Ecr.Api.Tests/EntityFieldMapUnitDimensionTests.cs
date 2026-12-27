@@ -26,7 +26,7 @@ namespace Ecr.Api.Tests;
 /// Інтеграл за часом пропускається: «швидкість × с» → величина — законний перехід між розмірностями.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class EntityFieldMapUnitDimensionTests(SqlServerFixture sql)
+public sealed partial class EntityFieldMapUnitDimensionTests(SqlServerFixture sql)
 {
     private const string Password = "Map-Unit-Probe-2026!";
 
@@ -263,7 +263,7 @@ public sealed class EntityFieldMapUnitDimensionTests(SqlServerFixture sql)
     }
 
     /// <summary>Користувач з <c>Integration.Manage</c> і грантом <c>Manage</c> на проєкт колонки.</summary>
-    private async Task<HttpClient> ManagerAsync(EcrApiFactory app, int projectId)
+    private async Task<HttpClient> ManagerAsync(EcrApiFactory app, int projectId, Func<HttpClient>? createClient = null)
     {
         var name = $"unt_{Guid.NewGuid():N}"[..20];
 
@@ -282,7 +282,7 @@ public sealed class EntityFieldMapUnitDimensionTests(SqlServerFixture sql)
             await db.SaveChangesAsync().ConfigureAwait(false);
         }
 
-        var client = app.CreateClient();
+        var client = (createClient ?? app.CreateClient)();
         var login = await client.PostAsJsonAsync(
             new Uri("/api/v1/login/local", UriKind.Relative), new { userName = name, password = Password })
             .ConfigureAwait(false);

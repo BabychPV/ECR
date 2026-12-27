@@ -176,6 +176,10 @@ public sealed class CellSourceBindingStore(EcrDbContext db) : ICellSourceBinding
             .FirstOrDefaultAsync(ct);
 
     /// <inheritdoc />
+    public Task<bool> FieldMapHasBindingsAsync(int fieldMapId, CancellationToken ct)
+        => db.CellSourceBindings.AsNoTracking().AnyAsync(b => b.EntityFieldMapId == fieldMapId && b.IsActive, ct);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<(string Zone, ProjectStatus Status)>> ProjectZonesAsync(CancellationToken ct)
     {
         var rows = await db.Projects.AsNoTracking()

@@ -2,6 +2,7 @@
 using Ecr.Adapters.PiAf;
 using Ecr.Adapters.Sql;
 using Ecr.Application.Errors;
+using Ecr.Application.Integration;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
@@ -93,6 +94,33 @@ public sealed class SourceCredentialFailureTests
         await _rejections.Received(1).ReportRejectedAsync(Arg.Is<DataSource>(s => ReferenceEquals(s, source)), Arg.Any<CancellationToken>());
         Assert.True(source.CredentialsRejectedInProcess);
         Assert.Null(source.CredentialsRejectedAt);
+    }
+
+    /// <summary>
+    /// 233: the server answered and closed the connection during the sign-in, which is what a wrong password can look like. It may also have run
+    /// out of connections, so the saved password is not called rejected.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_connection_closed_during_the_sign_in_is_not_told_as_an_unavailable_source(bool userPassword)
+    {
+        var source = Source(ExternalTransport.Sql);
+
+        var error = await SqlAdapter().FailOpenAsync(
+            source, true, userPassword, [233], 233, new InvalidOperationException("denied for reader"), ["reader"]);
+
+        var refusal = Assert.IsType<BusinessRuleException>(error);
+        Assert.Equal("ECR-INT-0503", refusal.ErrorCode);
+        Assert.Equal("err.ECR-INT-0503.signInDropped", refusal.Details!["messageKey"]);
+        Assert.DoesNotContain("reader", refusal.Message + string.Join('|', refusal.Details.Values), StringComparison.Ordinal);
+        Assert.Equal("signInDropped", TestDataSourceConnectionHandler.Classify(error));
+        await _rejections.DidNotReceiveWithAnyArgs().ReportRejectedAsync(default!, default);
+        Assert.False(source.CredentialsRejectedInProcess);
+
+        var nowhere = await SqlAdapter().FailOpenAsync(source, true, userPassword, [53], 53, new InvalidOperationException("no server"), []);
+        Assert.Equal("err.ECR-INT-0503.connectFailed", ((BusinessRuleException)nowhere).Details!["messageKey"]);
+        Assert.Equal("unreachable", TestDataSourceConnectionHandler.Classify(nowhere));
     }
 
     [Theory]

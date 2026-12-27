@@ -159,7 +159,8 @@ public sealed class AcceptSourceUnitChangeHandler(
     ICurrentUser currentUser,
     IClock clock,
     IBackgroundJobScheduler jobs,
-    IUnitCatalog? units = null)
+    IUnitCatalog? units = null,
+    IMaterializationScheduler? materialization = null)
 {
     /// <summary>Право на керування інтеграцією (`02-contracts.md` §9).</summary>
     public const string Permission = "Integration.Manage";
@@ -275,6 +276,10 @@ public sealed class AcceptSourceUnitChangeHandler(
         // журналу безпеки, щоб їхній збій не скасовував постановку.
         var enlist = jobs.EnlistsInCallerTransaction;
 
+        // The next collection folds only its own months: an older open one would keep the number of the wrong unit. Without a pause a person
+        // corrects the declaration for all collected points; after one the points themselves say which months it is about.
+        var noticed = pausedSince is not null;
+
         // ФВ-12.10: старий і новий стан мапінгу — у журналі структурних змін, в одній транзакції зі зміною.
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
@@ -290,11 +295,21 @@ public sealed class AcceptSourceUnitChangeHandler(
             {
                 await EnqueueRecollectAsync(map.SourceEntityId, since, userId, innerCt).ConfigureAwait(false);
             }
+
+            if (materialization is { EnlistsInCallerTransaction: true })
+            {
+                await materialization.EnqueueAfterUnitDeclaredAsync(map.Id, noticed, innerCt).ConfigureAwait(false);
+            }
         }, ct).ConfigureAwait(false);
 
         if (!enlist && pausedSince is { } sinceAfterCommit)
         {
             await EnqueueRecollectAsync(map.SourceEntityId, sinceAfterCommit, userId, ct).ConfigureAwait(false);
+        }
+
+        if (materialization is { EnlistsInCallerTransaction: false })
+        {
+            await materialization.EnqueueAfterUnitDeclaredAsync(map.Id, noticed, ct).ConfigureAwait(false);
         }
 
         // Коди читаються ПІСЛЯ збереження й обидва: журнал має відповісти на

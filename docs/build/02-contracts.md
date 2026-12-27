@@ -1615,6 +1615,7 @@ public interface ICalcSubjectEvaluator
 "integration.test.connectedNoCatalog" }`. Категорії відмови проби доповнено `notConfigured`
 (`SourceNotConfiguredException`) і `query` (`SourceQueryFailedException`, ключ `err.ECR-INT-0422.catalogQueryFailed`);
 коди помилок ті самі (`ECR-INT-0503`, `ECR-INT-0422`), нових немає.
+✎ 2026-12-27: plus `signInDropped` (`ECR-INT-0503`, `details.reason`, key `err.ECR-INT-0503.signInDropped`): SQL error 233, the server closed the connection during the sign-in.
 
 ```csharp
 // src/Ecr.Application/Ports/IExternalConnectionCheck.cs
@@ -2664,6 +2665,8 @@ public interface IRowWindowTrigger
 public interface IMaterializationScheduler
 {
     public Task EnqueueAfterTransitionAsync(int projectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct);
+    public Task EnqueueAfterBindingChangeAsync(IReadOnlyCollection<int> bindingIds, CancellationToken ct); // C10: a new binding, a changed fold or window: its open months
+    public Task EnqueueAfterUnitDeclaredAsync(int fieldMapId, bool collectedInItOnly, CancellationToken ct); // the same after a person declared another unit of the source; a unit the collection noticed: only months whose points are in it
 }
 
 public static class PeriodMaterializationTrigger
@@ -7970,7 +7973,8 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   (`minutes`: at most so long, `intentId`). After that it holds nothing; `POST /documents/{id}/validate` returns the warning
   **`err.ECR-SUB-4221.recalculationOverdue`** (`minutes`: how long it waits, `intentId`), unless the refusal `staleMethodologyResults` is already there. The
   nightly check names every record that cannot be read: rule **`RECALCULATION_UNREADABLE`** (weight 2, entity `itg.RecalcOutbox`), text
-  `consistency.finding.RECALCULATION_UNREADABLE` (`intentId`, `key`). Rule **`MONTHS_IN_ROWS`** (weight 2) names a year table whose rows are the
+  `consistency.finding.RECALCULATION_UNREADABLE` (`intentId`, `key`). Rule **`SOURCE_UNIT_NOT_OF_CELL`** (weight 2, entity `ext.EntityFieldMap`) names an active
+  mapping that fills a cell with a unit but not in that unit (`field`, `source`, `table`, `column`, `row`, `unit`, `mapUnit`). Rule **`MONTHS_IN_ROWS`** (weight 2) names a year table whose rows are the
   months of the year while every month keeps a copy (`table`, `sheet`, `versionId`; what stands against one table of the year is in the key:
   `…MONTHS_IN_ROWS_TYPED`, `_ARCHIVED`, `_DIFFERS` with `periods`, `_PERIOD_FORMULA`, `_METHODOLOGY`, `_MANUAL`, `_NOT_COMPARED` with `setting`, `_NOT_PROVEN` with `rows` and
   `months`, `_NOT_RECORDED` when nothing does) and a typed value in a copy
