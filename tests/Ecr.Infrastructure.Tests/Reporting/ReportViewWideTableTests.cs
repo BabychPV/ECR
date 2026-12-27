@@ -778,19 +778,19 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
     /// </summary>
     [Theory]
     [Trait("Requirement", "rpt-names-row-size")]
-    [InlineData(300, "all")]
-    [InlineData(368, "some")]
-    [InlineData(425, "none")]
+    [InlineData(275, "all")]
+    [InlineData(330, "some")]
+    [InlineData(400, "none")]
     public async Task A_filled_row_with_names_can_be_sorted_grouped_joined_and_copied(int numbers, string named)
     {
         const int Period = 209901, Links = 3;
         var languages = (await QueryAsync("SELECT Code FROM sys_ecr.Language WHERE IsActive = 1 ORDER BY Ordinal")).Select(r => (string)r[0]!).ToList();
-        var columns = Codes("E", numbers, CellDataType.Decimal).Concat(Codes("S", 5, CellDataType.String)).Concat(Codes("L", Links, CellDataType.Lookup)).ToList();
+        var columns = Codes("E", numbers, CellDataType.Formula).Concat(Codes("S", 2, CellDataType.String)).Concat(Codes("L", Links, CellDataType.Lookup)).ToList();
         var (templateId, tpl) = await NewTemplateAsync();
         var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, columns);
         await SetLayoutAsync(v.VersionId, 1);
         var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
-        var values = columns.ToDictionary(c => c.Code, c => c.Type switch { CellDataType.Decimal => Number(7, 2), CellDataType.String => new string('t', 35), _ => (object?)null }, StringComparer.Ordinal);
+        var values = columns.ToDictionary(c => c.Code, c => c.Type switch { CellDataType.Formula => Number(7, 2), CellDataType.String => new string('t', 35), _ => (object?)null }, StringComparer.Ordinal);
         await SeedPeriodAsync(doc, v, null, Period, columns, values);
         await FillNamesAsync(v, doc, Period, languages);
         await GenerateAsync(v.VersionId, routing: false);
@@ -818,6 +818,7 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
                 Assert.All(names, n => Assert.Equal(new string('n', 72) + n[(n.LastIndexOf('_') + 1)..], row[n]));
             }
 
+            Assert.InRange(await FilledRowBytesAsync(view), 1, 8060);
             Assert.All(names.GroupBy(n => n[..n.LastIndexOf('_')], StringComparer.Ordinal), g => Assert.Equal(languages.Count, g.Count()));   // in all languages or in none
             var most = (Links + 1) * languages.Count;
             Assert.True(named switch { "all" => names.Count == most, "none" => names.Count == 0, _ => names.Count > 0 && names.Count < most }, $"{view}: {names.Count} names of {most}, expected {named}");
@@ -852,6 +853,7 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
 
         var months = Sanitize($"v_{tpl}_S_T") + "_mm";
         Assert.True(await ExistsAsync(months));
+        Assert.InRange(await FilledRowBytesAsync(months), 1, 8060);
         var rows = (await NamedAsync($"SELECT * FROM rpt.[{months}] ORDER BY _RowKey, _Month")).Where(r => (string)r["_RowKey"]! == "R1").ToList();
 
         Assert.Contains(rows, r => Convert.ToInt32(r["_Month"], CultureInfo.InvariantCulture) == 0);
@@ -883,6 +885,16 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         Assert.True(await ExistsAsync(stable + "_v2"));
         Assert.Empty(await NamesAsync(stable + "_v2"));
     }
+
+    /// <summary>
+    /// Bytes of a row that carries every number and names of 74 letters. The server may carry the numbers packed and sort a longer row, and with the
+    /// next plan refuse it, so the length is checked beside the reads.
+    /// </summary>
+    private async Task<int> FilledRowBytesAsync(string view) => (int)(await QueryAsync($"""
+        SELECT 4 + (COUNT(*) + 7) / 8 + SUM(CASE WHEN TYPE_NAME(system_type_id) NOT LIKE N'%char' THEN CAST(max_length AS int)
+                                                 WHEN name LIKE N'%[_]Name[_]%' OR name LIKE N'[_]SheetName[_]%' THEN 2 + 2 * 74 ELSE 2 END)
+          FROM sys.columns WHERE object_id = OBJECT_ID(N'rpt.[{view}]')
+        """))[0][0]!;
 
     /// <summary>Names of 74 letters in every language for the sheet and for a record that every link of row R1 points at.</summary>
     private async Task FillNamesAsync(Version v, long doc, int period, List<string> languages)
