@@ -2,6 +2,7 @@
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Microsoft.Extensions.Logging;
 
 namespace Ecr.Application.Calculations;
