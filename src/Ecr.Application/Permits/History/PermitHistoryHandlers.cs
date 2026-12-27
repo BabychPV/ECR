@@ -158,7 +158,9 @@ public sealed class AddRowPermitHandler(
                 monthRouter, metadata, documentId, new PeriodKey(row.Instance.PeriodKey),
                 await access.ReadScopeAsync(row.Profile, documentId, ct).ConfigureAwait(false), ct)
             .ConfigureAwait(false);
-        return await PermitHistoryReader.RowAsync(store, registries, row, currentUser.Language, readable, ct, bounds).ConfigureAwait(false);
+        var ofAnotherMonth = await row.IsOfAnotherMonthAsync(periods, bounds, ct).ConfigureAwait(false);
+        return await PermitHistoryReader.RowAsync(store, registries, row, currentUser.Language, readable, ct, bounds, ofAnotherMonth)
+            .ConfigureAwait(false);
     }
 }
 
@@ -251,7 +253,9 @@ public sealed class UndoRowPermitHandler(
                 monthRouter, metadata, documentId, new PeriodKey(row.Instance.PeriodKey),
                 await access.ReadScopeAsync(row.Profile, documentId, ct).ConfigureAwait(false), ct)
             .ConfigureAwait(false);
-        return await PermitHistoryReader.RowAsync(store, registries, row, currentUser.Language, readable, ct, bounds).ConfigureAwait(false);
+        var ofAnotherMonth = await row.IsOfAnotherMonthAsync(periods, bounds, ct).ConfigureAwait(false);
+        return await PermitHistoryReader.RowAsync(store, registries, row, currentUser.Language, readable, ct, bounds, ofAnotherMonth)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -592,6 +596,7 @@ public sealed class GetPermitHistoryHandler(
         (keys, slices) = await Security.LateRows
             .LeaveOutAsync(rows, Security.LateRowsOf.Page, period, keys, slices, ct).ConfigureAwait(false);
 
+        var yearNumbers = await YearNumbers.ReadAsync(periods, snapshot, documentId, period, bounds, ct).ConfigureAwait(false);
         var rowTargets = new List<PermitHistoryReader.RowTarget>();
         foreach (var group in rowGroups)
         {
@@ -614,7 +619,8 @@ public sealed class GetPermitHistoryHandler(
             var column = table.Columns.First(c => c.Id == columnDefId);
             rowTargets.Add(new PermitHistoryReader.RowTarget(
                 table, column, sheetCopyId, rowKey, period, baseId, rowCells, [.. group.Select(g => g.Segment)],
-                group.ToDictionary(g => g.Segment.Id, g => g.AddedBy), Bounds: bounds));
+                group.ToDictionary(g => g.Segment.Id, g => g.AddedBy), Bounds: bounds,
+                OfAnotherMonth: yearNumbers.AreOfAnotherMonth(table, sheetCopyId, rowKey)));
         }
 
         // ✎ Ship 2 (jh2): rows of tables WITHOUT their own permit column rely on the header permit — those with entered data
@@ -654,6 +660,7 @@ public sealed class GetPermitHistoryHandler(
                     {
                         var byColumn = rowCells.ToDictionary(c => c.Address.ColumnDefId, c => c.Value);
                         if (keyOf.GetValueOrDefault(rowCells.Key) is not { } rowKey
+                            || yearNumbers.AreOfAnotherMonth(table, instance.SheetCopyId, rowKey)
                             || !PermitHistoryReader.SplitUnits(table, period, bounds, headerSpans)
                                 .Any(u => PermitHistoryReader.DataCellsInUnit(table, period, byColumn, new HashSet<int>(), u).Count > 0
                                           || PermitHistoryReader.NumericColumnsInUnit(table, period, u)
@@ -676,7 +683,7 @@ public sealed class GetPermitHistoryHandler(
             .ToList();
         var entries = (await registries.FindEntriesByIdsAsync(entryIds, ct).ConfigureAwait(false)).ToDictionary(e => e.Id);
 
-        var months = rowTargets.SelectMany(r => PermitHistoryReader.SplitUnits(r.Table, r.Period, r.Bounds, r.Spans))
+        var months = rowTargets.SelectMany(r => r.Units)
             .Select(u => u.PartKey)
             .Distinct()
             .ToList();
@@ -684,7 +691,7 @@ public sealed class GetPermitHistoryHandler(
 
         // F200: a row that relies on the header is listed for what it can divide: a number, or parts of an earlier one (a zero alone is neither).
         var withParts = parts.Select(p => (p.TableDefId, p.SheetCopyId, p.RowKey, p.PeriodKeyValue)).ToHashSet();
-        rowTargets.RemoveAll(r => r.Column is null && !PermitHistoryReader.SplitUnits(r.Table, r.Period, r.Bounds, r.Spans)
+        rowTargets.RemoveAll(r => r.Column is null && !r.Units
             .Any(u => PermitHistoryReader.DataCellsInUnit(r.Table, r.Period, r.Cells, new HashSet<int>(), u).Count > 0
                       || PermitHistoryReader.CalculatedCellsInUnit(r.Table, r.Period, r.Cells, u).Count > 0
                       || withParts.Contains((r.Table.Id, r.SheetCopyId, r.RowKey, u.PartKey))));

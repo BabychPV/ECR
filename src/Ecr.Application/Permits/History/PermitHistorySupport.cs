@@ -91,8 +91,20 @@ internal sealed record PermitHistoryRow(
         {
             Decision = decision,
             SegmentTarget = segmentTarget,
+            Snapshot = snapshot,
         };
     }
+
+    /// <summary>Version of the month.</summary>
+    public required TemplateVersionSnapshot Snapshot { get; init; }
+
+    /// <summary>Whether the numbers of the row belong to another month (<see cref="YearNumbers"/>).</summary>
+    /// <param name="periods">Periods.</param>
+    /// <param name="bounds">Days of the month of the instance.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<bool> IsOfAnotherMonthAsync(IPeriodStore periods, PeriodBounds? bounds, CancellationToken ct)
+        => (await YearNumbers.ReadAsync(periods, Snapshot, Instance.DocumentId, new PeriodKey(Instance.PeriodKey), bounds, ct).ConfigureAwait(false))
+            .AreOfAnotherMonth(Table, Instance.SheetCopyId, RowKey);
 
     /// <summary>
     /// ✎ B2 (L5, дефект 2): Id таблиці й колонки, під якими лежать сегменти історії рядка (версія сегментів — ЧИННА). У
@@ -396,7 +408,8 @@ internal static class PermitHistoryReader
     internal sealed record RowTarget(
         TableDef Table, ColumnDef? Column, long? SheetCopyId, string RowKey, PeriodKey Period, long BaseEntryId,
         IReadOnlyDictionary<int, CellValueData> Cells, IReadOnlyList<PermitSegment> Segments,
-        IReadOnlyDictionary<int, string?> AddedBy, string? HeaderFieldCode = null, PeriodBounds? Bounds = null)
+        IReadOnlyDictionary<int, string?> AddedBy, string? HeaderFieldCode = null, PeriodBounds? Bounds = null,
+        bool OfAnotherMonth = false)
     {
         /// <summary>The permit column's id (0 — the row relies on the header permit, Ship 2).</summary>
         public int PermitColumnId => Column?.Id ?? 0;
@@ -407,12 +420,15 @@ internal static class PermitHistoryReader
         /// <summary>The spans of the history.</summary>
         public IReadOnlyList<PermitSpan> Spans { get; } =
             PermitTimeline.Spans(BaseEntryId, Segments.Select(s => (s.ValidFrom, s.RegistryEntryId)));
+
+        /// <summary>What the row has to divide in this period; nothing if its numbers belong to another month (<see cref="YearNumbers"/>).</summary>
+        public IReadOnlyList<PermitSplitUnit> Units => OfAnotherMonth ? [] : SplitUnits(Table, Period, Bounds, Spans);
     }
 
     /// <summary>The history of the row just written.</summary>
     public static async Task<RowPermitHistoryDto> RowAsync(
         IPermitHistoryStore store, IRegistryStore registries, PermitHistoryRow row, string? language, DocumentReadScope readable,
-        CancellationToken ct, PeriodBounds? bounds = null)
+        CancellationToken ct, PeriodBounds? bounds = null, bool ofAnotherMonth = false)
     {
         // ✎ B2 (L5, дефект 2): сегменти — за Id версії сегментів (`SegmentTarget`), частини місяця — за версією екземпляра.
         var segments = await store
@@ -422,12 +438,12 @@ internal static class PermitHistoryReader
             .ConfigureAwait(false);
         var target = new RowTarget(
             row.Table, row.Column, row.Instance.SheetCopyId, row.RowKey, new PeriodKey(row.Instance.PeriodKey), row.BaseEntryId,
-            row.Cells, segments, segments.ToDictionary(s => s.Id, _ => (string?)null), Bounds: bounds);
+            row.Cells, segments, segments.ToDictionary(s => s.Id, _ => (string?)null), Bounds: bounds, OfAnotherMonth: ofAnotherMonth);
         var entries = (await registries
                 .FindEntriesByIdsAsync([.. segments.Select(s => s.RegistryEntryId).Append(row.BaseEntryId).Distinct()], ct)
                 .ConfigureAwait(false))
             .ToDictionary(e => e.Id);
-        var months = SplitUnits(target.Table, target.Period, bounds, target.Spans).Select(u => u.PartKey).ToList();
+        var months = target.Units.Select(u => u.PartKey).ToList();
         var parts = await store.PartsAsync(row.Instance.DocumentId, months, ct).ConfigureAwait(false);
         return RowDto(target, entries, parts, readable, language).Dto;
     }
@@ -457,7 +473,7 @@ internal static class PermitHistoryReader
         var pendingCount = 0;
         var anyHidden = false;
         var numbers = row.Table.Columns.ToDictionary(c => c.Id, c => (Value: row.Cells.GetValueOrDefault(c.Id), IsCalculated: IsCalculated(c, row.Cells)));
-        foreach (var unit in SplitUnits(row.Table, row.Period, row.Bounds, row.Spans))
+        foreach (var unit in row.Units)
         {
             var monthKey = unit.PartKey;
             var inMonth = PermitTimeline.InUnit(row.Spans, unit);

@@ -4981,7 +4981,16 @@ JOIN cfg.TemplateVersion    AS tv ON tv.Id = sd.TemplateVersionId
 LEFT JOIN wf.ApprovalState  AS a  ON a.DocumentId = d.Id AND a.SheetDefId = sd.Id AND a.PeriodKey = cv.PeriodKey
                                  AND (a.SheetCopyId = ti.SheetCopyId OR (a.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
 LEFT JOIN doc.DocumentSheet AS dsh ON dsh.Id = ti.SheetCopyId
-LEFT JOIN doc.Period        AS per ON per.ProjectId = d.ProjectId AND per.PeriodKey = cv.PeriodKey
+-- F05: a year layout keeps a table without months in its columns once, in the first month. A number of a row with a month belongs to the permits of that
+-- month (YearNumbers in C#): there it is divided, and the last day of that month says whose it is. A month the project does not have counts as none.
+OUTER APPLY (SELECT ofr.PeriodKey
+               FROM cfg.RowDef AS mr
+              CROSS APPLY (SELECT CASE WHEN mr.MonthNumber IS NOT NULL OR mr.ParentRowDefId IS NULL THEN mr.MonthNumber
+                                       ELSE (SELECT rmo.MonthNumber FROM rpt.fn_MonthUnder(mr.ParentRowDefId) AS rmo) END AS MonthNumber) AS mu
+               JOIN doc.Period AS ofr ON ofr.ProjectId = d.ProjectId AND ofr.PeriodKey = cv.PeriodKey / 100 * 100 + mu.MonthNumber
+              WHERE tv.Layout = 1 AND td.LayoutKind = 3 AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL AND cd.MonthNumber IS NULL
+                AND mr.TableDefId = td.Id AND mr.RowKey = r.RowKey AND mr.IsDeleted = 0) AS rom
+LEFT JOIN doc.Period        AS per ON per.ProjectId = d.ProjectId AND per.PeriodKey = ISNULL(rom.PeriodKey, cv.PeriodKey)
 -- Одиниця поділу комірки. ✎ C-10 (рішення PO 11.11): місячна колонка — свій місяць (як було); колонка без місяця — сам
 -- період комірки цілими місяцями (квартал/рік; у місячному проєкті — той самий місяць), ключ частин — PeriodKey комірки.
 -- NULL — одиниці немає (номер місяця поза 1..12 і період невідомий): лише кінець періоду, без поділу.
@@ -4996,7 +5005,7 @@ CROSS APPLY (SELECT CASE WHEN cd.MonthNumber IS NOT NULL THEN EOMONTH(mo.MonthSt
                     CASE WHEN cd.MonthNumber IS NOT NULL OR per.PeriodEnd IS NULL THEN EOMONTH(mo.MonthStart)
                          ELSE EOMONTH(per.PeriodEnd) END AS UnitEnd,
                     CASE WHEN cd.MonthNumber IS NOT NULL THEN YEAR(mo.MonthStart) * 100 + MONTH(mo.MonthStart)
-                         ELSE cv.PeriodKey END AS MonthKey) AS dt
+                         ELSE ISNULL(rom.PeriodKey, cv.PeriodKey) END AS MonthKey) AS dt
 -- Under which table and column the permit changes of the row lie (F222: a move of the template takes them along for all months).
 LEFT JOIN doc.ProjectTemplate AS pt ON pt.ProjectId = p.Id AND pt.TemplateId = d.TemplateId
 OUTER APPLY rpt.fn_TableNow(COALESCE(pt.CurrentTemplateVersionId, p.TemplateVersionId), tv.Id, td.Id, sd.Code, td.Code) AS nt
@@ -5139,7 +5148,16 @@ JOIN cfg.TemplateVersion    AS tv ON tv.Id = sd.TemplateVersionId
 LEFT JOIN wf.ApprovalState  AS a  ON a.DocumentId = d.Id AND a.SheetDefId = sd.Id AND a.PeriodKey = cv.PeriodKey
                                  AND (a.SheetCopyId = ti.SheetCopyId OR (a.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
 LEFT JOIN doc.DocumentSheet AS dsh ON dsh.Id = ti.SheetCopyId
-LEFT JOIN doc.Period        AS per ON per.ProjectId = d.ProjectId AND per.PeriodKey = cv.PeriodKey
+-- F05: a year layout keeps a table without months in its columns once, in the first month. A number of a row with a month belongs to the permits of that
+-- month (YearNumbers in C#): there it is divided, and the last day of that month says whose it is. A month the project does not have counts as none.
+OUTER APPLY (SELECT ofr.PeriodKey
+               FROM cfg.RowDef AS mr
+              CROSS APPLY (SELECT CASE WHEN mr.MonthNumber IS NOT NULL OR mr.ParentRowDefId IS NULL THEN mr.MonthNumber
+                                       ELSE (SELECT rmo.MonthNumber FROM rpt.fn_MonthUnder(mr.ParentRowDefId) AS rmo) END AS MonthNumber) AS mu
+               JOIN doc.Period AS ofr ON ofr.ProjectId = d.ProjectId AND ofr.PeriodKey = cv.PeriodKey / 100 * 100 + mu.MonthNumber
+              WHERE tv.Layout = 1 AND td.LayoutKind = 3 AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL AND cd.MonthNumber IS NULL
+                AND mr.TableDefId = td.Id AND mr.RowKey = r.RowKey AND mr.IsDeleted = 0) AS rom
+LEFT JOIN doc.Period        AS per ON per.ProjectId = d.ProjectId AND per.PeriodKey = ISNULL(rom.PeriodKey, cv.PeriodKey)
 -- Одиниця поділу комірки. ✎ C-10 (рішення PO 11.11): місячна колонка — свій місяць (як було); колонка без місяця — сам
 -- період комірки цілими місяцями (квартал/рік; у місячному проєкті — той самий місяць), ключ частин — PeriodKey комірки.
 -- NULL — одиниці немає (номер місяця поза 1..12 і період невідомий): лише кінець періоду, без поділу.
@@ -5154,7 +5172,7 @@ CROSS APPLY (SELECT CASE WHEN cd.MonthNumber IS NOT NULL THEN EOMONTH(mo.MonthSt
                     CASE WHEN cd.MonthNumber IS NOT NULL OR per.PeriodEnd IS NULL THEN EOMONTH(mo.MonthStart)
                          ELSE EOMONTH(per.PeriodEnd) END AS UnitEnd,
                     CASE WHEN cd.MonthNumber IS NOT NULL THEN YEAR(mo.MonthStart) * 100 + MONTH(mo.MonthStart)
-                         ELSE cv.PeriodKey END AS MonthKey) AS dt
+                         ELSE ISNULL(rom.PeriodKey, cv.PeriodKey) END AS MonthKey) AS dt
 -- Under which table and column the permit changes of the row lie (F222: a move of the template takes them along for all months).
 LEFT JOIN doc.ProjectTemplate AS pt ON pt.ProjectId = p.Id AND pt.TemplateId = d.TemplateId
 OUTER APPLY rpt.fn_TableNow(COALESCE(pt.CurrentTemplateVersionId, p.TemplateVersionId), tv.Id, td.Id, sd.Code, td.Code) AS nt
@@ -5294,7 +5312,16 @@ JOIN cfg.TemplateVersion    AS tv ON tv.Id = sd.TemplateVersionId
 LEFT JOIN wf.ApprovalState  AS a  ON a.DocumentId = d.Id AND a.SheetDefId = sd.Id AND a.PeriodKey = mv.ShownIn
                                  AND (a.SheetCopyId = ti.SheetCopyId OR (a.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
 LEFT JOIN doc.DocumentSheet AS dsh ON dsh.Id = ti.SheetCopyId
-LEFT JOIN doc.Period        AS per ON per.ProjectId = d.ProjectId AND per.PeriodKey = cv.PeriodKey
+-- F05: a year layout keeps a table without months in its columns once, in the first month. A number of a row with a month belongs to the permits of that
+-- month (YearNumbers in C#): there it is divided, and the last day of that month says whose it is. A month the project does not have counts as none.
+OUTER APPLY (SELECT ofr.PeriodKey
+               FROM cfg.RowDef AS mr
+              CROSS APPLY (SELECT CASE WHEN mr.MonthNumber IS NOT NULL OR mr.ParentRowDefId IS NULL THEN mr.MonthNumber
+                                       ELSE (SELECT rmo.MonthNumber FROM rpt.fn_MonthUnder(mr.ParentRowDefId) AS rmo) END AS MonthNumber) AS mu
+               JOIN doc.Period AS ofr ON ofr.ProjectId = d.ProjectId AND ofr.PeriodKey = cv.PeriodKey / 100 * 100 + mu.MonthNumber
+              WHERE tv.Layout = 1 AND td.LayoutKind = 3 AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL AND cd.MonthNumber IS NULL
+                AND mr.TableDefId = td.Id AND mr.RowKey = r.RowKey AND mr.IsDeleted = 0) AS rom
+LEFT JOIN doc.Period        AS per ON per.ProjectId = d.ProjectId AND per.PeriodKey = ISNULL(rom.PeriodKey, cv.PeriodKey)
 -- Одиниця поділу комірки. ✎ C-10 (рішення PO 11.11): місячна колонка — свій місяць (як було); колонка без місяця — сам
 -- період комірки цілими місяцями (квартал/рік; у місячному проєкті — той самий місяць), ключ частин — PeriodKey комірки.
 -- NULL — одиниці немає (номер місяця поза 1..12 і період невідомий): лише кінець періоду, без поділу.
@@ -5309,7 +5336,7 @@ CROSS APPLY (SELECT CASE WHEN cd.MonthNumber IS NOT NULL THEN EOMONTH(mo.MonthSt
                     CASE WHEN cd.MonthNumber IS NOT NULL OR per.PeriodEnd IS NULL THEN EOMONTH(mo.MonthStart)
                          ELSE EOMONTH(per.PeriodEnd) END AS UnitEnd,
                     CASE WHEN cd.MonthNumber IS NOT NULL THEN YEAR(mo.MonthStart) * 100 + MONTH(mo.MonthStart)
-                         ELSE cv.PeriodKey END AS MonthKey) AS dt
+                         ELSE ISNULL(rom.PeriodKey, cv.PeriodKey) END AS MonthKey) AS dt
 -- Under which table and column the permit changes of the row lie (F222: a move of the template takes them along for all months).
 LEFT JOIN doc.ProjectTemplate AS pt ON pt.ProjectId = p.Id AND pt.TemplateId = d.TemplateId
 OUTER APPLY rpt.fn_TableNow(COALESCE(pt.CurrentTemplateVersionId, p.TemplateVersionId), tv.Id, td.Id, sd.Code, td.Code) AS nt
@@ -5449,7 +5476,16 @@ JOIN cfg.TemplateVersion    AS tv ON tv.Id = sd.TemplateVersionId
 LEFT JOIN wf.ApprovalState  AS a  ON a.DocumentId = d.Id AND a.SheetDefId = sd.Id AND a.PeriodKey = mv.ShownIn
                                  AND (a.SheetCopyId = ti.SheetCopyId OR (a.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
 LEFT JOIN doc.DocumentSheet AS dsh ON dsh.Id = ti.SheetCopyId
-LEFT JOIN doc.Period        AS per ON per.ProjectId = d.ProjectId AND per.PeriodKey = cv.PeriodKey
+-- F05: a year layout keeps a table without months in its columns once, in the first month. A number of a row with a month belongs to the permits of that
+-- month (YearNumbers in C#): there it is divided, and the last day of that month says whose it is. A month the project does not have counts as none.
+OUTER APPLY (SELECT ofr.PeriodKey
+               FROM cfg.RowDef AS mr
+              CROSS APPLY (SELECT CASE WHEN mr.MonthNumber IS NOT NULL OR mr.ParentRowDefId IS NULL THEN mr.MonthNumber
+                                       ELSE (SELECT rmo.MonthNumber FROM rpt.fn_MonthUnder(mr.ParentRowDefId) AS rmo) END AS MonthNumber) AS mu
+               JOIN doc.Period AS ofr ON ofr.ProjectId = d.ProjectId AND ofr.PeriodKey = cv.PeriodKey / 100 * 100 + mu.MonthNumber
+              WHERE tv.Layout = 1 AND td.LayoutKind = 3 AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL AND cd.MonthNumber IS NULL
+                AND mr.TableDefId = td.Id AND mr.RowKey = r.RowKey AND mr.IsDeleted = 0) AS rom
+LEFT JOIN doc.Period        AS per ON per.ProjectId = d.ProjectId AND per.PeriodKey = ISNULL(rom.PeriodKey, cv.PeriodKey)
 -- Одиниця поділу комірки. ✎ C-10 (рішення PO 11.11): місячна колонка — свій місяць (як було); колонка без місяця — сам
 -- період комірки цілими місяцями (квартал/рік; у місячному проєкті — той самий місяць), ключ частин — PeriodKey комірки.
 -- NULL — одиниці немає (номер місяця поза 1..12 і період невідомий): лише кінець періоду, без поділу.
@@ -5464,7 +5500,7 @@ CROSS APPLY (SELECT CASE WHEN cd.MonthNumber IS NOT NULL THEN EOMONTH(mo.MonthSt
                     CASE WHEN cd.MonthNumber IS NOT NULL OR per.PeriodEnd IS NULL THEN EOMONTH(mo.MonthStart)
                          ELSE EOMONTH(per.PeriodEnd) END AS UnitEnd,
                     CASE WHEN cd.MonthNumber IS NOT NULL THEN YEAR(mo.MonthStart) * 100 + MONTH(mo.MonthStart)
-                         ELSE cv.PeriodKey END AS MonthKey) AS dt
+                         ELSE ISNULL(rom.PeriodKey, cv.PeriodKey) END AS MonthKey) AS dt
 -- Under which table and column the permit changes of the row lie (F222: a move of the template takes them along for all months).
 LEFT JOIN doc.ProjectTemplate AS pt ON pt.ProjectId = p.Id AND pt.TemplateId = d.TemplateId
 OUTER APPLY rpt.fn_TableNow(COALESCE(pt.CurrentTemplateVersionId, p.TemplateVersionId), tv.Id, td.Id, sd.Code, td.Code) AS nt

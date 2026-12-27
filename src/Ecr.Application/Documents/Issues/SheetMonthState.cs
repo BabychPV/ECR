@@ -211,7 +211,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
 
         var stale = keys
             .Where(k => freshness.TryGetValue(k, out var f) && f.IsStale)
-            .Select(k => new StaleMonthFact(k, freshness[k].InputsChangedAt))
+            .Select(k => new StaleMonthFact(k, freshness[k].InputsChangedAt) { FormulasLost = freshness[k].LostFormulaTables.Count > 0 })
             .ToList();
         var reasons = (await classifier.ClassifyAsync(documentId, stale, bypassClosed, ct, viewer).ConfigureAwait(false))
             .ToDictionary(m => m.PeriodKey);

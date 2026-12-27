@@ -117,7 +117,8 @@ public static class PermitCoverageIssues
         if (history is not null)
         {
             messages.AddRange(await HeaderSplitFindingsAsync(
-                    history, registries, cells, rows, headers, periods, tables, permitColumnsOf, documentId, instances, periodKey, language, ct)
+                    history, registries, cells, rows, headers, periods, snapshot, tables, permitColumnsOf, documentId, instances, periodKey,
+                    language, ct)
                 .ConfigureAwait(false));
         }
 
@@ -219,6 +220,9 @@ public static class PermitCoverageIssues
                 .ConfigureAwait(false);
 
         var bounds = await periods.FindPeriodBoundsAsync(documentId, periodKey.Value, ct).ConfigureAwait(false);
+        var yearNumbers = segmentsOf.Count == 0
+            ? null
+            : await Permits.History.YearNumbers.ReadAsync(periods, snapshot, documentId, periodKey, bounds, ct).ConfigureAwait(false);
         var messages = new List<ValidationMessage>();
 
         foreach (var (instance, rowId, rowCells) in byRow)
@@ -252,7 +256,7 @@ public static class PermitCoverageIssues
                 {
                     messages.AddRange(HistoryFindings(
                         table, instance, rowKey, column, entryId, segments, entries, parts, rowCells, months, calculatedOnly,
-                        periodKey, bounds, language));
+                        periodKey, bounds, yearNumbers?.AreOfAnotherMonth(table, instance.SheetCopyId, rowKey) == true, language));
                     continue;
                 }
 
@@ -308,6 +312,7 @@ public static class PermitCoverageIssues
         IReadOnlyList<DateOnly> calculatedOnly,
         PeriodKey periodKey,
         PeriodBounds? bounds,
+        bool ofAnotherMonth,
         string language)
     {
         var messages = new List<ValidationMessage>();
@@ -332,7 +337,7 @@ public static class PermitCoverageIssues
             }
         }
 
-        foreach (var unit in Permits.History.PermitHistoryReader.SplitUnits(table, periodKey, bounds, spans))
+        foreach (var unit in ofAnotherMonth ? [] : Permits.History.PermitHistoryReader.SplitUnits(table, periodKey, bounds, spans))
         {
             var inMonth = Permits.History.PermitTimeline.InUnit(spans, unit);
             var monthKey = unit.PartKey;
@@ -376,6 +381,7 @@ public static class PermitCoverageIssues
         IRowStore rows,
         IDocumentHeaderStore headers,
         IPeriodStore periods,
+        TemplateVersionSnapshot snapshot,
         Dictionary<int, TableDef> tables,
         Dictionary<int, List<ColumnDef>> permitColumnsOf,
         long documentId,
@@ -430,6 +436,7 @@ public static class PermitCoverageIssues
         var keys = await rows.GetRowIdsBatchAsync(ids, periodKey, ct).ConfigureAwait(false);
         (keys, slices) = await Security.LateRows
             .LeaveOutAsync(rows, Security.LateRowsOf.Month, periodKey, keys, slices, ct).ConfigureAwait(false);
+        var yearNumbers = await Permits.History.YearNumbers.ReadAsync(periods, snapshot, documentId, periodKey, bounds, ct).ConfigureAwait(false);
         var messages = new List<ValidationMessage>();
 
         foreach (var instance in relying)
@@ -438,7 +445,8 @@ public static class PermitCoverageIssues
             var keyOf = keys.TryGetValue(instance.TableInstanceId, out var map) ? map.ToDictionary(p => p.Value, p => p.Key) : [];
             foreach (var rowCells in (slices.GetValueOrDefault(instance.TableInstanceId) ?? []).GroupBy(c => c.Address.TableRowId))
             {
-                if (keyOf.GetValueOrDefault(rowCells.Key) is not { } rowKey)
+                if (keyOf.GetValueOrDefault(rowCells.Key) is not { } rowKey
+                    || yearNumbers.AreOfAnotherMonth(table, instance.SheetCopyId, rowKey))
                 {
                     continue;
                 }
