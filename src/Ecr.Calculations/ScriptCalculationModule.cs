@@ -218,6 +218,7 @@ public sealed class ScriptCalculationModule(
             methodology,
             documentId,
             periodKey,
+            new PeriodBounds(period.Start, period.End),
             units.Table,
             units.Codes,
             units.Ids,

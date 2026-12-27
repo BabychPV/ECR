@@ -375,4 +375,11 @@ public sealed record PeriodStateRef(int PeriodKey, Ecr.Domain.Enums.PeriodState 
 /// місяць означало б поділити на 28 днів замість 91 — усі <c>г/с</c> у звіті
 /// стали б утричі більшими (ФВ-16.11a, D-112).
 /// </remarks>
-public sealed record PeriodBounds(DateOnly PeriodStart, DateOnly PeriodEnd);
+public sealed record PeriodBounds(DateOnly PeriodStart, DateOnly PeriodEnd)
+{
+    /// <summary>
+    /// The calendar month of a period of one month; <c>null</c> - it is longer. The number of a period is not its month: 2 is also the second quarter.
+    /// </summary>
+    public int? SingleMonth
+        => PeriodStart.Year == PeriodEnd.Year && PeriodStart.Month == PeriodEnd.Month ? PeriodStart.Month : null;
+}

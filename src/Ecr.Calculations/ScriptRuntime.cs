@@ -91,6 +91,7 @@ public sealed class ScriptRuntime
     private readonly ScriptDataAccess _data;
     private readonly MethodologyDescriptor _descriptor;
     private readonly PeriodKey _periodKey;
+    private readonly PeriodBounds _dates;
     private readonly long _documentId;
 
     private readonly ConcurrentDictionary<long, Lazy<Task<InstanceData>>> _instances = new();
@@ -117,6 +118,7 @@ public sealed class ScriptRuntime
         MethodologyDescriptor descriptor,
         long documentId,
         PeriodKey periodKey,
+        PeriodBounds dates,
         UnitTable units,
         IReadOnlyDictionary<int, string> unitCodes,
         IReadOnlyDictionary<string, int> unitIds,
@@ -127,6 +129,7 @@ public sealed class ScriptRuntime
         _descriptor = descriptor;
         _documentId = documentId;
         _periodKey = periodKey;
+        _dates = dates;
         Units = units;
         UnitCodes = unitCodes;
         UnitIds = unitIds;
@@ -621,7 +624,7 @@ public sealed class ScriptRuntime
 
             IReadOnlyList<string> keys = [.. rowIds.OrderBy(r => r.Value).Select(r => r.Key)];
             var inputs = await _data.InputBuilder
-                .BuildAsync(instance.TableInstanceId, keys, _periodKey, _descriptor, ct, read)
+                .BuildAsync(instance.TableInstanceId, keys, _periodKey, _descriptor, ct, read, _dates)
                 .ConfigureAwait(false);
 
             foreach (var input in inputs)

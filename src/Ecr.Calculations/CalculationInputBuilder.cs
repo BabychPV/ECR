@@ -28,6 +28,9 @@ public sealed class CalculationInputBuilder(
     /// Зріз і ключі рядків, уже прочитані зіставленням правил (<see cref="RowMatchOutcome.Read"/>, AN-13 D4);
     /// беруться, лише якщо це той самий екземпляр і той самий період, інакше — власне читання.
     /// </param>
+    /// <param name="dates">
+    /// Dates of the period: a value kept by month is an argument only of a period of that month. <c>null</c> - the caller has months only.
+    /// </param>
     /// <remarks>
     /// ⚠ Пакетність принципова: читання по рядку не вкладається в бюджет
     /// 10 хвилин на річний перерахунок. Один <c>ReadSliceAsync</c> на таблицю,
@@ -39,7 +42,8 @@ public sealed class CalculationInputBuilder(
         PeriodKey periodKey,
         MethodologyDescriptor methodology,
         CancellationToken ct,
-        TableSliceRead? read = null)
+        TableSliceRead? read = null,
+        PeriodBounds? dates = null)
     {
         ArgumentNullException.ThrowIfNull(rowKeys);
         ArgumentNullException.ThrowIfNull(methodology);
@@ -80,10 +84,11 @@ public sealed class CalculationInputBuilder(
             .ToDictionary(g => g.Key, g => g.ToList());
 
         // ✎ LAND-YEAR L2a: псевдоніми місячних входів (`cfg.MonthInputAlias`, лише версії YearWithMonthColumns) — аргумент
-        // `@Alias` прогону місяця m бере значення місячної колонки m. Місяць — порядковий номер періоду прогону (у місячному
-        // проєкті = місяць); псевдонімів немає — жодної роботи.
-        var aliases = periodKey.Sequence is >= 1 and <= 12
-            ? snapshot.MonthInputAliasesFor(instance.TableDefId, periodKey.Sequence)
+        // `@Alias` прогону місяця m бере значення місячної колонки m. Місяць — з дат періоду, не з його номера; псевдонімів
+        // немає — жодної роботи. A quarter has several months and nobody says which of them is meant: it gets no value.
+        var month = dates is null ? periodKey.Sequence : dates.SingleMonth;
+        var aliases = month is >= 1 and <= 12
+            ? snapshot.MonthInputAliasesFor(instance.TableDefId, month.Value)
             : [];
 
         // ✎ integ-missing-inputs-optional: «місячні дані» = псевдоніми з РЕДАГОВНОЮ колонкою (конфігурація шаблону, не імена);
