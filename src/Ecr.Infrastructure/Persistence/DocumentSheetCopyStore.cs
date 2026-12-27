@@ -360,14 +360,19 @@ public sealed class DocumentSheetCopyStore(EcrDbContext db) : IDocumentSheetCopy
     /// commit (<see cref="CalculationResultStore.SwitchCurrentRunAsync"/>). The run is first: the deletion waits and then sees all its numbers.
     /// The deletion is first: the run waits, finds the copy gone and leaves its numbers out. It may already hold numbers it took over and has
     /// not committed; they are skipped here (READPAST), or the two would wait for each other. An edit never takes this row.
+    /// All copies of the group are taken, in the order of their ids as the run does: the ones after the deleted copy get a new number at the end.
     /// Taken late, after everything else that is deleted: from here on the deletion waits for nothing a run holds.
     /// </remarks>
     private async Task DeleteResultsAndInstancesAsync(long documentId, long sheetCopyId, List<int> periodKeys, CancellationToken ct)
     {
         await db.Database.ExecuteSqlAsync(
             $"""
-            DECLARE @copy bigint;
-            SELECT @copy = ds.Id FROM doc.DocumentSheet AS ds WITH (XLOCK, HOLDLOCK, ROWLOCK, FORCESEEK (PK_DocumentSheet (Id))) WHERE ds.Id = {sheetCopyId};
+            DECLARE @locked int;
+            SELECT @locked = COUNT(ds.CopyOrdinal)
+              FROM (SELECT TOP (2147483647) g.Id FROM doc.DocumentSheet AS me JOIN doc.DocumentSheet AS g ON g.CopyOfId = me.CopyOfId
+                     WHERE me.Id = {sheetCopyId} ORDER BY g.Id) AS copies
+             INNER LOOP JOIN doc.DocumentSheet AS ds WITH (XLOCK, HOLDLOCK, ROWLOCK, FORCESEEK (PK_DocumentSheet (Id))) ON ds.Id = copies.Id
+            OPTION (FORCE ORDER);
             """,
             ct).ConfigureAwait(false);
 

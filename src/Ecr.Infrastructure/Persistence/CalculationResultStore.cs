@@ -455,21 +455,23 @@ public sealed partial class CalculationResultStore(
         //
         // I24: the same command asks for the tables of a run of one document that are gone (project runs are not made any more). The row of a
         // copy is read with a shared lock until the commit: a deletion of the copy that is still open is waited for, one that comes later waits
-        // (DocumentSheetCopyStore). CopyOfId is asked for and not only the row: the foreign key would let the server leave the join out.
+        // (DocumentSheetCopyStore). The copies are gone through in the order of their ids (TOP keeps the order, the forced seek asks one after the
+        // other), as the deletion does, or each side could hold a copy the other waits for. CopyOfId is asked for and not only the row: the foreign key would let the server leave the join out.
         var (ofDocument, inMonth) = (run.DocumentId ?? 0L, run.PeriodKey ?? 0);
         var stored = await db.Database
             .SqlQuery<StoredRun>(
                 $"""
                 SELECT ru.Status, ru.PeriodKey,
                        (SELECT COUNT(*)
-                          FROM (SELECT DISTINCT cr.TableInstanceId AS Id FROM calc.CalculationResult AS cr
-                                 WHERE cr.PeriodKey = {inMonth} AND cr.DocumentId = {ofDocument} AND cr.CalculationRunId = {calculationRunId}
-                                   AND cr.TableInstanceId IS NOT NULL) AS own
-                         WHERE NOT EXISTS (SELECT 1 FROM doc.TableInstance AS ti WITH (FORCESEEK (PK_TableInstance (PeriodKey, Id)))
-                                             LEFT JOIN doc.DocumentSheet AS ds WITH (REPEATABLEREAD, ROWLOCK, FORCESEEK (PK_DocumentSheet (Id)))
-                                                    ON ds.Id = ti.SheetCopyId
-                                            WHERE ti.PeriodKey = {inMonth} AND ti.Id = own.Id
-                                              AND (ti.SheetCopyId IS NULL OR ds.CopyOfId IS NOT NULL))) AS GoneTables
+                          FROM (SELECT TOP (2147483647) ti.Id AS Found, ti.SheetCopyId
+                                  FROM (SELECT DISTINCT cr.TableInstanceId AS Id FROM calc.CalculationResult AS cr
+                                         WHERE cr.PeriodKey = {inMonth} AND cr.DocumentId = {ofDocument} AND cr.CalculationRunId = {calculationRunId}
+                                           AND cr.TableInstanceId IS NOT NULL) AS t
+                                  LEFT JOIN doc.TableInstance AS ti WITH (FORCESEEK (PK_TableInstance (PeriodKey, Id)))
+                                         ON ti.PeriodKey = {inMonth} AND ti.Id = t.Id
+                                 ORDER BY ti.SheetCopyId) AS own
+                          LEFT JOIN doc.DocumentSheet AS ds WITH (REPEATABLEREAD, ROWLOCK, FORCESEEK (PK_DocumentSheet (Id))) ON ds.Id = own.SheetCopyId
+                         WHERE own.Found IS NULL OR (own.SheetCopyId IS NOT NULL AND ds.CopyOfId IS NULL)) AS GoneTables
                   FROM calc.CalculationRun AS ru WITH (UPDLOCK, ROWLOCK) WHERE ru.Id = {calculationRunId}
                 """)
             .FirstOrDefaultAsync(ct)
