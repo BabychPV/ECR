@@ -122,7 +122,19 @@ internal sealed class MethodologyReaders
     private readonly record struct Binding(int MethodologyId, int TableDefId, int ColumnDefId, bool HasCopy);
 
     /// <summary>A table of a document in a year, and whether the document has a copy of its sheet (<see cref="MonthColumnReads.CopiedSheets"/>).</summary>
-    private sealed record TableOfDocument(long DocumentId, int Year, int TableDefId, bool HasCopy);
+    /// <param name="DocumentId">Document.</param>
+    /// <param name="Year">Year.</param>
+    /// <param name="TableDefId">Table.</param>
+    /// <param name="HasCopy">The document has a copy of the sheet.</param>
+    /// <param name="ByMonths">The project goes by months.</param>
+    private sealed record TableOfDocument(long DocumentId, int Year, int TableDefId, bool HasCopy, bool ByMonths);
+
+    private const string ByMonthsSql =
+        """
+        CAST(CASE WHEN EXISTS (SELECT 1 FROM doc.Document AS kd JOIN doc.Project AS kp ON kp.Id = kd.ProjectId AND kp.PeriodKind = 0
+                                WHERE kd.Id = i.DocumentId)
+                  THEN 1 ELSE 0 END AS bit) AS ByMonths
+        """;
 
     private const string HasCopySql =
         """
@@ -182,6 +194,11 @@ internal sealed class MethodologyReaders
         _taken = [.. versions.Where(v => ofVersion.Contains((Taken, v.Id))).Select(v => v.MethodologyId)];
     }
 
+    /// <summary>
+    /// The project of the document goes by months. In any other the year layout keeps nothing once a year: every period has its own copy (F245).
+    /// </summary>
+    public bool ByMonths { get; private set; } = true;
+
     /// <summary>Reads what the published methodologies bound to the tables of the document in the year read.</summary>
     /// <param name="db">Context.</param>
     /// <param name="documentId">Document.</param>
@@ -197,13 +214,15 @@ internal sealed class MethodologyReaders
         var yearKeys = string.Join(',', Enumerable.Range(1, 99).Select(sequence =>
             ((year * 100) + sequence).ToString(CultureInfo.InvariantCulture)));
         var sql = $$"""
-            SELECT DISTINCT i.DocumentId, {{year}} AS [Year], i.TableDefId, {{HasCopySql}}
+            SELECT DISTINCT i.DocumentId, {{year}} AS [Year], i.TableDefId, {{HasCopySql}}, {{ByMonthsSql}}
               FROM doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
              WHERE i.PeriodKey IN ({{yearKeys}}) AND i.DocumentId = {0}
             """;
         var tables = await db.Database.SqlQueryRaw<TableOfDocument>(sql, documentId).ToListAsync(ct).ConfigureAwait(false);
         var bindings = await BindingsOfAsync(db, [.. tables.Select(t => t.TableDefId)], ct).ConfigureAwait(false);
-        return await OfBindingsAsync(db, OfDocument(bindings, tables), ct).ConfigureAwait(false);
+        var readers = await OfBindingsAsync(db, OfDocument(bindings, tables), ct).ConfigureAwait(false);
+        readers.ByMonths = tables.TrueForAll(t => t.ByMonths);
+        return readers;
     }
 
     /// <summary>
@@ -220,7 +239,7 @@ internal sealed class MethodologyReaders
         var pairs = JsonSerializer.Serialize(asked.Select(a => new { d = a.DocumentId, y = a.Year }));
         var sequences = JsonSerializer.Serialize(Enumerable.Range(1, 99));
         var sql = $$"""
-            SELECT DISTINCT i.DocumentId, a.Y AS [Year], i.TableDefId, {{HasCopySql}}
+            SELECT DISTINCT i.DocumentId, a.Y AS [Year], i.TableDefId, {{HasCopySql}}, {{ByMonthsSql}}
               FROM OPENJSON({0}) WITH (D bigint '$.d', Y int '$.y') AS a
              CROSS JOIN OPENJSON({1}) AS n
              INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
@@ -237,10 +256,12 @@ internal sealed class MethodologyReaders
         {
             // ⛔ Not the tables alone: in a document with a copy of the sheet a month column counts in every month (MonthColumnReads.OnlyMonthOf).
             var own = OfDocument(bindings, tables[key]);
-            var same = string.Join(',', own.Select(b => (b.TableDefId, b.HasCopy)).Distinct().Order());
+            var byMonths = tables[key].All(t => t.ByMonths);
+            var same = $"{byMonths}:{string.Join(',', own.Select(b => (b.TableDefId, b.HasCopy)).Distinct().Order())}";
             if (!ofTables.TryGetValue(same, out var readers))
             {
                 ofTables[same] = readers = await OfBindingsAsync(db, own, ct).ConfigureAwait(false);
+                readers.ByMonths = byMonths;
             }
 
             result[key] = readers;
