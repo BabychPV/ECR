@@ -267,6 +267,13 @@ public interface IPeriodStore
     public Task<Ecr.Domain.Enums.PeriodKind?> FindPeriodKindAsync(long documentId, CancellationToken ct)
         => Task.FromResult<Ecr.Domain.Enums.PeriodKind?>(null);
 
+    /// <summary>The same for many documents, in one command; a document that is gone is not in the answer.</summary>
+    /// <param name="documentIds">Documents.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyDictionary<long, Ecr.Domain.Enums.PeriodKind>> FindPeriodKindsAsync(
+        IReadOnlyCollection<long> documentIds, CancellationToken ct)
+        => Task.FromResult<IReadOnlyDictionary<long, Ecr.Domain.Enums.PeriodKind>>(new Dictionary<long, Ecr.Domain.Enums.PeriodKind>());
+
     /// <summary>
     /// ✎ integ-calc-trigger-batch (D-118, пакет): <see cref="IsDocumentProjectArchivedOrArchivingAsync"/> для багатьох
     /// документів — ті, чий проєкт архівований або архівується.

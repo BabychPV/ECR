@@ -29,6 +29,8 @@ interface Preview {
   readonly warnings?: string[];
   /** ✎ b29 AC-5: видалення проєкту порціями обірвалось — видалено N з M. */
   readonly incomplete?: { deleted: number; total: number } | null;
+  /** `PeriodKind` of the project; months without it. */
+  readonly periodKind?: string;
   /** ✎ b29 AC-5: POST /purge відмовляє 409 (збій посередині). */
   readonly purgeFails?: boolean;
   /** ✎ project-window (§7.8): дані потоків розрахунку за місяці проєкту. */
@@ -135,7 +137,7 @@ function respond(
         return json({
           items: [
             {
-              id: 7, code: 'HSE401_2026', status: 'Active', periodKind: 'Monthly', periodCount: 12, currentPeriodId: null,
+              id: 7, code: 'HSE401_2026', status: 'Active', periodKind: preview.periodKind ?? 'Monthly', periodCount: 12, currentPeriodId: null,
               timeZoneId: 'Asia/Aqtau', purgeIncomplete: preview.incomplete ?? null,
             },
           ],
@@ -175,6 +177,19 @@ afterEach(() => {
 });
 
 describe('ProjectLifecycleTab: Delete project with all data (✎ 25.11)', () => {
+  it(
+    'the periods of a project of quarters are named as quarters',
+    async () => {
+      respond(Admin, { blocker: null, dependants: [], periodKind: 'Quarterly' });
+      show();
+
+      const dialog = await openDialog();
+      await waitFor(() => expect(dialog.textContent).toContain('periods.quarterOf (quarter=2, year=2026)'));
+      expect(dialog.textContent).not.toMatch(/January|February/);
+    },
+    Slow,
+  );
+
   it(
     'без права Project.DeleteWithData рядка немає (Project.Manage не досить)',
     async () => {

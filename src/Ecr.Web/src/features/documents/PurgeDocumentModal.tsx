@@ -3,7 +3,7 @@ import { Alert, Anchor, Button, Code, Group, List, Loader, Modal, Stack, Text, T
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
-import { formatPeriodKey } from '@/shared/format/periodKey';
+import { useProjectPeriodName } from '@/features/projects/projectPeriodName';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showApiError, showDone } from '@/shared/ui/notify';
@@ -52,6 +52,7 @@ export default function PurgeDocumentModal({ documentId, code, opened, onClose }
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const preview = useDocumentPurgePreview(documentId, opened);
+  const periodName = useProjectPeriodName(opened);
   const purge = usePurgeDocument(documentId, async () => {
     onClose();
     // ⚠ First the list, then the navigation; the document cache — after the navigation (as in `DeleteDocumentHost`).
@@ -101,7 +102,7 @@ export default function PurgeDocumentModal({ documentId, code, opened, onClose }
             {data.archivedPeriodKeys.length > 0 || data.blocker === 'err.ECR-DOC-0409.purgeArchived' ? (
               <Alert color="statusWarning" data-purge-blocker="archived">
                 {t('documents.purge.archived', {
-                  periods: data.archivedPeriodKeys.map((k) => formatPeriodKey(k)).join(', ') || '—',
+                  periods: data.archivedPeriodKeys.map((k) => periodName(k, data)).join(', ') || '—',
                 })}
               </Alert>
             ) : null}
@@ -151,13 +152,13 @@ export default function PurgeDocumentModal({ documentId, code, opened, onClose }
             </Text>
             {data.dataMonths.length > 0 && (
               <Text size="sm" c="dimmed">
-                {t('documents.purge.months', { months: data.dataMonths.map((k) => formatPeriodKey(k)).join(', ') })}
+                {t('documents.purge.months', { months: data.dataMonths.map((k) => periodName(k, data)).join(', ') })}
               </Text>
             )}
             {data.approvedMonths.length > 0 && (
               <Text size="sm" fw={500} data-purge-approved-months="">
                 {t('documents.purge.approvedMonths', {
-                  months: data.approvedMonths.map((k) => formatPeriodKey(k)).join(', '),
+                  months: data.approvedMonths.map((k) => periodName(k, data)).join(', '),
                 })}
               </Text>
             )}

@@ -351,7 +351,8 @@ function CellEditRow({
 }
 
 function WorkflowRow({ item, month }: { item: SheetActivityItem; month: JSX.Element | null }): JSX.Element {
-  const reason = countsSourceValues(item.action) ? sourceRefreshText(item.reason) : approvalReasonText(item.reason);
+  const periodName = usePeriodName();
+  const reason = countsSourceValues(item.action) ? sourceRefreshText(item.reason) : approvalReasonText(item.reason, periodName);
   const clipped = reason.length > SheetLogReasonMax ? `${reason.slice(0, SheetLogReasonMax)}…` : reason;
 
   return (

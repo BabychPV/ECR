@@ -1,7 +1,9 @@
+import type { JSX, ReactNode } from 'react';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { theme } from '@/shared/theme/theme';
 import { SourceImpactModal } from '../SourceImpactModal';
 import type { SourceImpact } from '../sourceImpact';
@@ -14,6 +16,16 @@ import type { SourceImpact } from '../sourceImpact';
  */
 
 afterEach(cleanup);
+
+const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+function Providers({ children }: { readonly children: ReactNode }): JSX.Element {
+  return (
+    <QueryClientProvider client={client}>
+      <MantineProvider theme={theme}>{children}</MantineProvider>
+    </QueryClientProvider>
+  );
+}
 
 function impact(overrides: Partial<SourceImpact> = {}): SourceImpact {
   return {
@@ -38,9 +50,9 @@ function impact(overrides: Partial<SourceImpact> = {}): SourceImpact {
 
 function show(value: SourceImpact | null, onConfirm = vi.fn(), onClose = vi.fn(), action: 'approve' | 'reopen' | 'edit' = 'reopen') {
   render(
-    <MantineProvider theme={theme}>
+    <Providers>
       <SourceImpactModal opened action={action} impact={value} onConfirm={onConfirm} onClose={onClose} />
-    </MantineProvider>,
+    </Providers>,
   );
 
   return { onConfirm, onClose };
@@ -287,9 +299,9 @@ describe('SourceImpactModal: перекриття «й затверджені» 
   it('F13: при повторному відкритті причина й галочка «й затверджені» очищені — причина попередньої дії не підписує наступну', async () => {
     const value = impact({ canRecalculateApproved: true, policy: 'ConfirmWithReason', reasonRequired: true });
     const view = (opened: boolean) => (
-      <MantineProvider theme={theme}>
+      <Providers>
         <SourceImpactModal opened={opened} action="reopen" impact={value} onConfirm={vi.fn()} onClose={vi.fn()} />
-      </MantineProvider>
+      </Providers>
     );
     const { rerender } = render(view(true));
 
@@ -319,9 +331,9 @@ describe('SourceImpactModal: перекриття «й затверджені» 
     // block the button, so without this guard a quick double click would send the confirmation twice.
     const onConfirm = vi.fn();
     render(
-      <MantineProvider theme={theme}>
+      <Providers>
         <SourceImpactModal opened action="reopen" impact={impact()} isPending onConfirm={onConfirm} onClose={vi.fn()} />
-      </MantineProvider>,
+      </Providers>,
     );
 
     fireEvent.click(await screen.findByTestId('source-impact-confirm'));

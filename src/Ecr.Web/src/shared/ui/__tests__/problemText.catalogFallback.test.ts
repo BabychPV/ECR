@@ -102,6 +102,16 @@ describe('problemText: сервер без каталогу — текст із 
     expect(shown.detail).toBe('Month January 2026 of HSE400_2026M is not approved.');
   });
 
+  // Red before the fix: the first quarter and the year of a source were "January 2026".
+  it.each([
+    ['Monthly', 'January 2026'],
+    ['Quarterly', 'Q1 2026'],
+    ['Yearly', '2026'],
+  ])('the period of a source is named by the kind of its project: %s', (periodKind, name) => {
+    const messageKey = 'err.ECR-SUB-4221.sourceMonthNotApproved';
+    expect(detailOf({ messageKey, sourcePeriodKey: '202601', sourceProjectCode: 'P7', periodKind })).toBe(`Month ${name} of P7 is not approved.`);
+  });
+
   function detailOf(extensions2: Record<string, unknown>): string | null {
     const errorCode = String(extensions2['messageKey']).split('.')[1]!;
     return problemText(new EcrApiError({ title: errorCode, status: 409, errorCode, correlationId: 'cid-5', extensions2 })).detail;

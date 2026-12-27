@@ -5,7 +5,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { statusKey } from '@/shared/ui/StatusBadge';
 import { PeriodPicker } from '@/shared/ui/PeriodPicker';
-import { formatPeriodKey } from '@/shared/format';
+import { useProjectPeriodName } from '@/features/projects/projectPeriodName';
 import { t } from '@/shared/i18n';
 import { rowKeyText } from '@/features/grid/rowKeyText';
 import { useSettledAction } from '@/features/grid/settleEdits';
@@ -549,10 +549,10 @@ function OverwriteOffer({ report, busy, onYes, onNo }: OverwriteOfferProps): JSX
 }
 
 /** One submitted or approved sheet of a month, with the words of the page for the month and the state. */
-function lockedItemText(item: LockedItem): string {
+function lockedItemText(item: LockedItem, name: (periodKey: number) => string): string {
   return t('documents.migrateLockedItem', {
     sheet: item.sheetCode,
-    period: formatPeriodKey(item.periodKey),
+    period: name(item.periodKey),
     status: t(statusKey('sheet', item.status)),
   });
 }
@@ -577,6 +577,8 @@ function MoreSheets({ total, shown, unseen, of }: {
 
 /** Dry run report: how many documents, what will move, what will hinder. */
 function MigrationReport({ report }: { readonly report: VersionMigrationReport }): JSX.Element {
+  const periodName = useProjectPeriodName();
+  const name = (periodKey: number): string => periodName(periodKey, report);
   // The warning about typed numbers sends the person to this list, so their columns are in it also when others come first.
   const typed = report.items.slice(ShownItems).filter((item) => item.kind === TypedNotRecognised).slice(0, ShownItems);
   const shown = [...report.items.slice(0, ShownItems), ...typed];
@@ -601,7 +603,7 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
 
       {report.range === 'FromMonth' && report.effectiveFromPeriodKey != null && (
         <Text size="sm" data-migrate-effective={String(report.effectiveFromPeriodKey)}>
-          {t('documents.migrateEffectiveFrom', { period: formatPeriodKey(report.effectiveFromPeriodKey) })}
+          {t('documents.migrateEffectiveFrom', { period: name(report.effectiveFromPeriodKey) })}
         </Text>
       )}
 
@@ -609,8 +611,8 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
         // Q-17 "year family": the requested X does not match the real start - the person must see it BEFORE applying.
         <Alert color="statusWarning" data-migrate-warn-january="">
           {t('documents.migrateWarnEffectiveFromJanuary', {
-            requested: report.fromPeriodKey != null ? formatPeriodKey(report.fromPeriodKey) : '',
-            effective: report.effectiveFromPeriodKey != null ? formatPeriodKey(report.effectiveFromPeriodKey) : '',
+            requested: report.fromPeriodKey != null ? name(report.fromPeriodKey) : '',
+            effective: report.effectiveFromPeriodKey != null ? name(report.effectiveFromPeriodKey) : '',
           })}
         </Alert>
       )}
@@ -695,7 +697,7 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
                     target="_blank"
                     rel="noreferrer"
                   >
-                    {lockedItemText(item)}
+                    {lockedItemText(item, name)}
                   </Anchor>
                 ))}
                 <MoreSheets total={report.lockedSheetsAffected ?? 0} shown={affected.length} unseen={unseen} of="locked" />
@@ -706,7 +708,7 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
                 <Text size="sm">{t('documents.migrateLockedOverrides', { count: report.lockedOverridesLost ?? 0 })}</Text>
                 {overridden.map((item) => (
                   <Text size="xs" key={`o|${String(item.documentId)}|${item.sheetCode}|${String(item.periodKey)}`}>
-                    {lockedItemText(item)}
+                    {lockedItemText(item, name)}
                   </Text>
                 ))}
                 <MoreSheets total={report.lockedOverrideSheets ?? overridden.length} shown={overridden.length} unseen={unseen} of="overrides" />

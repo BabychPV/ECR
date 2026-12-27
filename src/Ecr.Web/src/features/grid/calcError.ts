@@ -3,7 +3,7 @@ import type { components } from '@/api/schema';
 import { t } from '@/shared/i18n';
 import { isOpaqueRowKey } from './rowKeyText';
 import { formatDateTime } from '@/shared/format/datetime';
-import { formatPeriodKey } from '@/shared/format/periodKey';
+import { periodNameOf, type PeriodName } from '@/features/documents/documentPeriod';
 
 /**
  * ✎ C-1 (D-475): cell formula error state (server: `slice.calcErrors`, key `"{rowKey}:{columnCode}"`).
@@ -93,21 +93,21 @@ export function calcErrorSourceText(source: components['schemas']['FormulaErrorS
     : `${source.tableCode} · ${source.columnCode} (${source.rowKey})`;
 }
 
-/** Changed cell of a mark: usually in another month, so the month is named. */
-export function changedCellText(source: components['schemas']['FormulaErrorSourceDto']): string {
+/** Changed cell of a mark: usually in another period, so the period is named. */
+export function changedCellText(source: components['schemas']['FormulaErrorSourceDto'], nameOf: PeriodName = periodNameOf): string {
   const cell = calcErrorSourceText(source);
-  return source.periodKey === null || source.periodKey === undefined ? cell : `${cell} · ${formatPeriodKey(source.periodKey)}`;
+  return source.periodKey === null || source.periodKey === undefined ? cell : `${cell} · ${nameOf(source.periodKey)}`;
 }
 
 /** Hint text (`title`): the state — in words, not only a line. */
-export function calcErrorHint(error: CellCalcError): string {
+export function calcErrorHint(error: CellCalcError, nameOf: PeriodName = periodNameOf): string {
   const when = formatDateTime(error.since);
   if (isNotCalculated(error)) return t('grid.calcError.notCalculated', { when });
   if (isYearNumber(error)) return t('grid.calcError.yearNumber', { when });
   if (isApprovedNumber(error)) {
     return error.source === null || error.source === undefined
       ? t('grid.calcError.approvedHidden', { when })
-      : t('grid.calcError.approved', { source: changedCellText(error.source), when });
+      : t('grid.calcError.approved', { source: changedCellText(error.source, nameOf), when });
   }
 
   if (error.kind === 'Blocked') {

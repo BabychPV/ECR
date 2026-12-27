@@ -27,6 +27,31 @@ public sealed class PeriodParameterLocalizationTests
         Assert.Equal("202601", result["other"]); // чужі підстановки не чіпає
     }
 
+    /// <summary>The number of a period is a month, a quarter or a year: the kind of the project says which.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait("Finding", "J17")]
+    [InlineData("Monthly", "202601", "January 2026")]
+    [InlineData("Quarterly", "202601", "Q1 2026")]
+    [InlineData("Yearly", "202601", "2026")]
+    [InlineData("Custom", "202613", "Period 13 of 2026")]
+    [InlineData("Quarterly", "202605", "202605")] // no fifth quarter
+    public void The_key_of_a_source_period_is_named_by_the_kind_of_its_project(string kind, string raw, string expected)
+    {
+        var catalog = new UiStringCatalog("en", 1, new Dictionary<string, string>
+        {
+            ["periods.monthOf"] = "{month} {year}",
+            ["periods.month.1"] = "January",
+            ["periods.quarterOf"] = "Q{quarter} {year}",
+            ["periods.customOf"] = "Period {sequence} of {year}",
+        });
+
+        var result = UiStringResolver.WithLocalizedPeriods(
+            catalog, new Dictionary<string, string> { ["sourcePeriodKey"] = raw, ["periodKind"] = kind });
+
+        Assert.Equal(expected, result["sourcePeriodKey"]);
+    }
+
     /// <summary>G01-E5: a period of a project needs its kind: 202601 is a month of one project and a quarter of another.</summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
