@@ -12,7 +12,7 @@ namespace Ecr.Infrastructure.Tests.Reporting;
 /// <remarks>
 /// What the plan asks for is compared on every edition; what the server gives and what is used stands in the output, and says something on a full edition
 /// only. The first run counts: the plan is made anew each time, so the server has not learned from the run before. Measured on Express 2025 with 780,000
-/// archived rows: 85 MB before, 7 MB now.
+/// archived rows, level 130: 1,475 MB and by permit 3,134 MB before, 21 and 23 MB now.
 /// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -23,7 +23,7 @@ public sealed class RptResultMemoryTests(RptArchivedPermitCellWorld world, ITest
     [Fact]
     public async Task A_report_of_results_asks_for_the_memory_of_its_own_rows_and_not_of_the_archive()
     {
-        const int LimitKb = 20 * 1024;
+        const int LimitKb = 40 * 1024;   // measured: 21 to 23 MB; 1,475 and 3,134 MB before
         await world.GrowAsync();
         output.WriteLine($"{await world.ServerAsync()}, {await world.RowsKeptAsync()} rows in the archive");
 

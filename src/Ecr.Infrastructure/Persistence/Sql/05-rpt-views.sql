@@ -4745,14 +4745,21 @@ SELECT r.Id AS SourceSubstanceId, a.PermitId, a.SourceId, s.NaeId, s.NaeCode, a.
 GO
 
 -- F161: the number of a permit as people write it: the field with the role permit.number, whatever its code is. As in rpt.v_Permit, it is that of today.
+CREATE OR ALTER FUNCTION rpt.fn_PermitNumbers (@EntryId int)
+RETURNS TABLE
+AS
+RETURN
+    SELECT v.ValueString AS PermitNumber
+      FROM dic.RegistryValue AS v
+      JOIN cfg.RegistryFieldDef AS f ON f.Id = v.RegistryFieldDefId AND f.SystemRole = N'permit.number'
+     WHERE v.RegistryEntryId = @EntryId AND v.ValueString IS NOT NULL;
+GO
+-- One number for a permit: the greatest. The views of results take it from rpt.fn_PermitNumbers by a TOP, so that the server doesn't group the numbers of all permits.
 CREATE OR ALTER FUNCTION rpt.fn_PermitNumber (@EntryId int)
 RETURNS TABLE
 AS
 RETURN
-    SELECT MAX(v.ValueString) AS PermitNumber
-      FROM dic.RegistryValue AS v
-      JOIN cfg.RegistryFieldDef AS f ON f.Id = v.RegistryFieldDefId AND f.SystemRole = N'permit.number'
-     WHERE v.RegistryEntryId = @EntryId;
+    SELECT MAX(n.PermitNumber) AS PermitNumber FROM rpt.fn_PermitNumbers(@EntryId) AS n;
 GO
 
 -- F222: the table under which the permit changes of a document lie now. They belong to the document and not to a month: when a template is moved from a month
@@ -5973,16 +5980,17 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
        CASE cr.Kind WHEN 0 THEN N'Output' WHEN 1 THEN N'Intermediate' END AS KindName,
        cr.CalculationRunId, hr.FinishedAt AS RunFinishedAt,
        cr.TableInstanceId,
-       sd.Code AS SheetCode, COALESCE(own.Names, sd.NameL10n) AS SheetNameL10n,
-       td.Code AS TableCode, td.NameL10n AS TableNameL10n,
+       sd.Code AS SheetCode, nm.SheetNames AS SheetNameL10n,
+       td.Code AS TableCode, nm.TableNames AS TableNameL10n,
        CASE WHEN td.Id IS NOT NULL THEN CAST(COALESCE(dsh.CopyOrdinal, 1) AS smallint) END AS SheetCopyOrdinal,
        CASE WHEN td.Id IS NOT NULL THEN CAST(COALESCE(a.Status, 0) AS tinyint) END AS Status,
-       rwd.LabelL10n AS RowNameL10n,
-       sub.Code AS SubstanceCode, sub.DisplayL10n AS SubstanceNameL10n,
-       CAST(CASE WHEN EXISTS (SELECT 1 FROM rpt.fn_ArchivedMonths() AS am WHERE am.ProjectId = run.ProjectId AND am.PeriodKey = cr.PeriodKey)
-                 THEN 1 ELSE 0 END AS bit) AS IsArchived,
+       nm.RowNames AS RowNameL10n,
+       sub.Code AS SubstanceCode, nm.SubstanceNames AS SubstanceNameL10n,
+       CAST(ISNULL((SELECT TOP (1) 1 FROM rpt.fn_ArchivedMonths() AS am WHERE am.ProjectId = run.ProjectId AND am.PeriodKey = cr.PeriodKey AND cr.Id <> 0), 0)
+            AS bit) AS IsArchived,
        tv.WorkflowMode AS _WorkflowMode,   -- 1: a template without approval, its Status stays 0 (as in rpt.v_DocumentCells)
-       pm.PermitId, pe.Code AS PermitEntryCode, COALESCE((SELECT pno.PermitNumber FROM rpt.fn_PermitNumber(pe.Id) AS pno), pe.Code) AS PermitNumber, pm.PermitSource,
+       pm.PermitId, nm.PermitCode AS PermitEntryCode,
+       ISNULL((SELECT TOP (1) pno.PermitNumber FROM rpt.fn_PermitNumbers(pm.PermitId) AS pno WHERE cr.Id <> 0 ORDER BY pno.PermitNumber DESC), nm.PermitCode) AS PermitNumber, pm.PermitSource,
        td.Id AS _TableDefId, COALESCE(ti.SheetCopyId, ta.SheetCopyId) AS _SheetCopyId   -- the place of the result, for rpt.v_CalculationResultByPermit
   FROM arc.v_CalcResultEff     AS cr
   JOIN arc.v_CalcRunEff        AS run ON run.Id = cr.CalculationRunId AND run.Status = N'Current'
@@ -6000,12 +6008,10 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
   LEFT JOIN cfg.SheetDef       AS sd  ON sd.Id = td.SheetDefId
   LEFT JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
   LEFT JOIN doc.DocumentSheet  AS dsh ON dsh.Id = COALESCE(ti.SheetCopyId, ta.SheetCopyId)
-  LEFT JOIN rpt.fn_OwnSheetNames() AS own ON own.DocumentId = cr.DocumentId AND own.SheetDefId = td.SheetDefId
   LEFT JOIN (SELECT s.DocumentId, s.SheetDefId, s.PeriodKey, ISNULL(s.SheetCopyId, 0) AS SheetCopyKey, MAX(s.Status) AS Status
                FROM wf.ApprovalState AS s GROUP BY s.DocumentId, s.SheetDefId, s.PeriodKey, ISNULL(s.SheetCopyId, 0)) AS a
          ON a.DocumentId = cr.DocumentId AND a.SheetDefId = td.SheetDefId AND a.PeriodKey = cr.PeriodKey
         AND a.SheetCopyKey = COALESCE(ti.SheetCopyId, ta.SheetCopyId, 0)
-  LEFT JOIN cfg.RowDef         AS rwd ON rwd.TableDefId = td.Id AND rwd.RowKey = cr.SourceRowKey
   LEFT JOIN dic.RegistryEntry  AS sub ON sub.Id = cr.SubstanceEntryId
   -- F171: a calculated number is not divided, it belongs whole to the permit of the last day.
   LEFT JOIN doc.ProjectTemplate AS pt ON pt.ProjectId = pr.Id AND pt.TemplateId = d.TemplateId
@@ -6035,7 +6041,15 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
  CROSS APPLY (SELECT CASE WHEN pw.PermitId IS NOT NULL THEN pw.PermitId WHEN bo.ValueRegistryEntryId IS NOT NULL THEN bo.ValueRegistryEntryId
                           ELSE CAST(CASE WHEN yl.MonthAndPermit IS NULL OR byr.MonthAndPermit > yl.MonthAndPermit THEN byr.MonthAndPermit
                                          ELSE yl.MonthAndPermit END % 4294967296 AS int) END AS PermitId, pw.PermitSource) AS pm
-  LEFT JOIN dic.RegistryEntry  AS pe  ON pe.Id = pm.PermitId
+  -- The names come last, one search by key each. Joined, they went through every sort and hash on the way, and the server reserved memory for the longest
+  -- name each of them may have: 1.5 GB for a report of a thousand results that used 5 MB. A sort alone, to have equal keys side by side for a lookup,
+  -- asked for 150 MB, however few rows it held; a lookup that also asks for the result (cr.Id <> 0, always true) is of no two rows, and no sort is made.
+ OUTER APPLY (SELECT TOP (1) ISNULL((SELECT own.Names FROM rpt.fn_OwnSheetNames() AS own WHERE own.DocumentId = cr.DocumentId AND own.SheetDefId = td.SheetDefId),
+                                    (SELECT x.NameL10n FROM cfg.SheetDef AS x WHERE x.Id = td.SheetDefId)) AS SheetNames,   -- not COALESCE: it looks twice
+                     (SELECT x.NameL10n FROM cfg.TableDef AS x WHERE x.Id = td.Id) AS TableNames,
+                     (SELECT x.LabelL10n FROM cfg.RowDef AS x WHERE x.TableDefId = td.Id AND x.RowKey = cr.SourceRowKey) AS RowNames,
+                     (SELECT x.DisplayL10n FROM dic.RegistryEntry AS x WHERE x.Id = cr.SubstanceEntryId) AS SubstanceNames,
+                     (SELECT x.Code FROM dic.RegistryEntry AS x WHERE x.Id = pm.PermitId) AS PermitCode) AS nm
  -- R4: a row hidden in an approved month is no part of it, and neither are its numbers; shown again, it has them back.
  WHERE NOT EXISTS (SELECT 1 FROM rpt.fn_HiddenRows() AS h
                     WHERE h.PeriodKey = cr.PeriodKey AND h.TableInstanceId = cr.TableInstanceId AND h.RowKey = cr.SourceRowKey);
@@ -6131,7 +6145,8 @@ SELECT r.ResultId, r.ProjectId, r.ProjectCode, r.DocumentId, r.DocumentKey, r.Pe
        r.TableNameL10n, r.SheetCopyOrdinal, r.Status, r.RowNameL10n, r.SubstanceCode, r.SubstanceNameL10n, r.IsArchived, r._WorkflowMode,
        CASE WHEN pp.PartNo > 0 THEN pp.RegistryEntryId ELSE r.PermitId END AS PermitId,
        CASE WHEN pp.PartNo > 0 THEN pe.Code ELSE r.PermitEntryCode END AS PermitEntryCode,
-       CASE WHEN pp.PartNo > 0 THEN COALESCE((SELECT pno.PermitNumber FROM rpt.fn_PermitNumber(pe.Id) AS pno), pe.Code) ELSE r.PermitNumber END AS PermitNumber,
+       CASE WHEN pp.PartNo > 0 THEN ISNULL((SELECT TOP (1) pno.PermitNumber FROM rpt.fn_PermitNumbers(pp.RegistryEntryId) AS pno WHERE r.ResultId <> 0
+                                               ORDER BY pno.PermitNumber DESC), pe.Code) ELSE r.PermitNumber END AS PermitNumber,
        r.PermitSource,
        CAST(CASE WHEN pp.PartNo > 0 THEN 1 ELSE 0 END AS bit) AS IsPart, NULLIF(pp.PartNo, 0) AS PartNo,
        CASE WHEN pp.PartNo > 0 THEN pp.DayFrom END AS DayFrom, CASE WHEN pp.PartNo > 0 THEN pp.DayTo END AS DayTo,
@@ -6140,7 +6155,7 @@ SELECT r.ResultId, r.ProjectId, r.ProjectCode, r.DocumentId, r.DocumentKey, r.Pe
   FROM rpt.v_CalculationResult AS r
  OUTER APPLY rpt.fn_PartsOfResult(r.ProjectId, r.DocumentId, r._TableDefId, r._SheetCopyId, r.TableInstanceId, r.SourceRowKey, r.PeriodKey, r.MethodologyId,
                                   r.OutputCode, r.SubstanceEntryId, r.Value) AS pp
-  LEFT JOIN dic.RegistryEntry AS pe ON pe.Id = CASE WHEN pp.PartNo > 0 THEN pp.RegistryEntryId END;
+ OUTER APPLY (SELECT TOP (1) x.Code FROM dic.RegistryEntry AS x WHERE pp.PartNo > 0 AND x.Id = pp.RegistryEntryId AND r.ResultId <> 0) AS pe;
 GO
 -- Of an older version: rpt.fn_ArchivedLeftovers has no reader any more, the permit of an archived row is looked for in the month that owns it.
 DROP FUNCTION IF EXISTS rpt.fn_ArchivedLeftovers;
