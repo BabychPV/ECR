@@ -42,6 +42,31 @@ const sentFor = (page: Page, rowKey: string): Promise<string> =>
     rowKey,
   );
 
+/**
+ * What replaced the page while it was used: a loss is the table's fault only if the page is still the same one. Every loss had also lost the save made
+ * before it (`__standPatches` was empty), so the page had been loaded again or left.
+ */
+function watch(page: Page): { readonly same: () => Promise<boolean>; readonly loaded: () => Promise<void>; readonly story: () => string } {
+  let events: string[] = [];
+  let from = Date.now();
+  const note = (what: string): void => { events.push(`${String(Date.now() - from)} ms ${what}`); };
+  page.on('framenavigated', (frame) => { if (frame === page.mainFrame()) note(`page ${frame.url()}`); });
+  page.on('console', (message) => { if (message.type() === 'error' || message.text().includes('[vite]')) note(`console ${message.text().slice(0, 200)}`); });
+  page.on('pageerror', (error) => { note(`error ${error.message.slice(0, 200)}`); });
+  page.on('response', (response) => { if (response.status() >= 400) note(`${String(response.status())} ${new URL(response.url()).pathname}`); });
+  page.on('websocket', (socket) => { socket.on('close', () => { note(`socket closed ${new URL(socket.url()).pathname}`); }); });
+
+  return {
+    same: () => page.evaluate(() => (window as unknown as { __sameLoad?: true }).__sameLoad === true).catch(() => false),
+    loaded: async () => {
+      await page.evaluate(() => { (window as unknown as { __sameLoad?: true }).__sameLoad = true; });
+      events = [];
+      from = Date.now();
+    },
+    story: () => events.join('; '),
+  };
+}
+
 async function click(page: Page, row: number): Promise<void> {
   const box = await cell(page, row).boundingBox();
   if (box === null) throw new Error(`row ${String(row)} is not on the screen`);
@@ -60,6 +85,7 @@ for (const kind of kinds) {
     }
     const seen: Record<string, number> = {};
     const lost: string[] = [];
+    const watched = watch(page);
     let used = kind.rows;
     for (const pause of PausesMs) {
       for (let round = 0; round < (kind.hidden === true ? Math.ceil(Rounds / 2) : Rounds); round += 1) {
@@ -68,6 +94,7 @@ for (const kind of kinds) {
           await expect(cell(page, 1)).toBeVisible({ timeout: 60_000 });
           if (kind.slower !== undefined) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: kind.slower });
           if (kind.settle > 0) await page.waitForTimeout(kind.settle);
+          await watched.loaded();
           used = 0;
         }
         const row = kind.before === undefined ? used + 1 : used * 2 + 2;
@@ -98,8 +125,8 @@ for (const kind of kinds) {
         const others = await page.evaluate(() => JSON.stringify((window as unknown as { __standPatches?: unknown[] }).__standPatches ?? []).slice(-160));
         const told = (await page.locator('.mantine-Notification-root').count()) > 0;
         if (result === '') {
-          result = `LOST${told ? ', told' : ', without a word'}`;
-          lost.push(`${String(pause)} ms, row ${String(row + 1)}: ${result}; opened ${String(opened)}; last ${others}`);
+          result = (await watched.same()) ? `LOST${told ? ', told' : ', without a word'}` : 'THE PAGE WAS REPLACED';
+          lost.push(`${String(pause)} ms, row ${String(row + 1)}: ${result}; opened ${String(opened)}; last ${others}; seen since the page was loaded: ${watched.story()}`);
           used = kind.rows; // a clean page after a loss
         }
         const key = `${String(pause)} ms: ${result}${opened === false ? ' (the first Enter had not opened the field yet)' : ''}`;
@@ -107,6 +134,8 @@ for (const kind of kinds) {
       }
     }
     console.log(`[enterThenType] ${kind.name}: ${JSON.stringify(seen)}`);
+    const unanswered = await page.evaluate(() => (window as unknown as { __standUnanswered?: string[] }).__standUnanswered ?? []);
+    expect(unanswered, 'reads the stand page does not answer').toEqual([]);
     expect(lost, lost.join('\n')).toEqual([]);
   });
 }

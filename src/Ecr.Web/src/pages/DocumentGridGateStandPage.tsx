@@ -38,6 +38,8 @@ interface StandWindow {
   /** integ-table-filter-sort: navigation to a stand row (as from Issues), `e2e/tableQueryFilterSort.spec.ts`. */
   __standNavigate?: (rowKey: string) => void;
   __standFetchInstalled?: boolean;
+  /** Reads the page does not answer and the real API refused: without a session the refusal would lead to the login, in the middle of a test. */
+  __standUnanswered?: string[];
 }
 
 const standWindow = window as unknown as StandWindow;
@@ -422,7 +424,11 @@ function installStandServer(): void {
       });
     }
 
-    return original(input, init);
+    const answer = await original(input, init);
+    if (answer.status !== 401 || !path.startsWith('/api/')) return answer;
+    (standWindow.__standUnanswered ??= []).push(`${init?.method ?? 'GET'} ${path}`);
+
+    return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } });
   };
 }
 
