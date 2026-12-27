@@ -129,6 +129,7 @@ internal sealed class ScriptRowRun(
 
     private Flow ExecuteBlock(ScriptBlock block)
     {
+        var outer = context.ConditionCount;
         context.PushScope();
         try
         {
@@ -145,6 +146,7 @@ internal sealed class ScriptRowRun(
         finally
         {
             context.PopScope();
+            context.LeaveConditions(outer);
         }
     }
 
@@ -158,7 +160,7 @@ internal sealed class ScriptRowRun(
             return Flow.Skip;
         }
 
-        context.ForgetTableReads();
+        context.StartStatement((statement as OutputStatement)?.Applies);
         switch (statement)
         {
             case VarStatement variable:
@@ -174,12 +176,14 @@ internal sealed class ScriptRowRun(
                 return Flow.Next;
 
             case SkipStatement skip:
-                return Evaluate(skip.Cond) is { Type: ExpressionValueType.Boolean, Value: true }
-                    ? SkipSubstance()
-                    : Flow.Next;
+                var skipped = Evaluate(skip.Cond) is { Type: ExpressionValueType.Boolean, Value: true };
+                context.KeepCondition();
+                return skipped ? SkipSubstance() : Flow.Next;
 
             case IfStatement branch:
+                var outer = context.ConditionCount;
                 If(branch);
+                context.LeaveConditions(outer);
                 return Flow.Next;
 
             case ForeachSubstanceStatement loop:
@@ -375,6 +379,7 @@ internal sealed class ScriptRowRun(
     private void Reject(RejectStatement statement)
     {
         var condition = Evaluate(statement.Cond);
+        context.KeepCondition();
         if (condition is { Type: ExpressionValueType.Boolean, Value: false })
         {
             return;
@@ -420,6 +425,7 @@ internal sealed class ScriptRowRun(
     private void RegistryAsOf(AstNode expression, string text)
     {
         var value = Evaluate(expression);
+        context.KeepCondition();
         if (value.ErrorCode == Expressions.ExpressionErrors.BudgetExceeded)
         {
             trace.Failed("RegistryAsOf", text, Expressions.ExpressionErrors.BudgetExceeded);
@@ -495,6 +501,7 @@ internal sealed class ScriptRowRun(
     private void If(IfStatement statement)
     {
         var condition = Evaluate(statement.Cond);
+        context.KeepCondition();
         if (condition is { Type: ExpressionValueType.Boolean })
         {
             if (condition.Value is true)

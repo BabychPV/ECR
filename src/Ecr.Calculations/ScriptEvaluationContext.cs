@@ -55,9 +55,16 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
     private int _callDepth;
 
     // What the step being worked out read from other tables. Kept only for a run that records its steps.
-    private readonly Dictionary<(CompiledScript Script, string Alias), InstanceData> _aliasTables = [];
+    private readonly Dictionary<(CompiledScript Script, string Alias), IReadOnlyList<InstanceData>> _aliasTables = [];
     private readonly Dictionary<(CompiledScript Script, int Index), TableReadShape> _readShapes = [];
     private TableReadLog _tableReads = new();
+
+    // What the step being worked out rests on, what each named value rests on, and the conditions the step stands under.
+    private readonly bool _recordsDetail;
+    private StepDependencies _dependencies = new();
+    private readonly Dictionary<(string Library, string Name), StepDependencies> _dependenciesOf = [];
+    private readonly List<StepDependencies> _conditions = [];
+    private AstNode? _applies;
 
     // What the aggregates of the present statement gave: the record of its step asks once more which branch was taken.
     private readonly Dictionary<(CompiledScript Script, int Index), ExpressionValue> _aggregateValues = [];
@@ -83,6 +90,7 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
         _numeric = numeric;
         _trace = trace;
         _input = input;
+        _recordsDetail = trace.RecordsFailures && !input.OmitTraceDetail;
         _arguments = arguments;
         _instance = instance;
         _registries = binding.Registries;
@@ -114,7 +122,15 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
 
     /// <inheritdoc />
     /// <remarks>✎ hse400-direct-ref P1: значення документа-джерела проєкту документа прив'язки (місяць — <c>period.Month</c>).</remarks>
-    public ISourceDocumentLookup? SourceDocuments => _sourceDocuments;
+    public ISourceDocumentLookup? SourceDocuments
+    {
+        get
+        {
+            // Asked only by a read of another document.
+            _dependencies.MarkIncomplete();
+            return _sourceDocuments;
+        }
+    }
 
     private readonly ISourceDocumentLookup? _sourceDocuments;
 
@@ -137,20 +153,57 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
     }
 
     /// <summary>Таблиці-псевдоніми скрипта для поточного екземпляра.</summary>
-    internal void SetAliasRows(CompiledScript script, string alias, IReadOnlyList<AliasRow> rows, InstanceData? table = null)
+    internal void SetAliasRows(CompiledScript script, string alias, IReadOnlyList<AliasRow> rows, IReadOnlyList<InstanceData> tables)
     {
         _aliasRows[(script, alias)] = rows;
-        if (table is not null)
-        {
-            _aliasTables[(script, alias)] = table;
-        }
+        _aliasTables[(script, alias)] = tables;
     }
 
     /// <summary>The next statement starts: what was read before it is not its own.</summary>
-    internal void ForgetTableReads()
+    /// <param name="applies">When an output applies; <c>null</c> - always, or not an output.</param>
+    internal void StartStatement(AstNode? applies)
     {
+        _applies = applies;
+        _dependencies.Clear();
         _tableReads.Clear();
         _aggregateValues.Clear();
+    }
+
+    /// <summary>Conditions the present statement stands under.</summary>
+    internal int ConditionCount => _conditions.Count;
+
+    /// <summary>What follows stands under the condition that was just worked out.</summary>
+    internal void KeepCondition()
+    {
+        if (_recordsDetail)
+        {
+            var condition = new StepDependencies();
+            condition.Add(_dependencies);
+            _conditions.Add(condition);
+        }
+    }
+
+    /// <summary>The end of a block: its conditions do not count for what follows.</summary>
+    /// <param name="count">Conditions there were before it.</param>
+    internal void LeaveConditions(int count) => _conditions.RemoveRange(count, _conditions.Count - count);
+
+    // A name has one entry in a row, whichever block it is set in: it rests on all that any of them read.
+    private void KeepDependencies(string library, string name, StepDependencies dependencies)
+    {
+        if (!_dependenciesOf.TryGetValue((library, name), out var known))
+        {
+            _dependenciesOf[(library, name)] = known = new StepDependencies();
+        }
+
+        known.Add(dependencies);
+    }
+
+    private void DependOn(string library, string name)
+    {
+        if (_recordsDetail && _dependenciesOf.TryGetValue((library, name), out var known))
+        {
+            _dependencies.Add(known);
+        }
     }
 
     // ───── область видимості змінних ─────
@@ -163,6 +216,10 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
     {
         _scopes[^1][name] = value;
         _varUnits[name] = unitCode;
+        if (_recordsDetail)
+        {
+            KeepDependencies(string.Empty, name, _dependencies);
+        }
     }
 
     /// <summary>Вхід в ітерацію <c>foreach substance</c>: нова область й нова пам'ять бібліотечних величин.</summary>
@@ -224,12 +281,9 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
 
         if (frame.Library is null)
         {
-            for (var i = _scopes.Count - 1; i >= 0; i--)
+            if (FindVariable(name) is { } variable)
             {
-                if (_scopes[i].TryGetValue(name, out var variable))
-                {
-                    return variable;
-                }
+                return variable;
             }
         }
         else if (frame.Script.Statements.OfType<VarStatement>().FirstOrDefault(s => s.Name == name) is { } own)
@@ -268,9 +322,9 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
                 return libraryConstant.Scalar ?? ExpressionValue.Error(ExpressionErrors.BadValue);
             }
 
-            if (library.Script.Statements.OfType<VarStatement>().FirstOrDefault(s => s.Name == member) is { } variable)
+            if (library.Script.Statements.OfType<VarStatement>().FirstOrDefault(s => s.Name == member) is { } statement)
             {
-                return LibraryVariable(library, variable);
+                return LibraryVariable(library, statement);
             }
         }
 
@@ -299,6 +353,7 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
         {
             if (_scopes[i].TryGetValue(name, out var variable))
             {
+                DependOn(string.Empty, name);
                 return variable;
             }
         }
@@ -322,6 +377,7 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
         var memo = _memos[^1];
         if (memo.TryGetValue(key, out var known))
         {
+            DependOn(library.Code, statement.Name);
             return known;
         }
 
@@ -332,7 +388,13 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
 
         // The value of the library is a step of its own, worked out in the middle of another one.
         var outerReads = _tableReads;
-        _tableReads = new TableReadLog();
+        var outerDependencies = _dependencies;
+        if (_recordsDetail)
+        {
+            _tableReads = new TableReadLog();
+            _dependencies = new StepDependencies();
+        }
+
         _frames.Add(new Frame(library.Script, library, null));
         try
         {
@@ -355,6 +417,13 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
             _frames.RemoveAt(_frames.Count - 1);
             _resolving.Remove(key);
             _tableReads = outerReads;
+            if (_recordsDetail)
+            {
+                KeepDependencies(library.Code, statement.Name, _dependencies);
+                outerDependencies.Add(_dependencies);
+            }
+
+            _dependencies = outerDependencies;
         }
     }
 
@@ -374,6 +443,7 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
             _readFields.Add(name);
         }
 
+        DependOnCell(_instance, name);
         var optional = _runtime.IsOptionalField(_frames[^1].Script, name);
         if (!_arguments.TryGetValue(name, out var argument))
         {
@@ -385,6 +455,14 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
         return key
             ? CalculationSteps.ToValue(argument, entryRef: true, legacyNumericText: false, dates: _dates)
             : CalculationSteps.ToValue(argument, _entryRef, _legacyText, dates: _dates);
+    }
+
+    private void DependOnCell(InstanceData table, string column)
+    {
+        if (_recordsDetail)
+        {
+            _dependencies.Add(table.Reference.TableInstanceId, column);
+        }
     }
 
     private static bool TryMonth(ExpressionValue value, out int month)
@@ -498,6 +576,7 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
             return ExpressionValue.Error(ExpressionErrors.ArgumentNotFound);
         }
 
+        DependOnCell(_instance, column);
         var optional = args[2].Value is true;
         if (_arguments.TryGetValue(column, out var argument))
         {
@@ -533,6 +612,7 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
 
     private ExpressionValue CellValue(AliasRow row, string column)
     {
+        DependOnCell(row.Instance, column);
         if (!row.Arguments.TryGetValue(column, out var argument))
         {
             // Колонки в таблиці немає взагалі — #ARG; є, але комірка порожня — null (агрегат її пропускає).
@@ -671,9 +751,17 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
             return ExpressionValue.Error(ExpressionErrors.BadReference);
         }
 
+        if (_recordsDetail)
+        {
+            foreach (var table in _aliasTables[slot])
+            {
+                _dependencies.Add(table.Reference.TableInstanceId);
+            }
+        }
+
         var value = Aggregate(aggregate, slot, rows, budget, out var taken, out var last);
         NoteTableRead(script, index, aggregate, value, taken, last);
-        if (_describing == 0 && !_input.OmitTraceDetail && _trace.RecordsFailures && _currentAlias.Count == 0)
+        if (_describing == 0 && _recordsDetail && _currentAlias.Count == 0)
         {
             // Not one inside another: it has an answer for every row.
             _aggregateValues[(script, index)] = value;
@@ -818,10 +906,14 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
     /// </summary>
     private void NoteTableRead(CompiledScript script, int index, AggregateInfo aggregate, ExpressionValue value, int rows, AliasRow? last)
     {
-        if (_describing > 0 || _input.OmitTraceDetail || !_trace.RecordsFailures
-            || !_aliasTables.TryGetValue((script, aggregate.TableAlias), out var table))
+        if (_describing > 0 || !_recordsDetail || _aliasTables[(script, aggregate.TableAlias)] is not { Count: > 0 } tables)
         {
             return;
+        }
+
+        if (rows == 1 && last is not null)
+        {
+            tables = [last.Instance];
         }
 
         if (!_readShapes.TryGetValue((script, index), out var shape))
@@ -829,15 +921,25 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
             _readShapes[(script, index)] = shape = TableReadShape.Of(script, aggregate);
         }
 
-        var columns = CodesOf(shape.Values, table);
+        var columns = CodesOf(shape.Values, tables);
+        var conditions = CodesOf(shape.Conditions, tables);
+        foreach (var table in tables)
+        {
+            // Also of a table without rows, whose cells nobody has read.
+            foreach (var column in columns.Concat(conditions).Where(table.ColumnCodes.Contains))
+            {
+                DependOnCell(table, column);
+            }
+        }
+
         var only = rows == 1 && aggregate.Value is not null ? last : null;
         var unitId = only is not null && columns.Count == 1 && aggregate.Value is FunctionNode { Name: "$cell" or "$cellMonth" }
             ? only.Arguments.GetValueOrDefault(columns[0])?.UnitId
             : null;
         _tableReads.Note(script, index, new TraceTableRead(
-            table.Reference.TableInstanceId,
+            [.. tables.Select(t => t.Reference.TableInstanceId)],
             columns,
-            CodesOf(shape.Conditions, table),
+            conditions,
             rows,
             only?.RowKey,
             TableReadLog.Shortened(Format(value)),
@@ -845,18 +947,20 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
     }
 
     /// <summary>Codes of the columns a read takes: for a read by month the column of that month, or the name of the field when no month is known.</summary>
-    private List<string> CodesOf(IReadOnlyList<(string Column, AstNode? Month)> columns, InstanceData table)
+    private List<string> CodesOf(IReadOnlyList<(string Column, AstNode? Month)> columns, IReadOnlyList<InstanceData> tables)
     {
         var codes = new List<string>(columns.Count);
         foreach (var (column, monthOf) in columns)
         {
-            var code = monthOf is not null && IsPlain(monthOf)
-                       && TryMonth(EvaluateAside(monthOf), out var month) && table.MonthColumn(column, month) is { } own
-                ? own
-                : column;
-            if (!codes.Contains(code, StringComparer.OrdinalIgnoreCase))
+            List<string> own = monthOf is not null && IsPlain(monthOf) && TryMonth(EvaluateAside(monthOf), out var month)
+                ? [.. tables.Select(t => t.MonthColumn(column, month)).OfType<string>()]
+                : [];
+            foreach (var code in own.DefaultIfEmpty(column))
             {
-                codes.Add(code);
+                if (!codes.Contains(code, StringComparer.OrdinalIgnoreCase))
+                {
+                    codes.Add(code);
+                }
             }
         }
 
@@ -914,7 +1018,16 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
         _describing++;
         try
         {
-            return _tableReads.AddTo(DescribeCore(expression, unitCode));
+            var detail = _tableReads.AddTo(DescribeCore(expression, unitCode));
+            if (!_recordsDetail || !(TableReadShape.TellsMore(expression) || (_applies is not null && TableReadShape.TellsMore(_applies))))
+            {
+                return detail;
+            }
+
+            var all = new StepDependencies();
+            all.Add(_dependencies);
+            _conditions.ForEach(all.Add);
+            return detail with { Depends = all.ToRecord() };
         }
         finally
         {
@@ -938,7 +1051,8 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
                     AddArgument(inputs, seen, symbol.Name, node, shownOnly: conditional);
                     break;
 
-                case SymbolReferenceNode { Kind: SymbolKind.Formula } symbol when seen.Add((TraceInputKind.Formula, symbol.Name)):
+                case SymbolReferenceNode { Kind: SymbolKind.Formula } symbol
+                    when IsNew(inputs, seen, TraceInputKind.Formula, symbol.Name, conditional):
                     var isConstant = _frames[^1].Script.Constants.ContainsKey(symbol.Name);
                     inputs.Add(new TraceInput(
                         isConstant ? TraceInputKind.Constant : TraceInputKind.Formula,
@@ -946,15 +1060,17 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
                         Format(Evaluate(node, new EvaluationBudget(Evaluator.MaxEvaluationSteps))),
                         isConstant
                             ? _frames[^1].Script.Constants[symbol.Name].UnitCode
-                            : _varUnits.GetValueOrDefault(symbol.Name)));
+                            : _varUnits.GetValueOrDefault(symbol.Name),
+                        ShownOnly: conditional));
                     break;
 
-                case PeriodPropertyNode period when seen.Add((TraceInputKind.Period, period.Property)):
+                case PeriodPropertyNode period when IsNew(inputs, seen, TraceInputKind.Period, period.Property, conditional):
                     inputs.Add(new TraceInput(
                         TraceInputKind.Period,
                         period.Property,
                         Format(Evaluate(node, new EvaluationBudget(Evaluator.MaxEvaluationSteps))),
-                        null));
+                        null,
+                        ShownOnly: conditional));
                     break;
 
                 case BinaryNode binary:
@@ -986,9 +1102,14 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
                     }
                     else if (function.Name == "$lookup" && function.Arguments.Count > 0
                              && function.Arguments[0] is LiteralNode { Value: string map }
-                             && seen.Add((TraceInputKind.Constant, map)))
+                             && IsNew(inputs, seen, TraceInputKind.Constant, map, conditional))
                     {
-                        inputs.Add(new TraceInput(TraceInputKind.Constant, map, Format(Evaluate(function, new EvaluationBudget(Evaluator.MaxEvaluationSteps))), null));
+                        inputs.Add(new TraceInput(
+                            TraceInputKind.Constant,
+                            map,
+                            Format(Evaluate(function, new EvaluationBudget(Evaluator.MaxEvaluationSteps))),
+                            null,
+                            ShownOnly: conditional));
                     }
 
                     for (var i = function.Arguments.Count - 1; i >= 0; i--)
@@ -1013,17 +1134,37 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
             ? _instance.MonthColumn(field, month)
             : null;
 
+    /// <summary>
+    /// Whether the step does not name it yet. An input that stands outside a condition too takes its place there: the plain inputs of a formula
+    /// have one order, whatever its conditions gave.
+    /// </summary>
+    private static bool IsNew(
+        List<TraceInput> inputs, HashSet<(TraceInputKind, string)> seen, TraceInputKind kind, string code, bool shownOnly)
+    {
+        if (seen.Add((kind, code)))
+        {
+            return true;
+        }
+
+        var known = shownOnly
+            ? -1
+            : inputs.FindIndex(i => i.ShownOnly && i.Code == code
+                                    && (i.Kind == kind || (kind == TraceInputKind.Formula && i.Kind == TraceInputKind.Constant)));
+        if (known >= 0)
+        {
+            var input = inputs[known];
+            inputs.RemoveAt(known);
+            inputs.Add(input with { ShownOnly = false });
+        }
+
+        return false;
+    }
+
     private void AddArgument(
         List<TraceInput> inputs, HashSet<(TraceInputKind, string)> seen, string name, AstNode node, bool shownOnly)
     {
-        if (!seen.Add((TraceInputKind.Argument, name)))
+        if (!IsNew(inputs, seen, TraceInputKind.Argument, name, shownOnly))
         {
-            var known = shownOnly ? -1 : inputs.FindIndex(i => i.ShownOnly && i.Code == name);
-            if (known >= 0)
-            {
-                inputs[known] = inputs[known] with { ShownOnly = false };
-            }
-
             return;
         }
 

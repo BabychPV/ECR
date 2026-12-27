@@ -95,9 +95,9 @@ public sealed class GetCalculationStepsHandler(
         var reads = new StepTableReads();
         var key = new PeriodKey(periodKey);
         await reads
-            .LoadAsync(recorded.SelectMany(r => r.Reads).ToList(), rows, metadata, documentId, key, currentUser.Language, ct)
+            .LoadAsync(recorded, scope is not null, rows, metadata, documentId, key, currentUser.Language, ct)
             .ConfigureAwait(false);
-        var readable = scope is not null && key.IsValid && recorded.Exists(r => r.Reads.Count > 0)
+        var readable = scope is not null && key.IsValid && recorded.Exists(r => r.TellsMore)
             ? await MonthOwnerReadScope
                 .InPeriodAsync(
                     monthRouter, metadata, documentId, key, await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false), ct)
@@ -111,13 +111,14 @@ public sealed class GetCalculationStepsHandler(
             [
                 .. shown.Select((s, i) =>
                 {
-                    var (seen, hidden) = reads.Show(recorded[i].Reads, readable, currentUser.Language);
-                    return StepTraceJson.Describe(s.Step, hideArgumentValues: scope is not null) with
+                    // One rule for all a step tells beyond its plain inputs: all of it, or only that a part is not shown.
+                    var hidden = recorded[i].TellsMore && !reads.MayRead(recorded[i], readable);
+                    return StepTraceJson.Describe(s.Step, hideArgumentValues: scope is not null, plainInputsOnly: hidden) with
                     {
                         Miss = misses.Of(s.Search, profile, projectId, currentUser.Language),
-                        Reads = seen,
+                        Reads = hidden ? null : reads.Named(recorded[i], currentUser.Language),
                         ReadsHidden = hidden,
-                        ReadsLeftOut = recorded[i].LeftOut,
+                        ReadsLeftOut = !hidden && recorded[i].LeftOut,
                     };
                 }),
             ],
@@ -162,7 +163,7 @@ public sealed record CalculationStepsDto(
 /// <param name="Inputs">Входи кроку, як їх бачила формула.</param>
 /// <param name="Miss">The registry search that found nothing; <c>null</c> - another error, not recorded, or this reader may not see it.</param>
 /// <param name="Reads">What the step read from other tables; <c>null</c> - nothing, or nothing this reader may see.</param>
-/// <param name="ReadsHidden">The step also read data this reader may not see. It is not named.</param>
+/// <param name="ReadsHidden">A part of the step is not shown to this reader.</param>
 /// <param name="ReadsLeftOut">The step read more than its record keeps.</param>
 public sealed record CalculationStepDto(
     long Id,
@@ -218,7 +219,8 @@ internal static class StepTraceJson
     /// <summary>Крок для читача.</summary>
     /// <param name="step">Записаний крок.</param>
     /// <param name="hideArgumentValues">Не віддавати значення аргументів-комірок (читач з обмеженнями).</param>
-    public static CalculationStepDto Describe(CalculationStepRecord step, bool hideArgumentValues)
+    /// <param name="plainInputsOnly">Leave out the inputs of conditions and those read by month.</param>
+    public static CalculationStepDto Describe(CalculationStepRecord step, bool hideArgumentValues, bool plainInputsOnly = false)
     {
         string? error = null;
         var inputs = new List<CalculationStepInputDto>();
@@ -236,6 +238,11 @@ internal static class StepTraceJson
                     {
                         foreach (var input in list.EnumerateArray())
                         {
+                            if (plainInputsOnly && input.TryGetProperty("shownOnly", out _))
+                            {
+                                continue;
+                            }
+
                             var kind = Text(input, "kind") ?? "?";
                             var code = Text(input, "code") ?? Text(input, "prop") ?? "?";
                             var value = hideArgumentValues && kind == "arg" ? null : Text(input, "value");

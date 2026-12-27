@@ -4570,7 +4570,7 @@
           },
           "readsHidden": {
             "default": false,
-            "description": "The step also read data this reader may not see. It is not named.",
+            "description": "A part of the step is not shown to this reader.",
             "type": "boolean"
           },
           "readsLeftOut": {
@@ -4704,7 +4704,7 @@
             "type": "integer"
           },
           "table": {
-            "description": "Name of the table; `null` - the document has it no more.",
+            "description": "Name of the table, or of all the read went over; `null` - the document has it no more.",
             "type": [
               "null",
               "string"
