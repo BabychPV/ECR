@@ -788,6 +788,7 @@ public sealed partial class MaterializeCollectedDataJob
 
             toWrite.Add((writer, instance.Id, new IntegrationCellValue(cell.Binding.RowKey, cell.Binding.ColumnDefId, fold.Value, Governed: true)
             {
+                JustBound = readAt is { } at && IsJustBound(cell.Binding, at),
                 Waiting = new WaitingValueSource(WaitingValueOrigin.Collection, task.SourceEntityId, cell.Binding.EntityFieldMapId, _mark),
                 Source = source,
                 OwnMonth = cell is { OfYearTable: true, Month: not null },

@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.External;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
@@ -20,6 +21,12 @@ public sealed partial class MaterializeCollectedDataJob
 
     /// <summary>A binding older than this has been folded many times: the look costs nothing then.</summary>
     private static readonly TimeSpan NewBinding = TimeSpan.FromDays(30);
+
+    /// <summary>
+    /// Whether a save that began before the binding was known everywhere may still end after this fold has looked for typed numbers. The writer then
+    /// asks the journal itself, after it has read the versions of the rows.
+    /// </summary>
+    private static bool IsJustBound(CellSourceBinding binding, DateTime foldStartedAt) => binding.CreatedAt > foldStartedAt - BoundMeanwhile;
 
     /// <summary>
     /// The bindings whose cells have a number of a person from around their beginning and no mark of a manual value, in the months and the project
