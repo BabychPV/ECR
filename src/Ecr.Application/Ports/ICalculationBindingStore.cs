@@ -304,6 +304,7 @@ public interface ICalculationBindingStore
     /// <summary>
     /// The calculated columns that take a result of the methodology in another unit than a version of it declares: their number has to be converted
     /// before it is stored (<see cref="Ecr.Application.Calculations.OutputColumnUnits"/>). Columns without a unit and pairs of the same unit are left out.
+    /// A column in the unit of the result is given only when another column of its table takes the same result in another unit: then nothing is converted.
     /// </summary>
     /// <param name="methodologyIds">Methodologies.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -469,9 +470,12 @@ public sealed record UnpublishedMethodologyBinding(
 /// A published methodology version has active <c>MethodologyRule</c> or <c>MethodologyCategoryRule</c>:
 /// the methodology for a row is chosen by rules (RC14, Land).
 /// </param>
+/// <param name="TableDefId">Table of the column.</param>
+/// <param name="ColumnUnitId">Unit of a calculated column; <c>null</c> - it has none, or a formula fills the column.</param>
+/// <param name="ColumnUnitCode">Code of that unit.</param>
 public sealed record ActiveColumnBinding(
     int ColumnDefId, string TableCode, string ColumnCode, string MethodologyCode, string OutputCode, string MatchJson,
-    bool HasSelectionRules = false);
+    bool HasSelectionRules = false, int TableDefId = 0, int? ColumnUnitId = null, string? ColumnUnitCode = null);
 
 /// <summary>Таблиця прив'язки так, як її називає конфігуратор.</summary>
 /// <param name="Code">Код таблиці.</param>

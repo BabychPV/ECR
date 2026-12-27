@@ -196,7 +196,7 @@ public sealed class TemplateOutputConnectorTests
         var reasons = await ReasonsAsync();
 
         Assert.Equal(2, reasons.Length);
-        Assert.All(reasons, reason => Assert.Equal(areConnected, reason is null));
+        Assert.All(reasons, reason => Assert.Equal(areConnected ? (UnconnectedReason?)null : UnconnectedReason.SeveralUnits, reason));
     }
 
     private static IUnitCatalog Units()

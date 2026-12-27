@@ -605,7 +605,11 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             .Where(p => db.MethodologyVersions.Any(v => v.MethodologyId == p.MethodologyId
                 && (db.MethodologyOutputs.Any(o => o.MethodologyVersionId == v.Id && o.Code == p.OutputCode && o.UnitId != p.UnitId)
                     || db.MethodologyFormulas.Any(f => f.MethodologyVersionId == v.Id && f.Code == p.OutputCode
-                                                       && f.OutputUnitId != null && f.OutputUnitId != p.UnitId))))
+                                                       && f.OutputUnitId != null && f.OutputUnitId != p.UnitId)))
+
+                // One stored number cannot be in two units: the column in the unit of the result has to be seen too, or its number would be converted.
+                || pairs.Any(o => o.MethodologyId == p.MethodologyId && o.OutputCode == p.OutputCode && o.TableDefId == p.TableDefId
+                                  && o.UnitId != p.UnitId))
             .OrderBy(p => p.MethodologyId).ThenBy(p => p.OutputCode).ThenBy(p => p.TableDefId).ThenBy(p => p.UnitId)
             .Take(ceiling + 1)
             .TagWith(OutputColumnUnitsTag)
@@ -646,7 +650,12 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
                     db.MethodologyVersions.Any(v => v.MethodologyId == binding.MethodologyId
                                                     && v.Status == TemplateVersionStatus.Published
                                                     && (db.MethodologyRules.Any(r => r.MethodologyVersionId == v.Id && r.IsActive)
-                                                        || db.MethodologyCategoryRules.Any(r => r.MethodologyVersionId == v.Id)))))
+                                                        || db.MethodologyCategoryRules.Any(r => r.MethodologyVersionId == v.Id))),
+                    column.TableDefId,
+                    column.DataType == CellDataType.Calculated ? column.UnitId : null,
+                    column.DataType == CellDataType.Calculated
+                        ? db.Units.Where(u => u.Id == column.UnitId).Select(u => u.Code).FirstOrDefault()
+                        : null))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 

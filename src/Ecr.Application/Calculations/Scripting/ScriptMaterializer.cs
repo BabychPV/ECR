@@ -399,6 +399,16 @@ public sealed class ScriptMaterializer(
                         throw OutputColumnUnits.Refusal(output.Code, outputUnitId, column.Code, column.UnitId, catalog);
                     }
 
+                    // One number is stored for a row and a result: a second column of the table in another unit would show the number of the first.
+                    if (table.Columns.FirstOrDefault(c => c.DataType == CellDataType.Calculated
+                            && OutputColumnUnits.AreTwoUnits(c.UnitId, column.UnitId)
+                            && existing.Concat(added).Any(b => b.IsActive && b.ColumnDefId == c.Id
+                                                               && string.Equals(b.OutputCode, output.Code, StringComparison.OrdinalIgnoreCase)))
+                        is { } first)
+                    {
+                        throw OutputColumnUnits.SecondUnitRefusal(output.Code, first.Code, first.UnitId, column.Code, column.UnitId, catalog);
+                    }
+
                     addedTo[column.Id] = output.Code;
                     var binding = new CalculationBinding(table.TableDefId, column.Id, methodologyId, output.Code, ScriptOutputColumns.WholeTable);
                     bindings.Add(binding);

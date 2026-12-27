@@ -275,6 +275,11 @@ public sealed class BindingOverviewTests
 
         Assert.Equal("err.ECR-CALC-0422.outputColumnsOfTwoUnits", refusal.Details!["messageKey"]);
         Assert.Equal([1], _facts.Select(f => f.ColumnDefId));
+
+        // A pair from before the check: the page names it.
+        Bind(100, 2, "OUT_A");
+        var version = Assert.Single((await SummaryAsync()).TemplateVersions);
+        Assert.Equal(2, Assert.Single(version.Issues, i => i.State == BindingState.SeveralUnits).Counts.Columns);
     }
 
     /// <summary>The same problem in several tables is one line; another set of outputs is another line.</summary>

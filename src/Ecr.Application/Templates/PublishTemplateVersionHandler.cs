@@ -283,6 +283,9 @@ public sealed partial class PublishTemplateVersionHandler(
 
         diagnostics = [.. diagnostics, .. PublishChecks.CheckDuplicateColumnBindings(activeBindings)];
 
+        // Card C01: one stored number cannot be right in two columns with different units.
+        diagnostics = [.. diagnostics, .. PublishChecks.CheckOutputColumnUnits(activeBindings)];
+
         // ⛔ D-474: річна розкладка з місячно-залежним розрахунком у немісячній колонці показала б число одного місяця як річне.
         diagnostics = [.. diagnostics, .. PublishChecks.CheckYearLayoutPeriodDependence(version, formulaEngine, activeBindings)];
 

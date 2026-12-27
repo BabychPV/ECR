@@ -24,7 +24,7 @@ public sealed class OutputColumnUnits
     }
 
     /// <summary>The conversions of a methodology; <c>null</c> - there are none.</summary>
-    /// <param name="columns">Columns in another unit than the result.</param>
+    /// <param name="columns">Columns in another unit than the result, with the other columns of the table that take it.</param>
     /// <param name="catalog">Units.</param>
     public static OutputColumnUnits? Of(IReadOnlyList<OutputColumnUnit>? columns, UnitCatalogSnapshot catalog)
     {
@@ -35,6 +35,7 @@ public sealed class OutputColumnUnits
         }
 
         // One number is stored for a row and a result: when its columns in one table differ in unit, it stays as it was calculated.
+        // A new pair of this kind is refused (SecondUnitRefusal); the methodology page names the ones from before.
         var units = columns
             .GroupBy(c => (c.OutputCode.ToUpperInvariant(), c.TableDefId))
             .Where(g => g.Select(c => c.UnitId).Distinct().Count() == 1)
@@ -108,6 +109,47 @@ public sealed class OutputColumnUnits
                 ["column"] = columnCode,
                 ["columnUnit"] = columnUnit,
             });
+    }
+
+    /// <summary>
+    /// Whether two columns of one table show the same result in different units. One number is stored for a row and a result, so one of the two columns
+    /// would show a wrong number. A column without a unit says nothing.
+    /// </summary>
+    /// <param name="firstUnitId">Unit of a column that takes the result.</param>
+    /// <param name="secondUnitId">Unit of another column of the table that takes it.</param>
+    public static bool AreTwoUnits(int? firstUnitId, int? secondUnitId)
+        => firstUnitId is { } first && secondUnitId is { } second && first != second;
+
+    /// <summary>The refusal to connect the second column.</summary>
+    /// <param name="outputCode">Result.</param>
+    /// <param name="boundColumnCode">Column that takes the result already.</param>
+    /// <param name="boundUnitId">Its unit.</param>
+    /// <param name="columnCode">Column to connect.</param>
+    /// <param name="columnUnitId">Its unit.</param>
+    /// <param name="catalog">Units.</param>
+    public static BusinessRuleException SecondUnitRefusal(
+        string outputCode, string boundColumnCode, int? boundUnitId, string columnCode, int? columnUnitId, UnitCatalogSnapshot catalog)
+    {
+        var boundUnit = CodeOf(boundUnitId, catalog);
+        var columnUnit = CodeOf(columnUnitId, catalog);
+        return new BusinessRuleException(
+            "ECR-CALC-0422",
+            $"Output {outputCode} already goes to column {boundColumnCode} in {boundUnit}; column {columnCode} of the same table is in {columnUnit}.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-CALC-0422.outputColumnsOfTwoUnits",
+                ["output"] = outputCode,
+                ["bound"] = boundColumnCode,
+                ["boundUnit"] = boundUnit,
+                ["column"] = columnCode,
+                ["columnUnit"] = columnUnit,
+            });
+    }
+
+    private static string CodeOf(int? unitId, UnitCatalogSnapshot catalog)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        return catalog.Units.Values.FirstOrDefault(u => u.Id == unitId)?.Code ?? string.Empty;
     }
 
     private static UnitRef? Named(int? unitId, UnitCatalogSnapshot catalog)
