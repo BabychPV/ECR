@@ -102,7 +102,8 @@ describe('Registry data: who reads a changed value', () => {
 
     await changeCaseName();
     const cell = document.querySelector<HTMLElement>('[data-cell="1:1"]')!;
-    act(() => cell.focus());
+    // Enter moves the focus to the row below in the next frame: before that frame it would come after the question and take the focus from it.
+    await waitFor(() => expect(document.activeElement).toBe(cell));
     fireEvent.keyDown(window, { key: 's', ctrlKey: true });
 
     const keepEditing = await screen.findByRole('button', { name: 'Keep editing' });
