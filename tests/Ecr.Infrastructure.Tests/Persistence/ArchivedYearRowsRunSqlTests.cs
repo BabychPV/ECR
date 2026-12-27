@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using Ecr.Application.Ports;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
@@ -28,14 +29,8 @@ public sealed partial class ArchivedYearRowsRunSqlTests(SqlServerFixture sql, IT
     private const int RowsPerTable = 20;
     private const int FirstTableDefId = 5_000;
 
-    /// <summary>Enough for the server to write one compressed part of the table at once (from 102,400 rows).</summary>
+    /// <summary>Rows of others in one portion, enough for the server to compress them at once (from 102,400 rows).</summary>
     private const int OtherRows = 110_000;
-
-    /// <summary>
-    /// Pages of <c>arc.TableRow</c> for a year of 100 tables beside 220,000 rows of others: one pass over the compressed columns. A pass or
-    /// a look-up of rows for each table takes thousands.
-    /// </summary>
-    private const int MostPages = 1_000;
 
     private static int _year = 2040;
 
@@ -157,30 +152,60 @@ public sealed partial class ArchivedYearRowsRunSqlTests(SqlServerFixture sql, IT
     }
 
     /// <summary>
-    /// The pages do not follow the rows of others, and the part of the archive with another year is left out. With the statistics of a small
-    /// archive as well as with new ones: the server does not choose another way of reading.
+    /// The pages follow the document, not the archive: beside 440,000 rows of others in the same months they are those of the document alone.
+    /// With the statistics of a small archive as well as with new ones.
     /// </summary>
+    /// <remarks>
+    /// The tables of others have numbers on both sides of those of the document, as in a month of many documents: no part of the compressed
+    /// table can be left out by them. The rows of the document are compressed first, beside those of another year: a look-up costs what it does
+    /// in a real archive, and the rows added later do not move them.
+    /// </remarks>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task A_year_beside_many_other_rows_is_one_pass_over_its_own_months(bool freshStatistics)
+    public async Task A_year_costs_the_same_alone_and_beside_the_rows_of_others(bool freshStatistics)
     {
-        var own = await SeedAsync(tables: 10, months: 10);
+        const int Tables = 10;
+        const int Months = 10;
+        await AddOthersAsync(_year + 1, portion: 0);
+        var own = await SeedAsync(Tables, Months);
+        await ExecuteAsync("ALTER INDEX CCI_arc_TableRow ON arc.TableRow REORGANIZE WITH (COMPRESS_ALL_ROW_GROUPS = ON);");
         await ExecuteAsync("UPDATE STATISTICS arc.TableRow;");
         var alone = await CostAsync(own);
-        await AddOthersAsync(own.Year);
-        await AddOthersAsync(own.Year - 1);
+        for (var portion = 0; portion < 4; portion++)
+        {
+            await AddOthersAsync(own.Year, portion);
+        }
+
         if (freshStatistics)
         {
             await ExecuteAsync("UPDATE STATISTICS arc.TableRow;");
         }
 
         var beside = await CostAsync(own);
+        var plans = (await PlanCache.PlansAsync(sql.ConnectionString, "SELECT r.PeriodKey, r.TableInstanceId, r.Id, r.RowKey, r.IsOrphaned"))
+            .Where(p => p.Contains("OPENJSON", StringComparison.Ordinal)).ToList();
 
-        var report = $"alone {alone}, beside {2 * OtherRows} rows of others {beside}";
+        var report = $"alone {alone}; beside {4 * OtherRows} rows of others {beside}";
         output.WriteLine(report);
-        Assert.True(alone.Pages is > 0 and <= MostPages && beside.Pages is > 0 and <= MostPages, report);
-        Assert.True(beside.SkippedParts > 0, report);
+
+        // A search for each table may go a level or two deeper, a page more here and there.
+        Assert.True(alone.Pages > 0 && beside.Pages <= alone.Pages + (2 * Tables * Months) + (alone.Pages / 10), report);
+        Assert.NotEmpty(plans);
+        Assert.All(plans, p => Assert.DoesNotContain(StepsToRows(p), step => step.Contains("Scan", StringComparison.Ordinal)));
+    }
+
+    /// <summary>How the plan gets to the rows of the archive: the names of its steps.</summary>
+    private static List<string> StepsToRows(string plan)
+    {
+        XNamespace sp = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
+        var steps = XDocument.Parse(plan).Descendants(sp + "RelOp")
+            .Where(op => op.Elements().Elements(sp + "Object")
+                .Any(o => (string?)o.Attribute("Schema") == "[arc]" && (string?)o.Attribute("Table") == "[TableRow]"))
+            .Select(op => (string?)op.Attribute("PhysicalOp") ?? string.Empty)
+            .ToList();
+        Assert.NotEmpty(steps);
+        return steps;
     }
 
     /// <summary>What the store did before: a month without live rows is read from the archive one table after another.</summary>
@@ -279,8 +304,7 @@ public sealed partial class ArchivedYearRowsRunSqlTests(SqlServerFixture sql, IT
 
         return new Cost(
             recorder.Commands.Count,
-            messages.SelectMany(m => Reads().Matches(m)).Sum(m => Number(m, 1) + Number(m, 2)),
-            messages.SelectMany(m => Skipped().Matches(m)).Sum(m => Number(m, 1)));
+            messages.SelectMany(m => Reads().Matches(m)).Sum(m => Number(m, 1) + Number(m, 2)));
 
         static long Number(Match match, int group) => long.Parse(match.Groups[group].Value, CultureInfo.InvariantCulture);
     }
@@ -312,11 +336,12 @@ public sealed partial class ArchivedYearRowsRunSqlTests(SqlServerFixture sql, IT
     }
 
     /// <summary>Rows of tables nobody asks for, in ten months of a year. One thread, or each writes a part too small to be compressed.</summary>
-    private Task AddOthersAsync(int year)
+    private Task AddOthersAsync(int year, int portion)
         => ExecuteAsync($"""
             INSERT INTO arc.TableRow WITH (TABLOCK) (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, ModifiedAt)
-            SELECT {year * 100} + 1 + n.N % 10, 8000000000 + n.N, 8000000000 + n.N / 100, CONCAT(N'R', n.N % 100), NULL, 1, 0, '2020-01-01'
-              FROM (SELECT TOP ({OtherRows}) CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS bigint) AS N
+            SELECT {year * 100} + 1 + n.N % 10, 8000000000 + n.N, IIF(n.N / 100 % 2 = 0, 8000000000 + n.N / 100, -n.N / 100), CONCAT(N'R', n.N % 100), NULL,
+                   1, 0, '2020-01-01'
+              FROM (SELECT TOP ({OtherRows}) {(long)portion * OtherRows} + CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS bigint) AS N
                       FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
             OPTION (MAXDOP 1);
             """);
@@ -336,15 +361,12 @@ public sealed partial class ArchivedYearRowsRunSqlTests(SqlServerFixture sql, IT
     [GeneratedRegex(@"Table 'TableRow'\. Scan count \d+, logical reads (\d+).*?lob logical reads (\d+)", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Reads();
 
-    [GeneratedRegex(@"Table 'TableRow'\. Segment reads \d+, segment skipped (\d+)", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
-    private static partial Regex Skipped();
-
     /// <summary>The tables of the document in each month of its archived year.</summary>
     private sealed record Seed(int Year, long DocumentId, Dictionary<int, IReadOnlyList<long>> Tables);
 
-    private sealed record Cost(int Commands, long Pages, long SkippedParts)
+    private sealed record Cost(int Commands, long Pages)
     {
-        public override string ToString() => $"{Commands} commands, {Pages} pages, {SkippedParts} parts left out";
+        public override string ToString() => $"{Commands} commands, {Pages} pages";
     }
 
     /// <summary>Keeps the commands that read the rows of the archive.</summary>
