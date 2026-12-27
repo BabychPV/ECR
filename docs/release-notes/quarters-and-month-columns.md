@@ -21,3 +21,5 @@
   and what to do. A version that is published stays as it is.
 - On the page of a document the buttons, the messages and the list of issues name a quarter as a quarter ("Q2 2026"), not as the month with its number
   ("February 2026" for quarter 2). The mark "source changed" in the list of documents does the same.
+- The list of issues after "Check" says why a sheet cannot be submitted in the language of the reader, and names the period to recalculate as the project
+  counts it. Before, a short English sentence without the period was shown until the page read the stored check.
