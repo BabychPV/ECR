@@ -134,8 +134,11 @@ public sealed partial class DependentMonthsApiTests
         => JsonDocument.Parse(await ExpectAsync(app, HttpStatusCode.OK, client.GetAsync(
                 new Uri($"/api/v1/documents/{s.Doc.DocumentId}/calc-status?periodKey={quarter}", UriKind.Relative))).ConfigureAwait(false))
             .RootElement;
+}
 
-    private static async Task LoseTheJobAsync(EcrApiFactory app, Scenario s, TestPeriodInstance instance, int quarter)
+public abstract partial class DependentMonthsTestsBase
+{
+    private protected static async Task LoseTheJobAsync(EcrApiFactory app, Scenario s, TestPeriodInstance instance, int quarter)
     {
         await using var scope = app.Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<FailedFormulaJobMarks>()
@@ -146,7 +149,10 @@ public sealed partial class DependentMonthsApiTests
                 CancellationToken.None)
             .ConfigureAwait(false);
     }
+}
 
+public sealed partial class DependentMonthsApiTests
+{
     /// <summary>
     /// Makes the project one of quarters, FREE = FUEL * 2 in the table of the scenario, and a second sheet in both quarters with a formula that reads FREE.
     /// </summary>

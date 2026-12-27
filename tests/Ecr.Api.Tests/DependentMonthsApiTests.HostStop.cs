@@ -14,7 +14,7 @@ namespace Ecr.Api.Tests;
 /// (<c>LostRecalculations</c>), so the job is over here and its row is closed. A row that stays open looks like a job lost by a crash, and the
 /// next stop or start queues every recalculation since then again.
 /// </summary>
-public sealed partial class DependentMonthsApiTests
+public sealed partial class DependentMonthsRestartTests
 {
     [Theory]
     [Trait(TestCategories.Category, TestCategories.Integration)]

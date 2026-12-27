@@ -9,7 +9,7 @@ using Xunit;
 namespace Ecr.Api.Tests;
 
 /// <summary>fx-shared-number-of-approved-months: the year is approved a second time, after a calculation that left it out.</summary>
-public sealed partial class MonthMirrorRowsApiTests
+public sealed partial class MonthMirrorSharedNumberWaysTests
 {
     /// <summary>
     /// The number is (January + October) * a factor of a registry: 10, and the whole year is approved with it. The registry makes the factor 2, and

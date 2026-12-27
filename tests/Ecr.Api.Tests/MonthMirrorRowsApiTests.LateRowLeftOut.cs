@@ -19,7 +19,7 @@ namespace Ecr.Api.Tests;
 /// F13: an approved month does not change by itself. A row added later stays out of it, also out of the numbers of the year, which stand in
 /// January, until the month is returned to work. Whoever adds the row is told so, with the rows and the months.
 /// </summary>
-public sealed partial class MonthMirrorRowsApiTests
+public sealed partial class MonthMirrorLateRowsTests
 {
     private static readonly decimal[] OctoberValues = [300m, 301m];
 

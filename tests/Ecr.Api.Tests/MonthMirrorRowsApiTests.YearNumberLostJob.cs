@@ -15,7 +15,7 @@ namespace Ecr.Api.Tests;
 /// The number of the year is January + October and is kept in January. The job that works it out after an edit of October is lost: October shows and
 /// submits the total of before the edit.
 /// </summary>
-public sealed partial class MonthMirrorRowsApiTests
+public sealed partial class MonthMirrorYearNumberTests
 {
     /// <summary>October is refused with the old total, and after one recalculation it goes through with the new one.</summary>
     /// <param name="januaryApproved">

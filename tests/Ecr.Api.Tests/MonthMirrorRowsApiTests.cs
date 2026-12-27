@@ -21,20 +21,27 @@ using Xunit.Abstractions;
 
 namespace Ecr.Api.Tests;
 
+/// <summary>What several classes of tests need: the documents, the requests, and what is read back afterwards. It has no tests.</summary>
+public abstract partial class MonthMirrorTestsBase(SqlServerFixture sql, ITestOutputHelper output)
+{
+    private protected readonly SqlServerFixture sql = sql;
+    private protected readonly ITestOutputHelper output = output;
+
+    private protected const string Password = "Month-Mirror-Q17!";
+    private protected const int Oct = 202610;
+    private protected const string FlagVariable = "ECR_Collection__MonthColumnRouting";
+
+    private protected static readonly DateTime Now = new(2026, 10, 15, 10, 0, 0, DateTimeKind.Utc);
+}
+
 /// <summary>
 /// Q-17.2, наскрізно через HTTP на справжній базі: дзеркальні рядки таблиць «місяці в колонках», річні стани
 /// (<c>AnnualPeriodRule</c>) і впорядковані замки періодів. Прапор <c>Collection:MonthColumnRouting</c> вмикається
 /// змінною оточення лише на час старту хоста.
 /// </summary>
 [Collection("SqlServer")]
-public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestOutputHelper output)
+public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestOutputHelper output) : MonthMirrorTestsBase(sql, output)
 {
-    private const string Password = "Month-Mirror-Q17!";
-    private const int Oct = 202610;
-    private const string FlagVariable = "ECR_Collection__MonthColumnRouting";
-
-    private static readonly DateTime Now = new(2026, 10, 15, 10, 0, 0, DateTimeKind.Utc);
-
     // ── (19) CreateRow з 202610 → рядок в якорі й усіх наявних; новий екземпляр отримує рядки якоря ──
 
     [Fact]
@@ -229,9 +236,12 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
 
     private static Uri CopyRowUri(Scenario s, long instanceId, string rowKey)
         => new($"/api/v1/documents/{s.Doc.DocumentId}/tables/{instanceId}/rows/{rowKey}", UriKind.Relative);
+}
 
+public abstract partial class MonthMirrorTestsBase
+{
     /// <summary>A copy of the sheet with the table of October and, when asked, one row a person added.</summary>
-    private async Task<(long Id, long Instance, long Row)> AddCopyAsync(Scenario s, string? rowKey)
+    private protected async Task<(long Id, long Instance, long Row)> AddCopyAsync(Scenario s, string? rowKey)
     {
         await using var db = s.Builder.CreateContext();
         var original = await db.DocumentSheets
@@ -252,7 +262,10 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
         await db.SaveChangesAsync().ConfigureAwait(false);
         return (copy.Id, instanceId, rowId);
     }
+}
 
+public sealed partial class MonthMirrorRowsApiTests
+{
     // ── (21) якір Closed, місяць 10 Open: проходить; усі Closed → 403 ──
 
     [Fact]
@@ -543,11 +556,14 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
         var body = await ExpectAsync(app, HttpStatusCode.Forbidden, PatchTextAsync(client, s, Oct, ("STR", "x"))).ConfigureAwait(true);
         Assert.Equal("DocumentSubmitted", ReasonOf(body));
     }
+}
 
-    private static long InstanceOf(Scenario s, int period)
+public abstract partial class MonthMirrorTestsBase
+{
+    private protected static long InstanceOf(Scenario s, int period)
         => period == s.ViewPeriod ? s.Doc.TableInstanceId : s.Others[period].TableInstanceId;
 
-    private static async Task<HttpResponseMessage> PatchTextAsync(
+    private protected static async Task<HttpResponseMessage> PatchTextAsync(
         HttpClient client, Scenario s, int period, params (string Alias, string Value)[] cells)
     {
         var instanceId = InstanceOf(s, period);
@@ -583,7 +599,7 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
             }).ConfigureAwait(false);
     }
 
-    private static async Task<List<string>> StoredStringsAsync(Scenario s, string alias)
+    private protected static async Task<List<string>> StoredStringsAsync(Scenario s, string alias)
     {
         await using var db = s.Builder.CreateContext();
         var columnId = s.ColumnIds[alias];
@@ -592,7 +608,7 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
             .Select(c => c.ValueString!).ToListAsync().ConfigureAwait(false);
     }
 
-    private static async Task<decimal?> StoredNumberAsync(Scenario s, string alias)
+    private protected static async Task<decimal?> StoredNumberAsync(Scenario s, string alias)
     {
         await using var db = s.Builder.CreateContext();
         var columnId = s.ColumnIds[alias];
@@ -601,7 +617,7 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
             .Select(c => c.ValueNumeric).SingleAsync().ConfigureAwait(false);
     }
 
-    private async Task<int> AuditCountAsync(Scenario s, string alias)
+    private protected async Task<int> AuditCountAsync(Scenario s, string alias)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync().ConfigureAwait(false);
@@ -614,7 +630,7 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
 
     // ───────────────────────────── допоміжне ─────────────────────────────
 
-    private sealed record Scenario(
+    private protected sealed record Scenario(
         TestDocumentBuilder Builder, TestDocument Doc, string UserName, string RowKey,
         Dictionary<string, int> ColumnIds, Dictionary<string, string> ColumnCodes,
         Dictionary<int, TestPeriodInstance> Others, int ViewPeriod)
@@ -623,7 +639,7 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
         public string RowKeyOf(int period) => RowKey;
     }
 
-    private async Task<(EcrApiFactory App, HttpClient Client)> BootAsync(
+    private protected async Task<(EcrApiFactory App, HttpClient Client)> BootAsync(
         Scenario s, bool flag, bool measured = false, bool databaseQueue = false, Action<IServiceCollection>? extra = null,
         bool cachesStay = false)
     {
@@ -659,7 +675,7 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
         }
     }
 
-    private static async Task<string> ExpectAsync(EcrApiFactory app, HttpStatusCode expected, Task<HttpResponseMessage> call)
+    private protected static async Task<string> ExpectAsync(EcrApiFactory app, HttpStatusCode expected, Task<HttpResponseMessage> call)
     {
         using var response = await call.ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
@@ -671,7 +687,7 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
         return body;
     }
 
-    private static string ReasonOf(string body)
+    private protected static string ReasonOf(string body)
     {
         var root = JsonDocument.Parse(body).RootElement;
         if (root.TryGetProperty("reason", out var reason))
@@ -684,7 +700,7 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
             : $"немає reason у відповіді: {body}";
     }
 
-    private static Task<HttpResponseMessage> PostRowAsync(HttpClient client, Scenario s, int period, string rowKey)
+    private protected static Task<HttpResponseMessage> PostRowAsync(HttpClient client, Scenario s, int period, string rowKey)
     {
         var instanceId = InstanceOf(s, period);
         return client.PostAsJsonAsync(
@@ -693,11 +709,11 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
     }
 
     /// <summary>PATCH, що СТВОРЮЄ рядок (<c>baseVersion = null</c>, R-B2) з числовими комірками.</summary>
-    private static Task<HttpResponseMessage> PatchNewRowAsync(
+    private protected static Task<HttpResponseMessage> PatchNewRowAsync(
         HttpClient client, Scenario s, int period, string rowKey, params (string Alias, decimal Value)[] cells)
         => PatchNewRowsAsync(client, s, period, [rowKey], cells);
 
-    private static Task<HttpResponseMessage> PatchNewRowsAsync(
+    private protected static Task<HttpResponseMessage> PatchNewRowsAsync(
         HttpClient client, Scenario s, int period, string[] rowKeys, params (string Alias, decimal Value)[] cells)
     {
         var instanceId = InstanceOf(s, period);
@@ -721,14 +737,14 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
             });
     }
 
-    private static Task<HttpResponseMessage> DeleteRowAsync(HttpClient client, Scenario s, int period, string rowKey)
+    private protected static Task<HttpResponseMessage> DeleteRowAsync(HttpClient client, Scenario s, int period, string rowKey)
     {
         var instanceId = InstanceOf(s, period);
         return client.DeleteAsync(new Uri(
             $"/api/v1/documents/{s.Doc.DocumentId}/tables/{instanceId}/rows/{rowKey}", UriKind.Relative));
     }
 
-    private static async Task<HttpResponseMessage> PatchAsync(
+    private protected static async Task<HttpResponseMessage> PatchAsync(
         HttpClient client, Scenario s, int period, string rowKey, params (string Alias, decimal Value)[] cells)
     {
         var instanceId = InstanceOf(s, period);
@@ -765,7 +781,7 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
     }
 
     /// <summary>Живі рядки з цим ключем у всіх екземплярах таблиці: (період, ordinal).</summary>
-    private static async Task<List<(int Period, int Ordinal)>> LiveRowsAsync(Scenario s, string rowKey)
+    private protected static async Task<List<(int Period, int Ordinal)>> LiveRowsAsync(Scenario s, string rowKey)
     {
         await using var db = s.Builder.CreateContext();
         var rows = await (
@@ -781,7 +797,7 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
         return [.. rows.Select(r => (r.Period, r.Ordinal)).OrderBy(r => r.Period)];
     }
 
-    private static async Task PutAsync(Scenario s, int period, string rowKey, string alias, decimal value)
+    private protected static async Task PutAsync(Scenario s, int period, string rowKey, string alias, decimal value)
     {
         await using var db = s.Builder.CreateContext();
         var rowId = await (
@@ -803,7 +819,7 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
     }
 
     /// <summary>IsLateEdit записів журналу комірки колонки.</summary>
-    private async Task<List<bool>> LateMarksAsync(Scenario s, string alias)
+    private protected async Task<List<bool>> LateMarksAsync(Scenario s, string alias)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync().ConfigureAwait(false);
@@ -828,7 +844,7 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
     /// Open); екземпляри — лише <paramref name="instanceMonths"/>; <paramref name="submitted"/> — місяці з поданим
     /// аркушем. Користувач — з грантом Submit на проєкт.
     /// </summary>
-    private async Task<Scenario> ArrangeAsync(
+    private protected async Task<Scenario> ArrangeAsync(
         IEnumerable<int> instanceMonths,
         Func<int, PeriodState>? stateOf = null,
         IEnumerable<int>? submitted = null,

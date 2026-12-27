@@ -124,14 +124,17 @@ public sealed partial class MonthMirrorRowsApiTests
 
         return seen;
     }
+}
 
-    private static Task<HttpResponseMessage> ReopenAsync(HttpClient client, Scenario s, int month)
+public abstract partial class MonthMirrorTestsBase
+{
+    private protected static Task<HttpResponseMessage> ReopenAsync(HttpClient client, Scenario s, int month)
         => client.PostAsJsonAsync(
             new Uri($"/api/v1/documents/{s.Doc.DocumentId}/reopen", UriKind.Relative),
             new { sheetDefId = s.Doc.SheetDefId, periodKey = 202600 + month, reason = "A row was added" });
 
     /// <summary>The user of the scenario may return sheets to work.</summary>
-    private static async Task MayReopenAsync(Scenario s)
+    private protected static async Task MayReopenAsync(Scenario s)
     {
         await using var db = s.Builder.CreateContext();
         var roleId = await db.RoleAssignments
@@ -144,7 +147,7 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>What <c>Freeze-ApprovedBindings.sql</c> leaves: the approval has its mark, the later rows are hidden and recorded.</summary>
-    private static async Task ApproveAndHideAsync(Scenario s, int month, params string[] keys)
+    private protected static async Task ApproveAndHideAsync(Scenario s, int month, params string[] keys)
     {
         await ApproveAsync(s, month, markIsKnown: true).ConfigureAwait(false);
         await using var db = s.Builder.CreateContext();
@@ -161,7 +164,7 @@ public sealed partial class MonthMirrorRowsApiTests
         }
     }
 
-    private static async Task ApproveAgainAsync(Scenario s, int month)
+    private protected static async Task ApproveAgainAsync(Scenario s, int month)
     {
         await using var db = s.Builder.CreateContext();
         await using var transaction = await db.Database.BeginTransactionAsync().ConfigureAwait(false);
@@ -174,7 +177,7 @@ public sealed partial class MonthMirrorRowsApiTests
         await transaction.CommitAsync().ConfigureAwait(false);
     }
 
-    private static async Task<(long Id, bool IsDeleted, decimal? Value)> RowAsync(Scenario s, int period, string rowKey)
+    private protected static async Task<(long Id, bool IsDeleted, decimal? Value)> RowAsync(Scenario s, int period, string rowKey)
     {
         await using var db = s.Builder.CreateContext();
         var row = await db.TableRows.AsNoTracking()
@@ -189,7 +192,10 @@ public sealed partial class MonthMirrorRowsApiTests
             .SingleAsync().ConfigureAwait(false);
         return (row.Id, row.IsDeleted, row.Value);
     }
+}
 
+public sealed partial class MonthMirrorRowsApiTests
+{
     private static async Task<(int Records, long? Mark)> RecordsAndMarkAsync(Scenario s, int month)
     {
         await using var db = s.Builder.CreateContext();

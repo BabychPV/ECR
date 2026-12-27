@@ -21,7 +21,7 @@ namespace Ecr.Api.Tests;
 /// The number of the year is made of an input of January, and January is submitted or approved before the job of the edit has run: what is
 /// frozen has to agree with itself. The same rule for a sheet of one month: <c>SubmitRecalculationRaceTests</c>.
 /// </summary>
-public sealed partial class MonthMirrorRowsApiTests
+public sealed partial class MonthMirrorYearNumberTests
 {
     /// <param name="approval">January is submitted already, and its input was changed before the approval; otherwise January is submitted.</param>
     /// <param name="monthFormula">The template has a calculated column of a month too.</param>
@@ -206,9 +206,12 @@ public sealed partial class MonthMirrorRowsApiTests
             },
             databaseQueue: true,
             beforeStart: s => AddYearFormulaAsync(s, "YF", readsRegistry: false, monthFormula: false, source: "M1"));
+}
 
+public abstract partial class MonthMirrorTestsBase
+{
     /// <summary>The input of the month is 5 and the number of the year still that of 4: the edit is saved, its job has not run.</summary>
-    private static async Task OldNumberOfTheYearAsync(Scenario s, int period = Jan, string column = "M1")
+    private protected static async Task OldNumberOfTheYearAsync(Scenario s, int period = Jan, string column = "M1")
     {
         await PutAsync(s, period, s.RowKey, column, 5m).ConfigureAwait(false);
         var row = await RowAsync(s, Jan, s.RowKey).ConfigureAwait(false);
@@ -219,7 +222,7 @@ public sealed partial class MonthMirrorRowsApiTests
             """).ConfigureAwait(false));
     }
 
-    private static async Task SubmittedAsync(Scenario s, int month)
+    private protected static async Task SubmittedAsync(Scenario s, int month)
     {
         await using var db = s.Builder.CreateContext();
         var state = new ApprovalState(s.Doc.DocumentId, s.Doc.SheetDefId, 202600 + month);
@@ -228,7 +231,7 @@ public sealed partial class MonthMirrorRowsApiTests
         await db.SaveChangesAsync().ConfigureAwait(false);
     }
 
-    private static async Task<List<int>> SubmittedMonthsAsync(Scenario s)
+    private protected static async Task<List<int>> SubmittedMonthsAsync(Scenario s)
     {
         await using var db = s.Builder.CreateContext();
         return await db.ApprovalStates.AsNoTracking()
@@ -237,7 +240,7 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>Whether somebody waits for a sheet of the document.</summary>
-    private static async Task<bool> SheetIsWaitedForAsync(Scenario s)
+    private protected static async Task<bool> SheetIsWaitedForAsync(Scenario s)
     {
         var resource = $"%ecr:sheet-edit:{s.Doc.DocumentId}:%";
         await using var db = s.Builder.CreateContext();
@@ -247,9 +250,12 @@ public sealed partial class MonthMirrorRowsApiTests
             """).ToListAsync().ConfigureAwait(false)).Single() > 0;
     }
 
-    private static Task<HttpResponseMessage> WorkflowStepAsync(HttpClient client, Scenario s, string step, object body)
+    private protected static Task<HttpResponseMessage> WorkflowStepAsync(HttpClient client, Scenario s, string step, object body)
         => client.PostAsJsonAsync(new Uri($"/api/v1/documents/{s.Doc.DocumentId}/{step}", UriKind.Relative), body);
+}
 
+public sealed partial class MonthMirrorYearNumberTests
+{
     /// <summary>The input of January and the number of the year in the last snapshot of January.</summary>
     private static async Task<(decimal? Input, decimal? OfYear)> FrozenAsync(Scenario s)
     {

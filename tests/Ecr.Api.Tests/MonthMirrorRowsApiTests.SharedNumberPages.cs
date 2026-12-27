@@ -8,7 +8,7 @@ using Microsoft.Data.SqlClient;
 
 namespace Ecr.Api.Tests;
 
-public sealed partial class MonthMirrorRowsApiTests
+public sealed partial class MonthMirrorSharedNumberWaysTests
 {
     /// <summary>
     /// Pages of each command of one session, so that a price over its limit names what it is made of. The count of a session is read from another

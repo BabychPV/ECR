@@ -12,12 +12,16 @@ using Xunit.Abstractions;
 
 namespace Ecr.Api.Tests;
 
+public abstract partial class MonthMirrorTestsBase
+{
+    private protected static readonly AsyncLocal<StrongBox<bool>?> Measuring = new();
+}
+
 /// <summary>R4: a row added after a month was approved does not get into that month until the month is reopened.</summary>
 /// <remarks>MUTATION: in <c>MirroredRowCreation.BatchesAsync</c> do not leave the approved months out - the first test is red.</remarks>
-public sealed partial class MonthMirrorRowsApiTests
+[Collection("SqlServer")]
+public sealed partial class MonthMirrorLateRowsTests(SqlServerFixture sql, ITestOutputHelper output) : MonthMirrorTestsBase(sql, output)
 {
-    private static readonly AsyncLocal<StrongBox<bool>?> Measuring = new();
-
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -236,8 +240,11 @@ public sealed partial class MonthMirrorRowsApiTests
 
         return seen.MinBy(t => t.Total)!;
     }
+}
 
-    private static async Task<CommandTallySnapshot> MeasureAsync(Func<Task> action)
+public abstract partial class MonthMirrorTestsBase
+{
+    private protected static async Task<CommandTallySnapshot> MeasureAsync(Func<Task> action)
     {
         // The setting of the server is read again every ten minutes, whatever is measured.
         using var counter = new SqlClientCommandCounter(
@@ -260,7 +267,7 @@ public sealed partial class MonthMirrorRowsApiTests
         return counter.Tally.Snapshot();
     }
 
-    private static async Task ApproveAsync(Scenario s, int month, bool markIsKnown)
+    private protected static async Task ApproveAsync(Scenario s, int month, bool markIsKnown)
     {
         await using var db = s.Builder.CreateContext();
         await using var transaction = await db.Database.BeginTransactionAsync().ConfigureAwait(false);
@@ -278,7 +285,7 @@ public sealed partial class MonthMirrorRowsApiTests
         await transaction.CommitAsync().ConfigureAwait(false);
     }
 
-    private static async Task<List<string>> KeysOnScreenAsync(HttpClient client, Scenario s, int period)
+    private protected static async Task<List<string>> KeysOnScreenAsync(HttpClient client, Scenario s, int period)
     {
         var table = period == s.Doc.PeriodKey.Value ? s.Doc.TableInstanceId : s.Others[period].TableInstanceId;
         using var response = await client.GetAsync(new Uri(

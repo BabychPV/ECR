@@ -14,7 +14,7 @@ namespace Ecr.Api.Tests;
 /// The number of the year is a sum of October that a relation between two tables writes, and no formula writes a number of the year. It has to
 /// follow October exactly as the number of a formula does (<c>YearNumberTriggers</c>).
 /// </summary>
-public sealed partial class MonthMirrorRowsApiTests
+public sealed partial class MonthMirrorYearNumberTests
 {
     /// <param name="trigger">What asks for the calculation.</param>
     /// <param name="approved">January, where the number is kept, is approved. Open, it is the control.</param>

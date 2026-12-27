@@ -19,7 +19,7 @@ using Xunit;
 
 namespace Ecr.Api.Tests;
 
-public sealed partial class MonthMirrorRowsApiTests
+public sealed partial class MonthMirrorLateRowsTests
 {
     /// <summary>
     /// January and November are approved, and their methodology reads a value of the year and the value of October. A row is added on the page of the
