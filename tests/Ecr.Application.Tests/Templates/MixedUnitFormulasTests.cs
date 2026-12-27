@@ -45,6 +45,9 @@ public sealed class MixedUnitFormulasTests
     [InlineData("[Open].[7002001].[Volume] + [Items].[7001001].[Amount]", "kg, chosen")]
     [InlineData("[Open].[7002001].[Volume] + [Open].[7002001].[Spare]", null)]
     [InlineData("SUM([Open].[7002001:7002002].[Remarks])", null)]
+    [InlineData("IF([Items].[7001001].[Amount] > [Items].[7001002].[Amount], 1, 0)", "kg, tonnes")]
+    [InlineData("IF([Items].[7001001].[Amount] >= [Items].[7001003].[Amount], 1, 0)", null)]
+    [InlineData("IF([Items].[7001001].[Amount] > CONVERT([Items].[7001002].[Amount], 't', 'kg'), 1, 0)", null)]
     public void Only_amounts_of_rows_with_different_units_that_are_combined_are_named(string expression, string? told)
     {
         var builder = new TemplateBuilder();
@@ -79,6 +82,47 @@ public sealed class MixedUnitFormulasTests
         var found = MixedUnitFormulas.Find(builder.Version(), new RealFormulaEngine(), Units);
 
         Assert.Equal(warned ? ["kg, tonnes"] : Array.Empty<string>(), found.Select(Told));
+    }
+
+    /// <summary>
+    /// A computed column without a unit of its own says nothing about its unit, unless its formula only copies or adds amounts of the same row.
+    /// </summary>
+    [Theory]
+    [InlineData("CONVERT([Amount], 't', 'kg')", CellDataType.Formula, false)]
+    [InlineData("[Amount] / [Spare]", CellDataType.Formula, false)]
+    [InlineData("[Amount] * 1000", CellDataType.Decimal, false)]
+    [InlineData("[Amount] + [7001001].[Amount]", CellDataType.Formula, false)]
+    [InlineData("[InGrams]", CellDataType.Formula, false)]
+    [InlineData("[Ratio] + [Amount]", CellDataType.Formula, false)]
+    [InlineData(null, CellDataType.Calculated, false)]
+    [InlineData("[Amount]", CellDataType.Formula, true)]
+    [InlineData("ROUND(SUM([Amount], [Spare]), 2)", CellDataType.Formula, true)]
+    [InlineData("[Amount] - [Copy]", CellDataType.Decimal, true)]
+    public void A_computed_column_has_the_unit_of_the_row_only_when_its_formula_shows_it(string? expression, CellDataType type, bool warned)
+    {
+        var builder = new TemplateBuilder();
+        var sheet = builder.Sheet("Waste");
+        var items = builder.Table(sheet, "Items");
+        builder.Column(items, "Amount");
+        builder.Column(items, "Spare");
+        builder.Column(items, "InGrams", unitId: Gram);
+        builder.Formula(items, "[Amount] / [Spare]", column: builder.Column(items, "Ratio", CellDataType.Formula));
+        builder.Formula(items, "[Amount]", column: builder.Column(items, "Copy", CellDataType.Formula));
+        var computed = builder.Column(items, "InKg", type);
+        if (expression is not null)
+        {
+            builder.Formula(items, expression, column: computed);
+        }
+
+        builder.Row(items, "7001001").SetUnit(Kilogram);
+        builder.Row(items, "7001002").SetUnit(Tonne);
+        var totals = builder.Table(sheet, "Totals");
+        builder.Row(totals, "7009000");
+        builder.Formula(totals, "SUM([Items].[7001001:7001002].[InKg])", column: builder.Column(totals, "Total"));
+
+        var found = MixedUnitFormulas.Find(builder.Version(), new RealFormulaEngine(), Units);
+
+        Assert.Equal(warned ? ["kg, tonnes"] : Array.Empty<string>(), found.Where(f => f.TableNameL10n.Get("en") == "Totals").Select(Told));
     }
 
     [Fact]
