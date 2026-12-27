@@ -344,7 +344,17 @@ public sealed class LayerRulesTests
             last = text.LastIndexOf("select new", StringComparison.Ordinal);
         }
 
-        return last >= 0 && System.Text.RegularExpressions.Regex.IsMatch(
-            text[last..], @"^(=>|select) new\s*(\{[^;]*)?$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        if (last < 0)
+        {
+            return false;
+        }
+
+        // A named object with properties behind its arguments counts too, when the arguments are whole: in
+        // <c>foreach (var x in y.Select(a => new B(a))) {</c> one parenthesis more is closed, and the brace opens a body.
+        var match = System.Text.RegularExpressions.Regex.Match(
+            text[last..], @"^(=>|select) new\s*(?<named>[\w.]+\s*(?<args>\([^;{}]*\))\s*(?=\{))?(\{[^;]*)?$",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        var args = match.Groups["args"].Value;
+        return match.Success && args.Count(c => c == '(') == args.Count(c => c == ')');
     }
 }
