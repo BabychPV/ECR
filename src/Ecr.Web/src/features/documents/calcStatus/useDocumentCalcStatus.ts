@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { queryOptions, useQuery, type QueryClient } from '@tanstack/react-query';
 import { apiFetch, EcrApiError } from '@/api/client';
 import { jittered } from '@/shared/polling/pollBackoff';
-import { lastSavedAtOf } from '../issues/savedEdits';
+import { keepLast, lastSavedAtOf } from '../issues/savedEdits';
 import { namedJobs, type DocumentCalcStatus } from './calcStatusModel';
 
 /** The pace after the first fast part (`FastAwaitAfterSaveMs`): waiting for the job of an edit, and any job that waits or runs - every 3 s. */
@@ -156,7 +156,7 @@ export function calcStatusPollMs(
 /** The newest values of the source are on their way (a failure is the end of it, not a run). */
 export const refreshRuns = (refresh: DocumentCalcStatus['sourceRefresh']): boolean => refresh != null && refresh.state !== 'Failed';
 
-/** Document → the moment of the save after which `calc-status` already showed a job (`calcStatusPollMs`, `jobSeenFor`). */
+/** Document → the moment of the save after which `calc-status` already showed a job (`calcStatusPollMs`, `jobSeenFor`). The documents saved last, as there (I20). */
 const jobSeenAfterSave = new Map<number, number>();
 
 /**
@@ -170,7 +170,7 @@ export function jobSeenAfterSaveOf(documentId: number): number | null {
 
 export function markRecalcSeenAfterSave(documentId: number, savedAt: number | null): void {
   // ✎ review #1078 (4): only the save whose job was awaited; a newer save waits for ITS job.
-  if (savedAt !== null && savedAt === lastSavedAtOf(documentId)) jobSeenAfterSave.set(documentId, savedAt);
+  if (savedAt !== null && savedAt === lastSavedAtOf(documentId)) keepLast(jobSeenAfterSave, documentId, savedAt);
 }
 
 /**
@@ -227,7 +227,7 @@ export function useCalcStatusAnswer(
       if (isGone(state.state.error)) return false;
       const data = validCalcStatus(state.state.data);
       const savedAt = lastSavedAtOf(documentId);
-      if (savedAt !== null && namedJobs(data?.activeJobs).length > 0) jobSeenAfterSave.set(documentId, savedAt);
+      if (savedAt !== null && namedJobs(data?.activeJobs).length > 0) keepLast(jobSeenAfterSave, documentId, savedAt);
 
       const pace = calcStatusPollMs(data, localActive, savedAt, Date.now(), jobSeenAfterSaveOf(documentId));
       // Everybody who shows the state gets the same spread (one answer - one number), so their questions still are one request.
