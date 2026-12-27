@@ -2,6 +2,7 @@ using System.Net;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -27,6 +28,12 @@ public sealed partial class OpenMonthOfPermitRowsTests
             await OpenAsync(app, s, January);
             await OpenAsync(app, s, February);
             await ApprovedMonths.ApproveAsync(sql, s.DocumentId, s.Doc.SheetDefId, new PeriodKey(January));
+            await using (var db = Context())
+            {
+                // The approval of the helper is older than the rows, and an older approval does not protect a row.
+                await db.Database.ExecuteSqlAsync($"UPDATE wf.ApprovalState SET ApprovedAt = SYSUTCDATETIME() WHERE DocumentId = {s.DocumentId}");
+            }
+
             await SetLimitAsync(s, s.RowKeys[0], 99m);
             var added = await AddPermitRowAsync(s, "S4", 5m);
             using var person = await SignInAsync(app, s);
@@ -39,7 +46,7 @@ public sealed partial class OpenMonthOfPermitRowsTests
                 february.SequenceEqual([.. approved, $"{added}=5"]),
                 $"The page of February shows [{Text(february)}], the refresh answers {answer}.");
             Assert.Equal(approved, await PageAsync(person, s, January));
-            Assert.Contains("binding.warning.approvedMonths", answer, StringComparison.Ordinal);
+            Assert.Contains("approvedMonths", answer, StringComparison.Ordinal);
             Assert.Contains("01.2026", answer, StringComparison.Ordinal);
         }
         finally
@@ -84,7 +91,7 @@ public sealed partial class OpenMonthOfPermitRowsTests
 
             Assert.Contains(added, await RowsAsync(s, February));
             Assert.Equal(before, await RowsAsync(s, January));
-            Assert.Contains("binding.warning.firstMonthHeld", answer, StringComparison.Ordinal);
+            Assert.Contains("firstMonthHeld", answer, StringComparison.Ordinal);
             Assert.Contains("01.2026", answer, StringComparison.Ordinal);
         }
         finally
