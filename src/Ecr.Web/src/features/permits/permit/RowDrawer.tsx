@@ -1,4 +1,4 @@
-import { useState, type JSX } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { Button, Drawer, Group, Stack, Text } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
@@ -6,7 +6,9 @@ import { serverMessage } from '@/features/registries/rc816/serverMessage';
 import { saveBatch, type RegistryBatchItem, type RegistryBatchResult } from '@/features/registries/rows/api';
 import { t } from '@/shared/i18n';
 import { Banner } from '@/shared/ui/Banner';
+import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import { showApiError, showDone, showUndo } from '@/shared/ui/notify';
+import { registerUnsavedSource } from '@/shared/ui/unsavedSources';
 import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
 import type { Permit } from '../api/types';
 import { requiredColumns, validateRow } from '../lib/rowForm';
@@ -100,6 +102,15 @@ export function RowDrawer({
   // The list of lists is one request, the cache is shared with the "Lists" screen; needed only by those who can write rows.
   const lists = usePermitListIndex(!readOnly);
   const [adding, setAdding] = useState<{ field: PermitField; key: string; scope: 'shared' | 'type'; name: string } | null>(null);
+  // D03: typed values are not dropped by Esc, a click beside the drawer or "Close" without a question; leaving the page asks too (UnsavedGuard).
+  const [discarding, setDiscarding] = useState(false);
+  const dirty = !readOnly && fields.some(({ column }) => (form[column.code] ?? '') !== (original[column.code] ?? ''));
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  useEffect(
+    () => registerUnsavedSource(`permit-row-${registryCode}-${String(permit.id)}`, { hasUnsaved: () => dirtyRef.current }),
+    [registryCode, permit.id],
+  );
 
   /** The "Add a value…" action for a field: only a shared list and a list of this type, and only when the server says `editable`. */
   function addValueFor(field: PermitField): (() => void) | null {
@@ -112,6 +123,11 @@ export function RowDrawer({
     const kind = scope === 'SharedRegistry' ? 'shared' : 'type';
 
     return () => setAdding({ field, key, scope: kind, name: textOf(list.nameL10n) || (field.source.listRegistryCode ?? key) });
+  }
+
+  function leave(): void {
+    if (dirty) setDiscarding(true);
+    else onClose();
   }
 
   function refresh(): void {
@@ -219,11 +235,11 @@ export function RowDrawer({
   return (
     <Drawer
       opened
-      onClose={onClose}
+      onClose={leave}
       position="right"
       size="lg"
       // PA4-U-09: Esc in the nested "Add a value…" closes only it (both Modals listen for keydown on window).
-      closeOnEscape={adding === null}
+      closeOnEscape={adding === null && !discarding}
       title={title}
       closeButtonProps={{ 'aria-label': t('permits.page.row.close') }}
     >
@@ -259,7 +275,7 @@ export function RowDrawer({
             <span />
           )}
           <Group gap="xs">
-            <Button variant="default" onClick={onClose}>
+            <Button variant="default" onClick={leave}>
               {t('permits.page.row.close')}
             </Button>
             {!readOnly && isNew && (
@@ -275,6 +291,15 @@ export function RowDrawer({
           </Group>
         </Group>
       </Stack>
+      <ConfirmModal
+        opened={discarding}
+        title={t('permits.groups.drawer.discardTitle')}
+        text={t('permits.page.row.discardText')}
+        verb={t('permits.groups.drawer.discardVerb')}
+        cancelLabel={t('permits.groups.drawer.keepEditing')}
+        onConfirm={onClose}
+        onClose={() => setDiscarding(false)}
+      />
       {adding !== null && (
         <AddValueDialog
           listKey={adding.key}
