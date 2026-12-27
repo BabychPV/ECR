@@ -106,8 +106,8 @@ public sealed class RptPermitCellCostTests(RptPermitCellWorld world) : IClassFix
     }
 
     /// <summary>
-    /// F171: a month in the archive. arc.TableRow has no search by the key of a row, so a search for each result read every row of the table each time:
-    /// four times the results cost sixteen times the pages. The rows of the archive are worked out once for the whole report.
+    /// F171: a month in the archive. Without the key of the row in the index of arc.TableRow a search for each result read every row of the table each
+    /// time: four times the results cost sixteen times the pages.
     /// </summary>
     [Theory]
     [Trait("Requirement", "F171")]
@@ -164,10 +164,9 @@ public sealed class RptPermitCellCostTests(RptPermitCellWorld world) : IClassFix
     }
 
     /// <summary>
-    /// F171: the permits of the archived year are worked out for a month of the archive only. A server that joins in batches read the rows of the whole
-    /// archive for one result of a live month: 663 pages instead of 343 with thirty thousand archived rows.
+    /// F171: the archive is asked only for a result whose permit doc.* does not give. Worked out as a set, the rows of the whole archive were read for one
+    /// result of a live month: 663 pages instead of 343 with thirty thousand archived rows.
     /// </summary>
-    /// <remarks>Mutation: <c>05-rpt-views.sql | CROSS APPLY (SELECT TOP (9223372036854775807) i.DocumentId | CROSS APPLY (SELECT i.DocumentId</c>.</remarks>
     [Theory]
     [Trait("Requirement", "F171")]
     [InlineData("ONE")]
