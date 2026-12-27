@@ -100,8 +100,27 @@ internal sealed partial class SourceImpactAssessor(
         // Правка комірки: залежні бачать джерело одразу лише за `any`; Approve/Reopen — за `approvedOnly`.
         var wantedState = change == SourceApprovalChange.Edited ? DocumentSourceState.Any : DocumentSourceState.ApprovedOnly;
         var bindings = (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
-            .Where(l => l.SourceTemplateId == source.TemplateId && l.State == wantedState)
+            .Where(l => l.SourceTemplateId == source.TemplateId && (l.State == wantedState || source.PeriodKind == PeriodKind.Monthly))
             .ToList();
+
+        // A22: as SourceDocumentChangeHook, an edit concerns the readers of approved months when a number of another, approved month stands on this page.
+        HashSet<int> otherApproved = [];
+        if (change == SourceApprovalChange.Edited && bindings.Exists(l => l.State == DocumentSourceState.ApprovedOnly))
+        {
+            otherApproved = (await db.ApprovalStates.AsNoTracking()
+                    .Where(s => s.DocumentId == documentId && s.PeriodKey / 100 == year && s.PeriodKey != periodKey
+                        && s.SheetCopyId == null && s.Status == DocumentStatus.Approved)
+                    .Select(s => s.PeriodKey % 100)
+                    .Distinct()
+                    .ToListAsync(ct).ConfigureAwait(false))
+                .ToHashSet();
+        }
+
+        if (otherApproved.Count == 0)
+        {
+            bindings.RemoveAll(l => l.State != wantedState);
+        }
+
         if (bindings.Count == 0)
         {
             return Build(change, documentId, sheetDefId, periodKey, DocumentSourcePolicy.None, months, []);
@@ -111,6 +130,14 @@ internal sealed partial class SourceImpactAssessor(
         var (cascadeMonths, wholeYearReason) = await CascadeMonthsAsync(
                 documentId, periodKey, source.PeriodKind, change, editedMonths, ct)
             .ConfigureAwait(false);
+        if (bindings.TrueForAll(l => l.State != wantedState))
+        {
+            cascadeMonths = [.. (cascadeMonths ?? []).Where(otherApproved.Contains)];
+            if (cascadeMonths.Count == 0)
+            {
+                return Build(change, documentId, sheetDefId, periodKey, DocumentSourcePolicy.None, months, []);
+            }
+        }
 
         var snapshot = await graph.GetAsync(ct).ConfigureAwait(false);
         var templateCodes = snapshot.Nodes
@@ -143,7 +170,7 @@ internal sealed partial class SourceImpactAssessor(
             // кожен місяць; без місяців — одна задача року).
             // ✎ D-581 (огляд H2): періоди будь-якого стану — затверджений закритий місяць зміна теж робить застарілим (D-554).
             var targets = new Dictionary<(long DocumentId, int PeriodKey), Target>();
-            foreach (var month in cascadeMonths?.Select(m => (int?)m) ?? [null])
+            foreach (var month in cascadeMonths?.Where(m => binding.State == wantedState || otherApproved.Contains(m)).Select(m => (int?)m) ?? [null])
             {
                 var routed = await Jobs.SourceCascadeRouting
                     .ConsumersAsync(
