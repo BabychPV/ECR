@@ -25,7 +25,6 @@ public sealed partial class ReaderMonthMarkWritersGuardTests
         [Infrastructure + "Persistence/DocumentSheetCopyStore.cs"] = "Removes a copy of a sheet; a copy keeps its months apart, nothing is shared.",
         [Infrastructure + "Persistence/FormulaOverrideStore.cs"] = "Only says again that a value is calculated; the caller journals the value.",
         [Infrastructure + "Persistence/BulkCellLoader.cs"] = "First load of cells; no writer of the product calls it.",
-        [Infrastructure + "Persistence/DocumentVersionMigrationStore.WithoutFormula.cs"] = "The caller counts it as a changed formula: all months of the project are marked and calculated.",
         [Infrastructure + "Persistence/DocumentVersionMigrationStore.cs"] = "The open calculated months are marked when the move is to a year (it gives the first month values of others, see the test below) "
             + "or changes a formula or a binding; another move keeps the values of common columns.",
     };
