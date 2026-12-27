@@ -29,6 +29,8 @@ docRows AS (
            cr.OutputCode, cr.SubstanceEntryId, cr.Kind, COUNT_BIG(*) AS n, MIN(cr.Id) AS FirstId
       FROM calc.CalculationResult AS cr
      WHERE cr.DocumentId IS NOT NULL AND @CalcSubjectId IS NULL
+       -- One project: only the results of its runs. For all projects (the nightly pass) the condition falls away and the plan stays.
+       AND (@ProjectId IS NULL OR cr.CalculationRunId IN (SELECT c.Id FROM cur AS c))
      GROUP BY cr.CalculationRunId, cr.DocumentId, cr.PeriodKey, cr.TableInstanceId, cr.SourceRowKey, cr.MethodologyVersionId,
               cr.OutputCode, cr.SubstanceEntryId, cr.Kind),
 subjectRows AS (

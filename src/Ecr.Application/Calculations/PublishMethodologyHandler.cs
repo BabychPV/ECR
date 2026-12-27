@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Ecr.Application.Calculations.RegistryReads;
+using Ecr.Application.Calculations.Scripting;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
@@ -62,6 +63,9 @@ public sealed class PublishMethodologyHandler(
 {
     /// <summary>The range-recalculation intent written by the publish transaction of this request (A3).</summary>
     private RecalcIntentRef? _publishIntent;
+
+    /// <summary>Locks the registry rows the formulas read and refuses a retired field; <c>null</c> - they read no registry.</summary>
+    private Func<CancellationToken, Task>? _holdFormulaRegistries;
 
     /// <summary>What the publish transaction of this request marked as out of date (F46).</summary>
     private PublicationMarks? _publishMarks;
@@ -213,36 +217,7 @@ public sealed class PublishMethodologyHandler(
         // правило, розкидане по обробниках, забудеться на другому виклику.
         methodology.PublishVersion(version, userId, changeReason, from, greenTest, clock.UtcNow);
 
-        // ⛔ Аудит L7-08: подія публікації й сама публікація — ОДНИМ комітом (як C4
-        // у `RunCalculationHandler`). Журнал пише одразу (`AuditWriter` бере поточну
-        // транзакцію, лише якщо вона є), тож без транзакції падіння `SaveChanges`
-        // (дедлок, таймаут, `UQ_MethodologyDependency`) лишало в журналі
-        // «опубліковано з diff», а версія — чернетка.
-        await uow.ExecuteInTransactionAsync(
-            async token =>
-            {
-                // ⚠ У журнал іде diff РЕЗУЛЬТАТІВ, а не тексту формул (ФВ-9.6).
-                // Змінений рядок виразу не каже нічого; змінена на 4 % емісія каже все.
-                await audit.WritePublicationEventAsync(
-                    new PublicationEventRecord(
-                        ChangedAt: clock.UtcNow,
-                        EntityType: "calc.MethodologyVersion",
-                        EntityId: methodologyVersionId,
-                        ResultDiffJson: JsonSerializer.Serialize(diff),
-                        ChangeReason: changeReason,
-                        ChangedByUserId: userId),
-                    token).ConfigureAwait(false);
-
-                await uow.SaveChangesAsync(token).ConfigureAwait(false);
-
-                // ✎ MS x B179: нові ребра формул (довідники, результати інших методологій) не мають замкнути цикл
-                // залежностей документів. Граф читає лише ОПУБЛІКОВАНІ версії: перевірка - ПІСЛЯ збереження публікації
-                // в цій транзакції (відмова відкочує і публікацію, і подію журналу, як для скрипта).
-                await Templates.DependencyCyclePublishCheck
-                    .RefuseMethodologiesAsync(dependencyGraph, [methodology.Id], onCycle, token).ConfigureAwait(false);
-                await AddPublishIntentAsync(methodology, version, token).ConfigureAwait(false);
-            },
-            ct).ConfigureAwait(false);
+        diff = await SaveFormulaPublicationAsync(methodology, version, changeReason, from, userId, diff, onCycle, ct).ConfigureAwait(false);
 
         // D-614 (human 20.12, template batch AC-3): the published version's range is recalculated — only the periods it is
         // valid for, never closed periods (FV-9.7) and never approved sheets (B79): both rules live in RequestManyAsync.
@@ -365,6 +340,7 @@ public sealed class PublishMethodologyHandler(
         bool rebuildOnly = false)
     {
         var methodologyVersionId = version.Id;
+        _holdFormulaRegistries = null;
         var formulas = await methodologies.GetFormulasAsync(methodologyVersionId, ct).ConfigureAwait(false);
 
         // ⛔ Імпорти розв'язуються НА ДАТУ набуття чинності, а не «сьогодні»:
@@ -549,6 +525,7 @@ public sealed class PublishMethodologyHandler(
         if (registryShapes is not null)
         {
             MethodologyRegistryChecks.RequireValidReferences(registryScope, registryShapes, warnings, argumentRegistries, strings);
+            _holdFormulaRegistries = token => RefuseRetiredFieldReadsAsync(methodology, registryScope, libraryScope, token);
         }
 
         // ⛔ ФВ-16.6/16.7: т + кг без CONVERT — відмова `ECR-TMPL-4223` до
@@ -623,6 +600,22 @@ public sealed class PublishMethodologyHandler(
         return await MethodologyRegistryChecks
             .LoadShapesAsync(parsed, registryStore, registryKeys, ct)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>The formulas must not read a retired field, by the same walk as for a script (<c>RetiredFieldGuard</c>).</summary>
+    private async Task RefuseRetiredFieldReadsAsync(
+        Methodology methodology, IReadOnlyList<ParsedFormula> own, IReadOnlyList<ParsedFormula> library, CancellationToken ct)
+    {
+        var tables = (await bindings.ListAsync(methodology.Id, ct).ConfigureAwait(false) ?? []).Select(b => b.TableDefId).Distinct().ToList();
+        IReadOnlyList<LookupColumn> columns = tables.Count == 0 ? [] : await bindings.ListLookupColumnsAsync(tables, ct).ConfigureAwait(false);
+        await Registries.Retirement.RetiredFieldGuard.RefuseAsync(
+            registryStore!,
+            shapes =>
+            [
+                (methodology.Code, RegistryReadResolver.FieldReads(
+                    RegistryReadScopeBuilder.Of(own, library), columns, shapes, methodology.Kind == MethodologyKind.Library, shapes.Codes)),
+            ],
+            ct).ConfigureAwait(false);
     }
 
     /// <summary>What the edition of a library leaves wrong in its importers, in the answer and in the record of the publication (F95a, F95b).</summary>
@@ -1962,30 +1955,12 @@ public sealed class PublishMethodologyHandler(
                     diff = await WithSwitchedOffAsync(diff, switchedOff, token).ConfigureAwait(false);
                 }
 
-                if (checkedScript.LeftForUnit.Count > 0)
+                if (checkedScript.LeftForUnit.Count + checkedScript.LeftForYear.Count > 0)
                 {
-                    diff = await WithLeftForUnitAsync(diff, checkedScript.LeftForUnit, token).ConfigureAwait(false);
+                    diff = await WithLeftColumnsAsync(diff, checkedScript, token).ConfigureAwait(false);
                 }
 
-                // What others import also takes turns with retirements (its importers read registries its own text doesn't name). Before any
-                // registry row: the order is at IPublicationOrder. Any methodology can be imported, so one that is no library is asked about.
-                var isImported = methodology.Kind == MethodologyKind.Library
-                    || (retiredReaders is not null && await retiredReaders.IsImportedAsync(methodology.Id, token).ConfigureAwait(false));
-                if (isImported && order is not null)
-                {
-                    await order.EnterRetiredFieldsAsync(token).ConfigureAwait(false);
-                }
-
-                // The registry rows are locked here, after the golden set, so that entries can be saved while it runs.
-                if (checkedScript?.HoldRetiredFields is { } holdRetiredFields)
-                {
-                    await holdRetiredFields(token).ConfigureAwait(false);
-                }
-
-                var importers = isImported && registryStore is not null && retiredReaders is not null
-                    ? await Registries.Retirement.LibraryImporterCheck
-                        .BeginAsync(retiredReaders, registryStore, methodology.Id, methodology.Code, from, token).ConfigureAwait(false)
-                    : null;
+                var importers = await EnterRetirementTurnAsync(methodology, from, checkedScript.HoldRetiredFields, token).ConfigureAwait(false);
                 methodology.PublishVersion(version, userId, changeReason, from, greenTest, clock.UtcNow);
 
                 // ⚠ Граф читає лише ОПУБЛІКОВАНІ версії методологій: перевірка циклу — після того, як версія стала
@@ -2023,14 +1998,112 @@ public sealed class PublishMethodologyHandler(
         return diff!;
     }
 
-    /// <summary>The columns left without a result because of their unit, as text for the person.</summary>
-    private async Task<MethodologyPublicationDiff> WithLeftForUnitAsync(
-        MethodologyPublicationDiff diff, IReadOnlyList<ColumnLeftForUnit> left, CancellationToken ct)
+    /// <summary>The transaction of the formula path. It takes the same turns as the script path: the order is at <see cref="IPublicationOrder"/>.</summary>
+    /// <remarks>No bindings are added here, so there are no new tables to follow and no approved months to guard.</remarks>
+    private async Task<MethodologyPublicationDiff> SaveFormulaPublicationAsync(
+        Methodology methodology,
+        MethodologyVersion version,
+        string changeReason,
+        DateOnly from,
+        int userId,
+        MethodologyPublicationDiff calculated,
+        IReadOnlySet<int> onCycle,
+        CancellationToken ct)
+    {
+        var diff = calculated;
+
+        // ⛔ Аудит L7-08: подія публікації й сама публікація — ОДНИМ комітом (як C4
+        // у `RunCalculationHandler`). Журнал пише одразу (`AuditWriter` бере поточну
+        // транзакцію, лише якщо вона є), тож без транзакції падіння `SaveChanges`
+        // (дедлок, таймаут, `UQ_MethodologyDependency`) лишало в журналі
+        // «опубліковано з diff», а версія — чернетка.
+        await uow.ExecuteInTransactionAsync(
+            async token =>
+            {
+                // A repeated transaction starts again from what was calculated before it.
+                diff = calculated;
+                if (order is not null)
+                {
+                    await order.EnterMethodologyAsync(token).ConfigureAwait(false);
+                }
+
+                var importers = await EnterRetirementTurnAsync(methodology, from, _holdFormulaRegistries, token).ConfigureAwait(false);
+                await uow.SaveChangesAsync(token).ConfigureAwait(false);
+
+                // ✎ MS x B179: нові ребра формул (довідники, результати інших методологій) не мають замкнути цикл
+                // залежностей документів. Граф читає лише ОПУБЛІКОВАНІ версії: перевірка - ПІСЛЯ збереження публікації
+                // в цій транзакції (відмова відкочує і публікацію, і подію журналу, як для скрипта).
+                await Templates.DependencyCyclePublishCheck
+                    .RefuseMethodologiesAsync(dependencyGraph, [methodology.Id], onCycle, token).ConfigureAwait(false);
+                if (importers is not null)
+                {
+                    var profile = await access.BuildProfileAsync(userId, token).ConfigureAwait(false);
+                    var remarks = await importers.EndAsync(profile, token).ConfigureAwait(false);
+                    diff = await WithImporterRemarksAsync(diff, methodology.Code, remarks, token).ConfigureAwait(false);
+                }
+
+                // ⚠ У журнал іде diff РЕЗУЛЬТАТІВ, а не тексту формул (ФВ-9.6).
+                // Змінений рядок виразу не каже нічого; змінена на 4 % емісія каже все.
+                await audit.WritePublicationEventAsync(
+                    new PublicationEventRecord(
+                        ChangedAt: clock.UtcNow,
+                        EntityType: "calc.MethodologyVersion",
+                        EntityId: version.Id,
+                        ResultDiffJson: JsonSerializer.Serialize(diff),
+                        ChangeReason: changeReason,
+                        ChangedByUserId: userId),
+                    token).ConfigureAwait(false);
+                await uow.SaveChangesAsync(token).ConfigureAwait(false);
+                await AddPublishIntentAsync(methodology, version, token).ConfigureAwait(false);
+            },
+            ct).ConfigureAwait(false);
+        return diff;
+    }
+
+    /// <summary>
+    /// The turn with retirements of registry fields, under the publication lock: the lock of what others import, then the registry rows the
+    /// version reads, then the importers as they are before the publication is saved.
+    /// </summary>
+    private async Task<Registries.Retirement.LibraryImporterCheck?> EnterRetirementTurnAsync(
+        Methodology methodology, DateOnly from, Func<CancellationToken, Task>? holdRetiredFields, CancellationToken ct)
+    {
+        // What others import also takes turns with retirements (its importers read registries its own text doesn't name). Before any
+        // registry row: the order is at IPublicationOrder. Any methodology can be imported, so one that is no library is asked about.
+        var isImported = methodology.Kind == MethodologyKind.Library
+            || (retiredReaders is not null && await retiredReaders.IsImportedAsync(methodology.Id, ct).ConfigureAwait(false));
+        if (isImported && order is not null)
+        {
+            await order.EnterRetiredFieldsAsync(ct).ConfigureAwait(false);
+        }
+
+        // The registry rows are locked here, after the golden set, so that entries can be saved while it runs.
+        if (holdRetiredFields is not null)
+        {
+            await holdRetiredFields(ct).ConfigureAwait(false);
+        }
+
+        return isImported && registryStore is not null && retiredReaders is not null
+            ? await Registries.Retirement.LibraryImporterCheck
+                .BeginAsync(retiredReaders, registryStore, methodology.Id, methodology.Code, from, ct).ConfigureAwait(false)
+            : null;
+    }
+
+    /// <summary>The columns left without a result because of their unit or because they are kept once for the year, as text for the person.</summary>
+    private async Task<MethodologyPublicationDiff> WithLeftColumnsAsync(
+        MethodologyPublicationDiff diff, ScriptMaterialization script, CancellationToken ct)
     {
         var strings = uiCatalog is null
             ? null
             : await uiCatalog.GetAsync(currentUser.Language, ct).ConfigureAwait(false);
-        return diff with { Warnings = [.. diff.Warnings ?? [], .. left.Select(c => OutputColumnUnits.Warning(strings, c))] };
+        return diff with
+        {
+            Warnings =
+            [
+                .. diff.Warnings ?? [],
+                .. script.LeftForUnit.Select(c => OutputColumnUnits.Warning(strings, c)),
+                .. script.LeftForYear.Select(c => c.Describe(strings)),
+            ],
+        };
     }
 
     /// <summary>The switched off bindings in the answer and in the record of the publication: as data and as text for the person.</summary>

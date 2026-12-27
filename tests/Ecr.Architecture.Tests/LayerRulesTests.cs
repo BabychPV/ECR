@@ -226,9 +226,6 @@ public sealed class LayerRulesTests
         // The documents of the list and its months are in the two queries this one joins; one row for each document and column with a late edit.
         ("src/Ecr.Infrastructure/Persistence/DocumentStore.cs", "from l in late", 1),
 
-        // Not a whole table: the document and the month are in the query this one is built on.
-        ("src/Ecr.Infrastructure/Persistence/RowStore.cs", "TableInstancesQuery(db, documentId, periodKey)", 1),
-
         // The rows of one page: their ids are the parameter, each a seek.
         ("src/Ecr.Infrastructure/Persistence/CellStyleStore.cs", "FROM OPENJSON({ids})", 1),
 

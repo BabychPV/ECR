@@ -100,6 +100,7 @@ public sealed class ScriptPublishChecks(
                 ScriptDiagnosticCodes.NoBoundOutput, 1, 1, 1,
                 "No output of the script is bound to a column: the methodology would write nothing.",
                 new Dictionary<string, string>(StringComparer.Ordinal))));
+            problems.AddRange(materialized.LeftForYear.Select(c => new PublishProblem(ColumnLeftForYear.TextKey, c.Values(), c.Describe(null))));
             Reject(problems);
         }
 

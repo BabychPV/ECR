@@ -16,6 +16,7 @@ public sealed partial class SeedTextUpdateTests
             "err.ECR-DOC-4091.otherMonthBusy", "err.ECR-DOC-4091.otherMonthBusyHidden", "err.ECR-ROW-0409.sharedValueOfApprovedMonths",
             "err.ECR-ROW-0409.sharedValueOfApprovedMonthsAndHidden", "err.ECR-ROW-0409.sharedValueOfApprovedMonthsHidden",
             "err.ECR-SCHM-0422.migrateNonMonthConflict", "err.ECR-SCHM-0422.migrateNonMonthConflictMore", "grid.calcError.yearNumber",
+            "publish.warning.columnOfYear",
             "inspector.history.ownerPeriodNote", "inspector.issues.calc.yearHeld.*", "inspector.issues.calc.yearMissing.why",
             "inspector.issues.calc.yearNumber.*", "inspector.issues.calc.yearOutdated.why", "sheet.inputClosedYearTotalHint",
             "sourceImpact.wholeYear.*",

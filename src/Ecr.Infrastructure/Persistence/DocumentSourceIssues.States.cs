@@ -504,6 +504,45 @@ internal sealed partial class DocumentSourceIssues
                     p => string.Concat(p.Select(r => r.Value).OrderBy(v => v.StartsWith(MonthCopiesMarker, StringComparison.Ordinal)))));
     }
 
+    /// <summary>The state of one source document as v1 recorded it: <c>@doc</c>, <c>@periods</c>, <c>@tables</c>, <c>@ftab</c>.</summary>
+    internal const string LegacyStatesSql =
+        """
+        WITH s AS (SELECT @doc AS D, CAST(j.[value] AS int) AS P FROM OPENJSON(@periods) AS j),
+             t AS (SELECT @doc AS D, CAST(j.[value] AS int) AS T FROM OPENJSON(@tables) AS j),
+             ft AS (SELECT j.D, j.T FROM OPENJSON(@ftab) WITH (D bigint '$.d', T int '$.t') AS j)
+        SELECT p.Period AS Period, N'R' AS Kind, CONCAT(rs.Cnt, ':', rs.Sm) AS Value, CAST(0 AS bigint) AS Instance
+          FROM (SELECT CAST(j.[value] AS int) AS Period FROM OPENJSON(@periods) AS j) AS p
+         OUTER APPLY (SELECT COUNT_BIG(*) AS Cnt, SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0))) AS Sm
+                        FROM doc.TableRow AS r
+                       WHERE r.IsDeleted = 0 AND r.PeriodKey = p.Period
+                         AND r.TableInstanceId IN (SELECT i.Id FROM doc.TableInstance AS i
+                                                    WHERE i.DocumentId = @doc AND i.SheetCopyId IS NULL
+                                                      AND i.TableDefId IN (SELECT CAST(t.[value] AS int) FROM OPENJSON(@tables) AS t))) AS rs
+        UNION ALL
+        SELECT s.P, N'I', CONCAT(N'',
+        """ + "\n" + InstancePart + """
+        ), CAST(0 AS bigint) FROM s
+        UNION ALL
+        SELECT res.PeriodKey, N'F',
+               CONCAT(res.TableInstanceId, N'|', res.SourceRowKey, N'|', res.OutputCode, N'|', CONVERT(nvarchar(80), res.[Value])),
+               res.TableInstanceId
+          FROM calc.CalculationRun AS cr
+          JOIN calc.CalculationResult AS res ON res.CalculationRunId = cr.Id
+         WHERE cr.Status = N'Current'
+           AND res.PeriodKey IN (SELECT CAST(j.[value] AS int) FROM OPENJSON(@periods) AS j)
+           AND (cr.DocumentId = @doc
+                OR (cr.DocumentId IS NULL
+                    AND cr.ProjectId = (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = @doc)
+                    AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS own
+                                     WHERE own.Status = N'Current' AND own.ProjectId = cr.ProjectId
+                                       AND own.DocumentId = @doc AND own.PeriodKey = res.PeriodKey)))
+           AND res.DocumentId = @doc
+           AND EXISTS (SELECT 1 FROM doc.TableInstance AS i
+                         JOIN cfg.RowDef AS rd WITH (FORCESEEK) ON rd.TableDefId = i.TableDefId AND rd.RowKey = res.SourceRowKey
+                                              AND rd.IsDeleted = 0 AND rd.CalculationRole <> 0
+                        WHERE i.DocumentId = @doc AND i.Id = res.TableInstanceId)
+        """;
+
     /// <summary>
     /// v1 fingerprint (before integ-recalc-source-skew): F_ rows into the application, SHA256 here. Only for comparison with a recorded v1
     /// (approved periods carry the state over); there are no new v1 records.
@@ -516,42 +555,7 @@ internal sealed partial class DocumentSourceIssues
         {
             var rows = await db.Database
                 .SqlQueryRaw<SourceStateRow>(
-                    """
-                    WITH s AS (SELECT @doc AS D, CAST(j.[value] AS int) AS P FROM OPENJSON(@periods) AS j),
-                         t AS (SELECT @doc AS D, CAST(j.[value] AS int) AS T FROM OPENJSON(@tables) AS j),
-                         ft AS (SELECT j.D, j.T FROM OPENJSON(@ftab) WITH (D bigint '$.d', T int '$.t') AS j)
-                    SELECT p.Period AS Period, N'R' AS Kind, CONCAT(rs.Cnt, ':', rs.Sm) AS Value, CAST(0 AS bigint) AS Instance
-                      FROM (SELECT CAST(j.[value] AS int) AS Period FROM OPENJSON(@periods) AS j) AS p
-                     OUTER APPLY (SELECT COUNT_BIG(*) AS Cnt, SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0))) AS Sm
-                                    FROM doc.TableRow AS r
-                                   WHERE r.IsDeleted = 0 AND r.PeriodKey = p.Period
-                                     AND r.TableInstanceId IN (SELECT i.Id FROM doc.TableInstance AS i
-                                                                WHERE i.DocumentId = @doc AND i.SheetCopyId IS NULL
-                                                                  AND i.TableDefId IN (SELECT CAST(t.[value] AS int) FROM OPENJSON(@tables) AS t))) AS rs
-                    UNION ALL
-                    SELECT s.P, N'I', CONCAT(N'',
-                    """ + "\n" + InstancePart + """
-                    ), CAST(0 AS bigint) FROM s
-                    UNION ALL
-                    SELECT res.PeriodKey, N'F',
-                           CONCAT(res.TableInstanceId, N'|', res.SourceRowKey, N'|', res.OutputCode, N'|', CONVERT(nvarchar(80), res.[Value])),
-                           res.TableInstanceId
-                      FROM calc.CalculationRun AS cr
-                      JOIN calc.CalculationResult AS res ON res.CalculationRunId = cr.Id
-                     WHERE cr.Status = N'Current'
-                       AND res.PeriodKey IN (SELECT CAST(j.[value] AS int) FROM OPENJSON(@periods) AS j)
-                       AND (cr.DocumentId = @doc
-                            OR (cr.DocumentId IS NULL
-                                AND cr.ProjectId = (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = @doc)
-                                AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS own
-                                                 WHERE own.Status = N'Current' AND own.ProjectId = cr.ProjectId
-                                                   AND own.DocumentId = @doc AND own.PeriodKey = res.PeriodKey)))
-                       AND res.DocumentId = @doc
-                       AND EXISTS (SELECT 1 FROM doc.TableInstance AS i
-                                     JOIN cfg.RowDef AS rd WITH (FORCESEEK) ON rd.TableDefId = i.TableDefId AND rd.RowKey = res.SourceRowKey
-                                                          AND rd.IsDeleted = 0 AND rd.CalculationRole <> 0
-                                    WHERE i.DocumentId = @doc AND i.Id = res.TableInstanceId)
-                    """,
+                    LegacyStatesSql,
                     new Microsoft.Data.SqlClient.SqlParameter("@doc", source.DocumentId),
                     new Microsoft.Data.SqlClient.SqlParameter("@periods", System.Text.Json.JsonSerializer.Serialize(source.Periods)),
                     new Microsoft.Data.SqlClient.SqlParameter("@tables", System.Text.Json.JsonSerializer.Serialize(source.TableIds)),
