@@ -639,6 +639,32 @@ describe('SheetActions: перша правка аркуша-джерела — 
     expect(posts.map((post) => post.body['periodKey']).sort()).toEqual([202601, 202601, 202605]);
   });
 
+  it('y) F09: the page goes over to another document with the same sheet: its months are asked about anew, and those of the first one stay out', async () => {
+    const goTo = show(twoMonths);
+    openDocument(1);
+    await targetIsRead();
+    const JanuaryCell = { ...EditCell, columnCode: 'M01' };
+    act(() => putPendingEdit(7, 202601, JanuaryCell));
+    fireEvent.click(await screen.findByTestId('source-impact-confirm'));
+    act(() => discardPendingEdit(7, 202601, JanuaryCell));
+    await waitFor(() => expect(screen.queryByTestId('source-impact-confirm')).toBeNull());
+
+    act(() => {
+      openDocument(2);
+      goTo(2);
+    });
+    await targetIsRead();
+    impactUrls.length = 0;
+    act(() => putPendingEdit(8, 202601, MayCell));
+    await screen.findByTestId('source-impact-confirm');
+    expect(screen.getAllByTestId('source-impact-why')).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('source-impact-confirm'));
+    act(() => putPendingEdit(8, 202601, JanuaryCell));
+
+    await waitFor(() => expect(impactUrls.some((url) => url.includes('/documents/2/') && url.includes('periodKey=202601'))).toBe(true));
+    expect(impactUrls.every((url) => url.includes('/documents/2/'))).toBe(true);
+  });
+
   it('q) D-5: звичайний документ — правка в періоді сторінки питає саме його, один запит', async () => {
     show({ state: 'Draft' as 'Submitted', impacts: [editImpact()] });
     openDocument(1);
