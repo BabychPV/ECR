@@ -318,6 +318,7 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
     /// per summary and page. Here - one: hot instances of all periods by a <c>UQ_TableInstance</c> seek and
     /// archive ones only for periods where there are no hot ones (<c>NOT EXISTS</c>) - the same F-13 rule as in
     /// <c>RowStore</c>, applied to each period separately. Order - as in per-item reading.
+    /// The approved months are read first, in the same command, as in <c>RowStore</c>: asked beside the tables, the server may ask for each of them.
     /// </remarks>
     public async Task<IReadOnlyList<TableInstanceRef>> ReadTableInstancesAsync(
         long documentId, IReadOnlyList<int> periodKeys, CancellationToken ct)
@@ -333,23 +334,30 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         // ✎ B74 P2: the version - directly from the scales of the document's TEMPLATE (without the nested UDF doc.fn_VersionOf, R1: +10.6 ms without
         // inlining); a NULL TemplateId (a row of an old build before the repair) - the same call as before (the main template).
         var sql = $"""
+            DECLARE @approved TABLE (PeriodKey int NOT NULL PRIMARY KEY);
+            INSERT @approved (PeriodKey)
+            SELECT DISTINCT a.PeriodKey FROM wf.ApprovalState AS a
+             WHERE a.DocumentId = @documentId AND a.PeriodKey IN ({keys}) AND a.SheetCopyId IS NULL AND a.Status = @status;
+
             SELECT x.TableInstanceId, x.DocumentId, x.TableDefId,
                    CASE WHEN d.TemplateId IS NULL THEN doc.fn_VersionOf(d.ProjectId, x.PeriodKey)
                         ELSE doc.fn_TemplateVersionOf(d.ProjectId, d.TemplateId, x.PeriodKey) END AS TemplateVersionId,
                    x.PeriodKey, x.SheetCopyId,
                    x.HasFormulaErrors,
-                   d.ProjectId, d.CreatedByUserId AS DocumentOwnerUserId, CAST(NULL AS bit) AS HasLateColumns
+                   d.ProjectId, d.CreatedByUserId AS DocumentOwnerUserId, CAST(NULL AS bit) AS HasLateColumns, x.HasApprovedSheet
               FROM (SELECT ti.Id AS TableInstanceId, ti.DocumentId, ti.TableDefId, ti.PeriodKey, ti.SheetCopyId,
                            -- ✎ C-1: той самий прапорець, що й у RowStore (EXISTS у calc.FormulaError).
                            CAST(CASE WHEN EXISTS (SELECT 1
                                                     FROM calc.FormulaError AS fe
                                                    WHERE fe.PeriodKey = ti.PeriodKey AND fe.TableInstanceId = ti.Id)
-                                     THEN 1 ELSE 0 END AS bit) AS HasFormulaErrors
+                                     THEN 1 ELSE 0 END AS bit) AS HasFormulaErrors,
+                           CAST(CASE WHEN EXISTS (SELECT 1 FROM @approved AS ap WHERE ap.PeriodKey = ti.PeriodKey)
+                                     THEN 1 ELSE 0 END AS bit) AS HasApprovedSheet
                       FROM doc.TableInstance AS ti {InstanceSeek}
                      WHERE ti.PeriodKey IN ({keys}) AND ti.DocumentId = @documentId
                     UNION ALL
                     -- ✎ C-1: архівний період стану помилок формул не має (як ArchiveAwareCellReader).
-                    SELECT a.Id, a.DocumentId, a.TableDefId, a.PeriodKey, a.SheetCopyId, CAST(0 AS bit)
+                    SELECT a.Id, a.DocumentId, a.TableDefId, a.PeriodKey, a.SheetCopyId, CAST(0 AS bit), CAST(NULL AS bit)
                       FROM arc.TableInstance AS a
                      WHERE a.PeriodKey IN ({keys}) AND a.DocumentId = @documentId
                        AND NOT EXISTS (SELECT 1
@@ -359,7 +367,10 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
              ORDER BY x.PeriodKey, x.SheetCopyId, x.TableInstanceId
             """;
         return await db.Database
-            .SqlQueryRaw<TableInstanceRef>(sql, new SqlParameter("@documentId", documentId))
+            .SqlQueryRaw<TableInstanceRef>(
+                sql,
+                new SqlParameter("@documentId", documentId),
+                new SqlParameter("@status", System.Data.SqlDbType.TinyInt) { Value = (byte)Domain.Enums.DocumentStatus.Approved })
             .ToListAsync(ct)
             .ConfigureAwait(false);
     }
