@@ -143,7 +143,7 @@ public sealed class TemplateOutputConnector(
         var calculable = await RecalculableAsync([.. months.Keys, .. going.Select(m => (m.DocumentId, m.PeriodKey))], ct).ConfigureAwait(false);
         months = months.Where(m => calculable.Contains(m.Key)).ToDictionary(m => m.Key, m => m.Value);
         going = [.. going.Where(m => calculable.Contains((m.DocumentId, m.PeriodKey)))];
-        var calculated = months.Keys.ToHashSet();
+        var withNumbers = months.Keys.ToHashSet();
         foreach (var month in going.Where(m => !m.Approved))
         {
             months.TryAdd((month.DocumentId, month.PeriodKey), methodologiesOfPlan.Min());
@@ -155,9 +155,9 @@ public sealed class TemplateOutputConnector(
             return null;
         }
 
-        var calculatedMonths = calculated.Count == 0
+        var calculatedMonths = withNumbers.Count == 0
             ? []
-            : (await bindingMonths.ListCalculatedAsync(tables, ct).ConfigureAwait(false)).Where(m => calculated.Contains((m.DocumentId, m.PeriodKey)));
+            : (await bindingMonths.ListCalculatedAsync(tables, ct).ConfigureAwait(false)).Where(m => withNumbers.Contains((m.DocumentId, m.PeriodKey)));
         var marked = calculatedMonths.Concat(going).DistinctBy(m => (m.DocumentId, m.PeriodKey)).ToList();
         if (marked.Count > 0)
         {
