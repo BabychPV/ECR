@@ -1,4 +1,5 @@
 import type { TableSliceDto } from '@/api/types';
+import type { DocumentPeriod } from '@/features/documents/documentPeriod';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { t } from '@/shared/i18n';
 import { cellKey } from './permissions';
@@ -134,18 +135,29 @@ function rowNameOf(slice: TableSliceDto, row: TableSliceDto['rows'][number], loo
   return null;
 }
 
+/** Numbers of the months in a period that is not a month; empty - its days are not known. */
+function monthsOfPeriod(period: DocumentPeriod): number[] {
+  if (period.start === null || period.end === null) return [];
+  const indexOf = (day: string): number => Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7)) - 1;
+  const first = indexOf(period.start);
+  const count = Math.min(12, Math.max(0, indexOf(period.end) - first + 1));
+
+  return Array.from({ length: count }, (_, i) => ((first + i) % 12) + 1);
+}
+
 /**
  * ✎ 12.11 (the person, doc 96 October 2026, T3_00): closed months — PER ROW, by row name and month names, not
  * one sentence per table with raw column headers ("Running hours per month (hour)–Gas consumption (Sm3),
  * January. RH during exceeding–…"). The column's month — from `monthOf` (state of the sheet's month columns, already on the client);
- * a non-month column — the slice's own month. Rows without closed cells are not an item.
+ * a non-month column — the slice's own month, or the months of `period` when the slice is not of a month. Rows without closed cells are not an item.
  */
 export function lockedRowsOf(
   slice: TableSliceDto,
   monthOf: ReadonlyMap<string, ColumnMonth> = NoColumnMonths,
   lookupLabel?: LookupLabelOf,
+  period: DocumentPeriod | null = null,
 ): LockedRowItem[] {
-  const own: ColumnMonth = { monthNumber: slice.periodKey % 100, periodKey: slice.periodKey };
+  const own = period === null ? [slice.periodKey % 100] : monthsOfPeriod(period);
   const items: LockedRowItem[] = [];
   if (!hasClosedCells(slice)) return items;
   // ⛔ Paging: this runs on every page that lands - per row its OWN cells only (a per-row scan of the whole table was rows²,
@@ -154,10 +166,11 @@ export function lockedRowsOf(
     const codes = lockedColumnsOf(slice, row.rowKey);
     if (codes.size === 0) continue;
     const first = slice.columns.find((column) => codes.has(column.code));
-    const months = new Map<number, number>();
+    const months = new Map<number, readonly number[]>();
     for (const code of codes) {
-      const month = monthOf.get(code) ?? own;
-      if (month.monthNumber >= 1 && month.monthNumber <= 12) months.set(month.periodKey, month.monthNumber);
+      const month = monthOf.get(code);
+      const numbers = month === undefined ? own : [month.monthNumber];
+      if (numbers.every((number) => number >= 1 && number <= 12)) months.set(month?.periodKey ?? slice.periodKey, numbers);
     }
     const periodKeys = [...months.keys()].sort((a, b) => a - b);
     items.push({
@@ -167,7 +180,7 @@ export function lockedRowsOf(
       rowKey: row.rowKey,
       rowName: rowNameOf(slice, row, lookupLabel),
       rowOrdinal: index + 1,
-      months: [...new Set(periodKeys.map((key) => months.get(key) ?? 0))],
+      months: [...new Set(periodKeys.flatMap((key) => months.get(key) ?? []))],
       periodKeys,
       columns: describeColumns(slice, codes) ?? '',
       columnCode: first?.code ?? '',
@@ -191,6 +204,8 @@ export interface RowLookupProblem {
   readonly value: string;
   /** Validity `dd.MM.yyyy – dd.MM.yyyy` (`…` — no bound). */
   readonly validity: string;
+  /** `PeriodKind` when the period is not a month: the text names a quarter, not a month. */
+  readonly periodKind?: string;
 }
 
 /** What is known about a registry entry: name and validity (`validTo` — exclusive bound, as on the server). */
@@ -219,13 +234,26 @@ export function describeValidity(validFrom: string | null, validTo: string | nul
   return `${from} – ${to}`;
 }
 
-/** Whether the entry is valid on at least one day of month `periodKey` (`YYYYMM`). */
-export function coversPeriod(entry: Pick<LookupEntryValidity, 'validFrom' | 'validTo'>, periodKey: number): boolean {
+/**
+ * Whether the entry is valid on at least one day of month `periodKey` (`YYYYMM`), or of `period` when it is not a month. Days that are not known: `true`,
+ * nothing is said about the entry.
+ */
+export function coversPeriod(
+  entry: Pick<LookupEntryValidity, 'validFrom' | 'validTo'>,
+  periodKey: number,
+  period: DocumentPeriod | null = null,
+): boolean {
+  if (period !== null) return period.start === null || period.end === null || overlaps(entry, period.start, period.end);
   const year = Math.floor(periodKey / 100);
   const month = periodKey % 100;
   const mm = String(month).padStart(2, '0');
   const first = `${String(year)}-${mm}-01`;
   const last = `${String(year)}-${mm}-${String(new Date(Date.UTC(year, month, 0)).getUTCDate()).padStart(2, '0')}`;
+
+  return overlaps(entry, first, last);
+}
+
+function overlaps(entry: Pick<LookupEntryValidity, 'validFrom' | 'validTo'>, first: string, last: string): boolean {
   const from = entry.validFrom?.slice(0, 10) ?? null;
   const to = entry.validTo?.slice(0, 10) ?? null;
 
@@ -241,6 +269,7 @@ export function rowLookupProblemsOf(
   slice: TableSliceDto,
   entryOf: (registryId: number, id: number) => LookupEntryValidity | undefined,
   isPermitRegistry: (registryId: number) => boolean,
+  period: DocumentPeriod | null = null,
 ): ReadonlyMap<string, RowLookupProblem> {
   const problems = new Map<string, RowLookupProblem>();
   const lookups = slice.columns.filter((column) => column.dataType === 'Lookup' && column.lookupRegistryDefId !== null);
@@ -254,13 +283,14 @@ export function rowLookupProblemsOf(
       const registryId = column.lookupRegistryDefId;
       if (!Number.isInteger(id) || registryId === null) continue;
       const entry = entryOf(registryId, id);
-      if (entry === undefined || coversPeriod(entry, slice.periodKey)) continue;
+      if (entry === undefined || coversPeriod(entry, slice.periodKey, period)) continue;
 
       problems.set(row.rowKey, {
         permit: isPermitRegistry(registryId),
         column: column.header || column.code,
         value: entry.label,
         validity: describeValidity(entry.validFrom, entry.validTo),
+        ...(period === null ? {} : { periodKind: period.kind }),
       });
       break;
     }
@@ -270,7 +300,7 @@ export function rowLookupProblemsOf(
 }
 
 function problemText(problem: RowLookupProblem, periodKey: number): string {
-  const period = formatPeriodKey(periodKey) || String(periodKey);
+  const period = formatPeriodKey(periodKey, problem.periodKind) || String(periodKey);
 
   return problem.permit
     ? t('grid.rowAttention.permitNotCovering', { permit: problem.value, validity: problem.validity, period })
@@ -338,6 +368,7 @@ const bySlice = new WeakMap<
     tableDefId: number | undefined;
     monthOf: ReadonlyMap<string, ColumnMonth>;
     lookupLabel: LookupLabelOf | undefined;
+    period: DocumentPeriod | null;
     value: TableAttention;
   }
 >();
@@ -354,6 +385,7 @@ export function tableAttentionOf(
   tableDefId?: number,
   monthOf: ReadonlyMap<string, ColumnMonth> = NoColumnMonths,
   lookupLabel?: LookupLabelOf,
+  period: DocumentPeriod | null = null,
 ): TableAttention {
   const cached = bySlice.get(slice);
   if (
@@ -361,7 +393,8 @@ export function tableAttentionOf(
     cached.warnings === warnings &&
     cached.tableDefId === tableDefId &&
     cached.monthOf === monthOf &&
-    cached.lookupLabel === lookupLabel
+    cached.lookupLabel === lookupLabel &&
+    cached.period === period
   ) {
     return cached.value;
   }
@@ -397,7 +430,7 @@ export function tableAttentionOf(
     periodKey: slice.periodKey,
     rows,
     lockedMonths: describeColumns(slice, lockedColumnsOf(slice)),
-    lockedRows: lockedRowsOf(slice, monthOf, lookupLabel),
+    lockedRows: lockedRowsOf(slice, monthOf, lookupLabel, period),
   };
   bySlice.set(slice, { problems, warnings, tableDefId, monthOf, lookupLabel, value });
 

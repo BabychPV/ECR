@@ -55146,6 +55146,11 @@ export interface components {
              */
             periodKey: number;
             /**
+             * Format: date
+             * @description First calendar day of the period: it does not follow from the key in a project of quarters.
+             */
+            periodStart?: null | string;
+            /**
              * Format: date-time
              * @description Якщо період відкрито повторно — до якого моменту.
              */
