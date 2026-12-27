@@ -59,6 +59,7 @@ public static class PermitCoverageIssues
     /// ✎ B2 (L5, дефект 3): Id сегментів історії рядків (чинна версія) → колонки версії <paramref name="snapshot"/>;
     /// <c>null</c> — Id як є (тести).
     /// </param>
+    /// <param name="shownResults">F200: the numbers of methodologies, read only where parts of them are stored; <c>null</c> — tests.</param>
     public static async Task<IReadOnlyList<ValidationMessage>> RunAsync(
         IPermitRegistryIndex? permitTargets,
         IRegistryStore registries,
