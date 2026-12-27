@@ -520,11 +520,15 @@ public static class PermitCoverageIssues
             return;
         }
 
+        // F04: a number that a person put in place of the formula's one is asked to be divided, as an error; the same cell is not named twice.
+        var entered = Permits.History.PermitHistoryReader
+            .DataCellsInUnit(table, periodKey, rowCells, new HashSet<int>(), unit).Select(c => c.Id).ToHashSet();
         foreach (var cell in Permits.History.PermitHistoryReader.NumericColumnsInUnit(table, periodKey, unit))
         {
             var parts = rowParts.Where(p => p.ColumnDefId == cell.Id && p.ValueNumeric is not null).ToList();
             var number = rowCells.GetValueOrDefault(cell.Id);
             if (parts.Count == 0
+                || entered.Contains(cell.Id)
                 || !Permits.History.PermitHistoryReader.IsCalculated(cell, rowCells)
                 || Permits.History.PermitHistoryReader.IsDivided(parts, partCount, number))
             {

@@ -63,6 +63,7 @@ public sealed class SheetWorkflowNotifierTests
                 Arg.Any<CancellationToken>())
             .Returns<IReadOnlyList<int>>([]);
 
+        _access.AnswerBatchesOneByOne();
         _access.BuildProfileAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(call => new AccessBuilder { UserId = call.Arg<int>() }.Build());
         _access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
@@ -83,6 +84,28 @@ public sealed class SheetWorkflowNotifierTests
     }
 
     // ───────────────────────────── «подано» ─────────────────────────────
+
+    /// <summary>
+    /// J06: more people have the role than are asked at once, and only the last of them may approve this sheet. The mail reaches that person,
+    /// and the rights are asked in batches, not person by person.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "D-451")]
+    public async Task The_only_person_who_may_approve_gets_the_mail_behind_two_hundred_others()
+    {
+        const int Last = 300;
+        int[] holders = [.. Enumerable.Range(Last - 200, 201)];
+        _store.RoleHoldersAsync(StepRoleId, Arg.Any<CancellationToken>()).Returns<IReadOnlyList<int>>(holders);
+        DenyApprove([.. holders.Where(id => id != Last)]);
+
+        await Notifier().SubmittedAsync(DocumentId, SheetId, Period, Submitter, At, CancellationToken.None);
+
+        Assert.Equal($"u{Last}@x.kz", Assert.Single(_queued).Recipients);
+        var asked = _access.ReceivedCalls().Select(c => c.GetMethodInfo().Name).ToList();
+        Assert.Equal(2, asked.Count(n => n == nameof(IAccessDecisionService.CanApproveManyAsync)));
+        Assert.DoesNotContain(nameof(IAccessDecisionService.CanReadDocumentAsync), asked);
+    }
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
@@ -209,6 +232,34 @@ public sealed class SheetWorkflowNotifierTests
 
         Assert.Empty(_queued);
         await _uow.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// J06: whether 301 people see the document is asked in two batches, not 301 times. Everybody who sees it gets the mail, who does not
+    /// see it gets none.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "D-451")]
+    public async Task Who_of_many_people_sees_the_document_is_asked_in_batches()
+    {
+        const int Hidden = 1_300;
+        int[] people = [.. Enumerable.Range(1_001, 300)];
+        _store.ParticipantsAsync(
+                Arg.Any<long>(), Arg.Any<string>(), Arg.Any<PeriodKey>(), Arg.Any<IReadOnlyCollection<GrantLevel>>(),
+                Arg.Any<CancellationToken>())
+            .Returns<IReadOnlyList<int>>(people);
+        _access.CanReadDocumentAsync(Arg.Is<AccessProfile>(p => p.UserId == Hidden), DocumentId, Arg.Any<CancellationToken>())
+            .Returns(EditDecision.Deny(EditDenyReason.NoGrant));
+
+        await Notifier().ReturnedAsync(DocumentId, SheetId, Period, 40, At, "x", CancellationToken.None);
+
+        var recipients = string.Join(',', _queued.Select(q => q.Recipients)).Split(',');
+        Assert.Equal(300, recipients.Length);
+        Assert.DoesNotContain($"u{Hidden}@x.kz", recipients);
+
+        // The substitute answers a batch by its single questions, so the batches are counted.
+        Assert.Equal(2, _access.ReceivedCalls().Count(c => c.GetMethodInfo().Name == "CanReadDocumentOfManyAsync"));
     }
 
     [Fact]

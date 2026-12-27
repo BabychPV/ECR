@@ -314,10 +314,13 @@ public class TableDiscussionStore(EcrDbContext db) : ITableDiscussionStore
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<TableDiscussionMentionRow>> MyMentionsAsync(int userId, int take, CancellationToken ct)
-        => await (
+    public async Task<IReadOnlyList<TableDiscussionMentionRow>> MyMentionsAsync(
+        int userId, long? beforeMessageId, int take, CancellationToken ct)
+    {
+        var before = beforeMessageId ?? long.MaxValue;
+        return await (
             from x in db.TableDiscussionMentions.AsNoTracking()
-            where x.UserId == userId
+            where x.UserId == userId && x.MessageId < before
             join m in db.TableDiscussionMessages.AsNoTracking() on x.MessageId equals m.Id
             where m.DeletedAt == null
             join u in db.Users.AsNoTracking() on m.AuthorUserId equals u.Id
@@ -327,6 +330,7 @@ public class TableDiscussionStore(EcrDbContext db) : ITableDiscussionStore
                 m.SheetCopyKey, m.SheetCode))
             .Take(take)
             .ToListAsync(ct).ConfigureAwait(false);
+    }
 
     /// <inheritdoc />
     public async Task<TableDiscussionState> LockStateAsync(long documentId, TableChatKey chat, long sheetCopyKey, CancellationToken ct)

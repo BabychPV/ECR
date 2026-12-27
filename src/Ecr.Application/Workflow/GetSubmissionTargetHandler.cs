@@ -236,14 +236,13 @@ public sealed class GetSubmissionTargetHandler(
     /// </summary>
     private async Task<IReadOnlyList<SubmissionPeriodDto>> WithOutOfDateAsync(
         IReadOnlyList<SubmissionPeriodDto> periods, SheetDef? sheet, AccessProfile profile, long documentId, int? target, int onScreen,
-        long? sheetCopyId, SharedReads shared, CancellationToken ct)
+        long? sheetCopyId, SharedReads shared, SubmissionCalendar calendar, CancellationToken ct)
     {
         if (methodologies is null || templateVersions is null || rowStore is null || sheet is null)
         {
             return periods;
         }
 
-        var tables = sheet.Tables.Where(t => !t.IsDeleted).Select(t => t.Id).ToHashSet();
         var result = new List<SubmissionPeriodDto>(periods.Count);
         foreach (var period in periods)
         {
@@ -253,12 +252,23 @@ public sealed class GetSubmissionTargetHandler(
                 continue;
             }
 
+            // J09: the month to submit may stand on another version than the month on screen, and there the sheet has other tables.
+            var sheetOfMonth = period.PeriodKey == onScreen
+                ? sheet
+                : await SheetOfMonthAsync(sheet, shared.Snapshot, calendar, period.PeriodKey, ct).ConfigureAwait(false);
+            if (sheetOfMonth is null)
+            {
+                result.Add(period);
+                continue;
+            }
+
+            var tables = sheetOfMonth.Tables.Where(t => !t.IsDeleted).Select(t => t.Id).ToHashSet();
             if (!shared.OutOfDate.TryGetValue((period.PeriodKey, sheetCopyId), out var found))
             {
                 found = await Documents.Issues.SheetMonthState.LiveStaleMessagesOfMonthAsync(
                     new(methodologies, templateVersions, scriptRuntime, access, profile, periodStates, monthRouter, workflow),
                     metadata, rowStore, shared.IncludedSheets is null || sheetCopyId is not null ? tables : null, documentId, PeriodKey.Parse(period.PeriodKey), ct,
-                    sheetCopyId is { } copyId ? (sheet.Id, copyId) : null)
+                    sheetCopyId is { } copyId ? (sheetOfMonth.Id, copyId) : null)
                     .ConfigureAwait(false);
                 shared.OutOfDate[(period.PeriodKey, sheetCopyId)] = found;
             }
@@ -282,6 +292,28 @@ public sealed class GetSubmissionTargetHandler(
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// The same sheet, by its code, in the version of another month; <c>null</c> - that version has no such sheet. The timeline and the
+    /// structure of a version live in memory: no command per month.
+    /// </summary>
+    private async Task<SheetDef?> SheetOfMonthAsync(
+        SheetDef sheet, TemplateVersionSnapshot? onScreen, SubmissionCalendar calendar, int periodKey, CancellationToken ct)
+    {
+        if (timeline is null || calendar.ProjectId is not { } projectId)
+        {
+            return sheet;
+        }
+
+        var versionId = await timeline.VersionOfAsync(projectId, calendar.TemplateId, periodKey, ct).ConfigureAwait(false);
+        if (versionId == 0 || versionId == onScreen?.TemplateVersionId)
+        {
+            return sheet;
+        }
+
+        var snapshot = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
+        return snapshot.Sheets.FirstOrDefault(s => string.Equals(s.Code, sheet.Code, StringComparison.OrdinalIgnoreCase));
     }
 
     private async Task<SubmissionTargetDto> ForSheetAsync(
@@ -380,7 +412,7 @@ public sealed class GetSubmissionTargetHandler(
         gated = gated with
         {
             Periods = await WithOutOfDateAsync(
-                gated.Periods, sheet, profile, documentId, choice.TargetPeriodKey, key.Value, sheetCopyId, shared, ct).ConfigureAwait(false),
+                gated.Periods, sheet, profile, documentId, choice.TargetPeriodKey, key.Value, sheetCopyId, shared, calendar, ct).ConfigureAwait(false),
         };
 
         // ⛔ S-3 (аудит 17.12): періоди й місячні колонки поза областю ролі, звуженої місяцями, не віддаються (стан аркуша,

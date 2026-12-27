@@ -30,6 +30,12 @@ export const FastAwaitAfterSaveMs = 10_000;
 export const CalcStatusStalePollMs = 15_000;
 
 /**
+ * G17: up to date and nothing runs - once in two minutes (±20 %): somebody else may change a number. One question per open document page in that
+ * time (1000 open pages: about 8 a second); a hidden page asks nothing (`refetchIntervalInBackground` is off) and asks when it is shown again.
+ */
+export const CalcStatusIdlePollMs = 120_000;
+
+/**
  * The key is UNDER the card prefix `['document', id, period]`: recalculation on completion already resets this prefix
  * (`SheetActions`), so the chip updates without separate wiring.
  */
@@ -125,7 +131,7 @@ export const followedAutoRuns = new Set<string>();
  * cost ~7 extra `GET calc-status` in 20 s.
  *
  * @param jobSeenFor The moment of the save after which a job was already seen (`null` — none).
- * @returns The `calc-status` polling interval; `false` — do not poll.
+ * @returns The `calc-status` polling interval; `false` — do not poll (no answer yet, or the jobs are followed another way).
  */
 export function calcStatusPollMs(
   data: DocumentCalcStatus | undefined,
@@ -143,7 +149,8 @@ export function calcStatusPollMs(
   const awaiting = sinceSave < AwaitRecalcAfterSaveMs && jobSeenFor !== savedAt && data?.calculatedAt !== null;
   if (runs || awaiting) return sinceSave < FastAwaitAfterSaveMs ? CalcStatusActivePollMs : CalcStatusPollMs;
   // Owed without a job (F199): at the slow pace, it may wait for hours.
-  return data?.resultsStale === true || (data?.activeJobs.length ?? 0) > 0 ? CalcStatusStalePollMs : false;
+  if (data?.resultsStale === true || (data?.activeJobs.length ?? 0) > 0) return CalcStatusStalePollMs;
+  return data === undefined ? false : CalcStatusIdlePollMs;
 }
 
 /** The newest values of the source are on their way (a failure is the end of it, not a run). */

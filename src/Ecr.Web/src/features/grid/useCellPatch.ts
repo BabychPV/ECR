@@ -17,6 +17,7 @@ import { afterSaved } from './afterSaved';
 import { applyPatchLocally, patchCells, refreshStaleness } from './cellPatchRequest';
 import { noteSettleRead, runEndAlreadyRead } from './sliceReadMarks';
 import { noteSliceRead } from './sliceReadTime';
+import { refreshDividedNumbers } from '@/features/permits/history/permitHistoryRead';
 import { whenRefreshIssues } from '@/features/calculationIssues/refreshIssuesPiece';
 import { isYearLayout } from '@/features/documents/yearLayout';
 import { FormulasKind, namedJobs } from '@/features/documents/calcStatus/calcStatusModel';
@@ -561,6 +562,7 @@ export function useCellPatch(documentId: number): {
         () => applyPatchLocally(queryClient, request, response),
         () => refreshStaleness(queryClient, documentId, request.periodKey, request.rows.map((row) => row.rowKey), request, Boolean(response.recalculationJobId)),
         () => refreshRequiredInputsAfterSave(queryClient, documentId, request.tableInstanceId, request.rows.map((row) => row.rowKey), request.rows.flatMap((row) => row.cells.map((cell) => cell.columnCode))),
+        () => refreshDividedNumbers(queryClient, documentId, request),
 
         () => {
           // ⚠ `BE-05`: `null` in the response means "no recalculation was queued"

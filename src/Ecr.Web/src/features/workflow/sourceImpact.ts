@@ -131,6 +131,45 @@ export function editedMonths(
   return months.size > 0 ? [...months].sort((a, b) => a - b) : undefined;
 }
 
+/** F09: edits of one period of the sheet and whom they reach. `months` - of the columns edited in it; absent - not known. */
+export interface EditImpact {
+  readonly periodKey: number;
+  readonly months: readonly number[] | undefined;
+  readonly impact: SourceImpact;
+}
+
+/** F09: the months of two edits together; when either is unknown, so is the result (the server takes the whole year). */
+export function joinMonths(a: readonly number[] | undefined, b: readonly number[] | undefined): number[] | undefined {
+  return a === undefined || b === undefined ? undefined : [...new Set([...a, ...b])].sort((x, y) => x - y);
+}
+
+/** F09: whether a request for `asked` months covers `wanted`; absent - the whole year. */
+export function holdsMonths(asked: readonly number[] | undefined, wanted: readonly number[] | undefined): boolean {
+  return asked === undefined || (wanted !== undefined && wanted.every((month) => asked.includes(month)));
+}
+
+/** F09: the impact of several edits as one window shows it: each dependent period once. The fingerprints stay with their parts. */
+export function joinedImpact(parts: readonly EditImpact[]): SourceImpact | null {
+  const first = parts[0]?.impact;
+  if (first === undefined || parts.length === 1) return first ?? null;
+
+  const consumers = new Map<string, SourceImpact['consumers'][number]>();
+  let { dependentCount, approvedCount } = first;
+  for (const consumer of first.consumers) consumers.set(consumerKey(consumer), consumer);
+  for (const { impact } of parts.slice(1)) {
+    const seen = impact.consumers.filter((consumer) => consumers.has(consumerKey(consumer)));
+    dependentCount += impact.dependentCount - seen.length;
+    approvedCount += impact.approvedCount - seen.filter((consumer) => consumer.approved).length;
+    for (const consumer of impact.consumers) if (!consumers.has(consumerKey(consumer))) consumers.set(consumerKey(consumer), consumer);
+  }
+
+  return { ...first, consumers: [...consumers.values()], dependentCount, approvedCount };
+}
+
+function consumerKey(consumer: SourceImpact['consumers'][number]): string {
+  return `${String(consumer.documentId)}-${String(consumer.periodKey)}-${consumer.bindingCode}`;
+}
+
 /** A server refusal because of the impact on dependents (`ECR-SRC-0409` / `ECR-SRC-0422`)? Then the impact dialog opens on the refusal. */
 export function impactRefusal(error: unknown): string | null {
   if (!(error instanceof EcrApiError)) return null;

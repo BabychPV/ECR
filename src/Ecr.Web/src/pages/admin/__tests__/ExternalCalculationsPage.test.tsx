@@ -283,6 +283,19 @@ describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
     });
   });
 
+  it('D04: the code of a stream that exists cannot be typed over, and the field says why and what to do', async () => {
+    serve();
+    await loadCatalog('en', 'private');
+    show('/admin/external-calculations?panel=subject-7');
+    fireEvent.click(await screen.findByRole('tab', { name: Catalog['extcalc.tab.settings']! }));
+    await screen.findByLabelText(Catalog['extcalc.ed.cron']!, { exact: false });
+    const code = screen.getByDisplayValue(Subject.code) as HTMLInputElement;
+
+    expect(code.readOnly).toBe(true);
+    expect(Catalog['extcalc.ed.codeFixed']).toBeTruthy();
+    expect(screen.getByText(Catalog['extcalc.ed.codeFixed']!)).toBeTruthy();
+  });
+
   it('помилка валідації сервера — біля поля розкладу', async () => {
     serve({
       putResponse: json(

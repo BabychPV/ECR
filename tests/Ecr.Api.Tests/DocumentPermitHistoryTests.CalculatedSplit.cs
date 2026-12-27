@@ -160,7 +160,10 @@ public sealed partial class DocumentPermitHistoryTests
 
         Assert.Equal(20m, await CellAsync(s).ConfigureAwait(true));
         Assert.Equal((false, true, "5,7"), await HistoryCellAsync(client, s).ConfigureAwait(true));
-        Assert.Contains(await FindingsAsync(client, s).ConfigureAwait(true), f => f.Rule == PartsRule && f.Column == s.DataColumnCode);
+
+        // F04: one finding for the cell - the error that asks for the division, not also the warning about the old parts.
+        var found = (await FindingsAsync(client, s).ConfigureAwait(true)).Where(f => f.Column == s.DataColumnCode && f.Rule is PartsRule or "PERMIT-SPLIT");
+        Assert.Equal(["PERMIT-SPLIT"], found.Select(f => f.Rule));
 
         using var again = await SplitAsync(client, s, 8m, 12m).ConfigureAwait(true);
         Assert.True(again.StatusCode == HttpStatusCode.OK, $"{await again.Content.ReadAsStringAsync().ConfigureAwait(true)}\n{app.ErrorsText}");

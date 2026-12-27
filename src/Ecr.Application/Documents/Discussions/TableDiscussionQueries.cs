@@ -31,6 +31,15 @@ public sealed class TableDiscussionQueries(
     /// <remarks>Кожна перевірка — профіль + видимість + межі (4–10 звернень); 80 = дві сторінки пошуку.</remarks>
     public const int MentionScanBudget = 80;
 
+    /// <summary>
+    /// J07: unread mentions looked through for one answer of "my mentions": those the person may not read any more are passed by. Beyond it the
+    /// answer says that there are more.
+    /// </summary>
+    private const int MyMentionsBudget = 1_000;
+
+    /// <summary>Mentions read at once after the first page.</summary>
+    private const int NextMentions = 250;
+
     /// <summary>Підсумок чатів усіх таблиць документа: ОДНА команда до таблиць чату.</summary>
     public async Task<TableDiscussionSummaryDto> GetSummaryAsync(long documentId, CancellationToken ct)
     {
@@ -272,44 +281,67 @@ public sealed class TableDiscussionQueries(
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
 
         var size = TableDiscussionRules.PageSize(limit);
-        var rows = await store.MyMentionsAsync(userId, (size * 3) + 1, ct).ConfigureAwait(false);
-
         var scopes = new Dictionary<long, DocumentReadScope?>();
         var items = new List<TableDiscussionMentionTaskDto>();
-
-        var more = rows.Count > size * 3;
-        foreach (var row in rows)
+        long? before = null;
+        for (var read = 0; read < MyMentionsBudget;)
         {
-            if (!scopes.TryGetValue(row.DocumentId, out var scope))
+            var take = before is null ? size * 3 : NextMentions;
+            var rows = await store.MyMentionsAsync(userId, before, take, ct).ConfigureAwait(false);
+            await AddScopesAsync(profile, rows, scopes, ct).ConfigureAwait(false);
+            foreach (var row in rows)
             {
-                var read = await access.CanReadDocumentAsync(profile, row.DocumentId, ct).ConfigureAwait(false);
-                scope = read.IsAllowed
-                    ? await access.ReadScopeAsync(profile, row.DocumentId, ct).ConfigureAwait(false)
-                    : null;
-                scopes[row.DocumentId] = scope;
+                var scope = scopes[row.DocumentId];
+                var period = new PeriodKey(row.PeriodKey);
+                // ✎ Порція 6: аркуш — з повідомлення; без нього (до міграції) — лише однозначний код, а неоднозначний закрито.
+                var sheets = scope?.SheetCodesOfTableCode(row.TableCode) ?? [];
+                var sheet = sheets.Count > 1 ? row.SheetCode : sheets.Count == 1 ? sheets[0] : null;
+                if (scope is null || sheet is null || !period.IsValid || !scope.CanReadTableCodeIn(row.TableCode, sheet, period))
+                {
+                    continue;
+                }
+
+                if (items.Count == size)
+                {
+                    return new TableDiscussionMentionTasksDto(items, Common.ListPart.Open(items.Count, more: true));
+                }
+
+                items.Add(new TableDiscussionMentionTaskDto(
+                    row.MessageId, row.DocumentId, row.TableCode, row.PeriodKey, row.AuthorUserId, row.AuthorName,
+                    Snippet(row.Body), Utc(row.CreatedAt), row.SheetCopyKey == 0 ? null : row.SheetCopyKey, sheet));
             }
 
-            var period = new PeriodKey(row.PeriodKey);
-            // ✎ Порція 6: аркуш — з повідомлення; без нього (до міграції) — лише однозначний код, а неоднозначний закрито.
-            var sheets = scope?.SheetCodesOfTableCode(row.TableCode) ?? [];
-            var sheet = sheets.Count > 1 ? row.SheetCode : sheets.Count == 1 ? sheets[0] : null;
-            if (scope is null || sheet is null || !period.IsValid || !scope.CanReadTableCodeIn(row.TableCode, sheet, period))
+            if (rows.Count < take)
             {
-                continue;
+                return new TableDiscussionMentionTasksDto(items, Common.ListPart.Open(items.Count, more: false));
             }
 
-            if (items.Count == size)
-            {
-                more = true;
-                break;
-            }
-
-            items.Add(new TableDiscussionMentionTaskDto(
-                row.MessageId, row.DocumentId, row.TableCode, row.PeriodKey, row.AuthorUserId, row.AuthorName,
-                Snippet(row.Body), Utc(row.CreatedAt), row.SheetCopyKey == 0 ? null : row.SheetCopyKey, sheet));
+            read += rows.Count;
+            before = rows[^1].MessageId;
         }
 
+        // The last one looked through may be the last of all: one row more answers it.
+        var more = (await store.MyMentionsAsync(userId, before, 1, ct).ConfigureAwait(false)).Count > 0;
         return new TableDiscussionMentionTasksDto(items, Common.ListPart.Open(items.Count, more));
+    }
+
+    /// <summary>What the person may read in the documents of <paramref name="rows"/> not asked yet: one batch for all of them.</summary>
+    private async Task AddScopesAsync(
+        AccessProfile profile, IReadOnlyList<TableDiscussionMentionRow> rows, Dictionary<long, DocumentReadScope?> scopes, CancellationToken ct)
+    {
+        List<long> asked = [.. rows.Select(r => r.DocumentId).Where(id => !scopes.ContainsKey(id)).Distinct()];
+        if (asked.Count == 0)
+        {
+            return;
+        }
+
+        var visible = await access.CanReadDocumentsAsync(profile, asked, ct).ConfigureAwait(false);
+        List<long> readable = [.. asked.Where(id => visible.TryGetValue(id, out var read) && read.IsAllowed)];
+        var found = await access.ReadScopesAsync(profile, readable, ct).ConfigureAwait(false);
+        foreach (var id in asked)
+        {
+            scopes[id] = found.GetValueOrDefault(id);
+        }
     }
 
     // ── спільне ─────────────────────────────────────────────────────────────────────

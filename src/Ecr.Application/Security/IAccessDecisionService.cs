@@ -101,6 +101,25 @@ public interface IAccessDecisionService
         return result;
     }
 
+    /// <summary><see cref="CanReadDocumentAsync(AccessProfile, long, CancellationToken)"/> of one document for many people.</summary>
+    /// <param name="profiles">Profiles of the people.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A decision for each profile, in the same order, equal to the single one.</returns>
+    public async Task<IReadOnlyList<EditDecision>> CanReadDocumentOfManyAsync(
+        IReadOnlyList<AccessProfile> profiles, long documentId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(profiles);
+
+        var result = new List<EditDecision>(profiles.Count);
+        foreach (var profile in profiles)
+        {
+            result.Add(await CanReadDocumentAsync(profile, documentId, ct).ConfigureAwait(false));
+        }
+
+        return result;
+    }
+
     /// <summary>
     /// ✎ D-603/D-118 (пакетний запис інтеграції): поки межа відкрита, умови зрізів (<c>CanEditCells*</c>,
     /// <c>CanCreateRows*</c>), уже зібрані для того самого користувача, не читаються вдруге — план патчера й рішення

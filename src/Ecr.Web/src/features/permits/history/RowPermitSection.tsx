@@ -1,7 +1,9 @@
 import { useState, type JSX } from 'react';
 import { Button, Group, Text } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { partsRefusalOf } from '@/features/grid/colourScope';
 import { loadedSliceOf } from '@/features/grid/paging/pagedRows';
+import { denyText } from '@/features/grid/permissions';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { isPermitTarget, useLookupTargetsSource } from '@/features/registries/lookupTargets';
 import { formatDateTime } from '@/shared/format/datetime';
@@ -99,6 +101,8 @@ export function RowPermitSection({ documentId, periodKey, tableDefId, sheetCopyI
     // Ship 2 (jh2): the row has no permit column of its own — its month is shared because the HEADER permit changed.
     const fromHeader = row?.permitSource === 'header';
     const divided = mark.isCalculated ? calculatedText(mark) : null;
+    // F07: said before the parts are typed, not after.
+    const refusal = divided === null ? null : partsRefusalOf(slice, cell.rowKey, cell.columnCode);
 
     return (
       <section className="ecr-insp-permit" aria-label={t('permits.history.splitSection')} data-permit-split-info="">
@@ -117,15 +121,21 @@ export function RowPermitSection({ documentId, periodKey, tableDefId, sheetCopyI
           </Text>
         )}
         <Text size="xs" c="dimmed">
-          {divided !== null
+          {/* F06: a number put by hand in place of a formula is asked for as an entered one: without its parts the sheet isn't submitted. */}
+          {divided !== null && !mark.needsSplit
             ? divided.note
             : mark.needsSplit
               ? t(fromHeader ? 'permits.header.splitNeeded' : 'permits.history.splitNeeded')
               : t('permits.history.splitWhy')}
         </Text>
-        {/* The number of a calculated cell is read-only, its parts are not: who may not change them is refused with the reason. */}
+        {refusal !== null && (
+          <Text size="xs" mt="xs" data-permit-split-denied="">
+            {denyText(refusal) ?? t('permits.divide.noRight')}
+          </Text>
+        )}
+        {/* The number of a calculated cell is read-only, its parts are not: who may not change them sees the button closed, with the reason. */}
         {(divided !== null || !cell.isReadOnly) && (
-          <Button size="xs" variant="default" mt="xs" data-permit-split-open="" onClick={() => requestCellSplit(splitTarget)}>
+          <Button size="xs" variant="default" mt="xs" disabled={refusal !== null} data-permit-split-open="" onClick={() => requestCellSplit(splitTarget)}>
             {divided?.action ?? t('permits.history.editParts')}
           </Button>
         )}

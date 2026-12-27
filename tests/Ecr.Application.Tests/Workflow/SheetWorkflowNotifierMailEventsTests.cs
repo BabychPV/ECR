@@ -64,6 +64,7 @@ public sealed class SheetWorkflowNotifierMailEventsTests
         _store.OwnerModeApproversAsync(DocumentId, Arg.Any<CancellationToken>()).Returns<int[]>([]);
         _store.RoleHoldersAsync(StepRoleId, Arg.Any<CancellationToken>()).Returns<IReadOnlyList<int>>([]);
 
+        _access.AnswerBatchesOneByOne();
         _access.BuildProfileAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(call => new AccessBuilder { UserId = call.Arg<int>() }.Build());
         _access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())

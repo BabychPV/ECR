@@ -260,6 +260,33 @@ public sealed class CalcSubjectStreamQueryTests
         Assert.Equal("EFID", stream.EventIdColumn);
     }
 
+    /// <summary>D04: the code of a stream does not change after the creation; another one is refused at its field, not dropped in silence.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [InlineData("S_B", false)]
+    [InlineData("s_a", false)]
+    [InlineData(" S_A ", true)]
+    public async Task Another_code_of_an_existing_stream_is_refused_at_its_field(string code, bool accepted)
+    {
+        var (service, admin, view) = Create();
+        var config = Config(Query) with { Code = code };
+
+        if (accepted)
+        {
+            await service.UpdateAsync(11, config, default);
+            await admin.ReceivedWithAnyArgs(1).SaveAsync(default, default!, default);
+            return;
+        }
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(() => service.UpdateAsync(11, config, default));
+
+        Assert.Equal("code", error.Details!["field"]);
+        Assert.Equal("err.ECR-CALC-0422.calcSubjectCodeFixed", error.Details["messageKey"]);
+        Assert.Equal("S_A", error.Details["code"]);
+        Assert.Empty(view.Calls);
+        await admin.DidNotReceiveWithAnyArgs().SaveAsync(default, default!, default);
+    }
+
     private static AccessProfile Profile(IEnumerable<string> permissions)
     {
         var builder = new AccessBuilder { UserId = UserId };
