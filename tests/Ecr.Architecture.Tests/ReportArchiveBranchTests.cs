@@ -111,21 +111,20 @@ public sealed class ReportArchiveBranchTests
 
     /// <summary>
     /// F171: the one passage that is not repeated: how the permit written in the row, or in another month of the year, is found. The live tables are searched
-    /// by a key for each cell; the archive is a columnstore without a search by the key of a row, where that search read every row of the table for each
-    /// cell, so there it is worked out once for the whole set. That both give the same permit is held by DocumentCellsByPermitViewTests, the price by
-    /// RptPermitCellCostTests. Each passage reads its own tables only; both begin at a named comment and end at the same line.
+    /// by a unique key for each cell; the archive has other keys (12-archive-tables.sql) and may hold a row twice. That both give the same permit is held by
+    /// DocumentCellsByPermitViewTests and RptArchivedPermitCellTests, the price by RptPermitCellCostTests and RptArchivedPermitCellTests. Each passage reads its own tables only; both begin at a named comment and end at the same line.
     /// </summary>
     private static (string Hot, string Archived) WithoutPermitOfRow(string hot, string archived)
     {
         const string Searched = "-- The cell of the row itself is asked first";
-        const string AsSet = "-- The same permit, worked out for the whole set";
+        const string ByKeys = "-- The same permit in the archive, looked for by the keys";
         if (!hot.Contains(Searched, StringComparison.Ordinal))
         {
             return (hot, archived);
         }
 
         var (live, livePassage) = Cut(hot, Searched);
-        var (stored, storedPassage) = Cut(archived, AsSet);
+        var (stored, storedPassage) = Cut(archived, ByKeys);
         Assert.DoesNotContain("arc.", livePassage, StringComparison.Ordinal);
         Assert.DoesNotContain("doc.", storedPassage, StringComparison.Ordinal);
         return (live, stored);
