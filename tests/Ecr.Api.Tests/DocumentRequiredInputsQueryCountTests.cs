@@ -57,6 +57,50 @@ public sealed class DocumentRequiredInputsQueryCountTests(SqlServerFixture sql, 
             $"Панель входів документа: 2 таблиці — {fewCount} звернень до бази, 7 таблиць іншого шаблону — {manyCount} (мають збігатися).\n2 таблиці:\n{fewShape}\n7 таблиць:\n{manyShape}");
     }
 
+    /// <summary>The table alone: the instance says already that no approval has late columns, so nobody asks for them.</summary>
+    [Fact]
+    [Trait("Finding", "I17")]
+    public async Task The_inputs_of_a_table_do_not_ask_for_late_columns_the_instance_says_are_not_there()
+    {
+        var s = await ArrangeAsync(tables: 1);
+        using var app = new EcrApiFactory(sql, stampCacheSeconds: 300, revisionWindow: TimeSpan.FromMinutes(5)) { LayoutRegistry = EmptyLayoutRegistry.Instance };
+        app.Server.PreserveExecutionContext = true;
+        using var client = await SignInAsync(app, s.UserName);
+        var uri = new Uri(
+            $"/api/v1/documents/{Num(s.Document.DocumentId)}/tables/{Num(s.Document.TableInstanceId)}/required-inputs", UriKind.Relative);
+        await GetJsonAsync(client, uri, app);
+        Forget(app);
+        var asked = 0;
+        using var counter = new SqlClientCommandCounter(new CommandTally(), command =>
+        {
+            if (Measuring.Value is not { Value: true })
+            {
+                return false;
+            }
+
+            if (command.CommandText.Contains("ApprovedLateColumn", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref asked);
+            }
+
+            return true;
+        });
+        var flag = new StrongBox<bool>(true);
+        Measuring.Value = flag;
+        try
+        {
+            Assert.Equal(1, (await GetJsonAsync(client, uri, app)).GetProperty("total").GetInt32());
+        }
+        finally
+        {
+            flag.Value = false;
+            Measuring.Value = null;
+        }
+
+        output.WriteLine($"{counter.Tally.Snapshot().Total} commands, {asked} name the late columns");
+        Assert.Equal(1, asked); // the one that reads the instance
+    }
+
     /// <summary>
     /// ✎ Огляд L (M2, 1000 користувачів): перелік документа бере ту саму пам'ять, що й таблиця (ключ — версії рядків): другий
     /// запит без змін не читає зрізів ЗОВСІМ, а після правки рядка однієї таблиці — зріз лише цієї таблиці.

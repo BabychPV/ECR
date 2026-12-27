@@ -315,6 +315,45 @@ public sealed partial class DocumentSourceStateScanTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// The month was calculated for the whole project. Whether the document has a run of its own is a question to its project, not to the runs of all.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "I06")]
+    public async Task A_run_of_the_whole_project_does_not_cost_the_runs_of_other_projects()
+    {
+        var database = SqlServerFixture.WithOwnDatabase("_srcruns");
+        await database.InitializeAsync();
+        try
+        {
+            var world = new DocumentSourceStateScanTests(database);
+            var document = await world.BuildAsync(Period(1));
+            await world.ResultAsync(
+                await world.RunAsync(document.ProjectId, Period(1), null), document.DocumentId, Period(1), document.TableInstanceId, "F_A", 2m);
+            Source[] sources = [new(document.DocumentId, [document.TableDefId], [Period(1)])];
+            await world.ExecAsync("ALTER TABLE calc.CalculationRun NOCHECK CONSTRAINT ALL");
+            await OthersAsync(50);
+            var few = await world.ReadsAsync(DocumentSourceIssues.SourceFingerprintSql, sources, "CalculationRun");
+            await OthersAsync(4_950);
+            var many = await world.ReadsAsync(DocumentSourceIssues.SourceFingerprintSql, sources, "CalculationRun");
+
+            Assert.True(many <= few + 5, $"Pages of the runs with 50 -> 5,000 runs of other projects: {few} -> {many}");
+            Assert.Contains("|F2:1:", (await world.AssertSameAsync(sources))[(document.DocumentId, Period(1))], StringComparison.Ordinal);
+
+            Task OthersAsync(int count) => world.ExecAsync(
+                $"""
+                 INSERT calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt)
+                 SELECT 1000000 + n.N % 20, {Period(1)}, 1000000 + {count} * 10 + n.N, N'Current', '2026-12-01', '2026-12-01'
+                   FROM (SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n;
+                 UPDATE STATISTICS calc.CalculationRun;
+                 """);
+        }
+        finally
+        {
+            await database.DisposeAsync();
+        }
+    }
+
+    /// <summary>
     /// <c>cfg.FormulaDef</c> (over 100,000 rows on live, no index by table) is not part of the state's statements, and is read once per
     /// process for a published source - with or without a draft version beside it. Does not depend on the size of the database.
     /// </summary>

@@ -196,6 +196,42 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
             async () => Assert.False(await store.RunOverlapsAsync([w.Doc.TableDefId], At.AddMinutes(-1), alsoRunning, CancellationToken.None)));
     }
 
+    /// <summary>Before a binding is changed: the approved sheets of its table, among those of all templates.</summary>
+    [Fact]
+    [Trait("Finding", "I27")]
+    public async Task The_approved_sheets_of_a_table_do_not_cost_those_of_other_templates()
+    {
+        await using var w = await WorldAsync();
+        var other = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(ct: CancellationToken.None);
+        var question = new Ecr.Application.Ports.BindingNumbersQuestion(w.Doc.TableDefId, w.Doc.ColumnDefIds[0], 1, "OUT", SwitchesOn: false);
+        await CompareAsync(
+            w, "wf.ApprovalState", 100, 9_900, true,
+            n => StatesAsync(w with { Doc = other }, n, (byte)DocumentStatus.Approved, 12),
+            async () => Assert.Empty(await new BindingMonthStore(w.Db).ListApprovedWithNumbersAsync(question, CancellationToken.None)));
+    }
+
+    /// <summary>The indexes of the questions above, also where the archive takes a whole part of the table over: there both tables have to be alike.</summary>
+    [Theory]
+    [InlineData("cfg.ColumnDef", "IX_ColumnDef_CascadeFromColumnId", "CascadeFromColumnId", "")]
+    [InlineData("ext.RowWindowValue", "IX_RowWindowValue_Map", "RowWindowMapId", "")]
+    [InlineData("wf.ApprovalState", "IX_ApprovalState_Status", "Status,SheetDefId", "")]
+    [InlineData("calc.CalculationRun", "IX_CalculationRun_CurrentMonth", "PeriodKey", "([Status]='Current')")]
+    [InlineData("aud.SecurityEvent", "IX_SecurityEvent_Document", "EventType,ChangedAt", "([EventType] IN (N'DocumentDeleted', N'DocumentKeyChanged', N'DocumentVersionMigrated'))")]
+    [InlineData("arc.AuditSecurityEvent", "IX_SecurityEvent_Document", "EventType,ChangedAt", "([EventType] IN (N'DocumentDeleted', N'DocumentKeyChanged', N'DocumentVersionMigrated'))")]
+    [Trait("Finding", "H08")]
+    public async Task The_index_of_the_question_is_there(string table, string name, string keys, string filter)
+    {
+        await using var db = sql.CreateContext();
+        var found = await db.Database.SqlQuery<string>($"""
+            SELECT CONCAT((SELECT STRING_AGG(c.name, ',') WITHIN GROUP (ORDER BY k.key_ordinal)
+                             FROM sys.index_columns AS k JOIN sys.columns AS c ON c.object_id = k.object_id AND c.column_id = k.column_id
+                            WHERE k.object_id = i.object_id AND k.index_id = i.index_id AND k.key_ordinal > 0), '|', i.filter_definition, '|',
+                          CASE WHEN i.data_space_id = (SELECT t.data_space_id FROM sys.indexes AS t WHERE t.object_id = i.object_id AND t.index_id < 2) THEN 'aligned' END) AS Value
+              FROM sys.indexes AS i WHERE i.object_id = OBJECT_ID({table}) AND i.name = {name}
+            """).ToListAsync();
+        Assert.Equal([$"{keys}|{filter}|aligned"], found);
+    }
+
     /// <summary>The list of documents asks for the runs of its month alone.</summary>
     [Fact]
     [Trait("Finding", "I05")]
@@ -285,13 +321,14 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
 
     private async Task CompareAsync(World w, string table, int few, int more, bool freshStatistics, Func<int, Task> add, Func<Task> ask)
     {
+        var refresh = $"UPDATE STATISTICS {table};";
         await add(few);
-        await w.Db.Database.ExecuteSqlRawAsync($"UPDATE STATISTICS {table};");
+        await w.Db.Database.ExecuteSqlRawAsync(refresh);
         var small = await PagesAsync(w.Db, ask);
         await add(more);
         if (freshStatistics)
         {
-            await w.Db.Database.ExecuteSqlRawAsync($"UPDATE STATISTICS {table};");
+            await w.Db.Database.ExecuteSqlRawAsync(refresh);
         }
 
         var large = await PagesAsync(w.Db, ask);

@@ -63,6 +63,49 @@ public sealed partial class RowWindowFetchJobTests
         Assert.Equal(asked, source.Requests.Count);
     }
 
+    /// <summary>
+    /// The template of the document closes the month before the project does. Nobody can write into the cell any more, so the source is not asked for it
+    /// every hour. An exception for the document opens it again.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F145b")]
+    public async Task An_emptied_cell_of_a_month_its_template_has_closed_is_not_asked_for()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        var source = new FakeWindowSource(Result(5m));
+        await RunAsync(stand, source);
+        await HumanWriteAsync(stand, "R1", Emptied(stand, seen: 5m));
+        Assert.True(await IsQueuedHourlyAsync(stand));
+
+        await using (var db = sql.CreateContext())
+        {
+            var policy = new PeriodPolicy(EcrCode.Create($"TW{Guid.NewGuid():N}"[..12]), 0, 1, 2, 60);
+            db.PeriodPolicies.Add(policy);
+            await db.SaveChangesAsync();
+            var version = await db.Projects.Where(p => p.Id == stand.ProjectId).Select(p => p.TemplateVersionId).SingleAsync();
+            var template = await db.TemplateVersions.Where(v => v.Id == version).Select(v => v.TemplateId).SingleAsync();
+            await db.ProjectTemplates.Where(t => t.ProjectId == stand.ProjectId && t.TemplateId == template).ExecuteDeleteAsync();
+            var ruled = new ProjectTemplate(stand.ProjectId, template, version);
+            ruled.SetRule(ProjectTemplateRuleKind.Monthly, policy.Id, null, yearEndAutoReopen: false, Project.MaxWindowOffsetDays);
+            db.ProjectTemplates.Add(ruled);
+            await db.Projects.Where(p => p.Id == stand.ProjectId).ExecuteUpdateAsync(s => s.SetProperty(p => p.Status, ProjectStatus.Active));
+            await db.SaveChangesAsync();
+        }
+
+        Assert.False(await IsQueuedHourlyAsync(stand));
+        var asked = source.Requests.Count;
+        await RunAsync(stand, source, now: DateTime.UtcNow.AddSeconds(1));
+        Assert.Equal(asked, source.Requests.Count);
+
+        await ExecuteAsync(
+            "INSERT INTO doc.DocumentPeriodReopen (DocumentId, PeriodKey, OpenedAt, OpenedByUserId, OpenUntil, Reason) "
+            + $"VALUES ({stand.DocumentId}, 202601, SYSUTCDATETIME(), 1, DATEADD(day, 1, SYSUTCDATETIME()), N'correction')");
+        Assert.True(await IsQueuedHourlyAsync(stand));
+    }
+
     /// <summary>The month that keeps the emptied cell is approved: the source is not asked and the cell stays as it was approved.</summary>
     /// <remarks>A guard: green before the repair as well.</remarks>
     [Fact]
