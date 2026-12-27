@@ -10,17 +10,22 @@ using Xunit;
 namespace Ecr.Api.Tests;
 
 /// <summary>
-/// F187: a project comes back to a version it has been on, once with a rename and once without. The kept renames say nothing about the return, so the
+/// F187: a project leaves a version and comes back to it, and a column was renamed on the way. The kept renames say nothing about the return, so the
 /// number a person typed was taken for one of another column, and the next load of the source replaced it.
 /// </summary>
-/// <remarks>Real moves over HTTP and the real materialization. Version 1 has C2, version 2 has C2X, version 3 has both.</remarks>
+/// <remarks>
+/// Real moves over HTTP and the real materialization. Version 1 has C2, version 2 has C2X, version 3 has both. A rename counts only for a code the other
+/// version does not have, and may not lead into a column the present version has too: from 1 to 3, and from 3 on, no rename is possible.
+/// </remarks>
 public sealed partial class DocumentVersionMigrationTests
 {
     private const int ReturnMonth = 209909;
 
     /// <param name="typedOnReturn">
-    /// <c>false</c>: 3 to 2 renames C2 to C2X, the number is typed there, 2 to 3 without a rename: it stands in C2X, but the rename says that column was C2.
-    /// <c>true</c>: the number is typed into C2 of 3, 3 to 1 without a rename, 1 to 3 renames C2 to C2X: the entry names C2 of the version of today.
+    /// <c>true</c>: the number is typed into C2 of 3, 3 to 1 by the codes, 1 to 2 renames C2 to C2X, back to 3 by the codes: it stands in C2X, and the entry
+    /// names C2, another column of the version of today.
+    /// <c>false</c>: 1 to 2 renames C2 to C2X and 2 to 1 renames it back, 1 to 3 by the codes, the number is typed into C2 there, back to 1 by the codes: it
+    /// stands in C2, and the renames know of version 2 only.
     /// </param>
     /// <param name="origin">Who wrote it.</param>
     /// <param name="expected">42 - the number of the person stays; 12 - the source writes.</param>
@@ -70,7 +75,7 @@ public sealed partial class DocumentVersionMigrationTests
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "F187")]
     public Task A_move_without_a_record_leaves_the_rule_as_it_was(bool firstToo)
-        => ReturnedAsync(typedOnReturn: false, Person, isOldServer: move => move == 1 || firstToo, async r =>
+        => ReturnedAsync(typedOnReturn: true, Person, isOldServer: move => move == 1 || firstToo, async r =>
         {
             var report = await r.LastMoveAsync(true).ConfigureAwait(false);
             Assert.Equal(TypedWarning, Assert.Single(report.GetProperty("warnings").EnumerateArray()).GetProperty("code").GetString());
@@ -99,12 +104,12 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(1, await PathRecordsAsync(s).ConfigureAwait(true));
     }
 
-    /// <summary>The project stands before its last move.</summary>
+    /// <summary>The project stands before its last move. The number is in <c>Before</c> now and in <c>Column</c> after it.</summary>
     private sealed record Returning(
-        EcrApiFactory App, Scenario S, int MapId, int EntityId, string RowKey, int Column, Func<bool, Task<JsonElement>> LastMoveAsync);
+        EcrApiFactory App, Scenario S, int MapId, int EntityId, string RowKey, int Before, int Column, Func<bool, Task<JsonElement>> LastMoveAsync);
 
     private async Task ReturnedAsync(
-        bool typedOnReturn, string origin, Func<int, bool> isOldServer, Func<Returning, Task> then, Func<EcrDbContext, Scenario, Task>? before = null)
+        bool typedOnReturn, string origin, Func<int, bool> isOldServer, Func<Returning, Task> then, Func<EcrDbContext, Scenario, Task>? arrange = null)
     {
         var s = await ArrangeAsync(Target.ColumnRenamed, extraPermission: "Document.View", periodKey: ReturnMonth).ConfigureAwait(false);
         await OpenForEditingAsync(s).ConfigureAwait(false);
@@ -118,33 +123,38 @@ public sealed partial class DocumentVersionMigrationTests
         await JournalNowAsync(s.Doc.ColumnDefIds[1], Source).ConfigureAwait(false);
         var toThird = s with { TargetVersionId = third.Version };
         var back = s with { TargetVersionId = s.Doc.TemplateVersionId };
-        var rename = RenameOf(s, $"C2_{s.Tag}", $"C2X_{s.Tag}");
+        var there = RenameOf(s, $"C2_{s.Tag}", $"C2X_{s.Tag}");
         var entityId = await CollectedAsync(db, s, mapId, ReturnMonth).ConfigureAwait(false);
         var server = new PathlessAuditWriter.Server(isOld: false);
-        if (before is not null)
+        if (arrange is not null)
         {
-            await before(db, s).ConfigureAwait(false);
+            await arrange(db, s).ConfigureAwait(false);
         }
 
         try
         {
             using var app = new EcrApiFactory(sql) { ExtraServices = server.Install };
             using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(false);
-            await MovedAsync(0, toThird, null).ConfigureAwait(false);
             if (typedOnReturn)
             {
+                await MovedAsync(0, toThird, null).ConfigureAwait(false);
                 await JournalNowAsync(third.New, origin).ConfigureAwait(false);
                 await MovedAsync(1, back, null).ConfigureAwait(false);
+                await MovedAsync(2, s, there).ConfigureAwait(false);
             }
             else
             {
-                await MovedAsync(1, s, rename).ConfigureAwait(false);
-                await JournalNowAsync(s.TargetColumns["C2"], origin).ConfigureAwait(false);
+                await MovedAsync(0, s, there).ConfigureAwait(false);
+                await MovedAsync(1, back, RenameOf(s, $"C2X_{s.Tag}", $"C2_{s.Tag}")).ConfigureAwait(false);
+                await MovedAsync(2, toThird, null).ConfigureAwait(false);
+                await JournalNowAsync(third.New, origin).ConfigureAwait(false);
             }
 
             server.IsOld = false;
-            await then(new Returning(
-                app, s, mapId, entityId, rowKey, third.Column, dryRun => ReportAsync(client, toThird, dryRun, typedOnReturn ? rename : null)))
+            var (before, after, last) = typedOnReturn
+                ? (s.TargetColumns["C2"], third.Column, toThird)
+                : (third.New, s.Doc.ColumnDefIds[1], back);
+            await then(new Returning(app, s, mapId, entityId, rowKey, before, after, dryRun => ReportAsync(client, last, dryRun, null)))
                 .ConfigureAwait(false);
 
             Task MovedAsync(int number, Scenario to, object[]? renames)

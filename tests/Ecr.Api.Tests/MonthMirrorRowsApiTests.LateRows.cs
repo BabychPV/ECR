@@ -157,16 +157,17 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>The number of commands does not depend on how many months the table was opened in or approved in.</summary>
+    /// <remarks>Both documents have an approved month with the table: the answer that names it (F13) takes two commands, for one month as for three.</remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "R4-approved-rows")]
     public async Task Adding_a_row_takes_the_same_number_of_commands_for_more_months()
     {
-        var few = await MeasureAddingAsync([1, 10], [2]).ConfigureAwait(true);
+        var few = await MeasureAddingAsync([1, 2, 10], [2]).ConfigureAwait(true);
         var many = await MeasureAddingAsync([1, 2, 3, 4, 5, 6, 10, 11], [2, 3, 4]).ConfigureAwait(true);
 
-        output.WriteLine($"2 months, 1 approved = {few.Total}; 8 months, 3 approved = {many.Total}\n{few.Format()}");
+        output.WriteLine($"3 months, 1 approved = {few.Total}; 8 months, 3 approved = {many.Total}\n{few.Format()}");
         Assert.True(few.Total == many.Total, $"{few.Total} and {many.Total}\n--- few:\n{few.Format()}\n--- many:\n{many.Format()}");
     }
 

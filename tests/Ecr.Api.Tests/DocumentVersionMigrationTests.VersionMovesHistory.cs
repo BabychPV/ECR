@@ -36,12 +36,15 @@ public sealed partial class DocumentVersionMigrationTests
         var third = s with { TargetVersionId = version };
         var back = s with { TargetVersionId = s.Doc.TemplateVersionId };
 
-        using var app = new EcrApiFactory(sql);
+        // With the path of the project kept (F187) the number is found and none is at risk: here a server of the version before made the moves up to the last.
+        var server = new PathlessAuditWriter.Server(isOld: true);
+        using var app = new EcrApiFactory(sql) { ExtraServices = server.Install };
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
         await ReportAsync(client, third, dryRun: false, renames: null).ConfigureAwait(true);
         await TypedAsync(db, s, underTheOldCode).ConfigureAwait(true);
         await ReportAsync(client, back, dryRun: false, renames: null).ConfigureAwait(true);
         await ReportAsync(client, s, dryRun: false, ColumnOnlyRenames(s)).ConfigureAwait(true);
+        server.IsOld = false;
         await ReportAsync(client, third, dryRun: true, renames: null).ConfigureAwait(true);
         await ReportAsync(client, third, dryRun: false, renames: null).ConfigureAwait(true);
 
