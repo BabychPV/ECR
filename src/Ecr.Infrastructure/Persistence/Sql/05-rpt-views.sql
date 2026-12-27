@@ -398,6 +398,24 @@ BEGIN
        AND NOT EXISTS (SELECT 1 FROM cfg.ColumnDef AS cd JOIN @t AS t ON t.Id = cd.TableDefId WHERE cd.IsDeleted = 0 AND cd.Code = n.Name)
        AND CHARINDEX(N' AS ' + QUOTENAME(n.Name), COALESCE(@Columns, N'')) = 0;
 
+    -- F13: the page of a year keeps a row added after the approval of its month, which counts nowhere until the month is returned; the view keeps it too and
+    -- says so. Only where a version of a year page is in the view: a table for each month leaves the row out. Among the names, so that it keeps its place.
+    DECLARE @year TABLE (Id int NOT NULL PRIMARY KEY, IsApproved bit NOT NULL);
+    INSERT INTO @year (Id, IsApproved)
+    SELECT t.Id, CASE WHEN tv.WorkflowMode <> 1 THEN 1 ELSE 0 END
+      FROM @t AS t JOIN cfg.TableDef AS td ON td.Id = t.Id JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
+      JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId AND tv.Layout = 1;
+    DECLARE @approved nvarchar(max) = STUFF((SELECT N', ' + CAST(y.Id AS nvarchar(10)) FROM @year AS y WHERE y.IsApproved = 1 ORDER BY y.Id
+                                                FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 2, N'');
+    INSERT INTO @c (Name, Grp, Ord, LangOrd, Expr)
+    SELECT N'_AddedAfterApproval', -1, 0, 0,
+           CASE WHEN @approved IS NULL THEN N'CAST(0 AS bit)'
+                ELSE N'CAST(CASE WHEN ' + CASE WHEN EXISTS (SELECT 1 FROM @t AS t WHERE t.Id NOT IN (SELECT y.Id FROM @year AS y WHERE y.IsApproved = 1))
+                                               THEN N'ti.TableDefId IN (' + @approved + N') AND ' ELSE N'' END
+                     + N'ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id AND EXISTS (SELECT 1 FROM rpt.fn_LateRow(0, r.Id, a.ApprovedRowMark, 0, 0, '
+                     + N'ti.SheetCopyId, d.ProjectId, ti.PeriodKey, ti.Id) AS late) THEN 1 ELSE 0 END AS bit)' END
+     WHERE EXISTS (SELECT 1 FROM @year);
+
     DECLARE @o TABLE (No int NOT NULL PRIMARY KEY, Name nvarchar(200) NOT NULL, Expr nvarchar(max) NOT NULL);
     INSERT INTO @o (No, Name, Expr)
     SELECT ROW_NUMBER() OVER (ORDER BY COALESCE(o.column_id, 100000), c.Grp, c.Ord, c.LangOrd, c.Name), c.Name, c.Expr
@@ -610,6 +628,8 @@ GO
 -- (rpt.fn_RecalculatedAfterSubmission вище), інакше 0; ОСТАННЬОЮ колонкою, після _WorkflowMode.
 -- area-f-owner-month-once: every value stands once, under the month that owns it (a value common to the year under the first month), so a sum over
 -- the year is the number of the year. What lies in another month is on no page and in no report.
+-- F13: _AddedAfterApproval - 1: the row of a year page was added after the approval of its month and counts nowhere until the month is returned. A table for
+-- each month leaves such a row out (rpt.fn_LateRow), here and in the table views; those of a year page have the same column.
 CREATE OR ALTER VIEW rpt.v_DocumentCells
 AS
 SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
@@ -642,7 +662,10 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
                  ELSE CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 1 THEN N'Item' WHEN 2 THEN N'Balance' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header' END END AS nvarchar(10)) AS RowKind,
        COALESCE(own.Names, sd.NameL10n) AS SheetNameL10n,
        CASE WHEN cd.IsMonthColumn = 1 THEN cd.MonthNumber END AS ColumnMonth,
-       ck.Kind AS ColumnKind
+       ck.Kind AS ColumnKind,
+       CAST(CASE WHEN tv.Layout = 1 AND ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id
+                  AND EXISTS (SELECT 1 FROM rpt.fn_LateRow(0, r.Id, a.ApprovedRowMark, 0, tv.WorkflowMode, ti.SheetCopyId, p.Id, cv.PeriodKey, ti.Id) AS late)
+                 THEN 1 ELSE 0 END AS bit) AS _AddedAfterApproval
 FROM doc.CellValue          AS cv
 JOIN doc.TableRow           AS r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId AND r.IsDeleted = 0
 JOIN doc.TableInstance      AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
@@ -707,7 +730,10 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
                  ELSE CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 1 THEN N'Item' WHEN 2 THEN N'Balance' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header' END END AS nvarchar(10)) AS RowKind,
        COALESCE(own.Names, sd.NameL10n) AS SheetNameL10n,
        CASE WHEN cd.IsMonthColumn = 1 THEN cd.MonthNumber END AS ColumnMonth,
-       ck.Kind AS ColumnKind
+       ck.Kind AS ColumnKind,
+       CAST(CASE WHEN tv.Layout = 1 AND ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id
+                  AND EXISTS (SELECT 1 FROM rpt.fn_LateRow(1, r.Id, a.ApprovedRowMark, 0, tv.WorkflowMode, ti.SheetCopyId, p.Id, cv.PeriodKey, ti.Id) AS late)
+                 THEN 1 ELSE 0 END AS bit) AS _AddedAfterApproval
 FROM arc.CellValue          AS cv
 JOIN arc.TableRow           AS r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId AND r.IsDeleted = 0
 JOIN arc.TableInstance      AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
@@ -769,7 +795,8 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
                  ELSE CASE rwd.RowKind WHEN 0 THEN N'Group' WHEN 1 THEN N'Item' WHEN 2 THEN N'Balance' WHEN 3 THEN N'Note' WHEN 4 THEN N'Header' END END AS nvarchar(10)) AS RowKind,
        COALESCE(own.Names, sd.NameL10n) AS SheetNameL10n,
        CASE WHEN cd.IsMonthColumn = 1 THEN cd.MonthNumber END AS ColumnMonth,
-       ck.Kind AS ColumnKind
+       ck.Kind AS ColumnKind,
+       CAST(0 AS bit) AS _AddedAfterApproval   -- of a later month, and only the first month has rows added after its approval (rpt.fn_LateRow)
 FROM rpt.fn_LateYearCells() AS cv
 JOIN doc.Document           AS d  ON d.Id = cv.DocumentId
 JOIN doc.Project            AS p  ON p.Id = cv.ProjectId
@@ -1350,7 +1377,7 @@ BEGIN
       FROM @out AS o
      WHERE o.Kind = 'F' AND EXISTS (SELECT 1 FROM @out AS z WHERE z.Kind <> 'F' AND z.Name = o.Name);
     -- F161: in W_mm the columns of the row stand behind the ones it had.
-    UPDATE @out SET Ord = Ord + 2000000 WHERE @Full = 1 AND Kind = 'S' AND (Name IN (N'_RowParentKey', N'_RowMonth', N'_RowKind') OR Name LIKE N'[_]RowName[_]%');
+    UPDATE @out SET Ord = Ord + 2000000 WHERE @Full = 1 AND Kind = 'S' AND (Name IN (N'_RowParentKey', N'_RowMonth', N'_RowKind', N'_AddedAfterApproval') OR Name LIKE N'[_]RowName[_]%');
     -- F170: and the names of the sheet and of the links (rpt.fn_NameColumnsSql).
     DECLARE @nameCol TABLE (Name nvarchar(140) NOT NULL PRIMARY KEY);
     INSERT INTO @nameCol (Name)

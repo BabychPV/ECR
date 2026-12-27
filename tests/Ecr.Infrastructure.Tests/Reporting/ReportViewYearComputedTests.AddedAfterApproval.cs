@@ -8,7 +8,7 @@ namespace Ecr.Infrastructure.Tests.Reporting;
 /// F13: a row added after a month was approved counts nowhere until the month is returned. The page of a year keeps showing it, and so do the reports of a
 /// year: they say in <c>_AddedAfterApproval</c> that the row is no part of what was approved, so a sum of a report can leave it out as the page does.
 /// </summary>
-/// <remarks>Mutation: <c>05-rpt-views.sql | THEN 1 ELSE 0 END AS bit) AS [_AddedAfterApproval] | THEN 0 ELSE 0 END AS bit) AS [_AddedAfterApproval]</c> turns it red.</remarks>
+/// <remarks>Mutation: <c>05-rpt-views.sql | ti.PeriodKey, ti.Id) AS late) THEN 1 | ti.PeriodKey, ti.Id) AS late) THEN 0</c> turns it red.</remarks>
 public sealed partial class ReportViewYearComputedTests
 {
     [Theory]
