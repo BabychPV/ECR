@@ -31,7 +31,10 @@ public sealed class YearLookupPagesTests(YearLookupWorld world, ITestOutputHelpe
     /// <summary>Seeks into larger indexes: a level more on some of them.</summary>
     private const long Slack = 40;
 
-    /// <summary>The document itself, twelve months and the two gaps of the year, each a seek of three or four levels.</summary>
+    /// <summary>
+    /// The document itself, twelve months and the two gaps of the year, each a seek of three or four levels: about 51 pages, counted by hand on
+    /// SQL Server 2019. The rows of such a document are not of the template and add nothing (75 pages when they were asked for).
+    /// </summary>
     private const double PagesOfOneDocument = 70;
 
     [Theory]

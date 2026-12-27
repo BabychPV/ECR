@@ -87,10 +87,12 @@ public sealed class SourceDocumentReader(
     {
         ArgumentNullException.ThrowIfNull(templateCode);
 
+        // TOP keeps the order: first which tables are of the template, then their rows. Without it the server asked for the rows of every
+        // table of every document without a template and dropped them afterwards.
         const string newest = $"""
             {OwnTables}
             SELECT MAX(own.ModifiedAt) AS DocumentsAt, MAX(newest.At) AS RowsAt
-              FROM own
+              FROM (SELECT TOP (9223372036854775807) o.PeriodKey, o.Id, o.ModifiedAt FROM own AS o) AS own
              OUTER APPLY (SELECT MAX(r.ModifiedAt) AS At
                             FROM doc.TableRow AS r WHERE r.PeriodKey = own.PeriodKey AND r.TableInstanceId = own.Id) AS newest
             """;
