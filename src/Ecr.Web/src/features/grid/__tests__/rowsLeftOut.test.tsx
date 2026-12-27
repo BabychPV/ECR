@@ -9,7 +9,7 @@ import { useAddRow } from '../useAddRow';
 /**
  * F13: a row added after a month was approved is not in that month. The person who adds it is told: which rows, which months, what to do.
  */
-const showWarning = vi.hoisted(() => vi.fn<(message: string, stays?: string) => void>());
+const showWarning = vi.hoisted(() => vi.fn<(message: string, stays?: string, onClose?: () => void) => void>());
 vi.mock('@/shared/ui/notify', () => ({ showApiError: vi.fn(), showErrorText: vi.fn(), showWarning }));
 vi.mock('@/features/grid/useCellPatch', () => ({ followRecalculation: vi.fn() }));
 vi.mock('@/shared/i18n', async (original) => ({
@@ -35,6 +35,8 @@ describe('rows an approved month does not take', () => {
   });
 
   afterEach(() => {
+    // The person closes every message, so the next test starts without one.
+    for (const [, , onClose] of showWarning.mock.calls) onClose?.();
     vi.unstubAllGlobals();
     client.clear();
   });
@@ -78,6 +80,23 @@ describe('rows an approved month does not take', () => {
 
     await waitFor(() => expect(showWarning).toHaveBeenCalledTimes(1));
     expect(showWarning.mock.calls[0]?.[0]).toBe('grid.rowsLeftOutHidden(rows=1)');
+  });
+
+  it('ten rows one by one: one message with all of them; closed, it starts again', async () => {
+    for (let i = 1; i <= 10; i++) {
+      patched({ months: '2026-11', hiddenMonths: false, rowNames: [`R${i}`], rows: 1 });
+    }
+
+    await waitFor(() => expect(showWarning).toHaveBeenCalledTimes(10));
+    expect([...new Set(showWarning.mock.calls.map((call) => call[1]))]).toEqual(['rows-left-out:9']);
+    expect(showWarning.mock.calls[9]?.[0]).toBe(
+      'grid.rowsLeftOut(months=2026-11; rows=grid.rowsLeftOutMore(rows=R1, R2, R3, R4, R5; count=5))',
+    );
+
+    showWarning.mock.calls[9]?.[2]?.();
+    patched({ months: '2026-11', hiddenMonths: false, rowNames: ['R11'], rows: 1 });
+    await waitFor(() => expect(showWarning).toHaveBeenCalledTimes(11));
+    expect(showWarning.mock.calls[10]?.[0]).toBe('grid.rowsLeftOut(months=2026-11; rows=R11)');
   });
 
   it('no approved month: nothing is said', async () => {

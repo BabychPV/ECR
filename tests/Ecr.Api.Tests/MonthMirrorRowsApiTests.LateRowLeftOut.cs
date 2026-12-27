@@ -58,6 +58,101 @@ public sealed partial class MonthMirrorRowsApiTests
             beforeStart: async s => total = await AddSumOfYearAsync(s).ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// A total of the year from the time when late rows still counted: January is approved with 7, of which 3 are of a late row. No calculation that
+    /// starts by itself changes it: neither the one of the whole project, which the night and a publication order too, nor the cascade after an edit of
+    /// October. Only the one an administrator orders for approved months does, and it leaves the late row out.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F13")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task An_approved_total_that_holds_a_late_row_changes_only_when_approved_months_are_ordered(bool byFormula)
+    {
+        var total = 0;
+        return OnYearlyPageAsync(
+            [1],
+            async (s, app, client, page) =>
+            {
+                await ExpectAsync(app, HttpStatusCode.OK, page.PatchNewRowAsync(client, "LATER", ("M10", "3"))).ConfigureAwait(true);
+                await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(true);
+                await using (var db = s.Builder.CreateContext())
+                {
+                    Assert.Equal(1, await db.CellValues.Where(c => c.ColumnDefId == total && c.PeriodKeyValue == Jan)
+                        .ExecuteUpdateAsync(u => u.SetProperty(c => c.ValueNumeric, 7m)).ConfigureAwait(true));
+                }
+
+                foreach (var trigger in new[] { "button of the project", "button of the project", "edit in October" })
+                {
+                    await AskForCalculationAsync(s, app, client, trigger).ConfigureAwait(true);
+                    await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(true);
+                    var now = await SumOfYearAsync(s, total).ConfigureAwait(true);
+                    Assert.True(now == 7m, $"{trigger}: the approved total of 7 is {now}. {await StateAsync(s).ConfigureAwait(true)}");
+                }
+
+                await ApprovedTooAsync(app, s).ConfigureAwait(true);
+                await UntilAsync(async () => await SumOfYearAsync(s, total).ConfigureAwait(false) != 7m).ConfigureAwait(true);
+                Assert.Equal(300m, await SumOfYearAsync(s, total).ConfigureAwait(true)); // What the edit of October has typed into the approved row.
+            },
+            beforeStart: async s =>
+            {
+                total = await AddSumOfYearAsync(s, "M10", byFormula).ConfigureAwait(true);
+                await AddOpenSheetAsync(s).ConfigureAwait(true);
+            });
+    }
+
+    /// <summary>
+    /// The page of the year shows the late row, and its totals leave it out where January is approved: the stored total of the same column is 4, so
+    /// 7 beside it would be a wrong number. The columns of the open months count the row. After the return of January every column does.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F13")]
+    public Task The_totals_of_the_page_of_the_year_leave_a_late_row_out_of_the_approved_month()
+        => OnYearlyPageAsync(
+            [1],
+            async (s, app, client, page) =>
+            {
+                await ExpectAsync(
+                    app, HttpStatusCode.OK, page.PatchNewRowAsync(client, "LATER", ("PLAIN", "3"), ("M10", "5"))).ConfigureAwait(true);
+                var (plain, october) = (s.ColumnCodes["PLAIN"], s.ColumnCodes["M10"]);
+                Assert.Equal(((4m, 1), (5m, 1)), await TotalsAsync().ConfigureAwait(true));
+
+                var filtered = await TableQueryApiTests.QueryAsync(
+                    client, Table(), new Ecr.Application.Documents.TableQuery.TableViewQuery(
+                        [new Ecr.Application.Documents.TableQuery.QueryFilter(plain, "ge", "1")], [])).ConfigureAwait(true);
+                Assert.Equal((2, 4m, 5m), (filtered.Matched, filtered.Totals[plain].Sum, filtered.Totals[october].Sum));
+
+                using (var shown = await TableRowsPagingApiTests.GetAsync(client, Table()).ConfigureAwait(true))
+                {
+                    var root = shown.RootElement;
+                    Assert.Equal(["LATER"], Marked(root, "rows", "rowKey", "addedAfterApproval"));
+                    var columns = Marked(root, "columns", "code", "leavesLateRowsOut");
+                    Assert.Equal((true, false), (columns.Contains(plain), columns.Contains(october)));
+                }
+
+                await ExpectAsync(app, HttpStatusCode.NoContent, ReopenAsync(client, s, 1)).ConfigureAwait(true);
+                Assert.Equal(((7m, 2), (5m, 1)), await TotalsAsync().ConfigureAwait(true));
+
+                string Table() => $"/api/v1/documents/{s.Doc.DocumentId}/tables/{page.TableInstanceId}";
+
+                async Task<((decimal, int) Plain, (decimal, int) October)> TotalsAsync()
+                {
+                    using var totals = await TableRowsPagingApiTests.GetAsync(client, Table() + "/totals").ConfigureAwait(false);
+                    var sums = TableRowsPagingApiTests.TotalsOf(totals.RootElement);
+                    return (sums[plain], sums[october]);
+                }
+
+                static List<string?> Marked(JsonElement root, string list, string name, string mark)
+                    => [.. root.GetProperty(list).EnumerateArray()
+                        .Where(x => x.TryGetProperty(mark, out var value) && value.ValueKind == JsonValueKind.True)
+                        .Select(x => x.GetProperty(name).GetString())];
+            },
+            beforeStart: s => PutAsync(s, Jan, s.RowKey, "PLAIN", 4m));
+
     /// <summary>The answer to the added row names the approved months it is not in, and the row.</summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
@@ -169,11 +264,11 @@ public sealed partial class MonthMirrorRowsApiTests
             CancellationToken.None).ConfigureAwait(false);
     }
 
-    /// <summary>A second table of the sheet with one row and a column that sums PLAIN over all rows; PLAIN and the sum are 4.</summary>
+    /// <summary>A second table of the sheet with one row and a column that sums a column over all rows; the value in the row and the sum are 4.</summary>
     /// <returns>The column of the sum.</returns>
-    private static async Task<int> AddSumOfYearAsync(Scenario s)
+    private static async Task<int> AddSumOfYearAsync(Scenario s, string source = "PLAIN", bool byFormula = false)
     {
-        await PutAsync(s, Jan, s.RowKey, "PLAIN", 4m).ConfigureAwait(false);
+        await PutAsync(s, source == "M10" ? Oct : Jan, s.RowKey, source, 4m).ConfigureAwait(false);
         var second = await s.Builder.AddTableAsync(s.Doc, TableLayoutKind.PerPeriodInstance, monthColumns: 0, columnCount: 1, rowCount: 1)
             .ConfigureAwait(false);
         var january = await s.Builder.AddPeriodInstanceAsync(second, new PeriodKey(Jan)).ConfigureAwait(false);
@@ -188,9 +283,27 @@ public sealed partial class MonthMirrorRowsApiTests
             """{"keys":[]}""");
         relation.Update(
             s.Doc.TableDefId, second.TableDefId, TableRelationKind.Rollup, relation.MatchJson,
-            $$"""{"sourceColumn":"{{s.ColumnCodes["PLAIN"]}}","targetColumn":"SUMYEAR","aggregate":"sum"}""",
+            $$"""{"sourceColumn":"{{s.ColumnCodes[source]}}","targetColumn":"SUMYEAR","aggregate":"sum"}""",
             TableRelationDef.OnSourceChangeRecalc, isActive: true);
-        db.Add(relation);
+        if (byFormula)
+        {
+            await db.SaveChangesAsync().ConfigureAwait(false);
+            var table = await db.TableDefs.AsNoTracking().Where(t => t.Id == s.Doc.TableDefId).Select(t => t.Code).SingleAsync().ConfigureAwait(false);
+            var condition = $"[{s.ColumnCodes[source]}] >= 0";
+            var formula = new FormulaDef(
+                second.TableDefId, FormulaScope.Column, $"SUM([{table}].[WHERE {condition}].[{s.ColumnCodes[source]}])", ExpressionDialect.Template);
+            formula.AssignColumn(column.Id);
+            db.FormulaDefs.Add(formula);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+            db.FormulaDependencies.Add(FormulaDependency.ForFormula(
+                formula.Id, dependsOnKind: 0, s.Doc.TableDefId, rowKey: null, s.ColumnIds[source],
+                filterJson: JsonSerializer.Serialize(new { where = condition }), periodOffset: null, sortOrder: 0));
+        }
+        else
+        {
+            db.Add(relation);
+        }
+
         await db.SaveChangesAsync().ConfigureAwait(false);
 
         db.CellValues.Add(new CellValue(
