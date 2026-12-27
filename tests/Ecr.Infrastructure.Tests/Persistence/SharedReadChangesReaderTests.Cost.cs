@@ -3,6 +3,7 @@ using System.Globalization;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
@@ -172,6 +173,65 @@ public sealed partial class SharedReadChangesReaderTests
 
         output.WriteLine($"{records} records of other calculated columns, {atOnce} at once: {pages} pages");
         Assert.True(pages <= 1_800 + (records / 30) + (unknown ? 0 : records / atOnce * 6L), $"{pages}");
+    }
+
+    /// <summary>
+    /// 50 totals in one row that are asked after a move: all their records, 40 for each, stand under the columns of the old version, and the entry of
+    /// the late row stands behind all others of the first month.
+    /// </summary>
+    /// <remarks>
+    /// The limit is worked out from the indexes and not measured yet; the test writes what it reads. Three table variables in the catalogue of tempdb:
+    /// about 700 (see <see cref="MostPages"/>). A total: two searches in the journal of cells in two or three months of it, three pages each, and one
+    /// record - about 25, so 1,250. The names of 50 columns and the index entries of the row: about 200. An entry of the first month: the index knows
+    /// neither its row nor what was done, so it is looked up, three pages.
+    /// Mutation: look the older records up for each total - 50 times 2,000 records, three pages each.
+    /// </remarks>
+    /// <param name="entries">Entries of the first month before that of the late row.</param>
+    [Theory]
+    [InlineData(100)]
+    [InlineData(10_000)]
+    public async Task The_pages_of_fifty_totals_after_a_move_follow_the_entries_of_the_first_month(int entries)
+    {
+        const int totals = 50;
+        var doc = await _builder.BuildAsync(Period, columnCount: totals, rowCount: 2);
+        var present = await SameStructureAsync(doc);
+        var (row, late) = (doc.RowIds[0], doc.RowIds[1]);
+        await using var db = _builder.CreateContext();
+        db.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
+        var firstColumn = present[0];
+        var table = await db.ColumnDefs.Where(c => c.Id == firstColumn).Select(c => c.TableDefId).SingleAsync();
+        await db.Database.ExecuteSqlAsync($"""
+            DECLARE @n TABLE (N int NOT NULL PRIMARY KEY);
+            INSERT INTO @n (N) SELECT TOP ({entries}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b;
+            INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedAt, ApprovedRowMark)
+            VALUES ({doc.DocumentId}, {doc.SheetDefId}, {Period}, {(byte)DocumentStatus.Approved}, {Approved}, {row});
+            INSERT INTO aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action, ChangedByUserId, Origin)
+            SELECT DATEADD(SECOND, n.N, {Approved}), {doc.DocumentId}, {Period}, {doc.TableInstanceId}, {doc.TableDefId}, {late} + 50000000 + n.N, N'M', 1, 1, {CellChangeOrigins.UserEdit}
+              FROM @n AS n;
+            INSERT INTO aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action, ChangedByUserId, Origin)
+            VALUES (DATEADD(SECOND, {entries} + 1, {Approved}), {doc.DocumentId}, {Period}, {doc.TableInstanceId}, {doc.TableDefId}, {late}, N'L', 1, 1, {CellChangeOrigins.UserEdit});
+            INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin)
+            SELECT DATEADD(SECOND, {entries} + 1 + n.N, {Approved}), {Period}, {doc.DocumentId}, {row}, N'T', c.Id, CONCAT(n.N, N'.5'), CONCAT(n.N + 1, N'.5'), 1, {CellChangeOrigins.Recalculation}
+              FROM cfg.ColumnDef AS c CROSS JOIN @n AS n
+             WHERE c.TableDefId = {doc.TableDefId} AND n.N <= 40;
+            """);
+        var asked = present.Select(c => new TotalOverLateRows(new CellAddress(new PeriodKey(Period), row, c), table, late)).ToList();
+
+        await db.Database.OpenConnectionAsync();
+        var connection = (SqlConnection)db.Database.GetDbConnection();
+        var reader = new SharedReadChangesReader(db);
+        var pages = long.MaxValue;
+        for (var i = 0; i < 4; i++)
+        {
+            var before = await ReadsAsync(connection);
+            var held = await reader.CountedWithLateRowsAsync(doc.DocumentId, new PeriodKey(Period), asked, CancellationToken.None);
+            var read = await ReadsAsync(connection) - before;
+            Assert.Equal(totals, held.Count);
+            pages = i == 0 ? pages : Math.Min(pages, read);
+        }
+
+        output.WriteLine($"{totals} totals after a move, {entries} entries of the first month: {pages} pages");
+        Assert.True(pages <= 3_500 + (entries * 4L), $"{pages}");
     }
 
     /// <summary>
