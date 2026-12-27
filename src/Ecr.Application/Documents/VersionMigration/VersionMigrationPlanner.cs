@@ -571,7 +571,7 @@ public static partial class VersionMigrationPlanner
     }
 
     /// <summary>The live formulas of the target table that the source table does not have with the same text and dialect.</summary>
-    private static IEnumerable<FormulaDef> ChangedFormulas(
+    internal static IEnumerable<FormulaDef> ChangedFormulas(
         TableDef from, TableDef to, IReadOnlyList<VersionMigrationColumn> columnMap, Dictionary<int, int> rowMap)
     {
         var columns = columnMap.ToDictionary(c => c.SourceColumnDefId, c => c.TargetColumnDefId);

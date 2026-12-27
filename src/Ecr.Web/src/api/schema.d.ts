@@ -43444,6 +43444,18 @@ export interface components {
              */
             sheetDefId: number;
         };
+        /** @description Approved months of a sheet that a move may mark as out of date (F268). */
+        ApprovedMarkItem: {
+            /**
+             * Format: int64
+             * @description Document: one that moves, or one of the project that reads it.
+             */
+            documentId: number;
+            /** @description Months in ascending order. */
+            periodKeys: number[];
+            /** @description Sheet; a copy has its number: `GAS (2)`. */
+            sheetCode: string;
+        };
         /** @description What has changed since the approval of a month. */
         ApprovedMonthCauseDto: {
             /** @description Data that the calculations of the month may use has changed. */
@@ -49780,6 +49792,16 @@ export interface components {
             anchorInstancesCreated?: null | number;
             /** @description Перенос виконано. */
             applied: boolean;
+            /**
+             * Format: int32
+             * @description How many approved months of sheets there are in all, also those the list does not have. `null` - none.
+             */
+            approvedMarkMonths?: null | number;
+            /**
+             * @description F268, only in a check: approved sheets with the months that may be marked as out of date after the move; the numbers in them stay. Not more than
+             *     `MaxLockedItems`, and only what the reader sees. `null` - none.
+             */
+            approvedMarks?: null | components["schemas"]["ApprovedMarkItem"][];
             /**
              * Format: int32
              * @description Скільки грантів на ресурсах (аркуш/таблиця/колонка) вихідної версії не мають відповідника за кодом у новій і

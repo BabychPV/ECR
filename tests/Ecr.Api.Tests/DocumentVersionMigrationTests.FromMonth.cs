@@ -24,7 +24,7 @@ namespace Ecr.Api.Tests;
 /// </remarks>
 public sealed partial class DocumentVersionMigrationTests
 {
-    private static Task<HttpResponseMessage> PostRangeAsync(
+    internal static Task<HttpResponseMessage> PostRangeAsync(
         HttpClient client, Scenario s, bool dryRun, string range, int? fromPeriodKey, string mode = "Safe", object? renames = null)
         => client.PostAsJsonAsync(
             new Uri($"/api/v1/documents/{s.Doc.DocumentId.ToString(System.Globalization.CultureInfo.InvariantCulture)}/migrate-version", UriKind.Relative),

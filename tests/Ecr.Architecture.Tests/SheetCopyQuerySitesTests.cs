@@ -170,6 +170,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "approvals of the originals (SheetCopyId == null), as in DocumentSourceIssues: the approved sheets a changed source is named for",
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.MonthCopies.cs"] =
             "H04: the numbers of other months in the first instance of a source - originals only (SheetCopyId IS NULL), as in DocumentSourceIssues.States.cs",
+        ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.Planned.cs"] =
+            "F268: approvals and pages of the originals only (SheetCopyId == null), as in DocumentSourceIssues: the reader takes nothing from a copy",
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.States.cs"] =
             "#1353: the source state fingerprint (rows and F_ results) and the choice of the source document - only original instances "
             + "(SheetCopyId IS NULL), because the consumer reads only the original from the source (SourceDocumentCompositionReader, DocumentSourceStore): "
@@ -316,6 +318,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "SheetStates/Sheets: ключ КОД#sheetCopyId, стан СВОГО рядка складу; WhereState — те саме; Distinct id/кодів аркушів",
         ["src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.cs"] =
             "fx-approved-month-mark: the state, the instances and the journal entry of the same copy (NULL is the original)",
+        ["src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.Planned.cs"] =
+            "F268: the approvals of all sheets of a project before a move, originals and copies; each is named with its copy",
         ["src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.Formulas.cs"] =
             "F210: the versions of all approved sheets, originals and copies; a changed value counts only in the copy the formula reads (0 is the original)",
         ["src/Ecr.Infrastructure/Persistence/BindingCondition.cs"] =

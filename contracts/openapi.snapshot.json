@@ -1750,6 +1750,34 @@
         ],
         "type": "object"
       },
+      "ApprovedMarkItem": {
+        "description": "Approved months of a sheet that a move may mark as out of date (F268).",
+        "properties": {
+          "documentId": {
+            "description": "Document: one that moves, or one of the project that reads it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "periodKeys": {
+            "description": "Months in ascending order.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "sheetCode": {
+            "description": "Sheet; a copy has its number: `GAS (2)`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "documentId",
+          "sheetCode",
+          "periodKeys"
+        ],
+        "type": "object"
+      },
       "ApprovedMonthCauseDto": {
         "description": "What has changed since the approval of a month.",
         "properties": {
@@ -15235,6 +15263,24 @@
           "applied": {
             "description": "Перенос виконано.",
             "type": "boolean"
+          },
+          "approvedMarkMonths": {
+            "description": "How many approved months of sheets there are in all, also those the list does not have. `null` - none.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "approvedMarks": {
+            "description": "F268, only in a check: approved sheets with the months that may be marked as out of date after the move; the numbers in them stay. Not more than\n`MaxLockedItems`, and only what the reader sees. `null` - none.",
+            "items": {
+              "$ref": "#/components/schemas/ApprovedMarkItem"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           },
           "blockedGrantCount": {
             "description": "Скільки грантів на ресурсах (аркуш/таблиця/колонка) вихідної версії не мають відповідника за кодом у новій і\nчерез це блокують перенос; `null`, коли таких немає. ⛔ Лише кількість — які саме ресурси й ролі, не\nрозкривається, доки перелік не фільтрується через AccessProfile.",

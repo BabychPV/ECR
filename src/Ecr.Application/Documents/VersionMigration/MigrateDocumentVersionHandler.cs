@@ -227,7 +227,25 @@ public sealed record DocumentVersionMigrationDto(
     /// come first in it; the result of the job and the journal need all of them. Not a part of the answer of the API.
     /// </summary>
     internal IReadOnlyList<string>? TypedColumns { get; init; }
+
+    /// <summary>
+    /// F268, only in a check: approved sheets with the months that may be marked as out of date after the move; the numbers in them stay. Not more than
+    /// <c>MaxLockedItems</c>, and only what the reader sees. <c>null</c> - none.
+    /// </summary>
+    public IReadOnlyList<ApprovedMarkItem>? ApprovedMarks { get; init; }
+
+    /// <summary>How many approved months of sheets there are in all, also those the list does not have. <c>null</c> - none.</summary>
+    public int? ApprovedMarkMonths { get; init; }
+
+    /// <summary>All of them; the report for a reader is made of it. Not a part of the answer of the API.</summary>
+    internal IReadOnlyList<ApprovedMonthToMark>? MonthsToMark { get; init; }
 }
+
+/// <summary>Approved months of a sheet that a move may mark as out of date (F268).</summary>
+/// <param name="DocumentId">Document: one that moves, or one of the project that reads it.</param>
+/// <param name="SheetCode">Sheet; a copy has its number: <c>GAS (2)</c>.</param>
+/// <param name="PeriodKeys">Months in ascending order.</param>
+public sealed record ApprovedMarkItem(long DocumentId, string SheetCode, IReadOnlyList<int> PeriodKeys);
 
 /// <summary>
 /// ✎ LAND-YEAR L3 (B-static): комірка немісячної колонки, у якої якір року порожній, а місяці року не згодні
@@ -364,7 +382,10 @@ public sealed class MigrateDocumentVersionHandler(
     IFieldMapConversionStore? humanCells = null,
 
     // F187: the kept path of the project through the versions. `null` (direct constructor in tests) - none is kept.
-    IProjectVersionPath? versionPath = null)
+    IProjectVersionPath? versionPath = null,
+
+    // F268: names the approved months a move marks. `null` (the constructor called in a test) - none is named.
+    IApprovedMarkForecast? approvedMarks = null)
 {
     private readonly bool _fromMonthEnabled = migrationOptions?.FromMonthEnabled ?? false;
 
@@ -2398,6 +2419,16 @@ public sealed class MigrateDocumentVersionHandler(
             .Concat(differentBindings.Select(d => d.Item).Where(i => changedPaths.Contains(i.Path)))
             .Concat(changes?.Notices ?? []));
 
+        // F268: only for the person who is about to confirm; the move itself makes the marks.
+        var toMark = approvedMarks is null || !dryRun || target.WorkflowMode == WorkflowMode.None
+            ? []
+            : await approvedMarks.FindAsync(
+                MovedNumbers.Of(
+                    projectId, from, to, plan, scope.LockedSheetRefs ?? [], range.PeriodKeys,
+                    await ClosedMonthsAsync(scope.DocumentIds, [.. range.PeriodKeys.Where(p => p >= range.FromPeriodKey)], ct).ConfigureAwait(false),
+                    fillers, [.. LostColumns(lostOverrides, plan)], await store.ListBindingsAsync(source.Id, target.Id, ct).ConfigureAwait(false)),
+                ct).ConfigureAwait(false);
+
         // F82: above all of them, the dialog shows only the first items. The numbers are not counted: that would read every cell of the project.
         ordered = [.. ordered.OrderByDescending(i => i.Kind == VersionMigrationPlanner.UnitLimitsEnforcedKind)];
         IReadOnlyList<VersionMigrationWarning>? warnings = typed.Count == 0
@@ -2453,6 +2484,7 @@ public sealed class MigrateDocumentVersionHandler(
         {
             LockedOverrideSheets = lockedOverrides.Sheets == 0 ? null : lockedOverrides.Sheets,
             TypedColumns = typed.Count == 0 ? null : [.. typed.Select(i => i.NewValue is null ? i.Path : $"{i.Path} {i.NewValue}")],
+            MonthsToMark = toMark.Count == 0 ? null : toMark,
         };
 
         return new PlannedMigration(
@@ -3083,7 +3115,7 @@ public sealed class MigrateDocumentVersionHandler(
     private async Task<(DocumentVersionMigrationDto Dto, bool AnyHidden)> SeenByAsync(
         AccessProfile profile, DocumentVersionMigrationDto dto, IReadOnlyList<IReadOnlyList<int>> differenceColumns, CancellationToken ct)
     {
-        dto = await DifferencesSeenAsync(profile, dto, differenceColumns, ct).ConfigureAwait(false);
+        dto = await MarksSeenAsync(profile, await DifferencesSeenAsync(profile, dto, differenceColumns, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
         IReadOnlyList<LockedSheetItem> all = [.. dto.LockedSheetItems ?? [], .. dto.LockedOverrideItems ?? []];
         if (all.Count == 0 || !DocumentSheetVisibility.HasRestrictions(profile))
         {
@@ -3105,6 +3137,39 @@ public sealed class MigrateDocumentVersionHandler(
                 LockedSheetItems = dto.LockedSheetItems is null ? null : [.. dto.LockedSheetItems.Where(seen.Contains)],
                 LockedOverrideItems = dto.LockedOverrideItems is null ? null : [.. dto.LockedOverrideItems.Where(seen.Contains)],
             }, anyHidden);
+    }
+
+    /// <summary>The approved months to be marked, by sheet: those the reader sees, and the number of all.</summary>
+    private async Task<DocumentVersionMigrationDto> MarksSeenAsync(AccessProfile profile, DocumentVersionMigrationDto dto, CancellationToken ct)
+    {
+        if (dto.MonthsToMark is not { Count: > 0 } all)
+        {
+            return dto;
+        }
+
+        var seen = await SeenItemsAsync(
+            profile, [.. all.Select(m => new LockedSheetItem(m.DocumentId, m.SheetCode, m.PeriodKey, nameof(DocumentStatus.Approved), Affected: false))], ct)
+            .ConfigureAwait(false);
+        return dto with
+        {
+            ApprovedMarkMonths = all.Count,
+            ApprovedMarks =
+            [
+                .. seen.GroupBy(m => (m.DocumentId, m.SheetCode))
+                    .Select(g => new ApprovedMarkItem(g.Key.DocumentId, g.Key.SheetCode, [.. g.Select(m => m.PeriodKey).Distinct().Order()]))
+                    .OrderBy(m => m.DocumentId)
+                    .ThenBy(m => m.SheetCode, StringComparer.Ordinal)
+                    .Take(MaxLockedItems),
+            ],
+        };
+    }
+
+    /// <summary>The columns of the new version in which a typed number goes.</summary>
+    private static IEnumerable<int> LostColumns(List<ProjectFormulaOverride> lost, VersionMigrationPlan plan)
+    {
+        var columns = lost.Select(m => m.Address.ColumnDefId).ToHashSet();
+        return plan.Columns.Where(c => columns.Contains(c.SourceColumnDefId)).Select(c => c.TargetColumnDefId)
+            .Union(plan.MonthColumns.Where(c => columns.Contains(c.SourceColumnDefId)).Select(c => c.TargetColumnDefId));
     }
 
     /// <summary>
