@@ -4175,7 +4175,19 @@ N'SELECT p.Id AS _ProjectId, p.Code AS _ProjectCode,
         SET @links = (SELECT c.Code AS c, c.LastType AS k, SUBSTRING(t.Txt, LEN(@lead + N'.'), LEN(t.Txt) - LEN(@lead + N'.') + 1 - LEN(N' AS ' + QUOTENAME(c.Code))) AS e
                         FROM @cols AS c JOIN @acc AS a ON a.Seq = c.Seq CROSS APPLY (SELECT a.Sel AS Txt) AS t
                        WHERE c.LastType IN (5, 7) AND c.LastIsMonth = 0 AND c.Conflict = 0 ORDER BY c.Seq FOR JSON PATH);
-        SELECT @nameCols = n.Sql, @namesOut = n.LeftOut, @nameJoins = n.Joins FROM rpt.fn_NameColumnsSql(@tids, @view, 1005 - @n - @extra, (SELECT w.NameBytes FROM rpt.fn_ViewRowBytes(@vc) AS w), @links, CONCAT(@select, @selectText)) AS n;
+        -- The names of month columns with any other code: rpt.<view>_mm gives each a column of its own BESIDE all columns of this view, as long as a
+        -- number also where it is empty. Its rows are sorted too, so the names here leave room for them.
+        DELETE FROM @mf;
+        IF EXISTS (SELECT 1 FROM @ci WHERE IsMonth = 1)
+        BEGIN
+            DECLARE @groupIds nvarchar(max) = N'[' + @tids + N']';
+            INSERT INTO @mf (Code, Name, Mo, Born)
+            SELECT f.Code, f.Name, f.MonthNumber, f.Born FROM rpt.fn_MonthNames(@groupIds) AS f WHERE f.RuleNo > 0;
+        END
+        DECLARE @nameBytes int = (SELECT w.NameBytes FROM rpt.fn_ViewRowBytes(@vc) AS w)
+            - COALESCE((SELECT SUM(f.W) FROM (SELECT MAX(CASE WHEN c.LastType = 0 OR c.Conflict = 1 THEN 72 ELSE 19 END) AS W
+                                                FROM @mf AS m JOIN @cols AS c ON c.Code = m.Code GROUP BY m.Name) AS f), 0);
+        SELECT @nameCols = n.Sql, @namesOut = n.LeftOut, @nameJoins = n.Joins FROM rpt.fn_NameColumnsSql(@tids, @view, 1005 - @n - @extra, @nameBytes, @links, CONCAT(@select, @selectText)) AS n;
         SET @tail = CONCAT(N' AS bit) AS _IsArchived,
        ', @wfCase, N' AS _WorkflowMode,
        ISNULL(ras.Marked, 0) AS _RecalculatedAfterSubmission', @rowCols, @nameCols, N'
@@ -4308,7 +4320,7 @@ UNION ALL
             END
         END
         IF @namesOut IS NOT NULL
-            SET @warning = LEFT(CONCAT(@warning + N'; ', @namesOut), 2000);
+            SET @warning = LEFT(CONCAT(@namesOut, N'; ' + @warning), 2000);   -- first: the health card reads the count
         SET @warning = CASE WHEN @tight IS NULL THEN @warning ELSE LEFT(@tight + COALESCE(N'; ' + @warning, N''), 2000) END;
         SET @existing = OBJECT_DEFINITION(OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V'));
         SET @pos = CHARINDEX(@marker, @existing);
@@ -4325,13 +4337,6 @@ UNION ALL
                             THEN 1 ELSE 0 END;
         -- ✎ D-573: вʼюха «місяць - рядок» rpt.<вʼюха>_m поряд (rpt.usp_GenerateMonthView): місяць і тип - ОСТАННЬОЇ версії коду
         -- (@cols, як колонки широкої). Широка без змін - спершу питання, чи _m потрібен DDL.
-        DELETE FROM @mf;
-        IF EXISTS (SELECT 1 FROM @ci WHERE IsMonth = 1)
-        BEGIN
-            DECLARE @groupIds nvarchar(max) = N'[' + @tids + N']';
-            INSERT INTO @mf (Code, Name, Mo, Born)
-            SELECT f.Code, f.Name, f.MonthNumber, f.Born FROM rpt.fn_MonthNames(@groupIds) AS f WHERE f.RuleNo > 0;
-        END
         -- The year versions whose rows show every month in every period: all versions of the table, or their list for the rows of the view.
         -- HasMonths: a table with its months only in rows has no month columns, although it is read like one that has (LayoutKind).
         DECLARE @yearVersions nvarchar(max), @yearAll bit;
