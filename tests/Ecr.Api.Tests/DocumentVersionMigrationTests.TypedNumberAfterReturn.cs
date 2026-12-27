@@ -29,17 +29,22 @@ public sealed partial class DocumentVersionMigrationTests
     /// </param>
     /// <param name="origin">Who wrote it.</param>
     /// <param name="expected">42 - the number of the person stays; 12 - the source writes.</param>
+    /// <param name="gap">
+    /// A server of the version before made the move 3 to 1. No rename was made until then, so the path is known all the same: a column was known by its code.
+    /// </param>
     /// <remarks>Mutations: write no record of the move; do not ask for the path when all entries name the version of today (the second history).</remarks>
     [Theory]
     [InlineData(false, Person, 42)]
     [InlineData(true, Person, 42)]
     [InlineData(false, Source, 12)]
     [InlineData(true, Source, 12)]
+    [InlineData(true, Person, 42, true)]
+    [InlineData(true, Source, 12, true)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "F187")]
-    public Task A_typed_number_stays_when_the_project_comes_back_to_a_version(bool typedOnReturn, string origin, int expected)
-        => ReturnedAsync(typedOnReturn, origin, isOldServer: _ => false, async r =>
+    public Task A_typed_number_stays_when_the_project_comes_back_to_a_version(bool typedOnReturn, string origin, int expected, bool gap = false)
+        => ReturnedAsync(typedOnReturn, origin, isOldServer: move => gap && move == 1, async r =>
         {
             var preview = await r.LastMoveAsync(true).ConfigureAwait(false);
             await r.LastMoveAsync(false).ConfigureAwait(false);
@@ -66,16 +71,16 @@ public sealed partial class DocumentVersionMigrationTests
     /// A server of the version before writes one of the moves: the path has a gap, and what lies before it is judged as it always was - the preview of
     /// the next move names the column.
     /// </summary>
-    /// <param name="firstToo">That server made the first move as well, not only the second.</param>
-    /// <remarks>Mutation: call the path known without looking whether each record begins where the one before it ended - nothing is named.</remarks>
+    /// <param name="all">That server made all moves, not only the one with the rename.</param>
+    /// <remarks>Mutation: call the path known without looking whether the last record ends where the project is, and how many renames there are - nothing is named.</remarks>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "F187")]
-    public Task A_move_without_a_record_leaves_the_rule_as_it_was(bool firstToo)
-        => ReturnedAsync(typedOnReturn: true, Person, isOldServer: move => move == 1 || firstToo, async r =>
+    public Task A_move_without_a_record_leaves_the_rule_as_it_was(bool all)
+        => ReturnedAsync(typedOnReturn: true, Person, isOldServer: move => move == 2 || all, async r =>
         {
             var report = await r.LastMoveAsync(true).ConfigureAwait(false);
             Assert.Equal(TypedWarning, Assert.Single(report.GetProperty("warnings").EnumerateArray()).GetProperty("code").GetString());
