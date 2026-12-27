@@ -663,7 +663,7 @@ public sealed class ScriptCalculationModule(
     {
         var read = trace.Steps
             .SelectMany(s => s.Detail?.Inputs ?? [])
-            .Where(i => i.Kind == TraceInputKind.Argument)
+            .Where(i => i.Kind == TraceInputKind.Argument && !i.ByMonthOnly)
             .Select(i => i.Code)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
