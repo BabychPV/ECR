@@ -59,6 +59,9 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
     private readonly Dictionary<(CompiledScript Script, int Index), TableReadShape> _readShapes = [];
     private TableReadLog _tableReads = new();
 
+    // What the aggregates of the present statement gave: the record of its step asks once more which branch was taken.
+    private readonly Dictionary<(CompiledScript Script, int Index), ExpressionValue> _aggregateValues = [];
+
     /// <summary>
     /// ✎ Борги 27.11 (п. 4): поля рядка, які скрипт справді прочитав за ЦЕЙ прогін рядка (гілки, що виконались; виклики
     /// функцій і бібліотек) — без читань, які робить лише опис кроку для трасування (<see cref="Describe"/>).
@@ -144,7 +147,11 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
     }
 
     /// <summary>The next statement starts: what was read before it is not its own.</summary>
-    internal void ForgetTableReads() => _tableReads.Clear();
+    internal void ForgetTableReads()
+    {
+        _tableReads.Clear();
+        _aggregateValues.Clear();
+    }
 
     // ───── область видимості змінних ─────
 
@@ -652,6 +659,11 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
             return ExpressionValue.Error(ExpressionErrors.BadValue);
         }
 
+        if (_describing > 0 && _aggregateValues.TryGetValue((script, index), out var known))
+        {
+            return known;
+        }
+
         var aggregate = script.Aggregates[index];
         var slot = (script, aggregate.TableAlias);
         if (!_aliasRows.TryGetValue(slot, out var rows))
@@ -661,6 +673,12 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
 
         var value = Aggregate(aggregate, slot, rows, budget, out var taken, out var last);
         NoteTableRead(script, index, aggregate, value, taken, last);
+        if (_describing == 0 && !_input.OmitTraceDetail && _trace.RecordsFailures && _currentAlias.Count == 0)
+        {
+            // Not one inside another: it has an answer for every row.
+            _aggregateValues[(script, index)] = value;
+        }
+
         return value;
     }
 
@@ -908,15 +926,16 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
     {
         var inputs = new List<TraceInput>();
         var seen = new HashSet<(TraceInputKind, string)>();
-        var pending = new Stack<AstNode>();
-        pending.Push(expression);
+        var pending = new Stack<(AstNode Node, bool Conditional)>();
+        pending.Push((expression, false));
 
-        while (pending.TryPop(out var node))
+        while (pending.TryPop(out var next))
         {
+            var (node, conditional) = next;
             switch (node)
             {
                 case SymbolReferenceNode { Kind: SymbolKind.Argument } symbol:
-                    AddArgument(inputs, seen, symbol.Name, node);
+                    AddArgument(inputs, seen, symbol.Name, node, shownOnly: conditional);
                     break;
 
                 case SymbolReferenceNode { Kind: SymbolKind.Formula } symbol when seen.Add((TraceInputKind.Formula, symbol.Name)):
@@ -939,12 +958,23 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
                     break;
 
                 case BinaryNode binary:
-                    pending.Push(binary.Right);
-                    pending.Push(binary.Left);
+                    pending.Push((binary.Right, conditional));
+                    pending.Push((binary.Left, conditional));
                     break;
 
                 case UnaryNode unary:
-                    pending.Push(unary.Operand);
+                    pending.Push((unary.Operand, conditional));
+                    break;
+
+                // What was really read: the condition and the branch taken. No condition is asked again when nobody sees the record.
+                case ConditionalNode choice when !_input.OmitTraceDetail:
+                    if (Evaluate(choice.Condition, new EvaluationBudget(Evaluator.MaxEvaluationSteps))
+                        is { Type: ExpressionValueType.Boolean, Value: bool taken })
+                    {
+                        pending.Push((taken ? choice.WhenTrue : choice.WhenFalse, true));
+                    }
+
+                    pending.Push((choice.Condition, true));
                     break;
 
                 case FunctionNode function:
@@ -952,7 +982,7 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
                         && function.Arguments[0] is LiteralNode { Value: string field })
                     {
                         var column = function.Name == "$month" ? MonthColumnOf(field, function) : null;
-                        AddArgument(inputs, seen, column ?? field, function, byMonth: column is not null);
+                        AddArgument(inputs, seen, column ?? field, function, shownOnly: conditional || column is not null);
                     }
                     else if (function.Name == "$lookup" && function.Arguments.Count > 0
                              && function.Arguments[0] is LiteralNode { Value: string map }
@@ -963,7 +993,7 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
 
                     for (var i = function.Arguments.Count - 1; i >= 0; i--)
                     {
-                        pending.Push(function.Arguments[i]);
+                        pending.Push((function.Arguments[i], conditional));
                     }
 
                     break;
@@ -984,14 +1014,14 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
             : null;
 
     private void AddArgument(
-        List<TraceInput> inputs, HashSet<(TraceInputKind, string)> seen, string name, AstNode node, bool byMonth = false)
+        List<TraceInput> inputs, HashSet<(TraceInputKind, string)> seen, string name, AstNode node, bool shownOnly)
     {
         if (!seen.Add((TraceInputKind.Argument, name)))
         {
-            var known = byMonth ? -1 : inputs.FindIndex(i => i.ByMonthOnly && i.Code == name);
+            var known = shownOnly ? -1 : inputs.FindIndex(i => i.ShownOnly && i.Code == name);
             if (known >= 0)
             {
-                inputs[known] = inputs[known] with { ByMonthOnly = false };
+                inputs[known] = inputs[known] with { ShownOnly = false };
             }
 
             return;
@@ -1004,7 +1034,7 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
             Format(Evaluate(node, new EvaluationBudget(Evaluator.MaxEvaluationSteps))),
             argument?.UnitId is { } unitId ? _runtime.UnitCodes.GetValueOrDefault(unitId) : null,
             new TraceCell(_input.TableInstanceId, _input.SourceRowKey, name),
-            ByMonthOnly: byMonth));
+            ShownOnly: shownOnly));
     }
 
     /// <summary>Значення для трейсу й живого перегляду.</summary>
