@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using static Ecr.Api.Tests.DocumentVersionMigrationTests;
+using SharedCell = Ecr.Api.Tests.DocumentVersionMigrationTests.SharedCell;
 
 namespace Ecr.Api.Tests;
 
