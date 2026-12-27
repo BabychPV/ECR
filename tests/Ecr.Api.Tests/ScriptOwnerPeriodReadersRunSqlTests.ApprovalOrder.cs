@@ -62,25 +62,29 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     }
 
     /// <summary>
-    /// The machine of the approver is ten minutes ahead of the database. A calculation that commits while the approval is open must not look older than it.
+    /// The clock of the approver is far ahead of the database. What a calculation commits while the approval is open is written with a moment right after the
+    /// approval, not with one of the database, which would be before it, and not with one far away.
     /// </summary>
-    /// <param name="ofMethodology">As in <see cref="A_calculation_that_commits_while_the_approval_is_open_marks_the_month"/>.</param>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", ApprovalOrdered)]
-    public async Task An_approval_by_a_clock_that_is_ahead_is_not_later_than_a_calculation_that_saw_it(bool ofMethodology)
+    public async Task A_calculation_that_saw_an_approval_ahead_of_the_database_is_right_after_it()
     {
         var world = await ArrangeSubmittedAsync(3);
         await using var db = world.Builder.CreateContext();
-        var database = await db.Database.SqlQuery<int>($"SELECT DATEDIFF(MINUTE, {Now}, SYSUTCDATETIME()) AS Value").SingleAsync();
-        Assert.True(database > 30, $"The database is only {database} minutes after the moments of this test.");
-        await ApproveByPersonAsync(
-            world, 3, minutes: database + 10,
-            () => ofMethodology ? CalculateFebruaryAsync(world) : WriteCalculatedAsync(world, "10", "12", minutes: 15));
+        Assert.True(await db.Database.SqlQuery<int>($"SELECT DATEDIFF(DAY, SYSUTCDATETIME(), {Now}) AS Value").SingleAsync() > 1);
+        await ApproveByPersonAsync(world, 3, minutes: 20, () => WriteCalculatedAsync(world, "10", "12", minutes: 15));
 
+        var written = await db.Database
+            .SqlQuery<int>(
+                $"""
+                 SELECT DATEDIFF(SECOND, {Now.AddMinutes(20)}, MAX(c.ChangedAt)) AS Value
+                   FROM aud.CellChange AS c
+                  WHERE c.DocumentId = {world.Doc.DocumentId} AND c.Origin = {CellChangeOrigins.Recalculation}
+                 """)
+            .SingleAsync();
+        Assert.InRange(written, 0, 300);
         Assert.Equal([Period(3)], await MarkedAsync(world));
     }
 
