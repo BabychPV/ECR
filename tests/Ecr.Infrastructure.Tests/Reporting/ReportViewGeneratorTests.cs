@@ -372,10 +372,16 @@ public sealed partial class ReportViewGeneratorTests(SqlServerFixture sql)
         command.CommandText = "EXEC rpt.usp_GenerateTemplateViews @TemplateVersionId";
         command.Parameters.AddWithValue("@TemplateVersionId", templateVersionId);
         await using var reader = await command.ExecuteReaderAsync();
-        while (await reader.ReadAsync())
+
+        // F238: the rows of the other tables come before the error, so the error is met only by a reader who reads on, as ReportViewGenerator does.
+        do
         {
-            result.Add($"{reader.GetString(1)["rpt.".Length..]}:{reader.GetString(2)}");
+            while (await reader.ReadAsync())
+            {
+                result.Add($"{reader.GetString(1)["rpt.".Length..]}:{reader.GetString(2)}");
+            }
         }
+        while (await reader.NextResultAsync());
 
         return result;
     }
