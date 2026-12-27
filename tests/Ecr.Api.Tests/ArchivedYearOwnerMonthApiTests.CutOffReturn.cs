@@ -1,6 +1,7 @@
 // tests/Ecr.Api.Tests/ArchivedYearOwnerMonthApiTests.CutOffReturn.cs
 using System.Text;
 using Ecr.Application.Documents;
+using Ecr.Domain.Enums;
 using Ecr.TestKit;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -71,42 +72,82 @@ public sealed partial class ArchivedYearOwnerMonthApiTests
             var read = ReaderOf(reader, january);
             var live = await read().ConfigureAwait(true);
             Assert.NotEqual(string.Empty, live);
-            await ExecuteAsync($"""
-                INSERT INTO arc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueString, ValueNumeric, ValueDate, ValueBool,
-                                           ValueRegistryEntryId, ValueUnitId, IsCalculated, IsEmpty)
-                SELECT c.PeriodKey, c.TableRowId, c.ColumnDefId, c.TableDefId, c.ValueString, c.ValueNumeric, c.ValueDate, c.ValueBool,
-                       c.ValueRegistryEntryId, c.ValueUnitId, c.IsCalculated, c.IsEmpty
-                  FROM doc.CellValue AS c
-                  JOIN doc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId
-                  JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
-                 WHERE i.PeriodKey BETWEEN {January} AND {Last} AND i.DocumentId = {january.Doc.DocumentId};
-                INSERT INTO arc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
-                SELECT r.PeriodKey, r.Id, r.TableInstanceId, r.RowKey, r.RowDefId, r.Ordinal, 1, r.IsOrphaned, r.ModifiedAt
-                  FROM doc.TableRow AS r
-                  JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
-                 WHERE i.PeriodKey BETWEEN {January} AND {Last} AND i.DocumentId = {january.Doc.DocumentId};
-                INSERT INTO arc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId)
-                SELECT PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId
-                  FROM doc.TableInstance WHERE PeriodKey BETWEEN {January} AND {Last} AND DocumentId = {january.Doc.DocumentId};
-                """).ConfigureAwait(true);
-            try
-            {
-                Assert.Equal(live, await read().ConfigureAwait(true));
-            }
-            finally
-            {
-                await ExecuteAsync($"""
-                    DELETE c FROM arc.CellValue AS c
-                      JOIN arc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId
-                      JOIN arc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
-                     WHERE i.DocumentId = {january.Doc.DocumentId};
-                    DELETE r FROM arc.TableRow AS r
-                      JOIN arc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
-                     WHERE i.DocumentId = {january.Doc.DocumentId};
-                    DELETE FROM arc.TableInstance WHERE DocumentId = {january.Doc.DocumentId};
-                    """).ConfigureAwait(true);
-            }
+            await WithCopyOfAFailedMoveAsync(january.Doc, async () => Assert.Equal(live, await read().ConfigureAwait(true))).ConfigureAwait(true);
         });
+
+    /// <summary>
+    /// The year has a table the copy of the failed move doesn't know: it came with a later version of the template. The comparison has it, and the
+    /// tables that are in the copy too.
+    /// </summary>
+    /// <param name="routing">Whether the values come from the months that own the columns.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task The_comparison_has_a_table_that_appeared_after_a_move_that_failed(bool routing)
+    {
+        TestDocument? later = null;
+        return WithApprovedJanuaryAsync(
+            async (builder, doc) =>
+            {
+                later = await builder.AddTableAsync(doc, TableLayoutKind.MonthsInColumns, monthColumns: 12, rowCount: 1).ConfigureAwait(false);
+                await ExecuteAsync($"""
+                    INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty)
+                    VALUES ({January}, {later.RowIds[0]}, {later.ColumnDefIds[1]}, {later.TableDefId}, 4444.25, 0, 0);
+                    """).ConfigureAwait(false);
+            },
+            january => WithCopyOfAFailedMoveAsync(
+                january.Doc,
+                async () =>
+                {
+                    var compared = await CurrentValuesAsync(january, routing).ConfigureAwait(true);
+                    Assert.Contains("1111.25", compared, StringComparison.Ordinal);
+                    Assert.Contains("4444.25", compared, StringComparison.Ordinal);
+                },
+                without: later!.TableDefId));
+    }
+
+    /// <summary>The copy of the year in the archive after a move that failed; all its rows are deleted ones. It is gone in the end.</summary>
+    /// <param name="doc">Document.</param>
+    /// <param name="act">What happens while the copy is there.</param>
+    /// <param name="without">A table the copy doesn't have.</param>
+    private async Task WithCopyOfAFailedMoveAsync(TestDocument doc, Func<Task> act, int without = 0)
+    {
+        await ExecuteAsync($"""
+            INSERT INTO arc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueString, ValueNumeric, ValueDate, ValueBool,
+                                       ValueRegistryEntryId, ValueUnitId, IsCalculated, IsEmpty)
+            SELECT c.PeriodKey, c.TableRowId, c.ColumnDefId, c.TableDefId, c.ValueString, c.ValueNumeric, c.ValueDate, c.ValueBool,
+                   c.ValueRegistryEntryId, c.ValueUnitId, c.IsCalculated, c.IsEmpty
+              FROM doc.CellValue AS c
+              JOIN doc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId
+              JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+             WHERE i.PeriodKey BETWEEN {January} AND {Last} AND i.DocumentId = {doc.DocumentId} AND i.TableDefId <> {without};
+            INSERT INTO arc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
+            SELECT r.PeriodKey, r.Id, r.TableInstanceId, r.RowKey, r.RowDefId, r.Ordinal, 1, r.IsOrphaned, r.ModifiedAt
+              FROM doc.TableRow AS r
+              JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+             WHERE i.PeriodKey BETWEEN {January} AND {Last} AND i.DocumentId = {doc.DocumentId} AND i.TableDefId <> {without};
+            INSERT INTO arc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId)
+            SELECT PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId
+              FROM doc.TableInstance WHERE PeriodKey BETWEEN {January} AND {Last} AND DocumentId = {doc.DocumentId} AND TableDefId <> {without};
+            """).ConfigureAwait(false);
+        try
+        {
+            await act().ConfigureAwait(false);
+        }
+        finally
+        {
+            await ExecuteAsync($"""
+                DELETE c FROM arc.CellValue AS c
+                  JOIN arc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId
+                  JOIN arc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+                 WHERE i.DocumentId = {doc.DocumentId};
+                DELETE r FROM arc.TableRow AS r
+                  JOIN arc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+                 WHERE i.DocumentId = {doc.DocumentId};
+                DELETE FROM arc.TableInstance WHERE DocumentId = {doc.DocumentId};
+                """).ConfigureAwait(false);
+        }
+    }
 
     private Func<Task<string>> ReaderOf(string reader, ApprovedJanuary january)
         => reader switch
