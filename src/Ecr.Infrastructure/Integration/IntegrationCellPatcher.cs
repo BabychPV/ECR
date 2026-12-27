@@ -1931,9 +1931,10 @@ public sealed partial class IntegrationCellPatcher(
     /// before keeps the id of the former column, and the column may have another code since (<c>cfg.ColumnRename</c>), or one for each month (F188).
     /// </summary>
     /// <remarks>
-    /// The renames are looked up once for each table of a project, and only when a person has written and somebody, a person or the source, did so on another version; the journal of that one
-    /// instance is then read again if there are any. ⛔ Where the renames do not decide which column it is, the number a person typed is held: it is
-    /// rather kept than lost. The cell shows it as typed, and clearing it lets the source write again.
+    /// The renames are looked up once for each table of a project, and only when a person has written and somebody, a person or the source, did so
+    /// on another version; the journal of that one instance is then read again if there are any.
+    /// ⛔ Where the renames do not decide which column it is, the number a person typed is held: it is rather kept than lost.
+    /// The cell shows it as typed, and clearing it lets the source write again.
     /// </remarks>
     private async Task<HumanEntries> UnderCodesOfTodayAsync(Target target, Func<string, Task<HumanEntries>> read, CancellationToken ct)
     {

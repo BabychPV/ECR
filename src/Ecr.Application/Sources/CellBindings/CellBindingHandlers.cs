@@ -255,7 +255,7 @@ public sealed class CreateCellBindingsHandler(
         var passing = ordered.Where(c => !refusals.ContainsKey(c.Id)).ToList();
 
         var existingMap = await store.FindFieldMapAsync(command.SourceEntityId, sourceField, ct).ConfigureAwait(false);
-        var newMap = existingMap is null && !command.DryRun ? await RawMapAsync(command.SourceEntityId, sourceField, ordered[0], rowKey, ct).ConfigureAwait(false) : null;
+        var newField = existingMap is null && !command.DryRun;
 
         var userId = EntityFieldMapLifecycle.RequireUserId(currentUser);
         var now = clock.UtcNow;
@@ -289,14 +289,17 @@ public sealed class CreateCellBindingsHandler(
         var kept = 0;
 
         // The points of a field that is collected already are here; the next collection reads only its own last days.
-        var collected = newMap is null;
+        var collected = !newField;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             // Asked once more, now under the lock: somebody may have set up another filler since the answer above.
             await CellFillerRefusals.HoldFreeAsync(fillers, columnIds, rowKey, static _ => true, innerCt).ConfigureAwait(false);
-            if (newMap is not null)
+            if (newField)
             {
-                map = await sources.AddFieldMapAsync(newMap, innerCt).ConfigureAwait(false);
+                // Made here, not before: after a lost deadlock the transaction runs again, and a mapping saved once already keeps the number of the
+                // first attempt, with which it cannot be added a second time.
+                map = await sources.AddFieldMapAsync(
+                        await RawMapAsync(command.SourceEntityId, sourceField, ordered[0], rowKey, innerCt).ConfigureAwait(false), innerCt).ConfigureAwait(false);
                 await IntegrationConfigAudit.WriteAsync(
                     audit, clock, currentUser, IntegrationConfigAudit.FieldMapType, map.Id, FieldMapAuditOperation,
                     oldJson: null, newJson: IntegrationConfigAudit.Snapshot(map),
@@ -341,7 +344,7 @@ public sealed class CreateCellBindingsHandler(
 
         return Result(
             dryRun: false,
-            new CellBindingFieldMapDto(map!.Id, command.SourceEntityId, sourceField, newMap is not null, map.IsActive),
+            new CellBindingFieldMapDto(map!.Id, command.SourceEntityId, sourceField, newField, map.IsActive),
             created,
             passing,
             command.SourceEntityId,

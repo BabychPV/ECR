@@ -27,6 +27,9 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 internal static class SqlConflict
 {
+    /// <summary>"Violation of PRIMARY KEY / UNIQUE KEY constraint".</summary>
+    public const int DuplicateKeyNumber = 2627;
+
     /// <summary>
     /// <c>true</c> — виняток стався через порушення унікального
     /// ключа/індексу, а не з іншої причини (обірваний зв'язок, тайм-аут,
