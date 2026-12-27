@@ -4485,26 +4485,23 @@ public sealed partial class RecalculationJob(
         // ✎ D-557: СПІЛЬНА методологія (прив'язана і до затвердженої, і до незатвердженої таблиці) рахується на
         // незатверджених, а затверджені екземпляри лишаються зі старими числами: результат має `TableInstanceId`, тож
         // прив'язку затвердженого екземпляра прогін не рахує, а її результати переносяться (`CarryOverInstances`).
-        // ⚠ Результати до D-401 не мають `TableInstanceId` (NULL) — їх не віднести до таблиці, тож затверджений екземпляр
-        // без власних результатів у документі, де такі «безприв'язні» є, лишається за старим правилом (рахується).
-        var approvedIds = instances.Where(i => skippedSheets.TryGetValue(i.PeriodKeyValue, out var approved)
-                                               && approved.Contains(i.SheetDefId)).Select(i => i.Id)
-                                   .Union(heldPairs.Select(p => p.Row.Id)).ToList();
+        // An approved sheet is never calculated. A result without a table instance (before D-401) is carried over to the instance that shows it, by the key
+        // of the row (CarryOverResultsAsync). Only the methodologies that nothing but an approval holds ask whether such results exist.
+        var heldIds = heldPairs.Select(p => p.Row.Id).Distinct().ToList();
         // ⛔ Джерело результатів — те саме, що в `CarryOverResultsAsync` (`CurrentRunSelection`: документний прогін
         // періоду має перевагу над проєктним). ✎ D-560: з перечитуванням прогонів (прибирання витіснених одразу).
-        var (attributed, legacyPeriods) = approvedIds.Count == 0
-            ? ([], [])
-            : await CurrentRunSelection.ApprovedAttributionAsync(
+        var legacyPeriods = heldIds.Count == 0
+            ? []
+            : (await CurrentRunSelection.ApprovedAttributionAsync(
                     db,
                     request.DocumentId,
-                    [.. instances.Where(i => approvedIds.Contains(i.Id)).Select(i => i.PeriodKeyValue).Distinct()],
-                    approvedIds,
+                    [.. heldPairs.Select(p => p.Row.PeriodKeyValue).Distinct()],
+                    heldIds,
                     ct)
-                .ConfigureAwait(false);
+                .ConfigureAwait(false)).LegacyPeriods;
 
         bool IsApproved(InstanceRow row)
-            => skippedSheets.TryGetValue(row.PeriodKeyValue, out var approved) && approved.Contains(row.SheetDefId)
-               && (attributed.Contains(row.Id) || !legacyPeriods.Contains(row.PeriodKeyValue));
+            => skippedSheets.TryGetValue(row.PeriodKeyValue, out var approved) && approved.Contains(row.SheetDefId);
 
         var carryInstances = new Dictionary<int, (HashSet<int> Methodologies, HashSet<long> Instances)>();
         foreach (var i in instances.Where(IsApproved))
@@ -4576,10 +4573,8 @@ public sealed partial class RecalculationJob(
 
         // D2-03: аркуші, чиї таблиці прогін перерахував методологіями, — їх перевіряє `GuardSheetsAsync`.
         // Also those that a run of one sheet calculates along, a shared methodology or a reader: approved meanwhile, they keep their numbers.
-        // Not one that was approved before and is calculated all the same, its results have no table instance: it would be refused for ever.
         var activeSheets = instances
-            .Where(i => !(skippedSheets.TryGetValue(i.PeriodKeyValue, out var approved) && approved.Contains(i.SheetDefId))
-                        && byPeriod.TryGetValue(i.PeriodKeyValue, out var periodBindings)
+            .Where(i => byPeriod.TryGetValue(i.PeriodKeyValue, out var periodBindings)
                         && periodBindings.Any(b => b.TableInstanceId == i.Id))
             .GroupBy(i => i.PeriodKeyValue)
             .ToDictionary(
