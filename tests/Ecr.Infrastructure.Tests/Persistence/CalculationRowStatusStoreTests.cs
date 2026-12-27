@@ -332,6 +332,71 @@ public sealed class CalculationRowStatusStoreTests(SqlServerFixture sql)
     private static Task<long> PagesOfSessionAsync(EcrDbContext db)
         => db.Database.SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
 
+    /// <summary>The current calculations of other projects cost a reader nothing, whether they are 10 or 5,000.</summary>
+    /// <remarks>MUTATION: look for the calculation of the document without its project - the calculations of every project are read, red.</remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "I03")]
+    public async Task The_calculations_of_other_projects_are_not_read(bool year)
+    {
+        const int few = 10;
+        const int many = 5_000;
+        const long far = 80_000_000;
+        var f = await PurgeKit.ArrangeAsync(sql, 202611);
+        var other = await PurgeKit.ArrangeAsync(sql, 202611);
+        var (doc, table) = (f.Document.DocumentId, f.Document.TableInstanceId);
+        await using var db = f.Builder.CreateContext();
+        var store = new CalculationRowStatusStore(db);
+        var run = await PurgeKit.AddRunAsync(db, f, "Current", T0);
+        await InTransactionAsync(db, () => store.WriteAsync(
+            run, [new RowStatusInput(doc, table, "R1", f.MethodologyId, RowCalculationReason.Counted)], [table], [], CancellationToken.None));
+        await db.Database.OpenConnectionAsync();
+        try
+        {
+            await AddAsync(1, few);
+            var before = await PagesAsync();
+            await AddAsync(few + 1, many);
+            var after = await PagesAsync();
+
+            // An index of thousands of entries may be one or two levels deeper than one of ten, and a few searches go down it.
+            Assert.True(after <= before + 10, $"{few} calculations of another project: {before} pages, {many}: {after}");
+        }
+        finally
+        {
+            // The other tests of the database.
+            await db.Database.ExecuteSqlAsync($"DELETE FROM calc.CalculationRun WHERE ProjectId = {other.Document.ProjectId} AND DocumentId > {doc + far}");
+        }
+
+        Task<int> AddAsync(int from, int to)
+            => db.Database.ExecuteSqlAsync($"""
+                INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt, ModulesProfileJson)
+                SELECT {other.Document.ProjectId}, {f.Period}, {doc + far} + n.N, N'Current', {T0}, {T0}, NULL
+                  FROM (SELECT TOP ({many}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS N FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS n
+                 WHERE n.N >= {from} AND n.N <= {to}
+                """);
+
+        // The least of three after the first, which makes the plan.
+        async Task<long> PagesAsync()
+        {
+            var least = long.MaxValue;
+            for (var i = 0; i < 4; i++)
+            {
+                var start = await PagesOfSessionAsync(db);
+                var found = year
+                    ? (await store.ReadYearAsync(doc, f.Period / 100, CancellationToken.None)).Count
+                    : (await store.ReadCurrentAsync(doc, f.Period, null, null, CancellationToken.None)).Count;
+                var read = await PagesOfSessionAsync(db) - start;
+                Assert.Equal(1, found);
+                least = i == 0 ? least : Math.Min(least, read);
+            }
+
+            return least;
+        }
+    }
+
     /// <summary>
     /// H20: a calculation without a change keeps the present run, and with it the statuses of tables that were not calculated. What would not be
     /// carried over to a new run goes: a methodology whose binding was switched off and a table that is not in the document any more.

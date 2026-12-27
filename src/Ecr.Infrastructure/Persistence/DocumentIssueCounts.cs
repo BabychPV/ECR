@@ -408,10 +408,11 @@ internal static class DocumentIssueCounts
             SELECT k.d, SUM(k.e - k.se - CASE WHEN l.d IS NULL THEN 0 ELSE k.ie END) + MAX(k.se),   -- shared by the year: once
                    SUM(k.w - k.sw - CASE WHEN l.d IS NULL THEN 0 ELSE k.iw END) + MAX(k.sw)
             FROM @sheets k
+            LEFT JOIN cfg.SheetDef sh ON sh.Id = k.s   -- the months of a year may have two versions, each with its own id of the sheet
             LEFT JOIN @locked l ON l.d = k.d AND l.p = k.p AND l.s = k.s AND l.copy = 0
             WHERE ISNULL(l.yearly, 0) = 0
               AND NOT EXISTS (SELECT 1 FROM @excluded h JOIN cfg.SheetDef s ON s.Id = k.s WHERE h.d = k.d AND h.code = s.Code AND h.copy = 0)
-            GROUP BY k.d, k.s
+            GROUP BY k.d, ISNULL(sh.Code, N'')
             UNION ALL
             SELECT g.d, 0, g.n FROM @waiting g
             UNION ALL

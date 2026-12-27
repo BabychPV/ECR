@@ -252,7 +252,8 @@ public sealed class GetValidationResultHandler(
 
     /// <summary>
     /// F82: a number shared by the year is found by the check of each month, and it is one number: the newest finding stays, with the first month
-    /// whose sheet is not submitted - the page shows no findings of a submitted one.
+    /// whose sheet is not submitted - the page shows no findings of a submitted one. The months may stand on two versions of the template, where the
+    /// table and its sheet have other ids: they are compared by their codes.
     /// </summary>
     /// <param name="documentId">Document.</param>
     /// <param name="messages">Findings of all months, the newest check first.</param>
@@ -260,9 +261,10 @@ public sealed class GetValidationResultHandler(
     private async Task<List<PeriodValidationMessage>> SharedOnceAsync(
         long documentId, List<PeriodValidationMessage> messages, CancellationToken ct)
     {
-        var shared = messages
-            .Where(m => UnitLimitIssues.SharedSheetOf(m.Message) is not null)
-            .GroupBy(m => (m.Message.TableDefId, m.Message.RowKey, m.Message.ColumnCode))
+        var candidates = messages.FindAll(m => UnitLimitIssues.SharedSheetOf(m.Message) is not null);
+        var (sheetCodes, tableCodes) = await CodesOfVersionsAsync(documentId, candidates, ct).ConfigureAwait(false);
+        var shared = candidates
+            .GroupBy(m => (Table: tableCodes.GetValueOrDefault(m.Message.TableDefId, IdOf(m.Message.TableDefId)), m.Message.RowKey, m.Message.ColumnCode))
             .Where(g => g.Skip(1).Any())
             .Select(g => g.ToList())
             .ToList();
@@ -278,20 +280,58 @@ public sealed class GetValidationResultHandler(
             : (await workflow.GetSheetsForPeriodsAsync(documentId, months, ct).ConfigureAwait(false))
                 .SelectMany(m => m.Value
                     .Where(s => s.SheetCopyId is null && s.Status is DocumentStatus.Submitted or DocumentStatus.Approved)
-                    .Select(s => (m.Key, s.SheetDefId)))
+                    .Select(s => (m.Key, SheetOf(s.SheetDefId))))
                 .ToHashSet();
 
         var dropped = new HashSet<PeriodValidationMessage>(ReferenceEqualityComparer.Instance);
         var kept = new List<PeriodValidationMessage>(shared.Count);
         foreach (var found in shared)
         {
-            var sheet = UnitLimitIssues.SharedSheetOf(found[0].Message)!.Value;
-            var open = found.FindAll(m => !submitted.Contains((m.PeriodKey, sheet)));
-            kept.Add(found[0] with { PeriodKey = (open.Count == 0 ? found : open).Min(m => m.PeriodKey) });
+            var open = found.FindAll(m => !submitted.Contains((m.PeriodKey, SheetOf(UnitLimitIssues.SharedSheetOf(m.Message)!.Value))));
+            var first = (open.Count == 0 ? found : open).MinBy(m => m.PeriodKey)!;
+            kept.Add(new PeriodValidationMessage(found[0].Message with { TableDefId = first.Message.TableDefId }, first.PeriodKey));
             dropped.UnionWith(found);
         }
 
         return [.. messages.Where(m => !dropped.Contains(m)), .. kept];
+
+        string SheetOf(int id) => sheetCodes.GetValueOrDefault(id, IdOf(id));
+        static string IdOf(int id) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"#{id}");
+    }
+
+    /// <summary>
+    /// Codes of the sheets, and of the tables with their sheet, in the versions of the months of the findings; empty while all name one table each
+    /// month - the ids say the same then. No query: the versions of the months are known to the router and their structure to the cache.
+    /// </summary>
+    private async Task<(Dictionary<int, string> Sheets, Dictionary<int, string> Tables)> CodesOfVersionsAsync(
+        long documentId, List<PeriodValidationMessage> findings, CancellationToken ct)
+    {
+        var (sheets, tables) = (new Dictionary<int, string>(), new Dictionary<int, string>());
+        if (monthRouter is null || findings.Select(m => m.Message.TableDefId).Distinct().Take(2).Count() < 2)
+        {
+            return (sheets, tables);
+        }
+
+        var versions = new HashSet<int>();
+        foreach (var month in findings.Select(m => m.PeriodKey).Distinct())
+        {
+            if (await monthRouter.GetDocumentAsync(documentId, new PeriodKey(month), ct).ConfigureAwait(false) is not { } document
+                || !versions.Add(document.TemplateVersionId))
+            {
+                continue;
+            }
+
+            foreach (var sheet in (await metadata.GetAsync(document.TemplateVersionId, ct).ConfigureAwait(false)).Sheets)
+            {
+                sheets[sheet.Id] = sheet.Code;
+                foreach (var table in sheet.Tables)
+                {
+                    tables[table.Id] = $"{sheet.Code}/{table.Code}";
+                }
+            }
+        }
+
+        return (sheets, tables);
     }
 
     /// <summary>

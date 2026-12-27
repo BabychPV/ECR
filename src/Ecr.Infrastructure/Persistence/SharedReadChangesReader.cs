@@ -359,27 +359,56 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
           FROM @added AS a
          WHERE a.At IS NULL;
 
-        SELECT t.TableRowId, t.ColumnDefId
-          FROM OPENJSON(@totals) WITH (TableRowId bigint, ColumnDefId int, FirstLateRow bigint) AS t
+        -- LeftOut: what the last calculation says; NULL - there is no record under the present column.
+        DECLARE @total TABLE (TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, FirstLateRow bigint NOT NULL, LeftOut int NULL,
+                              PRIMARY KEY (TableRowId, ColumnDefId, FirstLateRow));
+        INSERT INTO @total (TableRowId, ColumnDefId, FirstLateRow, LeftOut)
+        SELECT t.TableRowId, t.ColumnDefId, t.FirstLateRow, w.LeftOut
+          FROM (SELECT DISTINCT j.TableRowId, j.ColumnDefId, j.FirstLateRow
+                  FROM OPENJSON(@totals) WITH (TableRowId bigint, ColumnDefId int, FirstLateRow bigint) AS j) AS t
           JOIN @added AS a ON a.TableRowId = t.FirstLateRow
-          JOIN cfg.ColumnDef AS n ON n.Id = t.ColumnDefId
-         OUTER APPLY (SELECT TOP (1) c.Id, c.Reason
+         OUTER APPLY (SELECT TOP (1) CASE WHEN c.Reason = N'{LateRows.LeftOutReason}' THEN 1 ELSE 0 END AS LeftOut
                         FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt)))
                        WHERE c.DocumentId = @document AND c.TableRowId = t.TableRowId AND c.ColumnDefId = t.ColumnDefId AND c.ChangedAt >= ISNULL(a.At, '0001-01-01')
                          AND c.Origin = N'{CellChangeOrigins.Recalculation}'
                        ORDER BY c.ChangedAt DESC, c.Id DESC) AS w
-         -- A move keeps the row and gives the cell the column of the new version; the journal keeps the old one. The same code is the same
-         -- column. A record under a code the present version doesn't have may be of this total too: then nobody can tell.
-         OUTER APPLY (SELECT TOP (1) c.Id, c.Reason, CASE WHEN o.Code = n.Code THEN 0 ELSE 1 END AS OtherCode
-                        FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId)))
-                        JOIN cfg.ColumnDef AS o ON o.Id = c.ColumnDefId
-                       WHERE w.Id IS NULL AND c.DocumentId = @document AND c.TableRowId = t.TableRowId AND c.ColumnDefId <> t.ColumnDefId
-                         AND c.ChangedAt >= ISNULL(a.At, '0001-01-01') AND c.Origin = N'{CellChangeOrigins.Recalculation}'
-                         AND (o.Code = n.Code
-                              OR NOT EXISTS (SELECT 1 FROM cfg.ColumnDef AS p WHERE p.TableDefId = n.TableDefId AND p.Code = o.Code AND p.IsDeleted = 0))
-                       ORDER BY OtherCode, c.ChangedAt DESC, c.Id DESC) AS v
-         WHERE (w.Id IS NOT NULL OR v.Id IS NOT NULL OR a.At IS NULL)
-           AND (v.OtherCode = 1 OR COALESCE(w.Reason, v.Reason, N'') <> N'{LateRows.LeftOutReason}')
+        OPTION (LOOP JOIN);
+
+        -- A move keeps the row and gives the cell the column of the new version; the journal keeps the old one. The same code is the same column.
+        -- Lost: the present version doesn't have the code. Such a record may be of this total too, then nobody can tell.
+        DECLARE @older TABLE (TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, Code nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL, Lost int NOT NULL,
+                              PRIMARY KEY (TableRowId, ColumnDefId));
+        IF EXISTS (SELECT 1 FROM @total WHERE LeftOut IS NULL)
+            INSERT INTO @older (TableRowId, ColumnDefId, Code, Lost)
+            SELECT q.TableRowId, q.ColumnDefId, o.Code,
+                   CASE WHEN EXISTS (SELECT 1 FROM cfg.ColumnDef AS p WHERE p.TableDefId = q.TableDefId AND p.Code = o.Code AND p.IsDeleted = 0) THEN 0 ELSE 1 END
+              FROM (SELECT DISTINCT r.TableRowId, r.TableDefId, c.ColumnDefId
+                      FROM (SELECT t.TableRowId, MIN(n.TableDefId) AS TableDefId, MIN(ISNULL(a.At, '0001-01-01')) AS At
+                              FROM @total AS t
+                              JOIN @added AS a ON a.TableRowId = t.FirstLateRow
+                              JOIN cfg.ColumnDef AS n ON n.Id = t.ColumnDefId
+                             WHERE t.LeftOut IS NULL
+                             GROUP BY t.TableRowId) AS r
+                      JOIN aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId)))
+                        ON c.DocumentId = @document AND c.TableRowId = r.TableRowId AND c.ChangedAt >= r.At) AS q
+              JOIN cfg.ColumnDef AS o ON o.Id = q.ColumnDefId
+            OPTION (LOOP JOIN);
+
+        SELECT t.TableRowId, t.ColumnDefId
+          FROM @total AS t
+          JOIN @added AS a ON a.TableRowId = t.FirstLateRow
+          JOIN cfg.ColumnDef AS n ON n.Id = t.ColumnDefId
+         OUTER APPLY (SELECT TOP (1) o.Lost, z.LeftOut
+                        FROM @older AS o
+                       CROSS APPLY (SELECT TOP (1) c.ChangedAt, c.Id, CASE WHEN c.Reason = N'{LateRows.LeftOutReason}' THEN 1 ELSE 0 END AS LeftOut
+                                      FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt)))
+                                     WHERE c.DocumentId = @document AND c.TableRowId = o.TableRowId AND c.ColumnDefId = o.ColumnDefId AND c.ChangedAt >= ISNULL(a.At, '0001-01-01')
+                                       AND c.Origin = N'{CellChangeOrigins.Recalculation}'
+                                     ORDER BY c.ChangedAt DESC, c.Id DESC) AS z
+                       WHERE t.LeftOut IS NULL AND o.TableRowId = t.TableRowId AND o.ColumnDefId <> t.ColumnDefId AND (o.Code = n.Code OR o.Lost = 1)
+                       ORDER BY o.Lost, z.ChangedAt DESC, z.Id DESC) AS v
+         WHERE (t.LeftOut IS NOT NULL OR v.LeftOut IS NOT NULL OR a.At IS NULL)
+           AND (v.Lost = 1 OR COALESCE(t.LeftOut, v.LeftOut, 0) = 0)
         OPTION (LOOP JOIN);
         """;
 
@@ -425,14 +454,15 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
 
     /// <inheritdoc />
     /// <remarks>
-    /// One command. The moment of a row costs the index entries of the journal of rows between the approval and the row, once for each table the
-    /// totals read; each total then costs one search by its cell in the months of the journal since that moment. The totals are cells the
-    /// calculation has in memory anyway.
+    /// One command. The moment of a row costs an entry of the index for every row change of the first month between the approval and the row, and a
+    /// look at the journal for those of its table, because the index knows neither the row nor what was done; once for each table the totals read.
+    /// Each total then costs one search by its cell in the months of the journal since that moment. The totals are cells the calculation has in
+    /// memory anyway.
     /// <para>
-    /// Two steps cost more, at every calculation that asks. After a move to another version the entry of the late row is searched without its
-    /// table: every entry of the first month between the approval and the row, and all entries since the approval if it is never found. A total
-    /// without a record under its present column reads the records of its row since the late row; one that is held after a move is not written,
-    /// so it does that until January is returned. Neither price is measured.
+    /// After a move to another version the row is searched without its table: a look at the journal for each entry of the month up to the row, or all
+    /// since the approval if it is never found. If a total has no record under its present column, the index entries of its row are read once for all
+    /// totals of the row, and each total costs one search more; a total that is held after a move is not written, so that comes back until January
+    /// is returned. <c>SharedReadChangesReaderTests.Cost</c> has the limit.
     /// </para>
     /// </remarks>
     public async Task<IReadOnlySet<CellAddress>> CountedWithLateRowsAsync(
