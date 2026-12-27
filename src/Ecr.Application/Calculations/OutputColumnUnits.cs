@@ -20,7 +20,7 @@ public sealed class OutputColumnUnits
     {
         _units = units;
         _catalog = catalog;
-        _dimensions = catalog.Units.Values.GroupBy(u => u.Id).ToDictionary(g => g.Key, g => g.First().DimensionId);
+        _dimensions = catalog.Units.Values.Where(HasDimension).GroupBy(u => u.Id).ToDictionary(g => g.Key, g => g.First().DimensionId);
     }
 
     /// <summary>The conversions of a methodology; <c>null</c> - there are none.</summary>
@@ -43,7 +43,10 @@ public sealed class OutputColumnUnits
         return units.Count == 0 ? null : new OutputColumnUnits(units, catalog);
     }
 
-    /// <summary>The unit to store the result in: of the column, if the number can be converted to it.</summary>
+    /// <summary>
+    /// The unit to store the result in: of the column, if the number can be converted to it. A dimensionless result is not converted: an output "one" is
+    /// often meant as per cent already, and nobody can tell. The consistency check names such a pair.
+    /// </summary>
     /// <param name="tableDefId">Table of the row; <c>null</c> - a run without a table (a test case, a comparison).</param>
     /// <param name="outputCode">Result.</param>
     /// <param name="unitId">Unit of the result.</param>
@@ -58,6 +61,15 @@ public sealed class OutputColumnUnits
             ? columnUnitId
             : unitId;
     }
+
+    /// <summary>Whether a result in the one unit is converted for a column in the other.</summary>
+    /// <param name="outputUnitId">Unit of the result.</param>
+    /// <param name="columnUnitId">Unit of the column.</param>
+    /// <param name="catalog">Units.</param>
+    public static bool AreConverted(int outputUnitId, int columnUnitId, UnitCatalogSnapshot catalog)
+        => Named(outputUnitId, catalog) is { } output
+           && Named(columnUnitId, catalog) is { } column
+           && output.DimensionId == column.DimensionId;
 
     /// <summary>The number in the other unit; <c>null</c> - it is too large for a number of the program.</summary>
     /// <param name="value">Number.</param>
@@ -152,12 +164,14 @@ public sealed class OutputColumnUnits
         return catalog.Units.Values.FirstOrDefault(u => u.Id == unitId)?.Code ?? string.Empty;
     }
 
+    private static bool HasDimension(UnitRef unit)
+        => !string.Equals(unit.DimensionCode, ScriptUnitChecker.DimensionlessDimensionCode, StringComparison.Ordinal);
+
     private static UnitRef? Named(int? unitId, UnitCatalogSnapshot catalog)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         return unitId is { } id
-            ? catalog.Units.Values.FirstOrDefault(u => u.Id == id
-                && !string.Equals(u.DimensionCode, ScriptUnitChecker.DimensionlessDimensionCode, StringComparison.Ordinal))
+            ? catalog.Units.Values.FirstOrDefault(u => u.Id == id && HasDimension(u))
             : null;
     }
 }
