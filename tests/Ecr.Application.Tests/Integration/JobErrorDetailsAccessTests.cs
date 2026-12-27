@@ -68,7 +68,7 @@ public sealed class JobErrorDetailsAccessTests
     public async Task In_a_project_of_own_documents_the_owner_of_one_does_not_get_it(bool seesAll)
     {
         var reader = new AccessBuilder { OwnerScopedProjects = new HashSet<int> { AccessBuilder.ProjectId } }
-            .Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Edit);
+            .Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Write);
         if (seesAll)
         {
             reader.Permission(AccessProfile.ViewAllPermission);
