@@ -30,6 +30,7 @@ public sealed partial class SourceDocumentOtherMonthsTests(SqlServerFixture sql)
 {
     private static readonly DateTime Now = new(2026, 12, 26, 10, 0, 0, DateTimeKind.Utc);
     private static readonly int[] January = [1];
+    private static readonly int[] October = [10];
     private static readonly int[] JanuaryAndOctober = [1, 10];
     private static readonly int[] JanuaryMarchAndOctober = [1, 3, 10];
 
@@ -231,11 +232,65 @@ public sealed partial class SourceDocumentOtherMonthsTests(SqlServerFixture sql)
         }
     }
 
-    private async Task<TestDocument> SourceAsync()
+    /// <summary>
+    /// The readers take only approved months of the source. October is approved and has no number of its own, so they read the one that stands on the
+    /// page of January, and that page is still open. A person changes it there: the readers of October are told, those of January, which is not
+    /// approved, are not.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "A22")]
+    public async Task A_change_of_an_approved_October_on_the_open_page_of_January_reaches_October()
+    {
+        var source = await SourceAsync(DocumentSourceState.ApprovedOnly);
+        await new SourceDependencyWorld(Sql).SetSheetAsync(source, 10, DocumentStatus.Approved);
+
+        await EditAsync(source, [source.MonthColumnDefIds[9]]);
+
+        Assert.Equal(JanuaryAndOctober, SourceMonths(Assert.Single(await OwnAsync(source))));
+        await SucceededAsync(source, JanuaryAndOctober);
+        Assert.Equal(October, await ToldMonthsAsync(source));
+    }
+
+    /// <summary>The page of January is calculated by hand and nobody says which months have changed: of those it holds only the approved one is told.</summary>
+    [Fact]
+    [Trait("Requirement", "A22")]
+    public async Task A_calculation_of_the_open_page_tells_only_the_approved_month_it_holds()
+    {
+        var source = await SourceAsync(DocumentSourceState.ApprovedOnly);
+        await new SourceDependencyWorld(Sql).SetSheetAsync(source, 10, DocumentStatus.Approved);
+        await CellAsync(source, source.RowIds[0], source.MonthColumnDefIds[2]);
+        await CellAsync(source, source.RowIds[0], source.MonthColumnDefIds[9]);
+
+        await SucceededAsync(source, months: null);
+
+        Assert.Equal(October, await ToldMonthsAsync(source));
+    }
+
+    /// <summary>What the readers do not see wakes nobody: a change of the open January, and one of October while it is not approved.</summary>
+    [Theory]
+    [Trait("Requirement", "A22")]
+    [InlineData(1, true)]
+    [InlineData(10, false)]
+    public async Task A_change_of_a_month_that_is_not_approved_tells_nobody(int month, bool octoberApproved)
+    {
+        var source = await SourceAsync(DocumentSourceState.ApprovedOnly);
+        if (octoberApproved)
+        {
+            await new SourceDependencyWorld(Sql).SetSheetAsync(source, 10, DocumentStatus.Approved);
+        }
+
+        await EditAsync(source, [source.MonthColumnDefIds[month - 1]]);
+        Assert.Empty(await OwnAsync(source));
+
+        await SucceededAsync(source, [month]);
+        Assert.Empty(await ToldMonthsAsync(source));
+    }
+
+    private async Task<TestDocument> SourceAsync(DocumentSourceState state = DocumentSourceState.Any)
     {
         var document = await new TestDocumentBuilder(Sql.ConnectionString)
             .BuildAsync(periodKey: SourceDependencyWorld.Period(1), layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12);
-        await SourceDependencyWorld.MakeSourceAsync(Sql, document.TemplateId);
+        await SourceDependencyWorld.MakeSourceAsync(Sql, document.TemplateId, state);
         await using var db = Sql.CreateContext();
         foreach (var period in await db.Periods.Where(p => p.ProjectId == document.ProjectId).ToListAsync())
         {

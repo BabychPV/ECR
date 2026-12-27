@@ -191,12 +191,23 @@ public sealed class AuditWriter(
             var enter = inputs
                 ? JournalOrder.Enter($"SELECT DocumentId, PeriodKey, ChangedAt FROM @changes WHERE Origin NOT IN ({CellChangeOrigins.NotInputOriginsSql})")
                 : string.Empty;
-            var at = inputs
+            var inputAt = inputs
                 ? $"CASE WHEN c.Origin IN ({CellChangeOrigins.NotInputOriginsSql}) THEN c.ChangedAt ELSE {JournalOrder.Moment("c.ChangedAt", "c.DocumentId", "c.PeriodKey")} END"
                 : "c.ChangedAt";
+
+            // What a calculation writes counts for an approved month only from the approval on, so it is never journaled before one that has not seen it.
+            // An edit of a person counts from the calculation of the month (ApprovedNumbersMoment): it takes no part and pays nothing.
+            var calculated = chunk.Any(c => c.Origin == CellChangeOrigins.Recalculation);
+            var enterCalculated = calculated
+                ? ApprovalOrder.Enter($"SELECT DocumentId FROM @changes WHERE Origin = N'{CellChangeOrigins.Recalculation}'")
+                : string.Empty;
+            var at = calculated
+                ? $"CASE WHEN c.Origin = N'{CellChangeOrigins.Recalculation}' THEN {ApprovalOrder.Moment("c.ChangedAt", "c.DocumentId")} ELSE {inputAt} END"
+                : inputAt;
             command.CommandText = $"""
                 SET NOCOUNT ON;
                 {enter}
+                {enterCalculated}
                 INSERT INTO aud.CellChange
                     (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId,
                      OldValue, NewValue, ChangedByUserId, Origin, IsLateEdit, CorrelationId, IsOutOfWindow, IsOverwrite, Reason)

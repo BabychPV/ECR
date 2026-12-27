@@ -3,6 +3,7 @@ using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
@@ -88,6 +89,65 @@ public sealed partial class ReaderMonthMarksTests
         Assert.Equal(1, await db.Database.SqlQuery<int>(
                 $"SELECT COUNT(*) AS Value FROM aud.RowChange WHERE DocumentId = {s.Doc.DocumentId} AND Origin = {CellChangeOrigins.FormulasNotWorkedOut}")
             .SingleAsync());
+    }
+
+    /// <summary>
+    /// The sheet has the mark of an older loss and is being submitted: the submission has read its values and is not committed yet. An edit saved after that
+    /// loses its job. The older mark is from before the reading, so it says nothing against the submitted number: the new loss needs a mark of its own, or
+    /// the approval would take the old number for a right one. Once the submission is over, one mark is enough again.
+    /// </summary>
+    /// <param name="ofCopy">A copy of the sheet is submitted, not the original.</param>
+    [Theory]
+    [Trait("Requirement", "NEW1")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_job_lost_while_the_marked_sheet_is_being_submitted_writes_a_mark_the_approval_sees(bool ofCopy)
+    {
+        var s = await FormulasOnlyAsync(kind: 0, offset: null);
+        long? copyId = ofCopy ? (await AddCopyAsync(s)).CopyId : null;
+        var edit = new FormulaRecalculationRequest(s.Doc.TableInstanceId, Jan, [new DirtyCell(s.Doc.RowIds[0], s.Common)]);
+        await LoseAsync(s, edit);
+        var older = await LostSinceAsync(s);
+
+        DateTime readAt;
+        await using (var db = s.Builder.CreateContext())
+        {
+            await using var submission = await db.Database.BeginTransactionAsync();
+            var gate = new SheetEditGate(db);
+            await (copyId is { } copy
+                ? gate.EnterCopySubmitAsync(s.Doc.DocumentId, s.Doc.SheetDefId, new PeriodKey(Jan), copy, CancellationToken.None)
+                : gate.EnterSubmitAsync(s.Doc.DocumentId, s.Doc.SheetDefId, new PeriodKey(Jan), CancellationToken.None));
+            await Task.Delay(20);
+            readAt = DateTime.UtcNow;
+            await Task.Delay(20);
+
+            await LoseAsync(s, edit);
+            await Task.Delay(20);
+
+            var state = new ApprovalState(s.Doc.DocumentId, s.Doc.SheetDefId, Jan, copyId);
+            state.Submit(userId: 5, DateTime.UtcNow);
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync();
+            await submission.CommitAsync();
+        }
+
+        var seen = await LostSinceAsync(s);
+        Assert.True(seen > readAt, $"the loss was at {older:O}, the submission read at {readAt:O}, and the approval sees the loss of {seen:O}");
+
+        await Task.Delay(20);
+        await LoseAsync(s, edit);
+        var afterSubmission = await LostSinceAsync(s);
+        Assert.True(afterSubmission > seen, "the submission calculated the sheet after the mark, so the next loss is a new one");
+        await LoseAsync(s, edit);
+        Assert.Equal(afterSubmission, await LostSinceAsync(s));
+    }
+
+    /// <summary>What the approval compares with the moment the submission began to read: when the last loss was marked.</summary>
+    private static async Task<DateTime> LostSinceAsync(Scenario s)
+    {
+        await using var db = s.Builder.CreateContext();
+        var january = await new MethodologyStore(db).GetCalculationFreshnessAsync(s.Doc.DocumentId, Jan, tableDefIds: null, CancellationToken.None);
+        return Assert.Single(january.LostFormulaTables).Value;
     }
 
     /// <summary>

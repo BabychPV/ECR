@@ -140,7 +140,61 @@ public sealed class ApprovedSheetsPassTests
         await Service().RecalculateAllAsync(DocumentId, Period, CancellationToken.None);
 
         Assert.Empty(Written());
-        Assert.Equal(middleApproved ? "F, P" : "F", Marked());
+        Assert.Equal(middleApproved ? "F, P, R" : "F", Marked());
+    }
+
+    /// <summary>
+    /// A07: the sum of a relation in an approved sheet, which no formula writes and none reads: the sheet kept its number, so the mark says "another number
+    /// today" and not "never calculated". As for a formula, the number of today is worked out from what the approved source would be today.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "A07")]
+    public async Task The_sum_of_a_relation_in_an_approved_sheet_is_marked_although_no_formula_reads_it()
+    {
+        Arrange(storedF: 30m, withReaders: false);
+        ApprovedWhenRead(_source, _middle);
+        ApprovedWhenWritten(_source, _middle);
+
+        await Service().RecalculateAllAsync(DocumentId, Period, CancellationToken.None);
+
+        Assert.Empty(Written());
+        Assert.Equal("F, R", Marked());
+        Assert.Empty(Unmarked());
+    }
+
+    /// <summary>
+    /// The marked sum goes with its mark as soon as the numbers agree. An edit of another cell works out the relations too, but not the approved source: what
+    /// it finds then is the approved number, and that says nothing about today, so the mark stays.
+    /// </summary>
+    /// <param name="edit">An edit of a cell that nothing reads; otherwise the calculation of the whole month.</param>
+    /// <param name="storedF">The approved number of the source; today it is 60.</param>
+    /// <param name="gone">The mark goes.</param>
+    [Theory]
+    [InlineData(false, 60, true)]
+    [InlineData(true, 60, true)]
+    [InlineData(true, 30, false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "A07")]
+    public async Task The_mark_of_a_sum_goes_only_when_the_number_of_today_is_known_to_agree(bool edit, int storedF, bool gone)
+    {
+        Arrange(storedF, withReaders: false, storedR: storedF, markedSum: true, markedSource: storedF == 30);
+        ApprovedWhenRead(_source, _middle);
+        ApprovedWhenWritten(_source, _middle);
+
+        if (edit)
+        {
+            var dirty = new DirtySet();
+            dirty.Add(new CellAddress(Period, 1003, _reader.Tables.Single().Columns.Single().Id));
+            await Service().RecalculateAsync(503, dirty, CancellationToken.None);
+        }
+        else
+        {
+            await Service().RecalculateAllAsync(DocumentId, Period, CancellationToken.None);
+        }
+
+        Assert.Empty(Written());
+        Assert.Equal(gone ? "R" : string.Empty, string.Join(", ", Unmarked()));
     }
 
     /// <summary>
@@ -223,6 +277,17 @@ public sealed class ApprovedSheetsPassTests
             .Order(StringComparer.Ordinal));
     }
 
+    /// <summary>The columns whose mark was removed.</summary>
+    private List<string> Unmarked()
+    {
+        var codes = new[] { _source, _middle, _reader }.SelectMany(s => s.Tables).SelectMany(t => t.Columns).ToDictionary(c => c.Id, c => c.Code);
+        return [.. _errors.ReceivedCalls()
+            .Where(c => c.GetMethodInfo().Name == nameof(IFormulaErrorStore.ApplyAsync))
+            .SelectMany(c => (IReadOnlyCollection<CellAddress>)c.GetArguments()[1]!)
+            .Select(a => codes[a.ColumnDefId])
+            .Order(StringComparer.Ordinal)];
+    }
+
     private RecalculationService Service()
     {
         var units = Substitute.For<IUnitCatalog>();
@@ -239,7 +304,12 @@ public sealed class ApprovedSheetsPassTests
             formulaErrors: _errors, workflow: _workflow);
     }
 
-    private void Arrange(decimal storedF)
+    /// <param name="storedF">The stored number of the source.</param>
+    /// <param name="withReaders">P and Q have their formulas; otherwise no formula reads R.</param>
+    /// <param name="storedR">The stored sum.</param>
+    /// <param name="markedSum">R has the mark "another number today", without a formula of its own.</param>
+    /// <param name="markedSource">F has it.</param>
+    private void Arrange(decimal storedF, bool withReaders = true, decimal storedR = 30m, bool markedSum = false, bool markedSource = false)
     {
         var builder = new TemplateBuilder { TemplateVersionId = Version };
         _source = builder.Sheet("SRC");
@@ -259,16 +329,21 @@ public sealed class ApprovedSheetsPassTests
 
         var formulaF = builder.Formula(ofSource, "[V] * 3", FormulaScope.Column, f);
         formulaF.SetEvaluationOrder(0);
-        var formulaP = builder.Formula(ofMiddle, "[R] + 1", FormulaScope.Column, p);
-        formulaP.SetEvaluationOrder(1);
-        var formulaQ = builder.Formula(ofReader, "[MID].[TM].[M1].[R] * 2", FormulaScope.Column, q);
-        formulaQ.SetEvaluationOrder(2);
+        var formulaP = withReaders ? builder.Formula(ofMiddle, "[R] + 1", FormulaScope.Column, p) : null;
+        formulaP?.SetEvaluationOrder(1);
+        var formulaQ = withReaders ? builder.Formula(ofReader, "[MID].[TM].[M1].[R] * 2", FormulaScope.Column, q) : null;
+        formulaQ?.SetEvaluationOrder(2);
         _metadata.GetAsync(Version, Arg.Any<CancellationToken>()).Returns(builder.Build() with { HasActiveRollupOrCheck = true });
         IReadOnlyList<FormulaDependency> dependencies =
         [
             FormulaDependency.ForFormula(formulaF.Id, 0, ofSource.Id, "S1", v.Id, null, null, 0),
-            FormulaDependency.ForFormula(formulaP.Id, 0, ofMiddle.Id, "M1", r.Id, null, null, 1),
-            FormulaDependency.ForFormula(formulaQ.Id, 0, ofMiddle.Id, "M1", r.Id, null, null, 2),
+            .. formulaP is null || formulaQ is null
+                ? Array.Empty<FormulaDependency>()
+                :
+                [
+                    FormulaDependency.ForFormula(formulaP.Id, 0, ofMiddle.Id, "M1", r.Id, null, null, 1),
+                    FormulaDependency.ForFormula(formulaQ.Id, 0, ofMiddle.Id, "M1", r.Id, null, null, 2),
+                ],
         ];
         _versions.ListFormulaDependenciesAsync(Version, Arg.Any<CancellationToken>()).Returns(dependencies);
 
@@ -283,11 +358,31 @@ public sealed class ApprovedSheetsPassTests
         (long Instance, int Table, string RowKey, long Row, (int Column, decimal Number, bool Calculated)[] Numbers)[] tables =
         [
             (501, ofSource.Id, "S1", 1001, [(v.Id, 20m, false), (f.Id, storedF, true)]),
-            (502, ofMiddle.Id, "M1", 1002, [(r.Id, 30m, true), (p.Id, 31m, true)]),
+            (502, ofMiddle.Id, "M1", 1002, [(r.Id, storedR, true), (p.Id, 31m, true)]),
             (503, ofReader.Id, "R1", 1003, [(q.Id, 60m, true)]),
         ];
         IReadOnlyList<TableInstanceRef> instances =
-            [.. tables.Select(t => new TableInstanceRef(t.Instance, DocumentId, t.Table, Version, Period.Value))];
+        [
+            .. tables.Select(t => new TableInstanceRef(
+                t.Instance, DocumentId, t.Table, Version, Period.Value,
+                HasFormulaErrors: (markedSource && t.Instance == 501) || (markedSum && t.Instance == 502))),
+        ];
+        List<FormulaErrorRow> marks = [];
+        if (markedSource)
+        {
+            marks.Add(Mark(501, ofSource.Id, 1001, "S1", f.Id, formulaF.Id));
+        }
+
+        if (markedSum)
+        {
+            marks.Add(Mark(502, ofMiddle.Id, 1002, "M1", r.Id, formulaDefId: 0));
+        }
+
+        _errors.ReadInstancesAsync(Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(call => (IReadOnlyList<FormulaErrorRow>)
+                [.. marks.Where(m => call.ArgAt<IReadOnlyCollection<long>>(0).Contains(m.TableInstanceId))]);
+        _rows.ResolveTableInstanceAsync(Arg.Any<long>(), Arg.Any<CancellationToken>())
+            .Returns(call => instances.Single(i => i.TableInstanceId == call.ArgAt<long>(0)));
         _rows.GetTableInstancesAsync(DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(instances);
         _rows.GetRowIdsBatchAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
             .Returns(tables.ToDictionary(
@@ -303,4 +398,9 @@ public sealed class ApprovedSheetsPassTests
         _periods.FindPeriodBoundsAsync(DocumentId, Period.Value, Arg.Any<CancellationToken>())
             .Returns(new PeriodBounds(new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 31)));
     }
+
+    private static FormulaErrorRow Mark(long instanceId, int tableDefId, long rowId, string rowKey, int columnDefId, int formulaDefId)
+        => new(
+            DocumentId, Period.Value, instanceId, tableDefId, SheetCopyId: null, rowId, rowKey, columnDefId, formulaDefId, FormulaError.BlockedKind,
+            FormulaError.ApprovedCode, InputsJson: null, SourcePeriodKey: null, SourceTableDefId: null, SourceRowKey: null, SourceColumnDefId: null, Now);
 }

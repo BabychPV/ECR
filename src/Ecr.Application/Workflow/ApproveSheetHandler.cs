@@ -57,7 +57,9 @@ public sealed class ApproveSheetHandler(
     // A sheet that got out of date is approved only with a confirmation of what changed; `null` - test factories.
     OutOfDateApproval? outOfDate = null,
     // The kind of the periods, for the names in a refusal; `null` - test factories.
-    IPeriodStore? periods = null)
+    IPeriodStore? periods = null,
+    // What a calculation of the document commits after the approval; `null` - test factories.
+    IApprovalOrder? approvalOrder = null)
 {
     /// <summary>✎ Аудит BL-1: ключ відмови «аркуш змінився, відколи погоджувач його відкрив».</summary>
     public const string StateChangedMessageKey = "err.ECR-DOC-0409.approvalStateChanged";
@@ -456,6 +458,9 @@ public sealed class ApproveSheetHandler(
         var key = new PeriodKey(periodKey);
         var now = clock.UtcNow;
 
+        // ⛔ After the moment and before anything is judged (see the port): a calculation is committed by now and judged below, or it is open.
+        var calculationOpen = approved && approvalOrder is not null && await approvalOrder.EnterAsync(documentId, ct).ConfigureAwait(false);
+
         // `BE-11`: стан ДО дії — для журналу переходів.
         var fromStatus = state.Status;
 
@@ -558,10 +563,14 @@ public sealed class ApproveSheetHandler(
 
             // A change that is being saved now has taken its moment already: later than the calculation, not later than this approval.
             // ⛔ Not of a copy: methodologies calculate the original only, and its moment, maybe from before a change the copy holds, is not the copy's.
-            if (sheetCopyId is null && state.Status == DocumentStatus.Approved && judged?.Since is { } since && since < now)
+            // An open calculation has taken its moment already too: then calculations count since the same moment, and a sheet without one gets that of its
+            // submission. One mark too many is possible, none is lost. An approval with old numbers counts everything since their calculation as it is.
+            if (state.Status == DocumentStatus.Approved && judged is { KnownOutOfDate: null }
+                && ((sheetCopyId is null ? judged.Since : null) ?? (calculationOpen ? state.SubmittedAt : null)) is { } since && since < now)
             {
                 await audit
-                    .WriteStructureChangeAsync(ApprovedNumbersRecord.Of(state, outOfDateAhead!.TemplateVersionId, since, now, userId), ct)
+                    .WriteStructureChangeAsync(
+                        ApprovedNumbersRecord.Of(state, outOfDateAhead!.TemplateVersionId, since, calculationOpen, now, userId), ct)
                     .ConfigureAwait(false);
             }
 
