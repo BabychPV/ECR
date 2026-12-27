@@ -66,15 +66,16 @@ internal static partial class ApprovedReadsMark
         {
             if (await forecast.MarksAsync(approval, ct).ConfigureAwait(false))
             {
-                marked.Add(new ApprovedMonthToMark(approval.DocumentId, NameOf(approval), approval.PeriodKey));
+                marked.Add(new ApprovedMonthToMark(approval.DocumentId, NameOf(approval.SheetCode, approval.CopyOrdinal), approval.PeriodKey));
             }
         }
 
         return marked;
     }
 
-    private static string NameOf(PlannedApproval approval)
-        => approval.CopyOrdinal is { } copy ? string.Create(CultureInfo.InvariantCulture, $"{approval.SheetCode} ({copy})") : approval.SheetCode;
+    /// <summary>The sheet, and of a copy its number.</summary>
+    internal static string NameOf(string sheetCode, short? copyOrdinal)
+        => copyOrdinal is { } copy ? string.Create(CultureInfo.InvariantCulture, $"{sheetCode} ({copy})") : sheetCode;
 
     /// <summary>The approved sheets of the template in the whole project, also in the months before the move: they may read a later one. One command.</summary>
     private static Task<List<PlannedApproval>> ApprovedOfProjectAsync(EcrDbContext db, ApprovedMarkQuestion move, CancellationToken ct)

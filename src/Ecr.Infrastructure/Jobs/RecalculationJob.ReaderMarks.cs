@@ -298,7 +298,9 @@ public sealed partial class RecalculationJob
                         OR (f.IsActive = 1 AND f.MatchBefore COLLATE Latin1_General_BIN2 <> f.MatchJson COLLATE Latin1_General_BIN2))
                    AND NOT EXISTS (SELECT 1 FROM aud.StructureChange AS told
                                     WHERE told.EntityType = {4} AND told.Operation = {5}
-                                      AND told.CorrelationId = CONCAT({6}, {0}, N':', f.ColumnDefId) AND told.ChangedAt >= f.LastAt
+                                      AND (told.CorrelationId = CONCAT({6}, {0}, N':', f.ColumnDefId)
+                                           OR told.CorrelationId LIKE CONCAT({6}, {0}, N':', f.ColumnDefId, N':%')) -- of one copy
+                                      AND told.ChangedAt >= f.LastAt
                                       AND (f.WasActive = f.IsActive OR CASE WHEN told.NewJson IS NULL THEN 0 ELSE 1 END = f.IsActive))
                 OPTION (RECOMPILE)
                 """,

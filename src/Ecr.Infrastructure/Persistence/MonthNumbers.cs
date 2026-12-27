@@ -18,6 +18,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// numbers that came back leave no mark. Written only for a column that is read elsewhere, in a year with an approved sheet or one that waits for its
 /// approval, which may come before this is committed, and then always, whatever marks the reading months have: an older mark goes with their next run,
 /// and nothing else would tell of this change.
+/// Where the document has copies of a sheet, each has a record of its own, for a copy is approved on its own. A record that names no copy, one of before or
+/// of a result without a table, is about all of them.
 /// </remarks>
 internal static class MonthNumbers
 {
@@ -40,9 +42,10 @@ internal static class MonthNumbers
 
     /// <summary>
     /// A record: the numbers of a column in a month became other ones. <paramref name="StartedAt"/>: start of the run that changed them; an older
-    /// record does not say it.
+    /// record does not say it. <paramref name="SheetCopyId"/>: the copy of the sheet, 0 - the original; <c>null</c> - all of them.
     /// </summary>
-    internal sealed record Change(int PeriodKey, int ColumnDefId, DateTime At, long Id, string? Was, string? IsNow, DateTime? StartedAt);
+    internal sealed record Change(
+        int PeriodKey, int ColumnDefId, DateTime At, long Id, string? Was, string? IsNow, DateTime? StartedAt, long? SheetCopyId = null);
 
     /// <summary><c>ChangeReason</c>; the start of the run follows it.</summary>
     private const string Reason = "recalc-numbers-read-by-other-month;";
@@ -84,9 +87,11 @@ internal static class MonthNumbers
           FROM @cols AS c
          WHERE c.B IN (SELECT m.N FROM @moved AS m);
 
-        DECLARE @lines TABLE (C int NOT NULL, IsNew bit NOT NULL, Line nvarchar(max) COLLATE Latin1_General_BIN2 NOT NULL);
-        INSERT INTO @lines (C, IsNew, Line)
-        SELECT c.C, CASE WHEN r.CalculationRunId = @run THEN 1 ELSE 0 END,
+        DECLARE @copies bit = CASE WHEN {ApprovedReadsMark.HasCopiesSql} THEN 1 ELSE 0 END;
+        -- Y: the copy of the sheet, 0 - the original, -1 - the document has no copies or the result names no table.
+        DECLARE @lines TABLE (C int NOT NULL, Y bigint NOT NULL, IsNew bit NOT NULL, Line nvarchar(max) COLLATE Latin1_General_BIN2 NOT NULL);
+        INSERT INTO @lines (C, Y, IsNew, Line)
+        SELECT c.C, CASE WHEN @copies = 1 AND r.TableInstanceId IS NOT NULL THEN ISNULL(i.SheetCopyId, 0) ELSE -1 END, CASE WHEN r.CalculationRunId = @run THEN 1 ELSE 0 END,
                CONCAT(r.TableInstanceId, N'|', r.SourceRowKey, N'|', r.OutputCode, N'|', r.Kind, N'|', r.SubstanceEntryId, N'|', r.UnitId, N'|',
                       r.Value, N';')
           FROM calc.CalculationResult AS r
@@ -107,12 +112,12 @@ internal static class MonthNumbers
                NCHAR(123) + N'"numbers":"' + CONVERT(nvarchar(64), f.Was, 2) + N'"' + NCHAR(125),
                NCHAR(123) + N'"numbers":"' + CONVERT(nvarchar(64), f.IsNow, 2) + N'"' + NCHAR(125),
                CONCAT(N'{Reason}', (SELECT CONVERT(nvarchar(23), r.StartedAt, 126) FROM calc.CalculationRun AS r WHERE r.Id = @run)),
-               @user, CONCAT(@head, @periodKey, N':', k.C)
-          FROM (SELECT DISTINCT C FROM @lines) AS k
+               @user, CONCAT(@head, @periodKey, N':', k.C, CASE WHEN k.Y >= 0 THEN CONCAT(N':', k.Y) END)
+          FROM (SELECT DISTINCT C, Y FROM @lines) AS k
          CROSS APPLY (
-               SELECT HASHBYTES('SHA2_256', (SELECT l.Line AS [text()] FROM @lines AS l WHERE l.C = k.C AND l.IsNew = 0
+               SELECT HASHBYTES('SHA2_256', (SELECT l.Line AS [text()] FROM @lines AS l WHERE l.C = k.C AND l.Y = k.Y AND l.IsNew = 0
                                               ORDER BY l.Line FOR XML PATH(N''))) AS Was,
-                      HASHBYTES('SHA2_256', (SELECT l.Line AS [text()] FROM @lines AS l WHERE l.C = k.C AND l.IsNew = 1
+                      HASHBYTES('SHA2_256', (SELECT l.Line AS [text()] FROM @lines AS l WHERE l.C = k.C AND l.Y = k.Y AND l.IsNew = 1
                                               ORDER BY l.Line FOR XML PATH(N''))) AS IsNow) AS f
          WHERE ISNULL(f.Was, 0x) <> ISNULL(f.IsNow, 0x);
         """;
@@ -201,7 +206,7 @@ internal static class MonthNumbers
     internal sealed record Row(string CorrelationId, DateTime At, long Id, string? Was, string? IsNow, DateTime? StartedAt);
 
     /// <summary>
-    /// Of every month and column the first record after each moment, and the last one. All records are read, but from the index only; the numbers are
+    /// Of every month, column and copy the first record after each moment, and the last one. All records are read, but from the index only; the numbers are
     /// looked up for the chosen ones.
     /// </summary>
     /// <remarks>⛔ No limit: a record that is cut off is a mark that is lost.</remarks>
@@ -254,13 +259,14 @@ internal static class MonthNumbers
                 .Select(r => (Record: r, Key: r.CorrelationId[head..].Split(':')))
                 .Select(r => new Change(
                     int.Parse(r.Key[0], CultureInfo.InvariantCulture), int.Parse(r.Key[1], CultureInfo.InvariantCulture),
-                    r.Record.At, r.Record.Id, r.Record.Was, r.Record.IsNow, r.Record.StartedAt))
+                    r.Record.At, r.Record.Id, r.Record.Was, r.Record.IsNow, r.Record.StartedAt,
+                    r.Key.Length > 2 ? long.Parse(r.Key[2], CultureInfo.InvariantCulture) : null))
                 .OrderBy(c => c.At)
                 .ThenBy(c => c.Id),
         ];
     }
 
-    /// <summary>The columns whose numbers are not the ones a sheet of a month was calculated with, each with a change since.</summary>
+    /// <summary>The columns whose numbers are not the ones a sheet of a month was calculated with, each with a change since; a column of each copy for itself.</summary>
     /// <param name="changes">Records in the order they were written.</param>
     /// <param name="since">Since when the numbers of the sheet hold what they read.</param>
     /// <param name="periodKey">The month of the sheet.</param>
@@ -274,7 +280,7 @@ internal static class MonthNumbers
         [
             .. changes
                 .Where(c => c.At > since)
-                .GroupBy(c => (c.PeriodKey, c.ColumnDefId))
+                .GroupBy(c => (c.PeriodKey, c.ColumnDefId, c.SheetCopyId))
                 .Select(g => (First: g.First(), Last: g.Last()))
                 .Select(g => (g.First, g.Last, Own: g.First.PeriodKey <= periodKey && ApprovedNumbersMoment.IsStart(since, g.First.StartedAt)))
                 .Where(g => !string.Equals(g.Own ? g.First.IsNow : g.First.Was, g.Last.IsNow, StringComparison.Ordinal))

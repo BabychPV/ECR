@@ -32,6 +32,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// A later month counts only for a script that may read it: which months, its text says (<see cref="ScriptMonthIndexes"/>).
 /// Records of the approved sheet itself never mark its own month: it is locked, and what it holds is what was approved. The exception is a year
 /// table with its months in rows, kept in the first month: an approval locks the rows of its own month only.
+/// A copy of a sheet is approved on its own and reads its own pages of the sheet, the original none of a copy: only a change of a page that is read counts.
 /// Rows added or deleted since the approval are compared the same way (<see cref="RowsAsync"/>), and so is the version of each methodology that
 /// is valid for the month (<see cref="VersionsAsync"/>). A formula of the template that reads another month is compared the same way
 /// (<see cref="FormulasOfVersion"/>). A record of the very moment of the approval belongs to it; the next millisecond counts.
@@ -207,10 +208,12 @@ internal static partial class ApprovedReadsMark
         """
         -- Month, RunFrom, RunTo: which marks of a calculation (CalculationMark) are of the one the approval stands for; a mark is compared, not taken apart.
         DECLARE @t TABLE (N int NOT NULL PRIMARY KEY, PeriodKey int NOT NULL, Since datetime2(7) NOT NULL, CalculationsSince datetime2(7) NOT NULL, Month nchar(1) COLLATE Latin1_General_BIN2 NOT NULL,
-                          RunFrom nchar(8) COLLATE Latin1_General_BIN2 NOT NULL, RunTo nchar(8) COLLATE Latin1_General_BIN2 NOT NULL);
-        INSERT INTO @t (N, PeriodKey, Since, CalculationsSince, Month, RunFrom, RunTo)
-        SELECT N, PeriodKey, Since, CalculationsSince, Month, RunFrom, RunTo
-          FROM OPENJSON(@targets) WITH (N int, PeriodKey int, Since datetime2(7), CalculationsSince datetime2(7), Month nchar(1), RunFrom nchar(8), RunTo nchar(8));
+                          RunFrom nchar(8) COLLATE Latin1_General_BIN2 NOT NULL, RunTo nchar(8) COLLATE Latin1_General_BIN2 NOT NULL,
+                          Copy bigint NOT NULL);   -- of the sheet; 0 - the original
+        INSERT INTO @t (N, PeriodKey, Since, CalculationsSince, Month, RunFrom, RunTo, Copy)
+        SELECT N, PeriodKey, Since, CalculationsSince, Month, RunFrom, RunTo, ISNULL(Copy, 0)
+          FROM OPENJSON(@targets) WITH (N int, PeriodKey int, Since datetime2(7), CalculationsSince datetime2(7), Month nchar(1), RunFrom nchar(8), RunTo nchar(8),
+                                        Copy bigint);
 
         -- The columns that another version of the template has under another id: one cell, whichever version its month stood on when it was changed.
         DECLARE @same TABLE (C int NOT NULL PRIMARY KEY, K int NOT NULL);
@@ -378,6 +381,55 @@ internal static partial class ApprovedReadsMark
         INSERT INTO @o (PeriodKey, Oldest) SELECT PeriodKey, MIN(ChangedAt) FROM @w WHERE Older = 0 GROUP BY PeriodKey HAVING COUNT(*) > @rows;
         """;
 
+    /// <summary>The document <c>@document</c> has a copy of a sheet. Two seeks: no index begins with the document and holds the copies.</summary>
+    internal const string HasCopiesSql =
+        "EXISTS (SELECT 1 FROM doc.DocumentSheet AS o JOIN doc.DocumentSheet AS n ON n.CopyOfId = o.Id\n"
+        + "         WHERE o.DocumentId = @document AND o.CopyOfId IS NULL AND n.CopyOfId IS NOT NULL)";
+
+    /// <summary>
+    /// <c>@z</c>: on which copy the rows of the changed cells are (0 - the original), <c>@p</c>: the pages of the approved copies. Both are empty, and nothing is
+    /// read for them, in a document without copies. A row that is gone is not in it: it counts for everybody.
+    /// </summary>
+    private const string CopiesSql =
+        """
+
+        DECLARE @z TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, TableDefId int NOT NULL, Copy bigint NOT NULL,
+                          PRIMARY KEY (PeriodKey, TableRowId));
+        DECLARE @p TABLE (Copy bigint NOT NULL, PeriodKey int NOT NULL, TableDefId int NOT NULL, PRIMARY KEY (Copy, PeriodKey, TableDefId));
+        IF
+        """
+        + " " + HasCopiesSql + "\n"
+        + """
+        BEGIN
+            INSERT INTO @z (PeriodKey, TableRowId, TableDefId, Copy)
+            SELECT r.PeriodKey, r.Id, i.TableDefId, ISNULL(i.SheetCopyId, 0)
+              FROM (SELECT d.PeriodKey, d.TableRowId FROM @d AS d UNION SELECT u.PeriodKey, u.TableRowId FROM @u AS u) AS c
+              JOIN doc.TableRow AS r WITH (FORCESEEK (PK_TableRow (PeriodKey, Id))) ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId
+              JOIN doc.TableInstance AS i WITH (FORCESEEK (PK_TableInstance (PeriodKey, Id))) ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+            OPTION (RECOMPILE, LOOP JOIN);
+
+            INSERT INTO @p (Copy, PeriodKey, TableDefId)
+            SELECT i.SheetCopyId, i.PeriodKey, i.TableDefId
+              FROM (SELECT DISTINCT t.Copy FROM @t AS t WHERE t.Copy <> 0) AS c
+              JOIN doc.TableInstance AS i ON i.SheetCopyId = c.Copy
+             WHERE i.DocumentId = @document AND i.SheetCopyId IS NOT NULL
+            OPTION (RECOMPILE, LOOP JOIN);
+        END;
+        """;
+
+    /// <summary>
+    /// The page of the cell <c>v</c> is one the approved sheet <c>t</c> reads: its own copy, another sheet as its original, and the original of its own
+    /// sheet where its copy has no such page (13.1 of the scripts).
+    /// </summary>
+    private const string ReadCopySql =
+        """
+                  AND NOT EXISTS (SELECT 1 FROM @z AS z
+                                   WHERE z.PeriodKey = v.PeriodKey AND z.TableRowId = v.TableRowId AND z.Copy <> t.Copy
+                                     AND (z.Copy <> 0
+                                          OR EXISTS (SELECT 1 FROM @p AS p
+                                                      WHERE p.Copy = t.Copy AND p.PeriodKey = z.PeriodKey AND p.TableDefId = z.TableDefId)))
+        """;
+
     /// <summary>The records of the calculation that the approval <c>t</c> stands for; as <see cref="ApprovedNumbersMoment.IsStart"/>, a millisecond on either side.</summary>
     private const string OwnRecordSql =
         "u.RunStart BETWEEN t.RunFrom AND t.RunTo AND u.RunMonth <= t.Month AND u.ChangedAt > t.CalculationsSince";
@@ -421,7 +473,9 @@ internal static partial class ApprovedReadsMark
         """
                   -- LateRowRule: a later row is no part of the approved month, but for a row of the template and for one the month still has. A row
                   -- without a month is late like any other; one of the template keeps its month, so June counts where the rows of June are read.
+                  -- The mark is of the original: a row of a copy is not held against it.
                   AND (k.RowMark IS NULL OR v.TableRowId <= k.RowMark
+                       OR EXISTS (SELECT 1 FROM @z AS z WHERE z.PeriodKey = v.PeriodKey AND z.TableRowId = v.TableRowId AND z.Copy <> 0)
                        OR EXISTS (SELECT 1
                                     FROM doc.TableRow AS r WITH (FORCESEEK)
                                    WHERE r.PeriodKey = v.PeriodKey AND r.Id = v.TableRowId
@@ -469,7 +523,7 @@ internal static partial class ApprovedReadsMark
                        OR (v.PeriodKey > t.PeriodKey AND k.Later & POWER(2, v.PeriodKey % 100) <> 0))
                   AND v.PeriodKey / 100 = t.PeriodKey / 100
         """
-        + "\n" + LateRowSql + "\n"
+        + "\n" + ReadCopySql + "\n" + LateRowSql + "\n"
         + """
                 ORDER BY v.Since
                ) AS h
@@ -485,11 +539,12 @@ internal static partial class ApprovedReadsMark
 
     private const string DiffersEndSql = "\nOPTION (RECOMPILE);";
 
-    internal const string DiffersSql = WindowSql + ReadsSql + "\n" + ComparedSql + "\n" + DiffersSelectSql + DiffersEndSql;
+    internal const string DiffersSql = WindowSql + ReadsSql + "\n" + ComparedSql + "\n" + CopiesSql + "\n" + DiffersSelectSql + DiffersEndSql;
 
     /// <summary>The same with the sheets whose formulas read another month (<see cref="FormulaDiffersSql"/>); one command, one window.</summary>
     internal const string DiffersWithFormulasSql =
-        WindowSql + ReadsSql + "\n" + FormulaReadsSql + "\n" + ComparedSql + "\n" + DiffersSelectSql + "\n" + FormulaDiffersSql + DiffersEndSql;
+        WindowSql + ReadsSql + "\n" + FormulaReadsSql + "\n" + ComparedSql + "\n" + CopiesSql + "\n" + DiffersSelectSql + "\n" + FormulaDiffersSql
+        + DiffersEndSql;
 
     /// <summary>
     /// <see cref="Domain.Enums.CellDataType.String"/>: a text column is compared letter by letter, elsewhere <c>0.5</c> is <c>0.50</c>.
@@ -714,6 +769,7 @@ internal static partial class ApprovedReadsMark
             {
                 N = n, t.PeriodKey, t.Since, t.CalculationsSince, Month = CalculationMark.MonthOf(t.PeriodKey),
                 RunFrom = CalculationMark.StartOf(t.Since, -1), RunTo = CalculationMark.StartOf(t.Since, 1),
+                Copy = t.SheetCopyId ?? 0,
             }))),
             new SqlParameter("@since", System.Data.SqlDbType.DateTime2) { Value = targets.Min(t => t.Since) },
             new SqlParameter("@calculationsSince", System.Data.SqlDbType.DateTime2) { Value = targets.Min(t => t.CalculationsSince) },
@@ -752,6 +808,9 @@ internal static partial class ApprovedReadsMark
         var approvals = written.Count == 0 && rows.Count == 0
             ? RowApprovals.None
             : await YearApprovalsAsync(db, documentId, targets, router, ct).ConfigureAwait(false);
+        var copies = numbers.Count == 0 && rows.Count == 0
+            ? CopyPages.None
+            : await CopyPagesAsync(db, documentId, targets, ct).ConfigureAwait(false);
         var lateColumns = written.Count == 0 && numbers.Count == 0
             ? new LateColumns([])
             : await LateColumnsAsync(db, documentId, targets, ct).ConfigureAwait(false);
@@ -782,7 +841,7 @@ internal static partial class ApprovedReadsMark
                 marks.Add(new Live(target.PeriodKey, changed.Min(c => c.PublishedAt), changed));
             }
 
-            if (await RowsReadAsync(db, runtime, edges, version, target, rows, approvals, rowReads, ct).ConfigureAwait(false)
+            if (await RowsReadAsync(db, runtime, edges, version, target, rows, approvals, copies, rowReads, ct).ConfigureAwait(false)
                 is { } rowsSince)
             {
                 marks.Add(new Live(target.PeriodKey, rowsSince));
@@ -858,13 +917,15 @@ internal static partial class ApprovedReadsMark
                     : 0;
                 readsLater |= later;
                 readsLast |= lastMonths.Any(m => m / 100 == target.PeriodKey / 100 && (later & (1 << (m % 100))) != 0);
+                var tableId = version.Columns.Find(c => c.Id == own)?.TableDefId ?? 0;
+                var tableCode = version.Tables.Find(t => t.Id == tableId)?.Code ?? string.Empty;
                 pairs.Add(new
                 {
-                    N = n, C = column, S = sameMonth, L = later, R = otherRows, M = RowMarkOf(version, own, target.PeriodKey, approvals),
-                    T = version.Columns.Find(c => c.Id == own)?.TableDefId ?? 0,
+                    N = n, C = column, S = sameMonth, L = later, R = otherRows, M = RowMarkOf(version, own, target.PeriodKey, approvals), T = tableId,
                 });
                 marks.AddRange(ofNumbers
                     .Where(c => c.ColumnDefId == column && c.PeriodKey / 100 == target.PeriodKey / 100
+                                && copies.IsRead(target, c.SheetCopyId, c.PeriodKey, tableCode)
                                 && (c.PeriodKey < target.PeriodKey || (c.PeriodKey == target.PeriodKey && sameMonth)
                                     || (c.PeriodKey > target.PeriodKey && (later & (1 << (c.PeriodKey % 100))) != 0)))
                     .Select(c => new Live(target.PeriodKey, c.At)));

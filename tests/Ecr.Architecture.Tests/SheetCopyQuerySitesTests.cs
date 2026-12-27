@@ -173,7 +173,7 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.MonthCopies.cs"] =
             "H04: the numbers of other months in the first instance of a source - originals only (SheetCopyId IS NULL), as in DocumentSourceIssues.States.cs",
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.Planned.cs"] =
-            "F268: approvals and pages of the originals only (SheetCopyId == null), as in DocumentSourceIssues: the reader takes nothing from a copy",
+            "F268: the approvals of originals and copies, each named with its copy; the pages of the source are originals only, for a reader takes nothing from a copy",
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.States.cs"] =
             "#1353: the source state fingerprint (rows and F_ results) and the choice of the source document - only original instances "
             + "(SheetCopyId IS NULL), because the consumer reads only the original from the source (SourceDocumentCompositionReader, DocumentSourceStore): "
@@ -319,7 +319,10 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/DocumentStore.cs"] =
             "SheetStates/Sheets: ключ КОД#sheetCopyId, стан СВОГО рядка складу; WhereState — те саме; Distinct id/кодів аркушів",
         ["src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.cs"] =
-            "fx-approved-month-mark: the state, the instances and the journal entry of the same copy (NULL is the original)",
+            "fx-approved-month-mark: the state, the instances and the journal entry of the same copy (NULL is the original); a changed value counts only "
+            + "on the page the approved sheet reads: its own copy, another sheet as its original",
+        ["src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.Rows.cs"] =
+            "fx-approved-month-mark: rows added or deleted, by the copy they are on (0 is the original), and the pages of the approved copies",
         ["src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.Planned.cs"] =
             "F268: the approvals of all sheets of a project before a move, originals and copies; each is named with its copy",
         ["src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.Formulas.cs"] =
@@ -330,7 +333,7 @@ public sealed partial class SheetCopyQuerySitesTests
             "the last approval of a document, of whatever sheet, original or copy: what a calculation writes gets a moment after it",
         ["src/Ecr.Infrastructure/Persistence/MonthNumbers.cs"] =
             "fx-approved-month-later-input: whether the year has ANY sheet that is approved or waits for it, the original or a copy: then changed numbers are written down; "
-            + "the instance of a result only says its table, the original or a copy alike",
+            + "the numbers of the original and of each copy are written down apart",
         ["src/Ecr.Infrastructure/Persistence/RecalculatedAfterSubmissionMark.cs"] =
             "B79: позначка «перераховано після подання» — рядок стану СВОЄЇ копії (кореляція …:{аркуш}#{копія}:{період}; NULL — оригінал)",
         ["src/Ecr.Infrastructure/Persistence/SheetChangeStore.cs"] =

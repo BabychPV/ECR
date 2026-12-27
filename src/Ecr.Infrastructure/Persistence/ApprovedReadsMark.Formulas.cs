@@ -274,7 +274,8 @@ internal static partial class ApprovedReadsMark
 
     /// <summary>
     /// When the first row that a formula of the approved sheet may read in another month was deleted; <c>null</c> - none. The deletion of a row leaves
-    /// no record of its cells. A row that was added has records of its values, and one without values changes no number.
+    /// no record of its cells. A row that was added has records of its values, and one without values changes no number. A formula reads the tables of its
+    /// own sheet in its own copy and those of another sheet in the original.
     /// </summary>
     private static DateTime? RowsGone(
         FormulasOfVersion formulas, VersionReads version, Target target, List<RowsChanged> rows, RowApprovals approvals, bool routed)
@@ -284,6 +285,7 @@ internal static partial class ApprovedReadsMark
         {
             if (version.Tables.Find(t => t.Code == change.TableCode) is { } table
                 && (change.PeriodKey != target.PeriodKey || table.SheetDefId != target.SheetDefId)
+                && (change.SheetCopyId is not { } copy || copy == (table.SheetDefId == target.SheetDefId ? target.SheetCopyId ?? 0 : 0))
                 && ShowsOtherRows(change, table, target.PeriodKey, approvals)
                 && formulas.ReadsRows(target, table.Id, change.PeriodKey % 100, routed))
             {

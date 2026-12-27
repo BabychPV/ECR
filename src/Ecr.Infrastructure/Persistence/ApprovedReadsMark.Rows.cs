@@ -31,7 +31,9 @@ internal static partial class ApprovedReadsMark
     /// <param name="RowId">The lowest id of these rows, the one of the moment if they were there; 0 - older than any approval.</param>
     /// <param name="At">When the first of them changed.</param>
     /// <param name="Was">They were there at the moment. A row added since is <c>false</c>, except in a month that was not compared.</param>
-    internal sealed record RowsChanged(DateTime Since, int PeriodKey, string TableCode, long RowId, DateTime At, bool Was);
+    /// <param name="SheetCopyId">The copy of the sheet they are on, 0 - the original; <c>null</c> - not known: in such a month, or the page is gone.</param>
+    internal sealed record RowsChanged(
+        DateTime Since, int PeriodKey, string TableCode, long RowId, DateTime At, bool Was, long? SheetCopyId = null);
 
     /// <summary>
     /// The months are counted from the index alone. The records of the months with the fewest, up to <see cref="RowRecords"/> together, are looked up
@@ -72,7 +74,7 @@ internal static partial class ApprovedReadsMark
         -- The first record says whether the row was there, the last one whether it is: a deleted row was, an added one was not.
         -- ROWS: the usual frame of a window is kept on disk. 10,000 records and 12 approvals: 896,000 reads with it, 56,000 with this one.
         WITH ends AS (
-            SELECT s.Since, w.PeriodKey, w.TableDefId, w.ChangedAt AS At, w.RowId AS FirstId,
+            SELECT s.Since, w.PeriodKey, w.TableDefId, w.TableInstanceId, w.ChangedAt AS At, w.RowId AS FirstId,
                    CASE WHEN w.Action = @deleted THEN 1 ELSE 0 END AS Was,
                    ROW_NUMBER() OVER (PARTITION BY s.Since, w.PeriodKey, w.TableInstanceId, w.RowKey ORDER BY w.ChangedAt, w.Id) AS R,
                    CASE WHEN FIRST_VALUE(w.Action) OVER (PARTITION BY s.Since, w.PeriodKey, w.TableInstanceId, w.RowKey
@@ -81,19 +83,24 @@ internal static partial class ApprovedReadsMark
                                               ORDER BY w.ChangedAt DESC, w.Id DESC ROWS UNBOUNDED PRECEDING) AS LastId
               FROM @s AS s
               JOIN @w AS w ON w.ChangedAt > s.Since)
-        SELECT f.Since AS Since, f.PeriodKey AS PeriodKey, t.Code AS TableCode,
-               MIN(CASE WHEN f.Was = 1 THEN f.FirstId ELSE f.LastId END) AS RowId, MIN(f.At) AS At, CAST(f.Was AS bit) AS Was
-          FROM (SELECT e.Since, e.PeriodKey, e.TableDefId, e.Was, e.FirstId, e.LastId, e.At
+        -- The pages are looked up once each, after the rows are put together. Of a month that is not compared they are not known: the index has none.
+        SELECT f.Since AS Since, f.PeriodKey AS PeriodKey, t.Code AS TableCode, MIN(f.RowId) AS RowId, MIN(f.At) AS At, CAST(f.Was AS bit) AS Was,
+               CASE WHEN i.Id IS NULL THEN NULL ELSE ISNULL(i.SheetCopyId, 0) END AS SheetCopyId
+          FROM (SELECT e.Since, e.PeriodKey, e.TableDefId, e.TableInstanceId, e.Was,
+                       MIN(CASE WHEN e.Was = 1 THEN e.FirstId ELSE e.LastId END) AS RowId, MIN(e.At) AS At
                   FROM ends AS e
                  WHERE e.R = 1 AND (e.Was <> e.IsNow OR (e.Was = 1 AND e.FirstId <> e.LastId))
+                 GROUP BY e.Since, e.PeriodKey, e.TableDefId, e.TableInstanceId, e.Was
                 UNION ALL
-                SELECT s.Since, c.PeriodKey, c.TableDefId, 1, CAST(0 AS bigint), CAST(0 AS bigint), c.ChangedAt
+                SELECT s.Since, c.PeriodKey, c.TableDefId, CAST(NULL AS bigint), 1, CAST(0 AS bigint), MIN(c.ChangedAt)
                   FROM @m AS m
                   JOIN aud.RowChange AS c ON c.DocumentId = @document AND c.PeriodKey = m.PeriodKey AND c.ChangedAt > @since
                   JOIN @s AS s ON c.ChangedAt > s.Since
-                 WHERE m.Compared = 0 AND {RowOrigins("c")}) AS f
+                 WHERE m.Compared = 0 AND {RowOrigins("c")}
+                 GROUP BY s.Since, c.PeriodKey, c.TableDefId) AS f
           JOIN cfg.TableDef AS t ON t.Id = f.TableDefId
-         GROUP BY f.Since, f.PeriodKey, t.Code, f.Was
+          LEFT JOIN doc.TableInstance AS i WITH (FORCESEEK (PK_TableInstance (PeriodKey, Id))) ON i.PeriodKey = f.PeriodKey AND i.Id = f.TableInstanceId
+         GROUP BY f.Since, f.PeriodKey, t.Code, f.Was, CASE WHEN i.Id IS NULL THEN NULL ELSE ISNULL(i.SheetCopyId, 0) END
         OPTION (RECOMPILE);
         """;
 
@@ -158,18 +165,51 @@ internal static partial class ApprovedReadsMark
                 .ToDictionary(a => (a.SheetDefId, a.PeriodKey)));
     }
 
+    /// <summary>The pages of the approved copies: a copy that has none in a month reads the original there.</summary>
+    private sealed class CopyPages(HashSet<(long SheetCopyId, int PeriodKey, string TableCode)> pages)
+    {
+        public static CopyPages None { get; } = new([]);
+
+        /// <summary>Whether a script of the approved sheet reads the page; one of which the copy is not known is read by everybody.</summary>
+        /// <param name="target">The approved sheet.</param>
+        /// <param name="sheetCopyId">The copy the page is on, 0 - the original.</param>
+        /// <param name="periodKey">Its month.</param>
+        /// <param name="tableCode">Its table.</param>
+        public bool IsRead(Target target, long? sheetCopyId, int periodKey, string tableCode)
+            => sheetCopyId is not { } copy || copy == (target.SheetCopyId ?? 0)
+               || (copy == 0 && !pages.Contains((target.SheetCopyId ?? 0, periodKey, tableCode)));
+    }
+
+    /// <summary>Nothing is asked of a document whose approved sheets are all originals.</summary>
+    private static async Task<CopyPages> CopyPagesAsync(EcrDbContext db, long documentId, List<Target> targets, CancellationToken ct)
+    {
+        var copies = targets.Select(t => t.SheetCopyId).OfType<long>().Distinct().ToList();
+        return copies.Count == 0
+            ? CopyPages.None
+            : new CopyPages(
+            [
+                .. (await db.TableInstances
+                        .AsNoTracking()
+                        .Where(i => i.DocumentId == documentId && i.SheetCopyId != null && copies.Contains(i.SheetCopyId.Value))
+                        .Join(db.TableDefs, i => i.TableDefId, t => t.Id, (i, t) => new { i.SheetCopyId, i.PeriodKeyValue, t.Code })
+                        .ToListAsync(ct)
+                        .ConfigureAwait(false))
+                    .Select(i => (i.SheetCopyId!.Value, i.PeriodKeyValue, i.Code)),
+            ]);
+    }
+
     private static readonly IReadOnlyDictionary<int, long> NoMirrors = new Dictionary<int, long>();
 
     /// <summary>
     /// Whether the approved month would show other rows of the table: <see cref="LateRowRule"/> for the sheet of the TABLE in that month. A row that
     /// came after its approval was not there and is not there; where that sheet is still open, the row really shows. A row that was there and is
-    /// back under another id counts by the old one.
+    /// back under another id counts by the old one. The approval is the one of the original, so a row of a copy is not held against it.
     /// </summary>
     private static bool ShowsOtherRows(
         RowsChanged change, TableDef table, int periodKey, RowApprovals approvals)
     {
         var approval = approvals.Of(table, periodKey);
-        return approval is null || !LateRowRule.IsLate(approval, new RowOfYear(table.SheetDefId, null, change.RowId, NoMirrors));
+        return approval is null || change.SheetCopyId > 0 || !LateRowRule.IsLate(approval, new RowOfYear(table.SheetDefId, null, change.RowId, NoMirrors));
     }
 
     /// <summary>
@@ -250,7 +290,7 @@ internal static partial class ApprovedReadsMark
     /// </remarks>
     private static async Task<DateTime?> RowsReadAsync(
         EcrDbContext db, ScriptRuntimeStore runtime, IReadOnlyList<MethodologyEdge> edges, VersionReads version, Target target,
-        List<RowsChanged> rows, RowApprovals approvals,
+        List<RowsChanged> rows, RowApprovals approvals, CopyPages copies,
         Dictionary<(int Version, int Sheet, int Month, int Table), bool> known, CancellationToken ct)
     {
         DateTime? first = null;
@@ -260,6 +300,7 @@ internal static partial class ApprovedReadsMark
             var table = version.Tables.Find(t => t.Code == change.TableCode);
             if (table is null || (change.PeriodKey == target.PeriodKey && table.SheetDefId == target.SheetDefId)
                 || (change.PeriodKey > target.PeriodKey && !target.OtherMonths)
+                || !copies.IsRead(target, change.SheetCopyId, change.PeriodKey, change.TableCode)
                 || !ShowsOtherRows(change, table, target.PeriodKey, approvals))
             {
                 continue;
