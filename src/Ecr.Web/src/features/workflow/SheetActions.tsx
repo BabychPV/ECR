@@ -32,9 +32,12 @@ import {
   fetchSourceImpact,
   impactRefusal,
   isEditNoticeSuppressed,
+  joinedImpact,
+  joinMonths,
   recalculateApprovedDependents,
   suppressEditNotice,
   type ConfirmedImpact,
+  type EditImpact,
   type SourceImpact,
   type SourceImpactAction,
 } from './sourceImpact';
@@ -1319,18 +1322,45 @@ export function useSheetActions({
   const previousPending = useRef(0);
   // ✎ D-5: the impact is asked for the MONTH(S) of the real edits (month = the edit column, `editedPeriods`), not for the anchor period
   // of the page: the yearly template shows months as columns, and the page always stands on January (the edit slice is anchor too). A month is asked once per screen lifetime.
-  const checkedEditPeriods = useRef(new Set<number>());
+  // F09: where the server gives no owner periods (a page of the whole year), a month not asked about yet is a new question of the same period; `null` - all months.
+  const checkedEditPeriods = useRef(new Map<string, ReadonlySet<number> | null>());
   const editCheckRunning = useRef(false);
-  const [editNoticeState, setEditNotice] = useState<{ impact: SourceImpact; periodKey: number; months: number[] | undefined } | null>(null);
-  const editNotice = editNoticeState?.impact ?? null;
-  const approvedRecalcRequest = useRef<{ hash: string; reason: string; sheetDefId: number; periodKey: number; months: number[] | undefined } | null>(null);
+  const [editNotice, setEditNotice] = useState<readonly EditImpact[] | null>(null);
+  // F09: edits whose approved readers nobody has asked to recalculate yet, by sheet and period: the next window names them too, there is no later press.
+  const leftApproved = useRef(new Map<string, readonly number[] | undefined>());
+  const approvedRecalcRequests = useRef<{ hash: string; reason: string; sheetDefId: number; periodKey: number; months: readonly number[] | undefined }[]>([]);
 
-  const runApprovedRecalc = (request: { hash: string; reason: string; sheetDefId: number; periodKey: number; months: number[] | undefined }): void => {
-    approvedRecalcRequest.current = null;
-    recalculateApprovedDependents(documentId, request, request.hash, request.reason).then(
-      (result) => showDone(t('sourceImpact.approved.queued', { queued: result.queued })),
-      (error: unknown) => showApiError(error),
-    );
+  const runApprovedRecalc = async (): Promise<void> => {
+    const requests = approvedRecalcRequests.current;
+    approvedRecalcRequests.current = [];
+    let queued: number | null = null;
+    for (const request of requests) {
+      try {
+        const result = await recalculateApprovedDependents(documentId, request, request.hash, request.reason);
+        queued = (queued ?? 0) + result.queued;
+      } catch (error) {
+        showApiError(error);
+      }
+    }
+    if (queued !== null) showDone(t('sourceImpact.approved.queued', { queued }));
+  };
+
+  /** The impact of the edits of a period together with those saved before whose approved readers stay on the old number. */
+  const readEditImpact = async (editedPeriod: number, months: readonly number[] | undefined): Promise<readonly EditImpact[]> => {
+    const own = `${String(sheetDefId)}:`;
+    const asked = [...leftApproved.current].filter(([key]) => key.startsWith(own)).map(([key, before]) => ({ period: Number(key.slice(own.length)), before }));
+    const same = asked.find((one) => one.period === editedPeriod);
+    const read = async (period: number, wanted: readonly number[] | undefined): Promise<EditImpact | null> => {
+      const impact = await fetchSourceImpact(documentId, { sheetDefId, periodKey: period, sheetCopyId, months: wanted }, 'edit');
+
+      return impact === null || impact.dependentCount === 0 ? null : { periodKey: period, months: wanted, impact };
+    };
+    const now = await read(editedPeriod, same === undefined ? months : joinMonths(same.before, months));
+    if (now === null) return [];
+    const earlier = await Promise.all(asked.filter((one) => one !== same).map((one) => read(one.period, one.before)));
+    if (now.impact.approvedCount > 0) leftApproved.current.set(`${own}${String(editedPeriod)}`, now.months);
+
+    return [now, ...earlier.filter((one): one is EditImpact => one !== null && one.impact.approvedCount > 0)];
   };
 
   useEffect(() => {
@@ -1339,29 +1369,36 @@ export function useSheetActions({
 
     // There is an edit (a new value in the slice): ask the impact for every not-yet-asked month of edits, once per sheet during the screen
     // lifetime; show the first month with dependents. Sequentially, so as not to flood the server or open several dialogs.
-    if (pendingCount > 0 && sheetCopyId === null && editNoticeState === null && !editCheckRunning.current && !isEditNoticeSuppressed(documentId, sheetDefId)) {
-      const nextPeriod = (): number | undefined => {
-        const target = queryClient.getQueryData<SubmissionTarget>(submissionTargetKey(documentId, sheetDefId, periodKey, sheetCopyId));
-        const edited = editedPeriods(pendingSlices(), Array.isArray(target?.monthColumns) ? target.monthColumns : undefined);
-        // Without slices (must not happen with pendingCount > 0) - the page period, as before D-5.
-        return (edited.length > 0 ? edited : [periodKey]).find((p) => !checkedEditPeriods.current.has(p));
-      };
+    if (pendingCount > 0 && sheetCopyId === null && editNotice === null && !editCheckRunning.current && !isEditNoticeSuppressed(documentId, sheetDefId)) {
       // ✎ The edit months (yearly HSE400: month = column): the server will show those consumer months that the cascade will calculate (D-572).
       const monthsOfEdits = (): number[] | undefined => {
         const target = queryClient.getQueryData<SubmissionTarget>(submissionTargetKey(documentId, sheetDefId, periodKey, sheetCopyId));
         return editedMonths(pendingSlices(), target?.monthColumnCodes);
+      };
+      const nextPeriod = (): number | undefined => {
+        const target = queryClient.getQueryData<SubmissionTarget>(submissionTargetKey(documentId, sheetDefId, periodKey, sheetCopyId));
+        const edited = editedPeriods(pendingSlices(), Array.isArray(target?.monthColumns) ? target.monthColumns : undefined);
+        // Without slices (must not happen with pendingCount > 0) - the page period, as before D-5.
+        const byMonths = (target?.monthColumns ?? []).length === 0;
+        const months = monthsOfEdits();
+        return (edited.length > 0 ? edited : [periodKey]).find((p) => {
+          const checked = checkedEditPeriods.current.get(`${String(sheetDefId)}:${String(p)}`);
+
+          return checked === undefined || (byMonths && checked !== null && (months === undefined || months.some((month) => !checked.has(month))));
+        });
       };
       if (nextPeriod() !== undefined) {
         editCheckRunning.current = true;
         void (async () => {
           try {
             for (let p = nextPeriod(); p !== undefined; p = nextPeriod()) {
-              checkedEditPeriods.current.add(p);
-              if (isEditNoticeSuppressed(documentId, sheetDefId)) break;
               const months = monthsOfEdits();
-              const impact = await fetchSourceImpact(documentId, { sheetDefId, periodKey: p, sheetCopyId, months }, 'edit');
-              if (impact !== null && impact.dependentCount > 0) {
-                setEditNotice({ impact, periodKey: p, months });
+              const key = `${String(sheetDefId)}:${String(p)}`;
+              checkedEditPeriods.current.set(key, months === undefined ? null : new Set([...(checkedEditPeriods.current.get(key) ?? []), ...months]));
+              if (isEditNoticeSuppressed(documentId, sheetDefId)) break;
+              const parts = await readEditImpact(p, months);
+              if (parts.length > 0) {
+                setEditNotice(parts);
                 break;
               }
             }
@@ -1373,8 +1410,8 @@ export function useSheetActions({
     }
 
     // The edits are saved (there were some → none): perform the deferred recalculation of approved ones.
-    if (was > 0 && pendingCount === 0 && approvedRecalcRequest.current !== null) {
-      runApprovedRecalc(approvedRecalcRequest.current);
+    if (was > 0 && pendingCount === 0 && approvedRecalcRequests.current.length > 0) {
+      void runApprovedRecalc();
     }
   }, [pendingCount]);
   // ✎ UI-14: the actions became a model for the document panel - the spinner by the threshold
@@ -2094,20 +2131,25 @@ export function useSheetActions({
       <LazySourceImpactModal
         opened={editNotice !== null}
         action="edit"
-        impact={editNotice}
+        impact={editNotice === null ? null : joinedImpact(editNotice)}
         onConfirm={(confirmed, extras) => {
           if (extras.suppress) suppressEditNotice(documentId, sheetDefId);
           if (confirmed.recalculateApproved === true && confirmed.hash !== null) {
-            const request = {
-              hash: confirmed.hash,
+            // Each period is asked for with its own fingerprint; what waits for the same period since an earlier window is replaced.
+            const asked = (editNotice ?? []).map((part) => ({
+              hash: part.impact.impactHash,
               reason: confirmed.reason ?? '',
               sheetDefId,
-              periodKey: editNoticeState?.periodKey ?? periodKey,
-              months: editNoticeState?.months,
-            };
+              periodKey: part.periodKey,
+              months: part.months,
+            }));
+            for (const one of asked) leftApproved.current.delete(`${String(sheetDefId)}:${String(one.periodKey)}`);
+            approvedRecalcRequests.current = [
+              ...approvedRecalcRequests.current.filter((old) => !asked.some((one) => one.sheetDefId === old.sheetDefId && one.periodKey === old.periodKey)),
+              ...asked,
+            ];
             // The edits are already saved - perform at once; if not - after saving (see the effect above).
-            if (pendingCount === 0) runApprovedRecalc(request);
-            else approvedRecalcRequest.current = request;
+            if (pendingCount === 0) void runApprovedRecalc();
           }
           setEditNotice(null);
         }}
