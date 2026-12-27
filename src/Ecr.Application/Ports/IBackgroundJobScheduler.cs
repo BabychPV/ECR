@@ -469,7 +469,7 @@ public static class JobListKinds
 
     /// <summary>Проєкт із ключа цілі чи ідентифікатора задачі перерахунку проєкту; <c>null</c> — не такий ключ.</summary>
     /// <param name="key"><c>TargetKey</c> або <c>JobId</c>.</param>
-    /// <remarks>Also of <see cref="IProjectMonthsRecalculationJob"/>: a job of a project without a document.</remarks>
+    /// <remarks>Also of <see cref="IProjectMonthsRecalculationJob"/> and <see cref="IUnarchiveProjectJob"/>: jobs of a project without a document.</remarks>
     public static int? ProjectIdOfTarget(string? key)
     {
         const string recalculation = nameof(IRecalculationJob) + "~project";
@@ -482,6 +482,7 @@ public static class JobListKinds
 
         var head = key.StartsWith(recalculation, StringComparison.Ordinal) ? recalculation
             : key.StartsWith(months, StringComparison.Ordinal) ? months
+            : key.StartsWith(UnarchiveProjectTarget.KeyHead, StringComparison.Ordinal) ? UnarchiveProjectTarget.KeyHead
             : null;
         if (head is null)
         {
@@ -550,6 +551,9 @@ public static class JobListKinds
 /// як перелік документів, а не «Document 96»; <c>null</c> — не документна задача або документ видалено.
 /// </param>
 /// <param name="DocumentNameL10n">✎ AC-7: людська назва того самого документа; <c>null</c> — не задана.</param>
+/// <param name="CanRepeat">
+/// Whether the reader of the list may repeat this job: only a failed one, of a kind and with the rights that the repeat asks for. <c>null</c> - nobody asked.
+/// </param>
 public sealed record JobSummary(
     string JobId,
     string JobCode,
@@ -575,7 +579,8 @@ public sealed record JobSummary(
     int? QueuePosition = null,
     DateTime? EstimatedStartAt = null,
     string? DocumentKey = null,
-    Ecr.Domain.ValueObjects.LocalizedText? DocumentNameL10n = null);
+    Ecr.Domain.ValueObjects.LocalizedText? DocumentNameL10n = null,
+    bool? CanRepeat = null);
 
 /// <summary>Лічильники черги фонових задач.</summary>
 /// <param name="Running">Скільки задач зараз виконується (усі, без вікна).</param>

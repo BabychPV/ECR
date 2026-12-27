@@ -181,6 +181,8 @@ told|src/Ecr.Infrastructure/Persistence/RegistryStore.cs|Take(HardReferenceCap)|
 told|src/Ecr.Infrastructure/Persistence/RegistryStore.cs|CountAsync(HardReferenceCap)|1|rules of one kind; one is enough to refuse
 told|src/Ecr.Infrastructure/Persistence/Sql/03-archive-proc.sql|TOP(10)|1|examples in a message
 told|src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql|TOP(8)|1|names of the views that wait, in a message; it says "and N more", and the next run makes them all
+bounded|src/Ecr.Infrastructure/Persistence/CalculationResultStore.cs|TOP(2147483647)|1|the largest int: cuts nothing, only keeps the order of the locks
+bounded|src/Ecr.Infrastructure/Persistence/DocumentSheetCopyStore.cs|TOP(2147483647)|1|the largest int: cuts nothing, only keeps the order of the locks
 bounded|src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql|TOP(9223372036854775807)|3|the largest number there is: it cuts nothing, it only keeps the month before its results, and works the permits of an archived year out once
 told|src/Ecr.Infrastructure/Persistence/Sql/17-rpt-datasets.sql|TOP(500)|1|value counts of a preview; the procedure is a preview only
 told|src/Ecr.Infrastructure/Persistence/ThingNameStore.cs|Take(MessageNames.MaxListed)|2|names for a list that was made with this limit; the number of the rest is named
@@ -258,6 +260,7 @@ bounded|src/Ecr.Infrastructure/Persistence/StaleResultsByIdsQuery.cs|TOP(2147483
 bounded|src/Ecr.Infrastructure/Persistence/StaleResultsMapCache.cs|Take(Math.Max(MaxIncremental, ids.Count) + 1)|1|one row for each document asked
 bounded|src/Ecr.Infrastructure/Persistence/StaleResultsQuery.cs|TOP(2147483647)|1|the largest int: cuts nothing, only keeps the query from being repeated for every document of a list
 bounded|src/Ecr.Infrastructure/Persistence/StaleResultsYear.cs|Take(MaxPeriodsInYear)|1|period keys of one year: at most 99
+bounded|src/Ecr.Infrastructure/Persistence/TemplateVersionStore.cs|Take(MaxNamedProjects)|1|one project refuses the publication; the others only offer a name the person may see
 bounded|src/Ecr.Infrastructure/Persistence/UnitStore.cs|Take(MaxRawPairs)|1|beyond it the foreign key refuses the deletion
 bounded|src/Ecr.Worker/Isolation/WorkerSupervisor.cs|loop<Max.Ticks|1|timing of a loop, not a read
 batch|src/Ecr.Application/Calculations/Scripting/ScriptDerivedRulesBackfill.cs|GetScriptVersionsWithoutRulesAsync(MaxVersions)|1|versions of scripts at start; the next start goes on

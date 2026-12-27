@@ -26,6 +26,8 @@ interface GridStatusBarProps {
   /** A long table: the numbers of its bottom row (a selection of whole columns shows them); absent - every row is here. */
   readonly totals?: ReadonlyMap<string, ColumnTotal> | null;
   readonly totalsNote?: string | null;
+  /** The name of a unit, for a selection with numbers of several. */
+  readonly unitName: (unitId: number) => string;
 }
 
 /**
@@ -82,7 +84,7 @@ function GridStatusBarView(props: GridStatusBarProps): JSX.Element {
         size
       ) : (
         <Suspense fallback={size}>
-          <SelectionSums source={source} totals={props.totals ?? null} totalsNote={props.totalsNote ?? null}>{size}</SelectionSums>
+          <SelectionSums source={source} totals={props.totals ?? null} totalsNote={props.totalsNote ?? null} unitName={props.unitName}>{size}</SelectionSums>
         </Suspense>
       )}
     </Group>

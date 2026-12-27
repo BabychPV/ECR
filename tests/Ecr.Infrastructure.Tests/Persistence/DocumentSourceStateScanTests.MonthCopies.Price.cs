@@ -1,5 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/DocumentSourceStateScanTests.MonthCopies.Price.cs
 using System.Globalization;
+using System.Xml.Linq;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -207,22 +208,23 @@ public sealed partial class DocumentSourceStateScanTests
     }
 
     /// <summary>
-    /// The results of a source are read past what is kept in memory, never kept there themselves: with many results the statement asks the server
-    /// for little more memory than with none. The server keeps what a statement asks for until it ends, so a statement that asks for too much makes
-    /// the reports and the lists wait, however little of it is used.
+    /// The statement keeps no more memory from the server than its joins need at least, however many results the server expects and whatever its
+    /// edition is. The server keeps what a statement was given until it ends, so a statement that is given too much makes the reports and the
+    /// lists wait, however little of it is used.
     /// </summary>
     /// <remarks>
-    /// The measure is what the results add to the former statement in the same database: the numbers depend on the server. Its least is not
-    /// compared: each hash join of F244 needs a megabyte, whatever it joins. MUTATION: put the results first in the hash joins of their part - red.
-    /// The hint of the statement is not kept by this test: it only counts from thousands of rows on.
+    /// A full edition reads a table of more than 131,072 rows in batches (compatibility level 150) and gives each hash its share of the whole
+    /// estimate: 625 MB, of which 14 were used. So the test writes that many results. What is compared is what the former statement is given on
+    /// the same server at the same moment. MUTATION: leave out MAX_GRANT_PERCENT - red on a full edition; there and on a small one the statement
+    /// of F244, which kept the results themselves in memory, is red.
     /// </remarks>
     [Fact]
     [Trait("Finding", "F253")]
-    public async Task The_memory_asked_for_does_not_follow_the_results()
+    public async Task The_statement_is_given_no_more_memory_than_its_joins_need()
     {
+        // Some thirty hashes, and the server gives none of them less than about a megabyte.
+        const long leastOfTheJoinsKb = 32 * 1024;
         const int resultsOfMonth = 12_000;
-        const string Before = DocumentSourceIssues.SourceFingerprintSql + "\n" + OldMonthCopiesSql;
-        var now = DocumentSourceIssues.SourceFingerprintSql + "\n" + DocumentSourceIssues.MonthCopiesSql;
         var document = await BuildAsync(Period(1), TableLayoutKind.MonthsInColumns, monthColumns: 12, rowCount: 0);
         await FillYearOfPagesAsync(document, rows: 6);
         int[] year = [.. Enumerable.Range(1, 12).Select(Period)];
@@ -230,36 +232,36 @@ public sealed partial class DocumentSourceStateScanTests
         foreach (var month in year)
         {
             await ResultAsync(await RunAsync(document.ProjectId, month, document.DocumentId), document.DocumentId, month, null, "MANY", 1m);
+
+            // A month at a time: all in one transaction took the log of the test database to 200 MB.
+            await ExecAsync(
+                $"""
+                 INSERT calc.CalculationResult (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, SourceRowKey, OutputCode, Value, UnitId)
+                 SELECT NEXT VALUE FOR calc.CalculationResultSeq, r.CalculationRunId, r.MethodologyVersionId, r.PeriodKey, r.DocumentId, r.SourceRowKey, r.OutputCode, n.v, r.UnitId
+                   FROM calc.CalculationResult AS r
+                  CROSS JOIN (SELECT TOP ({resultsOfMonth}) CAST(ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS int) AS v FROM sys.all_columns AS x CROSS JOIN sys.all_columns AS y) AS n
+                  WHERE r.DocumentId = {document.DocumentId} AND r.PeriodKey = {month};
+                 CHECKPOINT;
+                 """);
         }
 
-        await RenewStatisticsAsync();
-        var (beforeFew, nowFew) = (await MemoryAskedAsync(Before, sources), await MemoryAskedAsync(now, sources));
         await ExecAsync(
-            $"""
-             INSERT calc.CalculationResult (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, SourceRowKey, OutputCode, Value, UnitId)
-             SELECT NEXT VALUE FOR calc.CalculationResultSeq, r.CalculationRunId, r.MethodologyVersionId, r.PeriodKey, r.DocumentId, r.SourceRowKey, r.OutputCode, n.v, r.UnitId
-               FROM calc.CalculationResult AS r
-              CROSS JOIN (SELECT TOP ({resultsOfMonth}) CAST(ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS int) AS v FROM sys.all_columns AS x CROSS JOIN sys.all_columns AS y) AS n
-              WHERE r.DocumentId = {document.DocumentId};
-             """);
-        await RenewStatisticsAsync();
-        var (beforeMany, nowMany) = (await MemoryAskedAsync(Before, sources), await MemoryAskedAsync(now, sources));
-
-        Assert.True(
-            nowMany - nowFew <= (beforeMany - beforeFew) * 2,
-            $"Memory asked for with few and with many results: {nowFew} and {nowMany} KB, before F244 {beforeFew} and {beforeMany} KB.");
-        await SameAsOldPartAsync(sources);
-
-        Task RenewStatisticsAsync() => ExecAsync(
             """
             UPDATE STATISTICS calc.CalculationResult WITH FULLSCAN; UPDATE STATISTICS calc.CalculationRun WITH FULLSCAN;
             UPDATE STATISTICS doc.TableInstance WITH FULLSCAN; UPDATE STATISTICS doc.TableRow WITH FULLSCAN; UPDATE STATISTICS doc.CellValue WITH FULLSCAN;
             ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE;
             """);
+        var before = await MemoryAsync(DocumentSourceIssues.SourceFingerprintSql + "\n" + OldMonthCopiesSql, sources);
+        var now = await MemoryAsync(DocumentSourceIssues.SourceFingerprintSql + "\n" + DocumentSourceIssues.MonthCopiesSql, sources);
+
+        // The hint is a percentage: on a server with much memory one percent is more than the least.
+        var allowed = before.GivenKb + Math.Max(leastOfTheJoinsKb, now.MostOfOneQueryKb / 100);
+        Assert.True(now.GivenKb <= allowed, $"Allowed {allowed} KB. Now {now.Facts}. Before F244 {before.Facts}. Server {await ServerAsync()}.");
+        await SameAsOldPartAsync(sources);
     }
 
-    /// <summary>The memory the plan of a statement asks for, in KB.</summary>
-    private async Task<long> MemoryAskedAsync(string statement, Source[] sources)
+    /// <summary>What the server gave a statement, and what of its plan explains it.</summary>
+    private async Task<(long GivenKb, long MostOfOneQueryKb, string Facts)> MemoryAsync(string statement, Source[] sources)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
@@ -272,19 +274,45 @@ public sealed partial class DocumentSourceStateScanTests
         await using var command = connection.CreateCommand();
         Prepare(command, statement, sources);
         await using var reader = await command.ExecuteReaderAsync();
-        string? plan = null;
+        string? text = null;
         do
         {
             while (await reader.ReadAsync())
             {
-                plan = reader.FieldCount == 1 ? reader.GetString(0) : plan;
+                text = reader.FieldCount == 1 ? reader.GetString(0) : text;
             }
         }
         while (await reader.NextResultAsync());
 
-        var asked = System.Text.RegularExpressions.Regex.Match(plan ?? string.Empty, @"SerialDesiredMemory=""(?<kb>\d+)""");
-        Assert.True(asked.Success, "The plan does not say how much memory it asks for.");
-        return long.Parse(asked.Groups["kb"].Value, CultureInfo.InvariantCulture);
+        Assert.NotNull(text);
+        var plan = XDocument.Parse(text);
+        var memory = plan.Descendants().First(e => e.Name.LocalName == "MemoryGrantInfo");
+        var operators = plan.Descendants().Where(e => e.Name.LocalName == "RelOp").ToList();
+        var largest = operators
+            .Select(o => (Operator: o, Share: o.Elements().FirstOrDefault(e => e.Name.LocalName == "MemoryFractions")?.Attribute("Input")?.Value))
+            .Where(o => o.Share is not null)
+            .MaxBy(o => double.Parse(o.Share!, CultureInfo.InvariantCulture));
+        var facts = $"given {Kb("GrantedMemory")} KB (least {Kb("SerialRequiredMemory")}, asked for {Kb("SerialDesiredMemory")} by one thread, used {Kb("MaxUsedMemory")}, "
+            + $"one query may have {Kb("MaxQueryMemory")}), {plan.Descendants().First(e => e.Name.LocalName == "QueryPlan").Attribute("DegreeOfParallelism")?.Value} threads, "
+            + $"{operators.Count(o => o.Attribute("EstimatedExecutionMode")?.Value == "Batch")} of {operators.Count} operators in batches, largest share {largest.Share}: "
+            + $"{largest.Operator?.Attribute("PhysicalOp")?.Value} {largest.Operator?.Attribute("LogicalOp")?.Value} {largest.Operator?.Attribute("EstimatedExecutionMode")?.Value}";
+        return (Kb("GrantedMemory"), Kb("MaxQueryMemory"), facts);
+
+        long Kb(string name) => long.TryParse(memory.Attribute(name)?.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var kb) ? kb : 0;
+    }
+
+    /// <summary>Edition, version and compatibility level: they decide whether a plan may work in batches and in parallel.</summary>
+    private async Task<string> ServerAsync()
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            """
+            SELECT CONCAT(CONVERT(nvarchar(128), SERVERPROPERTY('Edition')), N' ', CONVERT(nvarchar(128), SERVERPROPERTY('ProductVersion')), N', level ',
+                          (SELECT compatibility_level FROM sys.databases WHERE database_id = DB_ID()))
+            """;
+        return (string)(await command.ExecuteScalarAsync())!;
     }
 
     /// <summary>The part now and before F244 for the same sources; both must say the same for every month.</summary>

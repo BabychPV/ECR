@@ -246,18 +246,15 @@ function MyTaskRow({ job, onNavigate }: { readonly job: JobSummary; readonly onN
         />
 
         {/*
-         * ⛔ UX-09, directive No. 11, T10 #40. `isOwnJob` is always `true`: this
-         * list comes with `mine=true` (`Q-156`, `useMyTasks`), i.e.
-         * every drawer row is ALREADY own by construction — there is no point in separately checking
-         * the `System.RunJob` permission for it (`hasRunJob`
-         * below does not affect the result while `isOwnJob` is `true`; for details see
-         * — `JobFacts.canRestartJob`).
+         * ⛔ UX-09, directive No. 11, T10 #40. This list comes with `mine=true` (`Q-156`, `useMyTasks`), so every row is own -
+         * but not every own job may be repeated by its author: the server says it for each one (`canRepeat`), by its kind and
+         * the rights of the person. A button that answers 403 is not offered.
          */}
         <Group gap="xs" wrap="nowrap">
           <JobRetry
             jobId={job.jobId}
             state={job.state}
-            isOwnJob
+            isOwnJob={job.canRepeat === true}
             hasRunJob={false}
             onRestarted={() => void queryClient.invalidateQueries({ queryKey: ['jobs'] })}
           />

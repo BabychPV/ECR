@@ -194,7 +194,6 @@ public sealed partial class ProjectTemplateVersionReadGuardTests
     private static readonly Dictionary<string, (int Max, string Reason)> PeriodlessRouterDocumentReads = new(StringComparer.Ordinal)
     {
         ["src/Ecr.Infrastructure/Persistence/MonthColumnRouter.cs"] = (1, "сам маршрутизатор: невалідний період — як виклик без періоду"),
-        ["src/Ecr.Adapters.Excel/ExcelImporter.cs"] = (1, "записувач (імпорт): лише ворота «маршрутизація діє»; таблиця — AppliesToTable версії періоду"),
         ["src/Ecr.Application/Documents/CreateRowHandler.cs"] = (1, "записувач: дзеркало рядка в році — лише ProjectId і якір"),
         ["src/Ecr.Application/Documents/DeleteRowHandler.cs"] = (1, "записувач: ворота дзеркального видалення рядка"),
         ["src/Ecr.Application/Documents/PatchCellsHandler.MonthRouting.cs"] = (3, "записувач: базовий стан gate-у, дзеркало рядків, власники введених колонок"),

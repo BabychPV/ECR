@@ -18,8 +18,8 @@ public sealed partial class ProjectUnarchiveApiTests
 {
     /// <summary>
     /// A cell was connected to its source while the year lay in the archive. The nights brought the year back, but their step that marks the typed numbers
-    /// failed. The year is hot now, so pressing again opens the project at once: the typed number has to get its mark there, or the next load writes over
-    /// it. The number of the source gets none, and neither does the other project of the year: it is still closed, and gets its marks when it is opened.
+    /// failed. The year is hot now, so pressing again opens the project without a night: the typed number has to get its mark there (in the job that opens
+    /// it), or the next load writes over it. The number of the source gets none, and neither does the other project of the year: it is still closed, and gets its marks when it is opened.
     /// </summary>
     /// <param name="ended">How the last return of the year ended: given up, to be repeated next night, or done after a failure.</param>
     /// <param name="marked">A mark is set. After a return that was done the numbers have them already, and one a person took away stays away.</param>
@@ -64,9 +64,16 @@ public sealed partial class ProjectUnarchiveApiTests
         using var client = await SignInAsync(app, baseApp, userName);
         try
         {
-            using var response = await client.PostAsJsonAsync(Url(doc.ProjectId), new { reason = "again", windowOffsetDays = LongOffset });
-            var active = await JsonAsync(baseApp, response);
-            Assert.Equal("Active", active.GetProperty("state").GetString());
+            if (marked)
+            {
+                _ = await PressAsync(baseApp, client, doc.ProjectId);
+                await WaitActiveAsync(baseApp, doc.ProjectId);
+            }
+            else
+            {
+                using var response = await client.PostAsJsonAsync(Url(doc.ProjectId), Press);
+                Assert.Equal("Active", (await JsonAsync(baseApp, response)).GetProperty("state").GetString());
+            }
 
             await using var db = builder.CreateContext();
             int[] columns = [doc.ColumnDefIds[1], other.ColumnDefIds[1]];
@@ -82,15 +89,18 @@ public sealed partial class ProjectUnarchiveApiTests
     }
 
     /// <summary>
-    /// Two people press at once, and both have seen the project in the archive before either opened it. One opens it with its marks, the other is told that
-    /// it is not in the archive any more; without the lock on the project both insert the same marks, and the second gets a server error.
+    /// Two people press at once, and both have seen the project in the archive before either opened it. When there are marks to set, a job opens it, and both
+    /// are told that it is on its way: the numbers get one mark. When there are none, one opens it and the other is told that it is not in the archive.
     /// </summary>
-    /// <remarks>Mutation: do not read the state again under the lock.</remarks>
-    [Fact]
+    /// <param name="unfinished">The return of the year has left its marks undone, so the opening is a job.</param>
+    /// <remarks>Mutations: do not read the state again under the lock; let a job that finds the project open mark it again.</remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "project-window")]
     [Trait("Finding", "F190")]
-    public async Task Of_two_people_who_open_the_project_at_once_the_second_is_told_it_is_open()
+    public async Task Of_two_people_who_open_the_project_at_once_neither_opens_it_twice(bool unfinished)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await ArchivedDocumentAsync(builder);
@@ -103,10 +113,13 @@ public sealed partial class ProjectUnarchiveApiTests
         {
             var author = await db.Users.OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
             await TypedAndCollectedAsync(db, doc, author);
-            await db.Database.ExecuteSqlAsync($"""
-                INSERT itg.ArchiveTransferRequest (Year, Direction, ProjectId, RequestedBy, Reason, Status, CreatedAt, Attempts, Error)
-                VALUES (2026, N'Restore', {doc.ProjectId}, {author}, N'test', N'Failed', SYSUTCDATETIME(), 3, N'TimeoutException');
-                """);
+            if (unfinished)
+            {
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT itg.ArchiveTransferRequest (Year, Direction, ProjectId, RequestedBy, Reason, Status, CreatedAt, Attempts, Error)
+                    VALUES (2026, N'Restore', {doc.ProjectId}, {author}, N'test', N'Failed', SYSUTCDATETIME(), 3, N'TimeoutException');
+                    """);
+            }
         }
 
         // Asked after the state was read and before the transaction: neither goes on until both are here.
@@ -131,8 +144,18 @@ public sealed partial class ProjectUnarchiveApiTests
         using var second = await SignInAsync(app, baseApp, people[1]);
         try
         {
-            var press = new { reason = "again", windowOffsetDays = LongOffset };
-            var answers = await Task.WhenAll(first.PostAsJsonAsync(Url(doc.ProjectId), press), second.PostAsJsonAsync(Url(doc.ProjectId), press));
+            if (unfinished)
+            {
+                var jobs = await Task.WhenAll(PressAsync(baseApp, first, doc.ProjectId), PressAsync(baseApp, second, doc.ProjectId));
+                await WaitActiveAsync(baseApp, doc.ProjectId);
+                await WaitEndAsync(baseApp, jobs[0]);
+                await WaitEndAsync(baseApp, jobs[1]);
+                await using var after = builder.CreateContext();
+                Assert.Equal(1, await after.CellFormulaOverrides.CountAsync(o => o.ColumnDefId == doc.ColumnDefIds[1]));
+                return;
+            }
+
+            var answers = await Task.WhenAll(first.PostAsJsonAsync(Url(doc.ProjectId), Press), second.PostAsJsonAsync(Url(doc.ProjectId), Press));
             var opened = Array.FindAll(answers, a => a.IsSuccessStatusCode);
             var refused = Array.FindAll(answers, a => !a.IsSuccessStatusCode);
             Assert.True(
@@ -143,7 +166,7 @@ public sealed partial class ProjectUnarchiveApiTests
                 baseApp, Task.FromResult(refused[0]), System.Net.HttpStatusCode.Conflict, "err.ECR-PRD-0409.unarchiveNotArchived");
 
             await using var db = builder.CreateContext();
-            Assert.Equal(1, await db.CellFormulaOverrides.CountAsync(o => o.ColumnDefId == doc.ColumnDefIds[1]));
+            Assert.Equal(0, await db.CellFormulaOverrides.CountAsync(o => o.ColumnDefId == doc.ColumnDefIds[1]));
         }
         finally
         {

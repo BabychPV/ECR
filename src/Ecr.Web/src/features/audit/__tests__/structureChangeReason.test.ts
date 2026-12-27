@@ -57,6 +57,9 @@ describe('structureChangeReasonText', () => {
     'audit.reason.permitDraftDeleted',
     'audit.reason.permitRenewed',
     'audit.reason.projectCloned',
+    // F187
+    'audit.reason.versionPath',
+    'audit.reason.versionPathCut',
     'audit.reason.projectRolledOver',
     'audit.reason.projectArchived',
     'audit.reason.projectAutoArchived',

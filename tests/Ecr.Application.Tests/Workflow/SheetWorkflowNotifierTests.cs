@@ -276,6 +276,7 @@ public sealed class SheetWorkflowNotifierTests
             .Returns<IReadOnlyList<int>>(people);
         _access.BuildProfileAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(call => new AccessBuilder { UserId = call.Arg<int>() }
+                .Grant(ResourceKind.Project, ProjectId, GrantLevel.Read)
                 .Deny(ResourceKind.Sheet, call.Arg<int>() == Hidden ? SheetId : SheetId + 1).Build());
         _access.ReadScopeAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
             .Returns(call => DocumentReadScope.For(call.Arg<AccessProfile>(), ProjectId, Snapshot()));
