@@ -72,6 +72,8 @@ internal static class MonthNumbers
 
         {BindingCondition.PlacesSql}
 
+        {BindingCondition.NamesSql}
+
         DECLARE @since datetime2(3) = (SELECT DATEADD(millisecond, -1, MIN({FullCalculation.SinceOrAssumed("r")}))
                                          FROM calc.CalculationRun AS r
                                         WHERE r.Id <> @run AND r.Id IN (SELECT CAST(j.[value] AS bigint) FROM OPENJSON(@runs) AS j));

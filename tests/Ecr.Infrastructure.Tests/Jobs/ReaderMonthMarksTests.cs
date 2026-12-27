@@ -343,8 +343,9 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
         Assert.Equal(first.Commands - plain.Commands, thousand.Commands - plainMany.Commands);
         Assert.InRange(first.Commands - plain.Commands, 4, 10);
 
-        // Every sheet has its mark: the one statement that finds this out is the last one.
-        Assert.Equal(first.Commands - 1, again.Commands);
+        // Every sheet has its mark: the one statement that finds this out is the last one. Without a mark two more follow, however many months: whether
+        // the months have the written rows, and the marks.
+        Assert.Equal(first.Commands - 2, again.Commands);
 
         Assert.True(again.Pages <= againOfTwo.Pages * 1.5, numbers);
 

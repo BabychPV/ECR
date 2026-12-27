@@ -101,14 +101,17 @@ public sealed partial class ReaderMonthMarks(
         var readersOf = await ReadersAsync([.. pages.Select(p => (p.Key.DocumentId, p.Key.PeriodKey / 100)).Distinct()], ct).ConfigureAwait(false);
         foreach (var page in pages)
         {
-            var changed = new ChangedNames();
-            changed.Codes.UnionWith(page.Select(c => c.Column.Code));
-            changed.Tables.UnionWith(page.Select(c => c.Column.TableCode));
             var year = page.Key.PeriodKey / 100;
-            var readers = readersOf[(page.Key.DocumentId, year)];
-            await MarkAsync(
-                    page.Key.DocumentId, (year * 100) + 1, (year * 100) + 99, readers, changed, new HashSet<int> { page.Key.PeriodKey }, ct,
-                    rows: [.. page.Select(c => (page.Key.PeriodKey, c.TableRowId)).Distinct()])
+            var changes = page.GroupBy(c => c.Column.Id, (_, cells) =>
+            {
+                var ofColumn = cells.ToList();
+                var names = new ChangedNames();
+                names.Codes.Add(ofColumn[0].Column.Code);
+                names.Tables.Add(ofColumn[0].Column.TableCode);
+                return new ColumnChange(names, [.. ofColumn.Select(c => (page.Key.PeriodKey, c.TableRowId))]);
+            });
+            await MarkYearAsync(
+                    page.Key.DocumentId, year, readersOf[(page.Key.DocumentId, year)], [.. changes], new HashSet<int> { page.Key.PeriodKey }, ct)
                 .ConfigureAwait(false);
         }
     }
@@ -290,14 +293,12 @@ public sealed partial class ReaderMonthMarks(
 
             var versions = await VersionsOfAsync(pass, ofYear.Select(c => c.ColumnDefId), ct).ConfigureAwait(false);
             var routed = (await SharedMonthColumns.RoutedAsync(router, [documentId], ct).ConfigureAwait(false)).Count > 0;
-            var elsewhere = new ChangedNames { UnknownReadsMonths = pass.Run is not null };
+            var elsewhere = new List<ColumnChange>();
             var months = new SortedDictionary<int, ChangedNames>();
-            var rows = new HashSet<(int PeriodKey, long RowId)>();
 
             void Add(ChangedNames one, int columnId, int period)
             {
-                elsewhere.Add(one);
-                rows.UnionWith(rowsOf?[(documentId, period, columnId)].Select(row => (period, row)) ?? []);
+                elsewhere.Add(new ColumnChange(one, [.. rowsOf?[(documentId, period, columnId)].Select(row => (period, row)) ?? []]));
                 if (pass.Run is not null && readers.Of(one).Count > 0)
                 {
                     read.Add(columnId);
@@ -318,7 +319,7 @@ public sealed partial class ReaderMonthMarks(
                 }
 
                 var ofYearVersion = layouts?.IsYearVersion(versionId) == true;
-                var one = new ChangedNames { UnknownReadsMonths = elsewhere.UnknownReadsMonths };
+                var one = new ChangedNames { UnknownReadsMonths = pass.Run is not null };
                 var shared = SharedMonthColumns.IsShared(router, ofYearVersion, routed, snapshot, column);
                 if (shared && !column.IsMonthColumn)
                 {
@@ -350,7 +351,7 @@ public sealed partial class ReaderMonthMarks(
                 }
             }
 
-            await MarkAsync(documentId, (year * 100) + 1, (year * 100) + 99, readers, elsewhere, pass.Months, ct, rows: rows).ConfigureAwait(false);
+            await MarkYearAsync(documentId, year, readers, elsewhere, pass.Months, ct).ConfigureAwait(false);
             foreach (var (period, names) in months)
             {
                 await MarkAsync(documentId, period, period, readers, names, pass.Months, ct).ConfigureAwait(false);
@@ -399,7 +400,7 @@ public sealed partial class ReaderMonthMarks(
     /// </summary>
     private async Task MarkAsync(
         long documentId, int from, int to, MethodologyReaders readers, ChangedNames changed, IReadOnlySet<int> except, CancellationToken ct,
-        HashSet<(int, int)>? marked = null, IReadOnlyCollection<(int PeriodKey, long RowId)>? rows = null)
+        HashSet<(int, int)>? marked = null, HashSet<(int PeriodKey, long RowId)>? rows = null)
     {
         HashSet<int> methodologies = readers.Of(changed);
         if (methodologies.Count == 0)
@@ -420,14 +421,14 @@ public sealed partial class ReaderMonthMarks(
             _markedByRun.UnionWith(found.Select(m => (documentId, m.PeriodKey, m.SheetDefId)));
         }
 
-        var missing = found.FindAll(m => !m.IsMarked && marked?.Add((m.PeriodKey, m.SheetDefId)) != false);
-
+        var missing = found.FindAll(m => !m.IsMarked && marked?.Contains((m.PeriodKey, m.SheetDefId)) != true);
         if (missing.Count > 0 && rows is { Count: > 0 } && rows.All(r => r.RowId != UnknownRow))
         {
             var without = await MonthsWithoutAsync(documentId, [.. missing.Select(m => m.PeriodKey).Distinct()], rows, ct).ConfigureAwait(false);
             missing.RemoveAll(m => without.Contains(m.PeriodKey));
         }
 
+        marked?.UnionWith(missing.Select(m => (m.PeriodKey, m.SheetDefId)));
         var year = _pass?.Run?.Year;
         foreach (var part in missing.GroupBy(m => year?.Done.Contains(m.PeriodKey) == false).ToList())
         {
