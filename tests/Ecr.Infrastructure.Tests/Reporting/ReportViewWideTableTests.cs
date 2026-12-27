@@ -812,9 +812,6 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         {
             var all = (await QueryAsync($"SELECT name FROM sys.columns WHERE object_id = OBJECT_ID(N'rpt.[{view}]') ORDER BY column_id")).Select(r => (string)r[0]!).ToList();
             var names = all.Where(c => c.Contains("_Name_", StringComparison.Ordinal) || c.StartsWith("_SheetName_", StringComparison.Ordinal)).ToList();
-            Assert.All(names.GroupBy(n => n[..n.LastIndexOf('_')], StringComparer.Ordinal), g => Assert.Equal(languages.Count, g.Count()));   // in all languages or in none
-            var most = (Links + 1) * languages.Count;
-            Assert.True(named switch { "all" => names.Count == most, "none" => names.Count == 0, _ => names.Count > 0 && names.Count < most }, $"{view}: {names.Count} names of {most}, expected {named}");
             Assert.Equal(numbers, all.Count(c => c.Length == 4 && c[0] == 'E'));
 
             var list = string.Join(", ", all.Select(c => $"[{c}]"));
@@ -831,6 +828,10 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
                 Same(values.Where(e => e.Value is not null).ToDictionary(e => e.Key, e => e.Value, StringComparer.Ordinal), row);
                 Assert.All(names, n => Assert.Equal(new string('n', 72) + n[(n.LastIndexOf('_') + 1)..], row[n]));
             }
+
+            Assert.All(names.GroupBy(n => n[..n.LastIndexOf('_')], StringComparer.Ordinal), g => Assert.Equal(languages.Count, g.Count()));   // in all languages or in none
+            var most = (Links + 1) * languages.Count;
+            Assert.True(named switch { "all" => names.Count == most, "none" => names.Count == 0, _ => names.Count > 0 && names.Count < most }, $"{view}: {names.Count} names of {most}, expected {named}");
         }
 
         Assert.Equal(named != "all", said.Contains("a row of 8060 bytes", StringComparison.Ordinal) && said.Contains($"L{Links:000}_Name_{languages[0]}", StringComparison.Ordinal));
