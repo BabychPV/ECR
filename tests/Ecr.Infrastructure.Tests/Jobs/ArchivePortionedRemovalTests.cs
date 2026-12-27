@@ -22,6 +22,8 @@ public sealed class ArchivePortionedRemovalTests(SqlServerFixture sql)
     private const int SwitchPeriod = 204205;
     private const int BusyPeriod = 204206;
     private const int FirstRunPeriod = 204207;
+    private const int BackPeriod = 204208;
+    private const int CutPeriod = 204209;
 
     /// <summary>More locks than this in one statement and SQL Server locks the whole table.</summary>
     private const int EscalationThreshold = 5000;
@@ -55,7 +57,7 @@ public sealed class ArchivePortionedRemovalTests(SqlServerFixture sql)
         try
         {
             using var stop = new CancellationTokenSource();
-            var reading = LongestReadAsync(stop.Token);
+            var reading = LongestAsync("SELECT COUNT(*) FROM (SELECT TOP (10) Id FROM doc.TableRow) AS r", stop.Token);
             await ArchiveAsync(doc.ProjectId, LongPeriod);
             await stop.CancelAsync();
             var longest = await reading;
@@ -170,6 +172,121 @@ public sealed class ArchivePortionedRemovalTests(SqlServerFixture sql)
         Assert.Equal(report, await ReportAsync(doc));
         Assert.Equal(0, await CountAsync("arc.CalculationResult", ReturnPeriod));
         Assert.Equal(0, await CountAsync("arc.CalcSnapshotPeriod", ReturnPeriod));
+    }
+
+    /// <summary>The way back: whoever writes results of another month does not wait until a big month is back. The delay is in the first insert.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "H04")]
+    public async Task Results_come_back_in_small_transactions_and_a_writer_of_another_month_does_not_wait()
+    {
+        const int extra = 12_000;
+        var (doc, _) = await ArrangeAsync(BackPeriod, extra);
+        var live = await LiveAsync(doc);
+        var report = await ReportAsync(doc);
+        await ArchiveAsync(doc.ProjectId, BackPeriod);
+        var returned = false;
+        await ExecuteAsync("""
+            DROP TABLE IF EXISTS dbo.H04Back;
+            CREATE TABLE dbo.H04Back (Tx bigint NOT NULL, Added int NOT NULL);
+            """);
+        await ExecuteAsync($"""
+            CREATE TRIGGER calc.TR_H04Back ON calc.CalculationResult AFTER INSERT AS
+            BEGIN
+                SET NOCOUNT ON;
+                DECLARE @n int = (SELECT COUNT(*) FROM inserted WHERE PeriodKey = {BackPeriod});
+                IF @n = 0 RETURN;
+                IF NOT EXISTS (SELECT 1 FROM dbo.H04Back) WAITFOR DELAY '00:00:06';
+                INSERT INTO dbo.H04Back (Tx, Added) VALUES (CURRENT_TRANSACTION_ID(), @n);
+            END
+            """);
+        try
+        {
+            using var stop = new CancellationTokenSource();
+            var writing = LongestAsync($"UPDATE calc.CalculationResult SET Value = Value WHERE PeriodKey = {LongPeriod} AND Id = -1;", stop.Token);
+            await RestoreAsync(doc.ProjectId, BackPeriod);
+            returned = true;
+            await stop.CancelAsync();
+            var longest = await writing;
+
+            var largest = await ScalarAsync<int>("SELECT MAX(s.N) FROM (SELECT SUM(Added) AS N FROM dbo.H04Back GROUP BY Tx) AS s");
+            Assert.Equal(extra + 2, await ScalarAsync<int>("SELECT SUM(Added) FROM dbo.H04Back"));
+            Assert.True(
+                largest < EscalationThreshold && longest < TimeSpan.FromSeconds(5),
+                $"rows in one transaction: {largest}; longest wait of a writer: {longest.TotalSeconds:F1} s");
+            Assert.Equal(live, await LiveAsync(doc));
+            Assert.Equal(report, await ReportAsync(doc));
+        }
+        finally
+        {
+            await ExecuteAsync("DROP TRIGGER IF EXISTS calc.TR_H04Back; DROP TABLE IF EXISTS dbo.H04Back;");
+            if (!returned)
+            {
+                await RestoreAsync(doc.ProjectId, BackPeriod);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The return is cut off between two portions and nothing cleans up after it (the caller is gone). The archive is still the answer, and the
+    /// next return adds only what is missing.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "H04")]
+    public async Task A_return_cut_off_between_two_portions_leaves_the_same_numbers_and_the_next_one_goes_on()
+    {
+        const int extra = 5_000;
+        var (doc, seed) = await ArrangeAsync(CutPeriod, extra);
+        var live = await LiveAsync(doc);
+        var report = await ReportAsync(doc);
+        await ArchiveAsync(doc.ProjectId, CutPeriod);
+        await ClearStopAsync();
+        await ExecuteAsync("CREATE SEQUENCE dbo.H04Turn AS int START WITH 1;");
+        await ExecuteAsync($"""
+            CREATE TRIGGER calc.TR_H04Stop ON calc.CalculationResult AFTER INSERT AS
+            BEGIN
+                SET NOCOUNT ON;
+                IF NOT EXISTS (SELECT 1 FROM inserted WHERE PeriodKey = {CutPeriod}) RETURN;
+                DECLARE @turn int = NEXT VALUE FOR dbo.H04Turn;
+                IF @turn = 2 WAITFOR DELAY '00:02:00';
+            END
+            """);
+        try
+        {
+            await using (var caller = new SqlConnection(sql.ConnectionString + ";Pooling=false"))
+            {
+                await caller.OpenAsync();
+                await using var command = caller.CreateCommand();
+                command.CommandText = $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {CutPeriod}, @ToPeriodKey = {CutPeriod};";
+                command.CommandTimeout = 300;
+                using var cut = new CancellationTokenSource();
+                var returning = command.ExecuteNonQueryAsync(cut.Token);
+                while (!returning.IsCompleted && await LiveCountAsync(seed) == 0)
+                {
+                    await Task.Delay(50);
+                }
+
+                await cut.CancelAsync();
+                Assert.NotNull(await Record.ExceptionAsync(() => returning));
+            }
+
+            Assert.InRange(await LiveCountAsync(seed), 1, extra + 1);
+            Assert.Equal(extra + 2, await CountAsync("arc.CalculationResult", CutPeriod));
+            Assert.Equal(report, await ReportAsync(doc));
+        }
+        finally
+        {
+            await ClearStopAsync();
+            await RestoreAsync(doc.ProjectId, CutPeriod);
+            await ExecuteAsync($"UPDATE itg.ArchiveRun SET Status = N'Failed' WHERE ProjectId = {doc.ProjectId} AND Status = N'Running';");
+        }
+
+        Assert.Equal(live, await LiveAsync(doc));
+        Assert.Equal(report, await ReportAsync(doc));
+        Assert.Equal(0, await CountAsync("arc.CalcSnapshotPeriod", CutPeriod));
     }
 
     /// <summary>
@@ -364,7 +481,7 @@ public sealed class ArchivePortionedRemovalTests(SqlServerFixture sql)
             """);
 
     /// <summary>The longest read of a document table while the token is not cancelled.</summary>
-    private async Task<TimeSpan> LongestReadAsync(CancellationToken stop)
+    private async Task<TimeSpan> LongestAsync(string statement, CancellationToken stop)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync(CancellationToken.None);
@@ -372,7 +489,7 @@ public sealed class ArchivePortionedRemovalTests(SqlServerFixture sql)
         while (!stop.IsCancellationRequested)
         {
             await using var command = connection.CreateCommand();
-            command.CommandText = "SELECT COUNT(*) FROM (SELECT TOP (10) Id FROM doc.TableRow) AS r";
+            command.CommandText = statement;
             command.CommandTimeout = 300;
             var watch = Stopwatch.StartNew();
             _ = await command.ExecuteScalarAsync(CancellationToken.None);
