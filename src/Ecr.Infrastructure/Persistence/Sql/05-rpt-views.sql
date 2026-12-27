@@ -133,15 +133,17 @@ SELECT MAX(up.MonthNumber) AS MonthNumber FROM up;
 GO
 
 -- The same for the rows under a row: its own month is read by its key, and only without one the rows above it are gone through. The recursion costs
--- some thirty pages a row, and nearly every row stands right under the row that has the month.
+-- some thirty pages a row, and nearly every row stands right under the row that has the month. A deleted row above gives its key and no month.
 CREATE OR ALTER FUNCTION rpt.fn_MonthUnder (@ParentRowDefId int)
 RETURNS TABLE
 AS
 RETURN
-SELECT CASE WHEN p.MonthNumber IS NOT NULL OR p.ParentRowDefId IS NULL THEN p.MonthNumber
+SELECT p.RowKey,
+       CASE WHEN p.IsDeleted = 1 THEN NULL
+            WHEN p.MonthNumber IS NOT NULL OR p.ParentRowDefId IS NULL THEN p.MonthNumber
             ELSE (SELECT u.MonthNumber FROM rpt.fn_MonthAbove(p.ParentRowDefId) AS u) END AS MonthNumber
-  FROM cfg.RowDef AS p
- WHERE p.Id = @ParentRowDefId AND p.IsDeleted = 0;
+  FROM cfg.RowDef AS p WITH (FORCESEEK)
+ WHERE p.Id = @ParentRowDefId;
 GO
 
 -- The languages the names of the rows are written in, a table each. Nobody lists the languages of a template elsewhere, nor does this file.
@@ -157,8 +159,11 @@ SELECT LOWER(k.Written) COLLATE Latin1_General_BIN2 AS Lang, k.Written
  WHERE LEN(k.Written) BETWEEN 1 AND 40 AND k.Written NOT LIKE N'%[^A-Za-z0-9_-]%';
 GO
 
--- The columns of a fixed row for a table view (rwd - its cfg.RowDef, joined last by its unique key: a report that asks for none of these columns
--- does not read it). '' - the table has no fixed rows. Its names follow, with the other names (rpt.fn_NameColumnsSql).
+-- The columns of a fixed row for a table view (rwd - its cfg.RowDef, rup - the row above it, joined last by their unique keys: a report that
+-- asks for none of these columns reads neither). '' - the table has no fixed rows. Its names follow, with the other names (rpt.fn_NameColumnsSql).
+-- F257: both rows by FORCESEEK. Where the server expects few rows of the view (statistics of the time before a load) it read ALL fixed rows for each
+-- row of the view: 1 080 000 for 3 600 rows and 300 fixed ones, 0.47 s of processor instead of 0.06 s.
+-- The price: with good statistics 14 538 pages and 58 ms for these rows, where reading the fixed rows once took 1 340 and 48.
 CREATE OR ALTER FUNCTION rpt.fn_RowColumnsSql (@TableDefIds nvarchar(max))
 RETURNS nvarchar(max)
 AS
@@ -166,9 +171,8 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM cfg.RowDef AS rd JOIN OPENJSON(N'[' + @TableDefIds + N']') AS j ON CAST(j.[value] AS int) = rd.TableDefId)
         RETURN N'';
     RETURN N',
-       (SELECT rup.RowKey FROM cfg.RowDef AS rup WHERE rup.Id = rwd.ParentRowDefId) AS _RowParentKey,
-       CASE WHEN rwd.MonthNumber IS NOT NULL OR rwd.ParentRowDefId IS NULL OR rwd.IsDeleted = 1 THEN rwd.MonthNumber
-            ELSE (SELECT rmo.MonthNumber FROM rpt.fn_MonthUnder(rwd.ParentRowDefId) AS rmo) END AS _RowMonth,
+       rup.RowKey AS _RowParentKey,
+       CASE WHEN rwd.MonthNumber IS NOT NULL OR rwd.ParentRowDefId IS NULL OR rwd.IsDeleted = 1 THEN rwd.MonthNumber ELSE rup.MonthNumber END AS _RowMonth,
        CAST(CASE WHEN tot.RowDefId IS NOT NULL THEN N''Total''
                  ELSE CASE rwd.RowKind WHEN 0 THEN N''Group'' WHEN 1 THEN N''Item'' WHEN 2 THEN N''Balance'' WHEN 3 THEN N''Note'' WHEN 4 THEN N''Header'' END END AS nvarchar(10)) AS _RowKind';
 END;
@@ -2534,7 +2538,8 @@ LEFT JOIN doc.DocumentSheet AS dsh ON dsh.Id = ti.SheetCopyId' + @sheetGroupJoin
        r.Id AS _RowId, r.RowKey AS _RowKey, r.Ordinal AS _RowOrdinal', @select, @copyCols, @rowCols, @nameCols, N'
 ', @fromSql, N'
 LEFT JOIN rpt.fn_RecalculatedAfterSubmission() AS ras ON ras.ApprovalStateId = a.Id', @lateJoin, @sheetGroupJoin, @joins, CASE WHEN @rowCols <> N'' THEN N'
-LEFT JOIN cfg.RowDef AS rwd ON rwd.TableDefId = ti.TableDefId AND rwd.RowKey = r.RowKey
+LEFT JOIN cfg.RowDef AS rwd WITH (FORCESEEK (UQ_RowDef (TableDefId, RowKey))) ON rwd.TableDefId = ti.TableDefId AND rwd.RowKey = r.RowKey
+OUTER APPLY rpt.fn_MonthUnder(rwd.ParentRowDefId) AS rup
 LEFT JOIN rpt.fn_TotalRows() AS tot ON tot.RowDefId = rwd.Id' ELSE N'' END, N'
 WHERE ti.TableDefId = ', CAST(@id AS nvarchar(10)),
 -- b14 (D-579, review L-7): a PerPeriodInstance table of a YearWithMonthColumns version is year-scoped (all values live in
@@ -4117,7 +4122,8 @@ N'SELECT p.Id AS _ProjectId, p.Code AS _ProjectCode,
        ISNULL(ras.Marked, 0) AS _RecalculatedAfterSubmission', @rowCols, @nameCols, N'
 ', @fromSql, N'
 LEFT JOIN rpt.fn_RecalculatedAfterSubmission() AS ras ON ras.ApprovalStateId = a.Id', @lateJoin, @sheetGroupJoin, @joins, CASE WHEN @rowCols <> N'' THEN N'
-LEFT JOIN cfg.RowDef AS rwd ON rwd.TableDefId = ti.TableDefId AND rwd.RowKey = r.RowKey
+LEFT JOIN cfg.RowDef AS rwd WITH (FORCESEEK (UQ_RowDef (TableDefId, RowKey))) ON rwd.TableDefId = ti.TableDefId AND rwd.RowKey = r.RowKey
+OUTER APPLY rpt.fn_MonthUnder(rwd.ParentRowDefId) AS rup
 LEFT JOIN rpt.fn_TotalRows() AS tot ON tot.RowDefId = rwd.Id' ELSE N'' END, N'
 WHERE ti.TableDefId IN (', @tids, N')',
              -- b14 (D-579, review L-7): empty mirror rows of year-scoped PerPeriodInstance tables, and what the page does not show (as in the versioned view)
