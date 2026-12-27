@@ -683,8 +683,8 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
                     links * 2 * languages,
                     (int)(await QueryAsync($"SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'rpt.[{view}]') AND name LIKE N'[LU]00_[_]Name[_]%'"))[0][0]!);
                 var plan = await PlanAsync($"SELECT * FROM rpt.[{view}]");
-                var lookups = Regex.Matches(plan, "<Object [^>]*Table=\"\\[(RegistryEntry|Unit)\\]\"").Count;
-                var joins = Regex.Matches(plan, "<RelOp [^>]*LogicalOp=\"[^\"]*(Join|Apply)\"").Count;
+                var lookups = Regex.Count(plan, "<Object [^>]*Table=\"\\[(RegistryEntry|Unit)\\]\"");
+                var joins = Regex.Count(plan, "<RelOp [^>]*LogicalOp=\"[^\"]*(Join|Apply)\"");
                 Assert.True(joins > 0, "no join in the plan");
                 if (!found.TryGetValue(suffix, out var list))
                 {
@@ -702,7 +702,7 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         });
     }
 
-    /// <summary>Every link and unit has its own name in every language: two of one record, one that is empty, records without a name of their own.</summary>
+    /// <summary>Every link and unit has its own name in every language: two of one record, one that is empty, a deleted record, records without a name of their own.</summary>
     [Fact]
     [Trait("Requirement", "rpt-names-plan")]
     public async Task Each_link_and_unit_of_a_row_has_its_own_name()
@@ -728,6 +728,8 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
             INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueUnitId)
             SELECT 209901, {{r1}}, cd.Id, {{v.TableId}}, CASE cd.Code WHEN N'U001' THEN (SELECT MIN(Id) FROM uom.Unit) ELSE (SELECT MAX(Id) FROM uom.Unit) END
               FROM cfg.ColumnDef AS cd WHERE cd.TableDefId = {{v.TableId}} AND cd.Code IN (N'U001', N'U003');
+            -- A record deleted later keeps its name in the rows that have it.
+            UPDATE dic.RegistryEntry SET IsDeleted = 1, IsActive = 0, DeletedAt = '2099-02-01', DeletedByUserId = 1 WHERE RegistryDefId = @reg AND Code = N'B';
             """);
         await GenerateAsync(v.VersionId, routing: false);
 
