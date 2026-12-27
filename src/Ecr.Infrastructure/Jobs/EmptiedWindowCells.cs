@@ -430,7 +430,7 @@ internal static class EmptiedWindowCells
                                   || reopened.Contains((f.DocumentId, f.CellPeriod)));
     }
 
-    private static object[] Shared(bool allYearTables) =>
+    internal static object[] Shared(bool allYearTables) =>
     [
         new SqlParameter("@allYearTables", SqlDbType.Bit) { Value = allYearTables },
         new SqlParameter("@yearLayout", SqlDbType.TinyInt) { Value = (byte)TemplateLayout.YearWithMonthColumns },

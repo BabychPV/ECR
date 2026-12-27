@@ -2,6 +2,7 @@
 using System.Data;
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Ecr.Application.Documents;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Workflow;
@@ -291,8 +292,45 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
             w, "ext.RowWindowValue", 100, 19_900, true,
             n => WindowValuesAsync(w.Db, n, map: 1_000_002, 201901),
             async () => Assert.Empty(await EmptiedWindowCells.TablesAsync(w.Db, false, 100, DateTime.UtcNow, null, CancellationToken.None)),
-            seeks: open);
+            seeks: open,
+            count: () => PagesOfTableAsync(
+                w.Db, "RowWindowValue", EmptiedWindowCells.TablesSql,
+                [
+                    .. EmptiedWindowCells.Shared(false).Cast<SqlParameter>(), new("@take", SqlDbType.Int) { Value = 100 },
+                    new("@now", SqlDbType.DateTime2) { Value = DateTime.UtcNow }, new("@closed", SqlDbType.NVarChar, -1) { Value = "[]" },
+                ]));
     }
+
+    /// <summary>
+    /// The pages of one table alone. This text makes temporary tables, so the server makes its plan anew at every call and reads its own tables for it:
+    /// 1,500 pages, a hundred more or less each time.
+    /// </summary>
+    private static async Task<long> PagesOfTableAsync(EcrDbContext db, string table, string text, SqlParameter[] parameters)
+    {
+        var connection = (SqlConnection)db.Database.GetDbConnection();
+        var messages = new List<string>();
+        void Keep(object sender, SqlInfoMessageEventArgs args) => messages.Add(args.Message);
+        connection.InfoMessage += Keep;
+        try
+        {
+            await using var command = connection.CreateCommand();
+            command.Transaction = (SqlTransaction)db.Database.CurrentTransaction!.GetDbTransaction();
+            command.CommandText = $"SET LANGUAGE us_english; SET STATISTICS IO ON;\n{text}\nSET STATISTICS IO OFF;";
+            command.Parameters.AddRange(parameters);
+            await command.ExecuteNonQueryAsync(); // The messages do not reach an asynchronous reader.
+        }
+        finally
+        {
+            connection.InfoMessage -= Keep;
+        }
+
+        var reads = messages.SelectMany(m => Reads().Matches(m)).Where(m => m.Groups[1].Value == table).ToList();
+        Assert.NotEmpty(reads);
+        return reads.Sum(m => long.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture));
+    }
+
+    [GeneratedRegex(@"Table '(\w+)[^']*'\. Scan count \d+, logical reads (\d+)", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex Reads();
 
     private static Task<int> WindowValuesAsync(EcrDbContext db, int count, int map, int period)
         => db.Database.ExecuteSqlAsync($"""
@@ -327,21 +365,32 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
               FROM (SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n;
             """);
 
-    private async Task CompareAsync(World w, string table, int few, int more, bool freshStatistics, Func<int, Task> add, Func<Task> ask, int seeks = 0)
+    private async Task CompareAsync(World w, string table, int few, int more, bool freshStatistics, Func<int, Task> add, Func<Task> ask, int seeks = 0, Func<Task<long>>? count = null)
     {
         var refresh = $"UPDATE STATISTICS {table};";
         await add(few);
         await w.Db.Database.ExecuteSqlRawAsync(refresh);
-        var small = await PagesAsync(w.Db, ask);
+        var small = await CountAsync();
         await add(more);
         if (freshStatistics)
         {
             await w.Db.Database.ExecuteSqlRawAsync(refresh);
         }
 
-        var large = await PagesAsync(w.Db, ask);
+        var large = await CountAsync();
         output.WriteLine($"{table}, {few} -> {few + more}: {small} -> {large} pages");
         Assert.True(large <= small + Deeper + seeks, $"{table}, {few} -> {few + more}: {small} -> {large} pages");
+
+        async Task<long> CountAsync()
+        {
+            if (count is null)
+            {
+                return await PagesAsync(w.Db, ask);
+            }
+
+            await ask();
+            return await count();
+        }
     }
 
     private static async Task<long> PagesAsync(EcrDbContext db, Func<Task> ask)
