@@ -167,6 +167,34 @@ public sealed class TemplateOutputConnectorTests
         Assert.All(answer.Left, line => Assert.Equal((5, 7), (line.ColumnNamesL10n.Count, line.Columns)));
     }
 
+    /// <summary>A result in kg: a column in t takes it, one in m3 does not, and one without a unit is not compared.</summary>
+    [Theory]
+    [InlineData(2, null)]
+    [InlineData(3, UnconnectedReason.OtherUnit)]
+    [InlineData(null, null)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public async Task A_column_in_a_unit_of_another_dimension_is_not_connected(int? columnUnitId, UnconnectedReason? expected)
+    {
+        Column(1, "OUT_A", unitId: columnUnitId);
+        Script(5, "rows from T1;\noutput OUT_A: kg = 1;");
+
+        Assert.Equal([expected], await ReasonsAsync());
+    }
+
+    private static IUnitCatalog Units()
+    {
+        var units = Substitute.For<IUnitCatalog>();
+        units.GetAsync(Arg.Any<CancellationToken>()).Returns(new UnitCatalogSnapshot(
+            new Dictionary<string, UnitRef>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["kg"] = new(1, "kg", 1, DimensionCode: "Mass"),
+                ["t"] = new(2, "t", 1, 1000m, DimensionCode: "Mass"),
+                ["m3"] = new(3, "m3", 2, DimensionCode: "Volume"),
+            },
+            new Dictionary<string, int>(StringComparer.Ordinal)));
+        return units;
+    }
+
     private async Task<UnconnectedReason?[]> ReasonsAsync()
     {
         _store.ListUnconnectedColumnsAsync(VersionId, Arg.Any<CancellationToken>()).Returns(_columns);
@@ -177,7 +205,7 @@ public sealed class TemplateOutputConnectorTests
         _methodologies.FindLiveTablesByCodesAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns([]);
         var connector = new TemplateOutputConnector(
             _store, Substitute.For<ICalculationBindingStore>(), _methodologies, MonthColumnCodes.Default,
-            new TestClock(new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc)), _graph);
+            new TestClock(new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc)), _graph, units: Units());
 
         var plan = await connector.PlanAsync(VersionId, CancellationToken.None);
         return [.. plan.Columns.Select(c => c.Reason)];
@@ -185,7 +213,7 @@ public sealed class TemplateOutputConnectorTests
 
     private void Column(
         int id, string code, int? month = null, string[]? holds = null, bool repeated = false,
-        TemplateLayout layout = TemplateLayout.PerMonthCopies)
+        TemplateLayout layout = TemplateLayout.PerMonthCopies, int? unitId = null)
     {
         _columns.Add(new UnconnectedColumn(
             7, "TPL", layout, Name("Sheet"), 100, "T1", Name("Table"), TableLayoutKind.PerPeriodInstance, repeated, id, Name(code),
@@ -194,7 +222,7 @@ public sealed class TemplateOutputConnectorTests
         _tables.Clear();
         _tables.Add(table with
         {
-            Columns = [.. table.Columns, new LiveColumn(id, code, CellDataType.Calculated, month is not null, (byte?)month, null)],
+            Columns = [.. table.Columns, new LiveColumn(id, code, CellDataType.Calculated, month is not null, (byte?)month, unitId)],
             MonthLinks = [.. table.MonthLinks, .. (holds ?? []).Select(name => new MonthLink(name, month!.Value, id))],
         });
     }

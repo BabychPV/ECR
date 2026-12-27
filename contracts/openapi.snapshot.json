@@ -2617,6 +2617,7 @@
           "OutputWithoutColumn",
           "NotConnected",
           "MonthNotLinked",
+          "OtherUnit",
           "SwitchedOff",
           "Condition",
           "OtherTable",
@@ -50556,7 +50557,8 @@
           "ChangedByPerson",
           "SeveralTemplates",
           "YearColumn",
-          "Cycle"
+          "Cycle",
+          "OtherUnit"
         ]
       },
       "UncoveredColumn": {

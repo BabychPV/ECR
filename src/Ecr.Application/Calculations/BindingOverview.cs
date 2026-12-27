@@ -57,6 +57,7 @@ public sealed class BindingOverview
     /// <param name="monthCodes">Naming of month columns that the template does not link.</param>
     /// <param name="today">Date the script version is chosen for.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <param name="units">Units, to name a result and a column that cannot be converted; <c>null</c> - not compared.</param>
     /// <exception cref="NotFoundException">There is no such methodology.</exception>
     public static async Task<BindingOverview> LoadAsync(
         int methodologyId,
@@ -66,7 +67,8 @@ public sealed class BindingOverview
         IMethodologyStore methodologies,
         MonthColumnCodes monthCodes,
         DateOnly today,
-        CancellationToken ct)
+        CancellationToken ct,
+        IUnitCatalog? units = null)
     {
         ArgumentNullException.ThrowIfNull(bindings);
         ArgumentNullException.ThrowIfNull(drafts);
@@ -106,6 +108,10 @@ public sealed class BindingOverview
                 .ConfigureAwait(false))
             .ToDictionary(v => v.TemplateId);
 
+        var catalog = units is not null && script is not null && facts.Any(f => f.ColumnUnitId is not null)
+            ? await units.GetAsync(ct).ConfigureAwait(false)
+            : null;
+
         return new BindingOverview(script, monthCodes)
         {
             Current = current,
@@ -115,7 +121,7 @@ public sealed class BindingOverview
                 .. facts
                     .Where(f => tables.ContainsKey(f.TableDefId))
                     .Select(f => new ClassifiedBinding(f, tables[f.TableDefId], StateOf(
-                        f, tables[f.TableDefId], script, monthNames[f.TableDefId])))
+                        f, tables[f.TableDefId], script, monthNames[f.TableDefId], catalog)))
                     .OrderByDescending(b => IsCurrent(b.Table.Version, current))
                     .ThenByDescending(b => b.Table.Version.PublishedAt)
                     .ThenByDescending(b => b.Table.Version.Id)
@@ -167,7 +173,7 @@ public sealed class BindingOverview
         => current.TryGetValue(version.TemplateId, out var latest) && latest.Id == version.Id;
 
     private static BindingState StateOf(
-        BindingFact fact, BoundTable table, ScriptRule? script, MonthColumnNames monthNames)
+        BindingFact fact, BoundTable table, ScriptRule? script, MonthColumnNames monthNames, UnitCatalogSnapshot? catalog)
     {
         if (fact.IsColumnDeleted || table.IsDeleted)
         {
@@ -187,6 +193,14 @@ public sealed class BindingOverview
         if (!script.OutputCodes.Contains(fact.OutputCode))
         {
             return BindingState.OutputMissing;
+        }
+
+        if (catalog is not null
+            && script.OutputUnits.TryGetValue(fact.OutputCode, out var unitCode)
+            && catalog.Units.TryGetValue(unitCode, out var unit)
+            && OutputColumnUnits.AreOfOtherDimension(unit.Id, fact.ColumnUnitId, catalog))
+        {
+            return BindingState.OtherUnit;
         }
 
         if (fact.MatchJson != ScriptOutputColumns.WholeTable
@@ -341,6 +355,11 @@ public sealed class BindingOverview
 
         /// <summary>The same outputs for a search.</summary>
         public HashSet<string> OutputCodes { get; } = script.Outputs.Select(o => o.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Unit of each output.</summary>
+        public Dictionary<string, string> OutputUnits { get; } = script.Outputs
+            .GroupBy(o => o.Code, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().UnitCode, StringComparer.OrdinalIgnoreCase);
 
         /// <summary>The script the page calls current: in force on the date, otherwise the newest draft, otherwise the newest.</summary>
         /// <param name="methodology">Methodology with its versions.</param>

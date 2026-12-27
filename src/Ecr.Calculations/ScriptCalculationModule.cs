@@ -247,6 +247,8 @@ public sealed class ScriptCalculationModule(
             SourceDocuments: sourceValues)
         {
             ReferenceStreams = referenceStreams,
+            OutputUnits = await JobBatchedReads
+                .OutputUnitsAsync(bindingStore, unitCatalog, methodology.MethodologyId, ct).ConfigureAwait(false),
         };
     }
 

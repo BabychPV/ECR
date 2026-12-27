@@ -163,6 +163,7 @@ public sealed class CalculationInputBuilder(
                 FlareEventArguments.Derive(arguments))
             {
                 ActivityAliases = activityAliases,
+                TableDefId = instance.TableDefId,
             });
         }
 

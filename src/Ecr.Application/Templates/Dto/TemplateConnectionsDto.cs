@@ -26,6 +26,9 @@ public enum UnconnectedReason
 
     /// <summary>The documents would read their own results.</summary>
     Cycle,
+
+    /// <summary>The result and the column are in units of different dimensions.</summary>
+    OtherUnit,
 }
 
 /// <summary>What the publication of a template version connects by itself, before the press and after it.</summary>

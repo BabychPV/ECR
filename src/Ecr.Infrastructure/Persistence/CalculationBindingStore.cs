@@ -39,6 +39,9 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
     /// <summary>✎ DESIGN-calc-speedup P1: tag of the SQL command for output scales (single and batch).</summary>
     public const string OutputScalesTag = "ECR calc: output scales";
 
+    /// <summary>Tag of the SQL command for the columns in another unit than their result.</summary>
+    public const string OutputColumnUnitsTag = "ECR calc: units of result columns";
+
     /// <inheritdoc />
     /// <remarks>
     /// ⚠ Tracked deliberately: exactly this row is changed in place by a repeated <c>PUT</c>,
@@ -76,7 +79,7 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
         => await db.ColumnDefs
             .AsNoTracking()
             .Where(c => c.Id == columnDefId && !c.IsDeleted)
-            .Select(c => new BoundColumnRef(c.TableDefId, c.Code, c.DataType, c.HeaderL10n))
+            .Select(c => new BoundColumnRef(c.TableDefId, c.Code, c.DataType, c.HeaderL10n, c.UnitId))
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
 
@@ -100,7 +103,7 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
                 orderby binding.ColumnDefId, binding.OutputCode
                 select new BindingFact(
                     binding.Id, column.TableDefId, column.Id, column.Code, column.DataType, column.IsMonthColumn, column.MonthNumber,
-                    column.IsDeleted, binding.OutputCode, binding.MatchJson, binding.IsActive))
+                    column.IsDeleted, binding.OutputCode, binding.MatchJson, binding.IsActive, column.UnitId))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -571,6 +574,54 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
         }
 
         return result;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// One command per job, as the scales. The bindings are made distinct first (twelve month columns are one row), then compared with what the versions
+    /// declare; a methodology whose results are in the units of their columns gives no rows.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">There are more pairs than the ceiling.</exception>
+    public async Task<IReadOnlyDictionary<int, IReadOnlyList<OutputColumnUnit>>> ListOutputColumnUnitsAsync(
+        IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(methodologyIds);
+        var ids = methodologyIds.Distinct().Order().ToList();
+        if (ids.Count == 0)
+        {
+            return new Dictionary<int, IReadOnlyList<OutputColumnUnit>>();
+        }
+
+        var pairs = (
+                from binding in db.CalculationBindings.AsNoTracking()
+                where ids.Contains(binding.MethodologyId) && binding.IsActive
+                join column in db.ColumnDefs.AsNoTracking()
+                    on binding.ColumnDefId equals column.Id
+                where !column.IsDeleted && column.DataType == CellDataType.Calculated && column.UnitId != null
+                select new { binding.MethodologyId, binding.OutputCode, column.TableDefId, UnitId = column.UnitId!.Value })
+            .Distinct();
+        var ceiling = OutputScalePairsCap * ids.Count;
+        var rows = await pairs
+            .Where(p => db.MethodologyVersions.Any(v => v.MethodologyId == p.MethodologyId
+                && (db.MethodologyOutputs.Any(o => o.MethodologyVersionId == v.Id && o.Code == p.OutputCode && o.UnitId != p.UnitId)
+                    || db.MethodologyFormulas.Any(f => f.MethodologyVersionId == v.Id && f.Code == p.OutputCode
+                                                       && f.OutputUnitId != null && f.OutputUnitId != p.UnitId))))
+            .OrderBy(p => p.MethodologyId).ThenBy(p => p.OutputCode).ThenBy(p => p.TableDefId).ThenBy(p => p.UnitId)
+            .Take(ceiling + 1)
+            .TagWith(OutputColumnUnitsTag)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (rows.Count > ceiling)
+        {
+            throw new InvalidOperationException(
+                $"More than {ceiling} result columns are in another unit than their result: the list is not cut without a word.");
+        }
+
+        return rows
+            .GroupBy(r => r.MethodologyId)
+            .ToDictionary(
+                g => g.Key,
+                g => (IReadOnlyList<OutputColumnUnit>)[.. g.Select(r => new OutputColumnUnit(r.OutputCode, r.TableDefId, r.UnitId))]);
     }
 
     /// <inheritdoc />

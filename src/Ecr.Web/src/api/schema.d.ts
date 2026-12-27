@@ -43805,7 +43805,7 @@ export interface components {
          * @description How a binding, or a result without one, compares with what the program connects by itself.
          * @enum {unknown}
          */
-        BindingState: "Automatic" | "ColumnDeleted" | "OutputMissing" | "OutputWithoutColumn" | "NotConnected" | "MonthNotLinked" | "SwitchedOff" | "Condition" | "OtherTable" | "FormulaColumn" | "OtherName" | "NotCompared";
+        BindingState: "Automatic" | "ColumnDeleted" | "OutputMissing" | "OutputWithoutColumn" | "NotConnected" | "MonthNotLinked" | "OtherUnit" | "SwitchedOff" | "Condition" | "OtherTable" | "FormulaColumn" | "OtherName" | "NotCompared";
         /** @description Bindings of a methodology in short: what is automatic, and only what is not in detail. */
         BindingSummaryDto: {
             /** @description Script version the bindings are compared with; null when the methodology has none. */
@@ -66002,7 +66002,7 @@ export interface components {
          * @description Why a result column is not connected by the publication of a template version.
          * @enum {unknown}
          */
-        UnconnectedReason: "NoResult" | "SeveralResults" | "SwitchedOff" | "ChangedByPerson" | "SeveralTemplates" | "YearColumn" | "Cycle";
+        UnconnectedReason: "NoResult" | "SeveralResults" | "SwitchedOff" | "ChangedByPerson" | "SeveralTemplates" | "YearColumn" | "Cycle" | "OtherUnit";
         /** @description Колонка документа, за якою не стоїть нічого. */
         UncoveredColumn: {
             /** @description Код колонки. */

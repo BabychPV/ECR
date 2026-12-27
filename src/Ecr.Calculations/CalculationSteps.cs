@@ -22,6 +22,7 @@ internal static class CalculationSteps
     /// <param name="values">Куди пишеться.</param>
     /// <param name="version">Версія рядка — режим арифметики й ідентифікатор.</param>
     /// <param name="binding">Контекст прив'язки — масштаби колонок-приймачів.</param>
+    /// <param name="tableDefId">Table of the row: the unit of its column; <c>null</c> - the row is of no document.</param>
     /// <param name="numeric">Числова політика версії.</param>
     /// <param name="trace">Трейс рядка.</param>
     /// <param name="code">Код виходу або видимої формули.</param>
@@ -33,6 +34,7 @@ internal static class CalculationSteps
         List<CalculationOutputValue> values,
         MethodologyDescriptor version,
         CalculationBindingContext binding,
+        int? tableDefId,
         NumericPolicy numeric,
         TraceRecorder trace,
         string code,
@@ -89,6 +91,20 @@ internal static class CalculationSteps
             trace.Masked(code, null, number, masked.Reason);
         }
 
+        // The page shows the unit of the column: the number is stored in it, converted before it is rounded to the scale of that column.
+        var storedUnitId = binding.OutputUnits?.UnitFor(tableDefId, code, unitId) ?? unitId;
+        if (storedUnitId != unitId)
+        {
+            if (binding.OutputUnits!.Convert(number, unitId, storedUnitId) is not { } converted)
+            {
+                trace.OutputFailed(code, Expressions.ExpressionErrors.BadValue);
+                trace.Failed(code, null, Expressions.ExpressionErrors.BadValue);
+                return;
+            }
+
+            number = converted;
+        }
+
         // ⛔ Скільки знаків несе результат — КОНФІГУРАЦІЯ КОЛОНКИ, у
         // яку він потрапляє (рішення людини 2026-09-20), а не спільна
         // константа рушія. Колонка мовчить — беруться всі шістнадцять
@@ -106,7 +122,7 @@ internal static class CalculationSteps
             substance is null ? null : checked((int)substance.SubstanceEntryId),
             code,
             numeric.RoundOutput(number, scale),
-            unitId,
+            storedUnitId,
             kind));
     }
 
