@@ -83,7 +83,7 @@ internal sealed record ImporterFault(string? Library, string MessageKey, IReadOn
 /// <param name="Formulas">Those that are calculated by formulas; a library is not among them, it has no months of its own.</param>
 /// <param name="From">First day of the edition.</param>
 /// <param name="Until">The day on which a later edition of the library takes over; <c>null</c> - none.</param>
-/// <param name="Months">First days of the months not approved yet, for each importer that counts only through them; the newest version of a methodology is not
+/// <param name="Months">Last days of the periods not approved yet, for each importer that counts only through them; the newest version of a methodology is not
 /// here, it counts on every day.</param>
 internal sealed record LibraryImporters(
     IReadOnlyList<MethodologyReaderVersion> All, IReadOnlyList<MethodologyReaderVersion> Versions,
@@ -91,8 +91,8 @@ internal sealed record LibraryImporters(
     IReadOnlyDictionary<int, IReadOnlyList<DateOnly>> Months)
 {
     /// <summary>
-    /// Those of the days whose state some calculation can still meet: a month that is not approved has a day between this one and the next. A calculation
-    /// takes the versions of the last day of the month, or of the day of a row.
+    /// Those of the days whose state some calculation can still meet: a period that is not approved ends between this one and the next. A calculation
+    /// takes the versions of the last day of the period.
     /// </summary>
     /// <param name="versionId">Importer.</param>
     /// <param name="days">Days of the edition on which something changes for it, in order.</param>
@@ -104,11 +104,11 @@ internal sealed record LibraryImporters(
             return days;
         }
 
-        var end = next is null || Until < next ? Until : next;
+        var until = next is null || Until < next ? Until : next;
         return [.. days.Where((day, i) =>
         {
-            var last = i + 1 < days.Count ? days[i + 1] : end;
-            return months.Any(month => day < month.AddMonths(1) && (last is null || month < last));
+            var last = i + 1 < days.Count ? days[i + 1] : until;
+            return months.Any(end => day <= end && (last is null || end < last));
         })];
     }
 }
@@ -228,10 +228,11 @@ public sealed class RegistryFieldReaders(
         await TemplatesAsync(templates, shapes, Judge, result, ct).ConfigureAwait(false);
 
         var all = await store.ListMethodologyVersionsAsync(reaching, ct).ConfigureAwait(false);
-        var current = CurrentMethodologyVersions.Of(all, [.. months.Select(m => m.Start)]);
+        var current = CurrentMethodologyVersions.Of(all, [.. months.Select(m => m.End)]);
+        var startsOf = months.Select(m => (m.Start, m.End)).Distinct().ToLookup(m => m.End, m => m.Start);
         var suffixes = current.ToDictionary(
             v => v.Version.Id,
-            v => Range([.. v.Months.Select(d => d.ToString("yyyy-MM", CultureInfo.InvariantCulture))]));
+            v => Range([.. v.Months.SelectMany(end => startsOf[end]).Select(d => d.ToString("yyyy-MM", CultureInfo.InvariantCulture))]));
 
         var candidates = current.Where(v => v.Version.MayReadField).Select(v => v.Version).ToList();
         var scriptReads = await ScriptsAsync(candidates, all, shapes, known, readScripts, ct).ConfigureAwait(false);
@@ -346,12 +347,12 @@ public sealed class RegistryFieldReaders(
             ? []
             : (await store.ListMethodologyVersionsAsync(registryDefIds, ct).ConfigureAwait(false))
                 .Where(v => bound.Contains(v.MethodologyId)).ToList();
-        var current = CurrentMethodologyVersions.Of(versions, [.. months.Select(m => m.Start).Distinct()])
+        var current = CurrentMethodologyVersions.Of(versions, [.. months.Select(m => m.End).Distinct()])
             .Where(v => v.Months.Count > 0).ToList();
         var taken = current.Select(v => v.Version).ToList();
         var monthsOfVersion = current.ToDictionary(
             v => v.Version.Id,
-            v => (IReadOnlyList<int>)[.. months.Where(m => v.Months.Contains(m.Start)).Select(m => m.PeriodKey)]);
+            v => (IReadOnlyList<int>)[.. months.Where(m => v.Months.Contains(m.End)).Select(m => m.PeriodKey)]);
         var candidates = taken.Where(v => v.MayReadField).ToList();
         var scriptReads = (await ScriptsAsync(candidates, versions, shapes, new ScriptReadSet(), readScripts: true, ct).ConfigureAwait(false))!;
         foreach (var candidate in candidates)
@@ -643,7 +644,7 @@ public sealed class RegistryFieldReaders(
 
         var all = await store.ListMethodologyVersionsAsync([], ct).ConfigureAwait(false);
         var months = await store.ListUnapprovedMonthsAsync(clock.UtcNow, ct).ConfigureAwait(false);
-        var counted = CurrentMethodologyVersions.Of(all, [.. months.Select(m => m.Start)])
+        var counted = CurrentMethodologyVersions.Of(all, [.. months.Select(m => m.End)])
             .Where(v => importing.Contains(v.Version.Id)).ToList();
         var newest = CurrentMethodologyVersions.Of(all, []).Select(v => v.Version.Id).ToHashSet();
         var current = counted.ConvertAll(v => v.Version);

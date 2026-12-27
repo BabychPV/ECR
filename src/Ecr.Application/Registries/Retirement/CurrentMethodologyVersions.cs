@@ -5,14 +5,14 @@ namespace Ecr.Application.Registries.Retirement;
 
 /// <summary>
 /// Which methodology versions count: by the rule of the run a month takes the highest published or deprecated version that
-/// starts no later than it (<see cref="MethodologyVersionKey.Currency"/>); the months are those not approved yet. The newest
+/// starts no later than its last day (<see cref="MethodologyVersionKey.Currency"/>); the months are those not approved yet. The newest
 /// published version counts in any case.
 /// </summary>
 public static class CurrentMethodologyVersions
 {
-    /// <summary>Versions that count, each with the months that take it (none for a version that only is the newest).</summary>
+    /// <summary>Versions that count, each with the last days of the periods that take it (none for a version that only is the newest).</summary>
     /// <param name="versions">Published and deprecated versions.</param>
-    /// <param name="months">First days of the months that are not approved.</param>
+    /// <param name="months">Last days of the periods that are not approved: the run takes the version of that day.</param>
     public static IReadOnlyList<(MethodologyReaderVersion Version, IReadOnlyList<DateOnly> Months)> Of(
         IReadOnlyList<MethodologyReaderVersion> versions, IReadOnlyCollection<DateOnly> months)
     {
