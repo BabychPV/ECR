@@ -842,31 +842,17 @@ public sealed class RowStore(
     {
         // RS: копії аркушів теж тут (з SheetCopyId), але ПІСЛЯ оригіналів (NULL першим): споживач, що шукає «перший
         // екземпляр таблиці», отримує оригінал.
-        var hot = await TableInstancesQuery(db, documentId, periodKey)
-            .OrderBy(t => t.SheetCopyId)
-            .ThenBy(t => t.Id)
-            .Join(db.Documents, t => t.DocumentId, d => d.Id, (t, d) => new { t, d.ProjectId, d.TemplateId, d.CreatedByUserId })
-            .Join(db.Projects, x => x.ProjectId, p => p.Id,
-                  (x, p) => new TableInstanceRef(
-                      x.t.Id, x.t.DocumentId, x.t.TableDefId,
-                      // ✎ B74 P2: шкала шаблону документа напряму; NULL TemplateId — основний шаблон (як досі).
-                      x.TemplateId == null
-                          ? EcrDbContext.VersionOf(x.ProjectId, x.t.PeriodKeyValue)
-                          : EcrDbContext.TemplateVersionOf(x.ProjectId, x.TemplateId.Value, x.t.PeriodKeyValue),
-                      x.t.PeriodKeyValue,
-                      x.t.SheetCopyId,
-
-                      // ✎ C-1: прапорець «є стан помилок формул» — EXISTS у тій самій команді.
-                      db.FormulaErrors.Any(e => e.PeriodKey == x.t.PeriodKeyValue && e.TableInstanceId == x.t.Id),
-                      x.ProjectId,
-                      x.CreatedByUserId)
-                  {
-                      // Asked by the document and the month of the call: by those of the row the server asks again for each table.
-                      HasApprovedSheet = db.ApprovalStates.Any(
-                          a => a.DocumentId == documentId && a.PeriodKey == periodKey.Value && a.SheetCopyId == null
-                               && a.Status == Domain.Enums.DocumentStatus.Approved),
-                  })
-            .ToListAsync(ct)
+        var hot = await LiveTableInstancesAsync(
+                documentId,
+                """
+                DECLARE @approved bit = CASE WHEN EXISTS (
+                    SELECT 1 FROM [wf].[ApprovalState] AS a
+                     WHERE a.DocumentId = @doc AND a.PeriodKey = @period AND a.SheetCopyId IS NULL AND a.Status = @status) THEN 1 ELSE 0 END;
+                """,
+                "@approved",
+                "t.PeriodKey = @period",
+                new Microsoft.Data.SqlClient.SqlParameter("@period", periodKey.Value),
+                ct)
             .ConfigureAwait(false);
 
         if (hot.Count > 0 || archive is null)
@@ -876,6 +862,51 @@ public sealed class RowStore(
 
         return await archive.ReadArchivedTableInstancesAsync(documentId, periodKey, ct).ConfigureAwait(false);
     }
+
+    /// <summary>The live tables of a document, in the order: month, original before the copies, id.</summary>
+    /// <remarks>
+    /// Whether a month has an approved sheet is read before the tables, in the same command. Asked in the query of the tables, in whatever
+    /// form, the server may ask it again for each of them: it chose so by the statistics (9 -> 450 pages for 150 tables).
+    /// </remarks>
+    private async Task<List<TableInstanceRef>> LiveTableInstancesAsync(
+        long documentId, string approvedFirst, string approved, string ofPeriods, Microsoft.Data.SqlClient.SqlParameter periods, CancellationToken ct)
+    {
+        // Only constants are put together here; the values are parameters.
+        var sql = approvedFirst + $"""
+
+            SELECT t.Id AS TableInstanceId, t.DocumentId, t.TableDefId,
+                   -- B74 P2: the versions of the template of the document; without one - of the main template.
+                   CASE WHEN d.TemplateId IS NULL THEN doc.fn_VersionOf(d.ProjectId, t.PeriodKey)
+                        ELSE doc.fn_TemplateVersionOf(d.ProjectId, d.TemplateId, t.PeriodKey) END AS TemplateVersionId,
+                   t.PeriodKey, t.SheetCopyId,
+                   CAST(CASE WHEN EXISTS (SELECT 1 FROM calc.FormulaError AS e WHERE e.PeriodKey = t.PeriodKey AND e.TableInstanceId = t.Id)
+                             THEN 1 ELSE 0 END AS bit) AS HasFormulaErrors,
+                   d.ProjectId, d.CreatedByUserId AS DocumentOwnerUserId, {approved} AS HasApprovedSheet
+              FROM [doc].[TableInstance] AS t
+              JOIN doc.Document AS d ON d.Id = t.DocumentId
+             WHERE {ofPeriods} AND t.DocumentId = @doc
+             ORDER BY t.PeriodKey, t.SheetCopyId, t.Id;
+            """;
+        var rows = await db.Database
+            .SqlQueryRaw<LiveTableInstance>(
+                sql,
+                new Microsoft.Data.SqlClient.SqlParameter("@doc", documentId),
+                new Microsoft.Data.SqlClient.SqlParameter("@status", System.Data.SqlDbType.TinyInt) { Value = (byte)Domain.Enums.DocumentStatus.Approved },
+                periods)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return
+        [
+            .. rows.Select(r => new TableInstanceRef(
+                r.TableInstanceId, r.DocumentId, r.TableDefId, r.TemplateVersionId, r.PeriodKey, r.SheetCopyId, r.HasFormulaErrors, r.ProjectId,
+                r.DocumentOwnerUserId) { HasApprovedSheet = r.HasApprovedSheet }),
+        ];
+    }
+
+    /// <summary>One row of <see cref="LiveTableInstancesAsync"/>.</summary>
+    private sealed record LiveTableInstance(
+        long TableInstanceId, long DocumentId, int TableDefId, int TemplateVersionId, int PeriodKey, long? SheetCopyId, bool HasFormulaErrors,
+        int ProjectId, int? DocumentOwnerUserId, bool HasApprovedSheet);
 
     /// <inheritdoc />
     /// <remarks>
@@ -892,35 +923,18 @@ public sealed class RowStore(
             return result;
         }
 
-        // The approved months of the document, read once and joined: an EXISTS on the row is asked again for each table.
-        var approvedMonths = db.ApprovalStates
-            .Where(a => a.DocumentId == documentId && a.SheetCopyId == null && a.Status == Domain.Enums.DocumentStatus.Approved)
-            .Select(a => (int?)a.PeriodKey)
-            .Distinct();
-        var hot = await db.TableInstances
-            .AsNoTracking()
-            .Where(t => keys.Contains(t.PeriodKeyValue) && t.DocumentId == documentId)
-            .OrderBy(t => t.PeriodKeyValue)
-            .ThenBy(t => t.SheetCopyId)
-            .ThenBy(t => t.Id)
-            .GroupJoin(approvedMonths, t => (int?)t.PeriodKeyValue, m => m, (t, months) => new { t, months })
-            .SelectMany(x => x.months.DefaultIfEmpty(), (x, approved) => new { x.t, approved })
-            .Join(db.Documents, x => x.t.DocumentId, d => d.Id, (x, d) => new { x.t, x.approved, d.ProjectId, d.TemplateId, d.CreatedByUserId })
-            .Join(db.Projects, x => x.ProjectId, p => p.Id,
-                  (x, p) => new TableInstanceRef(
-                      x.t.Id, x.t.DocumentId, x.t.TableDefId,
-                      x.TemplateId == null
-                          ? EcrDbContext.VersionOf(x.ProjectId, x.t.PeriodKeyValue)
-                          : EcrDbContext.TemplateVersionOf(x.ProjectId, x.TemplateId.Value, x.t.PeriodKeyValue),
-                      x.t.PeriodKeyValue,
-                      x.t.SheetCopyId,
-                      db.FormulaErrors.Any(e => e.PeriodKey == x.t.PeriodKeyValue && e.TableInstanceId == x.t.Id),
-                      x.ProjectId,
-                      x.CreatedByUserId)
-                  {
-                      HasApprovedSheet = x.approved != null,
-                  })
-            .ToListAsync(ct)
+        var hot = await LiveTableInstancesAsync(
+                documentId,
+                """
+                DECLARE @approved TABLE (PeriodKey int NOT NULL PRIMARY KEY);
+                INSERT @approved (PeriodKey)
+                SELECT DISTINCT a.PeriodKey FROM [wf].[ApprovalState] AS a
+                 WHERE a.DocumentId = @doc AND a.SheetCopyId IS NULL AND a.Status = @status;
+                """,
+                "CAST(CASE WHEN EXISTS (SELECT 1 FROM @approved AS a WHERE a.PeriodKey = t.PeriodKey) THEN 1 ELSE 0 END AS bit)",
+                "t.PeriodKey IN (SELECT CAST(j.[value] AS int) FROM OPENJSON(@periods) AS j)",
+                new Microsoft.Data.SqlClient.SqlParameter("@periods", System.Text.Json.JsonSerializer.Serialize(keys)),
+                ct)
             .ConfigureAwait(false);
 
         foreach (var key in keys)
