@@ -861,8 +861,9 @@ public sealed class RowStore(
                       x.ProjectId,
                       x.CreatedByUserId)
                   {
+                      // Asked by the document and the month of the call: by those of the row the server asks again for each table.
                       HasApprovedSheet = db.ApprovalStates.Any(
-                          a => a.DocumentId == x.t.DocumentId && a.PeriodKey == x.t.PeriodKeyValue && a.SheetCopyId == null
+                          a => a.DocumentId == documentId && a.PeriodKey == periodKey.Value && a.SheetCopyId == null
                                && a.Status == Domain.Enums.DocumentStatus.Approved),
                   })
             .ToListAsync(ct)
@@ -891,13 +892,20 @@ public sealed class RowStore(
             return result;
         }
 
+        // The approved months of the document, read once and joined: an EXISTS on the row is asked again for each table.
+        var approvedMonths = db.ApprovalStates
+            .Where(a => a.DocumentId == documentId && a.SheetCopyId == null && a.Status == Domain.Enums.DocumentStatus.Approved)
+            .Select(a => (int?)a.PeriodKey)
+            .Distinct();
         var hot = await db.TableInstances
             .AsNoTracking()
             .Where(t => keys.Contains(t.PeriodKeyValue) && t.DocumentId == documentId)
             .OrderBy(t => t.PeriodKeyValue)
             .ThenBy(t => t.SheetCopyId)
             .ThenBy(t => t.Id)
-            .Join(db.Documents, t => t.DocumentId, d => d.Id, (t, d) => new { t, d.ProjectId, d.TemplateId, d.CreatedByUserId })
+            .GroupJoin(approvedMonths, t => (int?)t.PeriodKeyValue, m => m, (t, months) => new { t, months })
+            .SelectMany(x => x.months.DefaultIfEmpty(), (x, approved) => new { x.t, approved })
+            .Join(db.Documents, x => x.t.DocumentId, d => d.Id, (x, d) => new { x.t, x.approved, d.ProjectId, d.TemplateId, d.CreatedByUserId })
             .Join(db.Projects, x => x.ProjectId, p => p.Id,
                   (x, p) => new TableInstanceRef(
                       x.t.Id, x.t.DocumentId, x.t.TableDefId,
@@ -910,9 +918,7 @@ public sealed class RowStore(
                       x.ProjectId,
                       x.CreatedByUserId)
                   {
-                      HasApprovedSheet = db.ApprovalStates.Any(
-                          a => a.DocumentId == x.t.DocumentId && a.PeriodKey == x.t.PeriodKeyValue && a.SheetCopyId == null
-                               && a.Status == Domain.Enums.DocumentStatus.Approved),
+                      HasApprovedSheet = x.approved != null,
                   })
             .ToListAsync(ct)
             .ConfigureAwait(false);
