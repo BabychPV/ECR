@@ -1,5 +1,6 @@
 // src/Ecr.Infrastructure/Jobs/EmptiedWindowCells.cs
 using System.Data;
+using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
@@ -246,6 +247,11 @@ internal static class EmptiedWindowCells
         {EmptyCells}
         SELECT TOP (@take) CAST(0 AS bigint) AS Id, w.TableInstanceId, w.PeriodKey, w.DocumentId, w.ProjectId, w.TemplateId, w.CellPeriod, w.OfYear
         {Waiting}
+           -- The months found closed by their template, unless the document has an exception.
+           AND NOT EXISTS (SELECT 1 FROM OPENJSON(@closed) WITH (ProjectId int, TemplateId int, CellPeriod int, OfYear bit) AS z
+                            WHERE z.ProjectId = w.ProjectId AND z.TemplateId = w.TemplateId AND z.CellPeriod = w.CellPeriod AND z.OfYear = w.OfYear
+                              AND NOT EXISTS (SELECT 1 FROM doc.DocumentPeriodReopen AS o
+                                               WHERE o.DocumentId = w.DocumentId AND o.PeriodKey = w.CellPeriod AND o.ClosedAt IS NULL AND o.OpenUntil > @now))
          GROUP BY w.TableInstanceId, w.PeriodKey, w.DocumentId, w.ProjectId, w.TemplateId, w.CellPeriod, w.OfYear
          ORDER BY NEWID();
         """;
@@ -281,7 +287,14 @@ internal static class EmptiedWindowCells
         return [.. (await WritableAsync(db, found, now, defaults, ct).ConfigureAwait(false)).Select(f => f.Id)];
     }
 
+    /// <summary>How often the tables are asked for again without the closed months the draw before had found.</summary>
+    private const int MaxDraws = 10;
+
     /// <summary>Tables that hold such a cell, at most <paramref name="take"/>. One command, and those of <see cref="WritableAsync"/>.</summary>
+    /// <remarks>
+    /// A full draw in which some months turned out to be closed is repeated without them, so that they do not take the places of open ones. Only then,
+    /// and at most <see cref="MaxDraws"/> times: each draw names months the former ones did not know.
+    /// </remarks>
     /// <param name="db">Context.</param>
     /// <param name="allYearTables">The installation keeps every table with months in columns once a year (<see cref="IMonthColumnRouter.AllVersions"/>).</param>
     /// <param name="take">Limit.</param>
@@ -291,12 +304,36 @@ internal static class EmptiedWindowCells
     internal static async Task<List<Table>> TablesAsync(
         EcrDbContext db, bool allYearTables, int take, DateTime now, IProjectWindowDefaults? defaults, CancellationToken ct)
     {
-        var found = await db.Database
-            .SqlQueryRaw<Found>(TablesSql, [.. Shared(allYearTables), new SqlParameter("@take", SqlDbType.Int) { Value = take }])
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-        return [.. (await WritableAsync(db, found, now, defaults, ct).ConfigureAwait(false)).Select(f => new Table(f.TableInstanceId, f.PeriodKey)).Distinct()];
+        var tables = new HashSet<Table>();
+        var closed = new HashSet<ClosedMonth>();
+        for (var draw = 0; draw < MaxDraws && tables.Count < take; draw++)
+        {
+            var found = await db.Database
+                .SqlQueryRaw<Found>(
+                    TablesSql,
+                    [
+                        .. Shared(allYearTables),
+                        new SqlParameter("@take", SqlDbType.Int) { Value = take },
+                        new SqlParameter("@now", SqlDbType.DateTime2) { Value = now },
+                        new SqlParameter("@closed", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(closed) },
+                    ])
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+            var writable = await WritableAsync(db, found, now, defaults, ct).ConfigureAwait(false);
+            tables.UnionWith(writable.Select(f => new Table(f.TableInstanceId, f.PeriodKey)));
+            if (found.Count < take || writable.Count == found.Count)
+            {
+                break; // All there are, or none of them was closed.
+            }
+
+            closed.UnionWith(found.Except(writable).Select(f => new ClosedMonth(f.ProjectId, f.TemplateId, f.CellPeriod, f.OfYear)));
+        }
+
+        return [.. tables.Take(take)];
     }
+
+    /// <summary>A month, or the year it begins, that a template has closed in a project.</summary>
+    private sealed record ClosedMonth(int ProjectId, int TemplateId, int CellPeriod, bool OfYear);
 
     /// <summary>
     /// F145b: without the cells whose month (or year) the template of the document has closed while the project keeps it open. Nobody can write there, the
